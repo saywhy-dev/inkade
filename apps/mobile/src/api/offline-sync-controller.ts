@@ -23,10 +23,16 @@ import { runSqliteAtomicWriteTx } from "@inkade/sync-engine/sqlite-adapter";
 import type { MobileAuthMode } from "../storage/credentials.ts";
 import { setMobileProtocolMismatchBlocked } from "./mobile-client-factory.ts";
 import {
+  getMobileNativePathGeneration,
   listPersistedMobileNamespaceSnapshots,
   registerMobileSyncInterrupter,
+  resolveMobileSyncDbName,
   type MobileSharedSyncStores,
 } from "../storage/sync-sqlite-store.ts";
+import {
+  assertMobileDbNotStaleForMigration,
+  isMobileDbWriteBlockedByMigration,
+} from "../storage/mobile-storage-fence.ts";
 import type { ConnectionState } from "../store/app-store.ts";
 
 export interface ActiveMobileSyncSession {
@@ -50,6 +56,7 @@ export interface OfflineSyncControllerDeps {
   ) => SyncTransport;
   readonly editorRebaseBridge?: ActiveEditorRebaseBridge | undefined;
   readonly invalidationSink?: InvalidationSink | undefined;
+  readonly ensureStorageMigration?: (() => Promise<void>) | undefined;
   readonly isWriteAllowed?: ((namespace: string) => boolean) | undefined;
   readonly setSyncState: (
     syncing: boolean,
@@ -228,9 +235,13 @@ async function runSingleFlightFlushPass(params: {
   readonly isInterrupted: () => boolean;
 }): Promise<void> {
   const { deps, expectedKey, silent } = params;
+  if (deps.ensureStorageMigration) {
+    await deps.ensureStorageMigration();
+  }
   const existing = params.getActiveSession();
   const stores =
     existing && existing.connectionKey === expectedKey ? existing.stores : await deps.getStores();
+  assertMobileDbNotStaleForMigration(resolveMobileSyncDbName(stores.namespace));
   if (deps.isWriteAllowed && !deps.isWriteAllowed(stores.namespace)) {
     return;
   }
@@ -320,7 +331,13 @@ async function openValidatedSession(params: {
   readonly preloadedStores?: MobileSharedSyncStores | undefined;
 }): Promise<ActiveMobileSyncSession | null> {
   const { deps, connection, key, gen, getGeneration, preloadedStores } = params;
+  if (!preloadedStores && deps.ensureStorageMigration) {
+    await deps.ensureStorageMigration();
+  }
   const rawStores = preloadedStores ?? (await deps.getStores());
+  const resolvedDbName = resolveMobileSyncDbName(rawStores.namespace);
+  assertMobileDbNotStaleForMigration(resolvedDbName);
+  const openNativePathGen = getMobileNativePathGeneration();
   if (gen !== getGeneration() || getMobileConnectionSessionKey(deps.getConnection()) !== key) {
     return null;
   }
@@ -333,6 +350,9 @@ async function openValidatedSession(params: {
     outboxStore: rawStores.outboxStore,
     isWriteAllowed: () => {
       if (gen !== getGeneration() || getMobileConnectionSessionKey(deps.getConnection()) !== key) {
+        return false;
+      }
+      if (isMobileDbWriteBlockedByMigration(resolvedDbName, openNativePathGen)) {
         return false;
       }
       return deps.isWriteAllowed ? deps.isWriteAllowed(rawStores.namespace) : true;

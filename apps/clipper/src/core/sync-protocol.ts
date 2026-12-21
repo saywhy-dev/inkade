@@ -26,7 +26,7 @@ import {
 import { InkadeApiError, type InkadeClient } from "@inkade/sdk";
 import { clipperUtf8ByteLength, deriveClipperPartitionKey } from "./sync-helpers.ts";
 import {
-  CLIPPER_OFFLINE_QUEUE_KEY,
+  CLIPPER_SYNC_CLIENT_STATE_KEY,
   getLocalOnlyArea,
   readStored,
   writeStored,
@@ -52,7 +52,7 @@ interface PersistedSyncClientState {
   readonly nextSeq: number;
 }
 
-const SYNC_CLIENT_STATE_KEY = `${CLIPPER_OFFLINE_QUEUE_KEY}:sync-client`;
+const SYNC_CLIENT_STATE_KEY = CLIPPER_SYNC_CLIENT_STATE_KEY;
 const textEncoder = new TextEncoder();
 
 let syncClientChain: Promise<void> = Promise.resolve();

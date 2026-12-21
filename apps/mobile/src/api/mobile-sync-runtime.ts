@@ -1,6 +1,20 @@
-import { AUDIT_PRINCIPAL_KINDS, type WorkspaceId } from "@inkade/core";
+import {
+  AUDIT_PRINCIPAL_KINDS,
+  LEGACY_LOCAL_SYNC_STORAGE_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  type WorkspaceId,
+} from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
 import { computeSyncNamespace } from "@inkade/sync-engine";
+import {
+  isStorageMigrationTerminalComplete,
+  shouldResumeStorageMigrationForward,
+} from "@inkade/core/worker-safe";
+import { readPersistedMobileStorageMigrationRecord } from "../storage/mobile-storage-fence.ts";
+import {
+  rollbackIncompleteMobileStorageMigration,
+  runMobileStorageMigration,
+} from "../storage/mobile-storage-migration.ts";
 import {
   getSharedMobileSyncStores,
   listPersistedMobileNamespaceSnapshots,
@@ -77,7 +91,44 @@ export function resolveMobileSyncNamespace(): string {
   });
 }
 
-export function getActiveMobileSyncStores(): Promise<MobileSharedSyncStores> {
+async function ensureMobileStorageMigrationForRuntime(): Promise<void> {
+  const migration = readPersistedMobileStorageMigrationRecord();
+  if (
+    migration.status === "ok" &&
+    !shouldResumeStorageMigrationForward(migration.record) &&
+    !isStorageMigrationTerminalComplete(migration.record)
+  ) {
+    await rollbackIncompleteMobileStorageMigration();
+  }
+  if (
+    LOCAL_SYNC_STORAGE_VERSION <= LEGACY_LOCAL_SYNC_STORAGE_VERSION &&
+    migration.status !== "corrupt" &&
+    !(migration.status === "ok" && shouldResumeStorageMigrationForward(migration.record))
+  ) {
+    return;
+  }
+  const state = useAppStore.getState();
+  if (state.connection.status !== "connected") {
+    return;
+  }
+  const { baseUrl, whoami } = state.connection;
+  const workspaceId = state.activeWorkspaceId ?? whoami.workspaceId;
+  const principalId =
+    whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
+      ? `user:${typeof whoami.userId === "string" ? whoami.userId : ""}`
+      : `token:${typeof whoami.tokenId === "string" ? whoami.tokenId : ""}`;
+  await runMobileStorageMigration({
+    identity: {
+      serverOrigin: baseUrl,
+      serverInstanceId: whoami.serverInstanceId ?? null,
+      workspaceId,
+      principalId,
+    },
+  });
+}
+
+export async function getActiveMobileSyncStores(): Promise<MobileSharedSyncStores> {
+  await ensureMobileStorageMigrationForRuntime();
   return getSharedMobileSyncStores(resolveMobileSyncNamespace());
 }
 
@@ -89,6 +140,7 @@ export function registerMobileSyncSuccessHaptic(handler: () => void): void {
 
 export const mobileOfflineSyncController: OfflineSyncController = createOfflineSyncController({
   getStores: getActiveMobileSyncStores,
+  ensureStorageMigration: ensureMobileStorageMigrationForRuntime,
   getPersistedNamespaces: listPersistedMobileNamespaceSnapshots,
   getConnection: () => useAppStore.getState().connection,
   getIsOnline: () => useAppStore.getState().isOnline,

@@ -11,35 +11,24 @@ import { saveBlob } from "@inkade/ui";
 import { strToU8, zipSync } from "fflate";
 import { collectMirrorDocuments, toMirrorSpaces } from "../../../features/desktop/mirror-documents.ts";
 import { readLocalStorageJson, writeLocalStorageJson } from "../../../lib/storage.ts";
+import { assertNamespaceNotSupersededByStorageMigration } from "../../../lib/sync-runtime/web-storage-migration-guard.ts";
+import {
+  resolveWebMirrorExportBaselineStorageKey,
+  WEB_MIRROR_EXPORT_BASELINE_STORAGE_KEY,
+  WEB_MIRROR_EXPORT_BASELINE_STORAGE_KEY_PREFIX,
+  type WebMirrorExportBaselineScope,
+} from "../../../lib/web-mirror-export-baseline-keys.ts";
+
+export {
+  resolveWebMirrorExportBaselineStorageKey,
+  WEB_MIRROR_EXPORT_BASELINE_STORAGE_KEY,
+  WEB_MIRROR_EXPORT_BASELINE_STORAGE_KEY_PREFIX,
+  type WebMirrorExportBaselineScope,
+};
 
 const WEB_MIRROR_EXPORT_MANIFEST_FILENAME = "_inkade-web-export-manifest.json";
-/** Legacy unscoped root; kept only as the prefix base for scoped keys and for sign-out cleanup. */
-export const WEB_MIRROR_EXPORT_BASELINE_STORAGE_KEY = "inkade:web:markdown-export-baseline:v1";
-export const WEB_MIRROR_EXPORT_BASELINE_STORAGE_KEY_PREFIX = `${WEB_MIRROR_EXPORT_BASELINE_STORAGE_KEY}:`;
 
 export type WebMirrorExportMode = "full" | "incremental";
-
-export interface WebMirrorExportBaselineScope {
-  readonly namespace?: string | null | undefined;
-  readonly workspaceId?: string | null | undefined;
-  readonly principalId?: string | null | undefined;
-}
-
-/** Resolves the per-identity baseline slot, never returning an unscoped global key. */
-export function resolveWebMirrorExportBaselineStorageKey(
-  scope?: WebMirrorExportBaselineScope | null,
-): string | null {
-  const namespace = scope?.namespace?.trim();
-  if (namespace) {
-    return `${WEB_MIRROR_EXPORT_BASELINE_STORAGE_KEY_PREFIX}ns:${encodeURIComponent(namespace)}`;
-  }
-  const workspaceId = scope?.workspaceId?.trim();
-  const principalId = scope?.principalId?.trim();
-  if (workspaceId || principalId) {
-    return `${WEB_MIRROR_EXPORT_BASELINE_STORAGE_KEY_PREFIX}ws:${encodeURIComponent(workspaceId || "_")}:actor:${encodeURIComponent(principalId || "_")}`;
-  }
-  return null;
-}
 
 export interface WebMirrorExportFileEntry {
   readonly path: string;
@@ -106,10 +95,14 @@ export function readWebMirrorExportBaseline(
   return saved as WebMirrorExportBaseline;
 }
 
-function writeWebMirrorExportBaseline(
+export function writeWebMirrorExportBaseline(
   baseline: WebMirrorExportBaseline,
   scope?: WebMirrorExportBaselineScope | null,
 ): void {
+  const namespace = scope?.namespace?.trim();
+  if (namespace) {
+    assertNamespaceNotSupersededByStorageMigration(namespace);
+  }
   const key = resolveWebMirrorExportBaselineStorageKey(scope);
   if (key === null) return;
   writeLocalStorageJson(key, baseline);

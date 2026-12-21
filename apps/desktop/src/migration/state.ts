@@ -3,6 +3,8 @@ import {
   AUDIT_PRINCIPAL_KINDS,
   createClientDeterministicId,
   ID_PREFIXES,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_MAX_PROTOCOL_VERSION,
   type OpenEntityType,
   type SyncMutationEnvelope,
   type SyncMutationOp,
@@ -42,6 +44,8 @@ export function createSnapshotCheckpoint(state: MutableMigrationState): Migratio
     phaseProgress: [...state.phaseProgress],
     writtenRanges: buildWrittenRanges(state.writtenEntityIdsByType),
     ...(state.blankTargetVerified ? { blankTargetVerified: true } : {}),
+    storageVersion: state.storageVersion,
+    protocolVersion: state.protocolVersion,
   };
 }
 
@@ -69,6 +73,8 @@ export function asMutableState(input: MigrateLocalToRemoteInput): MutableMigrati
     nextClientSeq: cp?.nextClientSeq ?? 1,
     blankTargetVerified: cp?.blankTargetVerified === true,
     workspaceSchemaVersion: null,
+    storageVersion: cp?.storageVersion ?? LOCAL_SYNC_STORAGE_VERSION,
+    protocolVersion: cp?.protocolVersion ?? SYNC_MAX_PROTOCOL_VERSION,
   };
 }
 

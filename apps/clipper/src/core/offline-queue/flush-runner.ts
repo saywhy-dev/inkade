@@ -17,6 +17,15 @@ import {
 } from "../offline-queue-policy.ts";
 import { hasSyncPushSupport } from "../sync-protocol.ts";
 import { clipperQueueItemPartitionKey, isSyncPushBatchEligible } from "./replay-shared.ts";
+import {
+  CLIPPER_OFFLINE_QUEUE_REVISION_KEY,
+  getLocalOnlyArea,
+} from "../../shared/storage/area.ts";
+import {
+  assertClipperQueueRevisionCurrent,
+  ensureClipperStorageMigrated,
+  inspectClipperMigrationQuarantine,
+} from "./storage-migration.ts";
 import { flushSyncEligibleRun } from "./flush.ts";
 import { commitClipperQueueItemsLocked } from "./snapshot.ts";
 import {
@@ -25,12 +34,34 @@ import {
   withOfflineQueueLock,
 } from "./storage.ts";
 
+async function readQueueRevisionForFence(): Promise<number | null> {
+  const area = getLocalOnlyArea();
+  if (!area) return null;
+  const raw = (await area.get(CLIPPER_OFFLINE_QUEUE_REVISION_KEY))[
+    CLIPPER_OFFLINE_QUEUE_REVISION_KEY
+  ];
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 ? raw : 0;
+}
+
 export async function retryOfflineQueueItem(
   client: InkadeClient,
   id: string,
 ): Promise<OfflineRetryItemResult> {
+  await ensureClipperStorageMigrated();
   return withOfflineQueueLock(async () => {
     const items = await loadOfflineQueueItems();
+    const quarantine = await inspectClipperMigrationQuarantine();
+    if (quarantine.blockedByQuarantine) {
+      const counts = countClipperQueueBuckets(items);
+      return {
+        synced: false,
+        remaining: counts.activeCount,
+        deadLetterCount: counts.deadLetterCount,
+        blockedByQuarantine: true,
+        error: `Offline queue blocked by ${quarantine.quarantinedCount} quarantined migration item(s)`,
+      };
+    }
+    const expectedRevision = await readQueueRevisionForFence();
     const target = items.find((item) => item.id === id);
     if (!target) {
       const counts = countClipperQueueBuckets(items);
@@ -79,6 +110,9 @@ export async function retryOfflineQueueItem(
       }
     }
 
+    if (expectedRevision !== null) {
+      await assertClipperQueueRevisionCurrent(expectedRevision);
+    }
     const { save } = await commitClipperQueueItemsLocked(next);
     const summary = finalizeQueueSave(items, next, save);
     const combinedErr = combineQueueErrors(errMsg, summary.storageError);
@@ -132,12 +166,26 @@ export async function flushOfflineQueue(
   client: InkadeClient,
   options?: OfflineFlushOptions,
 ): Promise<OfflineFlushResult> {
+  await ensureClipperStorageMigrated();
   return withOfflineQueueLock(async () => {
     const items = await loadOfflineQueueItems();
+    const quarantine = await inspectClipperMigrationQuarantine();
+    if (quarantine.blockedByQuarantine) {
+      const counts = countClipperQueueBuckets(items);
+      return {
+        synced: 0,
+        remaining: counts.activeCount,
+        deadLetterCount: counts.deadLetterCount,
+        blockedByQuarantine: true,
+        quarantinedCount: quarantine.quarantinedCount,
+        lastError: `Offline queue blocked by ${quarantine.quarantinedCount} quarantined migration item(s)`,
+      };
+    }
     if (items.length === 0) {
       await updateOfflineBadge(0);
       return { synced: 0, remaining: 0 };
     }
+    const expectedRevision = await readQueueRevisionForFence();
     const nowMs = options?.now ?? Date.now();
     const respectBackoff = options?.respectBackoff ?? true;
     const requestedDeadCap = options?.maxDeadLetterItems ?? MAX_DEAD_LETTER_ITEMS;
@@ -216,6 +264,9 @@ export async function flushOfflineQueue(
       i += 1;
     }
 
+    if (expectedRevision !== null) {
+      await assertClipperQueueRevisionCurrent(expectedRevision);
+    }
     const capped = capClipperQueueItems(remaining, maxDeadLetterItems);
     const { save } = await commitClipperQueueItemsLocked(capped);
     const summary = finalizeQueueSave(items, capped, save);

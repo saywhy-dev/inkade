@@ -59,6 +59,7 @@ import {
   clearUserScopedLocalStorage,
   inspectLocalDraftRisk,
 } from "../user-scoped-storage.ts";
+import { getWebMirrorExportBaselineNamespaceKey } from "../web-mirror-export-baseline-keys.ts";
 
 export { collectWebRevocationDraftCandidates };
 
@@ -394,11 +395,21 @@ function removeNamespaceSidecarKeys(namespace: string): void {
     return;
   }
   const needle = `:${namespace}`;
+  const exportBaselineKey = getWebMirrorExportBaselineNamespaceKey(namespace);
   const toRemove: string[] = [];
   for (let i = 0; i < storage.length; i += 1) {
     const key = storage.key(i);
-    if (!key || key === GENERATION_FENCE_STORAGE_KEY) continue;
-    if (key.includes(needle) && key.startsWith("inkade:sync:")) {
+    if (
+      !key ||
+      key === GENERATION_FENCE_STORAGE_KEY ||
+      key.startsWith("inkade:sync:migration_v3_v4:v1")
+    ) {
+      continue;
+    }
+    if (
+      key === exportBaselineKey ||
+      (key.startsWith("inkade:sync:") && (key.endsWith(needle) || key.includes(`${needle}:`)))
+    ) {
       toRemove.push(key);
     }
   }

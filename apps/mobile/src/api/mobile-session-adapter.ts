@@ -508,9 +508,22 @@ export function createMobilePlatformSessionAdapter(
       await controller.flushOfflineQueueNow(false);
     },
     async exportEscapeBundle(dbName) {
-      const { getSharedMobileSyncStores } = await import("../storage/sync-sqlite-store.ts");
-      const stores = await getSharedMobileSyncStores(dbName, dbName);
-      return stores.outboxStore.exportEscapeBundle();
+      const {
+        createMobileSharedSyncStores,
+        getSharedMobileSyncStores,
+        isMobileSyncDbOpenedInProcess,
+        openRawMobileSqliteExecutor,
+      } = await import("../storage/sync-sqlite-store.ts");
+      if (isMobileSyncDbOpenedInProcess(dbName)) {
+        const stores = await getSharedMobileSyncStores(dbName, dbName);
+        return stores.outboxStore.exportEscapeBundle();
+      }
+      const opened = await openRawMobileSqliteExecutor(dbName);
+      try {
+        return await createMobileSharedSyncStores(opened.executor, dbName).outboxStore.exportEscapeBundle();
+      } finally {
+        await opened.close();
+      }
     },
     exportSupplementalEscapeDrafts() {
       return Promise.resolve(collectMobileSupplementalEscapeDrafts());

@@ -23,6 +23,15 @@ import {
 } from "../../modules/inkade-offline-shell/index.ts";
 import { MOBILE_KV_KEYS } from "./keys.ts";
 import { readKvString, removeKvKey, writeKvString } from "./kv.ts";
+import {
+  assertMobileDbNotStaleForMigration,
+  bumpMobileNativePathGeneration,
+  getMobileNativePathGeneration,
+  isMutatingSqliteStatement,
+  resetMobileStorageFenceForTesting,
+} from "./mobile-storage-fence.ts";
+
+export { getMobileNativePathGeneration };
 
 export {
   formatSyncDeadLetterAsMarkdown,
@@ -82,9 +91,9 @@ interface MobileSqliteDbEntry {
   closed: boolean;
 }
 
-const MOBILE_SYNC_REGISTRY_DB_NAME = "inkade-mobile-sync-registry.db";
-const DEFAULT_MOBILE_SYNC_DB_NAME = "inkade-mobile-sync.db";
-const MOBILE_SYNC_SCHEMA_CONTRACT_KEY = "mobile_sync_schema_contract";
+export const MOBILE_SYNC_REGISTRY_DB_NAME = "inkade-mobile-sync-registry.db";
+export const DEFAULT_MOBILE_SYNC_DB_NAME = "inkade-mobile-sync.db";
+export const MOBILE_SYNC_SCHEMA_CONTRACT_KEY = "mobile_sync_schema_contract";
 const MOBILE_SYNC_CONTRACT_VALUE = `${LOCAL_SYNC_STORAGE_VERSION}:${ENTITY_TYPE_MANIFEST_HASH}`;
 
 const openedDbEntries = new Map<string, MobileSqliteDbEntry>();
@@ -92,7 +101,6 @@ const syncInterrupters = new Map<string, Set<MobileSyncInterrupter>>();
 let registryDbHandle: ExpoSqliteDatabaseLike | null = null;
 let registryExecutorPromise: Promise<SqliteExecutor> | null = null;
 let registryOpTail: Promise<void> = Promise.resolve();
-let nativePathGeneration = 0;
 let nativePathOpTail: Promise<void> = Promise.resolve();
 
 function enqueueRegistryOp<T>(task: () => Promise<T>): Promise<T> {
@@ -213,7 +221,18 @@ export function createExpoSqliteExecutor(db: ExpoSqliteDatabaseLike): SqliteExec
   };
 }
 
-function trackDbOperation<T>(entry: MobileSqliteDbEntry, run: () => Promise<T> | T): Promise<T> {
+function trackDbOperation<T>(
+  entry: MobileSqliteDbEntry,
+  run: () => Promise<T> | T,
+  mutating = false,
+): Promise<T> {
+  if (mutating) {
+    try {
+      assertMobileDbNotStaleForMigration(entry.dbName, entry.generation);
+    } catch (err) {
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
   if (entry.closed || entry.teardownStarted) {
     return Promise.reject(createClosedDbError(entry.dbName));
   }
@@ -248,22 +267,23 @@ function wrapManagedSqliteExecutor(entry: MobileSqliteDbEntry, rawExecutor: Sqli
   const hasTransaction = typeof rawExecutor.transaction === "function";
   const hasBatch = typeof rawExecutor.batch === "function";
   return {
-    exec: (sql) => trackDbOperation(entry, () => rawExecutor.exec(sql)),
-    run: (sql, params) => trackDbOperation(entry, () => rawExecutor.run(sql, params)),
+    exec: (sql) => trackDbOperation(entry, () => rawExecutor.exec(sql), isMutatingSqliteStatement(sql)),
+    run: (sql, params) =>
+      trackDbOperation(entry, () => rawExecutor.run(sql, params), isMutatingSqliteStatement(sql)),
     get: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
-      trackDbOperation(entry, () => rawExecutor.get<T>(sql, params)),
+      trackDbOperation(entry, () => rawExecutor.get<T>(sql, params), false),
     all: <T = Record<string, unknown>>(sql: string, params?: readonly unknown[]) =>
-      trackDbOperation(entry, () => rawExecutor.all<T>(sql, params)),
+      trackDbOperation(entry, () => rawExecutor.all<T>(sql, params), false),
     ...(hasBatch
       ? {
           batch: (statements: readonly SqliteBatchStatement[]) =>
-            trackDbOperation(entry, () => runExecutorBatch(rawExecutor, statements)),
+            trackDbOperation(entry, () => runExecutorBatch(rawExecutor, statements), true),
         }
       : {}),
     ...(hasTransaction
       ? {
           transaction: <T>(fn: (tx: SqliteExecutor) => Promise<T> | T) =>
-            trackDbOperation(entry, () => runExecutorTx(rawExecutor, fn)),
+            trackDbOperation(entry, () => runExecutorTx(rawExecutor, fn), true),
         }
       : {}),
   };
@@ -359,7 +379,7 @@ function writeKnownNamespacesToKv(dbNames: readonly string[]): void {
   writeKvString(MOBILE_KV_KEYS.syncKnownNamespaces, JSON.stringify(dbNames));
 }
 
-async function recordKnownMobileSyncDb(dbName: string): Promise<void> {
+export async function recordKnownMobileSyncDb(dbName: string): Promise<void> {
   if (!dbName || dbName === MOBILE_SYNC_REGISTRY_DB_NAME) return;
   const nowIso = new Date().toISOString();
   const known = new Set<string>(readKnownNamespacesFromKv());
@@ -387,7 +407,7 @@ async function removePersistedKnownMobileSyncDb(dbName: string): Promise<void> {
   });
 }
 
-async function listPersistedKnownMobileSyncDbs(): Promise<string[]> {
+export async function listPersistedKnownMobileSyncDbs(): Promise<string[]> {
   const known = new Set<string>(readKnownNamespacesFromKv());
   const registry = await openMobileSyncRegistryExecutor();
   if (registry) {
@@ -456,11 +476,42 @@ async function configureNativeSqlitePathIfCurrent(
   if (typeof dbPath !== "string" || dbPath.length === 0) return;
   entry.databasePath = dbPath;
   await enqueueNativePathOp(async () => {
-    if (entry.closed || entry.teardownStarted || nativePathGeneration !== openGeneration) {
+    if (
+      entry.closed ||
+      entry.teardownStarted ||
+      getMobileNativePathGeneration() !== openGeneration
+    ) {
       return;
     }
     await configureOfflineShellNativeConfig({ sqliteDbPath: dbPath });
   });
+}
+
+/**
+ * Opens an unmanaged `expo-sqlite` handle without running `ensureV2ReplicaSchemaCompatibility`,
+ * `DROP_REPLICA_ZONE_SQL`, or writing `mobile_sync_schema_contract`. Used exclusively by storage
+ * migration stages to inspect/checkpoint source DBs and stage target DBs cleanly.
+ */
+export async function openRawMobileSqliteExecutor(dbName: string): Promise<{
+  readonly executor: SqliteExecutor;
+  readonly databasePath: string | null;
+  readonly close: () => Promise<void>;
+}> {
+  const sqlite = await import("expo-sqlite");
+  const db = await sqlite.openDatabaseAsync(dbName);
+  const databasePath =
+    typeof (db as { readonly databasePath?: unknown }).databasePath === "string"
+      ? (db as { readonly databasePath: string }).databasePath
+      : null;
+  return {
+    executor: createExpoSqliteExecutor(db),
+    databasePath,
+    close: () => closeExpoSqliteDb(db),
+  };
+}
+
+export function isMobileSyncDbOpenedInProcess(dbName: string): boolean {
+  return openedDbEntries.has(dbName);
 }
 
 /**
@@ -470,12 +521,13 @@ async function configureNativeSqlitePathIfCurrent(
 async function openDefaultMobileSqliteExecutor(
   dbName = DEFAULT_MOBILE_SYNC_DB_NAME,
 ): Promise<SqliteExecutor> {
+  assertMobileDbNotStaleForMigration(dbName);
   const existing = openedDbEntries.get(dbName);
   if (existing && !existing.closed && !existing.teardownStarted && existing.executorPromise) {
     return existing.executorPromise;
   }
 
-  const openGeneration = nativePathGeneration;
+  const openGeneration = getMobileNativePathGeneration();
   const entry: MobileSqliteDbEntry = {
     dbName,
     generation: openGeneration,
@@ -564,8 +616,8 @@ export function resetMobileSqliteHandleRegistryForTesting(): void {
   registryExecutorPromise = null;
   registryDbHandle = null;
   registryOpTail = Promise.resolve();
-  nativePathGeneration = 0;
   nativePathOpTail = Promise.resolve();
+  resetMobileStorageFenceForTesting();
 }
 
 export function registerMobileSyncInterrupter(
@@ -631,10 +683,21 @@ function isDatabaseNotFoundError(error: unknown): boolean {
 }
 
 async function releaseNativeSqlitePathForTeardown(): Promise<void> {
-  nativePathGeneration += 1;
+  bumpMobileNativePathGeneration();
   await enqueueNativePathOp(async () => {
     await releaseSqliteDbPath();
   });
+}
+
+export async function interruptAndCloseMobileDbForMigration(dbName: string): Promise<void> {
+  const entry = openedDbEntries.get(dbName);
+  if (entry) {
+    entry.teardownStarted = true;
+  }
+  await releaseNativeSqlitePathForTeardown();
+  await interruptRegisteredSyncForDb(dbName);
+  await settleEntryAndSyncInFlight(entry, dbName);
+  await closeManagedDbHandle(entry, dbName);
 }
 
 async function interruptRegisteredSyncForDb(dbName: string): Promise<void> {
@@ -843,17 +906,33 @@ export async function inspectSingleMobileSyncNamespace(
   readonly mergeReviews: number;
 }> {
   const dbName = resolveMobileSyncDbName(namespaceOrDbName);
-  const executor = await openDefaultMobileSqliteExecutor(dbName);
-  const outbox = createMobileSharedSyncStores(executor, dbName).outboxStore;
-  const guard = await checkAccountSwitchGuard(outbox);
-  return {
-    namespace: dbName,
-    pending: guard.pendingCount,
-    conflicts: guard.conflictCount,
-    deadLetters: guard.deadLetterCount,
-    attachments: guard.pendingBlobCount,
-    mergeReviews: guard.mergeReviewCount,
-  };
+  const opened = await inspectInactiveMobileDbExecutor(dbName);
+  if (!opened) {
+    return {
+      namespace: dbName,
+      pending: 0,
+      conflicts: 0,
+      deadLetters: 0,
+      attachments: 0,
+      mergeReviews: 0,
+    };
+  }
+  try {
+    const outbox = createSqliteSyncAdapters(opened.executor, dbName).outbox;
+    const guard = await checkAccountSwitchGuard(outbox);
+    return {
+      namespace: dbName,
+      pending: guard.pendingCount,
+      conflicts: guard.conflictCount,
+      deadLetters: guard.deadLetterCount,
+      attachments: guard.pendingBlobCount,
+      mergeReviews: guard.mergeReviewCount,
+    };
+  } finally {
+    if (opened.close) {
+      await opened.close();
+    }
+  }
 }
 
 /**

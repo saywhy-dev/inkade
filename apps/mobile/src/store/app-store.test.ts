@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { asApiTokenId, asSpaceId, asWorkspaceId } from "@inkade/core";
+import { asApiTokenId, asDocumentId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { MOBILE_KV_KEYS, MOBILE_THEME_PREF_KV_KEYS } from "../storage/keys.ts";
 import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
@@ -198,5 +198,70 @@ describe("@inkade/mobile app-store state machine & whoami cache", () => {
     expect(useAppStore.getState().activeModalIds).toEqual(["modal_a"]);
     useAppStore.getState().removeActiveModal("modal_a");
     expect(useAppStore.getState().activeModalIds).toEqual([]);
+  });
+
+  test("B9c-2a P3: whoami cache preserves valid defaultKind and guidanceDocId and rejects invalid values", () => {
+    const withSpaceFields: WhoAmIScopeResponse = {
+      ...SAMPLE_WHOAMI,
+      visibleSpaces: [
+        {
+          ...SAMPLE_WHOAMI.visibleSpaces[0]!,
+          defaultKind: "article",
+          guidanceDocId: asDocumentId("doc_guidance_space_1"),
+        },
+      ],
+    };
+
+    writeKvString(
+      MOBILE_KV_KEYS.whoamiCache,
+      JSON.stringify({ version: WHOAMI_CACHE_VERSION, whoami: withSpaceFields }),
+    );
+    expect(loadCachedWhoami()?.visibleSpaces[0]?.defaultKind).toBe("article");
+    expect(loadCachedWhoami()?.visibleSpaces[0]?.guidanceDocId).toBe(
+      asDocumentId("doc_guidance_space_1"),
+    );
+
+    // Omitted or null values normalize cleanly to null.
+    const {
+      defaultKind: _omitDefaultKind,
+      guidanceDocId: _omitGuidanceDocId,
+      ...legacySpace
+    } = SAMPLE_WHOAMI.visibleSpaces[0]!;
+    writeKvString(
+      MOBILE_KV_KEYS.whoamiCache,
+      JSON.stringify({
+        version: WHOAMI_CACHE_VERSION,
+        whoami: { ...SAMPLE_WHOAMI, visibleSpaces: [legacySpace] },
+      }),
+    );
+    expect(loadCachedWhoami()?.visibleSpaces[0]?.defaultKind).toBeNull();
+    expect(loadCachedWhoami()?.visibleSpaces[0]?.guidanceDocId).toBeNull();
+
+    // Invalid defaultKind or blank guidanceDocId fail closed and evict cache.
+    writeKvString(
+      MOBILE_KV_KEYS.whoamiCache,
+      JSON.stringify({
+        version: WHOAMI_CACHE_VERSION,
+        whoami: {
+          ...SAMPLE_WHOAMI,
+          visibleSpaces: [{ ...SAMPLE_WHOAMI.visibleSpaces[0]!, defaultKind: "invalid_kind" }],
+        },
+      }),
+    );
+    expect(loadCachedWhoami()).toBeNull();
+    expect(readKvString(MOBILE_KV_KEYS.whoamiCache)).toBeNull();
+
+    writeKvString(
+      MOBILE_KV_KEYS.whoamiCache,
+      JSON.stringify({
+        version: WHOAMI_CACHE_VERSION,
+        whoami: {
+          ...SAMPLE_WHOAMI,
+          visibleSpaces: [{ ...SAMPLE_WHOAMI.visibleSpaces[0]!, guidanceDocId: "   " }],
+        },
+      }),
+    );
+    expect(loadCachedWhoami()).toBeNull();
+    expect(readKvString(MOBILE_KV_KEYS.whoamiCache)).toBeNull();
   });
 });

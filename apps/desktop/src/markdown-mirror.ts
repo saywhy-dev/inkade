@@ -6,12 +6,19 @@ import {
   type DocumentKind,
   type OutlineNode,
 } from "@inkade/core";
+import {
+  isNonNegSafeIntPure,
+  isPlainRecordPure,
+  isStorageMigrationTerminalComplete,
+  parseStorageMigrationRecord,
+} from "@inkade/core/worker-safe";
 
 export interface MirrorFileSystem {
   mkdir(dirPath: string, options?: { readonly recursive?: boolean }): Promise<void>;
   readFile(filePath: string): Promise<string | null>;
   writeFile(filePath: string, content: string): Promise<void>;
   unlink(filePath: string): Promise<void>;
+  rename?(fromPath: string, toPath: string): Promise<void>;
 }
 
 export interface MarkdownMirrorSpace {
@@ -36,8 +43,10 @@ export interface MarkdownMirrorDocument {
 }
 
 export const MIRROR_MANIFEST_FILENAME = "_inkade-mirror-manifest.json";
-const MIRROR_JOURNAL_FILENAME = "_inkade-mirror-journal.json";
+export const MIRROR_JOURNAL_FILENAME = "_inkade-mirror-journal.json";
 export const MIRROR_MANIFEST_VERSION = 2;
+export const DESKTOP_STORAGE_MIGRATION_RECORD_FILENAME = "_inkade-storage-migration-v3-v4.json";
+export const DESKTOP_WRITER_GENERATION_FILENAME = "_inkade-storage-writer-generation.json";
 
 /**
  * Written before any document file and removed before the manifest is committed. Its presence
@@ -77,6 +86,7 @@ export interface RunMarkdownEscapeMirrorInput {
   readonly spaces: readonly MarkdownMirrorSpace[];
   readonly fs: MirrorFileSystem;
   readonly targetDir: string;
+  readonly expectedWriterGeneration?: number | undefined;
   readonly nowIso?: () => string;
 }
 
@@ -109,6 +119,7 @@ export interface ScheduledMarkdownMirrorController<T = MarkdownMirrorRunResult> 
   start(): void;
   stop(): void;
   runNow(): Promise<T>;
+  waitForIdle?(): Promise<void>;
   isRunning(): boolean;
   isScheduled(): boolean;
   getLastError(): unknown;
@@ -656,6 +667,53 @@ async function pruneMirrorPaths(input: {
  * every write is read back, only manifest-managed files whose hash still matches are removed,
  * and the manifest is advanced only after the whole run succeeded.
  */
+async function assertMirrorStorageFence(
+  fs: MirrorFileSystem,
+  targetDir: string,
+  expectedWriterGeneration: number | undefined,
+): Promise<void> {
+  const recordRaw = await readOptionalFile(
+    fs,
+    joinMirrorPath(targetDir, DESKTOP_STORAGE_MIGRATION_RECORD_FILENAME),
+  );
+  const parsed = parseStorageMigrationRecord(recordRaw);
+  if (parsed && !parsed.ok) {
+    throw new Error(
+      `Desktop mirror blocked: corrupt storage migration record (${parsed.detail})`,
+    );
+  }
+  if (
+    parsed?.ok &&
+    parsed.value.phase !== "aborted" &&
+    !isStorageMigrationTerminalComplete(parsed.value)
+  ) {
+    throw new Error(
+      `Desktop mirror blocked: storage migration in progress (phase=${parsed.value.phase})`,
+    );
+  }
+  if (expectedWriterGeneration === undefined) return;
+  const genRaw = await readOptionalFile(
+    fs,
+    joinMirrorPath(targetDir, DESKTOP_WRITER_GENERATION_FILENAME),
+  );
+  let currentGeneration = 0;
+  if (genRaw) {
+    try {
+      const genDoc: unknown = JSON.parse(genRaw);
+      if (isPlainRecordPure(genDoc) && isNonNegSafeIntPure(genDoc.generation)) {
+        currentGeneration = genDoc.generation;
+      }
+    } catch {
+      throw new Error("Desktop mirror blocked: corrupt writer generation file");
+    }
+  }
+  if (currentGeneration !== expectedWriterGeneration) {
+    throw new Error(
+      `Desktop mirror stale writer blocked: expected generation ${expectedWriterGeneration}, current ${currentGeneration}`,
+    );
+  }
+}
+
 export async function runMarkdownEscapeMirror(
   input: RunMarkdownEscapeMirrorInput,
 ): Promise<MarkdownMirrorRunResult> {
@@ -663,6 +721,8 @@ export async function runMarkdownEscapeMirror(
   if (!targetDir) {
     throw new Error("Markdown mirror targetDir must be non-empty.");
   }
+
+  await assertMirrorStorageFence(input.fs, targetDir, input.expectedWriterGeneration);
 
   const mirroredAt = (input.nowIso ?? (() => new Date().toISOString()))();
   const manifestPath = joinMirrorPath(targetDir, MIRROR_MANIFEST_FILENAME);
@@ -806,6 +866,11 @@ export function createScheduledMarkdownMirror<T = MarkdownMirrorRunResult>(
       timerHandle = null;
     },
     runNow,
+    waitForIdle: async () => {
+      if (inFlightPromise !== null) {
+        await inFlightPromise.catch(() => undefined);
+      }
+    },
     isRunning() {
       return inFlightPromise !== null;
     },

@@ -98,7 +98,9 @@ function deletePersistedVoiceRecordingsDirectories(
  * KV keys (reading progress, theme preferences + sync metadata, active workspace ID, recent
  * searches, pending voice queue metadata + persisted audio files, and unsaved crash drafts)
  * and resets in-memory ThemeProvider state while preserving device-level settings such as
- * locale and haptics.
+ * locale and haptics, as well as physical storage coordination records (`syncKnownNamespaces`,
+ * `storageMigrationV3ToV4`, and `sessionGenerationFence`) so an in-progress migration cannot
+ * lose its commit marker during a user-scoped KV wipe.
  */
 export function purgeMobileUserKvData(): void {
   quiesceMobileDraftSafetyController();

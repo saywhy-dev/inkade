@@ -7,6 +7,7 @@ import {
 } from "./web-revocation-candidates.ts";
 import {
   assertWebFenceAllowsWrite,
+  deleteNamespaceStoragePhysicallyWeb,
   GENERATION_FENCE_STORAGE_KEY,
   getLastCorruptGenerationFenceDiagnostic,
   inspectPersistedGenerationFenceSync,
@@ -379,5 +380,45 @@ describe("web-session-fence persistence boundary", () => {
       ).toBe(2);
       expect(map.get(corruptQueueKey)).toBe(corruptRaw);
     });
+  });
+
+  test("removes namespace-scoped markdown export baseline without touching sibling namespaces or generation fence", async () => {
+    const { storage, map } = createMemoryStorage();
+    const nsTarget = "ns/target%1";
+    const nsOther = "ns_other";
+    const targetBaselineKey = `inkade:web:markdown-export-baseline:v1:ns:${encodeURIComponent(nsTarget)}`;
+    const otherBaselineKey = `inkade:web:markdown-export-baseline:v1:ns:${encodeURIComponent(nsOther)}`;
+    const targetClientIdKey = `inkade:sync:client-id:v1:${nsTarget}`;
+    const otherClientIdKey = `inkade:sync:client-id:v1:${nsOther}`;
+
+    map.set(targetBaselineKey, '{"seq":1}');
+    map.set(otherBaselineKey, '{"seq":2}');
+    map.set(targetClientIdKey, "cli_target");
+    map.set(otherClientIdKey, "cli_other");
+    map.set(GENERATION_FENCE_STORAGE_KEY, JSON.stringify(VALID_FENCE));
+
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      localStorage: storage,
+      location: { origin: "https://inkade.test" },
+    };
+    try {
+      await deleteNamespaceStoragePhysicallyWeb({
+        namespace: nsTarget,
+        disposeMountedRuntime: () => Promise.resolve(),
+      });
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
+
+    expect(map.has(targetBaselineKey)).toBe(false);
+    expect(map.has(targetClientIdKey)).toBe(false);
+    expect(map.has(otherBaselineKey)).toBe(true);
+    expect(map.has(otherClientIdKey)).toBe(true);
+    expect(map.has(GENERATION_FENCE_STORAGE_KEY)).toBe(true);
   });
 });

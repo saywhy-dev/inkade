@@ -1,10 +1,12 @@
 import {
   asApiTokenId,
+  asDocumentId,
   asSpaceId,
   asUserId,
   asWorkspaceId,
   AUDIT_PRINCIPAL_KINDS,
   contentTrustTierSchema,
+  DOCUMENT_KINDS,
   entityTypePatternSchema,
   isPlainRecord,
   TOKEN_SCOPE_FIELDS,
@@ -55,6 +57,20 @@ function parseCachedSpace(raw: unknown): Space | null {
   if (raw.archivedAt !== null && typeof raw.archivedAt !== "string") return null;
   if (raw.icon !== undefined && raw.icon !== null && typeof raw.icon !== "string") return null;
   if (raw.color !== undefined && raw.color !== null && typeof raw.color !== "string") return null;
+  if (
+    raw.defaultKind !== undefined &&
+    raw.defaultKind !== null &&
+    !DOCUMENT_KINDS.is(raw.defaultKind)
+  ) {
+    return null;
+  }
+  if (
+    raw.guidanceDocId !== undefined &&
+    raw.guidanceDocId !== null &&
+    (typeof raw.guidanceDocId !== "string" || !raw.guidanceDocId.trim())
+  ) {
+    return null;
+  }
 
   return {
     id: asSpaceId(raw.id),
@@ -64,8 +80,8 @@ function parseCachedSpace(raw: unknown): Space | null {
     name: raw.name,
     icon: raw.icon ?? null,
     color: raw.color ?? null,
-    defaultKind: null,
-    guidanceDocId: null,
+    defaultKind: raw.defaultKind ?? null,
+    guidanceDocId: raw.guidanceDocId ? asDocumentId(raw.guidanceDocId.trim()) : null,
     sortOrder: raw.sortOrder,
     archivedAt: raw.archivedAt,
     createdAt: raw.createdAt,

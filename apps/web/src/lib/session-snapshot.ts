@@ -1,5 +1,6 @@
 import {
   asApiTokenId,
+  asDocumentId,
   asSpaceId,
   asUserId,
   asWorkspaceId,
@@ -120,6 +121,7 @@ function parseCachedSpace(raw: unknown): Space | null {
     !isNullableOptionalString(raw.archivedAt) ||
     !isNullableOptionalString(raw.icon) ||
     !isNullableOptionalString(raw.color) ||
+    !isNullableOptionalString(raw.guidanceDocId) ||
     (raw.createdAt !== undefined && typeof raw.createdAt !== "string") ||
     (raw.updatedAt !== undefined && typeof raw.updatedAt !== "string")
   ) {
@@ -142,7 +144,10 @@ function parseCachedSpace(raw: unknown): Space | null {
     icon: parseOptionalString(raw.icon),
     color: parseOptionalString(raw.color),
     defaultKind,
-    guidanceDocId: null,
+    guidanceDocId:
+      typeof raw.guidanceDocId === "string" && raw.guidanceDocId.trim()
+        ? asDocumentId(raw.guidanceDocId)
+        : null,
     sortOrder: raw.sortOrder,
     archivedAt: parseOptionalString(raw.archivedAt),
     createdAt: typeof raw.createdAt === "string" ? raw.createdAt : "",

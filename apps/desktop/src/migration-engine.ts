@@ -5,13 +5,20 @@
  * `./migration/` and this module owns the public result/error surface consumed by the
  * desktop bridge.
  */
-import { assertRegistryComplete, MIGRATION_TARGET_STATES, type WorkspaceId } from "@inkade/core";
+import {
+  assertRegistryComplete,
+  LOCAL_SYNC_STORAGE_VERSION,
+  MIGRATION_TARGET_STATES,
+  SYNC_MAX_PROTOCOL_VERSION,
+  type WorkspaceId,
+} from "@inkade/core";
 import {
   migrateAttachments,
   prepareDocumentPayloads,
   uploadOversizeBlobs,
 } from "./migration/attachments.ts";
 import { resolveCheckpointKey } from "./migration/checkpoint.ts";
+import { runDesktopStorageMigration } from "./migration/storage-migration.ts";
 import { isUserVisibleRemoteDocument, pullBootstrapBundle } from "./migration/pull.ts";
 import { reconcileMigrationCounts } from "./migration/reconcile.ts";
 import { buildBlankRemotePlan, buildMergeCollisionIdMap } from "./migration/remap-collisions.ts";
@@ -27,6 +34,7 @@ import { pushAllEntityTiers } from "./migration/tiers.ts";
 import {
   LocalToRemoteMigrationError,
   type AssignedTaskFieldsEntry,
+  type MigrationCheckpoint,
   type MigrateLocalToRemoteInput,
   type MigrateLocalToRemoteResult,
   type MigrationProgressEvent,
@@ -177,14 +185,74 @@ function buildMigrationResult(
  * after every stage. A failure rethrows with the exact written range and leaves the checkpoint
  * persisted so a later run with the same `checkpointStore`/`checkpointKey` resumes idempotently.
  */
+async function loadOrMigrateCheckpoint(
+  input: MigrateLocalToRemoteInput,
+  checkpointKey: string,
+): Promise<Partial<MigrationCheckpoint> | undefined> {
+  const store = input.checkpointStore;
+  const loadedCheckpoint =
+    input.checkpoint ?? (store ? (await store.load(checkpointKey)) ?? undefined : undefined);
+  if (loadedCheckpoint === undefined) return undefined;
+
+  const hasState =
+    loadedCheckpoint.clientId !== undefined ||
+    loadedCheckpoint.nextClientSeq !== undefined ||
+    (loadedCheckpoint.completedMutationIds?.length ?? 0) > 0 ||
+    (loadedCheckpoint.writtenRanges?.length ?? 0) > 0 ||
+    (loadedCheckpoint.phaseProgress?.length ?? 0) > 0;
+  const isUnversionedLegacy =
+    hasState &&
+    loadedCheckpoint.storageVersion === undefined &&
+    loadedCheckpoint.protocolVersion === undefined;
+  const hasIncompatibleStorage =
+    loadedCheckpoint.storageVersion !== undefined &&
+    loadedCheckpoint.storageVersion < LOCAL_SYNC_STORAGE_VERSION;
+  const hasIncompatibleProtocol =
+    loadedCheckpoint.protocolVersion !== undefined &&
+    loadedCheckpoint.protocolVersion !== SYNC_MAX_PROTOCOL_VERSION;
+  if (!isUnversionedLegacy && !hasIncompatibleStorage && !hasIncompatibleProtocol) {
+    return loadedCheckpoint;
+  }
+
+  if (input.autoMigrateStorage) {
+    const migrated = await runDesktopStorageMigration({
+      fs: input.autoMigrateStorage.fs,
+      targetDir: input.autoMigrateStorage.targetDir,
+      checkpointStore: store,
+      checkpointKey,
+      mirrorController: input.autoMigrateStorage.mirrorController,
+      fromStorageVersion: loadedCheckpoint.storageVersion ?? LOCAL_SYNC_STORAGE_VERSION,
+      toStorageVersion: LOCAL_SYNC_STORAGE_VERSION,
+      toProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      nowIso: input.nowIso,
+    });
+    return migrated.checkpoint ?? loadedCheckpoint;
+  }
+
+  const stateSnapshot = asMutableState({ ...input, checkpoint: loadedCheckpoint });
+  const preserved = createSnapshotCheckpoint(stateSnapshot);
+  throw new LocalToRemoteMigrationError(
+    "STORAGE_MIGRATION_REQUIRED",
+    `Desktop MigrationCheckpoint requires v3->v4 storage migration before resuming (storageVersion=${String(loadedCheckpoint.storageVersion)}, protocolVersion=${String(loadedCheckpoint.protocolVersion)}, expected protocolVersion=${SYNC_MAX_PROTOCOL_VERSION}).`,
+    {
+      ...preserved,
+      ...(loadedCheckpoint.storageVersion !== undefined
+        ? { storageVersion: loadedCheckpoint.storageVersion }
+        : {}),
+      ...(loadedCheckpoint.protocolVersion !== undefined
+        ? { protocolVersion: loadedCheckpoint.protocolVersion }
+        : {}),
+    },
+  );
+}
+
 export async function migrateLocalToRemote(
   input: MigrateLocalToRemoteInput,
 ): Promise<MigrateLocalToRemoteResult> {
   assertRegistryComplete();
   const checkpointKey = resolveCheckpointKey(input);
   const store = input.checkpointStore;
-  const loadedCheckpoint =
-    input.checkpoint ?? (store ? (await store.load(checkpointKey)) ?? undefined : undefined);
+  const loadedCheckpoint = await loadOrMigrateCheckpoint(input, checkpointKey);
   const state = asMutableState({ ...input, checkpoint: loadedCheckpoint });
   const nowIso = (input.nowIso ?? (() => new Date().toISOString()))();
   const warnings: string[] = [];
@@ -277,6 +345,12 @@ export async function migrateLocalToRemote(
       skippedAttachments,
     );
   } catch (error) {
+    if (
+      error instanceof LocalToRemoteMigrationError &&
+      error.code === "STORAGE_MIGRATION_REQUIRED"
+    ) {
+      throw error;
+    }
     // Always leave a durable, resumable record of the exact range that was written.
     await persistCheckpoint().catch(() => undefined);
     if (error instanceof LocalToRemoteMigrationError) throw error;
@@ -292,6 +366,19 @@ export async function migrateLocalToRemote(
 }
 
 export { LocalToRemoteMigrationError };
+export {
+  assertDesktopStorageWriterCurrent,
+  DESKTOP_CHECKPOINT_FILENAME,
+  DESKTOP_STORAGE_MIGRATION_RECORD_FILENAME,
+  DESKTOP_WRITER_GENERATION_FILENAME,
+  DesktopStorageMigrationError,
+  runDesktopStorageMigration,
+  type DesktopStorageMigrationErrorCode,
+  type DesktopStorageMigrationFileSystem,
+  type DesktopStorageMigrationResult,
+  type DesktopStorageMigrationStageHookEvent,
+  type RunDesktopStorageMigrationInput,
+} from "./migration/storage-migration.ts";
 export type {
   BlankRemoteSeedPolicy,
   AssignedTaskFieldsEntry,

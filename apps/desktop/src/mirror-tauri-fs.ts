@@ -96,5 +96,10 @@ export function createTauriMirrorFileSystem(runtime: TauriMirrorInvoker): Deskto
       requireAuthorized(filePath);
       await runtime.invoke("mirror_unlink", { path: filePath });
     },
+    async rename(fromPath, toPath) {
+      requireAuthorized(fromPath);
+      requireAuthorized(toPath);
+      await runtime.invoke("mirror_rename", { from: fromPath, to: toPath });
+    },
   };
 }

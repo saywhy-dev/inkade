@@ -1,5 +1,6 @@
 import { installImageRefererRules } from "../core/dnr-rules.ts";
 import { reconcileClipperScopeState } from "../core/connection-gate.ts";
+import { ensureClipperStorageMigrated } from "../core/offline-queue/storage-migration.ts";
 import { CLIPPER_STORAGE_KEY } from "../shared/storage/area.ts";
 import { getWebExt, isRestrictedTabUrl } from "../shared/webext.ts";
 import { registerCommandListener } from "./commands.ts";
@@ -26,6 +27,7 @@ function clearSpaRouteTimer(tabId: number): void {
  * (restore the active scope's sealed slot, seal foreign leftovers), then flush the active queue.
  */
 async function runBackgroundMaintenance(): Promise<void> {
+  await ensureClipperStorageMigrated();
   try {
     await reconcileClipperScopeState();
   } catch {

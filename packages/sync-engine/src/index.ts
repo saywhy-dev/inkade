@@ -61,3 +61,15 @@ export {
 } from "./core/quota.ts";
 export { SyncEngineOperationError, UnknownSyncEntityTypeError } from "./core/engine-helpers.ts";
 export { SyncEngine } from "./core/engine.ts";
+export {
+  assertSyncStorageWriterCurrent,
+  discoverSyncStorageSourceNamespaces,
+  runSyncSqliteStorageMigration,
+  SyncStorageMigrationError,
+  type DiscoverSyncSourceNamespacesInput,
+  type RunSyncSqliteStorageMigrationInput,
+  type SyncSqliteStorageMigrationResult,
+  type SyncStorageMigrationErrorCode,
+  type SyncStorageMigrationPointerStore,
+  type SyncStorageMigrationStageHookEvent,
+} from "./sqlite/storage-migration.ts";

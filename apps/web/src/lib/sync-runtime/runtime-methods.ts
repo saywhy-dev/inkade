@@ -43,6 +43,7 @@ import {
   hydrateInitialSearchIndex,
 } from "./env-and-namespace.ts";
 import {
+  openTemporaryWebSqliteNamespace,
   openTemporaryWebSqliteOutbox,
   type TemporaryOutboxHandle,
   type WebSqliteBackendHandle,
@@ -62,29 +63,88 @@ import {
   deleteNamespaceStoragePhysicallyWeb,
   formatSyncLifecycleError,
 } from "./web-session-fence.ts";
-
-const SYNC_CLIENT_ID_KEY_PREFIX = "inkade:sync:client-id:v1:";
+import {
+  assertNamespaceNotSupersededByStorageMigration,
+  deriveWebSyncNamespaceCandidates,
+  ensureWebStorageMigratedBeforeStart,
+  needsWebStorageMigration,
+  SYNC_CLIENT_ID_KEY_PREFIX,
+  type WebStorageMigrationNamespaceHandle,
+  type WebStorageMigrationNamespaceIdentity,
+} from "./web-storage-migration.ts";
+import { LEGACY_LOCAL_SYNC_STORAGE_VERSION } from "@inkade/core/worker-safe";
+import type { OpfsDirectoryHandleLike } from "@inkade/sync-engine/browser";
 
 /**
  * Persists a stable per-namespace device `clientId` across reloads so an already-applied
  * mutation replayed right after a mid-ack refresh hits the server idempotency record
  * instead of colliding under a newly generated `clientId`.
  */
-function resolvePersistedWebClientId(namespace: string): string | undefined {
-  if (typeof window === "undefined") return undefined;
-  let storage: Storage;
+function resolvePersistedWebClientId(
+  namespace: string,
+  storageOverride?: CreateWebSyncRuntimeOptions["storage"],
+  legacyMigrationContext?: {
+    readonly identity: WebStorageMigrationNamespaceIdentity;
+    readonly fromStorageVersion: number;
+  },
+): string | undefined {
+  if (!storageOverride && typeof window === "undefined") return undefined;
+  let storage: Storage | undefined;
   try {
-    storage = window.localStorage;
+    storage = storageOverride
+      ? undefined
+      : window.localStorage;
   } catch (err) {
     ignoreExpectedError(err, "storage_unavailable");
     return undefined;
   }
   const key = `${SYNC_CLIENT_ID_KEY_PREFIX}${namespace}`;
-  const existing = readStorageRaw(storage, key)?.trim();
+  const existing = (storageOverride ? storageOverride.getItem(key) : readStorageRaw(storage, key))?.trim();
   if (existing) return existing;
+  assertNamespaceNotSupersededByStorageMigration(namespace, storageOverride ?? storage);
+  if (legacyMigrationContext) {
+    const legacyCandidates = deriveWebSyncNamespaceCandidates(
+      legacyMigrationContext.identity,
+      legacyMigrationContext.fromStorageVersion,
+    );
+    for (const candidateNs of legacyCandidates) {
+      if (candidateNs === namespace) continue;
+      const legacyKey = `${SYNC_CLIENT_ID_KEY_PREFIX}${candidateNs}`;
+      const legacyClientId = (
+        storageOverride ? storageOverride.getItem(legacyKey) : readStorageRaw(storage, legacyKey)
+      )?.trim();
+      if (legacyClientId) {
+        return legacyClientId;
+      }
+    }
+  }
   const generated = `cli_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`;
-  writeStorageString(storage, key, generated);
+  if (storageOverride) {
+    try {
+      storageOverride.setItem(key, generated);
+    } catch (err) {
+      ignoreExpectedError(err, "storage_unavailable");
+    }
+  } else {
+    writeStorageString(storage, key, generated);
+  }
   return generated;
+}
+
+async function resolveDefaultBrowserOpfsRoot(): Promise<OpfsDirectoryHandleLike | null> {
+  if (typeof navigator === "undefined" || typeof navigator.storage?.getDirectory !== "function") {
+    return null;
+  }
+  try {
+    return await navigator.storage.getDirectory();
+  } catch (err) {
+    ignoreExpectedError(err, "storage_unavailable");
+    return null;
+  }
+}
+
+function resolveDefaultBrowserIdbFactory(): IDBFactory | null {
+  return typeof globalThis.indexedDB !== "undefined" ? globalThis.indexedDB : null;
 }
 
 export const HEALTHY_DEGRADED_STATE: WebSyncDegradedState = {
@@ -270,6 +330,7 @@ export function buildWebSyncRuntimeApi(args: {
   readonly assertWriteAllowed: () => void;
   readonly flushAndCloseForUpdate: () => Promise<void>;
   readonly onBeforeStart?: (() => void) | undefined;
+  readonly serverOrigin?: string | undefined;
   readonly disposeInternal: () => Promise<void>;
 }): WebSyncRuntime {
   const {
@@ -291,8 +352,23 @@ export function buildWebSyncRuntimeApi(args: {
     assertWriteAllowed,
     flushAndCloseForUpdate,
     onBeforeStart,
+    serverOrigin,
     disposeInternal,
   } = args;
+
+  const openMigrationNamespace = async (
+    targetNs: string,
+  ): Promise<WebStorageMigrationNamespaceHandle | null> => {
+    const temp = await openTemporaryWebSqliteNamespace(targetNs, options);
+    if (!temp) return null;
+    return {
+      namespace: temp.namespace,
+      outboxStore: temp.outboxStore,
+      replicaStore: temp.replicaStore,
+      executor: temp.executor,
+      close: () => temp.close(),
+    };
+  };
 
   let startInFlight: Promise<void> | null = null;
 
@@ -317,6 +393,42 @@ export function buildWebSyncRuntimeApi(args: {
         let engineStartPromise: Promise<void> | null = null;
         try {
           assertWriteAllowed();
+          if (
+            !options.embed &&
+            options.workspaceId !== undefined &&
+            options.principalId !== undefined &&
+            needsWebStorageMigration({
+              storage: options.storage,
+              fromStorageVersion: options.storageMigration?.fromStorageVersion,
+              toStorageVersion: options.storageMigration?.toStorageVersion,
+            })
+          ) {
+            const resolvedOpfsRoot =
+              options.storageMigration?.opfsRoot !== undefined
+                ? options.storageMigration.opfsRoot
+                : await resolveDefaultBrowserOpfsRoot();
+            const resolvedIdbFactory =
+              options.storageMigration?.idbFactory !== undefined
+                ? options.storageMigration.idbFactory
+                : resolveDefaultBrowserIdbFactory();
+            await ensureWebStorageMigratedBeforeStart({
+              identity: {
+                serverInstanceId: options.serverInstanceId ?? null,
+                serverOrigin: serverOrigin ?? options.serverOrigin ?? options.client.getConnectionConfig().baseUrl,
+                workspaceId: options.workspaceId,
+                principalId: options.principalId,
+              },
+              storage: options.storage,
+              registry,
+              webLocks: options.webLocks,
+              openNamespace: openMigrationNamespace,
+              sessionGeneration: writerGeneration,
+              opfsRoot: resolvedOpfsRoot,
+              idbFactory: resolvedIdbFactory,
+              ...options.storageMigration,
+            });
+            assertWriteAllowed();
+          }
           onBeforeStart?.();
           state.degradedState = HEALTHY_DEGRADED_STATE;
           if (!options.embed) {
@@ -426,6 +538,7 @@ async function listWebPersistedNamespaces(args: {
 
 export function createWebSyncEngine(args: {
   readonly namespace: string;
+  readonly serverOrigin?: string | undefined;
   readonly registry: SyncNamespaceRegistry | null;
   readonly options: CreateWebSyncRuntimeOptions;
   readonly replicaStore: LocalReplicaStore;
@@ -441,6 +554,7 @@ export function createWebSyncEngine(args: {
 }): SyncEngine {
   const {
     namespace,
+    serverOrigin,
     registry,
     options,
     replicaStore,
@@ -454,7 +568,25 @@ export function createWebSyncEngine(args: {
     onLeaderChange,
     onLocalProjection,
   } = args;
-  const clientId = options.embed ? undefined : resolvePersistedWebClientId(namespace);
+  const legacyMigrationContext =
+    !options.embed &&
+    options.workspaceId !== undefined &&
+    options.principalId !== undefined
+      ? {
+          identity: {
+            serverInstanceId: options.serverInstanceId ?? null,
+            serverOrigin:
+              serverOrigin ?? options.serverOrigin ?? options.client.getConnectionConfig().baseUrl,
+            workspaceId: options.workspaceId,
+            principalId: options.principalId,
+          },
+          fromStorageVersion:
+            options.storageMigration?.fromStorageVersion ?? LEGACY_LOCAL_SYNC_STORAGE_VERSION,
+        }
+      : undefined;
+  const clientId = options.embed
+    ? undefined
+    : resolvePersistedWebClientId(namespace, options.storage, legacyMigrationContext);
   return new SyncEngine({
     ...(clientId ? { clientId } : {}),
     namespace,

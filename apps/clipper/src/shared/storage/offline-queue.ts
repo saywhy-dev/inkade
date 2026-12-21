@@ -48,6 +48,8 @@ interface LegacyOfflineQueueShape {
   readonly lastError?: unknown;
   readonly lastErrorDetail?: unknown;
   readonly targetScope?: unknown;
+  readonly storageVersion?: unknown;
+  readonly protocolVersion?: unknown;
   readonly payload?: unknown;
 }
 
@@ -78,6 +80,18 @@ function normalizeOfflineQueueItem(value: unknown): ClipperOfflineQueueItem | nu
     typeof raw.targetScope === "string" && raw.targetScope.trim().length > 0
       ? raw.targetScope.trim()
       : undefined;
+  const storageVersion =
+    typeof raw.storageVersion === "number" &&
+    Number.isSafeInteger(raw.storageVersion) &&
+    raw.storageVersion > 0
+      ? raw.storageVersion
+      : undefined;
+  const protocolVersion =
+    typeof raw.protocolVersion === "number" &&
+    Number.isSafeInteger(raw.protocolVersion) &&
+    raw.protocolVersion > 0
+      ? raw.protocolVersion
+      : undefined;
 
   return {
     id: raw.id,
@@ -91,6 +105,8 @@ function normalizeOfflineQueueItem(value: unknown): ClipperOfflineQueueItem | nu
       typeof raw.nextRetryAt === "string" || raw.nextRetryAt === null ? raw.nextRetryAt : null,
     lastError,
     ...(targetScope !== undefined ? { targetScope } : {}),
+    ...(storageVersion !== undefined ? { storageVersion } : {}),
+    ...(protocolVersion !== undefined ? { protocolVersion } : {}),
   } as ClipperOfflineQueueItem;
 }
 

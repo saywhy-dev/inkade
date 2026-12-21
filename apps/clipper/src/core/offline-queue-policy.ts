@@ -103,6 +103,8 @@ export interface OfflineFlushResult {
   readonly synced: number;
   readonly remaining: number;
   readonly deadLetterCount?: number | undefined;
+  readonly blockedByQuarantine?: boolean | undefined;
+  readonly quarantinedCount?: number | undefined;
   readonly lastError?: string | undefined;
 }
 
@@ -110,6 +112,7 @@ export interface OfflineRetryItemResult {
   readonly synced: boolean;
   readonly remaining: number;
   readonly deadLetterCount: number;
+  readonly blockedByQuarantine?: boolean | undefined;
   readonly status?: ClipperOfflineQueueItemStatus | undefined;
   readonly error?: string | undefined;
 }

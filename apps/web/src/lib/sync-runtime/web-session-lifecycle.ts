@@ -39,6 +39,7 @@ import {
   extractQuarantinedNamespacesFromRawFence,
   isSameCoreIdentity,
 } from "./web-session-namespaces.ts";
+import { assertNamespaceNotSupersededByStorageMigration } from "./web-storage-migration-guard.ts";
 import {
   assertWebFenceAllowsWrite,
   broadcastWebGenerationFence,
@@ -930,6 +931,9 @@ export function assertWebRuntimeWriteAllowed(args: {
   readonly embed: boolean;
   readonly storage?: Parameters<typeof assertWebFenceAllowsWrite>[0]["storage"];
 }): void {
+  if (!args.embed) {
+    assertNamespaceNotSupersededByStorageMigration(args.namespace, args.storage);
+  }
   const controller = ensureWebSessionController();
   assertWebFenceAllowsWrite({
     writerGeneration: args.writerGeneration,

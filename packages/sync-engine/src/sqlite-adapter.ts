@@ -76,6 +76,18 @@ export {
   type RpcDedupExecuteOptions,
   type RpcDedupExecuteResult,
 } from "./sqlite/outbox-dedup.ts";
+export {
+  assertSyncStorageWriterCurrent,
+  discoverSyncStorageSourceNamespaces,
+  runSyncSqliteStorageMigration,
+  SyncStorageMigrationError,
+  type DiscoverSyncSourceNamespacesInput,
+  type RunSyncSqliteStorageMigrationInput,
+  type SyncSqliteStorageMigrationResult,
+  type SyncStorageMigrationErrorCode,
+  type SyncStorageMigrationPointerStore,
+  type SyncStorageMigrationStageHookEvent,
+} from "./sqlite/storage-migration.ts";
 
 import type { SqliteExecutor } from "./types/index.ts";
 import { SqliteFtsSearchIndex } from "./sqlite/fts-search.ts";

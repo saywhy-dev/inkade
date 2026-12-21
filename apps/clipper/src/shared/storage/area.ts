@@ -1,9 +1,17 @@
+import { ignoreExpectedError } from "@inkade/core/worker-safe";
 import { getWebExt, type WebExtStorageArea } from "../webext.ts";
 
 export const CLIPPER_STORAGE_KEY = "inkade:clipper:settings";
 export const CLIPPER_LOCAL_SECRETS_KEY = "inkade:clipper:local-secrets";
 export const CLIPPER_TEMPLATES_KEY = "inkade:clipper:templates";
 export const CLIPPER_OFFLINE_QUEUE_KEY = "inkade:clipper:offline-queue";
+export const CLIPPER_SYNC_CLIENT_STATE_KEY = `${CLIPPER_OFFLINE_QUEUE_KEY}:sync-client`;
+export const CLIPPER_STORAGE_MIGRATION_KEY = "inkade:clipper:storage-migration-v3-v4";
+export const CLIPPER_OFFLINE_QUEUE_V3_BACKUP_KEY = "inkade:clipper:offline-queue-v3-backup";
+export const CLIPPER_SYNC_CLIENT_V3_BACKUP_KEY =
+  "inkade:clipper:offline-queue:sync-client-v3-backup";
+export const CLIPPER_OFFLINE_QUEUE_QUARANTINE_KEY =
+  "inkade:clipper:offline-queue-migration-quarantine";
 /**
  * Monotonically increasing revision of the offline queue / connection scope, advanced by the
  * background single writer on every queue or scope write. UI surfaces order snapshots by it.
@@ -142,6 +150,31 @@ export async function writeStored<T>(
     }
   }
   return error;
+}
+
+export function mirrorKeyToLocalStorage(
+  area: WebExtStorageArea | null,
+  key: string,
+  value: unknown,
+): void {
+  if (!shouldMirrorToLocalStorage(area, key, undefined)) return;
+  try {
+    globalThis.localStorage.setItem(key, JSON.stringify(value));
+  } catch (err) {
+    ignoreExpectedError(err, "cleanup_best_effort");
+  }
+}
+
+export function removeMirrorKeyFromLocalStorage(
+  area: WebExtStorageArea | null,
+  key: string,
+): void {
+  if (!shouldMirrorToLocalStorage(area, key, undefined)) return;
+  try {
+    globalThis.localStorage.removeItem(key);
+  } catch (err) {
+    ignoreExpectedError(err, "cleanup_best_effort");
+  }
 }
 
 export async function removeStored(

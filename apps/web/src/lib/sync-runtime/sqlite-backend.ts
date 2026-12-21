@@ -1,6 +1,7 @@
 import type {
   ExternalBlobStorage,
   LocalOutboxStore,
+  LocalReplicaStore,
   SqliteExecutor,
   SyncSearchDocInput,
   SyncSearchIndex,
@@ -16,7 +17,11 @@ import {
   type BrowserVfsKind,
   type WorkerRpcPortLike,
 } from "@inkade/sync-engine/browser";
-import { runInSqliteTransaction, SqliteOutboxStore } from "@inkade/sync-engine/sqlite-adapter";
+import {
+  runInSqliteTransaction,
+  SqliteOutboxStore,
+  SqliteReplicaStore,
+} from "@inkade/sync-engine/sqlite-adapter";
 import type {
   CreateWebSyncRuntimeOptions,
   WebSyncRuntimeDiagnostics,
@@ -36,6 +41,14 @@ export interface WebSqliteBackendHandle {
 
 export interface TemporaryOutboxHandle {
   readonly outboxStore: LocalOutboxStore;
+  close(): Promise<void>;
+}
+
+export interface TemporaryNamespaceHandle {
+  readonly namespace: string;
+  readonly outboxStore: LocalOutboxStore;
+  readonly replicaStore: LocalReplicaStore;
+  readonly executor: SqliteExecutor | null;
   close(): Promise<void>;
 }
 
@@ -435,24 +448,43 @@ export function createWebSqliteBackendHandle(args: {
   };
 }
 
-export async function openTemporaryWebSqliteOutbox(
+export async function openTemporaryWebSqliteNamespace(
   namespace: string,
-  options?: Pick<CreateWebSyncRuntimeOptions, "outboxFactory" | "sqliteExecutor" | "workerPortFactory" | "sqliteOpenOptions" | "externalBlobStorage">,
-): Promise<TemporaryOutboxHandle | null> {
-  if (options?.outboxFactory) {
-    const outbox = options.outboxFactory(namespace);
+  options?: Pick<
+    CreateWebSyncRuntimeOptions,
+    | "storeFactory"
+    | "outboxFactory"
+    | "sqliteExecutor"
+    | "workerPortFactory"
+    | "sqliteOpenOptions"
+    | "externalBlobStorage"
+  >,
+): Promise<TemporaryNamespaceHandle | null> {
+  if (options?.storeFactory) {
+    const custom = options.storeFactory(namespace);
     return {
-      outboxStore: outbox,
-      close: () => outbox.close(),
+      namespace,
+      outboxStore: custom.outboxStore,
+      replicaStore: custom.replicaStore,
+      executor: null,
+      close: async () => {
+        await Promise.all([custom.outboxStore.close(), custom.replicaStore.close()]);
+      },
     };
   }
   if (options?.sqliteExecutor) {
     const outbox = new SqliteOutboxStore(options.sqliteExecutor, namespace, {
       externalBlobStorage: options.externalBlobStorage,
     });
+    const replica = new SqliteReplicaStore(options.sqliteExecutor, namespace);
     return {
+      namespace,
       outboxStore: outbox,
-      close: () => outbox.close(),
+      replicaStore: replica,
+      executor: options.sqliteExecutor,
+      close: async () => {
+        await Promise.all([outbox.close(), replica.close()]);
+      },
     };
   }
   const hasWorkerSupport =
@@ -486,14 +518,18 @@ export async function openTemporaryWebSqliteOutbox(
       options?.externalBlobStorage ??
       createBrowserExternalBlobStorage({ mode: info.vfsKind === "idb" ? "idb" : "opfs" });
     const outbox = new SqliteOutboxStore(exec, namespace, { externalBlobStorage });
+    const replica = new SqliteReplicaStore(exec, namespace);
     return {
+      namespace,
       outboxStore: outbox,
+      replicaStore: replica,
+      executor: exec,
       close: async () => {
         try {
-          await outbox.close();
+          await Promise.all([outbox.close(), replica.close()]);
           await exec.close();
         } catch (err) {
-          console.warn("[sync-runtime] failed closing temporary SQLite outbox", err);
+          console.warn("[sync-runtime] failed closing temporary SQLite namespace", err);
         } finally {
           exec.dispose();
         }
@@ -503,6 +539,25 @@ export async function openTemporaryWebSqliteOutbox(
     exec.dispose();
     throw err;
   }
+}
+
+export async function openTemporaryWebSqliteOutbox(
+  namespace: string,
+  options?: Pick<CreateWebSyncRuntimeOptions, "outboxFactory" | "sqliteExecutor" | "workerPortFactory" | "sqliteOpenOptions" | "externalBlobStorage">,
+): Promise<TemporaryOutboxHandle | null> {
+  if (options?.outboxFactory) {
+    const outbox = options.outboxFactory(namespace);
+    return {
+      outboxStore: outbox,
+      close: () => outbox.close(),
+    };
+  }
+  const handle = await openTemporaryWebSqliteNamespace(namespace, options);
+  if (!handle) return null;
+  return {
+    outboxStore: handle.outboxStore,
+    close: () => handle.close(),
+  };
 }
 
 /**

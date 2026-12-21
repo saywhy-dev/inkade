@@ -32,6 +32,7 @@ import type {
   WorkerRpcPortLike,
 } from "@inkade/sync-engine/browser";
 import type { PrewarmedSyncSqliteWorkerHandle } from "./worker-prewarm.ts";
+import type { WebStorageMigrationOptions } from "./web-storage-migration.ts";
 
 export interface DomainMigrationCandidate {
   readonly previousNamespace: string;
@@ -127,6 +128,10 @@ export interface CreateWebSyncRuntimeOptions {
   readonly isAttachmentInUndoStack?: ((id: AttachmentId) => boolean) | undefined;
   /** Defers global window listeners and diagnostics/runtime tracking until `start()` commits. */
   readonly deferGlobalRegistrationUntilStart?: boolean | undefined;
+  /** Optional overrides for the parameterized v3->v4 atomic physical storage migration hook. */
+  readonly storageMigration?:
+    | Partial<Omit<WebStorageMigrationOptions, "identity">>
+    | undefined;
 }
 
 export interface ExportEscapeOptions {

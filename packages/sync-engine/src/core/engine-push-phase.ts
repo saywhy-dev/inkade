@@ -850,19 +850,6 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
     }
     noProgressRetries = 0;
 
-    const protocolMismatchResult = pushRes.results.find(
-      (r) => r.status === SYNC_MUTATION_STATUSES.byKey.Rejected && r.errorCode === SYNC_PUSH_ERROR_CODES.byKey.ProtocolVersionMismatch,
-    );
-    if (protocolMismatchResult) {
-      await revertInFlightBatch(ctx, frozenBatch, { incrementRetry: false });
-      await blockEngineForProtocolVersionMismatch(
-        ctx,
-        "push",
-        protocolMismatchResult.errorMessage ?? "Sync protocol version mismatch reported by server",
-      );
-      return;
-    }
-
     if (
       pushRes.protocolVersion < SYNC_MIN_PROTOCOL_VERSION ||
       pushRes.protocolVersion > SYNC_MAX_PROTOCOL_VERSION
@@ -880,6 +867,32 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
             details: { protocolVersion: pushRes.protocolVersion },
           },
         ),
+      );
+      return;
+    }
+
+    const rawResults: unknown = pushRes.results;
+    if (!Array.isArray(rawResults)) {
+      await revertInFlightBatch(ctx, frozenBatch, { incrementRetry: false });
+      await blockEngineForProtocolVersionMismatch(
+        ctx,
+        "push",
+        "Push response missing results array",
+      );
+      return;
+    }
+
+    const pushResults = pushRes.results;
+
+    const protocolMismatchResult = pushResults.find(
+      (r) => r.status === SYNC_MUTATION_STATUSES.byKey.Rejected && r.errorCode === SYNC_PUSH_ERROR_CODES.byKey.ProtocolVersionMismatch,
+    );
+    if (protocolMismatchResult) {
+      await revertInFlightBatch(ctx, frozenBatch, { incrementRetry: false });
+      await blockEngineForProtocolVersionMismatch(
+        ctx,
+        "push",
+        protocolMismatchResult.errorMessage ?? "Sync protocol version mismatch reported by server",
       );
       return;
     }
@@ -904,7 +917,7 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
       return;
     }
 
-    const unknownEntity = pushRes.results.find(
+    const unknownEntity = pushResults.find(
       (r) => r.entityType !== undefined && !isKnownSyncEntityType(r.entityType),
     );
     if (

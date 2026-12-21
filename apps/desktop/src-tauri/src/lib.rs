@@ -382,6 +382,7 @@ pub fn run() {
             mirror_fs::mirror_read_file,
             mirror_fs::mirror_write_file,
             mirror_fs::mirror_unlink,
+            mirror_fs::mirror_rename,
             dialog::pick_directory,
             sidecar::get_sidecar_status,
             sidecar::start_local_sidecar,

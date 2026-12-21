@@ -45,11 +45,20 @@ import type {
   SafariItpDetectEnv,
   WebSyncRuntimeDiagnostics,
 } from "./types.ts";
+import { resolveMigratedTargetNamespaceIfActive } from "./web-storage-migration-guard.ts";
+import { deriveWebSyncNamespaceCandidates } from "./web-storage-migration-ops.ts";
 
-export function createWebNamespaceStorage(): KeyValueStorageLike {
+export function createWebNamespaceStorage(): KeyValueStorageLike & {
+  readonly length?: number;
+  key?(index: number): string | null;
+} {
   const getBacking = (): Storage | undefined =>
     typeof window !== "undefined" ? window.localStorage : undefined;
   return {
+    get length() {
+      return getBacking()?.length ?? 0;
+    },
+    key: (index) => getBacking()?.key(index) ?? null,
     getItem: (key) => readStorageRaw(getBacking(), key),
     setItem: (key, value) => {
       writeStorageString(getBacking(), key, value);
@@ -268,32 +277,51 @@ export function resolveRuntimeNamespace(
     };
   }
   if (options.workspaceId !== undefined && options.principalId !== undefined) {
-    const namespace = resolveSyncNamespace({
+    const targetStorageVersion =
+      options.storageMigration?.toStorageVersion ?? LOCAL_SYNC_STORAGE_VERSION;
+    const defaultNamespace = resolveSyncNamespace({
       serverInstanceId: options.serverInstanceId ?? null,
       serverOrigin,
       workspaceId: options.workspaceId,
       principalId: options.principalId,
+      storageVersion: targetStorageVersion,
     });
+    const legacyCandidates = deriveWebSyncNamespaceCandidates(
+      {
+        serverInstanceId: options.serverInstanceId ?? null,
+        serverOrigin,
+        workspaceId: options.workspaceId,
+        principalId: options.principalId,
+      },
+      options.storageMigration?.fromStorageVersion ?? LOCAL_SYNC_STORAGE_VERSION,
+    );
+    const migratedTarget = resolveMigratedTargetNamespaceIfActive(
+      legacyCandidates,
+      options.storage,
+    );
+    const namespace = migratedTarget ?? defaultNamespace;
     const migration = findDomainMigrationCandidate(registry, {
       serverOrigin,
       serverInstanceId: options.serverInstanceId ?? null,
       workspaceId: options.workspaceId,
       principalId: options.principalId,
     });
-    const meta: SyncNamespaceMeta = {
-      namespace,
-      serverInstanceId: options.serverInstanceId ?? null,
-      serverOrigin,
-      workspaceId: options.workspaceId,
-      principalId: options.principalId,
-      updatedAt: new Date().toISOString(),
-      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
-    };
-    try {
-      registry.setActiveNamespace(meta);
-    } catch (error) {
-      // Blocked/unavailable shared storage must still allow construction so store writes reject fail-closed.
-      console.warn("[env-and-namespace] failed persisting active namespace", error);
+    if (migratedTarget === null) {
+      const meta: SyncNamespaceMeta = {
+        namespace,
+        serverInstanceId: options.serverInstanceId ?? null,
+        serverOrigin,
+        workspaceId: options.workspaceId,
+        principalId: options.principalId,
+        updatedAt: new Date().toISOString(),
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
+      };
+      try {
+        registry.setActiveNamespace(meta);
+      } catch (error) {
+        // Blocked/unavailable shared storage must still allow construction so store writes reject fail-closed.
+        console.warn("[env-and-namespace] failed persisting active namespace", error);
+      }
     }
     return { namespace, initialMigration: migration };
   }

@@ -1175,4 +1175,67 @@ describe("Red #10: Zero bare protocolVersion=3, schema misuse, and engine meta w
       await engine.stop();
     }
   });
+
+  test("push blocks D5 fail-closed on malformed future protocolVersion response missing results without throwing TypeError", async () => {
+    const replica = new MemoryReplicaStore("ns_vb_push_malformed_future");
+    const outbox = new MemoryOutboxStore("ns_vb_push_malformed_future");
+    await replica.applyEntriesMonotonic([makeSeedDoc()], [], makeReadyMeta());
+    await outbox.enqueue(makeOutboxMutation());
+    const engine = new SyncEngine({
+      namespace: replica.namespace,
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport: makeTransport({
+        push: (req) => {
+          const malformed = {
+            ...makePushResponse(req, { protocolVersion: SYNC_MAX_PROTOCOL_VERSION + 1 }),
+          };
+          Reflect.deleteProperty(malformed, "results");
+          return Promise.resolve(malformed);
+        },
+        pull: () => Promise.resolve(makePullResponse()),
+      }),
+      fallbackPullIntervalMs: 0,
+    });
+    await engine.start();
+    await engine.syncNow();
+    expect(engine.getState().protocolMismatchBlocked).toBe(true);
+    expect(engine.getState().blockedReason).toBe("protocol_version_mismatch");
+    expect(engine.getState().protocolMismatch?.namespaces[0]?.detectedProtocolVersion).toBe(
+      SYNC_MAX_PROTOCOL_VERSION + 1,
+    );
+    expect((await outbox.listMutations()).map((m) => [m.status, m.retryCount])).toEqual([
+      ["pending", 0],
+    ]);
+    await engine.stop();
+  });
+
+  test("push reverts in-flight batch and blocks D5 fail-closed when current protocolVersion response omits results array", async () => {
+    const replica = new MemoryReplicaStore("ns_vb_push_missing_results");
+    const outbox = new MemoryOutboxStore("ns_vb_push_missing_results");
+    await replica.applyEntriesMonotonic([makeSeedDoc()], [], makeReadyMeta());
+    await outbox.enqueue(makeOutboxMutation());
+    const engine = new SyncEngine({
+      namespace: replica.namespace,
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport: makeTransport({
+        push: (req) => {
+          const malformed = { ...makePushResponse(req) };
+          Reflect.deleteProperty(malformed, "results");
+          return Promise.resolve(malformed);
+        },
+        pull: () => Promise.resolve(makePullResponse()),
+      }),
+      fallbackPullIntervalMs: 0,
+    });
+    await engine.start();
+    await engine.syncNow();
+    expect(engine.getState().protocolMismatchBlocked).toBe(true);
+    expect(engine.getState().blockedReason).toBe("protocol_version_mismatch");
+    expect((await outbox.listMutations()).map((m) => [m.status, m.retryCount])).toEqual([
+      ["pending", 0],
+    ]);
+    await engine.stop();
+  });
 });

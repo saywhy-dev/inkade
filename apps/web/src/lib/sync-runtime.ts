@@ -24,6 +24,7 @@ import {
   resolveRuntimeNamespace,
   resolveServerOrigin,
 } from "./sync-runtime/env-and-namespace.ts";
+import { needsWebStorageMigration } from "./sync-runtime/web-storage-migration.ts";
 import {
   buildWebSyncRuntimeApi,
   createRuntimePurgeHandle,
@@ -116,6 +117,7 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
             : {}),
           lifecycleTarget: null,
           handleMutation: (tx, request) => {
+            assertWriteAllowed();
             if (options.onTabRpcMutation) {
               return options.onTabRpcMutation(tx, request);
             }
@@ -205,6 +207,7 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
 
   const engine = createWebSyncEngine({
     namespace,
+    serverOrigin,
     registry,
     options,
     replicaStore,
@@ -222,9 +225,28 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
   });
   engineRef = engine;
 
-  const unsubscribeEngine = coordinator.attachEngine(engine, () => {
-    snapshots.emitSnapshot();
-  });
+  const pendingStorageMigration =
+    !options.embed &&
+    options.workspaceId !== undefined &&
+    options.principalId !== undefined &&
+    needsWebStorageMigration({
+      storage: options.storage,
+      fromStorageVersion: options.storageMigration?.fromStorageVersion,
+      toStorageVersion: options.storageMigration?.toStorageVersion,
+    });
+  let unsubscribeEngine: () => void = pendingStorageMigration
+    ? () => {}
+    : coordinator.attachEngine(engine, () => {
+        snapshots.emitSnapshot();
+      });
+  let engineAttached = !pendingStorageMigration;
+  const ensureEngineAttached = (): void => {
+    if (engineAttached || state.disposed) return;
+    engineAttached = true;
+    unsubscribeEngine = coordinator.attachEngine(engine, () => {
+      snapshots.emitSnapshot();
+    });
+  };
   let removeListenersCleanup: () => void = options.deferGlobalRegistrationUntilStart
     ? () => {}
     : attachWindowLifecycle(engine);
@@ -295,6 +317,7 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
   }
   let registrationsActivated = !options.deferGlobalRegistrationUntilStart;
   const activateRuntimeRegistrations = (): void => {
+    ensureEngineAttached();
     if (registrationsActivated || state.disposed) return;
     registrationsActivated = true;
     removeListenersCleanup = attachWindowLifecycle(engine);
@@ -335,6 +358,7 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
     assertWriteAllowed,
     flushAndCloseForUpdate,
     onBeforeStart: activateRuntimeRegistrations,
+    serverOrigin,
     disposeInternal,
   });
 }

@@ -11,6 +11,7 @@ export const MOBILE_KV_KEYS = {
   haptics: "inkade:mobile:haptics",
   whoamiCache: "inkade:mobile:whoami-cache",
   syncKnownNamespaces: "inkade:mobile:sync-known-namespaces",
+  storageMigrationV3ToV4: "inkade:mobile:storage-migration-v3-v4",
   sessionGenerationFence: "inkade:mobile:session-generation-fence",
   surface: "inkade:mobile:surface",
   accent: "inkade:mobile:accent",

@@ -195,6 +195,8 @@ export interface MigrationCheckpoint {
   readonly writtenRanges?: readonly MigrationWrittenRange[] | undefined;
   /** True once the blank_remote target passed seed preflight; resume may skip re-checking. */
   readonly blankTargetVerified?: boolean | undefined;
+  readonly storageVersion?: number | undefined;
+  readonly protocolVersion?: number | undefined;
 }
 
 export type ClassAEntityType = (typeof SYNC_CLASS_A_ENTITY_TYPES.values)[number];
@@ -267,6 +269,13 @@ export interface MigrateLocalToRemoteInput {
   readonly clientId?: string | undefined;
   readonly onProgress?: ((event: MigrationProgressEvent) => void) | undefined;
   readonly nowIso?: (() => string) | undefined;
+  readonly autoMigrateStorage?: {
+    readonly fs: import("../markdown-mirror.ts").MirrorFileSystem & {
+      rename?(fromPath: string, toPath: string): Promise<void>;
+    };
+    readonly targetDir: string;
+    readonly mirrorController?: import("../markdown-mirror.ts").ScheduledMarkdownMirrorController<unknown> | undefined;
+  } | undefined;
 }
 
 export interface MigrateLocalToRemoteResult {
@@ -292,6 +301,7 @@ export type MigrationErrorCode =
   | "SYNC_PROTOCOL_MISMATCH"
   | "UNKNOWN_ENTITY_TYPE"
   | "RECONCILIATION_MISMATCH"
+  | "STORAGE_MIGRATION_REQUIRED"
   | "MIGRATION_STEP_FAILED";
 
 export class LocalToRemoteMigrationError extends Error {
@@ -373,6 +383,8 @@ export interface MutableMigrationState {
   nextClientSeq: number;
   blankTargetVerified: boolean;
   workspaceSchemaVersion: number | null;
+  readonly storageVersion: number;
+  readonly protocolVersion: number;
 }
 
 export interface MigrationRemapPlan {

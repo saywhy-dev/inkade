@@ -791,17 +791,115 @@ pub fn mirror_write_file(
     mirror_write_file_inner(state.inner(), &path, &content)
 }
 
+#[cfg(unix)]
+fn verify_regular_file_at(
+    parent_dir: &fs::File,
+    c_leaf: &std::ffi::CStr,
+    path: &Path,
+    label: &str,
+    allow_missing: bool,
+) -> Result<(), String> {
+    use std::os::unix::io::AsRawFd;
+
+    let mut stat_buf: libc::stat = unsafe { std::mem::zeroed() };
+    let stat_rc = unsafe {
+        libc::fstatat(
+            parent_dir.as_raw_fd(),
+            c_leaf.as_ptr(),
+            &mut stat_buf,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if stat_rc < 0 {
+        let error = io::Error::last_os_error();
+        if allow_missing && error.raw_os_error() == Some(libc::ENOENT) {
+            return Ok(());
+        }
+        return Err(fs_error(&error));
+    }
+    let file_type = stat_buf.st_mode & libc::S_IFMT;
+    check_regular_file_kind(
+        file_type == libc::S_IFLNK,
+        file_type == libc::S_IFDIR,
+        file_type == libc::S_IFREG,
+        path,
+        label,
+    )
+}
+
+fn mirror_rename_inner(state: &MirrorFsState, from: &str, to: &str) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+
+        let (from_root, from_resolved, from_segments) =
+            resolve_authorized_relative_path(state, from, PathKind::File)?;
+        let (to_root, to_resolved, to_segments) =
+            resolve_authorized_relative_path(state, to, PathKind::File)?;
+        if from_root != to_root {
+            return Err("EXDEV: mirror rename must stay within the same authorized root".to_string());
+        }
+        let (from_leaf, from_parent_segments) = from_segments
+            .split_last()
+            .ok_or_else(|| "EISDIR: mirror rename source must not target root".to_string())?;
+        let (to_leaf, to_parent_segments) = to_segments
+            .split_last()
+            .ok_or_else(|| "EISDIR: mirror rename target must not target root".to_string())?;
+        let from_parent = walk_dir_chain_fd(&from_root, from_parent_segments, false)?
+            .ok_or_else(|| format!("ENOENT: mirror rename source parent missing: {}", from_resolved.display()))?;
+        let to_parent = walk_dir_chain_fd(&to_root, to_parent_segments, true)?
+            .ok_or_else(|| "EIO: failed opening mirror rename target parent directory".to_string())?;
+        let c_from = os_str_to_cstring(from_leaf)?;
+        let c_to = os_str_to_cstring(to_leaf)?;
+        verify_regular_file_at(&from_parent, &c_from, &from_resolved, "mirror rename source", false)?;
+        verify_regular_file_at(&to_parent, &c_to, &to_resolved, "mirror rename target", true)?;
+        let rc = unsafe {
+            libc::renameat(
+                from_parent.as_raw_fd(),
+                c_from.as_ptr(),
+                to_parent.as_raw_fd(),
+                c_to.as_ptr(),
+            )
+        };
+        if rc != 0 {
+            return Err(fs_error(&io::Error::last_os_error()));
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let (from_root, from_resolved) = ensure_authorized_with_kind(state, from, PathKind::File)?;
+        let (to_root, to_resolved) = ensure_authorized_with_kind(state, to, PathKind::File)?;
+        if from_root != to_root {
+            return Err("EXDEV: mirror rename must stay within the same authorized root".to_string());
+        }
+        if let Some(parent) = to_resolved.parent() {
+            ensure_directory_chain(&to_root, parent)?;
+        }
+        fs::rename(&from_resolved, &to_resolved).map_err(|error| fs_error(&error))
+    }
+}
+
 #[tauri::command]
 pub fn mirror_unlink(state: tauri::State<'_, MirrorFsState>, path: String) -> Result<(), String> {
     mirror_unlink_inner(state.inner(), &path)
+}
+
+#[tauri::command]
+pub fn mirror_rename(
+    state: tauri::State<'_, MirrorFsState>,
+    from: String,
+    to: String,
+) -> Result<(), String> {
+    mirror_rename_inner(state.inner(), &from, &to)
 }
 
 #[cfg(test)]
 mod mirror_fs_tests {
     use super::{
         authorize_root_with_handle, clear_authorized_state, errno_code, is_within_any_root,
-        issue_picker_handle, mirror_mkdir_inner, mirror_read_file_inner, mirror_unlink_inner,
-        mirror_write_file_inner, normalize_lexical, open_regular_file_read,
+        issue_picker_handle, mirror_mkdir_inner, mirror_read_file_inner, mirror_rename_inner,
+        mirror_unlink_inner, mirror_write_file_inner, normalize_lexical, open_regular_file_read,
         open_regular_file_write, resolve_user_path, MirrorFsState, MAX_AUTHORIZED_ROOTS,
         MAX_PICKER_HANDLES,
     };
@@ -1168,6 +1266,61 @@ mod mirror_fs_tests {
             .unwrap_err()
             .starts_with("EACCES:"));
         assert_eq!(fs::read_to_string(&outside_note).unwrap(), "OUTSIDE_KEEP");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mirror_rename_replaces_regular_files_and_rejects_symlinks_dirs_and_fifos() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::symlink;
+
+        let (base, root, outside, state) = authorized_fixture("rename-safety");
+        let tmp_file = root.join("nested/_checkpoint.tmp");
+        let target_file = root.join("nested/_checkpoint.json");
+        mirror_write_file_inner(&state, tmp_file.to_str().unwrap(), "{\"v\":4}").unwrap();
+        mirror_write_file_inner(&state, target_file.to_str().unwrap(), "{\"v\":3}").unwrap();
+
+        mirror_rename_inner(&state, tmp_file.to_str().unwrap(), target_file.to_str().unwrap())
+            .unwrap();
+        assert!(!tmp_file.exists());
+        assert_eq!(
+            mirror_read_file_inner(&state, target_file.to_str().unwrap()).unwrap(),
+            Some("{\"v\":4}".to_string())
+        );
+
+        let subdir = root.join("subdir");
+        mirror_mkdir_inner(&state, subdir.to_str().unwrap()).unwrap();
+        let src2 = root.join("src2.json");
+        mirror_write_file_inner(&state, src2.to_str().unwrap(), "data").unwrap();
+        assert!(mirror_rename_inner(&state, subdir.to_str().unwrap(), target_file.to_str().unwrap())
+            .unwrap_err()
+            .starts_with("EISDIR:"));
+        assert!(mirror_rename_inner(&state, src2.to_str().unwrap(), subdir.to_str().unwrap())
+            .unwrap_err()
+            .starts_with("EISDIR:"));
+
+        let outside_file = outside.join("victim.json");
+        fs::write(&outside_file, "SAFE").unwrap();
+        let link = root.join("link.json");
+        symlink(&outside_file, &link).unwrap();
+        assert!(mirror_rename_inner(&state, link.to_str().unwrap(), target_file.to_str().unwrap())
+            .unwrap_err()
+            .starts_with("EACCES:"));
+        assert!(mirror_rename_inner(&state, src2.to_str().unwrap(), link.to_str().unwrap())
+            .unwrap_err()
+            .starts_with("EACCES:"));
+
+        let fifo = root.join("pipe.json");
+        let c_fifo = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(mirror_rename_inner(&state, fifo.to_str().unwrap(), target_file.to_str().unwrap())
+            .is_err());
+        assert!(mirror_rename_inner(&state, src2.to_str().unwrap(), fifo.to_str().unwrap())
+            .is_err());
+        assert_eq!(fs::read_to_string(&outside_file).unwrap(), "SAFE");
 
         let _ = fs::remove_dir_all(&base);
     }

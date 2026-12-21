@@ -154,6 +154,8 @@ export interface ClipperOfflineQueueItemBase {
   readonly nextRetryAt?: string | null | undefined;
   readonly lastError: ClipperOfflineQueueItemError | null;
   readonly targetScope?: string | undefined;
+  readonly storageVersion?: number | undefined;
+  readonly protocolVersion?: number | undefined;
 }
 
 export type ClipperOfflineQueueItem = ClipperOfflineQueueItemBase &
