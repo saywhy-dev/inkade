@@ -11,9 +11,26 @@ import { computeLocalTextEmbedding } from "../lib/rag.ts";
 import type { ServerLogger } from "../logger.ts";
 import type {
   LargeDocChunkAndEmbedResult,
+  LargeDocChunkAndEmbedWireResult,
   LargeDocWorkerRequest,
   LargeDocWorkerResponse,
 } from "./large-doc-worker-entry.ts";
+
+function unpackLocalVectors(
+  result: LargeDocChunkAndEmbedWireResult,
+): readonly (readonly number[])[] | null {
+  const buf = result.localVectorsBuffer;
+  const dim = result.localVectorDimensions;
+  if (buf && dim !== undefined && dim > 0) {
+    const count = Math.floor(buf.length / dim);
+    const out: number[][] = [];
+    for (let i = 0; i < count; i += 1) {
+      out.push(Array.from(buf.subarray(i * dim, (i + 1) * dim)));
+    }
+    return out;
+  }
+  return result.localVectors;
+}
 
 class WorkerUnavailableError extends Error {
   constructor(cause: unknown) {
@@ -360,7 +377,11 @@ export class LargeDocWorkerService {
       if (response.kind !== "chunk_and_embed") {
         throw new Error("Unexpected response from large document chunk worker");
       }
-      return { ...response.result, ranAsync: true };
+      return {
+        drafts: response.result.drafts,
+        localVectors: unpackLocalVectors(response.result),
+        ranAsync: true,
+      };
     } catch (err) {
       if (err instanceof WorkerUnavailableError) {
         await yieldMacrotask();

@@ -261,7 +261,7 @@ export interface CreateSqliteDatabaseOptions {
 const DEFAULT_FILE_CACHE_SIZE_KIB = 16_000;
 const MIN_FILE_CACHE_SIZE_KIB = 1_024;
 const MAX_FILE_CACHE_SIZE_KIB = 1_048_576;
-const FILE_WAL_AUTOCHECKPOINT_PAGES = 2_000;
+const FILE_WAL_AUTOCHECKPOINT_PAGES = 1_000;
 const FILE_JOURNAL_SIZE_LIMIT_BYTES = 134_217_728;
 
 function clampFileCacheSizeKiB(value: number): number {

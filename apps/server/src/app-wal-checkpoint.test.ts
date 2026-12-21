@@ -34,7 +34,7 @@ describe("file-backed app idle WAL checkpoint & clean shutdown", () => {
     const cacheSize = instance.sqlite
       .query<{ cache_size: number }, []>("PRAGMA cache_size;")
       .get();
-    expect(autoCkpt?.wal_autocheckpoint).toBe(2_000);
+    expect(autoCkpt?.wal_autocheckpoint).toBe(1_000);
     expect(sizeLimit?.journal_size_limit).toBe(134_217_728);
     expect(cacheSize?.cache_size).toBe(-16_000);
 

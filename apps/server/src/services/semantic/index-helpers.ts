@@ -328,6 +328,9 @@ async function indexEntityPayload(params: {
       drafts,
       { trashedAt: null },
     );
+    if (persistedChunks.length >= 64) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
 
     const { effectiveModelKey, changedEmbeddings, embByChunkId } =
       await resolveMissingChunkEmbeddings({

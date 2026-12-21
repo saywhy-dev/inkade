@@ -5,7 +5,6 @@ import type {
   decode as Cl100kDecode,
   encode as Cl100kEncode,
 } from "gpt-tokenizer/encoding/cl100k_base";
-import { encodeUtf8 } from "./sync/utf8.ts";
 import { hashTextForEmbedding } from "./utils/index.ts";
 import { parseInkadeArtifactPayload } from "./markdown/artifact.ts";
 import { parseAst } from "./markdown/ast.ts";
@@ -65,9 +64,36 @@ function resolveBpeCodec(): BpeCodecApi | null {
   return null;
 }
 
+/**
+ * Counts the exact UTF-8 encoded byte length of a UTF-16 string without allocating a `Uint8Array`.
+ * Matches `TextEncoder.encode(text).byteLength` identically, including lone surrogates (U+FFFD = 3 bytes).
+ */
+export function computeUtf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
 function estimateFallbackTokens(text: string): number {
   if (!text) return 0;
-  return Math.max(1, Math.ceil(encodeUtf8(text).byteLength / 3.5));
+  return Math.max(1, Math.ceil(computeUtf8ByteLength(text) / 3.5));
 }
 
 export type ChunkTokenCounterMode = "bpe" | "estimate";
@@ -384,9 +410,7 @@ function extractMarkdownSections(markdown: string, docTitle: string): RawSemanti
   }
 
   const headingChunks = splitLargeMarkdownAtTopLevelHeadings(trimmed);
-  const trees: Root[] = headingChunks
-    ? headingChunks.map((range) => parseAst(trimmed.slice(range.start, range.end)))
-    : [parseAst(trimmed)];
+  const ranges = headingChunks ?? [{ start: 0, end: trimmed.length }];
 
   const sections: Array<{
     headingPath: string | null;
@@ -407,7 +431,12 @@ function extractMarkdownSections(markdown: string, docTitle: string): RawSemanti
     }
   };
 
-  for (const tree of trees) {
+  for (const range of ranges) {
+    const slice =
+      range.start === 0 && range.end === trimmed.length
+        ? trimmed
+        : trimmed.slice(range.start, range.end);
+    const tree: Root = parseAst(slice);
     for (const child of tree.children) {
       if (child.type === "yaml") continue;
       if (child.type === "heading") {
@@ -560,12 +589,18 @@ function packSectionIntoChunks(
     readonly snippetText: string;
   }> = [];
 
-  const toSnippetSource = (rawBody: string): string =>
-    cleanDisplaySnippet(rawBody, {
+  const toSnippetSource = (rawBody: string): string => {
+    const prefixLimit = Math.max(1_024, (cleanTitle.length + cleanHeading.length) * 4 + 512);
+    const bounded =
+      rawBody.length > prefixLimit && !rawBody.startsWith("#")
+        ? sliceUtf16Clean(rawBody, prefixLimit)
+        : rawBody;
+    return cleanDisplaySnippet(bounded, {
       title: cleanTitle,
       headingPath: section.headingPath ?? cleanHeading,
       maxLength: 200,
     });
+  };
 
   let currentBlocks: string[] = [];
   let currentTokens = 0;

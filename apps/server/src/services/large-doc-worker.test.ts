@@ -616,4 +616,113 @@ describe("LargeDocWorkerService", () => {
     expect(await worker.tokenizeForFts(largeText)).toBe(tokenizeForFtsIndex(largeText));
     expect(worker.hasActiveWorker).toBe(true);
   });
+
+  test("unpacks Float64Array buffers, ignores zero dimensions and mismatched IDs, and handles empty onerror message", async () => {
+    const origWorker = globalThis.Worker;
+    let mode: "zero-dim" | "stale-id" | "empty-error" = "zero-dim";
+    let staleRef: ((event: MessageEvent) => void) | null = null;
+    globalThis.Worker = class ProtocolWorker extends EventTarget {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      onerror: ((event: ErrorEvent) => void) | null = null;
+      onmessageerror: ((event: MessageEvent) => void) | null = null;
+      postMessage(msg: unknown): void {
+        if (typeof msg === "object" && msg !== null && "kind" in msg && msg.kind === "shutdown") {
+          return;
+        }
+        const req = msg as { id: number; kind: string };
+        queueMicrotask(() => {
+          if (mode === "zero-dim") {
+            this.onmessage?.(
+              new MessageEvent("message", {
+                data: {
+                  id: req.id,
+                  kind: "chunk_and_embed",
+                  ok: true,
+                  result: {
+                    drafts: [],
+                    localVectors: [[1, 2]],
+                    localVectorsBuffer: new Float64Array(0),
+                    localVectorDimensions: 0,
+                  },
+                },
+              }),
+            );
+            return;
+          }
+          if (mode === "stale-id") {
+            this.onmessage?.(
+              new MessageEvent("message", {
+                data: {
+                  id: req.id + 999,
+                  kind: "chunk_and_embed",
+                  ok: true,
+                  result: { drafts: [], localVectors: [[9, 9]] },
+                },
+              }),
+            );
+            this.onmessage?.(
+              new MessageEvent("message", {
+                data: {
+                  id: req.id,
+                  kind: "chunk_and_embed",
+                  ok: true,
+                  result: {
+                    drafts: [],
+                    localVectors: null,
+                    localVectorsBuffer: new Float64Array([1, 2, 3, 4]),
+                    localVectorDimensions: 2,
+                  },
+                },
+              }),
+            );
+            return;
+          }
+          staleRef = this.onmessage;
+          this.onerror?.(new ErrorEvent("error", { message: "" }));
+        });
+      }
+      terminate(): void {
+        // noop
+      }
+      unref(): void {
+        // noop
+      }
+    };
+    try {
+      const svc = new LargeDocWorkerService({ thresholdChars: 4, taskTimeoutMs: 5_000 });
+      activeWorkers.push(svc);
+      const chunkInput = {
+        entityType: "document" as const,
+        entityId: "doc_proto_test",
+        title: "Proto",
+        kind: "article" as const,
+        contentMarkdown: "hello world",
+      };
+
+      const zeroDim = await svc.chunkAndEmbedEntity(chunkInput, { embedLocal: true, dimensions: 0 });
+      expect(zeroDim.localVectors).toEqual([[1, 2]]);
+
+      mode = "stale-id";
+      const unpacked = await svc.chunkAndEmbedEntity(chunkInput, { embedLocal: true, dimensions: 2 });
+      expect(unpacked.localVectors).toEqual([[1, 2], [3, 4]]);
+
+      const parseSvc = new LargeDocWorkerService({ thresholdChars: 4, taskTimeoutMs: 5_000 });
+      activeWorkers.push(parseSvc);
+      let crashedWorker: { onmessage: ((event: MessageEvent) => void) | null } | null = null;
+      mode = "empty-error";
+      let crashErr: unknown = null;
+      try {
+        await parseSvc.parseDocument("hello world");
+      } catch (err) {
+        crashErr = err;
+      }
+      crashedWorker = { onmessage: staleRef };
+      expect(crashErr).toBeInstanceOf(Error);
+      expect((crashErr as Error).message).toMatch(/crashed/i);
+      expect(typeof crashedWorker.onmessage).toBe("function");
+      expect(parseSvc.hasActiveWorker).toBe(false);
+    } finally {
+      globalThis.Worker = origWorker;
+    }
+  });
 });

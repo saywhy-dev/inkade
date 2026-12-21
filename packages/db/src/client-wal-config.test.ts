@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 describe("SQLite WAL checkpoint & cache_size configuration", () => {
-  test("file-backed DB applies wal_autocheckpoint=2000, journal_size_limit=128MiB, default cache_size=-16000", () => {
+  test("file-backed DB applies wal_autocheckpoint=1000, journal_size_limit=128MiB, default cache_size=-16000", () => {
     const dbPath = join(makeTempDir(), "file.db");
     const bundle = createSqliteDatabase(dbPath, { useInlineMigrations: true });
     try {
@@ -35,7 +35,7 @@ describe("SQLite WAL checkpoint & cache_size configuration", () => {
         .query<{ cache_size: number }, []>("PRAGMA cache_size;")
         .get();
 
-      expect(autoCkpt?.wal_autocheckpoint).toBe(2_000);
+      expect(autoCkpt?.wal_autocheckpoint).toBe(1_000);
       expect(sizeLimit?.journal_size_limit).toBe(134_217_728);
       expect(cacheSize?.cache_size).toBe(-16_000);
     } finally {

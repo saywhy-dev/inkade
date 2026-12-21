@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { asDocumentId } from "@inkade/core";
-import { chunkDocumentContent, chunkEntityContent } from "./chunking.ts";
+import { encodeUtf8 } from "./sync/utf8.ts";
+import { chunkDocumentContent, chunkEntityContent, computeUtf8ByteLength } from "./chunking.ts";
 
 describe("chunking tokenCounter estimate mode", () => {
   test("estimate mode chunks normal and oversized single blocks without loading gpt-tokenizer", () => {
@@ -100,5 +101,24 @@ describe("chunking tokenCounter estimate mode", () => {
       key.includes("gpt-tokenizer"),
     );
     expect(loadedAfter).toBe(loadedBefore);
+  });
+
+  test("[C1d] computeUtf8ByteLength matches encodeUtf8(text).byteLength across ASCII, CJK, emoji pairs, and lone surrogates", () => {
+    const samples = [
+      "",
+      "hello world",
+      "café résumé naïve αβγ",
+      "中文字符与混合 ASCII 123",
+      "emoji 🚀🎉𝕳 pairs",
+      "\ud800",
+      "\ud800a",
+      "\udc00",
+      "a\udc00b",
+      "trail\ud83d",
+      "\ud83d\ud83d\ude80\udc00",
+    ];
+    for (const sample of samples) {
+      expect(computeUtf8ByteLength(sample)).toBe(encodeUtf8(sample).byteLength);
+    }
   });
 });

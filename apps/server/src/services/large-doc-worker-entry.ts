@@ -37,6 +37,11 @@ export interface LargeDocChunkAndEmbedResult {
   readonly localVectors: readonly (readonly number[])[] | null;
 }
 
+export interface LargeDocChunkAndEmbedWireResult extends LargeDocChunkAndEmbedResult {
+  readonly localVectorsBuffer?: Float64Array | null | undefined;
+  readonly localVectorDimensions?: number | undefined;
+}
+
 export type LargeDocWorkerResponse =
   | {
       readonly id: number;
@@ -48,7 +53,7 @@ export type LargeDocWorkerResponse =
       readonly id: number;
       readonly kind: "chunk_and_embed";
       readonly ok: true;
-      readonly result: LargeDocChunkAndEmbedResult;
+      readonly result: LargeDocChunkAndEmbedWireResult;
     }
   | {
       readonly id: number;
@@ -65,7 +70,7 @@ export type LargeDocWorkerResponse =
 
 declare const self: {
   onmessage: ((event: MessageEvent<LargeDocWorkerRequest>) => void) | null;
-  postMessage(message: LargeDocWorkerResponse): void;
+  postMessage(message: LargeDocWorkerResponse, transfer?: Transferable[]): void;
   close(): void;
 };
 
@@ -99,14 +104,41 @@ self.onmessage = (event: MessageEvent<LargeDocWorkerRequest>) => {
       tokenCounter: req.options?.tokenCounter ?? "estimate",
     };
     const drafts = chunkEntityContent(req.input, chunkOptions);
-    const localVectors = req.embedLocal
-      ? drafts.map((draft) => computeLocalTextEmbedding(draft.contentText, req.dimensions))
-      : null;
+    if (req.embedLocal && req.dimensions > 0 && drafts.length > 0) {
+      const dim = req.dimensions;
+      const flat = new Float64Array(drafts.length * dim);
+      for (let i = 0; i < drafts.length; i += 1) {
+        const draft = drafts[i];
+        if (draft) {
+          flat.set(computeLocalTextEmbedding(draft.contentText, dim), i * dim);
+        }
+      }
+      self.postMessage(
+        {
+          id: req.id,
+          kind: "chunk_and_embed",
+          ok: true,
+          result: {
+            drafts,
+            localVectors: null,
+            localVectorsBuffer: flat,
+            localVectorDimensions: dim,
+          },
+        },
+        [flat.buffer],
+      );
+      return;
+    }
     self.postMessage({
       id: req.id,
       kind: "chunk_and_embed",
       ok: true,
-      result: { drafts, localVectors },
+      result: {
+        drafts,
+        localVectors: req.embedLocal ? [] : null,
+        localVectorsBuffer: null,
+        localVectorDimensions: req.dimensions,
+      },
     });
   } catch (err) {
     self.postMessage({
