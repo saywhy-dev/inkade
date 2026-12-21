@@ -1,12 +1,13 @@
 import {
   asDocumentId,
   ID_PREFIXES,
+  ignoreExpectedError,
   isPrefixedId,
   SYNC_MAX_BATCH_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_MUTATION_STATUSES,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { DocumentId, SyncPushMutationResult } from "@inkade/core";
 import { type InkadeClient } from "@inkade/sdk";
 import { clipperUtf8ByteLength } from "../sync-helpers.ts";
@@ -59,9 +60,9 @@ async function uploadEntryAttachments(
         mimeType: "text/html; charset=utf-8",
         data: entry.snapshotBytes,
       });
-    } catch {
-      // intentional-fallback: snapshot.html is best-effort metadata; the clip content is already
-      // persisted and a later retry re-uploads it if needed, so a failed snapshot must not fail sync.
+    } catch (err) {
+      // snapshot.html is best-effort metadata; the clip content is already persisted.
+      ignoreExpectedError(err, "optimistic_secondary");
     }
   }
 
@@ -208,7 +209,6 @@ async function executePreparedPushBatch(
     });
     return processPushBatchResults(client, batch, response, nowMs, aliasMap);
   } catch (err) {
-    // intentional-fallback: best-effort operation failed; use safe fallback value
     return handlePushBatchError(client, batch, clientId, nowMs, aliasMap, err);
   }
 }

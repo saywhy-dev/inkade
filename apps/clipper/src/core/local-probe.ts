@@ -1,4 +1,4 @@
-import { DEFAULT_SERVER_URL, ignoreExpectedError, normalizeBaseUrl } from "@inkade/core";
+import { DEFAULT_SERVER_URL, ignoreExpectedError, normalizeBaseUrl } from "@inkade/core/pure";
 import { composeSignalWithDeadline, type FetchLike } from "@inkade/sdk";
 
 export interface LocalInkadeProbeResult {

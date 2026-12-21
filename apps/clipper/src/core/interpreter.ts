@@ -1,6 +1,6 @@
 import type { ClipperFetchLike, ExtractedArticle } from "@inkade/clipper-core/extractor";
 import type { RenderedClipPlan } from "@inkade/clipper-core/templates";
-import { normalizeBaseUrl, stripTagPrefix } from "@inkade/core";
+import { ignoreExpectedError, normalizeBaseUrl, stripTagPrefix } from "@inkade/core/pure";
 import {
   composeSignalWithDeadline,
   createAbortError,
@@ -363,8 +363,8 @@ function parseJsonSummaryPayload(raw: string): { summary: string; tags: string[]
       : [];
     if (!summary && tags.length === 0) return null;
     return { summary, tags };
-  } catch {
-    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return null;
   }
 }

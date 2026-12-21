@@ -1,12 +1,12 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
-import {
-  sha256Hex,
-  type AttachmentId,
-  type DocumentId,
-  type DocumentRecord,
-  type OutlineNode,
-  type OutlineNodeId,
-  type SpaceId,
+import { ignoreExpectedError, sha256Hex } from "@inkade/core/pure";
+import type {
+  AttachmentId,
+  DocumentId,
+  DocumentRecord,
+  OutlineNode,
+  OutlineNodeId,
+  SpaceId,
 } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
@@ -113,9 +113,9 @@ async function uploadPreparedHtmlSnapshot(
       data: snapshot.bytes,
     });
     return uploaded.attachment.id;
-  } catch {
-    // intentional-fallback: snapshot.html is auxiliary; the clip body already committed, and a
-    // later retry re-uploads the snapshot if needed. Return undefined so callers omit the ref.
+  } catch (err) {
+    // snapshot.html is auxiliary; the clip body already committed. Return undefined so callers omit the ref.
+    ignoreExpectedError(err, "optimistic_secondary");
     return undefined;
   }
 }

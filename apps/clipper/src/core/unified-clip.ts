@@ -8,16 +8,19 @@ import {
 } from "@inkade/clipper-core/utils";
 import {
   CLIPPER_TEMPLATE_BEHAVIORS,
+  ignoreExpectedError,
   sha256Hex,
-  type AttachmentId,
-  type ClipLookupResult,
   type ClipperTemplate,
   type ClipperTemplateBehavior,
-  type DocumentId,
-  type DocumentRecord,
-  type EntityCommentRecord,
-  type OutlineNode,
-  type SpaceId,
+} from "@inkade/core/pure";
+import type {
+  AttachmentId,
+  ClipLookupResult,
+  DocumentId,
+  DocumentRecord,
+  EntityCommentRecord,
+  OutlineNode,
+  SpaceId,
 } from "@inkade/core";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
 import { commentsToTemplateHighlights } from "../shared/comment-helpers.ts";
@@ -161,9 +164,9 @@ async function resolveExistingClipState(
         existingDocContentSha256 = sha256Hex(existingLookup.document.contentMarkdown);
         existingTags = existingLookup.document.tags;
       }
-    } catch {
-      // intentional-fallback: transient lookup failure proceeds as a new clip; the server's
-      // deterministic document id still collapses duplicates on replay.
+    } catch (err) {
+      // Transient lookup failure proceeds as a new clip; deterministic id collapses duplicates on replay.
+      ignoreExpectedError(err, "network_offline");
     }
   } else if (existingDocId && input.preserveExistingTags) {
     try {
@@ -171,9 +174,9 @@ async function resolveExistingClipState(
       existingDocVersion = existingDoc.version;
       existingDocContentSha256 = sha256Hex(existingDoc.contentMarkdown);
       existingTags = existingDoc.tags;
-    } catch {
-      // intentional-fallback: retain caller-provided tags when the existing document cannot be
-      // read (missing or out of token scope); tag preservation is best-effort.
+    } catch (err) {
+      // Retain caller-provided tags when the existing document cannot be read.
+      ignoreExpectedError(err, "not_found");
     }
   }
 

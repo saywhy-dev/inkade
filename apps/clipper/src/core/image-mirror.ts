@@ -1,5 +1,6 @@
 import { inferClipImageFilename } from "@inkade/clipper-core/utils";
-import { ignoreExpectedError, sha256Hex, type AttachmentId, type DocumentId } from "@inkade/core";
+import { ignoreExpectedError, sha256Hex } from "@inkade/core/pure";
+import type { AttachmentId, DocumentId } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
 import {
   composeSignalWithDeadline,
@@ -227,9 +228,9 @@ async function tryCompressToWebp(
         mimeType: "image/webp",
       };
     }
-  } catch {
-    // intentional-fallback: WebP re-encode is an optimization; keep original bytes and mime type
-    // so a single unsupported image never drops the mirrored attachment.
+  } catch (err) {
+    // WebP re-encode is an optimization; keep original bytes and mime type on failure.
+    ignoreExpectedError(err, "unsupported_platform");
   }
   return { bytes, mimeType };
 }

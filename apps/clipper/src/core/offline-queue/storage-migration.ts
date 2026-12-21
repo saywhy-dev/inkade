@@ -25,6 +25,11 @@ import {
   mirrorKeyToLocalStorage,
   removeMirrorKeyFromLocalStorage,
 } from "../../shared/storage/area.ts";
+import {
+  normalizeClipperQueueError,
+  VALID_CLIPPER_QUEUE_KINDS,
+  VALID_CLIPPER_QUEUE_STATUSES,
+} from "../../shared/storage/offline-queue-normalize.ts";
 import type {
   ClipperOfflineQueueItemError,
   ClipperOfflineQueueItemStatus,
@@ -36,21 +41,6 @@ const QUEUE_V4_STAGING_KEY = `${CLIPPER_OFFLINE_QUEUE_KEY}-v4-staging`;
 const SYNC_CLIENT_V4_STAGING_KEY = `${CLIPPER_SYNC_CLIENT_STATE_KEY}-v4-staging`;
 const QUARANTINE_V4_STAGING_KEY = `${CLIPPER_OFFLINE_QUEUE_QUARANTINE_KEY}-v4-staging`;
 const DEFAULT_TARGET_PROTOCOL_VERSION = 4;
-
-const VALID_QUEUE_KINDS = new Set([
-  "clip-page",
-  "save-highlight",
-  "append-daily",
-  "dispatch-ade",
-  "ingest-url",
-]);
-
-const VALID_QUEUE_STATUSES = new Set<ClipperOfflineQueueItemStatus>([
-  "pending",
-  "retry_wait",
-  "dead_letter",
-  "evicted",
-]);
 
 export type ClipperStorageMigrationErrorCode =
   | "STALE_WRITER"
@@ -223,25 +213,6 @@ function parseSyncClient(raw: unknown): ClipperSyncClientState | null {
   return { clientId: raw.clientId.trim(), nextSeq: Number(raw.nextSeq) };
 }
 
-function normalizeError(
-  raw: unknown,
-  fallbackAt: string,
-): ClipperOfflineQueueItemError | null {
-  if (raw === null || raw === undefined) return null;
-  if (typeof raw === "string") {
-    return raw.trim().length > 0 ? { message: raw, at: fallbackAt } : null;
-  }
-  if (!isPlainRecordPure(raw) || typeof raw.message !== "string" || raw.message.trim().length === 0) {
-    return null;
-  }
-  return {
-    ...(typeof raw.status === "number" ? { status: raw.status } : {}),
-    ...(typeof raw.code === "string" ? { code: raw.code } : {}),
-    message: raw.message,
-    at: typeof raw.at === "string" && raw.at.length > 0 ? raw.at : fallbackAt,
-  };
-}
-
 function validatePayloadShape(kind: string, payload: Readonly<Record<string, unknown>>): string | null {
   if (payload.legacyOp !== undefined) {
     return "contains incompatible legacyOp payload";
@@ -292,7 +263,7 @@ function upgradeOrQuarantineItem(params: {
       entry: { index, rawItem: raw, reason: "queue item is not an object", detectedAt, recoverable: true },
     };
   }
-  if (!isNonEmptyStringPure(raw.id) || typeof raw.kind !== "string" || !VALID_QUEUE_KINDS.has(raw.kind)) {
+  if (!isNonEmptyStringPure(raw.id) || typeof raw.kind !== "string" || !VALID_CLIPPER_QUEUE_KINDS.has(raw.kind)) {
     return {
       ok: false,
       entry: {
@@ -338,13 +309,12 @@ function upgradeOrQuarantineItem(params: {
   const createdAt =
     typeof raw.createdAt === "string" && raw.createdAt.length > 0 ? raw.createdAt : detectedAt;
   const rawStatus = typeof raw.status === "string" ? raw.status : "pending";
-  const status: ClipperOfflineQueueItemStatus = VALID_QUEUE_STATUSES.has(
-    rawStatus as ClipperOfflineQueueItemStatus,
-  )
+  const status: ClipperOfflineQueueItemStatus = VALID_CLIPPER_QUEUE_STATUSES.has(rawStatus)
     ? (rawStatus as ClipperOfflineQueueItemStatus)
     : "pending";
   const lastError =
-    normalizeError(raw.lastError, createdAt) ?? normalizeError(raw.lastErrorDetail, createdAt);
+    normalizeClipperQueueError(raw.lastError, createdAt) ??
+    normalizeClipperQueueError(raw.lastErrorDetail, createdAt);
   const nextRetryAt =
     typeof raw.nextRetryAt === "string" && raw.nextRetryAt.length > 0 ? raw.nextRetryAt : null;
   const targetScope =
@@ -390,7 +360,7 @@ function verifyStrictV4LiveQueueLenient(
       item.protocolVersion !== toProtocolVersion ||
       !isNonEmptyStringPure(item.id) ||
       typeof item.kind !== "string" ||
-      !VALID_QUEUE_KINDS.has(item.kind) ||
+      !VALID_CLIPPER_QUEUE_KINDS.has(item.kind) ||
       !isPlainRecordPure(item.payload) ||
       !(item.nextRetryAt === null || typeof item.nextRetryAt === "string") ||
       !(item.lastError === null || isPlainRecordPure(item.lastError))

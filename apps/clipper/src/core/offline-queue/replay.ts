@@ -3,10 +3,12 @@ import {
   sha256Hex,
   SYNC_MUTATION_STATUSES,
   todayLocalDateString,
-  type DocumentId,
-  type SyncMutationEnvelope,
-  type SyncMutationOp,
-  type SyncPushMutationResult,
+} from "@inkade/core/pure";
+import type {
+  DocumentId,
+  SyncMutationEnvelope,
+  SyncMutationOp,
+  SyncPushMutationResult,
 } from "@inkade/core";
 import { type InkadeClient } from "@inkade/sdk";
 import { extractClipperReferencedAttachmentIds } from "../sync-helpers.ts";

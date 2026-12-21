@@ -1,4 +1,4 @@
-import { DEFAULT_SERVER_URL, sha256Hex } from "@inkade/core/clipper-lite";
+import { DEFAULT_SERVER_URL, ignoreExpectedError, sha256Hex } from "@inkade/core/clipper-lite";
 import {
   asRecord,
   CLIPPER_LOCAL_SECRETS_KEY,
@@ -21,8 +21,8 @@ function normalizeClipperScopeServerUrl(raw: string): string {
     }
     const pathname = parsed.pathname === "/" ? "" : parsed.pathname;
     return `${parsed.protocol}//${parsed.host}${pathname}`.replace(/\/+$/, "");
-  } catch {
-    // intentional-fallback: best-effort parse failed; empty string is a safe fallback
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return "";
   }
 }

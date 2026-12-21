@@ -29,7 +29,7 @@ import type {
   OpenEntityType,
 } from "../open-objects/types.ts";
 import type { UserPreferencesPatch } from "../preferences.ts";
-import { CORE_ENTITY_TYPES, type EntityRef } from "./common.ts";
+import type { EntityRef } from "./common.ts";
 import type { CreateDocumentInput, DocumentStatus, DocumentTriagePatch } from "./document.ts";
 import type { CreateEntityCommentInput, UpdateEntityCommentInput } from "./entity-comment.ts";
 import type { CreateEntityLinkInput, UpdateEntityLinkInput } from "./entity-link.ts";
@@ -54,6 +54,7 @@ import type { CreateThreadBindingInput, UpdateThreadBindingInput } from "./threa
 import type { CreateWorkflowStateInput, UpdateWorkflowStateInput } from "./workflow.ts";
 import { defineLiteralSubset } from "../domain-literals.ts";
 import {
+  CORE_ENTITY_TYPES,
   SYNC_LIFECYCLE_TRANSITIONS,
   type SyncLifecycleTransition,
 } from "../domain-constants-pure.ts";

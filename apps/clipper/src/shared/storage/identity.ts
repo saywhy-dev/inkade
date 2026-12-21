@@ -1,4 +1,5 @@
-import type { TokenPermission } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core/clipper-lite";
+import { TOKEN_PERMISSIONS, type TokenPermission } from "@inkade/core/pure";
 import {
   CLIPPER_VERIFIED_IDENTITY_KEY,
   asRecord,
@@ -6,7 +7,6 @@ import {
   readStored,
   writeStored,
 } from "./area.ts";
-import { AUDIT_PRINCIPAL_KINDS, TOKEN_PERMISSIONS } from "@inkade/core";
 
 const IDENTITY_CACHE_VERSION = 1;
 const MAX_CACHED_IDENTITIES = 8;
@@ -33,6 +33,14 @@ interface IdentityCacheEnvelope {
   readonly byScope: Record<string, ClipperVerifiedIdentity>;
 }
 
+function parseOptionalIdentityField(
+  raw: unknown,
+): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
+  if (raw === null || raw === undefined) return { ok: true, value: null };
+  if (typeof raw !== "string" || raw.trim().length === 0) return { ok: false };
+  return { ok: true, value: raw };
+}
+
 function parseIdentity(raw: unknown): ClipperVerifiedIdentity | null {
   const record = asRecord<Partial<ClipperVerifiedIdentity>>(raw);
   if (!record) return null;
@@ -40,19 +48,27 @@ function parseIdentity(raw: unknown): ClipperVerifiedIdentity | null {
     typeof record.scopeKey !== "string" ||
     typeof record.serverUrl !== "string" ||
     typeof record.workspaceId !== "string" ||
-    typeof record.permission !== "string" ||
+    !TOKEN_PERMISSIONS.is(record.permission) ||
     typeof record.verifiedAt !== "string"
   ) {
     return null;
   }
-  if (record.principalKind !== AUDIT_PRINCIPAL_KINDS.byKey.Token && record.principalKind !== AUDIT_PRINCIPAL_KINDS.byKey.User) return null;
+  if (
+    record.principalKind !== AUDIT_PRINCIPAL_KINDS.byKey.Token &&
+    record.principalKind !== AUDIT_PRINCIPAL_KINDS.byKey.User
+  ) {
+    return null;
+  }
+  const userId = parseOptionalIdentityField(record.userId);
+  const tokenId = parseOptionalIdentityField(record.tokenId);
+  if (!userId.ok || !tokenId.ok) return null;
   return {
     scopeKey: record.scopeKey,
     serverUrl: record.serverUrl,
     workspaceId: record.workspaceId,
-    userId: typeof record.userId === "string" ? record.userId : null,
+    userId: userId.value,
     principalKind: record.principalKind,
-    tokenId: typeof record.tokenId === "string" ? record.tokenId : null,
+    tokenId: tokenId.value,
     permission: record.permission,
     verifiedAt: record.verifiedAt,
   };

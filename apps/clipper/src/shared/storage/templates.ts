@@ -1,4 +1,4 @@
-import { clipperTemplateSchema, type ClipperTemplate } from "@inkade/core";
+import { parseClipperTemplatePure, type ClipperTemplate } from "@inkade/core/pure";
 import {
   CLIPPER_TEMPLATES_KEY,
   getLocalOnlyArea,
@@ -15,8 +15,8 @@ function parseTemplateList(raw: unknown): ClipperTemplate[] | null {
   if (!Array.isArray(raw)) return null;
   const valid: ClipperTemplate[] = [];
   for (const item of raw) {
-    const parsed = clipperTemplateSchema.safeParse(item);
-    if (parsed.success) valid.push(parsed.data);
+    const parsed = parseClipperTemplatePure(item);
+    if (parsed !== null) valid.push(parsed);
   }
   return valid;
 }

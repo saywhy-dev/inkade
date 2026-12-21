@@ -1,3 +1,4 @@
+import { ignoreExpectedError } from "@inkade/core/pure";
 import {
   CLIPPER_PENDING_PAIRING_KEY,
   getLocalOnlyArea,
@@ -36,8 +37,8 @@ function parsePendingPairingSession(
   let parsedOrigin: URL;
   try {
     parsedOrigin = new URL(obj.expectedOrigin);
-  } catch {
-    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return null;
   }
   if (

@@ -1,4 +1,4 @@
-import { ignoreExpectedError } from "@inkade/core";
+import { ignoreExpectedError } from "@inkade/core/pure";
 import type {
   CLIPPER_MESSAGES,
   ClipperBackgroundMessage,

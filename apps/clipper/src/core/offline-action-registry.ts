@@ -1,5 +1,5 @@
 import { formatMarkdownBlockquote } from "@inkade/clipper-core/utils";
-import { asEntityCommentId, ID_PREFIXES, isPrefixedId } from "@inkade/core";
+import { asEntityCommentId, ID_PREFIXES, isPrefixedId } from "@inkade/core/pure";
 import type { InkadeClient } from "@inkade/sdk";
 import type { ClipperOfflineQueueItem } from "../shared/storage/types.ts";
 import { syncClipPage } from "./clip-sync.ts";

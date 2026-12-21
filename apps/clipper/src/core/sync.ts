@@ -3,18 +3,18 @@ import {
   inferClipImageFilename,
   type ExtractedArticle,
 } from "@inkade/clipper-core/utils";
-import {
-  sha256Hex,
-  type AdeKind,
-  type AdeThreadBinding,
-  type CommentColor,
-  type DocumentId,
-  type DocumentRecord,
-  type EntityCommentId,
-  type EntityCommentRecord,
-  type OutlineNode,
-  type OutlineNodeId,
-  type SpaceId,
+import { ignoreExpectedError, sha256Hex } from "@inkade/core/pure";
+import type {
+  AdeKind,
+  AdeThreadBinding,
+  CommentColor,
+  DocumentId,
+  DocumentRecord,
+  EntityCommentId,
+  EntityCommentRecord,
+  OutlineNode,
+  OutlineNodeId,
+  SpaceId,
 } from "@inkade/core";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
 import { syncClipPage } from "./clip-sync.ts";
@@ -263,8 +263,8 @@ export function decodeInlineDataImage(
   let binary: string;
   try {
     binary = atob(match[2]!.replace(/\s+/g, ""));
-  } catch {
-    // intentional-fallback: malformed base64 is not a usable inline image
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return null;
   }
   if (binary.length === 0 || binary.length > maxBytes) return null;
@@ -292,8 +292,8 @@ export async function saveImageClipToInkade(
   const domain = (() => {
     try {
       return new URL(input.pageUrl).hostname;
-    } catch {
-      // intentional-fallback: non-URL page sources still get a stable synthetic image filename.
+    } catch (err) {
+      ignoreExpectedError(err, "parse_invalid");
       return "image";
     }
   })();
@@ -339,9 +339,9 @@ export async function saveImageClipToInkade(
         }
       }
     }
-  } catch {
-    // intentional-fallback: keep the original image URL when the mirror fetch fails; the clip
-    // content is saved first and can be retried on the next sync.
+  } catch (err) {
+    // Keep original image URL when mirror fetch fails; clip content is saved first.
+    ignoreExpectedError(err, "network_offline");
   }
 
   const imageMarkdownUrl = fetchedImage ? fetchedImage.downloadUrl : input.imageUrl;

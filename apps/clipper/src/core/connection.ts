@@ -1,11 +1,11 @@
-import {
-  todayLocalDateString,
-  type ClipLookupResult,
-  type OutlineNode,
-  type OutlineNodeId,
-  type ScopeEffectiveSummary,
-  type Space,
-  type SpaceId,
+import { ignoreExpectedError, todayLocalDateString } from "@inkade/core/pure";
+import type {
+  ClipLookupResult,
+  OutlineNode,
+  OutlineNodeId,
+  ScopeEffectiveSummary,
+  Space,
+  SpaceId,
 } from "@inkade/core";
 import { createInkadeClient, type FetchLike, type InkadeClient } from "@inkade/sdk";
 import {
@@ -148,9 +148,9 @@ export async function appendClipToDailySafely(
 ): Promise<OutlineNode | undefined> {
   try {
     return await appendClipToDaily(client, input);
-  } catch {
-    // intentional-fallback: daily append is optional and can be rejected when Daily is outside
-    // the token scope; returning undefined keeps the primary clip submission successful.
+  } catch (err) {
+    // Daily append is optional and can be rejected when Daily is outside the token scope.
+    ignoreExpectedError(err, "optimistic_secondary");
     return undefined;
   }
 }

@@ -328,7 +328,7 @@ module.exports = {
       name: "sdk-and-clipper-core-no-core-root-value-import",
       severity: "error",
       comment:
-        "@inkade/sdk and @inkade/clipper-core production sources must not value-import @inkade/core's root barrel (prevents leaking Zod, remark/unified, yaml, chrono-node, rrule-temporal, temporal-polyfill, and gpt-tokenizer into client/clipper bundles). Use @inkade/core/pure, @inkade/core/contracts, @inkade/core/protocol-lite, @inkade/core/worker-safe, or @inkade/core/clipper-lite (type-only root imports remain allowed).",
+        "@inkade/sdk and @inkade/clipper-core production sources must not value-import @inkade/core's root barrel (prevents leaking Zod, remark/unified, yaml, chrono-node, rrule-temporal, and gpt-tokenizer into client/clipper bundles). Use @inkade/core/pure, @inkade/core/contracts, @inkade/core/protocol-lite, @inkade/core/worker-safe, or @inkade/core/clipper-lite (type-only root imports remain allowed).",
       from: {
         path: "^packages/(?:sdk|clipper-core)/src/",
         pathNot: "\\.(test|spec)\\.(ts|tsx)$",
@@ -336,6 +336,40 @@ module.exports = {
       to: {
         path: "^packages/core/src/index\\.ts$",
         dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
+      name: "clipper-runtime-no-core-root-or-zod",
+      severity: "error",
+      comment:
+        "Clipper runtime (background/core/shared) must never value-import @inkade/core's root barrel or import zod. Use @inkade/core/pure, @inkade/core/clipper-lite, @inkade/core/protocol-lite, or @inkade/core/worker-safe (type-only root imports remain allowed).",
+      from: {
+        path: "^apps/clipper/src/(?:background|core|shared)/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^packages/core/src/index\\.ts$",
+          "^zod(?:/|$)",
+          "node_modules/zod(?:/|$)",
+        ],
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
+      name: "clipper-runtime-no-zod",
+      severity: "error",
+      comment:
+        "Clipper runtime (background/core/shared) must not import zod even as a type-only import.",
+      from: {
+        path: "^apps/clipper/src/(?:background|core|shared)/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^zod(?:/|$)",
+          "node_modules/zod(?:/|$)",
+        ],
       },
     },
     {

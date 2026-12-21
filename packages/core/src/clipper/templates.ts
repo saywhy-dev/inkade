@@ -4,19 +4,23 @@ import { spaceIdSchema } from "../ids.ts";
 import type {
   AdeThreadBinding,
   DocumentRecord,
-  DocumentTemplate,
   EntityCommentRecord,
 } from "../types/index.ts";
 import { isSafeRegexPattern } from "../url-regex-pure.ts";
-import {
-  CLIPPER_TRIGGER_TYPES,
-} from "./trigger-matcher.ts";
+import { CLIPPER_TRIGGER_TYPES } from "./trigger-matcher.ts";
 import {
   CLIPPER_PROPERTY_TYPES,
+  CLIPPER_TEMPLATE_BEHAVIORS,
+  CLIPPER_TEMPLATE_MARKER,
+  parseClipperTemplateFromDocumentTemplate,
+  parseClipperTemplatePure,
+  serializeClipperTemplateToDocumentTemplate,
+  type ClipperPropertyMapping as PureClipperPropertyMapping,
   type ClipperPropertyType,
+  type ClipperTemplate as PureClipperTemplate,
+  type ClipperTemplateBehavior,
+  type ClipperTemplateTrigger as PureClipperTemplateTrigger,
 } from "./templates-pure.ts";
-import { defineLiteralSet } from "../domain-literals.ts";
-import { DOCUMENT_KINDS } from "../types/common.ts";
 
 export {
   CLIPPER_TRIGGER_TYPES,
@@ -25,14 +29,21 @@ export {
   type ClipperTriggerType,
 } from "./trigger-matcher.ts";
 
-export { CLIPPER_PROPERTY_TYPES, type ClipperPropertyType };
+export {
+  CLIPPER_PROPERTY_TYPES,
+  CLIPPER_TEMPLATE_BEHAVIORS,
+  CLIPPER_TEMPLATE_MARKER,
+  parseClipperTemplateFromDocumentTemplate,
+  parseClipperTemplatePure,
+  serializeClipperTemplateToDocumentTemplate,
+  type ClipperPropertyType,
+  type ClipperTemplateBehavior,
+};
 
 export const clipperTriggerTypeSchema = z.enum(CLIPPER_TRIGGER_TYPES.values);
 
 export const clipperPropertyTypeSchema = z.enum(CLIPPER_PROPERTY_TYPES.values);
 
-export const CLIPPER_TEMPLATE_BEHAVIORS = /*#__PURE__*/ defineLiteralSet(["create", "append-existing", "daily-only"]);
-export type ClipperTemplateBehavior = (typeof CLIPPER_TEMPLATE_BEHAVIORS.values)[number];
 export const clipperTemplateBehaviorSchema = z.enum(CLIPPER_TEMPLATE_BEHAVIORS.values);
 
 export const clipperTemplateTriggerSchema = z
@@ -85,6 +96,23 @@ export const clipperTemplateSchema = z.object({
 });
 export type ClipperTemplate = z.infer<typeof clipperTemplateSchema>;
 
+// Compile-time check that pure types match Zod-inferred types bidirectionally.
+type AssertAssignable<A, B extends A> = B;
+type _CheckTrigger1 = AssertAssignable<PureClipperTemplateTrigger, ClipperTemplateTrigger>;
+type _CheckTrigger2 = AssertAssignable<ClipperTemplateTrigger, PureClipperTemplateTrigger>;
+type _CheckProperty1 = AssertAssignable<PureClipperPropertyMapping, ClipperPropertyMapping>;
+type _CheckProperty2 = AssertAssignable<ClipperPropertyMapping, PureClipperPropertyMapping>;
+type _CheckTemplate1 = AssertAssignable<PureClipperTemplate, ClipperTemplate>;
+type _CheckTemplate2 = AssertAssignable<ClipperTemplate, PureClipperTemplate>;
+export type _ClipperTemplatePureParity = [
+  _CheckTrigger1,
+  _CheckTrigger2,
+  _CheckProperty1,
+  _CheckProperty2,
+  _CheckTemplate1,
+  _CheckTemplate2,
+];
+
 export const clipLookupQuerySchema = z.object({
   url: z.string().url(),
 });
@@ -96,87 +124,4 @@ export interface ClipLookupResult {
   readonly document: DocumentRecord | null;
   readonly comments: readonly EntityCommentRecord[];
   readonly threadBindings: readonly AdeThreadBinding[];
-}
-
-export const CLIPPER_TEMPLATE_MARKER = "<!-- inkade-clipper-template:v1 -->";
-
-const MIN_JSON_FENCE_LENGTH = 3;
-const BACKTICK_RUN_RE = /`+/g;
-
-function longestBacktickRun(text: string): number {
-  let longest = 0;
-  for (const run of text.match(BACKTICK_RUN_RE) ?? []) {
-    if (run.length > longest) longest = run.length;
-  }
-  return longest;
-}
-
-/**
- * Picks a JSON fence longer than any backtick run inside the payload, so a Clipper template whose
- * `contentTemplate` legitimately contains a ``` fenced code block can never terminate the fence early.
- */
-function chooseJsonFence(payload: string): string {
-  return "`".repeat(Math.max(MIN_JSON_FENCE_LENGTH, longestBacktickRun(payload) + 1));
-}
-
-/**
- * Extracts the JSON payload from the marker's ```json fence, honouring the exact fence length that was
- * written and requiring the closing fence to sit on its own line.
- */
-function extractTemplateJsonPayload(contentMarkdown: string, markerIndex: number): string | null {
-  const body = contentMarkdown.slice(markerIndex + CLIPPER_TEMPLATE_MARKER.length);
-  const opening = /^\s*(`{3,})json[ \t]*\r?\n/.exec(body);
-  const fence = opening?.[1];
-  if (!fence) return null;
-  const closingFence = `\n${fence}`;
-  const payloadStart = opening[0].length;
-  let searchFrom = payloadStart;
-  while (searchFrom <= body.length) {
-    const closingIndex = body.indexOf(closingFence, searchFrom);
-    if (closingIndex === -1) return null;
-    const afterFence = body.slice(closingIndex + closingFence.length);
-    if (/^[ \t]*(?:\r?\n|$)/.test(afterFence)) {
-      return body.slice(payloadStart, closingIndex);
-    }
-    searchFrom = closingIndex + 1;
-  }
-  return null;
-}
-
-export function serializeClipperTemplateToDocumentTemplate(template: ClipperTemplate): {
-  readonly name: string;
-  readonly kind: "clip";
-  readonly description: string;
-  readonly contentMarkdown: string;
-  readonly isDefaultDaily: false;
-} {
-  const safeJson = JSON.stringify(template, null, 2).replace(/-->/g, "--\\u003e");
-  const jsonFence = chooseJsonFence(safeJson);
-  return {
-    name: `[Clipper] ${template.name}`.slice(0, 120),
-    kind: "clip",
-    description: template.description.slice(0, 500),
-    contentMarkdown: `${CLIPPER_TEMPLATE_MARKER}\n${jsonFence}json\n${safeJson}\n${jsonFence}\n`,
-    isDefaultDaily: false,
-  };
-}
-
-export function parseClipperTemplateFromDocumentTemplate(
-  docTemplate: Pick<DocumentTemplate, "kind" | "contentMarkdown">,
-): ClipperTemplate | null {
-  if (docTemplate.kind !== DOCUMENT_KINDS.byKey.Clip) return null;
-  const markerIndex = docTemplate.contentMarkdown.indexOf(CLIPPER_TEMPLATE_MARKER);
-  if (markerIndex === -1) return null;
-
-  const jsonPayload = extractTemplateJsonPayload(docTemplate.contentMarkdown, markerIndex);
-  if (jsonPayload === null) return null;
-
-  try {
-    const parsedJson = JSON.parse(jsonPayload) as unknown;
-    const validated = clipperTemplateSchema.safeParse(parsedJson);
-    return validated.success ? validated.data : null;
-  } catch {
-    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
-    return null;
-  }
 }

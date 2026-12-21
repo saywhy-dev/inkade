@@ -74,11 +74,18 @@ export type {
   EntityCommentRecord,
 } from "./types/entity-comment.ts";
 export type { Space } from "./types/space.ts";
-export { CLIPPER_PROPERTY_TYPES, type ClipperPropertyType } from "./clipper/templates-pure.ts";
-export type {
-  ClipLookupResult,
-  ClipperTemplate,
-  ClipperTemplateBehavior,
-  ClipperTemplateTrigger,
-} from "./clipper/templates.ts";
+export {
+  CLIPPER_PROPERTY_TYPES,
+  CLIPPER_TEMPLATE_BEHAVIORS,
+  CLIPPER_TEMPLATE_MARKER,
+  parseClipperTemplateFromDocumentTemplate,
+  parseClipperTemplatePure,
+  serializeClipperTemplateToDocumentTemplate,
+  type ClipperPropertyMapping,
+  type ClipperPropertyType,
+  type ClipperTemplate,
+  type ClipperTemplateBehavior,
+  type ClipperTemplateTrigger,
+} from "./clipper/templates-pure.ts";
+export type { ClipLookupResult } from "./clipper/templates.ts";
 export { matchClipperTrigger } from "./clipper/trigger-matcher.ts";

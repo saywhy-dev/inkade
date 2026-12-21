@@ -4,8 +4,8 @@ import {
   parseClipperTemplateFromDocumentTemplate,
   serializeClipperTemplateToDocumentTemplate,
   type ClipperTemplate,
-  type TemplateId,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import type { TemplateId } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
 
 /**

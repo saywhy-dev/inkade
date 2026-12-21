@@ -14,6 +14,15 @@ import {
   encodeFilterRulesToParam,
   parseCanonicalFilterRulesArray,
 } from "./filter-rules-pure.ts";
+import {
+  clipperTemplateSchema,
+  parseClipperTemplatePure,
+} from "./clipper/templates.ts";
+import {
+  CLIPPER_TEMPLATE_MARKER,
+  parseClipperTemplateFromDocumentTemplate,
+  serializeClipperTemplateToDocumentTemplate,
+} from "./clipper/templates-pure.ts";
 import { stripMarkdownToExcerpt, stripMarkdownToPlainText } from "./text.ts";
 
 const CORE_SRC_DIR = resolve(import.meta.dir);
@@ -387,7 +396,7 @@ describe("@inkade/core zero-zod pure subpaths", () => {
     }
   });
 
-  test("pure.ts exports all Stage C C3a-2a purified symbols", async () => {
+  test("pure.ts exports all Stage C C3a-2a and C3b purified symbols", async () => {
     const pureMod = await import("./pure.ts");
     const requiredExports = [
       "SYNC_LIFECYCLE_TRANSITIONS",
@@ -404,11 +413,128 @@ describe("@inkade/core zero-zod pure subpaths", () => {
       "matchesTaskQuerySpec",
       "stripMarkdownToExcerpt",
       "stripMarkdownToPlainText",
+      "todayLocalDateString",
+      "DEFAULT_SERVER_URL",
+      "SYNC_BLOB_CHUNK_MAX_BYTES",
+      "SYNC_MAX_PROTOCOL_VERSION",
+      "SYNC_OVERSIZE_ENTITY_BYTES",
+      "SYNC_MAX_BATCH_BYTES",
+      "SYNC_MAX_PUSH_BATCH_SIZE",
+      "SYNC_PUSH_ERROR_CODES",
+      "CLIPPER_TEMPLATE_BEHAVIORS",
+      "CLIPPER_TEMPLATE_MARKER",
+      "parseClipperTemplatePure",
+      "parseClipperTemplateFromDocumentTemplate",
+      "serializeClipperTemplateToDocumentTemplate",
     ] as const;
     for (const key of requiredExports) {
       expect(key in pureMod).toBe(true);
       expect(pureMod[key]).toBeDefined();
     }
+  });
+
+  test("parseClipperTemplatePure matches clipperTemplateSchema.safeParse 1:1 on valid, boundary, and invalid cases", () => {
+    const minimal = { id: "  tpl_1  ", name: "  Article  " };
+    const full = {
+      id: "tpl_full",
+      name: "Full Template",
+      description: "desc",
+      enabled: false,
+      priority: -3,
+      triggers: [
+        { type: "url-prefix", pattern: "  https://example.com  " },
+        { type: "glob", pattern: "https://*.example.com/**" },
+        { type: "regex", pattern: "^https://example\\.com/posts/\\d+$" },
+        { type: "schema-type", pattern: "NewsArticle" },
+      ],
+      behavior: "append-existing",
+      targetSpaceId: "  spc_notes  ",
+      titleTemplate: "  [Web] {{title}}  ",
+      contentTemplate: "```md\n{{content}}\n```",
+      tagsTemplate: "clip, web",
+      properties: [
+        { key: "  author  ", valueTemplate: "{{author}}" },
+        { key: "published", valueTemplate: "{{date}}", type: "date" },
+      ],
+      appendToDaily: true,
+      dailyLineTemplate: "- {{title}}",
+      mirrorImages: false,
+      saveHtmlSnapshot: false,
+      unknownKey: "should-be-stripped",
+    };
+
+    const cases: readonly unknown[] = [
+      null,
+      undefined,
+      "string",
+      42,
+      [],
+      {},
+      { id: "", name: "ok" },
+      { id: "   ", name: "ok" },
+      { id: "a".repeat(120), name: "b".repeat(120) },
+      { id: "a".repeat(121), name: "ok" },
+      { id: "ok", name: "b".repeat(121) },
+      minimal,
+      full,
+      { ...minimal, description: "d".repeat(500) },
+      { ...minimal, description: "d".repeat(501) },
+      { ...minimal, enabled: "true" },
+      { ...minimal, priority: 1.5 },
+      { ...minimal, priority: Number.MAX_SAFE_INTEGER + 1 },
+      { ...minimal, priority: Number.NaN },
+      { ...minimal, behavior: "daily-only" },
+      { ...minimal, behavior: "invalid-behavior" },
+      { ...minimal, targetSpaceId: "" },
+      { ...minimal, targetSpaceId: "   " },
+      { ...minimal, targetSpaceId: "spc_ok_1" },
+      { ...minimal, targetSpaceId: "doc_wrong_prefix" },
+      { ...minimal, targetSpaceId: 123 },
+      { ...minimal, targetSpaceId: undefined },
+      { ...minimal, titleTemplate: "   " },
+      { ...minimal, titleTemplate: "t".repeat(501) },
+      { ...minimal, contentTemplate: 123 },
+      { ...minimal, tagsTemplate: "t".repeat(1001) },
+      { ...minimal, dailyLineTemplate: "d".repeat(1001) },
+      { ...minimal, appendToDaily: "yes" },
+      { ...minimal, mirrorImages: 1 },
+      { ...minimal, saveHtmlSnapshot: null },
+      { ...minimal, triggers: "not-array" },
+      { ...minimal, triggers: [{ type: "unknown", pattern: "x" }] },
+      { ...minimal, triggers: [{ type: "url-prefix", pattern: "   " }] },
+      { ...minimal, triggers: [{ type: "url-prefix", pattern: "p".repeat(501) }] },
+      { ...minimal, triggers: [{ type: "regex", pattern: "(a+)+" }] },
+      { ...minimal, triggers: [{ type: "glob", pattern: "*a*b*c*d*e*f*g*h*i" }] },
+      { ...minimal, triggers: [{ type: "url-prefix", pattern: "https://a.test", extra: 1 }] },
+      { ...minimal, properties: "not-array" },
+      { ...minimal, properties: [{ key: "", valueTemplate: "v" }] },
+      { ...minimal, properties: [{ key: "k".repeat(121), valueTemplate: "v" }] },
+      { ...minimal, properties: [{ key: "k", valueTemplate: "v".repeat(4001) }] },
+      { ...minimal, properties: [{ key: "k", valueTemplate: "v", type: "invalid" }] },
+      { ...minimal, properties: [{ key: "k", valueTemplate: "v", extra: true }] },
+    ];
+
+    for (const input of cases) {
+      const zodRes = clipperTemplateSchema.safeParse(input);
+      const pureRes = parseClipperTemplatePure(input);
+      if (zodRes.success) {
+        expect(pureRes).toEqual(zodRes.data);
+      } else {
+        expect(pureRes).toBeNull();
+      }
+    }
+
+    const parsedFull = parseClipperTemplatePure(full);
+    expect(parsedFull).not.toBeNull();
+    const docTpl = serializeClipperTemplateToDocumentTemplate(parsedFull!);
+    expect(docTpl.contentMarkdown).toContain(CLIPPER_TEMPLATE_MARKER);
+    expect(parseClipperTemplateFromDocumentTemplate(docTpl)).toEqual(parsedFull);
+    expect(
+      parseClipperTemplateFromDocumentTemplate({ kind: "article", contentMarkdown: docTpl.contentMarkdown }),
+    ).toBeNull();
+    expect(
+      parseClipperTemplateFromDocumentTemplate({ kind: "clip", contentMarkdown: `${CLIPPER_TEMPLATE_MARKER}\n\`\`\`json\n{bad\n\`\`\`` }),
+    ).toBeNull();
   });
 
   test("parseCanonicalFilterRulesArray and decodeFilterRulesFromParam match canonicalFilterRulesArraySchema 1:1", () => {

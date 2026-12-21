@@ -1,4 +1,4 @@
-import { isSafeExternalUrl } from "@inkade/core";
+import { ignoreExpectedError, isSafeExternalUrl } from "@inkade/core/pure";
 
 function isBlockedIpv4(host: string): boolean {
   const parts = host.split(".").map((part) => Number(part));
@@ -136,8 +136,8 @@ export function isSafeProxyFetchTarget(raw: string): boolean {
   let parsed: URL;
   try {
     parsed = new URL(raw);
-  } catch {
-    // intentional-fallback: best-effort check failed; treat as false
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return false;
   }
   if (parsed.username || parsed.password) return false;

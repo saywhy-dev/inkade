@@ -4,9 +4,8 @@ import {
   isPrefixedId,
   resolveSyncOpMetadata,
   SYNC_OP_NAMES,
-  type AttachmentId,
-  type SyncMutationOp,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import type { AttachmentId, SyncMutationOp } from "@inkade/core";
 
 let cachedTextEncoder: TextEncoder | null = null;
 

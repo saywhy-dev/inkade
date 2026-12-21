@@ -47,13 +47,10 @@ const FORBIDDEN_INJECTED_MARKERS = [
   "tiptap-editor",
   "prosemirror-view",
 ] as const;
-const FORBIDDEN_PAGE_UI_MARKERS = [
-  ...FORBIDDEN_INJECTED_MARKERS,
-  "findMainContent",
-  "standardizeContent",
-  // zod must never return to the injected page UI via a `@inkade/core` barrel import.
+const FORBIDDEN_ZOD_MARKERS = [
   "ZodError",
   "_zod.def",
+  "safeParseAsync",
 ] as const;
 const FORBIDDEN_EXTENSION_PAGE_MARKERS = [
   "useVirtualizer",
@@ -61,6 +58,23 @@ const FORBIDDEN_EXTENSION_PAGE_MARKERS = [
   "react-resizable-panels",
   "getPanelGroupElement",
   "diffArrays",
+] as const;
+const FORBIDDEN_PAGE_UI_MARKERS = [
+  ...FORBIDDEN_INJECTED_MARKERS,
+  "findMainContent",
+  "standardizeContent",
+  // zod must never return to the injected page UI via a `@inkade/core` barrel import.
+  ...FORBIDDEN_ZOD_MARKERS,
+] as const;
+const FORBIDDEN_BACKGROUND_MARKERS = [
+  ...FORBIDDEN_EXTENSION_PAGE_MARKERS,
+  // Stage C3b: Clipper background worker stays strictly zero-Zod.
+  ...FORBIDDEN_ZOD_MARKERS,
+] as const;
+const FORBIDDEN_EXTRACTOR_MARKERS = [
+  ...FORBIDDEN_INJECTED_MARKERS,
+  // Stage C3b: Content extractor stays strictly zero-Zod.
+  ...FORBIDDEN_ZOD_MARKERS,
 ] as const;
 const FORBIDDEN_UI_STATIC_PATH_MARKERS = [
   "prosemirror",
@@ -235,9 +249,9 @@ export function findMarkerViolations(
 
 function selectModuleMarkers(rel: string): readonly string[] {
   if (rel === "content-page-ui.js") return FORBIDDEN_PAGE_UI_MARKERS;
-  if (rel === "content-loader.js" || rel === "content-extractor.js") {
-    return FORBIDDEN_INJECTED_MARKERS;
-  }
+  if (rel === "content-extractor.js") return FORBIDDEN_EXTRACTOR_MARKERS;
+  if (rel === "content-loader.js") return FORBIDDEN_INJECTED_MARKERS;
+  if (rel === "background.js") return FORBIDDEN_BACKGROUND_MARKERS;
   return FORBIDDEN_EXTENSION_PAGE_MARKERS;
 }
 

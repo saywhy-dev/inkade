@@ -102,16 +102,16 @@ export async function readStored<T>(
       const data = await area.get(key);
       const parsed = parse(data[key]);
       if (parsed !== null) return parsed;
-    } catch {
-      // intentional-fallback: extension storage read failed; fall through to localStorage/null
+    } catch (err) {
+      ignoreExpectedError(err, "storage_unavailable");
     }
   }
   if (shouldMirrorToLocalStorage(area, key, options?.mirrorToLocalStorage)) {
     try {
       const raw = globalThis.localStorage.getItem(key);
       if (raw) return parse(JSON.parse(raw) as unknown);
-    } catch {
-      // intentional-fallback: localStorage read/parse failed; absence is a valid fallback
+    } catch (err) {
+      ignoreExpectedError(err, "parse_invalid");
     }
   }
   return null;
@@ -185,21 +185,21 @@ export async function removeStored(
   if (area?.remove) {
     try {
       await area.remove(key);
-    } catch {
-      // intentional-fallback: best-effort extension storage remove failed
+    } catch (err) {
+      ignoreExpectedError(err, "cleanup_best_effort");
     }
   } else if (area) {
     try {
       await area.set({ [key]: null });
-    } catch {
-      // intentional-fallback: best-effort extension storage clear failed
+    } catch (err) {
+      ignoreExpectedError(err, "cleanup_best_effort");
     }
   }
   if (shouldMirrorToLocalStorage(area, key, options?.mirrorToLocalStorage)) {
     try {
       globalThis.localStorage.removeItem(key);
-    } catch {
-      // intentional-fallback: best-effort localStorage remove failed
+    } catch (err) {
+      ignoreExpectedError(err, "cleanup_best_effort");
     }
   }
 }

@@ -1,6 +1,7 @@
 import { AUDIT_PRINCIPAL_KINDS, sha256Hex } from "@inkade/core/clipper-lite";
 import { loadCachedClipperIdentity } from "../shared/storage/identity.ts";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { normalizeClipperOfflineQueueItem } from "../shared/storage/offline-queue-normalize.ts";
 import {
   CLIPPER_SCOPE_QUARANTINE_KEY,
   asRecord,
@@ -150,12 +151,6 @@ function scopeServerUrl(scopeKey: string): string {
   return separator > 0 ? scopeKey.slice(0, separator) : "";
 }
 
-function normalizeQueueItem(raw: unknown): ClipperOfflineQueueItem | null {
-  const record = asRecord<ClipperOfflineQueueItem>(raw);
-  if (!record || typeof record.id !== "string" || typeof record.kind !== "string") return null;
-  return record;
-}
-
 function normalizeDraftEntries(raw: unknown): PopupDraftSnapshotEntry[] {
   if (!Array.isArray(raw)) return [];
   const out: PopupDraftSnapshotEntry[] = [];
@@ -199,7 +194,9 @@ function normalizeSlot(raw: unknown, scopeKey: string): ClipperScopeQuarantineSl
   const record = asRecord<Partial<ClipperScopeQuarantineSlot>>(raw);
   if (!record || record.scopeKey !== scopeKey) return null;
   const queue = Array.isArray(record.queue)
-    ? record.queue.map(normalizeQueueItem).filter((item): item is ClipperOfflineQueueItem => item !== null)
+    ? record.queue
+        .map((item) => normalizeClipperOfflineQueueItem(item))
+        .filter((item): item is ClipperOfflineQueueItem => item !== null)
     : [];
   return {
     scopeKey,

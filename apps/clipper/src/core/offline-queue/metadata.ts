@@ -5,9 +5,8 @@ import {
   ID_PREFIXES,
   isPrefixedId,
   todayLocalDateString,
-  type DocumentId,
-  type OutlineNodeId,
-} from "@inkade/core";
+} from "@inkade/core/pure";
+import type { DocumentId, OutlineNodeId } from "@inkade/core";
 import { deriveClipperPartitionKey } from "../sync-helpers.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import {

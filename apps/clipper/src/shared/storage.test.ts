@@ -13,7 +13,9 @@ import {
   CLIPPER_POPUP_DRAFT_KEY,
   CLIPPER_STORAGE_KEY,
   CLIPPER_TEMPLATES_KEY,
+  CLIPPER_VERIFIED_IDENTITY_KEY,
 } from "./storage/area.ts";
+import { loadCachedClipperIdentity } from "./storage/identity.ts";
 import {
   DEFAULT_CLIPPER_SETTINGS,
   formatTagsCsv,
@@ -469,6 +471,42 @@ describe("@inkade/clipper shared storage", () => {
     expect(await saveOfflineQueueItems([SAMPLE_QUEUE_ITEM])).toEqual({
       ok: false,
       error: "storage_error",
+    });
+  });
+
+  test("loadCachedClipperIdentity strictly validates permission and optional userId/tokenId fields", async () => {
+    activeWebExt = installWebExtMock();
+    const base = {
+      scopeKey: "scope_a",
+      serverUrl: "https://inkade.test",
+      workspaceId: "ws_1",
+      userId: "usr_1",
+      principalKind: "token" as const,
+      tokenId: "tok_1",
+      permission: "append" as const,
+      verifiedAt: "2026-12-21T00:00:00.000Z",
+    };
+
+    activeWebExt.local.store[CLIPPER_VERIFIED_IDENTITY_KEY] = {
+      version: 1,
+      byScope: {
+        scope_a: base,
+        scope_bad_perm: { ...base, scopeKey: "scope_bad_perm", permission: "superadmin" },
+        scope_bad_uid: { ...base, scopeKey: "scope_bad_uid", userId: 42 },
+        scope_empty_tid: { ...base, scopeKey: "scope_empty_tid", tokenId: "   " },
+        scope_null_ids: { ...base, scopeKey: "scope_null_ids", userId: null, tokenId: null },
+      },
+    };
+
+    expect((await loadCachedClipperIdentity("scope_a"))?.permission).toBe("append");
+    expect(await loadCachedClipperIdentity("scope_bad_perm")).toBeNull();
+    expect(await loadCachedClipperIdentity("scope_bad_uid")).toBeNull();
+    expect(await loadCachedClipperIdentity("scope_empty_tid")).toBeNull();
+    expect(await loadCachedClipperIdentity("scope_null_ids")).toEqual({
+      ...base,
+      scopeKey: "scope_null_ids",
+      userId: null,
+      tokenId: null,
     });
   });
 });

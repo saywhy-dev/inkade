@@ -63,7 +63,31 @@ export {
 } from "./open-objects/custom-entity-type-pure.ts";
 export { INKADE_EXPORT_RECEIPT_HEADERS } from "./types/export-constants.ts";
 export { SYNC_OP_NAMES, resolveSyncOpMetadata } from "./sync/op-metadata.ts";
-export { OUTLINE_BATCH_MAX_OPS, assertValidSyncGroupId } from "./sync/budgets.ts";
+export {
+  OUTLINE_BATCH_MAX_OPS,
+  SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_MAX_BATCH_BYTES,
+  SYNC_MAX_PUSH_BATCH_SIZE,
+  SYNC_OVERSIZE_ENTITY_BYTES,
+  assertValidSyncGroupId,
+} from "./sync/budgets.ts";
+export { SYNC_PUSH_ERROR_CODES } from "./sync/protocol.ts";
+export { SYNC_MAX_PROTOCOL_VERSION } from "./types/sync.ts";
+export { todayLocalDateString } from "./dates.ts";
+export { DEFAULT_SERVER_URL } from "./hosts-pure.ts";
+export {
+  CLIPPER_PROPERTY_TYPES,
+  CLIPPER_TEMPLATE_BEHAVIORS,
+  CLIPPER_TEMPLATE_MARKER,
+  parseClipperTemplateFromDocumentTemplate,
+  parseClipperTemplatePure,
+  serializeClipperTemplateToDocumentTemplate,
+  type ClipperPropertyMapping,
+  type ClipperPropertyType,
+  type ClipperTemplate,
+  type ClipperTemplateBehavior,
+  type ClipperTemplateTrigger,
+} from "./clipper/templates-pure.ts";
 export { createClientDeterministicId } from "./sync/deterministic-ids.ts";
 export {
   outlineBaselineFromNode,

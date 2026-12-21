@@ -7,6 +7,7 @@ import {
   type OutlineNode,
 } from "@inkade/core";
 import {
+  ignoreExpectedError,
   isNonNegSafeIntPure,
   isPlainRecordPure,
   isStorageMigrationTerminalComplete,
@@ -126,6 +127,7 @@ export interface ScheduledMarkdownMirrorController<T = MarkdownMirrorRunResult> 
 }
 
 const MAX_SEGMENT_LENGTH = 80;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
 
 interface NodeFsPromisesLike {
   mkdir(path: string, options?: { recursive?: boolean }): Promise<unknown>;
@@ -308,25 +310,35 @@ export function renderMirrorDocuments(input: {
 function parseMirrorJournal(raw: string | null): MirrorJournal | null {
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (parsed["version"] !== 1 || typeof parsed["files"] !== "object" || parsed["files"] === null) {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainRecordPure(parsed)) return null;
+    if (parsed["version"] !== 1 || !isPlainRecordPure(parsed["files"])) {
+      return null;
+    }
+    const mirroredAt = parsed["mirroredAt"];
+    if (typeof mirroredAt !== "string" || mirroredAt.trim().length === 0) {
       return null;
     }
     const files: Record<string, { path: string; sha256: string }> = {};
-    for (const [docId, value] of Object.entries(parsed["files"] as Record<string, unknown>)) {
-      if (typeof value !== "object" || value === null) continue;
-      const entry = value as Record<string, unknown>;
-      if (typeof entry["path"] === "string" && typeof entry["sha256"] === "string") {
-        files[docId] = { path: entry["path"], sha256: entry["sha256"] };
+    for (const [docId, value] of Object.entries(parsed["files"])) {
+      if (!isPlainRecordPure(value)) continue;
+      if (
+        typeof value["path"] === "string" &&
+        isSafeMirrorRelativePath(value["path"]) &&
+        typeof value["sha256"] === "string" &&
+        SHA256_HEX_RE.test(value["sha256"])
+      ) {
+        files[docId] = { path: value["path"], sha256: value["sha256"] };
       }
     }
     return {
       version: 1,
-      mirroredAt: typeof parsed["mirroredAt"] === "string" ? parsed["mirroredAt"] : "",
+      mirroredAt,
       files,
     };
-  } catch {
+  } catch (err) {
     // A corrupt journal must never authorize overwriting any file.
+    ignoreExpectedError(err, "parse_invalid");
     return null;
   }
 }
@@ -343,39 +355,40 @@ function parsePreviousManifest(raw: string | null): MarkdownMirrorManifest | nul
       }`,
     );
   }
-  if (typeof parsed !== "object" || parsed === null) return null;
-  const obj = parsed as Record<string, unknown>;
-  const shaObj =
-    typeof obj["sha256ByDocId"] === "object" && obj["sha256ByDocId"] !== null
-      ? (obj["sha256ByDocId"] as Record<string, string>)
-      : {};
-  const rawPathObj =
-    typeof obj["relativePathByDocId"] === "object" && obj["relativePathByDocId"] !== null
-      ? (obj["relativePathByDocId"] as Record<string, unknown>)
-      : {};
+  if (!isPlainRecordPure(parsed)) return null;
+  const rawShaObj = isPlainRecordPure(parsed["sha256ByDocId"]) ? parsed["sha256ByDocId"] : {};
+  const shaObj: Record<string, string> = {};
+  for (const [docId, sha] of Object.entries(rawShaObj)) {
+    if (typeof sha === "string" && SHA256_HEX_RE.test(sha)) {
+      shaObj[docId] = sha;
+    }
+  }
+  const rawPathObj = isPlainRecordPure(parsed["relativePathByDocId"])
+    ? parsed["relativePathByDocId"]
+    : {};
   const pathObj: Record<string, string> = {};
   for (const [docId, relPath] of Object.entries(rawPathObj)) {
     if (typeof relPath === "string" && isSafeMirrorRelativePath(relPath)) {
       pathObj[docId] = relPath;
     }
   }
-  const conflicts: MarkdownMirrorConflict[] = Array.isArray(obj["conflicts"])
-    ? (obj["conflicts"] as unknown[]).flatMap((entry): MarkdownMirrorConflict[] => {
-        if (typeof entry !== "object" || entry === null) return [];
-        const record = entry as Record<string, unknown>;
-        if (typeof record["documentId"] !== "string" || typeof record["relativePath"] !== "string") return [];
-        if (record["reason"] !== "external-modification" && record["reason"] !== "unmanaged-path") return [];
+  const conflicts: MarkdownMirrorConflict[] = Array.isArray(parsed["conflicts"])
+    ? (parsed["conflicts"] as unknown[]).flatMap((entry): MarkdownMirrorConflict[] => {
+        if (!isPlainRecordPure(entry)) return [];
+        if (typeof entry["documentId"] !== "string" || typeof entry["relativePath"] !== "string") return [];
+        if (entry["reason"] !== "external-modification" && entry["reason"] !== "unmanaged-path") return [];
         return [{
-          documentId: record["documentId"],
-          relativePath: record["relativePath"],
-          reason: record["reason"],
+          documentId: entry["documentId"],
+          relativePath: entry["relativePath"],
+          reason: entry["reason"],
         }];
       })
     : [];
+  const rawDocCount = parsed["documentCount"];
   return {
     version: MIRROR_MANIFEST_VERSION,
-    mirroredAt: typeof obj["mirroredAt"] === "string" ? obj["mirroredAt"] : "",
-    documentCount: typeof obj["documentCount"] === "number" ? obj["documentCount"] : 0,
+    mirroredAt: typeof parsed["mirroredAt"] === "string" ? parsed["mirroredAt"] : "",
+    documentCount: isNonNegSafeIntPure(rawDocCount) ? rawDocCount : 0,
     sha256ByDocId: shaObj,
     relativePathByDocId: pathObj,
     conflicts,

@@ -14,7 +14,9 @@ import { sha256Hex } from "@inkade/core";
 import {
   createNodeMirrorFileSystem,
   MarkdownMirrorOperationError,
+  MIRROR_JOURNAL_FILENAME,
   MIRROR_MANIFEST_FILENAME,
+  MIRROR_MANIFEST_VERSION,
   renderMirrorDocuments,
   runMarkdownEscapeMirror,
   type MarkdownMirrorDocument,
@@ -588,5 +590,131 @@ describe("runMarkdownEscapeMirror real desktop directory writes", () => {
     expect(repeat.skippedFiles).toHaveLength(6);
     expect(repeat.removedFiles).toEqual([]);
     expect(repeat.conflicts).toEqual([]);
+  });
+
+  test("ignores non-string or invalid sha256ByDocId entries in previous manifest instead of trusting them", async () => {
+    const targetDir = createTempDir("inkade-mirror-bad-sha-");
+    const fs = createNodeMirrorFileSystem();
+    const doc = makeDoc("doc_badsha_11111111", "Bad Sha");
+    const shortDoc = makeDoc("doc_short_22222222", "Short Sha");
+    const paths = expectedPaths([doc, shortDoc]);
+    const relPath = paths.get(doc.id)!;
+    const shortRelPath = paths.get(shortDoc.id)!;
+    const occupied = join(targetDir, relPath);
+    const shortOccupied = join(targetDir, shortRelPath);
+    mkdirSync(join(targetDir, "notes"), { recursive: true });
+    writeFileSync(occupied, "# user owned content\n");
+    writeFileSync(shortOccupied, "# user owned short\n");
+
+    // Seed a manifest whose sha256ByDocId holds non-string, empty, and non-sha256 strings.
+    writeFileSync(
+      join(targetDir, MIRROR_MANIFEST_FILENAME),
+      JSON.stringify({
+        version: MIRROR_MANIFEST_VERSION,
+        mirroredAt: NOW,
+        documentCount: 3,
+        sha256ByDocId: {
+          [doc.id]: 12345,
+          [shortDoc.id]: "deadbeef",
+          doc_empty: "",
+        },
+        relativePathByDocId: {
+          [doc.id]: relPath,
+          [shortDoc.id]: shortRelPath,
+        },
+        conflicts: [],
+      }),
+    );
+
+    const result = await runMarkdownEscapeMirror({
+      pullAllDocuments: () => Promise.resolve([doc, shortDoc]),
+      spaces: SPACES,
+      fs,
+      targetDir,
+      nowIso: () => "2026-12-07T10:00:00.000Z",
+    });
+
+    // Because the manifest hashes were invalid, neither doc may be treated as managed
+    // (must report unmanaged-path conflicts and leave existing files untouched).
+    expect(await readText(occupied)).toBe("# user owned content\n");
+    expect(await readText(shortOccupied)).toBe("# user owned short\n");
+    expect(result.writtenFiles).toEqual([]);
+    expect(result.conflicts).toEqual([
+      {
+        documentId: doc.id,
+        relativePath: relPath,
+        reason: "unmanaged-path",
+      },
+      {
+        documentId: shortDoc.id,
+        relativePath: shortRelPath,
+        reason: "unmanaged-path",
+      },
+    ]);
+    expect(result.manifest.sha256ByDocId[doc.id]).toBeUndefined();
+    expect(result.manifest.sha256ByDocId[shortDoc.id]).toBeUndefined();
+    expect(result.manifest.sha256ByDocId["doc_empty"]).toBeUndefined();
+  });
+
+  test("rejects corrupt journal JSON and journals with invalid mirroredAt without authorizing overwrites", async () => {
+    const targetDir = createTempDir("inkade-mirror-bad-journal-");
+    const fs = createNodeMirrorFileSystem();
+    const doc = makeDoc("doc_jrn_11111111", "Journal Guard");
+    const rendered = renderMirrorDocuments({ documents: [doc], spaces: SPACES })[0]!;
+    const occupied = join(targetDir, rendered.relativePath);
+    mkdirSync(join(targetDir, "notes"), { recursive: true });
+    writeFileSync(occupied, "# user file must survive\n");
+
+    // 1. Corrupt JSON journal must fail closed and never authorize overwriting.
+    writeFileSync(join(targetDir, MIRROR_JOURNAL_FILENAME), "{corrupt json");
+    const corruptRun = await runMarkdownEscapeMirror({
+      pullAllDocuments: () => Promise.resolve([doc]),
+      spaces: SPACES,
+      fs,
+      targetDir,
+      nowIso: () => "2026-12-07T10:05:00.000Z",
+    });
+    expect(await readText(occupied)).toBe("# user file must survive\n");
+    expect(corruptRun.writtenFiles).toEqual([]);
+    expect(corruptRun.conflicts).toEqual([
+      {
+        documentId: doc.id,
+        relativePath: rendered.relativePath,
+        reason: "unmanaged-path",
+      },
+    ]);
+
+    // 2. Journal with non-string or empty mirroredAt must also be rejected (never authorize overwrite).
+    for (const badMirroredAt of [123, null, "", "   "]) {
+      writeFileSync(
+        join(targetDir, MIRROR_JOURNAL_FILENAME),
+        JSON.stringify({
+          version: 1,
+          mirroredAt: badMirroredAt,
+          files: {
+            [doc.id]: {
+              path: rendered.relativePath,
+              sha256: rendered.sha256,
+            },
+          },
+        }),
+      );
+      const badRun = await runMarkdownEscapeMirror({
+        pullAllDocuments: () => Promise.resolve([doc]),
+        spaces: SPACES,
+        fs,
+        targetDir,
+        nowIso: () => "2026-12-07T10:10:00.000Z",
+      });
+      expect(await readText(occupied)).toBe("# user file must survive\n");
+      expect(badRun.writtenFiles).toEqual([]);
+      expect(badRun.conflicts).toEqual([
+        {
+          documentId: doc.id,
+          relativePath: rendered.relativePath,
+          reason: "unmanaged-path",
+        },
+      ]);
+    }
   });
 });
