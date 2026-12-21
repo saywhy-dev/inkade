@@ -1,20 +1,29 @@
 import {
+  AUDIT_PRINCIPAL_KINDS,
+  normalizeBaseUrl,
   sha256Hex,
+  SYNC_MUTATION_STATUSES,
   type AdeThreadBinding,
   type DocumentId,
   type DocumentRecord,
   type EntityCommentRecord,
+  type LocalFirstMutationSettlementStatus,
   type MobileHostToCanvasMessage,
   type OutlineNode,
 } from "@inkade/core";
 import {
+  ignoreExpectedError,
   parseMobileCrashDraftEnvelope,
   type LocalCodecParseFailureReason,
 } from "@inkade/core/worker-safe";
 import type { ActiveEditorRebaseHandler } from "@inkade/sdk/react";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
-import { getMobileDraftSafetyController } from "../storage/draft-safety-store.ts";
+import {
+  buildMobileCrashDraftKvKey,
+  getMobileDraftSafetyController,
+} from "../storage/draft-safety-store.ts";
 import { readKvString, removeKvKey, writeKvStringStrict } from "../storage/kv.ts";
+import { useAppStore } from "../store/app-store.ts";
 import { toMobileCanvasDocumentUpdateMessage } from "./editor-canvas-mappers.ts";
 
 export const CRASH_DRAFT_KEY_PREFIX = "inkade.mobile.crashDraft:" as const;
@@ -25,6 +34,7 @@ export interface MobileCrashDraft {
   readonly baseVersion: number;
   readonly markdown: string;
   readonly updatedAt: number;
+  readonly ownerKey?: string | undefined;
 }
 
 export interface CrashDraftKvAdapter {
@@ -48,6 +58,7 @@ export type CrashDraftInspection =
   | ({ readonly status: "corrupt" } & CorruptCrashDraftDiagnostic);
 
 export interface ReadCrashDraftOptions {
+  readonly ownerKey?: string | undefined;
   readonly maxAgeMs?: number | undefined;
   readonly now?: number | undefined;
   readonly kv?: CrashDraftKvAdapter | undefined;
@@ -60,8 +71,23 @@ const DEFAULT_KV_ADAPTER: CrashDraftKvAdapter = {
   remove: removeKvKey,
 };
 
-export function buildCrashDraftKey(docId: string): string {
-  return `${CRASH_DRAFT_KEY_PREFIX}${docId.trim()}`;
+/**
+ * Resolves the canonical `endpoint::principal` owner key for the active mobile session.
+ * Returns `undefined` when disconnected so callers fail closed instead of sharing drafts.
+ */
+export function resolveMobileCrashDraftOwnerKey(): string | undefined {
+  const conn = useAppStore.getState().connection;
+  if (conn.status !== "connected") return undefined;
+  const endpoint = normalizeBaseUrl(conn.baseUrl);
+  const accountId =
+    conn.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
+      ? `user:${conn.whoami.userId ?? ""}`
+      : `token:${conn.whoami.tokenId ?? ""}`;
+  return `${endpoint}::${accountId}`;
+}
+
+export function buildCrashDraftKey(docId: string, ownerKey: string): string {
+  return buildMobileCrashDraftKvKey(docId, ownerKey);
 }
 
 /**
@@ -117,38 +143,63 @@ export function resolveCrashDraftSnapshot(
 }
 
 /**
- * Persists a dirty document draft snapshot into SQLite KV so abrupt app kills or crashes
- * never drop unsaved mobile edits.
+ * Persists a dirty document draft snapshot into an owner-isolated SQLite KV key and keeps the
+ * active `DraftSafetyController` in sync so abrupt app kills or crashes never leak across accounts.
  */
 export function saveCrashDraft(
-  draft: MobileCrashDraft,
+  draft: MobileCrashDraft & { readonly ownerKey: string },
   kv: CrashDraftKvAdapter = DEFAULT_KV_ADAPTER,
 ): void {
   const cleanDocId = draft.docId.trim();
+  const cleanOwnerKey = draft.ownerKey.trim();
+  if (!cleanOwnerKey) {
+    throw new Error("Refusing to persist crash draft without non-empty ownerKey");
+  }
   if (!cleanDocId || !Number.isFinite(draft.baseVersion) || !Number.isFinite(draft.updatedAt)) {
     return;
   }
-  const normalized: MobileCrashDraft = {
+  const normalizedBaseVersion = Math.max(0, Math.floor(draft.baseVersion));
+  const normalizedUpdatedAt = Math.max(1, Math.floor(draft.updatedAt));
+  const isStandaloneLocal = cleanDocId.startsWith("tmp_");
+  const normalizedEnvelope = {
     docId: cleanDocId,
-    baseVersion: Math.max(0, Math.floor(draft.baseVersion)),
+    baseVersion: normalizedBaseVersion,
     markdown: draft.markdown,
-    updatedAt: Math.max(1, Math.floor(draft.updatedAt)),
+    updatedAt: normalizedUpdatedAt,
+    ownerKey: cleanOwnerKey,
+    origin: isStandaloneLocal ? ("local_standalone" as const) : ("server_replica_edit" as const),
+    derivedFromServerReplica: !isStandaloneLocal,
+    serverEntityId: isStandaloneLocal ? null : cleanDocId,
   };
-  kv.write(buildCrashDraftKey(cleanDocId), JSON.stringify(normalized));
+  kv.write(buildCrashDraftKey(cleanDocId, cleanOwnerKey), JSON.stringify(normalizedEnvelope));
+  if (kv === DEFAULT_KV_ADAPTER) {
+    try {
+      getMobileDraftSafetyController().markDirty({
+        entityType: "document",
+        entityId: cleanDocId,
+        ownerKey: cleanOwnerKey,
+        payload: normalizedEnvelope,
+        immediate: true,
+      });
+    } catch (error) {
+      ignoreExpectedError(error, "storage_unavailable");
+    }
+  }
 }
 
 /**
- * Inspects a persisted crash draft snapshot without deleting corrupt payloads.
- * Only validly parsed entries older than `maxAgeMs` are evicted automatically.
+ * Inspects an owner-scoped persisted crash draft snapshot without deleting corrupt payloads.
+ * Only validly parsed entries belonging to `options.ownerKey` and older than `maxAgeMs` are evicted.
  */
 export function inspectCrashDraft(
   docId: string,
   options: ReadCrashDraftOptions = {},
 ): CrashDraftInspection {
   const cleanDocId = docId.trim();
-  if (!cleanDocId) return { status: "missing" };
+  const cleanOwnerKey = typeof options.ownerKey === "string" ? options.ownerKey.trim() : "";
+  if (!cleanDocId || !cleanOwnerKey) return { status: "missing" };
   const kv = options.kv ?? DEFAULT_KV_ADAPTER;
-  const key = buildCrashDraftKey(cleanDocId);
+  const key = buildCrashDraftKey(cleanDocId, cleanOwnerKey);
   const raw = kv.read(key);
   const parsed = parseMobileCrashDraftEnvelope(raw, cleanDocId);
   if (parsed === null || raw === null) return { status: "missing" };
@@ -171,11 +222,31 @@ export function inspectCrashDraft(
     return { status: "corrupt", ...diagnostic };
   }
 
+  const envelopeOwnerKey = typeof parsed.value.ownerKey === "string" ? parsed.value.ownerKey.trim() : "";
+  if (!envelopeOwnerKey || envelopeOwnerKey !== cleanOwnerKey) {
+    const diagnostic: CorruptCrashDraftDiagnostic = {
+      key,
+      docId: cleanDocId,
+      reason: "invalid_field",
+      detail: "mobile crash draft ownerKey missing or mismatched",
+      raw,
+    };
+    console.warn("[mobile-crash-draft] mismatched owner crash draft retained", {
+      key,
+      docId: cleanDocId,
+      reason: diagnostic.reason,
+      detail: diagnostic.detail,
+    });
+    options.onCorrupt?.(diagnostic);
+    return { status: "corrupt", ...diagnostic };
+  }
+
   const draft: MobileCrashDraft = {
     docId: parsed.value.docId,
     baseVersion: parsed.value.baseVersion,
     markdown: parsed.value.markdown,
     updatedAt: parsed.value.updatedAt,
+    ownerKey: envelopeOwnerKey,
   };
   const maxAgeMs = options.maxAgeMs ?? DEFAULT_CRASH_DRAFT_MAX_AGE_MS;
   const now = options.now ?? Date.now();
@@ -188,8 +259,8 @@ export function inspectCrashDraft(
 }
 
 /**
- * Reads a persisted crash draft snapshot, retaining corrupt entries intact for recovery/export
- * while evicting validly parsed entries that exceed `maxAgeMs`.
+ * Reads an owner-scoped persisted crash draft snapshot, retaining corrupt entries intact for
+ * recovery/export while evicting validly parsed entries that exceed `maxAgeMs`.
  */
 export function readCrashDraft(
   docId: string,
@@ -200,18 +271,51 @@ export function readCrashDraft(
 }
 
 /**
- * Clears the persisted SQLite crash draft after a confirmed save ack or explicit discard.
+ * Clears the persisted SQLite crash draft for an explicit `ownerKey` after a confirmed save ack
+ * or explicit discard. Refuses to delete anything when `ownerKey` is missing or blank.
  */
+export interface SaveSettlementDraftClearInput {
+  readonly ownerKey: string | undefined;
+  readonly savedDocumentId: string;
+  readonly activeDocumentId: string | null | undefined;
+  readonly savedMarkdown: string;
+  readonly latestDraftMarkdown: string | null;
+  readonly result: {
+    readonly mutationId: string | null;
+    readonly document: DocumentRecord | null;
+  };
+  readonly settlementStatus?: LocalFirstMutationSettlementStatus | undefined;
+}
+
+/**
+ * Pure I6 settlement guard deciding whether a save callback may delete the persisted crash draft.
+ * Refuses to clear on missing `ownerKey`, document switch, concurrent edit, or unconfirmed offline
+ * outbox enqueue (`saved_locally` / `in_flight` / etc.).
+ */
+export function shouldClearCrashDraftAfterSaveSettlement(
+  input: SaveSettlementDraftClearInput,
+): boolean {
+  if (!input.ownerKey || !input.ownerKey.trim()) return false;
+  if (input.activeDocumentId && input.activeDocumentId !== input.savedDocumentId) return false;
+  if (input.latestDraftMarkdown !== input.savedMarkdown) return false;
+  if (input.result.mutationId !== null) {
+    return input.settlementStatus === SYNC_MUTATION_STATUSES.byKey.Applied;
+  }
+  return input.result.document !== null;
+}
+
 export function clearCrashDraft(
   docId: string,
+  ownerKey: string | undefined,
   kv: CrashDraftKvAdapter = DEFAULT_KV_ADAPTER,
 ): void {
   const cleanDocId = docId.trim();
-  if (!cleanDocId) return;
-  kv.remove(buildCrashDraftKey(cleanDocId));
+  const cleanOwnerKey = typeof ownerKey === "string" ? ownerKey.trim() : "";
+  if (!cleanDocId || !cleanOwnerKey) return;
+  kv.remove(buildCrashDraftKey(cleanDocId, cleanOwnerKey));
   if (kv === DEFAULT_KV_ADAPTER) {
     void getMobileDraftSafetyController()
-      .markClean("document", cleanDocId, undefined, { deletePersisted: false })
+      .markClean("document", cleanDocId, cleanOwnerKey, { deletePersisted: true })
       .catch((error) => {
         console.warn(`[mobile-crash-draft] failed marking draft clean for ${cleanDocId}`, error);
       });
@@ -219,8 +323,8 @@ export function clearCrashDraft(
 }
 
 /**
- * Finds a recoverable crash draft for an opened document. Automatically clears drafts that
- * match the canonical document content or have aged past `maxAgeMs`.
+ * Finds a recoverable owner-scoped crash draft for an opened document. Automatically clears drafts
+ * that match the canonical document content or have aged past `maxAgeMs`.
  */
 export function findRecoverableCrashDraft(
   doc: Pick<DocumentRecord, "id" | "version" | "contentMarkdown">,
@@ -229,7 +333,7 @@ export function findRecoverableCrashDraft(
   const draft = readCrashDraft(doc.id, options);
   if (!draft) return null;
   if (sha256Hex(draft.markdown) === sha256Hex(doc.contentMarkdown)) {
-    clearCrashDraft(doc.id, options.kv);
+    clearCrashDraft(doc.id, options.ownerKey, options.kv);
     return null;
   }
   return draft;
@@ -237,6 +341,7 @@ export function findRecoverableCrashDraft(
 
 export interface MobileEditorRebaseHandlerDeps {
   readonly documentId: DocumentId | undefined;
+  readonly getOwnerKey?: (() => string | undefined) | undefined;
   readonly getActiveMarkdown: () => string;
   readonly getDocument: () => DocumentRecord | undefined;
   readonly getOutlineNodes?: (() => readonly OutlineNode[] | undefined) | undefined;
@@ -302,7 +407,10 @@ export function createMobileEditorRebaseHandler(
       });
     }
 
-    clearCrashDraft(deps.documentId, deps.kv);
+    const ownerKey = deps.getOwnerKey?.() ?? resolveMobileCrashDraftOwnerKey();
+    if (ownerKey) {
+      clearCrashDraft(deps.documentId, ownerKey, deps.kv);
+    }
     deps.onApplied?.(event);
 
     return {

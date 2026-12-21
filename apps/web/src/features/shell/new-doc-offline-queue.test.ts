@@ -123,6 +123,92 @@ describe("apps/web new-doc-offline-queue crash snapshot & single-track outbox dr
     clearNewDocDraftCreateStarted(WORKSPACE_SCOPE, "draft-one");
   });
 
+  test("attaches canonical v4 document projection using item.queuedAt when workspaceId is provided and rejects empty spaceId/documentId", async () => {
+    harness!.window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "tok_proj_v4");
+    const storageKey = `${OFFLINE_CREATE_QUEUE_PREFIX}${WORKSPACE_SCOPE}`;
+    await enqueueOfflineCreateDocumentDraft(
+      WORKSPACE_SCOPE,
+      "proj-doc",
+      {
+        spaceId: SPACE_ID,
+        kind: "article",
+        title: "Projected Title",
+        contentMarkdown: "# Projected body",
+        tags: ["v4"],
+      },
+      WORKSPACE_ID,
+    );
+    const queuedList = JSON.parse(harness!.window.localStorage.getItem(storageKey) ?? "[]") as Array<
+      Record<string, unknown>
+    >;
+    const fixedQueuedAt = "2026-12-21T01:02:03.000Z";
+    queuedList[0] = { ...queuedList[0], queuedAt: fixedQueuedAt };
+    queuedList.push({
+      id: "offline_create_empty_space",
+      kind: "create_document",
+      input: { spaceId: "", kind: "article", title: "Invalid" },
+      ownerScope: queuedList[0]?.ownerScope,
+    });
+    harness!.window.localStorage.setItem(storageKey, JSON.stringify(queuedList));
+    const parsedItems = listAllPendingNewDocOfflineQueueItems();
+    expect(parsedItems).toHaveLength(1);
+    expect(parsedItems[0]?.item.queuedAt).toBe(fixedQueuedAt);
+
+    // Empty documentId is ignored in favor of deterministic derivation.
+    queuedList[0] = { ...queuedList[0], documentId: "" };
+    harness!.window.localStorage.setItem(storageKey, JSON.stringify([queuedList[0]]));
+    expect(listAllPendingNewDocOfflineQueueItems()[0]?.item.documentId).toBeUndefined();
+
+    const capturedInputs: Array<{ readonly op: SyncMutationOp; readonly projection?: unknown }> = [];
+    const engine = {
+      enqueueMutationWithProjection: (input: {
+        readonly op: SyncMutationOp;
+        readonly projection?: unknown;
+      }) => {
+        capturedInputs.push(input);
+        return Promise.resolve({
+          record: { mutationId: "mut_proj_1" },
+          appliedEntities: [],
+          deletedEntities: [],
+        });
+      },
+    } as unknown as SyncEngine;
+
+    expect(
+      await drainPendingNewDocCrashSnapshotsToOutbox(WORKSPACE_SCOPE, engine, "tok_proj_v4", {
+        workspaceId: WORKSPACE_ID,
+      }),
+    ).toBe(1);
+    expect(capturedInputs).toHaveLength(1);
+    expect(capturedInputs[0]?.projection).toMatchObject({
+      puts: [
+        {
+          key: `document:${deriveDeterministicDraftDocumentId("proj-doc")}`,
+          entityType: "document",
+          entityId: deriveDeterministicDraftDocumentId("proj-doc"),
+          spaceId: SPACE_ID,
+          scopeRootType: "document",
+          scopeRootId: deriveDeterministicDraftDocumentId("proj-doc"),
+          syncSeq: 0,
+          version: 1,
+          updatedAt: fixedQueuedAt,
+          data: {
+            id: deriveDeterministicDraftDocumentId("proj-doc"),
+            workspaceId: WORKSPACE_ID,
+            spaceId: SPACE_ID,
+            kind: "article",
+            title: "Projected Title",
+            contentMarkdown: "# Projected body",
+            tags: ["v4"],
+            version: 1,
+            createdAt: fixedQueuedAt,
+            updatedAt: fixedQueuedAt,
+          },
+        },
+      ],
+    });
+  });
+
   test("retains snapshot on outbox enqueue failure and drains once outbox recovers", async () => {
     harness!.window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, "tok_keep_on_err");
     await enqueueOfflineCreateDocumentDraft(WORKSPACE_SCOPE, "bad-keep", {

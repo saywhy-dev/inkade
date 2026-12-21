@@ -299,36 +299,41 @@ export function useTaskQuickAddAndDeleteMutations(params: {
           undoErrorTitle: t("tasks.restoreFailedToast"),
           onUndo: async () => {
             if (res.mutationId && syncCtx?.engine) {
-              await syncCtx.engine.enqueueMutation({
-                op: "object.lifecycle",
-                entityType: "task",
-                entityId: task.id,
-                transition: "restore",
+              const nowIso = new Date().toISOString();
+              const existingEntity = syncCtx.replicaStore
+                ? await syncCtx.replicaStore.getEntity<TaskRecord>("task", task.id)
+                : null;
+              const baseTask = existingEntity?.data ?? task;
+              const optimisticRestored: TaskRecord = {
+                ...baseTask,
+                trashedAt: null,
+                updatedAt: nowIso,
+              };
+              const projection = syncCtx.replicaStore
+                ? {
+                    puts: [
+                      buildReplicaEntityRecord("task", task.id, optimisticRestored, {
+                        existing: existingEntity,
+                        spaceId: optimisticRestored.spaceId,
+                        scopeRootType: "task",
+                        scopeRootId: optimisticRestored.id,
+                        version: existingEntity?.version ?? task.version,
+                        updatedAt: nowIso,
+                      }),
+                    ],
+                  }
+                : undefined;
+              await syncCtx.engine.enqueueMutationWithProjection({
+                op: {
+                  op: "object.lifecycle",
+                  entityType: "task",
+                  entityId: task.id,
+                  transition: "restore",
+                },
+                ...(projection ? { projection } : {}),
               });
               if (syncCtx.replicaStore) {
-                const nowIso = new Date().toISOString();
-                const existingEntity = await syncCtx.replicaStore.getEntity<TaskRecord>(
-                  "task",
-                  task.id,
-                );
-                const nextVersion = Math.max(existingEntity?.version ?? 0, task.version);
-                const restored: TaskRecord = {
-                  ...(existingEntity?.data ?? task),
-                  trashedAt: null,
-                  version: nextVersion,
-                  updatedAt: nowIso,
-                };
-                await syncCtx.replicaStore.applyEntriesMonotonic([
-                  buildReplicaEntityRecord("task", task.id, restored, {
-                    existing: existingEntity,
-                    spaceId: restored.spaceId,
-                    scopeRootType: "task",
-                    scopeRootId: restored.id,
-                    version: nextVersion,
-                    updatedAt: nowIso,
-                  }),
-                ]);
-                queryClient.setQueryData(inkadeQueryKeys.task(task.id), restored);
+                queryClient.setQueryData(inkadeQueryKeys.task(task.id), optimisticRestored);
                 await syncTaskCachesFromReplica(queryClient, syncCtx.replicaStore);
               }
               return;

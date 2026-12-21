@@ -1,11 +1,22 @@
 import {
+  asApiTokenId,
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
   MOBILE_BRIDGE_PROTOCOL_VERSION,
+  SYNC_MAX_PROTOCOL_VERSION,
   type DocumentRecord,
   type MobileCanvasToHostMessage,
 } from "@inkade/core";
+import { SyncEngineProvider } from "@inkade/sdk/react";
+import {
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  SyncEngine,
+  createSdkSyncTransport,
+} from "@inkade/sync-engine";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import React, { act } from "react";
 import {
@@ -16,10 +27,33 @@ import {
 import { clearRecordedWebViewScripts } from "../test-utils/rn-mock-primitives.ts";
 import { renderMobileScreen, type RenderedMobileScreen } from "../test-utils/rn-screen-harness.tsx";
 import {
+  buildMobileCrashDraftKvKey,
   createMobileDraftSafetyController,
+  getMobileDraftSafetyController,
   setMobileDraftSafetyControllerForTesting,
   type MobileDraftKvDriver,
 } from "../storage/draft-safety-store.ts";
+import { readKvString, removeKvKey } from "../storage/kv.ts";
+import { useAppStore } from "../store/app-store.ts";
+import { createOfflineFallbackWhoami } from "../store/whoami-cache.ts";
+import { resolveMobileCrashDraftOwnerKey, saveCrashDraft } from "./crash-drafts.ts";
+import type { MobileSharedSyncStores } from "../storage/sync-sqlite-store.ts";
+
+function findSavedDraftByDocId(
+  map: Map<string, string>,
+  docId: string,
+): { readonly key: string; readonly raw: string } | null {
+  for (const [key, raw] of map.entries()) {
+    if (key.startsWith("inkade.mobile.crashDraft:") && key.endsWith(`:${docId}`)) {
+      return { key, raw };
+    }
+  }
+  return null;
+}
+
+function hasSavedDraftForDocId(map: Map<string, string>, docId: string): boolean {
+  return findSavedDraftByDocId(map, docId) !== null;
+}
 import { CANVAS_FLUSH_ACK_TIMEOUT_MS } from "./editor-canvas-flush.ts";
 import {
   consumeRecoveryRebuildSlot,
@@ -35,6 +69,9 @@ import type { EditorCanvasWebViewHandle } from "./editor-canvas-handle.ts";
 let EditorCanvasWebView: typeof import("./EditorCanvasWebView.tsx").EditorCanvasWebView;
 let EditorCanvasSessionFenceProvider: typeof import("./EditorCanvasSessionFence.tsx").EditorCanvasSessionFenceProvider;
 let resetEditorCanvasSessionFenceForTesting: typeof import("./EditorCanvasSessionFence.tsx").resetEditorCanvasSessionFenceForTesting;
+let useDocumentSaveLifecycle: typeof import("./useDocumentSaveLifecycle.ts").useDocumentSaveLifecycle;
+let createMobilePlatformSessionAdapter: typeof import("../api/mobile-session-adapter.ts").createMobilePlatformSessionAdapter;
+let createOfflineSyncController: typeof import("../api/offline-sync-controller.ts").createOfflineSyncController;
 
 let activeScreen: RenderedMobileScreen | null = null;
 
@@ -120,6 +157,9 @@ beforeAll(async () => {
     EditorCanvasSessionFenceProvider,
     resetEditorCanvasSessionFenceForTesting,
   } = await import("./EditorCanvasSessionFence.tsx"));
+  ({ useDocumentSaveLifecycle } = await import("./useDocumentSaveLifecycle.ts"));
+  ({ createMobilePlatformSessionAdapter } = await import("../api/mobile-session-adapter.ts"));
+  ({ createOfflineSyncController } = await import("../api/offline-sync-controller.ts"));
 });
 
 afterEach(async () => {
@@ -287,11 +327,16 @@ describe("EditorCanvasWebView bounded auth-mismatch and flush-timeout recovery",
     expect(secondToken).not.toBe(firstToken);
     expect(screen.queryByTestId("editor-canvas-recovery-warning")).toBeNull();
 
-    await screen.waitFor(() => (kv.map.has(`inkade.mobile.crashDraft:${doc.id}`) ? true : null));
-    const savedDraft = JSON.parse(kv.map.get(`inkade.mobile.crashDraft:${doc.id}`) ?? "{}") as {
+    await screen.waitFor(() => (hasSavedDraftForDocId(kv.map, doc.id) ? true : null));
+    const savedDraft = JSON.parse(findSavedDraftByDocId(kv.map, doc.id)?.raw ?? "{}") as {
       markdown?: string;
+      ownerKey?: string;
     };
     expect(savedDraft.markdown).toBe("# Unsaved edit before mismatch");
+    expect(savedDraft.ownerKey).toBeTruthy();
+    expect(findSavedDraftByDocId(kv.map, doc.id)?.key).toBe(
+      buildMobileCrashDraftKvKey(doc.id, savedDraft.ownerKey ?? ""),
+    );
 
     // Second mismatch must NOT rebuild a third WebView; it must surface the unsaved-state warning banner.
     const secondOnMessage = readMockWebViewOnMessage(secondWebView);
@@ -404,7 +449,7 @@ describe("EditorCanvasWebView bounded auth-mismatch and flush-timeout recovery",
         fireNextFlushTimer();
       });
       expect(await navAck).toBe(false);
-      await screen.waitFor(() => (kv.map.has(`inkade.mobile.crashDraft:${doc.id}`) ? true : null));
+      await screen.waitFor(() => (hasSavedDraftForDocId(kv.map, doc.id) ? true : null));
       expect(screen.getByTestId("rn-webview").getAttribute("data-uri")).toBe(firstUri);
       expect(screen.queryByTestId("editor-canvas-recovery-warning")).toBeNull();
 
@@ -607,9 +652,9 @@ describe("EditorCanvasWebView bounded auth-mismatch and flush-timeout recovery",
       act(() => {
         fireNext(flushTimers);
       });
-      await screen.waitFor(() => (kv.map.has(`inkade.mobile.crashDraft:${docA.id}`) ? true : null));
-      expect(kv.map.has(`inkade.mobile.crashDraft:${docB.id}`)).toBe(false);
-      const savedA = JSON.parse(kv.map.get(`inkade.mobile.crashDraft:${docA.id}`) ?? "{}") as {
+      await screen.waitFor(() => (hasSavedDraftForDocId(kv.map, docA.id) ? true : null));
+      expect(hasSavedDraftForDocId(kv.map, docB.id)).toBe(false);
+      const savedA = JSON.parse(findSavedDraftByDocId(kv.map, docA.id)?.raw ?? "{}") as {
         markdown?: string;
       };
       expect(savedA.markdown).toBe("# Outgoing A unsaved");
@@ -741,10 +786,10 @@ describe("EditorCanvasWebView bounded auth-mismatch and flush-timeout recovery",
         });
       }
 
-      await screen.waitFor(() => (kv.map.has(`inkade.mobile.crashDraft:${docA.id}`) ? true : null));
-      expect(kv.map.has(`inkade.mobile.crashDraft:${docB.id}`)).toBe(false);
-      expect(kv.map.has(`inkade.mobile.crashDraft:${docC.id}`)).toBe(false);
-      const savedA = JSON.parse(kv.map.get(`inkade.mobile.crashDraft:${docA.id}`) ?? "{}") as {
+      await screen.waitFor(() => (hasSavedDraftForDocId(kv.map, docA.id) ? true : null));
+      expect(hasSavedDraftForDocId(kv.map, docB.id)).toBe(false);
+      expect(hasSavedDraftForDocId(kv.map, docC.id)).toBe(false);
+      const savedA = JSON.parse(findSavedDraftByDocId(kv.map, docA.id)?.raw ?? "{}") as {
         markdown?: string;
       };
       expect(savedA.markdown).toBe("# Rapid A unsaved");
@@ -859,9 +904,9 @@ describe("EditorCanvasWebView bounded auth-mismatch and flush-timeout recovery",
         });
       });
 
-      await screen.waitFor(() => (kv.map.has(`inkade.mobile.crashDraft:${docA.id}`) ? true : null));
-      expect(kv.map.has(`inkade.mobile.crashDraft:${docB.id}`)).toBe(false);
-      const savedA = JSON.parse(kv.map.get(`inkade.mobile.crashDraft:${docA.id}`) ?? "{}") as {
+      await screen.waitFor(() => (hasSavedDraftForDocId(kv.map, docA.id) ? true : null));
+      expect(hasSavedDraftForDocId(kv.map, docB.id)).toBe(false);
+      const savedA = JSON.parse(findSavedDraftByDocId(kv.map, docA.id)?.raw ?? "{}") as {
         markdown?: string;
       };
       expect(savedA.markdown).toBe("# Outgoing A before mismatch");
@@ -872,6 +917,405 @@ describe("EditorCanvasWebView bounded auth-mismatch and flush-timeout recovery",
     } finally {
       Reflect.set(globalThis, "setTimeout", origSetTimeout);
       Reflect.set(globalThis, "clearTimeout", origClearTimeout);
+    }
+  });
+});
+
+describe("mobile crash draft settlement cleanup (in-page + off-page)", () => {
+  const makeTestSyncEngine = async (doc: DocumentRecord, ns: string, mode: "apply" | "reject") => {
+    const replicaStore = new MemoryReplicaStore(ns);
+    const outboxStore = new MemoryOutboxStore(ns);
+    await replicaStore.applyEntriesMonotonic(
+      [
+        {
+          key: `document:${doc.id}`,
+          entityType: "document",
+          entityId: doc.id,
+          spaceId: doc.spaceId,
+          scopeRootType: "document",
+          scopeRootId: doc.id,
+          syncSeq: 2,
+          version: doc.version,
+          updatedAt: doc.updatedAt,
+          data: doc,
+        },
+      ],
+      [],
+      {
+        lastSeq: 2,
+        syncEpoch: "ep_mob_settle",
+        bootstrapComplete: true,
+        bootstrapPhase: "ready",
+        bootstrapCursor: null,
+        lastChecksumAt: Date.now(),
+      },
+    );
+    const baseClient = {
+      getConnectionConfig: () => ({ baseUrl: "https://mob.inkade.test", authMode: "token" as const, token: "tok_s" }),
+      sync: {},
+      attachments: {},
+    } as unknown as Parameters<typeof createSdkSyncTransport>[0];
+    let releasePush!: () => void;
+    const pushGate = new Promise<void>((resolve) => {
+      releasePush = resolve;
+    });
+    const engine = new SyncEngine({
+      namespace: ns,
+      replicaStore,
+      outboxStore,
+      initialOnline: true,
+      localDebounceMs: 60_000,
+      transport: {
+        ...createSdkSyncTransport(baseClient),
+        pull: () =>
+          Promise.resolve({
+            protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            workspaceSchemaVersion: 4,
+            serverInstanceId: "srv_mob_settle",
+            syncEpoch: "ep_mob_settle",
+            serverCurrentSeq: 2,
+            bootstrapStartSeq: null,
+            scopeHash: "scope_mob_settle",
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 2,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
+          }),
+        push: async (req) => {
+          await pushGate;
+          return {
+            protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            workspaceSchemaVersion: 4,
+            syncEpoch: "ep_mob_settle",
+            serverCurrentSeq: 3,
+            results: req.mutations.map((m) => {
+              if (mode === "reject") {
+                return {
+                  mutationId: m.mutationId,
+                  status: "rejected" as const,
+                  entityType: "document" as const,
+                  entityId: doc.id,
+                  errorCode: "FORBIDDEN",
+                  errorMessage: "rejected",
+                  retryable: false,
+                };
+              }
+              const nextContent =
+                m.op.op === "prose.patch" ? (m.op.contentMarkdown ?? doc.contentMarkdown) : doc.contentMarkdown;
+              return {
+                mutationId: m.mutationId,
+                status: "applied" as const,
+                entityType: "document" as const,
+                entityId: doc.id,
+                newVersion: doc.version + 1,
+                syncSeq: 3,
+                entity: { ...doc, contentMarkdown: nextContent, version: doc.version + 1 },
+              };
+            }),
+          };
+        },
+        checksums: () =>
+          Promise.resolve({
+            syncEpoch: "ep_mob_settle",
+            serverCurrentSeq: 2,
+            stale: false,
+            buckets: [],
+          }),
+      },
+    });
+    return { engine, replicaStore, outboxStore, releasePush };
+  };
+
+  afterEach(() => {
+    useAppStore.getState().clearConnection();
+    setMobileDraftSafetyControllerForTesting(null);
+  });
+
+  test("(a) clears crash draft after saved_locally transitions to applied in-page and unblocks sign-out inspection", async () => {
+    const doc = makeDoc("doc_inpage_settle", "InPage", "# Original", 1);
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://mob.inkade.test",
+      authMode: "token",
+      token: "tok_inpage",
+      whoami: createOfflineFallbackWhoami("token", "ws_main"),
+    });
+    const ownerKey = resolveMobileCrashDraftOwnerKey()!;
+    const draftKey = buildMobileCrashDraftKvKey(doc.id, ownerKey);
+    removeKvKey(draftKey);
+
+    const { engine, replicaStore, outboxStore, releasePush } = await makeTestSyncEngine(
+      doc,
+      "ns_mob_inpage_settle",
+      "apply",
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const canvasRef: React.RefObject<EditorCanvasWebViewHandle | null> = { current: null };
+    const latestDraftRef: React.MutableRefObject<string | null> = { current: "# Original" };
+    let lifecycle!: ReturnType<typeof useDocumentSaveLifecycle>;
+
+    function Harness() {
+      lifecycle = useDocumentSaveLifecycle({
+        documentId: doc.id,
+        document: doc,
+        canvasRef,
+        latestDraftMarkdownRef: latestDraftRef,
+        isOnline: true,
+        syncState: engine.getState(),
+      });
+      return null;
+    }
+
+    const screen = await renderMobileScreen(
+      <QueryClientProvider client={queryClient}>
+        <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+          <Harness />
+        </SyncEngineProvider>
+      </QueryClientProvider>,
+    );
+    activeScreen = screen;
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://mob.inkade.test",
+      authMode: "token",
+      token: "tok_inpage",
+      whoami: createOfflineFallbackWhoami("token", "ws_main"),
+    });
+
+    try {
+      await act(async () => {
+        lifecycle.handleSaveMarkdown({
+          documentId: doc.id,
+          markdown: "# Saved V2",
+          expectedVersion: doc.version,
+        });
+        await getMobileDraftSafetyController().flushNow("manual");
+        await new Promise((r) => setTimeout(r, 25));
+      });
+      // Immediately after enqueueMutationWithProjection, status is saved_locally -> draft MUST stay!
+      expect(readKvString(draftKey)).not.toBeNull();
+      const adapter = createMobilePlatformSessionAdapter(() => 1);
+      expect((await adapter.inspectSupplementalDraftsAndCreateQueues?.())?.localDrafts).toBeGreaterThanOrEqual(1);
+
+      // Now let async push settle to applied -> in-page watcher clears draft and unblocks sign-out.
+      await act(async () => {
+        releasePush();
+        await engine.syncNow();
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      expect(readKvString(draftKey)).toBeNull();
+      expect((await adapter.inspectSupplementalDraftsAndCreateQueues?.())?.localDrafts).toBe(0);
+    } finally {
+      removeKvKey(draftKey);
+    }
+  });
+
+  test("(c) preserves newer concurrent edit crash draft when an earlier saved_locally mutation settles applied", async () => {
+    const doc = makeDoc("doc_concurrent_edit", "Concurrent", "# Base", 1);
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://mob.inkade.test",
+      authMode: "token",
+      token: "tok_conc",
+      whoami: createOfflineFallbackWhoami("token", "ws_main"),
+    });
+    const ownerKey = resolveMobileCrashDraftOwnerKey()!;
+    const draftKey = buildMobileCrashDraftKvKey(doc.id, ownerKey);
+    removeKvKey(draftKey);
+
+    const { engine, replicaStore, outboxStore, releasePush } = await makeTestSyncEngine(
+      doc,
+      "ns_mob_conc_settle",
+      "apply",
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const canvasRef: React.RefObject<EditorCanvasWebViewHandle | null> = { current: null };
+    const latestDraftRef: React.MutableRefObject<string | null> = { current: "# Base" };
+    let lifecycle!: ReturnType<typeof useDocumentSaveLifecycle>;
+
+    function Harness() {
+      lifecycle = useDocumentSaveLifecycle({
+        documentId: doc.id,
+        document: doc,
+        canvasRef,
+        latestDraftMarkdownRef: latestDraftRef,
+        isOnline: true,
+        syncState: engine.getState(),
+      });
+      return null;
+    }
+
+    const screen = await renderMobileScreen(
+      <QueryClientProvider client={queryClient}>
+        <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+          <Harness />
+        </SyncEngineProvider>
+      </QueryClientProvider>,
+    );
+    activeScreen = screen;
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://mob.inkade.test",
+      authMode: "token",
+      token: "tok_conc",
+      whoami: createOfflineFallbackWhoami("token", "ws_main"),
+    });
+
+    try {
+      await act(async () => {
+        lifecycle.handleSaveMarkdown({
+          documentId: doc.id,
+          markdown: "# First Save V2",
+          expectedVersion: doc.version,
+        });
+        await new Promise((r) => setTimeout(r, 25));
+      });
+      // User keeps typing V3 before V2 settles.
+      latestDraftRef.current = "# Newer Edit V3";
+      saveCrashDraft({
+        docId: doc.id,
+        baseVersion: doc.version,
+        markdown: "# Newer Edit V3",
+        updatedAt: Date.now(),
+        ownerKey,
+      });
+
+      await act(async () => {
+        releasePush();
+        await engine.syncNow();
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      const surviving = readKvString(draftKey);
+      expect(surviving).not.toBeNull();
+      expect(JSON.parse(surviving ?? "{}")).toMatchObject({ markdown: "# Newer Edit V3" });
+    } finally {
+      removeKvKey(draftKey);
+    }
+  });
+
+  test("(b) clears matching crash draft after unmount/restart when offline sync controller finishes pushing", async () => {
+    const doc = makeDoc("doc_offpage_settle", "OffPage", "# OffPage Original", 1);
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://mob.inkade.test",
+      authMode: "token",
+      token: "tok_offpage",
+      whoami: { ...createOfflineFallbackWhoami("token", "ws_main"), tokenId: asApiTokenId("tok_offpage") },
+    });
+    const ownerKey = resolveMobileCrashDraftOwnerKey()!;
+    const draftKey = buildMobileCrashDraftKvKey(doc.id, ownerKey);
+    removeKvKey(draftKey);
+
+    const replicaStore = new MemoryReplicaStore("ns_mob_offpage");
+    const outboxStore = new MemoryOutboxStore("ns_mob_offpage");
+    await replicaStore.applyEntriesMonotonic(
+      [
+        {
+          key: `document:${doc.id}`,
+          entityType: "document",
+          entityId: doc.id,
+          spaceId: doc.spaceId,
+          scopeRootType: "document",
+          scopeRootId: doc.id,
+          syncSeq: 5,
+          version: 2,
+          updatedAt: doc.updatedAt,
+          data: { ...doc, contentMarkdown: "# OffPage Confirmed V2", version: 2 },
+        },
+      ],
+      [],
+      {
+        lastSeq: 5,
+        syncEpoch: "ep_mob_offpage",
+        bootstrapComplete: true,
+        bootstrapPhase: "ready",
+        bootstrapCursor: null,
+        lastChecksumAt: Date.now(),
+      },
+    );
+    saveCrashDraft({
+      docId: doc.id,
+      baseVersion: 1,
+      markdown: "# OffPage Confirmed V2",
+      updatedAt: Date.now(),
+      ownerKey,
+    });
+    expect(readKvString(draftKey)).not.toBeNull();
+
+    const controller = createOfflineSyncController({
+      getStores: () =>
+        Promise.resolve({
+          namespace: "ns_mob_offpage",
+          executor: {},
+          replicaStore,
+          outboxStore,
+          searchIndex: {
+            upsertDocuments: () => Promise.resolve(),
+            deleteDocuments: () => Promise.resolve(),
+            clear: () => Promise.resolve(),
+            search: () => Promise.resolve([]),
+          },
+          close: () => Promise.resolve(),
+        } as unknown as MobileSharedSyncStores),
+      getConnection: () => useAppStore.getState().connection,
+      getIsOnline: () => true,
+      createTransport: () => ({
+        ...createSdkSyncTransport({
+          getConnectionConfig: () => ({
+            baseUrl: "https://mob.inkade.test",
+            authMode: "token" as const,
+            token: "tok_offpage",
+          }),
+          sync: {},
+          attachments: {},
+        } as unknown as Parameters<typeof createSdkSyncTransport>[0]),
+        pull: () =>
+          Promise.resolve({
+            protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            workspaceSchemaVersion: 4,
+            serverInstanceId: "srv_offpage",
+            syncEpoch: "ep_mob_offpage",
+            serverCurrentSeq: 5,
+            bootstrapStartSeq: null,
+            scopeHash: "scope_offpage",
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 5,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
+          }),
+        push: () =>
+          Promise.resolve({
+            protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            workspaceSchemaVersion: 4,
+            syncEpoch: "ep_mob_offpage",
+            serverCurrentSeq: 5,
+            results: [],
+          }),
+        checksums: () =>
+          Promise.resolve({
+            syncEpoch: "ep_mob_offpage",
+            serverCurrentSeq: 5,
+            stale: false,
+            buckets: [],
+          }),
+      }),
+      setSyncState: () => undefined,
+    });
+
+    try {
+      await controller.flushOfflineQueueNow(true);
+      await new Promise((r) => setTimeout(r, 25));
+      expect(readKvString(draftKey)).toBeNull();
+    } finally {
+      await controller.disposeSession();
+      removeKvKey(draftKey);
     }
   });
 });

@@ -32,6 +32,10 @@ import {
   createDocumentIdempotencyKey,
   markNewDocDraftCreateStarted,
 } from "../shell/new-doc-draft-session.ts";
+import {
+  deriveDeterministicDraftDocumentId,
+  enqueueOfflineCreateDocumentDraft,
+} from "../shell/new-doc-offline-queue.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { allowNextDraftMaterializationNavigation } from "../shell/workspace-shell-store.ts";
 import {
@@ -96,6 +100,7 @@ export async function runDraftMaterialization(args: {
   const materializeLocally = async (): Promise<DocumentRecord | null> => {
     try {
       const result = await localFirstCreateDoc.mutateAsync({
+        id: deriveDeterministicDraftDocumentId(activeDraftKey),
         spaceId: createInput.spaceId,
         kind: createInput.kind,
         title: createInput.title ?? "",
@@ -142,8 +147,61 @@ export async function runDraftMaterialization(args: {
   });
 }
 
+export function handleNewDocUnloadDraft(args: {
+  readonly syncEngine: NonNullable<ReturnType<typeof useOptionalSyncEngine>>["engine"] | null;
+  readonly client: InkadeClient;
+  readonly workspaceScope: string;
+  readonly activeDraftKey: string;
+  readonly currentWorkspaceId: WorkspaceId | undefined;
+  readonly draft: LocalDraftState;
+  readonly title: string;
+  readonly contentMarkdown: string;
+  readonly persistSnapshot: () => void;
+}): "keepalive_sent" | "queued_offline" | "skipped_empty" {
+  if (
+    !hasNonEmptyNewDocDraftContent({
+      title: args.title,
+      contentMarkdown: args.contentMarkdown,
+      tags: args.draft.tags,
+      properties: args.draft.properties,
+    })
+  ) {
+    return "skipped_empty";
+  }
+  args.persistSnapshot();
+  if (!isSyncOfflineNow(args.syncEngine)) {
+    dispatchKeepaliveCreateDraft({
+      client: args.client,
+      workspaceScope: args.workspaceScope,
+      activeDraftKey: args.activeDraftKey,
+      currentWorkspaceId: args.currentWorkspaceId,
+      draft: args.draft,
+      title: args.title,
+      contentMarkdown: args.contentMarkdown,
+      enqueueOnError: true,
+    });
+    return "keepalive_sent";
+  }
+  const input = buildCreateDocumentInputFromDraft({
+    spaceId: args.draft.spaceId,
+    kind: args.draft.kind,
+    title: args.title,
+    contentMarkdown: args.contentMarkdown,
+    tags: args.draft.tags,
+    properties: args.draft.properties,
+  });
+  void enqueueOfflineCreateDocumentDraft(
+    args.workspaceScope,
+    args.activeDraftKey,
+    input,
+    args.currentWorkspaceId,
+  );
+  return "queued_offline";
+}
+
 function useLocalDraftRouteAndUnloadEffects(args: {
   readonly options: UseDocumentLocalDraftLifecycleOptions;
+  readonly syncEngine: NonNullable<ReturnType<typeof useOptionalSyncEngine>>["engine"] | null;
   readonly materializedDocRef: React.MutableRefObject<DocumentRecord | null>;
   readonly materializePromiseRef: React.MutableRefObject<Promise<DocumentRecord | null> | null>;
   readonly localDraftRef: React.MutableRefObject<LocalDraftState>;
@@ -152,7 +210,7 @@ function useLocalDraftRouteAndUnloadEffects(args: {
   readonly keepaliveFiredRef: React.MutableRefObject<boolean>;
   readonly persistCurrentDraftSnapshot: (overrides?: { readonly title?: string | undefined; readonly contentMarkdown?: string | undefined; readonly kind?: "article" | "outline" | undefined }) => void;
 }): void {
-  const { options, materializedDocRef, materializePromiseRef, localDraftRef, draftTitleRef, outlineDraftMarkdownRef, keepaliveFiredRef, persistCurrentDraftSnapshot } = args;
+  const { options, syncEngine, materializedDocRef, materializePromiseRef, localDraftRef, draftTitleRef, outlineDraftMarkdownRef, keepaliveFiredRef, persistCurrentDraftSnapshot } = args;
   const { t, client, isDraftRoute, isReadOnly, documentIdProp, activeDraftKey, workspaceScope, currentWorkspaceId, principalSpaceIds, seedSpaceId, seedKind, initialSpacesProp, materializedDoc, setMaterializedDoc, localDraft, setLocalDraft, spaces, editorRef, latestDraftRef, setDraftMarkdown } = options;
   const restoredToastKeyRef = useRef<string | null>(null);
 
@@ -200,12 +258,18 @@ function useLocalDraftRouteAndUnloadEffects(args: {
       const cur = localDraftRef.current;
       const liveTitle = draftTitleRef.current ?? cur.title;
       const liveBody = cur.kind === DOCUMENT_KINDS.byKey.Article ? (editorRef.current?.flushMarkdown() ?? latestDraftRef.current) : outlineDraftMarkdownRef.current;
-      if (!hasNonEmptyNewDocDraftContent({ title: liveTitle, contentMarkdown: liveBody, tags: cur.tags, properties: cur.properties })) return;
-      persistCurrentDraftSnapshot({ title: liveTitle, contentMarkdown: liveBody });
-      if (!isSyncOfflineNow(null)) {
-        keepaliveFiredRef.current = true;
-        dispatchKeepaliveCreateDraft({ client, workspaceScope, activeDraftKey, currentWorkspaceId, draft: cur, title: liveTitle, contentMarkdown: liveBody, enqueueOnError: true });
-      }
+      const outcome = handleNewDocUnloadDraft({
+        syncEngine,
+        client,
+        workspaceScope,
+        activeDraftKey,
+        currentWorkspaceId,
+        draft: cur,
+        title: liveTitle,
+        contentMarkdown: liveBody,
+        persistSnapshot: () => persistCurrentDraftSnapshot({ title: liveTitle, contentMarkdown: liveBody }),
+      });
+      if (outcome === "keepalive_sent") keepaliveFiredRef.current = true;
     };
     window.addEventListener("beforeunload", handleUnloadDraft);
     window.addEventListener("pagehide", handleUnloadDraft);
@@ -213,7 +277,7 @@ function useLocalDraftRouteAndUnloadEffects(args: {
       window.removeEventListener("beforeunload", handleUnloadDraft);
       window.removeEventListener("pagehide", handleUnloadDraft);
     };
-  }, [activeDraftKey, client, currentWorkspaceId, documentIdProp, draftTitleRef, editorRef, isDraftRoute, isReadOnly, keepaliveFiredRef, latestDraftRef, localDraftRef, materializedDocRef, outlineDraftMarkdownRef, persistCurrentDraftSnapshot, workspaceScope]);
+  }, [activeDraftKey, client, currentWorkspaceId, documentIdProp, draftTitleRef, editorRef, isDraftRoute, isReadOnly, keepaliveFiredRef, latestDraftRef, localDraftRef, materializedDocRef, outlineDraftMarkdownRef, persistCurrentDraftSnapshot, syncEngine, workspaceScope]);
 }
 
 function useLocalDraftChangeHandlers(args: {
@@ -326,7 +390,7 @@ export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLif
   );
 
   useLocalDraftRouteAndUnloadEffects({
-    options, materializedDocRef, materializePromiseRef, localDraftRef,
+    options, syncEngine: syncCtx?.engine ?? null, materializedDocRef, materializePromiseRef, localDraftRef,
     draftTitleRef, outlineDraftMarkdownRef, keepaliveFiredRef, persistCurrentDraftSnapshot,
   });
 

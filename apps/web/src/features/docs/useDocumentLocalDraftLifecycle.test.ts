@@ -5,8 +5,19 @@ import { t } from "@inkade/i18n";
 import { useLocalFirstCreateDocument, useOptionalSyncEngine } from "@inkade/sdk/react";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient } from "../../test-utils/factories.ts";
-import { clearNewDocDraftCreateStarted, hasNewDocDraftCreateStarted, markNewDocDraftCreateStarted } from "../shell/new-doc-draft-session.ts";
-import { runDraftMaterialization } from "./useDocumentLocalDraftLifecycle.ts";
+import {
+  clearNewDocDraftCreateStarted,
+  hasNewDocDraftCreateStarted,
+  markNewDocDraftCreateStarted,
+} from "../shell/new-doc-draft-session.ts";
+import {
+  deriveDeterministicDraftDocumentId,
+  listAllPendingNewDocOfflineQueueItems,
+} from "../shell/new-doc-offline-queue.ts";
+import {
+  handleNewDocUnloadDraft,
+  runDraftMaterialization,
+} from "./useDocumentLocalDraftLifecycle.ts";
 
 const SCOPE = "http://localhost:3456";
 const KEY = "draft_sync_engine_regression";
@@ -84,5 +95,74 @@ describe("runDraftMaterialization releases the consume marker on definite create
 
     expect(result).toBeNull();
     expect(hasNewDocDraftCreateStarted(SCOPE, KEY)).toBe(false);
+  });
+
+  it("uses deriveDeterministicDraftDocumentId when materializing offline via SyncEngine", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let capturedId: string | undefined;
+    const result = await runDraftMaterialization({
+      syncCtx: syncContext(false),
+      localFirstCreateDoc: {
+        mutateAsync: (input: { readonly id?: string }) => {
+          capturedId = input.id;
+          return Promise.resolve({
+            document: { id: input.id, kind: "article", title: "offline", contentMarkdown: "body", version: 1 },
+            mutationId: "mut_1",
+          });
+        },
+      } as unknown as ReturnType<typeof useLocalFirstCreateDocument>,
+      client: createTestInkadeClient(),
+      workspaceScope: SCOPE,
+      activeDraftKey: KEY,
+      currentWorkspaceId: undefined,
+      createInput: CREATE_INPUT,
+      t,
+      persistSnapshot: () => {},
+      finalizeCreatedDocument: () => {},
+    });
+
+    expect(result).not.toBeNull();
+    expect(capturedId).toBe(deriveDeterministicDraftDocumentId(KEY));
+  });
+
+  it("queues unload draft offline without keepalive POST when SyncEngine is offline even if navigator.onLine is true", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const client = createTestInkadeClient();
+    let keepaliveCalls = 0;
+    client.documents.create = () => {
+      keepaliveCalls += 1;
+      return Promise.reject(new Error("should not fire keepalive POST"));
+    };
+
+    const queued = handleNewDocUnloadDraft({
+      syncEngine: { getState: () => ({ online: false }) } as unknown as NonNullable<
+        ReturnType<typeof useOptionalSyncEngine>
+      >["engine"],
+      client,
+      workspaceScope: SCOPE,
+      activeDraftKey: KEY,
+      currentWorkspaceId: undefined,
+      draft: {
+        key: KEY,
+        kind: "article",
+        spaceId: asSpaceId("spc_research"),
+        spaceExplicit: true,
+        title: "Offline unload title",
+        contentMarkdown: "Unload body",
+        tags: [],
+        properties: null,
+        hasUserInput: true,
+        restoredFromStorage: false,
+      },
+      title: "Offline unload title",
+      contentMarkdown: "Unload body",
+      persistSnapshot: () => {},
+    });
+
+    expect(queued).toBe("queued_offline");
+    expect(keepaliveCalls).toBe(0);
+    const items = listAllPendingNewDocOfflineQueueItems();
+    expect(items).toHaveLength(1);
+    expect(items[0]?.item.documentId).toBe(deriveDeterministicDraftDocumentId(KEY));
   });
 });

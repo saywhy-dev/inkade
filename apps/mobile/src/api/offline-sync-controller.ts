@@ -1,4 +1,8 @@
-import { AUDIT_PRINCIPAL_KINDS, LOCAL_SYNC_STORAGE_VERSION } from "@inkade/core";
+import {
+  AUDIT_PRINCIPAL_KINDS,
+  LOCAL_SYNC_STORAGE_VERSION,
+  normalizeBaseUrl,
+} from "@inkade/core";
 import {
   createSyncRuntimeCoordinator,
   type InvalidationSink,
@@ -20,6 +24,7 @@ import {
   type SyncTransport,
 } from "@inkade/sync-engine";
 import { runSqliteAtomicWriteTx } from "@inkade/sync-engine/sqlite-adapter";
+import { reconcileSettledCrashDraftsForOwner } from "../storage/draft-safety-store.ts";
 import type { MobileAuthMode } from "../storage/credentials.ts";
 import { setMobileProtocolMismatchBlocked } from "./mobile-client-factory.ts";
 import {
@@ -183,6 +188,34 @@ function buildSessionEngine(
   });
 }
 
+function resolveConnectionOwnerKey(
+  connection: Extract<ConnectionState, { readonly status: "connected" }>,
+): string | undefined {
+  const endpoint = normalizeBaseUrl(connection.baseUrl);
+  if (connection.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User) {
+    return connection.whoami.userId ? `${endpoint}::user:${connection.whoami.userId}` : undefined;
+  }
+  return connection.whoami.tokenId ? `${endpoint}::token:${connection.whoami.tokenId}` : undefined;
+}
+
+function scheduleSettledDraftReconcile(
+  session: ActiveMobileSyncSession,
+  connection: ConnectionState,
+  isSuperseded: () => boolean,
+): void {
+  if (connection.status !== "connected" || isSuperseded()) return;
+  const ownerKey = resolveConnectionOwnerKey(connection);
+  if (!ownerKey) return;
+  void reconcileSettledCrashDraftsForOwner({
+    ownerKey,
+    replicaStore: session.stores.replicaStore,
+    outboxStore: session.stores.outboxStore,
+    isCancelled: isSuperseded,
+  }).catch((error) => {
+    console.warn("[mobile-sync] failed reconciling settled crash drafts", error);
+  });
+}
+
 async function runPostFlushCountSync(params: {
   readonly deps: OfflineSyncControllerDeps;
   readonly expectedKey: string;
@@ -288,6 +321,7 @@ async function runSingleFlightFlushPass(params: {
     if (params.isInterrupted()) return;
 
     await session.coordinator.settleAliasesFromOutbox();
+    scheduleSettledDraftReconcile(session, deps.getConnection(), params.isInterrupted);
 
     const state = session.engine.getState();
     const remainingActive = state.pendingCount + state.inFlightCount + state.conflictCount;
@@ -381,6 +415,21 @@ async function openValidatedSession(params: {
       return await disposeSuperseded();
     }
     await coordinator.settleAliasesFromOutbox();
+    if (!isSuperseded()) {
+      scheduleSettledDraftReconcile(
+        {
+          connectionKey: key,
+          namespace: rawStores.namespace,
+          engine,
+          stores: rawStores,
+          observedReplicaStore: coordinator.observedReplicaStore,
+          replicaController: coordinator.replicaController,
+          coordinator,
+        },
+        connection,
+        isSuperseded,
+      );
+    }
   } catch (startErr) {
     await disposeSuperseded();
     if (isSuperseded()) {
@@ -424,8 +473,18 @@ function subscribeToSessionEngine(
     }
   };
 
+  let lastActiveCount =
+    nextSession.engine.getState().pendingCount + nextSession.engine.getState().inFlightCount;
+  let lastSeenSeq = nextSession.engine.getState().lastSeq;
   return nextSession.coordinator.attachEngine(nextSession.engine, (state) => {
     syncMismatchFlag(state);
+    const activeCount = state.pendingCount + state.inFlightCount;
+    const progressed = activeCount < lastActiveCount || state.lastSeq > lastSeenSeq;
+    lastActiveCount = activeCount;
+    lastSeenSeq = state.lastSeq;
+    if (progressed && state.phase === "idle" && !isFlushActiveOrSuperseded()) {
+      scheduleSettledDraftReconcile(nextSession, deps.getConnection(), isFlushActiveOrSuperseded);
+    }
     if (isFlushActiveOrSuperseded()) return;
     const syncing = state.phase === "syncing" || state.phase === "bootstrapping";
     deps.setSyncState(

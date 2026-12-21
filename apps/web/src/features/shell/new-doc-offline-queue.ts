@@ -1,11 +1,17 @@
 import {
   asDocumentId,
+  deduplicateTags,
+  extractExcerpt,
   isPlainRecord,
+  markdownToPlainText,
   sha256Hex,
+  slugifyTitle,
   type CreateDocumentInput,
   type DocumentId,
+  type DocumentRecord,
   type WorkspaceId,
 } from "@inkade/core";
+import { buildReplicaEntityRecord } from "@inkade/sdk/react";
 import type { SyncEngine } from "@inkade/sync-engine";
 import {
   readBrowserCookieValue,
@@ -42,7 +48,7 @@ export interface PendingNewDocOfflineQueueEntry {
   readonly item: QueuedOfflineCreateDocument;
 }
 
-/** Derives a deterministic Sync V3 document ID from a draft key so crash-snapshot drains are idempotent. */
+/** Derives a deterministic Sync V4 document ID from a draft key so crash-snapshot drains are idempotent. */
 export function deriveDeterministicDraftDocumentId(draftKey: string): DocumentId {
   return asDocumentId(`doc_${sha256Hex(`draft:${draftKey}`).slice(0, 20)}`);
 }
@@ -169,6 +175,60 @@ export function enqueueOfflineCreateDocumentDraft(
 
 let drainingSnapshotsPromise: Promise<number> | null = null;
 
+function buildOfflineCreateDocumentProjection(params: {
+  readonly entityId: DocumentId;
+  readonly workspaceId: WorkspaceId;
+  readonly input: CreateDocumentInput;
+  readonly nowIso: string;
+}) {
+  const { entityId, workspaceId, input, nowIso } = params;
+  const contentMarkdown = input.contentMarkdown ?? "";
+  const title = input.title ?? "";
+  const optimisticDoc: DocumentRecord = {
+    id: entityId,
+    workspaceId,
+    spaceId: input.spaceId,
+    kind: input.kind,
+    visibility: "user",
+    trustTier: "owner_authored",
+    ownerAttestedAt: null,
+    ownerAttestedBy: null,
+    ownerAttestedHash: null,
+    triage: null,
+    title,
+    icon: input.icon ?? null,
+    docStatus: input.docStatus ?? null,
+    slug: input.slug ?? slugifyTitle(title || "untitled"),
+    dailyDate: input.dailyDate ?? null,
+    excerpt: extractExcerpt(contentMarkdown),
+    tags: deduplicateTags(input.tags ?? []),
+    sourceUrl: input.sourceUrl ?? null,
+    sourceMeta: input.sourceMeta ?? null,
+    properties: input.properties ?? null,
+    version: 1,
+    pinned: input.pinned ?? false,
+    unreadAgentUpdate: false,
+    lastEditedByType: "human",
+    trashedAt: null,
+    trashGeneration: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    contentMarkdown,
+    contentText: markdownToPlainText(contentMarkdown),
+  };
+  return {
+    puts: [
+      buildReplicaEntityRecord("document", entityId, optimisticDoc, {
+        spaceId: optimisticDoc.spaceId,
+        scopeRootType: "document",
+        scopeRootId: entityId,
+        version: optimisticDoc.version,
+        updatedAt: nowIso,
+      }),
+    ],
+  };
+}
+
 /**
  * Hands owner-matched crash snapshots directly into the single `SyncEngine` Outbox track using
  * deterministic document IDs, eliminating the legacy dual-track HTTP retry loop.
@@ -177,6 +237,7 @@ export async function drainPendingNewDocCrashSnapshotsToOutbox(
   workspaceScope: string,
   engine: SyncEngine,
   explicitToken?: string | null,
+  options?: { readonly workspaceId?: WorkspaceId | undefined },
 ): Promise<number> {
   if (drainingSnapshotsPromise) return drainingSnapshotsPromise;
   const storageKey = offlineQueueStorageKey(workspaceScope);
@@ -184,6 +245,8 @@ export async function drainPendingNewDocCrashSnapshotsToOutbox(
     workspaceScope,
     explicitToken !== undefined ? explicitToken : readCurrentStoredToken(),
   );
+  const workspaceId =
+    options?.workspaceId ?? readCachedSessionSnapshot(workspaceScope)?.whoami.workspaceId;
 
   drainingSnapshotsPromise = (async () => {
     const ownedItems = readQueueItems(storageKey).filter((item) =>
@@ -198,16 +261,26 @@ export async function drainPendingNewDocCrashSnapshotsToOutbox(
         : item.id;
       const entityId = item.documentId ?? deriveDeterministicDraftDocumentId(draftKey);
       const { contentMarkdown, ...documentMeta } = item.input;
+      const upsertPayload = {
+        ...documentMeta,
+        contentMarkdown: contentMarkdown ?? "",
+      };
+      const projection = workspaceId
+        ? buildOfflineCreateDocumentProjection({
+            entityId,
+            workspaceId,
+            input: upsertPayload,
+            nowIso: item.queuedAt || new Date().toISOString(),
+          })
+        : undefined;
       await engine.enqueueMutationWithProjection({
         op: {
           op: "object.upsert",
           entityType: "document",
           entityId,
-          payload: {
-            ...documentMeta,
-            contentMarkdown: contentMarkdown ?? "",
-          },
+          payload: upsertPayload,
         },
+        ...(projection ? { projection } : {}),
       });
       const remaining = readQueueItems(storageKey).filter((entry) => entry.id !== item.id);
       writeQueueItems(storageKey, remaining);

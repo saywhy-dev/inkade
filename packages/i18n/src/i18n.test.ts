@@ -8,6 +8,7 @@ import {
   t,
   zhCN,
 } from "./index.ts";
+import { createInkadeI18nRuntime } from "./runtime.ts";
 
 function flattenKeys(obj: object, prefix = ""): Map<string, string> {
   const out = new Map<string, string>();
@@ -410,5 +411,39 @@ describe("@inkade/i18n", () => {
       }
     }
     setInkadeLocale("zh-CN");
+  });
+
+  it("lazy runtime notifies listeners once when initial matching locale bundle finishes loading, and skips redundant notify when already bundled", async () => {
+    const runtime = createInkadeI18nRuntime(
+      { "zh-CN": { translation: zhCN } },
+      {
+        loadLocaleBundle: async (locale, instance) => {
+          await Promise.resolve();
+          if (locale === "en-US") {
+            instance.addResourceBundle("en-US", "translation", enUS, true, true);
+          }
+        },
+      },
+    );
+    // Simulate initial language matching target ("en-US") before the lazy en-US bundle is registered.
+    await runtime.i18n.changeLanguage("en-US");
+    expect(runtime.i18n.hasResourceBundle("en-US", "translation")).toBe(false);
+
+    let notifications = 0;
+    const onChanged = () => {
+      notifications += 1;
+    };
+    runtime.i18n.on("languageChanged", onChanged);
+    try {
+      await runtime.ensureInkadeLocaleLoaded("en-US");
+      expect(runtime.i18n.hasResourceBundle("en-US", "translation")).toBe(true);
+      expect(notifications).toBe(1);
+
+      // Subsequent switch to the same already-loaded locale must not emit a redundant notification.
+      await runtime.ensureInkadeLocaleLoaded("en-US");
+      expect(notifications).toBe(1);
+    } finally {
+      runtime.i18n.off("languageChanged", onChanged);
+    }
   });
 });

@@ -16,6 +16,7 @@ import {
   type MobileHostToCanvasMessage,
   type OutlineNode,
 } from "@inkade/core";
+import type { DocumentSyncStatus } from "@inkade/sdk/react";
 import type { SyncEnginePhase } from "@inkade/sync-engine";
 import { MOBILE_NATIVE_I18N_KEYS } from "../components/native/i18n-keys.ts";
 import type { MobileHeaderSyncStatus } from "../components/native/MobileHeader.tsx";
@@ -207,6 +208,7 @@ export function resolveDocumentHeaderSyncStatus(input: {
   readonly isDirty: boolean;
   readonly isSaving: boolean;
   readonly isOnline: boolean;
+  readonly documentSyncStatus?: DocumentSyncStatus | null | undefined;
   readonly syncPhase?: SyncEnginePhase | null | undefined;
   readonly conflictCount?: number | undefined;
   readonly pendingCount?: number | undefined;
@@ -214,6 +216,24 @@ export function resolveDocumentHeaderSyncStatus(input: {
   readonly status: MobileHeaderSyncStatus;
   readonly labelKey: DocumentSyncLabelKey;
 } {
+  if (input.documentSyncStatus !== undefined && input.documentSyncStatus !== null) {
+    if (input.documentSyncStatus === "conflict" || input.documentSyncStatus === "partial_failed") {
+      return { status: "conflicts", labelKey: MOBILE_NATIVE_I18N_KEYS.common.conflicts };
+    }
+    if (input.isDirty || input.isSaving) {
+      return { status: "syncing", labelKey: MOBILE_NATIVE_I18N_KEYS.doc.saving };
+    }
+    if (input.documentSyncStatus === "local_only") {
+      return { status: "offline", labelKey: MOBILE_NATIVE_I18N_KEYS.common.offline };
+    }
+    if (input.documentSyncStatus === "pending_sync") {
+      return { status: "syncing", labelKey: MOBILE_NATIVE_I18N_KEYS.common.syncing };
+    }
+    if (!input.isOnline || input.syncPhase === "offline") {
+      return { status: "offline", labelKey: MOBILE_NATIVE_I18N_KEYS.common.offline };
+    }
+    return { status: "synced", labelKey: MOBILE_NATIVE_I18N_KEYS.doc.saved };
+  }
   if ((input.conflictCount ?? 0) > 0) {
     return { status: "conflicts", labelKey: MOBILE_NATIVE_I18N_KEYS.common.conflicts };
   }

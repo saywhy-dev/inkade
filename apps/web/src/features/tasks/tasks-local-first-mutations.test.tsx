@@ -5,6 +5,8 @@ import {
   asSpaceId,
   asTaskId,
   asWorkflowStateId,
+  ENTITY_TYPE_MANIFEST_HASH,
+  SYNC_MAX_PROTOCOL_VERSION,
   type CalendarScheduleOverview,
   type TaskRecord,
 } from "@inkade/core";
@@ -704,6 +706,199 @@ describe("useTasksMutations & useLocalFirstTaskMutations V2 offline write path",
     } finally {
       undoSpy.mockRestore();
       await handle.unmount();
+    }
+  });
+
+  it("P1-3: undo restore captures confirmedBaselines via enqueueMutationWithProjection and rolls back on server reject/conflict", async () => {
+    for (const rejectCode of ["FORBIDDEN", "VERSION_CONFLICT"] as const) {
+      harness = installWebDomHarness({ locale: "en-US" });
+      const replicaStore = new MemoryReplicaStore(`ns_tasks_undo_rb_${rejectCode}`);
+      const outboxStore = new MemoryOutboxStore(`ns_tasks_undo_rb_${rejectCode}`);
+      const space = makeTestSpace({ id: asSpaceId("spc_undo_rb") });
+      const todoState = makeTestWorkflowState({
+        id: asWorkflowStateId("wst_undo_rb_todo"),
+        category: "unstarted",
+        isDefault: true,
+      });
+      const trashedTask = makeTestTask({
+        id: asTaskId(`tsk_undo_rb_${rejectCode}`),
+        spaceId: space.id,
+        statusId: todoState.id,
+        title: "Ghost task guard",
+        version: 4,
+        trashedAt: "2026-12-08T10:00:00.000Z",
+      });
+      await replicaStore.applyEntriesMonotonic(
+        [
+          {
+            key: `task:${trashedTask.id}`,
+            entityType: "task",
+            entityId: trashedTask.id,
+            spaceId: trashedTask.spaceId,
+            scopeRootType: "task",
+            scopeRootId: trashedTask.id,
+            version: 4,
+            updatedAt: trashedTask.updatedAt,
+            syncSeq: 2,
+            data: trashedTask,
+          },
+        ],
+        [],
+        {
+          lastSeq: 2,
+          syncEpoch: "ep_undo_rb",
+          bootstrapComplete: true,
+          bootstrapPhase: "ready",
+          bootstrapCursor: null,
+          lastChecksumAt: Date.now(),
+        },
+      );
+
+      let pushStep = 0;
+      const engine = new SyncEngine({
+        namespace: `ns_tasks_undo_rb_${rejectCode}`,
+        replicaStore,
+        outboxStore,
+        initialOnline: true,
+        localDebounceMs: 10,
+        transport: {
+          ...createSdkSyncTransport(createTestInkadeClient()),
+          pull: () =>
+            Promise.resolve({
+              protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              workspaceSchemaVersion: 4,
+              serverInstanceId: "srv_undo_rb",
+              syncEpoch: "ep_undo_rb",
+              serverCurrentSeq: 2,
+              bootstrapStartSeq: null,
+              scopeHash: "scope_undo_rb",
+              entries: [],
+              hasMore: false,
+              nextCursor: null,
+              appliedSeq: 2,
+              rebootstrapRequired: false,
+              rebootstrapReason: null,
+            }),
+          push: (req) => {
+            pushStep += 1;
+            const results = req.mutations.map((m) => {
+              if (pushStep === 1 && m.op.op === "object.lifecycle" && m.op.transition === "delete") {
+                return {
+                  mutationId: m.mutationId,
+                  status: "applied" as const,
+                  entityType: "task" as const,
+                  entityId: trashedTask.id,
+                  newVersion: 5,
+                  syncSeq: 3,
+                };
+              }
+              if (rejectCode === "VERSION_CONFLICT") {
+                return {
+                  mutationId: m.mutationId,
+                  status: "conflict" as const,
+                  entityType: "task" as const,
+                  entityId: trashedTask.id,
+                  entity: { ...trashedTask, version: 6 },
+                  newVersion: 6,
+                  syncSeq: 4,
+                };
+              }
+              return {
+                mutationId: m.mutationId,
+                status: "rejected" as const,
+                entityType: "task" as const,
+                entityId: trashedTask.id,
+                errorCode: rejectCode,
+                errorMessage: `server ${rejectCode}`,
+                retryable: false,
+              };
+            });
+            return Promise.resolve({
+              protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              workspaceSchemaVersion: 4,
+              syncEpoch: "ep_undo_rb",
+              serverCurrentSeq: pushStep === 1 ? 3 : 4,
+              results,
+            });
+          },
+          checksums: () =>
+            Promise.resolve({
+              syncEpoch: "ep_undo_rb",
+              serverCurrentSeq: 2,
+              stale: false,
+              buckets: [],
+            }),
+        },
+      });
+      const enqueueWithProjSpy = spyOn(engine, "enqueueMutationWithProjection");
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false, gcTime: 60_000 }, mutations: { retry: false } },
+      });
+      const capturedUndo: UndoToastActionOptions[] = [];
+      const undoSpy = spyOn(inkadeNotifier, "withUndo").mockImplementation((opts) => {
+        capturedUndo.push(opts);
+        return "toast_rb";
+      });
+
+      let capturedMutations: ReturnType<typeof useTasksMutations> | null = null;
+      const Harness: React.FC = () => {
+        const { t } = useInkadeTranslation();
+        capturedMutations = useTasksMutations({
+          t,
+          isReadOnly: false,
+          todayStr: "2026-12-08",
+          tomorrowStr: "2026-12-09",
+          quickAddPreset: "today",
+          spaceFilter: null,
+          projectFilter: null,
+          spaces: [space],
+          navigation: NOOP_NAV,
+          onCreatedTask: () => {},
+          onClearBatchSelection: () => {},
+        });
+        return null;
+      };
+
+      const handle = await renderWithApp(
+        <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+          <Harness />
+        </SyncEngineProvider>,
+        { container: harness.container, queryClient },
+      );
+      try {
+        await act(async () => {
+          await capturedMutations!.deleteTaskMutation.mutateAsync(trashedTask);
+        });
+        const callsAfterDelete = enqueueWithProjSpy.mock.calls.length;
+        await act(async () => {
+          await engine.syncNow();
+        });
+        await act(async () => {
+          await capturedUndo[0]!.onUndo();
+        });
+        expect(enqueueWithProjSpy.mock.calls.length).toBe(callsAfterDelete + 1);
+        const afterUndoOptimistic = await replicaStore.getEntity<TaskRecord>("task", trashedTask.id);
+        expect(afterUndoOptimistic?.data.trashedAt).toBeNull();
+
+        // Server rejects or conflicts the restore -> baseline/authoritative server entity wins, zero ghost task.
+        await act(async () => {
+          await engine.syncNow();
+        });
+        const afterRollback = await replicaStore.getEntity<TaskRecord>("task", trashedTask.id);
+        if (rejectCode === "FORBIDDEN") {
+          expect(afterRollback).toBeNull();
+        } else {
+          expect(afterRollback?.data.trashedAt).toBe("2026-12-08T10:00:00.000Z");
+        }
+      } finally {
+        enqueueWithProjSpy.mockRestore();
+        undoSpy.mockRestore();
+        await handle.unmount();
+        harness.cleanup();
+        harness = null;
+      }
     }
   });
 

@@ -9,12 +9,18 @@ import {
 } from "@inkade/core";
 import { DraftSafetyController } from "@inkade/sdk";
 import { createActiveEditorRebaseRegistry } from "@inkade/sdk/react";
-import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import {
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  type ActiveEditorRebaseEvent,
+} from "@inkade/sync-engine";
+import {
+  buildMobileCrashDraftKvKey,
   collectMobileRevocationDraftCandidates,
   createMobileCrashDraftStorageAdapter,
   createMobileDraftSafetyController,
   readIsolatedOwnerDrafts,
+  reconcileSettledCrashDraftsForOwner,
   registerMobileDraftFlushErrorListener,
   saveIsolatedOwnerDrafts,
   type MobileSafetyDraftPayload,
@@ -35,9 +41,12 @@ import {
   readCrashDraft,
   resolveCrashDraftSnapshot,
   saveCrashDraft,
+  shouldClearCrashDraftAfterSaveSettlement,
   type CorruptCrashDraftDiagnostic,
   type CrashDraftKvAdapter,
 } from "./crash-drafts.ts";
+
+const TEST_OWNER_KEY = "https://inkade.test::user:alice";
 
 function createMemoryKv(): {
   readonly adapter: CrashDraftKvAdapter;
@@ -95,11 +104,13 @@ function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
 }
 
 describe("SQLite KV crash draft recovery", () => {
-  test("saves, reads, and clears drafts using the canonical inkade.mobile.crashDraft:<docId> key prefix", () => {
+  test("saves, reads, and clears drafts using the owner-isolated inkade.mobile.crashDraft:o:<hash>:<docId> key prefix", () => {
     const { adapter, map } = createMemoryKv();
     const docId = "doc_mobile_99";
-    const expectedKey = `${CRASH_DRAFT_KEY_PREFIX}${docId}`;
-    expect(buildCrashDraftKey(docId)).toBe(expectedKey);
+    const expectedKey = buildMobileCrashDraftKvKey(docId, TEST_OWNER_KEY);
+    expect(expectedKey.startsWith(`${CRASH_DRAFT_KEY_PREFIX}o:`)).toBe(true);
+    expect(expectedKey.endsWith(`:${docId}`)).toBe(true);
+    expect(buildCrashDraftKey(docId, TEST_OWNER_KEY)).toBe(expectedKey);
 
     saveCrashDraft(
       {
@@ -107,27 +118,48 @@ describe("SQLite KV crash draft recovery", () => {
         baseVersion: 4,
         markdown: "# Unsaved draft\n\nKeep this safe.",
         updatedAt: 1_700_000_000_000,
+        ownerKey: TEST_OWNER_KEY,
       },
       adapter,
     );
 
     expect(map.has(expectedKey)).toBe(true);
-    expect(readCrashDraft(docId, { kv: adapter, now: 1_700_000_010_000 })).toEqual({
+    expect(
+      readCrashDraft(docId, { kv: adapter, ownerKey: TEST_OWNER_KEY, now: 1_700_000_010_000 }),
+    ).toEqual({
       docId,
       baseVersion: 4,
       markdown: "# Unsaved draft\n\nKeep this safe.",
       updatedAt: 1_700_000_000_000,
+      ownerKey: TEST_OWNER_KEY,
     });
 
-    clearCrashDraft(docId, adapter);
-    expect(map.has(expectedKey)).toBe(false);
+    // Reading without ownerKey or with another ownerKey fails closed.
     expect(readCrashDraft(docId, { kv: adapter, now: 1_700_000_010_000 })).toBeNull();
+    expect(
+      readCrashDraft(docId, {
+        kv: adapter,
+        ownerKey: "https://inkade.test::user:mallory",
+        now: 1_700_000_010_000,
+      }),
+    ).toBeNull();
+
+    // Clearing without ownerKey or with another ownerKey is a no-op.
+    clearCrashDraft(docId, undefined, adapter);
+    clearCrashDraft(docId, "https://inkade.test::user:mallory", adapter);
+    expect(map.has(expectedKey)).toBe(true);
+
+    clearCrashDraft(docId, TEST_OWNER_KEY, adapter);
+    expect(map.has(expectedKey)).toBe(false);
+    expect(
+      readCrashDraft(docId, { kv: adapter, ownerKey: TEST_OWNER_KEY, now: 1_700_000_010_000 }),
+    ).toBeNull();
   });
 
   test("retains corrupt and field-drifted drafts for recovery while still evicting expired or content-identical drafts", () => {
     const { adapter, map } = createMemoryKv();
     const doc = makeDoc();
-    const key = buildCrashDraftKey(doc.id);
+    const key = buildCrashDraftKey(doc.id, TEST_OWNER_KEY);
 
     // 1. Expired valid draft (> maxAgeMs) is evicted
     saveCrashDraft(
@@ -136,10 +168,18 @@ describe("SQLite KV crash draft recovery", () => {
         baseVersion: doc.version,
         markdown: "Stale local edits",
         updatedAt: 1_000,
+        ownerKey: TEST_OWNER_KEY,
       },
       adapter,
     );
-    expect(readCrashDraft(doc.id, { kv: adapter, maxAgeMs: 5_000, now: 10_000 })).toBeNull();
+    expect(
+      readCrashDraft(doc.id, {
+        kv: adapter,
+        ownerKey: TEST_OWNER_KEY,
+        maxAgeMs: 5_000,
+        now: 10_000,
+      }),
+    ).toBeNull();
     expect(map.has(key)).toBe(false);
 
     // 2. Corrupt JSON payload is retained intact (never auto-removed) and exposes diagnostics
@@ -149,6 +189,7 @@ describe("SQLite KV crash draft recovery", () => {
     expect(
       readCrashDraft(doc.id, {
         kv: adapter,
+        ownerKey: TEST_OWNER_KEY,
         now: 10_000,
         onCorrupt: (diag) => diagnostics.push(diag),
       }),
@@ -164,9 +205,14 @@ describe("SQLite KV crash draft recovery", () => {
       docId: doc.id,
       baseVersion: 1,
       updatedAt: 9_000,
+      ownerKey: TEST_OWNER_KEY,
     });
     map.set(key, missingMarkdownRaw);
-    const missingInspect = inspectCrashDraft(doc.id, { kv: adapter, now: 10_000 });
+    const missingInspect = inspectCrashDraft(doc.id, {
+      kv: adapter,
+      ownerKey: TEST_OWNER_KEY,
+      now: 10_000,
+    });
     expect(missingInspect.status).toBe("corrupt");
     if (missingInspect.status === "corrupt") {
       expect(missingInspect.reason).toBe("invalid_field");
@@ -179,9 +225,14 @@ describe("SQLite KV crash draft recovery", () => {
       baseVersion: 1,
       markdown: "Valid text with bad timestamp",
       updatedAt: 0,
+      ownerKey: TEST_OWNER_KEY,
     });
     map.set(key, badUpdatedAtRaw);
-    const badTsInspect = inspectCrashDraft(doc.id, { kv: adapter, now: 10_000 });
+    const badTsInspect = inspectCrashDraft(doc.id, {
+      kv: adapter,
+      ownerKey: TEST_OWNER_KEY,
+      now: 10_000,
+    });
     expect(badTsInspect.status).toBe("corrupt");
     if (badTsInspect.status === "corrupt") {
       expect(badTsInspect.reason).toBe("invalid_field");
@@ -193,9 +244,14 @@ describe("SQLite KV crash draft recovery", () => {
       baseVersion: 1,
       markdown: "Wrong doc",
       updatedAt: 9_000,
+      ownerKey: TEST_OWNER_KEY,
     });
     map.set(key, mismatchedDocRaw);
-    const mismatchInspect = inspectCrashDraft(doc.id, { kv: adapter, now: 10_000 });
+    const mismatchInspect = inspectCrashDraft(doc.id, {
+      kv: adapter,
+      ownerKey: TEST_OWNER_KEY,
+      now: 10_000,
+    });
     expect(mismatchInspect.status).toBe("corrupt");
     if (mismatchInspect.status === "corrupt") {
       expect(mismatchInspect.reason).toBe("doc_id_mismatch");
@@ -209,10 +265,13 @@ describe("SQLite KV crash draft recovery", () => {
         baseVersion: doc.version,
         markdown: doc.contentMarkdown,
         updatedAt: 9_500,
+        ownerKey: TEST_OWNER_KEY,
       },
       adapter,
     );
-    expect(findRecoverableCrashDraft(doc, { kv: adapter, now: 10_000 })).toBeNull();
+    expect(
+      findRecoverableCrashDraft(doc, { kv: adapter, ownerKey: TEST_OWNER_KEY, now: 10_000 }),
+    ).toBeNull();
     expect(map.has(key)).toBe(false);
 
     // 5. Fresh draft with different markdown is returned as recoverable
@@ -222,26 +281,32 @@ describe("SQLite KV crash draft recovery", () => {
         baseVersion: doc.version,
         markdown: "# Crash Recovery Spec\n\nUnsaved mobile edits!",
         updatedAt: 9_800,
+        ownerKey: TEST_OWNER_KEY,
       },
       adapter,
     );
-    const recoverable = findRecoverableCrashDraft(doc, { kv: adapter, now: 10_000 });
+    const recoverable = findRecoverableCrashDraft(doc, {
+      kv: adapter,
+      ownerKey: TEST_OWNER_KEY,
+      now: 10_000,
+    });
     expect(recoverable?.markdown).toBe("# Crash Recovery Spec\n\nUnsaved mobile edits!");
     expect(recoverable?.baseVersion).toBe(doc.version);
   });
 
   test("persists and clears cleanly through the default SQLite/memory KV module", () => {
     const docId = "doc_default_kv_roundtrip";
-    clearCrashDraft(docId);
+    clearCrashDraft(docId, TEST_OWNER_KEY);
     saveCrashDraft({
       docId,
       baseVersion: 2,
       markdown: "Default KV draft",
       updatedAt: Date.now(),
+      ownerKey: TEST_OWNER_KEY,
     });
-    expect(readCrashDraft(docId)?.markdown).toBe("Default KV draft");
-    clearCrashDraft(docId);
-    expect(readCrashDraft(docId)).toBeNull();
+    expect(readCrashDraft(docId, { ownerKey: TEST_OWNER_KEY })?.markdown).toBe("Default KV draft");
+    clearCrashDraft(docId, TEST_OWNER_KEY);
+    expect(readCrashDraft(docId, { ownerKey: TEST_OWNER_KEY })).toBeNull();
   });
 });
 
@@ -255,7 +320,13 @@ describe("createMobileEditorRebaseHandler & ActiveEditorRebaseRegistry integrati
     const appliedEvents: ActiveEditorRebaseEvent[] = [];
 
     saveCrashDraft(
-      { docId: doc.id, baseVersion: doc.version, markdown: activeMarkdown, updatedAt: Date.now() },
+      {
+        docId: doc.id,
+        baseVersion: doc.version,
+        markdown: activeMarkdown,
+        updatedAt: Date.now(),
+        ownerKey: TEST_OWNER_KEY,
+      },
       adapter,
     );
 
@@ -264,6 +335,7 @@ describe("createMobileEditorRebaseHandler & ActiveEditorRebaseRegistry integrati
       doc.id,
       createMobileEditorRebaseHandler({
         documentId: doc.id,
+        getOwnerKey: () => TEST_OWNER_KEY,
         getActiveMarkdown: () => activeMarkdown,
         getDocument: () => cachedDoc,
         sendCanvasMessage: (msg) => sentMessages.push(msg),
@@ -304,7 +376,7 @@ describe("createMobileEditorRebaseHandler & ActiveEditorRebaseRegistry integrati
       expect(sentMessages[0].version).toBe(4);
     }
     expect(appliedEvents).toHaveLength(1);
-    expect(map.has(buildCrashDraftKey(doc.id))).toBe(false);
+    expect(map.has(buildCrashDraftKey(doc.id, TEST_OWNER_KEY))).toBe(false);
 
     unregister();
   });
@@ -317,12 +389,19 @@ describe("createMobileEditorRebaseHandler & ActiveEditorRebaseRegistry integrati
     let cacheUpdates = 0;
 
     saveCrashDraft(
-      { docId: doc.id, baseVersion: doc.version, markdown: divergedMarkdown, updatedAt: Date.now() },
+      {
+        docId: doc.id,
+        baseVersion: doc.version,
+        markdown: divergedMarkdown,
+        updatedAt: Date.now(),
+        ownerKey: TEST_OWNER_KEY,
+      },
       adapter,
     );
 
     const handler = createMobileEditorRebaseHandler({
       documentId: doc.id,
+      getOwnerKey: () => TEST_OWNER_KEY,
       getActiveMarkdown: () => divergedMarkdown,
       getDocument: () => doc,
       sendCanvasMessage: (msg) => sentMessages.push(msg),
@@ -347,7 +426,7 @@ describe("createMobileEditorRebaseHandler & ActiveEditorRebaseRegistry integrati
     });
     expect(sentMessages).toHaveLength(0);
     expect(cacheUpdates).toBe(0);
-    expect(map.has(buildCrashDraftKey(doc.id))).toBe(true);
+    expect(map.has(buildCrashDraftKey(doc.id, TEST_OWNER_KEY))).toBe(true);
 
     // Wrong documentId returns applied: false cleanly
     const wrongDocResult = await handler({
@@ -509,7 +588,7 @@ describe("resolveCrashDraftSnapshot (unmount crash-draft fallback)", () => {
       persisted: 1,
       failed: 0,
     });
-    expect(kvBacking.has(`${MOBILE_KV_PREFIXES.crashDraft}doc_suspend_bg`)).toBe(true);
+    expect(kvBacking.has(buildMobileCrashDraftKvKey("doc_suspend_bg", "https://inkade.app::token:tok_1"))).toBe(true);
     expect(controller.getEntityState("document", "doc_suspend_bg", "https://inkade.app::token:tok_1").dirty).toBe(false);
     controller.dispose();
 
@@ -819,5 +898,451 @@ describe("resolveCrashDraftSnapshot (unmount crash-draft fallback)", () => {
     expect(preserved?.contentMarkdown).toBe(corruptRaw);
     expect(preserved?.origin).toBe("local_standalone");
     expect(map.get(crashKey)).toBe(corruptRaw);
+  });
+
+  test("P1-1: isolates two accounts editing the same docId across storage adapter save/load/delete/list and crash-draft helpers", async () => {
+    const { map } = createMemoryKv();
+    const kvDriver = {
+      read: (key: string) => map.get(key) ?? null,
+      write: (key: string, value: string) => {
+        map.set(key, value);
+      },
+      remove: (key: string) => {
+        map.delete(key);
+      },
+      listKeys: () => [...map.keys()],
+    };
+    const kvAdapter: CrashDraftKvAdapter = {
+      read: kvDriver.read,
+      write: kvDriver.write,
+      remove: kvDriver.remove,
+    };
+    const docId = "doc_shared_id";
+    const ownerA = "https://inkade.test::user:alice";
+    const ownerB = "https://inkade.test::user:bob";
+
+    // Storage adapter isolation (two owners, same docId)
+    const adapter = createMobileCrashDraftStorageAdapter(kvDriver);
+    await adapter.saveDraft({
+      key: `${ownerA}:document:${docId}`,
+      entityType: "document",
+      entityId: docId,
+      ownerKey: ownerA,
+      revision: 1,
+      savedAt: "2026-12-21T00:00:00.000Z",
+      payload: {
+        docId,
+        baseVersion: 2,
+        markdown: "# Alice private draft",
+        updatedAt: 1_700_000_001_000,
+        ownerKey: ownerA,
+      },
+    });
+    await adapter.saveDraft({
+      key: `${ownerB}:document:${docId}`,
+      entityType: "document",
+      entityId: docId,
+      ownerKey: ownerB,
+      revision: 1,
+      savedAt: "2026-12-21T00:00:01.000Z",
+      payload: {
+        docId,
+        baseVersion: 3,
+        markdown: "# Bob private draft",
+        updatedAt: 1_700_000_002_000,
+        ownerKey: ownerB,
+      },
+    });
+
+    expect((await adapter.loadDraft("document", docId, ownerA))?.payload.markdown).toBe(
+      "# Alice private draft",
+    );
+    expect((await adapter.loadDraft("document", docId, ownerB))?.payload.markdown).toBe(
+      "# Bob private draft",
+    );
+    expect((await adapter.listDrafts(ownerA)).map((d) => d.payload.markdown)).toEqual([
+      "# Alice private draft",
+    ]);
+    expect((await adapter.listDrafts(ownerB)).map((d) => d.payload.markdown)).toEqual([
+      "# Bob private draft",
+    ]);
+
+    // Deleting ownerA's draft MUST NOT delete ownerB's draft, and ownerless delete must be a no-op
+    await adapter.deleteDraft("document", docId, undefined);
+    expect(await adapter.loadDraft("document", docId, ownerA)).not.toBeNull();
+    expect(await adapter.loadDraft("document", docId, ownerB)).not.toBeNull();
+    await adapter.deleteDraft("document", docId, ownerA);
+    expect(await adapter.loadDraft("document", docId, ownerA)).toBeNull();
+    expect((await adapter.loadDraft("document", docId, ownerB))?.payload.markdown).toBe(
+      "# Bob private draft",
+    );
+
+    // Legacy ownerless/corrupt key must survive verbatim
+    const legacyKey = `${MOBILE_KV_PREFIXES.crashDraft}${docId}`;
+    map.set(legacyKey, "{legacy-corrupt-preserve");
+    saveCrashDraft(
+      { docId, baseVersion: 1, markdown: "Alice helper draft", updatedAt: 1_700_000_010_000, ownerKey: ownerA },
+      kvAdapter,
+    );
+    saveCrashDraft(
+      { docId, baseVersion: 1, markdown: "Bob helper draft", updatedAt: 1_700_000_011_000, ownerKey: ownerB },
+      kvAdapter,
+    );
+    expect(readCrashDraft(docId, { kv: kvAdapter, ownerKey: ownerA, now: 1_700_000_012_000 })?.markdown).toBe(
+      "Alice helper draft",
+    );
+    expect(readCrashDraft(docId, { kv: kvAdapter, ownerKey: ownerB, now: 1_700_000_012_000 })?.markdown).toBe(
+      "Bob helper draft",
+    );
+    clearCrashDraft(docId, ownerA, kvAdapter);
+    expect(readCrashDraft(docId, { kv: kvAdapter, ownerKey: ownerA, now: 1_700_000_012_000 })).toBeNull();
+    expect(readCrashDraft(docId, { kv: kvAdapter, ownerKey: ownerB, now: 1_700_000_012_000 })?.markdown).toBe(
+      "Bob helper draft",
+    );
+    expect(map.get(legacyKey)).toBe("{legacy-corrupt-preserve");
+  });
+
+  test("P1-2: shouldClearCrashDraftAfterSaveSettlement refuses to clear on offline enqueue, concurrent edit, doc switch, or missing ownerKey", () => {
+    const doc = makeDoc();
+    const base = {
+      ownerKey: TEST_OWNER_KEY,
+      savedDocumentId: doc.id,
+      activeDocumentId: doc.id,
+      savedMarkdown: "# Saved body",
+      latestDraftMarkdown: "# Saved body",
+    };
+
+    // Offline local outbox enqueue (saved_locally) must NOT clear crash draft.
+    expect(
+      shouldClearCrashDraftAfterSaveSettlement({
+        ...base,
+        result: { mutationId: "mut_offline_1", document: doc },
+        settlementStatus: "saved_locally",
+      }),
+    ).toBe(false);
+    // Outbox in_flight / conflict / rejected must NOT clear crash draft.
+    for (const status of ["in_flight", "conflict", "rejected", "blocked", "unknown"] as const) {
+      expect(
+        shouldClearCrashDraftAfterSaveSettlement({
+          ...base,
+          result: { mutationId: "mut_1", document: doc },
+          settlementStatus: status,
+        }),
+      ).toBe(false);
+    }
+    // Missing ownerKey must NOT clear crash draft.
+    expect(
+      shouldClearCrashDraftAfterSaveSettlement({
+        ...base,
+        ownerKey: undefined,
+        result: { mutationId: null, document: doc },
+      }),
+    ).toBe(false);
+    // Concurrent newer edit must NOT clear crash draft.
+    expect(
+      shouldClearCrashDraftAfterSaveSettlement({
+        ...base,
+        latestDraftMarkdown: "# Newer local edit",
+        result: { mutationId: null, document: doc },
+      }),
+    ).toBe(false);
+    // Document switch must NOT clear crash draft.
+    expect(
+      shouldClearCrashDraftAfterSaveSettlement({
+        ...base,
+        activeDocumentId: "doc_other",
+        result: { mutationId: null, document: doc },
+      }),
+    ).toBe(false);
+    // Confirmed server REST ACK or applied outbox mutation clears with explicit ownerKey.
+    expect(
+      shouldClearCrashDraftAfterSaveSettlement({
+        ...base,
+        result: { mutationId: null, document: doc },
+      }),
+    ).toBe(true);
+    expect(
+      shouldClearCrashDraftAfterSaveSettlement({
+        ...base,
+        result: { mutationId: "mut_applied_1", document: doc },
+        settlementStatus: "applied",
+      }),
+    ).toBe(true);
+    // Empty REST result must NOT clear crash draft.
+    expect(
+      shouldClearCrashDraftAfterSaveSettlement({
+        ...base,
+        result: { mutationId: null, document: null },
+      }),
+    ).toBe(false);
+  });
+
+  test("reconcileSettledCrashDraftsForOwner clears only exact confirmed owner-matched drafts and preserves newer edits, pending ops, other owners, legacy, and corrupt entries", async () => {
+    const { adapter, map } = createMemoryKv();
+    const listKeys = () => [...map.keys()];
+    const ownerA = "https://inkade.test::user:alice";
+    const ownerB = "https://inkade.test::user:bob";
+    const replicaStore = new MemoryReplicaStore("ns_reconcile_drafts");
+    const outboxStore = new MemoryOutboxStore("ns_reconcile_drafts");
+
+    const docSettled = makeDoc({ id: asDocumentId("doc_settled_ok"), contentMarkdown: "# Settled V1" });
+    const docNewerEdit = makeDoc({ id: asDocumentId("doc_newer_edit"), contentMarkdown: "# Confirmed V1" });
+    const docPendingOp = makeDoc({ id: asDocumentId("doc_pending_op"), contentMarkdown: "# Same Text" });
+    const docOptimistic = makeDoc({ id: asDocumentId("doc_optimistic"), contentMarkdown: "# Unconfirmed" });
+
+    await replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${docSettled.id}`,
+        entityType: "document",
+        entityId: docSettled.id,
+        spaceId: docSettled.spaceId,
+        scopeRootType: "document",
+        scopeRootId: docSettled.id,
+        syncSeq: 10,
+        version: 2,
+        updatedAt: docSettled.updatedAt,
+        data: docSettled,
+      },
+      {
+        key: `document:${docNewerEdit.id}`,
+        entityType: "document",
+        entityId: docNewerEdit.id,
+        spaceId: docNewerEdit.spaceId,
+        scopeRootType: "document",
+        scopeRootId: docNewerEdit.id,
+        syncSeq: 11,
+        version: 2,
+        updatedAt: docNewerEdit.updatedAt,
+        data: docNewerEdit,
+      },
+      {
+        key: `document:${docPendingOp.id}`,
+        entityType: "document",
+        entityId: docPendingOp.id,
+        spaceId: docPendingOp.spaceId,
+        scopeRootType: "document",
+        scopeRootId: docPendingOp.id,
+        syncSeq: 12,
+        version: 2,
+        updatedAt: docPendingOp.updatedAt,
+        data: docPendingOp,
+      },
+      {
+        key: `document:${docOptimistic.id}`,
+        entityType: "document",
+        entityId: docOptimistic.id,
+        spaceId: docOptimistic.spaceId,
+        scopeRootType: "document",
+        scopeRootId: docOptimistic.id,
+        syncSeq: 0,
+        version: 2,
+        updatedAt: docOptimistic.updatedAt,
+        data: docOptimistic,
+      },
+    ]);
+
+    await outboxStore.runAtomicOutboxTx(async (tx) => {
+      await tx.putMutation({
+        mutationId: "mut_pending_doc",
+        clientId: "cli_1",
+        clientSeq: 1,
+        partitionKey: `doc:${docPendingOp.id}`,
+        dependsOn: [],
+        groupId: null,
+        derivedFromMutationId: null,
+        sentContentSnapshot: null,
+        op: {
+          op: "prose.patch",
+          documentId: docPendingOp.id,
+          baseVersion: 2,
+          baseContentSha256: sha256Hex(docPendingOp.contentMarkdown),
+          contentMarkdown: "# Same Text",
+          contentSha256: sha256Hex(docPendingOp.contentMarkdown),
+          referencedAttachmentIds: [],
+        },
+        status: "pending",
+        retryCount: 0,
+        nextRetryAt: 0,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        conflictDetail: null,
+        createdAt: docPendingOp.updatedAt,
+        updatedAt: docPendingOp.updatedAt,
+      });
+    });
+
+    const now = Date.now();
+    // Owner A drafts
+    saveCrashDraft({ docId: docSettled.id, baseVersion: 1, markdown: "# Settled V1", updatedAt: now, ownerKey: ownerA }, adapter);
+    saveCrashDraft({ docId: docNewerEdit.id, baseVersion: 1, markdown: "# Unsaved V2 Edit", updatedAt: now, ownerKey: ownerA }, adapter);
+    saveCrashDraft({ docId: docPendingOp.id, baseVersion: 1, markdown: "# Same Text", updatedAt: now, ownerKey: ownerA }, adapter);
+    saveCrashDraft({ docId: docOptimistic.id, baseVersion: 1, markdown: "# Unconfirmed", updatedAt: now, ownerKey: ownerA }, adapter);
+    // Owner B draft for the settled docId MUST survive untouched
+    saveCrashDraft({ docId: docSettled.id, baseVersion: 1, markdown: "# Settled V1", updatedAt: now, ownerKey: ownerB }, adapter);
+    // Legacy ownerless draft and corrupt owner A draft MUST survive untouched
+    const legacyKey = `${MOBILE_KV_PREFIXES.crashDraft}${docSettled.id}`;
+    map.set(legacyKey, JSON.stringify({ docId: docSettled.id, baseVersion: 1, markdown: "# Settled V1", updatedAt: now }));
+    const corruptKey = buildMobileCrashDraftKvKey("doc_corrupt_reconcile", ownerA);
+    map.set(corruptKey, "{corrupt-keep-me");
+
+    const cleared = await reconcileSettledCrashDraftsForOwner({
+      ownerKey: ownerA,
+      replicaStore,
+      outboxStore,
+      kv: adapter,
+      listKeys,
+    });
+
+    expect(cleared).toBe(1);
+    expect(readCrashDraft(docSettled.id, { kv: adapter, ownerKey: ownerA })).toBeNull();
+    expect(readCrashDraft(docNewerEdit.id, { kv: adapter, ownerKey: ownerA })?.markdown).toBe("# Unsaved V2 Edit");
+    expect(readCrashDraft(docPendingOp.id, { kv: adapter, ownerKey: ownerA })?.markdown).toBe("# Same Text");
+    expect(readCrashDraft(docOptimistic.id, { kv: adapter, ownerKey: ownerA })?.markdown).toBe("# Unconfirmed");
+    expect(readCrashDraft(docSettled.id, { kv: adapter, ownerKey: ownerB })?.markdown).toBe("# Settled V1");
+    expect(map.has(legacyKey)).toBe(true);
+    expect(map.get(corruptKey)).toBe("{corrupt-keep-me");
+  });
+
+  test("reconcileSettledCrashDraftsForOwner guards debounced in-memory edits, mid-await KV updates, and session cancellation", async () => {
+    const owner = "https://inkade.app::user:usr_toctou";
+    const { map, adapter } = createMemoryKv();
+    const listKeys = () => [...map.keys()];
+    const docId = asDocumentId("doc_toctou_1");
+    const now = Date.now();
+    const confirmedDoc = {
+      id: docId,
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: asSpaceId("spc_1"),
+      kind: "article" as const,
+      title: "TOCTOU Doc",
+      slug: "toctou-doc",
+      dailyDate: null,
+      visibility: "user" as const,
+      trustTier: "owner_authored" as const,
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      contentMarkdown: "# Settled V1",
+      contentText: "Settled V1",
+      excerpt: "Settled V1",
+      version: 2,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human" as const,
+      trashedAt: null,
+      trashGeneration: null,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      updatedAt: "2026-12-20T00:01:00.000Z",
+    };
+
+    const kvDriver = {
+      read: (key: string) => map.get(key) ?? null,
+      write: (key: string, value: string) => {
+        map.set(key, value);
+      },
+      remove: (key: string) => {
+        map.delete(key);
+      },
+      listKeys,
+    };
+
+    const seededReplica = new MemoryReplicaStore("ns_toctou");
+    await seededReplica.applyEntriesMonotonic([
+      {
+        key: `document:${docId}`,
+        entityType: "document",
+        entityId: docId,
+        spaceId: confirmedDoc.spaceId,
+        scopeRootType: "document",
+        scopeRootId: docId,
+        syncSeq: 15,
+        version: 2,
+        updatedAt: confirmedDoc.updatedAt,
+        data: confirmedDoc,
+      },
+    ]);
+    let getEntityCalls = 0;
+    const makeReplicaStore = (onGet?: () => void) => ({
+      getEntity: <T = unknown>(entityType: "document", entityId: string) => {
+        getEntityCalls += 1;
+        onGet?.();
+        return seededReplica.getEntity<T>(entityType, entityId);
+      },
+    });
+
+    // Case 1: Newer edit staged in DraftSafetyController debounce timer must NOT be wiped
+    saveCrashDraft({ docId, baseVersion: 1, markdown: "# Settled V1", updatedAt: now, ownerKey: owner }, adapter);
+    const controller = createMobileDraftSafetyController({
+      storage: createMobileCrashDraftStorageAdapter(kvDriver),
+      debounceMs: 60_000,
+    });
+    try {
+      controller.markDirty({
+        entityType: "document",
+        entityId: docId,
+        ownerKey: owner,
+        payload: {
+          docId,
+          baseVersion: 2,
+          markdown: "# Newer Debounced V2",
+          updatedAt: now + 50,
+          ownerKey: owner,
+        },
+      });
+      const clearedDebounced = await reconcileSettledCrashDraftsForOwner({
+        ownerKey: owner,
+        replicaStore: makeReplicaStore(),
+        kv: adapter,
+        listKeys,
+        markControllerClean: true,
+        controller,
+      });
+      expect(getEntityCalls).toBe(1);
+      expect(clearedDebounced).toBe(0);
+      expect(readCrashDraft(docId, { kv: adapter, ownerKey: owner })?.markdown).toBe("# Settled V1");
+      const stateAfter = controller.getEntityState("document", docId, owner);
+      expect(stateAfter.dirty).toBe(true);
+      expect(stateAfter.pendingDraft?.markdown).toBe("# Newer Debounced V2");
+    } finally {
+      controller.dispose();
+    }
+
+    // Case 2: Concurrent KV write during async replicaStore.getEntity must NOT be deleted
+    const clearedMidAwait = await reconcileSettledCrashDraftsForOwner({
+      ownerKey: owner,
+      replicaStore: makeReplicaStore(() => {
+        saveCrashDraft(
+          { docId, baseVersion: 2, markdown: "# Mid-Await V2", updatedAt: now + 100, ownerKey: owner },
+          adapter,
+        );
+      }),
+      kv: adapter,
+      listKeys,
+    });
+    expect(getEntityCalls).toBe(2);
+    expect(clearedMidAwait).toBe(0);
+    expect(readCrashDraft(docId, { kv: adapter, ownerKey: owner })?.markdown).toBe("# Mid-Await V2");
+
+    // Case 3: Session cancellation during async getEntity aborts without clearing KV
+    saveCrashDraft({ docId, baseVersion: 1, markdown: "# Settled V1", updatedAt: now, ownerKey: owner }, adapter);
+    let cancelled = false;
+    const clearedCancelled = await reconcileSettledCrashDraftsForOwner({
+      ownerKey: owner,
+      replicaStore: makeReplicaStore(() => {
+        cancelled = true;
+      }),
+      kv: adapter,
+      listKeys,
+      isCancelled: () => cancelled,
+    });
+    expect(getEntityCalls).toBe(3);
+    expect(clearedCancelled).toBe(0);
+    expect(readCrashDraft(docId, { kv: adapter, ownerKey: owner })?.markdown).toBe("# Settled V1");
   });
 });

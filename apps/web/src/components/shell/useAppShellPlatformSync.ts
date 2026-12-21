@@ -1,3 +1,4 @@
+import { asWorkspaceId } from "@inkade/core";
 import {
   detectTauriRuntime,
   parseInkadeDeepLink,
@@ -99,7 +100,10 @@ export function useAppShellPlatformSync(params: {
         ? client.getConnectionConfig().token
         : undefined;
     const runDrain = (): void => {
-      void drainPendingNewDocCrashSnapshotsToOutbox(scope, engine, token)
+      const rawWsId = client.getConnectionConfig().workspaceId;
+      void drainPendingNewDocCrashSnapshotsToOutbox(scope, engine, token, {
+        workspaceId: rawWsId ? asWorkspaceId(rawWsId) : undefined,
+      })
         .then((drained) => {
           if (drained > 0) {
             void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });

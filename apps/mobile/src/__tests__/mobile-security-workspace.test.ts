@@ -44,6 +44,7 @@ import {
 } from "../api/mobile-session-lifecycle.ts";
 import { resolveReconnectDisposition } from "../api/reconnect-disposition.ts";
 import {
+  buildMobileCrashDraftKvKey,
   createMobileCrashDraftStorageAdapter,
   getMobileDraftSafetyController,
   quiesceMobileDraftSafetyController,
@@ -1210,7 +1211,7 @@ describe("P0-01 mobile sign-out blocks on unsynced SQLite work", () => {
     expect(blockedRes.localCleared).toBe(false);
     expect(blockedRes.unsynced?.totalCount).toBeGreaterThanOrEqual(1);
     expect(signedOut).toBe(false);
-    expect(readKvString(`${MOBILE_KV_PREFIXES.crashDraft}tmp_flushed_standalone`)).not.toBeNull();
+    expect(readKvString(buildMobileCrashDraftKvKey("tmp_flushed_standalone", ownerKey))).not.toBeNull();
 
     // Part B: simulate cold boot (disconnected store + cached whoami on disk + real SQLite namespace)
     const activeNs = resolveMobileSyncNamespace();
@@ -1228,7 +1229,7 @@ describe("P0-01 mobile sign-out blocks on unsynced SQLite work", () => {
 
     expect(bootstrapOutcome.action).toBe("token_revoked");
     expect(bootstrapOutcome.localCleared).toBe(true);
-    expect(readKvString(`${MOBILE_KV_PREFIXES.crashDraft}tmp_flushed_standalone`)).toBeNull();
+    expect(readKvString(buildMobileCrashDraftKvKey("tmp_flushed_standalone", ownerKey))).toBeNull();
     expect(readIsolatedOwnerDrafts(ownerKey).map((d) => d.id)).toEqual(["tmp_flushed_standalone"]);
   });
 
@@ -1546,7 +1547,7 @@ describe("Wave 2 · Session Recovery, Purge Completeness & Sync Isolation", () =
       await purgeMobileLocalSessionData();
       expect(cancelListenerCount).toBe(1);
       expect(getDocumentReadingProgress("doc_quiesce")).toBe(0);
-      expect(readKvString(`${MOBILE_KV_PREFIXES.crashDraft}doc_quiesce`)).toBeNull();
+      expect(readKvString(buildMobileCrashDraftKvKey("doc_quiesce", "owner_1"))).toBeNull();
 
       // Disposed controller cannot be called later to resurrect an ownerless draft
       quiesceMobileDraftSafetyController();
@@ -1563,7 +1564,7 @@ describe("Wave 2 · Session Recovery, Purge Completeness & Sync Isolation", () =
           ownerKey: "",
         }),
       ).toThrow();
-      expect(readKvString(`${MOBILE_KV_PREFIXES.crashDraft}doc_quiesce`)).toBeNull();
+      expect(readKvString(buildMobileCrashDraftKvKey("doc_quiesce", "owner_1"))).toBeNull();
     } finally {
       unsubscribeCancel();
     }

@@ -585,6 +585,28 @@ describe("Document detail screen helpers (wikilinks, reader chrome, sync status,
         syncPhase: "idle",
       }),
     ).toEqual({ status: "synced", labelKey: "mobile.doc.saved" });
+
+    // Document-scoped status overrides global conflictCount / pendingCount so unrelated docs never pollute header.
+    expect(
+      resolveDocumentHeaderSyncStatus({
+        isDirty: false,
+        isSaving: false,
+        isOnline: true,
+        documentSyncStatus: "synced",
+        conflictCount: 3,
+        pendingCount: 5,
+      }),
+    ).toEqual({ status: "synced", labelKey: "mobile.doc.saved" });
+
+    expect(
+      resolveDocumentHeaderSyncStatus({
+        isDirty: false,
+        isSaving: false,
+        isOnline: true,
+        documentSyncStatus: "conflict",
+        conflictCount: 0,
+      }),
+    ).toEqual({ status: "conflicts", labelKey: "mobile.common.conflicts" });
   });
 
   test("extracts quick summary prioritizing properties.summary, sourceMeta.summary, then non-duplicate excerpt", () => {

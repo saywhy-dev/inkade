@@ -1,4 +1,4 @@
-import { sha256Hex } from "@inkade/core";
+import { CORE_ENTITY_TYPES, sha256Hex, SYNC_OP_NAMES } from "@inkade/core";
 import {
   ignoreExpectedError,
   isPlainRecordPure,
@@ -19,6 +19,7 @@ import {
   type RevocationDraftCandidate,
   type SessionIdentity,
 } from "@inkade/sdk";
+import type { LocalOutboxStore, LocalReplicaStore, OutboxMutationRecord } from "@inkade/sync-engine";
 import { MOBILE_KV_PREFIXES } from "./keys.ts";
 import { listKvKeys, readKvString, removeKvKey, writeKvStringStrict } from "./kv.ts";
 
@@ -156,6 +157,50 @@ function toPersistedRecord(
   };
 }
 
+const OWNER_KEY_SEGMENT_PREFIX = "o:";
+const OWNER_HASH_HEX_LEN = 16;
+const OWNER_HASH_HEX_RE = /^[0-9a-f]{16}$/;
+
+export function hashMobileDraftOwnerKey(ownerKey: string): string {
+  return sha256Hex(ownerKey.trim()).slice(0, OWNER_HASH_HEX_LEN);
+}
+
+/**
+ * Builds an owner-isolated physical KV key while preserving `MOBILE_KV_PREFIXES.crashDraft`
+ * so session purge, escape export, and migration snapshots continue to scan all drafts.
+ */
+export function buildMobileCrashDraftKvKey(docId: string, ownerKey: string): string {
+  const cleanDocId = docId.trim();
+  const cleanOwnerKey = ownerKey.trim();
+  if (!cleanDocId || !cleanOwnerKey) {
+    throw new Error("Refusing to build crash draft KV key without non-empty docId and ownerKey");
+  }
+  return `${MOBILE_KV_PREFIXES.crashDraft}${OWNER_KEY_SEGMENT_PREFIX}${hashMobileDraftOwnerKey(cleanOwnerKey)}:${cleanDocId}`;
+}
+
+/**
+ * Parses both owner-scoped (`o:<16-hex>:<docId>`) and legacy ownerless (`<docId>`) crash-draft KV keys.
+ */
+export function parseMobileCrashDraftKvKey(
+  key: string,
+): { readonly docId: string; readonly ownerHash: string | null } | null {
+  if (!key.startsWith(MOBILE_KV_PREFIXES.crashDraft)) return null;
+  const suffix = key.slice(MOBILE_KV_PREFIXES.crashDraft.length).trim();
+  if (!suffix) return null;
+  if (suffix.startsWith(OWNER_KEY_SEGMENT_PREFIX)) {
+    const rest = suffix.slice(OWNER_KEY_SEGMENT_PREFIX.length);
+    const sep = rest.indexOf(":");
+    if (sep === OWNER_HASH_HEX_LEN) {
+      const ownerHash = rest.slice(0, sep);
+      const docId = rest.slice(sep + 1).trim();
+      if (OWNER_HASH_HEX_RE.test(ownerHash) && docId.length > 0) {
+        return { ownerHash, docId };
+      }
+    }
+  }
+  return { ownerHash: null, docId: suffix };
+}
+
 export function createMobileCrashDraftStorageAdapter(
   kv: MobileDraftKvDriver = DEFAULT_KV_DRIVER,
 ): DraftStorageAdapter<MobileSafetyDraftPayload> {
@@ -191,14 +236,15 @@ export function createMobileCrashDraftStorageAdapter(
         ...(record.namespace !== undefined ? { namespace: record.namespace } : {}),
         savedAt: record.savedAt,
       };
-      kv.write(`${MOBILE_KV_PREFIXES.crashDraft}${cleanDocId}`, JSON.stringify(envelope));
+      kv.write(buildMobileCrashDraftKvKey(cleanDocId, cleanOwnerKey), JSON.stringify(envelope));
     },
 
     loadDraft(entityType, entityId, ownerKey) {
       const cleanDocId = entityId.trim();
       const cleanOwnerKey = typeof ownerKey === "string" ? ownerKey.trim() : "";
       if (!cleanDocId || !cleanOwnerKey) return null;
-      const envelope = parseEnvelope(kv.read(`${MOBILE_KV_PREFIXES.crashDraft}${cleanDocId}`), cleanDocId);
+      const key = buildMobileCrashDraftKvKey(cleanDocId, cleanOwnerKey);
+      const envelope = parseEnvelope(kv.read(key), cleanDocId, key);
       if (!envelope) return null;
       const envelopeOwnerKey = typeof envelope.ownerKey === "string" ? envelope.ownerKey.trim() : "";
       if (!envelopeOwnerKey || envelopeOwnerKey !== cleanOwnerKey) {
@@ -207,10 +253,11 @@ export function createMobileCrashDraftStorageAdapter(
       return toPersistedRecord(entityType, cleanDocId, envelope);
     },
 
-    deleteDraft(_entityType, entityId) {
+    deleteDraft(_entityType, entityId, ownerKey) {
       const cleanDocId = entityId.trim();
-      if (!cleanDocId) return;
-      kv.remove(`${MOBILE_KV_PREFIXES.crashDraft}${cleanDocId}`);
+      const cleanOwnerKey = typeof ownerKey === "string" ? ownerKey.trim() : "";
+      if (!cleanDocId || !cleanOwnerKey) return;
+      kv.remove(buildMobileCrashDraftKvKey(cleanDocId, cleanOwnerKey));
     },
 
     listDrafts(ownerKey) {
@@ -218,15 +265,20 @@ export function createMobileCrashDraftStorageAdapter(
       if (ownerKey !== undefined && !cleanFilterOwner) return [];
       const results: PersistedDraftRecord<MobileSafetyDraftPayload>[] = [];
       for (const key of kv.listKeys()) {
-        if (!key.startsWith(MOBILE_KV_PREFIXES.crashDraft)) continue;
-        const docId = key.slice(MOBILE_KV_PREFIXES.crashDraft.length).trim();
-        if (!docId) continue;
-        const envelope = parseEnvelope(kv.read(key), docId, key);
+        const parsedKey = parseMobileCrashDraftKvKey(key);
+        if (!parsedKey) continue;
+        const envelope = parseEnvelope(kv.read(key), parsedKey.docId, key);
         if (!envelope) continue;
         const envelopeOwnerKey = typeof envelope.ownerKey === "string" ? envelope.ownerKey.trim() : "";
         if (!envelopeOwnerKey) continue;
+        if (
+          parsedKey.ownerHash !== null &&
+          parsedKey.ownerHash !== hashMobileDraftOwnerKey(envelopeOwnerKey)
+        ) {
+          continue;
+        }
         if (ownerKey !== undefined && envelopeOwnerKey !== cleanFilterOwner) continue;
-        results.push(toPersistedRecord("document", docId, envelope));
+        results.push(toPersistedRecord("document", parsedKey.docId, envelope));
       }
       return results;
     },
@@ -444,7 +496,7 @@ export function collectMobileRevocationDraftCandidates(
       payload.origin === "local_standalone" &&
       payload.derivedFromServerReplica !== true &&
       !payload.serverEntityId;
-    byId.set(payload.docId, {
+    byId.set(`${ownerKey}::${payload.docId}`, {
       id: payload.docId,
       ownerKey,
       origin: isStandaloneLocal ? "local_standalone" : payload.origin ?? "server_replica_edit",
@@ -465,28 +517,186 @@ export function collectMobileRevocationDraftCandidates(
   }
 
   for (const key of kv.listKeys()) {
-    if (!key.startsWith(MOBILE_KV_PREFIXES.crashDraft)) continue;
-    const docId = key.slice(MOBILE_KV_PREFIXES.crashDraft.length).trim();
-    if (!docId || byId.has(docId)) continue;
-    const inspection = inspectPersistedMobileCrashDraftEnvelope(kv.read(key), docId, key);
+    const parsedKey = parseMobileCrashDraftKvKey(key);
+    if (!parsedKey) continue;
+    const inspection = inspectPersistedMobileCrashDraftEnvelope(kv.read(key), parsedKey.docId, key);
     if (inspection.status === "missing") continue;
     if (inspection.status === "corrupt") {
       // Preserve raw corrupt crash draft contents before revocation purges crashDraft KV keys.
-      byId.set(docId, {
-        id: docId,
-        ownerKey: identity.ownerKey,
-        origin: "local_standalone",
-        derivedFromServerReplica: false,
-        serverEntityId: null,
-        baseVersion: 0,
-        title: `${docId} (corrupt:${inspection.reason})`,
-        contentMarkdown: inspection.raw,
-        updatedAt: new Date().toISOString(),
-      });
+      if (!byId.has(key)) {
+        byId.set(key, {
+          id: parsedKey.docId,
+          ownerKey: identity.ownerKey,
+          origin: "local_standalone",
+          derivedFromServerReplica: false,
+          serverEntityId: null,
+          baseVersion: 0,
+          title: `${parsedKey.docId} (corrupt:${inspection.reason})`,
+          contentMarkdown: inspection.raw,
+          updatedAt: new Date().toISOString(),
+        });
+      }
       continue;
     }
-    registerPayload(inspection.envelope, inspection.envelope.ownerKey ?? identity.ownerKey);
+    const resolvedOwner = inspection.envelope.ownerKey ?? identity.ownerKey;
+    if (byId.has(`${resolvedOwner}::${parsedKey.docId}`)) continue;
+    registerPayload(inspection.envelope, resolvedOwner);
   }
 
   return Promise.resolve([...byId.values()]);
+}
+
+function isOutboxMutationTargetingDocument(record: OutboxMutationRecord, docId: string): boolean {
+  if (record.partitionKey === `doc:${docId}`) return true;
+  const op = record.op;
+  switch (op.op) {
+    case SYNC_OP_NAMES.byKey.ProsePatch:
+      return op.documentId === docId;
+    case SYNC_OP_NAMES.byKey.OutlineBatch:
+    case SYNC_OP_NAMES.byKey.DailyAppend:
+      return op.entityId === docId;
+    case SYNC_OP_NAMES.byKey.ObjectUpsert:
+    case SYNC_OP_NAMES.byKey.ObjectPatch:
+    case SYNC_OP_NAMES.byKey.ObjectLifecycle:
+      return op.entityType === CORE_ENTITY_TYPES.byKey.Document && op.entityId === docId;
+    case SYNC_OP_NAMES.byKey.RelationMutate:
+      return false;
+  }
+}
+
+export interface ReconcileSettledCrashDraftsParams {
+  readonly ownerKey: string | undefined;
+  readonly replicaStore: Pick<LocalReplicaStore, "getEntity">;
+  readonly outboxStore?: Pick<LocalOutboxStore, "listMutations"> | undefined;
+  readonly kv?:
+    | {
+        readonly read: (key: string) => string | null;
+        readonly remove: (key: string) => void;
+      }
+    | undefined;
+  readonly listKeys?: (() => readonly string[]) | undefined;
+  readonly markControllerClean?: boolean | undefined;
+  readonly controller?: ReturnType<typeof createMobileDraftSafetyController> | undefined;
+  readonly isCancelled?: (() => boolean) | undefined;
+}
+
+function isPersistedCrashDraftStillMatching(
+  raw: string | null,
+  docId: string,
+  key: string,
+  ownerKey: string,
+  expectedMarkdown: string,
+): boolean {
+  const inspection = inspectPersistedMobileCrashDraftEnvelope(raw, docId, key);
+  if (inspection.status !== "ok") return false;
+  const envelopeOwner =
+    typeof inspection.envelope.ownerKey === "string" ? inspection.envelope.ownerKey.trim() : "";
+  return envelopeOwner === ownerKey && inspection.envelope.markdown === expectedMarkdown;
+}
+
+function resolveClearableControllerRevision(
+  controller: ReturnType<typeof createMobileDraftSafetyController>,
+  docId: string,
+  ownerKey: string,
+  confirmedMarkdown: string,
+): number | null {
+  const state = controller.getEntityState(CORE_ENTITY_TYPES.byKey.Document, docId, ownerKey);
+  if (state.dirty && state.pendingDraft?.markdown !== confirmedMarkdown) {
+    return null;
+  }
+  return state.dirtyRevision;
+}
+
+/**
+ * Reconciles owner-scoped persisted crash drafts against server-confirmed replica entries
+ * (`syncSeq > 0`). Deletes a draft only when `ownerKey` matches, envelope JSON is valid, zero
+ * active outbox mutations target that document, no newer edit is staged in memory or KV, and the
+ * draft markdown matches the confirmed replica content verbatim (never touching newer edits,
+ * other owners, legacy keys, or corrupt JSON).
+ */
+export async function reconcileSettledCrashDraftsForOwner(
+  params: ReconcileSettledCrashDraftsParams,
+): Promise<number> {
+  const cleanOwnerKey = typeof params.ownerKey === "string" ? params.ownerKey.trim() : "";
+  if (!cleanOwnerKey) return 0;
+
+  const ownerHash = hashMobileDraftOwnerKey(cleanOwnerKey);
+  const kv = params.kv ?? DEFAULT_KV_DRIVER;
+  const list = params.listKeys ?? DEFAULT_KV_DRIVER.listKeys;
+  const markControllerClean = params.markControllerClean ?? params.kv === undefined;
+  const usesGlobalController = params.controller === undefined;
+  const controller = params.controller ?? activeDraftSafetyController;
+  const isAborted = (): boolean =>
+    Boolean(params.isCancelled?.()) || (usesGlobalController && controller !== activeDraftSafetyController);
+
+  if (isAborted()) return 0;
+
+  const candidateKeys: Array<{ readonly key: string; readonly docId: string }> = [];
+  for (const key of list()) {
+    const parsedKey = parseMobileCrashDraftKvKey(key);
+    if (!parsedKey || parsedKey.ownerHash !== ownerHash) continue;
+    candidateKeys.push({ key, docId: parsedKey.docId });
+  }
+  if (candidateKeys.length === 0) return 0;
+
+  const initialMutations = params.outboxStore ? await params.outboxStore.listMutations() : [];
+  if (isAborted()) return 0;
+  let cleared = 0;
+
+  for (const { key, docId } of candidateKeys) {
+    if (isAborted()) return cleared;
+    if (initialMutations.some((m) => isOutboxMutationTargetingDocument(m, docId))) continue;
+    const inspection = inspectPersistedMobileCrashDraftEnvelope(kv.read(key), docId, key);
+    if (inspection.status !== "ok") continue;
+    const envelopeOwner =
+      typeof inspection.envelope.ownerKey === "string" ? inspection.envelope.ownerKey.trim() : "";
+    if (!envelopeOwner || envelopeOwner !== cleanOwnerKey) continue;
+
+    const confirmed = await params.replicaStore.getEntity<{ readonly contentMarkdown?: unknown }>(
+      CORE_ENTITY_TYPES.byKey.Document,
+      docId,
+    );
+    if (isAborted()) return cleared;
+    if (!confirmed || confirmed.syncSeq <= 0) continue;
+    const confirmedMarkdown =
+      typeof confirmed.data.contentMarkdown === "string" ? confirmed.data.contentMarkdown : null;
+    if (confirmedMarkdown === null || confirmedMarkdown !== inspection.envelope.markdown) continue;
+
+    if (params.outboxStore) {
+      const latestMutations = await params.outboxStore.listMutations();
+      if (isAborted()) return cleared;
+      if (latestMutations.some((m) => isOutboxMutationTargetingDocument(m, docId))) continue;
+    }
+
+    if (!isPersistedCrashDraftStillMatching(kv.read(key), docId, key, cleanOwnerKey, confirmedMarkdown)) {
+      continue;
+    }
+
+    let expectedRevision: number | undefined;
+    if (markControllerClean) {
+      const clearable = resolveClearableControllerRevision(
+        controller,
+        docId,
+        cleanOwnerKey,
+        confirmedMarkdown,
+      );
+      if (clearable === null) continue;
+      expectedRevision = clearable;
+    }
+
+    kv.remove(key);
+    if (markControllerClean) {
+      try {
+        await controller.markClean(CORE_ENTITY_TYPES.byKey.Document, docId, cleanOwnerKey, {
+          deletePersisted: true,
+          expectedRevision,
+        });
+      } catch (error) {
+        ignoreExpectedError(error, "storage_unavailable");
+      }
+    }
+    cleared += 1;
+  }
+
+  return cleared;
 }

@@ -22,7 +22,7 @@ import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useWorkspaceDocumentPool } from "../lib/useWorkspaceDocumentPool.ts";
 import { useOptionalMobileObjectReplicaController } from "../providers/index.ts";
-import { createMobileEditorRebaseHandler } from "./crash-drafts.ts";
+import { createMobileEditorRebaseHandler, resolveMobileCrashDraftOwnerKey } from "./crash-drafts.ts";
 import { countDocumentChecklistTasks } from "./document-inspector-helpers.ts";
 import { extractDocumentQuickSummary } from "./editor-canvas-mappers.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
@@ -194,6 +194,7 @@ export function useDocumentQueriesAndSync({
     (event: ActiveEditorRebaseEvent) =>
       createMobileEditorRebaseHandler({
         documentId: resolvedDocumentId,
+        getOwnerKey: resolveMobileCrashDraftOwnerKey,
         getActiveMarkdown: () =>
           latestDraftMarkdownRef.current ?? snapshotRef.current.document?.contentMarkdown ?? "",
         getDocument: () => snapshotRef.current.document,

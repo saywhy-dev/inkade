@@ -1,13 +1,18 @@
 import {
   asDocumentId,
+  SYNC_MUTATION_STATUSES,
   type DocumentId,
   type DocumentRecord,
   type ParsedOutlineBatchOperation,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  useDocumentMutationAckTracker,
+  useDocumentSyncStatus,
   useLocalFirstOutlineBatch,
   useLocalFirstSaveDocumentContent,
+  useOptionalSyncEngine,
+  type DocumentAutosaveStatus,
 } from "@inkade/sdk/react";
 import type { ActiveEditorRebaseEvent, SyncEngineState } from "@inkade/sync-engine";
 import type React from "react";
@@ -17,6 +22,8 @@ import { useAppStore } from "../store/app-store.ts";
 import {
   clearCrashDraft,
   findRecoverableCrashDraft,
+  resolveMobileCrashDraftOwnerKey,
+  shouldClearCrashDraftAfterSaveSettlement,
   type MobileCrashDraft,
 } from "./crash-drafts.ts";
 import {
@@ -96,7 +103,7 @@ function useDocumentRecoveryActions(args: {
   ]);
 
   const handleDiscardCrashDraft = useCallback((): void => {
-    if (document) clearCrashDraft(document.id);
+    if (document) clearCrashDraft(document.id, resolveMobileCrashDraftOwnerKey());
     cancelPendingCrashDraft();
     setRecoverableDraft(null);
   }, [cancelPendingCrashDraft, document, setRecoverableDraft]);
@@ -117,7 +124,7 @@ function useDocumentRecoveryActions(args: {
       latestDraftMarkdownRef.current = restored.contentMarkdown;
       latestBaseVersionRef.current = restored.version;
       cancelPendingCrashDraft();
-      clearCrashDraft(restored.id);
+      clearCrashDraft(restored.id, resolveMobileCrashDraftOwnerKey());
       setIsDirty(false);
       setRecoverableDraft(null);
       canvasRef.current?.sendMessage(toMobileCanvasDocumentUpdateMessage({ document: restored }));
@@ -133,7 +140,16 @@ function useDocumentRecoveryActions(args: {
   };
 }
 
+interface PendingCrashDraftSettlement {
+  readonly mutationId: string;
+  readonly documentId: DocumentId;
+  readonly ownerKey: string;
+  readonly attemptSeq: number;
+  readonly savedMarkdown: string;
+}
+
 function useDocumentSaveMutations(args: {
+  readonly documentId: DocumentId | undefined;
   readonly document: DocumentRecord | undefined;
   readonly isDirty: boolean;
   readonly setIsDirty: (dirty: boolean) => void;
@@ -145,6 +161,7 @@ function useDocumentSaveMutations(args: {
   readonly cancelPendingCrashDraft: () => void;
 }) {
   const {
+    documentId,
     document,
     isDirty,
     setIsDirty,
@@ -157,6 +174,79 @@ function useDocumentSaveMutations(args: {
   } = args;
   const { t } = useInkadeTranslation();
   const showToast = useAppStore((s) => s.showToast);
+  const syncCtx = useOptionalSyncEngine();
+  const mutationAck = useDocumentMutationAckTracker();
+  const pendingSettlementsRef = useRef<Map<string, PendingCrashDraftSettlement>>(new Map());
+  const activeDocIdRef = useRef<string | null>(documentId ?? document?.id ?? null);
+  useLayoutEffect(() => {
+    activeDocIdRef.current = documentId ?? document?.id ?? null;
+  }, [document?.id, documentId]);
+
+  const reconcilePendingSettlements = useCallback(async (): Promise<void> => {
+    const engine = syncCtx?.engine;
+    if (!engine || pendingSettlementsRef.current.size === 0) return;
+    for (const entry of [...pendingSettlementsRef.current.values()]) {
+      const settlement = await engine.getMutationSettlement({
+        entityType: "document",
+        entityId: entry.documentId,
+        mutationId: entry.mutationId,
+      });
+      if (settlement.status === SYNC_MUTATION_STATUSES.byKey.Applied) {
+        pendingSettlementsRef.current.delete(entry.mutationId);
+        mutationAck.record(entry.documentId, {
+          sequence: entry.attemptSeq,
+          mutationId: entry.mutationId,
+          outcome: "applied",
+        });
+        if (
+          shouldClearCrashDraftAfterSaveSettlement({
+            ownerKey: entry.ownerKey,
+            savedDocumentId: entry.documentId,
+            activeDocumentId: activeDocIdRef.current,
+            savedMarkdown: entry.savedMarkdown,
+            latestDraftMarkdown: latestDraftMarkdownRef.current,
+            result: { mutationId: entry.mutationId, document: null },
+            settlementStatus: settlement.status,
+          })
+        ) {
+          cancelPendingCrashDraft();
+          clearCrashDraft(entry.documentId, entry.ownerKey);
+        }
+        continue;
+      }
+      if (settlement.status === SYNC_MUTATION_STATUSES.byKey.Conflict) {
+        pendingSettlementsRef.current.delete(entry.mutationId);
+        mutationAck.record(entry.documentId, {
+          sequence: entry.attemptSeq,
+          mutationId: entry.mutationId,
+          outcome: "conflict",
+        });
+        continue;
+      }
+      if (settlement.status === "rejected" || settlement.status === "discarded") {
+        pendingSettlementsRef.current.delete(entry.mutationId);
+        mutationAck.record(entry.documentId, {
+          sequence: entry.attemptSeq,
+          mutationId: entry.mutationId,
+          outcome: "failed",
+        });
+      }
+    }
+  }, [cancelPendingCrashDraft, latestDraftMarkdownRef, mutationAck, syncCtx?.engine]);
+
+  useEffect(() => {
+    const engine = syncCtx?.engine;
+    if (!engine) return;
+    void reconcilePendingSettlements();
+    return engine.subscribe(() => {
+      void reconcilePendingSettlements();
+    });
+  }, [reconcilePendingSettlements, syncCtx?.engine]);
+
+  useEffect(() => {
+    if (pendingSettlementsRef.current.size === 0) return;
+    void reconcilePendingSettlements();
+  }, [reconcilePendingSettlements, syncState?.lastSeq, syncState?.pendingCount, syncState?.inFlightCount]);
 
   const saveContentMutation = useLocalFirstSaveDocumentContent({
     onError: () => showToast({ message: t("document.saveFailed"), tone: "error" }),
@@ -171,6 +261,9 @@ function useDocumentSaveMutations(args: {
       readonly markdown: string;
       readonly expectedVersion: number;
     }): void => {
+      const targetDocId = asDocumentId(payload.documentId);
+      const saveOwnerKey = resolveMobileCrashDraftOwnerKey();
+      const attemptSeq = mutationAck.beginAttempt(targetDocId);
       latestDraftMarkdownRef.current = payload.markdown;
       latestBaseVersionRef.current = payload.expectedVersion;
       scheduleCrashDraftSave({
@@ -180,18 +273,74 @@ function useDocumentSaveMutations(args: {
       });
       saveContentMutation.mutate(
         {
-          documentId: asDocumentId(payload.documentId),
+          documentId: targetDocId,
           contentMarkdown: payload.markdown,
           baseVersion: payload.expectedVersion,
           immediate: true,
         },
         {
-          onSuccess: () => {
-            if (latestDraftMarkdownRef.current === payload.markdown) {
-              cancelPendingCrashDraft();
-              clearCrashDraft(payload.documentId);
-              setIsDirty(false);
-            }
+          onSuccess: (result) => {
+            const settle = async (): Promise<void> => {
+              const settlementStatus =
+                result.mutationId && syncCtx?.engine
+                  ? (
+                      await syncCtx.engine.getMutationSettlement({
+                        entityType: "document",
+                        entityId: targetDocId,
+                        mutationId: result.mutationId,
+                      })
+                    ).status
+                  : undefined;
+              if (result.mutationId) {
+                const isApplied = settlementStatus === SYNC_MUTATION_STATUSES.byKey.Applied;
+                mutationAck.record(targetDocId, {
+                  sequence: attemptSeq,
+                  mutationId: result.mutationId,
+                  outcome: isApplied ? "applied" : "queued",
+                });
+                if (!isApplied && saveOwnerKey) {
+                  pendingSettlementsRef.current.set(result.mutationId, {
+                    mutationId: result.mutationId,
+                    documentId: targetDocId,
+                    ownerKey: saveOwnerKey,
+                    attemptSeq,
+                    savedMarkdown: payload.markdown,
+                  });
+                }
+              } else if (result.document) {
+                mutationAck.record(targetDocId, {
+                  sequence: attemptSeq,
+                  mutationId: null,
+                  outcome: "applied",
+                });
+              }
+              if (latestDraftMarkdownRef.current !== payload.markdown) return;
+              if (
+                shouldClearCrashDraftAfterSaveSettlement({
+                  ownerKey: saveOwnerKey,
+                  savedDocumentId: payload.documentId,
+                  activeDocumentId: activeDocIdRef.current,
+                  savedMarkdown: payload.markdown,
+                  latestDraftMarkdown: latestDraftMarkdownRef.current,
+                  result,
+                  settlementStatus,
+                })
+              ) {
+                cancelPendingCrashDraft();
+                clearCrashDraft(payload.documentId, saveOwnerKey);
+              }
+              if (result.mutationId || result.document) {
+                setIsDirty(false);
+              }
+            };
+            void settle();
+          },
+          onError: () => {
+            mutationAck.record(targetDocId, {
+              sequence: attemptSeq,
+              mutationId: null,
+              outcome: "failed",
+            });
           },
         },
       );
@@ -200,9 +349,11 @@ function useDocumentSaveMutations(args: {
       cancelPendingCrashDraft,
       latestBaseVersionRef,
       latestDraftMarkdownRef,
+      mutationAck,
       saveContentMutation,
       scheduleCrashDraftSave,
       setIsDirty,
+      syncCtx?.engine,
     ],
   );
 
@@ -221,25 +372,28 @@ function useDocumentSaveMutations(args: {
     [document?.dailyDate, outlineBatchMutation],
   );
 
+  const isSaving = saveContentMutation.isPending || outlineBatchMutation.isPending;
+  let autosaveStatus: DocumentAutosaveStatus = "saved";
+  if (isSaving) autosaveStatus = "saving";
+  else if (isDirty) autosaveStatus = "unsaved";
+  const documentSync = useDocumentSyncStatus({
+    documentId: documentId ?? document?.id ?? null,
+    isDirty,
+    autosaveStatus,
+    localOnly: !isOnline,
+    mutationAck,
+  });
+
   const headerSync = useMemo(
     () =>
       resolveDocumentHeaderSyncStatus({
         isDirty,
-        isSaving: saveContentMutation.isPending || outlineBatchMutation.isPending,
+        isSaving,
         isOnline,
+        documentSyncStatus: documentSync.status,
         syncPhase: syncState?.phase,
-        conflictCount: syncState?.conflictCount,
-        pendingCount: syncState?.pendingCount,
       }),
-    [
-      isDirty,
-      isOnline,
-      outlineBatchMutation.isPending,
-      saveContentMutation.isPending,
-      syncState?.conflictCount,
-      syncState?.pendingCount,
-      syncState?.phase,
-    ],
+    [documentSync.status, isDirty, isOnline, isSaving, syncState?.phase],
   );
 
   return { handleSaveMarkdown, handleOutlineBatch, headerSync };
@@ -293,12 +447,15 @@ export function useDocumentSaveLifecycle({
       latestBaseVersionRef.current = document.version;
     }
     if (checkedDraftDocIdRef.current === document.id) return;
+    const ownerKey = resolveMobileCrashDraftOwnerKey();
+    if (!ownerKey) return;
     checkedDraftDocIdRef.current = document.id;
-    const found = findRecoverableCrashDraft(document);
+    const found = findRecoverableCrashDraft(document, { ownerKey });
     if (found) setRecoverableDraft(found);
   }, [document, latestDraftMarkdownRef]);
 
   const { handleSaveMarkdown, handleOutlineBatch, headerSync } = useDocumentSaveMutations({
+    documentId,
     document,
     isDirty,
     setIsDirty,

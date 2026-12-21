@@ -32,7 +32,7 @@ import {
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
-import { clearCrashDraft } from "./crash-drafts.ts";
+import { clearCrashDraft, resolveMobileCrashDraftOwnerKey } from "./crash-drafts.ts";
 import { DocumentRevisionDiffView } from "./DocumentRevisionDiffView.tsx";
 
 export interface DocumentRevisionsSheetProps {
@@ -284,7 +284,7 @@ export function DocumentRevisionsSheet({
     },
     {
       onSuccess: (updated) => {
-        clearCrashDraft(updated.id);
+        clearCrashDraft(updated.id, resolveMobileCrashDraftOwnerKey());
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         showToast({ message: t("mobile.doc.revisionHunkAppliedToast"), tone: "success" });
         onRestored?.(updated);
@@ -365,7 +365,7 @@ export function DocumentRevisionsSheet({
     },
     {
       onSuccess: (restored) => {
-        clearCrashDraft(restored.id);
+        clearCrashDraft(restored.id, resolveMobileCrashDraftOwnerKey());
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         showToast({
           message: `${t("inspector.restoredToVersion", { version: restored.version })} · ${t("inspector.restoredSnapshotDesc")}`,
@@ -429,7 +429,7 @@ export function DocumentRevisionsSheet({
           return;
         }
         setConflictBatchId(null);
-        clearCrashDraft(document.id);
+        clearCrashDraft(document.id, resolveMobileCrashDraftOwnerKey());
         const restored = result.items.find((item) => item.document?.id === document.id)?.document;
         if (restored) onRestored?.(restored);
         void triggerOutcomeHaptic(hapticsEnabled, "success");

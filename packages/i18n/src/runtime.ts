@@ -72,10 +72,11 @@ function createLocaleSwitchController(
     return pending;
   }
 
-  function commitLocale(locale: InkadeLocale): void {
+  function commitLocale(locale: InkadeLocale, forceNotify = false): void {
     syncDocumentLang(locale);
     writeStoredLocale(locale);
     if (
+      forceNotify ||
       normalizeInkadeLocale(inkadeI18n.language) !== locale ||
       !inkadeI18n.hasResourceBundle(locale, "translation")
     ) {
@@ -85,14 +86,15 @@ function createLocaleSwitchController(
 
   function switchLocale(locale: InkadeLocale): Promise<InkadeLocaleSwitchResult> {
     const seq = ++localeSwitchSeq;
-    if (inkadeI18n.hasResourceBundle(locale, "translation") || !loadLocaleBundle) {
-      commitLocale(locale);
+    const hadBundle = inkadeI18n.hasResourceBundle(locale, "translation");
+    if (hadBundle || !loadLocaleBundle) {
+      commitLocale(locale, false);
       return Promise.resolve({ ok: true });
     }
     return loadLocaleOnce(locale).then(
       () => {
         if (seq !== localeSwitchSeq) return { ok: false, stale: true };
-        commitLocale(locale);
+        commitLocale(locale, !hadBundle);
         return { ok: true };
       },
       (error: unknown) => {

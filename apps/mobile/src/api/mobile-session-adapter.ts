@@ -15,13 +15,14 @@ import {
   collectMobileRevocationDraftCandidates,
   flushAllMobileSafetyDrafts,
   getMobileDraftSafetyController,
+  hashMobileDraftOwnerKey,
   inspectPersistedMobileCrashDraftEnvelope,
+  parseMobileCrashDraftKvKey,
   quiesceMobileDraftSafetyController,
   readIsolatedOwnerDrafts,
   saveIsolatedOwnerDrafts,
   type MobileSafetyDraftPayload,
 } from "../storage/draft-safety-store.ts";
-import { MOBILE_KV_PREFIXES } from "../storage/keys.ts";
 import { listKvKeys, readKvString } from "../storage/kv.ts";
 import {
   deleteMobileSyncNamespacePhysically,
@@ -158,14 +159,15 @@ function assignUniqueMobileEscapePath(
 
 function collectMobileSupplementalEscapeDrafts(): SupplementalEscapeDraft[] {
   const byDocId = new Map<string, SupplementalEscapeDraft>();
-  const registerPayload = (payload: MobileSafetyDraftPayload): void => {
+  const registerPayload = (payload: MobileSafetyDraftPayload, fallbackOwnerKey?: string): void => {
     const docId = payload.docId.trim();
     if (!docId) return;
+    const ownerTag = (payload.ownerKey ?? fallbackOwnerKey)?.trim() || "legacy";
     const updatedAt =
       Number.isFinite(payload.updatedAt) && payload.updatedAt > 0
         ? new Date(payload.updatedAt).toISOString()
         : new Date().toISOString();
-    byDocId.set(docId, {
+    byDocId.set(`${ownerTag}::${docId}`, {
       id: `draft:${docId}`,
       title: payload.title?.trim() || docId,
       contentMarkdown: payload.markdown,
@@ -175,26 +177,29 @@ function collectMobileSupplementalEscapeDrafts(): SupplementalEscapeDraft[] {
   const snapshot = getMobileDraftSafetyController().getSnapshot();
   for (const entity of Object.values(snapshot.entities)) {
     const payload = entity.pendingDraft ?? entity.lastAcknowledgedDraft?.payload;
-    if (payload) registerPayload(payload);
+    if (payload) registerPayload(payload, entity.ownerKey);
   }
   for (const key of listKvKeys()) {
-    if (!key.startsWith(MOBILE_KV_PREFIXES.crashDraft)) continue;
-    const docId = key.slice(MOBILE_KV_PREFIXES.crashDraft.length).trim();
-    if (!docId || byDocId.has(docId)) continue;
+    const parsedKey = parseMobileCrashDraftKvKey(key);
+    if (!parsedKey) continue;
     const raw = readKvString(key);
-    const inspection = inspectPersistedMobileCrashDraftEnvelope(raw, docId, key);
+    const inspection = inspectPersistedMobileCrashDraftEnvelope(raw, parsedKey.docId, key);
     if (inspection.status === "missing") continue;
     if (inspection.status === "corrupt") {
       // Preserve raw corrupt crash draft contents in escape exports instead of silently dropping them.
-      byDocId.set(docId, {
-        id: `draft:${docId}`,
-        title: `${docId} (corrupt:${inspection.reason})`,
-        contentMarkdown: inspection.raw,
-        updatedAt: new Date().toISOString(),
-      });
+      if (!byDocId.has(key)) {
+        byDocId.set(key, {
+          id: `draft:${parsedKey.docId}`,
+          title: `${parsedKey.docId} (corrupt:${inspection.reason})`,
+          contentMarkdown: inspection.raw,
+          updatedAt: new Date().toISOString(),
+        });
+      }
       continue;
     }
-    registerPayload(inspection.envelope);
+    const ownerTag = inspection.envelope.ownerKey?.trim() || parsedKey.ownerHash || "legacy";
+    if (byDocId.has(`${ownerTag}::${parsedKey.docId}`)) continue;
+    registerPayload(inspection.envelope, inspection.envelope.ownerKey);
   }
   return [...byDocId.values()];
 }
@@ -492,14 +497,15 @@ export function createMobilePlatformSessionAdapter(
       const snap = getMobileDraftSafetyController().getSnapshot();
       for (const entry of Object.values(snap.entities)) {
         if (entry.dirty) {
-          entityIds.add(entry.entityId);
+          const ownerTag = entry.ownerKey ? hashMobileDraftOwnerKey(entry.ownerKey) : "legacy";
+          entityIds.add(`${ownerTag}:${entry.entityId}`);
         }
       }
       for (const key of listKvKeys()) {
-        if (!key.startsWith(MOBILE_KV_PREFIXES.crashDraft)) continue;
+        const parsedKey = parseMobileCrashDraftKvKey(key);
+        if (!parsedKey) continue;
         if (readKvString(key) === null) continue;
-        const suffix = key.slice(MOBILE_KV_PREFIXES.crashDraft.length).trim();
-        entityIds.add(suffix || key);
+        entityIds.add(`${parsedKey.ownerHash ?? "legacy"}:${parsedKey.docId}`);
       }
       return Promise.resolve({ localDrafts: entityIds.size, createQueueItems: 0 });
     },
