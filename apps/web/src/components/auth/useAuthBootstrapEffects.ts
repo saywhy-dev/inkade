@@ -60,14 +60,13 @@ export function useDesktopSidecarGate(): {
 export function useEmbedTicketExchange(
   embedTicket: string | null,
   queryClient: QueryClient,
-  fallbackErrorMessage: string,
 ): {
   readonly exchangingTicket: boolean;
-  readonly ticketError: string | null;
+  readonly ticketError: unknown;
   readonly clearTicketError: () => void;
 } {
   const [exchangingTicket, setExchangingTicket] = useState(() => Boolean(embedTicket));
-  const [ticketError, setTicketError] = useState<string | null>(null);
+  const [ticketError, setTicketError] = useState<unknown>(null);
   const consumedTicketRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -89,16 +88,15 @@ export function useEmbedTicketExchange(
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setTicketError(
-          resolveUserFacingError(err, { fallbackDescription: fallbackErrorMessage }).description,
-        );
+        // Preserve the structured error so SignInView localizes and redacts it exactly once.
+        setTicketError(err ?? new Error("Embed ticket exchange failed"));
         setExchangingTicket(false);
         consumeEmbedTicketFromUrl();
       });
     return () => {
       active = false;
     };
-  }, [embedTicket, fallbackErrorMessage, queryClient]);
+  }, [embedTicket, queryClient]);
 
   return {
     exchangingTicket,

@@ -626,9 +626,16 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     const tagInput = page.getByPlaceholder("新标签名，按回车添加…");
     await expect(tagInput).toBeVisible();
     await tagInput.fill(`inline-tag-${suffix}`);
+    const tagPushPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes("/api/v1/sync/push") &&
+        res.request().method() === "POST" &&
+        res.status() === 200,
+    );
     await page.getByRole("button", { name: "添加", exact: true }).click();
     await page.keyboard.press("Escape");
     await expect(tagsTrigger).toContainText(`inline-tag-${suffix}`);
+    await tagPushPromise;
 
     await page.reload();
     await page.getByRole("button", { name: "属性表" }).click();

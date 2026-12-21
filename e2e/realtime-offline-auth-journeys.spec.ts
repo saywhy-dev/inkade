@@ -117,7 +117,7 @@ test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline 
       );
 
       const pushOutcome = await pageA.evaluate(
-        async ({ origin, token, docId, baseSha256, markdown, sha256, unique }) => {
+        async ({ origin, token, docId, baseSha256, markdown, sha256, unique, protocolVersion }) => {
           const res = await fetch(`${origin}/api/v1/sync/push`, {
             method: "POST",
             headers: {
@@ -126,7 +126,7 @@ test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline 
             },
             body: JSON.stringify({
               clientId: `cli_e2e_${unique}`,
-              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+              protocolVersion,
               mutations: [
                 {
                   mutationId: `mut_e2e_${unique}`,
@@ -157,6 +157,7 @@ test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline 
           markdown: updatedMarkdown,
           sha256: updatedSha256,
           unique: suffix,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         },
       );
       expect(pushOutcome.status).toBe(200);
@@ -622,10 +623,13 @@ test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline 
       const replayExchangeRes = await replayExchangePromise;
       expect(replayExchangeRes.status()).toBe(401);
 
-      // Compact embed AuthGate rejects entry with explicit ticket error and never renders document content
+      // Compact embed AuthGate rejects entry with localized unauthorized copy (no double-wrap) and never renders document content
       await expect(page2.getByTestId("embed-compact-auth")).toBeVisible();
       await expect(page2.getByTestId("embed-compact-auth")).toContainText(
-        /Invalid or expired embed ticket/i,
+        /登录状态已失效|Authentication is required/i,
+      );
+      await expect(page2.getByTestId("embed-compact-auth")).not.toContainText(
+        /发生未知错误|Something went wrong/i,
       );
       await expect(page2.getByText(docBodyText)).toHaveCount(0);
 

@@ -54,11 +54,16 @@ function createSolidPng(width: number, height: number): Buffer {
 
 const DIAGRAM_PNG_BYTES = createSolidPng(120, 80);
 
-async function startMockWebpageServer(title: string, highlightQuote: string): Promise<{
+async function startMockWebpageServer(
+  title: string,
+  highlightQuote: string,
+  imageHost: string,
+): Promise<{
   readonly port: number;
   close(): Promise<void>;
 }> {
-  const html = `<!doctype html>
+  let boundPort = 0;
+  const renderHtml = () => `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -81,7 +86,7 @@ async function startMockWebpageServer(title: string, highlightQuote: string): Pr
         </tbody>
       </table>
       <pre><code class="language-ts">export const clipperVersion = 2;</code></pre>
-      <p><img src="/diagram.png" alt="Architecture Diagram" width="120" height="80" /></p>
+      <p><img src="http://${imageHost}:${boundPort}/diagram.png" alt="Architecture Diagram" width="120" height="80" /></p>
     </article>
   </main>
 </body>
@@ -106,7 +111,7 @@ async function startMockWebpageServer(title: string, highlightQuote: string): Pr
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
       });
-      res.end(html);
+      res.end(renderHtml());
       return;
     }
     res.writeHead(404);
@@ -118,6 +123,7 @@ async function startMockWebpageServer(title: string, highlightQuote: string): Pr
   });
   const addr = server.address();
   const port = typeof addr === "object" && addr ? addr.port : 0;
+  boundPort = port;
   return {
     port,
     close: () =>
@@ -165,7 +171,10 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
     const rawToken = tokenRes.body.rawToken;
     expect(rawToken.startsWith("ink_")).toBe(true);
 
-    const mockWeb = await startMockWebpageServer(articleTitle, highlightQuote);
+    // Keep the article page on 127.0.0.1 (matches manifest host_permissions) while serving the
+    // image from a public-shaped RFC 2606 CORS host mapped to loopback so production's fail-closed
+    // SSRF guard (`isSafeProxyFetchTarget`) stays 100% intact.
+    const mockWeb = await startMockWebpageServer(articleTitle, highlightQuote, "img.example.com");
     const articleUrl = `http://127.0.0.1:${mockWeb.port}/article`;
     const userDataDir = mkdtempSync(join(tmpdir(), "inkade-clipper-ext-e2e-"));
     const executablePath = resolveCachedChromiumExecutable();
@@ -175,6 +184,8 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       headless: false,
       args: [
         "--headless=new",
+        "--no-proxy-server",
+        "--host-resolver-rules=MAP img.example.com 127.0.0.1",
         `--disable-extensions-except=${extensionDir}`,
         `--load-extension=${extensionDir}`,
         "--no-first-run",
@@ -291,29 +302,38 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       ).toBeVisible({ timeout: 15_000 });
       await popupPage.close();
 
-      // 5. Verify exact URL lookup, rich Markdown (table + code), and attachment image mirror
-      const lookupRes = await apiJson<{
+      // 5. Verify exact URL lookup, rich Markdown (table + code), and async background image mirror
+      type ClipLookupDto = {
         readonly found: boolean;
         readonly document: {
           readonly id: string;
           readonly kind: string;
           readonly contentMarkdown: string;
         } | null;
-      }>(
-        request,
-        "GET",
-        `/api/v1/clips/lookup?url=${encodeURIComponent(articleUrl)}`,
-        { token: rawToken },
-      );
-      expect(lookupRes.status).toBe(200);
-      expect(lookupRes.body.found).toBe(true);
-      expect(lookupRes.body.document).toBeTruthy();
-      const clippedDoc = lookupRes.body.document!;
-      expect(clippedDoc.kind).toBe("clip");
-      expect(clippedDoc.contentMarkdown).toContain("/api/v1/attachments/");
-      expect(clippedDoc.contentMarkdown).toContain("defuddle/full");
-      expect(clippedDoc.contentMarkdown).toContain("clipperVersion");
-      const docId = clippedDoc.id;
+      };
+      let clippedDoc: ClipLookupDto["document"] = null;
+      await expect
+        .poll(
+          async () => {
+            const res = await apiJson<ClipLookupDto>(
+              request,
+              "GET",
+              `/api/v1/clips/lookup?url=${encodeURIComponent(articleUrl)}`,
+              { token: rawToken },
+            );
+            if (res.status !== 200 || !res.body.found || !res.body.document) return false;
+            clippedDoc = res.body.document;
+            return res.body.document.contentMarkdown.includes("/api/v1/attachments/");
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+      expect(clippedDoc).toBeTruthy();
+      expect(clippedDoc!.kind).toBe("clip");
+      expect(clippedDoc!.contentMarkdown).toContain("/api/v1/attachments/");
+      expect(clippedDoc!.contentMarkdown).toContain("defuddle/full");
+      expect(clippedDoc!.contentMarkdown).toContain("clipperVersion");
+      const docId = clippedDoc!.id;
 
       // 6. Create a persisted W3C entity comment highlight and verify Shadow DOM overlay renders on page reload
       const hlRes = await apiJson<{ readonly comment: { readonly id: string } }>(

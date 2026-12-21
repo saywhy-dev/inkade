@@ -81,7 +81,7 @@ function AuthWhoamiFailureView({
   readonly authMode: string | undefined;
   readonly allowSignup: boolean;
   readonly embed: boolean;
-  readonly ticketError: string | null;
+  readonly ticketError: unknown;
   readonly onAuthenticated: () => void;
   readonly onRetry: () => void;
 }): React.ReactElement {
@@ -274,7 +274,6 @@ export function AuthGate({
 }: {
   readonly children: React.ReactNode;
 }): React.ReactElement {
-  const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
   const embedConfig = useEmbedConfig();
   useEffect(() => {
@@ -287,7 +286,6 @@ export function AuthGate({
   const { exchangingTicket, ticketError, clearTicketError } = useEmbedTicketExchange(
     embedConfig.embedTicket ?? null,
     queryClient,
-    t("auth.authFailed"),
   );
   const {
     sessionBootQuery,

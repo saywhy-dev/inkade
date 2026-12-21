@@ -324,7 +324,7 @@ export interface SignInViewProps {
   readonly compact?: boolean | undefined;
   readonly embedded?: boolean | undefined;
   readonly preserveSessionOnRelogin?: boolean | undefined;
-  readonly initialError?: string | null | undefined;
+  readonly initialError?: unknown;
   readonly allowSignup?: boolean | undefined;
 }
 
@@ -437,14 +437,15 @@ export function SignInView({
                 </div>
               </InlineCallout>
             );
-          })() : initialError ? (() => {
-            const isLocalizedAuthFailed = initialError === t("auth.authFailed");
-            const resolved = isLocalizedAuthFailed ? null : resolveUserFacingError(initialError);
+          })() : initialError != null && initialError !== "" ? (() => {
+            const resolved = resolveUserFacingError(initialError, {
+              fallbackDescription: t("auth.authFailed"),
+            });
             return (
               <InlineCallout role="alert" tone="danger">
                 <div className="flex flex-col gap-1">
-                  <span>{resolved ? resolved.description : initialError}</span>
-                  {resolved?.technicalDetail ? (
+                  <span>{resolved.description}</span>
+                  {resolved.technicalDetail ? (
                     <details className="text-[11px] opacity-85">
                       <summary className="cursor-pointer select-none">{t("common.errorTechnicalDetails")}</summary>
                       <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words font-mono">

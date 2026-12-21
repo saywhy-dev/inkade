@@ -1457,7 +1457,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
     }
   });
 
-  it("online batchTriage routes atomically through enqueueMutationGroupWithProjection and triggers SyncEngine alignment", async () => {
+  it("online batchTriage routes independent ops through enqueueMutationGroupWithProjection and triggers SyncEngine alignment", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const doc = makeClip("doc_sync_align", "Sync Align Clip");
     const client = createTestInkadeClient(createInboxMockFetch());
@@ -1467,7 +1467,10 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
       return Promise.reject(new Error("SyncEngine mode must not call REST batchTriage"));
     };
     const queryClient = createTestQueryClient();
-    const enqueueGroups: Array<{ readonly ops: readonly unknown[] }> = [];
+    const enqueueGroups: Array<{
+      readonly ops: readonly unknown[];
+      readonly atomicity?: string | undefined;
+    }> = [];
 
     let syncNowCalls = 0;
     const params = {
@@ -1476,7 +1479,10 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
       syncCtx: {
         engine: {
           getState: () => ({ online: true }),
-          enqueueMutationGroupWithProjection: (input: { readonly ops: readonly unknown[] }) => {
+          enqueueMutationGroupWithProjection: (input: {
+            readonly ops: readonly unknown[];
+            readonly atomicity?: string | undefined;
+          }) => {
             enqueueGroups.push(input);
             return Promise.resolve({ records: [], appliedEntities: [], deletedEntities: [] });
           },
@@ -1494,6 +1500,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
     expect(restBatchCalls).toBe(0);
     expect(enqueueGroups).toHaveLength(1);
     expect(enqueueGroups[0]?.ops).toHaveLength(1);
+    expect(enqueueGroups[0]?.atomicity).toBe("independent");
     expect(syncNowCalls).toBe(1);
   });
 
@@ -1755,6 +1762,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
 
       const queued = await outboxStore.listMutations();
       expect(queued).toHaveLength(150);
+      expect(queued.every((m) => m.groupId === null)).toBe(true);
       expect(queued.map((m) => (m.op.op === "object.patch" ? m.op.entityId : ""))).toEqual(
         docs.map((d) => d.id),
       );

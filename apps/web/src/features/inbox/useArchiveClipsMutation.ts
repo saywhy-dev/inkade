@@ -99,7 +99,7 @@ async function resolveRestoreExpectedVersion(params: {
     if (outboxStore) {
       const unsettled = await outboxStore.getMutation(followUpId);
       if (unsettled) {
-        // Grouped archive ops are never compacted by compactor.ts. While the archive op is still
+        // Document archive ops are never compacted by compactor.ts. While the archive op is still
         // pending/in_flight it will advance the server document version by +1 before this restore
         // runs, so locking on the old baseVersion causes a self-inflicted metadata_version_conflict.
         // Keeping baseVersion + 1 preserves optimistic locking against unrelated external edits.
@@ -218,6 +218,9 @@ async function enqueueBatchTriageToOutbox(params: {
 
       const enqueueRes = await engine.enqueueMutationGroupWithProjection({
         ops,
+        // Batch-archived clips are independent documents: enqueue atomically into local SQLite
+        // in one tx, but never link them into a shared server groupId where one conflict aborts siblings.
+        atomicity: "independent",
         ...(replicaStore && replicaEntries.length > 0
           ? { projection: { puts: replicaEntries } }
           : {}),
@@ -431,8 +434,9 @@ async function runChunkedBatchTriage(params: {
 
 /**
  * Executes chunked server batch-triage archive transactions (preserving each document's original
- * Space and unread state). When SyncEngine is present, routes atomically through the SQLite Outbox
- * (`expectedVersion: doc.version`) and reports `queuedOffline` from connectivity state.
+ * Space and unread state). When SyncEngine is present, routes through the SQLite Outbox as
+ * independent per-document patches (`expectedVersion: doc.version`) in one local atomic tx and
+ * reports `queuedOffline` from connectivity state.
  */
 export async function executeBatchArchiveDocs(params: {
   readonly client: InkadeClient;
@@ -484,7 +488,7 @@ export async function executeBatchArchiveDocs(params: {
 
 /**
  * Restores a group of previously archived documents to their original `archived` flags.
- * SyncEngine callers enqueue atomic `SYNC_MAX_PUSH_BATCH_SIZE`-chunked outbox groups resolving
+ * SyncEngine callers enqueue independent `SYNC_MAX_PUSH_BATCH_SIZE`-chunked outbox batches in one local tx, resolving
  * settled `followUpMutationIds` / replica archive versions to avoid self-inflicted 409 conflicts;
  * degraded callers without SyncEngine fall back to chunked REST `batchTriage`.
  */

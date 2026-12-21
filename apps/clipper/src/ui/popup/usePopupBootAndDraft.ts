@@ -7,7 +7,7 @@ import {
 } from "@inkade/clipper-core/utils";
 import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   createClipperSdkClient,
   lookupClipState,
@@ -39,6 +39,10 @@ import { usePopupDraftPersistence } from "./usePopupDraftPersistence.ts";
 export function usePopupBootAndDraft() {
   const { setLocale } = useInkadeLocale();
   const { t } = useInkadeTranslation();
+  const tRef = useRef(t);
+  useLayoutEffect(() => {
+    tRef.current = t;
+  }, [t]);
   const settingsLoaded = useClipperSettingsStore((s) => s.settingsLoaded);
   const setSettings = useClipperSettingsStore((s) => s.setSettings);
   const setSettingsLoaded = useClipperSettingsStore((s) => s.setSettingsLoaded);
@@ -119,13 +123,16 @@ export function usePopupBootAndDraft() {
         patch({
           connection: {
             status: "error",
-            error: formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t }),
+            error: formatLocalizedClipperError(err, {
+              fallback: tRef.current("common.unknownError"),
+              t: tRef.current,
+            }),
           },
         });
         return null;
       }
     },
-    [patch, t],
+    [patch],
   );
 
   const extractFromTab = useCallback(

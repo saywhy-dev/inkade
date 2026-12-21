@@ -1819,4 +1819,61 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       else Reflect.deleteProperty(globalThis.navigator, "onLine");
     }
   });
+
+  it("renders localized unauthorized copy without double-wrapping when embedTicket exchange fails with 401 in zh-CN", async () => {
+    harness = installWebDomHarness({
+      url: "http://localhost/?embed=1&chrome=none&readonly=1&embedTicket=tkt_replayed_401",
+      locale: "zh-CN",
+    });
+
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/embed-ticket/exchange")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              error: { code: "UNAUTHORIZED", message: "Invalid or expired embed ticket" },
+            }),
+            { status: 401, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ initialized: true, authMode: "better-auth" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }) as typeof fetch;
+    resetInkadeClient();
+
+    const client = createTestInkadeClient();
+    client.bootstrap.sessionBoot = () =>
+      Promise.resolve(makeSessionBootUnauth("unauthenticated", { allowSignup: false }));
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <div data-testid="app-body">Should Not Render</div>
+      </AuthGate>,
+      { container: harness.container, client, queryClient: createTestQueryClient() },
+    );
+
+    try {
+      const alert = await waitForCondition(
+        () => harness!.container.querySelector('[role="alert"]'),
+        { label: "embed ticket 401 alert rendered" },
+      );
+      expect(harness.container.querySelector('[data-testid="app-body"]')).toBeNull();
+      const alertText = alert.textContent ?? "";
+      expect(alertText).toContain("登录状态已失效，请重新登录后再试。");
+      expect(alertText).not.toContain("发生未知错误");
+      const summaryText = alert.querySelector("span")?.textContent ?? "";
+      expect(summaryText).toBe("登录状态已失效，请重新登录后再试。");
+      expect(summaryText).not.toContain("Invalid or expired embed ticket");
+      expect(window.sessionStorage.getItem(EMBED_SESSION_TOKEN_KEY)).toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
 });

@@ -58,17 +58,29 @@ test.describe("Enterprise Modeless Article Editor, Rich Blocks, Inline Title & A
     await expect(pm).toBeVisible();
     await expect(pm.locator("h1")).toHaveCount(0);
 
-    // 2. Seamless inline title editing (no button-to-input jump, Enter focuses body directly)
+    // 2. Seamless inline title editing (local-first sync/push persists title, Enter focuses body directly)
     await titleHeading.click();
     await page.keyboard.press(`${MOD_KEY}+a`);
     await page.keyboard.type(updatedTitle);
-    const titleSaveResp = page.waitForResponse(
+    const titlePushResp = page.waitForResponse(
       (res) =>
-        res.url().includes(`/api/v1/documents/${mainDocId}`) && res.request().method() === "PATCH",
+        res.url().includes("/api/v1/sync/push") &&
+        res.request().method() === "POST" &&
+        res.status() === 200,
     );
     await page.keyboard.press("Enter");
-    expect((await titleSaveResp).status()).toBe(200);
+    expect((await titlePushResp).status()).toBe(200);
     await expect(page.getByRole("heading", { name: updatedTitle })).toBeVisible();
+    await expect
+      .poll(async () => {
+        const res = await apiJson<{ document?: { title: string } }>(
+          request,
+          "GET",
+          `/api/v1/documents/${mainDocId}`,
+        );
+        return res.status === 200 ? res.body.document?.title : null;
+      })
+      .toBe(updatedTitle);
 
     // 3. Categorized Slash menu (full catalog visible without 10-item truncation)
     await pm.locator("p", { hasText: "block-slot-1" }).click();
@@ -140,15 +152,20 @@ test.describe("Enterprise Modeless Article Editor, Rich Blocks, Inline Title & A
     await expect(adeMenu.getByRole("button", { name: "润色表达" })).toBeVisible();
     await adeMenu.getByRole("button", { name: "关闭", exact: true }).click();
 
-    // Save explicitly via Cmd+S and reload to verify 100% lossless roundtrip!
-    const savePromise = page.waitForResponse(
-      (res) =>
-        res.url().includes(`/api/v1/documents/${mainDocId}`) && res.request().method() === "PATCH",
-    );
+    // Save explicitly via Cmd+S (autosave may already have persisted via PATCH) and verify server roundtrip!
     await pm.locator("p", { hasText: "block-slot-1" }).click();
     await page.keyboard.press(`${MOD_KEY}+s`);
-    expect((await savePromise).status()).toBe(200);
-    await expect(page.getByText(/已(?:自动)?保存/).first()).toBeVisible();
+    await expect
+      .poll(async () => {
+        const res = await apiJson<{ document?: { contentMarkdown: string } }>(
+          request,
+          "GET",
+          `/api/v1/documents/${mainDocId}`,
+        );
+        const md = res.body.document?.contentMarkdown ?? "";
+        return res.status === 200 && md.includes("折叠架构说明") && md.includes("mermaid");
+      })
+      .toBe(true);
 
     // Reload and prove inline title + Toggle + Callout + Math + Mermaid + Table all survived losslessly!
     await page.reload();

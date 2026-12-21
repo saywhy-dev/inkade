@@ -2,7 +2,7 @@ import { matchTemplateForPage } from "@inkade/clipper-core/templates/matcher";
 import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/presets";
 import type { ExtractedHighlightAnchor, PageExtractionBundle } from "@inkade/clipper-core/utils";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from "react";
 import {
   createClipperSdkClient,
   lookupClipState,
@@ -33,6 +33,10 @@ export function useSidePanelContextSync(
 ) {
   const { setLocale } = useInkadeLocale();
   const { t } = useInkadeTranslation();
+  const tRef = useRef(t);
+  useLayoutEffect(() => {
+    tRef.current = t;
+  }, [t]);
   const setSettings = useClipperSettingsStore((s) => s.setSettings);
   const setSettingsLoaded = useClipperSettingsStore((s) => s.setSettingsLoaded);
   const refreshOfflineQueueSnapshot = useClipperSettingsStore(
@@ -179,8 +183,8 @@ export function useSidePanelContextSync(
               lookup: null,
               connectionStatus: "error",
               connectionError: formatLocalizedClipperError(err, {
-                fallback: t("common.unknownError"),
-                t,
+                fallback: tRef.current("common.unknownError"),
+                t: tRef.current,
               }),
             });
           }
@@ -199,7 +203,6 @@ export function useSidePanelContextSync(
       setLocale,
       setSettings,
       setSettingsLoaded,
-      t,
     ],
   );
 

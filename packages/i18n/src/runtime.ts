@@ -75,7 +75,12 @@ function createLocaleSwitchController(
   function commitLocale(locale: InkadeLocale): void {
     syncDocumentLang(locale);
     writeStoredLocale(locale);
-    void inkadeI18n.changeLanguage(locale);
+    if (
+      normalizeInkadeLocale(inkadeI18n.language) !== locale ||
+      !inkadeI18n.hasResourceBundle(locale, "translation")
+    ) {
+      void inkadeI18n.changeLanguage(locale);
+    }
   }
 
   function switchLocale(locale: InkadeLocale): Promise<InkadeLocaleSwitchResult> {
@@ -193,7 +198,8 @@ export function createInkadeI18nRuntime(
   }
 
   const t: TFunction<"translation", undefined> = inkadeI18n.t.bind(inkadeI18n);
-  const useInkadeTranslation = () => useTranslation("translation", { i18n: inkadeI18n });
+  const translationOptions = { i18n: inkadeI18n } as const;
+  const useInkadeTranslation = () => useTranslation("translation", translationOptions);
   const useInkadeLocale = createUseInkadeLocale(inkadeI18n, getInkadeLocale, setInkadeLocale);
   const InkadeI18nProvider = createInkadeI18nProvider(inkadeI18n, setInkadeLocale);
 

@@ -307,7 +307,7 @@ test.describe("Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Fla
     }
   });
 
-  test("3. HTTP 413 push rejection isolates mutation into Dead-Letter Queue and Retry recovers cleanly", async ({
+  test("3. HTTP 413 push rejection isolates mutation into Dead-Letter Queue, blocks verbatim retry (R1), exports redacted JSON, and discards cleanly", async ({
     browser,
     request,
     seeder,
@@ -386,27 +386,41 @@ test.describe("Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Fla
         )
         .toBeGreaterThanOrEqual(1);
 
-      // Navigate to Sync settings and verify dead-letter management UI renders directly when dead letters exist
+      // Navigate to Sync settings and verify R1 dead-letter isolation:
+      // verbatim retry is disabled for PAYLOAD_TOO_LARGE, export preserves the payload, and discard clears DLQ cleanly.
       await page.goto("/settings?section=sync", { waitUntil: "domcontentloaded" });
-      const retryBtn = page.getByRole("button", { name: /重试|Retry/i }).first();
+      const retryBtn = page.locator('[data-testid^="dead-letter-retry-btn-"]').first();
       await expect(retryBtn).toBeVisible({ timeout: 15_000 });
+      await expect(retryBtn).toBeDisabled();
+      await expect(retryBtn).toHaveAttribute("data-allow-blind-retry", "false");
+      await expect(page.locator('[data-testid^="dead-letter-oversized-hint-"]').first()).toBeVisible();
 
-      // Lift the 413 fault and click Retry -> document persists cleanly on server
-      rejectPush413 = false;
-      await retryBtn.click();
+      const exportBtn = page.locator('[data-testid^="dead-letter-export-btn-"]').first();
+      await expect(exportBtn).toBeVisible();
+      await exportBtn.click();
+      const exportPreview = page.getByTestId("dead-letter-export-preview");
+      await expect(exportPreview).toBeVisible({ timeout: 10_000 });
+      await expect(exportPreview).toContainText("PAYLOAD_TOO_LARGE");
+      await expect(exportPreview).toContainText(dlqTitle);
+
+      // Server never received the rejected oversized mutation
+      const serverCheck = await apiJson(request, "GET", `/api/v1/documents/${docId}`);
+      expect(serverCheck.status).toBe(404);
+
+      // Explicit preview + confirm discard clears the dead-letter entry cleanly
+      const discardBtn = page.getByRole("button", { name: /丢弃|Discard/i }).first();
+      await discardBtn.click();
+      const confirmDialog = page.getByTestId("sync-dead-letter-discard-confirm");
+      await expect(confirmDialog).toBeVisible({ timeout: 10_000 });
+      await page.getByTestId("discard-confirm-submit-btn").click();
+      await expect(confirmDialog).toBeHidden({ timeout: 10_000 });
+
       await expect
         .poll(
-          async () => {
-            const res = await apiJson<{ document?: { title: string } }>(
-              request,
-              "GET",
-              `/api/v1/documents/${docId}`,
-            );
-            return res.status === 200 ? res.body.document?.title : null;
-          },
-          { timeout: 20_000 },
+          async () => (await inspectSyncSqlite(page)).deadLetterCount,
+          { timeout: 15_000 },
         )
-        .toBe(dlqTitle);
+        .toBe(0);
     } finally {
       await context.close();
     }
