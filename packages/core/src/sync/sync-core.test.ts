@@ -7,8 +7,10 @@ import { ERROR_HTTP_STATUS, type InkadeErrorCode } from "../errors.ts";
 import { asSpaceId, asTaskId, ID_PREFIXES } from "../ids.ts";
 import type { TokenScope } from "../types/scope.ts";
 import {
+  LEGACY_WIRE_PROTOCOL_VERSION,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncChecksumsRequest,
   type SyncMutationEnvelope,
   type SyncPullRequest,
@@ -450,19 +452,34 @@ describe("SyncProtocolV3 Zod schemas", () => {
     expect(wireSet.has("GROUP_ABORTED")).toBe(true);
     expect(isPermanentSyncRejectionCode("GROUP_ABORTED")).toBe(false);
 
+    expect(LEGACY_WIRE_PROTOCOL_VERSION).toBe(3);
+    expect(SYNC_WIRE_PROTOCOL_VERSION).toBe(SYNC_MAX_PROTOCOL_VERSION);
     expect(negotiateSyncProtocolVersion(1, 1)).toBeNull();
-    expect(negotiateSyncProtocolVersion(1, 2)).toBeNull();
-    expect(negotiateSyncProtocolVersion(2, 2)).toBeNull();
-    expect(negotiateSyncProtocolVersion(2, 3)).toBe(3);
-    expect(negotiateSyncProtocolVersion(3, 3)).toBe(3);
-    expect(negotiateSyncProtocolVersion(4, 3)).toBeNull();
-    expect(negotiateSyncProtocolVersion(3.5, 3.5)).toBeNull();
+    expect(negotiateSyncProtocolVersion(1, SYNC_WIRE_PROTOCOL_VERSION - 1)).toBeNull();
+    expect(
+      negotiateSyncProtocolVersion(SYNC_WIRE_PROTOCOL_VERSION - 1, SYNC_WIRE_PROTOCOL_VERSION - 1),
+    ).toBeNull();
+    expect(
+      negotiateSyncProtocolVersion(SYNC_WIRE_PROTOCOL_VERSION - 1, SYNC_WIRE_PROTOCOL_VERSION),
+    ).toBe(SYNC_WIRE_PROTOCOL_VERSION);
+    expect(
+      negotiateSyncProtocolVersion(SYNC_WIRE_PROTOCOL_VERSION, SYNC_WIRE_PROTOCOL_VERSION),
+    ).toBe(SYNC_WIRE_PROTOCOL_VERSION);
+    expect(
+      negotiateSyncProtocolVersion(SYNC_WIRE_PROTOCOL_VERSION + 1, SYNC_WIRE_PROTOCOL_VERSION),
+    ).toBeNull();
+    expect(
+      negotiateSyncProtocolVersion(
+        SYNC_WIRE_PROTOCOL_VERSION + 0.5,
+        SYNC_WIRE_PROTOCOL_VERSION + 0.5,
+      ),
+    ).toBeNull();
   });
 
   test("validates V3 push/pull requests, CVR roots[], entityTypeManifestHash, workspaceSchemaVersion, and rejects legacy V1/V2 ops", () => {
     const pushParsed = syncPushRequestSchema.safeParse({
       clientId: "cli_web_1",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_01ARZ3NDEKTSV4RRFFQ69G5FAV",
@@ -586,8 +603,8 @@ describe("SyncProtocolV3 Zod schemas", () => {
     });
     const pullParsed = syncPullRequestSchema.safeParse({
       clientId: "cli_web_1",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "cvr_reconcile",
       lastSyncSeq: 12,
       cvrRoots,
@@ -608,7 +625,7 @@ describe("SyncProtocolV3 Zod schemas", () => {
 
     expect(
       syncPushResponseSchema.parse({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: "ep_1",
         serverCurrentSeq: 42,
@@ -618,7 +635,7 @@ describe("SyncProtocolV3 Zod schemas", () => {
 
     expect(
       syncPullResponseSchema.parse({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 4,
         serverInstanceId: "srv_1",
@@ -663,7 +680,12 @@ describe("SyncProtocolV3 Zod schemas", () => {
       },
     } as const;
 
-    for (const protocolVersion of [1, 2, 4, 99]) {
+    for (const protocolVersion of [
+      1,
+      SYNC_WIRE_PROTOCOL_VERSION - 1,
+      SYNC_WIRE_PROTOCOL_VERSION + 1,
+      99,
+    ]) {
       const parsed = syncPushRequestSchema.safeParse({
         clientId: "cli_web_1",
         protocolVersion,
@@ -682,15 +704,15 @@ describe("SyncProtocolV3 Zod schemas", () => {
     expect(
       syncPushRequestSchema.safeParse({
         clientId: "cli_web_1",
-        protocolVersion: 3.5,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION + 0.5,
         mutations: [sampleMutation],
       }).success,
     ).toBe(false);
 
     for (const [minProtocolVersion, maxProtocolVersion] of [
-      [1, 2],
-      [4, 5],
-      [3, 2],
+      [1, SYNC_WIRE_PROTOCOL_VERSION - 1],
+      [SYNC_WIRE_PROTOCOL_VERSION + 1, SYNC_WIRE_PROTOCOL_VERSION + 2],
+      [SYNC_WIRE_PROTOCOL_VERSION, SYNC_WIRE_PROTOCOL_VERSION - 1],
     ] as const) {
       const parsed = syncPullRequestSchema.safeParse({
         clientId: "cli_web_1",
@@ -716,14 +738,14 @@ describe("SyncProtocolV3 Zod schemas", () => {
     ).toBe(false);
 
     const mismatchDetails = syncProtocolVersionMismatchDetailsSchema.parse({
-      protocolVersion: 2,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION - 1,
       supportedMinProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
       supportedMaxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
     });
     expect(mismatchDetails).toEqual({
-      protocolVersion: 2,
-      supportedMinProtocolVersion: 3,
-      supportedMaxProtocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION - 1,
+      supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     });
     expect(
       syncProtocolVersionMismatchErrorSchema.parse({
@@ -817,39 +839,48 @@ describe("SyncProtocolV3 Zod schemas", () => {
   });
 
   test("validates pure protocol version/range helpers and non-strict Stage-3 protocol header schemas", () => {
-    expect(checkSyncProtocolVersion(3)).toEqual({ ok: true, version: 3 });
-    expect(checkSyncProtocolVersion(2)).toEqual({ ok: false, min: 3, max: 3 });
-    expect(checkSyncProtocolVersion(4)).toEqual({ ok: false, min: 3, max: 3 });
-    expect(checkSyncProtocolVersion(3.5)).toEqual({ ok: false, min: 3, max: 3 });
+    const cur = SYNC_WIRE_PROTOCOL_VERSION;
+    expect(checkSyncProtocolVersion(cur)).toEqual({ ok: true, version: cur });
+    expect(checkSyncProtocolVersion(cur - 1)).toEqual({ ok: false, min: cur, max: cur });
+    expect(checkSyncProtocolVersion(cur + 1)).toEqual({ ok: false, min: cur, max: cur });
+    expect(checkSyncProtocolVersion(cur + 0.5)).toEqual({ ok: false, min: cur, max: cur });
 
-    expect(resolveSyncProtocolRange(undefined, undefined)).toEqual({ kind: "ok", version: 3 });
-    expect(resolveSyncProtocolRange(undefined, 2)).toEqual({ kind: "mismatch", max: 2 });
-    expect(resolveSyncProtocolRange(undefined, 4)).toEqual({ kind: "ok", version: 3 });
-    expect(resolveSyncProtocolRange(4, undefined)).toEqual({ kind: "mismatch", min: 4 });
-    expect(resolveSyncProtocolRange(2, undefined)).toEqual({ kind: "ok", version: 3 });
-    expect(resolveSyncProtocolRange(1, 2)).toEqual({ kind: "mismatch", min: 1, max: 2 });
-    expect(resolveSyncProtocolRange(4, 5)).toEqual({ kind: "mismatch", min: 4, max: 5 });
-    expect(resolveSyncProtocolRange(1, 3)).toEqual({ kind: "ok", version: 3 });
-    expect(resolveSyncProtocolRange(4, 2)).toEqual({ kind: "invalid" });
+    expect(resolveSyncProtocolRange(undefined, undefined)).toEqual({ kind: "ok", version: cur });
+    expect(resolveSyncProtocolRange(undefined, cur - 1)).toEqual({ kind: "mismatch", max: cur - 1 });
+    expect(resolveSyncProtocolRange(undefined, cur + 1)).toEqual({ kind: "ok", version: cur });
+    expect(resolveSyncProtocolRange(cur + 1, undefined)).toEqual({ kind: "mismatch", min: cur + 1 });
+    expect(resolveSyncProtocolRange(cur - 1, undefined)).toEqual({ kind: "ok", version: cur });
+    expect(resolveSyncProtocolRange(1, cur - 1)).toEqual({ kind: "mismatch", min: 1, max: cur - 1 });
+    expect(resolveSyncProtocolRange(cur + 1, cur + 2)).toEqual({
+      kind: "mismatch",
+      min: cur + 1,
+      max: cur + 2,
+    });
+    expect(resolveSyncProtocolRange(1, cur)).toEqual({ kind: "ok", version: cur });
+    expect(resolveSyncProtocolRange(cur + 1, cur - 1)).toEqual({ kind: "invalid" });
     expect(resolveSyncProtocolRange(0, undefined)).toEqual({ kind: "invalid" });
     expect(resolveSyncProtocolRange(undefined, 0)).toEqual({ kind: "invalid" });
 
-    expect(syncPushProtocolHeaderSchema.parse({ protocolVersion: 2, ops: [] })).toEqual({
-      protocolVersion: 2,
+    expect(syncPushProtocolHeaderSchema.parse({ protocolVersion: cur - 1, ops: [] })).toEqual({
+      protocolVersion: cur - 1,
     });
-    expect(syncChecksumsProtocolHeaderSchema.parse({ protocolVersion: 2, entityTypes: ["legacy"] })).toEqual({
-      protocolVersion: 2,
+    expect(
+      syncChecksumsProtocolHeaderSchema.parse({ protocolVersion: cur - 1, entityTypes: ["legacy"] }),
+    ).toEqual({
+      protocolVersion: cur - 1,
     });
-    expect(syncPullProtocolHeaderSchema.parse({ maxProtocolVersion: 2, mode: "legacy_full" })).toEqual({
-      maxProtocolVersion: 2,
+    expect(
+      syncPullProtocolHeaderSchema.parse({ maxProtocolVersion: cur - 1, mode: "legacy_full" }),
+    ).toEqual({
+      maxProtocolVersion: cur - 1,
     });
     expect(syncPushProtocolHeaderSchema.safeParse({ protocolVersion: 0 }).success).toBe(false);
     expect(syncChecksumsRequestSchema.parse({
       clientId: "cli_chk_v",
-      protocolVersion: 3,
+      protocolVersion: cur,
       clientSyncSeq: 0,
       syncEpoch: "ep_1",
-    }).protocolVersion).toBe(3);
+    }).protocolVersion).toBe(cur);
   });
 
   test("computeScopeHash normalizes tagAllowlist casing, '#' prefixes, and drops empty normalized entries", () => {

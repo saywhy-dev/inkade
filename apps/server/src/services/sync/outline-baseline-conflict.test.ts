@@ -11,6 +11,7 @@ import {
   ID_PREFIXES,
   InkadeError,
   asThreadBindingId,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentId,
   type DocumentRecord,
   type OutlineNode,
@@ -54,7 +55,7 @@ function envelope(clientId: string, op: SyncMutationOp, mutationId?: string): Sy
 }
 
 function pushRequest(clientId: string, mutations: readonly SyncMutationEnvelope[]): SyncPushRequest {
-  return { clientId, protocolVersion: 3, mutations };
+  return { clientId, protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mutations };
 }
 
 /** Snapshot a replica node as the baseline carried by an update/delete operation. */

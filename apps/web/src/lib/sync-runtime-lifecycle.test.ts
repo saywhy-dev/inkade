@@ -5,7 +5,7 @@ import {
   asSpaceId,
   asWorkspaceId,
   isPlainRecord,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
 } from "@inkade/core";
 import {
   SharedFenceWriteBlockedError,
@@ -163,7 +163,7 @@ describe("Web V3.4a SessionLifecycleController fencing & cold-start boundaries",
       workspaceId: asWorkspaceId("ws_default"),
       principalId: "tok:alice",
       updatedAt: "2026-12-10T00:00:00.000Z",
-      protocolVersion: SYNC_SCHEMA_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     });
 
     const scope = "http://localhost:3456";
@@ -342,7 +342,7 @@ describe("Web V3.4a SessionLifecycleController fencing & cold-start boundaries",
       workspaceId: asWorkspaceId("ws_default"),
       principalId: "usr_alice",
       updatedAt: "2026-12-10T00:00:00.000Z",
-      protocolVersion: SYNC_SCHEMA_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     });
     const scope = "http://localhost:3456";
     writeStoredNewDocDraft(scope, {
@@ -408,7 +408,7 @@ describe("Web V3.4a SessionLifecycleController fencing & cold-start boundaries",
       workspaceId: asWorkspaceId("ws_default"),
       principalId: "tok:alice",
       updatedAt: "2026-12-10T00:00:00.000Z",
-      protocolVersion: SYNC_SCHEMA_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     });
 
     setStoredBearerToken("ink_alice_revoked_token");
@@ -484,7 +484,7 @@ describe("Web V3.4a SessionLifecycleController fencing & cold-start boundaries",
       workspaceId: asWorkspaceId("ws_default"),
       principalId: "tok:alice",
       updatedAt: "2026-12-10T00:00:00.000Z",
-      protocolVersion: SYNC_SCHEMA_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     });
 
     const receivedBroadcasts: Array<{ type?: string; generation?: number }> = [];
@@ -558,7 +558,7 @@ describe("Web V3.4a SessionLifecycleController fencing & cold-start boundaries",
       workspaceId: asWorkspaceId("ws_default"),
       principalId: "tok:alice",
       updatedAt: "2026-12-10T00:00:00.000Z",
-      protocolVersion: SYNC_SCHEMA_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     });
 
     const aliceIdentity = resolveCurrentWebSessionIdentity({ baseUrl: "http://localhost:3456" });
@@ -627,7 +627,7 @@ describe("Web V3.4a SessionLifecycleController fencing & cold-start boundaries",
       workspaceId: asWorkspaceId("ws_bob"),
       principalId: "tok:bob",
       updatedAt: "2026-12-10T00:00:00.000Z",
-      protocolVersion: SYNC_SCHEMA_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     });
     const bobIdentity = {
       ...resolveCurrentWebSessionIdentity({ baseUrl: "http://localhost:3456" }),
@@ -827,7 +827,7 @@ describe("Web V3.4a SessionLifecycleController fencing & cold-start boundaries",
         workspaceId: asWorkspaceId("ws_beta"),
         principalId: "user:usr_bob_p11",
         updatedAt: "2026-12-10T00:02:00.000Z",
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       });
       const bobIdentity = {
         endpoint: scope,
@@ -1223,7 +1223,7 @@ describe("Web V3.4a SessionLifecycleController fencing & cold-start boundaries",
       workspaceId: asWorkspaceId("ws_retry"),
       principalId: "usr_follower",
       updatedAt: "2026-12-10T00:00:00.000Z",
-      protocolVersion: SYNC_SCHEMA_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     });
     const identity = resolveCurrentWebSessionIdentity({ baseUrl: scope });
     syncWebSessionIdentity(identity);
@@ -1552,7 +1552,7 @@ describe("Web V3.4a SessionLifecycleController fencing & cold-start boundaries",
           workspaceId: asWorkspaceId("ws_rev"),
           principalId: identity.accountId,
           updatedAt: "2026-12-20T00:00:00.000Z",
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         });
 
         harness.window.localStorage.setItem(GENERATION_FENCE_STORAGE_KEY, matchedRaw);

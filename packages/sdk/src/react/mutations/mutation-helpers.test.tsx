@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { asSavedViewId, asWorkspaceId, SYNC_SCHEMA_VERSION, type SavedView, type SyncPullResponse, type SyncPushResponse } from "@inkade/core";
+import { asSavedViewId, asWorkspaceId, SYNC_WIRE_PROTOCOL_VERSION, type SavedView, type SyncPullResponse, type SyncPushResponse } from "@inkade/core";
 import { PROTOCOL_LITE_MANIFEST_HASH } from "@inkade/core/protocol-lite";
 import {
   MemoryOutboxStore,
@@ -110,7 +110,7 @@ function createHeldPullTransport(pullPromise: Promise<void>): SyncTransport {
     pull: async (): Promise<SyncPullResponse> => {
       await pullPromise;
       return {
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
         serverInstanceId: "srv_mut_1",
         syncEpoch: "epoch_1",
@@ -125,7 +125,7 @@ function createHeldPullTransport(pullPromise: Promise<void>): SyncTransport {
     },
     push: (): Promise<SyncPushResponse> =>
       Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
         serverInstanceId: "srv_mut_1",
         syncEpoch: "epoch_1",
@@ -135,7 +135,7 @@ function createHeldPullTransport(pullPromise: Promise<void>): SyncTransport {
       }),
     checksums: () =>
       Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
         serverInstanceId: "srv_mut_1",
         syncEpoch: "epoch_1",

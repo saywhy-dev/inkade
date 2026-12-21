@@ -5,6 +5,7 @@ import {
   createId,
   ID_PREFIXES,
   sha256Hex,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncMutationEnvelope,
   type SyncMutationOp,
 } from "@inkade/core";
@@ -123,7 +124,7 @@ describe("document write validation: unified create/import/sync contracts", () =
       scoped,
       {
         clientId,
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [
           makeEnvelope(clientId, {
             op: "object.upsert",
@@ -148,7 +149,7 @@ describe("document write validation: unified create/import/sync contracts", () =
       scoped,
       {
         clientId,
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [
           makeEnvelope(clientId, {
             op: "object.upsert",
@@ -173,7 +174,7 @@ describe("document write validation: unified create/import/sync contracts", () =
       scoped,
       {
         clientId,
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [
           makeEnvelope(clientId, {
             op: "object.upsert",
@@ -231,7 +232,7 @@ describe("document write validation: unified create/import/sync contracts", () =
       scoped,
       {
         clientId,
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [
           makeEnvelope(clientId, {
             op: "prose.patch",
@@ -263,7 +264,7 @@ describe("document write validation: unified create/import/sync contracts", () =
       scoped,
       {
         clientId,
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [
           makeEnvelope(clientId, {
             op: "prose.patch",
@@ -469,7 +470,7 @@ describe("outline inline tags inherit document write scope", () => {
 
     const deniedContent = await instance.services.syncPush.push(writer, {
       clientId,
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         makeEnvelope(clientId, {
           op: "outline.batch",
@@ -490,7 +491,7 @@ describe("outline inline tags inherit document write scope", () => {
 
     const deniedNote = await instance.services.syncPush.push(writer, {
       clientId,
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         makeEnvelope(clientId, {
           op: "outline.batch",
@@ -518,7 +519,7 @@ describe("outline inline tags inherit document write scope", () => {
     });
     const deniedDaily = await instance.services.syncPush.push(writer, {
       clientId,
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         makeEnvelope(clientId, {
           op: "daily.append",
@@ -550,7 +551,7 @@ describe("outline inline tags inherit document write scope", () => {
     const allowedNodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
     const allowedBatch = await instance.services.syncPush.push(writer, {
       clientId,
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         makeEnvelope(clientId, {
           op: "outline.batch",
@@ -571,7 +572,7 @@ describe("outline inline tags inherit document write scope", () => {
     const allowedDailyNodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
     const allowedDaily = await instance.services.syncPush.push(writer, {
       clientId,
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         makeEnvelope(clientId, {
           op: "daily.append",

@@ -5,6 +5,7 @@ import {
   asDocumentId,
   asUserId,
   asWorkspaceId,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type ApiTokenId,
   type AttachmentRecord,
   type SyncBlobChunkUploadResult,
@@ -52,14 +53,14 @@ describe("createSdkSyncTransport", () => {
       userId: asUserId("usr_transport_1"),
     };
     const emptyPush: SyncPushResponse = {
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       entityTypeManifestHash: "hash",
       syncEpoch: "epoch",
       serverCurrentSeq: 0,
       results: [],
     };
     const emptyPull: SyncPullResponse = {
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       entityTypeManifestHash: "hash",
       workspaceSchemaVersion: 1,
       serverInstanceId: "srv",
@@ -140,8 +141,8 @@ describe("createSdkSyncTransport", () => {
     const pushReq: SyncPushRequest = { clientId: "cli_transport", mutations: [] };
     const pullReq: SyncPullRequest = {
       clientId: "cli_transport",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: 0,
     };
@@ -151,14 +152,14 @@ describe("createSdkSyncTransport", () => {
       syncEpoch: "epoch_transport",
     };
     const pushResponse: SyncPushResponse = {
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       entityTypeManifestHash: "hash",
       syncEpoch: "epoch_transport",
       serverCurrentSeq: 1,
       results: [],
     };
     const pullResponse: SyncPullResponse = {
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       entityTypeManifestHash: "hash",
       workspaceSchemaVersion: 1,
       serverInstanceId: "srv_transport_1",

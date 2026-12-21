@@ -19,6 +19,8 @@ import {
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
   sha256Hex,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type AttachmentRecord,
   type CalendarEventInstance,
   type CalendarScheduleOverview,
@@ -2193,7 +2195,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     ]);
     await replicaStore.putMeta({
       ...makeBootstrappedMeta(),
-      protocolVersion: 3,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       workspaceSchemaVersion: 1,
     });
     const offlineClient = createInkadeClient({
@@ -3680,7 +3682,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     const transport: SyncTransport = {
       pull: () =>
         Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           serverInstanceId: "srv_test_1",
@@ -3695,7 +3697,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
       push: (req) => {
         sentBatches.push(req.mutations.length);
         return Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "epoch_1",
           serverCurrentSeq: 20,
@@ -4409,7 +4411,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
           whoami: () => Promise.reject(new TypeError("unused")),
           pull: (req) =>
             Promise.resolve({
-              protocolVersion: 3,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               workspaceSchemaVersion: 1,
               serverInstanceId: "srv_test_1",
@@ -4428,7 +4430,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
               }
             }
             return Promise.resolve({
-              protocolVersion: 3,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               syncEpoch: "epoch_1",
               serverCurrentSeq: 6,
@@ -4567,7 +4569,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
         whoami: () => Promise.reject(new TypeError("unused")),
         pull: (req) =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_test_1",
@@ -4581,7 +4583,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
           }),
         push: (req) =>
           Promise.resolve({
-            protocolVersion: 3 as const,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "epoch_1",
             serverCurrentSeq: 6,
@@ -4734,7 +4736,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
         whoami: () => Promise.reject(new TypeError("unused")),
         pull: (req) =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_test_1",
@@ -4748,7 +4750,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
           }),
         push: (req) =>
           Promise.resolve({
-            protocolVersion: 3 as const,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "epoch_1",
             serverCurrentSeq: 6,
@@ -4926,7 +4928,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
         whoami: () => Promise.reject(new TypeError("unused")),
         pull: (req) =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_test_1",
@@ -4940,7 +4942,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
           }),
         push: (req) =>
           Promise.resolve({
-            protocolVersion: 3 as const,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "epoch_1",
             serverCurrentSeq: 6,
@@ -5073,7 +5075,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
         whoami: () => Promise.reject(new TypeError("unused")),
         pull: (req) =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_test_1",
@@ -5087,7 +5089,7 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
           }),
         push: (req) =>
           Promise.resolve({
-            protocolVersion: 3 as const,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "epoch_1",
             serverCurrentSeq: 8,

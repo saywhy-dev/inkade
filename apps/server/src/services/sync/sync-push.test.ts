@@ -11,6 +11,7 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   ID_PREFIXES,
   sha256Hex,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentRecord,
   type InkadeEvent,
   type OutlineNode,
@@ -95,7 +96,7 @@ function makePushRequest(
 ): SyncPushRequest {
   return {
     clientId,
-    protocolVersion: 3,
+    protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     mutations,
   };
 }
@@ -164,7 +165,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
       owner,
       makePushRequest(clientId, [mutSpace, mutDocA, mutBad, mutDocB]),
     );
-    expect(firstRes.protocolVersion).toBe(3);
+    expect(firstRes.protocolVersion).toBe(SYNC_WIRE_PROTOCOL_VERSION);
     expect(firstRes.entityTypeManifestHash).toBe(ENTITY_TYPE_MANIFEST_HASH);
     expect(firstRes.results).toHaveLength(4);
     expect(firstRes.results[0]?.status).toBe("applied");

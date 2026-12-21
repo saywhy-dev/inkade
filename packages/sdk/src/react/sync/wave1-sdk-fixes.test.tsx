@@ -8,7 +8,8 @@ import {
   asWorkflowStateId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type ProjectMilestoneRecord,
   type Space,
 } from "@inkade/core";
@@ -599,7 +600,7 @@ describe("Wave 1 SDK correctness regressions", () => {
       const replica = new MemoryReplicaStore(`sdk_daily_${mode}`);
       await replica.putMeta({
         key: "primary",
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         syncEpoch: "epoch_1",
         lastSeq: 10,
         scopeHash: `scope_daily_${mode}`,
@@ -623,7 +624,7 @@ describe("Wave 1 SDK correctness regressions", () => {
         whoami: () => Promise.resolve({ workspaceId: wsId, actorKey: "owner", serverInstanceId: "srv_1" }),
         pull: () =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -640,7 +641,7 @@ describe("Wave 1 SDK correctness regressions", () => {
           queuedMutationId = item.mutationId;
           if (mode === "reject") {
             return Promise.resolve({
-              protocolVersion: SYNC_SCHEMA_VERSION,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               workspaceSchemaVersion: 1,
               syncEpoch: "epoch_1",
@@ -649,7 +650,7 @@ describe("Wave 1 SDK correctness regressions", () => {
             });
           }
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             syncEpoch: "epoch_1",

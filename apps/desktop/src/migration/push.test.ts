@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   ENTITY_TYPE_MANIFEST_HASH,
   SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   asSpaceId,
   asTaskId,
   asWorkspaceId,
@@ -118,7 +119,7 @@ describe("@inkade/desktop local->remote migration push results (V3)", () => {
     expect(state.completedMutationIds.has("mut_absent")).toBe(false);
   });
 
-  test("rejects protocolVersion != 3, invalid workspaceSchemaVersion, or mismatched entityTypeManifestHash fail-closed", async () => {
+  test("rejects protocolVersion != current, invalid workspaceSchemaVersion, or mismatched entityTypeManifestHash fail-closed", async () => {
     const state = makeState();
     const envelopes = [makeEnvelope("mut_v1", "spc_1")];
 
@@ -126,7 +127,7 @@ describe("@inkade/desktop local->remote migration push results (V3)", () => {
       "space",
       envelopes,
       clientReturning((ids) => ({
-        protocolVersion: 2,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION - 1,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 1,
         syncEpoch: "ep_1",

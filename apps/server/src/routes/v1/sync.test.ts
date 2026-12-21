@@ -9,6 +9,7 @@ import {
   ID_PREFIXES,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type TokenScope,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
@@ -155,8 +156,8 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     do {
       const page = await client.sync.pull({
         clientId: "cli_puller",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
         cursor: cursor ?? undefined,
@@ -255,15 +256,15 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     const [pullA, pullB] = await Promise.all([
       makePullClient(tokA).sync.pull({
         clientId: "cli_scope_a",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "delta",
         lastSyncSeq: 0,
       }),
       makePullClient(tokB).sync.pull({
         clientId: "cli_scope_b",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "delta",
         lastSyncSeq: 0,
       }),
@@ -514,7 +515,7 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
 
     // Pull with defaulted protocol bounds, mode, and lastSyncSeq works via SDK and raw HTTP.
     const pulled = await client.sync.pull({ clientId: "cli_sync_defaults" });
-    expect(pulled.protocolVersion).toBe(3);
+    expect(pulled.protocolVersion).toBe(SYNC_WIRE_PROTOCOL_VERSION);
     expect(pulled.appliedSeq).toBeGreaterThanOrEqual(0);
     expect(Array.isArray(pulled.entries)).toBe(true);
 
@@ -696,38 +697,41 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
       return { status: res.status, json };
     };
 
+    const legacyVersion = SYNC_WIRE_PROTOCOL_VERSION - 1;
+    const futureVersion = SYNC_WIRE_PROTOCOL_VERSION + 1;
+
     // (a1) /push old protocolVersion + legacy envelope / legacy op -> PROTOCOL_VERSION_MISMATCH
     for (const [payload, expectedVersion] of [
-      [{ clientId: "c1", protocolVersion: 2, mutations: [{ kind: "legacy.doc.update" }] }, 2],
+      [{ clientId: "c1", protocolVersion: legacyVersion, mutations: [{ kind: "legacy.doc.update" }] }, legacyVersion],
       [{ protocolVersion: 1, ops: [] }, 1],
-      [{ clientId: "c1", protocolVersion: 4, mutations: [{ kind: "future.op" }] }, 4],
+      [{ clientId: "c1", protocolVersion: futureVersion, mutations: [{ kind: "future.op" }] }, futureVersion],
     ] as const) {
       const out = await postJson("/api/v1/sync/push", payload);
       expect(out.status).toBe(400);
       expect(out.json.error?.code).toBe("PROTOCOL_VERSION_MISMATCH");
       expect(out.json.error?.details).toMatchObject({
         protocolVersion: expectedVersion,
-        supportedMinProtocolVersion: 3,
-        supportedMaxProtocolVersion: 3,
+        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       });
     }
 
     // (a2) /pull old range / max-only / min-only + legacy body -> PROTOCOL_VERSION_MISMATCH
     for (const [payload, expectedDetails, expectedMessage] of [
       [
-        { clientId: "c1", minProtocolVersion: 1, maxProtocolVersion: 2, mode: "legacy_full" },
-        { minProtocolVersion: 1, maxProtocolVersion: 2, supportedMinProtocolVersion: 3, supportedMaxProtocolVersion: 3 },
-        "Unsupported sync protocol version range [1, 2]",
+        { clientId: "c1", minProtocolVersion: 1, maxProtocolVersion: legacyVersion, mode: "legacy_full" },
+        { minProtocolVersion: 1, maxProtocolVersion: legacyVersion, supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION, supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION },
+        `Unsupported sync protocol version range [1, ${legacyVersion}]`,
       ],
       [
-        { maxProtocolVersion: 2, mode: "legacy_full" },
-        { maxProtocolVersion: 2, supportedMinProtocolVersion: 3, supportedMaxProtocolVersion: 3 },
-        "Unsupported sync protocol version range (.., 2]",
+        { maxProtocolVersion: legacyVersion, mode: "legacy_full" },
+        { maxProtocolVersion: legacyVersion, supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION, supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION },
+        `Unsupported sync protocol version range (.., ${legacyVersion}]`,
       ],
       [
-        { minProtocolVersion: 4, mode: "legacy_full" },
-        { minProtocolVersion: 4, supportedMinProtocolVersion: 3, supportedMaxProtocolVersion: 3 },
-        "Unsupported sync protocol version range [4, ..)",
+        { minProtocolVersion: futureVersion, mode: "legacy_full" },
+        { minProtocolVersion: futureVersion, supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION, supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION },
+        `Unsupported sync protocol version range [${futureVersion}, ..)`,
       ],
     ] as const) {
       const out = await postJson("/api/v1/sync/pull", payload);
@@ -739,16 +743,16 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
 
     // (a3) /checksums old/future protocolVersion + legacy entityTypes -> PROTOCOL_VERSION_MISMATCH
     for (const [payload, expectedVersion] of [
-      [{ clientId: "c1", protocolVersion: 2, entityTypes: ["legacy_foo"] }, 2],
-      [{ clientId: "c1", protocolVersion: 4, clientSyncSeq: 0, syncEpoch: "ep_1" }, 4],
+      [{ clientId: "c1", protocolVersion: legacyVersion, entityTypes: ["legacy_foo"] }, legacyVersion],
+      [{ clientId: "c1", protocolVersion: futureVersion, clientSyncSeq: 0, syncEpoch: "ep_1" }, futureVersion],
     ] as const) {
       const out = await postJson("/api/v1/sync/checksums", payload);
       expect(out.status).toBe(400);
       expect(out.json.error?.code).toBe("PROTOCOL_VERSION_MISMATCH");
       expect(out.json.error?.details).toMatchObject({
         protocolVersion: expectedVersion,
-        supportedMinProtocolVersion: 3,
-        supportedMaxProtocolVersion: 3,
+        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       });
     }
 
@@ -762,16 +766,16 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
       op: { op: "legacy.unknown" },
     };
     for (const [path, payload] of [
-      ["/api/v1/sync/push", { clientId: "c1", protocolVersion: 3, mutations: [invalidPushMutation] }],
+      ["/api/v1/sync/push", { clientId: "c1", protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mutations: [invalidPushMutation] }],
       ["/api/v1/sync/push", { clientId: "c1", mutations: [invalidPushMutation] }],
       ["/api/v1/sync/push", { clientId: "c1", protocolVersion: 0, mutations: [] }],
       ["/api/v1/sync/push", { clientId: "c1", protocolVersion: -1, mutations: [] }],
-      ["/api/v1/sync/push", { clientId: "c1", protocolVersion: 3.5, mutations: [] }],
+      ["/api/v1/sync/push", { clientId: "c1", protocolVersion: SYNC_WIRE_PROTOCOL_VERSION + 0.5, mutations: [] }],
       ["/api/v1/sync/push", { clientId: "c1", protocolVersion: "2", mutations: [] }],
-      ["/api/v1/sync/pull", { clientId: "c1", minProtocolVersion: 3, maxProtocolVersion: 3, mode: "legacy_full" }],
-      ["/api/v1/sync/pull", { clientId: "c1", minProtocolVersion: 4, maxProtocolVersion: 2 }],
+      ["/api/v1/sync/pull", { clientId: "c1", minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION, maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mode: "legacy_full" }],
+      ["/api/v1/sync/pull", { clientId: "c1", minProtocolVersion: futureVersion, maxProtocolVersion: legacyVersion }],
       ["/api/v1/sync/pull", { clientId: "c1", minProtocolVersion: 0 }],
-      ["/api/v1/sync/checksums", { clientId: "c1", protocolVersion: 3, clientSyncSeq: 0, syncEpoch: "ep_1", entityTypes: ["legacy_foo"] }],
+      ["/api/v1/sync/checksums", { clientId: "c1", protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, clientSyncSeq: 0, syncEpoch: "ep_1", entityTypes: ["legacy_foo"] }],
       ["/api/v1/sync/checksums", { clientId: "c1", clientSyncSeq: 0, syncEpoch: "ep_1", entityTypes: ["legacy_foo"] }],
       ["/api/v1/sync/checksums", { clientId: "c1", protocolVersion: 0, clientSyncSeq: 0, syncEpoch: "ep_1" }],
       ["/api/v1/sync/push", ["not", "an", "object"]],
@@ -813,7 +817,7 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     };
     const padded = await postJson("/api/v1/sync/push", {
       clientId: "c1",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [validTaskOpA, validTaskOpB],
       extraPadding: "p".repeat(520 * 1024),
     });

@@ -6,6 +6,7 @@ import {
   isKnownSyncEntityType,
   isPermanentSyncRejectionCode,
   isPlainRecord,
+  LOCAL_SYNC_STORAGE_VERSION,
   measureSyncPushRequestUtf8Bytes,
   PROTOCOL_VERSION_MISMATCH,
   resolveSyncOpMetadata,
@@ -938,7 +939,7 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
       await ctx.replicaStore.putMeta({
         ...meta,
         syncEpoch: epochRotatedDuringPush ? meta.syncEpoch : pushRes.syncEpoch,
-        protocolVersion: pushRes.protocolVersion,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         ...(pushRes.workspaceSchemaVersion !== undefined
           ? { workspaceSchemaVersion: pushRes.workspaceSchemaVersion }
           : {}),

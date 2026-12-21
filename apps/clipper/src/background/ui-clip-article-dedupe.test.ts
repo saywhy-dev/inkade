@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { saveClipperSettingsForTests as saveClipperSettings } from "../test-helpers/seed-connection.ts";
-import { asSpaceId, type SyncPushRequest } from "@inkade/core";
+import { asSpaceId, SYNC_WIRE_PROTOCOL_VERSION, type SyncPushRequest } from "@inkade/core";
 import { initInkadeI18n } from "@inkade/i18n";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 
@@ -114,7 +114,7 @@ describe("@inkade/clipper uiClipArticle URL dedupe", () => {
           };
         });
         return Promise.resolve(
-          jsonResponse({ protocolVersion: 3, entityTypeManifestHash: "hash_v3", syncEpoch: "ep_1", serverCurrentSeq: 3, results }),
+          jsonResponse({ protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, entityTypeManifestHash: "hash_v3", syncEpoch: "ep_1", serverCurrentSeq: 3, results }),
         );
       }
       return Promise.reject(new Error(`Unexpected API request: ${method} ${url}`));

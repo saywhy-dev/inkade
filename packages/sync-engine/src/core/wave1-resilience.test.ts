@@ -7,7 +7,8 @@ import {
   asTaskId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncPullResponse,
 } from "@inkade/core";
 import {
@@ -28,7 +29,7 @@ const SPC_ID = asSpaceId("spc_resilience");
 
 function makePullResponse(overrides: Partial<SyncPullResponse> = {}): SyncPullResponse {
   return {
-    protocolVersion: SYNC_SCHEMA_VERSION,
+    protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     workspaceSchemaVersion: 1,
     serverInstanceId: "srv_1",
@@ -54,7 +55,7 @@ function makeTransport(overrides: Partial<SyncTransport> = {}): SyncTransport {
     pull: () => Promise.resolve(makePullResponse()),
     push: (req) =>
       Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 1,
         syncEpoch: "epoch_1",
@@ -443,7 +444,7 @@ describe("Wave 1 Sync-Engine resilience", () => {
 
     const engine = new SyncEngine({
       namespace: "se_protocol_recheck",
-      namespaceProtocolVersion: 3,
+      namespaceProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       clientId: "cli_p2",
       replicaStore: replica,
       outboxStore: outbox,
@@ -492,7 +493,7 @@ describe("Wave 1 Sync-Engine resilience", () => {
 
     await replica.putMeta({
       key: "primary",
-      protocolVersion: SYNC_SCHEMA_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       syncEpoch: "epoch_1",
       lastSeq: 5,
       scopeHash: "scope_resilience",
@@ -802,7 +803,7 @@ describe("Wave 1 Sync-Engine resilience", () => {
     const metaBeforeDl = await replica.getMeta();
     await replica.putMeta({
       key: "primary",
-      protocolVersion: SYNC_SCHEMA_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       syncEpoch: metaBeforeDl?.syncEpoch ?? "epoch_1",
       lastSeq: metaBeforeDl?.lastSeq ?? 5,
       scopeHash: metaBeforeDl?.scopeHash ?? "scope_resilience",
@@ -896,7 +897,7 @@ describe("Wave 1 Sync-Engine resilience", () => {
 
     await replica.putMeta({
       key: "primary",
-      protocolVersion: SYNC_SCHEMA_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       syncEpoch: "epoch_1",
       lastSeq: 10,
       scopeHash: "scope_resilience",
@@ -923,7 +924,7 @@ describe("Wave 1 Sync-Engine resilience", () => {
         push: () => {
           if (pushMode === "reject") {
             return Promise.resolve({
-              protocolVersion: SYNC_SCHEMA_VERSION,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               workspaceSchemaVersion: 1,
               syncEpoch: "epoch_1",
@@ -939,7 +940,7 @@ describe("Wave 1 Sync-Engine resilience", () => {
             });
           }
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             syncEpoch: "epoch_1",

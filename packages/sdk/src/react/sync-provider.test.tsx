@@ -11,7 +11,7 @@ import {
   asWorkspaceId,
   computeSyncEntityChecksum,
   sha256Hex,
-  SYNC_SCHEMA_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentId,
   type DocumentRecord,
   type DocumentTemplate,
@@ -290,7 +290,7 @@ function createTestTransport(overrides?: {
       overrides?.push ??
       (() =>
         Promise.resolve({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
           syncEpoch: "epoch_1",
           serverCurrentSeq: 1,
@@ -300,7 +300,7 @@ function createTestTransport(overrides?: {
       overrides?.pull ??
       ((req) =>
         Promise.resolve({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
           serverInstanceId: "srv_m3_1",
           syncEpoch: "epoch_1",
@@ -729,7 +729,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
           const mut = expectDefined(req.mutations[0], "pushed mutation");
           if (pushMode === "conflict") {
             return Promise.resolve({
-              protocolVersion: SYNC_SCHEMA_VERSION,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
               syncEpoch: "epoch_1",
               serverCurrentSeq: 2,
@@ -753,7 +753,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
           }
           if (pushMode === "merged") {
             return Promise.resolve({
-              protocolVersion: SYNC_SCHEMA_VERSION,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
               syncEpoch: "epoch_1",
               serverCurrentSeq: 3,
@@ -784,7 +784,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
             });
           }
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             syncEpoch: "epoch_1",
             serverCurrentSeq: 4,
@@ -1023,7 +1023,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
         push: (req) => {
           const mut = expectDefined(req.mutations[0], "merged push mutation");
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             syncEpoch: "epoch_1",
             serverCurrentSeq: 2,
@@ -2011,7 +2011,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
             version: 1,
           });
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             serverInstanceId: "srv_m3_1",
             syncEpoch: "epoch_1",
@@ -2167,7 +2167,7 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
           pullCalls += 1;
           const nextSeq = req.lastSyncSeq + 1;
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             serverInstanceId: "srv_burst_1",
             syncEpoch: "epoch_burst",
@@ -2550,7 +2550,7 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
           const mut = expectDefined(req.mutations[0], "prose.patch mutation");
           conflictTriggered = true;
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             syncEpoch: "epoch_1",
             serverCurrentSeq: 12,
@@ -2828,7 +2828,7 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
           currentSeq += 1;
           const mut = expectDefined(req.mutations[0], "pushed mutation");
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             syncEpoch: "epoch_1",
             serverCurrentSeq: currentSeq,
@@ -2848,7 +2848,7 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
         pull: (): Promise<SyncPullResponse> => {
           currentSeq += 1;
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             serverInstanceId: "srv_m3_1",
             syncEpoch: "epoch_1",
@@ -3028,7 +3028,7 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
           }
           pullSeq += 1;
           return {
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             serverInstanceId: "srv_sched_1",
             syncEpoch: "epoch_sched",
@@ -3168,7 +3168,7 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
       transport: createTestTransport({
         pull: () =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             serverInstanceId: "srv_empty_bootstrap",
             syncEpoch: "epoch_empty_boot",
@@ -3291,7 +3291,7 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
       transport: createTestTransport({
         push: (req) =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             syncEpoch: "epoch_1",
             serverCurrentSeq: 3,
@@ -3318,7 +3318,7 @@ describe("Sync V3 prose.patch & D5 fail-closed guard", () => {
         },
         pull: () =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             serverInstanceId: "srv_m3_1",
             syncEpoch: "epoch_1",

@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   asDocumentId,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
@@ -54,7 +54,7 @@ function makeReplicaHarness(db: Database, baseUrl: string) {
     replicaStore: adapters.replica,
     outboxStore: adapters.outbox,
     searchIndex: adapters.search,
-    namespaceProtocolVersion: SYNC_SCHEMA_VERSION,
+    namespaceProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     initialOnline: true,
     fallbackPullIntervalMs: 0,
     checksumCooldownMs: 60 * 60 * 1000,

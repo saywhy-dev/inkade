@@ -19,7 +19,8 @@ import {
   computeSyncEntityChecksum,
   ENTITY_TYPE_MANIFEST_HASH,
   sha256Hex,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type OpenEntityType,
   type OutlineNode,
   type SyncMutationOp,
@@ -113,7 +114,7 @@ function makeReadyMeta(lastSeq = 20): ReplicaSyncMeta {
     lastPullAt: Date.now(),
     lastPushAt: Date.now(),
     serverInstanceId: "srv_r3_matrix",
-    protocolVersion: SYNC_SCHEMA_VERSION,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     workspaceSchemaVersion: 1,
   };
 }
@@ -123,7 +124,7 @@ function makeTransport(push: (req: SyncPushRequest) => Promise<SyncPushResponse>
     push,
     pull: () =>
       Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 1,
         serverInstanceId: "srv_r3_matrix",
@@ -942,7 +943,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
       dbPath,
       makeTransport((req) =>
         Promise.resolve({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_r3_matrix",
           serverCurrentSeq: 30,
@@ -1085,7 +1086,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
       dbPath,
       makeTransport((req) =>
         Promise.resolve({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_r3_matrix",
           serverCurrentSeq: 40,
@@ -1546,7 +1547,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
       dbPath,
       makeTransport((req) =>
         Promise.resolve({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_r3_matrix",
           serverCurrentSeq: 50,
@@ -1885,7 +1886,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
       dbPath,
       makeTransport((req) =>
         Promise.resolve({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_r3_matrix",
           serverCurrentSeq: 80,
@@ -2088,7 +2089,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
       {
         ...makeTransport((req) =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_r3_matrix",
             serverCurrentSeq: 90,
@@ -2296,7 +2297,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
         outboxStore: adapters.outbox,
         transport: makeTransport((req) =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_r3_matrix",
             serverCurrentSeq: 40,
@@ -2339,7 +2340,7 @@ describe("R3 12-entity x 5-path terminal projection parity matrix (SQLite)", () 
         outboxStore: adapters.outbox,
         transport: makeTransport(() =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_r3_matrix",
             serverCurrentSeq: 40,

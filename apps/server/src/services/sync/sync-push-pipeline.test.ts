@@ -9,6 +9,7 @@ import {
   ID_PREFIXES,
   InkadeError,
   sha256Hex,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentId,
   type InkadeEvent,
   type SyncMutationEnvelope,
@@ -125,7 +126,7 @@ function envelope(
 }
 
 function request(clientId: string, mutations: readonly SyncMutationEnvelope[]): SyncPushRequest {
-  return { clientId, protocolVersion: 3, mutations };
+  return { clientId, protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mutations };
 }
 
 async function setup(sharedPipeline: boolean) {
@@ -1497,7 +1498,7 @@ describe("SyncPushService staged-body preparation (D0)", () => {
     const makeRaw = (clientId: string, omitDefaults: boolean, extra: number) => {
       const base = {
         clientId,
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: ids.map((entityId, i) => ({
           mutationId: `mut_http_${omitDefaults ? "omit" : "trim"}_${i}_${extra}`,
           clientId,

@@ -14,7 +14,7 @@ import {
   asWorkflowStateId,
   ENTITY_TYPE_MANIFEST_HASH,
   SYNC_OP_NAMES,
-  SYNC_SCHEMA_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type OpenEntityType,
   type OutlineNode,
   type SyncMutationOp,
@@ -534,7 +534,7 @@ async function runRejectCheck(
     "ns_r3_reject",
     makeControlledTransport(baseTransport, (req) =>
       Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: bootstrapMeta.syncEpoch === null ? "ep_r3" : bootstrapMeta.syncEpoch,
         serverCurrentSeq: bootstrapMeta.lastSeq + 10,
@@ -595,7 +595,7 @@ async function runConflictCheck(
     "ns_r3_conflict",
     makeControlledTransport(baseTransport, (req) =>
       Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: bootstrapMeta.syncEpoch === null ? "ep_r3" : bootstrapMeta.syncEpoch,
         serverCurrentSeq: seq,
@@ -804,7 +804,7 @@ async function runDiscardRestartAndLateAckChecks(
     "ns_r3_late_ack",
     makeControlledTransport(baseTransport, (req) =>
       Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: bootstrapMeta.syncEpoch === null ? "ep_r3" : bootstrapMeta.syncEpoch,
         serverCurrentSeq: lateSeq,

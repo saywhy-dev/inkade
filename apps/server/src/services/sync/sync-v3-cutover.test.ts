@@ -8,6 +8,7 @@ import {
   ID_PREFIXES,
   sha256Hex,
   syncPushResponseSchema,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type OpenEntityType,
   type SyncMutationEnvelope,
   type SyncMutationOp,
@@ -51,7 +52,7 @@ function makePushBody(
   clientId: string,
   mutations: readonly SyncMutationEnvelope[],
 ): SyncPushRequest {
-  return { clientId, protocolVersion: 3, mutations };
+  return { clientId, protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mutations };
 }
 
 async function postRawPush(
@@ -833,8 +834,8 @@ describe("Sync V3 cutover negative boundaries & regression gates", () => {
       });
       const page = await freshPull.pull(owner, {
         clientId: "cli_tier_boot",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
         maxBytes: 280,
@@ -974,8 +975,8 @@ describe("Sync V3 cutover negative boundaries & regression gates", () => {
     // Pull sees workspaceSchemaVersion === schemaAfterCreate and invariant manifest hash
     const fullPull = await pullService.pull(owner, {
       clientId: "cli_schema_pull",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
@@ -989,8 +990,8 @@ describe("Sync V3 cutover negative boundaries & regression gates", () => {
     );
     const cvrSpace = await pullService.pull(narrowedSpaceTok, {
       clientId: "cli_cvr_dyn",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "cvr_reconcile",
       lastSyncSeq: fullPull.serverCurrentSeq,
       cvrRoots: {
@@ -1030,8 +1031,8 @@ describe("Sync V3 cutover negative boundaries & regression gates", () => {
     );
     const trustCvr = await pullService.pull(ownerTrustTok, {
       clientId: "cli_trust_cvr",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "cvr_reconcile",
       lastSyncSeq: fullPull.serverCurrentSeq,
       cvrRoots: {
@@ -1046,8 +1047,8 @@ describe("Sync V3 cutover negative boundaries & regression gates", () => {
 
     const trustBoot = await pullService.pull(ownerTrustTok, {
       clientId: "cli_trust_cvr",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
@@ -1090,8 +1091,8 @@ describe("Sync V3 cutover negative boundaries & regression gates", () => {
 
     const pullAfterDelete = await pullService.pull(owner, {
       clientId: "cli_schema_pull",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
@@ -1797,8 +1798,8 @@ describe("Sync V3 cutover negative boundaries & regression gates", () => {
     });
     const pulled = await pullService.pull(owner, {
       clientId: "cli_pull_provenance",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
       maxBytes: 1_000_000,

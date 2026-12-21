@@ -4,6 +4,7 @@ import {
   asDocumentId,
   asWakeEventId,
   asWorkspaceId,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type AttachmentRecord,
 } from "@inkade/core";
 import { createSdkSyncTransport } from "@inkade/sync-engine";
@@ -479,7 +480,7 @@ describe("packages/sdk http-transport", () => {
       .catch((e: unknown) => e);
     const syncPushErr = await client.sync
       .push(
-        { protocolVersion: 3, clientId: "cli_t", mutations: [] },
+        { protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, clientId: "cli_t", mutations: [] },
         { timeoutMs: 25 },
       )
       .catch((e: unknown) => e);

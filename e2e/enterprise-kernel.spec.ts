@@ -4,6 +4,7 @@ import {
   asSpaceId,
   createClientDeterministicId,
   ID_PREFIXES,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncMutationEnvelope,
   type SyncMutationOp,
   type SyncPullResponse,
@@ -1159,7 +1160,7 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
       apiJson<SyncPushResponse>(request, "POST", "/api/v1/sync/push", {
         data: {
           clientId: client1,
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mutations: [
             makeV2PushEnvelope(client1, 1, `prj:${projectId}`, {
               op: "object.upsert",
@@ -1177,7 +1178,7 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
       apiJson<SyncPushResponse>(request, "POST", "/api/v1/sync/push", {
         data: {
           clientId: client2,
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mutations: [
             makeV2PushEnvelope(client2, 1, `prj:${projectId}`, {
               op: "object.upsert",
@@ -1259,8 +1260,8 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
       token: rawToken,
       data: {
         clientId: syncClientId,
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
       },
@@ -1294,8 +1295,8 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
           token: rawToken,
           data: {
             clientId: syncClientId,
-            minProtocolVersion: 3,
-            maxProtocolVersion: 3,
+            minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+            maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             mode: "cvr_reconcile",
             lastSyncSeq: bootPull.body.serverCurrentSeq,
             ...(cvrCursor

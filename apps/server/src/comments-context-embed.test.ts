@@ -8,6 +8,7 @@ import {
   ID_PREFIXES,
   INKADE_EMBED_PROTOCOL,
   resolveScopeForWorkspaceRole,
+  SYNC_WIRE_PROTOCOL_VERSION,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
@@ -1104,7 +1105,7 @@ describe("V2 Entity Comments, 1-hop ContextPacks, Viewer Context, and Embed v1 r
     const nowIso = new Date().toISOString();
     const clientId = "cli_comment_stale_binding_replay";
     const pushRes = await instance.services.syncPush.push(owner, {
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       clientId,
       mutations: [
         {
@@ -1259,7 +1260,7 @@ describe("V2 Entity Comments, 1-hop ContextPacks, Viewer Context, and Embed v1 r
     const syncDirectBridgeId = createClientDeterministicId(ID_PREFIXES.entityComment);
     const syncStaleBridgeId = createClientDeterministicId(ID_PREFIXES.entityComment);
     const syncRes = await instance.services.syncPush.push(owner, {
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       clientId: "cli_sync_comment_bridge",
       mutations: [
         {

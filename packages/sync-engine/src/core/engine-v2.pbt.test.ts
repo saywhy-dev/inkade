@@ -22,7 +22,8 @@ import {
   CVR_ROOT_ENTITY_TYPES,
   ENTITY_TYPE_MANIFEST_HASH,
   SYNC_CLASS_A_ENTITY_TYPES,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type OpenEntityType,
   type SyncEntityType,
   type SyncMutationOp,
@@ -79,7 +80,7 @@ function makeStoredEntity(
 
 function makePullRes(overrides: Partial<SyncPullResponse>): SyncPullResponse {
   return {
-    protocolVersion: 3,
+    protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     workspaceSchemaVersion: 1,
     serverInstanceId: "srv_v2",
@@ -223,7 +224,7 @@ describe("M3 V2 Property-Based Tests", () => {
                 }
               }
               return Promise.resolve({
-                protocolVersion: 3,
+                protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
                 entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
                 syncEpoch: "evt_epoch_v2",
                 serverCurrentSeq: serverSeq,
@@ -711,7 +712,7 @@ describe("M3 V2 Partitioner, DepGraph, AliasRewriter, GroupId & Fail-Closed Life
       workspaceId: WS_ID,
       principalId: "usr_1",
     });
-    expect(SYNC_SCHEMA_VERSION).toBe(3);
+    expect(LOCAL_SYNC_STORAGE_VERSION).toBe(3);
     expect(nsV3).toHaveLength(24);
 
     const outbox = new MemoryOutboxStore(nsV3);
@@ -769,7 +770,7 @@ describe("M3 V2 Partitioner, DepGraph, AliasRewriter, GroupId & Fail-Closed Life
       push: (req) => {
         expect(req.mutations.every((m) => m.groupId === "grp_atomic_1")).toBe(true);
         return Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_grp",
           serverCurrentSeq: 2,
@@ -898,7 +899,7 @@ describe("M3 V2 Partitioner, DepGraph, AliasRewriter, GroupId & Fail-Closed Life
             lastPullAt: Date.now(),
             lastPushAt: null,
             serverInstanceId: "srv_pbt7",
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
             workspaceSchemaVersion: 1,
           });
           const docs = Array.from({ length: docCount }, (_, i) =>
@@ -944,7 +945,7 @@ describe("M3 V2 Partitioner, DepGraph, AliasRewriter, GroupId & Fail-Closed Life
               pull: () => Promise.resolve(makePullRes({ serverCurrentSeq: 1, appliedSeq: 1 })),
               push: (req) =>
                 Promise.resolve({
-                  protocolVersion: 3,
+                  protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
                   entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
                   syncEpoch: "ep_pbt7",
                   serverCurrentSeq: 2,

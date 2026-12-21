@@ -11,6 +11,7 @@ import {
   INKADE_EMBED_PROTOCOL,
   sha256Hex,
   todayLocalDateString,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type ApiTokenId,
   type TokenScope,
 } from "@inkade/core";
@@ -2953,8 +2954,8 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         path: "/api/v1/sync/pull",
         body: {
           clientId: "cli_matrix_pull",
-          minProtocolVersion: 3,
-          maxProtocolVersion: 3,
+          minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mode: "bootstrap_full",
           lastSeq: 0,
           maxBytes: 524288,
@@ -3001,7 +3002,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         path: "/api/v1/sync/push",
         buildBody: (actor) => ({
           clientId: `cli_matrix_push_${actor}`,
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mutations: [
             {
               mutationId: `mut_matrix_${actor}_1`,

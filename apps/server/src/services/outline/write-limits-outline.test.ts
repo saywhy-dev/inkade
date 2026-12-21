@@ -10,6 +10,7 @@ import {
   outlineNodeBaselineFieldsSchema,
   syncMutationOpSchema,
   updateOutlineNodeInputSchema,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type OutlineNodeId,
 } from "@inkade/core";
 import {
@@ -255,7 +256,7 @@ describe("R6 outline limits across schemas, REST, MCP (docId-less), and Sync V3"
     const fitNodeId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
     const fitRes = await services.syncPush.push(owner, {
       clientId: "cli_r6_outline_fit",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_r6_outline_fit",
@@ -287,7 +288,7 @@ describe("R6 outline limits across schemas, REST, MCP (docId-less), and Sync V3"
     const countAfterFit = (await kernel.proseTree.listOutlineNodes(daily.document.id)).length;
     const overBatchRes = await services.syncPush.push(owner, {
       clientId: "cli_r6_outline_over",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_r6_outline_over",
@@ -322,7 +323,7 @@ describe("R6 outline limits across schemas, REST, MCP (docId-less), and Sync V3"
     const overDailyNodeId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
     const overDailyRes = await services.syncPush.push(owner, {
       clientId: "cli_r6_daily_over",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_r6_daily_over",
@@ -356,7 +357,7 @@ describe("R6 outline limits across schemas, REST, MCP (docId-less), and Sync V3"
     });
     const tagOverRes = await services.syncPush.push(owner, {
       clientId: "cli_r6_daily_tags",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_r6_daily_tags_over",
@@ -489,7 +490,7 @@ describe("R6 outline limits across schemas, REST, MCP (docId-less), and Sync V3"
     const intraBypassId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
     const bypassRes = await services.syncPush.push(owner, {
       clientId: "cli_intra_bypass",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_intra_bypass",
@@ -529,7 +530,7 @@ describe("R6 outline limits across schemas, REST, MCP (docId-less), and Sync V3"
     const intraDeleteId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
     const createDeleteRes = await services.syncPush.push(owner, {
       clientId: "cli_intra_delete",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_intra_delete",
@@ -565,7 +566,7 @@ describe("R6 outline limits across schemas, REST, MCP (docId-less), and Sync V3"
     const childId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
     const subtreeDeleteRes = await services.syncPush.push(owner, {
       clientId: "cli_intra_subtree_del",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_intra_subtree_del",
@@ -640,7 +641,7 @@ describe("R6 outline limits across schemas, REST, MCP (docId-less), and Sync V3"
     const syncBypassCreateId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
     const syncBypassRes = await services.syncPush.push(owner, {
       clientId: "cli_move_bypass",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_move_bypass",
@@ -689,7 +690,7 @@ describe("R6 outline limits across schemas, REST, MCP (docId-less), and Sync V3"
     const syncFreeCreateId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
     const syncFreeRes = await services.syncPush.push(owner, {
       clientId: "cli_move_into_del",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_move_into_del",
@@ -855,7 +856,7 @@ describe("R6 outline limits across schemas, REST, MCP (docId-less), and Sync V3"
     const createUnderMissingId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
     const bypassCreateDeleteRes = await services.syncPush.push(owner, {
       clientId: "cli_resurrect_bypass",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_create_deleted_parent",
@@ -917,7 +918,7 @@ describe("R6 outline limits across schemas, REST, MCP (docId-less), and Sync V3"
     const overCreateId = createClientDeterministicId(ID_PREFIXES.outlineNode) as OutlineNodeId;
     const resurrectCycleRes = await services.syncPush.push(owner, {
       clientId: "cli_resurrect_cycle",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_resurrect_move_delete",

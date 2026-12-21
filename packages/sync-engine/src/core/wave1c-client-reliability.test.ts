@@ -3,7 +3,8 @@ import {
   asDocumentId,
   ENTITY_TYPE_MANIFEST_HASH,
   PROTOCOL_VERSION_MISMATCH,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncPullResponse,
   type SyncPushRequest,
   type SyncPushResponse,
@@ -29,14 +30,14 @@ function readyMeta(overrides?: { readonly workspaceSchemaVersion?: number }) {
     lastPullAt: 1000,
     lastPushAt: 1000,
     serverInstanceId: "srv_w1c",
-    protocolVersion: SYNC_SCHEMA_VERSION,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     workspaceSchemaVersion: overrides?.workspaceSchemaVersion ?? 1,
   };
 }
 
 function pullResponse(overrides?: Partial<SyncPullResponse>): SyncPullResponse {
   return {
-    protocolVersion: SYNC_SCHEMA_VERSION,
+    protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     workspaceSchemaVersion: 1,
     serverInstanceId: "srv_w1c",
@@ -153,7 +154,7 @@ describe("Wave 1C client sync edge reliability", () => {
     };
     const transport = makeTransport({
       push: () => Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 1,
         syncEpoch: "ep_w1c",
@@ -195,7 +196,7 @@ describe("Wave 1C client sync edge reliability", () => {
       push: (req: SyncPushRequest) => {
         pushCalls += 1;
         return Promise.resolve({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           syncEpoch: "ep_w1c",
@@ -298,7 +299,7 @@ describe("Wave 1C client sync edge reliability", () => {
       outboxStore: outboxBg,
       transport: {
         push: () => Promise.resolve({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           syncEpoch: "ep_w1c",
@@ -323,7 +324,7 @@ describe("Wave 1C client sync edge reliability", () => {
     await engineBg.start();
     await engineBg.syncNow();
     expect(checksumCalls).toBe(1);
-    expect(capturedProtocolVersion).toBe(SYNC_SCHEMA_VERSION);
+    expect(capturedProtocolVersion).toBe(SYNC_WIRE_PROTOCOL_VERSION);
     expect(selfHealCalls).toBe(0);
     expect(engineBg.getState().protocolMismatchBlocked).toBe(true);
     expect(engineBg.getState().blockedReason).toBe("protocol_version_mismatch");

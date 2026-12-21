@@ -5,6 +5,7 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   resolveScopeForWorkspaceRole,
+  SYNC_WIRE_PROTOCOL_VERSION,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
@@ -227,7 +228,7 @@ describe("W1B security hardening and server/SDK wiring", () => {
     const nowIso = new Date().toISOString();
     const clientId = "sync-client-comment-test";
     const pushRes = await instance.services.syncPush.push(owner, {
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       clientId,
       mutations: [
         {

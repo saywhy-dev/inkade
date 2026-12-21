@@ -5,6 +5,7 @@ import {
   asSpaceId,
   ID_PREFIXES,
   isClientDeterministicId,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncPushRequest,
 } from "@inkade/core";
 import { createInkadeClient, type FetchLike } from "@inkade/sdk";
@@ -54,7 +55,7 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
         }
         return Promise.resolve(
           jsonResponse({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: "hash_v3",
             syncEpoch: "ep_1",
             serverCurrentSeq: 2,
@@ -218,7 +219,7 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
         });
         return Promise.resolve(
           jsonResponse({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: "hash_v3",
             syncEpoch: "ep_1",
             serverCurrentSeq: 12,

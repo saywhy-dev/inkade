@@ -5,6 +5,7 @@ import {
   asSpaceId,
   ID_PREFIXES,
   isClientDeterministicId,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncPushRequest,
 } from "@inkade/core";
 import { createInkadeClient, InkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
@@ -890,7 +891,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
         pushCalls.push(req);
         return Promise.resolve(
           jsonResponse({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: "hash_v3",
             syncEpoch: "ep_1",
             serverCurrentSeq: 20,
@@ -951,7 +952,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       const req = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as SyncPushRequest;
       return Promise.resolve(
         jsonResponse({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: "hash_v3",
           syncEpoch: "ep_1",
           serverCurrentSeq: 25,

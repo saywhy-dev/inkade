@@ -7,7 +7,7 @@ import {
   createClientDeterministicId,
   ENTITY_TYPE_MANIFEST_HASH,
   ID_PREFIXES,
-  SYNC_SCHEMA_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncPullResponse,
   type SyncPushResponse,
 } from "@inkade/core";
@@ -68,7 +68,7 @@ function createStubTransport(): SyncTransport {
   return {
     push: (req) =>
       Promise.resolve<SyncPushResponse>({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: "ep_atomic",
         serverCurrentSeq: 1,
@@ -81,7 +81,7 @@ function createStubTransport(): SyncTransport {
       }),
     pull: (req) =>
       Promise.resolve<SyncPullResponse>({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 1,
         serverInstanceId: "srv_atomic",

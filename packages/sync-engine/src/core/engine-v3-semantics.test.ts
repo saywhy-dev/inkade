@@ -14,7 +14,8 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   sha256Hex,
   SYNC_OVERSIZE_ENTITY_BYTES,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type CustomEntityType,
   type DocumentRecord,
   type OpenEntityType,
@@ -107,7 +108,7 @@ function makeDoc(id: ReturnType<typeof asDocumentId>, title: string, md = `# ${t
 
 function makePullResponse(overrides?: Partial<SyncPullResponse>): SyncPullResponse {
   return {
-    protocolVersion: SYNC_SCHEMA_VERSION,
+    protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     workspaceSchemaVersion: 1,
     serverInstanceId: "srv_v3",
@@ -132,7 +133,7 @@ function makeReadyReplicaMeta(overrides?: {
     protocolVersion:
       overrides && "protocolVersion" in overrides
         ? (overrides.protocolVersion ?? undefined)
-        : SYNC_SCHEMA_VERSION,
+        : LOCAL_SYNC_STORAGE_VERSION,
     workspaceSchemaVersion: overrides?.workspaceSchemaVersion ?? 1,
     syncEpoch: "ep_v3_1",
     lastSeq: overrides?.lastSeq ?? 10,
@@ -171,7 +172,7 @@ function makeTransport(handlers?: {
       handlers?.push ??
       ((req) =>
         Promise.resolve({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           syncEpoch: "ep_v3_1",
@@ -309,7 +310,7 @@ describe("Task 1.2 + Edge #1: D5 Fail-Closed Protocol-Mismatch Guard", () => {
     const baseTransport = makeTransport();
     const engine = new SyncEngine({
       namespace: "ns_v3_active_clean",
-      namespaceProtocolVersion: 3,
+      namespaceProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       replicaStore: activeReplica,
       outboxStore: activeOutbox,
       persistedNamespaces: [
@@ -490,7 +491,7 @@ describe("Task 1.2 + Edge #1: D5 Fail-Closed Protocol-Mismatch Guard", () => {
 
     const cleanEngine = new SyncEngine({
       namespace: "ns_v2_drained",
-      namespaceProtocolVersion: 3,
+      namespaceProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       replicaStore: cleanReplica,
       outboxStore: cleanOutbox,
       transport: makeTransport(),
@@ -506,12 +507,12 @@ describe("Task 1.2 + Edge #1: D5 Fail-Closed Protocol-Mismatch Guard", () => {
     expect((await cleanOutbox.getPendingBlob(uploadedBlob))?.status).toBe("uploaded");
     expect((await cleanOutbox.listAliases()).some((a) => a.clientEntityId === "doc_tmp_keep")).toBe(true);
     await cleanEngine.syncNow();
-    expect((await cleanReplica.getMeta())?.protocolVersion).toBe(SYNC_SCHEMA_VERSION);
+    expect((await cleanReplica.getMeta())?.protocolVersion).toBe(LOCAL_SYNC_STORAGE_VERSION);
     expect((await cleanOutbox.listAliases()).some((a) => a.clientEntityId === "doc_tmp_keep")).toBe(true);
     await cleanEngine.stop();
 
     // [W3D P1-4a] Drained legacy replica with missing/unversioned protocolVersion also triggers disposable reset
-    for (const activeNamespaceVersion of [undefined, SYNC_SCHEMA_VERSION] as const) {
+    for (const activeNamespaceVersion of [undefined, LOCAL_SYNC_STORAGE_VERSION] as const) {
       const legacyReplica = new MemoryReplicaStore(`ns_unversioned_drained_${String(activeNamespaceVersion)}`);
       const legacyOutbox = new MemoryOutboxStore(`ns_unversioned_drained_${String(activeNamespaceVersion)}`);
       const legacyDocId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5SC1");
@@ -1159,7 +1160,7 @@ describe("Task 2.2 + Edge #5: Lossless Prose/Staged Bodies, Outline Bindings, Re
             };
           });
           const res: SyncPushResponse = {
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             syncEpoch: "ep_v3_1",
@@ -1383,7 +1384,7 @@ describe("Task 2.2 + Edge #5: Lossless Prose/Staged Bodies, Outline Bindings, Re
             };
           });
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             syncEpoch: "ep_v3_1",
@@ -1641,7 +1642,7 @@ describe("Task 2.2 + Edge #5: Lossless Prose/Staged Bodies, Outline Bindings, Re
           const m = req.mutations[0]!;
           if (step === 1) {
             return Promise.resolve({
-              protocolVersion: SYNC_SCHEMA_VERSION,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               workspaceSchemaVersion: 1,
               syncEpoch: "ep_v3_1",
@@ -1668,7 +1669,7 @@ describe("Task 2.2 + Edge #5: Lossless Prose/Staged Bodies, Outline Bindings, Re
             });
           }
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             syncEpoch: "ep_v3_1",

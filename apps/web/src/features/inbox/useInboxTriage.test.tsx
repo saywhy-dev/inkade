@@ -10,6 +10,8 @@ import {
   asWorkspaceId,
   BATCH_TRIAGE_DOCUMENTS_MAX_ITEMS,
   ENTITY_TYPE_MANIFEST_HASH,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type BatchRollbackResult,
   type DocumentRecord,
   type DocumentSummary,
@@ -1618,7 +1620,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
       lastPullAt: Date.now(),
       lastPushAt: null,
       serverInstanceId: "srv_brk_150",
-      protocolVersion: 3,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       workspaceSchemaVersion: 1,
     });
     await replicaStore.applyEntriesMonotonic(
@@ -1646,7 +1648,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         return Promise.resolve(
           new Response(
             JSON.stringify({
-              protocolVersion: 3,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               syncEpoch: "ep_brk_150",
               serverCurrentSeq: 1,
@@ -1676,7 +1678,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
           if (m.op.op === "object.patch") pushDocIds.push(m.op.entityId);
         }
         return Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_brk_150",
           serverCurrentSeq: 2,
@@ -1864,7 +1866,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
             };
           });
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_undo",
             serverInstanceId: "srv_undo",
@@ -1875,7 +1877,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         },
         pull: () =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_undo",
             serverInstanceId: "srv_undo",
@@ -1909,7 +1911,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
           }),
         checksums: () =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_undo",
             serverCurrentSeq: serverVersion,
@@ -2067,7 +2069,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
             };
           });
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_fast_undo",
             serverInstanceId: "srv_fast_undo",
@@ -2078,7 +2080,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
         },
         pull: () =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_fast_undo",
             serverInstanceId: "srv_fast_undo",
@@ -2112,7 +2114,7 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
           }),
         checksums: () =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_fast_undo",
             serverCurrentSeq: serverVersion,

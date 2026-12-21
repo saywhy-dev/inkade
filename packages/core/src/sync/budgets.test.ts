@@ -23,6 +23,7 @@ import {
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_OVERSIZE_ENTITY_BYTES,
   SYNC_PLACEHOLDER_SHA256,
+  SYNC_WIRE_PROTOCOL_VERSION,
   assertDocumentContentMarkdownBudget,
   assertValidSyncGroupId,
   classifyPushBatchAcks,
@@ -118,7 +119,7 @@ describe("sync budgets & wire projection (core SSOT)", () => {
   test("request header incremental math matches JSON.stringify oracle for solo 3 MiB, multi 512 KiB, and 100/101 items", () => {
     const encoder = new TextEncoder();
     for (const clientId of ["c", "账".repeat(40) + "\n\"🎈"]) {
-      for (const protocolVersion of [3, undefined]) {
+      for (const protocolVersion of [SYNC_WIRE_PROTOCOL_VERSION, undefined]) {
         const mutations = [
           { id: "m1", text: "你好\n\"\\" },
           { id: "m2", text: "🎈" },

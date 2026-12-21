@@ -3,6 +3,7 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentId,
   type SyncMutationOp,
 } from "@inkade/core";
@@ -82,7 +83,7 @@ describe("Wave 1A sync blob lifecycle, protocol mismatch and empty tagAllowlist"
     const firstDocId = createClientDeterministicId(ID_PREFIXES.document) as DocumentId;
     const first = await pushService.push(owner, {
       clientId: "cli_release_1",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_release_1",
@@ -109,7 +110,7 @@ describe("Wave 1A sync blob lifecycle, protocol mismatch and empty tagAllowlist"
     const secondDocId = createClientDeterministicId(ID_PREFIXES.document) as DocumentId;
     const second = await pushService.push(owner, {
       clientId: "cli_release_2",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_release_2",
@@ -140,7 +141,7 @@ describe("Wave 1A sync blob lifecycle, protocol mismatch and empty tagAllowlist"
     const makeRequest = (seq: number) => {
       const id = createClientDeterministicId(ID_PREFIXES.document) as DocumentId;
       return {
-        clientId, protocolVersion: 3 as const,
+        clientId, protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [{
           mutationId: `mut_restage_${seq}`, clientId, clientSeq: seq, partitionKey: `doc:${id}`,
           createdAt: new Date().toISOString(), op: docUpsertOp(id, digest),
@@ -186,8 +187,8 @@ describe("Wave 1A sync blob lifecycle, protocol mismatch and empty tagAllowlist"
     expect(pushBody.error.code).toBe("PROTOCOL_VERSION_MISMATCH");
     expect(pushBody.error.details).toMatchObject({
       protocolVersion: 2,
-      supportedMinProtocolVersion: 3,
-      supportedMaxProtocolVersion: 3,
+      supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     });
 
     const pullRes = await harness.instance.app.request("http://localhost/api/v1/sync/pull", {
@@ -209,8 +210,8 @@ describe("Wave 1A sync blob lifecycle, protocol mismatch and empty tagAllowlist"
     expect(pullBody.error.details).toMatchObject({
       minProtocolVersion: 2,
       maxProtocolVersion: 2,
-      supportedMinProtocolVersion: 3,
-      supportedMaxProtocolVersion: 3,
+      supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     });
   });
 

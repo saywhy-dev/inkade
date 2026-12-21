@@ -6,7 +6,8 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   sha256Hex,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentId,
   type InkadeEvent,
   type ProjectId,
@@ -124,7 +125,7 @@ describe("SyncPushService project space resolution & logger fault handling", () 
 
     const response = await service.push(researchToken, {
       clientId: "cli_project_poke",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`,
@@ -186,7 +187,7 @@ describe("SyncPushService project space resolution & logger fault handling", () 
     const docId = createClientDeterministicId(ID_PREFIXES.document) as DocumentId;
     const response = await service.push(owner, {
       clientId: "cli_blob_cleanup_log",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`,
@@ -234,7 +235,7 @@ describe("SyncPushService project space resolution & logger fault handling", () 
     const nowIso = new Date().toISOString();
     const seedRes = await service.push(owner, {
       clientId: "cli_daily_seed",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`,
@@ -270,7 +271,7 @@ describe("SyncPushService project space resolution & logger fault handling", () 
 
     const response = await service.push(owner, {
       clientId: "cli_daily_superseded",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`,
@@ -378,7 +379,7 @@ describe("SyncPushService project space resolution & logger fault handling", () 
       namespace: "ns_grp_abort",
       replicaStore: adapters.replica,
       outboxStore: adapters.outbox,
-      namespaceProtocolVersion: SYNC_SCHEMA_VERSION,
+      namespaceProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       initialOnline: true,
       fallbackPullIntervalMs: 0,
       checksumCooldownMs: 3600_000,
@@ -430,7 +431,7 @@ describe("SyncPushService project space resolution & logger fault handling", () 
       // Verify server directly returns GROUP_ABORTED on innocent sibling (index 0)
       const directRes = await instance.services.syncPush.push(owner, {
         clientId: "cli_grp_direct",
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [
           {
             mutationId: `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`,

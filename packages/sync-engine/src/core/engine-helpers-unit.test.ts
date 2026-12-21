@@ -4,6 +4,7 @@ import {
   asObjectId,
   asSpaceId,
   measureSyncPushRequestUtf8Bytes,
+  LOCAL_SYNC_STORAGE_VERSION,
   type CustomEntityType,
 } from "@inkade/core";
 import {
@@ -280,7 +281,7 @@ describe("engine-helpers pure unit boundaries", () => {
     expect(ctx.state.protocolMismatchReport?.namespaces[0]?.detectedProtocolVersion).toBeNull();
     await blockEngineForProtocolVersionMismatch(ctx, "push", "plain string");
     expect(ctx.state.protocolMismatchReport?.namespaces[0]?.detectedProtocolVersion).toBeNull();
-    expect(ctx.state.protocolMismatchReport?.expectedProtocolVersion).toBe(3);
+    expect(ctx.state.protocolMismatchReport?.expectedProtocolVersion).toBe(LOCAL_SYNC_STORAGE_VERSION);
 
     await blockEngineForProtocolVersionMismatch(
       ctx,

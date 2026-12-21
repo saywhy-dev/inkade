@@ -7,7 +7,8 @@ import {
   asWorkflowStateId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type AttachmentId,
   type AttachmentRecord,
 } from "@inkade/core";
@@ -280,7 +281,7 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
         outboxStore: outbox,
         replicaStore: replica,
       },
-      expectedProtocolVersion: SYNC_SCHEMA_VERSION,
+      expectedProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     });
     expect(blockedReport.blocked).toBe(true);
     expect(blockedReport.primaryReason).toBe("legacy_outbox_mutations");
@@ -293,7 +294,7 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
     const inactiveBlobReport = await scanPersistedNamespacesForProtocolMismatch({
       activeNamespace: {
         namespace: "ns_clean",
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         outboxStore: new MemoryOutboxStore("ns_clean"),
       },
       inactiveNamespaces: [
@@ -303,7 +304,7 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
           outboxStore: mismatchedBlobOutbox,
         },
       ],
-      expectedProtocolVersion: SYNC_SCHEMA_VERSION,
+      expectedProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     });
     expect(inactiveBlobReport.blocked).toBe(false);
     expect(inactiveBlobReport.totalPendingBlobs).toBe(0);
@@ -321,7 +322,7 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
         protocolVersion: 2,
         outboxStore: mismatchedBlobOutbox,
       },
-      expectedProtocolVersion: SYNC_SCHEMA_VERSION,
+      expectedProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     });
     expect(activeBlobReport.blocked).toBe(true);
     expect(activeBlobReport.totalPendingBlobs).toBe(1);
@@ -369,7 +370,7 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
         pull: () => {
           pullCalls += 1;
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -460,7 +461,7 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
         ...createStubTransport(),
         pull: () =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -531,7 +532,7 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
             abortAfterBoot.ctx.state.stopController.abort();
           }
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -592,7 +593,7 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
     abortAfterPush.ctx.transport.push = () => {
       abortAfterPush.ctx.state.stopController.abort();
       return Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 1,
         syncEpoch: "ep_1",
@@ -613,7 +614,7 @@ describe("Summary-first attachment GC, onAttachmentEvicted, and V3 D5 fail-close
         pull: () => {
           keepPhaseCtx.ctx.state.phase = "degraded_quota";
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",

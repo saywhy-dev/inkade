@@ -3,7 +3,7 @@ import {
   asAttachmentId,
   asDocumentId,
   asSpaceId,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
 } from "@inkade/core";
 import { MemoryOutboxStore } from "./memory-outbox-store.ts";
 import { MemoryReplicaStore } from "./memory-replica-store.ts";
@@ -74,7 +74,7 @@ function makeMeta(overrides?: Partial<ReplicaSyncMeta>): ReplicaSyncMeta {
     lastPullAt: null,
     lastPushAt: null,
     serverInstanceId: "srv_1",
-    protocolVersion: SYNC_SCHEMA_VERSION,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     ...overrides,
   };
 }
@@ -152,7 +152,7 @@ describe("protocol-mismatch-guard unit coverage", () => {
           { documentId: DOC_ID, protocolVersion: 2 },
           { documentId: DOC_ID, baseContentSha256: null },
           { documentId: DOC_ID, baseContentSha256: "" },
-          { documentId: DOC_ID, protocolVersion: 3, baseContentSha256: "b".repeat(64) },
+          { documentId: DOC_ID, protocolVersion: LOCAL_SYNC_STORAGE_VERSION, baseContentSha256: "b".repeat(64) },
         ],
       },
       inactiveNamespaces: [duplicateSameAsActive, inactiveSource, inactiveSource],
@@ -178,14 +178,14 @@ describe("protocol-mismatch-guard unit coverage", () => {
     // In a V3-stamped active namespace, valid drafts pass while empty/null SHA or V2 drafts still block.
     const v3Outbox = new MemoryOutboxStore("ns_v3_draft_check");
     const v3Replica = new MemoryReplicaStore("ns_v3_draft_check");
-    await v3Replica.putMeta(makeMeta({ protocolVersion: 3 }));
+    await v3Replica.putMeta(makeMeta({ protocolVersion: LOCAL_SYNC_STORAGE_VERSION }));
     const v3DraftReport = await scanPersistedNamespacesForProtocolMismatch({
       activeNamespace: {
         namespace: "ns_v3_draft_check",
         outboxStore: v3Outbox,
         replicaStore: v3Replica,
         uncommittedDrafts: [
-          { documentId: DOC_ID, protocolVersion: 3, baseContentSha256: "b".repeat(64) },
+          { documentId: DOC_ID, protocolVersion: LOCAL_SYNC_STORAGE_VERSION, baseContentSha256: "b".repeat(64) },
           { documentId: DOC_ID, baseContentSha256: "" },
         ],
       },
@@ -198,7 +198,7 @@ describe("protocol-mismatch-guard unit coverage", () => {
   test("computes blocking state and totals strictly from the active namespace while preserving inactive diagnostics", async () => {
     const activeOutbox = new MemoryOutboxStore("ns_active_only");
     const activeReplica = new MemoryReplicaStore("ns_active_only");
-    await activeReplica.putMeta(makeMeta({ protocolVersion: SYNC_SCHEMA_VERSION }));
+    await activeReplica.putMeta(makeMeta({ protocolVersion: LOCAL_SYNC_STORAGE_VERSION }));
     const inactiveOutbox = new MemoryOutboxStore("ns_inactive_only");
     const inactiveReplica = new MemoryReplicaStore("ns_inactive_only");
     await inactiveOutbox.enqueue(
@@ -304,7 +304,7 @@ describe("protocol-mismatch-guard unit coverage", () => {
     const activeDrop = await discardIncompatibleWorkInNamespaceAfterConfirmation({
       source: {
         namespace: "ns_discard",
-        protocolVersion: 3,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         outboxStore: outbox,
       },
       active: true,

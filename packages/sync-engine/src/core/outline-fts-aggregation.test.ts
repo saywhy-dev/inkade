@@ -4,7 +4,7 @@ import {
   asDocumentId,
   asOutlineNodeId,
   asSpaceId,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
 } from "@inkade/core";
 import {
   SqliteFtsSearchIndex,
@@ -64,7 +64,7 @@ function makeTestContext(db: Database) {
       replicaStore,
       outboxStore,
       searchIndex,
-      namespaceProtocolVersion: SYNC_SCHEMA_VERSION,
+      namespaceProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       transport: {
         push: () => Promise.reject(new Error("unused")),
         pull: () => Promise.reject(new Error("unused")),

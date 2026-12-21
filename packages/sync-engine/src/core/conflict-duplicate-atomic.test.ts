@@ -11,6 +11,7 @@ import {
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
   sha256Hex,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncChecksumsRequest,
   type SyncChecksumsResponse,
   type SyncPullRequest,
@@ -159,7 +160,7 @@ function createOfflineTransport(): SyncTransport {
     },
     pull(req: SyncPullRequest): Promise<SyncPullResponse> {
       return Promise.resolve({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 1,
         serverInstanceId: "srv_1",

@@ -16,6 +16,7 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   sha256Hex,
   SYNC_OVERSIZE_ENTITY_BYTES,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type InkadeEvent,
   type Space,
   type SyncEntityType,
@@ -113,8 +114,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await expectInkadeError(
       ctx.pullService.pull(ctx.owner, {
         clientId: "cli_proto",
-        minProtocolVersion: 4,
-        maxProtocolVersion: 5,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION + 1,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION + 2,
         mode: "delta",
         lastSyncSeq: 0,
       }),
@@ -124,8 +125,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await expectInkadeError(
       ctx.pullService.pull(ctx.owner, {
         clientId: "cli_proto",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 2,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION - 1,
         mode: "delta",
         lastSyncSeq: 0,
       }),
@@ -135,11 +136,11 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     const ok = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_proto",
       minProtocolVersion: 1,
-      maxProtocolVersion: 3,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: 0,
     });
-    expect(ok.protocolVersion).toBe(3);
+    expect(ok.protocolVersion).toBe(SYNC_WIRE_PROTOCOL_VERSION);
     expect(ok.workspaceSchemaVersion).toBeGreaterThanOrEqual(1);
     expect(ok.entityTypeManifestHash).toBe(ENTITY_TYPE_MANIFEST_HASH);
     expect(ok.serverInstanceId).toBe("srv_test_instance_01");
@@ -166,8 +167,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     // Page 1 locks bootstrapStartSeq before any concurrent mutation
     const page1 = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_boot",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
       maxBytes: 1200,
@@ -209,8 +210,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     while (cursor !== null) {
       finalBootstrapPage = await ctx.pullService.pull(ctx.owner, {
         clientId: "cli_boot",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
         cursor,
@@ -240,8 +241,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     // Immediate Mode B delta catch-up from appliedSeq (= lockedStartSeq) retrieves BOTH concurrent writes
     const deltaCatchUp = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_boot",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: finalBootstrapPage.appliedSeq,
       lastSyncEpoch: finalBootstrapPage.syncEpoch,
@@ -266,8 +267,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const page = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_hot",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_hot",
       lastSyncSeq: 0,
       maxBytes: 100,
@@ -282,8 +283,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     while (next) {
       const p = await ctx.pullService.pull(ctx.owner, {
         clientId: "cli_hot",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "bootstrap_hot",
         lastSyncSeq: 0,
         cursor: next,
@@ -310,8 +311,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const pullRes = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_big",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
       maxBytes: 64 * 1024,
@@ -362,8 +363,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     const ctx = await setupSyncCtx();
     const baseline = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_delta",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
@@ -385,8 +386,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     // Paginate delta with tight maxBytes
     const delta1 = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_delta",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: baseline.appliedSeq,
       lastSyncEpoch: baseline.syncEpoch,
@@ -402,8 +403,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     while (cur !== null) {
       lastDelta = await ctx.pullService.pull(ctx.owner, {
         clientId: "cli_delta",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "delta",
         lastSyncSeq: baseline.appliedSeq,
         lastSyncEpoch: baseline.syncEpoch,
@@ -429,8 +430,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     const { bucket } = computeSyncEntityChecksum(doc2.id, 0);
     const bucketRes = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_delta",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: lastDelta.appliedSeq,
       lastSyncEpoch: lastDelta.syncEpoch,
@@ -441,8 +442,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     // 1) seq_ahead_of_server
     const aheadRes = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_delta",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: lastDelta.serverCurrentSeq + 50,
       lastSyncEpoch: lastDelta.syncEpoch,
@@ -455,8 +456,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await ctx.kernel.syncAudit.setMinRetainedSeq(ctx.wsId, lastDelta.serverCurrentSeq);
     const prunedRes = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_delta",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: Math.max(0, lastDelta.serverCurrentSeq - 1),
       lastSyncEpoch: lastDelta.syncEpoch,
@@ -468,8 +469,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await ctx.kernel.syncAudit.bumpSyncEpoch(ctx.wsId);
     const epochRes = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_delta",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: lastDelta.serverCurrentSeq,
       lastSyncEpoch: lastDelta.syncEpoch,
@@ -550,8 +551,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const page1 = await ctx.pullService.pull(newPrincipal, {
       clientId: "cli_cvr",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "cvr_reconcile",
       lastSyncSeq: 10,
       cvrRoots,
@@ -567,8 +568,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     while (cur !== null) {
       lastPage = await ctx.pullService.pull(newPrincipal, {
         clientId: "cli_cvr",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "cvr_reconcile",
         lastSyncSeq: 10,
         cursor: cur,
@@ -687,15 +688,15 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const boot = await ctx.pullService.pull(restrictedToken, {
       clientId: "cli_sec",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
     const delta = await ctx.pullService.pull(restrictedToken, {
       clientId: "cli_sec",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: 0,
     });
@@ -759,8 +760,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const boot = await ctx.pullService.pull(token, {
       clientId: "cli_tag_revoke",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
@@ -775,8 +776,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const delta = await ctx.pullService.pull(token, {
       clientId: "cli_tag_revoke",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: stateBefore.currentSeq,
       lastSyncEpoch: boot.syncEpoch,
@@ -809,8 +810,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     );
     const otherDelta = await ctx.pullService.pull(otherToken, {
       clientId: "cli_tag_no_oracle",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: 0,
     });
@@ -1139,8 +1140,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const pullRes = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_art",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: 0,
     });
@@ -1167,8 +1168,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await expectInkadeError(
       ctx.pullService.pull(ctx.owner, {
         clientId: "cli_art",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "delta",
         lastSyncSeq: 0,
         cursor: "not!valid!base64url",
@@ -1178,8 +1179,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const bootPage1 = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_cold",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
       maxBytes: 256,
@@ -1190,8 +1191,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await expectInkadeError(
       ctx.pullService.pull(ctx.owner, {
         clientId: "cli_cold",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "delta",
         lastSyncSeq: 0,
         cursor: bootPage1.nextCursor,
@@ -1209,8 +1210,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     while (bootCur) {
       const p = await coldPullService.pull(ctx.owner, {
         clientId: "cli_cold",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
         cursor: bootCur,
@@ -1231,8 +1232,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     const state = await ctx.kernel.syncAudit.ensureWorkspaceState(ctx.wsId);
     const noDiffCvr = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_cvr_cold",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "cvr_reconcile",
       lastSyncSeq: state.currentSeq,
       lastSyncEpoch: state.syncEpoch,
@@ -1244,8 +1245,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const cvrPage1 = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_cvr_cold",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "cvr_reconcile",
       lastSyncSeq: 3,
       cvrRoots: { roots: [] },
@@ -1257,8 +1258,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await expectInkadeError(
       coldPullService.pull(ctx.owner, {
         clientId: "cli_cvr_cold",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "cvr_reconcile",
         lastSyncSeq: 3,
         cursor: cvrPage1.nextCursor,
@@ -1269,8 +1270,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     // Cold CVR WITH cvrRoots succeeds
     const cvrColdPage2 = await coldPullService.pull(ctx.owner, {
       clientId: "cli_cvr_cold",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "cvr_reconcile",
       lastSyncSeq: 3,
       cursor: cvrPage1.nextCursor,
@@ -1283,8 +1284,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     await ctx.kernel.syncAudit.bumpSyncEpoch(ctx.wsId);
     const cvrEpochMismatch = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_cvr_cold",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "cvr_reconcile",
       lastSyncSeq: state.currentSeq,
       lastSyncEpoch: state.syncEpoch,
@@ -1439,8 +1440,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     );
     const boot = await ctx.pullService.pull(visPrincipal, {
       clientId: "cli_v2_class_a",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
@@ -1466,8 +1467,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
 
     const delta = await ctx.pullService.pull(visPrincipal, {
       clientId: "cli_v2_class_a",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: seqBeforeRevoke,
       lastSyncEpoch: boot.syncEpoch,
@@ -1482,8 +1483,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     );
     const cvr = await ctx.pullService.pull(spaceOnlyPrincipal, {
       clientId: "cli_v2_class_a",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "cvr_reconcile",
       lastSyncSeq: delta.serverCurrentSeq,
       cvrRoots: {
@@ -1503,8 +1504,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     // Narrowing with tagAllowlist forces clean rebootstrap so non-root entities cannot linger on client
     const tagCvr = await ctx.pullService.pull(visPrincipal, {
       clientId: "cli_v2_class_a",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "cvr_reconcile",
       lastSyncSeq: delta.serverCurrentSeq,
       cvrRoots: {
@@ -1586,8 +1587,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     );
     const boot = await ctx.pullService.pull(broadTok, {
       clientId: "cli_probe_2d",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
@@ -1603,8 +1604,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     );
     const cvrNarrow = await ctx.pullService.pull(narrowedEntityTypesTok, {
       clientId: "cli_probe_2d",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "cvr_reconcile",
       lastSyncSeq: boot.serverCurrentSeq,
       cvrRoots: {
@@ -1625,8 +1626,8 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     );
     const cvrTag = await ctx.pullService.pull(narrowedTagTok, {
       clientId: "cli_probe_2d",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "cvr_reconcile",
       lastSyncSeq: boot.serverCurrentSeq,
       cvrRoots: {
@@ -1688,15 +1689,18 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     expect(ensureStateCalls).toBe(0);
 
     await expectInkadeError(
-      ctx.pullService.pullRaw(ctx.owner, { maxProtocolVersion: 2, mode: "legacy_full" }),
+      ctx.pullService.pullRaw(ctx.owner, { maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION - 1, mode: "legacy_full" }),
       { code: "PROTOCOL_VERSION_MISMATCH", status: 400 },
     );
     await expectInkadeError(
-      ctx.pullService.pullRaw(ctx.owner, { minProtocolVersion: 4, mode: "legacy_full" }),
+      ctx.pullService.pullRaw(ctx.owner, { minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION + 1, mode: "legacy_full" }),
       { code: "PROTOCOL_VERSION_MISMATCH", status: 400 },
     );
     await expectInkadeError(
-      ctx.pullService.pullRaw(ctx.owner, { minProtocolVersion: 4, maxProtocolVersion: 2 }),
+      ctx.pullService.pullRaw(ctx.owner, {
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION + 1,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION - 1,
+      }),
       { code: "VALIDATION_ERROR", status: 400 },
     );
     await expectInkadeError(

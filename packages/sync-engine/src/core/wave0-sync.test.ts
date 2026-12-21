@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { asAttachmentId, asDocumentId, asEntityAttachmentId, asSpaceId, asTaskId } from "@inkade/core";
+import { asAttachmentId, asDocumentId, asEntityAttachmentId, asSpaceId, asTaskId, SYNC_WIRE_PROTOCOL_VERSION } from "@inkade/core";
 import { inferSyncEntityTypeFromOp, rewriteOpWithAliases } from "./alias-rewriter.ts";
 import { enqueueWithCompaction } from "./compactor.ts";
 import { mergePatchMetaOp } from "./compactor-merge.ts";
@@ -189,7 +189,7 @@ describe("Wave 0A sync engine extensions", () => {
     const noopTransport: SyncTransport = {
       push: () =>
         Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: "unused",
           serverCurrentSeq: 0,
           syncEpoch: "evt_0",
@@ -197,7 +197,7 @@ describe("Wave 0A sync engine extensions", () => {
         }),
       pull: () =>
         Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: "unused",
           workspaceSchemaVersion: 1,
           serverInstanceId: "srv_1",

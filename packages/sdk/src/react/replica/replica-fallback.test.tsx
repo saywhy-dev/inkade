@@ -4,7 +4,7 @@ import {
   asSpaceId,
   asTaskId,
   asWorkspaceId,
-  SYNC_SCHEMA_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentRecord,
   type SyncPullResponse,
   type SyncPushResponse,
@@ -157,7 +157,7 @@ function createMockTransport(overrides: Partial<SyncTransport> = {}): SyncTransp
       }),
     pull: (): Promise<SyncPullResponse> =>
       Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
         serverInstanceId: "srv_test_1",
         syncEpoch: "epoch_1",
@@ -171,7 +171,7 @@ function createMockTransport(overrides: Partial<SyncTransport> = {}): SyncTransp
       }),
     push: (): Promise<SyncPushResponse> =>
       Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
         syncEpoch: "epoch_1",
         serverCurrentSeq: 1,
@@ -573,7 +573,7 @@ describe("Task 3.1: Replica-First online primary reads & dynamic Infinity staleT
         pull: async () => {
           await pullBlockedPromise;
           return {
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             serverInstanceId: "srv_test_1",
             syncEpoch: "epoch_1",
@@ -985,7 +985,7 @@ describe("Task 3.1: Replica-First online primary reads & dynamic Infinity staleT
         pull: async () => {
           await pullGate;
           return {
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
             serverInstanceId: "srv_rec_1",
             syncEpoch: "epoch_1",

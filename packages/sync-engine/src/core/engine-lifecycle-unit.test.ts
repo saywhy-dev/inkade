@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   asAttachmentId,
   asDocumentId,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
 } from "@inkade/core";
 import {
   buildEngineStateSnapshot,
@@ -425,7 +425,7 @@ describe("engine-lifecycle boundaries", () => {
         outboxStore: v3Outbox,
         replicaStore: new MemoryReplicaStore("ns_proto_v3"),
         transport: makeStubTransport(),
-        namespaceProtocolVersion: SYNC_SCHEMA_VERSION,
+        namespaceProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         persistedNamespaces: [inactiveSource],
       },
       protoTimers,

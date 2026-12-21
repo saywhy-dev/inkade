@@ -6,6 +6,7 @@ import {
   asProjectId,
   asSpaceId,
   asTaskId,
+  LOCAL_SYNC_STORAGE_VERSION,
   type DocumentKind,
 } from "@inkade/core";
 import { inkadeQueryKeys, InkadeApiError } from "@inkade/sdk";
@@ -557,7 +558,7 @@ describe("route-views concurrent functional URL search updates", () => {
       lastPullAt: Date.now(),
       lastPushAt: null,
       serverInstanceId: "srv_test",
-      protocolVersion: 3,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       workspaceSchemaVersion: 1,
     });
     await replicaStore.applyEntriesMonotonic([

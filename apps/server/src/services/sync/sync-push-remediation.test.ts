@@ -4,6 +4,7 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   sha256Hex,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentRecord,
   type SyncMutationEnvelope,
   type SyncMutationOp,
@@ -90,7 +91,7 @@ function makePushRequest(
   clientId: string,
   mutations: readonly SyncMutationEnvelope[],
 ): SyncPushRequest {
-  return { clientId, protocolVersion: 3, mutations };
+  return { clientId, protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mutations };
 }
 
 describe("sync push remediation", () => {

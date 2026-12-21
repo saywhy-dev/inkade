@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { computeRevisionDiff, asDocumentId, type DocumentRecord } from "@inkade/core";
+import { computeRevisionDiff, asDocumentId, SYNC_WIRE_PROTOCOL_VERSION, type DocumentRecord } from "@inkade/core";
 import { enUS, useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import { act, createElement, useRef, useState } from "react";
@@ -149,7 +149,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
       transport: {
         push: () =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_1",
             serverInstanceId: "srv_1",
@@ -159,7 +159,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
           }),
         pull: () =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_1",
             serverInstanceId: "srv_1",
@@ -176,7 +176,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
           }),
         checksums: () =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_1",
             serverCurrentSeq: 1,
@@ -499,7 +499,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
       transport: {
         push: () =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_1",
             serverInstanceId: "srv_1",
@@ -509,7 +509,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
           }),
         pull: () =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_1",
             serverInstanceId: "srv_1",
@@ -526,7 +526,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
           }),
         checksums: () =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_1",
             serverCurrentSeq: 1,

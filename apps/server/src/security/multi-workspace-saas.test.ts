@@ -2,11 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-  WorkspaceInvitation,
-  WorkspaceInvitationPreview,
-  WorkspaceMember,
-  WorkspaceMembershipSummary,
+import {
+  SYNC_WIRE_PROTOCOL_VERSION,
+  type WorkspaceInvitation,
+  type WorkspaceInvitationPreview,
+  type WorkspaceMember,
+  type WorkspaceMembershipSummary,
 } from "@inkade/core";
 import {
   cleanupAllTestServers,
@@ -220,8 +221,8 @@ describe("Multi-Workspace SaaS isolation, RBAC, invitations, account security & 
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         clientId: "bob_client_1",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
       }),
@@ -236,7 +237,7 @@ describe("Multi-Workspace SaaS isolation, RBAC, invitations, account security & 
       headers: { "content-type": "application/json", "x-inkade-workspace": aliceWorkspaceId },
       body: JSON.stringify({
         clientId: "bob_client_1",
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [
           {
             mutationId: "mut_cross_1",
@@ -262,7 +263,7 @@ describe("Multi-Workspace SaaS isolation, RBAC, invitations, account security & 
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         clientId: "bob_client_1",
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [
           {
             mutationId: "mut_cross_2",

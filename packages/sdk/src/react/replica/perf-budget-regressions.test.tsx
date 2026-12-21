@@ -10,7 +10,8 @@ import {
   asSpaceId,
   asTaskId,
   asWorkspaceId,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentRecord,
   type DocumentSummary,
   type EntityCommentRecord,
@@ -362,7 +363,7 @@ function readyMeta(lastSeq: number): ReplicaSyncMeta {
     lastPullAt: null,
     lastPushAt: null,
     serverInstanceId: "srv_perf_budget",
-    protocolVersion: 3,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     workspaceSchemaVersion: 1,
   };
 }
@@ -401,7 +402,7 @@ function createMockTransport(overrides: Partial<SyncTransport> = {}): SyncTransp
       }),
     pull: (): Promise<SyncPullResponse> =>
       Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
         serverInstanceId: "srv_perf_budget",
         syncEpoch: "ep_perf_budget",
@@ -415,7 +416,7 @@ function createMockTransport(overrides: Partial<SyncTransport> = {}): SyncTransp
       }),
     push: (): Promise<SyncPushResponse> =>
       Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: PROTOCOL_LITE_MANIFEST_HASH,
         syncEpoch: "ep_perf_budget",
         serverCurrentSeq: 1,

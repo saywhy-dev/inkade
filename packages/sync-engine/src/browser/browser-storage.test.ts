@@ -12,6 +12,7 @@ import {
   asSpaceId,
   asWorkspaceId,
   computeSyncNamespaceId,
+  LOCAL_SYNC_STORAGE_VERSION,
   type ObjectQueryAST,
   type ObjectQueryScopeFilter,
 } from "@inkade/core";
@@ -769,7 +770,7 @@ describe("Browser ExternalBlobStorage, VFS fallback, crash integrity, and destro
         lastPullAt: null,
         lastPushAt: null,
         serverInstanceId: "srv_1",
-        protocolVersion: 3,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         workspaceSchemaVersion: 1,
       });
 
@@ -1813,7 +1814,7 @@ describe("Browser module boundary and resilience coverage", () => {
     await initializeSqliteSyncSchema(diagExec);
     await diagExec.run(
       `INSERT INTO local_replica_meta (key, meta_json) VALUES ('primary', ?)`,
-      [JSON.stringify({ syncEpoch: "ep", lastSeq: 3, bootstrapComplete: false, bootstrapPhase: "hot", protocolVersion: 3, workspaceSchemaVersion: 2 })],
+      [JSON.stringify({ syncEpoch: "ep", lastSeq: 3, bootstrapComplete: false, bootstrapPhase: "hot", protocolVersion: LOCAL_SYNC_STORAGE_VERSION, workspaceSchemaVersion: 2 })],
     );
     const largeMarkdown = "x".repeat(33_500);
     await diagExec.run(
@@ -1880,7 +1881,7 @@ describe("Browser module boundary and resilience coverage", () => {
     expect(fullDiag.pageStats.pageSize).toBeGreaterThan(0);
     expect(fullDiag.pageStats.pageCount).toBeGreaterThan(0);
     expect(fullDiag.pageStats.freelistCount).toBeGreaterThanOrEqual(0);
-    expect(fullDiag.syncMeta?.protocolVersion).toBe(3);
+    expect(fullDiag.syncMeta?.protocolVersion).toBe(LOCAL_SYNC_STORAGE_VERSION);
     expect(fullDiag.syncMeta?.workspaceSchemaVersion).toBe(2);
     expect(fullDiag.outboxMutations).toHaveLength(2);
     expect(fullDiag.outboxMutations[0]?.opKind).toBe("prose.patch");
@@ -2948,7 +2949,7 @@ describe("Browser module boundary and resilience coverage", () => {
         { namespace: "ns_bad_ws", serverInstanceId: null, serverOrigin: "o", workspaceId: 123, principalId: "p", updatedAt: "u" },
         { namespace: "ns_bad_pr", serverInstanceId: null, serverOrigin: "o", workspaceId: "w", principalId: 123, updatedAt: "u" },
         { namespace: "ns_bad_up", serverInstanceId: null, serverOrigin: "o", workspaceId: "w", principalId: "p", updatedAt: 123 },
-        { namespace: "ns_valid_1", serverInstanceId: "srv_m1", serverOrigin: "https://a.test", workspaceId: "ws_1", principalId: "u1", updatedAt: "2026-01-01T00:00:00.000Z", protocolVersion: 3 },
+        { namespace: "ns_valid_1", serverInstanceId: "srv_m1", serverOrigin: "https://a.test", workspaceId: "ws_1", principalId: "u1", updatedAt: "2026-01-01T00:00:00.000Z", protocolVersion: LOCAL_SYNC_STORAGE_VERSION },
       ]),
     );
     expect(regMatrix.listKnownNamespaces()).toHaveLength(1);

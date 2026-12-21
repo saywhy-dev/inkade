@@ -1,6 +1,6 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asSpaceId, asWorkspaceId, SYNC_SCHEMA_VERSION, type WorkspaceSummary } from "@inkade/core";
+import { asSpaceId, asWorkspaceId, LOCAL_SYNC_STORAGE_VERSION, type WorkspaceSummary } from "@inkade/core";
 import {
   inkadeQueryKeys,
   type BootstrapResponse,
@@ -1302,7 +1302,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
         workspaceId: asWorkspaceId("ws_default"),
         principalId: "usr_alice",
         updatedAt: "2026-12-10T00:00:00.000Z",
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       });
 
       setStoredBearerToken("ink_alice_gate");
@@ -1431,7 +1431,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
         workspaceId: asWorkspaceId("ws_default"),
         principalId: "usr_boot_revoked",
         updatedAt: "2026-12-10T00:00:00.000Z",
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       });
 
       persistGenerationFenceStrict({

@@ -1,3 +1,4 @@
+import { SYNC_WIRE_PROTOCOL_VERSION } from "../packages/core/src/types/sync.ts";
 import { sha256Hex } from "../packages/core/src/sync/hash.ts";
 import {
   apiJson,
@@ -125,7 +126,7 @@ test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline 
             },
             body: JSON.stringify({
               clientId: `cli_e2e_${unique}`,
-              protocolVersion: 3,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               mutations: [
                 {
                   mutationId: `mut_e2e_${unique}`,

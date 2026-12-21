@@ -12,6 +12,7 @@ import {
   ID_PREFIXES,
   isPrefixedId,
   sha256Hex,
+  SYNC_WIRE_PROTOCOL_VERSION,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { SyncBlobStore } from "../services/sync/sync-blob-store.ts";
@@ -662,7 +663,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         },
         body: JSON.stringify({
           clientId,
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mutations: mutations.map((m, idx) => ({
             mutationId: `mut_gate_${clientId}_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
             clientId,
@@ -1029,8 +1030,8 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         },
         body: JSON.stringify({
           clientId: "cli_zero_gate",
-          minProtocolVersion: 3,
-          maxProtocolVersion: 3,
+          minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mode: "bootstrap_full",
           lastSyncSeq: 0,
         }),
@@ -1096,8 +1097,8 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         },
         body: JSON.stringify({
           clientId: "cli_kind_delta",
-          minProtocolVersion: 3,
-          maxProtocolVersion: 3,
+          minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mode: "delta",
           lastSyncSeq: 0,
         }),
@@ -1113,8 +1114,8 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         },
         body: JSON.stringify({
           clientId: "cli_kind_delta",
-          minProtocolVersion: 3,
-          maxProtocolVersion: 3,
+          minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mode: "delta",
           lastSyncSeq: basePull.serverCurrentSeq,
         }),
@@ -1157,8 +1158,8 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           clientId: "cli_cvr_owner",
-          minProtocolVersion: 3,
-          maxProtocolVersion: 3,
+          minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mode: "cvr_reconcile",
           lastSyncSeq: 0,
           maxBytes: 16 * 1024,
@@ -1178,8 +1179,8 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
       },
       body: JSON.stringify({
         clientId: "cli_cvr_attacker",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "cvr_reconcile",
         lastSyncSeq: 0,
         cursor: cvrPage1.nextCursor,

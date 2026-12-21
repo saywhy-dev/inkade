@@ -8,6 +8,7 @@ import {
   createDailyTemplateNodeId,
   ID_PREFIXES,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncMutationEnvelope,
   type SyncMutationOp,
   type SyncPullResponse,
@@ -327,7 +328,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       {
         data: {
           clientId,
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mutations: [
             makePushEnvelope(
               clientId,
@@ -411,7 +412,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       {
         data: {
           clientId,
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mutations: [
             makePushEnvelope(
               clientId,
@@ -469,7 +470,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       {
         data: {
           clientId,
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mutations: [
             makePushEnvelope(
               clientId,
@@ -505,8 +506,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       {
         data: {
           clientId: `cli_s2_reader_${uniqueSuffix("rd")}`,
-          minProtocolVersion: 3,
-          maxProtocolVersion: 3,
+          minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mode: "bootstrap_full",
           lastSyncSeq: 0,
         },
@@ -572,7 +573,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       {
         data: {
           clientId: client1,
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mutations: [
             makePushEnvelope(
               client1,
@@ -636,7 +637,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       {
         data: {
           clientId: client2,
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mutations: [
             makePushEnvelope(
               client2,
@@ -793,7 +794,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
         {
           data: {
             clientId: blobClientId,
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             mutations: [
               makePushEnvelope(
                 blobClientId,
@@ -833,8 +834,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
             {
               data: {
                 clientId: `cli_blob_pull_${uniqueSuffix("p")}`,
-                minProtocolVersion: 3,
-                maxProtocolVersion: 3,
+                minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+                maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
                 mode: "bootstrap_full",
                 lastSyncSeq: 0,
                 ...(pullCursor ? { cursor: pullCursor } : {}),
@@ -1099,8 +1100,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
           token: rawToken,
           data: {
             clientId,
-            minProtocolVersion: 3,
-            maxProtocolVersion: 3,
+            minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+            maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             mode: "bootstrap_full",
             lastSyncSeq: 0,
           },
@@ -1137,8 +1138,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
               token: rawToken,
               data: {
                 clientId,
-                minProtocolVersion: 3,
-                maxProtocolVersion: 3,
+                minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+                maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
                 mode: "cvr_reconcile",
                 lastSyncSeq: bootPull.body.serverCurrentSeq,
                 ...(cvrCursor
@@ -1182,8 +1183,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
         token: rawToken,
         data: {
           clientId,
-          minProtocolVersion: 3,
-          maxProtocolVersion: 3,
+          minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mode: "delta",
           lastSyncSeq: bootPull.body.serverCurrentSeq,
         },
@@ -1355,8 +1356,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
         {
           data: {
             clientId: `cli_epoch_${uniqueSuffix("e")}`,
-            minProtocolVersion: 3,
-            maxProtocolVersion: 3,
+            minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+            maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             mode: "bootstrap_hot",
             lastSyncSeq: 0,
           },
@@ -1372,8 +1373,8 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
         {
           data: {
             clientId: `cli_epoch_${uniqueSuffix("e2")}`,
-            minProtocolVersion: 3,
-            maxProtocolVersion: 3,
+            minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+            maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             mode: "delta",
             lastSyncSeq: bootRes.body.serverCurrentSeq,
             lastSyncEpoch: "evt_stale_epoch_000000000000",

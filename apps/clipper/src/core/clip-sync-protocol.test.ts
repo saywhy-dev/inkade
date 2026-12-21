@@ -25,6 +25,7 @@ import {
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_OVERSIZE_ENTITY_BYTES,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncMutationOp,
   type SyncPushMutationResult,
   type SyncPushRequest,
@@ -336,7 +337,7 @@ function createStatefulSyncSimulator(options?: {
       }
 
       return jsonResponse({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: "hash_v3",
         syncEpoch: "ep_sim",
         serverCurrentSeq: seq,

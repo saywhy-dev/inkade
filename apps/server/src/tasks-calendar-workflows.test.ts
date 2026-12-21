@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { asApprovalId, asWorkflowStateId, PENDING_THREAD_PREFIX, type SyncMutationOp } from "@inkade/core";
+import { asApprovalId, asWorkflowStateId, PENDING_THREAD_PREFIX, SYNC_WIRE_PROTOCOL_VERSION, type SyncMutationOp } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { promoteDelegatedTaskToStartedInTx } from "./services/task/delegation.ts";
@@ -243,7 +243,7 @@ describe("V2 First-Class Tasks, Projects, Workflow States, Non-Destructive Sched
     const nowIso = new Date().toISOString();
     const clientId = "cli_sync_thread_binding_promote";
     const pushRes = await instance.services.syncPush.push(ownerPrincipal, {
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       clientId,
       mutations: [
         {
@@ -273,7 +273,7 @@ describe("V2 First-Class Tasks, Projects, Workflow States, Non-Destructive Sched
     expect(syncPromoted.cancelRevertStatusId).toBe(priorStatusId);
 
     const forgedRes = await instance.services.syncPush.push(ownerPrincipal, {
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       clientId: "cli_sync_thread_binding_forge",
       mutations: [
         {

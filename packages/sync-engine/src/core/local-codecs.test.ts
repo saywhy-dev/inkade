@@ -1,7 +1,12 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { asDocumentId, asOutlineNodeId, asSpaceId } from "@inkade/core/worker-safe";
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  asSpaceId,
+  LOCAL_SYNC_STORAGE_VERSION,
+} from "@inkade/core/worker-safe";
 import { initializeSqliteSyncSchema } from "../sqlite/schema.ts";
 import { SqliteReplicaStore } from "../sqlite/replica-store.ts";
 import type { SqliteExecutor } from "../types/index.ts";
@@ -162,7 +167,7 @@ describe("ReplicaSyncMeta projection state round-trip (P0)", () => {
       const store = new SqliteReplicaStore(exec, "ns_rt");
       const metaToSave: ReplicaSyncMetaWithProjectionState = {
         ...BASE_META,
-        protocolVersion: 3,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         confirmedBaselines,
         discardedMutations,
       };
@@ -217,7 +222,7 @@ describe("ReplicaSyncMeta & patch codecs (Red #2)", () => {
           lastPullAt: 200,
           lastPushAt: 300,
           serverInstanceId: "srv_1",
-          protocolVersion: 3,
+          protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
           workspaceSchemaVersion: 2,
         },
         BASE_META,
@@ -235,7 +240,7 @@ describe("ReplicaSyncMeta & patch codecs (Red #2)", () => {
         lastPullAt: 200,
         lastPushAt: 300,
         serverInstanceId: "srv_1",
-        protocolVersion: 3,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         workspaceSchemaVersion: 2,
       });
     }
@@ -307,7 +312,7 @@ describe("ReplicaSyncMeta & patch codecs (Red #2)", () => {
       syncEpoch: "ep_2",
       lastSeq: 7,
       scopeHash: undefined,
-      protocolVersion: 3,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       workspaceSchemaVersion: null,
       lastChecksumAt: 50,
     });
@@ -317,7 +322,7 @@ describe("ReplicaSyncMeta & patch codecs (Red #2)", () => {
         key: "primary",
         syncEpoch: "ep_2",
         lastSeq: 7,
-        protocolVersion: 3,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         workspaceSchemaVersion: null,
         lastChecksumAt: 50,
       },

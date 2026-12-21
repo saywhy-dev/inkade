@@ -10,7 +10,7 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   sha256Hex,
   SYNC_MAX_PROTOCOL_VERSION,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
   type SyncMutationOp,
 } from "@inkade/core";
 import { createInkadeClient, inkadeQueryKeys, queryCollectionKey, type InvalidationSink } from "@inkade/sdk";
@@ -937,7 +937,7 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
     const activeMeta = new SyncNamespaceRegistry({ storage: harness.window.localStorage })
       .getLastActiveNamespace();
     expect(activeMeta?.namespace).toBe(runtime.namespace);
-    expect(activeMeta?.protocolVersion).toBe(SYNC_SCHEMA_VERSION);
+    expect(activeMeta?.protocolVersion).toBe(LOCAL_SYNC_STORAGE_VERSION);
 
     await runtime.start();
     const state = runtime.engine.getState();

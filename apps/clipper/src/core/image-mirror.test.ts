@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asAttachmentId, asDocumentId } from "@inkade/core";
+import { asAttachmentId, asDocumentId, SYNC_WIRE_PROTOCOL_VERSION } from "@inkade/core";
 import { createInkadeClient, type FetchLike } from "@inkade/sdk";
 import {
   mirrorImagesAndPatchDocument,
@@ -104,7 +104,7 @@ describe("@inkade/clipper image-mirror deadlines, cancellation, and unknown writ
         return Promise.resolve(
           new Response(
             JSON.stringify({
-              protocolVersion: 3,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: "h",
               syncEpoch: "ep_1",
               serverCurrentSeq: 2,

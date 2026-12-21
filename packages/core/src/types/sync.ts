@@ -17,6 +17,10 @@ export const SYNC_MAX_PROTOCOL_VERSION = 3 as const;
  * replica metadata defaults, and D5 storage guards MUST use `LOCAL_SYNC_STORAGE_VERSION`.
  */
 export const SYNC_SCHEMA_VERSION = 3 as const;
+/** Current wire sync protocol version used by active tests, probes, and transport helpers. */
+export const SYNC_WIRE_PROTOCOL_VERSION = SYNC_MAX_PROTOCOL_VERSION;
+/** Frozen legacy v3 wire protocol version reserved for historical mismatch fixtures once wire advances to v4. */
+export const LEGACY_WIRE_PROTOCOL_VERSION = 3 as const;
 
 export {
   SYNC_BLOB_CHUNK_MAX_BYTES,

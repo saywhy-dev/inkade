@@ -6,10 +6,11 @@ import {
   asUserId,
   createClientDeterministicId,
   ID_PREFIXES,
+  LOCAL_SYNC_STORAGE_VERSION,
   PROTOCOL_VERSION_MISMATCH,
   resolveScopeForWorkspaceRole,
   SYNC_MAX_PROTOCOL_VERSION,
-  SYNC_SCHEMA_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
@@ -110,10 +111,14 @@ function rewriteLegacyProtocolBody(path: string, rawBody: string): string {
   }
   const record = parsed as Record<string, unknown>;
   if (path.endsWith("/api/v1/sync/push") || path.endsWith("/api/v1/sync/checksums")) {
-    return JSON.stringify({ ...record, protocolVersion: 2 });
+    return JSON.stringify({ ...record, protocolVersion: SYNC_WIRE_PROTOCOL_VERSION - 1 });
   }
   if (path.endsWith("/api/v1/sync/pull")) {
-    return JSON.stringify({ ...record, minProtocolVersion: 1, maxProtocolVersion: 2 });
+    return JSON.stringify({
+      ...record,
+      minProtocolVersion: 1,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION - 1,
+    });
   }
   return rawBody;
 }
@@ -172,7 +177,7 @@ async function verifyClientD5Path(
     lastPullAt: Date.now(),
     lastPushAt: Date.now(),
     serverInstanceId: baselinePull.serverInstanceId,
-    protocolVersion: SYNC_SCHEMA_VERSION,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     workspaceSchemaVersion: baselinePull.workspaceSchemaVersion,
   });
 
@@ -322,18 +327,21 @@ export async function verifySyncProtocolPriority(dir: string): Promise<{
       };
     }
 
+    const legacyVersion = SYNC_WIRE_PROTOCOL_VERSION - 1;
+    const futureVersion = SYNC_WIRE_PROTOCOL_VERSION + 1;
+
     // 1. unauthenticatedRejectedBeforeProtocolCheck
     const unauthPush = await postSync(instance, "/api/v1/sync/push", {
-      protocolVersion: 2,
+      protocolVersion: legacyVersion,
       mutations: [{ kind: "legacy" }],
     });
     const unauthPull = await postSync(instance, "/api/v1/sync/pull", {
       minProtocolVersion: 1,
-      maxProtocolVersion: 2,
+      maxProtocolVersion: legacyVersion,
       mode: "legacy_full",
     });
     const unauthChecksums = await postSync(instance, "/api/v1/sync/checksums", {
-      protocolVersion: 2,
+      protocolVersion: legacyVersion,
       entityTypes: ["legacy_foo"],
     });
     const unauthenticatedRejectedBeforeProtocolCheck =
@@ -348,7 +356,7 @@ export async function verifySyncProtocolPriority(dir: string): Promise<{
     const pushV2 = await postSync(
       instance,
       "/api/v1/sync/push",
-      { clientId: "c1", protocolVersion: 2, mutations: [{ kind: "legacy.doc.update" }] },
+      { clientId: "c1", protocolVersion: legacyVersion, mutations: [{ kind: "legacy.doc.update" }] },
       rawToken,
     );
     const pushV1 = await postSync(
@@ -360,30 +368,30 @@ export async function verifySyncProtocolPriority(dir: string): Promise<{
     const pushV4 = await postSync(
       instance,
       "/api/v1/sync/push",
-      { clientId: "c1", protocolVersion: 4, mutations: [{ kind: "future.op" }] },
+      { clientId: "c1", protocolVersion: futureVersion, mutations: [{ kind: "future.op" }] },
       rawToken,
     );
     const pushOldEnvelopeAndLegacyOpMismatchFirst =
       pushV2.status === 400 &&
       pushV2.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
       hasExpectedMismatchDetails(pushV2.json.error?.details, {
-        protocolVersion: 2,
-        supportedMinProtocolVersion: 3,
-        supportedMaxProtocolVersion: 3,
+        protocolVersion: legacyVersion,
+        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       }) &&
       pushV1.status === 400 &&
       pushV1.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
       hasExpectedMismatchDetails(pushV1.json.error?.details, {
         protocolVersion: 1,
-        supportedMinProtocolVersion: 3,
-        supportedMaxProtocolVersion: 3,
+        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       }) &&
       pushV4.status === 400 &&
       pushV4.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
       hasExpectedMismatchDetails(pushV4.json.error?.details, {
-        protocolVersion: 4,
-        supportedMinProtocolVersion: 3,
-        supportedMaxProtocolVersion: 3,
+        protocolVersion: futureVersion,
+        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       });
 
     // 3. pushValidVersionBadOpValidationError
@@ -398,7 +406,7 @@ export async function verifySyncProtocolPriority(dir: string): Promise<{
     const pushBadOpV3 = await postSync(
       instance,
       "/api/v1/sync/push",
-      { clientId: "c1", protocolVersion: 3, mutations: [badMutation] },
+      { clientId: "c1", protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mutations: [badMutation] },
       rawToken,
     );
     const pushBadOpDefault = await postSync(
@@ -425,31 +433,41 @@ export async function verifySyncProtocolPriority(dir: string): Promise<{
     const pullOldRange = await postSync(
       instance,
       "/api/v1/sync/pull",
-      { clientId: "c1", minProtocolVersion: 1, maxProtocolVersion: 2, mode: "legacy_full" },
+      {
+        clientId: "c1",
+        minProtocolVersion: 1,
+        maxProtocolVersion: legacyVersion,
+        mode: "legacy_full",
+      },
       rawToken,
     );
     const pullMaxOnly = await postSync(
       instance,
       "/api/v1/sync/pull",
-      { maxProtocolVersion: 2 },
+      { maxProtocolVersion: legacyVersion },
       rawToken,
     );
     const pullMinOnly = await postSync(
       instance,
       "/api/v1/sync/pull",
-      { minProtocolVersion: 4 },
+      { minProtocolVersion: futureVersion },
       rawToken,
     );
     const pullBadMode = await postSync(
       instance,
       "/api/v1/sync/pull",
-      { clientId: "c1", minProtocolVersion: 3, maxProtocolVersion: 3, mode: "legacy_full" },
+      {
+        clientId: "c1",
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        mode: "legacy_full",
+      },
       rawToken,
     );
     const pullInverted = await postSync(
       instance,
       "/api/v1/sync/pull",
-      { clientId: "c1", minProtocolVersion: 4, maxProtocolVersion: 2 },
+      { clientId: "c1", minProtocolVersion: futureVersion, maxProtocolVersion: legacyVersion },
       rawToken,
     );
     const pullOldRangeAndLegacyBodyMismatchFirst =
@@ -457,23 +475,23 @@ export async function verifySyncProtocolPriority(dir: string): Promise<{
       pullOldRange.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
       hasExpectedMismatchDetails(pullOldRange.json.error?.details, {
         minProtocolVersion: 1,
-        maxProtocolVersion: 2,
-        supportedMinProtocolVersion: 3,
-        supportedMaxProtocolVersion: 3,
+        maxProtocolVersion: legacyVersion,
+        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       }) &&
       pullMaxOnly.status === 400 &&
       pullMaxOnly.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
       hasExpectedMismatchDetails(pullMaxOnly.json.error?.details, {
-        maxProtocolVersion: 2,
-        supportedMinProtocolVersion: 3,
-        supportedMaxProtocolVersion: 3,
+        maxProtocolVersion: legacyVersion,
+        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       }) &&
       pullMinOnly.status === 400 &&
       pullMinOnly.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
       hasExpectedMismatchDetails(pullMinOnly.json.error?.details, {
-        minProtocolVersion: 4,
-        supportedMinProtocolVersion: 3,
-        supportedMaxProtocolVersion: 3,
+        minProtocolVersion: futureVersion,
+        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       }) &&
       pullBadMode.status === 400 &&
       pullBadMode.json.error?.code === "VALIDATION_ERROR" &&
@@ -484,13 +502,19 @@ export async function verifySyncProtocolPriority(dir: string): Promise<{
     const chkOld = await postSync(
       instance,
       "/api/v1/sync/checksums",
-      { clientId: "c1", protocolVersion: 2, entityTypes: ["legacy_foo"] },
+      { clientId: "c1", protocolVersion: legacyVersion, entityTypes: ["legacy_foo"] },
       rawToken,
     );
     const chkBadTypeV3 = await postSync(
       instance,
       "/api/v1/sync/checksums",
-      { clientId: "c1", protocolVersion: 3, clientSyncSeq: 0, syncEpoch: "ep_1", entityTypes: ["legacy_foo"] },
+      {
+        clientId: "c1",
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        clientSyncSeq: 0,
+        syncEpoch: "ep_1",
+        entityTypes: ["legacy_foo"],
+      },
       rawToken,
     );
     const chkBadTypeDefault = await postSync(
@@ -509,9 +533,9 @@ export async function verifySyncProtocolPriority(dir: string): Promise<{
       chkOld.status === 400 &&
       chkOld.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
       hasExpectedMismatchDetails(chkOld.json.error?.details, {
-        protocolVersion: 2,
-        supportedMinProtocolVersion: 3,
-        supportedMaxProtocolVersion: 3,
+        protocolVersion: legacyVersion,
+        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       }) &&
       chkBadTypeV3.status === 400 &&
       chkBadTypeV3.json.error?.code === "VALIDATION_ERROR" &&

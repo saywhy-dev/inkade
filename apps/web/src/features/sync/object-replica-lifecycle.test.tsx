@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { asDocumentId, asSpaceId, asWorkspaceId } from "@inkade/core";
+import { asDocumentId, asSpaceId, asWorkspaceId, SYNC_WIRE_PROTOCOL_VERSION } from "@inkade/core";
 import { inkadeQueryKeys, queryCollectionKey } from "@inkade/sdk";
 import { SyncNamespaceRegistry } from "@inkade/sync-engine/browser";
 import { act } from "react";
@@ -36,7 +36,7 @@ describe("Web ObjectReplicaController canonical alias, conflict telemetry & scop
         return Promise.resolve(
           new Response(
             JSON.stringify({
-              protocolVersion: 3,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               namespace: "ns_replica_test",
               hasMore: false,
               nextCursor: null,
@@ -227,7 +227,7 @@ describe("Web ObjectReplicaController canonical alias, conflict telemetry & scop
         return Promise.resolve(
           new Response(
             JSON.stringify({
-              protocolVersion: 3,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               namespace: "ns_replica_p13_p16",
               hasMore: false,
               nextCursor: null,

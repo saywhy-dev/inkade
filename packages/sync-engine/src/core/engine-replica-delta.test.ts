@@ -10,7 +10,8 @@ import {
   asTaskId,
   ENTITY_TYPE_MANIFEST_HASH,
   sha256Hex,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type OpenEntityType,
   type SyncPullResponse,
   type SyncPushResponse,
@@ -44,7 +45,7 @@ function createReadyMeta(lastSeq = 10, lastChecksumAt: number | null = Date.now(
     lastPullAt: null,
     lastPushAt: null,
     serverInstanceId: "srv_delta",
-    protocolVersion: SYNC_SCHEMA_VERSION,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     workspaceSchemaVersion: 1,
   };
 }
@@ -119,7 +120,7 @@ function createDeltaTestEngine(options: {
       options.transport?.push ??
       ((req) =>
         Promise.resolve<SyncPushResponse>({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_delta_epoch",
           serverCurrentSeq: 10,
@@ -134,7 +135,7 @@ function createDeltaTestEngine(options: {
       options.transport?.pull ??
       ((req) =>
         Promise.resolve<SyncPullResponse>({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           serverInstanceId: "srv_delta",
@@ -175,7 +176,7 @@ function createDeltaTestEngine(options: {
     outboxStore: outbox,
     transport,
     initialOnline: true,
-    namespaceProtocolVersion: SYNC_SCHEMA_VERSION,
+    namespaceProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     localDebounceMs: options.localDebounceMs ?? 100,
     fallbackPullIntervalMs: 0,
   });
@@ -246,7 +247,7 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
             pullTurn += 1;
             if (pullTurn === 1) {
               return Promise.resolve({
-                protocolVersion: SYNC_SCHEMA_VERSION,
+                protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
                 entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
                 workspaceSchemaVersion: 1,
                 serverInstanceId: "srv_delta",
@@ -280,7 +281,7 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
               });
             }
             return Promise.resolve({
-              protocolVersion: SYNC_SCHEMA_VERSION,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               workspaceSchemaVersion: 1,
               serverInstanceId: "srv_delta",
@@ -478,7 +479,7 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
       transport: {
         push: (req) =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "evt_delta_epoch",
             serverCurrentSeq: 10,
@@ -608,7 +609,7 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
         pull: (req) => {
           if (mode === "checksum" && req.bucketFilter) {
             return Promise.resolve({
-              protocolVersion: SYNC_SCHEMA_VERSION,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               workspaceSchemaVersion: 1,
               serverInstanceId: "srv_delta",
@@ -623,7 +624,7 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
           }
           if (mode === "quota_pull") {
             return Promise.resolve({
-              protocolVersion: SYNC_SCHEMA_VERSION,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               workspaceSchemaVersion: 1,
               serverInstanceId: "srv_delta",
@@ -654,7 +655,7 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
             return Promise.reject(err);
           }
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_delta",

@@ -19,6 +19,7 @@ import {
   asWorkflowStateId,
   SYNC_MAX_BATCH_BYTES,
   SYNC_MAX_PUSH_BATCH_SIZE,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncMutationOp,
 } from "@inkade/core";
 import type { OutboxMutationRecord } from "../types/index.ts";
@@ -174,7 +175,7 @@ describe("partitioner.ts boundary & branch coverage", () => {
       new TextEncoder().encode(
         JSON.stringify({
           clientId: rows[0]?.clientId ?? "cli_mut",
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mutations: rows.map(toSyncMutationEnvelope),
         }),
       ).byteLength;
@@ -292,7 +293,7 @@ describe("partitioner.ts boundary & branch coverage", () => {
     const exactAllThreeBytes = new TextEncoder().encode(
       JSON.stringify({
         clientId: tier1Head.clientId,
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [tier1Head, ...twoItemGrp].map(toSyncMutationEnvelope),
       }),
     ).byteLength;
@@ -333,7 +334,7 @@ describe("partitioner.ts boundary & branch coverage", () => {
         { dependsOn: ["mut_archived"], derivedFromMutationId: "mut_origin" },
       )).map((row) => ({ ...row, clientId }));
       const exact = new TextEncoder().encode(JSON.stringify({
-        clientId, protocolVersion: 3, mutations: rows.map(toSyncMutationEnvelope),
+        clientId, protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mutations: rows.map(toSyncMutationEnvelope),
       })).byteLength;
       expect(packPushBatch(rows, { now: 0, maxBytes: exact })).toEqual(rows);
       expect(packPushBatch(rows, { now: 0, maxBytes: exact - 1 })).toEqual(rows.slice(0, 1));
@@ -346,7 +347,7 @@ describe("partitioner.ts boundary & branch coverage", () => {
     )).map((row) => ({ ...row, clientId: "s" }));
     const senderClientId = `cli_${"汉".repeat(30)}\n"🎈`;
     const senderExact = new TextEncoder().encode(JSON.stringify({
-      clientId: senderClientId, protocolVersion: 3, mutations: storedRows.map(toSyncMutationEnvelope),
+      clientId: senderClientId, protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mutations: storedRows.map(toSyncMutationEnvelope),
     })).byteLength;
     expect(packPushBatch(storedRows, { now: 0, maxBytes: senderExact, clientId: senderClientId })).toEqual(storedRows);
     expect(packPushBatch(storedRows, { now: 0, maxBytes: senderExact - 1, clientId: senderClientId })).toEqual(storedRows.slice(0, 1));

@@ -9,6 +9,7 @@ import {
   asSpaceId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
+  LOCAL_SYNC_STORAGE_VERSION,
   PROPERTY_OPTION_COLORS,
   SYNC_MAX_PROTOCOL_VERSION,
   type Space,
@@ -479,7 +480,7 @@ describe("apps/mobile thin-shell core logic", () => {
     const { stores } = await createInMemoryMobileStores();
     await stores.replicaStore.putMeta({
       key: "primary",
-      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       syncEpoch: "ep_sql",
       lastSeq: 1,
       scopeHash: "sc_sql",
@@ -1029,7 +1030,7 @@ describe("apps/mobile thin-shell core logic", () => {
     const { stores } = await createInMemoryMobileStores("ns_dl_recovery");
     await stores.replicaStore.putMeta({
       key: "primary",
-      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       syncEpoch: "ep_1",
       lastSeq: 1,
       scopeHash: "sc_1",

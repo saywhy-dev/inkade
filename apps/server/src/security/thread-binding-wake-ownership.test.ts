@@ -5,6 +5,7 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   PENDING_THREAD_PREFIX,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type AdeThreadBinding,
   type ApiTokenId,
 } from "@inkade/core";
@@ -404,7 +405,7 @@ describe("Sync V3 thread_binding:upsert cross-space hijack protection and in-pla
       createClientDeterministicId(ID_PREFIXES.threadBinding),
     );
     const pushRes = await instance.services.syncPush.push(inboxPrincipal, {
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       clientId: "cli_sync_hijack_probe",
       mutations: [
         {
@@ -491,7 +492,7 @@ describe("Sync V3 thread_binding:upsert cross-space hijack protection and in-pla
     expect(delegated.task.statusId).toBe(priorStatusId);
 
     const pushRes = await instance.services.syncPush.push(makeOwnerPrincipal(), {
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       clientId: "cli_sync_pending_claim",
       mutations: [
         {

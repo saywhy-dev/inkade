@@ -7,6 +7,7 @@ import {
   computeScopeHash,
   createClientDeterministicId,
   ID_PREFIXES,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentSummary,
   type TokenScope,
 } from "@inkade/core";
@@ -241,16 +242,16 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
       const wide = createInkadeClient({ baseUrl, token: wideToken.rawToken });
       const widePull = await wide.sync.pull({
         clientId: "p107-wide",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
         maxBytes: 16 * 1024,
       });
       const narrowPull = await restricted.sync.pull({
         clientId: "p107-narrow",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
         maxBytes: 16 * 1024,
@@ -265,8 +266,8 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
       // Old wide-scope cursor + lastScopeHash must not carry the clip entity into the narrow scope.
       const staleCursorPull = await restricted.sync.pull({
         clientId: "p107-wide",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "bootstrap_full",
         lastSyncSeq: 0,
         lastScopeHash: widePull.scopeHash,
@@ -504,8 +505,8 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
       const restricted = createInkadeClient({ baseUrl, token: token.rawToken });
       const baseline = await restricted.sync.pull({
         clientId: "p107-trust-delta",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "delta",
         lastSyncSeq: 0,
       });
@@ -523,8 +524,8 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
 
       const delta = await restricted.sync.pull({
         clientId: "p107-trust-delta",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "delta",
         lastSyncSeq: baseline.serverCurrentSeq,
         lastSyncEpoch: baseline.syncEpoch,
@@ -564,8 +565,8 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
       const restricted = createInkadeClient({ baseUrl, token: token.rawToken });
       const baseline = await restricted.sync.pull({
         clientId: "p107-trust-failclosed",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "delta",
         lastSyncSeq: 0,
       });
@@ -580,8 +581,8 @@ describe("P1-07 — real restricted identity across all six scope mouths", () =>
 
       const delta = await restricted.sync.pull({
         clientId: "p107-trust-failclosed",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "delta",
         lastSyncSeq: baseline.serverCurrentSeq,
         lastSyncEpoch: baseline.syncEpoch,

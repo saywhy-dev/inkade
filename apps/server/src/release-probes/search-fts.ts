@@ -7,10 +7,10 @@ import {
   asWorkspaceId,
   createClientDeterministicId,
   ID_PREFIXES,
+  LOCAL_SYNC_STORAGE_VERSION,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_MUTATION_STATUSES,
-  SYNC_SCHEMA_VERSION,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient, type InkadeClient } from "@inkade/sdk";
@@ -341,7 +341,7 @@ export async function verifyFtsAndOutlineParityR7(
     replicaStore: adapters.replica,
     searchIndex: adapters.search,
     transport: createSdkSyncTransport(owner),
-    namespaceProtocolVersion: SYNC_SCHEMA_VERSION,
+    namespaceProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     initialOnline: true,
     fallbackPullIntervalMs: 0,
     checksumCooldownMs: 60 * 60 * 1000,

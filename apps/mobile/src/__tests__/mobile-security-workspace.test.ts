@@ -6,6 +6,7 @@ import {
   asUserId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
+  LOCAL_SYNC_STORAGE_VERSION,
   SYNC_MAX_PROTOCOL_VERSION,
   type SyncPullResponse,
 } from "@inkade/core";
@@ -403,7 +404,7 @@ describe("@inkade/mobile sign-out revocation, full KV wipe & multi-workspace swi
       const created = await createMemoryStores(ns);
       await created.replicaStore.putMeta({
         key: "primary",
-        protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         syncEpoch: `ep_${ns}`,
         lastSeq: 1,
         scopeHash: `sc_${ns}`,

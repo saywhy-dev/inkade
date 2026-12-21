@@ -4,6 +4,7 @@ import {
   asUserId,
   asWorkspaceId,
   asWorkspaceInvitationId,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type Workspace,
   type WorkspaceInvitation,
   type WorkspaceInvitationPreview,
@@ -540,7 +541,7 @@ describe("multi-tenant X-Inkade-Workspace header & SaaS resource clients", () =>
       }
       if (path === "/api/v1/sync/pull") {
         return jsonResponse({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: "m",
           workspaceSchemaVersion: 1,
           serverInstanceId: "srv_1",

@@ -8,6 +8,7 @@ import {
   asUserId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
+  LOCAL_SYNC_STORAGE_VERSION,
   SYNC_MAX_PROTOCOL_VERSION,
   type DocumentRecord,
   type OutlineNode,
@@ -246,7 +247,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
     const stores = await createInMemoryMobileStores("ns_shared_single");
     await stores.replicaStore.putMeta({
       key: "primary",
-      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       syncEpoch: "ep_mobile_1",
       lastSeq: 1,
       scopeHash: "sc_mobile_1",
@@ -405,7 +406,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
 
     await stores.replicaStore.putMeta({
       key: "primary",
-      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       syncEpoch: "ep_offline_1",
       lastSeq: 5,
       scopeHash: "sc_offline_1",
@@ -839,7 +840,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
     const activeStores = createMobileSharedSyncStores(activeExec, "ns_mobile_clean_active");
     await activeStores.replicaStore.putMeta({
       key: "primary",
-      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       syncEpoch: "ep_mob_v3",
       lastSeq: 1,
       scopeHash: "sc_mob_v3",
@@ -1352,7 +1353,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
         syncEpoch: "ep_yield",
         lastSeq: 1,
         scopeHash: "sc_yield",
-        protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
         workspaceSchemaVersion: 1,
         bootstrapComplete: true,
         bootstrapPhase: "ready",

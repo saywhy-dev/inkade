@@ -14,7 +14,10 @@ import {
   asWorkspaceId,
 } from "../ids.ts";
 import { PROTOCOL_LITE_MANIFEST_HASH } from "../protocol-lite.ts";
-import { SYNC_CVR_MAX_TOTAL_ENTITY_IDS } from "../types/sync.ts";
+import {
+  SYNC_CVR_MAX_TOTAL_ENTITY_IDS,
+  SYNC_WIRE_PROTOCOL_VERSION,
+} from "../types/sync.ts";
 import type {
   AssertSyncPatchPayloadMapComplete,
   AssertSyncUpsertPayloadMapComplete,
@@ -1064,7 +1067,7 @@ describe("Sync V3 semantic coverage, protected fields, CVR, and manifest isolati
 
     expect(
       syncPullResponseSchema.safeParse({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         serverInstanceId: "srv_1",
         syncEpoch: "ep_1",

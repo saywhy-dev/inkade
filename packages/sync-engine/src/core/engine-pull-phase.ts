@@ -2,6 +2,7 @@ import {
   CVR_ROOT_ENTITY_TYPES,
   ENTITY_TYPE_MANIFEST_HASH,
   isCustomEntityType,
+  LOCAL_SYNC_STORAGE_VERSION,
   PROTOCOL_VERSION_MISMATCH,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
@@ -229,7 +230,7 @@ async function runCvrReconcile(
     const isFinalPage = !res.hasMore || res.nextCursor === null;
     await applyHydratedPullBatch(ctx, hydrated, {
       serverInstanceId: res.serverInstanceId,
-      protocolVersion: res.protocolVersion,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       workspaceSchemaVersion: res.workspaceSchemaVersion,
       lastPullAt: ctx.now(),
       ...(isFinalPage
@@ -352,7 +353,7 @@ export async function runPullPhase(ctx: EngineRuntimeContext): Promise<void> {
       syncEpoch: res.syncEpoch,
       scopeHash: res.scopeHash,
       serverInstanceId: res.serverInstanceId,
-      protocolVersion: res.protocolVersion,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       workspaceSchemaVersion: res.workspaceSchemaVersion,
       lastPullAt: ctx.now(),
       ...(isFinalPage ? { lastSeq: Math.max(meta.lastSeq, res.appliedSeq) } : {}),

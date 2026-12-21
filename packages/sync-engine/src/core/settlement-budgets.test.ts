@@ -5,11 +5,13 @@ import {
   asSpaceId,
   asTaskId,
   ENTITY_TYPE_MANIFEST_HASH,
+  LOCAL_SYNC_STORAGE_VERSION,
   OUTLINE_BATCH_MAX_OPS,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_JSON_BODY_MAX_BYTES,
   SYNC_MAX_PUSH_BATCH_SIZE,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncPushMutationResult,
   type SyncPushRequest,
   type SyncPushResponse,
@@ -42,7 +44,7 @@ function makeReadyMeta() {
     lastPullAt: 1,
     lastPushAt: 1,
     serverInstanceId: "srv_1",
-    protocolVersion: 3,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     workspaceSchemaVersion: 3,
   };
 }
@@ -51,7 +53,7 @@ function makeTransport(overrides: Partial<SyncTransport> = {}): SyncTransport {
   return {
     push: (req: SyncPushRequest): Promise<SyncPushResponse> =>
       Promise.resolve({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: "ep_settle",
         serverCurrentSeq: 2,
@@ -63,7 +65,7 @@ function makeTransport(overrides: Partial<SyncTransport> = {}): SyncTransport {
       }),
     pull: () =>
       Promise.resolve({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 3,
         serverInstanceId: "srv_1",
@@ -184,7 +186,7 @@ describe("A2a sync settlement & budget invariants", () => {
     await replicaStore.putMeta(makeReadyMeta());
     const transport = makeTransport({
       push: (req) => Promise.resolve({
-        protocolVersion: 3, entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: "ep_settle", serverCurrentSeq: 2,
         results: req.mutations.map(({ mutationId }) => ({
           mutationId, status: "applied" as const, newVersion: 42,
@@ -331,7 +333,7 @@ describe("A2a sync settlement & budget invariants", () => {
         push: (req) => {
           pushed.push(...req.mutations.map((m) => m.mutationId));
           return Promise.resolve({
-            protocolVersion: 3, entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_settle", serverCurrentSeq: 3,
             results: req.mutations.map((m) => m.op.op === "outline.batch"
               ? { mutationId: m.mutationId, status: "rejected" as const, errorCode: "VALIDATION_ERROR", errorMessage: "bad edit" }
@@ -388,7 +390,7 @@ describe("A2a sync settlement & budget invariants", () => {
         push: (req) => {
           pushedIds.push(...req.mutations.map((m) => m.mutationId));
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_settle",
             serverCurrentSeq: 3,
@@ -570,7 +572,7 @@ describe("A2a sync settlement & budget invariants", () => {
             results.push({ mutationId: m.mutationId, status: "applied", newVersion: 5 });
           }
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_settle",
             serverCurrentSeq: 9,
@@ -946,7 +948,7 @@ describe("A2a sync settlement & budget invariants", () => {
       namespace: nsAckOk, outboxStore: okOutbox, replicaStore: okReplica, initialOnline: false, now: () => 50_000,
       transport: makeTransport({
         push: (req) => Promise.resolve({
-          protocolVersion: 3, entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_settle", serverCurrentSeq: 12,
           results: req.mutations.map((m) => {
             if (m.mutationId === "ok_legacy") return { mutationId: m.mutationId, status: "applied" as const, newVersion: 7 };

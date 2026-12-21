@@ -3,6 +3,7 @@ import {
   asDocumentId,
   asSpaceId,
   ENTITY_TYPE_MANIFEST_HASH,
+  SYNC_WIRE_PROTOCOL_VERSION,
 } from "@inkade/core";
 import type { SyncWorkspaceStateRecord } from "@inkade/db";
 import { cleanupAllTestServers, createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../../../test/harness.ts";
@@ -71,12 +72,12 @@ describe("sync pull keyset types and helpers", () => {
       updatedAt: "2026-01-01T00:00:00.000Z",
     };
     const reboot = buildRebootstrapResponse(
-      { protocolVersion: 3, serverInstanceId: "srv_1", scopeHash: "hash_1" },
+      { protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, serverInstanceId: "srv_1", scopeHash: "hash_1" },
       state,
       "epoch_mismatch",
     );
     expect(reboot).toEqual({
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
       workspaceSchemaVersion: 3,
       serverInstanceId: "srv_1",

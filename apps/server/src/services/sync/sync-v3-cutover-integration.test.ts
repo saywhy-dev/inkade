@@ -13,7 +13,8 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   ID_PREFIXES,
   sha256Hex,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type CustomEntityType,
   type ObjectId,
   type ObjectQueryAST,
@@ -358,7 +359,7 @@ function makeRawPushRequest(
 ): SyncPushRequest {
   return {
     clientId,
-    protocolVersion: 3,
+    protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     mutations,
   };
 }
@@ -445,7 +446,7 @@ describe("Wave 3C Sync V3 E2E Cutover & 100-Cycle Dynamic Type Integration", () 
     });
 
     const cleanEngine = createManagedEngine("cli_clean_cutover", "ns_v2_drained_int", cleanDb, ownerSdk, {
-      namespaceProtocolVersion: 3,
+      namespaceProtocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     });
     await cleanEngine.start();
     expect(cleanEngine.getState().protocolMismatchBlocked).toBe(false);
@@ -458,7 +459,7 @@ describe("Wave 3C Sync V3 E2E Cutover & 100-Cycle Dynamic Type Integration", () 
 
     await cleanEngine.syncNow();
     expect(cleanEngine.getState().bootstrapComplete).toBe(true);
-    expect((await cleanDb.replicaStore.getMeta())?.protocolVersion).toBe(SYNC_SCHEMA_VERSION);
+    expect((await cleanDb.replicaStore.getMeta())?.protocolVersion).toBe(LOCAL_SYNC_STORAGE_VERSION);
     expect((await cleanDb.replicaStore.getEntity("document", seededDoc.id))?.entityId).toBe(seededDoc.id);
 
     const pushDocId = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
@@ -1021,7 +1022,7 @@ describe("Wave 3C Sync V3 E2E Cutover & 100-Cycle Dynamic Type Integration", () 
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           clientId: "cli_forge_probe",
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mutations: [
             {
               mutationId: "mut_forge_doc_1",
@@ -1418,8 +1419,8 @@ describe("Wave 3C Sync V3 E2E Cutover & 100-Cycle Dynamic Type Integration", () 
           await dynEngine.syncNow();
           const bootPage1 = await clientSdk.sync.pull({
             clientId: "cli_dyn_cursor_probe",
-            minProtocolVersion: 3,
-            maxProtocolVersion: 3,
+            minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+            maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             mode: "bootstrap_full",
             lastSyncSeq: 0,
             maxBytes: 16 * 1024,
@@ -1429,8 +1430,8 @@ describe("Wave 3C Sync V3 E2E Cutover & 100-Cycle Dynamic Type Integration", () 
           if (bootPage1.nextCursor) {
             const bootPage2 = await clientSdk.sync.pull({
               clientId: "cli_dyn_cursor_probe",
-              minProtocolVersion: 3,
-              maxProtocolVersion: 3,
+              minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+              maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               mode: "bootstrap_full",
               lastSyncSeq: 0,
               cursor: bootPage1.nextCursor,

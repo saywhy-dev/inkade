@@ -5,6 +5,7 @@ import {
   asSpaceId,
   ID_PREFIXES,
   isClientDeterministicId,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncPushRequest,
 } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
@@ -74,7 +75,7 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
           mut.op.op === "prose.patch" ? mut.op.contentMarkdown ?? "" : "";
         return Promise.resolve(
           jsonResponse({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: "hash_v3",
             syncEpoch: "ep_1",
             serverCurrentSeq: 2,
@@ -212,7 +213,7 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
         const mut = req.mutations[0]!;
         return Promise.resolve(
           jsonResponse({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: "hash_v3",
             syncEpoch: "ep_1",
             serverCurrentSeq: 2,
@@ -384,7 +385,7 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
           });
           return Promise.resolve(
             jsonResponse({
-              protocolVersion: 3,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: "hash_v3",
               syncEpoch: "ep_1",
               serverCurrentSeq: 1,

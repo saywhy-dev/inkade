@@ -2,6 +2,7 @@ import { zipSync } from "fflate";
 import {
   DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH,
   OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH,
+  SYNC_WIRE_PROTOCOL_VERSION,
 } from "@inkade/core";
 import {
   DOCUMENT_TAGS_MAX_COUNT,
@@ -251,7 +252,7 @@ async function checkDailyAndTasks(baseUrl: string, token: string): Promise<boole
     "/api/v1/sync/push",
     {
       clientId: "cli_r6_probe",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_r6_outline_probe",
@@ -278,7 +279,7 @@ async function checkDailyAndTasks(baseUrl: string, token: string): Promise<boole
     "/api/v1/sync/push",
     {
       clientId: "cli_r6_daily_probe",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_r6_daily_append_probe",

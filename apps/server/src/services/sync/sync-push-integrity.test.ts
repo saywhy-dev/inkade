@@ -6,6 +6,7 @@ import {
   ID_PREFIXES,
   PENDING_THREAD_PREFIX,
   sha256Hex,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncMutationOp,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
@@ -43,7 +44,7 @@ async function pushOp(
 ): Promise<Awaited<ReturnType<SyncPushService["push"]>>["results"][number]> {
   const response = await service.push(makeOwnerPrincipal(), {
     clientId,
-    protocolVersion: 3,
+    protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     mutations: [
       {
         mutationId: `mut_integrity_${mutationCounter++}`,

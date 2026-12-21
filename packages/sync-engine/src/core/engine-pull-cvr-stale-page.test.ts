@@ -4,6 +4,8 @@ import {
   asSpaceId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentRecord,
   type SyncPullRequest,
   type SyncPullResponse,
@@ -57,7 +59,7 @@ function makeRevokedDocRecord(): DocumentRecord {
 
 function makePullResponse(overrides: Partial<SyncPullResponse>): SyncPullResponse {
   return {
-    protocolVersion: 3,
+    protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
     workspaceSchemaVersion: 1,
     serverInstanceId: "srv_cvr",
@@ -102,7 +104,7 @@ function createTransport(handlers: {
   return {
     push: (req) =>
       Promise.resolve({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: EPOCH_OLD,
         serverCurrentSeq: 10,
@@ -172,7 +174,7 @@ async function seedReadyReplica(
     lastPullAt: 1_000,
     lastPushAt: 1_000,
     serverInstanceId: "srv_cvr",
-    protocolVersion: 3,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     workspaceSchemaVersion: 1,
   });
 }

@@ -12,6 +12,7 @@ import {
   intersectTokenScopes,
   normalizeQueryTags,
   tokenScopeSchema,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentRecord,
   type Space,
   type TokenScope,
@@ -671,7 +672,7 @@ describe("B4 (R8) — tag normalization, D4 fail-closed tagAllowlist, rename col
       tags: ["Alpha"],
     });
     const patchRes = await instance.services.syncPush.push(owner, {
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       clientId: "cli_tag_patch",
       mutations: [
         {

@@ -10,7 +10,8 @@ import {
   asWorkspaceId,
   computeSyncEntityChecksum,
   ENTITY_TYPE_MANIFEST_HASH,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentRecord,
   type EntityPropertySchema,
   type InboxFeedResponse,
@@ -59,7 +60,7 @@ function readyMeta(lastSeq = 10): ReplicaSyncMeta {
     lastPullAt: null,
     lastPushAt: null,
     serverInstanceId: null,
-    protocolVersion: SYNC_SCHEMA_VERSION,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
   };
 }
 
@@ -125,7 +126,7 @@ describe("R3 SDK replica hydration parity for rollbacks, deletions, and filtered
       transport: {
         push: (req) =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_r3_sdk",
             serverCurrentSeq: 3,
@@ -139,7 +140,7 @@ describe("R3 SDK replica hydration parity for rollbacks, deletions, and filtered
           }),
         pull: () =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_r3_sdk",

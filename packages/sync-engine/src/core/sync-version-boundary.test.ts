@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { Glob } from "bun";
 import { resolve } from "node:path";
 import ts from "typescript";
 import {
@@ -10,10 +11,12 @@ import {
   computeSyncNamespaceId,
   ENTITY_TYPE_MANIFEST_HASH,
   LEGACY_LOCAL_SYNC_STORAGE_VERSION,
+  LEGACY_WIRE_PROTOCOL_VERSION,
   LOCAL_SYNC_STORAGE_VERSION,
   sha256Hex,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncChecksumsResponse,
   type SyncPullResponse,
   type SyncPushRequest,
@@ -60,8 +63,247 @@ const WIRE_PROTOCOL_IDENTIFIERS = new Set<string>([
   "SYNC_MIN_PROTOCOL_VERSION",
   "SYNC_MAX_PROTOCOL_VERSION",
   "SYNC_SCHEMA_VERSION",
+  "SYNC_WIRE_PROTOCOL_VERSION",
+  "LEGACY_WIRE_PROTOCOL_VERSION",
   "PROTOCOL_LITE_SYNC_PROTOCOL_VERSION",
 ]);
+
+const BARE_PROTOCOL_VERSION_PROPS = new Set<string>([
+  "protocolVersion",
+  "namespaceProtocolVersion",
+  "expectedProtocolVersion",
+  "actualProtocolVersion",
+  "activeNamespaceVersion",
+  "minProtocolVersion",
+  "maxProtocolVersion",
+  "supportedMinProtocolVersion",
+  "supportedMaxProtocolVersion",
+]);
+
+const TEST_SCHEMA_VERSION_EXACT_ALLOWANCE: Readonly<Record<string, number>> = {
+  "packages/core/src/entity-registry.test.ts": 1,
+};
+
+const ENGINE_META_WRITE_FILES = [
+  "packages/sync-engine/src/core/engine-bootstrap.ts",
+  "packages/sync-engine/src/core/engine-pull-phase.ts",
+  "packages/sync-engine/src/core/engine-push-phase.ts",
+  "packages/sync-engine/src/core/engine-checksum-phase.ts",
+] as const;
+
+const PROTOCOL_EQUALITY_OPERATORS = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+]);
+
+const LOGICAL_VALUE_OPERATORS = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.AmpersandAmpersandToken,
+]);
+
+function isExcludedScanPath(relPath: string): boolean {
+  return (
+    relPath.includes("/node_modules/") ||
+    relPath.includes("/dist/") ||
+    relPath.includes("/build/") ||
+    relPath.endsWith(".d.ts")
+  );
+}
+
+function containsLiteralThree(node: ts.Expression, includeArrays = false): boolean {
+  if (
+    ts.isAsExpression(node) ||
+    ts.isParenthesizedExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isSatisfiesExpression(node)
+  ) {
+    return containsLiteralThree(node.expression, includeArrays);
+  }
+  if (ts.isNumericLiteral(node) && node.text === "3") {
+    return true;
+  }
+  if (ts.isConditionalExpression(node)) {
+    return (
+      containsLiteralThree(node.whenTrue, includeArrays) ||
+      containsLiteralThree(node.whenFalse, includeArrays)
+    );
+  }
+  if (ts.isBinaryExpression(node) && LOGICAL_VALUE_OPERATORS.has(node.operatorToken.kind)) {
+    return (
+      containsLiteralThree(node.left, includeArrays) ||
+      containsLiteralThree(node.right, includeArrays)
+    );
+  }
+  if (includeArrays && ts.isArrayLiteralExpression(node)) {
+    return node.elements.some((el) => !ts.isSpreadElement(el) && containsLiteralThree(el, true));
+  }
+  return false;
+}
+
+function getPropertyNameText(name: ts.PropertyName): string | null {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
+    return name.text;
+  }
+  return null;
+}
+
+function isProtocolVersionExpr(node: ts.Expression): boolean {
+  if (
+    ts.isNonNullExpression(node) ||
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node)
+  ) {
+    return isProtocolVersionExpr(node.expression);
+  }
+  if (ts.isIdentifier(node)) {
+    return BARE_PROTOCOL_VERSION_PROPS.has(node.text);
+  }
+  if (ts.isPropertyAccessExpression(node)) {
+    return BARE_PROTOCOL_VERSION_PROPS.has(node.name.text);
+  }
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteral(node.argumentExpression)) {
+    return BARE_PROTOCOL_VERSION_PROPS.has(node.argumentExpression.text);
+  }
+  return false;
+}
+
+function isExpectCallOnProtocolVersion(node: ts.Expression): boolean {
+  let target: ts.Expression = node;
+  while (
+    ts.isPropertyAccessExpression(target) &&
+    (target.name.text === "not" ||
+      target.name.text === "resolves" ||
+      target.name.text === "rejects")
+  ) {
+    target = target.expression;
+  }
+  return (
+    ts.isCallExpression(target) &&
+    ts.isIdentifier(target.expression) &&
+    target.expression.text === "expect" &&
+    target.arguments.length >= 1 &&
+    target.arguments[0] !== undefined &&
+    isProtocolVersionExpr(target.arguments[0])
+  );
+}
+
+function collectBareProtocolThreeViolations(sf: ts.SourceFile, relPath: string): string[] {
+  const hits: string[] = [];
+  const lineOf = (n: ts.Node): number => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node)) {
+      const propName = getPropertyNameText(node.name);
+      if (
+        propName !== null &&
+        BARE_PROTOCOL_VERSION_PROPS.has(propName) &&
+        containsLiteralThree(node.initializer)
+      ) {
+        hits.push(`${relPath}:${lineOf(node)} (prop ${propName}: 3)`);
+      }
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      BARE_PROTOCOL_VERSION_PROPS.has(node.name.text) &&
+      node.initializer !== undefined &&
+      containsLiteralThree(node.initializer, true)
+    ) {
+      hits.push(`${relPath}:${lineOf(node)} (var ${node.name.text} = 3)`);
+    } else if (ts.isForOfStatement(node)) {
+      const loopVar =
+        ts.isVariableDeclarationList(node.initializer) &&
+        node.initializer.declarations.length === 1 &&
+        node.initializer.declarations[0] !== undefined &&
+        ts.isIdentifier(node.initializer.declarations[0].name)
+          ? node.initializer.declarations[0].name.text
+          : ts.isIdentifier(node.initializer)
+            ? node.initializer.text
+            : null;
+      if (
+        loopVar !== null &&
+        BARE_PROTOCOL_VERSION_PROPS.has(loopVar) &&
+        containsLiteralThree(node.expression, true)
+      ) {
+        hits.push(`${relPath}:${lineOf(node)} (for-of ${loopVar} in [3])`);
+      }
+    } else if (
+      ts.isBinaryExpression(node) &&
+      PROTOCOL_EQUALITY_OPERATORS.has(node.operatorToken.kind) &&
+      ((isProtocolVersionExpr(node.left) && containsLiteralThree(node.right)) ||
+        (containsLiteralThree(node.left) && isProtocolVersionExpr(node.right)))
+    ) {
+      hits.push(`${relPath}:${lineOf(node)} (compare 3)`);
+    } else if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      (node.expression.name.text === "toBe" ||
+        node.expression.name.text === "toEqual" ||
+        node.expression.name.text === "toStrictEqual") &&
+      node.arguments[0] !== undefined &&
+      containsLiteralThree(node.arguments[0]) &&
+      isExpectCallOnProtocolVersion(node.expression.expression)
+    ) {
+      hits.push(`${relPath}:${lineOf(node)} (expect 3)`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return hits;
+}
+
+function collectSchemaVersionUsageLines(sf: ts.SourceFile, relPath: string): string[] {
+  const hits: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isIdentifier(node) &&
+      node.text === "SYNC_SCHEMA_VERSION" &&
+      !ts.isImportSpecifier(node.parent)
+    ) {
+      const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+      hits.push(`${relPath}:${line}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return hits;
+}
+
+function collectEngineMetaProtocolViolations(sf: ts.SourceFile, relPath: string): string[] {
+  const hits: string[] = [];
+  const lineOf = (n: ts.Node): number => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+  const checkMetaObj = (arg: ts.Expression | undefined, callLabel: string): void => {
+    if (!arg || !ts.isObjectLiteralExpression(arg)) return;
+    for (const prop of arg.properties) {
+      if (ts.isPropertyAssignment(prop) && getPropertyNameText(prop.name) === "protocolVersion") {
+        if (
+          !ts.isIdentifier(prop.initializer) ||
+          prop.initializer.text !== "LOCAL_SYNC_STORAGE_VERSION"
+        ) {
+          hits.push(`${relPath}:${lineOf(prop)} (${callLabel} writes ${prop.initializer.getText(sf)})`);
+        }
+      } else if (ts.isShorthandPropertyAssignment(prop) && prop.name.text === "protocolVersion") {
+        hits.push(`${relPath}:${lineOf(prop)} (${callLabel} shorthand protocolVersion)`);
+      }
+    }
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      if (ts.isIdentifier(node.expression) && node.expression.text === "applyHydratedPullBatch") {
+        checkMetaObj(node.arguments[2], "applyHydratedPullBatch");
+      } else if (
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "putMeta"
+      ) {
+        checkMetaObj(node.arguments[0], "putMeta");
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return hits;
+}
 
 function collectReferencedIdentifiers(source: string, fileName: string): Set<string> {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -90,7 +332,7 @@ function makeReadyMeta(overrides?: Partial<ReplicaSyncMeta>): ReplicaSyncMeta {
     lastPullAt: 1000,
     lastPushAt: 1000,
     serverInstanceId: "srv_vb",
-    protocolVersion: 3,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     workspaceSchemaVersion: 3,
     ...overrides,
   };
@@ -760,5 +1002,68 @@ describe("Red #9: D5 fail-closed bidirectional protocol checks, workspace_schema
         await engine.stop();
       }
     }
+  });
+});
+
+describe("Red #10: Zero bare protocolVersion=3, schema misuse, and engine meta wire-overwrite guards", () => {
+  test("zero bare protocol version literal 3 across packages/, apps/, and e2e/", async () => {
+    const glob = new Glob("{packages,apps,e2e}/**/*.{ts,tsx}");
+    const violations: string[] = [];
+    for await (const rawPath of glob.scan({ cwd: REPO_ROOT })) {
+      const relPath = rawPath.replaceAll("\\", "/");
+      if (isExcludedScanPath(relPath)) {
+        continue;
+      }
+      const source = await Bun.file(resolve(REPO_ROOT, relPath)).text();
+      if (!source.includes("3")) {
+        continue;
+      }
+      const scriptKind = relPath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+      const sf = ts.createSourceFile(relPath, source, ts.ScriptTarget.Latest, true, scriptKind);
+      violations.push(...collectBareProtocolThreeViolations(sf, relPath));
+    }
+    expect(violations).toEqual([]);
+  });
+
+  test("zero test or release-probe misuse of SYNC_SCHEMA_VERSION", async () => {
+    const glob = new Glob("{packages,apps,e2e}/**/*.{ts,tsx}");
+    const violations: string[] = [];
+    for await (const rawPath of glob.scan({ cwd: REPO_ROOT })) {
+      const relPath = rawPath.replaceAll("\\", "/");
+      const isTestOrProbe =
+        /\.(test|spec)\.(ts|tsx)$/.test(relPath) ||
+        relPath.startsWith("apps/server/src/release-probes/");
+      if (!isTestOrProbe || isExcludedScanPath(relPath)) {
+        continue;
+      }
+      const source = await Bun.file(resolve(REPO_ROOT, relPath)).text();
+      if (!source.includes("SYNC_SCHEMA_VERSION")) {
+        continue;
+      }
+      const scriptKind = relPath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+      const sf = ts.createSourceFile(relPath, source, ts.ScriptTarget.Latest, true, scriptKind);
+      const usageLines = collectSchemaVersionUsageLines(sf, relPath);
+      const allowed = TEST_SCHEMA_VERSION_EXACT_ALLOWANCE[relPath] ?? 0;
+      if (usageLines.length > allowed) {
+        violations.push(...usageLines);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  test("engine bootstrap/pull/push/checksum phases persist LOCAL_SYNC_STORAGE_VERSION into replica meta", async () => {
+    const violations: string[] = [];
+    for (const relPath of ENGINE_META_WRITE_FILES) {
+      const source = await Bun.file(resolve(REPO_ROOT, relPath)).text();
+      const sf = ts.createSourceFile(relPath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+      violations.push(...collectEngineMetaProtocolViolations(sf, relPath));
+    }
+    expect(violations).toEqual([]);
+  });
+
+  test("frozen legacy constants and live wire alias preserve exact boundary semantics", () => {
+    expect(LEGACY_WIRE_PROTOCOL_VERSION).toBe(3);
+    expect(LEGACY_LOCAL_SYNC_STORAGE_VERSION).toBe(3);
+    expect(SYNC_WIRE_PROTOCOL_VERSION).toBe(SYNC_MAX_PROTOCOL_VERSION);
   });
 });

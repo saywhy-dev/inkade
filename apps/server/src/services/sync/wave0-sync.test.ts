@@ -4,6 +4,7 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   sha256Hex,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncMutationOp,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
@@ -36,7 +37,7 @@ async function pushSyncOps(
 ) {
   return service.push(principal, {
     clientId,
-    protocolVersion: 3,
+    protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
     mutations: ops.map((item) => ({
       mutationId: `mut_w0_${mutSeq++}`,
       clientId,
@@ -566,7 +567,7 @@ describe("Wave 0A sync protocol extensions", () => {
     const commentId = createClientDeterministicId(ID_PREFIXES.entityComment);
     await owner.sync.push({
       clientId: "cli_pull_probe",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: `mut_cmt_init_${mutSeq++}`,
@@ -598,12 +599,12 @@ describe("Wave 0A sync protocol extensions", () => {
 
     const pullRes = await owner.sync.pull({
       clientId: "cli_pull_probe",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_full",
       lastSyncSeq: 0,
     });
-    expect(pullRes.protocolVersion).toBe(3);
+    expect(pullRes.protocolVersion).toBe(SYNC_WIRE_PROTOCOL_VERSION);
     const pulledDoc = pullRes.entries.find(
       (c) => c.entityType === "document" && c.entityId === doc.id,
     );
@@ -627,7 +628,7 @@ describe("Wave 0A sync protocol extensions", () => {
     const commentSyncId2 = createClientDeterministicId(ID_PREFIXES.entityComment);
     const pushRes = await owner.sync.push({
       clientId: "cli_pull_probe",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: `mut_patch_meta_${mutSeq++}`,

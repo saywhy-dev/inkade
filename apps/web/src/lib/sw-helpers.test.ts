@@ -6,7 +6,8 @@ import {
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
   sha256Hex,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
 } from "@inkade/core";
 import { createInkadeClient } from "@inkade/sdk";
 import { getNamespaceAttachmentCacheName } from "@inkade/sync-engine/browser";
@@ -242,7 +243,7 @@ describe("Web V3.4b Service Worker CacheStorage attachment & WASM lazy-asset bou
           return Promise.resolve(
             new Response(
               JSON.stringify({
-                protocolVersion: 3,
+                protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
                 serverSeq: 2,
                 syncEpoch: "ep_sw",
                 results,
@@ -255,7 +256,7 @@ describe("Web V3.4b Service Worker CacheStorage attachment & WASM lazy-asset bou
           return Promise.resolve(
             new Response(
               JSON.stringify({
-                protocolVersion: 3,
+                protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
                 workspaceSchemaVersion: 1,
                 entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
                 mode: "delta",
@@ -341,7 +342,7 @@ describe("Web V3.4b Service Worker CacheStorage attachment & WASM lazy-asset bou
       lastPullAt: Date.now(),
       lastPushAt: Date.now(),
       serverInstanceId: "srv_gc",
-      protocolVersion: SYNC_SCHEMA_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       workspaceSchemaVersion: 1,
     });
 

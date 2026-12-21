@@ -6,6 +6,7 @@ import {
   ID_PREFIXES,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentId,
   type InkadeEvent,
   type SyncMutationOp,
@@ -234,7 +235,7 @@ describe("SyncPushService guarded post-commit finalization", () => {
     const rejection = await captureRejection(
       service.push(owner, {
         clientId,
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [
           envelope(
             clientId,
@@ -304,7 +305,7 @@ describe("SyncPushService guarded post-commit finalization", () => {
     const rejection = await captureRejection(
       service.push(owner, {
         clientId,
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [
           envelope(
             clientId,
@@ -368,7 +369,7 @@ describe("SyncPushService guarded post-commit finalization", () => {
     const rejection = await captureRejection(
       service.push(owner, {
         clientId,
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mutations: [
           envelope(
             clientId,

@@ -15,7 +15,7 @@ import {
   computeSyncEntityChecksum,
   ENTITY_TYPE_MANIFEST_HASH,
   sha256Hex,
-  SYNC_SCHEMA_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type OutlineNode,
   type SyncPushRequest,
   type SyncPushResponse,
@@ -57,7 +57,7 @@ function makeTransport(push: (req: SyncPushRequest) => Promise<SyncPushResponse>
     push,
     pull: () =>
       Promise.resolve({
-        protocolVersion: SYNC_SCHEMA_VERSION,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 1,
         serverInstanceId: "srv_bl",
@@ -696,7 +696,7 @@ describe("engine-baselines unit boundaries", () => {
       transport: {
         ...makeTransport((req) =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_bl",
             serverCurrentSeq: 20,
@@ -840,7 +840,7 @@ describe("engine-baselines unit boundaries", () => {
       transport: {
         ...makeTransport((req) =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_bl",
             serverCurrentSeq: 30,

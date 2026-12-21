@@ -5,6 +5,7 @@ import {
   asSpaceId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
+  LOCAL_SYNC_STORAGE_VERSION,
   sha256Hex,
   SYNC_MAX_PROTOCOL_VERSION,
   type SyncPushResponse,
@@ -109,7 +110,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
     const stores = await createInMemorySharedStores();
     await stores.replicaStore.putMeta({
       key: "primary",
-      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       syncEpoch: "ep_1",
       lastSeq: 1,
       scopeHash: "sc_1",
@@ -240,7 +241,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
     const stores = await createInMemorySharedStores();
     await stores.replicaStore.putMeta({
       key: "primary",
-      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       syncEpoch: "ep_1",
       lastSeq: 1,
       scopeHash: "sc_1",
@@ -406,7 +407,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
     const stores = await createInMemorySharedStores();
     await stores.replicaStore.putMeta({
       key: "primary",
-      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
       syncEpoch: "ep_1",
       lastSeq: 1,
       scopeHash: "sc_1",

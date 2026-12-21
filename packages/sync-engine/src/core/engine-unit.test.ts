@@ -10,7 +10,7 @@ import {
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_OVERSIZE_ENTITY_BYTES,
-  SYNC_SCHEMA_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type CustomEntityType,
   type DocumentId,
   type SyncMutationOp,
@@ -56,7 +56,7 @@ function createStubTransport(overrides?: Partial<SyncTransport>): SyncTransport 
       overrides?.push ??
       ((req) =>
         Promise.resolve({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "ep_u",
           serverCurrentSeq: 1,
@@ -72,7 +72,7 @@ function createStubTransport(overrides?: Partial<SyncTransport>): SyncTransport 
       overrides?.pull ??
       ((req) =>
         Promise.resolve({
-          protocolVersion: SYNC_SCHEMA_VERSION,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           serverInstanceId: "srv_u",
@@ -269,7 +269,7 @@ describe("SyncEngine runSyncLoop, guards, visibility, poke, and follower forward
         pull: (req) => {
           pullCount += 1;
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_u",
@@ -314,7 +314,7 @@ describe("SyncEngine runSyncLoop, guards, visibility, poke, and follower forward
             void engine2.syncNow();
           }
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_u",
@@ -416,7 +416,7 @@ describe("SyncEngine runSyncLoop, guards, visibility, poke, and follower forward
             throw Object.assign(new Error("401"), { status: 401, code: "SESSION_EXPIRED" });
           }
           return Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_u",
@@ -1280,7 +1280,7 @@ describe("engine-drafts boundaries", () => {
       transport: createStubTransport({
         push: (req) =>
           Promise.resolve({
-            protocolVersion: SYNC_SCHEMA_VERSION,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_cap",
             serverCurrentSeq: 2,

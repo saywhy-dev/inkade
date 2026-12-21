@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { asDocumentId, asTaskId, ENTITY_TYPE_MANIFEST_HASH } from "@inkade/core";
+import { asDocumentId, asTaskId, ENTITY_TYPE_MANIFEST_HASH, SYNC_WIRE_PROTOCOL_VERSION } from "@inkade/core";
 import {
   MemoryOutboxStore,
   MemoryReplicaStore,
@@ -97,7 +97,7 @@ function makeTransport(): SyncTransport {
   return {
     push: (req) =>
       Promise.resolve({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: "ep_sdk_r1",
         serverCurrentSeq: 2,
@@ -109,7 +109,7 @@ function makeTransport(): SyncTransport {
       }),
     pull: () =>
       Promise.resolve({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 1,
         serverInstanceId: "srv_sdk_r1",

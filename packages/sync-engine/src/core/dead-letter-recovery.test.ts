@@ -5,6 +5,8 @@ import {
   asSpaceId,
   asTaskId,
   ENTITY_TYPE_MANIFEST_HASH,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncPushRequest,
   type SyncPushResponse,
 } from "@inkade/core";
@@ -33,7 +35,7 @@ function makeReadyMeta() {
     lastPullAt: 1,
     lastPushAt: 1,
     serverInstanceId: "srv_r1",
-    protocolVersion: 3,
+    protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
     workspaceSchemaVersion: 1,
   };
 }
@@ -42,7 +44,7 @@ function makeTransport(overrides: Partial<SyncTransport> = {}): SyncTransport {
   return {
     push: (req: SyncPushRequest): Promise<SyncPushResponse> =>
       Promise.resolve({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: "ep_r1",
         serverCurrentSeq: 2,
@@ -54,7 +56,7 @@ function makeTransport(overrides: Partial<SyncTransport> = {}): SyncTransport {
       }),
     pull: () =>
       Promise.resolve({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 1,
         serverInstanceId: "srv_r1",
@@ -481,7 +483,7 @@ describe("R1 dead-letter and blocked recovery contracts", () => {
           pushCalls += 1;
           pushedIds.push(...req.mutations.map((m) => m.mutationId));
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep_r1",
             serverCurrentSeq: 2 + pushCalls,

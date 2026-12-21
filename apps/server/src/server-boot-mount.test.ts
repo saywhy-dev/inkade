@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SYNC_WIRE_PROTOCOL_VERSION } from "@inkade/core";
 import { createSqliteDatabase } from "@inkade/db";
 import { createInkadeApp } from "./app.ts";
 
@@ -39,8 +40,8 @@ describe("server boot route mounting", () => {
         path: "/api/v1/sync/pull",
         body: JSON.stringify({
           clientId: "cli_boot_probe",
-          minProtocolVersion: 3,
-          maxProtocolVersion: 3,
+          minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           mode: "bootstrap_full",
           lastSeq: 0,
           maxBytes: 524288,

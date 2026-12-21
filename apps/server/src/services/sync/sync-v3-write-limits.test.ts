@@ -4,6 +4,7 @@ import {
   DOCUMENT_CONTENT_MARKDOWN_MAX_LENGTH,
   ID_PREFIXES,
   sha256Hex,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type DocumentId,
   type TaskId,
 } from "@inkade/core";
@@ -52,7 +53,7 @@ describe("R6 Sync V3 merged final-state limits", () => {
     // Exact 200 (180 explicit + 19 inline + 1 added) succeeds
     const fitRes = await services.syncPush.push(owner, {
       clientId: "cli_pm_fit",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_pm_fit",
@@ -75,7 +76,7 @@ describe("R6 Sync V3 merged final-state limits", () => {
     const afterFit = await kernel.proseTree.getDocumentById(owner.workspaceId, docId);
     const overRes = await services.syncPush.push(owner, {
       clientId: "cli_pm_over",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_pm_over",
@@ -131,7 +132,7 @@ describe("R6 Sync V3 merged final-state limits", () => {
     const fitOfflineId = createClientDeterministicId(ID_PREFIXES.document) as DocumentId;
     const fitRes = await services.syncPush.push(owner, {
       clientId: "cli_dr_fit",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_dr_fit",
@@ -162,7 +163,7 @@ describe("R6 Sync V3 merged final-state limits", () => {
     const overOfflineId = createClientDeterministicId(ID_PREFIXES.document) as DocumentId;
     const overRes = await services.syncPush.push(owner, {
       clientId: "cli_dr_over",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_dr_over",
@@ -227,7 +228,7 @@ describe("R6 Sync V3 merged final-state limits", () => {
       "# Title\n\n## Alpha\nbase alpha\n\n## Beta\nclient #mg_over1 #mg_over2\n";
     const overRes = await services.syncPush.push(owner, {
       clientId: "cli_mg_over",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_mg_over",
@@ -258,7 +259,7 @@ describe("R6 Sync V3 merged final-state limits", () => {
     const localFitMarkdown = "# Title\n\n## Alpha\nbase alpha\n\n## Beta\nclient #mg_fit1\n";
     const fitRes = await services.syncPush.push(owner, {
       clientId: "cli_mg_fit",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_mg_fit",
@@ -293,7 +294,7 @@ describe("R6 Sync V3 merged final-state limits", () => {
     const fitTaskId = createClientDeterministicId(ID_PREFIXES.task) as TaskId;
     const fitRes = await services.syncPush.push(owner, {
       clientId: "cli_tsk_fit",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_tsk_fit",
@@ -320,7 +321,7 @@ describe("R6 Sync V3 merged final-state limits", () => {
     const overTaskId = createClientDeterministicId(ID_PREFIXES.task) as TaskId;
     const overRes = await services.syncPush.push(owner, {
       clientId: "cli_tsk_over",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_tsk_over",
@@ -366,7 +367,7 @@ describe("R6 Sync V3 merged final-state limits", () => {
     // Exact 200 (181 explicit + 19 inline on outline_nodes) succeeds
     const fitRes = await services.syncPush.push(owner, {
       clientId: "cli_om_fit",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_om_fit",
@@ -389,7 +390,7 @@ describe("R6 Sync V3 merged final-state limits", () => {
     const afterFit = await kernel.proseTree.getDocumentById(owner.workspaceId, outline.document.id);
     const overRes = await services.syncPush.push(owner, {
       clientId: "cli_om_over",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_om_over",
@@ -447,7 +448,7 @@ describe("R6 Sync V3 merged final-state limits", () => {
 
     const overRes = await services.syncPush.push(owner, {
       clientId: "cli_sync_mirror_over",
-      protocolVersion: 3,
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mutations: [
         {
           mutationId: "mut_sync_mirror_over",

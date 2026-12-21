@@ -8,6 +8,7 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   ID_PREFIXES,
   markdownToPlainText,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type OutlineBatchConflict,
   type OutlineNode,
   type SyncChecksumsRequest,
@@ -147,7 +148,7 @@ function conflictTransport(outline: OutlineBatchConflict): SyncTransport {
         return { mutationId: m.mutationId, status: "applied", canonicalEntityId: DOC, newVersion: 3, syncSeq: 7 };
       });
       return Promise.resolve({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: "evt_1",
         serverCurrentSeq: 7,
@@ -156,7 +157,7 @@ function conflictTransport(outline: OutlineBatchConflict): SyncTransport {
     },
     pull(req: SyncPullRequest): Promise<SyncPullResponse> {
       return Promise.resolve({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 1,
         serverInstanceId: "srv_1",

@@ -16,6 +16,7 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   sha256Hex,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type SyncMutationEnvelope,
   type SyncMutationOp,
   type SyncPushRequest,
@@ -69,7 +70,7 @@ function makeEnvelope(
 }
 
 function makeRequest(clientId: string, mutations: readonly SyncMutationEnvelope[]): SyncPushRequest {
-  return { clientId, protocolVersion: 3, mutations };
+  return { clientId, protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mutations };
 }
 
 async function setupPush(bodies: ReadonlyMap<string, string>) {

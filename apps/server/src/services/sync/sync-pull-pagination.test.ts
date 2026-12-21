@@ -1,4 +1,4 @@
-import { asDocumentId } from "@inkade/core";
+import { asDocumentId, SYNC_WIRE_PROTOCOL_VERSION } from "@inkade/core";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   createSqliteDatabase,
@@ -82,8 +82,8 @@ async function pullAllBootstrapPages(
     }
     const page = await service.pull(ctx.owner, {
       clientId: "cli_pagination",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_hot",
       lastSyncSeq: 0,
       maxBytes: PAGE_BYTES,
@@ -119,8 +119,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
     const serverA = ctx.pullService;
     const page1 = await serverA.pull(ctx.owner, {
       clientId: "cli_pagination",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "bootstrap_hot",
       lastSyncSeq: 0,
       maxBytes: PAGE_BYTES,
@@ -188,8 +188,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
 
     const page1 = await ctx.pullService.pull(ctx.owner, {
       clientId: "cli_pagination",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: 0,
       maxBytes: PAGE_BYTES,
@@ -216,8 +216,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
       }
       const page = await ctx.pullService.pull(ctx.owner, {
         clientId: "cli_pagination",
-        minProtocolVersion: 3,
-        maxProtocolVersion: 3,
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         mode: "delta",
         lastSyncSeq: 0,
         maxBytes: PAGE_BYTES,
@@ -268,8 +268,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
 
     const before = await ctx.pullService.pull(token, {
       clientId: "cli_revoke",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: 0,
     });
@@ -284,8 +284,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
 
     const after = await ctx.pullService.pull(token, {
       clientId: "cli_revoke",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: lastSeq,
       lastSyncEpoch: before.syncEpoch,
@@ -311,8 +311,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
     );
     const tagDelta = await ctx.pullService.pull(taggedToken, {
       clientId: "cli_revoke_tags",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: 0,
     });
@@ -338,8 +338,8 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
     );
     const delta = await ctx.pullService.pull(token, {
       clientId: "cli_foreign",
-      minProtocolVersion: 3,
-      maxProtocolVersion: 3,
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
       mode: "delta",
       lastSyncSeq: 0,
     });

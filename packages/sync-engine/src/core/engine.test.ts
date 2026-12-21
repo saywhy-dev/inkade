@@ -18,7 +18,8 @@ import {
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_OVERSIZE_ENTITY_BYTES,
-  SYNC_SCHEMA_VERSION,
+  LOCAL_SYNC_STORAGE_VERSION,
+  SYNC_WIRE_PROTOCOL_VERSION,
   type AttachmentRecord,
   type DocumentRecord,
   type OpenEntityType,
@@ -216,7 +217,7 @@ function createMockTransport(handlers: MockTransportHandlers): SyncTransport {
     push(req, options) {
       if (handlers.push) return handlers.push(req, options?.signal);
       return Promise.resolve({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         syncEpoch: "evt_epoch1",
         serverCurrentSeq: 1,
@@ -232,7 +233,7 @@ function createMockTransport(handlers: MockTransportHandlers): SyncTransport {
     pull(req, options) {
       if (handlers.pull) return handlers.pull(req, options?.signal);
       return Promise.resolve({
-        protocolVersion: 3,
+        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 1,
         serverInstanceId: "srv_1",
@@ -304,7 +305,7 @@ function makeReadyMeta(overrides?: Partial<{
 }>) {
   return {
     key: "primary" as const,
-    protocolVersion: overrides?.protocolVersion ?? SYNC_SCHEMA_VERSION,
+    protocolVersion: overrides?.protocolVersion ?? LOCAL_SYNC_STORAGE_VERSION,
     syncEpoch: overrides?.syncEpoch ?? "evt_epoch1",
     lastSeq: overrides?.lastSeq ?? 10,
     scopeHash: overrides?.scopeHash ?? "scope_1",
@@ -328,7 +329,7 @@ describe("namespace, domain migration, and account switch guard", () => {
       principalId: "user:usr_1",
     });
     expect(withInstance).toBe(
-      sha256Hex(`${SYNC_SCHEMA_VERSION}|inst_abc|${WS_ID}|user:usr_1`).slice(0, 24),
+      sha256Hex(`${LOCAL_SYNC_STORAGE_VERSION}|inst_abc|${WS_ID}|user:usr_1`).slice(0, 24),
     );
     expect(withInstance.length).toBe(24);
 
@@ -347,7 +348,7 @@ describe("namespace, domain migration, and account switch guard", () => {
       principalId: "user:usr_1",
     });
     expect(originFallback).toBe(
-      sha256Hex(`${SYNC_SCHEMA_VERSION}|https://a.example.com|${WS_ID}|user:usr_1`).slice(0, 24),
+      sha256Hex(`${LOCAL_SYNC_STORAGE_VERSION}|https://a.example.com|${WS_ID}|user:usr_1`).slice(0, 24),
     );
   });
 
@@ -928,7 +929,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         pullModes.push(`${req.mode}:${req.cursor ?? "start"}:${req.lastSyncSeq}`);
         if (req.mode === "bootstrap_hot") {
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -955,7 +956,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         }
         if (req.mode === "bootstrap_full" && !req.cursor) {
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -983,7 +984,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         if (req.mode === "bootstrap_full" && req.cursor === "cur_full_p2") {
           // Concurrent write bumped server seq to 11 during pagination, while snapshotSeq stays 10!
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -1012,7 +1013,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         expect(req.mode).toBe("delta");
         expect(req.lastSyncSeq).toBe(10);
         return Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           serverInstanceId: "srv_1",
@@ -1140,7 +1141,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           pushedHugeInline = m.op.contentMarkdown;
         }
         return Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 12,
@@ -1158,7 +1159,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
       pull: (req) => {
         if (req.mode === "delta" && req.lastSyncSeq === 10) {
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -1186,7 +1187,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           });
         }
         return Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           serverInstanceId: "srv_1",
@@ -1260,7 +1261,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
     const badTransport = createMockTransport({
       pull: () =>
         Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           serverInstanceId: "srv_1",
@@ -1417,7 +1418,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         if (req.mode === "cvr_reconcile") {
           cvrCalledWith = req.cvrRoots;
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -1453,7 +1454,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         if (triggerRebootstrap && req.mode === "delta") {
           triggerRebootstrap = false;
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -1470,7 +1471,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         }
         if (req.mode === "bootstrap_hot" || req.mode === "bootstrap_full") {
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -1496,7 +1497,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           });
         }
         return Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           serverInstanceId: "srv_1",
@@ -1621,7 +1622,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
         if (req.bucketFilter) {
           repairedBuckets.push([...req.bucketFilter.buckets]);
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -1646,7 +1647,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           });
         }
         return Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           serverInstanceId: "srv_1",
@@ -1743,7 +1744,7 @@ describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and 
           return Promise.reject(err);
         }
         return Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 6,
@@ -1925,7 +1926,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
               referencedAttachmentIds: [],
             });
             return {
-              protocolVersion: 3,
+              protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
               entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
               syncEpoch: "evt_epoch1",
               serverCurrentSeq: 6,
@@ -1955,7 +1956,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           });
         }
         return Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 7,
@@ -2086,7 +2087,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           }
         }
         return {
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 12,
@@ -2285,7 +2286,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           }
         }
         return {
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 15,
@@ -2632,7 +2633,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
       sync: {
         push: (req) =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "ep",
             serverCurrentSeq: 1,
@@ -2640,7 +2641,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           }),
         pull: () =>
           Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_sdk",
@@ -2704,7 +2705,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     const transport = createMockTransport({
       pull: (req) =>
         Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           serverInstanceId: "srv_1",
@@ -2768,7 +2769,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
       pull: (req) => {
         if (req.bucketFilter) {
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             workspaceSchemaVersion: 1,
             serverInstanceId: "srv_1",
@@ -2793,7 +2794,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           });
         }
         return Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           serverInstanceId: "srv_1",
@@ -3063,7 +3064,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           });
         }
         return {
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 12,
@@ -3165,7 +3166,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           results.unshift({ mutationId, status: "applied", newVersion: 2 });
         }
         return Promise.resolve({
-          protocolVersion: 3, entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1", serverCurrentSeq: 10, results: results.reverse(),
         });
       },
@@ -3243,7 +3244,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
           return Promise.reject(Object.assign(new Error("Payload Too Large"), { status: 413 }));
         }
         return Promise.resolve({
-          protocolVersion: 3,
+          protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           syncEpoch: "evt_epoch1",
           serverCurrentSeq: 20,
@@ -3339,7 +3340,7 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
             );
           }
           return Promise.resolve({
-            protocolVersion: 3,
+            protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
             entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
             syncEpoch: "evt_epoch1",
             serverCurrentSeq: 30,
