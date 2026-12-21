@@ -1,7 +1,10 @@
 import { canPerformHardDelete } from "./interaction-contracts.ts";
+import { hasEmptyScopeAllowlist } from "./scope-primitives-pure.ts";
 import { matchesEntityTypePattern } from "./scope.ts";
 import type { TokenPermission } from "./types/common.ts";
 import type { ScopeEffectiveSummary } from "./types/scope.ts";
+
+export { hasEmptyScopeAllowlist };
 
 export interface ResolveCoreWriteAccessInput {
   readonly isConnected: boolean;
@@ -36,22 +39,6 @@ const PERMISSION_ORDER: Readonly<Record<TokenPermission, number>> = {
   write: 2,
   admin: 3,
 };
-
-export function hasEmptyScopeAllowlist(summary: ScopeEffectiveSummary): boolean {
-  if (Array.isArray(summary.allowedSpaceIds) && summary.allowedSpaceIds.length === 0) {
-    return true;
-  }
-  if (Array.isArray(summary.tagAllowlist) && summary.tagAllowlist.length === 0) {
-    return true;
-  }
-  if (Array.isArray(summary.allowedEntityTypes) && summary.allowedEntityTypes.length === 0) {
-    return true;
-  }
-  if (Array.isArray(summary.allowedTrustTiers) && summary.allowedTrustTiers.length === 0) {
-    return true;
-  }
-  return false;
-}
 
 /**
  * Evaluates whether `spaceId` is permitted by `summary.allowedSpaceIds`.

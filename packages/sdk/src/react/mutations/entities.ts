@@ -29,7 +29,7 @@ import type {
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
-import { CORE_ENTITY_TYPES } from "@inkade/core";
+import { CORE_ENTITY_TYPES } from "@inkade/core/pure";
 
 export interface ReplyEntityCommentVariables {
   readonly commentId: EntityCommentId;

@@ -27,6 +27,9 @@ import {
 import { AUDIT_PRINCIPAL_KINDS } from "./types/common-pure.ts";
 import { EXECUTION_MODES, SCOPE_ACTIONS } from "./types/common.ts";
 import { WORKSPACE_ROLES } from "./types/workspace-saas.ts";
+import { PERMISSION_RANK } from "./scope-primitives-pure.ts";
+
+export { PERMISSION_RANK };
 
 /**
  * Exhaustive compile-time guard ensuring every field of `TokenScope` is registered and handled
@@ -184,13 +187,6 @@ export const ADMIN_USER_SCOPE: TokenScope = {
   includeDescendants: true,
   denyHardDelete: false,
   allowGovernanceMutation: true,
-};
-
-export const PERMISSION_RANK: Readonly<Record<TokenPermission, number>> = {
-  read: 1,
-  append: 2,
-  write: 3,
-  admin: 4,
 };
 
 export const WORKSPACE_ROLE_RANK: Readonly<Record<WorkspaceRole, number>> = {

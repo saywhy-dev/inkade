@@ -4,19 +4,18 @@ import {
   type QueryClient,
   type UseMutationResult,
 } from "@tanstack/react-query";
-import {
-  createClientDeterministicId,
-  ID_PREFIXES,
-  type CreateFocusSessionInput,
-  type FocusSessionId,
-  type FocusSessionRecord,
-  type TaskAssignmentRecord,
-  type TaskId,
-  type TaskRecord,
-  type TaskReminderId,
-  type TaskReminderRecord,
-  type UpdateTaskInput,
+import type {
+  CreateFocusSessionInput,
+  FocusSessionId,
+  FocusSessionRecord,
+  TaskAssignmentRecord,
+  TaskId,
+  TaskRecord,
+  TaskReminderId,
+  TaskReminderRecord,
+  UpdateTaskInput,
 } from "@inkade/core";
+import { createClientDeterministicId, ID_PREFIXES } from "@inkade/core/pure";
 import type {
   AssignTaskInput,
   BatchUpdateTasksBodyInput,

@@ -2,11 +2,19 @@ import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { gzipSync } from "node:zlib";
+import { z } from "zod";
 import {
   INKADE_EMBED_PROTOCOL,
   inkadeToHostMessageSchema,
   parseInkadeToHostMessage as parseInkadeToHostMessageZod,
 } from "./embed-bridge.ts";
+import { canonicalFilterRuleSchema } from "./filter-rules.ts";
+import {
+  decodeFilterRulesFromParam,
+  encodeFilterRulesToParam,
+  parseCanonicalFilterRulesArray,
+} from "./filter-rules-pure.ts";
+import { stripMarkdownToExcerpt, stripMarkdownToPlainText } from "./text.ts";
 
 const CORE_SRC_DIR = resolve(import.meta.dir);
 
@@ -16,8 +24,11 @@ const FORBIDDEN_BUNDLE_MARKERS = [
   "safeParseAsync",
   "chrono-node",
   "rrule-temporal",
+  "temporal-polyfill",
   "gpt-tokenizer",
   "remark-parse",
+  "remark-gfm",
+  "remark-frontmatter",
   "unified",
 ] as const;
 
@@ -31,7 +42,7 @@ import { dirname, relative, resolve } from "node:path";
 
 const CORE_SRC_DIR = ${JSON.stringify(CORE_SRC_DIR)};
 const ENTRY_PATH = ${JSON.stringify(entryPath)};
-const HEAVY = new Set(["zod", "chrono-node", "rrule-temporal", "gpt-tokenizer", "remark-parse", "unified", "yaml"]);
+const HEAVY = new Set(["zod", "chrono-node", "rrule-temporal", "temporal-polyfill", "gpt-tokenizer", "remark-parse", "remark-gfm", "remark-frontmatter", "unified", "yaml"]);
 
 function collect(filePath) {
   const src = readFileSync(filePath, "utf8");
@@ -374,5 +385,162 @@ describe("@inkade/core zero-zod pure subpaths", () => {
         expect(expected).toBeNull();
       }
     }
+  });
+
+  test("pure.ts exports all Stage C C3a-2a purified symbols", async () => {
+    const pureMod = await import("./pure.ts");
+    const requiredExports = [
+      "SYNC_LIFECYCLE_TRANSITIONS",
+      "SYNC_MUTATION_STATUSES",
+      "TOKEN_PERMISSIONS",
+      "WORKSPACE_ROLES",
+      "TASK_FILTER_DATE_BUCKETS",
+      "createClientDeterministicId",
+      "outlineBaselineFromNode",
+      "withOutlineBatchBaselines",
+      "resolveLocalFirstMutationSettlement",
+      "resolveSessionCapabilities",
+      "buildTaskQuerySpec",
+      "matchesTaskQuerySpec",
+      "stripMarkdownToExcerpt",
+      "stripMarkdownToPlainText",
+    ] as const;
+    for (const key of requiredExports) {
+      expect(key in pureMod).toBe(true);
+      expect(pureMod[key]).toBeDefined();
+    }
+  });
+
+  test("parseCanonicalFilterRulesArray and decodeFilterRulesFromParam match canonicalFilterRulesArraySchema 1:1", () => {
+    const schema = z.array(canonicalFilterRuleSchema).max(50);
+    const encodeRaw = (value: string): string =>
+      Buffer.from(value, "utf8")
+        .toString("base64")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/g, "");
+
+    const validRule = { dimId: "tag", operator: "is_any_of" as const, values: ["alpha", "beta"] };
+    const fiftyRules = Array.from({ length: 50 }, (_, i) => ({
+      dimId: `dim_${i}`,
+      operator: "is" as const,
+      values: [`v_${i}`],
+    }));
+    const fiftyOneRules = [...fiftyRules, { dimId: "dim_50", operator: "is" as const, values: ["v"] }];
+    const fiftyValues = Array.from({ length: 50 }, (_, i) => `val_${i}`);
+    const fiftyOneValues = [...fiftyValues, "val_50"];
+
+    const cases: readonly unknown[] = [
+      null,
+      undefined,
+      "not-an-array",
+      42,
+      {},
+      [],
+      [null],
+      [[]],
+      [new Date("2026-01-01T00:00:00.000Z")],
+      [{ dimId: "", operator: "is", values: ["a"] }],
+      [{ dimId: "d".repeat(64), operator: "is", values: ["a"] }],
+      [{ dimId: "d".repeat(65), operator: "is", values: ["a"] }],
+      [{ dimId: 123, operator: "is", values: ["a"] }],
+      [{ dimId: "tag", operator: "contains", values: ["a"] }],
+      [{ dimId: "tag", operator: 99, values: ["a"] }],
+      [{ dimId: "tag", operator: "is", values: [] }],
+      [{ dimId: "tag", operator: "is", values: "a" }],
+      [{ dimId: "tag", operator: "is", values: [""] }],
+      [{ dimId: "tag", operator: "is", values: [1] }],
+      [{ dimId: "tag", operator: "is", values: ["x".repeat(200)] }],
+      [{ dimId: "tag", operator: "is", values: ["x".repeat(201)] }],
+      [{ dimId: "tag", operator: "is_not", values: fiftyValues }],
+      [{ dimId: "tag", operator: "is_not", values: fiftyOneValues }],
+      fiftyRules,
+      fiftyOneRules,
+      [{ ...validRule, extra: "stripped" }],
+      [validRule, { dimId: "priority", operator: "is_not", values: ["p4"] }],
+    ];
+
+    for (const input of cases) {
+      const zodResult = schema.safeParse(input);
+      const pureResult = parseCanonicalFilterRulesArray(input);
+      if (zodResult.success) {
+        expect(pureResult).toEqual(zodResult.data);
+      } else {
+        expect(pureResult).toBeNull();
+      }
+      if (input !== undefined && !(input instanceof Date)) {
+        const param = encodeRaw(JSON.stringify(input));
+        const decoded = decodeFilterRulesFromParam(param);
+        if (zodResult.success) {
+          expect(decoded).toEqual(zodResult.data);
+        } else {
+          expect(decoded).toEqual([]);
+        }
+      }
+    }
+
+    const roundTrip = [{ dimId: "tag", operator: "is_any_of" as const, values: ["研发", "设计"] }];
+    expect(decodeFilterRulesFromParam(encodeFilterRulesToParam(roundTrip))).toEqual(roundTrip);
+    expect(decodeFilterRulesFromParam("_w")).toEqual([]);
+    expect(decodeFilterRulesFromParam(encodeRaw("{bad-json"))).toEqual([]);
+  });
+
+  test("stripMarkdownToPlainText and stripMarkdownToExcerpt handle frontmatter, fences, wikilinks, callouts, inkade://, >=, and CJK", () => {
+    const md = [
+      "---",
+      "title: Secret Frontmatter",
+      "tags: [hidden]",
+      "---",
+      "# 标题 Heading",
+      "<!-- hidden comment -->",
+      "> [!NOTE] Callout body with [[doc_1|显示别名]] and [[纯链接]]",
+      ">= 90% coverage target",
+      "See inkade://doc/12345 and `inkade://task/99` and [外部链接](https://example.com)",
+      '<span class="badge">徽章</span> **加粗** _斜体_',
+      "```inkade-view",
+      "query: hidden_view_token",
+      "```",
+      "~~~INKADE-PENDING id=p1",
+      "status: hidden_pending_token",
+      "~~~",
+      "```ts",
+      "const keptCodeKeyword = computeDelta(a >= b);",
+      "```",
+      "~~~py",
+      "def py_search_token(): return 42",
+      "~~~",
+      "- [x] 完成项",
+    ].join("\n");
+
+    const plain = stripMarkdownToPlainText(md);
+    expect(plain).not.toContain("Secret Frontmatter");
+    expect(plain).not.toContain("hidden comment");
+    expect(plain).not.toContain("hidden_view_token");
+    expect(plain).not.toContain("hidden_pending_token");
+    expect(plain).not.toContain("[!NOTE]");
+    expect(plain).not.toContain("inkade://");
+    expect(plain).not.toContain("<span");
+    expect(plain).not.toContain("https://example.com");
+    expect(plain).not.toContain("doc_1|");
+    expect(plain).toContain("标题 Heading");
+    expect(plain).toContain("Callout body with 显示别名 and 纯链接");
+    expect(plain).toContain(">= 90% coverage target");
+    expect(plain).toContain("外部链接");
+    expect(plain).toContain("徽章 加粗 斜体");
+    expect(plain).toContain("const keptCodeKeyword = computeDelta(a >= b);");
+    expect(plain).toContain("def py_search_token(): return 42");
+    expect(plain).toContain("完成项");
+
+    const excerpt = stripMarkdownToExcerpt(md, 400);
+    expect(excerpt).not.toContain("keptCodeKeyword");
+    expect(excerpt).not.toContain("py_search_token");
+    expect(excerpt).not.toContain("hidden_view_token");
+    expect(excerpt).toContain("标题 Heading");
+    expect(excerpt).toContain("显示别名");
+    expect(excerpt).toContain(">= 90% coverage target");
+
+    expect(stripMarkdownToPlainText("")).toBe("");
+    expect(stripMarkdownToPlainText("   \n\t ")).toBe("");
+    expect(stripMarkdownToPlainText("```ts\nconst unclosed = 1;")).toBe("const unclosed = 1;");
   });
 });

@@ -8,9 +8,9 @@ import type {
 import type { ScopeEffectiveSummary, TokenScope } from "./scope.ts";
 import type { Space } from "./space.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
+import { WORKSPACE_ROLES, type WorkspaceRole } from "../domain-constants-pure.ts";
 
-export const WORKSPACE_ROLES = /*#__PURE__*/ defineLiteralSet(["owner", "admin", "editor", "viewer"]);
-export type WorkspaceRole = (typeof WORKSPACE_ROLES.values)[number];
+export { WORKSPACE_ROLES, type WorkspaceRole };
 export const workspaceRoleSchema = z.enum(WORKSPACE_ROLES.values);
 
 export const WORKSPACE_INVITATION_STATUSES = /*#__PURE__*/ defineLiteralSet([

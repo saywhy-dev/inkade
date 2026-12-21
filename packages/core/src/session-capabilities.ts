@@ -1,5 +1,8 @@
-import { hasEmptyScopeAllowlist } from "./write-access.ts";
-import { PERMISSION_RANK } from "./scope.ts";
+import {
+  TOKEN_PERMISSIONS,
+  WORKSPACE_ROLES,
+} from "./domain-constants-pure.ts";
+import { hasEmptyScopeAllowlist, PERMISSION_RANK } from "./scope-primitives-pure.ts";
 import type { ContentTrustTier } from "./types/trust.ts";
 import type { EntityTypePattern, TokenPermission } from "./types/common.ts";
 import type { ScopeEffectiveSummary, TokenScope } from "./types/scope.ts";
@@ -9,8 +12,6 @@ import type {
 } from "./types/workspace-saas.ts";
 import type { WorkspaceId } from "./ids.ts";
 import { AUDIT_PRINCIPAL_KINDS } from "./types/common-pure.ts";
-import { TOKEN_PERMISSIONS } from "./types/common.ts";
-import { WORKSPACE_ROLES } from "./types/workspace-saas.ts";
 
 /**
  * Structural input accepted by `resolveSessionCapabilities`. Matches `WhoAmIResponse` so Web and

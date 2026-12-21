@@ -1,4 +1,4 @@
-import { isValidDailyDate } from "./ids.ts";
+import { isValidDailyDate } from "./ids-pure.ts";
 
 export const MINUTES_PER_DAY = 1440;
 

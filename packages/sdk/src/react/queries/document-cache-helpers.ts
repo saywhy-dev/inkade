@@ -1,9 +1,9 @@
-import {
-  isPlainRecord,
-  type DocumentSummary,
-  type PaginatedDocumentListResponse,
-  type SpaceId,
+import type {
+  DocumentSummary,
+  PaginatedDocumentListResponse,
+  SpaceId,
 } from "@inkade/core";
+import { isPlainRecord } from "@inkade/core/pure";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import type { ListDocumentsParams } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";

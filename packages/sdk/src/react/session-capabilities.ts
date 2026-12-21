@@ -1,4 +1,5 @@
-import { resolveSessionCapabilities, type SessionCapabilities } from "@inkade/core";
+import type { SessionCapabilities } from "@inkade/core";
+import { resolveSessionCapabilities } from "@inkade/core/pure";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { WhoAmIScopeResponse } from "../client.ts";

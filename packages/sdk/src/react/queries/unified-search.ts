@@ -1,15 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  mergeUnifiedSearchHits,
-  SEMANTIC_SEARCH_MODES,
-  type DocumentKind,
-  type OpenEntityType,
-  type ProjectId,
-  type SearchHit,
-  type SpaceId,
-  type UnifiedSearchHitInput,
-  type UnifiedSearchResultItem,
+import type {
+  DocumentKind,
+  OpenEntityType,
+  ProjectId,
+  SearchHit,
+  SpaceId,
+  UnifiedSearchHitInput,
+  UnifiedSearchResultItem,
 } from "@inkade/core";
+import { mergeUnifiedSearchHits, SEMANTIC_SEARCH_MODES } from "@inkade/core/pure";
 import type {
   LocalReplicaStore,
   SyncEngineState,

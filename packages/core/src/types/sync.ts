@@ -8,6 +8,7 @@ import {
 } from "../protocol-lite.ts";
 import type { SyncMutationOp } from "./sync-ops.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
+import { SYNC_MUTATION_STATUSES, type SyncMutationStatus } from "../domain-constants-pure.ts";
 
 export * from "./sync-ops.ts";
 
@@ -61,14 +62,7 @@ export type SyncDerivedEntityType = (typeof SYNC_DERIVED_ENTITY_TYPES)[number];
 export const SYNC_CHANGELOG_OPS = /*#__PURE__*/ defineLiteralSet(["put", "del"]);
 export type SyncChangelogOp = (typeof SYNC_CHANGELOG_OPS.values)[number];
 
-export const SYNC_MUTATION_STATUSES = /*#__PURE__*/ defineLiteralSet([
-  "applied",
-  "merged",
-  "redirected",
-  "conflict",
-  "rejected",
-]);
-export type SyncMutationStatus = (typeof SYNC_MUTATION_STATUSES.values)[number];
+export { SYNC_MUTATION_STATUSES, type SyncMutationStatus };
 
 export const SYNC_PULL_MODES = /*#__PURE__*/ defineLiteralSet([
   "bootstrap_hot",

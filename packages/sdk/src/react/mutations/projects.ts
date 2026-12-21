@@ -1,16 +1,16 @@
 import type { UseMutationResult } from "@tanstack/react-query";
-import {
-  EMPTY_PROJECT_TASK_STATS,
-  type CreateMilestoneInput,
-  type CreateProjectInput,
-  type ProjectId,
-  type ProjectMilestoneId,
-  type ProjectMilestoneRecord,
-  type ProjectRecord,
-  type ProjectWithTaskStats,
-  type UpdateMilestoneInput,
-  type UpdateProjectInput,
+import type {
+  CreateMilestoneInput,
+  CreateProjectInput,
+  ProjectId,
+  ProjectMilestoneId,
+  ProjectMilestoneRecord,
+  ProjectRecord,
+  ProjectWithTaskStats,
+  UpdateMilestoneInput,
+  UpdateProjectInput,
 } from "@inkade/core";
+import { EMPTY_PROJECT_TASK_STATS } from "@inkade/core/pure";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";

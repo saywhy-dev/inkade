@@ -64,7 +64,35 @@ export {
 export { INKADE_EXPORT_RECEIPT_HEADERS } from "./types/export-constants.ts";
 export { SYNC_OP_NAMES, resolveSyncOpMetadata } from "./sync/op-metadata.ts";
 export { OUTLINE_BATCH_MAX_OPS, assertValidSyncGroupId } from "./sync/budgets.ts";
+export { createClientDeterministicId } from "./sync/deterministic-ids.ts";
+export {
+  outlineBaselineFromNode,
+  withOutlineBatchBaselines,
+  type OutlineNodeBaselineSnapshot,
+} from "./sync/outline-baseline.ts";
+export {
+  resolveLocalFirstMutationSettlement,
+  type AppliedMutationObservation,
+  type LocalFirstAppliedOutcome,
+  type LocalFirstMutationSettlement,
+  type LocalFirstMutationSettlementStatus,
+  type LocalFirstSettlementIdentity,
+  type ResolveLocalFirstSettlementInput,
+} from "./sync/settlement.ts";
 export { computeSyncEntityChecksum, sha256Hex, xxhash64 } from "./sync/hash.ts";
+export {
+  resolveSessionCapabilities,
+  type ResolveSessionCapabilitiesInput,
+  type SessionCapabilities,
+} from "./session-capabilities.ts";
+export {
+  buildTaskQuerySpec,
+  matchesTaskQuerySpec,
+  type TaskQueryMatchContext,
+  type TaskQuerySpec,
+  type TaskQuerySpecInput,
+} from "./task-query-spec.ts";
+export { stripMarkdownToExcerpt, stripMarkdownToPlainText } from "./text.ts";
 export {
   computeDocumentListFingerprint,
   decodeBoundCursor,

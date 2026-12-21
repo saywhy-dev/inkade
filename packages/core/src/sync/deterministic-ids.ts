@@ -5,7 +5,7 @@ import {
   type BrandedId,
   type IdPrefix,
   type OutlineNodeId,
-} from "../ids.ts";
+} from "../ids-pure.ts";
 import { LOCAL_SYNC_STORAGE_VERSION } from "../protocol-lite.ts";
 import { sha256Hex } from "./hash.ts";
 

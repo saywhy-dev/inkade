@@ -5,19 +5,21 @@ import {
   type QueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
+import type {
+  AttachmentId,
+  AttachmentRecord,
+  DocumentArtifact,
+  DocumentArtifactId,
+  DocumentArtifactSummary,
+  DocumentId,
+  OpenEntityType,
+  SandboxRuntimeConfigStatus,
+} from "@inkade/core";
 import {
   CORE_ENTITY_TYPES,
   isPlainRecord,
   SYNC_OP_NAMES,
-  type AttachmentId,
-  type AttachmentRecord,
-  type DocumentArtifact,
-  type DocumentArtifactId,
-  type DocumentArtifactSummary,
-  type DocumentId,
-  type OpenEntityType,
-  type SandboxRuntimeConfigStatus,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";

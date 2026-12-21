@@ -29,19 +29,15 @@ export const TASK_PRIORITIES = /*#__PURE__*/ defineLiteralSet(["p1", "p2", "p3",
 export type TaskPriority = (typeof TASK_PRIORITIES.values)[number];
 export const taskPrioritySchema = z.enum(TASK_PRIORITIES.values);
 
-/** Date bucket filter values accepted by the task center query spec (excludes `completed`). */
-export const TASK_FILTER_DATE_BUCKETS = /*#__PURE__*/ defineLiteralSet([
-  "today",
-  "overdue",
-  "anytime",
-  "tomorrow",
-  "week",
-  "upcoming",
-]);
-export const taskFilterDateBucketSchema = z.enum(TASK_FILTER_DATE_BUCKETS.values);
-export type TaskFilterDateBucket = z.infer<typeof taskFilterDateBucketSchema>;
+import {
+  TASK_FILTER_DATE_BUCKETS,
+  TASK_SCHEDULED_STATES,
+  type TaskFilterDateBucket,
+  type TaskScheduledState,
+} from "../domain-constants-pure.ts";
 
-import { TASK_SCHEDULED_STATES, type TaskScheduledState } from "../domain-constants-pure.ts";
+export { TASK_FILTER_DATE_BUCKETS, type TaskFilterDateBucket };
+export const taskFilterDateBucketSchema = z.enum(TASK_FILTER_DATE_BUCKETS.values);
 
 export { TASK_SCHEDULED_STATES, type TaskScheduledState };
 export const taskScheduledStateSchema = z.enum(TASK_SCHEDULED_STATES.values);

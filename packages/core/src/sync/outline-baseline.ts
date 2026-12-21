@@ -14,7 +14,7 @@ import type {
   OutlineNodeBaselineFields,
   SyncOutlineBatchOperation,
 } from "../types/index.ts";
-import { OUTLINE_CONCURRENT_FIELDS } from "../types/outline.ts";
+import { OUTLINE_CONCURRENT_FIELDS } from "../domain-constants-pure.ts";
 
 export interface OutlineNodeBaselineSnapshot {
   readonly baseFields: OutlineNodeBaselineFields;

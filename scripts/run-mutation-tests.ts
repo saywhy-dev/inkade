@@ -321,6 +321,11 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     sampleLimit: 50,
   },
   {
+    file: "packages/core/src/sync/outline-baseline.ts",
+    tests: ["packages/core/src/sync/outline-baseline.test.ts"],
+    minKillRatePct: 85, tier: "core",
+  },
+  {
     file: "packages/core/src/view-query.ts",
     tests: ["packages/core/src/property-schema.test.ts"],
     minKillRatePct: 85, tier: "core",
@@ -420,7 +425,8 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   },
   { file: "apps/server/src/services/sync/sync-checksums-service.ts", tests: ["apps/server/src/services/sync/sync-pull-and-checksums.test.ts"], minKillRatePct: 55, tier: "core", sampleLimit: 14 },
   { file: "apps/server/src/routes/validation.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/routes/v1/sync.test.ts"], minKillRatePct: 85, tier: "advisory" },
-  { file: "packages/core/src/filter-rules.ts", tests: ["packages/core/src/filter-rules.test.ts"], minKillRatePct: 80, tier: "core", sampleLimit: 30 },
+  { file: "packages/core/src/filter-rules.ts", tests: ["packages/core/src/filter-rules.test.ts"], minKillRatePct: 80, tier: "core", zeroMutantContract: "delegation", sampleLimit: 30 },
+  { file: "packages/core/src/filter-rules-pure.ts", tests: ["packages/core/src/filter-rules.test.ts", "packages/core/src/pure-subpaths.test.ts"], minKillRatePct: 85, tier: "core" },
   { file: "apps/server/src/services/tag-service.ts", tests: ["apps/server/src/services/tag-service.test.ts", "apps/server/src/routes/v1/wave0-routes.test.ts", "apps/server/src/permission-matrix.test.ts"], minKillRatePct: 75, tier: "advisory", sampleLimit: 20 },
   { file: "apps/server/src/services/inbox-feed-service.ts", tests: ["apps/server/src/routes/v1/wave0-inbox-tasks-mcp.test.ts", "apps/server/src/permission-matrix.test.ts"], minKillRatePct: 70, tier: "advisory", sampleLimit: 20 },
   // Retired in V3.3: tag/attachment handlers absorbed into sync-push-workspace-entities.ts and sync-push-comments-links.ts; tag metadata logic is still covered by tag-service.ts.

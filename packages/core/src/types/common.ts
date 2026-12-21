@@ -9,12 +9,14 @@ import {
   DOCUMENT_VISIBILITIES,
   SEMANTIC_SEARCH_MODES,
   SORT_DIRECTIONS,
+  TOKEN_PERMISSIONS,
   type ActorType,
   type DocumentKind,
   type DocumentVisibility,
   type EntityType,
   type SemanticSearchMode,
   type SortDirection,
+  type TokenPermission,
 } from "../domain-constants-pure.ts";
 import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
 import { AUDIT_PRINCIPAL_KINDS, type AuditPrincipalKind } from "./common-pure.ts";
@@ -27,6 +29,7 @@ export {
   DOCUMENT_VISIBILITIES,
   SEMANTIC_SEARCH_MODES,
   SORT_DIRECTIONS,
+  TOKEN_PERMISSIONS,
   type ActorType,
   type AuditPrincipalKind,
   type DocumentKind,
@@ -34,6 +37,7 @@ export {
   type EntityType,
   type SemanticSearchMode,
   type SortDirection,
+  type TokenPermission,
 };
 
 export { DEFAULT_HOST_KIND, adeKindSchema, type AdeKind };
@@ -92,8 +96,6 @@ export const ADE_THREAD_STATUSES = /*#__PURE__*/ defineLiteralSet([
 export type AdeThreadStatus = (typeof ADE_THREAD_STATUSES.values)[number];
 export const adeThreadStatusSchema = z.enum(ADE_THREAD_STATUSES.values);
 
-export const TOKEN_PERMISSIONS = /*#__PURE__*/ defineLiteralSet(["read", "append", "write", "admin"]);
-export type TokenPermission = (typeof TOKEN_PERMISSIONS.values)[number];
 export const tokenPermissionSchema = z.enum(TOKEN_PERMISSIONS.values);
 
 export const SCOPE_ACTIONS = /*#__PURE__*/ defineLiteralSet([

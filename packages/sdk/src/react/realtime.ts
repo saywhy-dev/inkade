@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { InkadeEvent, WorkspaceId } from "@inkade/core";
 import {
   assertNever,
   asTaskId,
@@ -6,9 +7,7 @@ import {
   DOCUMENT_KINDS,
   ID_PREFIXES,
   isPrefixedId,
-  type InkadeEvent,
-  type WorkspaceId,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { SyncEnginePhase } from "@inkade/sync-engine";
 import { useEffect, useRef, useState } from "react";
 import type { FetchCredentials, FetchLike } from "../client.ts";

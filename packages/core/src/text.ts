@@ -76,18 +76,12 @@ export function computeReadingStats(markdown: string): ReadingStats {
   };
 }
 
-/**
- * Lightweight, dependency-free Markdown-to-excerpt stripper for list cards and previews.
- * For full AST-accurate indexing/TOC extraction, use `extractExcerpt` / `parseDocumentOnce`.
- */
-export function stripMarkdownToExcerpt(markdown: string, maxLength = 200): string {
-  const safe = typeof markdown === "string" ? markdown : "";
-  if (!safe.trim()) return "";
+const FRONTMATTER_REGEX = /^---\n[\s\S]*?\n---(?:\n|$)/;
+const FENCE_OPEN_REGEX = /^[ \t]*(`{3,}|~{3,})([^\n]*)$/;
+const DROPPED_PLAIN_TEXT_FENCE_LANGS = new Set(["inkade-view", "inkade-pending"]);
 
-  const cleaned = normalizeLineEndings(safe)
-    .replace(/^---\n[\s\S]*?\n---(?:\n|$)/, "")
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/~~~[\s\S]*?~~~/g, " ")
+function stripMarkdownProseSegment(segment: string): string {
+  return segment
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
@@ -97,11 +91,93 @@ export function stripMarkdownToExcerpt(markdown: string, maxLength = 200): strin
     .replace(/\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/gi, "")
     .replace(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*?)?\/?>/g, " ")
     .replace(/^[ \t]*(?:#{1,6}\s+|>(?!=)\s*|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)/gm, "")
-    .replace(/[*_~`]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/[*_~`]+/g, "");
+}
 
+/**
+ * Lightweight, dependency-free Markdown-to-excerpt stripper for list cards and previews.
+ * For full AST-accurate indexing/TOC extraction, use `extractExcerpt` / `parseDocumentOnce`.
+ */
+export function stripMarkdownToExcerpt(markdown: string, maxLength = 200): string {
+  const safe = typeof markdown === "string" ? markdown : "";
+  if (!safe.trim()) return "";
+
+  const withoutFences = normalizeLineEndings(safe)
+    .replace(FRONTMATTER_REGEX, "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/~~~[\s\S]*?~~~/g, " ");
+
+  const cleaned = stripMarkdownProseSegment(withoutFences).replace(/\s+/g, " ").trim();
   return truncateText(cleaned, maxLength);
+}
+
+/**
+ * Lightweight, dependency-free Markdown-to-plain-text normalizer for local FTS indexing.
+ * Drops YAML frontmatter and `inkade-view`/`inkade-pending` fences while preserving ordinary
+ * fenced code block bodies so code keywords remain searchable.
+ */
+export function stripMarkdownToPlainText(markdown: string): string {
+  const safe = typeof markdown === "string" ? markdown : "";
+  if (!safe.trim()) return "";
+
+  const lines = normalizeLineEndings(safe).replace(FRONTMATTER_REGEX, "").split("\n");
+  const segments: string[] = [];
+  let proseLines: string[] = [];
+  let codeLines: string[] = [];
+  let fenceChar: "`" | "~" | null = null;
+  let fenceLen = 0;
+  let dropFence = false;
+
+  const flushProse = (): void => {
+    if (proseLines.length === 0) return;
+    segments.push(stripMarkdownProseSegment(proseLines.join("\n")));
+    proseLines = [];
+  };
+
+  for (const line of lines) {
+    if (fenceChar !== null) {
+      const trimmedStart = line.trimStart();
+      let run = 0;
+      while (trimmedStart[run] === fenceChar) run += 1;
+      const isClosingFence = run >= fenceLen && trimmedStart.slice(run).trim().length === 0;
+      if (isClosingFence) {
+        if (!dropFence && codeLines.length > 0) {
+          segments.push(codeLines.join("\n"));
+        }
+        codeLines = [];
+        fenceChar = null;
+        fenceLen = 0;
+        dropFence = false;
+      } else if (!dropFence) {
+        codeLines.push(line);
+      }
+      continue;
+    }
+
+    const openMatch = FENCE_OPEN_REGEX.exec(line);
+    if (openMatch?.[1]) {
+      const marker = openMatch[1];
+      const rawInfo = openMatch[2];
+      const info = typeof rawInfo === "string" ? rawInfo.trim() : "";
+      const spaceIdx = info.search(/\s/);
+      const lang = (spaceIdx === -1 ? info : info.slice(0, spaceIdx)).toLowerCase();
+      flushProse();
+      fenceChar = marker[0] === "~" ? "~" : "`";
+      fenceLen = marker.length;
+      dropFence = DROPPED_PLAIN_TEXT_FENCE_LANGS.has(lang);
+      codeLines = [];
+      continue;
+    }
+
+    proseLines.push(line);
+  }
+
+  flushProse();
+  if (fenceChar !== null && !dropFence && codeLines.length > 0) {
+    segments.push(codeLines.join("\n"));
+  }
+
+  return segments.join(" ").replace(/\s+/g, " ").trim();
 }
 
 /**

@@ -8,7 +8,7 @@ import type {
   UnifiedSearchHitInput,
   UnifiedSearchResultItem,
 } from "@inkade/core";
-import { CORE_ENTITY_TYPES, SEMANTIC_SEARCH_MODES, tagMatchesHierarchyFilter } from "@inkade/core";
+import { CORE_ENTITY_TYPES, SEMANTIC_SEARCH_MODES, tagMatchesHierarchyFilter } from "@inkade/core/pure";
 import type {
   LocalReplicaStore,
   SyncSearchEnrichedHit,

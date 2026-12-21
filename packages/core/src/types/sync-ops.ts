@@ -52,7 +52,11 @@ import type { CreateTaskInput, UpdateTaskInput } from "./task.ts";
 import type { CreateDocumentTemplateInput, UpdateDocumentTemplateInput } from "./template.ts";
 import type { CreateThreadBindingInput, UpdateThreadBindingInput } from "./thread.ts";
 import type { CreateWorkflowStateInput, UpdateWorkflowStateInput } from "./workflow.ts";
-import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
+import { defineLiteralSubset } from "../domain-literals.ts";
+import {
+  SYNC_LIFECYCLE_TRANSITIONS,
+  type SyncLifecycleTransition,
+} from "../domain-constants-pure.ts";
 
 export type SyncOutlineBatchOperation =
   | (Extract<OutlineBatchOperation, { readonly op: "create" }> & {
@@ -141,14 +145,7 @@ export const SYNC_LIFECYCLE_ENTITY_TYPES = /*#__PURE__*/ defineLiteralSubset(COR
 ]);
 export type SyncLifecycleEntityType = (typeof SYNC_LIFECYCLE_ENTITY_TYPES.values)[number];
 
-export const SYNC_LIFECYCLE_TRANSITIONS = /*#__PURE__*/ defineLiteralSet([
-  "trash",
-  "restore",
-  "archive",
-  "delete",
-  "hard_delete",
-]);
-export type SyncLifecycleTransition = (typeof SYNC_LIFECYCLE_TRANSITIONS.values)[number];
+export { SYNC_LIFECYCLE_TRANSITIONS, type SyncLifecycleTransition };
 
 export interface SyncEntityIdMap {
   readonly object_type: OpenEntityType;

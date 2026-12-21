@@ -1,10 +1,12 @@
+import type {
+  UserPreferences,
+  UserPreferencesPatch,
+  UserPreferencesRecord,
+} from "@inkade/core";
 import {
   cloneDefaultUserPreferences,
   mergeUserPreferences,
-  type UserPreferences,
-  type UserPreferencesPatch,
-  type UserPreferencesRecord,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 
 export interface PreferencesLocalSnapshot {
   readonly preferences: UserPreferences;
