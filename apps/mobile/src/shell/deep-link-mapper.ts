@@ -212,109 +212,118 @@ function mapEntityRouteToShellAction(
   return { kind: "native_route", path: "/(tabs)/library" };
 }
 
+function readTrimmedParam(parsed: URL, key: string): string | undefined {
+  return parsed.searchParams.get(key)?.trim() || undefined;
+}
+
+function buildCaptureShellAction(fields: {
+  readonly target?: CaptureTarget | undefined;
+  readonly url?: string | undefined;
+  readonly text?: string | undefined;
+  readonly title?: string | undefined;
+  readonly spaceId?: string | undefined;
+}): DeepLinkShellAction {
+  return {
+    kind: "capture",
+    params: {
+      ...(fields.target ? { target: fields.target } : {}),
+      ...(fields.url ? { url: fields.url } : {}),
+      ...(fields.text ? { text: fields.text } : {}),
+      ...(fields.title ? { title: fields.title } : {}),
+      ...(fields.spaceId ? { spaceId: fields.spaceId } : {}),
+    },
+  };
+}
+
+function mapDocumentRouteToShellAction(
+  route: Extract<InkadeDeepLinkRoute, { readonly kind: "document" }>,
+  parsed: URL,
+): DeepLinkShellAction {
+  if (route.documentId.toLowerCase() === "new") return { kind: "capture", params: {} };
+  const nodeId = readDeepLinkSelector(parsed, route.nodeId, "nodeId", "node");
+  const commentId = readDeepLinkSelector(parsed, route.commentId, "commentId", "comment");
+  const mode = parsed.searchParams.get("mode") === "edit" ? "edit" : undefined;
+  const page = readDeepLinkPageParam(parsed);
+  return {
+    kind: "native_route",
+    path: buildMobileDocumentRoutePath(route.documentId, { nodeId, commentId, mode, page }),
+  };
+}
+
+function mapDailyRouteToShellAction(
+  route: Extract<InkadeDeepLinkRoute, { readonly kind: "daily" }>,
+  parsed: URL,
+): DeepLinkShellAction {
+  const rawQueryDate = readTrimmedParam(parsed, "date");
+  const date =
+    route.date ?? (rawQueryDate && isValidDailyDate(rawQueryDate) ? rawQueryDate : undefined);
+  const nodeId = route.nodeId ?? readTrimmedParam(parsed, "nodeId");
+  return {
+    kind: "native_route",
+    path: appendQuery("/(tabs)/daily", [["date", date], ["nodeId", nodeId]]),
+  };
+}
+
 function mapParsedRouteToShellAction(
   route: InkadeDeepLinkRoute,
   parsed: URL,
 ): DeepLinkShellAction {
   switch (route.kind) {
     case "capture":
-      return {
-        kind: "capture",
-        params: {
-          ...(route.target ? { target: route.target } : {}),
-          ...(route.url ? { url: route.url } : {}),
-          ...(route.text ? { text: route.text } : {}),
-          ...(route.title ? { title: route.title } : {}),
-          ...(route.spaceId ? { spaceId: route.spaceId } : {}),
-        },
-      };
+      return buildCaptureShellAction(route);
     case "inbox":
-      if (route.text || route.url) {
-        return {
-          kind: "capture",
-          params: {
-            ...(route.url ? { url: route.url } : {}),
-            ...(route.text ? { text: route.text } : {}),
-            ...(route.title ? { title: route.title } : {}),
-          },
-        };
-      }
-      return { kind: "native_route", path: "/(tabs)/inbox" };
-    case "document": {
-      if (route.documentId.toLowerCase() === "new") return { kind: "capture", params: {} };
-      const nodeId = readDeepLinkSelector(parsed, route.nodeId, "nodeId", "node");
-      const commentId = readDeepLinkSelector(parsed, route.commentId, "commentId", "comment");
-      const mode = parsed.searchParams.get("mode") === "edit" ? "edit" : undefined;
-      const page = readDeepLinkPageParam(parsed);
+      return route.text || route.url
+        ? buildCaptureShellAction({ url: route.url, text: route.text, title: route.title })
+        : { kind: "native_route", path: "/(tabs)/inbox" };
+    case "document":
+      return mapDocumentRouteToShellAction(route, parsed);
+    case "pdf":
       return {
         kind: "native_route",
-        path: buildMobileDocumentRoutePath(route.documentId, { nodeId, commentId, mode, page }),
+        path: buildMobileDocumentRoutePath(route.documentId, {
+          page: readDeepLinkPageParam(parsed, route.page),
+        }),
       };
-    }
-    case "pdf": {
-      const page = readDeepLinkPageParam(parsed, route.page);
-      return {
-        kind: "native_route",
-        path: buildMobileDocumentRoutePath(route.documentId, { page }),
-      };
-    }
-    case "daily": {
-      const rawQueryDate = parsed.searchParams.get("date")?.trim();
-      const date =
-        route.date ?? (rawQueryDate && isValidDailyDate(rawQueryDate) ? rawQueryDate : undefined);
-      const nodeId = route.nodeId ?? (parsed.searchParams.get("nodeId")?.trim() || undefined);
-      return {
-        kind: "native_route",
-        path: appendQuery("/(tabs)/daily", [["date", date], ["nodeId", nodeId]]),
-      };
-    }
+    case "daily":
+      return mapDailyRouteToShellAction(route, parsed);
     case "library":
       return {
         kind: "native_route",
         path: appendQuery("/(tabs)/library", [
-          ["view", parsed.searchParams.get("view")?.trim()],
-          ["spaceId", parsed.searchParams.get("spaceId")?.trim()],
+          ["view", readTrimmedParam(parsed, "view")],
+          ["spaceId", readTrimmedParam(parsed, "spaceId")],
         ]),
       };
     case "trash":
       return { kind: "native_route", path: "/(tabs)/library?view=trash" };
-    case "task": {
-      const commentId = readDeepLinkSelector(parsed, route.commentId, "commentId", "comment");
+    case "task":
       return {
         kind: "native_route",
-        path: buildMobileTasksTabRoutePath({ taskId: route.taskId, commentId }),
+        path: buildMobileTasksTabRoutePath({
+          taskId: route.taskId,
+          commentId: readDeepLinkSelector(parsed, route.commentId, "commentId", "comment"),
+        }),
       };
-    }
     case "project":
-      return {
-        kind: "native_route",
-        path: buildMobileProjectRoutePath(route.projectId),
-      };
-    case "entity": {
-      const nodeId = readDeepLinkSelector(parsed, undefined, "nodeId", "node");
-      const commentId = readDeepLinkSelector(parsed, route.commentId, "commentId", "comment");
-      const page = readDeepLinkPageParam(parsed);
+      return { kind: "native_route", path: buildMobileProjectRoutePath(route.projectId) };
+    case "entity":
       return mapEntityRouteToShellAction(route.entityType, route.entityId, {
-        nodeId,
-        commentId,
-        page,
+        nodeId: readDeepLinkSelector(parsed, undefined, "nodeId", "node"),
+        commentId: readDeepLinkSelector(parsed, route.commentId, "commentId", "comment"),
+        page: readDeepLinkPageParam(parsed),
       });
-    }
     case "tasks":
       return {
         kind: "native_route",
         path: buildMobileTasksTabRoutePath({
-          projectId: parsed.searchParams.get("projectId")?.trim(),
-          taskId: parsed.searchParams.get("taskId")?.trim(),
+          projectId: readTrimmedParam(parsed, "projectId"),
+          taskId: readTrimmedParam(parsed, "taskId"),
           commentId: readDeepLinkSelector(parsed, undefined, "commentId", "comment"),
         }),
       };
     case "threads": {
-      const threadId = parsed.searchParams.get("threadId")?.trim();
-      return {
-        kind: "native_route",
-        path: buildMobileInboxRoutePath(threadId ? { threadId } : {}),
-      };
+      const threadId = readTrimmedParam(parsed, "threadId");
+      return { kind: "native_route", path: buildMobileInboxRoutePath(threadId ? { threadId } : {}) };
     }
     case "thread":
       return {
@@ -323,15 +332,13 @@ function mapParsedRouteToShellAction(
           route.externalThreadId ? { threadId: route.externalThreadId } : {},
         ),
       };
-    case "settings": {
-      const section = route.section ?? (parsed.searchParams.get("section")?.trim() || undefined);
+    case "settings":
       return {
         kind: "native_route",
-        path: resolveCanonicalSettingsPath(section),
+        path: resolveCanonicalSettingsPath(route.section ?? readTrimmedParam(parsed, "section")),
       };
-    }
     case "ask": {
-      const q = parsed.searchParams.get("q")?.trim();
+      const q = readTrimmedParam(parsed, "q");
       return { kind: "native_route", path: q ? `/search?q=${encodeURIComponent(q)}` : "/search" };
     }
     case "graph":

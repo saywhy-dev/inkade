@@ -127,8 +127,8 @@ export class PublicSiteOps {
           input.exposedFields !== undefined
             ? JSON.stringify(input.exposedFields)
             : current.exposedFieldsJson,
-        enableRss: input.enableRss !== undefined ? input.enableRss : current.enableRss,
-        enabled: input.enabled !== undefined ? input.enabled : current.enabled,
+        enableRss: input.enableRss ?? current.enableRss,
+        enabled: input.enabled ?? current.enabled,
         updatedAt: ts,
       };
 

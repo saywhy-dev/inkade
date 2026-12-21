@@ -257,8 +257,7 @@ export function normalizeTaskSchedulePatch(
     };
   }
 
-  const nextScheduledDate =
-    rawPatch.scheduledDate !== undefined ? rawPatch.scheduledDate : task.scheduledDate;
+  const nextScheduledDate = rawPatch.scheduledDate ?? task.scheduledDate;
   let nextEndDate = rawPatch.scheduledEndDate;
   if (
     nextEndDate === undefined &&

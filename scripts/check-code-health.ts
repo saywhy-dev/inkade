@@ -78,19 +78,7 @@ export const MOBILE_ROUTE_SHELL_PREFIX = "apps/mobile/app/";
  * Frozen legacy functions between MAX_FUNCTION_CYCLOMATIC_COMPLEXITY (35) and HARD_CAP_CC (60),
  * measured on main@8fb7a264. May only shrink; never add entries or let any function exceed HARD_CAP_CC.
  */
-export const LEGACY_HIGH_COMPLEXITY_FREEZE_LIST: ReadonlySet<string> = new Set<string>([
-  "packages/db/src/repositories/sqlite/scope-pushdown.ts::buildEntityScopeConditions",
-  "apps/mobile/src/shell/deep-link-mapper.ts::mapParsedRouteToShellAction",
-  "apps/server/src/lib/trust.ts::inferProvenanceTrustTier",
-  "packages/db/src/repositories/sqlite/sync-hydrate-core.ts::loadAllowedTargetRoots",
-  "packages/core/src/markdown/parse-once.ts::walkNodeForDocumentSignals",
-  "apps/server/src/lib/context-pack-assembler.ts::assembleContextPack",
-  "packages/editor-host/vite.config.ts::resolveMobileEditorChunk",
-  "packages/editor/src/article/article-editor/article-commands.ts::executeArticleEditorCommand",
-  "apps/server/src/services/import/parsers/readwise.ts::parseReadwiseCsv",
-  "apps/web/src/features/inbox/inbox-engine-collectors.ts::collectTerminalAndAttentionBindings",
-  "scripts/run-tests-parallel.ts::mergeLcovFiles",
-]);
+export const LEGACY_HIGH_COMPLEXITY_FREEZE_LIST: ReadonlySet<string> = new Set<string>();
 
 /** Benign technical tokens that legitimately carry CJK glyphs. */
 export const CJK_BENIGN_TOKEN_ALLOWLIST: ReadonlySet<string> = new Set([
@@ -137,10 +125,10 @@ export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
   hardcodedCjkStrings: 95,
   // Tightened with zero slack from the live measurement (246 -> 221).
   typeAssertionEscapes: 221,
-  // OPT-02: functions scoring > 35 and the repo-wide worst score, tightened after decomposing
-  // top legacy high-CC functions (20 -> 11, max 49 -> 40).
-  highComplexityFunctions: 11,
-  maxCyclomaticComplexity: 40,
+  // OPT-02: functions scoring > 35 and the repo-wide worst score, tightened to zero after
+  // decomposing all legacy high-CC functions (11 -> 0, max 40 -> 35).
+  highComplexityFunctions: 0,
+  maxCyclomaticComplexity: 35,
   // Tightened with zero slack from 324 -> 260 (AST free-text fallback marker comments).
   intentionalFallbackCatches: 260,
   // Live ceilings can tighten below the independent prep budgets (check-ratchet-lock.ts).

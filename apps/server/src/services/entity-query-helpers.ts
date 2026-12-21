@@ -838,7 +838,7 @@ export async function queryEntitiesOp(
   principal: Principal,
   input: ServerQueryEntitiesInput,
 ): Promise<QueryEntitiesResponse> {
-  const limit = Math.max(1, Math.min(MAX_ENTITY_QUERY_LIMIT, input.limit === undefined ? 50 : input.limit));
+  const limit = Math.max(1, Math.min(MAX_ENTITY_QUERY_LIMIT, input.limit ?? 50));
   const sortBy = resolveSortBy(input.sortBy);
   const sortDir: EntitySortDir = input.sortDir === SORT_DIRECTIONS.byKey.Asc ? "asc" : "desc";
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);

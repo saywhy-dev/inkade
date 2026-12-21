@@ -418,8 +418,8 @@ async function prepareCustomObjectRefs(
       op.entityId,
       groupContext,
     );
-    const nextSummary = op.payload.summary !== undefined ? op.payload.summary : existing?.summary;
-    const nextData = op.payload.data !== undefined ? op.payload.data : existing?.data;
+    const nextSummary = op.payload.summary ?? existing?.summary;
+    const nextData = op.payload.data ?? existing?.data;
     const chunks: string[] = [];
     if (nextSummary) chunks.push(nextSummary);
     if (nextData) collectStringsFromValue(nextData, chunks);

@@ -325,7 +325,7 @@ export function UnifiedFilterTrigger({
 }: UnifiedFilterTriggerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
-  const open = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen;
+  const open = controlledOpen ?? uncontrolledOpen;
   const handleOpenChange = (next: boolean): void => {
     if (controlledOpen === undefined) setUncontrolledOpen(next);
     onOpenChange?.(next);

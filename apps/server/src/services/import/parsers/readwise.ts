@@ -43,6 +43,51 @@ export function parseReadwiseBundle(
   return { docs, attachments: [], schemas: [], warnings, attachmentManifest: null, attachmentRestore: null };
 }
 
+function firstCsvField(row: Readonly<Record<string, string>>, keys: readonly string[]): string {
+  for (const key of keys) {
+    const value = row[key];
+    if (value !== undefined) return value;
+  }
+  return "";
+}
+
+function appendReadwiseRowToGroup(
+  grouped: Map<string, ReadwiseGroup>,
+  row: Readonly<Record<string, string>>,
+  defaultTags: readonly string[],
+): void {
+  const title =
+    firstCsvField(row, ["Book Title", "Title", "title", "Document"]).trim() || "Untitled Highlight";
+  const author = firstCsvField(row, ["Author", "author"]).trim();
+  const urlRaw = firstCsvField(row, ["URL", "Source URL", "url", "Amazon Book ID"]).trim();
+  const sourceUrl = /^https?:\/\//i.test(urlRaw) ? urlRaw : undefined;
+  const highlight = firstCsvField(row, ["Highlight", "Text", "Quote", "highlight"]).trim();
+  const note = firstCsvField(row, ["Note", "note"]).trim();
+  const location = firstCsvField(row, ["Location", "location"]).trim();
+  const rowTags = normalizeFrontmatterTags(firstCsvField(row, ["Document Tags", "Tags", "tags"]));
+
+  const groupKey = sourceUrl ? `url:${sourceUrl}` : `title:${title.toLowerCase()}`;
+  let group = grouped.get(groupKey);
+  if (!group) {
+    group = {
+      title,
+      author,
+      sourceUrl,
+      tags: new Set(["readwise", ...defaultTags]),
+      highlights: [],
+    };
+    grouped.set(groupKey, group);
+  }
+  for (const tg of rowTags) group.tags.add(tg);
+  if (highlight || note) {
+    group.highlights.push({
+      text: highlight || note,
+      ...(note && highlight ? { note } : {}),
+      ...(location ? { location } : {}),
+    });
+  }
+}
+
 function parseReadwiseCsv(
   entry: ZipEntryFile,
   rawText: string,
@@ -59,51 +104,7 @@ function parseReadwiseCsv(
 
   const grouped = new Map<string, ReadwiseGroup>();
   for (const row of parsed.data) {
-    const title =
-      (row["Book Title"] ?? row["Title"] ?? row["title"] ?? row["Document"] ?? "").trim() ||
-      "Untitled Highlight";
-    const author = (row["Author"] ?? row["author"] ?? "").trim();
-    const urlRaw = (
-      row["URL"] ??
-      row["Source URL"] ??
-      row["url"] ??
-      row["Amazon Book ID"] ??
-      ""
-    ).trim();
-    const sourceUrl = /^https?:\/\//i.test(urlRaw) ? urlRaw : undefined;
-    const highlight = (
-      row["Highlight"] ??
-      row["Text"] ??
-      row["Quote"] ??
-      row["highlight"] ??
-      ""
-    ).trim();
-    const note = (row["Note"] ?? row["note"] ?? "").trim();
-    const location = (row["Location"] ?? row["location"] ?? "").trim();
-    const rowTags = normalizeFrontmatterTags(
-      row["Document Tags"] ?? row["Tags"] ?? row["tags"] ?? "",
-    );
-
-    const groupKey = sourceUrl ? `url:${sourceUrl}` : `title:${title.toLowerCase()}`;
-    let group = grouped.get(groupKey);
-    if (!group) {
-      group = {
-        title,
-        author,
-        sourceUrl,
-        tags: new Set(["readwise", ...defaultTags]),
-        highlights: [],
-      };
-      grouped.set(groupKey, group);
-    }
-    for (const tg of rowTags) group.tags.add(tg);
-    if (highlight || note) {
-      group.highlights.push({
-        text: highlight || note,
-        ...(note && highlight ? { note } : {}),
-        ...(location ? { location } : {}),
-      });
-    }
+    appendReadwiseRowToGroup(grouped, row, defaultTags);
   }
 
   const docs: ParsedImportDocCandidate[] = [];

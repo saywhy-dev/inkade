@@ -148,6 +148,74 @@ interface LcovFileRecord {
   readonly brdaHits: Map<string, number>;
 }
 
+function ingestLcovRecordLine(line: string, rec: LcovFileRecord): void {
+  if (line.startsWith("FN:")) {
+    const rest = line.slice(3);
+    const comma = rest.indexOf(",");
+    if (comma > 0) {
+      const lineNo = Number(rest.slice(0, comma));
+      const fnName = rest.slice(comma + 1);
+      if (Number.isFinite(lineNo)) rec.fnLines.set(fnName, lineNo);
+    }
+  } else if (line.startsWith("FNDA:")) {
+    const rest = line.slice(5);
+    const comma = rest.indexOf(",");
+    if (comma > 0) {
+      const hits = Number(rest.slice(0, comma));
+      const fnName = rest.slice(comma + 1);
+      if (Number.isFinite(hits)) {
+        rec.fnHits.set(fnName, (rec.fnHits.get(fnName) ?? 0) + hits);
+      }
+    }
+  } else if (line.startsWith("DA:")) {
+    const parts = line.slice(3).split(",");
+    const lineNo = Number(parts[0]);
+    const hits = Number(parts[1]);
+    if (Number.isFinite(lineNo) && Number.isFinite(hits)) {
+      rec.daHits.set(lineNo, (rec.daHits.get(lineNo) ?? 0) + hits);
+    }
+  } else if (line.startsWith("BRDA:")) {
+    const parts = line.slice(5).split(",");
+    if (parts.length >= 4) {
+      const key = `${parts[0]},${parts[1]},${parts[2]}`;
+      const hits = parts[3] === "-" ? 0 : Number(parts[3]);
+      rec.brdaHits.set(key, (rec.brdaHits.get(key) ?? 0) + (Number.isFinite(hits) ? hits : 0));
+    }
+  }
+}
+
+function formatLcovRecordLines(sf: string, rec: LcovFileRecord): string[] {
+  const outLines = ["TN:", `SF:${sf}`];
+  for (const [fnName, lineNo] of rec.fnLines) {
+    outLines.push(`FN:${lineNo},${fnName}`);
+  }
+  let fnh = 0;
+  for (const [fnName, hits] of rec.fnHits) {
+    if (hits > 0) fnh += 1;
+    outLines.push(`FNDA:${hits},${fnName}`);
+  }
+  if (rec.fnLines.size > 0 || rec.fnHits.size > 0) {
+    outLines.push(`FNF:${Math.max(rec.fnLines.size, rec.fnHits.size)}`);
+    outLines.push(`FNH:${fnh}`);
+  }
+  let brh = 0;
+  for (const [key, hits] of rec.brdaHits) {
+    if (hits > 0) brh += 1;
+    outLines.push(`BRDA:${key},${hits}`);
+  }
+  if (rec.brdaHits.size > 0) {
+    outLines.push(`BRF:${rec.brdaHits.size}`);
+    outLines.push(`BRH:${brh}`);
+  }
+  let lh = 0;
+  for (const [lineNo, hits] of [...rec.daHits.entries()].sort((a, b) => a[0] - b[0])) {
+    if (hits > 0) lh += 1;
+    outLines.push(`DA:${lineNo},${hits}`);
+  }
+  outLines.push(`LF:${rec.daHits.size}`, `LH:${lh}`, "end_of_record");
+  return outLines;
+}
+
 function mergeLcovFiles(lcovPaths: readonly string[], destPath: string): number {
   const files = new Map<string, LcovFileRecord>();
 
@@ -174,77 +242,15 @@ function mergeLcovFiles(lcovPaths: readonly string[], destPath: string): number 
       } else if (line === "end_of_record") {
         currentSf = null;
         rec = null;
-      } else if (!rec || !currentSf) {
-        continue;
-      } else if (line.startsWith("FN:")) {
-        const rest = line.slice(3);
-        const comma = rest.indexOf(",");
-        if (comma > 0) {
-          const lineNo = Number(rest.slice(0, comma));
-          const fnName = rest.slice(comma + 1);
-          if (Number.isFinite(lineNo)) rec.fnLines.set(fnName, lineNo);
-        }
-      } else if (line.startsWith("FNDA:")) {
-        const rest = line.slice(5);
-        const comma = rest.indexOf(",");
-        if (comma > 0) {
-          const hits = Number(rest.slice(0, comma));
-          const fnName = rest.slice(comma + 1);
-          if (Number.isFinite(hits)) {
-            rec.fnHits.set(fnName, (rec.fnHits.get(fnName) ?? 0) + hits);
-          }
-        }
-      } else if (line.startsWith("DA:")) {
-        const parts = line.slice(3).split(",");
-        const lineNo = Number(parts[0]);
-        const hits = Number(parts[1]);
-        if (Number.isFinite(lineNo) && Number.isFinite(hits)) {
-          rec.daHits.set(lineNo, (rec.daHits.get(lineNo) ?? 0) + hits);
-        }
-      } else if (line.startsWith("BRDA:")) {
-        const parts = line.slice(5).split(",");
-        if (parts.length >= 4) {
-          const key = `${parts[0]},${parts[1]},${parts[2]}`;
-          const hits = parts[3] === "-" ? 0 : Number(parts[3]);
-          rec.brdaHits.set(key, (rec.brdaHits.get(key) ?? 0) + (Number.isFinite(hits) ? hits : 0));
-        }
+      } else if (rec && currentSf) {
+        ingestLcovRecordLine(line, rec);
       }
     }
   }
 
   const outLines: string[] = [];
   for (const [sf, rec] of [...files.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    outLines.push("TN:");
-    outLines.push(`SF:${sf}`);
-    for (const [fnName, lineNo] of rec.fnLines) {
-      outLines.push(`FN:${lineNo},${fnName}`);
-    }
-    let fnh = 0;
-    for (const [fnName, hits] of rec.fnHits) {
-      if (hits > 0) fnh += 1;
-      outLines.push(`FNDA:${hits},${fnName}`);
-    }
-    if (rec.fnLines.size > 0 || rec.fnHits.size > 0) {
-      outLines.push(`FNF:${Math.max(rec.fnLines.size, rec.fnHits.size)}`);
-      outLines.push(`FNH:${fnh}`);
-    }
-    let brh = 0;
-    for (const [key, hits] of rec.brdaHits) {
-      if (hits > 0) brh += 1;
-      outLines.push(`BRDA:${key},${hits}`);
-    }
-    if (rec.brdaHits.size > 0) {
-      outLines.push(`BRF:${rec.brdaHits.size}`);
-      outLines.push(`BRH:${brh}`);
-    }
-    let lh = 0;
-    for (const [lineNo, hits] of [...rec.daHits.entries()].sort((a, b) => a[0] - b[0])) {
-      if (hits > 0) lh += 1;
-      outLines.push(`DA:${lineNo},${hits}`);
-    }
-    outLines.push(`LF:${rec.daHits.size}`);
-    outLines.push(`LH:${lh}`);
-    outLines.push("end_of_record");
+    outLines.push(...formatLcovRecordLines(sf, rec));
   }
 
   mkdirSync(dirname(destPath), { recursive: true });

@@ -1071,11 +1071,13 @@ describe("sync push inline ref preparation", () => {
         contentMarkdown: `attachment:${attDeep}`,
       });
       const capturedTexts: Array<readonly string[]> = [];
+      const capturedPreviousTexts: Array<readonly string[] | undefined> = [];
       const origPrepare = inlineBlobRefsModule.prepareInlineBlobRefs;
       const prepareSpy = spyOn(inlineBlobRefsModule, "prepareInlineBlobRefs").mockImplementation(
-        async (k, p, texts, ...rest) => {
+        async (k, p, texts, allSpaces, explicitIds, prevTexts) => {
           capturedTexts.push(texts);
-          return origPrepare(k, p, texts, ...rest);
+          capturedPreviousTexts.push(prevTexts);
+          return origPrepare(k, p, texts, allSpaces, explicitIds, prevTexts);
         },
       );
       try {
@@ -1089,9 +1091,51 @@ describe("sync push inline ref preparation", () => {
           referencedAttachmentIds: [],
         });
         expect(capturedTexts[0]).toEqual([`attachment:${attShallow}`, `attachment:${attDeep}`]);
+        expect(capturedPreviousTexts[0]).toEqual([`attachment:${attDeep}`]);
+
+        // Brand-new document upsert has no targetMarkdown, so texts/previousTexts must omit it (kills L348).
+        await prepareSyncInlineRefs({ kernel }, owner, {
+          op: "object.upsert",
+          entityType: "document",
+          entityId: asDocumentId("doc_brand_new_inline"),
+          payload: {
+            spaceId,
+            kind: "article",
+            title: "Brand new inline doc",
+            contentMarkdown: `attachment:${attShallow}`,
+          },
+        });
+        expect(capturedTexts[1]).toEqual([`attachment:${attShallow}`]);
+        expect(capturedPreviousTexts[1]).toEqual([]);
+
+        // Existing document upsert has targetMarkdown, so previousTexts must carry it (kills L348).
+        await prepareSyncInlineRefs({ kernel }, owner, {
+          op: "object.upsert",
+          entityType: "document",
+          entityId: existingDoc.id,
+          payload: {
+            spaceId,
+            kind: "article",
+            title: "Existing inline doc upsert",
+            contentMarkdown: `attachment:${attShallow}`,
+          },
+        });
+        expect(capturedPreviousTexts[2]).toEqual([`attachment:${attDeep}`]);
       } finally {
         prepareSpy.mockRestore();
       }
+
+      // Partial missing target (targetType set, targetId empty) must skip comment ref preparation (kills L230).
+      const halfMissingCommentRefs = await prepareSyncInlineRefs({ kernel }, owner, {
+        op: "relation.mutate",
+        relation: "entity_comment",
+        action: "create",
+        entityId: asEntityCommentId("cmt_sync_half_missing"),
+        targetType: "document",
+        targetId: "",
+        input: { bodyMarkdown: `attachment:${attShallow}` },
+      } as unknown as SyncMutationOp);
+      expect(halfMissingCommentRefs.size).toBe(0);
     } finally {
       await cleanupAllTestServers();
     }

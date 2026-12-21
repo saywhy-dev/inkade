@@ -20,6 +20,51 @@ import {
 
 const WIKILINK_INSERT_RE = /^\[\[([^[\]]+)\]\]\s*$/;
 
+type SimpleArticleCommand = Extract<
+  MobileEditorCommand,
+  | "bold"
+  | "italic"
+  | "strike"
+  | "code"
+  | "heading1"
+  | "heading2"
+  | "heading3"
+  | "bulletList"
+  | "orderedList"
+  | "taskList"
+  | "blockquote"
+  | "codeBlock"
+  | "horizontalRule"
+  | "insert_divider"
+  | "undo"
+  | "redo"
+>;
+
+const SIMPLE_CHAIN_COMMANDS: Readonly<
+  Record<SimpleArticleCommand, (chain: ArticleEditorChain) => boolean>
+> = {
+  bold: (chain) => chain.toggleBold().run(),
+  italic: (chain) => chain.toggleItalic().run(),
+  strike: (chain) => chain.toggleStrike().run(),
+  code: (chain) => chain.toggleCode().run(),
+  heading1: (chain) => chain.toggleHeading({ level: 1 }).run(),
+  heading2: (chain) => chain.toggleHeading({ level: 2 }).run(),
+  heading3: (chain) => chain.toggleHeading({ level: 3 }).run(),
+  bulletList: (chain) => chain.toggleBulletList().run(),
+  orderedList: (chain) => chain.toggleOrderedList().run(),
+  taskList: (chain) => chain.toggleTaskList().run(),
+  blockquote: (chain) => chain.toggleBlockquote().run(),
+  codeBlock: (chain) => chain.toggleCodeBlock().run(),
+  horizontalRule: (chain) => chain.setHorizontalRule().run(),
+  insert_divider: (chain) => chain.setHorizontalRule().run(),
+  undo: (chain) => chain.undo().run(),
+  redo: (chain) => chain.redo().run(),
+};
+
+function isSimpleArticleCommand(command: MobileEditorCommand): command is SimpleArticleCommand {
+  return Object.hasOwn(SIMPLE_CHAIN_COMMANDS, command);
+}
+
 /**
  * Executes any `MobileEditorCommand` against a live TipTap `Editor` instance with
  * optional blur preservation and selection restoration for external toolbars/overlays.
@@ -42,34 +87,11 @@ export function executeArticleEditorCommand(
   const savedSelection = options?.savedSelection;
   const chain = (): ArticleEditorChain => startCommandChain(editor, preserveBlur, savedSelection);
 
+  if (isSimpleArticleCommand(command)) {
+    return SIMPLE_CHAIN_COMMANDS[command](chain());
+  }
+
   switch (command) {
-    case "bold":
-      return chain().toggleBold().run();
-    case "italic":
-      return chain().toggleItalic().run();
-    case "strike":
-      return chain().toggleStrike().run();
-    case "code":
-      return chain().toggleCode().run();
-    case "heading1":
-      return chain().toggleHeading({ level: 1 }).run();
-    case "heading2":
-      return chain().toggleHeading({ level: 2 }).run();
-    case "heading3":
-      return chain().toggleHeading({ level: 3 }).run();
-    case "bulletList":
-      return chain().toggleBulletList().run();
-    case "orderedList":
-      return chain().toggleOrderedList().run();
-    case "taskList":
-      return chain().toggleTaskList().run();
-    case "blockquote":
-      return chain().toggleBlockquote().run();
-    case "codeBlock":
-      return chain().toggleCodeBlock().run();
-    case "horizontalRule":
-    case "insert_divider":
-      return chain().setHorizontalRule().run();
     case "insert_date":
       return executeInsertDate(chain(), payload);
     case "insert_table": {
@@ -109,10 +131,6 @@ export function executeArticleEditorCommand(
       return moveTopLevelBlock(editor, "up", preserveBlur, savedSelection);
     case "moveDown":
       return moveTopLevelBlock(editor, "down", preserveBlur, savedSelection);
-    case "undo":
-      return chain().undo().run();
-    case "redo":
-      return chain().redo().run();
     case "focus":
       return editor.commands.focus();
     case "blur": {

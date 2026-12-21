@@ -190,6 +190,76 @@ interface DocumentSignalBuffers {
   readonly seenTags: Set<string>;
 }
 
+function walkChildrenForDocumentSignals(
+  node: Nodes,
+  buffers: DocumentSignalBuffers,
+  inPlainBlock: boolean,
+  inLinkOrDef: boolean,
+  sourceMarkdown?: string,
+): void {
+  if (!("children" in node) || !Array.isArray(node.children)) return;
+  for (const child of node.children) {
+    walkNodeForDocumentSignals(child, buffers, inPlainBlock, inLinkOrDef, sourceMarkdown);
+  }
+}
+
+function walkComparisonBlockquote(
+  node: Nodes,
+  buffers: DocumentSignalBuffers,
+  inPlainBlock: boolean,
+  inLinkOrDef: boolean,
+  sourceMarkdown?: string,
+): void {
+  const plainStart = buffers.plainSegments.length;
+  const excerptStart = buffers.excerptSegments.length;
+  walkChildrenForDocumentSignals(node, buffers, inPlainBlock, inLinkOrDef, sourceMarkdown);
+  if (inPlainBlock) return;
+  if (buffers.plainSegments.length > plainStart && buffers.plainSegments[plainStart] !== undefined) {
+    buffers.plainSegments[plainStart] = `>${buffers.plainSegments[plainStart]}`;
+  }
+  if (buffers.excerptSegments.length > excerptStart && buffers.excerptSegments[excerptStart] !== undefined) {
+    buffers.excerptSegments[excerptStart] = `>${buffers.excerptSegments[excerptStart]}`;
+  }
+}
+
+function collectCodeNodeSignal(
+  node: Extract<Nodes, { readonly type: "code" }>,
+  buffers: DocumentSignalBuffers,
+  inPlainBlock: boolean,
+): void {
+  if (inPlainBlock) return;
+  const fenceKind = classifyInkadeFenceLang(node.lang);
+  if (fenceKind === "view" || fenceKind === "pending") return;
+  if (fenceKind === "artifact") {
+    const payload = parseInkadeArtifactPayload(node.value ?? "");
+    if (payload.title) buffers.plainSegments.push(payload.title);
+    return;
+  }
+  const text = mdastToString(node).trim();
+  if (text) buffers.plainSegments.push(text);
+}
+
+function collectTextSignal(
+  value: string,
+  buffers: DocumentSignalBuffers,
+  inPlainBlock: boolean,
+  inLinkOrDef: boolean,
+  parseLinksAndTags: boolean,
+): void {
+  if (!inPlainBlock) {
+    const text = value.trim();
+    if (text) {
+      buffers.plainSegments.push(text);
+      buffers.excerptSegments.push(text);
+    }
+  }
+  if (!parseLinksAndTags) return;
+  collectWikilinksFromText(value, buffers.wikilinks);
+  if (!inLinkOrDef) {
+    collectInlineTagsFromText(value, buffers.seenTags);
+  }
+}
+
 function walkNodeForDocumentSignals(
   node: Nodes,
   buffers: DocumentSignalBuffers,
@@ -198,92 +268,37 @@ function walkNodeForDocumentSignals(
   sourceMarkdown?: string,
 ): void {
   if (isComparisonPrefixBlockquote(node, sourceMarkdown)) {
-    const plainStart = buffers.plainSegments.length;
-    const excerptStart = buffers.excerptSegments.length;
-    if ("children" in node && Array.isArray(node.children)) {
-      for (const child of node.children) {
-        walkNodeForDocumentSignals(child, buffers, inPlainBlock, inLinkOrDef, sourceMarkdown);
-      }
-    }
-    if (!inPlainBlock) {
-      if (buffers.plainSegments.length > plainStart && buffers.plainSegments[plainStart] !== undefined) {
-        buffers.plainSegments[plainStart] = `>${buffers.plainSegments[plainStart]}`;
-      }
-      if (buffers.excerptSegments.length > excerptStart && buffers.excerptSegments[excerptStart] !== undefined) {
-        buffers.excerptSegments[excerptStart] = `>${buffers.excerptSegments[excerptStart]}`;
-      }
-    }
+    walkComparisonBlockquote(node, buffers, inPlainBlock, inLinkOrDef, sourceMarkdown);
     return;
   }
-
-  if (node.type === "code") {
-    if (!inPlainBlock) {
-      const fenceKind = classifyInkadeFenceLang(node.lang);
-      if (fenceKind !== "view" && fenceKind !== "pending") {
-        if (fenceKind === "artifact") {
-          const payload = parseInkadeArtifactPayload(node.value ?? "");
-          if (payload.title) {
-            buffers.plainSegments.push(payload.title);
-          }
-        } else {
-          const text = mdastToString(node).trim();
-          if (text) buffers.plainSegments.push(text);
+  switch (node.type) {
+    case "code":
+      collectCodeNodeSignal(node, buffers, inPlainBlock);
+      return;
+    case "inlineCode":
+      collectTextSignal(node.value, buffers, inPlainBlock, inLinkOrDef, false);
+      return;
+    case "html":
+      return;
+    case "text":
+      collectTextSignal(node.value, buffers, inPlainBlock, inLinkOrDef, true);
+      return;
+    case "heading":
+    case "paragraph":
+    case "tableCell": {
+      if (!inPlainBlock) {
+        const text = mdastToString(node).trim();
+        if (text) {
+          buffers.plainSegments.push(text);
+          buffers.excerptSegments.push(text);
         }
       }
+      walkChildrenForDocumentSignals(node, buffers, true, inLinkOrDef, sourceMarkdown);
+      return;
     }
-    return;
-  }
-
-  if (node.type === "inlineCode") {
-    if (!inPlainBlock) {
-      const text = node.value.trim();
-      if (text) {
-        buffers.plainSegments.push(text);
-        buffers.excerptSegments.push(text);
-      }
-    }
-    return;
-  }
-
-  if (node.type === "html") {
-    return;
-  }
-
-  if (node.type === "text") {
-    if (!inPlainBlock) {
-      const text = node.value.trim();
-      if (text) {
-        buffers.plainSegments.push(text);
-        buffers.excerptSegments.push(text);
-      }
-    }
-    collectWikilinksFromText(node.value, buffers.wikilinks);
-    if (!inLinkOrDef) {
-      collectInlineTagsFromText(node.value, buffers.seenTags);
-    }
-    return;
-  }
-
-  if (node.type === "heading" || node.type === "paragraph" || node.type === "tableCell") {
-    if (!inPlainBlock) {
-      const text = mdastToString(node).trim();
-      if (text) {
-        buffers.plainSegments.push(text);
-        buffers.excerptSegments.push(text);
-      }
-    }
-    if ("children" in node && Array.isArray(node.children)) {
-      for (const child of node.children) {
-        walkNodeForDocumentSignals(child, buffers, true, inLinkOrDef, sourceMarkdown);
-      }
-    }
-    return;
-  }
-
-  const nextInLinkOrDef = inLinkOrDef || node.type === "link" || node.type === "definition";
-  if ("children" in node && Array.isArray(node.children)) {
-    for (const child of node.children) {
-      walkNodeForDocumentSignals(child, buffers, inPlainBlock, nextInLinkOrDef, sourceMarkdown);
+    default: {
+      const nextInLinkOrDef = inLinkOrDef || node.type === "link" || node.type === "definition";
+      walkChildrenForDocumentSignals(node, buffers, inPlainBlock, nextInLinkOrDef, sourceMarkdown);
     }
   }
 }

@@ -336,7 +336,7 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
 
   const readLiveMarkdown = useCallback((): string => {
     const live = composerRef.current?.flushMarkdown();
-    return live !== undefined ? live : getValues("text");
+    return live ?? getValues("text");
   }, [composerRef, getValues]);
 
   const applyTemplate = useCallback((templateId: string) => {

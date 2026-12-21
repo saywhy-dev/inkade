@@ -160,7 +160,7 @@ function resolveIdleTimeoutMs(
     return explicitIdleTimeoutMs;
   }
   const connTimeout = transport.getConnectionConfig().requestTimeoutMs;
-  return connTimeout !== undefined ? connTimeout : DEFAULT_REQUEST_TIMEOUT_MS;
+  return connTimeout ?? DEFAULT_REQUEST_TIMEOUT_MS;
 }
 
 function isTypedAiSseEvent<TEvent extends { readonly type: string }>(

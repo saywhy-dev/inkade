@@ -379,6 +379,7 @@ describe("V3.2 attachment-ops and entity-attachment-ops edge contracts", () => {
       expect(listed).toHaveLength(1);
       expect(listed[0]?.extractedText).toBe("Extracted hello");
 
+      expect(await ctx.kernel.blob.listDocumentAssets(WS)).toEqual([]);
       const asset = await ctx.kernel.blob.createDocumentAsset(WS, {
         attachmentId: blobId,
         companionDocumentId: doc.id,
@@ -386,6 +387,7 @@ describe("V3.2 attachment-ops and entity-attachment-ops edge contracts", () => {
         pageCount: 1,
         extractedPages: [{ page: 1, text: "p1" }],
       });
+      expect((await ctx.kernel.blob.listDocumentAssets(WS)).map((a) => a.id)).toEqual([asset.id]);
       const syncMeta = (entityType: string, entityId: string, op: string) =>
         ctx.sqlite
           .query<{ visibility: string | null; entity_subtype: string | null }, [string, string, string]>(

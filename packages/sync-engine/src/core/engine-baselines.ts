@@ -514,7 +514,7 @@ function createOutlineNodeEntity(
     noteText,
     checked: subOp.checked === undefined ? null : subOp.checked,
     collapsed: subOp.collapsed === true,
-    authorType: subOp.authorType === undefined ? "human" : subOp.authorType,
+    authorType: subOp.authorType ?? "human",
     authorId: null,
     sourceBindingId: subOp.sourceBindingId === undefined ? null : subOp.sourceBindingId,
     mirrorOfNodeId: null,

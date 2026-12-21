@@ -65,7 +65,7 @@ export function decodeHtmlEntities(raw: string): string {
       return isValidCodePoint(code) ? String.fromCodePoint(code) : "";
     }
     const named = NAMED_ENTITIES[body.toLowerCase()];
-    return named === undefined ? match : named;
+    return named ?? match;
   });
 }
 

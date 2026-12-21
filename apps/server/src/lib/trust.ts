@@ -96,6 +96,50 @@ export interface DeriveTrustTierOptions {
   readonly isWorkspaceOwner?: boolean | undefined;
 }
 
+const EXTERNAL_FEED_ID_KEYS = ["webhookId", "rssFeedId", "feedId"] as const;
+
+function readLowerString(
+  record: Record<string, unknown> | null | undefined,
+  key: string,
+): string | null {
+  const value = readNonEmptyString(record, key);
+  return value ? value.toLowerCase() : null;
+}
+
+function hasExternalFeedIdentifier(
+  props: Record<string, unknown> | null,
+  meta: Record<string, unknown> | null,
+): boolean {
+  return [props, meta].some((record) =>
+    EXTERNAL_FEED_ID_KEYS.some((key) => readNonEmptyString(record, key) !== null),
+  );
+}
+
+function isExternalIngestProvenance(markers: {
+  readonly propIngestSource: string | null;
+  readonly propSource: string | null;
+  readonly metaChannel: string | null;
+  readonly metaImportedFrom: string | null;
+}): boolean {
+  const isNonClipNonOwner = (marker: string | null): boolean =>
+    marker !== null && !CLIP_SOURCES.has(marker) && !OWNER_OR_AGENT_SOURCES.has(marker);
+  return (
+    isNonClipNonOwner(markers.propIngestSource) ||
+    (markers.propSource !== null && EXTERNAL_INGEST_SOURCES.has(markers.propSource)) ||
+    isNonClipNonOwner(markers.metaChannel) ||
+    (markers.metaImportedFrom !== null && !CLIP_SOURCES.has(markers.metaImportedFrom))
+  );
+}
+
+function isClipProvenance(
+  doc: TrustClassifiableDocument,
+  markers: readonly (string | null)[],
+): boolean {
+  if (doc.kind === "clip") return true;
+  if (typeof doc.sourceUrl === "string" && doc.sourceUrl.trim().length > 0) return true;
+  return markers.some((marker) => marker !== null && CLIP_SOURCES.has(marker));
+}
+
 function inferProvenanceTrustTier(
   doc: TrustClassifiableDocument,
   options?: DeriveTrustTierOptions,
@@ -107,49 +151,25 @@ function inferProvenanceTrustTier(
     return "collaborator_input";
   }
 
-  const propIngestSource = readNonEmptyString(props, "ingestSource")?.toLowerCase() ?? null;
-  const propSource = readNonEmptyString(props, "source")?.toLowerCase() ?? null;
-  const metaChannel = readNonEmptyString(meta, "ingestChannel")?.toLowerCase() ?? null;
-  const metaSource = readNonEmptyString(meta, "source")?.toLowerCase() ?? null;
-  const metaImportedFrom = readNonEmptyString(meta, "importedFrom")?.toLowerCase() ?? null;
+  const propIngestSource = readLowerString(props, "ingestSource");
+  const propSource = readLowerString(props, "source");
+  const metaChannel = readLowerString(meta, "ingestChannel");
+  const metaSource = readLowerString(meta, "source");
+  const metaImportedFrom = readLowerString(meta, "importedFrom");
 
-  for (const marker of [propIngestSource, propSource, metaChannel, metaSource]) {
-    if (marker && COLLABORATOR_SOURCES.has(marker)) {
-      return "collaborator_input";
-    }
+  const collaboratorMarkers = [propIngestSource, propSource, metaChannel, metaSource];
+  if (collaboratorMarkers.some((marker) => marker !== null && COLLABORATOR_SOURCES.has(marker))) {
+    return "collaborator_input";
   }
 
   if (
-    readNonEmptyString(props, "webhookId") !== null ||
-    readNonEmptyString(props, "rssFeedId") !== null ||
-    readNonEmptyString(props, "feedId") !== null ||
-    readNonEmptyString(meta, "webhookId") !== null ||
-    readNonEmptyString(meta, "rssFeedId") !== null ||
-    readNonEmptyString(meta, "feedId") !== null
+    hasExternalFeedIdentifier(props, meta) ||
+    isExternalIngestProvenance({ propIngestSource, propSource, metaChannel, metaImportedFrom })
   ) {
     return "external_ingest";
   }
 
-  if (propIngestSource && !CLIP_SOURCES.has(propIngestSource) && !OWNER_OR_AGENT_SOURCES.has(propIngestSource)) {
-    return "external_ingest";
-  }
-  if (propSource && EXTERNAL_INGEST_SOURCES.has(propSource)) {
-    return "external_ingest";
-  }
-  if (metaChannel && !CLIP_SOURCES.has(metaChannel) && !OWNER_OR_AGENT_SOURCES.has(metaChannel)) {
-    return "external_ingest";
-  }
-  if (metaImportedFrom && !CLIP_SOURCES.has(metaImportedFrom)) {
-    return "external_ingest";
-  }
-
-  if (
-    doc.kind === "clip" ||
-    (typeof doc.sourceUrl === "string" && doc.sourceUrl.trim().length > 0) ||
-    (propIngestSource !== null && CLIP_SOURCES.has(propIngestSource)) ||
-    (propSource !== null && CLIP_SOURCES.has(propSource)) ||
-    (metaChannel !== null && CLIP_SOURCES.has(metaChannel))
-  ) {
+  if (isClipProvenance(doc, [propIngestSource, propSource, metaChannel])) {
     return "external_clip";
   }
 
@@ -157,11 +177,7 @@ function inferProvenanceTrustTier(
     return "agent_authored";
   }
 
-  if (options?.isWorkspaceOwner === false) {
-    return "collaborator_input";
-  }
-
-  return "owner_authored";
+  return options?.isWorkspaceOwner === false ? "collaborator_input" : "owner_authored";
 }
 
 /**

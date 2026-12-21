@@ -176,8 +176,7 @@ export function SelectPopoverList<T extends string = string>({
 }: SelectPopoverListProps<T>): React.ReactElement {
   const [uncontrolledIndex, setUncontrolledIndex] = useState(-1);
   const internalListRef = useRef<HTMLDivElement | null>(null);
-  const effectiveActiveIndex =
-    controlledActiveIndex !== undefined ? controlledActiveIndex : uncontrolledIndex;
+  const effectiveActiveIndex = controlledActiveIndex ?? uncontrolledIndex;
 
   const setActive = (idx: number): void => {
     if (controlledActiveIndex === undefined) setUncontrolledIndex(idx);

@@ -78,6 +78,138 @@ export function loadAllowedDocumentMeta(hydrate: SyncHydrateContext, docIds: rea
   );
 }
 
+function loadAllowedTaskRoots(
+  hydrate: SyncHydrateContext,
+  taskIds: readonly string[],
+  allowed: Map<string, AllowedTargetRootInfo>,
+): void {
+  if (taskIds.length === 0) return;
+  const rows = loadRowsByIds(taskIds, (chunk) =>
+    hydrate.ctx.db
+      .select({ id: tasks.id, spaceId: tasks.spaceId, trashedAt: tasks.trashedAt, trustTier: tasks.trustTier })
+      .from(tasks)
+      .where(and(eq(tasks.workspaceId, hydrate.workspaceId), inArray(tasks.id, chunk)))
+      .all(),
+  );
+  const taskTags =
+    hydrate.scope.tagAllowlist !== undefined
+      ? loadTagsForEntitiesSync(hydrate.ctx.db, hydrate.workspaceId, "task", taskIds)
+      : new Map<string, readonly string[]>();
+  for (const row of rows) {
+    if (
+      row.trashedAt === null &&
+      isEntitySpaceAllowed(row.spaceId, hydrate.scope) &&
+      isTagsAllowed(taskTags.get(row.id) ?? [], hydrate.scope) &&
+      isTrustTierAllowed("task", row.trustTier, hydrate.scope)
+    ) {
+      allowed.set(`task:${row.id}`, { spaceId: asSpaceId(row.spaceId), scopeRootType: "task", scopeRootId: row.id });
+    }
+  }
+}
+
+function loadAllowedProjectRoots(
+  hydrate: SyncHydrateContext,
+  projectIds: readonly string[],
+  allowed: Map<string, AllowedTargetRootInfo>,
+): void {
+  if (projectIds.length === 0) return;
+  const rows = loadRowsByIds(projectIds, (chunk) =>
+    hydrate.ctx.db
+      .select({ id: projects.id, spaceId: projects.spaceId, archivedAt: projects.archivedAt })
+      .from(projects)
+      .where(and(eq(projects.workspaceId, hydrate.workspaceId), inArray(projects.id, chunk)))
+      .all(),
+  );
+  const projTags =
+    hydrate.scope.tagAllowlist !== undefined
+      ? loadTagsForEntitiesSync(hydrate.ctx.db, hydrate.workspaceId, "project", projectIds)
+      : new Map<string, readonly string[]>();
+  for (const row of rows) {
+    if (
+      row.archivedAt === null &&
+      isEntitySpaceAllowed(row.spaceId, hydrate.scope) &&
+      isTagsAllowed(projTags.get(row.id) ?? [], hydrate.scope)
+    ) {
+      allowed.set(`project:${row.id}`, { spaceId: asSpaceId(row.spaceId), scopeRootType: "project", scopeRootId: row.id });
+    }
+  }
+}
+
+function loadAllowedOutlineNodeRoots(
+  hydrate: SyncHydrateContext,
+  nodeIds: readonly string[],
+  allowed: Map<string, AllowedTargetRootInfo>,
+): void {
+  if (nodeIds.length === 0) return;
+  const nodeRows = loadRowsByIds(nodeIds, (chunk) =>
+    hydrate.ctx.sqlite
+      .query<{ id: string; document_id: string }, Array<string>>(
+        `SELECT n.id, n.document_id FROM outline_nodes n INNER JOIN documents d ON d.id = n.document_id
+         WHERE d.workspace_id = ? AND n.deleted_at IS NULL AND n.id IN (${chunk.map(() => "?").join(", ")})`,
+      )
+      .all(hydrate.workspaceId, ...chunk),
+  );
+  const parentDocs = loadAllowedDocumentMeta(hydrate, nodeRows.map((r) => r.document_id));
+  for (const node of nodeRows) {
+    const parent = parentDocs.get(node.document_id);
+    if (parent) {
+      allowed.set(`outline_node:${node.id}`, {
+        spaceId: asSpaceId(parent.spaceId),
+        scopeRootType: "document",
+        scopeRootId: node.document_id,
+      });
+    }
+  }
+}
+
+function loadAllowedCustomObjectRoots(
+  hydrate: SyncHydrateContext,
+  entityType: OpenEntityType,
+  ids: readonly string[],
+  allowed: Map<string, AllowedTargetRootInfo>,
+): void {
+  if (!isCustomEntityType(entityType) || ids.length === 0) return;
+  if (!isEntityTypeAllowed(entityType, null, hydrate.scope)) return;
+  const rows = loadRowsByIds(ids, (chunk) =>
+    hydrate.ctx.db
+      .select({
+        id: objects.id,
+        spaceId: objects.spaceId,
+        visibility: objects.visibility,
+        deletedAt: objects.deletedAt,
+        trustTier: objects.trustTier,
+      })
+      .from(objects)
+      .where(
+        and(
+          eq(objects.workspaceId, hydrate.workspaceId),
+          eq(objects.typeId, entityType),
+          inArray(objects.id, chunk),
+        ),
+      )
+      .all(),
+  );
+  const objTags =
+    hydrate.scope.tagAllowlist !== undefined
+      ? loadTagsForEntitiesSync(hydrate.ctx.db, hydrate.workspaceId, entityType, ids)
+      : new Map<string, readonly string[]>();
+  for (const row of rows) {
+    if (
+      row.deletedAt === null &&
+      row.visibility === DOCUMENT_VISIBILITIES.byKey.User &&
+      isEntitySpaceAllowed(row.spaceId, hydrate.scope) &&
+      isTagsAllowed(objTags.get(row.id) ?? [], hydrate.scope) &&
+      isTrustTierAllowed(entityType, row.trustTier, hydrate.scope)
+    ) {
+      allowed.set(`${entityType}:${row.id}`, {
+        spaceId: row.spaceId ? asSpaceId(row.spaceId) : null,
+        scopeRootType: entityType,
+        scopeRootId: row.id,
+      });
+    }
+  }
+}
+
 export function loadAllowedTargetRoots(
   hydrate: SyncHydrateContext,
   targets: ReadonlyArray<{ readonly entityType: OpenEntityType; readonly entityId: string }>,
@@ -95,99 +227,11 @@ export function loadAllowedTargetRoots(
   for (const [id, meta] of loadAllowedDocumentMeta(hydrate, byType.get("document") ?? []).entries()) {
     allowed.set(`document:${id}`, { spaceId: asSpaceId(meta.spaceId), scopeRootType: "document", scopeRootId: id });
   }
-
-  const taskIds = byType.get("task") ?? [];
-  if (taskIds.length > 0) {
-    const rows = loadRowsByIds(taskIds, (chunk) =>
-      hydrate.ctx.db
-        .select({ id: tasks.id, spaceId: tasks.spaceId, trashedAt: tasks.trashedAt, trustTier: tasks.trustTier })
-        .from(tasks)
-        .where(and(eq(tasks.workspaceId, hydrate.workspaceId), inArray(tasks.id, chunk)))
-        .all(),
-    );
-    const taskTags = hydrate.scope.tagAllowlist !== undefined ? loadTagsForEntitiesSync(hydrate.ctx.db, hydrate.workspaceId, "task", taskIds) : new Map<string, readonly string[]>();
-    for (const row of rows) {
-      if (row.trashedAt === null && isEntitySpaceAllowed(row.spaceId, hydrate.scope) && isTagsAllowed(taskTags.get(row.id) ?? [], hydrate.scope) && isTrustTierAllowed("task", row.trustTier, hydrate.scope)) {
-        allowed.set(`task:${row.id}`, { spaceId: asSpaceId(row.spaceId), scopeRootType: "task", scopeRootId: row.id });
-      }
-    }
-  }
-
-  const projectIds = byType.get("project") ?? [];
-  if (projectIds.length > 0) {
-    const rows = loadRowsByIds(projectIds, (chunk) =>
-      hydrate.ctx.db
-        .select({ id: projects.id, spaceId: projects.spaceId, archivedAt: projects.archivedAt })
-        .from(projects)
-        .where(and(eq(projects.workspaceId, hydrate.workspaceId), inArray(projects.id, chunk)))
-        .all(),
-    );
-    const projTags = hydrate.scope.tagAllowlist !== undefined ? loadTagsForEntitiesSync(hydrate.ctx.db, hydrate.workspaceId, "project", projectIds) : new Map<string, readonly string[]>();
-    for (const row of rows) {
-      if (row.archivedAt === null && isEntitySpaceAllowed(row.spaceId, hydrate.scope) && isTagsAllowed(projTags.get(row.id) ?? [], hydrate.scope)) {
-        allowed.set(`project:${row.id}`, { spaceId: asSpaceId(row.spaceId), scopeRootType: "project", scopeRootId: row.id });
-      }
-    }
-  }
-
-  const nodeIds = byType.get("outline_node") ?? [];
-  if (nodeIds.length > 0) {
-    const nodeRows = loadRowsByIds(nodeIds, (chunk) =>
-      hydrate.ctx.sqlite
-        .query<{ id: string; document_id: string }, Array<string>>(
-          `SELECT n.id, n.document_id FROM outline_nodes n INNER JOIN documents d ON d.id = n.document_id
-           WHERE d.workspace_id = ? AND n.deleted_at IS NULL AND n.id IN (${chunk.map(() => "?").join(", ")})`,
-        )
-        .all(hydrate.workspaceId, ...chunk),
-    );
-    const parentDocs = loadAllowedDocumentMeta(hydrate, nodeRows.map((r) => r.document_id));
-    for (const node of nodeRows) {
-      const parent = parentDocs.get(node.document_id);
-      if (parent) allowed.set(`outline_node:${node.id}`, { spaceId: asSpaceId(parent.spaceId), scopeRootType: "document", scopeRootId: node.document_id });
-    }
-  }
-
+  loadAllowedTaskRoots(hydrate, byType.get("task") ?? [], allowed);
+  loadAllowedProjectRoots(hydrate, byType.get("project") ?? [], allowed);
+  loadAllowedOutlineNodeRoots(hydrate, byType.get("outline_node") ?? [], allowed);
   for (const [entityType, ids] of byType.entries()) {
-    if (!isCustomEntityType(entityType) || ids.length === 0) continue;
-    if (!isEntityTypeAllowed(entityType, null, hydrate.scope)) continue;
-    const rows = loadRowsByIds(ids, (chunk) =>
-      hydrate.ctx.db
-        .select({
-          id: objects.id,
-          spaceId: objects.spaceId,
-          visibility: objects.visibility,
-          deletedAt: objects.deletedAt,
-          trustTier: objects.trustTier,
-        })
-        .from(objects)
-        .where(
-          and(
-            eq(objects.workspaceId, hydrate.workspaceId),
-            eq(objects.typeId, entityType),
-            inArray(objects.id, chunk),
-          ),
-        )
-        .all(),
-    );
-    const objTags =
-      hydrate.scope.tagAllowlist !== undefined
-        ? loadTagsForEntitiesSync(hydrate.ctx.db, hydrate.workspaceId, entityType, ids)
-        : new Map<string, readonly string[]>();
-    for (const row of rows) {
-      if (
-        row.deletedAt === null &&
-        row.visibility === DOCUMENT_VISIBILITIES.byKey.User &&
-        isEntitySpaceAllowed(row.spaceId, hydrate.scope) &&
-        isTagsAllowed(objTags.get(row.id) ?? [], hydrate.scope) &&
-        isTrustTierAllowed(entityType, row.trustTier, hydrate.scope)
-      ) {
-        allowed.set(`${entityType}:${row.id}`, {
-          spaceId: row.spaceId ? asSpaceId(row.spaceId) : null,
-          scopeRootType: entityType,
-          scopeRootId: row.id,
-        });
-      }
-    }
+    loadAllowedCustomObjectRoots(hydrate, entityType, ids, allowed);
   }
 
   return allowed;

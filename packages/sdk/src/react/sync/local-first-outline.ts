@@ -135,7 +135,7 @@ function applyUpdateOp(
 
   if (prev) {
     const nextContent = rawOp.contentMarkdown ?? prev.contentMarkdown;
-    const nextNote = rawOp.noteMarkdown !== undefined ? rawOp.noteMarkdown : prev.noteMarkdown;
+    const nextNote = rawOp.noteMarkdown ?? prev.noteMarkdown;
     let nextNoteText = prev.noteText;
     if (rawOp.noteMarkdown !== undefined) {
       nextNoteText = nextNote ? stripMarkdownToPlainText(nextNote) : "";

@@ -3,7 +3,9 @@ import { asProjectId, asSpaceId, asTaskId, buildEmbeddingModelKey } from "@inkad
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../../test/harness.ts";
 import { computeLocalTextEmbedding } from "../../lib/rag.ts";
+import { OramaIndexService } from "../orama-index-service.ts";
 import { formatOramaEntityKey } from "./orama-schema.ts";
+import { hydrateOramaFromEntityChunks } from "./index-helpers.ts";
 import { runSemanticOrHybridChunkSearch } from "./search-exec.ts";
 
 registerAutoCleanup();
@@ -112,5 +114,115 @@ describe("search-exec metadata hydration filtering", () => {
         expect(hit.title).not.toBe(hit.entityId);
       }
     }
+  });
+
+  test("hydrateOramaFromEntityChunks skips trashed tasks, archived projects, and missing docs symmetrically", async () => {
+    const queryText = "stellar hydration parity";
+    const vec = computeLocalTextEmbedding(queryText, 8);
+    const providerName = "openai";
+    const model = "test-hydrate-filter";
+    const modelKey = buildEmbeddingModelKey(providerName, model);
+
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-hydrate-meta-",
+      embeddingProvider: {
+        providerName,
+        model,
+        embed: () => Promise.resolve(vec),
+        embedMany: (texts) => Promise.resolve(texts.map(() => vec)),
+      },
+    });
+    const owner = makeOwnerPrincipal();
+    const spaceId = asSpaceId(DEFAULT_SPACE_IDS.research);
+
+    const activeDoc = await instance.services.document.createDocument(owner, {
+      spaceId,
+      kind: "article",
+      title: "Active Hydrate Doc",
+      contentMarkdown: "stellar hydration parity doc",
+    });
+    const activeTask = await instance.services.task.createTask(owner, {
+      spaceId,
+      title: "Active Hydrate Task",
+      descriptionMarkdown: "stellar hydration parity task",
+    });
+    const trashedTask = await instance.services.task.createTask(owner, {
+      spaceId,
+      title: "Trashed Hydrate Task",
+      descriptionMarkdown: "stellar hydration parity trashed task",
+    });
+    const activeProject = await instance.services.project.createProject(owner, {
+      spaceId,
+      name: "Active Hydrate Project",
+      keyPrefix: "HYA",
+      summary: "stellar hydration parity active project",
+    });
+    const archivedProject = await instance.services.project.createProject(owner, {
+      spaceId,
+      name: "Archived Hydrate Project",
+      keyPrefix: "HYR",
+      summary: "stellar hydration parity archived project",
+    });
+    const targets = [
+      { entityType: "document" as const, entityId: activeDoc.id },
+      { entityType: "task" as const, entityId: activeTask.id },
+      { entityType: "task" as const, entityId: trashedTask.id },
+      { entityType: "project" as const, entityId: activeProject.id },
+      { entityType: "project" as const, entityId: archivedProject.id },
+    ];
+    for (const target of targets) {
+      const idxRes = await instance.services.semanticSearch.indexEntity(owner.workspaceId, target);
+      expect(idxRes.chunksCount).toBeGreaterThan(0);
+    }
+
+    // Trash task & archive project while keeping stale `objects.trashed_at = NULL` so `listEntityChunks`
+    // still returns their chunks and `hydrateOramaFromEntityChunks` must filter via `!meta`.
+    await instance.kernel.work.updateTask(owner.workspaceId, asTaskId(trashedTask.id), {
+      trashed: true,
+    });
+    await instance.kernel.work.archiveProject(owner.workspaceId, asProjectId(archivedProject.id));
+    instance.sqlite
+      .query("UPDATE objects SET trashed_at = NULL WHERE id IN (?, ?)")
+      .run(trashedTask.id, archivedProject.id);
+
+    // Verify stale entity_chunks rows for trashed task & archived project are present so the test is non-vacuous.
+    const existingChunks = await instance.kernel.searchRag.listEntityChunks(owner.workspaceId, {
+      includeSystem: false,
+      limit: 50,
+    });
+    const chunkEntityIds = new Set(existingChunks.map((c) => c.entityId));
+    expect(chunkEntityIds.has(activeDoc.id)).toBe(true);
+    expect(chunkEntityIds.has(activeTask.id)).toBe(true);
+    expect(chunkEntityIds.has(trashedTask.id)).toBe(true);
+    expect(chunkEntityIds.has(activeProject.id)).toBe(true);
+    expect(chunkEntityIds.has(archivedProject.id)).toBe(true);
+
+    // Use a dedicated OramaIndexService so background post-commit indexing cannot race mid-upsert.
+    const freshOramaIndex = new OramaIndexService();
+    await hydrateOramaFromEntityChunks({
+      kernel: instance.kernel,
+      oramaIndex: freshOramaIndex,
+      workspaceId: owner.workspaceId,
+      effectiveModelKey: modelKey,
+      activeDimensions: 8,
+    });
+
+    const hits = await freshOramaIndex.searchChunks({
+      workspaceId: owner.workspaceId,
+      modelKey,
+      dimensions: 8,
+      mode: "semantic",
+      queryText,
+      queryVector: vec,
+      limit: 20,
+      authorizedEntityKeys: targets.map((t) => formatOramaEntityKey(t.entityType, t.entityId)),
+    });
+    const hydratedIds = new Set(hits.map((h) => h.entityId));
+    expect(hydratedIds.has(activeDoc.id)).toBe(true);
+    expect(hydratedIds.has(activeTask.id)).toBe(true);
+    expect(hydratedIds.has(activeProject.id)).toBe(true);
+    expect(hydratedIds.has(trashedTask.id)).toBe(false);
+    expect(hydratedIds.has(archivedProject.id)).toBe(false);
   });
 });

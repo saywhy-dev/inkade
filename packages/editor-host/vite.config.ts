@@ -103,6 +103,77 @@ function mobileEditorBundlePlugin(): PluginOption {
   };
 }
 
+const VENDOR_CHUNK_RULES: readonly {
+  readonly chunk: string;
+  readonly patterns: readonly string[];
+}[] = [
+  {
+    chunk: "vendor-react",
+    patterns: [
+      "node_modules/react/",
+      "node_modules/react-dom/",
+      "node_modules/scheduler/",
+    ],
+  },
+  { chunk: "vendor-base-ui", patterns: ["node_modules/@base-ui/"] },
+  {
+    chunk: "vendor-icons",
+    patterns: [
+      "/packages/ui/src/icons/adapters.",
+      "/packages/ui/src/icons/SolarCustomIcons.",
+      "/packages/ui/src/icons/packs/solar-linear.",
+      "node_modules/@solar-icons/",
+    ],
+  },
+  { chunk: "locale-zh-cn", patterns: ["/packages/i18n/src/locales/zh-CN"] },
+  { chunk: "locale-en-us", patterns: ["/packages/i18n/src/locales/en-US"] },
+  {
+    chunk: "vendor-i18n",
+    patterns: [
+      "/packages/i18n/src/",
+      "node_modules/i18next",
+      "node_modules/react-i18next",
+    ],
+  },
+  { chunk: "vendor-tiptap", patterns: ["@tiptap/", "node_modules/prosemirror-"] },
+  {
+    chunk: "vendor-katex",
+    patterns: [
+      "node_modules/katex/",
+      "node_modules/rehype-katex/",
+      "node_modules/remark-math/",
+      "node_modules/micromark-extension-math/",
+      "node_modules/mdast-util-math/",
+    ],
+  },
+  {
+    chunk: "vendor-markdown",
+    patterns: [
+      "node_modules/dompurify/",
+      "node_modules/react-markdown/",
+      "node_modules/unified/",
+      "node_modules/remark-",
+      "node_modules/rehype-",
+      "node_modules/mdast-",
+      "node_modules/hast-",
+      "node_modules/micromark",
+    ],
+  },
+  {
+    chunk: "vendor-mermaid",
+    patterns: [
+      "node_modules/mermaid/",
+      "node_modules/@mermaid-js/",
+      "node_modules/langium/",
+      "node_modules/chevrotain/",
+    ],
+  },
+  {
+    chunk: "vendor-structured",
+    patterns: ["node_modules/papaparse/", "node_modules/yaml/"],
+  },
+];
+
 function resolveMobileEditorChunk(id: string): string | undefined {
   const normalized = id.replace(/\\/g, "/");
   if (normalized.includes("vite/preload-helper")) {
@@ -114,74 +185,10 @@ function resolveMobileEditorChunk(id: string): string | undefined {
   if (shikiMatch?.[1] && shikiMatch[1] !== "bash") {
     return `vendor-shiki-${shikiMatch[1]}`;
   }
-  if (
-    normalized.includes("node_modules/react/") ||
-    normalized.includes("node_modules/react-dom/") ||
-    normalized.includes("node_modules/scheduler/")
-  ) {
-    return "vendor-react";
-  }
-  if (normalized.includes("node_modules/@base-ui/")) {
-    return "vendor-base-ui";
-  }
-  if (
-    normalized.includes("/packages/ui/src/icons/adapters.") ||
-    normalized.includes("/packages/ui/src/icons/SolarCustomIcons.") ||
-    normalized.includes("/packages/ui/src/icons/packs/solar-linear.") ||
-    normalized.includes("node_modules/@solar-icons/")
-  ) {
-    return "vendor-icons";
-  }
-  if (normalized.includes("/packages/i18n/src/locales/zh-CN")) {
-    return "locale-zh-cn";
-  }
-  if (normalized.includes("/packages/i18n/src/locales/en-US")) {
-    return "locale-en-us";
-  }
-  if (
-    normalized.includes("/packages/i18n/src/") ||
-    normalized.includes("node_modules/i18next") ||
-    normalized.includes("node_modules/react-i18next")
-  ) {
-    return "vendor-i18n";
-  }
-  if (normalized.includes("@tiptap/") || normalized.includes("node_modules/prosemirror-")) {
-    return "vendor-tiptap";
-  }
-  if (
-    normalized.includes("node_modules/katex/") ||
-    normalized.includes("node_modules/rehype-katex/") ||
-    normalized.includes("node_modules/remark-math/") ||
-    normalized.includes("node_modules/micromark-extension-math/") ||
-    normalized.includes("node_modules/mdast-util-math/")
-  ) {
-    return "vendor-katex";
-  }
-  if (
-    normalized.includes("node_modules/dompurify/") ||
-    normalized.includes("node_modules/react-markdown/") ||
-    normalized.includes("node_modules/unified/") ||
-    normalized.includes("node_modules/remark-") ||
-    normalized.includes("node_modules/rehype-") ||
-    normalized.includes("node_modules/mdast-") ||
-    normalized.includes("node_modules/hast-") ||
-    normalized.includes("node_modules/micromark")
-  ) {
-    return "vendor-markdown";
-  }
-  if (
-    normalized.includes("node_modules/mermaid/") ||
-    normalized.includes("node_modules/@mermaid-js/") ||
-    normalized.includes("node_modules/langium/") ||
-    normalized.includes("node_modules/chevrotain/")
-  ) {
-    return "vendor-mermaid";
-  }
-  if (
-    normalized.includes("node_modules/papaparse/") ||
-    normalized.includes("node_modules/yaml/")
-  ) {
-    return "vendor-structured";
+  for (const rule of VENDOR_CHUNK_RULES) {
+    if (rule.patterns.some((pattern) => normalized.includes(pattern))) {
+      return rule.chunk;
+    }
   }
   return undefined;
 }

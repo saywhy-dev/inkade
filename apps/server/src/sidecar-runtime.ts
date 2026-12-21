@@ -437,8 +437,7 @@ export function writeLocalServerDiscoveryFile(
 ): string {
   const normalizedOrigin = assertLoopbackDiscoveryUrl(info.url, info.port);
   // Fall back to INKADE_SIDECAR_SECRET when callers omit info.secret (e.g. sidecar entrypoint).
-  const rawSecret =
-    info.secret !== undefined ? info.secret : process.env.INKADE_SIDECAR_SECRET;
+  const rawSecret = info.secret ?? process.env.INKADE_SIDECAR_SECRET;
   const normalizedSecret =
     typeof rawSecret === "string" && rawSecret.trim().length > 0
       ? rawSecret.trim()

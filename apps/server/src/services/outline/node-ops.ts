@@ -102,8 +102,7 @@ export async function createNodeOp(
         input.contentMarkdown.trim().length > 0
           ? input.contentMarkdown
           : canonical.node.contentMarkdown,
-      noteMarkdown:
-        input.noteMarkdown !== undefined ? input.noteMarkdown : canonical.node.noteMarkdown,
+      noteMarkdown: input.noteMarkdown ?? canonical.node.noteMarkdown,
       checked: input.checked !== undefined ? input.checked : canonical.node.checked,
       embeddedEntity:
         input.embeddedEntity !== undefined

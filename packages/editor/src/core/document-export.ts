@@ -229,10 +229,7 @@ export function buildStandaloneDocumentHtml(input: StandaloneHtmlExportInput): s
   const resolvedTitle = input.title || input.untitledLabel || translate("common.untitled");
   const palette = resolveSurfacePalette(theme, paperMode);
   const stylesheet = buildStandaloneExportStylesheet({ theme, palette, font, fontSize, measure });
-  const bodyHtml =
-    input.bodyHtml !== undefined
-      ? input.bodyHtml
-      : renderExportMarkdownToHtml(input.markdown ?? "");
+  const bodyHtml = input.bodyHtml ?? renderExportMarkdownToHtml(input.markdown ?? "");
 
   const metaItems: string[] = [];
   if (input.updatedAt) {

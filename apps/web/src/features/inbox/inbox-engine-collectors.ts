@@ -119,6 +119,41 @@ export function collectBindingExceptions(
   collectTerminalAndAttentionBindings(bindings, claimedBindingIds, ctx);
 }
 
+function buildBindingExceptionBase(
+  id: string,
+  binding: AdeThreadBinding,
+  ctx: CollectorContext,
+): {
+  readonly bindingDocId: string | null;
+  readonly targetTitle: string | undefined;
+  readonly base: {
+    readonly id: string;
+    readonly bucket: "exceptions";
+    readonly sortAt: string;
+    readonly title: string;
+    readonly unread: boolean;
+    readonly snoozedUntil: string | null;
+    readonly binding: AdeThreadBinding;
+  };
+} {
+  const bindingDocId = getBindingDocumentId(binding);
+  const targetDoc = bindingDocId ? ctx.docsById.get(bindingDocId) : undefined;
+  const targetTitle = targetDoc?.title || binding.targetTitle || undefined;
+  return {
+    bindingDocId,
+    targetTitle,
+    base: {
+      id,
+      bucket: "exceptions",
+      sortAt: binding.lastSyncedAt || binding.createdAt,
+      title: binding.title || targetTitle || binding.externalThreadId,
+      unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, binding.unreadResult),
+      snoozedUntil: resolveNonDocSnooze(id, binding.id, ctx.bindingSnoozeMap, ctx.nowMs),
+      binding,
+    },
+  };
+}
+
 function collectTerminalAndAttentionBindings(
   bindings: readonly AdeThreadBinding[],
   claimedBindingIds: Set<string>,
@@ -127,21 +162,12 @@ function collectTerminalAndAttentionBindings(
   for (const binding of bindings) {
     if (binding.status !== ADE_THREAD_STATUSES.byKey.Failed || claimedBindingIds.has(binding.id)) continue;
     claimedBindingIds.add(binding.id);
-    const bindingDocId = getBindingDocumentId(binding);
-    const targetDoc = bindingDocId ? ctx.docsById.get(bindingDocId) : undefined;
-    const targetTitle = targetDoc?.title || binding.targetTitle || undefined;
-    const id = `fail:${binding.id}`;
+    const { targetTitle, base } = buildBindingExceptionBase(`fail:${binding.id}`, binding, ctx);
     ctx.pushEntry({
-      id,
+      ...base,
       kind: "failed",
-      bucket: "exceptions",
       priority: 2,
-      sortAt: binding.lastSyncedAt || binding.createdAt,
-      title: binding.title || targetTitle || binding.externalThreadId,
       subtitle: binding.lastSummary || targetTitle || binding.adeKind,
-      unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, binding.unreadResult),
-      snoozedUntil: resolveNonDocSnooze(id, binding.id, ctx.bindingSnoozeMap, ctx.nowMs),
-      binding,
     });
   }
 
@@ -150,48 +176,29 @@ function collectTerminalAndAttentionBindings(
       continue;
     }
     claimedBindingIds.add(binding.id);
-    const bindingDocId = getBindingDocumentId(binding);
-    const targetDoc = bindingDocId ? ctx.docsById.get(bindingDocId) : undefined;
-    const targetTitle = targetDoc?.title || binding.targetTitle || undefined;
+    const { bindingDocId, targetTitle, base } = buildBindingExceptionBase(`done:${binding.id}`, binding, ctx);
     const batch = bindingDocId ? ctx.docLatestBatchMap?.[bindingDocId] : undefined;
     const evidence =
       batch && batch.createdAt >= binding.createdAt
         ? { batchId: batch.batchId, summary: batch.summary ?? null, at: batch.createdAt }
         : null;
-    const id = `done:${binding.id}`;
     ctx.pushEntry({
-      id,
+      ...base,
       kind: "completed",
-      bucket: "exceptions",
       priority: 3,
-      sortAt: binding.lastSyncedAt || binding.createdAt,
-      title: binding.title || targetTitle || binding.externalThreadId,
       subtitle: binding.lastSummary || targetTitle || binding.adeKind,
-      unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, binding.unreadResult),
-      snoozedUntil: resolveNonDocSnooze(id, binding.id, ctx.bindingSnoozeMap, ctx.nowMs),
-      binding,
       evidence,
     });
   }
 
   for (const item of deriveBindingAttention(bindings, ctx.nowMs)) {
     if (claimedBindingIds.has(item.binding.id)) continue;
-    const binding = item.binding;
-    const bindingDocId = getBindingDocumentId(binding);
-    const targetDoc = bindingDocId ? ctx.docsById.get(bindingDocId) : undefined;
-    const targetTitle = targetDoc?.title || binding.targetTitle || undefined;
-    const id = `att:${binding.id}`;
+    const { targetTitle, base } = buildBindingExceptionBase(`att:${item.binding.id}`, item.binding, ctx);
     ctx.pushEntry({
-      id,
+      ...base,
       kind: "attention",
-      bucket: "exceptions",
       priority: 3,
-      sortAt: binding.lastSyncedAt || binding.createdAt,
-      title: binding.title || targetTitle || binding.externalThreadId,
-      subtitle: targetTitle || binding.adeKind,
-      unread: resolveUnreadOverride(id, binding.id, ctx.bindingUnreadMap, binding.unreadResult),
-      snoozedUntil: resolveNonDocSnooze(id, binding.id, ctx.bindingSnoozeMap, ctx.nowMs),
-      binding,
+      subtitle: targetTitle || item.binding.adeKind,
       attentionReason: item.reason,
     });
   }

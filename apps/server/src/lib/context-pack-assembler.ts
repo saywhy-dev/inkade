@@ -87,6 +87,144 @@ export interface AssembleContextPackCandidate {
  * then most recently updated, packing strictly within `maxTokens` BPE tokens and producing a full
  * per-entity breakdown.
  */
+function pushBreakdownEntry(
+  breakdown: ContextPackBreakdownItem[],
+  candidate: AssembleContextPackCandidate,
+  tokens: number,
+  inclusionReason: ContextPackBreakdownItem["inclusionReason"],
+  status: ContextPackBreakdownItem["status"],
+): void {
+  breakdown.push({
+    target: candidate.target,
+    title: candidate.title,
+    ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
+    spaceId: candidate.spaceId,
+    tokens,
+    trustTier: candidate.trustTier,
+    hop: candidate.hop,
+    ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
+    inclusionReason,
+    status,
+  });
+}
+
+function buildContextPackItem(
+  candidate: AssembleContextPackCandidate,
+  isPinned: boolean,
+  truncated: boolean,
+  tokens: number,
+  content: string,
+): ContextPackItem {
+  return {
+    target: candidate.target,
+    title: candidate.title,
+    ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
+    spaceId: candidate.spaceId,
+    updatedAt: candidate.updatedAt,
+    pinned: isPinned,
+    truncated,
+    tokens,
+    content,
+    trustTier: candidate.trustTier,
+    hop: candidate.hop,
+    ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
+  };
+}
+
+type FittedCandidateBlock =
+  | { readonly kind: "omit" }
+  | {
+      readonly kind: "include";
+      readonly block: string;
+      readonly tokens: number;
+      readonly content: string;
+      readonly itemTruncated: boolean;
+      readonly status: ContextPackBreakdownItem["status"];
+      readonly packTruncated: boolean;
+    };
+
+function tryFitCandidateBlock(params: {
+  readonly candidate: AssembleContextPackCandidate;
+  readonly isSummaryOnly: boolean;
+  readonly budgetTokens: number;
+  readonly usedTokens: number;
+}): FittedCandidateBlock {
+  const { candidate, isSummaryOnly, budgetTokens, usedTokens } = params;
+  const sectionHeader = formatContextSectionHeader(candidate, { summaryOnly: isSummaryOnly });
+  const sectionHeaderTokens = countBpeTokens(sectionHeader);
+  const remaining = budgetTokens - usedTokens;
+  if (remaining <= sectionHeaderTokens + 24) return { kind: "omit" };
+
+  const cleanBody = candidate.bodyText.trim();
+  const bodyBudget = remaining - sectionHeaderTokens - 2;
+  let finalBody = cleanBody;
+  let docTruncated = false;
+  if (countBpeTokens(cleanBody) > bodyBudget) {
+    finalBody = truncateToTokenBudget(cleanBody, Math.max(16, bodyBudget - 4));
+    if (finalBody) finalBody = `${finalBody}\n…`;
+    docTruncated = true;
+  }
+
+  const block = `${sectionHeader}${finalBody}\n\n`;
+  const blockTokens = countBpeTokens(block);
+  if (usedTokens + blockTokens <= budgetTokens) {
+    return {
+      kind: "include",
+      block,
+      tokens: blockTokens,
+      content: finalBody,
+      itemTruncated: docTruncated,
+      status: docTruncated ? "truncated" : isSummaryOnly ? "summary_only" : "included",
+      packTruncated: docTruncated,
+    };
+  }
+
+  const tighter = truncateToTokenBudget(
+    finalBody,
+    Math.max(8, budgetTokens - usedTokens - sectionHeaderTokens - 6),
+  );
+  if (!tighter) return { kind: "omit" };
+  const safeBlock = `${sectionHeader}${tighter}\n`;
+  const safeTokens = countBpeTokens(safeBlock);
+  if (usedTokens + safeTokens > budgetTokens) return { kind: "omit" };
+  return {
+    kind: "include",
+    block: safeBlock,
+    tokens: safeTokens,
+    content: tighter,
+    itemTruncated: true,
+    status: "truncated",
+    packTruncated: true,
+  };
+}
+
+function resolveCandidateFlags(
+  candidate: AssembleContextPackCandidate,
+  pinnedKeySet: ReadonlySet<string>,
+  summaryOnlyKeySet: ReadonlySet<string>,
+  excludedKeySet: ReadonlySet<string>,
+): {
+  readonly isPinned: boolean;
+  readonly isSummaryOnly: boolean;
+  readonly exclusionReason: "excluded" | "excluded_by_trust" | "excluded_by_scope" | undefined;
+  readonly baseReason: "summary_only" | "pinned" | "link_hop" | "rule";
+} {
+  const entityKey = formatContextPackEntityKey(candidate.target);
+  const isPinned = Boolean(candidate.explicitPinned || pinnedKeySet.has(entityKey) || candidate.pinned);
+  const isSummaryOnly = Boolean(candidate.summaryOnly || summaryOnlyKeySet.has(entityKey));
+  const exclusionReason =
+    candidate.exclusionReason ??
+    (candidate.excluded || excludedKeySet.has(entityKey) ? "excluded" : undefined);
+  const baseReason = isSummaryOnly
+    ? "summary_only"
+    : isPinned
+      ? "pinned"
+      : candidate.hop === 1
+        ? "link_hop"
+        : "rule";
+  return { isPinned, isSummaryOnly, exclusionReason, baseReason };
+}
+
 export function assembleContextPack(options: {
   readonly pack: ContextPack;
   readonly candidates: readonly AssembleContextPackCandidate[];
@@ -106,22 +244,19 @@ export function assembleContextPack(options: {
   );
 
   const sorted = [...options.candidates].sort((a, b) => {
-    const aKey = formatContextPackEntityKey(a.target);
-    const bKey = formatContextPackEntityKey(b.target);
-    const aPinned = Boolean(a.explicitPinned || pinnedKeySet.has(aKey) || a.pinned);
-    const bPinned = Boolean(b.explicitPinned || pinnedKeySet.has(bKey) || b.pinned);
+    const aPinned = Boolean(a.explicitPinned || pinnedKeySet.has(formatContextPackEntityKey(a.target)) || a.pinned);
+    const bPinned = Boolean(b.explicitPinned || pinnedKeySet.has(formatContextPackEntityKey(b.target)) || b.pinned);
     if (aPinned !== bPinned) return aPinned ? -1 : 1;
     if (a.hop !== b.hop) return a.hop - b.hop;
     return b.updatedAt.localeCompare(a.updatedAt);
   });
 
-  const headerLines = [
+  const headerText = [
     `# Context Pack: ${options.pack.name}`,
     `URI: inkade://pack/${options.pack.slug}`,
     ...(options.pack.description ? [options.pack.description] : []),
     "",
-  ];
-  const headerText = headerLines.join("\n");
+  ].join("\n");
   let usedTokens = countBpeTokens(headerText);
 
   const items: ContextPackItem[] = [];
@@ -131,178 +266,32 @@ export function assembleContextPack(options: {
   let omittedCount = 0;
 
   for (const candidate of sorted) {
-    const entityKey = formatContextPackEntityKey(candidate.target);
-    const isPinned = Boolean(candidate.explicitPinned || pinnedKeySet.has(entityKey) || candidate.pinned);
-    const exclusionReason =
-      candidate.exclusionReason ??
-      (candidate.excluded || excludedKeySet.has(entityKey) ? "excluded" : undefined);
-    const isSummaryOnly = Boolean(candidate.summaryOnly || summaryOnlyKeySet.has(entityKey));
-    const trustTier = candidate.trustTier;
-
+    const { isPinned, isSummaryOnly, exclusionReason, baseReason } = resolveCandidateFlags(
+      candidate,
+      pinnedKeySet,
+      summaryOnlyKeySet,
+      excludedKeySet,
+    );
     if (exclusionReason) {
-      breakdown.push({
-        target: candidate.target,
-        title: candidate.title,
-        ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
-        spaceId: candidate.spaceId,
-        tokens: 0,
-        trustTier,
-        hop: candidate.hop,
-        ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
-        inclusionReason: exclusionReason,
-        status: exclusionReason,
-      });
+      pushBreakdownEntry(breakdown, candidate, 0, exclusionReason, exclusionReason);
       continue;
     }
 
-    const baseReason = isSummaryOnly
-      ? "summary_only"
-      : isPinned
-        ? "pinned"
-        : candidate.hop === 1
-          ? "link_hop"
-          : "rule";
-
-    const sectionHeader = formatContextSectionHeader(candidate, { summaryOnly: isSummaryOnly });
-    const sectionHeaderTokens = countBpeTokens(sectionHeader);
-    const remaining = budgetTokens - usedTokens;
-
-    if (remaining <= sectionHeaderTokens + 24) {
+    const fitted = tryFitCandidateBlock({ candidate, isSummaryOnly, budgetTokens, usedTokens });
+    if (fitted.kind === "omit") {
       omittedCount += 1;
       truncated = true;
-      breakdown.push({
-        target: candidate.target,
-        title: candidate.title,
-        ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
-        spaceId: candidate.spaceId,
-        tokens: 0,
-        trustTier,
-        hop: candidate.hop,
-        ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
-        inclusionReason: "truncated_budget",
-        status: "truncated",
-      });
+      pushBreakdownEntry(breakdown, candidate, 0, "truncated_budget", "truncated");
       continue;
     }
 
-    const cleanBody = candidate.bodyText.trim();
-    const bodyBudget = remaining - sectionHeaderTokens - 2;
-    const rawBodyTokens = countBpeTokens(cleanBody);
-
-    let finalBody = cleanBody;
-    let docTruncated = false;
-    if (rawBodyTokens > bodyBudget) {
-      finalBody = truncateToTokenBudget(cleanBody, Math.max(16, bodyBudget - 4));
-      if (finalBody) {
-        finalBody = `${finalBody}\n…`;
-      }
-      docTruncated = true;
-      truncated = true;
-    }
-
-    const block = `${sectionHeader}${finalBody}\n\n`;
-    const blockTokens = countBpeTokens(block);
-    if (usedTokens + blockTokens > budgetTokens) {
-      const tighter = truncateToTokenBudget(
-        finalBody,
-        Math.max(8, budgetTokens - usedTokens - sectionHeaderTokens - 6),
-      );
-      if (!tighter) {
-        omittedCount += 1;
-        truncated = true;
-        breakdown.push({
-          target: candidate.target,
-          title: candidate.title,
-          ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
-          spaceId: candidate.spaceId,
-          tokens: 0,
-          trustTier,
-          hop: candidate.hop,
-          ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
-          inclusionReason: "truncated_budget",
-          status: "truncated",
-        });
-        continue;
-      }
-      const safeBlock = `${sectionHeader}${tighter}\n`;
-      const safeTokens = countBpeTokens(safeBlock);
-      if (usedTokens + safeTokens > budgetTokens) {
-        omittedCount += 1;
-        truncated = true;
-        breakdown.push({
-          target: candidate.target,
-          title: candidate.title,
-          ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
-          spaceId: candidate.spaceId,
-          tokens: 0,
-          trustTier,
-          hop: candidate.hop,
-          ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
-          inclusionReason: "truncated_budget",
-          status: "truncated",
-        });
-        continue;
-      }
-      usedTokens += safeTokens;
-      markdownBlocks.push(safeBlock);
-      items.push({
-        target: candidate.target,
-        title: candidate.title,
-        ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
-        spaceId: candidate.spaceId,
-        updatedAt: candidate.updatedAt,
-        pinned: isPinned,
-        truncated: true,
-        tokens: safeTokens,
-        content: tighter,
-        trustTier,
-        hop: candidate.hop,
-        ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
-      });
-      breakdown.push({
-        target: candidate.target,
-        title: candidate.title,
-        ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
-        spaceId: candidate.spaceId,
-        tokens: safeTokens,
-        trustTier,
-        hop: candidate.hop,
-        ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
-        inclusionReason: baseReason,
-        status: "truncated",
-      });
-      truncated = true;
-      continue;
-    }
-
-    usedTokens += blockTokens;
-    markdownBlocks.push(block);
-    items.push({
-      target: candidate.target,
-      title: candidate.title,
-      ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
-      spaceId: candidate.spaceId,
-      updatedAt: candidate.updatedAt,
-      pinned: isPinned,
-      truncated: docTruncated,
-      tokens: blockTokens,
-      content: finalBody,
-      trustTier,
-      hop: candidate.hop,
-      ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
-    });
-    breakdown.push({
-      target: candidate.target,
-      title: candidate.title,
-      ...(candidate.kind !== undefined ? { kind: candidate.kind } : {}),
-      spaceId: candidate.spaceId,
-      tokens: blockTokens,
-      trustTier,
-      hop: candidate.hop,
-      ...(candidate.viaLinkId ? { viaLinkId: candidate.viaLinkId } : {}),
-      inclusionReason: baseReason,
-      status: docTruncated ? "truncated" : isSummaryOnly ? "summary_only" : "included",
-    });
+    usedTokens += fitted.tokens;
+    markdownBlocks.push(fitted.block);
+    items.push(
+      buildContextPackItem(candidate, isPinned, fitted.itemTruncated, fitted.tokens, fitted.content),
+    );
+    pushBreakdownEntry(breakdown, candidate, fitted.tokens, baseReason, fitted.status);
+    if (fitted.packTruncated) truncated = true;
   }
 
   const renderedMarkdown = markdownBlocks.join("");

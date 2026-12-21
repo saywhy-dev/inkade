@@ -543,7 +543,7 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
       const ts = nowIso();
       const updated = ctx.db.update(documentAssets).set({
         companionDocumentId: patch.companionDocumentId !== undefined ? patch.companionDocumentId : existing.companionDocumentId,
-        pageCount: patch.pageCount !== undefined ? patch.pageCount : existing.pageCount,
+        pageCount: patch.pageCount ?? existing.pageCount,
         annotationsJson: patch.annotations !== undefined ? JSON.stringify(patch.annotations) : existing.annotationsJson,
         extractedPagesJson: patch.extractedPages !== undefined ? JSON.stringify(patch.extractedPages) : existing.extractedPagesJson,
         updatedAt: ts,
@@ -609,14 +609,14 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
       if (!existing) throw new InkadeError("NOT_FOUND", `Document artifact "${artifactId}" not found`);
       const ts = patch.updatedAt ?? nowIso();
       const updated = ctx.db.update(documentArtifacts).set({
-        title: patch.title !== undefined ? patch.title : existing.title,
-        htmlSource: patch.htmlSource !== undefined ? patch.htmlSource : existing.htmlSource,
+        title: patch.title ?? existing.title,
+        htmlSource: patch.htmlSource ?? existing.htmlSource,
         capabilitiesJson: patch.capabilities !== undefined ? JSON.stringify(patch.capabilities) : existing.capabilitiesJson,
         sourcesJson: patch.sources !== undefined ? JSON.stringify(patch.sources) : existing.sourcesJson,
-        fallbackMarkdown: patch.fallbackMarkdown !== undefined ? patch.fallbackMarkdown : existing.fallbackMarkdown,
-        heightPx: patch.heightPx !== undefined ? patch.heightPx : existing.heightPx,
-        sha256: patch.sha256 !== undefined ? patch.sha256 : existing.sha256,
-        version: patch.version !== undefined ? patch.version : existing.version + 1,
+        fallbackMarkdown: patch.fallbackMarkdown ?? existing.fallbackMarkdown,
+        heightPx: patch.heightPx ?? existing.heightPx,
+        sha256: patch.sha256 ?? existing.sha256,
+        version: patch.version ?? existing.version + 1,
         updatedAt: ts,
       }).where(eq(documentArtifacts.id, existing.id)).returning().get();
       emitDocumentArtifactSync(ctx, workspaceId, existing.id, existing.documentId, "put", ts);

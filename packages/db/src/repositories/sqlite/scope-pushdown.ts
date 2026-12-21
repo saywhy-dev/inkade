@@ -214,6 +214,46 @@ function appendDrizzleTagFilter(
  * fail-closed whenever `entityTypes` is empty, its intersection with `allowedEntityTypes` is empty,
  * or any allow-slice (`spaceIds`, `entitySubtypes`, `tags`, `tagAllowlist`, `allowedTrustTiers`) is `[]`.
  */
+interface ResolvedDrizzleScopeColumns {
+  readonly workspaceCol: AnySQLiteColumn;
+  readonly spaceIdCol: AnySQLiteColumn;
+  readonly entityIdCol: AnySQLiteColumn;
+  readonly trashedAtCol: AnySQLiteColumn | undefined;
+  readonly visibilityCol: AnySQLiteColumn | undefined;
+}
+
+function resolveDefaultDrizzleScopeColumns(
+  options: DrizzleEntityScopeOptions | undefined,
+  fixedType: OpenEntityType | undefined,
+): ResolvedDrizzleScopeColumns {
+  const hasCustomWorkspaceCol = Boolean(options?.workspaceCol);
+  const canDefaultVisibility =
+    !hasCustomWorkspaceCol && (!fixedType || fixedType === CORE_ENTITY_TYPES.byKey.Document);
+  return {
+    workspaceCol: options?.workspaceCol ?? documents.workspaceId,
+    spaceIdCol: options?.spaceIdCol ?? documents.spaceId,
+    entityIdCol: options?.entityIdCol ?? documents.id,
+    trashedAtCol: options?.trashedAtCol ?? (!hasCustomWorkspaceCol ? documents.trashedAt : undefined),
+    visibilityCol: options?.visibilityCol ?? (canDefaultVisibility ? documents.visibility : undefined),
+  };
+}
+
+function buildDrizzleTrustTierCondition(
+  allowedTrustTiers: readonly ContentTrustTier[],
+  options: DrizzleEntityScopeOptions,
+  trustTierCol: AnySQLiteColumn,
+): SQL | null {
+  if (options.entityTypeCol) {
+    return sql`((${options.entityTypeCol} NOT IN (${sql.raw(TRUST_TIER_ENTITY_TYPE_SQL_VALUES)})
+        AND NOT (${options.entityTypeCol} >= 'custom:' AND ${options.entityTypeCol} < 'custom;'))
+        OR ${trustTierCol} IN (${sql.join(allowedTrustTiers.map((tier) => sql`${tier}`), sql`, `)}))`;
+  }
+  if (options.fixedEntityType && !options.fixedEntityType.startsWith("custom:")) {
+    return inArray(trustTierCol, [...allowedTrustTiers]);
+  }
+  return allowedTrustTiers.length > 0 ? inArray(trustTierCol, [...allowedTrustTiers]) : null;
+}
+
 export function buildEntityScopeConditions(
   workspaceId: string,
   entityTypes: readonly EntityTypePattern[],
@@ -232,16 +272,8 @@ export function buildEntityScopeConditions(
   );
   if (!resolved) return null;
 
-  const workspaceCol = options?.workspaceCol ?? documents.workspaceId;
-  const spaceIdCol = options?.spaceIdCol ?? documents.spaceId;
-  const entityIdCol = options?.entityIdCol ?? documents.id;
-  const trashedAtCol =
-    options?.trashedAtCol ?? (!options?.workspaceCol ? documents.trashedAt : undefined);
-  const visibilityCol =
-    options?.visibilityCol ??
-    (!options?.workspaceCol && (!fixedType || fixedType === CORE_ENTITY_TYPES.byKey.Document)
-      ? documents.visibility
-      : undefined);
+  const { workspaceCol, spaceIdCol, entityIdCol, trashedAtCol, visibilityCol } =
+    resolveDefaultDrizzleScopeColumns(options, fixedType);
 
   const conditions: SQL[] = [];
   if (options?.includeWorkspacePredicate !== false) {
@@ -275,18 +307,12 @@ export function buildEntityScopeConditions(
   }
   if (filter?.allowedTrustTiers) {
     if (!options?.trustTierCol) return null;
-    const trustPlaceholderCount = filter.allowedTrustTiers.length;
-    if (options.entityTypeCol) {
-      conditions.push(sql`((${options.entityTypeCol} NOT IN (${sql.raw(TRUST_TIER_ENTITY_TYPE_SQL_VALUES)})
-        AND NOT (${options.entityTypeCol} >= 'custom:' AND ${options.entityTypeCol} < 'custom;'))
-        OR ${options.trustTierCol} IN (${sql.join(filter.allowedTrustTiers.map((tier) => sql`${tier}`), sql`, `)}))`);
-    } else if (options.fixedEntityType && !options.fixedEntityType.startsWith("custom:")) {
-      conditions.push(inArray(options.trustTierCol, [...filter.allowedTrustTiers]));
-    } else {
-      if (trustPlaceholderCount > 0) {
-        conditions.push(inArray(options.trustTierCol, [...filter.allowedTrustTiers]));
-      }
-    }
+    const trustCond = buildDrizzleTrustTierCondition(
+      filter.allowedTrustTiers,
+      options,
+      options.trustTierCol,
+    );
+    if (trustCond) conditions.push(trustCond);
   }
 
   const tagEntityTypeSql: SQL = options?.entityTypeCol

@@ -21,7 +21,7 @@ export const normalizedTagsArraySchema = z
 
 export const coercedBooleanSchema = z.preprocess((val) => {
   const parsed = parseBooleanLike(val);
-  return parsed !== undefined ? parsed : val;
+  return parsed ?? val;
 }, z.boolean());
 
 function coerceHttpQueryBoolean(value: unknown): unknown {

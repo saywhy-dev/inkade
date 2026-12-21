@@ -555,7 +555,12 @@ export async function hydrateOramaFromEntityChunks(params: {
       const emb = embMap.get(c.id);
       if (!emb || emb.vector.length !== activeDimensions) continue;
       const meta = metaByKey.get(`${c.entityType}:${c.entityId}`) ?? null;
-      if (c.entityType === CORE_ENTITY_TYPES.byKey.Document && !meta) continue;
+      const requiresHydratedMeta =
+        c.entityType === CORE_ENTITY_TYPES.byKey.Document ||
+        (Boolean(kernel.work) &&
+          (c.entityType === CORE_ENTITY_TYPES.byKey.Task ||
+            c.entityType === CORE_ENTITY_TYPES.byKey.Project));
+      if (requiresHydratedMeta && !meta) continue;
       entries.push({
         chunk: c,
         projectId: meta?.projectId ?? null,

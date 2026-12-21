@@ -85,9 +85,9 @@ export function buildTaskScheduleDiscretePatch(params: {
       durationMin: nextDuration,
     };
   }
-  const nextTime = next.time !== undefined ? next.time : startTimeDraft;
+  const nextTime = next.time ?? startTimeDraft;
   const parsedStartMin = nextTime ? parseScheduledTimeHm(nextTime) : null;
-  const rawDate = next.date !== undefined ? next.date : scheduledDateDraft;
+  const rawDate = next.date ?? scheduledDateDraft;
   const nextDate = rawDate || (parsedStartMin !== null ? todayDate : "");
   let scheduledSlot = task.scheduledSlot ?? null;
   if (parsedStartMin !== null) {

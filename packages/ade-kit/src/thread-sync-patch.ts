@@ -119,11 +119,10 @@ export function computeThreadSyncPatch(
     transition.deepLink !== undefined ? transition.deepLink : baseline.deepLink;
 
   const nextUnread =
-    transition.unreadResult !== undefined
-      ? transition.unreadResult
-      : transition.status !== baseline.status && shouldMarkUnreadForStatus(transition.status)
-        ? true
-        : baseline.unreadResult;
+    transition.unreadResult ??
+    (transition.status !== baseline.status && shouldMarkUnreadForStatus(transition.status)
+      ? true
+      : baseline.unreadResult);
 
   const nextProgressStepsJson =
     transition.progressSteps !== undefined

@@ -223,13 +223,12 @@ export function createBriefingStore(ctx: SqliteRepoContext) {
         const nextTokenRuleId =
           input.tokenRuleId !== undefined ? input.tokenRuleId : current.tokenRuleId;
         const nextTarget =
-          input.target !== undefined
-            ? input.target
-            : parseJsonWithSchema(
-                current.targetJson,
-                briefingTargetConfigSchema,
-                DEFAULT_BRIEFING_TARGET_CONFIG,
-              );
+          input.target ??
+          parseJsonWithSchema(
+            current.targetJson,
+            briefingTargetConfigSchema,
+            DEFAULT_BRIEFING_TARGET_CONFIG,
+          );
         const nextTargetEntityType =
           input.targetEntityType !== undefined ? input.targetEntityType : current.targetEntityType;
         const nextTargetEntityId =

@@ -327,6 +327,68 @@ describe("engine-baselines unit boundaries", () => {
       LATER_ISO,
     );
     expect(dataOf(unarchivedProj).archivedAt).toBeNull();
+    // document upsert without contentMarkdown preserves existing contentText (kills L443).
+    const upsertedDocNoMd = replayOutboxOpsOnBaseline(
+      "document",
+      DOC_ID,
+      doc,
+      [{
+        op: "object.upsert",
+        entityType: "document",
+        entityId: DOC_ID,
+        payload: { spaceId: SPC_ID, kind: "article", title: "Renamed", contentBlobSha256: "a".repeat(64) },
+      }],
+      LATER_ISO,
+    );
+    expect(dataOf(upsertedDocNoMd).contentText).toBe("Base body");
+    // daily.append with explicit collapsed forwards collapsed to the outline node (kills L606).
+    const collapsedDailyNode = replayOutboxOpsOnBaseline(
+      "outline_node",
+      NODE_ID,
+      null,
+      [{
+        op: "daily.append",
+        entityId: DOC_ID,
+        date: "2026-12-20",
+        nodeId: NODE_ID,
+        input: { contentMarkdown: "Daily item", collapsed: true },
+      }],
+      LATER_ISO,
+    );
+    expect(dataOf(collapsedDailyNode).collapsed).toBe(true);
+    // reopening a resolved comment clears resolvedAt and resolvedByType (kills L666).
+    const resolvedComment: StoredSyncEntity = {
+      key: `entity_comment:${CMT_ID}`,
+      entityType: "entity_comment",
+      entityId: CMT_ID,
+      spaceId: SPC_ID,
+      scopeRootType: "document",
+      scopeRootId: DOC_ID,
+      syncSeq: 3,
+      version: 1,
+      updatedAt: NOW_ISO,
+      data: { id: CMT_ID, status: "resolved", resolvedAt: NOW_ISO, resolvedByType: "human" },
+    };
+    const reopenedComment = replayOutboxOpsOnBaseline(
+      "entity_comment",
+      CMT_ID,
+      resolvedComment,
+      [{ op: "relation.mutate", relation: "entity_comment", action: "update", entityId: CMT_ID, patch: { status: "open" } }],
+      LATER_ISO,
+    );
+    expect(dataOf(reopenedComment).resolvedAt).toBeNull();
+    expect(dataOf(reopenedComment).resolvedByType).toBeNull();
+    // non-project/space restore clears trashedAt, while restore on document keeps distinct path (kills L475).
+    const trashedDoc = makeDocEntity(DOC_ID, 5, 1, { trashedAt: NOW_ISO });
+    const restoredDoc = replayOutboxOpsOnBaseline(
+      "document",
+      DOC_ID,
+      trashedDoc,
+      [{ op: "object.lifecycle", entityType: "document", entityId: DOC_ID, transition: "restore" }],
+      LATER_ISO,
+    );
+    expect(dataOf(restoredDoc).trashedAt).toBeNull();
+    expect("archivedAt" in dataOf(restoredDoc)).toBe(false);
     expect(
       replayOutboxOpsOnBaseline(
         "project",

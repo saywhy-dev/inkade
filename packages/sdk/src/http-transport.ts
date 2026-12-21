@@ -557,7 +557,7 @@ export class InkadeHttpTransport {
     }
 
     const { timeoutMs, signal: callerSignal, ...fetchInit } = init;
-    const effectiveTimeoutMs = timeoutMs !== undefined ? timeoutMs : this.requestTimeoutMs;
+    const effectiveTimeoutMs = timeoutMs ?? this.requestTimeoutMs;
     const isMutating = MUTATING_HTTP_METHODS.has(method);
     const composed = composeSignalWithDeadline(callerSignal, effectiveTimeoutMs, {
       message: `${method} ${path} timed out after ${effectiveTimeoutMs}ms`,
