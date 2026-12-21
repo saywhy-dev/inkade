@@ -23,11 +23,15 @@ import { documentRevisions, documents, projects, spaces } from "../../../../sche
 import type { ListDocumentsOptions } from "./types.ts";
 import { upsertObjectRootSync } from "../../helpers/objects-root.ts";
 import {
+  ASYNC_FTS_THRESHOLD_CHARS,
+  deletePendingIndexJobSync,
+  enqueuePendingIndexJobSync,
   replaceOutgoingEntityLinksSync,
   resolveSameSpacePendingLinksSync,
   syncOutgoingEntityLinksSync,
   toSqlLikePattern,
   upsertSearchIndexAndFtsSync,
+  upsertSearchIndexOnlySync,
   type SqliteRepoContext,
 } from "../../helpers/index.ts";
 import { mapDocumentRow } from "../../mappers/documents.ts";
@@ -241,9 +245,42 @@ export function upsertDocumentSearchIndexSync(
   doc: typeof documents.$inferSelect,
   updatedAt: string,
 ): void {
-  if (doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) return;
+  const entityKey = `doc:${doc.id}`;
+  if (doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
+    deletePendingIndexJobSync(sqlite, entityKey);
+    return;
+  }
+  const isOutline = doc.kind === DOCUMENT_KINDS.byKey.Outline;
+  const body = isOutline ? "" : doc.contentText;
+  if (!isOutline && doc.trashedAt === null && body.length >= ASYNC_FTS_THRESHOLD_CHARS) {
+    upsertSearchIndexOnlySync(sqlite, {
+      entityKey,
+      workspaceId: doc.workspaceId,
+      entityType: "document",
+      entitySubtype: doc.kind,
+      entityId: doc.id,
+      scopeRootId: doc.id,
+      spaceId: doc.spaceId,
+      trustTier: doc.trustTier,
+      trashedAt: null,
+      updatedAt,
+    });
+    enqueuePendingIndexJobSync(sqlite, {
+      entityKey,
+      workspaceId: doc.workspaceId,
+      entityType: "document",
+      entityId: doc.id,
+      scopeRootId: doc.id,
+      spaceId: doc.spaceId,
+      targetVersion: doc.version,
+      trashedAt: null,
+      updatedAt,
+      nextRetryAt: updatedAt,
+    });
+    return;
+  }
   upsertSearchIndexAndFtsSync(sqlite, {
-    entityKey: `doc:${doc.id}`,
+    entityKey,
     workspaceId: doc.workspaceId,
     entityType: "document",
     entitySubtype: doc.kind,
@@ -254,7 +291,7 @@ export function upsertDocumentSearchIndexSync(
     trashedAt: doc.trashedAt,
     updatedAt,
     title: doc.title,
-    body: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "" : doc.contentText,
+    body,
   });
 }
 

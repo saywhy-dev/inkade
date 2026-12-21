@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { and } from "drizzle-orm";
 import { asSpaceId, asWorkspaceId, buildFtsMatchQuery } from "@inkade/core";
 import { createSqliteDatabase } from "./client.ts";
+import { INLINE_MIGRATION_JOURNAL } from "./migrations-inline.ts";
 import { SqliteTransactionRunner } from "./repositories/sqlite/transaction.ts";
 import type { SqliteRepoContext } from "./repositories/sqlite/helpers/common.ts";
 import {
@@ -42,7 +43,7 @@ describe("V2 Single-Baseline Schema, CJK FTS5, & Entity Scope Pushdown", () => {
           "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at ASC",
         )
         .all();
-      expect(migrations1).toHaveLength(2);
+      expect(migrations1).toHaveLength(INLINE_MIGRATION_JOURNAL.entries.length);
 
       const getCols = (table: string): string[] =>
         bundle1.sqlite

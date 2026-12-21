@@ -6,6 +6,7 @@ import {
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
   parseDocumentOnce,
   parseDocumentOnceCached,
+  tokenizeForFtsIndex,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { computeLocalTextEmbedding } from "../lib/rag.ts";
@@ -596,5 +597,23 @@ describe("LargeDocWorkerService", () => {
       limit: 5,
     });
     expect(newTagHits).toHaveLength(1);
+  });
+
+  test("tokenizeForFts matches tokenizeForFtsIndex on both inline and worker paths", async () => {
+    const worker = new LargeDocWorkerService({ thresholdChars: 1_024 });
+    activeWorkers.push(worker);
+
+    const belowThreshold = "a".repeat(1_023);
+    expect(await worker.tokenizeForFts(belowThreshold)).toBe(tokenizeForFtsIndex(belowThreshold));
+    expect(worker.hasActiveWorker).toBe(false);
+
+    const exactThreshold = "a".repeat(1_024);
+    expect(await worker.tokenizeForFts(exactThreshold)).toBe(tokenizeForFtsIndex(exactThreshold));
+    expect(worker.hasActiveWorker).toBe(true);
+
+    const largeText = `${"alpha beta gamma 中文分词 ".repeat(100)} TAILTOKEN`;
+    expect(largeText.length).toBeGreaterThan(1_024);
+    expect(await worker.tokenizeForFts(largeText)).toBe(tokenizeForFtsIndex(largeText));
+    expect(worker.hasActiveWorker).toBe(true);
   });
 });

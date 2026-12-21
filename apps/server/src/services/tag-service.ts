@@ -468,6 +468,9 @@ export class TagService {
       );
       return { affectedEntities: [] as EntityRef[], updatedSavedViewIds: [] as SavedViewId[] };
     });
+    if (outcome.affectedEntities.length > 0) {
+      this.notifyAffectedDocumentsChanged(principal.workspaceId, outcome.affectedEntities, ctx);
+    }
 
     await this.deps.auditService?.captureOrRecord(
       principal,
@@ -516,6 +519,23 @@ export class TagService {
     };
   }
 
+  private notifyAffectedDocumentsChanged(
+    workspaceId: WorkspaceId,
+    affectedEntities: readonly EntityRef[],
+    ctx?: ExecutionContext,
+  ): void {
+    const postCommit = ctx?.postCommit;
+    for (const entity of affectedEntities) {
+      if (entity.entityType !== CORE_ENTITY_TYPES.byKey.Document) continue;
+      const docId = asDocumentId(entity.entityId);
+      if (postCommit !== undefined) {
+        postCommit.enqueueDocumentIndex(workspaceId, docId);
+      } else {
+        this.deps.onDocumentChanged?.(workspaceId, docId);
+      }
+    }
+  }
+
   async deleteTag(
     principal: Principal,
     rawTag: string,
@@ -531,6 +551,9 @@ export class TagService {
     const res = await this.deps.kernel.withTx(() =>
       this.deps.kernel.object.deleteTag(principal.workspaceId, tagKey),
     );
+    if (res.affectedEntities.length > 0) {
+      this.notifyAffectedDocumentsChanged(principal.workspaceId, res.affectedEntities, ctx);
+    }
 
     await this.deps.auditService?.captureOrRecord(
       principal,

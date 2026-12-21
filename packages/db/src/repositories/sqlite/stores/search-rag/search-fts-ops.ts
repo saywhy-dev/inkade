@@ -30,6 +30,11 @@ import {
 } from "../../helpers/index.ts";
 import { deleteSearchIndexByScopeRootAndTypeSync } from "../../helpers/fts.ts";
 import { buildSqlEntityScopePushdown } from "../../scope-pushdown.ts";
+import {
+  hasPendingIndexJobsForWorkspaceSync,
+  listPendingIndexDocsForScopeSync,
+  type PendingRyowDocumentRow,
+} from "./index-jobs-ops.ts";
 import type { SearchFtsOptions, SearchFtsPageResult, UpsertSearchIndexFtsInput } from "../search-rag.store.ts";
 
 const SNIPPET_LEADING_CONTEXT_CHARS = 80;
@@ -50,7 +55,10 @@ interface RawSearchFtsRow {
   readonly updated_at: string;
   readonly title: string;
   readonly rank: number;
+  readonly ryow_snippet?: string | undefined;
 }
+
+const RYOW_MAX_PENDING_DOCS = 32;
 
 interface RawSnippetWindowRow {
   readonly body_len: number;
@@ -296,14 +304,159 @@ function loadTagsByEntity(ctx: SqliteRepoContext,
     return merged;
 }
 
+function formatBoundedHighlightedSnippet(
+  windowText: string,
+  startPos: number,
+  bodyLen: number,
+  terms: readonly string[],
+): string {
+  if (!windowText) return "";
+  const normalized = windowText.replace(/\s+/g, " ").trim();
+  if (!normalized) return "";
+  const prefix = startPos > 1 ? "…" : "";
+  const suffix = startPos - 1 + SNIPPET_WINDOW_CHARS < bodyLen ? "…" : "";
+  return `${prefix}${highlightBoundedSnippet(normalized, terms)}${suffix}`;
+}
+
+function findTermWindowInDocumentChunks(
+  chunkStmt: ReturnType<SqliteRepoContext["sqlite"]["prepare"]>,
+  sliceStmt: ReturnType<SqliteRepoContext["sqlite"]["prepare"]>,
+  metaStmt: ReturnType<SqliteRepoContext["sqlite"]["prepare"]>,
+  documentId: string,
+  lowerTerm: string,
+): RawSnippetWindowRow | null {
+  const meta = metaStmt.get(documentId) as { body_len: number } | null;
+  const bodyLen = meta?.body_len ?? 0;
+  if (bodyLen === 0) return null;
+  const overlap = Math.min(
+    SNIPPET_HEAD_FAST_CHARS - 4_096,
+    Math.max(SNIPPET_WINDOW_CHARS + SNIPPET_LEADING_CONTEXT_CHARS, lowerTerm.length + SNIPPET_WINDOW_CHARS),
+  );
+  const stride = Math.max(4_096, SNIPPET_HEAD_FAST_CHARS - overlap);
+  let offset = 1;
+  while (offset <= bodyLen) {
+    const chunkLen = Math.min(SNIPPET_HEAD_FAST_CHARS, bodyLen - offset + 1);
+    const chunkWin = chunkStmt.get(offset, chunkLen, documentId, lowerTerm) as RawChunkSnippetRow | null;
+    if (chunkWin && chunkWin.hit_pos > 0) {
+      const globalHitPos = offset - 1 + chunkWin.hit_pos;
+      const startPos =
+        globalHitPos > SNIPPET_LEADING_CONTEXT_CHARS ? globalHitPos - SNIPPET_LEADING_CONTEXT_CHARS : 1;
+      const localStart = startPos - offset + 1;
+      const crossesChunkEnd = localStart + SNIPPET_WINDOW_CHARS - 1 > chunkLen && offset + chunkLen <= bodyLen;
+      if (crossesChunkEnd) {
+        const sliceRow = sliceStmt.get(startPos, SNIPPET_WINDOW_CHARS, documentId) as { window_text: string } | null;
+        return { body_len: bodyLen, hit_pos: globalHitPos, window_text: sliceRow?.window_text ?? chunkWin.window_text };
+      }
+      return { body_len: bodyLen, hit_pos: globalHitPos, window_text: chunkWin.window_text };
+    }
+    if (offset + chunkLen > bodyLen) break;
+    offset += stride;
+  }
+  return null;
+}
+
+function collectRyowPendingMatches(
+  ctx: SqliteRepoContext,
+  pendingDocs: readonly PendingRyowDocumentRow[],
+  rawQuery: string,
+): RawSearchFtsRow[] {
+  const terms = extractFtsSearchTerms(rawQuery);
+  const lowerTerms = terms.map((t) => t.toLowerCase());
+  if (pendingDocs.length === 0 || lowerTerms.length === 0) return [];
+
+  const metaStmt = ctx.sqlite.prepare<{ body_len: number }, [string]>(
+    "SELECT length(content_text) AS body_len FROM documents WHERE id = ?",
+  );
+  const chunkStmt = ctx.sqlite.prepare<RawChunkSnippetRow, [number, number, string, string]>(
+    `WITH chunk AS (
+       SELECT substr(content_text, ?, ?) AS chunk_text FROM documents WHERE id = ?
+     ),
+     located AS (
+       SELECT chunk_text, instr(lower(chunk_text), ?) AS hit_pos FROM chunk
+     )
+     SELECT
+       hit_pos,
+       substr(chunk_text, CASE WHEN hit_pos > ${SNIPPET_LEADING_CONTEXT_CHARS} THEN hit_pos - ${SNIPPET_LEADING_CONTEXT_CHARS} ELSE 1 END, ${SNIPPET_WINDOW_CHARS}) AS window_text
+     FROM located`,
+  );
+  const sliceStmt = ctx.sqlite.prepare<{ window_text: string }, [number, number, string]>(
+    "SELECT substr(content_text, ?, ?) AS window_text FROM documents WHERE id = ?",
+  );
+
+  const matched: RawSearchFtsRow[] = [];
+  try {
+    const queryLower = rawQuery.trim().slice(0, MAX_FTS_QUERY_INPUT_CHARS).toLowerCase();
+    for (const [i, doc] of pendingDocs.entries()) {
+      const titleLower = doc.title.toLowerCase();
+      let allMatched = true;
+      let firstBodyWindow: RawSnippetWindowRow | null = null;
+      for (const term of lowerTerms) {
+        const inTitle = titleLower.includes(term);
+        if (inTitle && firstBodyWindow !== null) continue;
+        const win = findTermWindowInDocumentChunks(chunkStmt, sliceStmt, metaStmt, doc.entityId, term);
+        if (win) {
+          if (!firstBodyWindow) firstBodyWindow = win;
+        } else if (!inTitle) {
+          allMatched = false;
+          break;
+        }
+      }
+      if (!allMatched) continue;
+      let snippet = "";
+      if (firstBodyWindow) {
+        const startPos =
+          firstBodyWindow.hit_pos > SNIPPET_LEADING_CONTEXT_CHARS
+            ? firstBodyWindow.hit_pos - SNIPPET_LEADING_CONTEXT_CHARS
+            : 1;
+        snippet = formatBoundedHighlightedSnippet(
+          firstBodyWindow.window_text,
+          startPos,
+          firstBodyWindow.body_len,
+          terms,
+        );
+      } else {
+        const meta = metaStmt.get(doc.entityId);
+        const bodyLen = meta?.body_len ?? 0;
+        const head = bodyLen > 0 ? sliceStmt.get(1, SNIPPET_WINDOW_CHARS, doc.entityId) : null;
+        if (head?.window_text) {
+          snippet = formatBoundedHighlightedSnippet(head.window_text, 1, bodyLen, terms);
+        }
+      }
+      const titleBonus = titleLower.includes(queryLower) ? -50.0 : 0.0;
+      matched.push({
+        fts_rowid: -(i + 1),
+        entity_key: doc.entityKey,
+        entity_type: doc.entityType,
+        entity_subtype: doc.entitySubtype,
+        entity_id: doc.entityId,
+        scope_root_id: doc.scopeRootId,
+        project_id: doc.projectId,
+        space_id: doc.spaceId,
+        trust_tier: doc.trustTier,
+        updated_at: doc.updatedAt,
+        title: doc.title,
+        rank: titleBonus - lowerTerms.length,
+        ryow_snippet: snippet,
+      });
+    }
+  } finally {
+    metaStmt.finalize();
+    chunkStmt.finalize();
+    sliceStmt.finalize();
+  }
+  return matched;
+}
+
 function buildSearchQuerySpec(ctx: SqliteRepoContext, 
     workspaceId: WorkspaceId,
     query: string,
     options: SearchFtsOptions,
     fingerprint: string,
+    excludePendingKeys: boolean,
   ): {
     readonly whereSql: string;
     readonly keysetClause: string;
+    readonly cursor: { readonly rank: number; readonly entityKey: string } | null;
     readonly params: Array<string | number>;
     readonly limit: number;
   } | null {
@@ -318,6 +471,11 @@ function buildSearchQuerySpec(ctx: SqliteRepoContext,
       "search_fts.workspace_id = ?",
       "search_fts MATCH ?",
     ];
+    if (excludePendingKeys) {
+      whereClauses.push(
+        "NOT EXISTS (SELECT 1 FROM pending_index_jobs pij WHERE pij.entity_key = si.entity_key)",
+      );
+    }
     if (!options.includeSystem) {
       whereClauses.push(
         "(d.id IS NULL OR d.visibility = 'user')",
@@ -367,7 +525,7 @@ function buildSearchQuerySpec(ctx: SqliteRepoContext,
     const keysetClause = cursor ? "WHERE (rank > ? OR (rank = ? AND entity_key > ?))" : "";
     if (cursor) params.push(cursor.rank, cursor.rank, cursor.entityKey);
     params.push(limit + 1);
-    return { whereSql: whereClauses.join(" AND "), keysetClause, params, limit };
+    return { whereSql: whereClauses.join(" AND "), keysetClause, cursor, params, limit };
 }
 
 function mapSearchRowToHit(
@@ -403,10 +561,11 @@ function runPaginatedSearchSync(ctx: SqliteRepoContext,
     options: SearchFtsOptions = {},
   ): SearchFtsPageResult {
     const fingerprint = resolveSearchFingerprint(workspaceId, query, options);
-    const spec = buildSearchQuerySpec(ctx, workspaceId, query, options, fingerprint);
+    const hasPending = hasPendingIndexJobsForWorkspaceSync(ctx, workspaceId);
+    const spec = buildSearchQuerySpec(ctx, workspaceId, query, options, fingerprint, hasPending);
     if (!spec) return { hits: [], nextCursor: null, hasMore: false };
 
-    const rows = ctx.sqlite
+    const ftsRows = ctx.sqlite
       .query<RawSearchFtsRow, Array<string | number>>(
         `WITH ranked AS (
            SELECT
@@ -436,18 +595,43 @@ function runPaginatedSearchSync(ctx: SqliteRepoContext,
       )
       .all(...spec.params);
 
-    if (rows.length === 0) return { hits: [], nextCursor: null, hasMore: false };
+    let mergedRows = ftsRows;
+    if (hasPending) {
+      const pendingDocs = listPendingIndexDocsForScopeSync(
+        ctx,
+        workspaceId,
+        options,
+        RYOW_MAX_PENDING_DOCS,
+      );
+      const ryowRows = collectRyowPendingMatches(ctx, pendingDocs, query).filter((row) =>
+        spec.cursor
+          ? row.rank > spec.cursor.rank ||
+            (row.rank === spec.cursor.rank && row.entity_key > spec.cursor.entityKey)
+          : true,
+      );
+      if (ryowRows.length > 0) {
+        mergedRows = [...ftsRows, ...ryowRows].sort((a, b) => {
+          if (a.rank !== b.rank) return a.rank - b.rank;
+          if (a.entity_key < b.entity_key) return -1;
+          if (a.entity_key > b.entity_key) return 1;
+          return 0;
+        });
+      }
+    }
 
-    const hasMore = rows.length > spec.limit;
-    const pageRows = hasMore ? rows.slice(0, spec.limit) : rows;
+    if (mergedRows.length === 0) return { hits: [], nextCursor: null, hasMore: false };
+
+    const hasMore = mergedRows.length > spec.limit;
+    const pageRows = hasMore ? mergedRows.slice(0, spec.limit) : mergedRows;
     const lastRow = pageRows[pageRows.length - 1];
     const nextCursor = hasMore && lastRow ? encodeSearchCursor(lastRow.rank, lastRow.entity_key, fingerprint) : null;
-    const snippetsByRowid = loadBoundedSnippetsForRows(ctx, pageRows, query);
+    const ftsPageRows = pageRows.filter((row) => row.fts_rowid > 0);
+    const snippetsByRowid = loadBoundedSnippetsForRows(ctx, ftsPageRows, query);
     const tagsMap = loadTagsByEntity(ctx, workspaceId, pageRows);
     const hits = pageRows.map((row) =>
       mapSearchRowToHit(
         row,
-        snippetsByRowid.get(row.fts_rowid) ?? "",
+        row.ryow_snippet ?? snippetsByRowid.get(row.fts_rowid) ?? "",
         tagsMap.get(`${row.entity_type}:${row.entity_id}`) ?? [],
       ),
     );

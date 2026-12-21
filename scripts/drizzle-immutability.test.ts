@@ -40,14 +40,31 @@ function createTempGitRepo(): string {
     join(REPO_ROOT, "packages/db/drizzle/meta/0000_snapshot.json"),
     join(dir, "packages/db/drizzle/meta/0000_snapshot.json"),
   );
-  cpSync(
-    join(REPO_ROOT, "packages/db/drizzle/meta/_journal.json"),
+  const frozenJournal = {
+    version: "7",
+    dialect: "sqlite",
+    entries: [...FROZEN_JOURNAL_ENTRIES],
+  };
+  writeFileSync(
     join(dir, "packages/db/drizzle/meta/_journal.json"),
+    `${JSON.stringify(frozenJournal, null, 2)}\n`,
+    "utf8",
   );
-  cpSync(
+  const inlineSource = readFileSync(
     join(REPO_ROOT, "packages/db/src/migrations-inline.ts"),
-    join(dir, "packages/db/src/migrations-inline.ts"),
+    "utf8",
   );
+  const frozenJournalBlock = JSON.stringify(frozenJournal, null, 2)
+    .split("\n")
+    .map((line, idx) => (idx === 0 ? line : `  ${line}`))
+    .join("\n");
+  const frozenInline = inlineSource
+    .replace(
+      /export const INLINE_MIGRATION_JOURNAL: InlineMigrationJournal = \{[\s\S]*?\} as const;/,
+      `export const INLINE_MIGRATION_JOURNAL: InlineMigrationJournal = ${frozenJournalBlock} as const;`,
+    )
+    .replace(/\n  "0002_index_jobs": [^\n]+,/, "");
+  writeFileSync(join(dir, "packages/db/src/migrations-inline.ts"), frozenInline, "utf8");
 
   git(["add", "."]);
   git(["commit", "-m", "baseline"]);
@@ -129,7 +146,7 @@ describe("Drizzle baseline immutability gate & incremental upgrade probe", () =>
     const result = auditDrizzleImmutability(REPO_ROOT, { verifyUpgrade: true });
     expect(result.errors).toEqual([]);
     expect(result.upgradeVerified).toBe(true);
-    expect(result.latestJournalIdx).toBe(1);
+    expect(result.latestJournalIdx).toBe(2);
   });
 
   test("rejects in-place edit of frozen 0000_enterprise_kernel.sql", () => {

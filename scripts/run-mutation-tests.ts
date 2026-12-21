@@ -515,6 +515,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "apps/server/src/services/sync/sync-push-entity-types.ts", tests: ["apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation", sampleLimit: 8 },
   { file: "apps/server/src/services/orama-index-service.ts", tests: ["apps/server/src/services/orama-index-service.test.ts", "apps/server/src/scale-indexing-wake.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 24 },
   { file: "apps/server/src/services/large-doc-worker.ts", tests: ["apps/server/src/services/large-doc-worker.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 24 },
+  { file: "apps/server/src/services/fts-index-job-runner.ts", tests: ["apps/server/src/services/fts-index-job-runner.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 24 },
   { file: "apps/server/src/services/sync/sync-push-outline.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/services/sync/sync-push-pipeline.test.ts", "apps/server/src/services/sync/sync-push-integrity.test.ts", "apps/server/src/services/sync/wave0-sync.test.ts"], minKillRatePct: 12, tier: "core", sampleLimit: 8 },
   {
     file: "apps/server/src/routes/v1/tasks.ts",

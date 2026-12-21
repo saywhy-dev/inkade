@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { asSpaceId, asUserId, asWakeEventId, asWorkspaceId } from "@inkade/core";
-import { createSqliteDatabase, resolveSqliteMigrationsFolder } from "../../client.ts";
+import {
+  createSqliteDatabase,
+  resolveSqliteMigrationsFolder,
+} from "../../client.ts";
+import { INLINE_MIGRATION_JOURNAL } from "../../migrations-inline.ts";
 import { documents, spaces, workspaces } from "../../schema/sqlite.ts";
 import { upsertObjectRootSync } from "./helpers/objects-root.ts";
 import { createInkadeDbKernel } from "./index.ts";
@@ -29,7 +33,7 @@ describe("V2 Enterprise Kernel schema & migration contract", () => {
     const { sqlite } = createSqliteDatabase(":memory:", { migrationsFolder: resolveSqliteMigrationsFolder() });
     try {
       const applied = sqlite.query<{ hash: string }, []>("SELECT hash FROM __drizzle_migrations ORDER BY created_at ASC").all();
-      expect(applied).toHaveLength(2);
+      expect(applied).toHaveLength(INLINE_MIGRATION_JOURNAL.entries.length);
 
       const auditCols = tableColumns(sqlite, "audit_logs");
       expect(auditCols).toContain("entity_type");

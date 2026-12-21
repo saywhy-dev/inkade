@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   applyInlineSqliteMigrations,
+  INLINE_MIGRATION_JOURNAL,
   INLINE_MIGRATIONS,
 } from "../../packages/db/src/migrations-inline.ts";
 import {
@@ -79,7 +80,7 @@ describe("Sidecar packaged migration manifest verification (P2-27)", () => {
     expect(diskManifest.entries.map((entry) => entry.tag)).toEqual(
       INLINE_MIGRATIONS.map((migration) => migration.tag),
     );
-    expect(diskManifest.entries).toHaveLength(2);
+    expect(diskManifest.entries).toHaveLength(INLINE_MIGRATION_JOURNAL.entries.length);
 
     const sqlite = createMigratedDatabase();
     try {

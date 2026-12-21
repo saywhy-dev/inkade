@@ -82,6 +82,9 @@ export function buildFtsBm25Sql(tableAlias = "search_fts"): string {
   return `bm25(${[tableAlias, ...weights].join(", ")})`;
 }
 
+/** Documents with body length >= this UTF-16 threshold defer FTS5 indexing to `pending_index_jobs`. */
+export const ASYNC_FTS_THRESHOLD_CHARS = 65_536;
+
 export interface UpsertSearchIndexAndFtsParams {
   readonly entityKey: string;
   readonly workspaceId: string;
@@ -98,15 +101,28 @@ export interface UpsertSearchIndexAndFtsParams {
   readonly body: string;
 }
 
-export function upsertSearchIndexAndFtsSync(
+export interface EnqueuePendingIndexJobParams {
+  readonly entityKey: string;
+  readonly workspaceId: string;
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly scopeRootId: string;
+  readonly spaceId: string;
+  readonly targetVersion: number;
+  readonly trashedAt?: string | null | undefined;
+  readonly updatedAt: string;
+  readonly nextRetryAt?: string | undefined;
+}
+
+/** Updates only the `search_index` metadata row without tokenizing or touching `search_fts`. */
+export function upsertSearchIndexOnlySync(
   sqlite: Database,
-  params: UpsertSearchIndexAndFtsParams,
+  params: Omit<UpsertSearchIndexAndFtsParams, "title" | "body">,
 ): void {
   const entitySubtype = params.entitySubtype ?? null;
   const projectId = params.projectId ?? null;
   const trustTier: ContentTrustTier = params.trustTier ?? "owner_authored";
   const trashedAt = params.trashedAt ?? null;
-  const tokens = tokenizeForFtsIndex(`${params.title} ${params.body}`);
 
   sqlite
     .query(
@@ -136,6 +152,16 @@ export function upsertSearchIndexAndFtsSync(
       trashedAt,
       params.updatedAt,
     );
+}
+
+/** Atomically replaces one entity's `search_fts` row and its `search_fts_rowid_map` pointer. */
+export function upsertFtsRowSync(
+  sqlite: Database,
+  params: UpsertSearchIndexAndFtsParams,
+  precomputedTokens?: string,
+): void {
+  const entitySubtype = params.entitySubtype ?? null;
+  const tokens = precomputedTokens ?? tokenizeForFtsIndex(`${params.title} ${params.body}`);
 
   const existingMapRow = sqlite
     .query<SearchFtsRowidMapRow, [string]>(
@@ -184,6 +210,127 @@ export function upsertSearchIndexAndFtsSync(
     );
 }
 
+/** Enqueues or refreshes an asynchronous FTS5 indexing job for a large entity version. */
+export function enqueuePendingIndexJobSync(
+  sqlite: Database,
+  params: EnqueuePendingIndexJobParams,
+): void {
+  const nextRetryAt = params.nextRetryAt ?? params.updatedAt;
+  sqlite
+    .query(
+      `INSERT INTO pending_index_jobs (
+        entity_key, workspace_id, entity_type, entity_id, scope_root_id, space_id,
+        target_version, trashed_at, updated_at, status, attempts, last_error,
+        enqueued_at, next_retry_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, ?, ?)
+      ON CONFLICT(entity_key) DO UPDATE SET
+        workspace_id = excluded.workspace_id,
+        entity_type = excluded.entity_type,
+        entity_id = excluded.entity_id,
+        scope_root_id = excluded.scope_root_id,
+        space_id = excluded.space_id,
+        target_version = excluded.target_version,
+        trashed_at = excluded.trashed_at,
+        updated_at = excluded.updated_at,
+        status = 'pending',
+        attempts = 0,
+        last_error = NULL,
+        enqueued_at = excluded.enqueued_at,
+        next_retry_at = excluded.next_retry_at`,
+    )
+    .run(
+      params.entityKey,
+      params.workspaceId,
+      params.entityType,
+      params.entityId,
+      params.scopeRootId,
+      params.spaceId,
+      params.targetVersion,
+      params.trashedAt ?? null,
+      params.updatedAt,
+      params.updatedAt,
+      nextRetryAt,
+    );
+}
+
+export function deletePendingIndexJobSync(sqlite: Database, entityKey: string): void {
+  sqlite.query("DELETE FROM pending_index_jobs WHERE entity_key = ?").run(entityKey);
+}
+
+export function upsertSearchIndexAndFtsSync(
+  sqlite: Database,
+  params: UpsertSearchIndexAndFtsParams,
+): void {
+  upsertSearchIndexOnlySync(sqlite, params);
+  upsertFtsRowSync(sqlite, params);
+  deletePendingIndexJobSync(sqlite, params.entityKey);
+}
+
+/**
+ * Routes document indexing synchronously for `< 64 KiB` (clearing stale pending jobs) and
+ * defers `>= 64 KiB` active non-outline bodies to `pending_index_jobs` with immediate metadata sync.
+ */
+export function upsertDocumentSearchIndexEntrySync(
+  sqlite: Database,
+  params: {
+    readonly entityKey: string;
+    readonly workspaceId: string;
+    readonly entitySubtype: string;
+    readonly entityId: string;
+    readonly scopeRootId: string;
+    readonly spaceId: string;
+    readonly trustTier: ContentTrustTier;
+    readonly trashedAt: string | null;
+    readonly updatedAt: string;
+    readonly version: number;
+    readonly title: string;
+    readonly body: string;
+    readonly isOutline: boolean;
+  },
+): void {
+  if (!params.isOutline && params.trashedAt === null && params.body.length >= ASYNC_FTS_THRESHOLD_CHARS) {
+    upsertSearchIndexOnlySync(sqlite, {
+      entityKey: params.entityKey,
+      workspaceId: params.workspaceId,
+      entityType: "document",
+      entitySubtype: params.entitySubtype,
+      entityId: params.entityId,
+      scopeRootId: params.scopeRootId,
+      spaceId: params.spaceId,
+      trustTier: params.trustTier,
+      trashedAt: null,
+      updatedAt: params.updatedAt,
+    });
+    enqueuePendingIndexJobSync(sqlite, {
+      entityKey: params.entityKey,
+      workspaceId: params.workspaceId,
+      entityType: "document",
+      entityId: params.entityId,
+      scopeRootId: params.scopeRootId,
+      spaceId: params.spaceId,
+      targetVersion: params.version,
+      trashedAt: null,
+      updatedAt: params.updatedAt,
+      nextRetryAt: params.updatedAt,
+    });
+    return;
+  }
+  upsertSearchIndexAndFtsSync(sqlite, {
+    entityKey: params.entityKey,
+    workspaceId: params.workspaceId,
+    entityType: "document",
+    entitySubtype: params.entitySubtype,
+    entityId: params.entityId,
+    scopeRootId: params.scopeRootId,
+    spaceId: params.spaceId,
+    trustTier: params.trustTier,
+    trashedAt: params.trashedAt,
+    updatedAt: params.updatedAt,
+    title: params.title,
+    body: params.body,
+  });
+}
+
 export function deleteSearchIndexByWorkspaceSync(sqlite: Database, workspaceId: string): void {
   const mappedRows = sqlite
     .query<SearchFtsRowidMapRow, [string]>(
@@ -191,6 +338,7 @@ export function deleteSearchIndexByWorkspaceSync(sqlite: Database, workspaceId: 
     )
     .all(workspaceId);
   deleteSearchFtsByMappedRows(sqlite, mappedRows);
+  sqlite.query("DELETE FROM pending_index_jobs WHERE workspace_id = ?").run(workspaceId);
   sqlite.query("DELETE FROM search_index WHERE workspace_id = ?").run(workspaceId);
 }
 
@@ -206,6 +354,9 @@ export function deleteEntitySearchIndexSync(
     .all(entityType, entityId);
   deleteSearchFtsByMappedRows(sqlite, mappedRows);
   sqlite
+    .query("DELETE FROM pending_index_jobs WHERE entity_type = ? AND entity_id = ?")
+    .run(entityType, entityId);
+  sqlite
     .query("DELETE FROM search_index WHERE entity_type = ? AND entity_id = ?")
     .run(entityType, entityId);
 }
@@ -217,6 +368,7 @@ export function deleteSearchIndexByScopeRootSync(sqlite: Database, scopeRootId: 
     )
     .all(scopeRootId);
   deleteSearchFtsByMappedRows(sqlite, mappedRows);
+  sqlite.query("DELETE FROM pending_index_jobs WHERE scope_root_id = ?").run(scopeRootId);
   sqlite.query("DELETE FROM search_index WHERE scope_root_id = ?").run(scopeRootId);
 }
 
@@ -231,6 +383,9 @@ export function deleteSearchIndexByScopeRootAndTypeSync(
     )
     .all(scopeRootId, entityType);
   deleteSearchFtsByMappedRows(sqlite, mappedRows);
+  sqlite
+    .query("DELETE FROM pending_index_jobs WHERE scope_root_id = ? AND entity_type = ?")
+    .run(scopeRootId, entityType);
   sqlite
     .query("DELETE FROM search_index WHERE scope_root_id = ? AND entity_type = ?")
     .run(scopeRootId, entityType);
@@ -247,6 +402,9 @@ export function deleteSearchIndexByPrefixSync(sqlite: Database, prefix: string):
       .all(prefix, upperBound);
     deleteSearchFtsByMappedRows(sqlite, mappedRows);
     sqlite
+      .query("DELETE FROM pending_index_jobs WHERE entity_key >= ? AND entity_key < ?")
+      .run(prefix, upperBound);
+    sqlite
       .query("DELETE FROM search_index WHERE entity_key >= ? AND entity_key < ?")
       .run(prefix, upperBound);
     return;
@@ -258,5 +416,8 @@ export function deleteSearchIndexByPrefixSync(sqlite: Database, prefix: string):
     )
     .all(`${escaped}%`);
   deleteSearchFtsByMappedRows(sqlite, mappedRows);
+  sqlite
+    .query("DELETE FROM pending_index_jobs WHERE entity_key LIKE ? ESCAPE '\\'")
+    .run(`${escaped}%`);
   sqlite.query("DELETE FROM search_index WHERE entity_key LIKE ? ESCAPE '\\'").run(`${escaped}%`);
 }

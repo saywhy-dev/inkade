@@ -84,6 +84,7 @@ const V32_EXPECTED_BASE_TABLES = [
   "objects",
   "outline_nodes",
   "pending_blob_unlinks",
+  "pending_index_jobs",
   "project_milestones",
   "project_scope_rules",
   "projects",
@@ -186,8 +187,12 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
     };
 
     expect(INLINE_MIGRATION_JOURNAL).toEqual(diskJournal);
-    expect(INLINE_MIGRATIONS).toHaveLength(2);
-    expect(INLINE_MIGRATIONS.map((m) => m.tag)).toEqual(["0000_enterprise_kernel", "0001_fts5"]);
+    expect(INLINE_MIGRATIONS).toHaveLength(3);
+    expect(INLINE_MIGRATIONS.map((m) => m.tag)).toEqual([
+      "0000_enterprise_kernel",
+      "0001_fts5",
+      "0002_index_jobs",
+    ]);
 
     for (const [idx, entry] of diskJournal.entries.entries()) {
       const inline = INLINE_MIGRATIONS[idx]!;
@@ -202,7 +207,7 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
     }
   });
 
-  test("single baseline creates all 64 base tables + search_fts identically to Drizzle migrate() with zero legacy tables", () => {
+  test("migrations create all 65 base tables + search_fts identically to Drizzle migrate() with zero legacy tables", () => {
     const dir = mkdtempSync(join(tmpdir(), "inkade-inline-v2-"));
     try {
       const inlineDbPath = join(dir, "inline.db");
@@ -226,7 +231,7 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
       expect(inlineTables).toEqual(drizzleTables);
       expect(inlineTables).toContain("search_fts");
       expect(inlineTables).toContain("sync_workspace_state");
-      expect(inlineTables.filter((t) => t !== "search_fts")).toHaveLength(64);
+      expect(inlineTables.filter((t) => t !== "search_fts")).toHaveLength(65);
 
       expect(inlineTables.filter((t) => t !== "search_fts")).toEqual([...V32_EXPECTED_BASE_TABLES]);
       for (const added of V32_NEW_TABLES) {
@@ -244,12 +249,12 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
         )
         .all();
       expect(inlineMigs).toEqual(drizzleMigs);
-      expect(inlineMigs).toHaveLength(2);
+      expect(inlineMigs).toHaveLength(3);
 
       expect(hasPendingInlineMigrations(drizzleBundle.sqlite)).toBe(false);
       expect(applyInlineSqliteMigrations(drizzleBundle.sqlite)).toEqual({
         appliedTags: [],
-        totalTags: 2,
+        totalTags: 3,
       });
 
       migrate(inlineBundle.db, { migrationsFolder: resolveSqliteMigrationsFolder() });
@@ -850,7 +855,7 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
       freshInline.sqlite.close();
       expect(existsSync(join(inlineDir, "backups"))).toBe(false);
 
-      // Simulate a pending migration on an existing database: keep only the first applied row.
+      // Simulate a pending migration on an existing database: drop the latest applied row.
       const existingPath = join(dir, "existing.db");
       const existing = createSqliteDatabase(existingPath, { backupBeforeMigration: true });
       existing.sqlite
@@ -862,14 +867,14 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
 
       const upgraded = createSqliteDatabase(existingPath, { backupBeforeMigration: true });
       const backups = readdirSync(join(dir, "backups")).filter((f) =>
-        f.startsWith("pre-migrate-v1-"),
+        f.startsWith("pre-migrate-v2-"),
       );
       expect(backups).toHaveLength(1);
       const backupDb = new Database(join(dir, "backups", backups[0]!), { readonly: true });
       const backedUpMigrations = backupDb
         .query<{ cnt: number }, []>(`SELECT COUNT(*) AS cnt FROM "__drizzle_migrations"`)
         .get();
-      expect(backedUpMigrations?.cnt).toBe(1);
+      expect(backedUpMigrations?.cnt).toBe(2);
       backupDb.close();
       upgraded.sqlite.close();
 

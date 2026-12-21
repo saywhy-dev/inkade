@@ -131,7 +131,13 @@ async function hydrateOramaHitsFromSqlite(params: {
       (oh.scopeRootType === CORE_ENTITY_TYPES.byKey.Document
         ? metaByKey.get(formatOramaEntityKey("document", oh.scopeRootId))
         : undefined);
-    if (oh.entityType === CORE_ENTITY_TYPES.byKey.Document && !meta) continue;
+    if (
+      (oh.entityType === CORE_ENTITY_TYPES.byKey.Document ||
+        oh.scopeRootType === CORE_ENTITY_TYPES.byKey.Document) &&
+      !meta
+    ) {
+      continue;
+    }
     hydrated.set(oh.chunkId, {
       chunkId: chunk.id,
       entityType: chunk.entityType,

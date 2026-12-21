@@ -61,6 +61,7 @@ function updatePolymorphicSpaceChunkSync(
   sqlite.query(`UPDATE entity_chunks SET space_id = ? WHERE workspace_id = ? AND ((entity_type = ? AND entity_id IN (${ph})) OR (scope_root_type = ? AND scope_root_id IN (${ph})))`).run(nextSpaceId, workspaceId, entityType, ...chunk, entityType, ...chunk);
   sqlite.query(`UPDATE ade_thread_bindings SET space_id = ? WHERE workspace_id = ? AND target_type = ? AND target_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
   sqlite.query(`UPDATE search_index SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
+  sqlite.query(`UPDATE pending_index_jobs SET space_id = ? WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`).run(nextSpaceId, workspaceId, entityType, ...chunk);
   const ftsRows = sqlite
     .query<{ fts_rowid: number }, Array<string>>(
       `SELECT fts_rowid FROM search_fts_rowid_map WHERE workspace_id = ? AND entity_type = ? AND entity_id IN (${ph})`,

@@ -96,9 +96,15 @@ export {
 } from "./prose-tree/types.ts";
 
 export type {
+  CompletePendingIndexJobInput,
+  CompletePendingIndexJobOutcome,
   EntityChunkVectorRow,
   ListEntityChunkVectorsFilter,
   ListEntityChunksOptions,
+  MarkPendingIndexJobFailedOutcome,
+  PendingIndexJobDocumentPayload,
+  PendingIndexJobRow,
+  PendingRyowDocumentRow,
   SearchFtsOptions,
   SearchFtsPageResult,
   UpsertSearchIndexFtsInput,

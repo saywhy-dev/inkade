@@ -93,7 +93,10 @@ export async function runServerChild(dataDir: string): Promise<void> {
         return Response.json({ ...snap, peakRssMb });
       }
       if (url.pathname === "/__bench/drain") {
-        await instance.services.semanticSearch.drainPendingJobs();
+        await Promise.all([
+          instance.services.ftsIndexJobRunner.drain(),
+          instance.services.semanticSearch.drainPendingJobs(),
+        ]);
         const snap = sampleRss();
         return Response.json({ ...snap, peakRssMb });
       }

@@ -268,3 +268,41 @@ export const searchIndex = sqliteTable(
     index("idx_si_ws_space_trashed").on(table.workspaceId, table.spaceId, table.trashedAt),
   ],
 );
+
+export const pendingIndexJobs = sqliteTable(
+  "pending_index_jobs",
+  {
+    entityKey: text("entity_key").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    entityType: text("entity_type").$type<OpenEntityType>().notNull(),
+    entityId: text("entity_id").notNull(),
+    scopeRootId: text("scope_root_id").notNull(),
+    spaceId: text("space_id").notNull(),
+    targetVersion: integer("target_version").notNull(),
+    trashedAt: text("trashed_at"),
+    updatedAt: text("updated_at").notNull(),
+    status: text("status", { enum: ["pending", "failed"] })
+      .notNull()
+      .default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    enqueuedAt: text("enqueued_at").notNull(),
+    nextRetryAt: text("next_retry_at").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "fk_pending_index_jobs_root",
+      columns: [table.entityType, table.entityId],
+      foreignColumns: [objects.typeId, objects.id],
+    }).onDelete("cascade"),
+    check("chk_pending_index_jobs_status", sql`status IN ('pending', 'failed')`),
+    index("idx_pending_index_jobs_due").on(table.status, table.nextRetryAt),
+    index("idx_pending_index_jobs_ws_entity").on(
+      table.workspaceId,
+      table.entityType,
+      table.entityId,
+    ),
+  ],
+);

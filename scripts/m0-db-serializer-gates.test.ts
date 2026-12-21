@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { INLINE_MIGRATION_JOURNAL } from "../packages/db/src/migrations-inline.ts";
 import { auditFtsSchema } from "./check-fts-schema.ts";
 import { auditOrphans } from "./check-orphans.ts";
 import { REPO_ROOT } from "./lib/exec-parallel.ts";
@@ -109,7 +110,7 @@ describe("M0 structural gates (orphans + FTS5)", () => {
     const orphans = auditOrphans(REPO_ROOT);
     expect(orphans.passed).toBe(true);
     expect(orphans.phase).toBe("v2");
-    expect(orphans.appliedMigrations).toBe(2);
+    expect(orphans.appliedMigrations).toBe(INLINE_MIGRATION_JOURNAL.entries.length);
     expect(orphans.probedTables).toHaveLength(9);
     const fts = auditFtsSchema(REPO_ROOT);
     expect(fts.passed).toBe(true);

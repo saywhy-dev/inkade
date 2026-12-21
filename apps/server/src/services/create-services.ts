@@ -18,6 +18,7 @@ import { EntityCommentService } from "./entity-comment-service.ts";
 import { EntityLinkService } from "./entity-link-service.ts";
 import { EntityPropertySchemaService } from "./entity-property-schema-service.ts";
 import { ExportService } from "./export-service.ts";
+import { FtsIndexJobRunner } from "./fts-index-job-runner.ts";
 import { GraphService } from "./graph-service.ts";
 import { GuidanceService } from "./guidance-service.ts";
 import { IdempotencyService } from "./idempotency-service.ts";
@@ -71,6 +72,11 @@ function createCoreServices(deps: CreateInkadeServicesDeps) {
   const audit = new AuditService(kernel);
   const oramaIndex = new OramaIndexService();
   const largeDocWorker = new LargeDocWorkerService({ logger: deps.logger });
+  const ftsIndexJobRunner = new FtsIndexJobRunner({
+    kernel,
+    largeDocWorker,
+    logger: deps.logger,
+  });
   const semanticSearch = new SemanticSearchService(kernel, {
     embeddingProvider: deps.embeddingProvider,
     fetchFn: deps.embeddingFetch,
@@ -80,6 +86,7 @@ function createCoreServices(deps: CreateInkadeServicesDeps) {
     largeDocWorker,
   });
   const notifyDocumentChanged = (workspaceId: WorkspaceId, documentId: DocumentId): void => {
+    ftsIndexJobRunner.notifyJobsEnqueued();
     semanticSearch.scheduleIndexDocument(workspaceId, documentId);
     blobProcessors.scheduleSyncDocumentAttachmentFts(workspaceId, documentId);
     deps.onDocumentChanged?.(workspaceId, documentId);
@@ -164,6 +171,7 @@ function createCoreServices(deps: CreateInkadeServicesDeps) {
     audit,
     oramaIndex,
     largeDocWorker,
+    ftsIndexJobRunner,
     semanticSearch,
     notifyDocumentChanged,
     commandPipeline,

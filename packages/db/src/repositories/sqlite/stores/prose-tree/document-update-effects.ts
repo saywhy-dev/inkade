@@ -4,9 +4,13 @@ import type { UpdateDocumentOptions } from "./types.ts";
 import { syncDocumentOutgoingLinksSync } from "./document-helpers.ts";
 import type { DocumentUpdatePlan } from "./document-update-plan.ts";
 import {
+  ASYNC_FTS_THRESHOLD_CHARS,
+  deletePendingIndexJobSync,
+  enqueuePendingIndexJobSync,
   migrateEntitySpaceSync,
   resolveSameSpacePendingLinksSync,
   upsertSearchIndexAndFtsSync,
+  upsertSearchIndexOnlySync,
   type SqliteRepoContext,
 } from "../../helpers/index.ts";
 import { pruneDocumentRevisionsSync } from "./revision-helpers.ts";
@@ -95,22 +99,55 @@ function syncUpdateFtsSync(
   options: UpdateDocumentOptions | undefined,
 ): void {
   if (plan.current.trashedAt !== null) return;
-  if (plan.current.visibility !== DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
-    upsertSearchIndexAndFtsSync(ctx.sqlite, {
-      entityKey: `doc:${documentId}`,
+  const entityKey = `doc:${documentId}`;
+  if (plan.current.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
+    deletePendingIndexJobSync(ctx.sqlite, entityKey);
+    return;
+  }
+  const isOutline = plan.current.kind === DOCUMENT_KINDS.byKey.Outline;
+  const body = isOutline ? "" : plan.nextText;
+  const trustTier = options?.trustTier ?? plan.current.trustTier;
+  if (!isOutline && body.length >= ASYNC_FTS_THRESHOLD_CHARS) {
+    upsertSearchIndexOnlySync(ctx.sqlite, {
+      entityKey,
       workspaceId,
       entityType: "document",
       entitySubtype: plan.current.kind,
       entityId: documentId,
       scopeRootId: documentId,
       spaceId: plan.nextSpaceId,
-      trustTier: options?.trustTier ?? plan.current.trustTier,
+      trustTier,
       trashedAt: null,
       updatedAt: plan.ts,
-      title: plan.nextTitle,
-      body: plan.current.kind === DOCUMENT_KINDS.byKey.Outline ? "" : plan.nextText,
     });
+    enqueuePendingIndexJobSync(ctx.sqlite, {
+      entityKey,
+      workspaceId,
+      entityType: "document",
+      entityId: documentId,
+      scopeRootId: documentId,
+      spaceId: plan.nextSpaceId,
+      targetVersion: plan.nextVersion,
+      trashedAt: null,
+      updatedAt: plan.ts,
+      nextRetryAt: plan.ts,
+    });
+    return;
   }
+  upsertSearchIndexAndFtsSync(ctx.sqlite, {
+    entityKey,
+    workspaceId,
+    entityType: "document",
+    entitySubtype: plan.current.kind,
+    entityId: documentId,
+    scopeRootId: documentId,
+    spaceId: plan.nextSpaceId,
+    trustTier,
+    trashedAt: null,
+    updatedAt: plan.ts,
+    title: plan.nextTitle,
+    body,
+  });
 }
 
 function recordUpdateSyncChangeSync(

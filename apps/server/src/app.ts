@@ -362,6 +362,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       logger.warn({ err }, "Startup sync blob prune failed");
     }
     if (closed) return;
+    services.ftsIndexJobRunner.start();
     try {
       const workspaceIds = await kernel.workspaceAuth.listWorkspaceIds();
       await services.semanticSearch.scheduleMissingChunkRepair(workspaceIds);
@@ -823,6 +824,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     lastTouchedByTokenId.clear();
     calendarRefreshScheduler.stop();
     services.briefing.stopScheduler();
+    services.ftsIndexJobRunner.dispose();
     services.semanticSearch.dispose();
     services.largeDocWorker.dispose();
     services.wake.stopBackgroundSweep();
@@ -878,9 +880,11 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
             pipelineDrain ?? Promise.resolve(),
             services.briefing.drainActiveJobs(),
             calendarRefreshScheduler.drainActiveTick(),
+            services.ftsIndexJobRunner.drain(),
             services.semanticSearch.drainPendingJobs(),
           ]),
         );
+        await waitBounded(services.ftsIndexJobRunner.stop());
         if (!startupBlocked) {
           await waitBounded(services.syncBlobStore.pruneExpiredBlobs());
         }

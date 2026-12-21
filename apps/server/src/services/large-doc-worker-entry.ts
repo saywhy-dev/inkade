@@ -1,6 +1,7 @@
 import {
   chunkEntityContent,
   parseDocumentOnce,
+  tokenizeForFtsIndex,
   type ChunkEntityInput,
   type ChunkingOptions,
   type EntityChunkDraft,
@@ -21,6 +22,11 @@ export type LargeDocWorkerRequest =
       readonly options?: ChunkingOptions | undefined;
       readonly embedLocal: boolean;
       readonly dimensions: number;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "tokenize_fts";
+      readonly text: string;
     }
   | {
       readonly kind: "shutdown";
@@ -46,7 +52,13 @@ export type LargeDocWorkerResponse =
     }
   | {
       readonly id: number;
-      readonly kind: "parse" | "chunk_and_embed";
+      readonly kind: "tokenize_fts";
+      readonly ok: true;
+      readonly result: string;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "parse" | "chunk_and_embed" | "tokenize_fts";
       readonly ok: false;
       readonly error: string;
     };
@@ -70,6 +82,15 @@ self.onmessage = (event: MessageEvent<LargeDocWorkerRequest>) => {
         kind: "parse",
         ok: true,
         result: parseDocumentOnce(req.markdown),
+      });
+      return;
+    }
+    if (req.kind === "tokenize_fts") {
+      self.postMessage({
+        id: req.id,
+        kind: "tokenize_fts",
+        ok: true,
+        result: tokenizeForFtsIndex(req.text),
       });
       return;
     }

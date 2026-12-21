@@ -12,7 +12,7 @@ import {
   type DocumentSummary,
   type SpaceId,
 } from "@inkade/core";
-import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID, INLINE_MIGRATION_JOURNAL } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {
   createTestApp,
@@ -824,7 +824,9 @@ describe("Backup/import scale closure (#6) and manifest diagnostics", () => {
     };
     expect(manifest.manifestVersion).toBe(1);
     expect(manifest.syncProtocolVersion).toBe(4);
-    expect(manifest.dbSchemaJournalIdx).toBe(1);
+    expect(manifest.dbSchemaJournalIdx).toBe(
+      INLINE_MIGRATION_JOURNAL.entries.at(-1)?.idx ?? -1,
+    );
     expect(manifest.completeness).toBe("complete");
     expect(Number.isNaN(Date.parse(manifest.exportedAt))).toBe(false);
 

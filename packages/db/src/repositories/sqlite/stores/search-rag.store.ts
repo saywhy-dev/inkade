@@ -9,8 +9,18 @@ import type {
   WorkspaceId,
 } from "@inkade/core";
 import type { SqliteRepoContext } from "../helpers/common.ts";
+import { createIndexJobsOps } from "./search-rag/index-jobs-ops.ts";
 import { createRagIndexOps } from "./search-rag/rag-index-ops.ts";
 import { createSearchFtsOps } from "./search-rag/search-fts-ops.ts";
+
+export type {
+  CompletePendingIndexJobInput,
+  CompletePendingIndexJobOutcome,
+  MarkPendingIndexJobFailedOutcome,
+  PendingIndexJobDocumentPayload,
+  PendingIndexJobRow,
+  PendingRyowDocumentRow,
+} from "./search-rag/index-jobs-ops.ts";
 
 /**
  * Search & retrieval persistence: the FTS5 `search_fts` index (cursor-paginated ranked search)
@@ -23,6 +33,7 @@ export function createSearchRagStore(ctx: SqliteRepoContext) {
   return {
     ...createSearchFtsOps(ctx),
     ...createRagIndexOps(ctx),
+    ...createIndexJobsOps(ctx),
   };
 }
 

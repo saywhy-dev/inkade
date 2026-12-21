@@ -1,0 +1,485 @@
+import {
+  asDocumentId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  DOCUMENT_VISIBILITIES,
+  type ContentTrustTier,
+  type DocumentId,
+  type DocumentKind,
+  type OpenEntityType,
+  type SpaceId,
+  type WorkspaceId,
+} from "@inkade/core";
+import {
+  deleteEntitySearchIndexSync,
+  deletePendingIndexJobSync,
+  syncToPromise,
+  upsertFtsRowSync,
+  upsertSearchIndexOnlySync,
+  type SqliteRepoContext,
+} from "../../helpers/index.ts";
+import { buildSqlEntityScopePushdown } from "../../scope-pushdown.ts";
+import type { SearchFtsOptions } from "../search-rag.store.ts";
+
+export interface PendingIndexJobRow {
+  readonly entityKey: string;
+  readonly workspaceId: WorkspaceId;
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly scopeRootId: string;
+  readonly spaceId: SpaceId;
+  readonly targetVersion: number;
+  readonly trashedAt: string | null;
+  readonly updatedAt: string;
+  readonly status: "pending" | "failed";
+  readonly attempts: number;
+  readonly lastError: string | null;
+  readonly enqueuedAt: string;
+  readonly nextRetryAt: string;
+}
+
+export interface PendingIndexJobDocumentPayload {
+  readonly entityKey: string;
+  readonly workspaceId: WorkspaceId;
+  readonly entityType: "document";
+  readonly entitySubtype: DocumentKind;
+  readonly entityId: DocumentId;
+  readonly scopeRootId: string;
+  readonly spaceId: SpaceId;
+  readonly trustTier: ContentTrustTier;
+  readonly updatedAt: string;
+  readonly version: number;
+  readonly title: string;
+  readonly body: string;
+}
+
+export type CompletePendingIndexJobOutcome = "completed" | "stale_removed" | "not_found";
+
+export type MarkPendingIndexJobFailedOutcome = "retried" | "failed" | "stale";
+
+export interface CompletePendingIndexJobInput {
+  readonly entityKey: string;
+  readonly targetVersion: number;
+  readonly ftsInput?:
+    | {
+        readonly workspaceId: WorkspaceId;
+        readonly entityType: OpenEntityType;
+        readonly entitySubtype: string | null;
+        readonly entityId: string;
+        readonly scopeRootId: string;
+        readonly projectId?: string | null | undefined;
+        readonly spaceId: SpaceId;
+        readonly trustTier: ContentTrustTier;
+        readonly updatedAt: string;
+        readonly title: string;
+        readonly body: string;
+      }
+    | undefined;
+  readonly precomputedTokens?: string | undefined;
+}
+
+export interface PendingRyowDocumentRow {
+  readonly entityKey: string;
+  readonly entityType: OpenEntityType;
+  readonly entitySubtype: string | null;
+  readonly entityId: string;
+  readonly scopeRootId: string;
+  readonly projectId: string | null;
+  readonly spaceId: string;
+  readonly trustTier: ContentTrustTier;
+  readonly updatedAt: string;
+  readonly title: string;
+}
+
+interface RawPendingIndexJobRow {
+  readonly entity_key: string;
+  readonly workspace_id: string;
+  readonly entity_type: OpenEntityType;
+  readonly entity_id: string;
+  readonly scope_root_id: string;
+  readonly space_id: string;
+  readonly target_version: number;
+  readonly trashed_at: string | null;
+  readonly updated_at: string;
+  readonly status: "pending" | "failed";
+  readonly attempts: number;
+  readonly last_error: string | null;
+  readonly enqueued_at: string;
+  readonly next_retry_at: string;
+}
+
+interface RawLiveDocumentForJobRow {
+  readonly id: string;
+  readonly workspace_id: string;
+  readonly space_id: string;
+  readonly kind: DocumentKind;
+  readonly visibility: string;
+  readonly trust_tier: ContentTrustTier;
+  readonly title: string;
+  readonly content_text: string;
+  readonly version: number;
+  readonly trashed_at: string | null;
+  readonly updated_at: string;
+}
+
+const MAX_LAST_ERROR_CHARS = 1_000;
+const DEFAULT_RYOW_PENDING_LIMIT = 32;
+
+function mapPendingIndexJobRow(raw: RawPendingIndexJobRow): PendingIndexJobRow {
+  return {
+    entityKey: raw.entity_key,
+    workspaceId: raw.workspace_id as WorkspaceId,
+    entityType: raw.entity_type,
+    entityId: raw.entity_id,
+    scopeRootId: raw.scope_root_id,
+    spaceId: raw.space_id as SpaceId,
+    targetVersion: raw.target_version,
+    trashedAt: raw.trashed_at,
+    updatedAt: raw.updated_at,
+    status: raw.status,
+    attempts: raw.attempts,
+    lastError: raw.last_error,
+    enqueuedAt: raw.enqueued_at,
+    nextRetryAt: raw.next_retry_at,
+  };
+}
+
+function buildPendingDocumentScopeQuery(
+  workspaceId: WorkspaceId,
+  options: SearchFtsOptions,
+  limit: number,
+): { readonly sql: string; readonly params: Array<string | number> } | null {
+  const cappedLimit = Math.min(Math.max(limit, 1), DEFAULT_RYOW_PENDING_LIMIT);
+  const whereClauses: string[] = [
+    "pij.workspace_id = ?",
+    "pij.entity_type = 'document'",
+    "si.workspace_id = ?",
+    "si.trashed_at IS NULL",
+    "er.trashed_at IS NULL",
+    "d.trashed_at IS NULL",
+  ];
+  if (!options.includeSystem) {
+    whereClauses.push("d.visibility = 'user'");
+  }
+  const params: Array<string | number> = [workspaceId, workspaceId];
+  if (options.projectId) {
+    whereClauses.push("si.project_id = ?");
+    params.push(options.projectId);
+  }
+  const entitySubtypes =
+    options.entitySubtype && options.entitySubtypes
+      ? options.entitySubtypes.filter((s) => s === options.entitySubtype)
+      : options.entitySubtype
+        ? [options.entitySubtype]
+        : options.entitySubtypes;
+  const entityTypes = options.entityType ? [options.entityType] : (["*"] as const);
+  const scopeOk = buildSqlEntityScopePushdown(
+    whereClauses,
+    params,
+    entityTypes,
+    {
+      spaceId: options.spaceId,
+      spaceIds: options.spaceIds,
+      entitySubtypes,
+      allowedEntityTypes: options.allowedEntityTypes,
+      tag: options.tag,
+      tags: options.tags,
+      tagAllowlist: options.tagAllowlist,
+      allowedTrustTiers: options.allowedTrustTiers,
+      includeSystem: options.includeSystem,
+    },
+    {
+      workspaceIdExpr: "si.workspace_id",
+      entityIdExpr: "si.entity_id",
+      spaceIdCol: "si.space_id",
+      entityTypeCol: "si.entity_type",
+      entitySubtypeCol: "si.entity_subtype",
+      trustTierCol: "si.trust_tier",
+    },
+  );
+  if (!scopeOk) return null;
+  params.push(cappedLimit);
+  return {
+    sql: `SELECT
+       si.entity_key,
+       si.entity_type,
+       si.entity_subtype,
+       si.entity_id,
+       si.scope_root_id,
+       si.project_id,
+       si.space_id,
+       si.trust_tier,
+       si.updated_at,
+       d.title
+     FROM pending_index_jobs pij
+     INNER JOIN search_index si ON si.entity_key = pij.entity_key
+     INNER JOIN objects er ON er.type_id = si.entity_type AND er.id = si.entity_id
+     INNER JOIN documents d ON d.id = si.entity_id
+     WHERE ${whereClauses.join(" AND ")}
+     ORDER BY pij.updated_at DESC, pij.entity_key ASC
+     LIMIT ?`,
+    params,
+  };
+}
+
+/** Synchronously checks whether a workspace has any pending or failed async index jobs. */
+export function hasPendingIndexJobsForWorkspaceSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+): boolean {
+  return (
+    ctx.sqlite
+      .query<{ ok: number }, [string]>(
+        "SELECT 1 AS ok FROM pending_index_jobs WHERE workspace_id = ? LIMIT 1",
+      )
+      .get(workspaceId) !== null
+  );
+}
+
+/** Loads up to `limit` authorized pending document headers for bounded read-your-own-writes search. */
+export function listPendingIndexDocsForScopeSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  options: SearchFtsOptions,
+  limit = DEFAULT_RYOW_PENDING_LIMIT,
+): readonly PendingRyowDocumentRow[] {
+  const built = buildPendingDocumentScopeQuery(workspaceId, options, limit);
+  if (!built) return [];
+  return ctx.sqlite
+    .query<
+      {
+        entity_key: string;
+        entity_type: OpenEntityType;
+        entity_subtype: string | null;
+        entity_id: string;
+        scope_root_id: string;
+        project_id: string | null;
+        space_id: string;
+        trust_tier: ContentTrustTier;
+        updated_at: string;
+        title: string;
+      },
+      Array<string | number>
+    >(built.sql)
+    .all(...built.params)
+    .map((row) => ({
+      entityKey: row.entity_key,
+      entityType: row.entity_type,
+      entitySubtype: row.entity_subtype,
+      entityId: row.entity_id,
+      scopeRootId: row.scope_root_id,
+      projectId: row.project_id,
+      spaceId: row.space_id,
+      trustTier: row.trust_tier,
+      updatedAt: row.updated_at,
+      title: row.title,
+    }));
+}
+
+export function createIndexJobsOps(ctx: SqliteRepoContext) {
+  return {
+    listDuePendingIndexJobs(nowIsoStr: string, limit = 16): Promise<readonly PendingIndexJobRow[]> {
+      return syncToPromise(() => {
+        const capped = Math.min(Math.max(limit, 1), 100);
+        return ctx.sqlite
+          .query<RawPendingIndexJobRow, [string, number]>(
+            `SELECT
+               entity_key, workspace_id, entity_type, entity_id, scope_root_id, space_id,
+               target_version, trashed_at, updated_at, status, attempts, last_error,
+               enqueued_at, next_retry_at
+             FROM pending_index_jobs
+             WHERE status = 'pending' AND next_retry_at <= ?
+             ORDER BY next_retry_at ASC, enqueued_at ASC
+             LIMIT ?`,
+          )
+          .all(nowIsoStr, capped)
+          .map(mapPendingIndexJobRow);
+      });
+    },
+
+    loadPendingIndexJobDocumentPayload(
+      job: PendingIndexJobRow,
+    ): Promise<PendingIndexJobDocumentPayload | null> {
+      return syncToPromise(() => {
+        if (job.entityType !== CORE_ENTITY_TYPES.byKey.Document) return null;
+        const doc = ctx.sqlite
+          .query<RawLiveDocumentForJobRow, [string, string]>(
+            `SELECT id, workspace_id, space_id, kind, visibility, trust_tier, title,
+                    content_text, version, trashed_at, updated_at
+             FROM documents
+             WHERE workspace_id = ? AND id = ?`,
+          )
+          .get(job.workspaceId, job.entityId);
+        if (
+          !doc ||
+          doc.trashed_at !== null ||
+          doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden ||
+          doc.version !== job.targetVersion
+        ) {
+          return null;
+        }
+        return {
+          entityKey: job.entityKey,
+          workspaceId: doc.workspace_id as WorkspaceId,
+          entityType: "document",
+          entitySubtype: doc.kind,
+          entityId: asDocumentId(doc.id),
+          scopeRootId: doc.id,
+          spaceId: doc.space_id as SpaceId,
+          trustTier: doc.trust_tier,
+          updatedAt: doc.updated_at,
+          version: doc.version,
+          title: doc.title,
+          body: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "" : doc.content_text,
+        };
+      });
+    },
+
+    completePendingIndexJobIfVersionMatches(
+      input: CompletePendingIndexJobInput,
+    ): Promise<CompletePendingIndexJobOutcome> {
+      return ctx.tx.runAtomic(() => {
+        const job = ctx.sqlite
+          .query<RawPendingIndexJobRow, [string]>(
+            `SELECT
+               entity_key, workspace_id, entity_type, entity_id, scope_root_id, space_id,
+               target_version, trashed_at, updated_at, status, attempts, last_error,
+               enqueued_at, next_retry_at
+             FROM pending_index_jobs
+             WHERE entity_key = ?`,
+          )
+          .get(input.entityKey);
+        if (!job) return "not_found";
+        if (job.target_version !== input.targetVersion) {
+          return "stale_removed";
+        }
+
+        const doc =
+          job.entity_type === CORE_ENTITY_TYPES.byKey.Document
+            ? ctx.sqlite
+                .query<RawLiveDocumentForJobRow, [string, string]>(
+                  `SELECT id, workspace_id, space_id, kind, visibility, trust_tier, title,
+                          content_text, version, trashed_at, updated_at
+                   FROM documents
+                   WHERE workspace_id = ? AND id = ?`,
+                )
+                .get(job.workspace_id, job.entity_id)
+            : null;
+
+        const isInvalidDocument =
+          job.entity_type === CORE_ENTITY_TYPES.byKey.Document &&
+          (!doc ||
+            doc.trashed_at !== null ||
+            doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden ||
+            doc.version !== input.targetVersion);
+
+        if (isInvalidDocument || !input.ftsInput) {
+          ctx.sqlite
+            .query("DELETE FROM pending_index_jobs WHERE entity_key = ? AND target_version = ?")
+            .run(input.entityKey, input.targetVersion);
+          if (doc && (doc.trashed_at !== null || doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden)) {
+            deleteEntitySearchIndexSync(ctx.sqlite, job.entity_type, job.entity_id);
+          }
+          return "stale_removed";
+        }
+
+        const normalizedParams = {
+          entityKey: input.entityKey,
+          workspaceId: doc ? doc.workspace_id : input.ftsInput.workspaceId,
+          entityType: input.ftsInput.entityType,
+          entitySubtype: doc ? doc.kind : input.ftsInput.entitySubtype,
+          entityId: input.ftsInput.entityId,
+          scopeRootId: input.ftsInput.scopeRootId,
+          projectId: input.ftsInput.projectId ?? null,
+          spaceId: doc ? doc.space_id : input.ftsInput.spaceId,
+          trustTier: doc ? doc.trust_tier : input.ftsInput.trustTier,
+          trashedAt: null,
+          updatedAt: doc ? doc.updated_at : input.ftsInput.updatedAt,
+          title: doc ? doc.title : input.ftsInput.title,
+          body: input.ftsInput.body,
+        };
+        upsertSearchIndexOnlySync(ctx.sqlite, normalizedParams);
+        upsertFtsRowSync(ctx.sqlite, normalizedParams, input.precomputedTokens);
+        deletePendingIndexJobSync(ctx.sqlite, input.entityKey);
+        return "completed";
+      });
+    },
+
+    deleteStalePendingIndexJob(entityKey: string, targetVersion: number): Promise<boolean> {
+      return ctx.tx.runAtomic(() => {
+        const res = ctx.sqlite
+          .query("DELETE FROM pending_index_jobs WHERE entity_key = ? AND target_version = ?")
+          .run(entityKey, targetVersion);
+        return res.changes > 0;
+      });
+    },
+
+    markPendingIndexJobAttemptFailed(
+      entityKey: string,
+      targetVersion: number,
+      errorMessage: string,
+      nextRetryAt: string,
+      maxAttempts: number,
+    ): Promise<MarkPendingIndexJobFailedOutcome> {
+      return ctx.tx.runAtomic(() => {
+        const row = ctx.sqlite
+          .query<{ target_version: number; attempts: number }, [string]>(
+            "SELECT target_version, attempts FROM pending_index_jobs WHERE entity_key = ?",
+          )
+          .get(entityKey);
+        if (!row || row.target_version !== targetVersion) {
+          return "stale";
+        }
+        const nextAttempts = row.attempts + 1;
+        const isTerminalFailure = nextAttempts >= maxAttempts;
+        const nextStatus = isTerminalFailure ? "failed" : "pending";
+        ctx.sqlite
+          .query(
+            `UPDATE pending_index_jobs
+             SET attempts = ?, status = ?, last_error = ?, next_retry_at = ?
+             WHERE entity_key = ? AND target_version = ?`,
+          )
+          .run(
+            nextAttempts,
+            nextStatus,
+            errorMessage.slice(0, MAX_LAST_ERROR_CHARS),
+            nextRetryAt,
+            entityKey,
+            targetVersion,
+          );
+        return isTerminalFailure ? "failed" : "retried";
+      });
+    },
+
+    countPendingIndexJobs(workspaceId?: WorkspaceId): Promise<number> {
+      return syncToPromise(() => {
+        if (workspaceId) {
+          const row = ctx.sqlite
+            .query<{ cnt: number }, [string]>(
+              "SELECT COUNT(*) AS cnt FROM pending_index_jobs WHERE workspace_id = ? AND status = 'pending'",
+            )
+            .get(workspaceId);
+          return Number(row?.cnt ?? 0);
+        }
+        const row = ctx.sqlite
+          .query<{ cnt: number }, []>(
+            "SELECT COUNT(*) AS cnt FROM pending_index_jobs WHERE status = 'pending'",
+          )
+          .get();
+        return Number(row?.cnt ?? 0);
+      });
+    },
+
+    listPendingIndexDocumentKeysForScope(
+      workspaceId: WorkspaceId,
+      options: SearchFtsOptions = {},
+      limit = DEFAULT_RYOW_PENDING_LIMIT,
+    ): Promise<readonly string[]> {
+      return syncToPromise(() =>
+        listPendingIndexDocsForScopeSync(ctx, workspaceId, options, limit).map(
+          (row) => row.entityKey,
+        ),
+      );
+    },
+  };
+}

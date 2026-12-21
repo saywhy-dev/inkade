@@ -27,6 +27,7 @@ import type { EntityCommentService } from "./entity-comment-service.ts";
 import type { EntityLinkService } from "./entity-link-service.ts";
 import type { EntityPropertySchemaService } from "./entity-property-schema-service.ts";
 import type { ExportService } from "./export-service.ts";
+import type { FtsIndexJobRunner } from "./fts-index-job-runner.ts";
 import type { GraphService } from "./graph-service.ts";
 import type { GuidanceService } from "./guidance-service.ts";
 import type { IdempotencyService } from "./idempotency-service.ts";
@@ -113,6 +114,7 @@ export interface InkadeServices {
   readonly graph: GraphService;
   readonly clipper: ClipperService;
   readonly semanticSearch: SemanticSearchService;
+  readonly ftsIndexJobRunner: FtsIndexJobRunner;
   readonly oramaIndex: OramaIndexService;
   readonly largeDocWorker: LargeDocWorkerService;
   readonly aiRewrite: AiRewriteService;

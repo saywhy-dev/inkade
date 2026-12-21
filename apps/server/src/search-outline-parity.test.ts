@@ -294,8 +294,11 @@ describe("R7 outline 5-state Server SQL vs SQLite Replica search parity", () => 
       title: "HTTP NoSpace 2MB",
       contentMarkdown: noSpaceBody,
     });
-    // Wait for background semantic indexing of the 2 MiB fixtures to settle before measuring search latency.
-    await instance.services.semanticSearch.drainPendingJobs();
+    // Wait for background semantic and async FTS5 indexing of the 2 MiB fixtures to settle before measuring search latency.
+    await Promise.all([
+      instance.services.semanticSearch.drainPendingJobs(),
+      instance.services.ftsIndexJobRunner.drain(),
+    ]);
 
     const healthLatencies: number[] = [];
     const searchPromises = [

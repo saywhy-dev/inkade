@@ -2,6 +2,7 @@ import {
   chunkEntityContent,
   parseDocumentOnce,
   parseDocumentOnceCached,
+  tokenizeForFtsIndex,
   type ChunkEntityInput,
   type ChunkingOptions,
   type ParsedMarkdownDocument,
@@ -368,6 +369,26 @@ export class LargeDocWorkerService {
           ? drafts.map((draft) => computeLocalTextEmbedding(draft.contentText, options.dimensions))
           : null;
         return { drafts, localVectors, ranAsync: true };
+      }
+      throw err;
+    }
+  }
+
+  async tokenizeForFts(text: string): Promise<string> {
+    if (text.length < this.thresholdChars) {
+      return tokenizeForFtsIndex(text);
+    }
+    const id = this.nextRequestId++;
+    try {
+      const response = await this.indexLane.enqueue({ id, kind: "tokenize_fts", text });
+      if (response.kind !== "tokenize_fts") {
+        throw new Error("Unexpected response from large document tokenize_fts worker");
+      }
+      return response.result;
+    } catch (err) {
+      if (err instanceof WorkerUnavailableError) {
+        await yieldMacrotask();
+        return tokenizeForFtsIndex(text);
       }
       throw err;
     }

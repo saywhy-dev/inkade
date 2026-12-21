@@ -15,4 +15,5 @@ export * from "./stores/index.ts";
 
 // 6-mouth scope pushdown is a storage-layer contract (not a domain store), and apps still build
 // `EntityScopePushdownFilter` values in their authorization paths.
+export { ASYNC_FTS_THRESHOLD_CHARS } from "./helpers/fts.ts";
 export type { EntityScopePushdownFilter } from "./scope-pushdown.ts";

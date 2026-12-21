@@ -14,7 +14,11 @@ import {
 import { documents, entityPropertyIndex, entityTags, outlineNodes, projects, tasks } from "../../../../schema/sqlite.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
 import { unbindGuidanceRefsForDocumentSync } from "./document-guidance.ts";
-import { upsertSearchIndexAndFtsSync } from "../../helpers/fts.ts";
+import {
+  deletePendingIndexJobSync,
+  upsertDocumentSearchIndexEntrySync,
+  upsertSearchIndexAndFtsSync,
+} from "../../helpers/fts.ts";
 import type { SqliteRepoContext } from "../../helpers/common.ts";
 import { rewriteInlineTagInMarkdown, rewriteWorkspaceTagConfigSitesSync } from "./tag-rewrite.ts";
 
@@ -197,10 +201,9 @@ function rewriteTaggedDocumentBodiesSync(
     }
     if (doc.trashedAt !== null) continue;
     if (nextMd !== doc.contentMarkdown && doc.visibility !== DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
-      upsertSearchIndexAndFtsSync(ctx.sqlite, {
+      upsertDocumentSearchIndexEntrySync(ctx.sqlite, {
         entityKey: `doc:${doc.id}`,
         workspaceId,
-        entityType: "document",
         entitySubtype: doc.kind,
         entityId: doc.id,
         scopeRootId: doc.id,
@@ -208,9 +211,13 @@ function rewriteTaggedDocumentBodiesSync(
         trustTier: doc.trustTier,
         trashedAt: null,
         updatedAt: ts,
+        version: doc.version + 1,
         title: doc.title,
-        body: nextText,
+        body: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "" : nextText,
+        isOutline: doc.kind === DOCUMENT_KINDS.byKey.Outline,
       });
+    } else if (nextMd !== doc.contentMarkdown && doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
+      deletePendingIndexJobSync(ctx.sqlite, `doc:${doc.id}`);
     }
     syncEntries.push({
       entityType: "document",
