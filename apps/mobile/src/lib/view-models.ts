@@ -3,8 +3,8 @@ import {
   SYNC_OP_NAMES,
   type Space,
   type SpaceId,
-  type SyncMutationOp,
 } from "@inkade/core";
+import { formatSyncMutationLabel } from "@inkade/core/pure";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import type { DeadLetterRecord } from "@inkade/sync-engine";
 import type { MobileFetchStatus } from "../api/mobile-http-transport.ts";
@@ -134,19 +134,6 @@ export interface DeadLetterItemViewModel {
   readonly allowBlindRetry: boolean;
 }
 
-function formatMobileSyncOpLabel(op: SyncMutationOp): string {
-  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert || op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
-    return `${op.op}:${op.entityType}`;
-  }
-  if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
-    return `${op.transition}:${op.entityType}`;
-  }
-  if (op.op === SYNC_OP_NAMES.byKey.RelationMutate) {
-    return `${op.relation}.${op.action}`;
-  }
-  return op.op;
-}
-
 function summarizeMutationTitle(record: DeadLetterRecord): string {
   const { op } = record;
   if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
@@ -176,7 +163,7 @@ export function formatDeadLetterItemViewModel(
   return {
     id: item.mutationId,
     title: summarizeMutationTitle(item),
-    kind: formatMobileSyncOpLabel(item.op),
+    kind: formatSyncMutationLabel(item.op),
     errorText: resolved.userMessage,
     ...(resolved.technicalDetail ? { technicalDetail: resolved.technicalDetail } : {}),
     isUnknownWriteOutcome: resolved.isUnknownWriteOutcome,

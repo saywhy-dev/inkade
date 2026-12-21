@@ -1,6 +1,6 @@
 import { AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl } from "@inkade/core";
 import { createInkadeClient, type FetchLike, InkadeApiError } from "@inkade/sdk";
-import { getAppBasePath } from "./base-path.ts";
+import { getAppBasePath } from "@inkade/editor/base-path";
 
 export function resolveClientBaseUrl(desktopServerUrl: string | null): string {
   if (desktopServerUrl && /^https?:\/\//i.test(desktopServerUrl)) {

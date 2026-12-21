@@ -4,32 +4,17 @@ import {
   type MobileCanvasTrigger,
   type MobileEditorCommand,
 } from "@inkade/core";
-import type {
-  ArticleEditorHandle,
-  ArticleTriggerInsertInput,
-  ExecuteArticleCommandOptions,
+import {
+  createEmptyArticleSelectionState,
+  type ArticleEditorHandle,
+  type ArticleTriggerInsertInput,
+  type ExecuteArticleCommandOptions,
 } from "@inkade/editor/article";
 
 function blurDocumentActiveElement(): void {
   if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
     document.activeElement.blur();
   }
-}
-
-function createEmptyArticleSelectionState(isDirty: boolean): MobileCanvasSelectionState {
-  return {
-    activeMarks: [],
-    activeBlock: null,
-    isOutline: false,
-    canIndent: false,
-    canOutdent: false,
-    canMoveUp: false,
-    canMoveDown: false,
-    canUndo: false,
-    canRedo: false,
-    zoomBreadcrumb: [],
-    isDirty,
-  };
 }
 
 export function executeArticleCommand(

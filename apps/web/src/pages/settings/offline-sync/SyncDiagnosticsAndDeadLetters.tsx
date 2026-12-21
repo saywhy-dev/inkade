@@ -1,9 +1,11 @@
 import { SYNC_PUSH_ERROR_CODES } from "@inkade/core";
+import { formatSyncMutationLabel } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
-import type {
-  DeadLetterRecord,
-  SyncDiagnosticEntry,
-  SyncEngineState,
+import {
+  readDiscardPreviewStaleFromError,
+  type DeadLetterRecord,
+  type SyncDiagnosticEntry,
+  type SyncEngineState,
 } from "@inkade/sync-engine";
 import {
   Badge,
@@ -21,7 +23,6 @@ import { useState } from "react";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
 import { inkadeNotifier } from "../../../features/shell/notifier.ts";
 import {
-  formatSyncMutationLabel,
   formatSyncPhaseLabel,
   runSyncCallback,
   type OfflineSyncControlProps,
@@ -29,7 +30,6 @@ import {
 import { triggerBrowserDownload } from "../../../lib/escape-export.ts";
 import {
   DeadLetterDiscardDialog,
-  readDiscardPreviewStaleFromError,
   type DiscardDialogState,
 } from "./DeadLetterDiscardDialog.tsx";
 

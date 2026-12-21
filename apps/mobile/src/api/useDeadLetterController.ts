@@ -1,9 +1,10 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import type {
-  BlockedMutationDetail,
-  DeadLetterRecord,
-  DiscardDependentAction,
-  DiscardMutationPreview,
+import {
+  readDiscardPreviewStaleFromError,
+  type BlockedMutationDetail,
+  type DeadLetterRecord,
+  type DiscardDependentAction,
+  type DiscardMutationPreview,
 } from "@inkade/sync-engine";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useState } from "react";
@@ -51,31 +52,6 @@ function formatDeadLetterError(
     return t("mobile.offline.protocolBlockedNotice");
   }
   return formatErrorMessage(error, t);
-}
-
-function readDiscardPreviewStaleFromError(error: unknown): {
-  readonly isStale: boolean;
-  readonly latestPreview: DiscardMutationPreview | null;
-} {
-  if (
-    typeof error !== "object" ||
-    error === null ||
-    !("code" in error) ||
-    (error as { readonly code?: unknown }).code !== "DISCARD_PREVIEW_STALE"
-  ) {
-    return { isStale: false, latestPreview: null };
-  }
-  const details = (error as { readonly details?: { readonly latestPreview?: unknown } }).details;
-  const candidate = details?.latestPreview;
-  if (
-    typeof candidate === "object" &&
-    candidate !== null &&
-    "affectedMutationIds" in candidate &&
-    "targetMutationId" in candidate
-  ) {
-    return { isStale: true, latestPreview: candidate as DiscardMutationPreview };
-  }
-  return { isStale: true, latestPreview: null };
 }
 
 function previewForKind(

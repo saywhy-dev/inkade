@@ -245,7 +245,7 @@ function openIdbBlobDatabase(idbFactory: IDBFactory, dbName: string): Promise<ID
   });
 }
 
-function runIdbRequest<T>(request: IDBRequest<T>, label: string): Promise<T> {
+export function runIdbRequest<T>(request: IDBRequest<T>, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error(`IDB request failed: ${label}`));

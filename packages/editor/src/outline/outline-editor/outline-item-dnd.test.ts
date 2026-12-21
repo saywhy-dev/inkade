@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { renderAnchoredPreview } from "@inkade/ui";
 import {
   installEditorDomEnv,
   type EditorDomEnv,
 } from "../../test-utils/dom-env.ts";
 import {
-  renderOutlineDragPreview,
   resolveOutlineDropPosition,
   setupOutlineItemDnd,
 } from "./outline-item-dnd.ts";
@@ -35,7 +35,7 @@ describe("outline node drag physics", () => {
       }) as DOMRect;
     const container = document.createElement("div");
 
-    const cleanup = renderOutlineDragPreview({ container, element });
+    const cleanup = renderAnchoredPreview({ container, element });
     const clone = container.firstElementChild as HTMLElement;
     expect(clone.style.width).toBe("360px");
     expect(clone.style.height).toBe("96px");

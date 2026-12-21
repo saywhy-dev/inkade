@@ -19,7 +19,7 @@ import {
 } from "@inkade/core";
 import { usePreferencesStore } from "../../features/shell/preferences-store.ts";
 import { getEmbedSessionId, getInkadeClient } from "../api.ts";
-import { getAppBasePath } from "../base-path.ts";
+import { getAppBasePath } from "@inkade/editor/base-path";
 
 export interface EmbedBridgeHostInfo {
   readonly hostId: string;

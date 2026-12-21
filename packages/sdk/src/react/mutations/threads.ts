@@ -24,7 +24,7 @@ export interface CancelThreadBindingVariables {
   readonly input?: CancelThreadBindingInput | undefined;
 }
 
-function patchBindingInCaches(queryClient: QueryClient, updated: AdeThreadBinding): void {
+export function patchBindingInCaches(queryClient: QueryClient, updated: AdeThreadBinding): void {
   queryClient.setQueriesData<readonly AdeThreadBinding[]>(
     { queryKey: inkadeQueryKeys.threadBindingsPrefix() },
     (prev) => (prev ? prev.map((binding) => (binding.id === updated.id ? updated : binding)) : prev),

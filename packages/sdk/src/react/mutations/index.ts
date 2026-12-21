@@ -15,6 +15,7 @@ export {
   type RollbackAuditBatchVariables,
 } from "./documents.ts";
 export {
+  patchBindingInCaches,
   useApproveThreadBindingMutation,
   useCancelThreadBindingMutation,
   useReleaseThreadBindingMutation,

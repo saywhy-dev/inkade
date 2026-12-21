@@ -31,7 +31,7 @@ import {
 } from "./features/shell/route-search.ts";
 import { useUserPreferences } from "./features/shell/preferences-store.ts";
 import type { WorkspaceTabRouteKind } from "./features/shell/workspace-tabs-store.ts";
-import { getAppBasePath } from "./lib/base-path.ts";
+import { getAppBasePath } from "@inkade/editor/base-path";
 import { recordHomeView, resolveDefaultHomeRoute } from "./lib/send-key.ts";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { publicRoutes } from "./router/public-routes.tsx";

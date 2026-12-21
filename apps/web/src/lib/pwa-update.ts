@@ -1,5 +1,5 @@
 import { ignoreExpectedError } from "@inkade/core";
-import { getAppBasePath, withBasePath } from "./base-path.ts";
+import { getAppBasePath, withBasePath } from "@inkade/editor/base-path";
 import {
   discoverEditorPrewarmUrls,
   isBundledNativeOfflineShell,

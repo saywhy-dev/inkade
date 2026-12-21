@@ -1,7 +1,7 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { installWebDomHarness, type WebDomHarness } from "../test-utils/dom-harness.ts";
-import { getAppBasePath, sanitizeAppBasePath, withBasePath } from "./base-path.ts";
+import { getAppBasePath, sanitizeAppBasePath, withBasePath } from "@inkade/editor/base-path";
 
 describe("base-path resolution (<meta name=\"inkade-base-path\"> + <base href>)", () => {
   let harness: WebDomHarness | null = null;

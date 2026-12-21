@@ -7,6 +7,7 @@ export {
 } from "../lib/breakpoints.ts";
 export { clamp, cn, prefersReducedMotion } from "../lib/utils.ts";
 export { saveBlob } from "../lib/download.ts";
+export { useOverflowFadeX, type OverflowFadeXState } from "../lib/use-overflow-fade-x.ts";
 export {
   Badge,
   type BadgeProps,

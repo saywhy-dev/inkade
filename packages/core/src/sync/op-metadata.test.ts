@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asObjectId, asSpaceId, asTaskId } from "../ids.ts";
 import {
+  asAttachmentId,
+  asDocumentId,
+  asEntityAttachmentId,
+  asObjectId,
+  asOutlineNodeId,
+  asSpaceId,
+  asTaskId,
+} from "../ids.ts";
+import {
+  formatSyncMutationLabel,
   getSyncOpMetadata,
   resolveSyncOpMetadata,
   SYNC_CREATE_OP_BY_ENTITY,
@@ -131,5 +140,70 @@ describe("SYNC_OP_METADATA Sync V3 single source of truth", () => {
     expect(SYNC_CREATE_OP_BY_ENTITY.task).toBe("object.upsert");
     expect(SYNC_CREATE_OP_BY_ENTITY.object_blob).toBe("relation.mutate");
     expect(SYNC_CREATE_OP_BY_ENTITY.thread_binding).toBe("relation.mutate");
+  });
+
+  test("formatSyncMutationLabel produces compact labels across all 7 Sync V4 op families", () => {
+    expect(
+      formatSyncMutationLabel({
+        op: "object.upsert",
+        entityType: "document",
+        entityId: asDocumentId("doc_1"),
+        payload: { spaceId: asSpaceId("spc_1"), kind: "article", contentMarkdown: "hi" },
+      }),
+    ).toBe("object.upsert:document");
+    expect(
+      formatSyncMutationLabel({
+        op: "object.patch",
+        entityType: "task",
+        entityId: asTaskId("tsk_1"),
+        patch: { title: "Updated" },
+      }),
+    ).toBe("object.patch:task");
+    expect(
+      formatSyncMutationLabel({
+        op: "object.lifecycle",
+        entityType: "document",
+        entityId: asDocumentId("doc_1"),
+        transition: "trash",
+      }),
+    ).toBe("trash:document");
+    expect(
+      formatSyncMutationLabel({
+        op: "relation.mutate",
+        relation: "object_blob",
+        action: "bind",
+        entityId: asEntityAttachmentId("eat_1"),
+        blobId: asAttachmentId("att_1"),
+        targetType: "document",
+        targetId: "doc_1",
+        role: "primary",
+      }),
+    ).toBe("object_blob.bind");
+    expect(
+      formatSyncMutationLabel({
+        op: "prose.patch",
+        documentId: asDocumentId("doc_1"),
+        baseVersion: 1,
+        baseContentSha256: "a".repeat(64),
+        referencedAttachmentIds: [],
+        contentMarkdown: "body",
+      }),
+    ).toBe("prose.patch");
+    expect(
+      formatSyncMutationLabel({
+        op: "outline.batch",
+        entityId: asDocumentId("doc_1"),
+        operations: [],
+      }),
+    ).toBe("outline.batch");
+    expect(
+      formatSyncMutationLabel({
+        op: "daily.append",
+        entityId: asDocumentId("doc_1"),
+        date: "2026-12-22",
+        nodeId: asOutlineNodeId("nod_1"),
+        input: { contentMarkdown: "entry" },
+      }),
+    ).toBe("daily.append");
   });
 });

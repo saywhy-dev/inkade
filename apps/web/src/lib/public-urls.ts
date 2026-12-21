@@ -1,4 +1,4 @@
-import { getAppBasePath, withBasePath } from "./base-path.ts";
+import { getAppBasePath, withBasePath } from "@inkade/editor/base-path";
 import { readStorageString } from "./storage.ts";
 
 const DESKTOP_SERVER_URL_KEY = "inkade:desktop:serverUrl";

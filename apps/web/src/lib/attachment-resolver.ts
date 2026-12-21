@@ -1,7 +1,7 @@
 import type { AttachmentId } from "@inkade/core";
 import type { SyncEngine } from "@inkade/sync-engine";
 import { getNamespaceAttachmentCacheName } from "@inkade/sync-engine/browser";
-import { withBasePath } from "./base-path.ts";
+import { withBasePath } from "@inkade/editor/base-path";
 import {
   getEffectiveServerBaseUrl,
   getSidecarSecret,

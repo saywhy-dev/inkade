@@ -257,6 +257,20 @@ export function resolveSyncOpMetadata(op: SyncMutationOp): SyncResolvedOpMetadat
   }
 }
 
+/** Formats a Sync V4 discriminated mutation op into a compact readable label. */
+export function formatSyncMutationLabel(op: SyncMutationOp): string {
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert || op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
+    return `${op.op}:${op.entityType}`;
+  }
+  if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
+    return `${op.transition}:${op.entityType}`;
+  }
+  if (op.op === SYNC_OP_NAMES.byKey.RelationMutate) {
+    return `${op.relation}.${op.action}`;
+  }
+  return op.op;
+}
+
 export const SYNC_CREATE_OP_BY_ENTITY: Readonly<Partial<Record<EntityType, SyncOpName>>> = {
   object_type: "object.upsert",
   space: "object.upsert",

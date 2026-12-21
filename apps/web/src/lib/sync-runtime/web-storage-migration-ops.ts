@@ -18,6 +18,7 @@ import {
   DEFAULT_OPFS_BLOB_DIR,
   destroyBrowserNamespaceStorage,
   isQuotaExceededError,
+  runIdbRequest,
   validateExternalBlobSegment,
   type KeyValueStorageLike,
   type OpfsDirectoryHandleLike,
@@ -273,13 +274,6 @@ async function copyOpfsSidecarBlobs(args: {
   }
 }
 
-function idbRequest<T>(req: IDBRequest<T>, label: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error(`IndexedDB request failed: ${label}`));
-  });
-}
-
 function openIdbBlobDb(idbFactory: IDBFactory, dbName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = idbFactory.open(dbName, 1);
@@ -342,10 +336,10 @@ async function copyIdbSidecarBlobs(args: {
   try {
     const tx = fromDb.transaction(IDB_BLOB_STORE_NAME, "readonly");
     const store = tx.objectStore(IDB_BLOB_STORE_NAME);
-    const keys = await idbRequest(store.getAllKeys(), `getAllKeys(${fromDbName})`);
+    const keys = await runIdbRequest(store.getAllKeys(), `getAllKeys(${fromDbName})`);
     for (const rawKey of keys) {
       if (typeof rawKey !== "string") continue;
-      const rawVal: unknown = await idbRequest(store.get(rawKey), `get(${rawKey})`);
+      const rawVal: unknown = await runIdbRequest(store.get(rawKey), `get(${rawKey})`);
       const bytes = coerceIdbBytes(rawVal);
       if (!bytes) {
         throw new Error(`Invalid IDB sidecar blob payload for "${fromDbName}/${rawKey}"`);
@@ -362,13 +356,13 @@ async function copyIdbSidecarBlobs(args: {
     for (const entry of entries) {
       args.sourceChecksums[`sidecar:idb:${entry.key}`] = sha256Hex(entry.bytes);
       const writeTx = toDb.transaction(IDB_BLOB_STORE_NAME, "readwrite");
-      await idbRequest(
+      await runIdbRequest(
         writeTx.objectStore(IDB_BLOB_STORE_NAME).put(new Uint8Array(entry.bytes), entry.key),
         `put(${entry.key})`,
       );
       const readTx = toDb.transaction(IDB_BLOB_STORE_NAME, "readonly");
       const copied = coerceIdbBytes(
-        await idbRequest(readTx.objectStore(IDB_BLOB_STORE_NAME).get(entry.key), `verify(${entry.key})`),
+        await runIdbRequest(readTx.objectStore(IDB_BLOB_STORE_NAME).get(entry.key), `verify(${entry.key})`),
       );
       if (!copied) {
         throw new Error(`Failed reading back copied IDB sidecar blob "${toDbName}/${entry.key}"`);

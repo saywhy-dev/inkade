@@ -1,4 +1,4 @@
-import { assertNever, SYNC_OP_NAMES, type SyncMutationOp } from "@inkade/core";
+import { assertNever } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { redactTechnicalDetail } from "@inkade/ui";
 import {
@@ -68,20 +68,6 @@ export function formatSyncPhaseLabel(phase: SyncEnginePhase, t: SyncTranslateFn)
     default:
       return assertNever(phase, "SyncEnginePhase");
   }
-}
-
-/** Formats a Sync V3 discriminated mutation op into a compact readable label. */
-export function formatSyncMutationLabel(op: SyncMutationOp): string {
-  if (op.op === SYNC_OP_NAMES.byKey.ObjectUpsert || op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
-    return `${op.op}:${op.entityType}`;
-  }
-  if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
-    return `${op.transition}:${op.entityType}`;
-  }
-  if (op.op === SYNC_OP_NAMES.byKey.RelationMutate) {
-    return `${op.relation}.${op.action}`;
-  }
-  return op.op;
 }
 
 /**

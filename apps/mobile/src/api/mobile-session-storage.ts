@@ -1,8 +1,8 @@
 import { asWorkspaceId, AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl, type WorkspaceId } from "@inkade/core";
 import {
   parsePersistedGenerationFence,
+  toPersistedGenerationFence,
   type LocalCodecParseFailureReason,
-  type ParsedPersistedGenerationFence,
 } from "@inkade/core/worker-safe";
 import {
   SharedFenceWriteBlockedError,
@@ -67,23 +67,6 @@ let lastCorruptMobileFenceDiagnostic: CorruptMobileFenceDiagnostic | null = null
 
 export function getLastCorruptMobileFenceDiagnostic(): CorruptMobileFenceDiagnostic | null {
   return lastCorruptMobileFenceDiagnostic;
-}
-
-function toPersistedGenerationFence(
-  parsed: ParsedPersistedGenerationFence,
-): PersistedGenerationFence {
-  return {
-    generation: parsed.generation,
-    endpoint: parsed.endpoint,
-    accountId: parsed.accountId,
-    sessionId: parsed.sessionId,
-    ownerKey: parsed.ownerKey,
-    reason: parsed.reason,
-    retryPending: parsed.retryPending,
-    quarantinedNamespaces: [...parsed.quarantinedNamespaces],
-    fencedAt: parsed.fencedAt ?? new Date().toISOString(),
-    ...(parsed.localError !== undefined ? { localError: parsed.localError } : {}),
-  };
 }
 
 export function inspectPersistedFenceSync(): MobilePersistedFenceInspection {

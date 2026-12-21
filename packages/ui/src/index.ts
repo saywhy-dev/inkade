@@ -70,6 +70,7 @@ export {
 // Utilities & Breakpoints
 export { INKADE_BREAKPOINTS, INKADE_MEDIA_QUERIES } from "./lib/breakpoints.ts";
 export { saveBlob } from "./lib/download.ts";
+export { renderAnchoredPreview } from "./lib/drag-preview.ts";
 export {
   INKADE_UI_OVERLAY_ATTR,
   InkadeOverlayAnchorProvider,
@@ -104,6 +105,7 @@ export {
   type UseBaseAppShortcutOptions,
 } from "./lib/shortcuts.ts";
 export { normalizeTagKey, stripTagPrefix } from "./lib/tag.ts";
+export { useOverflowFadeX, type OverflowFadeXState } from "./lib/use-overflow-fade-x.ts";
 export { useReducedMotion } from "./lib/use-reduced-motion.ts";
 export { useResolvedTheme, type ResolvedUiTheme } from "./lib/use-resolved-theme.ts";
 export { clamp, cn, prefersReducedMotion } from "./lib/utils.ts";

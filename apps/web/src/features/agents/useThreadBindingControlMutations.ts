@@ -5,9 +5,13 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeMutation, useUndoThreadApprovalMutation } from "@inkade/sdk/react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { inkadeInvalidations } from "@inkade/sdk";
+import {
+  patchBindingInCaches,
+  useInkadeMutation,
+  useUndoThreadApprovalMutation,
+} from "@inkade/sdk/react";
+import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -39,13 +43,6 @@ export interface SteerBindingInput {
   readonly bindingId: ThreadBindingId;
   readonly text: string;
   readonly mode: AgentSteeringMode;
-}
-
-function patchBindingInCaches(queryClient: QueryClient, updated: AdeThreadBinding): void {
-  queryClient.setQueriesData<readonly AdeThreadBinding[]>(
-    { queryKey: inkadeQueryKeys.threadBindingsPrefix() },
-    (prev) => (prev ? prev.map((binding) => (binding.id === updated.id ? updated : binding)) : prev),
-  );
 }
 
 /**

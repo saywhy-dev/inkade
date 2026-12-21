@@ -16,7 +16,7 @@ import { blurDocumentActiveElement } from "./article-command-helpers.ts";
 const TRACKED_INLINE_MARKS = ["bold", "italic", "strike", "code"] as const;
 const ARTICLE_TAG_TRIGGER_RE = /(?:^|[\s(])#([a-zA-Z0-9_/\-\u4e00-\u9fa5]*)$/;
 
-function createEmptySelectionState(isDirty: boolean): MobileCanvasSelectionState {
+export function createEmptyArticleSelectionState(isDirty: boolean): MobileCanvasSelectionState {
   return {
     activeMarks: [],
     activeBlock: null,
@@ -86,7 +86,7 @@ export function readArticleEditorSelectionState(
   isDirty = false,
 ): MobileCanvasSelectionState {
   if (!editor || editor.isDestroyed) {
-    return createEmptySelectionState(isDirty);
+    return createEmptyArticleSelectionState(isDirty);
   }
 
   const activeMarks: string[] = TRACKED_INLINE_MARKS.filter((mark) => editor.isActive(mark));

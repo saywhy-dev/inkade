@@ -68,7 +68,11 @@ export {
   type CustomEntityType,
 } from "./open-objects/custom-entity-type-pure.ts";
 export { INKADE_EXPORT_RECEIPT_HEADERS } from "./types/export-constants.ts";
-export { SYNC_OP_NAMES, resolveSyncOpMetadata } from "./sync/op-metadata.ts";
+export {
+  SYNC_OP_NAMES,
+  formatSyncMutationLabel,
+  resolveSyncOpMetadata,
+} from "./sync/op-metadata.ts";
 export {
   OUTLINE_BATCH_MAX_OPS,
   SYNC_BLOB_CHUNK_MAX_BYTES,

@@ -78,7 +78,7 @@ function assertNotThenable(value: unknown, api: "runAtomic" | "runSyncAtomic"): 
   }
 }
 
-function isTestRuntime(): boolean {
+export function isTestRuntime(): boolean {
   if (process.env.NODE_ENV === "test" || process.env.BUN_ENV === "test") {
     return true;
   }

@@ -57,6 +57,7 @@ export {
 } from "./article-editor/article-commands.ts";
 export {
   clearArticleEditorFind,
+  createEmptyArticleSelectionState,
   detectArticleEditorTrigger,
   readArticleEditorSelectionRange,
   readArticleEditorSelectionState,

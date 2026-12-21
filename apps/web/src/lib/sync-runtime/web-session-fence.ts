@@ -2,8 +2,8 @@ import { ignoreExpectedError, sha256Hex } from "@inkade/core";
 import {
   isPlainRecordPure,
   parsePersistedGenerationFence,
+  toPersistedGenerationFence,
   type LocalCodecParseFailureReason,
-  type ParsedPersistedGenerationFence,
 } from "@inkade/core/worker-safe";
 import {
   SharedFenceWriteBlockedError,
@@ -152,23 +152,6 @@ function probeSharedCoordination(override?: KeyValueStorageLike): SharedCoordina
   } catch (error) {
     return { available: false, error: formatSyncLifecycleError(error) };
   }
-}
-
-function toPersistedGenerationFence(
-  parsed: ParsedPersistedGenerationFence,
-): PersistedGenerationFence {
-  return {
-    generation: parsed.generation,
-    endpoint: parsed.endpoint,
-    accountId: parsed.accountId,
-    sessionId: parsed.sessionId,
-    ownerKey: parsed.ownerKey,
-    reason: parsed.reason,
-    retryPending: parsed.retryPending,
-    quarantinedNamespaces: [...parsed.quarantinedNamespaces],
-    fencedAt: parsed.fencedAt ?? new Date().toISOString(),
-    ...(parsed.localError !== undefined ? { localError: parsed.localError } : {}),
-  };
 }
 
 function parsePersistedFenceInspection(raw: string | null): PersistedGenerationFenceInspection {

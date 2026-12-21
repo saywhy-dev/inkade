@@ -1,4 +1,4 @@
-import { withBasePath } from "./base-path.ts";
+import { withBasePath } from "@inkade/editor/base-path";
 
 const PREWARM_MANIFEST_PATH = "/prewarm-manifest.json";
 

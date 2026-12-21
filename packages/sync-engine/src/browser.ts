@@ -33,6 +33,7 @@ export {
   DEFAULT_IDB_BLOB_DB_PREFIX,
   DEFAULT_OPFS_BLOB_DIR,
   deleteIdbDatabaseExplicit,
+  runIdbRequest,
   validateExternalBlobSegment,
   type BrowserExternalBlobStorageOptions,
   type IdbBlobStorageOptions,

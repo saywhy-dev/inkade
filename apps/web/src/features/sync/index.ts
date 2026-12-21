@@ -35,7 +35,6 @@ export {
 export {
   EMPTY_BROWSER_STORAGE_HEALTH,
   formatDiagnosticsPlainText,
-  formatSyncMutationLabel,
   formatSyncPhaseLabel,
   readBrowserStorageHealth,
   rebuildReplicaZoneOnly,

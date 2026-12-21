@@ -8,6 +8,7 @@ import {
 import {
   enqueueGroupWithCompaction,
   enqueueWithCompaction,
+  hasAtomicReplicaProjection,
   parseEntityDeleteRefShape,
   parseOutboxMutationStatus,
   parseReplicaSyncMetaPatch,
@@ -179,20 +180,11 @@ function parseAtomicReplicaProjection(value: unknown): AtomicReplicaProjection |
   };
 }
 
-function hasProjectionEntries(projection: AtomicReplicaProjection | undefined): projection is AtomicReplicaProjection {
-  if (!projection) return false;
-  return (
-    (projection.puts !== undefined && projection.puts.length > 0) ||
-    (projection.deletes !== undefined && projection.deletes.length > 0) ||
-    projection.metaUpdate !== undefined
-  );
-}
-
 async function executeProjectionInTx(
   tx: SqliteExecutor,
   projection: AtomicReplicaProjection | undefined,
 ): Promise<Pick<EnqueueWithProjectionResult, "appliedEntities" | "deletedEntities">> {
-  if (!hasProjectionEntries(projection)) {
+  if (!hasAtomicReplicaProjection(projection)) {
     return { appliedEntities: [], deletedEntities: [] };
   }
   const applyRes = await createTxScopedReplicaStore(tx).applyEntriesMonotonic(

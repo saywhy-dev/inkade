@@ -4,6 +4,7 @@ import {
 } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview";
 import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source";
+import { renderAnchoredPreview } from "@inkade/ui";
 import type { NodeViewActionBridge } from "./types.ts";
 
 export interface OutlineItemDndTargets {
@@ -25,43 +26,6 @@ export function resolveOutlineDropPosition(
 ): OutlineDropPosition {
   const ratio = rect.height > 0 ? (clientY - rect.top) / rect.height : 0.5;
   return ratio < 0.25 ? "above" : ratio > 0.75 ? "below" : "child";
-}
-
-/** Clean, original-width lift preview that preserves the exact pointer grab point. */
-export function renderOutlineDragPreview({
-  container,
-  element,
-}: {
-  readonly container: HTMLElement;
-  readonly element: HTMLElement;
-}): () => void {
-  const rect = element.getBoundingClientRect();
-  const clone = element.cloneNode(true) as HTMLElement;
-  clone.removeAttribute("id");
-  for (const descendant of clone.querySelectorAll("[id]")) {
-    descendant.removeAttribute("id");
-  }
-  clone.style.position = "static";
-  const width = Math.round(rect.width || element.offsetWidth);
-  const height = Math.round(rect.height || element.offsetHeight);
-  if (width > 0) clone.style.width = `${width}px`;
-  if (height > 0) clone.style.height = `${height}px`;
-  clone.style.maxWidth = "none";
-  clone.style.maxHeight = "none";
-  clone.style.boxSizing = "border-box";
-  clone.style.margin = "0";
-  clone.style.overflow = "visible";
-  clone.style.opacity = "1";
-  clone.style.pointerEvents = "none";
-  clone.style.transform = "none";
-  const radius = typeof getComputedStyle === "function" ? getComputedStyle(element).borderRadius : "";
-  if (radius) clone.style.borderRadius = radius;
-  clone.style.boxShadow = "0 12px 28px color-mix(in srgb, black 22%, transparent)";
-  container.style.padding = "0";
-  container.replaceChildren(clone);
-  return () => {
-    container.replaceChildren();
-  };
 }
 
 /** Wires Pragmatic drag-and-drop handles and drop-position indicators for one outline row. */
@@ -97,7 +61,7 @@ export function setupOutlineItemDnd({
           element: source.element,
           input: location.current.input,
         }),
-        render: ({ container }) => renderOutlineDragPreview({ container, element: dom }),
+        render: ({ container }) => renderAnchoredPreview({ container, element: dom }),
       });
     },
     onDragStart: () => {

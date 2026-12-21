@@ -10,7 +10,7 @@ import {
 import { createInkadeClient, InkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
 import { bestEffortRevokeDesktopToken, resolveClientBaseUrl } from "./api-desktop-revoke.ts";
-import { getAppBasePath } from "./base-path.ts";
+import { getAppBasePath } from "@inkade/editor/base-path";
 import { sessionConnectivityStore } from "./session-connectivity-store.ts";
 import {
   clearAllCachedSessionSnapshots,

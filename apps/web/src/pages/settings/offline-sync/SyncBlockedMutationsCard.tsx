@@ -1,5 +1,9 @@
+import { formatSyncMutationLabel } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { BlockedMutationDetail } from "@inkade/sync-engine";
+import {
+  readDiscardPreviewStaleFromError,
+  type BlockedMutationDetail,
+} from "@inkade/sync-engine";
 import {
   Badge,
   Button,
@@ -12,13 +16,11 @@ import type React from "react";
 import { useState } from "react";
 import { inkadeNotifier } from "../../../features/shell/notifier.ts";
 import {
-  formatSyncMutationLabel,
   runSyncCallback,
   type OfflineSyncControlProps,
 } from "../../../features/sync/index.ts";
 import {
   DeadLetterDiscardDialog,
-  readDiscardPreviewStaleFromError,
   type DiscardDialogState,
 } from "./DeadLetterDiscardDialog.tsx";
 

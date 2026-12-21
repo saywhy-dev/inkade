@@ -1,6 +1,6 @@
 import type { WorkspaceRole } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { withBasePath } from "../../lib/base-path.ts";
+import { withBasePath } from "@inkade/editor/base-path";
 import { WORKSPACE_ROLES } from "@inkade/core";
 
 type TranslateFn = ReturnType<typeof useInkadeTranslation>["t"];

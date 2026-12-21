@@ -1,10 +1,10 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, test } from "bun:test";
+import { renderAnchoredPreview } from "@inkade/ui";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import {
   createAnchoredPreviewOptions,
   createEdgeScrollController,
-  renderAnchoredPreview,
   resolveCardDropEdge,
   resolveEdgeScrollVelocity,
   type EdgeScrollRect,

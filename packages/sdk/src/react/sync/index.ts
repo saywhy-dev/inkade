@@ -65,6 +65,7 @@ export {
   type LocalFirstTrashRestoreDocumentInput,
   type LocalFirstTrashRestoreDocumentResult,
 } from "./local-first-document-meta.ts";
+export { compareOrderKeyAndId } from "./sync-hook-helpers.ts";
 export {
   useLocalFirstOutlineBatch,
   type LocalFirstOutlineBatchInput,

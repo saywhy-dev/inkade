@@ -31,7 +31,7 @@ import type {
   StageOfflineAttachmentResult,
 } from "./engine-types.ts";
 
-function hasAtomicReplicaProjection(
+export function hasAtomicReplicaProjection(
   projection: AtomicReplicaProjection | undefined,
 ): projection is AtomicReplicaProjection {
   if (!projection) return false;

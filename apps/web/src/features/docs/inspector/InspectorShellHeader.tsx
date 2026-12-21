@@ -1,7 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, PaneHeader, StatusDot, TabsList, TabsTab } from "@inkade/ui";
+import { Badge, PaneHeader, StatusDot, TabsList, TabsTab, useOverflowFadeX } from "@inkade/ui";
 import type React from "react";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { RailHeader } from "../../../components/shell/RailHeader.tsx";
 
 export interface InspectorShellHeaderProps {
@@ -32,39 +31,6 @@ export interface InspectorTabBarProps {
   readonly relationCount: number;
   readonly hasActivityAttention: boolean;
   readonly hasUrgentActivity: boolean;
-}
-
-function useOverflowFadeX<T extends HTMLElement>() {
-  const ref = useRef<T | null>(null);
-  const [canScrollRight, setCanScrollRight] = useState(false);
-
-  const sync = useCallback((): void => {
-    const el = ref.current;
-    if (!el) return;
-    const maxScrollLeft = el.scrollWidth - el.clientWidth;
-    const hasOverflow = maxScrollLeft > 1;
-    const atRightEdge = el.scrollLeft >= maxScrollLeft - 1;
-    setCanScrollRight(hasOverflow && !atRightEdge);
-  }, []);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    sync();
-    const view = el.ownerDocument.defaultView;
-    view?.addEventListener("resize", sync);
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync);
-    if (observer) {
-      observer.observe(el);
-      for (const child of Array.from(el.children)) observer.observe(child);
-    }
-    return () => {
-      view?.removeEventListener("resize", sync);
-      observer?.disconnect();
-    };
-  });
-
-  return { ref, canScrollRight, sync };
 }
 
 export function InspectorTabBar({

@@ -16,6 +16,7 @@ import {
   serializeStorageMigrationRecord,
   shouldResumeStorageMigrationForward,
   STORAGE_MIGRATION_RECORD_SCHEMA_VERSION,
+  toPersistedGenerationFence,
   type LocalCodecParseFailureReason,
   type LocalCodecParseResult,
   type LocalDraftProvenanceOrigin,
@@ -154,6 +155,36 @@ describe("frozen v3 fixtures: generation fence & mobile crash draft envelopes", 
     if (missingIdentityRes && !missingIdentityRes.ok) {
       expect(missingIdentityRes.reason).toBe("invalid_field");
     }
+  });
+
+  test("toPersistedGenerationFence clones quarantinedNamespaces, applies nowIso fallback, and preserves optional localError", () => {
+    const namespaces = ["ns_1", "ns_2"];
+    const base: ParsedPersistedGenerationFence = {
+      generation: 3,
+      endpoint: "https://example.test",
+      accountId: "acc_1",
+      sessionId: "ses_1",
+      ownerKey: "owner_1",
+      reason: "token_revoked",
+      retryPending: true,
+      quarantinedNamespaces: namespaces,
+    };
+    const defaulted = toPersistedGenerationFence(base, "2026-12-22T00:00:00.000Z");
+    expect(defaulted.fencedAt).toBe("2026-12-22T00:00:00.000Z");
+    expect(defaulted.quarantinedNamespaces).toEqual(["ns_1", "ns_2"]);
+    expect(defaulted.quarantinedNamespaces).not.toBe(namespaces);
+    expect("localError" in defaulted).toBe(false);
+
+    const explicit = toPersistedGenerationFence(
+      { ...base, fencedAt: "2026-12-20T00:00:00.000Z", localError: "boom" },
+      "2026-12-22T00:00:00.000Z",
+    );
+    expect(explicit.fencedAt).toBe("2026-12-20T00:00:00.000Z");
+    expect(explicit.localError).toBe("boom");
+
+    const autoIso = toPersistedGenerationFence(base);
+    expect(autoIso.fencedAt.length).toBeGreaterThan(0);
+    expect(Number.isNaN(Date.parse(autoIso.fencedAt))).toBe(false);
   });
 
   test("parseMobileCrashDraftEnvelope reads minimal legacy 4-field & extended envelopes without mutating storage", () => {

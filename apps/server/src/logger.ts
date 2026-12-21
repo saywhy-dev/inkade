@@ -1,3 +1,4 @@
+import { isTestRuntime } from "@inkade/db";
 import { createMiddleware } from "hono/factory";
 import pino, { type DestinationStream, type Logger } from "pino";
 import type { InkadeAppEnv } from "./types.ts";
@@ -72,15 +73,6 @@ function sanitizeLoggedObject(obj: Record<string, unknown>): Record<string, unkn
     }
   }
   return copy ?? obj;
-}
-
-function isTestRuntime(): boolean {
-  if (process.env.NODE_ENV === "test" || process.env.BUN_ENV === "test") {
-    return true;
-  }
-  return typeof Bun !== "undefined" && Array.isArray(Bun.argv)
-    ? Bun.argv.some((arg) => arg === "test" || arg.endsWith(".test.ts"))
-    : false;
 }
 
 /**

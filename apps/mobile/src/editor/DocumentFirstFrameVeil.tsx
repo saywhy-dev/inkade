@@ -7,6 +7,7 @@ import {
   type OutlineNode,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { compareOrderKeyAndId } from "@inkade/sdk/react";
 import React, { useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { splitMarkdownBlocks } from "../components/native/markdown-blocks.ts";
@@ -34,14 +35,6 @@ export interface DocumentFirstFrameVeilProps {
   readonly hasDeepLinkAnchor?: boolean | undefined;
   readonly onOpenWikilink?: ((target: string) => void) | undefined;
   readonly onOpenLink?: ((url: string) => void) | undefined;
-}
-
-function compareOrderKeys(a: OutlineNode, b: OutlineNode): number {
-  if (a.orderKey < b.orderKey) return -1;
-  if (a.orderKey > b.orderKey) return 1;
-  if (a.id < b.id) return -1;
-  if (a.id > b.id) return 1;
-  return 0;
 }
 
 /**
@@ -74,7 +67,7 @@ export function buildOutlinePreviewRows(
   }
 
   for (const list of childrenByParent.values()) {
-    list.sort(compareOrderKeys);
+    list.sort(compareOrderKeyAndId);
   }
 
   const rows: OutlinePreviewRow[] = [];

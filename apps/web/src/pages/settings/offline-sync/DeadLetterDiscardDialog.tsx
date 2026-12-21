@@ -29,31 +29,6 @@ export interface DiscardDialogState {
   readonly errorMessage: string | null;
 }
 
-export function readDiscardPreviewStaleFromError(error: unknown): {
-  readonly isStale: boolean;
-  readonly latestPreview: DiscardMutationPreview | null;
-} {
-  if (
-    typeof error !== "object" ||
-    error === null ||
-    !("code" in error) ||
-    (error as { readonly code?: unknown }).code !== "DISCARD_PREVIEW_STALE"
-  ) {
-    return { isStale: false, latestPreview: null };
-  }
-  const details = (error as { readonly details?: { readonly latestPreview?: unknown } }).details;
-  const candidate = details?.latestPreview;
-  if (
-    typeof candidate === "object" &&
-    candidate !== null &&
-    "affectedMutationIds" in candidate &&
-    "targetMutationId" in candidate
-  ) {
-    return { isStale: true, latestPreview: candidate as DiscardMutationPreview };
-  }
-  return { isStale: true, latestPreview: null };
-}
-
 function relationLabelKey(relation: DiscardAffectedEntitySummary["relation"]) {
   if (relation === "same_group") return "sync.settingsDeadLetterDiscardRelationGroup" as const;
   if (relation === "transitive_dependent") {

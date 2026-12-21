@@ -111,6 +111,33 @@ export interface ParsedPersistedGenerationFence {
   readonly localError?: string | undefined;
 }
 
+export interface PersistedGenerationFenceRecord
+  extends Omit<ParsedPersistedGenerationFence, "fencedAt"> {
+  readonly fencedAt: string;
+}
+
+/**
+ * Normalizes a parsed persisted generation fence into its concrete record shape,
+ * defaulting a missing `fencedAt` timestamp to `nowIso` (or the current ISO timestamp).
+ */
+export function toPersistedGenerationFence(
+  parsed: ParsedPersistedGenerationFence,
+  nowIso?: string,
+): PersistedGenerationFenceRecord {
+  return {
+    generation: parsed.generation,
+    endpoint: parsed.endpoint,
+    accountId: parsed.accountId,
+    sessionId: parsed.sessionId,
+    ownerKey: parsed.ownerKey,
+    reason: parsed.reason,
+    retryPending: parsed.retryPending,
+    quarantinedNamespaces: [...parsed.quarantinedNamespaces],
+    fencedAt: parsed.fencedAt ?? nowIso ?? new Date().toISOString(),
+    ...(parsed.localError !== undefined ? { localError: parsed.localError } : {}),
+  };
+}
+
 export interface ParsedMobileCrashDraftEnvelope {
   readonly docId: string;
   readonly baseVersion: number;
