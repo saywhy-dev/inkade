@@ -123,77 +123,48 @@ function readSortValue(entity: ReplicaQueryEntity, field: ObjectQuerySortField):
   }
 }
 
+const SCALAR_FIELD_READERS: Readonly<
+  Record<ObjectQueryScalarField, (entity: ReplicaQueryEntity, data: Record<string, unknown>) => QueryCursorValue>
+> = {
+  id: (entity) => entity.entityId,
+  type_id: (entity) => entity.entityType,
+  space_id: (entity) => entity.spaceId,
+  parent_id: (_entity, data) => readStr(data, "parentId"),
+  title: (_entity, data) => readStr(data, "title") ?? readStr(data, "name") ?? "",
+  summary: (_entity, data) => readStr(data, "summary") ?? readStr(data, "excerpt"),
+  trust_tier: (entity, data) =>
+    readStr(data, "trustTier") ??
+    (isTrustTierScopedEntityType(entity.entityType) ? "owner_authored" : null),
+  visibility: (_entity, data) => readStr(data, "visibility") ?? "user",
+  trashed_at: (_entity, data) => readStr(data, "trashedAt"),
+  created_at: (entity, data) => readStr(data, "createdAt") ?? entity.updatedAt,
+  updated_at: (entity) => entity.updatedAt,
+  kind: (_entity, data) => readStr(data, "kind"),
+  doc_status: (_entity, data) => readStr(data, "docStatus"),
+  pinned: (_entity, data) => readBoolInt(data, "pinned"),
+  unread_agent_update: (_entity, data) => readBoolInt(data, "unreadAgentUpdate"),
+  daily_date: (_entity, data) => readStr(data, "dailyDate"),
+  status_id: (_entity, data) => readStr(data, "statusId"),
+  project_id: (_entity, data) => readStr(data, "projectId"),
+  milestone_id: (_entity, data) => readStr(data, "milestoneId"),
+  parent_task_id: (_entity, data) => readStr(data, "parentTaskId"),
+  assignee_id: (_entity, data) => readStr(data, "assigneeId"),
+  delegated_binding_id: (_entity, data) => readStr(data, "delegatedBindingId"),
+  priority: (_entity, data) => readStr(data, "priority"),
+  scheduled_date: (_entity, data) => readStr(data, "scheduledDate"),
+  scheduled_end_date: (_entity, data) => readStr(data, "scheduledEndDate"),
+  due_date: (_entity, data) => readStr(data, "dueDate"),
+  order_key: (_entity, data) => readStr(data, "orderKey"),
+  completed_at: (_entity, data) => readStr(data, "completedAt"),
+  canceled_at: (_entity, data) => readStr(data, "canceledAt"),
+  source_kind: (_entity, data) => readStr(data, "sourceKind"),
+  task_key: (_entity, data) => readStr(data, "taskKey"),
+  description_text: (_entity, data) => readStr(data, "descriptionText"),
+};
+
 function readScalarValue(entity: ReplicaQueryEntity, field: ObjectQueryScalarField): QueryCursorValue {
   const data = isPlainRecord(entity.data) ? entity.data : {};
-  switch (field) {
-    case "id":
-      return entity.entityId;
-    case "type_id":
-      return entity.entityType;
-    case "space_id":
-      return entity.spaceId;
-    case "parent_id":
-      return readStr(data, "parentId");
-    case "title":
-      return readStr(data, "title") ?? readStr(data, "name") ?? "";
-    case "summary":
-      return readStr(data, "summary") ?? readStr(data, "excerpt");
-    case "trust_tier":
-      return (
-        readStr(data, "trustTier") ??
-        (isTrustTierScopedEntityType(entity.entityType) ? "owner_authored" : null)
-      );
-    case "visibility":
-      return readStr(data, "visibility") ?? "user";
-    case "trashed_at":
-      return readStr(data, "trashedAt");
-    case "created_at":
-      return readStr(data, "createdAt") ?? entity.updatedAt;
-    case "updated_at":
-      return entity.updatedAt;
-    case "kind":
-      return readStr(data, "kind");
-    case "doc_status":
-      return readStr(data, "docStatus");
-    case "pinned":
-      return readBoolInt(data, "pinned");
-    case "unread_agent_update":
-      return readBoolInt(data, "unreadAgentUpdate");
-    case "daily_date":
-      return readStr(data, "dailyDate");
-    case "status_id":
-      return readStr(data, "statusId");
-    case "project_id":
-      return readStr(data, "projectId");
-    case "milestone_id":
-      return readStr(data, "milestoneId");
-    case "parent_task_id":
-      return readStr(data, "parentTaskId");
-    case "assignee_id":
-      return readStr(data, "assigneeId");
-    case "delegated_binding_id":
-      return readStr(data, "delegatedBindingId");
-    case "priority":
-      return readStr(data, "priority");
-    case "scheduled_date":
-      return readStr(data, "scheduledDate");
-    case "scheduled_end_date":
-      return readStr(data, "scheduledEndDate");
-    case "due_date":
-      return readStr(data, "dueDate");
-    case "order_key":
-      return readStr(data, "orderKey");
-    case "completed_at":
-      return readStr(data, "completedAt");
-    case "canceled_at":
-      return readStr(data, "canceledAt");
-    case "source_kind":
-      return readStr(data, "sourceKind");
-    case "task_key":
-      return readStr(data, "taskKey");
-    case "description_text":
-      return readStr(data, "descriptionText");
-  }
+  return SCALAR_FIELD_READERS[field](entity, data);
 }
 
 function normalizeScalarBind(field: ObjectQueryScalarField, v: QueryScalarPrimitive): string | number {

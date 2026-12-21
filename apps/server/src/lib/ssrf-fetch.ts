@@ -196,8 +196,8 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
       return true;
     }
     return parsed.range() !== "unicast";
-  } catch {
-    // intentional-fallback: best-effort operation failed; use safe fallback value
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return true;
   }
 }
@@ -216,8 +216,8 @@ function isCloudMetadataOrBlockedRangeIp(rawIp: string): boolean {
       return true;
     }
     return BLOCKED_CLOUD_METADATA_RANGES.has(parsed.range());
-  } catch {
-    // intentional-fallback: best-effort operation failed; use safe fallback value
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return true;
   }
 }
@@ -513,8 +513,8 @@ async function pinnedNodeFetchWithDeadline(
       const reason = err instanceof Error ? err : new Error(String(err));
       try {
         bodyController.error(reason);
-      } catch {
-        // intentional-fallback: the stream may already be closed by a concurrent cancel/end event.
+      } catch (streamErr) {
+        ignoreExpectedError(streamErr, "stream_closed");
       }
     };
     const destroyUpstream = (reason: Error) => {
@@ -522,20 +522,20 @@ async function pinnedNodeFetchWithDeadline(
       const socket = incoming?.socket ?? req.socket;
       try {
         incoming?.destroy(reason);
-      } catch {
-        // intentional-fallback: best-effort socket teardown after the stream is already gone
+      } catch (destroyErr) {
+        ignoreExpectedError(destroyErr, "cleanup_best_effort");
       }
       // Destroying the IncomingMessage alone does not always release the TCP socket when a
       // consumer is streaming the body: explicitly close the underlying socket as well.
       try {
         socket?.destroy(reason);
-      } catch {
-        // intentional-fallback: best-effort socket teardown after the socket is already gone
+      } catch (destroyErr) {
+        ignoreExpectedError(destroyErr, "cleanup_best_effort");
       }
       try {
         req.destroy(reason);
-      } catch {
-        // intentional-fallback: best-effort socket teardown after the request completed
+      } catch (destroyErr) {
+        ignoreExpectedError(destroyErr, "cleanup_best_effort");
       }
     };
 
@@ -610,8 +610,8 @@ async function pinnedNodeFetchWithDeadline(
               cleanupSignal();
               try {
                 controller.close();
-              } catch {
-                // intentional-fallback: concurrent cancel already closed the stream
+              } catch (streamErr) {
+                ignoreExpectedError(streamErr, "stream_closed");
               }
             });
             inc.on("error", (err) => {
@@ -627,8 +627,8 @@ async function pinnedNodeFetchWithDeadline(
             cleanupSignal();
             try {
               inc.destroy(reason instanceof Error ? reason : undefined);
-            } catch {
-              // intentional-fallback: best-effort response drain after consumer cancellation
+            } catch (destroyErr) {
+              ignoreExpectedError(destroyErr, "cleanup_best_effort");
             }
           },
         });

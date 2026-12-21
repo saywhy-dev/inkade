@@ -133,10 +133,12 @@ function findPreferredExistingIndex(
     prepared.occurrenceIndex,
   );
   const idx = idsByIdx.get(derivedId);
-  if (idx === undefined || claimed[idx] || !sameOutgoingTarget(existing[idx]!, prepared)) {
+  if (idx === undefined || claimed[idx]) return null;
+  const candidate = existing[idx];
+  if (!candidate || !sameOutgoingTarget(candidate, prepared)) {
     return null;
   }
-  return !requiresExactAnchor || (existing[idx]!.anchorJson ?? "") === prepared.anchorJson
+  return !requiresExactAnchor || (candidate.anchorJson ?? "") === prepared.anchorJson
     ? idx
     : null;
 }
@@ -206,7 +208,8 @@ export function replaceOutgoingEntityLinksSync(
 
   // Pass 1: exact target + anchor match, preferring the derived slot ID when still present.
   for (let i = 0; i < prepared.length; i += 1) {
-    const preparedLink = prepared[i]!;
+    const preparedLink = prepared[i];
+    if (!preparedLink) continue;
     let match = findPreferredExistingIndex(preparedLink, ...preferredArgs, true);
     if (match === null) {
       match = existing.findIndex(
@@ -223,7 +226,8 @@ export function replaceOutgoingEntityLinksSync(
   // Pass 2: same target with a changed anchor keeps the slot's existing ID.
   for (let i = 0; i < prepared.length; i += 1) {
     if (matchedExistingIdx[i] !== null) continue;
-    const preparedLink = prepared[i]!;
+    const preparedLink = prepared[i];
+    if (!preparedLink) continue;
     let match = findPreferredExistingIndex(preparedLink, ...preferredArgs, false);
     if (match === null) {
       match = existing.findIndex((row, idx) => !claimed[idx] && sameOutgoingTarget(row, preparedLink));
@@ -238,8 +242,9 @@ export function replaceOutgoingEntityLinksSync(
   for (let i = 0; i < prepared.length; i += 1) {
     const idx = matchedExistingIdx[i];
     if (idx === null || idx === undefined) continue;
-    const row = existing[idx]!;
-    const preparedLink = prepared[i]!;
+    const row = existing[idx];
+    const preparedLink = prepared[i];
+    if (!row || !preparedLink) continue;
     if (
       row.srcSpaceId !== params.srcSpaceId ||
       row.dstId !== preparedLink.dstId ||
@@ -276,7 +281,8 @@ export function replaceOutgoingEntityLinksSync(
   const insertRows: Array<typeof entityLinks.$inferInsert> = [];
   for (let i = 0; i < prepared.length; i += 1) {
     if (matchedExistingIdx[i] !== null) continue;
-    const preparedLink = prepared[i]!;
+    const preparedLink = prepared[i];
+    if (!preparedLink) continue;
     let occurrenceIndex = preparedLink.occurrenceIndex;
     let id = deriveOutgoingEntityLinkId(
       params.srcType,

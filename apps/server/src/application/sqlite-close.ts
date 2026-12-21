@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { existsSync, rmSync, statSync } from "node:fs";
+import { ignoreExpectedError } from "@inkade/core";
 import type { ServerLogger } from "../logger.ts";
 
 const EXCLUSIVE_LOCK_PROBE_TIMEOUT_MS = 250;
@@ -15,17 +16,7 @@ const EXCLUSIVE_LOCK_PROBE_TIMEOUT_MS = 250;
  * probe timeout thanks to a temporarily lowered `busy_timeout`.
  */
 function probeExclusiveSqliteAccess(sqlite: Database, logger: ServerLogger): boolean {
-  let previousBusyTimeout = 5_000;
-  try {
-    const row = sqlite
-      .query<{ readonly timeout: number }, []>("PRAGMA busy_timeout;")
-      .get();
-    if (typeof row?.timeout === "number" && row.timeout > 0) {
-      previousBusyTimeout = row.timeout;
-    }
-  } catch {
-    // intentional-fallback: unreadable busy_timeout keeps the conservative default
-  }
+  const previousBusyTimeout = readSqliteBusyTimeout(sqlite);
 
   let acquired = false;
   try {
@@ -37,20 +28,20 @@ function probeExclusiveSqliteAccess(sqlite: Database, logger: ServerLogger): boo
   } catch (err) {
     try {
       sqlite.exec("ROLLBACK;");
-    } catch {
-      // intentional-fallback: no transaction to roll back
+    } catch (rollbackErr) {
+      ignoreExpectedError(rollbackErr, "cleanup_best_effort");
     }
     logger.warn({ err }, "SQLite exclusive-lock probe failed; assuming a shared database");
   } finally {
     try {
       sqlite.exec("PRAGMA locking_mode = NORMAL;");
-    } catch {
-      // intentional-fallback: locking_mode reset is best-effort during teardown
+    } catch (resetErr) {
+      ignoreExpectedError(resetErr, "cleanup_best_effort");
     }
     try {
       sqlite.exec(`PRAGMA busy_timeout = ${previousBusyTimeout};`);
-    } catch {
-      // intentional-fallback: busy_timeout restore is best-effort during teardown
+    } catch (restoreErr) {
+      ignoreExpectedError(restoreErr, "cleanup_best_effort");
     }
     try {
       // Exclusive-mode locks are only dropped at the end of a transaction, and `close()` may not
@@ -58,8 +49,8 @@ function probeExclusiveSqliteAccess(sqlite: Database, logger: ServerLogger): boo
       // mode reset guarantees the lock never outlives the probe.
       sqlite.exec("BEGIN IMMEDIATE;");
       sqlite.exec("COMMIT;");
-    } catch {
-      // intentional-fallback: releasing the probe lock is best-effort during teardown
+    } catch (releaseErr) {
+      ignoreExpectedError(releaseErr, "cleanup_best_effort");
     }
   }
   return acquired;
@@ -69,8 +60,8 @@ function readSqliteBusyTimeout(sqlite: Database): number {
   try {
     const row = sqlite.query<{ readonly timeout: number }, []>("PRAGMA busy_timeout;").get();
     return typeof row?.timeout === "number" && row.timeout > 0 ? row.timeout : 5_000;
-  } catch {
-    // intentional-fallback: unreadable busy_timeout keeps the conservative default
+  } catch (err) {
+    ignoreExpectedError(err, "unsupported_platform");
     return 5_000;
   }
 }
@@ -87,8 +78,8 @@ export function closeOwnedSqliteCleanly(sqlite: Database, dbPath: string, logger
   // busy database simply means "ownership not proven", so the sidecars are left in place.
   try {
     sqlite.exec(`PRAGMA busy_timeout = ${EXCLUSIVE_LOCK_PROBE_TIMEOUT_MS};`);
-  } catch {
-    // intentional-fallback: best-effort timeout tightening during teardown
+  } catch (err) {
+    ignoreExpectedError(err, "cleanup_best_effort");
   }
 
   try {
@@ -117,13 +108,13 @@ export function closeOwnedSqliteCleanly(sqlite: Database, dbPath: string, logger
   } finally {
     try {
       sqlite.exec(`PRAGMA busy_timeout = ${previousBusyTimeout};`);
-    } catch {
-      // intentional-fallback: best-effort timeout restore during teardown
+    } catch (err) {
+      ignoreExpectedError(err, "cleanup_best_effort");
     }
   }
   sqlite.close();
 
-  if (!verifiedEmptyWalExit || !dbPath || dbPath === ":memory:") return;
+  if (!verifiedEmptyWalExit) return;
   const walPath = `${dbPath}-wal`;
   const shmPath = `${dbPath}-shm`;
   try {

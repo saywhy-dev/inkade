@@ -102,4 +102,79 @@ describe("entity link helpers", () => {
       expect(unrelated).toEqual([]);
     });
   });
+
+  test("preserves existing link ID on anchor update, updates srcSpaceId on space move, and deletes stale links", async () => {
+    await withTestDb(async (ctx) => {
+      const workspaceId = ctx.workspace.id;
+      const spaceA = asSpaceId("spc_research");
+      const spaceB = asSpaceId("spc_notes");
+      await ctx.kernel.workspaceAuth.createSpace(workspaceId, { name: "Notes", slug: "notes" }, { id: spaceB });
+      const target = await ctx.kernel.proseTree.createDocument(workspaceId, {
+        spaceId: spaceA,
+        kind: "article",
+        title: "Alpha Target",
+        contentMarkdown: "body",
+      });
+      const source = await ctx.kernel.proseTree.createDocument(workspaceId, {
+        spaceId: spaceA,
+        kind: "article",
+        title: "Alpha Source",
+        contentMarkdown: "see [[Alpha Target]]",
+      });
+
+      replaceOutgoingEntityLinksSync(ctx.sqlite, ctx.db, {
+        workspaceId,
+        srcType: "document",
+        srcId: source.id,
+        srcSpaceId: spaceA,
+        extracted: [wikilink("Alpha Target", "ctx one"), wikilink("Second Note", "ctx two")],
+      });
+      const initial = await ctx.kernel.object.listLinks(workspaceId, {
+        srcType: "document",
+        srcId: source.id,
+      });
+      expect(initial).toHaveLength(2);
+      const alphaLink = initial.find((l) => l.dstId === target.id);
+      if (!alphaLink) {
+        throw new Error("Expected initial link to target document");
+      }
+
+      // Same target with changed anchor + moved srcSpaceId keeps ID and updates srcSpaceId; removed link is deleted.
+      replaceOutgoingEntityLinksSync(ctx.sqlite, ctx.db, {
+        workspaceId,
+        srcType: "document",
+        srcId: source.id,
+        srcSpaceId: spaceB,
+        allowCrossSpace: true,
+        extracted: [wikilink("Alpha Target", "ctx updated")],
+      });
+      const updated = await ctx.kernel.object.listLinks(workspaceId, {
+        srcType: "document",
+        srcId: source.id,
+      });
+      expect(updated).toHaveLength(1);
+      expect(updated[0]?.id).toBe(alphaLink.id);
+      expect(updated[0]?.srcSpaceId).toBe(spaceB);
+      expect(updated[0]?.anchor?.contextSnippet).toBe("ctx updated");
+
+      // Null unresolved key still matches when dstId matches.
+      ctx.sqlite
+        .query("UPDATE entity_links SET dst_unresolved_key = NULL WHERE id = ?")
+        .run(alphaLink.id);
+      replaceOutgoingEntityLinksSync(ctx.sqlite, ctx.db, {
+        workspaceId,
+        srcType: "document",
+        srcId: source.id,
+        srcSpaceId: spaceB,
+        allowCrossSpace: true,
+        extracted: [wikilink("Alpha Target", "ctx updated")],
+      });
+      const matchedByDstId = await ctx.kernel.object.listLinks(workspaceId, {
+        srcType: "document",
+        srcId: source.id,
+      });
+      expect(matchedByDstId).toHaveLength(1);
+      expect(matchedByDstId[0]?.id).toBe(alphaLink.id);
+    });
+  });
 });

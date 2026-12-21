@@ -1,3 +1,4 @@
+import { ignoreExpectedError } from "@inkade/core";
 import { getAppBasePath, withBasePath } from "./base-path.ts";
 import {
   discoverEditorPrewarmUrls,
@@ -161,7 +162,9 @@ export async function checkForWaitingSwUpdate(
       updateSnapshot({ updateAvailable: true });
     }
     if (reg.waiting) return true;
-    void reg.update().catch(() => undefined);
+    void reg.update().catch((err: unknown) => {
+      ignoreExpectedError(err, "network_offline");
+    });
     return snapshot.updateAvailable;
   } catch (err) {
     console.warn("[pwa-update] Failed probing Service Worker registration for waiting update", err);
@@ -422,7 +425,9 @@ export function registerSafePwa(options: RegisterSafePwaOptions = {}): () => voi
         if (disposed) return;
         attachRegistrationListeners(reg, sw);
         scheduleEditorPrewarm();
-        return reg.update().catch(() => undefined);
+        return reg.update().catch((err: unknown) => {
+          ignoreExpectedError(err, "network_offline");
+        });
       })
       .catch((err) => options.onError?.(err));
   };
@@ -525,7 +530,10 @@ export async function activateWaitingSwAndReload(
     const reg =
       activeRegistration ??
       (sw && typeof sw.getRegistration === "function"
-        ? ((await sw.getRegistration(withBasePath("/")).catch(() => undefined)) ?? null)
+        ? ((await sw.getRegistration(withBasePath("/")).catch((err: unknown) => {
+            ignoreExpectedError(err, "storage_unavailable");
+            return undefined;
+          })) ?? null)
         : null);
     if (!sw || !reg?.waiting) {
       updateSnapshot({ updating: false, updateAvailable: false, preloadErrorDetected: false });

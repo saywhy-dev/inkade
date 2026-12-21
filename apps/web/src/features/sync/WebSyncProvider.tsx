@@ -402,14 +402,10 @@ function resolveProtocolMismatchSignal(snapshot: WebSyncRuntimeSnapshot) {
   return { blocked, reason, totalCount };
 }
 
-function syncConnectivitySignals(
+function syncOnlineAndAuthSignals(
   prev: ConnectivitySyncState,
   snapshot: WebSyncRuntimeSnapshot,
-  pwaUpdate: PwaUpdateSnapshot,
-  safariItpDismissed: boolean,
   embed: boolean,
-  serverBaseUrl: string,
-  syncProtocolMismatchFlag: boolean,
 ): void {
   if (prev.engineOnline === null) {
     prev.engineOnline = snapshot.syncState.online;
@@ -438,7 +434,15 @@ function syncConnectivitySignals(
     prev.quota = snapshot.quotaDegradedLevel;
     sessionConnectivityStore.setQuotaDegradedLevel(snapshot.quotaDegradedLevel);
   }
+}
 
+function syncDegradedAndMismatchSignals(
+  prev: ConnectivitySyncState,
+  snapshot: WebSyncRuntimeSnapshot,
+  embed: boolean,
+  serverBaseUrl: string,
+  syncProtocolMismatchFlag: boolean,
+): void {
   const nextDegraded =
     !embed && snapshot.degradedState.degraded && snapshot.degradedState.kind
       ? {
@@ -466,7 +470,15 @@ function syncConnectivitySignals(
       writeProtocolMismatchFlag(serverBaseUrl, nextMismatch);
     }
   }
+}
 
+function syncPwaSafariAndMigrationSignals(
+  prev: ConnectivitySyncState,
+  snapshot: WebSyncRuntimeSnapshot,
+  pwaUpdate: PwaUpdateSnapshot,
+  safariItpDismissed: boolean,
+  embed: boolean,
+): void {
   const hasPending = snapshot.syncState.pendingCount > 0 || snapshot.syncState.inFlightCount > 0;
   const pwaAvail = !embed && (pwaUpdate.updateAvailable || pwaUpdate.preloadErrorDetected);
   const nextPwa = { available: pwaAvail, hasPendingOrDirty: pwaAvail && hasPending, updating: !embed && pwaUpdate.updating };
@@ -492,6 +504,20 @@ function syncConnectivitySignals(
     prev.migration = null;
     sessionConnectivityStore.setDomainMigration(null);
   }
+}
+
+function syncConnectivitySignals(
+  prev: ConnectivitySyncState,
+  snapshot: WebSyncRuntimeSnapshot,
+  pwaUpdate: PwaUpdateSnapshot,
+  safariItpDismissed: boolean,
+  embed: boolean,
+  serverBaseUrl: string,
+  syncProtocolMismatchFlag: boolean,
+): void {
+  syncOnlineAndAuthSignals(prev, snapshot, embed);
+  syncDegradedAndMismatchSignals(prev, snapshot, embed, serverBaseUrl, syncProtocolMismatchFlag);
+  syncPwaSafariAndMigrationSignals(prev, snapshot, pwaUpdate, safariItpDismissed, embed);
 }
 
 function useConnectivityStoreSync(

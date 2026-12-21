@@ -864,13 +864,13 @@ export function ack(err: unknown): void {
     expect(HARD_CAP_LOGIC_FILE_LINES).toBe(1500);
     expect(HARD_CAP_CC).toBe(60);
     expect(MAX_AS_NEVER_ESCAPES).toBe(1);
-    expect(LEGACY_HIGH_COMPLEXITY_FREEZE_LIST.size).toBe(20);
+    expect(LEGACY_HIGH_COMPLEXITY_FREEZE_LIST.size).toBe(11);
     expect(HEALTH_RATCHET_CEILINGS.giantLogicFiles).toBe(0);
     expect(HEALTH_RATCHET_CEILINGS.silentCatches).toBe(165);
     expect(HEALTH_RATCHET_CEILINGS.hardcodedCjkStrings).toBe(97);
     expect(HEALTH_RATCHET_CEILINGS.typeAssertionEscapes).toBe(246);
-    expect(HEALTH_RATCHET_CEILINGS.highComplexityFunctions).toBe(21);
-    expect(HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity).toBe(49);
+    expect(HEALTH_RATCHET_CEILINGS.highComplexityFunctions).toBe(11);
+    expect(HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity).toBe(40);
     expect(HEALTH_RATCHET_CEILINGS.jsonParseAs).toBe(2);
     expect(HEALTH_RATCHET_CEILINGS.nestedTernaries).toBe(458);
     expect(HEALTH_RATCHET_CEILINGS.domainFallbackHits).toBe(987);

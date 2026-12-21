@@ -1,3 +1,4 @@
+import { ignoreExpectedError } from "@inkade/core";
 import { resolveForwardedOrigin } from "../lib/forwarded-origin.ts";
 
 export const TRUSTED_NATIVE_SHELL_ORIGINS = [
@@ -38,10 +39,19 @@ function tryExtractOrigin(raw?: string): string | null {
   try {
     const parsed = new URL(raw.trim());
     return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.origin : null;
-  } catch {
-    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return null;
   }
+}
+
+function isCleanCustomSchemeOrigin(parsed: URL): boolean {
+  return (
+    !parsed.port &&
+    (parsed.pathname === "" || parsed.pathname === "/") &&
+    !parsed.search &&
+    !parsed.hash
+  );
 }
 
 function canonicalOriginOf(parsed: URL): string | null {
@@ -52,28 +62,14 @@ function canonicalOriginOf(parsed: URL): string | null {
     return parsed.origin;
   }
   if (parsed.protocol === "chrome-extension:" || parsed.protocol === "moz-extension:") {
-    if (
-      !parsed.hostname ||
-      parsed.port ||
-      (parsed.pathname !== "" && parsed.pathname !== "/") ||
-      parsed.search ||
-      parsed.hash
-    ) {
-      return null;
-    }
-    return `${parsed.protocol}//${parsed.hostname.toLowerCase()}`;
+    return parsed.hostname && isCleanCustomSchemeOrigin(parsed)
+      ? `${parsed.protocol}//${parsed.hostname.toLowerCase()}`
+      : null;
   }
   if (parsed.protocol === "tauri:" || parsed.protocol === "inkade-app:") {
-    if (
-      parsed.hostname.toLowerCase() !== "localhost" ||
-      parsed.port ||
-      (parsed.pathname !== "" && parsed.pathname !== "/") ||
-      parsed.search ||
-      parsed.hash
-    ) {
-      return null;
-    }
-    return `${parsed.protocol}//localhost`;
+    return parsed.hostname.toLowerCase() === "localhost" && isCleanCustomSchemeOrigin(parsed)
+      ? `${parsed.protocol}//localhost`
+      : null;
   }
   return null;
 }
@@ -86,8 +82,8 @@ export function isTrustedNativeShellOrigin(rawOrigin: string | null | undefined)
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
-  } catch {
-    // intentional-fallback: best-effort check failed; treat as false
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return false;
   }
   const canonical = canonicalOriginOf(parsed);
@@ -165,8 +161,8 @@ function matchesSingleOriginPattern(
       return false;
     }
     return rawOrigin.toLowerCase() === canonicalOrigin.toLowerCase();
-  } catch {
-    // intentional-fallback: best-effort check failed; treat as false
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return false;
   }
 }
@@ -178,8 +174,8 @@ export function isLoopbackOrigin(origin: string): boolean {
   try {
     const host = new URL(origin).hostname.toLowerCase();
     return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
-  } catch {
-    // intentional-fallback: best-effort check failed; treat as false
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return false;
   }
 }
@@ -291,8 +287,8 @@ export function isAllowedCorsOrigin(
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
-  } catch {
-    // intentional-fallback: best-effort check failed; treat as false
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return false;
   }
   const canonical = canonicalOriginOf(parsed);
@@ -312,8 +308,8 @@ export function isSameWebSocketOrigin(rawOrigin: string, req: Request): boolean 
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
-  } catch {
-    // intentional-fallback: best-effort check failed; treat as false
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return false;
   }
   const canonical = canonicalOriginOf(parsed);
@@ -330,8 +326,8 @@ export function isSameWebSocketOrigin(rawOrigin: string, req: Request): boolean 
     }
     const forwardedOrigin = resolveForwardedOrigin(req).toLowerCase();
     return canonical.toLowerCase() === forwardedOrigin;
-  } catch {
-    // intentional-fallback: best-effort check failed; treat as false
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
     return false;
   }
 }

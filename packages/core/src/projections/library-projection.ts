@@ -173,6 +173,36 @@ function compareLibraryDocs<TDoc extends DocumentSummary>(
   return compareLexicalAsc(a.id, b.id);
 }
 
+interface CompiledLibraryFilter {
+  readonly wantTrashed: boolean;
+  readonly spaceSet: ReadonlySet<SpaceId> | null;
+  readonly kind: "all" | DocumentKind;
+  readonly tagFilter: string | null;
+  readonly pinnedOnly: boolean;
+  readonly unreadOnly: boolean;
+  readonly query: string;
+}
+
+function matchesLibraryFilter(doc: DocumentSummary, filter: CompiledLibraryFilter): boolean {
+  if (isSystemInternalDocument(doc)) return false;
+  const isTrashed = typeof doc.trashedAt === "string" && doc.trashedAt.length > 0;
+  if (filter.wantTrashed !== isTrashed) return false;
+  if (filter.spaceSet && !filter.spaceSet.has(doc.spaceId)) return false;
+  if (filter.kind !== "all" && doc.kind !== filter.kind) return false;
+  if (filter.tagFilter && !doc.tags.some((item) => tagMatchesHierarchyFilter(item, filter.tagFilter!))) {
+    return false;
+  }
+  if (filter.pinnedOnly && !doc.pinned) return false;
+  if (filter.unreadOnly && !doc.unreadAgentUpdate && doc.triage?.markedUnread !== true) return false;
+  if (!filter.query) return true;
+  return (
+    doc.title.toLowerCase().includes(filter.query) ||
+    doc.slug.toLowerCase().includes(filter.query) ||
+    doc.excerpt.toLowerCase().includes(filter.query) ||
+    doc.tags.some((item) => item.toLowerCase().includes(filter.query))
+  );
+}
+
 /**
  * Shared Library filter, empty-daily collapse, and sort projection returning both documents and empty-daily metadata.
  */
@@ -180,46 +210,31 @@ export function projectLibraryDocuments<TDoc extends DocumentSummary>(
   docs: readonly TDoc[],
   options: FilterAndSortLibraryDocumentsOptions = {},
 ): LibraryDocumentProjectionResult<TDoc> {
-  const wantTrashed = options.trashed === true;
-  const spaceSet = resolveEffectiveSpaceFilter(options);
-  const kind = options.kind ?? "all";
-  const tagFilter = options.tag?.trim() ? options.tag.trim() : null;
-  const pinnedOnly = options.pinnedOnly === true;
-  const unreadOnly = options.unreadOnly === true;
-  const query = options.query?.trim().toLowerCase() ?? "";
+  const filter: CompiledLibraryFilter = {
+    wantTrashed: options.trashed === true,
+    spaceSet: resolveEffectiveSpaceFilter(options),
+    kind: options.kind ?? "all",
+    tagFilter: options.tag?.trim() ? options.tag.trim() : null,
+    pinnedOnly: options.pinnedOnly === true,
+    unreadOnly: options.unreadOnly === true,
+    query: options.query?.trim().toLowerCase() ?? "",
+  };
   const untitledFallback = options.untitledFallback ?? "";
 
   const matched: TDoc[] = [];
   let hiddenEmptyDailyCount = 0;
   let hasEmptyDailyDocs = false;
   const hideEmptyDailies =
-    !wantTrashed &&
+    !filter.wantTrashed &&
     options.showEmptyDailies === false &&
-    !query &&
-    !pinnedOnly &&
-    !unreadOnly &&
-    !tagFilter;
+    !filter.query &&
+    !filter.pinnedOnly &&
+    !filter.unreadOnly &&
+    !filter.tagFilter;
 
   for (const doc of docs) {
-    if (isSystemInternalDocument(doc)) continue;
-    const isTrashed = typeof doc.trashedAt === "string" && doc.trashedAt.length > 0;
-    if (wantTrashed !== isTrashed) continue;
-    if (spaceSet && !spaceSet.has(doc.spaceId)) continue;
-    if (kind !== "all" && doc.kind !== kind) continue;
-    if (tagFilter && !doc.tags.some((item) => tagMatchesHierarchyFilter(item, tagFilter))) continue;
-    if (pinnedOnly && !doc.pinned) continue;
-    if (unreadOnly && !doc.unreadAgentUpdate && doc.triage?.markedUnread !== true) continue;
-    if (
-      query &&
-      !doc.title.toLowerCase().includes(query) &&
-      !doc.slug.toLowerCase().includes(query) &&
-      !doc.excerpt.toLowerCase().includes(query) &&
-      !doc.tags.some((item) => item.toLowerCase().includes(query))
-    ) {
-      continue;
-    }
-
-    const emptyDaily = !wantTrashed && isEmptyDailyDocument(doc);
+    if (!matchesLibraryFilter(doc, filter)) continue;
+    const emptyDaily = !filter.wantTrashed && isEmptyDailyDocument(doc);
     if (emptyDaily) hasEmptyDailyDocs = true;
     if (hideEmptyDailies && emptyDaily) {
       hiddenEmptyDailyCount += 1;
@@ -228,11 +243,10 @@ export function projectLibraryDocuments<TDoc extends DocumentSummary>(
     matched.push(doc);
   }
 
-  if (wantTrashed) {
+  if (filter.wantTrashed) {
     matched.sort((a, b) => {
       const trashedCmp = compareIsoTimestamps(b.trashedAt ?? "", a.trashedAt ?? "");
-      if (trashedCmp !== 0) return trashedCmp;
-      return compareLexicalAsc(a.id, b.id);
+      return trashedCmp !== 0 ? trashedCmp : compareLexicalAsc(a.id, b.id);
     });
     return { documents: matched, hiddenEmptyDailyCount, hasEmptyDailyDocs };
   }

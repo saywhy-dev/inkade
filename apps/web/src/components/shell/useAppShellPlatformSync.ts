@@ -1,4 +1,4 @@
-import { asWorkspaceId } from "@inkade/core";
+import { asWorkspaceId, ignoreExpectedError } from "@inkade/core";
 import {
   detectTauriRuntime,
   parseInkadeDeepLink,
@@ -69,9 +69,15 @@ export function useAppShellPlatformSync(params: {
     let cancelled = false;
     const prewarm = (): void => {
       if (cancelled) return;
-      void import("../../features/docs/DocumentDetailView.tsx").catch(() => undefined);
-      void import("@inkade/editor/composer").catch(() => undefined);
-      void import("@inkade/editor/article").catch(() => undefined);
+      void import("../../features/docs/DocumentDetailView.tsx").catch((err: unknown) => {
+        ignoreExpectedError(err, "optimistic_secondary");
+      });
+      void import("@inkade/editor/composer").catch((err: unknown) => {
+        ignoreExpectedError(err, "optimistic_secondary");
+      });
+      void import("@inkade/editor/article").catch((err: unknown) => {
+        ignoreExpectedError(err, "optimistic_secondary");
+      });
     };
     const win = window as Window & {
       readonly requestIdleCallback?: (cb: () => void, options?: { timeout?: number }) => number;
@@ -110,7 +116,9 @@ export function useAppShellPlatformSync(params: {
             void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
           }
         })
-        .catch(() => undefined);
+        .catch((err: unknown) => {
+          ignoreExpectedError(err, "optimistic_secondary");
+        });
     };
     runDrain();
     window.addEventListener("online", runDrain);
@@ -136,7 +144,9 @@ export function useAppShellPlatformSync(params: {
             if (disposed) unlisten();
             else unlisteners.push(unlisten);
           })
-          .catch(() => undefined),
+          .catch((err: unknown) => {
+            ignoreExpectedError(err, "unsupported_platform");
+          }),
       );
     };
 
@@ -163,7 +173,9 @@ export function useAppShellPlatformSync(params: {
       .then(() =>
         drainPendingColdStartDeepLinks({ runtime: tauriRuntime, router, isDisposed: () => disposed }),
       )
-      .catch(() => undefined);
+      .catch((err: unknown) => {
+        ignoreExpectedError(err, "unsupported_platform");
+      });
 
     return () => {
       disposed = true;

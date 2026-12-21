@@ -132,8 +132,10 @@ function createChunkQueue(): StreamingChunkQueue {
   const close = (): void => {
     if (closed || hasFailure) return;
     closed = true;
-    while (waiters.length > 0) {
-      waiters.shift()!.resolve({ done: true, value: undefined });
+    let waiter = waiters.shift();
+    while (waiter) {
+      waiter.resolve({ done: true, value: undefined });
+      waiter = waiters.shift();
     }
   };
 
@@ -141,8 +143,10 @@ function createChunkQueue(): StreamingChunkQueue {
     if (closed || hasFailure) return;
     hasFailure = true;
     failure = err instanceof Error ? err : new Error(String(err));
-    while (waiters.length > 0) {
-      waiters.shift()!.reject(failure);
+    let waiter = waiters.shift();
+    while (waiter) {
+      waiter.reject(failure);
+      waiter = waiters.shift();
     }
   };
 

@@ -466,6 +466,55 @@ function resolveTokenHashPrefix(token: string | null | undefined): string | unde
   return clean ? sha256Hex(clean).slice(0, 16) : undefined;
 }
 
+function resolveStoredTokenForIdentity(
+  options: { readonly token?: string | null | undefined } | undefined,
+  connToken: string | undefined,
+): string | null | undefined {
+  if (options?.token !== undefined) return options.token;
+  if (connToken !== undefined) return connToken;
+  if (typeof window !== "undefined") {
+    return readStorageString(window.localStorage, TOKEN_STORAGE_KEY);
+  }
+  return null;
+}
+
+function resolveAccountIdForIdentity(
+  whoami: CachedSessionSnapshot["whoami"] | null,
+  tokHash: string | undefined,
+  principalHint: string | null,
+): string {
+  if (whoami?.userId) return whoami.userId;
+  if (whoami?.tokenId) return whoami.tokenId;
+  if (tokHash) return `tok:${tokHash}`;
+  if (principalHint) return `cookie:${principalHint}`;
+  return "local-session";
+}
+
+function resolveSessionIdForIdentity(
+  whoami: CachedSessionSnapshot["whoami"] | null,
+  tokHash: string | undefined,
+  principalHint: string | null,
+  accountId: string,
+): string {
+  if (tokHash) return `tok:${tokHash}`;
+  if (whoami?.tokenId) return `token:${whoami.tokenId}`;
+  if (principalHint) return `cookie:${principalHint}`;
+  return `acct:${accountId}`;
+}
+
+function resolveOwnerKeyForIdentity(
+  snapshot: CachedSessionSnapshot | null,
+  tokHash: string | undefined,
+  principalHint: string | null,
+  workspaceId: string | undefined,
+  accountId: string,
+): string {
+  if (tokHash) return `tok:${tokHash}`;
+  if (principalHint) return `cookie:${principalHint}`;
+  if (workspaceId && snapshot?.authBinding?.mode === "local-auto") return `local:${workspaceId}`;
+  return accountId;
+}
+
 export function resolveCurrentWebSessionIdentity(options?: {
   readonly client?: InkadeClient | undefined;
   readonly whoami?: CachedSessionSnapshot["whoami"] | null | undefined;
@@ -478,13 +527,7 @@ export function resolveCurrentWebSessionIdentity(options?: {
   const endpoint = normalizeEndpoint(baseUrl);
   const snapshot = options?.snapshot ?? readCachedSessionSnapshot(baseUrl);
   const whoami = options?.whoami ?? snapshot?.whoami ?? null;
-  const storedToken =
-    options?.token !== undefined
-      ? options.token
-      : conn?.token ??
-        (typeof window !== "undefined"
-          ? readStorageString(window.localStorage, TOKEN_STORAGE_KEY)
-          : null);
+  const storedToken = resolveStoredTokenForIdentity(options, conn?.token);
   const tokHash = resolveTokenHashPrefix(storedToken);
   const cookieHint = readBrowserCookieValue(SESSION_HINT_COOKIE_NAME);
   const principalHint =
@@ -498,26 +541,9 @@ export function resolveCurrentWebSessionIdentity(options?: {
       ? readStorageString(window.localStorage, ACTIVE_WORKSPACE_ID_KEY) ?? undefined
       : undefined);
 
-  const accountId =
-    whoami?.userId ??
-    whoami?.tokenId ??
-    (tokHash ? `tok:${tokHash}` : principalHint ? `cookie:${principalHint}` : "local-session");
-
-  const sessionId = tokHash
-    ? `tok:${tokHash}`
-    : whoami?.tokenId
-      ? `token:${whoami.tokenId}`
-      : principalHint
-        ? `cookie:${principalHint}`
-        : `acct:${accountId}`;
-
-  const ownerKey = tokHash
-    ? `tok:${tokHash}`
-    : principalHint
-      ? `cookie:${principalHint}`
-      : workspaceId && snapshot?.authBinding?.mode === "local-auto"
-        ? `local:${workspaceId}`
-        : accountId;
+  const accountId = resolveAccountIdForIdentity(whoami, tokHash, principalHint);
+  const sessionId = resolveSessionIdForIdentity(whoami, tokHash, principalHint, accountId);
+  const ownerKey = resolveOwnerKeyForIdentity(snapshot, tokHash, principalHint, workspaceId, accountId);
 
   return {
     endpoint,
@@ -602,8 +628,14 @@ export function inspectWebOwnerIsolatedDrafts(
       count: diagnostics.length,
     });
   }
+  let status: WebIsolatedOwnerDraftsInspection["status"] = "corrupt";
+  if (diagnostics.length === 0) {
+    status = "ok";
+  } else if (drafts.length > 0) {
+    status = "partial_corrupt";
+  }
   return {
-    status: diagnostics.length === 0 ? "ok" : drafts.length > 0 ? "partial_corrupt" : "corrupt",
+    status,
     drafts,
     diagnostics,
   };

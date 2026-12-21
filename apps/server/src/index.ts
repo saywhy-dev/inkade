@@ -1,4 +1,5 @@
 import { join, resolve } from "node:path";
+import { ignoreExpectedError } from "@inkade/core";
 import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
 import type { CreateInkadeAppOptions } from "./types.ts";
 import {
@@ -163,13 +164,13 @@ async function runStandardServer(): Promise<void> {
         graceMs,
         drain: () => instance.shutdown({ graceMs }),
       });
-    } catch {
-      // Ignore server stop errors during teardown
+    } catch (err) {
+      ignoreExpectedError(err, "cleanup_best_effort");
     } finally {
       try {
         await instance.shutdown({ graceMs: 0 });
-      } catch {
-        // Best-effort final teardown
+      } catch (err) {
+        ignoreExpectedError(err, "cleanup_best_effort");
       }
     }
     process.exit(0);
@@ -253,14 +254,14 @@ async function runSidecarServer(): Promise<void> {
       } else {
         await instance?.shutdown({ graceMs });
       }
-    } catch {
-      /* ignore server stop errors during sidecar shutdown */
+    } catch (err) {
+      ignoreExpectedError(err, "cleanup_best_effort");
     } finally {
       removeLocalServerDiscoveryFile(process.pid, configDir);
       try {
         await instance?.shutdown({ graceMs: 0 });
-      } catch {
-        // Best-effort final teardown
+      } catch (err) {
+        ignoreExpectedError(err, "cleanup_best_effort");
       }
       sidecarLock?.release();
     }

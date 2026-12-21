@@ -316,7 +316,7 @@ describe("Narrow SQLite Repositories", () => {
 
   test("supports API tokens, selection-anchored bindings, scope rules, audit logs, buckets, AI settings, and user preferences", async () => {
     await withTestDb(
-      async ({ kernel, workspace }) => {
+      async ({ sqlite, kernel, workspace }) => {
       const ts = "2026-11-24T00:00:00.000Z";
       const article = await kernel.proseTree.createDocument(workspace.id, {
         spaceId: DEFAULT_SPACE_IDS.research,
@@ -481,10 +481,94 @@ describe("Narrow SQLite Repositories", () => {
         temperature: 0.5,
       });
       expect(updatedAi.apiKeyMasked).toBe("sk-...9876");
+      expect(updatedAi.hasApiKey).toBe(true);
+      expect(updatedAi.baseUrl).toBe("https://api.deepseek.com/v1");
+      expect(updatedAi.model).toBe("deepseek-chat");
+
+      // Whitespace-only API key preserves existing secret; whitespace model falls back to default; custom baseUrl persists.
+      const unchangedKeyAi = await kernel.workspaceAuth.upsertAiSettings(workspace.id, {
+        apiKey: "   ",
+        baseUrl: " https://custom-ai.example/v1 ",
+        model: "   ",
+        embeddingProvider: "openai",
+        embeddingBaseUrl: " https://emb.example/v1 ",
+        embeddingModel: "   ",
+        embeddingApiKey: "sk-emb-secret-1111",
+      });
+      expect(unchangedKeyAi.hasApiKey).toBe(true);
+      expect(unchangedKeyAi.apiKeyMasked).toBe("sk-...9876");
+      expect(unchangedKeyAi.baseUrl).toBe("https://custom-ai.example/v1");
+      expect(unchangedKeyAi.model).toBe("deepseek-chat");
+      expect(unchangedKeyAi.embeddingProvider).toBe("openai");
+      expect(unchangedKeyAi.embeddingBaseUrl).toBe("https://emb.example/v1");
+      expect(unchangedKeyAi.embeddingModel).toBe("text-embedding-3-small");
+      expect(unchangedKeyAi.hasEmbeddingApiKey).toBe(true);
+      expect(unchangedKeyAi.embeddingApiKeyMasked).toBe("sk-...1111");
+
+      // Switching to custom provider keeps existing baseUrl because custom defaultBaseUrl is empty.
+      const customProviderAi = await kernel.workspaceAuth.upsertAiSettings(workspace.id, {
+        provider: "custom",
+        embeddingApiKey: "   ",
+      });
+      expect(customProviderAi.baseUrl).toBe("https://custom-ai.example/v1");
+      expect(customProviderAi.hasEmbeddingApiKey).toBe(true);
+
+      // Switching embeddingProvider resets baseUrl & model to new preset defaults.
+      const localEmbAi = await kernel.workspaceAuth.upsertAiSettings(workspace.id, {
+        embeddingProvider: "local",
+      });
+      expect(localEmbAi.embeddingBaseUrl).toBe("");
+      expect(localEmbAi.embeddingModel).toBe("local-ngram-128");
+
+      // Explicitly passing the *same* provider / embeddingProvider keeps custom baseUrl/model unchanged.
+      const sameProviderAi = await kernel.workspaceAuth.upsertAiSettings(workspace.id, {
+        provider: "custom",
+        embeddingProvider: "local",
+        model: "my-custom-model",
+        embeddingBaseUrl: "https://custom-emb.example/v1",
+        embeddingModel: "my-emb-model",
+      });
+      expect(sameProviderAi.model).toBe("my-custom-model");
+      const unchangedBothAi = await kernel.workspaceAuth.upsertAiSettings(workspace.id, {
+        provider: "custom",
+        embeddingProvider: "local",
+      });
+      expect(unchangedBothAi.baseUrl).toBe("https://custom-ai.example/v1");
+      expect(unchangedBothAi.model).toBe("my-custom-model");
+      expect(unchangedBothAi.embeddingBaseUrl).toBe("https://custom-emb.example/v1");
+      expect(unchangedBothAi.embeddingModel).toBe("my-emb-model");
+
+      // Empty embedding_model column in SQL falls back to the preset default model on read.
+      sqlite
+        .query("UPDATE ai_settings SET embedding_model = '' WHERE workspace_id = ?")
+        .run(workspace.id);
+      const fallbackEmbModelAi = await kernel.workspaceAuth.getAiSettings(workspace.id);
+      expect(fallbackEmbModelAi.embeddingModel).toBe("local-ngram-128");
+
+      // Clear both secrets and verify secret reader reflects empty keys.
       const clearedAi = await kernel.workspaceAuth.upsertAiSettings(workspace.id, {
         clearApiKey: true,
+        clearEmbeddingApiKey: true,
       });
       expect(clearedAi.hasApiKey).toBe(false);
+      expect(clearedAi.hasEmbeddingApiKey).toBe(false);
+      const fetchedAi = await kernel.workspaceAuth.getAiSettings(workspace.id);
+      expect(fetchedAi.provider).toBe("custom");
+      const rawSecret = await kernel.workspaceAuth.getAiSettingsSecret(workspace.id);
+      expect(rawSecret.apiKey).toBe("");
+      expect(rawSecret.embeddingApiKey).toBe("");
+
+      // Blank workspace returns default AI settings safely.
+      const freshWs = await kernel.workspaceAuth.createWorkspace({
+        name: "Fresh AI",
+        slug: "fresh-ai",
+        ownerUserId: asUserId("usr_fresh_ai"),
+      });
+      const freshAi = await kernel.workspaceAuth.getAiSettings(freshWs.id);
+      expect(freshAi.enabled).toBe(false);
+      expect(freshAi.provider).toBe("openai");
+      expect(freshAi.hasApiKey).toBe(false);
+      expect(freshAi.hasEmbeddingApiKey).toBe(false);
 
       const prefs1 = await kernel.workspaceAuth.upsertUserPreferences(workspace.id, "user:usr_1", {
         tasks: { viewMode: "board", boardGroupBy: "priority" },

@@ -1,6 +1,6 @@
 import { sha256Hex } from "@inkade/core/clipper-lite";
 import { LOCAL_SYNC_STORAGE_VERSION } from "@inkade/core/protocol-lite";
-import { asWorkspaceId } from "@inkade/core/worker-safe";
+import { asWorkspaceId, ignoreExpectedError } from "@inkade/core/worker-safe";
 import type {
   LocalOutboxStore,
   OutboxMutationRecord,
@@ -49,28 +49,28 @@ function createSafeDefaultKeyValueStorage(): KeyValueStorageLike {
       getItem: (key) => {
         try {
           return backing.getItem(key);
-        } catch {
-          // intentional-fallback: storage read throws SecurityError in sandboxed contexts.
+        } catch (err) {
+          ignoreExpectedError(err, "storage_unavailable");
           return null;
         }
       },
       setItem: (key, value) => {
         try {
           backing.setItem(key, value);
-        } catch {
-          // intentional-fallback: storage write errors must not break offline cold boot.
+        } catch (err) {
+          ignoreExpectedError(err, "storage_unavailable");
         }
       },
       removeItem: (key) => {
         try {
           backing.removeItem(key);
-        } catch {
-          // intentional-fallback: storage removal can fail in restricted browser contexts.
+        } catch (err) {
+          ignoreExpectedError(err, "storage_unavailable");
         }
       },
     };
-  } catch {
-    // intentional-fallback: reading globalThis.localStorage throws SecurityError in Workers/iframes.
+  } catch (err) {
+    ignoreExpectedError(err, "storage_unavailable");
     return NOOP_STORAGE;
   }
 }
@@ -168,8 +168,8 @@ export class SyncNamespaceRegistry {
         if (isSyncNamespaceMeta(parsed)) {
           return normalizeParsedMeta(parsed);
         }
-      } catch {
-        // intentional-fallback: fall back to known namespace list when active JSON is corrupt.
+      } catch (err) {
+        ignoreExpectedError(err, "parse_invalid");
       }
     }
     const known = this.listKnownNamespaces();
@@ -204,8 +204,8 @@ export class SyncNamespaceRegistry {
         }
       }
       return valid;
-    } catch {
-      // intentional-fallback: return empty registry if stored known namespaces JSON is corrupt.
+    } catch (err) {
+      ignoreExpectedError(err, "parse_invalid");
       return [];
     }
   }

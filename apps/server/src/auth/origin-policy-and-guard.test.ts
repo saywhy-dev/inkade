@@ -8,8 +8,11 @@ import {
 } from "./embed-session-guard.ts";
 import { EmbedTicketManager } from "./embed-ticket.ts";
 import {
+  buildBetterAuthTrustedOrigins,
   buildCorsOriginAllowlist,
   isAllowedCorsOrigin,
+  isLoopbackOrigin,
+  isSameWebSocketOrigin,
   isTrustedNativeShellOrigin,
   parseOriginList,
 } from "./origin-policy.ts";
@@ -186,5 +189,180 @@ describe("origin-policy native shell & CORS pattern validation", () => {
     ).toBe(false);
     expect(isAllowedCorsOrigin("not-a-url", allowlist)).toBe(false);
     expect(isAllowedCorsOrigin("ftp://example.com", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("null", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("   ", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("https://user:pass@app.inkade.test", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("https://user@app.inkade.test", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("https://:pass@app.inkade.test", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("chrome-extension://abcdef:123", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("chrome-extension://abcdef?x=1", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("chrome-extension://abcdef#h", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("chrome-extension://abcdef/", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("chrome-extension://abcdef/sub", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("moz-extension://1234-5678", allowlist)).toBe(true);
+    expect(isAllowedCorsOrigin("chrome-extension://", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("tauri://localhost/", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("tauri://localhost?a=1", allowlist)).toBe(false);
+    expect(isAllowedCorsOrigin("tauri://localhost#h", allowlist)).toBe(false);
+    expect(isTrustedNativeShellOrigin("tauri://localhost/")).toBe(false);
+    expect(isTrustedNativeShellOrigin("tauri://localhost/extra")).toBe(false);
+    expect(isTrustedNativeShellOrigin("tauri://localhost?x=1")).toBe(false);
+    expect(isTrustedNativeShellOrigin("tauri://localhost#h")).toBe(false);
+    expect(isTrustedNativeShellOrigin("inkade-app://localhost/extra")).toBe(false);
+    expect(isTrustedNativeShellOrigin("inkade-app://localhost:9000")).toBe(false);
+    expect(isTrustedNativeShellOrigin("inkade-app://localhost?x=1")).toBe(false);
+    expect(isTrustedNativeShellOrigin("inkade-app://localhost#h")).toBe(false);
+    expect(isTrustedNativeShellOrigin("TAURI://LOCALHOST")).toBe(true);
+    expect(isTrustedNativeShellOrigin("http://user@tauri.localhost")).toBe(false);
+    expect(isTrustedNativeShellOrigin("http://:pass@tauri.localhost")).toBe(false);
+    expect(isTrustedNativeShellOrigin("   ")).toBe(false);
+    expect(isTrustedNativeShellOrigin("http://tauri.localhost")).toBe(true);
+    expect(isTrustedNativeShellOrigin("https://appassets.androidplatform.net")).toBe(true);
+    expect(isTrustedNativeShellOrigin("http://tauri.localhost/extra")).toBe(false);
+    expect(isTrustedNativeShellOrigin("chrome-extension://abc")).toBe(false);
+    expect(isTrustedNativeShellOrigin("ftp://tauri.localhost")).toBe(false);
+    expect(parseOriginList()).toEqual([]);
+    expect(parseOriginList("")).toEqual([]);
+
+    // Wildcard port, wildcard subdomain without port, query/hash patterns, and empty wildcard domain
+    expect(isAllowedCorsOrigin("http://127.0.0.1:4321", ["http://127.0.0.1:*"])).toBe(true);
+    expect(isAllowedCorsOrigin("https://sub.example.com", ["https://*.example.com"])).toBe(true);
+    expect(isAllowedCorsOrigin("https://sub.example.com:8443", ["https://*.example.com:*"])).toBe(true);
+    expect(isAllowedCorsOrigin("https://sub.example.com:8443", ["https://*.example.com"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://badexample.com", ["https://*.example.com"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://.example.com", ["https://*.example.com"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://sub.example.com", ["https://*.example.com:abc"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://sub.example.com:8443", ["https://*.example.com:8443"])).toBe(true);
+    expect(isAllowedCorsOrigin("https://sub.example.com", ["https://*."])).toBe(false);
+    expect(isAllowedCorsOrigin("https://a.com", ["https://a.com?q=1", "https://a.com#h", "https://", "://bad"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://a.com:443", ["https://a.com"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://a.com:8443", ["https://a.com:9000"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://a.com", ["http://a.com"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://b.com", ["https://a.com"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://a.com/", ["https://a.com"])).toBe(false);
+    expect(isAllowedCorsOrigin("chrome-extension://abc/", ["chrome-extension://*"])).toBe(false);
+    expect(isAllowedCorsOrigin("moz-extension://abc", ["chrome-extension://*"])).toBe(false);
+    expect(isAllowedCorsOrigin("chrome-extension://abc", ["moz-extension://*"])).toBe(false);
+    expect(isAllowedCorsOrigin("http://a.com", ["https://*.a.com"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://sub.a.com/", ["https://*.a.com"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://sub.a.com", ["http://*.a.com"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://a.com", ["https://user:pass@a.com"])).toBe(true);
+    expect(isAllowedCorsOrigin("https://a.com", ["https://a.com:443"])).toBe(true);
+    expect(isAllowedCorsOrigin("http://a.com", ["http://a.com:80"])).toBe(true);
+    expect(isAllowedCorsOrigin("https://sub.example.com:8443", ["https://*.example.com:9000"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://example.com", ["https://*.example.com"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://sub.example.com", ["https://*.example.com/path"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://sub.example.com", ["https://*.example.com?q=1"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://sub.example.com", ["https://*.example.com#h"])).toBe(false);
+    expect(isAllowedCorsOrigin("http://localhost:3000", ["localhost:3000"])).toBe(false);
+    expect(isAllowedCorsOrigin("http://localhost:3000", ["://localhost:3000"])).toBe(false);
+    expect(isAllowedCorsOrigin("http://localhost:5173", ["http://localhost:*"])).toBe(true);
+    expect(isAllowedCorsOrigin("https://localhost:5173", ["http://localhost:*"])).toBe(false);
+    expect(isAllowedCorsOrigin("http://localhost:3000", ["http://localhost:3000"])).toBe(true);
+    expect(isAllowedCorsOrigin("http://127.0.0.1:3000", ["http://localhost:3000"])).toBe(false);
+    expect(isAllowedCorsOrigin("https://a.com", ["https://a.com"])).toBe(true);
+    expect(isAllowedCorsOrigin("https://a.com", ["https://a.com:*"])).toBe(true);
+    expect(isAllowedCorsOrigin("https://a.com:8443", ["https://a.com:*"])).toBe(true);
+    expect(isAllowedCorsOrigin("http://tauri.localhost:80", allowlist)).toBe(false);
+    expect(isTrustedNativeShellOrigin("http://tauri.localhost:80")).toBe(false);
+    expect(isTrustedNativeShellOrigin("https://appassets.androidplatform.net:443")).toBe(false);
+    expect(isAllowedCorsOrigin("http://tauri.localhost", ["http://tauri.localhost"])).toBe(true);
+    expect(isAllowedCorsOrigin("https://tauri.localhost", ["http://tauri.localhost"])).toBe(false);
+    expect(isAllowedCorsOrigin("chrome-extension://abcdef", ["chrome-extension://*"])).toBe(true);
+    expect(isAllowedCorsOrigin("chrome-extension://abcdef", ["moz-extension://*"])).toBe(false);
+    expect(isAllowedCorsOrigin("moz-extension://abcdef", ["moz-extension://*"])).toBe(true);
+    expect(isAllowedCorsOrigin("https://sub.a.com", ["https://sub.a.com"])).toBe(true);
+    expect(isAllowedCorsOrigin("http://[::1]:3000", ["http://[::1]:*"])).toBe(true);
+    expect(isAllowedCorsOrigin("https://a.com", ["", "   "])).toBe(false);
+    expect(isAllowedCorsOrigin("http://a.com", ["https://a.com:abc"])).toBe(false);
+    expect(isSameWebSocketOrigin("http://localhost:3456", new Request("http://127.0.0.1:3456/ws"))).toBe(false);
+    expect(isSameWebSocketOrigin("chrome-extension://abcdef", new Request("http://127.0.0.1:3456/ws"))).toBe(false);
+    expect(isSameWebSocketOrigin("moz-extension://abcdef", new Request("http://127.0.0.1:3456/ws"))).toBe(false);
+    expect(isSameWebSocketOrigin("https://a.com", new Request("https://a.com/ws"))).toBe(true);
+    expect(isSameWebSocketOrigin("http://a.com", new Request("https://a.com/ws"))).toBe(false);
+
+    const prevEnvCors = process.env.INKADE_CORS_ORIGINS;
+    const prevEnvTrusted = process.env.INKADE_TRUSTED_ORIGINS;
+    process.env.INKADE_CORS_ORIGINS = "https://env-cors.example.com";
+    process.env.INKADE_TRUSTED_ORIGINS = "https://env-trusted.example.com";
+    try {
+      const fromEnvCors = buildCorsOriginAllowlist({});
+      expect(fromEnvCors).toContain("https://env-cors.example.com");
+      const fromEnvAuth = buildBetterAuthTrustedOrigins({});
+      expect(fromEnvAuth).toContain("https://env-cors.example.com");
+      expect(fromEnvAuth).toContain("https://env-trusted.example.com");
+    } finally {
+      if (prevEnvCors === undefined) delete process.env.INKADE_CORS_ORIGINS;
+      else process.env.INKADE_CORS_ORIGINS = prevEnvCors;
+      if (prevEnvTrusted === undefined) delete process.env.INKADE_TRUSTED_ORIGINS;
+      else process.env.INKADE_TRUSTED_ORIGINS = prevEnvTrusted;
+    }
+
+    // Loopback checks
+    expect(isLoopbackOrigin("http://localhost:3000")).toBe(true);
+    expect(isLoopbackOrigin("http://127.0.0.1:8080")).toBe(true);
+    expect(isLoopbackOrigin("http://[::1]:8080")).toBe(true);
+    expect(isLoopbackOrigin("https://example.com")).toBe(false);
+    expect(isLoopbackOrigin("not-a-url")).toBe(false);
+
+    // Blank entries & envTrustedOrigins / allowLoopbackOrigins
+    const authList = buildBetterAuthTrustedOrigins({
+      baseURL: "https://notes.example.com",
+      trustedOrigins: ["  ", "https://auth.example.com"],
+      envTrustedOrigins: "https://sso.example.com, ",
+      envCorsOrigins: "https://web.example.com",
+      allowLoopbackOrigins: false,
+    });
+    expect(authList).toContain("https://auth.example.com");
+    expect(authList).toContain("https://sso.example.com");
+    expect(authList).toContain("https://web.example.com");
+    expect(authList).not.toContain("http://localhost:*");
+
+    const corsWithBlanks = buildCorsOriginAllowlist({
+      baseURL: "ftp://ignored.example.com",
+      trustedOrigins: ["  "],
+      corsOrigins: ["  ", "https://c.example.com"],
+      envCorsOrigins: "  ",
+    });
+    expect(corsWithBlanks).not.toContain("ftp://ignored.example.com");
+    expect(corsWithBlanks).toContain("https://c.example.com");
+
+    // WebSocket same-origin checks
+    const req = new Request("http://localhost:3456/api/v1/ws");
+    expect(isSameWebSocketOrigin("http://localhost:3456", req)).toBe(true);
+    expect(isSameWebSocketOrigin("https://localhost:3456", req)).toBe(false);
+    expect(isSameWebSocketOrigin("http://localhost:3456/", req)).toBe(false);
+    expect(isSameWebSocketOrigin("http://localhost:3456?x=1", req)).toBe(false);
+    expect(isSameWebSocketOrigin("http://localhost:3456#h", req)).toBe(false);
+    expect(isSameWebSocketOrigin("http://user@localhost:3456", req)).toBe(false);
+    expect(isSameWebSocketOrigin("http://:pass@localhost:3456", req)).toBe(false);
+    expect(isSameWebSocketOrigin("null", req)).toBe(false);
+    expect(isSameWebSocketOrigin("   ", req)).toBe(false);
+    expect(isSameWebSocketOrigin("not-a-url", req)).toBe(false);
+    expect(isSameWebSocketOrigin("tauri://localhost", req)).toBe(false);
+    expect(isSameWebSocketOrigin("https://evil.example", req)).toBe(false);
+
+    const proxiedReq = new Request("http://127.0.0.1:3456/api/v1/ws", {
+      headers: {
+        "x-forwarded-proto": "https",
+        "x-forwarded-host": "app.inkade.test",
+      },
+    });
+    // Without trusted proxy opt-in, x-forwarded-* headers cannot spoof same-origin WebSocket upgrades.
+    expect(isSameWebSocketOrigin("https://app.inkade.test", proxiedReq)).toBe(false);
+    expect(isSameWebSocketOrigin("https://evil.inkade.test", proxiedReq)).toBe(false);
+    expect(isSameWebSocketOrigin("http://127.0.0.1:3456", proxiedReq)).toBe(true);
+    expect(isSameWebSocketOrigin("http://127.0.0.1:3456", { url: "bad-url", headers: new Headers() } as Request)).toBe(false);
+
+    // With trust proxy enabled, matching forwarded origin succeeds and mismatched fails.
+    const prevTrust = process.env.INKADE_TRUST_PROXY;
+    process.env.INKADE_TRUST_PROXY = "true";
+    try {
+      expect(isSameWebSocketOrigin("https://app.inkade.test", proxiedReq)).toBe(true);
+      expect(isSameWebSocketOrigin("https://evil.inkade.test", proxiedReq)).toBe(false);
+    } finally {
+      if (prevTrust === undefined) delete process.env.INKADE_TRUST_PROXY;
+      else process.env.INKADE_TRUST_PROXY = prevTrust;
+    }
   });
 });

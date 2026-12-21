@@ -46,18 +46,15 @@ export type { SyncCommentLinkOp };
 type AuthorizedTarget = Awaited<ReturnType<typeof authorizeTargetEntity>>;
 
 function resolveCommentAuthorInfo(principal: Principal) {
-  const trustTier =
-    principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token
-      ? ("agent_authored" as const)
-      : isWorkspaceOwnerPrincipal(principal)
-        ? ("owner_authored" as const)
-        : ("collaborator_input" as const);
-  const authorType =
-    principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token
-      ? ("agent" as const)
-      : isWorkspaceOwnerPrincipal(principal)
-        ? ("human" as const)
-        : ("collaborator" as const);
+  let trustTier: "agent_authored" | "owner_authored" | "collaborator_input" = "collaborator_input";
+  let authorType: "agent" | "human" | "collaborator" = "collaborator";
+  if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) {
+    trustTier = "agent_authored";
+    authorType = "agent";
+  } else if (isWorkspaceOwnerPrincipal(principal)) {
+    trustTier = "owner_authored";
+    authorType = "human";
+  }
   const authorId = principal.actorId;
   const authorName = principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenName : principal.userId;
   return { trustTier, authorType, authorId, authorName };
@@ -289,13 +286,14 @@ async function handleEntityCommentUpdate(
       ? { expectedVersion: op.expectedVersion }
       : {}),
   });
+  let resolvedByType: Principal["actorType"] | null | undefined;
+  if (parsed.status === COMMENT_STATUSES.byKey.Resolved) {
+    resolvedByType = principal.actorType;
+  } else if (parsed.status === COMMENT_STATUSES.byKey.Open) {
+    resolvedByType = null;
+  }
   const updated = await deps.kernel.object.updateComment(wsId, existing.id, parsed, {
-    resolvedByType:
-      parsed.status === COMMENT_STATUSES.byKey.Resolved
-        ? principal.actorType
-        : parsed.status === COMMENT_STATUSES.byKey.Open
-          ? null
-          : undefined,
+    resolvedByType,
   });
   const commentRefs = deps.preparedInlineRefs?.get(
     syncInlineRefsKey(existing.targetType, existing.targetId, existing.id),
@@ -446,18 +444,18 @@ async function handleEntityLinkUpdate(
       ? { expectedVersion: op.expectedVersion }
       : {}),
   });
-  const dstSpaceId =
-    parsed.dstId !== undefined
-      ? parsed.dstId === null
-        ? null
-        : (await authorizeTargetEntity(
-          deps.kernel,
-          principal,
-            { entityType: existing.dstType, entityId: parsed.dstId },
-            "read",
-            { unsupportedContext: "links" },
-          )).loaded.spaceId
-      : undefined;
+  let dstSpaceId: AuthorizedTarget["loaded"]["spaceId"] | null | undefined;
+  if (parsed.dstId === null) {
+    dstSpaceId = null;
+  } else if (parsed.dstId !== undefined) {
+    dstSpaceId = (await authorizeTargetEntity(
+      deps.kernel,
+      principal,
+      { entityType: existing.dstType, entityId: parsed.dstId },
+      "read",
+      { unsupportedContext: "links" },
+    )).loaded.spaceId;
+  }
 
   const updated = await deps.kernel.object.updateLink(wsId, existing.id, {
     ...parsed,

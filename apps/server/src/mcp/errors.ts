@@ -1,6 +1,7 @@
 import {
   ERROR_METADATA,
   extractPendingBlocks,
+  ignoreExpectedError,
   INKADE_ERROR_CODES,
   isHiddenResourceNotFoundError,
   isInkadeError,
@@ -183,7 +184,10 @@ async function resolveConflictCurrentSnapshot(
   if (targets.artifactId) {
     const latestArtifact = await services.artifact
       .getArtifact(principal, targets.artifactId)
-      .catch(() => null);
+      .catch((err: unknown) => {
+        ignoreExpectedError(err, "not_found");
+        return null;
+      });
     if (!latestArtifact) return undefined;
     return {
       artifactId: latestArtifact.id,
@@ -199,7 +203,10 @@ async function resolveConflictCurrentSnapshot(
   if (targets.documentId) {
     const latestDoc = await services.document
       .getDocument(principal, targets.documentId)
-      .catch(() => null);
+      .catch((err: unknown) => {
+        ignoreExpectedError(err, "not_found");
+        return null;
+      });
     if (!latestDoc) return undefined;
     const isPendingConflict = error.details?.reason === "PENDING_BLOCK_NOT_FOUND";
     return {
@@ -226,7 +233,10 @@ async function resolveConflictCurrentSnapshot(
   if (targets.objectId) {
     const latestObject = await services.objects
       .getObject(principal, targets.objectId)
-      .catch(() => null);
+      .catch((err: unknown) => {
+        ignoreExpectedError(err, "not_found");
+        return null;
+      });
     if (!latestObject) return undefined;
     return {
       objectId: latestObject.id,

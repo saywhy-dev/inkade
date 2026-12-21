@@ -462,15 +462,21 @@ export function buildWebSyncRuntimeApi(args: {
           state.started = false;
           state.degradedState = classifyStartupFailure(error);
           if (tabRpcHost) {
-            await tabRpcHost.stop().catch(() => undefined);
+            await tabRpcHost.stop().catch((cleanupErr: unknown) => {
+              ignoreExpectedError(cleanupErr, "cleanup_best_effort");
+            });
           }
           if (tabRpcClient) {
-            await tabRpcClient.close().catch(() => undefined);
+            await tabRpcClient.close().catch((cleanupErr: unknown) => {
+              ignoreExpectedError(cleanupErr, "cleanup_best_effort");
+            });
           }
           if (engineStartPromise) {
             await engineStartPromise
               .then(() => engine.stop())
-              .catch(() => undefined);
+              .catch((cleanupErr: unknown) => {
+                ignoreExpectedError(cleanupErr, "cleanup_best_effort");
+              });
           }
           engine.recordStartupFailure(error);
           snapshots.emitSnapshot();

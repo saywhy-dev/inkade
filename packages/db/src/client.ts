@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ignoreExpectedError } from "@inkade/core";
 import { drizzle, type BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import {
@@ -177,8 +178,8 @@ export function restoreSqliteFromBackupSafe(
   } catch (err) {
     try {
       rmSync(restoringPath, { force: true, recursive: true });
-    } catch {
-      /* best-effort cleanup of staging file */
+    } catch (cleanupErr) {
+      ignoreExpectedError(cleanupErr, "cleanup_best_effort");
     }
     throw err;
   }
@@ -224,21 +225,21 @@ export function restoreSqliteFromBackupSafe(
         if (existsSync(item.quarantined) && !existsSync(item.original)) {
           renameSync(item.quarantined, item.original);
         }
-      } catch {
-        // best-effort rollback; original error is more actionable
+      } catch (rollbackErr) {
+        ignoreExpectedError(rollbackErr, "cleanup_best_effort");
       }
     }
     try {
       rmSync(restoringPath, { force: true, recursive: true });
-    } catch {
-      /* best-effort cleanup */
+    } catch (cleanupErr) {
+      ignoreExpectedError(cleanupErr, "cleanup_best_effort");
     }
     try {
       if (existsSync(corruptedDir) && readdirSync(corruptedDir).length === 0) {
         rmSync(corruptedDir, { recursive: true, force: true });
       }
-    } catch {
-      // best-effort empty quarantine cleanup
+    } catch (cleanupErr) {
+      ignoreExpectedError(cleanupErr, "cleanup_best_effort");
     }
     throw err;
   }
@@ -400,14 +401,14 @@ export function createSqliteDatabase(
         // PERSIST_WAL is set (Linux deletes them, macOS/Bun may leave them). Preserve the complete
         // corrupted file set so `restoreSqliteFromBackupSafe` quarantines it deterministically.
         sqlite.fileControl(SQLITE_FCNTL_PERSIST_WAL, 1);
-      } catch {
-        /* best-effort: restore still removes any residual sidecars even if the opcode is unsupported */
+      } catch (ctrlErr) {
+        ignoreExpectedError(ctrlErr, "unsupported_platform");
       }
     }
     try {
       sqlite.close();
-    } catch {
-      /* best-effort close before restoring backup */
+    } catch (closeErr) {
+      ignoreExpectedError(closeErr, "cleanup_best_effort");
     }
     if (preMigrateBackupPath && !isMemory) {
       const restored = restoreSqliteFromBackupSafe(dbPath, preMigrateBackupPath);

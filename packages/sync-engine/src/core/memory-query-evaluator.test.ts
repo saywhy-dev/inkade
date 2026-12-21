@@ -380,6 +380,46 @@ describe("memory-query-evaluator comprehensive operator & parity coverage", () =
     );
     expect(scoreEqAlone.items.map((i) => i.entityId)).toEqual(["doc_alpha"]);
 
+    // Strict gt boundary: score=12.5 must NOT match gt: 12.5
+    const scoreGtExact = evaluateMemoryQueryByAst(
+      corpus,
+      { entityTypes: ["document"], filters: [{ field: "property:score", op: "gt", value: 12.5, propertyType: "number" }], limit: 10 },
+      scopeFull,
+    );
+    expect(scoreGtExact.items).toEqual([]);
+
+    // Isolated boolean eq: true must NOT match doc_beta (verified=false)
+    const verifiedEqTrue = evaluateMemoryQueryByAst(
+      corpus,
+      { entityTypes: ["document"], filters: [{ field: "property:verified", op: "eq", value: true, propertyType: "checkbox" }], limit: 10 },
+      scopeFull,
+    );
+    expect(verifiedEqTrue.items.map((i) => i.entityId)).toEqual(["doc_alpha"]);
+
+    // contains on null scalar field returns empty instead of matching
+    const nullContains = evaluateMemoryQueryByAst(
+      corpus,
+      { entityTypes: ["task"], filters: [{ field: "description_text", op: "contains", value: "detail" }], limit: 10 },
+      scopeFull,
+    );
+    expect(nullContains.items.map((i) => i.entityId)).toEqual(["tsk_1"]);
+
+    // Punctuation-only FTS query matches nothing
+    const punctFts = evaluateMemoryQueryByAst(
+      corpus,
+      { entityTypes: ["document"], q: "!!!", limit: 10 },
+      scopeFull,
+    );
+    expect(punctFts.items).toEqual([]);
+
+    // Explicit id desc sort is respected without ascending tie-breaker override
+    const byIdDesc = evaluateMemoryQueryByAst(
+      corpus,
+      { entityTypes: ["document"], sort: [{ field: "id", dir: "desc" }], limit: 10 },
+      scopeFull,
+    );
+    expect(byIdDesc.items.map((i) => i.entityId)).toEqual(["doc_beta", "doc_alpha"]);
+
     // Empty sort[] falls back to updated_at desc; whitespace-only q="" does not filter out docs
     const defaultSortAndBlankQ = evaluateMemoryQueryByAst(
       corpus,

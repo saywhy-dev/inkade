@@ -9,7 +9,7 @@ import { useInkadeClient } from "@inkade/sdk/react";
 import { useCallback, useEffect, useRef } from "react";
 import { useDebounceCallback } from "usehooks-ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
-import { DOCUMENT_KINDS, EMBED_SAVE_STATES } from "@inkade/core";
+import { DOCUMENT_KINDS, EMBED_SAVE_STATES, ignoreExpectedError } from "@inkade/core";
 
 function resolveReportedSaveState(
   isReadOnly: boolean,
@@ -82,7 +82,9 @@ export function useDocumentViewerTelemetry({
   const viewerContextWasSharedRef = useRef(false);
   const dispatchViewerContext = useCallback(
     (payload: UpdateViewerContextInput) => {
-      void client.documents.updateViewerContext(payload).catch(() => undefined);
+      void client.documents.updateViewerContext(payload).catch((err: unknown) => {
+        ignoreExpectedError(err, "optimistic_secondary");
+      });
     },
     [client.documents],
   );
@@ -93,7 +95,9 @@ export function useDocumentViewerTelemetry({
       sendViewerContext.cancel();
       if (viewerContextWasSharedRef.current) {
         viewerContextWasSharedRef.current = false;
-        void client.documents.updateViewerContext({ documentId: null, viewMode: "reader" }).catch(() => undefined);
+        void client.documents.updateViewerContext({ documentId: null, viewMode: "reader" }).catch((err: unknown) => {
+          ignoreExpectedError(err, "optimistic_secondary");
+        });
       }
       return;
     }
@@ -111,7 +115,9 @@ export function useDocumentViewerTelemetry({
     sendViewerContext(payload);
 
     const keepAliveTimer = window.setInterval(() => {
-      void client.documents.updateViewerContext(payload).catch(() => undefined);
+      void client.documents.updateViewerContext(payload).catch((err: unknown) => {
+        ignoreExpectedError(err, "optimistic_secondary");
+      });
     }, 15_000);
     return () => window.clearInterval(keepAliveTimer);
   }, [activeComments, activeCommentId, activeHeadingSlug, client.documents, doc, editing, highlightedNodeId, selectedReaderQuote, sendViewerContext, shareViewerContext, showAgentDiff]);
@@ -121,7 +127,9 @@ export function useDocumentViewerTelemetry({
       sendViewerContext.cancel();
       if (viewerContextWasSharedRef.current) {
         viewerContextWasSharedRef.current = false;
-        void client.documents.updateViewerContext({ documentId: null, viewMode: "reader" }).catch(() => undefined);
+        void client.documents.updateViewerContext({ documentId: null, viewMode: "reader" }).catch((err: unknown) => {
+          ignoreExpectedError(err, "optimistic_secondary");
+        });
       }
     };
   }, [client.documents, sendViewerContext]);

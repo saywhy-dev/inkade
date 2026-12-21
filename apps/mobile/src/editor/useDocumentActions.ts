@@ -2,6 +2,7 @@ import {
   asDocumentId,
   COMMENT_STATUSES,
   HIGHLIGHT_COLORS,
+  ignoreExpectedError,
   isSafeExternalUrl,
   MOBILE_SELECTION_INTENTS,
   todayLocalDateString,
@@ -474,7 +475,9 @@ function useDocumentShareExportAndDailyActions(
       const base = connectionBaseUrl.trim().replace(/\/+$/, "");
       const encodedToken = encodeURIComponent(link.token);
       const shareUrl = base ? `${base}/share/${encodedToken}` : `/share/${encodedToken}`;
-      await Clipboard.setStringAsync(shareUrl).catch(() => undefined);
+      await Clipboard.setStringAsync(shareUrl).catch((err: unknown) => {
+        ignoreExpectedError(err, "unsupported_platform");
+      });
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("mobile.doc.shareLinkCreated"), tone: "success" });
     } catch {
@@ -489,7 +492,9 @@ function useDocumentShareExportAndDailyActions(
       const markdown = sdkCtx?.client
         ? await sdkCtx.client.documents.exportMarkdown(document.id)
         : document.contentMarkdown;
-      await Clipboard.setStringAsync(markdown).catch(() => undefined);
+      await Clipboard.setStringAsync(markdown).catch((err: unknown) => {
+        ignoreExpectedError(err, "unsupported_platform");
+      });
       const shareApi = (
         ReactNative as {
           readonly Share?: {
@@ -503,7 +508,9 @@ function useDocumentShareExportAndDailyActions(
             message: markdown,
             title: `${displayTitle || t("document.untitledPlaceholder")}.md`,
           })
-          .catch(() => undefined);
+          .catch((err: unknown) => {
+            ignoreExpectedError(err, "abort_cancelled");
+          });
       }
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("mobile.doc.exportMarkdownSuccess"), tone: "success" });

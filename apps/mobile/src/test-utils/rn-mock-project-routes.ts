@@ -258,6 +258,138 @@ export function applyMockProjectSyncOp(
   }
 }
 
+function handleMockProjectCollectionRoute(
+  state: MutableMobileSeedState,
+  method: string,
+  url: URL,
+  body: Record<string, unknown>,
+): MockJsonRouteResult | null {
+  if (method === "GET") {
+    const spaceId = url.searchParams.get("spaceId");
+    const includeArchived = url.searchParams.get("includeArchived") === "true";
+    const list = state.projects
+      .filter((p) => (!spaceId || p.spaceId === spaceId) && (includeArchived || p.archivedAt === null))
+      .map((p) => enrichMockProjectWithStats(state, p));
+    return { status: 200, payload: { projects: list } };
+  }
+  if (method !== "POST") return null;
+  const id = asProjectId(`prj_created_${state.projects.length + 1}`);
+  const name = typeof body.name === "string" ? body.name : "Untitled";
+  const slug = typeof body.slug === "string" ? body.slug : slugifyTitle(name);
+  const defaultSpaceId = state.spaces[0]?.id ?? "spc_inbox";
+  const created: ProjectRecord = {
+    id,
+    workspaceId: state.whoami.workspaceId,
+    spaceId: asSpaceId(typeof body.spaceId === "string" ? body.spaceId : defaultSpaceId),
+    slug,
+    keyPrefix: resolveMockKeyPrefix(body, slug),
+    name,
+    summary: typeof body.summary === "string" ? body.summary : "",
+    icon: null,
+    color: typeof body.color === "string" ? body.color : "indigo",
+    status: (typeof body.status === "string" ? body.status : "planned") as ProjectRecord["status"],
+    leadId: null,
+    descriptionDocId: null,
+    guidanceDocId: null,
+    startDate: null,
+    targetDate: typeof body.targetDate === "string" ? body.targetDate : null,
+    properties: null,
+    sortOrder: 0,
+    version: 1,
+    archivedAt: null,
+    createdAt: SEED_FIXED_ISO,
+    updatedAt: SEED_FIXED_ISO,
+  };
+  state.projects = [...state.projects, created];
+  return { status: 201, payload: { project: created } };
+}
+
+function handleMockProjectMilestonesRoute(
+  state: MutableMobileSeedState,
+  method: string,
+  projectId: ReturnType<typeof asProjectId>,
+  body: Record<string, unknown>,
+): MockJsonRouteResult | null {
+  if (method === "GET") {
+    return {
+      status: 200,
+      payload: { milestones: state.projectMilestones.filter((m) => m.projectId === projectId) },
+    };
+  }
+  if (method !== "POST") return null;
+  const created: ProjectMilestoneRecord = {
+    id: asProjectMilestoneId(`mls_created_${state.projectMilestones.length + 1}`),
+    workspaceId: state.whoami.workspaceId,
+    projectId,
+    name: typeof body.name === "string" ? body.name : "Milestone",
+    description: typeof body.description === "string" ? body.description : "",
+    targetDate: typeof body.targetDate === "string" ? body.targetDate : null,
+    sortOrder: typeof body.sortOrder === "number" ? body.sortOrder : 0,
+    completedAt: null,
+    version: 1,
+    createdAt: SEED_FIXED_ISO,
+    updatedAt: SEED_FIXED_ISO,
+  };
+  state.projectMilestones = [...state.projectMilestones, created];
+  return { status: 201, payload: { milestone: created } };
+}
+
+function handleMockMilestoneItemRoute(
+  state: MutableMobileSeedState,
+  method: string,
+  milestoneId: string,
+  body: Record<string, unknown>,
+): MockJsonRouteResult | null {
+  if (method === "PATCH") {
+    const existing = state.projectMilestones.find((m) => m.id === milestoneId);
+    if (!existing) return { status: 404, payload: { error: { code: "NOT_FOUND", message: "Milestone not found" } } };
+    const updated: ProjectMilestoneRecord = {
+      ...existing,
+      ...(typeof body.name === "string" ? { name: body.name } : {}),
+      ...(typeof body.completed === "boolean"
+        ? { completedAt: body.completed ? SEED_FIXED_ISO : null }
+        : {}),
+      version: existing.version + 1,
+      updatedAt: SEED_FIXED_ISO,
+    };
+    state.projectMilestones = state.projectMilestones.map((m) => (m.id === milestoneId ? updated : m));
+    return { status: 200, payload: { milestone: updated } };
+  }
+  if (method === "DELETE") {
+    state.projectMilestones = state.projectMilestones.filter((m) => m.id !== milestoneId);
+    return { status: 200, payload: { deleted: true } };
+  }
+  return null;
+}
+
+function handleMockProjectDetailRoute(
+  state: MutableMobileSeedState,
+  method: string,
+  projectId: string,
+  body: Record<string, unknown>,
+): MockJsonRouteResult | null {
+  const existing = state.projects.find((p) => p.id === projectId);
+  if (!existing) return { status: 404, payload: { error: { code: "NOT_FOUND", message: "Project not found" } } };
+  if (method === "GET") return { status: 200, payload: { project: enrichMockProjectWithStats(state, existing) } };
+  if (method === "DELETE") {
+    state.projects = state.projects.filter((p) => p.id !== projectId);
+    return { status: 200, payload: { deleted: true, id: projectId } };
+  }
+  if (method === "PATCH") {
+    const updated: ProjectRecord = {
+      ...existing,
+      ...(typeof body.name === "string" ? { name: body.name } : {}),
+      ...(typeof body.summary === "string" ? { summary: body.summary } : {}),
+      ...(typeof body.status === "string" ? { status: body.status as ProjectRecord["status"] } : {}),
+      version: existing.version + 1,
+      updatedAt: SEED_FIXED_ISO,
+    };
+    state.projects = state.projects.map((p) => (p.id === projectId ? updated : p));
+    return { status: 200, payload: { project: updated } };
+  }
+  return null;
+}
+
 export function handleMockSpaceAndProjectRoutes(
   state: MutableMobileSeedState,
   method: string,
@@ -275,117 +407,35 @@ export function handleMockSpaceAndProjectRoutes(
   if (path === "/api/v1/saved-views" && method === "GET") {
     return { status: 200, payload: { savedViews: state.savedViews } };
   }
-  if (path === "/api/v1/projects" && method === "GET") {
-    const spaceId = url.searchParams.get("spaceId");
-    const includeArchived = url.searchParams.get("includeArchived") === "true";
-    const list = state.projects
-      .filter((p) => (!spaceId || p.spaceId === spaceId) && (includeArchived || p.archivedAt === null))
-      .map((p) => enrichMockProjectWithStats(state, p));
-    return { status: 200, payload: { projects: list } };
-  }
-  if (path === "/api/v1/projects" && method === "POST") {
-    const id = asProjectId(`prj_created_${state.projects.length + 1}`);
-    const name = typeof body.name === "string" ? body.name : "Untitled";
-    const slug = typeof body.slug === "string" ? body.slug : slugifyTitle(name);
-    const defaultSpaceId = state.spaces[0]?.id ?? "spc_inbox";
-    const created: ProjectRecord = {
-      id,
-      workspaceId: state.whoami.workspaceId,
-      spaceId: asSpaceId(typeof body.spaceId === "string" ? body.spaceId : defaultSpaceId),
-      slug,
-      keyPrefix: resolveMockKeyPrefix(body, slug),
-      name,
-      summary: typeof body.summary === "string" ? body.summary : "",
-      icon: null,
-      color: typeof body.color === "string" ? body.color : "indigo",
-      status: (typeof body.status === "string" ? body.status : "planned") as ProjectRecord["status"],
-      leadId: null,
-      descriptionDocId: null,
-      guidanceDocId: null,
-      startDate: null,
-      targetDate: typeof body.targetDate === "string" ? body.targetDate : null,
-      properties: null,
-      sortOrder: 0,
-      version: 1,
-      archivedAt: null,
-      createdAt: SEED_FIXED_ISO,
-      updatedAt: SEED_FIXED_ISO,
-    };
-    state.projects = [...state.projects, created];
-    return { status: 201, payload: { project: created } };
+  if (path === "/api/v1/projects") {
+    return handleMockProjectCollectionRoute(state, method, url, body);
   }
   const projectMilestonesMatch = /^\/api\/v1\/projects\/([^/]+)\/milestones$/.exec(path);
   if (projectMilestonesMatch) {
-    const projectId = asProjectId(safeDecodeUriComponent(projectMilestonesMatch[1] ?? ""));
-    if (method === "GET") {
-      return {
-        status: 200,
-        payload: { milestones: state.projectMilestones.filter((m) => m.projectId === projectId) },
-      };
-    }
-    if (method === "POST") {
-      const created: ProjectMilestoneRecord = {
-        id: asProjectMilestoneId(`mls_created_${state.projectMilestones.length + 1}`),
-        workspaceId: state.whoami.workspaceId,
-        projectId,
-        name: typeof body.name === "string" ? body.name : "Milestone",
-        description: typeof body.description === "string" ? body.description : "",
-        targetDate: typeof body.targetDate === "string" ? body.targetDate : null,
-        sortOrder: typeof body.sortOrder === "number" ? body.sortOrder : 0,
-        completedAt: null,
-        version: 1,
-        createdAt: SEED_FIXED_ISO,
-        updatedAt: SEED_FIXED_ISO,
-      };
-      state.projectMilestones = [...state.projectMilestones, created];
-      return { status: 201, payload: { milestone: created } };
-    }
+    return handleMockProjectMilestonesRoute(
+      state,
+      method,
+      asProjectId(safeDecodeUriComponent(projectMilestonesMatch[1] ?? "")),
+      body,
+    );
   }
   const milestoneItemMatch = /^\/api\/v1\/milestones\/([^/]+)$/.exec(path);
   if (milestoneItemMatch) {
-    const milestoneId = safeDecodeUriComponent(milestoneItemMatch[1] ?? "");
-    if (method === "PATCH") {
-      const existing = state.projectMilestones.find((m) => m.id === milestoneId);
-      if (!existing) return { status: 404, payload: { error: { code: "NOT_FOUND", message: "Milestone not found" } } };
-      const updated: ProjectMilestoneRecord = {
-        ...existing,
-        ...(typeof body.name === "string" ? { name: body.name } : {}),
-        ...(typeof body.completed === "boolean"
-          ? { completedAt: body.completed ? SEED_FIXED_ISO : null }
-          : {}),
-        version: existing.version + 1,
-        updatedAt: SEED_FIXED_ISO,
-      };
-      state.projectMilestones = state.projectMilestones.map((m) => (m.id === milestoneId ? updated : m));
-      return { status: 200, payload: { milestone: updated } };
-    }
-    if (method === "DELETE") {
-      state.projectMilestones = state.projectMilestones.filter((m) => m.id !== milestoneId);
-      return { status: 200, payload: { deleted: true } };
-    }
+    return handleMockMilestoneItemRoute(
+      state,
+      method,
+      safeDecodeUriComponent(milestoneItemMatch[1] ?? ""),
+      body,
+    );
   }
   const projectDetailMatch = /^\/api\/v1\/projects\/([^/]+)$/.exec(path);
   if (projectDetailMatch) {
-    const projectId = safeDecodeUriComponent(projectDetailMatch[1] ?? "");
-    const existing = state.projects.find((p) => p.id === projectId);
-    if (!existing) return { status: 404, payload: { error: { code: "NOT_FOUND", message: "Project not found" } } };
-    if (method === "GET") return { status: 200, payload: { project: enrichMockProjectWithStats(state, existing) } };
-    if (method === "DELETE") {
-      state.projects = state.projects.filter((p) => p.id !== projectId);
-      return { status: 200, payload: { deleted: true, id: projectId } };
-    }
-    if (method === "PATCH") {
-      const updated: ProjectRecord = {
-        ...existing,
-        ...(typeof body.name === "string" ? { name: body.name } : {}),
-        ...(typeof body.summary === "string" ? { summary: body.summary } : {}),
-        ...(typeof body.status === "string" ? { status: body.status as ProjectRecord["status"] } : {}),
-        version: existing.version + 1,
-        updatedAt: SEED_FIXED_ISO,
-      };
-      state.projects = state.projects.map((p) => (p.id === projectId ? updated : p));
-      return { status: 200, payload: { project: updated } };
-    }
+    return handleMockProjectDetailRoute(
+      state,
+      method,
+      safeDecodeUriComponent(projectDetailMatch[1] ?? ""),
+      body,
+    );
   }
   if (path === "/api/v1/entity-links" && method === "GET") {
     const srcType = url.searchParams.get("srcType");

@@ -262,6 +262,124 @@ function matchCitationAtIndex(src: string, index: number): { readonly num: numbe
   return { num, length: match[0].length };
 }
 
+function flushInlinePlain(tokens: InlineToken[], plainBuf: string): string {
+  if (plainBuf.length > 0) {
+    tokens.push({ kind: "text", value: plainBuf });
+  }
+  return "";
+}
+
+function tryMatchOpenBracketToken(
+  ctx: InlineScanContext,
+  i: number,
+  lineEnd: number,
+  allowCitations: boolean,
+): { readonly token: InlineToken; readonly nextIndex: number } | null {
+  const src = ctx.src;
+  if (src[i + 1] === "[") {
+    const closeWiki = ctx.nextDoubleCloseBracket(i + 2);
+    if (closeWiki > i + 2 && closeWiki < lineEnd) {
+      const rawInner = src.slice(i + 2, closeWiki);
+      if (!rawInner.includes("[")) {
+        const parsed = parseWikilinkInner(rawInner);
+        if (parsed) {
+          return { token: { kind: "wikilink", parsed }, nextIndex: closeWiki + 2 };
+        }
+      }
+    }
+  }
+
+  const mdLink = parseMarkdownLinkAt(ctx, i);
+  if (mdLink) {
+    return {
+      token: {
+        kind: "link",
+        label: mdLink.label,
+        url: mdLink.url,
+        safe: isSafeInlineMarkdownHref(mdLink.url),
+      },
+      nextIndex: mdLink.endIdx,
+    };
+  }
+
+  if (allowCitations) {
+    const cite = matchCitationAtIndex(src, i);
+    if (cite) {
+      return { token: { kind: "citation", index: cite.num }, nextIndex: i + cite.length };
+    }
+  }
+  return null;
+}
+
+function tryMatchEmphasisOrDelimToken(
+  ctx: InlineScanContext,
+  i: number,
+  ch: string,
+): { readonly token: InlineToken; readonly nextIndex: number } | null {
+  const src = ctx.src;
+  if (ch === "=" && src[i + 1] === "=" && src[i + 2] !== "=") {
+    const hl = findDelimitedPair(ctx, i, "==", false);
+    return hl ? { token: { kind: "highlight", inner: hl.inner }, nextIndex: hl.endIdx } : null;
+  }
+  if (ch === "*") {
+    const delim = src[i + 1] === "*" ? "**" : "*";
+    const match = findDelimitedPair(ctx, i, delim, false);
+    return match
+      ? { token: { kind: delim === "**" ? "bold" : "italic", inner: match.inner }, nextIndex: match.endIdx }
+      : null;
+  }
+  if (ch === "_") {
+    const delim = src[i + 1] === "_" ? "__" : "_";
+    const match = findDelimitedPair(ctx, i, delim, true);
+    return match
+      ? { token: { kind: delim === "__" ? "bold" : "italic", inner: match.inner }, nextIndex: match.endIdx }
+      : null;
+  }
+  if (ch === "~" && src[i + 1] === "~") {
+    const strike = findDelimitedPair(ctx, i, "~~", false);
+    return strike ? { token: { kind: "strike", inner: strike.inner }, nextIndex: strike.endIdx } : null;
+  }
+  return null;
+}
+
+function tryMatchStructuredToken(
+  ctx: InlineScanContext,
+  i: number,
+  lineEnd: number,
+  allowCitations: boolean,
+): { readonly token: InlineToken; readonly nextIndex: number } | null {
+  const src = ctx.src;
+  const ch = src.charAt(i);
+  if (ch === "`") {
+    const code = findClosingInlineCode(src, i, lineEnd);
+    return code ? { token: { kind: "code", value: code.inner }, nextIndex: code.endIdx } : null;
+  }
+  if (ch === "[") {
+    return tryMatchOpenBracketToken(ctx, i, lineEnd, allowCitations);
+  }
+  if (ch === "(" && src[i + 1] === "(") {
+    const closeRef = ctx.nextDoubleCloseParen(i + 2);
+    if (closeRef > i + 2 && closeRef < lineEnd) {
+      const refId = parseBlockRefId(src.slice(i + 2, closeRef));
+      if (refId !== null) {
+        return { token: { kind: "blockref", refId }, nextIndex: closeRef + 2 };
+      }
+    }
+    return null;
+  }
+  if (ch === "#") {
+    const prevChar = i > 0 ? src[i - 1] : undefined;
+    if (prevChar === undefined || TAG_BOUNDARY_BEFORE_RE.test(prevChar)) {
+      const tagMatch = TAG_BODY_RE.exec(src.slice(i + 1));
+      if (tagMatch?.[1] && !isCssHexColorLiteral(tagMatch[1])) {
+        return { token: { kind: "tag", tag: tagMatch[1] }, nextIndex: i + 1 + tagMatch[1].length };
+      }
+    }
+    return null;
+  }
+  return tryMatchEmphasisOrDelimToken(ctx, i, ch);
+}
+
 /**
  * Single-pass O(N) lexical inline tokenizer with zero catastrophic backtracking regexes.
  * Never treats word-internal underscores (`snake_case_identifier`) as emphasis delimiters.
@@ -276,151 +394,29 @@ export function tokenizeInlineMarkdown(
   let i = 0;
   let plainBuf = "";
 
-  const flushPlain = () => {
-    if (plainBuf.length > 0) {
-      tokens.push({ kind: "text", value: plainBuf });
-      plainBuf = "";
-    }
-  };
-
   while (i < src.length) {
     while (ctx.lineEnd < i) {
       const nextLineBreak = src.indexOf("\n", ctx.lineEnd + 1);
       ctx.lineEnd = nextLineBreak === -1 ? src.length : nextLineBreak;
     }
-    const lineEnd = ctx.lineEnd;
     const ch = src.charAt(i);
-
     if (ch === "\\" && i + 1 < src.length && /[\\`*_[\]()~=#$]/.test(src.charAt(i + 1))) {
       plainBuf += src.charAt(i + 1);
       i += 2;
       continue;
     }
-
-    if (ch === "`") {
-      const code = findClosingInlineCode(src, i, lineEnd);
-      if (code) {
-        flushPlain();
-        tokens.push({ kind: "code", value: code.inner });
-        i = code.endIdx;
-        continue;
-      }
+    const matched = tryMatchStructuredToken(ctx, i, ctx.lineEnd, allowCitations);
+    if (matched) {
+      plainBuf = flushInlinePlain(tokens, plainBuf);
+      tokens.push(matched.token);
+      i = matched.nextIndex;
+      continue;
     }
-
-    if (ch === "[") {
-      if (src[i + 1] === "[") {
-        const closeWiki = ctx.nextDoubleCloseBracket(i + 2);
-        if (closeWiki > i + 2 && closeWiki < lineEnd) {
-          const rawInner = src.slice(i + 2, closeWiki);
-          if (!rawInner.includes("[")) {
-            const parsed = parseWikilinkInner(rawInner);
-            if (parsed) {
-              flushPlain();
-              tokens.push({ kind: "wikilink", parsed });
-              i = closeWiki + 2;
-              continue;
-            }
-          }
-        }
-      }
-
-      const mdLink = parseMarkdownLinkAt(ctx, i);
-      if (mdLink) {
-        flushPlain();
-        tokens.push({
-          kind: "link",
-          label: mdLink.label,
-          url: mdLink.url,
-          safe: isSafeInlineMarkdownHref(mdLink.url),
-        });
-        i = mdLink.endIdx;
-        continue;
-      }
-
-      if (allowCitations) {
-        const cite = matchCitationAtIndex(src, i);
-        if (cite) {
-          flushPlain();
-          tokens.push({ kind: "citation", index: cite.num });
-          i += cite.length;
-          continue;
-        }
-      }
-    }
-
-    if (ch === "(" && src[i + 1] === "(") {
-      const closeRef = ctx.nextDoubleCloseParen(i + 2);
-      if (closeRef > i + 2 && closeRef < lineEnd) {
-        const refId = parseBlockRefId(src.slice(i + 2, closeRef));
-        if (refId !== null) {
-          flushPlain();
-          tokens.push({ kind: "blockref", refId });
-          i = closeRef + 2;
-          continue;
-        }
-      }
-    }
-
-    if (ch === "=" && src[i + 1] === "=" && src[i + 2] !== "=") {
-      const hl = findDelimitedPair(ctx, i, "==", false);
-      if (hl) {
-        flushPlain();
-        tokens.push({ kind: "highlight", inner: hl.inner });
-        i = hl.endIdx;
-        continue;
-      }
-    }
-
-    if (ch === "*") {
-      const delim = src[i + 1] === "*" ? "**" : "*";
-      const match = findDelimitedPair(ctx, i, delim, false);
-      if (match) {
-        flushPlain();
-        tokens.push({ kind: delim === "**" ? "bold" : "italic", inner: match.inner });
-        i = match.endIdx;
-        continue;
-      }
-    }
-
-    if (ch === "_") {
-      const delim = src[i + 1] === "_" ? "__" : "_";
-      const match = findDelimitedPair(ctx, i, delim, true);
-      if (match) {
-        flushPlain();
-        tokens.push({ kind: delim === "__" ? "bold" : "italic", inner: match.inner });
-        i = match.endIdx;
-        continue;
-      }
-    }
-
-    if (ch === "~" && src[i + 1] === "~") {
-      const strike = findDelimitedPair(ctx, i, "~~", false);
-      if (strike) {
-        flushPlain();
-        tokens.push({ kind: "strike", inner: strike.inner });
-        i = strike.endIdx;
-        continue;
-      }
-    }
-
-    if (ch === "#") {
-      const prevChar = i > 0 ? src[i - 1] : undefined;
-      if (prevChar === undefined || TAG_BOUNDARY_BEFORE_RE.test(prevChar)) {
-        const tagMatch = TAG_BODY_RE.exec(src.slice(i + 1));
-        if (tagMatch?.[1] && !isCssHexColorLiteral(tagMatch[1])) {
-          flushPlain();
-          tokens.push({ kind: "tag", tag: tagMatch[1] });
-          i += 1 + tagMatch[1].length;
-          continue;
-        }
-      }
-    }
-
     plainBuf += ch;
     i += 1;
   }
 
-  flushPlain();
+  flushInlinePlain(tokens, plainBuf);
   return tokens;
 }
 

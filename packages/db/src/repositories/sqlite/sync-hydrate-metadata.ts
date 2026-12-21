@@ -66,15 +66,19 @@ export function hydrateTemplateEntities(
   );
   return rows
     .filter((row) => isEntityTypeAllowed("document_template", row.kind, hydrate.scope))
-    .map((row) => ({
-      entityType: "document_template",
-      entityId: row.id,
-      syncSeq: tplMap.get(row.id)!,
-      scopeRootType: "document_template",
-      scopeRootId: row.id,
-      spaceId: null,
-      data: mapTemplateRow(row),
-    }));
+    .flatMap((row) => {
+      const syncSeq = tplMap.get(row.id);
+      if (syncSeq === undefined) return [];
+      return [{
+        entityType: "document_template" as const,
+        entityId: row.id,
+        syncSeq,
+        scopeRootType: "document_template" as const,
+        scopeRootId: row.id,
+        spaceId: null,
+        data: mapTemplateRow(row),
+      }];
+    });
 }
 
 export function hydrateSavedViewEntities(
@@ -95,10 +99,12 @@ export function hydrateSavedViewEntities(
     const mapped = mapSavedViewRow(row);
     const filterSpaceId = mapped.filter.spaceId ?? mapped.filter.taskFilter?.spaceId;
     if (!isEntityOrNullableSpaceAllowed(filterSpaceId ?? null, hydrate.scope)) continue;
+    const syncSeq = viewMap.get(row.id);
+    if (syncSeq === undefined) continue;
     results.push({
       entityType: "saved_view",
       entityId: row.id,
-      syncSeq: viewMap.get(row.id)!,
+      syncSeq,
       scopeRootType: "saved_view",
       scopeRootId: row.id,
       spaceId: filterSpaceId ? asSpaceId(filterSpaceId) : null,
@@ -125,9 +131,11 @@ export function hydrateEntityPropertySchemaEntities(
       )
       .all(),
   );
-  const projectRefs = rows
-    .filter((row) => row.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && row.scopeId !== null)
-    .map((row) => ({ entityType: "project" as const, entityId: row.scopeId! }));
+  const projectRefs = rows.flatMap((row) =>
+    row.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && row.scopeId !== null
+      ? [{ entityType: "project" as const, entityId: row.scopeId }]
+      : [],
+  );
   const allowedProjects = loadAllowedTargetRoots(hydrate, projectRefs);
 
   const results: SyncHydratedEntityItem[] = [];
@@ -137,6 +145,8 @@ export function hydrateEntityPropertySchemaEntities(
     if (row.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project && (!row.scopeId || !allowedProjects.has(`project:${row.scopeId}`))) {
       continue;
     }
+    const syncSeq = epsMap.get(row.id);
+    if (syncSeq === undefined) continue;
     const scopeRootType =
       row.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space
         ? "space"
@@ -147,7 +157,7 @@ export function hydrateEntityPropertySchemaEntities(
     results.push({
       entityType: "entity_property_schema",
       entityId: row.id,
-      syncSeq: epsMap.get(row.id)!,
+      syncSeq,
       scopeRootType,
       scopeRootId,
       spaceId: row.spaceId ? asSpaceId(row.spaceId) : null,
@@ -162,7 +172,8 @@ export function hydrateUserPreferencesEntity(
   prefMap: SyncSeqMap | undefined,
 ): SyncHydratedEntityItem[] {
   const principalKey = hydrate.scope.principalKey;
-  if (!prefMap?.has(principalKey)) return [];
+  const syncSeq = prefMap?.get(principalKey);
+  if (syncSeq === undefined) return [];
   if (!isEntityTypeAllowed("user_preferences", null, hydrate.scope)) return [];
   const row = hydrate.ctx.db
     .select()
@@ -180,7 +191,7 @@ export function hydrateUserPreferencesEntity(
     {
       entityType: "user_preferences",
       entityId: row.principalKey,
-      syncSeq: prefMap.get(principalKey)!,
+      syncSeq,
       scopeRootType: "user_preferences",
       scopeRootId: row.principalKey,
       spaceId: null,
@@ -217,15 +228,19 @@ export function hydrateWorkspaceTagEntities(
         ? true
         : normalizedAllowlist.has(normalizeTagKey(row.tagKey)),
     )
-    .map((row) => ({
-      entityType: "workspace_tag",
-      entityId: row.tagKey,
-      syncSeq: tagMap.get(row.tagKey)!,
-      scopeRootType: "workspace_tag",
-      scopeRootId: row.tagKey,
-      spaceId: null,
-      data: mapWorkspaceTagRow(row),
-    }));
+    .flatMap((row) => {
+      const syncSeq = tagMap.get(row.tagKey);
+      if (syncSeq === undefined) return [];
+      return [{
+        entityType: "workspace_tag" as const,
+        entityId: row.tagKey,
+        syncSeq,
+        scopeRootType: "workspace_tag" as const,
+        scopeRootId: row.tagKey,
+        spaceId: null,
+        data: mapWorkspaceTagRow(row),
+      }];
+    });
 }
 
 export function hydrateCalendarEventEntities(
@@ -251,15 +266,19 @@ export function hydrateCalendarEventEntities(
   );
   return rows
     .filter((row) => row.endAt >= minIso && row.startAt <= maxIso)
-    .map((row) => ({
-      entityType: "calendar_event",
-      entityId: row.id,
-      syncSeq: calMap.get(row.id)!,
-      scopeRootType: "calendar_event",
-      scopeRootId: row.id,
-      spaceId: null,
-      data: mapCalendarEventCacheRow(row),
-    }));
+    .flatMap((row) => {
+      const syncSeq = calMap.get(row.id);
+      if (syncSeq === undefined) return [];
+      return [{
+        entityType: "calendar_event" as const,
+        entityId: row.id,
+        syncSeq,
+        scopeRootType: "calendar_event" as const,
+        scopeRootId: row.id,
+        spaceId: null,
+        data: mapCalendarEventCacheRow(row),
+      }];
+    });
 }
 
 function sanitizeContextPackRules(
@@ -309,15 +328,19 @@ export function hydrateContextPackEntities(
     : [];
   const allowedEntities = loadAllowedTargetRoots(hydrate, allRefs);
 
-  return mappedPacks.map(({ row, mapped }) => ({
-    entityType: "context_pack",
-    entityId: row.id,
-    syncSeq: packMap.get(row.id)!,
-    scopeRootType: "context_pack",
-    scopeRootId: row.id,
-    spaceId: null,
-    data: isRestricted ? sanitizeContextPackRules(mapped, hydrate, allowedEntities) : mapped,
-  }));
+  return mappedPacks.flatMap(({ row, mapped }) => {
+    const syncSeq = packMap.get(row.id);
+    if (syncSeq === undefined) return [];
+    return [{
+      entityType: "context_pack" as const,
+      entityId: row.id,
+      syncSeq,
+      scopeRootType: "context_pack" as const,
+      scopeRootId: row.id,
+      spaceId: null,
+      data: isRestricted ? sanitizeContextPackRules(mapped, hydrate, allowedEntities) : mapped,
+    }];
+  });
 }
 
 export function hydrateObjectTypeEntities(
@@ -342,15 +365,19 @@ export function hydrateObjectTypeEntities(
       )
       .all(),
   );
-  return rows.map((row) => ({
-    entityType: "object_type",
-    entityId: row.typeId,
-    syncSeq: typeMap.get(row.typeId)!,
-    scopeRootType: "object_type",
-    scopeRootId: row.typeId,
-    spaceId: null,
-    data: mapObjectTypeRow(row),
-  }));
+  return rows.flatMap((row) => {
+    const syncSeq = typeMap.get(row.typeId);
+    if (syncSeq === undefined) return [];
+    return [{
+      entityType: "object_type" as const,
+      entityId: row.typeId,
+      syncSeq,
+      scopeRootType: "object_type" as const,
+      scopeRootId: row.typeId,
+      spaceId: null,
+      data: mapObjectTypeRow(row),
+    }];
+  });
 }
 
 export function hydrateCustomObjectEntities(

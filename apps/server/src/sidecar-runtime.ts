@@ -90,9 +90,10 @@ function matchCloudProviderBySegments(resolvedPath: string): string | null {
   const lower = segments.map((s) => s.toLowerCase());
 
   for (let i = 0; i < lower.length; i += 1) {
-    const seg = lower[i]!;
-    const prev = i > 0 ? lower[i - 1]! : "";
-    const next = i + 1 < lower.length ? lower[i + 1]! : "";
+    const seg = lower[i];
+    if (seg === undefined) continue;
+    const prev = i > 0 ? lower[i - 1] : undefined;
+    const next = i + 1 < lower.length ? lower[i + 1] : undefined;
 
     if (
       (seg === "library" && next === "mobile documents") ||

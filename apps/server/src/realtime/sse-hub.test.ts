@@ -6,6 +6,7 @@ import {
   asBriefingRunId,
   asDocumentId,
   asEventId,
+  asProjectId,
   asSpaceId,
   asThreadBindingId,
   asUserId,
@@ -547,6 +548,80 @@ describe("isEventVisibleToScope & SseHub subscriber lifecycle", () => {
       },
     });
     expect(isEventVisibleToScope(briefingWakeEvt, scopedWrite, spaces)).toBe(true);
+
+    const briefingRunWithoutDoc = baseEvent({
+      type: "entity.changed",
+      spaceId: spcAllowed,
+      payload: createEntityChangedPayload({
+        entity: "briefing_run",
+        action: "updated",
+        entityId: "brun_1",
+      }),
+    });
+    expect(isEventVisibleToScope(briefingRunWithoutDoc, scopedWrite, spaces)).toBe(true);
+
+    const toolStartedNoDoc = baseEvent({
+      type: "agent.tool.started",
+      spaceId: spcAllowed,
+      payload: {
+        invocationId: "inv_1",
+        transport: "mcp",
+        toolName: "search_documents",
+        tokenId: null,
+        tokenName: null,
+        mutating: false,
+      },
+    });
+    expect(isEventVisibleToScope(toolStartedNoDoc, scopedWrite, spaces)).toBe(true);
+
+    const syncPushRestricted = baseEvent({
+      type: "sync.poke",
+      payload: {
+        syncSeq: 1,
+        syncEpoch: "epoch_1",
+        reason: "sync_push",
+        affectedSpaceIds: [spcAllowed],
+      } as InkadeEvent<"sync.poke">["payload"] & { readonly affectedSpaceIds: readonly string[] },
+    });
+    expect(isEventVisibleToScope(syncPushRestricted, scopedWrite, spaces)).toBe(true);
+
+    const syncPushMissingSpaces = baseEvent({
+      type: "sync.poke",
+      payload: {
+        syncSeq: 2,
+        syncEpoch: "epoch_1",
+        reason: "sync_push",
+      },
+    });
+    expect(isEventVisibleToScope(syncPushMissingSpaces, scopedWrite, spaces)).toBe(false);
+
+    const syncPushWrongSpace = baseEvent({
+      type: "sync.poke",
+      payload: {
+        syncSeq: 3,
+        syncEpoch: "epoch_1",
+        reason: "sync_push",
+        affectedSpaceIds: [asSpaceId("spc_forbidden")],
+      } as InkadeEvent<"sync.poke">["payload"] & { readonly affectedSpaceIds: readonly string[] },
+    });
+    expect(isEventVisibleToScope(syncPushWrongSpace, scopedWrite, spaces)).toBe(false);
+
+    const projectChangedNoDoc = baseEvent({
+      type: "entity.changed",
+      spaceId: spcAllowed,
+      entityType: undefined,
+      payload: createEntityChangedPayload({
+        entity: "project",
+        action: "updated",
+        entityId: "prj_1",
+        projectId: asProjectId("prj_1"),
+      }),
+    });
+    const docsOnlyScope: TokenScope = {
+      ...scopedWrite,
+      allowedEntityTypes: ["document"],
+    };
+    expect(isEventVisibleToScope(projectChangedNoDoc, docsOnlyScope, spaces)).toBe(false);
   });
 
   test("SseHub handles empty filter fast-path, listener registration/errors, user revocation, and compatibility window eviction", async () => {

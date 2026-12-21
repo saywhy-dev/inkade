@@ -93,6 +93,49 @@ function getAiSettingsSecret(ctx: SqliteRepoContext, workspaceId: string): Promi
     });
   }
 
+function resolveAiBaseUrl(
+  explicit: string | undefined,
+  providerChanged: boolean,
+  defaultBaseUrl: string,
+  currentBaseUrl: string,
+): string {
+  if (explicit !== undefined) return explicit.trim();
+  if (providerChanged && defaultBaseUrl) return defaultBaseUrl;
+  return currentBaseUrl;
+}
+
+function resolveAiModel(
+  explicit: string | undefined,
+  providerChanged: boolean,
+  defaultModel: string,
+  currentModel: string,
+): string {
+  if (explicit !== undefined) return explicit.trim() || defaultModel;
+  if (providerChanged) return defaultModel;
+  return currentModel;
+}
+
+function resolveAiSecret(
+  clear: boolean | undefined,
+  explicit: string | undefined,
+  currentSecret: string,
+): string {
+  if (clear) return "";
+  if (explicit !== undefined && explicit.trim().length > 0) return explicit.trim();
+  return currentSecret;
+}
+
+function resolveEmbeddingBaseUrl(
+  explicit: string | undefined,
+  providerChanged: boolean,
+  defaultBaseUrl: string,
+  currentBaseUrl: string,
+): string {
+  if (explicit !== undefined) return explicit.trim();
+  if (providerChanged) return defaultBaseUrl;
+  return currentBaseUrl;
+}
+
 function upsertAiSettings(
   ctx: SqliteRepoContext,
   workspaceId: string,
@@ -103,45 +146,31 @@ function upsertAiSettings(
       const nextProvider = input.provider ?? cur.provider;
       const changed = input.provider !== undefined && input.provider !== cur.provider;
       const def = AI_PROVIDER_DEFAULTS[nextProvider];
-      const nextBaseUrl =
-        input.baseUrl !== undefined
-          ? input.baseUrl.trim()
-          : changed && def.baseUrl
-            ? def.baseUrl
-            : cur.baseUrl;
-      const nextModel =
-        input.model !== undefined
-          ? input.model.trim() || def.model
-          : changed
-            ? def.model
-            : cur.model;
-      const nextKey = input.clearApiKey
-        ? ""
-        : input.apiKey !== undefined && input.apiKey.trim().length > 0
-          ? input.apiKey.trim()
-          : cur.apiKey;
+      const nextBaseUrl = resolveAiBaseUrl(input.baseUrl, changed, def.baseUrl, cur.baseUrl);
+      const nextModel = resolveAiModel(input.model, changed, def.model, cur.model);
+      const nextKey = resolveAiSecret(input.clearApiKey, input.apiKey, cur.apiKey);
 
       const nextEmbProvider = input.embeddingProvider ?? cur.embeddingProvider;
       const embChanged =
         input.embeddingProvider !== undefined && input.embeddingProvider !== cur.embeddingProvider;
       const embDef = EMBEDDING_PROVIDER_DEFAULTS[nextEmbProvider];
-      const nextEmbBaseUrl =
-        input.embeddingBaseUrl !== undefined
-          ? input.embeddingBaseUrl.trim()
-          : embChanged
-            ? embDef.baseUrl
-            : cur.embeddingBaseUrl;
-      const nextEmbModel =
-        input.embeddingModel !== undefined
-          ? input.embeddingModel.trim() || embDef.model
-          : embChanged
-            ? embDef.model
-            : cur.embeddingModel;
-      const nextEmbKey = input.clearEmbeddingApiKey
-        ? ""
-        : input.embeddingApiKey !== undefined && input.embeddingApiKey.trim().length > 0
-          ? input.embeddingApiKey.trim()
-          : cur.embeddingApiKey;
+      const nextEmbBaseUrl = resolveEmbeddingBaseUrl(
+        input.embeddingBaseUrl,
+        embChanged,
+        embDef.baseUrl,
+        cur.embeddingBaseUrl,
+      );
+      const nextEmbModel = resolveAiModel(
+        input.embeddingModel,
+        embChanged,
+        embDef.model,
+        cur.embeddingModel,
+      );
+      const nextEmbKey = resolveAiSecret(
+        input.clearEmbeddingApiKey,
+        input.embeddingApiKey,
+        cur.embeddingApiKey,
+      );
 
       const ts = nowIso();
       const vals = {

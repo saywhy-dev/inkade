@@ -72,21 +72,12 @@ export const MOBILE_ROUTE_SHELL_PREFIX = "apps/mobile/app/";
  * measured on main@8fb7a264. May only shrink; never add entries or let any function exceed HARD_CAP_CC.
  */
 export const LEGACY_HIGH_COMPLEXITY_FREEZE_LIST: ReadonlySet<string> = new Set<string>([
-  "apps/server/src/realtime/scope-filter.ts::isEventVisibleToScope",
-  "packages/ui/src/icons/SiteBrandIcons.tsx::renderBrandPaths",
-  "apps/mobile/src/test-utils/rn-mock-project-routes.ts::handleMockSpaceAndProjectRoutes",
-  "apps/server/src/services/ingest/feed-parser.ts::extractFeedEntries",
-  "packages/core/src/markdown/inline-tokenizer.ts::tokenizeInlineMarkdown",
-  "apps/server/src/mcp/resolvers.ts::executeUpsertDocument",
   "packages/db/src/repositories/sqlite/scope-pushdown.ts::buildEntityScopeConditions",
-  "packages/core/src/projections/library-projection.ts::projectLibraryDocuments",
-  "packages/sync-engine/src/core/memory-query-evaluator.ts::readScalarValue",
   "apps/mobile/src/shell/deep-link-mapper.ts::mapParsedRouteToShellAction",
   "apps/server/src/lib/trust.ts::inferProvenanceTrustTier",
   "packages/db/src/repositories/sqlite/sync-hydrate-core.ts::loadAllowedTargetRoots",
   "packages/core/src/markdown/parse-once.ts::walkNodeForDocumentSignals",
   "apps/server/src/lib/context-pack-assembler.ts::assembleContextPack",
-  "apps/web/src/features/sync/WebSyncProvider.tsx::syncConnectivitySignals",
   "packages/editor-host/vite.config.ts::resolveMobileEditorChunk",
   "packages/editor/src/article/article-editor/article-commands.ts::executeArticleEditorCommand",
   "apps/server/src/services/import/parsers/readwise.ts::parseReadwiseCsv",
@@ -144,8 +135,8 @@ export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
   // OPT-02: functions scoring > 35 and the repo-wide worst score, tightened after decomposing
   // outline-diff-ops (66), deep-link (63), inline-tokenizer (59), isSafeRegexPattern (29),
   // and removing library-keyboard.ts::processLibraryKeyDown in the TanStack Hotkeys migration.
-  highComplexityFunctions: 21,
-  maxCyclomaticComplexity: 49,
+  highComplexityFunctions: 11,
+  maxCyclomaticComplexity: 40,
   // main@8fb7a264 had 326 raw matches (325 AST comments + 1 regex literal in this file);
   // Stage 1.1 removed 1 comment in check-artifacts.ts, leaving 324 live AST comment matches.
   // Pinned with zero slack: any single new free-text fallback marker comment fails closed.

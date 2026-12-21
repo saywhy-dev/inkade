@@ -66,8 +66,8 @@ export async function resolveSpaceRefForMcp(
 
   // 2. Exact slug match
   const slugMatches = visibleSpaces.filter((s) => s.slug.toLowerCase() === normalized);
-  if (slugMatches.length === 1) {
-    return slugMatches[0]!.id;
+  if (slugMatches.length === 1 && slugMatches[0]) {
+    return slugMatches[0].id;
   }
   if (slugMatches.length > 1) {
     throw new InkadeError(
@@ -78,8 +78,8 @@ export async function resolveSpaceRefForMcp(
 
   // 3. Exact display name match
   const nameMatches = visibleSpaces.filter((s) => s.name.trim().toLowerCase() === normalized);
-  if (nameMatches.length === 1) {
-    return nameMatches[0]!.id;
+  if (nameMatches.length === 1 && nameMatches[0]) {
+    return nameMatches[0].id;
   }
   if (nameMatches.length > 1) {
     throw new InkadeError(
@@ -128,8 +128,8 @@ export async function resolveDocumentRefForMcp(
     spaceId,
   );
 
-  if (exactMatches.length === 1) {
-    return exactMatches[0]!.id;
+  if (exactMatches.length === 1 && exactMatches[0]) {
+    return exactMatches[0].id;
   }
   if (exactMatches.length > 1) {
     throw new InkadeError(
@@ -180,7 +180,9 @@ export async function executeEnsureSpacePath(
   let createdCount = 0;
 
   for (let idx = 0; idx < args.path.length; idx += 1) {
-    const segmentName = args.path[idx]!.trim();
+    const rawSegment = args.path[idx];
+    if (rawSegment === undefined) continue;
+    const segmentName = rawSegment.trim();
     const isLeaf = idx === args.path.length - 1;
     const segmentLower = segmentName.toLowerCase();
     const segmentSlug = (isLeaf && args.slug ? args.slug : slugifyTitle(segmentName)).toLowerCase();
@@ -222,7 +224,10 @@ export async function executeEnsureSpacePath(
     createdCount += 1;
   }
 
-  const leafSpace = chain[chain.length - 1]!;
+  const leafSpace = chain[chain.length - 1];
+  if (!leafSpace) {
+    throw new InkadeError("VALIDATION_ERROR", "Space path must contain at least one segment");
+  }
   return {
     leafSpace,
     spaces: chain,
@@ -250,6 +255,70 @@ export interface UpsertDocumentArgs {
   readonly syncBacklinks?: boolean | undefined;
 }
 
+function buildUpsertUpdatePatch(
+  args: UpsertDocumentArgs,
+  options: { readonly includeSpaceId: boolean; readonly includeSlug: boolean; readonly spaceId?: SpaceId | undefined },
+) {
+  return {
+    ...(options.includeSpaceId && options.spaceId ? { spaceId: options.spaceId } : {}),
+    ...(args.title !== undefined ? { title: args.title } : {}),
+    ...(args.icon !== undefined ? { icon: args.icon } : {}),
+    ...(args.docStatus !== undefined ? { docStatus: args.docStatus } : {}),
+    ...(options.includeSlug && args.slug !== undefined ? { slug: args.slug } : {}),
+    ...(args.contentMarkdown !== undefined ? { contentMarkdown: args.contentMarkdown } : {}),
+    ...(args.tags !== undefined ? { tags: [...args.tags] } : {}),
+    ...(args.sourceUrl !== undefined ? { sourceUrl: args.sourceUrl } : {}),
+    ...(args.properties !== undefined ? { properties: args.properties } : {}),
+    ...(args.pinned !== undefined ? { pinned: args.pinned } : {}),
+    ...(args.expectedVersion !== undefined ? { expectedVersion: args.expectedVersion } : {}),
+    ...(args.changeSummary !== undefined ? { changeSummary: args.changeSummary } : {}),
+    ...(args.syncBacklinks !== undefined ? { syncBacklinks: args.syncBacklinks } : {}),
+  };
+}
+
+async function resolveDefaultDocumentKind(
+  services: InkadeServices,
+  principal: Principal,
+  spaceId: SpaceId,
+  explicitKind: DocumentKind | undefined,
+): Promise<DocumentKind> {
+  if (explicitKind) return explicitKind;
+  const spaces = await services.space.listSpaces(principal, { includeArchived: false });
+  const targetSpace = spaces.find((s) => s.id === spaceId);
+  return targetSpace?.defaultKind ?? "article";
+}
+
+function buildUpsertCreateInput(
+  args: UpsertDocumentArgs,
+  spaceId: SpaceId,
+  kind: DocumentKind,
+  normalizedSlug: string | undefined,
+) {
+  return {
+    spaceId,
+    kind,
+    title: args.title ?? "",
+    ...(args.icon !== undefined ? { icon: args.icon } : {}),
+    ...(args.docStatus !== undefined ? { docStatus: args.docStatus } : {}),
+    ...(normalizedSlug !== undefined ? { slug: normalizedSlug } : {}),
+    ...(args.dailyDate !== undefined ? { dailyDate: args.dailyDate } : {}),
+    contentMarkdown: args.contentMarkdown ?? "",
+    tags: args.tags ? [...args.tags] : [],
+    ...(args.sourceUrl ? { sourceUrl: args.sourceUrl } : {}),
+    ...(args.properties !== undefined ? { properties: args.properties } : {}),
+    pinned: args.pinned ?? false,
+  };
+}
+
+function isRetryableSlugConflict(err: unknown, normalizedSlug: string | undefined): boolean {
+  return (
+    normalizedSlug !== undefined &&
+    isInkadeError(err) &&
+    err.code === INKADE_ERROR_CODES.byKey.Conflict &&
+    !err.message.toLowerCase().includes("daily outline")
+  );
+}
+
 /**
  * Idempotently creates or updates a document:
  * 1. If `documentId` is given -> updates that document directly.
@@ -272,21 +341,7 @@ export async function executeUpsertDocument(
     const document = await services.document.updateDocument(
       principal,
       args.documentId,
-      {
-        ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}),
-        ...(args.title !== undefined ? { title: args.title } : {}),
-        ...(args.icon !== undefined ? { icon: args.icon } : {}),
-        ...(args.docStatus !== undefined ? { docStatus: args.docStatus } : {}),
-        ...(args.slug !== undefined ? { slug: args.slug } : {}),
-        ...(args.contentMarkdown !== undefined ? { contentMarkdown: args.contentMarkdown } : {}),
-        ...(args.tags !== undefined ? { tags: [...args.tags] } : {}),
-        ...(args.sourceUrl !== undefined ? { sourceUrl: args.sourceUrl } : {}),
-        ...(args.properties !== undefined ? { properties: args.properties } : {}),
-        ...(args.pinned !== undefined ? { pinned: args.pinned } : {}),
-        ...(args.expectedVersion !== undefined ? { expectedVersion: args.expectedVersion } : {}),
-        ...(args.changeSummary !== undefined ? { changeSummary: args.changeSummary } : {}),
-        ...(args.syncBacklinks !== undefined ? { syncBacklinks: args.syncBacklinks } : {}),
-      },
+      buildUpsertUpdatePatch(args, { includeSpaceId: true, includeSlug: true, spaceId: resolvedSpaceId }),
       ctx,
       preparedMarkdown,
     );
@@ -304,19 +359,7 @@ export async function executeUpsertDocument(
     services.document.updateDocument(
       principal,
       documentId,
-      {
-        ...(args.title !== undefined ? { title: args.title } : {}),
-        ...(args.icon !== undefined ? { icon: args.icon } : {}),
-        ...(args.docStatus !== undefined ? { docStatus: args.docStatus } : {}),
-        ...(args.contentMarkdown !== undefined ? { contentMarkdown: args.contentMarkdown } : {}),
-        ...(args.tags !== undefined ? { tags: [...args.tags] } : {}),
-        ...(args.sourceUrl !== undefined ? { sourceUrl: args.sourceUrl } : {}),
-        ...(args.properties !== undefined ? { properties: args.properties } : {}),
-        ...(args.pinned !== undefined ? { pinned: args.pinned } : {}),
-        ...(args.expectedVersion !== undefined ? { expectedVersion: args.expectedVersion } : {}),
-        ...(args.changeSummary !== undefined ? { changeSummary: args.changeSummary } : {}),
-        ...(args.syncBacklinks !== undefined ? { syncBacklinks: args.syncBacklinks } : {}),
-      },
+      buildUpsertUpdatePatch(args, { includeSpaceId: false, includeSlug: false }),
       ctx,
       preparedMarkdown,
     );
@@ -336,63 +379,34 @@ export async function executeUpsertDocument(
       normalizedSlug,
       resolvedSpaceId,
     );
-    const singleMatch = matched.length === 1 ? matched[0] : undefined;
-    if (singleMatch) {
-      const document = await updateMatchedDocument(singleMatch.id);
-      return { action: "updated", document };
+    if (matched.length === 1 && matched[0]) {
+      return { action: "updated", document: await updateMatchedDocument(matched[0].id) };
     }
     if (matched.length > 1) {
       throw new InkadeError("CONFLICT", "Document slug is already in use in this space");
     }
   }
 
-  let effectiveKind: DocumentKind = args.kind ?? "article";
-  if (!args.kind) {
-    const spaces = await services.space.listSpaces(principal, { includeArchived: false });
-    const targetSpace = spaces.find((s) => s.id === resolvedSpaceId);
-    if (targetSpace?.defaultKind) {
-      effectiveKind = targetSpace.defaultKind;
-    }
-  }
+  const effectiveKind = await resolveDefaultDocumentKind(services, principal, resolvedSpaceId, args.kind);
 
   try {
     const document = await services.document.createDocument(
       principal,
-      {
-        spaceId: resolvedSpaceId,
-        kind: effectiveKind,
-        title: args.title ?? "",
-        ...(args.icon !== undefined ? { icon: args.icon } : {}),
-        ...(args.docStatus !== undefined ? { docStatus: args.docStatus } : {}),
-        ...(normalizedSlug !== undefined ? { slug: normalizedSlug } : {}),
-        ...(args.dailyDate !== undefined ? { dailyDate: args.dailyDate } : {}),
-        contentMarkdown: args.contentMarkdown ?? "",
-        tags: args.tags ? [...args.tags] : [],
-        ...(args.sourceUrl ? { sourceUrl: args.sourceUrl } : {}),
-        ...(args.properties !== undefined ? { properties: args.properties } : {}),
-        pinned: args.pinned ?? false,
-      },
+      buildUpsertCreateInput(args, resolvedSpaceId, effectiveKind, normalizedSlug),
       ctx,
       preparedMarkdown?.parsed,
     );
     return { action: "created", document };
   } catch (err) {
-    if (
-      normalizedSlug !== undefined &&
-      isInkadeError(err) &&
-      err.code === INKADE_ERROR_CODES.byKey.Conflict &&
-      !err.message.toLowerCase().includes("daily outline")
-    ) {
+    if (isRetryableSlugConflict(err, normalizedSlug) && normalizedSlug !== undefined) {
       // Single bounded retry to resolve concurrent upsert race without leaking invisible occupants.
       const retryMatched = await services.document.findActiveDocumentsBySlug(
         principal,
         normalizedSlug,
         resolvedSpaceId,
       );
-      const retrySingle = retryMatched.length === 1 ? retryMatched[0] : undefined;
-      if (retrySingle) {
-        const document = await updateMatchedDocument(retrySingle.id);
-        return { action: "updated", document };
+      if (retryMatched.length === 1 && retryMatched[0]) {
+        return { action: "updated", document: await updateMatchedDocument(retryMatched[0].id) };
       }
       throw new InkadeError("CONFLICT", "Document slug is already in use in this space");
     }
