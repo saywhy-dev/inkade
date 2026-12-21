@@ -6,7 +6,7 @@ import {
   type OutlineNodeId,
   type WorkspaceId,
 } from "@inkade/core";
-import type { WorkspaceOutlineNodeMatch } from "./types.ts";
+import type { WorkspaceOutlineNodeMatch } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import { syncMirrorClusterForNode } from "../outline-tx-workflows.ts";

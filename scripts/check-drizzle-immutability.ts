@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
+import type { InlineMigrationJournalEntry } from "../packages/db/src/migrations-inline.ts";
 import { resolveCiRatchetBaseRefFromEnv } from "./check-ratchet-lock.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
@@ -22,13 +23,7 @@ export const FROZEN_DRIZZLE_BASELINE_HASHES: Readonly<Record<string, string>> = 
     "46010c3df3c5b154846acb79277529cf657b195fce7b0a72f4a401c17f9fef93",
 };
 
-export interface DrizzleJournalEntry {
-  readonly idx: number;
-  readonly version: string;
-  readonly when: number;
-  readonly tag: string;
-  readonly breakpoints: boolean;
-}
+export type DrizzleJournalEntry = InlineMigrationJournalEntry;
 
 export interface DrizzleJournalFile {
   readonly version: string;

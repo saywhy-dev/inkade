@@ -1,6 +1,7 @@
 import type {
   AdeThreadStatus,
   CanonicalAccentPalette,
+  CanonicalPaperPalette,
   CanonicalSurfacePalette,
   CommentColor,
   HighlightColor,
@@ -34,18 +35,7 @@ export const MOTION_DURATIONS = {
 
 export type SurfacePalette = CanonicalSurfacePalette;
 export type AccentPalette = CanonicalAccentPalette;
-
-export interface PaperPalette {
-  readonly ground: string;
-  readonly sidebar: string;
-  readonly background: string;
-  readonly card: string;
-  readonly popover: string;
-  readonly foreground: string;
-  readonly mutedForeground: string;
-  readonly border: string;
-  readonly code: string;
-}
+export type PaperPalette = CanonicalPaperPalette;
 
 export type MobileFontVariant = "tabular-nums";
 

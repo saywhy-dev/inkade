@@ -1,3 +1,4 @@
+import type { SessionExitAuditCounts } from "@inkade/sdk";
 import { readStorageJson, writeStorageJson } from "../storage.ts";
 
 /** Durable, content-free audit trail for every local session-data purge decision. */
@@ -20,15 +21,6 @@ export type SessionExitAuditReason =
   | "permission_revoked"
   | "user_confirmed"
   | "identity_switch";
-
-export interface SessionExitAuditCounts {
-  readonly pending: number;
-  readonly conflicts: number;
-  readonly deadLetters: number;
-  readonly attachments: number;
-  readonly mergeReviews: number;
-  readonly localDrafts: number;
-}
 
 export interface SessionExitAuditEntry {
   readonly at: string;

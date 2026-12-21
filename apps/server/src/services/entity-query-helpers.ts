@@ -17,10 +17,13 @@ import {
   type ContentTrustTier,
   type EntityTypePattern,
   type OpenEntityType,
-  type ProjectId,
   type Space,
   type SpaceId,
 } from "@inkade/core";
+import type {
+  QueryEntitiesInput as CoreQueryEntitiesInput,
+  QueryEntitiesResponse,
+} from "@inkade/core/contracts";
 import type { InkadeDbKernel } from "@inkade/db";
 import { summarizeCollectionTrust } from "../lib/trust.ts";
 import type { Principal } from "../types.ts";
@@ -42,27 +45,8 @@ type EntitySortDir = "asc" | "desc";
 type SqlCell = string | number | null;
 type SqlRow = Readonly<Record<string, SqlCell>>;
 
-export interface QueryEntitiesInput {
-  readonly entityTypes?: readonly OpenEntityType[] | undefined;
-  readonly spaceId?: SpaceId | undefined;
-  readonly projectId?: ProjectId | undefined;
-  readonly statusId?: string | undefined;
-  readonly tags?: readonly string[] | undefined;
-  readonly q?: string | undefined;
+export interface ServerQueryEntitiesInput extends CoreQueryEntitiesInput {
   readonly trustTier?: ContentTrustTier | undefined;
-  readonly propertyFilters?: Readonly<Record<string, unknown>> | undefined;
-  readonly sortBy?: string | undefined;
-  readonly sortDir?: "asc" | "desc" | undefined;
-  readonly cursor?: string | undefined;
-  readonly limit?: number | undefined;
-}
-
-export interface QueryEntitiesResponse {
-  readonly items: readonly Readonly<Record<string, unknown>>[];
-  readonly hasMore: boolean;
-  readonly nextCursor: string | null;
-  readonly trustTier?: ContentTrustTier | undefined;
-  readonly untrustedDataNotice?: string | undefined;
 }
 
 interface EntityCursorPosition {
@@ -82,7 +66,7 @@ interface TypeSliceContext {
   readonly deps: EntityQueryDeps;
   readonly principal: Principal;
   readonly scope: EntityScopePushdownFilter;
-  readonly input: QueryEntitiesInput;
+  readonly input: ServerQueryEntitiesInput;
   readonly tags: readonly string[];
   readonly propertyIds: ReadonlySet<string> | null;
   readonly sortBy: EntitySortBy;
@@ -827,7 +811,7 @@ async function fetchKeysetSliceForType(
   principal: Principal,
   allSpaces: readonly Space[],
   entityType: OpenEntityType,
-  input: QueryEntitiesInput,
+  input: ServerQueryEntitiesInput,
   normalizedTags: readonly string[],
   sortBy: EntitySortBy,
   sortDir: EntitySortDir,
@@ -852,7 +836,7 @@ async function fetchKeysetSliceForType(
 export async function queryEntitiesOp(
   deps: EntityQueryDeps,
   principal: Principal,
-  input: QueryEntitiesInput,
+  input: ServerQueryEntitiesInput,
 ): Promise<QueryEntitiesResponse> {
   const limit = Math.max(1, Math.min(MAX_ENTITY_QUERY_LIMIT, input.limit === undefined ? 50 : input.limit));
   const sortBy = resolveSortBy(input.sortBy);

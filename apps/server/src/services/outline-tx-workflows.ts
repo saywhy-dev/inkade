@@ -9,6 +9,7 @@ import {
   type TokenScope,
   type WorkspaceId,
 } from "@inkade/core";
+import type { WorkspaceOutlineNodeMatch } from "@inkade/db";
 import { getAllWorkspaceSpaces, hasScopeAccess } from "./scope-guard.ts";
 import {
   orderOutlineNodesTree,
@@ -18,13 +19,9 @@ import {
   type OutlineTxActorOptions,
   type OutlineTxKernel,
 } from "./outline/tx-helpers.ts";
-import {
-  assertMirrorSiblingOutlineLimits,
-  type WorkspaceOutlineNodeMatch,
-} from "./outline/types.ts";
+import { assertMirrorSiblingOutlineLimits } from "./outline/types.ts";
 
 export type { OutlineTxActorOptions, OutlineTxKernel };
-export type { WorkspaceOutlineNodeMatch } from "./outline/types.ts";
 export { rolloverUncheckedNodesInTx, restoreOutlineRevisionInTx };
 
 export interface SyncMirrorClusterOptions {

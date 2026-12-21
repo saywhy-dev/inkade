@@ -11,6 +11,7 @@ import {
   type UpdateBriefingJobInput,
   type WorkspaceId,
 } from "@inkade/core";
+import type { ListBriefingRunsOptions } from "@inkade/db";
 import type { Cron } from "croner";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import { applySafeFetchTransport, createSafeFetchTransport } from "../lib/ssrf-fetch.ts";
@@ -39,7 +40,6 @@ import type {
   BriefingServiceDeps,
   BriefingServiceTransport,
   ListBriefingJobsResult,
-  ListBriefingRunsOptions,
 } from "./briefing/types.ts";
 import { getAllWorkspaceSpaces } from "./scope-guard.ts";
 
@@ -48,7 +48,6 @@ export type {
   BriefingServiceDeps,
   BriefingServiceTransport,
   ListBriefingJobsResult,
-  ListBriefingRunsOptions,
 };
 
 

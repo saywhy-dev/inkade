@@ -36,14 +36,6 @@ export interface PendingOutlineEvent {
   readonly notifyDocumentChanged?: boolean | undefined;
 }
 
-/**
- * Workspace-wide outline search hit, derived from the concrete prose-tree store signature so no
- * `WorkspaceOutlineNodeMatch` port mirror survives.
- */
-export type WorkspaceOutlineNodeMatch = Awaited<
-  ReturnType<ProseTreeStore["searchOutlineNodes"]>
->[number];
-
 export type PaginatedWorkspaceOutlineNodeMatches = Awaited<
   ReturnType<ProseTreeStore["searchOutlineNodesPage"]>
 >;

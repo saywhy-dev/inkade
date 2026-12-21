@@ -131,7 +131,7 @@ export interface BindEntityAttachmentInput {
   readonly role: ObjectBlobRole;
 }
 
-export interface BindObjectBlobInput {
+export interface BindObjectBlobStoreInput {
   readonly id?: EntityAttachmentId | undefined;
   readonly spaceId?: SpaceId | null | undefined;
   readonly objectType: OpenEntityType;

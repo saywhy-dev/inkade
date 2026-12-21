@@ -30,19 +30,19 @@ import {
   type ViewQueryRequest,
   type ViewQueryResponse,
 } from "@inkade/core";
+import type {
+  DiscoverGuidanceMetaItem,
+  DiscoverSchemaInput,
+  DiscoverSchemaResponse,
+  QueryEntitiesResponse,
+} from "@inkade/core/contracts";
 import type { Principal } from "../types.ts";
 import {
   queryEntitiesOp,
   type EntityQueryDeps,
-  type QueryEntitiesInput,
-  type QueryEntitiesResponse,
+  type ServerQueryEntitiesInput,
 } from "./entity-query-helpers.ts";
-import {
-  discoverSchemaOp,
-  type DiscoverGuidanceMetaItem,
-  type DiscoverSchemaInput,
-  type DiscoverSchemaResponse,
-} from "./entity-schema-discover.ts";
+import { discoverSchemaOp } from "./entity-schema-discover.ts";
 import { assertScope, buildEntityScopePushdown, getAllWorkspaceSpaces } from "./scope-guard.ts";
 
 export type ViewQueryServiceDeps = EntityQueryDeps;
@@ -50,8 +50,8 @@ export type {
   DiscoverGuidanceMetaItem,
   DiscoverSchemaInput,
   DiscoverSchemaResponse,
-  QueryEntitiesInput,
   QueryEntitiesResponse,
+  ServerQueryEntitiesInput,
 };
 
 interface RawViewDocRow {
@@ -330,7 +330,7 @@ export class ViewQueryService {
     });
   }
 
-  queryEntities(principal: Principal, input: QueryEntitiesInput): Promise<QueryEntitiesResponse> {
+  queryEntities(principal: Principal, input: ServerQueryEntitiesInput): Promise<QueryEntitiesResponse> {
     return queryEntitiesOp(this.deps, principal, input);
   }
 

@@ -125,7 +125,8 @@ export function InlineDocumentMetaStrip({
   const { t } = useInkadeTranslation();
   const [tasksPresentDocId, setTasksPresentDocId] = useState<string | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
-  useOverflowFadeX(stripRef);
+  const hideMetaStrip = isReadOnly && doc.tags.length === 0 && attachmentsCount === 0;
+  useOverflowFadeX(stripRef, !hideMetaStrip);
   const hasLinkedTasks = tasksPresentDocId === doc.id;
 
   const handleTasksPresenceChange = useCallback(
@@ -155,7 +156,7 @@ export function InlineDocumentMetaStrip({
     attachmentsCount === 0 &&
     !hasLinkedTasks;
 
-  if (isReadOnly && doc.tags.length === 0 && attachmentsCount === 0) {
+  if (hideMetaStrip) {
     return (
       <DocumentTasksPopover
         doc={doc}

@@ -8,7 +8,6 @@ import {
   type AttachmentId,
   type AuditBatchId,
   type DocumentRecord,
-  type DocumentRevision,
   type ExecutionMode,
   type OutlineNode,
   type OutlineNodeId,
@@ -17,7 +16,7 @@ import {
   type UserId,
   type WorkspaceId,
 } from "@inkade/core";
-import type { InkadeDbKernel } from "@inkade/db";
+import type { InkadeDbKernel, OutlineRevisionRestoreResult } from "@inkade/db";
 import { getAllWorkspaceSpaces, hasScopeAccess } from "../scope-guard.ts";
 import {
   reconcileInlineBlobRefsInTx,
@@ -29,14 +28,6 @@ export type OutlineTxKernel = Pick<
   InkadeDbKernel,
   "tx" | "proseTree" | "object" | "searchRag" | "blob" | "getCachedWorkspaceSpaces"
 >;
-
-/** Result of an atomic outline revision restore: the document, its restored tree and both snapshots. */
-export interface OutlineRevisionRestoreResult {
-  readonly document: DocumentRecord;
-  readonly nodes: readonly OutlineNode[];
-  readonly beforeRevision: DocumentRevision | null;
-  readonly afterRevision: DocumentRevision;
-}
 
 export interface OutlineTxActorOptions {
   readonly actorType?: ActorType | undefined;

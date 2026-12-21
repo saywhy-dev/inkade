@@ -7,7 +7,7 @@ import type {
   SpaceId,
   WorkspaceId,
 } from "@inkade/core";
-import type { InkadeDbKernel } from "@inkade/db";
+import type { InkadeDbKernel, OutlineRevisionRestoreResult } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import {
   publishDocumentEntityChanged,
@@ -16,7 +16,6 @@ import {
 import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
 import type { AuditService } from "../audit-service.ts";
-import type { OutlineRevisionRestoreResult } from "../outline/tx-helpers.ts";
 import type { LargeDocWorkerService } from "../large-doc-worker.ts";
 import type { OramaIndexService } from "../orama-index-service.ts";
 import type { WakeService } from "../wake-service.ts";

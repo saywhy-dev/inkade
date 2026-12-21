@@ -6,6 +6,7 @@ import type {
   TaskBucket,
   TaskId,
   TaskPriority,
+  TaskProjectionStats,
   TaskRecord,
   TasksBoardGroupBy,
   TasksGroupFilter,
@@ -54,16 +55,7 @@ export interface TasksViewProps {
   readonly onUrlStateChange?: ((patch: Partial<TasksViewUrlState>) => void) | undefined;
 }
 
-export interface TasksStats {
-  readonly open: number;
-  readonly completed: number;
-  readonly total: number;
-  readonly completionPercent: number;
-  readonly today: number;
-  readonly overdue: number;
-  readonly anytime: number;
-  readonly ade: number;
-}
+export type TasksStats = TaskProjectionStats;
 
 export interface TaskKpiGroup {
   readonly key: TaskGroupFilter;

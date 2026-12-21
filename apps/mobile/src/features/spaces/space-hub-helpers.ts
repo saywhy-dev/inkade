@@ -11,6 +11,7 @@ import {
   type EntityCommentListItem,
   type OpenEntityType,
   type ProjectWithTaskStats,
+  type SpaceCollabGroup,
   type SpaceId,
   type SpaceSummaryResponse,
   type TaskRecord,
@@ -47,18 +48,6 @@ export function resolveSpaceCollaborationCount(
     return summary.activeThreadCount + (summary.waitingThreadCount ?? 0) + summary.openCommentCount;
   }
   return fallbackCount;
-}
-
-export interface SpaceCollabGroup {
-  readonly entityKey: string;
-  readonly entityType: OpenEntityType;
-  readonly entityId: string;
-  readonly documentId?: DocumentId | undefined;
-  readonly title: string;
-  readonly documentKind?: DocumentKind | undefined;
-  readonly threads: readonly AdeThreadBinding[];
-  readonly comments: readonly EntityCommentListItem[];
-  readonly latestActivityAt: string;
 }
 
 interface MutableCollabGroup {

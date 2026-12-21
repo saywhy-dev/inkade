@@ -12,12 +12,12 @@ import type {
   UpdateOutlineNodeInput,
   UpdateOutlineNodeResult,
 } from "@inkade/core";
-import type { OutlineRevisionRestoreResult } from "./outline/tx-helpers.ts";
-import type { DailyOutlineOptions } from "./outline/daily.ts";
 import type {
-  PaginatedWorkspaceOutlineNodeMatches,
+  OutlineRevisionRestoreResult,
   WorkspaceOutlineNodeMatch,
-} from "./outline/types.ts";
+} from "@inkade/db";
+import type { DailyOutlineOptions } from "./outline/daily.ts";
+import type { PaginatedWorkspaceOutlineNodeMatches } from "./outline/types.ts";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";

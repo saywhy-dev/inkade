@@ -59,5 +59,5 @@ export function useOverflowFadeX<T extends HTMLElement>(
       observer?.disconnect();
       mutationObserver?.disconnect();
     };
-  });
+  }, [ref, enabled]);
 }

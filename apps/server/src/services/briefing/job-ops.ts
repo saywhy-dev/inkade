@@ -19,6 +19,7 @@ import {
   type UpdateBriefingJobInput,
   type WorkspaceId,
 } from "@inkade/core";
+import type { ListBriefingRunsOptions } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { resolveFallbackSpace } from "../../lib/default-space-resolver.ts";
 import {
@@ -50,7 +51,6 @@ import {
 import type {
   BriefingServiceDeps,
   ListBriefingJobsResult,
-  ListBriefingRunsOptions,
 } from "./types.ts";
 
 /**

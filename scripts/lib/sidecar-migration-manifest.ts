@@ -5,15 +5,10 @@ import { z } from "zod";
 import {
   INLINE_MIGRATION_JOURNAL,
   INLINE_MIGRATIONS,
+  type InlineMigrationJournalEntry,
 } from "../../packages/db/src/migrations-inline.ts";
 
-export interface MigrationJournalEntry {
-  readonly idx: number;
-  readonly version: string;
-  readonly when: number;
-  readonly tag: string;
-  readonly breakpoints: boolean;
-}
+export type MigrationJournalEntry = InlineMigrationJournalEntry;
 
 export interface MigrationJournal {
   readonly version: string;

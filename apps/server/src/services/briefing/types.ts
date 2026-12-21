@@ -21,11 +21,6 @@ import type { OutlineService } from "../outline-service.ts";
 import type { SemanticSearchService } from "../semantic-search-service.ts";
 import type { ThreadBindingService } from "../thread-binding-service.ts";
 
-/** Run-list paging options, taken from the kernel store so no mirrored port type is needed. */
-export type ListBriefingRunsOptions = NonNullable<
-  Parameters<InkadeDbKernel["object"]["listBriefingRuns"]>[1]
->;
-
 export interface BriefingLlmOverrideResult {
   readonly text: string;
 }

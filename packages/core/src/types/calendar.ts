@@ -198,4 +198,4 @@ export const calendarScheduleOverviewQuerySchema = listScheduledTasksQuerySchema
   includeCompleted: z.enum(["true", "false"]).optional(),
   subscriptionId: calendarSubIdSchema.optional(),
 });
-export type CalendarScheduleOverviewQuery = z.input<typeof calendarScheduleOverviewQuerySchema>;
+export type CalendarScheduleOverviewWireQuery = z.input<typeof calendarScheduleOverviewQuerySchema>;

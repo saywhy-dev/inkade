@@ -276,7 +276,7 @@ export interface QueryEntitiesResponse {
   readonly items: readonly Readonly<Record<string, unknown>>[];
   readonly hasMore: boolean;
   readonly nextCursor: string | null;
-  readonly trustTier?: string | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
   readonly untrustedDataNotice?: string | undefined;
 }
 
@@ -299,7 +299,7 @@ export interface DiscoverGuidanceMetaItem {
   readonly tokenEstimate: number;
 }
 
-interface CustomObjectTypeDescriptorWire {
+export interface CustomObjectTypeDescriptor {
   readonly entityType: OpenEntityType;
   readonly name: string;
   readonly pluralName: string;
@@ -315,7 +315,7 @@ interface CustomObjectTypeDescriptorWire {
 
 export interface DiscoverSchemaResponse {
   readonly spaces: readonly Space[];
-  readonly entityTypes: readonly (EntityModuleDescriptor | CustomObjectTypeDescriptorWire)[];
+  readonly entityTypes: readonly (EntityModuleDescriptor | CustomObjectTypeDescriptor)[];
   readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
   readonly propertySchemas?: readonly EntityPropertySchema[] | undefined;
   readonly guidanceDocs?: readonly DiscoverGuidanceMetaItem[] | undefined;

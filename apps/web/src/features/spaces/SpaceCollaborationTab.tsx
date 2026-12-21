@@ -6,6 +6,7 @@ import {
   type CommentColor,
   type DocumentSummary,
   type EntityCommentListItem,
+  type SpaceCollabGroup,
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -40,7 +41,6 @@ import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { buildCollaborationGroups } from "./space-collaboration-groups.ts";
-import type { SpaceCollabGroup } from "./types.ts";
 
 const COMMENT_COLOR_DOT_CLASSES: Readonly<Record<CommentColor, string>> = {
   amber: "bg-amber-500",

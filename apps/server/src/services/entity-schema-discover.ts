@@ -18,11 +18,16 @@ import {
   type OpenEntityType,
   type ProjectId,
   type ProjectRecord,
-  type PropertyFieldDefinition,
   type Space,
   type SpaceId,
   type WorkflowStateRecord,
 } from "@inkade/core";
+import type {
+  CustomObjectTypeDescriptor,
+  DiscoverGuidanceMetaItem,
+  DiscoverSchemaInput,
+  DiscoverSchemaResponse,
+} from "@inkade/core/contracts";
 import { deriveDocumentTrustTier } from "../lib/trust.ts";
 import type { Principal } from "../types.ts";
 import type { EntityQueryDeps } from "./entity-query-helpers.ts";
@@ -35,48 +40,6 @@ import {
   matchesAnyEntityType,
   rethrowAsResourceNotFound,
 } from "./scope-guard.ts";
-
-export interface DiscoverSchemaInput {
-  readonly spaceId?: SpaceId | undefined;
-  readonly projectId?: ProjectId | undefined;
-  readonly entityType?: OpenEntityType | undefined;
-  readonly includeGuidanceMeta?: boolean | undefined;
-  readonly includeWorkflowStates?: boolean | undefined;
-  readonly includePropertySchemas?: boolean | undefined;
-}
-
-
-export interface CustomObjectTypeDescriptor {
-  readonly entityType: OpenEntityType;
-  readonly name: string;
-  readonly pluralName: string;
-  readonly icon: string | null;
-  readonly description: string;
-  readonly capabilities: readonly string[];
-  readonly defaultLayout: "table" | "cards" | "board";
-  readonly builtIn: false;
-  readonly allowAgentWrite: boolean;
-  readonly fields: readonly PropertyFieldDefinition[];
-  readonly jsonSchema: Record<string, unknown>;
-}
-
-export interface DiscoverGuidanceMetaItem {
-  readonly scopeType: "space" | "project";
-  readonly scopeId: string;
-  readonly guidanceDocId: string;
-  readonly title: string;
-  readonly trustTier: string;
-  readonly ownerAttested: boolean;
-  readonly tokenEstimate: number;
-}
-
-export interface DiscoverSchemaResponse {
-  readonly spaces: readonly Space[];
-  readonly entityTypes: readonly (EntityModuleDescriptor | CustomObjectTypeDescriptor)[];
-  readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
-  readonly propertySchemas?: readonly EntityPropertySchema[] | undefined;
-  readonly guidanceDocs?: readonly DiscoverGuidanceMetaItem[] | undefined;
-}
 
 async function collectGuidanceMeta(
   deps: EntityQueryDeps,

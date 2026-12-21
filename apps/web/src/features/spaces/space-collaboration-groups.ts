@@ -10,10 +10,10 @@ import {
   type DocumentSummary,
   type EntityCommentListItem,
   type OpenEntityType,
+  type SpaceCollabGroup,
   type SpaceId,
   type SpaceSummaryResponse,
 } from "@inkade/core";
-import type { SpaceCollabGroup } from "./types.ts";
 
 /** Single source of truth for Space Collaboration count across SpaceHubHeader and SpaceOverviewDrawer. */
 export function resolveSpaceCollaborationTotal(

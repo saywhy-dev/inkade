@@ -30,7 +30,7 @@ import { mapAttachmentRow, mapObjectBlobRow } from "../../mappers/entities.ts";
 import { recordSyncChangeSync } from "../../sync-tracker.ts";
 import type {
   BindEntityAttachmentInput,
-  BindObjectBlobInput,
+  BindObjectBlobStoreInput,
   ReconcileInlineBlobRefsInput,
   ReconcileInlineBlobRefsResult,
 } from "../blob.store.ts";
@@ -187,7 +187,7 @@ export function createEntityAttachmentOps(ctx: SqliteRepoContext) {
     });
   },
 
-  bindObjectBlob(workspaceId: WorkspaceId, input: BindObjectBlobInput): Promise<ObjectBlobRecord> {
+  bindObjectBlob(workspaceId: WorkspaceId, input: BindObjectBlobStoreInput): Promise<ObjectBlobRecord> {
     return ctx.tx.runAtomic(() => {
       const source: ObjectBlobSource = input.source ?? "explicit";
       const target = resolveBindingTarget(ctx, workspaceId, input.objectType, input.objectId, source, input.sourceRefId ?? "");

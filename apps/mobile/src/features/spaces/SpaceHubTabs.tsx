@@ -9,6 +9,7 @@ import {
   type DocumentKind,
   type DocumentSummary,
   type ProjectWithTaskStats,
+  type SpaceCollabGroup,
   type TaskRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -50,7 +51,6 @@ import {
   computeSpaceProjectStatsRatio,
   partitionSpaceHubDocuments,
   partitionSpaceTasks,
-  type SpaceCollabGroup,
 } from "./space-hub-helpers.ts";
 
 function resolveDocKindLabelKey(kind: DocumentKind):

@@ -9,10 +9,8 @@ import {
   type OutlineNodeId,
 } from "@inkade/core";
 import { assertOutlineNodeLimits } from "@inkade/core/validators";
-import type {
-  PaginatedWorkspaceOutlineNodeMatches,
-  WorkspaceOutlineNodeMatch,
-} from "./types.ts";
+import type { WorkspaceOutlineNodeMatch } from "@inkade/db";
+import type { PaginatedWorkspaceOutlineNodeMatches } from "./types.ts";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
 import {
