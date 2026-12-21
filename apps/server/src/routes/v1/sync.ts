@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import {
   InkadeError,
+  isPlainRecord,
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_BLOB_MAX_CHUNKS,
   syncBlobChunkParamsSchema,
@@ -38,10 +39,6 @@ import {
   readRequestBytesWithLimit,
 } from "../http-body-limit.ts";
 import { parseJsonBodyOrThrow } from "../http-io.ts";
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export function registerSyncRoutes(
   router: Hono<InkadeAppEnv>,

@@ -16,6 +16,7 @@ import { GET_SESSION_BOOT_ENDPOINT, defineEndpointDescriptor } from "@inkade/cor
 import { createInkadeClient, type FetchLike, type SessionBootResponse } from "../client.ts";
 import { inkadeQueryKeys } from "../query-keys.ts";
 import { InkadeApiError, isInkadeApiError } from "../errors.ts";
+import { parseAuthEmailSessionResponse } from "./bootstrap.ts";
 import { buildQuery, InkadeHttpTransport } from "../http-transport.ts";
 import { subscribeInkadeEvents } from "../sse.ts";
 import { apiErrorResponse, FIXED_TEST_ISO, jsonResponse, waitForCondition } from "../test-helpers.ts";
@@ -607,5 +608,28 @@ describe("multi-tenant X-Inkade-Workspace header & SaaS resource clients", () =>
       syncEpoch: "ep_1",
       manual: true,
     });
+  });
+
+  test("parseAuthEmailSessionResponse rejects non-string/null tokens and malformed user objects", () => {
+    expect(parseAuthEmailSessionResponse("")).toEqual({});
+    expect(parseAuthEmailSessionResponse(JSON.stringify({ token: null }))).toEqual({ token: null });
+    expect(parseAuthEmailSessionResponse(JSON.stringify({ token: "ok" }))).toEqual({ token: "ok" });
+
+    for (const invalidPayload of [
+      { token: 123 },
+      { user: null },
+      { user: { id: 1, email: "a@b.c", name: "Alice" } },
+      { user: { id: "u1", email: 2, name: "Alice" } },
+      { user: { id: "u1", email: "a@b.c", name: 3 } },
+    ]) {
+      let caught: unknown;
+      try {
+        parseAuthEmailSessionResponse(JSON.stringify(invalidPayload));
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(InkadeApiError);
+      expect((caught as InkadeApiError).status).toBe(502);
+    }
   });
 });

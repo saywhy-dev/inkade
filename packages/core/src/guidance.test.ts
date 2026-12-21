@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { countBpeTokens } from "./chunking.ts";
+import {
+  chunkDocumentContent,
+  cleanDisplaySnippet,
+  countBpeTokens,
+  getTokenCountingMode,
+  truncateToTokenBudget,
+} from "./chunking.ts";
 import {
   computeGuidanceContentHash,
   GUIDANCE_DEFAULT_MAX_TOTAL_TOKENS,
@@ -10,7 +16,7 @@ import {
   validateGuidanceAttestation,
   type GuidanceLayerCandidate,
 } from "./guidance.ts";
-import { asDocumentId } from "./ids.ts";
+import { asDocumentId, asOutlineNodeId } from "./ids.ts";
 
 function makeCandidate(overrides: Partial<GuidanceLayerCandidate> = {}): GuidanceLayerCandidate {
   const title = overrides.title ?? "Space Procedural Memory";
@@ -397,5 +403,81 @@ describe("@inkade/core hierarchical owner-attested guidance", () => {
     expect(zeroBudget.layers).toEqual([]);
     expect(zeroBudget.totalTokens).toBe(0);
     expect(zeroBudget.dropped[0]?.reason).toBe("total_budget_exceeded");
+  });
+
+  test("chunking helpers use cached BPE codec, plain prose splitting, and outline indentation", () => {
+    expect(getTokenCountingMode()).toBe("bpe");
+    expect(countBpeTokens("hello world")).toBe(2);
+    expect(countBpeTokens("hello world")).toBe(2);
+    expect(truncateToTokenBudget("hello world foo bar", 2)).toBe("hello world");
+
+    const articleChunks = chunkDocumentContent({
+      docId: asDocumentId("doc_chunk_plain"),
+      title: "Plain Guide",
+      kind: "article",
+      contentMarkdown: "First plain paragraph.\n\nSecond plain paragraph.",
+    });
+    expect(articleChunks).toHaveLength(1);
+    expect(articleChunks[0]?.contentText).toContain("First plain paragraph.");
+    expect(articleChunks[0]?.contentText).toContain("Second plain paragraph.");
+
+    const outlineChunks = chunkDocumentContent({
+      docId: asDocumentId("doc_chunk_outline"),
+      title: "Outline Guide",
+      kind: "outline",
+      contentMarkdown: "",
+      outlineNodes: [
+        {
+          id: asOutlineNodeId("nod_root"),
+          documentId: asDocumentId("doc_chunk_outline"),
+          parentNodeId: null,
+          orderKey: "a0",
+          contentMarkdown: "Root item",
+          contentText: "Root item",
+          checked: null,
+          collapsed: false,
+          authorType: "human",
+          authorId: null,
+          sourceBindingId: null,
+          createdAt: "2026-12-11T10:00:00.000Z",
+          updatedAt: "2026-12-11T10:00:00.000Z",
+          deletedAt: null,
+          noteMarkdown: "",
+          noteText: "",
+          mirrorOfNodeId: null,
+          mirrorCount: null,
+          rolledOverToDocId: null,
+          embeddedEntity: null,
+        },
+        {
+          id: asOutlineNodeId("nod_child"),
+          documentId: asDocumentId("doc_chunk_outline"),
+          parentNodeId: asOutlineNodeId("nod_root"),
+          orderKey: "a1",
+          contentMarkdown: "Nested item",
+          contentText: "Nested item",
+          checked: true,
+          collapsed: false,
+          authorType: "human",
+          authorId: null,
+          sourceBindingId: null,
+          createdAt: "2026-12-11T10:00:00.000Z",
+          updatedAt: "2026-12-11T10:00:00.000Z",
+          deletedAt: null,
+          noteMarkdown: "",
+          noteText: "",
+          mirrorOfNodeId: null,
+          mirrorCount: null,
+          rolledOverToDocId: null,
+          embeddedEntity: null,
+        },
+      ],
+    });
+    expect(outlineChunks).toHaveLength(1);
+    expect(outlineChunks[0]?.contentText).toContain("- Root item");
+    expect(outlineChunks[0]?.contentText).toContain("  - [x] Nested item");
+    expect(cleanDisplaySnippet("Plain Guide: Hello world", { title: "Plain Guide" })).toBe(
+      "Hello world",
+    );
   });
 });

@@ -1434,4 +1434,115 @@ describe("hydrateQueryClientFromReplica target selection and empty replica", () 
 
     expect(queryClient.getQueryData<readonly DocumentRecord[]>(listKey)).toEqual([serverOnlyDoc]);
   });
+
+  test("covers steady metadata phase, pinned/tags doc diffs, non-finite list versions, and offline infinite/unbootstrapped list hydration", async () => {
+    const store = new MemoryReplicaStore("hydrate-extra-boundaries");
+    const docV2 = {
+      ...makeDoc("Server Auth v2", 2),
+      pinned: true,
+      tags: ["new-tag"],
+    };
+    await store.applyEntriesMonotonic([
+      {
+        ...buildReplicaEntityRecord("document", DOC_ID, docV2, {
+          spaceId: SPACE_ID,
+          scopeRootType: "document",
+          scopeRootId: DOC_ID,
+          version: 2,
+          updatedAt: docV2.updatedAt,
+        }),
+        syncSeq: 5,
+      },
+    ]);
+
+    // 1. Unbootstrapped online list hydration still upgrades equal-version row when replica entity has syncSeq > 0 (replica-hydrate-lists L22)
+    const listKey = inkadeQueryKeys.documents({ spaceId: SPACE_ID });
+    const unbootListQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    unbootListQc.setQueryData(listKey, [makeDoc("Stale Unboot v2", 2)]);
+    await hydrateDocumentListsFromReplica(unbootListQc, store, { online: true });
+    expect(unbootListQc.getQueryData<readonly DocumentRecord[]>(listKey)?.[0]?.title).toBe(
+      "Server Auth v2",
+    );
+
+    // 2. Offline infinite document list with data === undefined and fetchStatus === "idle" still hydrates (replica-hydrate-lists L160)
+    const infIdleKey = inkadeQueryKeys.infiniteDocuments({ spaceId: SPACE_ID });
+    unbootListQc.getQueryCache().build(unbootListQc, { queryKey: infIdleKey });
+    await hydrateDocumentListsFromReplica(unbootListQc, store, { online: false });
+    expect(
+      unbootListQc.getQueryData<{ pages: Array<{ documents: DocumentRecord[] }> }>(infIdleKey)
+        ?.pages[0]?.documents.map((d) => d.id),
+    ).toEqual([DOC_ID]);
+
+    // 3. Steady bootstrapComplete=true with phase="idle" still fires online derived invalidations (replica-hydrate L70)
+    await store.putMeta({
+      key: "primary",
+      syncEpoch: "ep_b",
+      lastSeq: 5,
+      scopeHash: null,
+      bootstrapComplete: true,
+      bootstrapPhase: "idle",
+      bootstrapStartSeq: null,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: null,
+      lastPushAt: null,
+      serverInstanceId: null,
+    });
+    const steadyQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    steadyQc.setQueryData(inkadeQueryKeys.document(DOC_ID), { ...docV2, title: "Old" });
+    const invKeys: string[] = [];
+    const origInv = steadyQc.invalidateQueries.bind(steadyQc);
+    steadyQc.invalidateQueries = (filters, opts) => {
+      if (filters?.refetchType !== "none") invKeys.push(JSON.stringify(filters?.queryKey));
+      return origInv(filters, opts);
+    };
+    await hydrateQueryClientFromReplica(steadyQc, store, { online: true });
+    expect(invKeys).toContain(JSON.stringify(inkadeQueryKeys.workspaceSummary()));
+
+    // 4. Same-version document diff on pinned and tags triggers update; non-finite list version does not block doc hydration (L110, L115, L134, L136)
+    const diffQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    diffQc.setQueryData(inkadeQueryKeys.document(DOC_ID), { ...docV2, pinned: false });
+    await hydrateQueryClientFromReplica(diffQc, store, { online: true });
+    expect(diffQc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(DOC_ID))?.pinned).toBe(true);
+
+    diffQc.setQueryData(inkadeQueryKeys.document(DOC_ID), { ...docV2, tags: [] });
+    await hydrateQueryClientFromReplica(diffQc, store, { online: true });
+    expect(diffQc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(DOC_ID))?.tags).toEqual(["new-tag"]);
+
+    const infVersionQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    infVersionQc.setQueryData(inkadeQueryKeys.document(DOC_ID), { ...docV2, title: "Old" });
+    infVersionQc.setQueryData(listKey, [
+      { ...docV2, version: 1 },
+      { ...docV2, version: Number.POSITIVE_INFINITY },
+    ]);
+    await hydrateQueryClientFromReplica(infVersionQc, store, { online: true });
+    expect(infVersionQc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(DOC_ID))?.title).toBe(
+      "Server Auth v2",
+    );
+
+    const highFirstQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    highFirstQc.setQueryData(inkadeQueryKeys.document(DOC_ID), { ...docV2, title: "Keep Old" });
+    highFirstQc.setQueryData(listKey, [
+      { ...docV2, version: 5 },
+      { ...docV2, version: 1 },
+    ]);
+    await hydrateQueryClientFromReplica(highFirstQc, store, { online: true });
+    expect(highFirstQc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(DOC_ID))?.title).toBe(
+      "Keep Old",
+    );
+
+    // 5. Offline delta hydration does NOT invoke online derived invalidations (replica-hydrate L678)
+    const offlineDeltaQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const offlineInvKeys: string[] = [];
+    const origOffInv = offlineDeltaQc.invalidateQueries.bind(offlineDeltaQc);
+    offlineDeltaQc.invalidateQueries = (filters, opts) => {
+      offlineInvKeys.push(JSON.stringify(filters?.queryKey));
+      return origOffInv(filters, opts);
+    };
+    await hydrateQueryClientFromReplica(offlineDeltaQc, store, {
+      online: false,
+      delta: { upserts: [{ entityType: "document", entityId: DOC_ID }] },
+    });
+    expect(offlineInvKeys).toEqual([]);
+  });
 });

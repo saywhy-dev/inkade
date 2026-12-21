@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Database } from "bun:sqlite";
+import { Database, type SQLQueryBindings } from "bun:sqlite";
 import {
   asCalendarEventId,
   asCalendarSubId,
@@ -14,6 +14,8 @@ import {
   asWorkflowStateId,
   asWorkspaceId,
   encodeFilterRulesToParam,
+  OBJECT_QUERY_MAX_FILTERS,
+  OBJECT_QUERY_MAX_LIMIT,
   type CalendarEventInstance,
   type CalendarScheduleOverview,
   type DocumentRecord,
@@ -55,6 +57,7 @@ import {
   readReplicaTaskPage,
   readReplicaTasks,
   readReplicaTaskSubtasks,
+  sliceReplicaKeysetTaskPage,
 } from "./replica-tasks.ts";
 
 describe("V2 replica entity readers", () => {
@@ -2140,5 +2143,206 @@ describe("V2 replica entity readers", () => {
     expect(syncedCount?.pages[0]?.tasks).toHaveLength(1);
     expect(syncedCount?.pages[0]?.total).toBe(3);
     expect(syncedCount?.pages[0]?.hasMore).toBe(true);
+  });
+
+  test("replica-tasks boundary assertions cover AST fast-path limits, malformed bindings, status/tag guards, and cursor tie-breaks", async () => {
+    const db = new Database(":memory:");
+    const exec: SqliteExecutor = {
+      exec: (sql) => {
+        db.exec(sql);
+      },
+      run: (sql, params = []) => {
+        const res = db.query(sql).run(...(params as SQLQueryBindings[]));
+        return { changes: res.changes, lastInsertRowid: res.lastInsertRowid };
+      },
+      get: <T = Record<string, unknown>>(sql: string, params = []) =>
+        (db.query(sql).get(...(params as SQLQueryBindings[])) as T | null) ?? null,
+      all: <T = Record<string, unknown>>(sql: string, params = []) =>
+        db.query(sql).all(...(params as SQLQueryBindings[])) as T[],
+      transaction: async <T>(fn: (tx: SqliteExecutor) => Promise<T> | T): Promise<T> => {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const out = await fn(exec);
+          db.exec("COMMIT");
+          return out;
+        } catch (err) {
+          db.exec("ROLLBACK");
+          throw err;
+        }
+      },
+    };
+    try {
+      const store = new SqliteReplicaStore(exec, "rep_task_boundaries");
+      await store.putMeta({
+        key: "primary",
+        syncEpoch: "ep_tb",
+        lastSeq: 10,
+        scopeHash: "sc_tb",
+        bootstrapComplete: true,
+        bootstrapPhase: "ready",
+        bootstrapStartSeq: 0,
+        bootstrapCursor: null,
+        lastChecksumAt: null,
+        lastPullAt: 1_700_000_000_000,
+        lastPushAt: null,
+        serverInstanceId: "srv_tb",
+      });
+      const openState: WorkflowStateRecord = {
+        id: asWorkflowStateId("wst_tb_open"),
+        workspaceId: wsId,
+        scopeType: "workspace",
+        scopeId: null,
+        name: "Todo",
+        category: "unstarted",
+        color: "slate",
+        position: 0,
+        isDefault: true,
+        createdAt: FIXED_TEST_ISO,
+        updatedAt: FIXED_TEST_ISO,
+      };
+      const doneState: WorkflowStateRecord = {
+        ...openState,
+        id: asWorkflowStateId("wst_tb_done"),
+        name: "Done",
+        category: "completed",
+        position: 1,
+        isDefault: false,
+      };
+      const openTask = makeTestTask({
+        id: asTaskId("tsk_tb_open"),
+        spaceId: spcA,
+        orderKey: "a0",
+        priority: "p2",
+        statusId: openState.id,
+        completedAt: null,
+        canceledAt: null,
+        tags: [],
+      });
+      const doneViaStateOnly = makeTestTask({
+        id: asTaskId("tsk_tb_done_state"),
+        spaceId: spcA,
+        orderKey: "a1",
+        priority: "p2",
+        statusId: doneState.id,
+        completedAt: null,
+        canceledAt: null,
+        tags: [],
+      });
+      const taggedViaEntity = makeTestTask({
+        id: asTaskId("tsk_tb_secret"),
+        spaceId: spcA,
+        orderKey: "a2",
+        priority: "p2",
+        statusId: openState.id,
+        completedAt: null,
+        canceledAt: null,
+        tags: [],
+      });
+      await store.applyEntriesMonotonic([
+        buildReplicaEntityRecord("workflow_state", openState.id, openState, { scopeRootType: "workspace", scopeRootId: wsId, updatedAt: FIXED_TEST_ISO }),
+        buildReplicaEntityRecord("workflow_state", doneState.id, doneState, { scopeRootType: "workspace", scopeRootId: wsId, updatedAt: FIXED_TEST_ISO }),
+        buildReplicaEntityRecord("task", openTask.id, openTask, { spaceId: spcA, scopeRootType: "task", scopeRootId: openTask.id, updatedAt: FIXED_TEST_ISO }),
+        buildReplicaEntityRecord("task", doneViaStateOnly.id, doneViaStateOnly, { spaceId: spcA, scopeRootType: "task", scopeRootId: doneViaStateOnly.id, updatedAt: FIXED_TEST_ISO }),
+        buildReplicaEntityRecord("task", taggedViaEntity.id, taggedViaEntity, { spaceId: spcA, scopeRootType: "task", scopeRootId: taggedViaEntity.id, updatedAt: FIXED_TEST_ISO }),
+        buildReplicaEntityRecord(
+          "entity_tag",
+          asEntityTagId("etg_tb_secret"),
+          { id: asEntityTagId("etg_tb_secret"), workspaceId: wsId, spaceId: spcA, entityType: "task", entityId: taggedViaEntity.id, tagKey: "secret", createdAt: FIXED_TEST_ISO, deletedAt: null },
+          { spaceId: spcA, scopeRootType: "task", scopeRootId: taggedViaEntity.id, updatedAt: FIXED_TEST_ISO },
+        ),
+        buildReplicaEntityRecord("thread_binding", "bnd_tb_null", null, { scopeRootType: "workspace", scopeRootId: wsId, updatedAt: FIXED_TEST_ISO }),
+        buildReplicaEntityRecord("thread_binding", "bnd_tb_empty", {}, { scopeRootType: "workspace", scopeRootId: wsId, updatedAt: FIXED_TEST_ISO }),
+      ]);
+
+      // Status-dim exclusion guard (L339) and entity_tag loading for tag is_not (L365)
+      const prioOnly = await readReplicaTasks(store, {
+        filterRules: encodeFilterRulesToParam([{ dimId: "priority", operator: "is", values: ["p2"] }]),
+      });
+      expect(prioOnly?.some((t) => t.id === doneViaStateOnly.id)).toBe(false);
+      expect(prioOnly?.some((t) => t.id === openTask.id)).toBe(true);
+
+      const tagNotSecret = await readReplicaTasks(store, {
+        filterRules: encodeFilterRulesToParam([{ dimId: "tag", operator: "is_not", values: ["secret"] }]),
+      });
+      expect(tagNotSecret?.some((t) => t.id === taggedViaEntity.id)).toBe(false);
+      expect(tagNotSecret?.some((t) => t.id === openTask.id)).toBe(true);
+
+      // Malformed thread_binding data (null / missing target) must not crash or match ADE rule (L268)
+      const adeBound = await readReplicaTasks(store, {
+        filterRules: encodeFilterRulesToParam([{ dimId: "ade", operator: "is", values: ["bound"] }]),
+      });
+      expect(adeBound).toEqual([]);
+
+      // Spy AST calls to verify direct single-page fast-path for space is_not (L168), exact OBJECT_QUERY_MAX_FILTERS (L237), and exact OBJECT_QUERY_MAX_LIMIT (L465)
+      const seenAsts: ObjectQueryAST[] = [];
+      const origQueryAst = store.queryEntitiesByAst.bind(store);
+      store.queryEntitiesByAst = (ast, scope) => {
+        if (ast.entityTypes?.includes("task")) seenAsts.push(ast);
+        return origQueryAst(ast, scope);
+      };
+
+      seenAsts.length = 0;
+      const spaceNotPage = await readReplicaTaskPage(store, {
+        filterRules: encodeFilterRulesToParam([{ dimId: "space", operator: "is_not", values: [spcB] }]),
+        limit: 1,
+      });
+      expect(spaceNotPage?.tasks).toHaveLength(1);
+      expect(seenAsts).toHaveLength(1);
+      expect(seenAsts[0]?.limit).toBe(1);
+
+      // Exact OBJECT_QUERY_MAX_FILTERS count (2 completion + 2 completed workflow_states + 46 assignee neq = 50) keeps direct single-page fast-path
+      const exactFilterRules = encodeFilterRulesToParam(
+        Array.from({ length: OBJECT_QUERY_MAX_FILTERS - 3 }, (_, i) => ({
+          dimId: "assignee" as const,
+          operator: "is_not" as const,
+          values: [`usr_absent_${i}`],
+        })),
+      );
+      seenAsts.length = 0;
+      const exactFiltersPage = await readReplicaTaskPage(store, { filterRules: exactFilterRules, limit: 1 });
+      expect(exactFiltersPage?.tasks).toHaveLength(1);
+      expect(seenAsts).toHaveLength(1);
+      expect(seenAsts[0]?.limit).toBe(1);
+
+      // Exact OBJECT_QUERY_MAX_LIMIT stays on direct single-page fast-path, and cursor="" is ignored cleanly (L455, L465)
+      seenAsts.length = 0;
+      const exactMaxLimitPage = await readReplicaTaskPage(store, { cursor: "", limit: OBJECT_QUERY_MAX_LIMIT });
+      expect(exactMaxLimitPage?.tasks.length).toBeGreaterThanOrEqual(2);
+      expect(seenAsts).toHaveLength(1);
+
+      // Unbootstrapped store with a task in spcB returns empty results (not null) for spcA queries (L394, L450, L469)
+      await store.putMeta({
+        key: "primary",
+        syncEpoch: "ep_tb",
+        lastSeq: 10,
+        scopeHash: "sc_tb",
+        bootstrapComplete: false,
+        bootstrapPhase: "idle",
+        bootstrapStartSeq: 0,
+        bootstrapCursor: null,
+        lastChecksumAt: null,
+        lastPullAt: null,
+        lastPushAt: null,
+        serverInstanceId: "srv_tb",
+      });
+      expect(await readReplicaTaskPage(store, { spaceId: spcB, limit: 5 })).toEqual({
+        tasks: [],
+        total: 0,
+        hasMore: false,
+        nextCursor: null,
+        complete: false,
+      });
+      expect(await readReplicaTasks(store, { spaceId: spcB, q: "missing" })).toEqual([]);
+      expect(await readReplicaTasks(store, { statusCategory: "canceled" })).toEqual([]);
+
+      // Direct sliceReplicaKeysetTaskPage handles empty cursor and equal orderKey tie-break by id (L624, L628)
+      const tieA = makeTestTask({ id: asTaskId("tsk_slice_a"), orderKey: "k1" });
+      const tieB = makeTestTask({ id: asTaskId("tsk_slice_b"), orderKey: "k1" });
+      expect(sliceReplicaKeysetTaskPage([tieA, tieB], {}, "", 1).tasks.map((t) => t.id)).toEqual([tieA.id]);
+      const tieCursor = Buffer.from(JSON.stringify({ orderKey: tieA.orderKey, id: tieA.id }), "utf8").toString("base64url");
+      expect(sliceReplicaKeysetTaskPage([tieA, tieB], {}, tieCursor, 1).tasks.map((t) => t.id)).toEqual([tieB.id]);
+    } finally {
+      db.close();
+    }
   });
 });

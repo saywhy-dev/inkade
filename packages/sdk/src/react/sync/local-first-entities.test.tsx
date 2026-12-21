@@ -5534,4 +5534,91 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     );
     await engine.stop();
   });
+
+  test("local-first document creation defaults empty-title slug, skips daily cache for articles, omits empty refs, and hashes oversize baselines", async () => {
+    const replicaStore = new MemoryReplicaStore("sdk_lf_doc_boundaries");
+    await replicaStore.putMeta(makeBootstrappedMeta());
+    const { engine, outboxStore } = createOfflineEngineWithOutbox("sdk_lf_doc_boundaries", replicaStore);
+    const qc = makeQueryClient();
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4511",
+      fetch: () => Promise.reject(new TypeError("offline")),
+    });
+
+    interface DocHooks {
+      readonly createDoc: ReturnType<typeof useLocalFirstCreateDocument>;
+      readonly saveContent: ReturnType<typeof useLocalFirstSaveDocumentContent>;
+    }
+    const hooks = await mountHook<DocHooks>((onReady) => {
+      function Probe(): null {
+        onReady({
+          createDoc: useLocalFirstCreateDocument(),
+          saveContent: useLocalFirstSaveDocumentContent(),
+        });
+        return null;
+      }
+      return (
+        <QueryClientProvider client={qc}>
+          <InkadeSdkProvider client={client}>
+            <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+              <Probe />
+            </SyncEngineProvider>
+          </InkadeSdkProvider>
+        </QueryClientProvider>
+      );
+    });
+
+    const created = await act(() =>
+      hooks.createDoc.mutateAsync({
+        spaceId: spcId,
+        kind: "article",
+        title: "",
+        dailyDate: "2026-12-20",
+        contentMarkdown: "Plain body without attachments",
+      }),
+    );
+    expect(created.document.slug).toBe("untitled");
+    expect(qc.getQueryData(inkadeQueryKeys.dailyOutline("2026-12-20"))).toBeUndefined();
+    const createRec = created.mutationId ? await outboxStore.getMutation(created.mutationId) : null;
+    expect(createRec?.op.op).toBe("object.upsert");
+    if (createRec?.op.op === "object.upsert") {
+      expect("referencedAttachmentIds" in createRec.op.payload).toBe(false);
+    }
+
+    const oversizeId = asDocumentId("doc_oversize_lf_save");
+    const oversizeDoc = makeTestDocument({
+      id: oversizeId,
+      workspaceId: wsId,
+      spaceId: spcId,
+      contentMarkdown: "oversize markdown body",
+      version: 2,
+    });
+    await replicaStore.applyEntriesMonotonic([
+      {
+        ...buildReplicaEntityRecord("document", oversizeId, oversizeDoc, {
+          spaceId: spcId,
+          scopeRootType: "document",
+          scopeRootId: oversizeId,
+          version: 2,
+          updatedAt: FIXED_TEST_ISO,
+        }),
+        oversize: true,
+        contentSha256: "deadbeef".repeat(8),
+      },
+    ]);
+    const saved = await act(() =>
+      hooks.saveContent.mutateAsync({
+        documentId: oversizeId,
+        contentMarkdown: "next markdown body",
+        immediate: true,
+      }),
+    );
+    const saveRec = saved.mutationId ? await outboxStore.getMutation(saved.mutationId) : null;
+    expect(saveRec?.op.op).toBe("prose.patch");
+    if (saveRec?.op.op === "prose.patch") {
+      expect(saveRec.op.baseContentSha256).toBe(sha256Hex("oversize markdown body"));
+    }
+
+    await engine.stop();
+  });
 });

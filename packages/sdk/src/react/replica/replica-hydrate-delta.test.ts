@@ -1107,4 +1107,181 @@ describe("SYNCED_ENTITY_CACHE_REGISTRY & DIRTY_TOKEN_MATCHERS static parity", ()
       .sort();
     expect(staleAllowlist).toEqual([]);
   });
+
+  test("registry matchers and active collection reconcilers handle fine-grained deltas cleanly", async () => {
+    // 1. Space invalidateOnlineDerived handles empty dirtyIds (L115) and non-"inkade" queryKeys never match (L647)
+    const recordedInvalidations: string[] = [];
+    const collector = {
+      invalidateQueries: (opts?: { readonly queryKey?: readonly unknown[] }) => {
+        recordedInvalidations.push(JSON.stringify(opts?.queryKey ?? []));
+        return Promise.resolve();
+      },
+    };
+    SYNCED_ENTITY_CACHE_REGISTRY.space.invalidateOnlineDerived(collector, new Set());
+    expect(recordedInvalidations.length).toBeGreaterThan(0);
+
+    const store = new MemoryReplicaStore("delta-fine-grained-registry");
+    const docId = asDocumentId("doc_fg_1");
+    const otherDocId = asDocumentId("doc_fg_other");
+    const prjA = asProjectId("prj_fg_a");
+    const prjB = asProjectId("prj_fg_b");
+    const taskId = asTaskId("tsk_fg_1");
+    const cmtId = asEntityCommentId("cmt_fg_1");
+
+    const projectA: ProjectWithTaskStats = {
+      ...makeTestProject({ id: prjA, workspaceId: WS_ID, spaceId: SPC_A, name: "Proj A", status: "in_progress" }),
+      taskStats: { totalTaskCount: 0, completedTaskCount: 0 },
+    };
+    const projectB: ProjectWithTaskStats = {
+      ...makeTestProject({ id: prjB, workspaceId: WS_ID, spaceId: SPC_DEL, name: "Proj B", status: "planned" }),
+      taskStats: { totalTaskCount: 0, completedTaskCount: 0 },
+    };
+    await store.applyEntriesMonotonic(
+      [
+        { ...buildReplicaEntityRecord("project", prjA, projectA, { spaceId: SPC_A, scopeRootType: "project", scopeRootId: prjA, updatedAt: FIXED_TEST_ISO }), syncSeq: 1 },
+        { ...buildReplicaEntityRecord("project", prjB, projectB, { spaceId: SPC_DEL, scopeRootType: "project", scopeRootId: prjB, updatedAt: FIXED_TEST_ISO }), syncSeq: 2 },
+        { ...buildReplicaEntityRecord("entity_comment", cmtId, makeComment(cmtId, SPC_A, docId, "Live comment"), { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docId, updatedAt: FIXED_TEST_ISO }), syncSeq: 3 },
+      ],
+      [],
+      readyMeta(3),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const foreignKey = ["other-app", "document", docId] as const;
+    const otherOutlineKey = inkadeQueryKeys.outlineNodes(otherDocId);
+    const otherCommentsKey = inkadeQueryKeys.entityComments({ targetType: "document", targetId: otherDocId });
+    const artifactsKey = inkadeQueryKeys.artifacts(docId);
+    const pdfAssetKey = inkadeQueryKeys.pdfAssetByDocument(docId);
+    const remindersKey = inkadeQueryKeys.taskReminders(taskId);
+    const focusKey = inkadeQueryKeys.taskFocusSessions(taskId);
+    const threadsNoTargetKey = ["inkade", "entity-comment-threads", "document"] as const;
+    const entitiesKey = inkadeQueryKeys.entitiesQuery({});
+    const calendarKey = inkadeQueryKeys.calendarEvents({ start: "2026-12-01", end: "2026-12-31" });
+
+    for (const key of [
+      foreignKey,
+      otherOutlineKey,
+      otherCommentsKey,
+      artifactsKey,
+      pdfAssetKey,
+      remindersKey,
+      focusKey,
+      threadsNoTargetKey,
+      entitiesKey,
+      calendarKey,
+    ]) {
+      qc.setQueryData(key, []);
+    }
+
+    // document_artifact delta invalidates artifacts but NOT pdf-asset-doc or foreign keys
+    await hydrateQueryClientFromReplica(qc, store, {
+      online: true,
+      delta: { upserts: [{ entityType: "document_artifact", entityId: "art_1" }] },
+    });
+    expect(qc.getQueryState(artifactsKey)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(pdfAssetKey)?.isInvalidated).toBe(false);
+    expect(qc.getQueryState(foreignKey)?.isInvalidated).toBe(false);
+
+    // task_reminder delta invalidates reminders but NOT focus sessions
+    await hydrateQueryClientFromReplica(qc, store, {
+      online: true,
+      delta: { upserts: [{ entityType: "task_reminder", entityId: "trm_1" }] },
+    });
+    expect(qc.getQueryState(remindersKey)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(focusKey)?.isInvalidated).toBe(false);
+
+    // custom:* upsert invalidates entities-query
+    await hydrateQueryClientFromReplica(qc, store, {
+      online: true,
+      delta: { upserts: [{ entityType: "custom:note", entityId: "obj_1" }] },
+    });
+    expect(qc.getQueryState(entitiesKey)?.isInvalidated).toBe(true);
+
+    // document delete invalidates threadsNoTargetKey but keeps unrelated doc outline/comments fresh
+    await hydrateQueryClientFromReplica(qc, store, {
+      online: true,
+      delta: { deletes: [{ entityType: "document", entityId: docId }] },
+    });
+    expect(qc.getQueryState(threadsNoTargetKey)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(otherOutlineKey)?.isInvalidated).toBe(false);
+    expect(qc.getQueryState(otherCommentsKey)?.isInvalidated).toBe(false);
+
+    // space delete invalidates calendar-events
+    await hydrateQueryClientFromReplica(qc, store, {
+      online: true,
+      delta: { deletes: [{ entityType: "space", entityId: SPC_DEL }] },
+    });
+    expect(qc.getQueryState(calendarKey)?.isInvalidated).toBe(true);
+
+    // 2. Active collection reconciliation: project filters, milestones delete, comment delete & threads invalidation, templates kind filter
+    const activeQc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const filteredProjectsKey = inkadeQueryKeys.projects({ spaceId: SPC_A, status: "in_progress" });
+    const deletedProjectKey = inkadeQueryKeys.project(prjB);
+    const deletedMilestonesKey = inkadeQueryKeys.projectMilestones(prjB);
+    const activeCommentKey = inkadeQueryKeys.entityComment(cmtId);
+    const activeThreadsKey = inkadeQueryKeys.entityCommentThreads("document", docId, "open");
+    const activeSchemasKey = inkadeQueryKeys.propertySchemas({});
+    const activeTemplatesKey = inkadeQueryKeys.templates("article");
+
+    const unsubs = [
+      mountActiveQuery(activeQc, filteredProjectsKey, [], () => undefined),
+      mountActiveQuery(activeQc, deletedProjectKey, projectB, () => undefined),
+      mountActiveQuery(activeQc, deletedMilestonesKey, [], () => undefined),
+      mountActiveQuery(activeQc, activeCommentKey, makeComment(cmtId, SPC_A, docId, "Live comment"), () => undefined),
+      mountActiveQuery(activeQc, activeThreadsKey, [], () => undefined),
+      mountActiveQuery(activeQc, activeSchemasKey, [{ id: "eps_old" }], () => undefined),
+      mountActiveQuery(activeQc, activeTemplatesKey, [], () => undefined),
+    ];
+
+    try {
+      await store.deleteEntity("project", prjB);
+      await store.applyEntriesMonotonic([
+        buildReplicaEntityRecord(
+          "document_template",
+          "tpl_fg_1",
+          {
+            id: "tpl_fg_1",
+            workspaceId: WS_ID,
+            name: "Article Tpl",
+            kind: "article",
+            description: "",
+            contentMarkdown: "# T",
+            isDefaultDaily: false,
+            createdAt: FIXED_TEST_ISO,
+            updatedAt: FIXED_TEST_ISO,
+          },
+          { scopeRootType: "workspace", scopeRootId: WS_ID, updatedAt: FIXED_TEST_ISO },
+        ),
+      ]);
+      await hydrateQueryClientFromReplica(activeQc, store, {
+        online: true,
+        delta: {
+          upserts: [
+            { entityType: "project", entityId: prjA },
+            { entityType: "document_template", entityId: "tpl_fg_1" },
+            { entityType: "entity_comment", entityId: cmtId },
+          ],
+          deletes: [
+            { entityType: "project", entityId: prjB },
+            { entityType: "entity_property_schema", entityId: "eps_old" },
+          ],
+        },
+      });
+      expect(activeQc.getQueryData<readonly ProjectWithTaskStats[]>(filteredProjectsKey)?.map((p) => p.id)).toEqual([prjA]);
+      expect(activeQc.getQueryData(deletedProjectKey)).toBeUndefined();
+      expect(activeQc.getQueryData(deletedMilestonesKey)).toBeUndefined();
+      expect(activeQc.getQueryData<readonly unknown[]>(activeSchemasKey)).toEqual([]);
+      expect(activeQc.getQueryData<readonly unknown[]>(activeTemplatesKey)).toHaveLength(1);
+      expect(activeQc.getQueryState(activeThreadsKey)?.isInvalidated).toBe(true);
+
+      await store.deleteEntity("entity_comment", cmtId);
+      await hydrateQueryClientFromReplica(activeQc, store, {
+        online: true,
+        delta: { deletes: [{ entityType: "entity_comment", entityId: cmtId }] },
+      });
+      expect(activeQc.getQueryData(activeCommentKey)).toBeUndefined();
+    } finally {
+      for (const u of unsubs) u();
+    }
+  });
 });

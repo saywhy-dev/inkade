@@ -30,6 +30,11 @@ import {
 import { SqliteReplicaStore } from "@inkade/sync-engine/sqlite-adapter";
 import { FIXED_TEST_ISO, makeTestDocument } from "../../test-helpers.ts";
 import {
+  normalizeStoredDocument,
+  readReplicaOutlineNodes,
+  readReplicaOutlineSnapshot,
+} from "./replica-document-readers.ts";
+import {
   buildReplicaEntityRecord,
   readReplicaDailyOutline,
   readReplicaDocumentPage,
@@ -719,5 +724,78 @@ describe("replica-readers unit boundaries", () => {
     await assertValidationError(badKeyTypeCursor);
 
     await assertValidationError("not-valid-base64!!!");
+  });
+
+  test("replica-document-readers normalizes missing markdown/excerpt and filters/sorts outline snapshots", async () => {
+    const rawWithoutMarkdown = {
+      ...makeDoc("doc_norm", { excerpt: "" }),
+      contentMarkdown: undefined as unknown as string,
+      contentText: undefined as unknown as string,
+    };
+    expect(normalizeStoredDocument(rawWithoutMarkdown)).toMatchObject({
+      contentMarkdown: "",
+      contentText: "",
+      excerpt: "",
+    });
+    expect(normalizeStoredDocument(makeDoc("doc_norm_exp", { excerpt: "Explicit" })).excerpt).toBe(
+      "Explicit",
+    );
+    expect(
+      normalizeStoredDocument(makeDoc("doc_norm_fb", { excerpt: "", contentMarkdown: "Fallback body" }))
+        .excerpt,
+    ).toBe("Fallback body");
+
+    const store = new MemoryReplicaStore("rep_outline_readers");
+    const docId = asDocumentId("doc_ol_r");
+    const otherDocId = asDocumentId("doc_ol_other");
+    const mkNode = (id: string, targetDocId: typeof docId, orderKey: string, deletedAt: string | null): OutlineNode => ({
+      id: asOutlineNodeId(id),
+      documentId: targetDocId,
+      parentNodeId: null,
+      orderKey,
+      contentMarkdown: id,
+      contentText: id,
+      checked: null,
+      collapsed: false,
+      authorType: "human",
+      authorId: null,
+      sourceBindingId: null,
+      createdAt: FIXED_TEST_ISO,
+      updatedAt: FIXED_TEST_ISO,
+      deletedAt,
+      noteMarkdown: "",
+      noteText: "",
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
+    });
+    await store.applyEntriesMonotonic([
+      { ...buildReplicaEntityRecord("outline_node", "ond_b", mkNode("ond_b", docId, "a1", null), { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docId, updatedAt: FIXED_TEST_ISO }), syncSeq: 0 },
+      { ...buildReplicaEntityRecord("outline_node", "ond_a2", mkNode("ond_a2", docId, "a0", null), { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docId, updatedAt: FIXED_TEST_ISO }), syncSeq: 0 },
+      { ...buildReplicaEntityRecord("outline_node", "ond_a1", mkNode("ond_a1", docId, "a0", null), { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docId, updatedAt: FIXED_TEST_ISO }), syncSeq: 0 },
+      { ...buildReplicaEntityRecord("outline_node", "ond_del", mkNode("ond_del", docId, "a2", FIXED_TEST_ISO), { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docId, updatedAt: FIXED_TEST_ISO }), syncSeq: 0 },
+      { ...buildReplicaEntityRecord("outline_node", "ond_wrong_doc", mkNode("ond_wrong_doc", otherDocId, "a3", null), { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docId, updatedAt: FIXED_TEST_ISO }), syncSeq: 0 },
+    ]);
+
+    expect((await readReplicaOutlineNodes(store, docId)).map((n) => n.id)).toEqual([
+      asOutlineNodeId("ond_a1"),
+      asOutlineNodeId("ond_a2"),
+      asOutlineNodeId("ond_b"),
+    ]);
+    const unauthSnap = await readReplicaOutlineSnapshot(store, docId, 0);
+    expect(unauthSnap.serverAuthoritative).toBe(false);
+    expect(unauthSnap.nodes.map((n) => n.id)).toEqual([
+      asOutlineNodeId("ond_a1"),
+      asOutlineNodeId("ond_a2"),
+      asOutlineNodeId("ond_b"),
+    ]);
+
+    await store.applyEntriesMonotonic([
+      { ...buildReplicaEntityRecord("outline_node", "ond_auth", mkNode("ond_auth", docId, "a4", null), { spaceId: SPC_A, scopeRootType: "document", scopeRootId: docId, updatedAt: FIXED_TEST_ISO }), syncSeq: 2 },
+    ]);
+    const authSnap = await readReplicaOutlineSnapshot(store, docId, 0);
+    expect(authSnap.serverAuthoritative).toBe(true);
+    expect(authSnap.nodes.map((n) => n.id)).toContain(asOutlineNodeId("ond_auth"));
   });
 });

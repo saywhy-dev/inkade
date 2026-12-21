@@ -186,10 +186,12 @@ describe("import-hub routes", () => {
       "VALIDATION_ERROR",
     );
 
-    // Omitted conflictPolicy defaults cleanly to "rename" without calling .trim() on null
+    // Omitted or whitespace-only optional fields default cleanly without failing validation
     const defaultPolicyForm = new FormData();
     defaultPolicyForm.set("format", "obsidian");
     defaultPolicyForm.set("payloadText", "---\ntitle: Default Policy\nkind: article\n---\n\nbody\n");
+    defaultPolicyForm.set("targetSpaceId", "   ");
+    defaultPolicyForm.set("conflictPolicy", "   ");
     const defaultPolicyRes = await instance.app.request("/api/v1/import/preview", {
       method: "POST",
       body: defaultPolicyForm,
@@ -198,5 +200,28 @@ describe("import-hub routes", () => {
     expect(((await defaultPolicyRes.json()) as { conflictPolicy?: string }).conflictPolicy).toBe(
       "rename",
     );
+
+    // Multipart file upload forwards the original filename into the import pipeline
+    const docxForm = new FormData();
+    docxForm.set("format", "docx");
+    docxForm.set(
+      "file",
+      makeZipFile(
+        {
+          "word/document.xml":
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Quarterly Update</w:t></w:r></w:p></w:body></w:document>',
+        },
+        "quarterly-report.docx",
+      ),
+    );
+    const docxPreviewRes = await instance.app.request("/api/v1/import/preview", {
+      method: "POST",
+      body: docxForm,
+    });
+    expect(docxPreviewRes.status).toBe(200);
+    const docxPreview = (await docxPreviewRes.json()) as {
+      readonly items: readonly { readonly sourcePath: string }[];
+    };
+    expect(docxPreview.items[0]?.sourcePath).toBe("quarterly-report.docx");
   });
 });

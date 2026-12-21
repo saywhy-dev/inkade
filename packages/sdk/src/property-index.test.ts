@@ -271,4 +271,92 @@ describe("derivePropertyIndex (pure client-side projection)", () => {
     expect(matched[0]?.fieldKey).toBe("templateField");
     expect(matched[0]?.valueText).toBe("hello");
   });
+
+  test("falls back to data.spaceId, ignores null-scoped schemas, and enforces scope precedence regardless of array order", () => {
+    const nullSpaceSchema: EntityPropertySchema = {
+      id: asEntityPropertySchemaId("eps_null_space"),
+      workspaceId,
+      spaceId: null,
+      entityType: "task",
+      scopeType: "space",
+      scopeId: null,
+      schemaVersion: 1,
+      updatedAt: "2026-12-10T00:00:00.000Z",
+      fields: [
+        {
+          key: "orphanSpace",
+          label: "Orphan Space",
+          type: "text",
+          options: [],
+          showInTable: true,
+          showInCard: true,
+          requiredByAgent: false,
+        },
+      ],
+    };
+    const nullProjectSchema: EntityPropertySchema = {
+      ...nullSpaceSchema,
+      id: asEntityPropertySchemaId("eps_null_prj"),
+      scopeType: "project",
+      scopeId: null,
+      fields: [
+        {
+          key: "orphanProject",
+          label: "Orphan Project",
+          type: "text",
+          options: [],
+          showInTable: true,
+          showInCard: true,
+          requiredByAgent: false,
+        },
+      ],
+    };
+    const storedWithRecordSpace: StoredSyncEntity = {
+      key: "task:tsk_space_fb",
+      entityType: "task",
+      entityId: "tsk_space_fb",
+      spaceId: null,
+      scopeRootType: "task",
+      scopeRootId: "tsk_space_fb",
+      syncSeq: 1,
+      version: 1,
+      updatedAt: "2026-12-10T02:00:00.000Z",
+      data: {
+        id: asTaskId("tsk_space_fb"),
+        workspaceId,
+        spaceId: childSpaceId,
+        projectId,
+        properties: {
+          area: ["kernel"],
+          orphanSpace: "skip",
+          orphanProject: "skip",
+        },
+      },
+    };
+
+    // Reverse schema order so project schema appears before workspace schema
+    const rows = derivePropertyIndex(storedWithRecordSpace, [
+      schemas[1]!,
+      schemas[0]!,
+      nullSpaceSchema,
+      nullProjectSchema,
+    ]);
+    expect(rows.map((r) => [r.spaceId, r.fieldKey, r.valueText])).toEqual([
+      [childSpaceId, "area", "kernel"],
+    ]);
+
+    const noProjectRows = derivePropertyIndex(
+      {
+        id: "tsk_no_prj",
+        entityType: "task",
+        workspaceId,
+        spaceId: childSpaceId,
+        projectId: null,
+        properties: { orphanProject: "skip" },
+        updatedAt: "2026-12-10T00:00:00.000Z",
+      },
+      [nullProjectSchema],
+    );
+    expect(noProjectRows).toEqual([]);
+  });
 });

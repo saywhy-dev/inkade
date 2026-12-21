@@ -35,6 +35,7 @@ import {
 } from "./sync-hydrate-scope.ts";
 import { backfillSyncChecksumsIfEmptySync } from "./sync-hydrate-core.ts";
 import { mapSpaceRow } from "./mappers/workspace.ts";
+import { migrateEntitySpaceSync } from "./helpers/space-migrate.ts";
 import {
   deleteScopeRootChildChecksumsSync,
   recordRestoredEntityChildrenSync,
@@ -380,6 +381,22 @@ describe("V2 sync engine, multi-entity hydration & scope-root lifecycle", () => 
       await kernel.work.ensureWorkspaceDefaultStates(WS_ID);
       const doc = await kernel.proseTree.createDocument(WS_ID, { spaceId: spRes, kind: "outline", title: "Move Outline", contentMarkdown: "" });
       const node = await kernel.proseTree.createOutlineNode(WS_ID, { documentId: doc.id, parentNodeId: null, contentMarkdown: "Child bullet" });
+      const docComment = await kernel.object.createComment(WS_ID, {
+        spaceId: spRes,
+        targetType: "document",
+        targetId: doc.id,
+        bodyMarkdown: "Doc move comment",
+        authorType: "human",
+        authorName: "Owner",
+      });
+      const outLink = await kernel.object.createLink(WS_ID, {
+        srcType: "document",
+        srcId: doc.id,
+        srcSpaceId: spRes,
+        dstType: "document",
+        dstUnresolvedKey: "Missing Target",
+        relationKind: "wikilink",
+      });
       const docBinding = await kernel.object.upsertThreadBinding(WS_ID, {
         target: { entityType: "document", entityId: doc.id },
         spaceId: spRes,
@@ -427,6 +444,8 @@ describe("V2 sync engine, multi-entity hydration & scope-root lifecycle", () => 
       for (const expectedKey of [
         `document:${doc.id}`,
         `outline_node:${node.id}`,
+        `entity_comment:${docComment.id}`,
+        `entity_link:${outLink.id}`,
         `thread_binding:${docBinding.id}`,
         `document_artifact:${art.id}`,
         `task:${task.id}`,
@@ -439,6 +458,43 @@ describe("V2 sync engine, multi-entity hydration & scope-root lifecycle", () => 
         expect(entry?.spaceId).toBe(spPrj);
         expect(entry?.prevSpaceIds).toContain(spRes);
       }
+
+      // Cross-space migration without prior sync_changelog rows relies on space-migrate's explicit prevSpaceId
+      const coldDoc = await kernel.proseTree.createDocument(WS_ID, { spaceId: spRes, kind: "outline", title: "Cold Move Outline", contentMarkdown: "" });
+      const coldNode = await kernel.proseTree.createOutlineNode(WS_ID, { documentId: coldDoc.id, parentNodeId: null, contentMarkdown: "Cold bullet" });
+      const coldComment = await kernel.object.createComment(WS_ID, {
+        spaceId: spRes,
+        targetType: "document",
+        targetId: coldDoc.id,
+        bodyMarkdown: "Cold comment",
+        authorType: "human",
+        authorName: "Owner",
+      });
+      const coldLink = await kernel.object.createLink(WS_ID, {
+        srcType: "document",
+        srcId: coldDoc.id,
+        srcSpaceId: spRes,
+        dstType: "document",
+        dstUnresolvedKey: "Cold Missing",
+        relationKind: "wikilink",
+      });
+      bundle.sqlite
+        .query("DELETE FROM sync_changelog WHERE workspace_id = ? AND entity_id IN (?, ?, ?)")
+        .run(WS_ID, coldNode.id, coldComment.id, coldLink.id);
+      const stateBeforeCold = await bundle.sync.getWorkspaceState(WS_ID);
+      migrateEntitySpaceSync(bundle.ctx, WS_ID, "document", [coldDoc.id], spPrj, TS);
+      const afterCold = await bundle.sync.listChangelogSince(WS_ID, stateBeforeCold!.currentSeq, { limit: 200 });
+      const commentCold = afterCold.find((c) => c.entityType === "entity_comment" && c.entityId === coldComment.id);
+      const linkCold = afterCold.find((c) => c.entityType === "entity_link" && c.entityId === coldLink.id);
+      const nodeCold = afterCold.find((c) => c.entityType === "outline_node" && c.entityId === coldNode.id);
+      expect(commentCold?.prevSpaceIds).toEqual([spRes]);
+      expect(linkCold?.prevSpaceIds).toEqual([spRes]);
+      expect(nodeCold?.prevSpaceIds).toEqual([spRes]);
+
+      // Moving a document ID with no children/tags/comments/links must not advance sync_seq
+      const seqBeforeEmpty = (await bundle.sync.getWorkspaceState(WS_ID))!.currentSeq;
+      migrateEntitySpaceSync(bundle.ctx, WS_ID, "document", ["doc_nonexistent_empty"], spRes, TS);
+      expect((await bundle.sync.getWorkspaceState(WS_ID))!.currentSeq).toBe(seqBeforeEmpty);
     } finally {
       bundle.sqlite.close();
     }
