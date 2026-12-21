@@ -309,12 +309,14 @@ export class LocalToRemoteMigrationError extends Error {
   readonly checkpoint: MigrationCheckpoint;
   readonly failedPhase: MigrationProgressPhase | null;
   readonly writtenRanges: readonly MigrationWrittenRange[];
+  readonly checkpointPersistError?: unknown;
 
   constructor(
     code: MigrationErrorCode,
     message: string,
     checkpoint: MigrationCheckpoint,
     cause?: unknown,
+    checkpointPersistError?: unknown,
   ) {
     super(message, cause !== undefined ? { cause } : undefined);
     this.name = "LocalToRemoteMigrationError";
@@ -322,6 +324,9 @@ export class LocalToRemoteMigrationError extends Error {
     this.checkpoint = checkpoint;
     this.failedPhase = checkpoint.phaseProgress?.at(-1)?.phase ?? null;
     this.writtenRanges = checkpoint.writtenRanges ?? [];
+    if (checkpointPersistError !== undefined) {
+      this.checkpointPersistError = checkpointPersistError;
+    }
   }
 }
 

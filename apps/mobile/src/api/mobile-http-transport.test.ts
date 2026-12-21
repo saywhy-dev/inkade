@@ -961,4 +961,59 @@ describe("@inkade/mobile unified mobile-http-transport", () => {
       resetSharedMobileHttpTransport();
     }
   });
+
+  test("loadCredentials storage rejection surfaces SecureStorageUnavailableError instead of treating as missing credentials", async () => {
+    const credentialsMod = await import("../storage/credentials.ts");
+    const loadSpy = spyOn(credentialsMod, "loadCredentials").mockRejectedValue(
+      new Error("Keychain daemon crashed"),
+    );
+    const warnings: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    const prevFetch = globalThis.fetch;
+    let fetchCalls = 0;
+    Reflect.set(globalThis, "fetch", () => {
+      fetchCalls += 1;
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    try {
+      resetSharedMobileHttpTransport();
+      const wsId = asWorkspaceId("ws_cred_err");
+      useAppStore.getState().setActiveWorkspaceId(wsId);
+      useAppStore.getState().setConnectionReady({
+        baseUrl: "https://cred-err.example.com",
+        authMode: "token",
+        token: undefined,
+        whoami: {
+          ...createOfflineFallbackWhoami("token"),
+          workspaceId: wsId,
+          principalKind: "token",
+          tokenId: asApiTokenId("tok_cred_err"),
+          userId: null,
+        },
+      });
+      const transport = getSharedMobileHttpTransport();
+      let caught: unknown = null;
+      try {
+        await transport.fetch("/api/v1/documents");
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(credentialsMod.SecureStorageUnavailableError);
+      expect(fetchCalls).toBe(0);
+      expect(transport.getFetchStatus()).toBe("idle");
+      expect(
+        warnings.some((entry) =>
+          String(entry[0]).includes("refusing to treat as missing credentials"),
+        ),
+      ).toBe(true);
+    } finally {
+      console.warn = origWarn;
+      loadSpy.mockRestore();
+      Reflect.set(globalThis, "fetch", prevFetch);
+      resetSharedMobileHttpTransport();
+    }
+  });
 });

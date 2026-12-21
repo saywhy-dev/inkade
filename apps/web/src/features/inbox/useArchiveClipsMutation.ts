@@ -1,6 +1,7 @@
 import {
   BATCH_TRIAGE_DOCUMENTS_MAX_ITEMS,
   CORE_ENTITY_TYPES,
+  ignoreExpectedError,
   INBOX_FEED_KINDS,
   isPlainRecord,
   SYNC_LIFECYCLE_TRANSITIONS,
@@ -382,7 +383,12 @@ function applyBatchTriageDocsToCaches(
 
 function triggerSyncEngineAlignment(syncCtx: ReturnType<typeof useOptionalSyncEngine>): void {
   const engine = syncCtx?.engine;
-  if (engine) void engine.syncNow().catch(() => undefined);
+  if (engine) {
+    void engine.syncNow().catch((err: unknown) => {
+      // syncNow records cycle failures into engine lastError and diagnostics.
+      ignoreExpectedError(err, "optimistic_secondary");
+    });
+  }
 }
 
 async function runChunkedBatchTriage(params: {

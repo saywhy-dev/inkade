@@ -1,5 +1,8 @@
 import {
   AUDIT_PRINCIPAL_KINDS,
+  ignoreExpectedError,
+  INKADE_ERROR_CODES,
+  InkadeError,
   SANDBOX_ISOLATION_MODES,
   tryParseOrigin,
   type ArtifactSandboxResolvedPayload,
@@ -172,8 +175,15 @@ export async function resolveArtifactSandboxRenderDataOp(params: {
     );
     artifact = loaded.artifact;
   } catch (err) {
-    console.warn("Sandbox artifact load denied or unavailable:", entry.artifactId, err);
-    return null;
+    if (
+      err instanceof InkadeError &&
+      (err.code === INKADE_ERROR_CODES.byKey.NotFound ||
+        err.code === INKADE_ERROR_CODES.byKey.Forbidden)
+    ) {
+      ignoreExpectedError(err, "not_found");
+      return null;
+    }
+    throw err;
   }
 
   const allowedConnectSet = new Set(params.deps.runtimeConfig.allowedNetworkOrigins);

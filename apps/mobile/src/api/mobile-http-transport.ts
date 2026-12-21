@@ -291,7 +291,13 @@ export function createMobileHttpTransport(options: MobileHttpTransportOptions): 
     if (meta.signal?.aborted) throw createAbortError();
     circuit.transition("fetching");
 
-    const rawToken = await options.getSecureToken();
+    let rawToken: string | null | undefined;
+    try {
+      rawToken = await options.getSecureToken();
+    } catch (err) {
+      circuit.transition("idle");
+      throw err;
+    }
     if (meta.signal?.aborted) {
       circuit.transition("idle");
       throw createAbortError();

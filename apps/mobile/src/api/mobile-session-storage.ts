@@ -134,7 +134,13 @@ export async function cleanupCredentialsKvWebViewAndQueries(options?: {
     {
       label: "purgeMobileUserKvData",
       run: () => {
-        purgeMobileUserKvData();
+        const result = purgeMobileUserKvData();
+        if (!result.purged) {
+          console.warn("[mobile-session-purge] completed with partial cleanup failures", {
+            failedReason: result.failedReason,
+            errors: result.errors,
+          });
+        }
       },
     },
     {

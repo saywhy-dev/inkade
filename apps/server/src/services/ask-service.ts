@@ -45,6 +45,7 @@ export type {
 
 export class AskService {
   private readonly transport: SafeFetchTransport;
+  private auditFailureCount = 0;
 
   constructor(
     private readonly deps: AskServiceDeps,
@@ -52,6 +53,10 @@ export class AskService {
     transport?: AskServiceTransport,
   ) {
     this.transport = createSafeFetchTransport(transport);
+  }
+
+  getAuditFailureCount(): number {
+    return this.auditFailureCount;
   }
 
   setTestTransport(transport: AskServiceTransport): void {
@@ -147,8 +152,18 @@ export class AskService {
           decision: "allowed",
           summary: `Ask Inkade (${res.citations.length} citations): ${validated.input.question.slice(0, 80)}`,
         })
-        .catch(() => {
-          /* audit persistence failure must not break stream answer */
+        .catch((err: unknown) => {
+          this.auditFailureCount += 1;
+          this.deps.logger?.warn(
+            {
+              err,
+              workspaceId: validated.principal.workspaceId,
+              action: "ask_inkade",
+              resource: `ask:${validated.mode}`,
+              auditFailureCount: this.auditFailureCount,
+            },
+            "Failed to persist Ask audit event",
+          );
         });
     }
     return res;

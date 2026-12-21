@@ -410,4 +410,65 @@ describe("Project Detail & CRUD", () => {
       "/connect",
     );
   });
+
+  test("records warning diagnostic and invalidates queries when replica deleteByRoot fails after project delete", async () => {
+    const baseSeed = createMobileSeedState();
+    const screen = await renderMobileScreen(<ProjectDetailRouteScreen />, {
+      routeParams: { projectId: "prj_mobile" },
+      seedData: {
+        whoami: {
+          ...baseSeed.whoami,
+          scope: { ...baseSeed.whoami.scope, permission: "admin", denyHardDelete: false },
+          effectiveSummary: {
+            ...baseSeed.whoami.effectiveSummary,
+            permission: "admin",
+            denyHardDelete: false,
+          },
+        },
+      },
+    });
+    activeScreen = screen;
+    await screen.waitFor(() => screen.queryByTestId("project-hero-card"));
+
+    const deleteSpy = spyOn(screen.replicaStore, "deleteByRoot").mockRejectedValue(
+      new Error("replica sqlite locked"),
+    );
+    const warnings: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+    const invalidateSpy = spyOn(screen.queryClient, "invalidateQueries");
+    try {
+      await screen.press(screen.getByTestId("project-edit-btn"));
+      await screen.waitFor(() => screen.queryByTestId("project-form-delete-btn"));
+      await screen.press(screen.getByTestId("project-form-delete-btn"));
+      await screen.waitFor(() => screen.queryByTestId("project-delete-confirm-sheet"));
+      await screen.press(screen.getByTestId("project-delete-confirm-btn"));
+      await screen.waitFor(() =>
+        screen.routerCalls.some(
+          (c) => c.method === "back" || c.target === "/(tabs)/library?view=projects",
+        ),
+      );
+      const diagnostics = await screen.outboxStore.listDiagnostics();
+      expect(
+        diagnostics.some(
+          (d) =>
+            d.level === "warn" &&
+            d.phase === "storage" &&
+            d.message.includes("local replica cleanup failed"),
+        ),
+      ).toBe(true);
+      expect(
+        warnings.some((entry) =>
+          String(entry[0]).includes("syncCtx.replicaStore.deleteByRoot failed"),
+        ),
+      ).toBe(true);
+      expect(invalidateSpy).toHaveBeenCalled();
+    } finally {
+      console.warn = origWarn;
+      deleteSpy.mockRestore();
+      invalidateSpy.mockRestore();
+    }
+  });
 });

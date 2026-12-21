@@ -26,7 +26,7 @@ import {
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
 import { resolveMobileCaptureClient } from "./capture-source-meta.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
-import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
+import { readKvString, removeKvKey, writeKvString, writeKvStringStrict } from "../storage/kv.ts";
 import { registerMobileSessionPurgeListener } from "../storage/session-purge.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
@@ -98,8 +98,68 @@ export function createVoiceUploadAbortController(): {
   };
 }
 
+export interface CorruptVoiceQueueDiagnostic {
+  readonly key: string;
+  readonly backupKey: string;
+  readonly quarantinedAt: number;
+  readonly error: string;
+  readonly backupPersisted: boolean;
+  readonly backupError?: string | undefined;
+}
+
+/**
+ * Thrown when `MOBILE_KV_KEYS.pendingVoiceQueue` contains unparseable JSON.
+ * Prevents overwriting unuploaded offline voice metadata with an empty queue.
+ */
+export class OfflineVoiceQueueCorruptError extends Error {
+  readonly code = "OFFLINE_VOICE_QUEUE_CORRUPT" as const;
+  readonly backupKey: string;
+  readonly diagnostic: CorruptVoiceQueueDiagnostic;
+
+  constructor(diagnostic: CorruptVoiceQueueDiagnostic, cause: unknown) {
+    super(
+      `Pending offline voice queue is corrupt; quarantined raw payload to ${diagnostic.backupKey} (${diagnostic.error})`,
+      { cause },
+    );
+    this.name = "OfflineVoiceQueueCorruptError";
+    this.backupKey = diagnostic.backupKey;
+    this.diagnostic = diagnostic;
+  }
+}
+
+let lastCorruptVoiceQueueDiagnostic: CorruptVoiceQueueDiagnostic | null = null;
+
+/** Returns the most recent corrupt offline voice queue quarantine diagnostic, if any. */
+export function getLastCorruptVoiceQueueDiagnostic(): CorruptVoiceQueueDiagnostic | null {
+  return lastCorruptVoiceQueueDiagnostic;
+}
+
+function quarantineCorruptVoiceQueue(raw: string, err: unknown): never {
+  const errorMessage = err instanceof Error ? err.message : String(err);
+  let backupPersisted = false;
+  let backupError: string | undefined;
+  try {
+    writeKvStringStrict(MOBILE_KV_KEYS.pendingVoiceQueueBackup, raw);
+    backupPersisted = true;
+  } catch (writeErr) {
+    backupError = writeErr instanceof Error ? writeErr.message : String(writeErr);
+  }
+  const diagnostic: CorruptVoiceQueueDiagnostic = {
+    key: MOBILE_KV_KEYS.pendingVoiceQueue,
+    backupKey: MOBILE_KV_KEYS.pendingVoiceQueueBackup,
+    quarantinedAt: Date.now(),
+    error: errorMessage,
+    backupPersisted,
+    ...(backupError !== undefined ? { backupError } : {}),
+  };
+  lastCorruptVoiceQueueDiagnostic = diagnostic;
+  console.warn("[mobile-capture] quarantined corrupt pending voice queue payload", diagnostic);
+  throw new OfflineVoiceQueueCorruptError(diagnostic, err);
+}
+
 registerMobileSessionPurgeListener(() => {
   purgeEpoch += 1;
+  lastCorruptVoiceQueueDiagnostic = null;
   for (const controller of inFlightAbortControllers) {
     controller.abort(new Error("Mobile session purged"));
   }
@@ -170,7 +230,15 @@ export async function cleanupQueuedVoiceAssetIfUnreferenced(
 registerVoiceAssetCleanupChecker((asset) => {
   const targetUri = resolveEffectiveVoiceAssetUri(asset);
   if (!targetUri) return true;
-  return countQueuedVoiceUriReferences(targetUri) === 0;
+  try {
+    return countQueuedVoiceUriReferences(targetUri) === 0;
+  } catch (err) {
+    if (err instanceof OfflineVoiceQueueCorruptError) {
+      // Fail closed: never delete an audio file while the queue index cannot be parsed.
+      return false;
+    }
+    throw err;
+  }
 });
 
 function resolvePrincipalKey(whoami: WhoAmIResponse): string | null {
@@ -326,8 +394,7 @@ function readAllQueuedVoiceRecords(): QueuedVoiceCaptureRecord[] {
     }
     return records;
   } catch (err) {
-    console.warn("[mobile-capture] failed parsing queued voice records", err);
-    return [];
+    quarantineCorruptVoiceQueue(raw, err);
   }
 }
 
@@ -625,7 +692,16 @@ export function useOfflineVoiceQueueFlush(): void {
     if (!isOnline || !client || connectionStatus !== "connected" || isCaptureComposerMounted()) {
       return;
     }
-    const entry = getQueuedVoiceCaptureForCurrentSession();
+    let entry: ReturnType<typeof getQueuedVoiceCaptureForCurrentSession>;
+    try {
+      entry = getQueuedVoiceCaptureForCurrentSession();
+    } catch (err) {
+      if (err instanceof OfflineVoiceQueueCorruptError) {
+        console.warn("[mobile-capture] skipping background voice flush due to corrupt queue", err.diagnostic);
+        return;
+      }
+      throw err;
+    }
     if (!entry || attemptedIdsRef.current.has(entry.record.id)) return;
     attemptedIdsRef.current.add(entry.record.id);
     const triggerFlush = () => {

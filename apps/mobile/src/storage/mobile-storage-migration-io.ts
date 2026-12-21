@@ -105,6 +105,7 @@ const PRESERVED_SINGLETON_KV_KEYS = [
   MOBILE_KV_KEYS.whoamiCache,
   MOBILE_KV_KEYS.sessionGenerationFence,
   MOBILE_KV_KEYS.pendingVoiceQueue,
+  MOBILE_KV_KEYS.pendingVoiceQueueBackup,
 ] as const;
 
 function isDiskFullError(error: unknown): boolean {

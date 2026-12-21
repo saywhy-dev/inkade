@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { InkadeError } from "@inkade/core";
+import { ignoreExpectedError, InkadeError } from "@inkade/core";
 import { IDEMPOTENCY_KEY_STATUSES, type InkadeDbKernel } from "@inkade/db";
+import type { ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
 
 /**
@@ -124,12 +125,17 @@ export interface IdempotentCreateRequest<T> {
 export class IdempotencyService {
   private readonly queues = new Map<string, Promise<void>>();
   private readonly pendingLeaseMs: number;
+  private readonly logger: Pick<ServerLogger, "warn" | "debug"> | undefined;
 
   constructor(
     private readonly kernel: Pick<InkadeDbKernel, "syncAudit">,
-    options?: { readonly pendingLeaseMs?: number | undefined },
+    options?: {
+      readonly pendingLeaseMs?: number | undefined;
+      readonly logger?: Pick<ServerLogger, "warn" | "debug"> | undefined;
+    },
   ) {
     this.pendingLeaseMs = options?.pendingLeaseMs ?? DEFAULT_IDEMPOTENCY_PENDING_LEASE_MS;
+    this.logger = options?.logger;
   }
 
   private serialize<T>(queueKey: string, run: () => Promise<T>): Promise<T> {
@@ -242,7 +248,11 @@ export class IdempotencyService {
     };
 
     // Opportunistic GC keeps the ledger bounded without a dedicated scheduler.
-    await this.kernel.syncAudit.purgeExpired(nowIso).catch(() => 0);
+    await this.kernel.syncAudit.purgeExpired(nowIso).catch((err: unknown) => {
+      this.logger?.debug({ err, nowIso }, "Opportunistic idempotency expired-row purge failed");
+      ignoreExpectedError(err, "cleanup_best_effort");
+      return 0;
+    });
 
     const existing = await this.kernel.syncAudit.find(base);
     if (existing?.status === IDEMPOTENCY_KEY_STATUSES.byKey.Completed) {
@@ -300,7 +310,20 @@ export class IdempotencyService {
       return { value: created.value, replayed: false, replayResponse: undefined };
     } catch (error) {
       // Conditional release: never delete a row that a newer owner already reclaimed.
-      await this.kernel.syncAudit.release(base, claimInput.claimToken).catch(() => undefined);
+      try {
+        await this.kernel.syncAudit.release(base, claimInput.claimToken);
+      } catch (releaseError) {
+        this.logger?.warn(
+          {
+            err: releaseError,
+            workspaceId: base.workspaceId,
+            principalId: base.principalId,
+            scope: base.scope,
+            key: base.key,
+          },
+          "Failed to release idempotency claim lease after error",
+        );
+      }
       throw error;
     }
   }

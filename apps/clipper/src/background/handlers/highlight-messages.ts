@@ -190,8 +190,16 @@ export function handleDeleteHighlightMessage(
       if (tabId !== undefined && docId) {
         const comments = await client.comments
           .list({ targetType: "document", targetId: docId })
-          .catch(() => []);
-        await updateTabClipBadge(tabId, { found: true, comments });
+          .catch((err: unknown) => {
+            console.warn(
+              "[inkade-clipper] failed refreshing highlight badge after delete; keeping existing badge",
+              { tabId, documentId: docId, err },
+            );
+            return null;
+          });
+        if (comments !== null) {
+          await updateTabClipBadge(tabId, { found: true, comments });
+        }
       }
       broadcastClipperStateChanged({ tabId, documentId: docId, reason: "highlight-delete" });
       sendResponse({ ok: true });

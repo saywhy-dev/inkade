@@ -353,8 +353,29 @@ export async function migrateLocalToRemote(
       throw error;
     }
     // Always leave a durable, resumable record of the exact range that was written.
-    await persistCheckpoint().catch(() => undefined);
-    if (error instanceof LocalToRemoteMigrationError) throw error;
+    let checkpointPersistError: unknown;
+    try {
+      await persistCheckpoint();
+    } catch (persistErr) {
+      checkpointPersistError = persistErr;
+      console.warn("[desktop-migration] failed persisting failure checkpoint", {
+        checkpointKey,
+        phase: state.phaseProgress.at(-1)?.phase ?? "unknown",
+        err: persistErr,
+      });
+    }
+    if (error instanceof LocalToRemoteMigrationError) {
+      if (checkpointPersistError !== undefined) {
+        throw new LocalToRemoteMigrationError(
+          error.code,
+          error.message,
+          error.checkpoint,
+          error.cause,
+          checkpointPersistError,
+        );
+      }
+      throw error;
+    }
     throw new LocalToRemoteMigrationError(
       "MIGRATION_STEP_FAILED",
       `Migration failed at phase ${state.phaseProgress.at(-1)?.phase ?? "unknown"}: ${
@@ -362,6 +383,7 @@ export async function migrateLocalToRemote(
       }`,
       createSnapshotCheckpoint(state),
       error,
+      checkpointPersistError,
     );
   }
 }

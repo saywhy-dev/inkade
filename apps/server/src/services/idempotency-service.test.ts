@@ -436,4 +436,48 @@ describe("IdempotencyService", () => {
       bundle.sqlite.close();
     }
   });
+
+  test("logs warn on release failure (preserving original error) and debug on purgeExpired failure", async () => {
+    const repo = new MemoryIdempotencyRepo();
+    const warnings: Array<{ obj: unknown; msg?: string | undefined }> = [];
+    const debugs: Array<{ obj: unknown; msg?: string | undefined }> = [];
+    const logger = {
+      warn: (obj: unknown, msg?: string) => {
+        warnings.push({ obj, msg });
+      },
+      debug: (obj: unknown, msg?: string) => {
+        debugs.push({ obj, msg });
+      },
+    };
+    const originalError = new Error("create exploded");
+    const releaseError = new Error("release lock timeout");
+    const purgeError = new Error("sqlite busy during gc");
+    const faultyStore: IdempotencyStore = {
+      find: (scope) => repo.find(scope),
+      claim: (input) => repo.claim(input),
+      complete: (input) => repo.complete(input),
+      release: () => Promise.reject(releaseError),
+      purgeExpired: () => Promise.reject(purgeError),
+    };
+    const service = new IdempotencyService(kernelWithIdempotency(faultyStore), { logger });
+
+    let caught: unknown = null;
+    try {
+      await service.run({
+        principal,
+        scope: "create_document",
+        key: "draft_release_warn_1",
+        create: () => Promise.reject(originalError),
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBe(originalError);
+    expect(debugs).toHaveLength(1);
+    expect(debugs[0]?.msg).toContain("Opportunistic idempotency expired-row purge failed");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.msg).toContain("Failed to release idempotency claim lease");
+    expect((warnings[0]?.obj as { err?: unknown }).err).toBe(releaseError);
+  });
 });

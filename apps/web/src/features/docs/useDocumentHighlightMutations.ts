@@ -30,7 +30,7 @@ import {
   useCommentBatchSendMutation,
   useCommentTaskMutations,
 } from "./useDocumentCommentBatchAndTaskMutations.ts";
-import { COMMENT_ANCHOR_KINDS } from "@inkade/core";
+import { COMMENT_ANCHOR_KINDS, ignoreExpectedError } from "@inkade/core";
 
 export interface UseDocumentHighlightMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -283,7 +283,10 @@ export function useDocumentHighlightMutations({
   const flushPendingLocalComments = useCallback(async () => {
     const engine = syncCtx?.engine;
     if (engine && engine.getState().online && engine.getState().pendingCount > 0) {
-      await engine.syncNow().catch(() => undefined);
+      await engine.syncNow().catch((err: unknown) => {
+        // syncNow records cycle failures into engine lastError and diagnostics.
+        ignoreExpectedError(err, "optimistic_secondary");
+      });
     }
   }, [syncCtx?.engine]);
 

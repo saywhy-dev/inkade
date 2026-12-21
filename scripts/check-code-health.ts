@@ -64,6 +64,13 @@ export const MAX_FUNCTION_CYCLOMATIC_COMPLEXITY = 35;
 export const HARD_CAP_CC = 60;
 /** Frozen zero-slack cap on `as never` escapes (third-party adapter sites). */
 export const MAX_AS_NEVER_ESCAPES = 1;
+/**
+ * Standalone zero-slack monotonic cap on empty/silent `.catch(...)` fallbacks (including
+ * `undefined`, `null`, `void 0`, `[]`, `{}`, `0`, `false`, `""`). Enforced independently from
+ * `HEALTH_RATCHET_CEILINGS` / `NEW_KEY_BUDGETS` because the pinned prep commit `8202060e` freezes
+ * the exact key set of both tables.
+ */
+export const MAX_DOT_CATCH_EMPTY = 159;
 export const MAX_MOBILE_ROUTE_SHELL_LINES = 220;
 export const MOBILE_ROUTE_SHELL_PREFIX = "apps/mobile/app/";
 
@@ -173,6 +180,7 @@ export interface HealthReport {
   readonly displayFallbackHits: readonly Finding[];
   readonly residualFallbackHits: readonly Finding[];
   readonly loggedOnlyCatches: readonly Finding[];
+  readonly dotCatchEmpty: number;
   readonly eslintDisableDirectives: number;
   readonly allowlistEntries: number;
   readonly allowlistHits: number;
@@ -304,6 +312,7 @@ export function buildHealthReport(
     displayFallbackHits: toFindings(smellReport.displayFallbackHits),
     residualFallbackHits: toFindings(smellReport.residualFallbackHits),
     loggedOnlyCatches: toFindings(smellReport.loggedOnlyCatches),
+    dotCatchEmpty: smellReport.reportOnly.dotCatchEmpty,
     eslintDisableDirectives: smellReport.eslintDisableDirectives,
     allowlistEntries: smellReport.allowlistEntries,
     allowlistHits: smellReport.allowlistHits,
@@ -382,6 +391,7 @@ function printSummary(report: HealthReport): void {
   console.log(ratchetLine("fallback hits (display)", report.displayFallbackHits.length, HEALTH_RATCHET_CEILINGS.displayFallbackHits));
   console.log(ratchetLine("fallback hits (residual)", report.residualFallbackHits.length, HEALTH_RATCHET_CEILINGS.residualFallbackHits));
   console.log(ratchetLine("logged-only catches", report.loggedOnlyCatches.length, HEALTH_RATCHET_CEILINGS.loggedOnlyCatches));
+  console.log(ratchetLine("empty .catch(() => …/[]/{}/0/false/\"\")", report.dotCatchEmpty, MAX_DOT_CATCH_EMPTY));
   console.log(ratchetLine("eslint-disable directives (non-test)", report.eslintDisableDirectives, HEALTH_RATCHET_CEILINGS.eslintDisableDirectives));
   console.log(ratchetLine("code-smell allowlist entries/hits", report.allowlistEntries, HEALTH_RATCHET_CEILINGS.allowlistEntries) + ` [hits ${report.allowlistHits}/${HEALTH_RATCHET_CEILINGS.allowlistHits}]`);
 }
@@ -577,6 +587,11 @@ export function auditHealthRatchet(
       `asNeverEscapes=${report.asNeverEscapes.length} exceeds cap ${MAX_AS_NEVER_ESCAPES} (+${report.asNeverEscapes.length - MAX_AS_NEVER_ESCAPES})`,
     );
   }
+  if (report.dotCatchEmpty > MAX_DOT_CATCH_EMPTY) {
+    ratchetDiagnostics.push(
+      `dotCatchEmpty=${report.dotCatchEmpty} exceeds cap ${MAX_DOT_CATCH_EMPTY} (+${report.dotCatchEmpty - MAX_DOT_CATCH_EMPTY})`,
+    );
+  }
   const diagnostics = [...zeroToleranceDiagnostics, ...ratchetDiagnostics];
   return {
     passed: diagnostics.length === 0,
@@ -619,7 +634,7 @@ function main(): void {
     }
     if (!args.has("--json")) {
       console.log(
-        `[check:health:strict] PASS: ${report.workspaces.length} workspaces inside only-decreasing ceilings (${CEILING_METRICS.map((m) => `${m}=${report[m].length}/${ratchet.ceilings[m]}`).join(", ")}, asNeverEscapes=${report.asNeverEscapes.length}/${MAX_AS_NEVER_ESCAPES}).`,
+        `[check:health:strict] PASS: ${report.workspaces.length} workspaces inside only-decreasing ceilings (${CEILING_METRICS.map((m) => `${m}=${report[m].length}/${ratchet.ceilings[m]}`).join(", ")}, asNeverEscapes=${report.asNeverEscapes.length}/${MAX_AS_NEVER_ESCAPES}, dotCatchEmpty=${report.dotCatchEmpty}/${MAX_DOT_CATCH_EMPTY}).`,
       );
     }
   }

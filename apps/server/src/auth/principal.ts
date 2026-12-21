@@ -7,6 +7,7 @@ import {
   DEFAULT_LOCAL_OWNER_ID,
   evaluateScopeAccess,
   ID_PREFIXES,
+  ignoreExpectedError,
   InkadeError,
   isPrefixedId,
   resolveScopeForWorkspaceRole,
@@ -301,7 +302,13 @@ export async function resolvePrincipalContextFromRequest(
     req.method.toUpperCase() === "POST" &&
     reqUrl.pathname.endsWith("/embed/command")
   ) {
-    const clonedBody = (await req.clone().json().catch(() => null)) as {
+    const clonedBody = (await req
+      .clone()
+      .json()
+      .catch((err: unknown) => {
+        ignoreExpectedError(err, "parse_invalid");
+        return null;
+      })) as {
       readonly embedSessionId?: unknown;
     } | null;
     const rawEmbedSessionId =

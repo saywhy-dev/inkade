@@ -230,6 +230,11 @@ function isSilentFallbackExpr(expr: ts.Expression): boolean {
   const inner = unwrapParens(expr);
   if (ts.isIdentifier(inner) && inner.text === "undefined") return true;
   if (inner.kind === ts.SyntaxKind.NullKeyword) return true;
+  if (inner.kind === ts.SyntaxKind.FalseKeyword) return true;
+  if (ts.isNumericLiteral(inner) && Number(inner.text) === 0) return true;
+  if (isEmptyStringLiteral(inner) || isEmptyArrayLiteral(inner) || isEmptyObjectLiteral(inner)) {
+    return true;
+  }
   if (ts.isVoidExpression(inner)) {
     const operand = unwrapParens(inner.expression);
     return ts.isNumericLiteral(operand) && operand.text === "0";

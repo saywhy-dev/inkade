@@ -64,6 +64,7 @@ export interface RatchetLockResult {
 const RETIRED_HEALTH_KEYS = new Set(["oversizedFiles", "oversizedFunctions", "oversizedHooks"]);
 const HEALTH_MONOTONIC_UPPER_CAPS = [
   "MAX_AS_NEVER_ESCAPES",
+  "MAX_DOT_CATCH_EMPTY",
   "HARD_CAP_LOGIC_FILE_LINES",
   "HARD_CAP_CC",
 ] as const;

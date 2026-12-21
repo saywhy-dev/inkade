@@ -140,7 +140,16 @@ export function useConnectForm() {
 
       const appState = useAppStore.getState();
       const lifecycleSnap = getMobileSessionLifecycleController().getSnapshot();
-      const previousCreds = await loadCredentials().catch(() => null);
+      let previousCreds: Awaited<ReturnType<typeof loadCredentials>>;
+      try {
+        previousCreds = await loadCredentials();
+      } catch (err) {
+        console.warn(
+          "[mobile-connect] failed reading previous credentials before reconnect; aborting to avoid blind overwrite",
+          err,
+        );
+        throw err;
+      }
       const isRecoverableExpired =
         appState.sessionExpired || lifecycleSnap.phase === "paused_session_expired";
       const unsyncedWork = isRecoverableExpired ? await hasMobileUnsyncedLocalWork() : false;

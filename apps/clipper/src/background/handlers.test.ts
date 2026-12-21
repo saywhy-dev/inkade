@@ -777,4 +777,52 @@ describe("@inkade/clipper background message handlers", () => {
     expect(stored.webAppUrl).toBe("");
     expect(stored.token).toBe("");
   });
+
+  test("uiDeleteHighlight preserves existing tab badge and warns when comments refresh fails", async () => {
+    await saveClipperSettings({
+      serverUrl: "https://api.inkade.test",
+      webAppUrl: "https://app.inkade.test",
+      token: "tok_badge_test",
+    });
+
+    const warnings: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (init?.method === "DELETE" && url.includes("/comments/")) {
+        return Promise.resolve(jsonResponse({ ok: true }));
+      }
+      if (url.includes("/comments")) {
+        return Promise.resolve(new Response("Upstream error", { status: 500 }));
+      }
+      return Promise.resolve(new Response("Not found", { status: 404 }));
+    }) as unknown as typeof globalThis.fetch;
+
+    try {
+      const deferred = createDeferredResponse();
+      expect(
+        dispatchBackgroundMessage(
+          {
+            type: CLIPPER_MESSAGES.uiDeleteHighlight,
+            commentId: "cmt_keep_badge",
+            documentId: "doc_keep_badge",
+            tabId: 42,
+          },
+          { tabId: 42 },
+          deferred.sendResponse,
+        ),
+      ).toBe(true);
+      expect(await deferred.promise).toEqual({ ok: true });
+      expect(webExt.badgeTexts).toEqual([]);
+      expect(warnings.some((entry) => String(entry[0]).includes("keeping existing badge"))).toBe(
+        true,
+      );
+    } finally {
+      console.warn = origWarn;
+    }
+  });
 });

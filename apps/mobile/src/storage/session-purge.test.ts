@@ -178,9 +178,13 @@ describe("@inkade/mobile session purge", () => {
     await new fsMod.File("file:///mock-sandbox/seed.m4a").copy(new fsMod.File(cacheVoiceUri));
 
     writeKvString(PENDING_VOICE_QUEUE_KEY, "{not-valid-json");
-    purgeMobileUserKvData();
+    writeKvString(MOBILE_KV_KEYS.pendingVoiceQueueBackup, "{not-valid-json");
+    const corruptResult = purgeMobileUserKvData();
 
+    expect(corruptResult.purged).toBe(false);
+    expect(corruptResult.failedReason).toContain("voice_queue_parse_failed");
     expect(readKvString(PENDING_VOICE_QUEUE_KEY)).toBeNull();
+    expect(readKvString(MOBILE_KV_KEYS.pendingVoiceQueueBackup)).toBeNull();
     expect(new fsMod.File(docVoiceUri).exists).toBe(false);
     expect(new fsMod.File(cacheVoiceUri).exists).toBe(false);
 
@@ -210,7 +214,8 @@ describe("@inkade/mobile session purge", () => {
       ]),
     );
 
-    purgeMobileUserKvData();
+    const cleanResult = purgeMobileUserKvData();
+    expect(cleanResult).toEqual({ purged: true, failedReason: null, errors: [] });
     expect(new fsMod.File(uriOnly).exists).toBe(false);
   });
 });

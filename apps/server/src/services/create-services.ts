@@ -268,7 +268,7 @@ function createContentServices(deps: CreateInkadeServicesDeps, core: CoreService
       resolveDns: deps.calendarResolveDns ?? deps.clipperResolveDns,
     }),
     ask: new AskService(
-      { kernel, semanticSearch, viewQuery },
+      { kernel, semanticSearch, viewQuery, logger: deps.logger },
       audit,
       deps.askTransport ?? deps.aiRewriteTransport,
     ),
@@ -385,7 +385,7 @@ function createPipelineServices(
     }),
     syncPull: new SyncPullService({ kernel, getServerInstanceId: () => serverInstanceId }),
     syncChecksums: new SyncChecksumsService({ kernel }),
-    idempotency: new IdempotencyService(kernel),
+    idempotency: new IdempotencyService(kernel, { logger }),
   };
 }
 

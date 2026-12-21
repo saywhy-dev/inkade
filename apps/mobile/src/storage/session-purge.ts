@@ -24,12 +24,27 @@ export function registerMobileSessionPurgeListener(
   };
 }
 
-function collectPersistedVoiceUrisFromKv(): string[] {
+export interface MobileSessionPurgeResult {
+  readonly purged: boolean;
+  readonly failedReason: string | null;
+  readonly errors: readonly string[];
+}
+
+function formatPurgeError(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function collectPersistedVoiceUrisFromKv(): {
+  readonly uris: string[];
+  readonly failedReason: string | null;
+} {
   const raw = readKvString(MOBILE_KV_KEYS.pendingVoiceQueue);
-  if (!raw) return [];
+  if (!raw) return { uris: [], failedReason: null };
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      return { uris: [], failedReason: "voice_queue_not_array" };
+    }
     const uris: string[] = [];
     for (const item of parsed) {
       if (!isPlainRecord(item) || !isPlainRecord(item.asset)) continue;
@@ -40,27 +55,36 @@ function collectPersistedVoiceUrisFromKv(): string[] {
         uris.push(item.asset.uri);
       }
     }
-    return uris;
+    return { uris, failedReason: null };
   } catch (err) {
+    const failedReason = `voice_queue_parse_failed: ${formatPurgeError(err)}`;
     console.warn("[mobile-session-purge] failed parsing pending voice queue for cleanup", err);
-    return [];
+    return { uris: [], failedReason };
   }
 }
 
-function loadExpoFileSystemSync(): typeof import("expo-file-system") | null {
+function loadExpoFileSystemSync(): {
+  readonly fs: typeof import("expo-file-system") | null;
+  readonly failedReason: string | null;
+} {
   try {
-    // Metro requires synchronous require() so persisted audio files are deleted during purge.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    return require("expo-file-system") as typeof import("expo-file-system");
+    return {
+      // Metro requires synchronous require() so persisted audio files are deleted during purge.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      fs: require("expo-file-system") as typeof import("expo-file-system"),
+      failedReason: null,
+    };
   } catch (err) {
+    const failedReason = `expo_file_system_unavailable: ${formatPurgeError(err)}`;
     console.warn("[mobile-session-purge] expo-file-system unavailable during voice purge", err);
-    return null;
+    return { fs: null, failedReason };
   }
 }
 
 function deletePersistedVoiceFiles(
   fs: typeof import("expo-file-system") | null,
   uris: readonly string[],
+  errors: string[],
 ): void {
   if (!fs?.File || uris.length === 0) return;
   const uniqueUris = [...new Set(uris.map((u) => u.trim()).filter((u) => u.length > 0))];
@@ -71,6 +95,7 @@ function deletePersistedVoiceFiles(
         file.delete();
       }
     } catch (err) {
+      errors.push(`voice_file_delete_failed(${uri}): ${formatPurgeError(err)}`);
       console.warn("[mobile-session-purge] failed deleting queued voice audio file", uri, err);
     }
   }
@@ -78,6 +103,7 @@ function deletePersistedVoiceFiles(
 
 function deletePersistedVoiceRecordingsDirectories(
   fs: typeof import("expo-file-system") | null,
+  errors: string[],
 ): void {
   if (!fs?.Directory || !fs.Paths) return;
   for (const baseDir of [fs.Paths.document, fs.Paths.cache]) {
@@ -88,6 +114,7 @@ function deletePersistedVoiceRecordingsDirectories(
         voiceDir.delete();
       }
     } catch (err) {
+      errors.push(`voice_dir_delete_failed: ${formatPurgeError(err)}`);
       console.warn("[mobile-session-purge] failed deleting voice recordings directory", err);
     }
   }
@@ -96,13 +123,14 @@ function deletePersistedVoiceRecordingsDirectories(
 /**
  * Quiesces active draft-safety and reading-progress writers, then wipes all user-scoped local
  * KV keys (reading progress, theme preferences + sync metadata, active workspace ID, recent
- * searches, pending voice queue metadata + persisted audio files, and unsaved crash drafts)
- * and resets in-memory ThemeProvider state while preserving device-level settings such as
- * locale and haptics, as well as physical storage coordination records (`syncKnownNamespaces`,
+ * searches, pending voice queue metadata + backup + persisted audio files, and unsaved crash
+ * drafts) and resets in-memory ThemeProvider state while preserving device-level settings such
+ * as locale and haptics, as well as physical storage coordination records (`syncKnownNamespaces`,
  * `storageMigrationV3ToV4`, and `sessionGenerationFence`) so an in-progress migration cannot
  * lose its commit marker during a user-scoped KV wipe.
  */
-export function purgeMobileUserKvData(): void {
+export function purgeMobileUserKvData(): MobileSessionPurgeResult {
+  const errors: string[] = [];
   quiesceMobileDraftSafetyController();
   clearReadingProgress();
   removeKvKeysByPrefix(MOBILE_KV_PREFIXES.readingProgress);
@@ -113,8 +141,11 @@ export function purgeMobileUserKvData(): void {
   removeKvKeysByPrefix(MOBILE_KV_PREFIXES.themeLegacy);
   removeKvKey(MOBILE_KV_KEYS.activeWorkspaceId);
   removeKvKey(MOBILE_KV_KEYS.recentSearches);
-  const voiceUris = collectPersistedVoiceUrisFromKv();
+  const collected = collectPersistedVoiceUrisFromKv();
+  if (collected.failedReason !== null) errors.push(collected.failedReason);
+  const voiceUris = collected.uris;
   removeKvKey(MOBILE_KV_KEYS.pendingVoiceQueue);
+  removeKvKey(MOBILE_KV_KEYS.pendingVoiceQueueBackup);
   for (const listener of [...mobileSessionPurgeListeners]) {
     try {
       const extraUris = listener();
@@ -126,12 +157,19 @@ export function purgeMobileUserKvData(): void {
         }
       }
     } catch (err) {
+      errors.push(`purge_listener_failed: ${formatPurgeError(err)}`);
       console.warn("[mobile-session-purge] session purge listener failed", err);
     }
   }
-  const fs = loadExpoFileSystemSync();
-  deletePersistedVoiceFiles(fs, voiceUris);
-  deletePersistedVoiceRecordingsDirectories(fs);
+  const fsLoad = loadExpoFileSystemSync();
+  if (fsLoad.failedReason !== null) errors.push(fsLoad.failedReason);
+  deletePersistedVoiceFiles(fsLoad.fs, voiceUris, errors);
+  deletePersistedVoiceRecordingsDirectories(fsLoad.fs, errors);
   removeKvKeysByPrefix(MOBILE_KV_PREFIXES.crashDraft);
   notifyMobileThemeResetListeners();
+  return {
+    purged: errors.length === 0,
+    failedReason: errors[0] ?? null,
+    errors,
+  };
 }

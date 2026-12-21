@@ -16,8 +16,11 @@ let transcribeVoiceCapture: typeof import("./capture-media-executors.ts").transc
 let discardQueuedVoiceCapture: typeof import("./offline-voice-queue.ts").discardQueuedVoiceCapture;
 let enqueueQueuedVoiceCapture: typeof import("./offline-voice-queue.ts").enqueueQueuedVoiceCapture;
 let flushPendingVoiceQueueInBackground: typeof import("./offline-voice-queue.ts").flushPendingVoiceQueueInBackground;
+let getLastCorruptVoiceQueueDiagnostic: typeof import("./offline-voice-queue.ts").getLastCorruptVoiceQueueDiagnostic;
 let getQueuedVoiceCaptureForCurrentSession: typeof import("./offline-voice-queue.ts").getQueuedVoiceCaptureForCurrentSession;
+let OfflineVoiceQueueCorruptError: typeof import("./offline-voice-queue.ts").OfflineVoiceQueueCorruptError;
 let updateQueuedVoiceCaptureSnapshot: typeof import("./offline-voice-queue.ts").updateQueuedVoiceCaptureSnapshot;
+let cleanupQueuedVoiceAssetIfUnreferenced: typeof import("./offline-voice-queue.ts").cleanupQueuedVoiceAssetIfUnreferenced;
 
 function makeWhoami(overrides: Partial<WhoAmIScopeResponse> = {}): WhoAmIScopeResponse {
   return {
@@ -94,8 +97,11 @@ describe("@inkade/mobile offline-voice-queue multi-slot & principal isolation", 
     discardQueuedVoiceCapture = queueMod.discardQueuedVoiceCapture;
     enqueueQueuedVoiceCapture = queueMod.enqueueQueuedVoiceCapture;
     flushPendingVoiceQueueInBackground = queueMod.flushPendingVoiceQueueInBackground;
+    getLastCorruptVoiceQueueDiagnostic = queueMod.getLastCorruptVoiceQueueDiagnostic;
     getQueuedVoiceCaptureForCurrentSession = queueMod.getQueuedVoiceCaptureForCurrentSession;
+    OfflineVoiceQueueCorruptError = queueMod.OfflineVoiceQueueCorruptError;
     updateQueuedVoiceCaptureSnapshot = queueMod.updateQueuedVoiceCaptureSnapshot;
+    cleanupQueuedVoiceAssetIfUnreferenced = queueMod.cleanupQueuedVoiceAssetIfUnreferenced;
   });
 
   beforeEach(() => {
@@ -540,5 +546,48 @@ describe("@inkade/mobile offline-voice-queue multi-slot & principal isolation", 
     await discardQueuedVoiceCapture(rec!.id, { deleteFile: true });
     expect(new fsMod.File(uri).exists).toBe(false);
     expect(readKvString(MOBILE_KV_KEYS.pendingVoiceQueue)).toBeNull();
+  });
+
+  test("corrupt queue JSON fails closed, quarantines raw payload to backup key, and refuses to overwrite with []", async () => {
+    const uri = "file:///mock-sandbox/document/inkade-voice-recordings/corrupt-preserve.m4a";
+    const asset = await seedPersistedAudioFile(uri);
+    const corruptRaw = "{corrupt-voice-queue-payload";
+    writeKvString(MOBILE_KV_KEYS.pendingVoiceQueue, corruptRaw);
+
+    expect(() => getQueuedVoiceCaptureForCurrentSession()).toThrow(OfflineVoiceQueueCorruptError);
+    expect(() => enqueueQueuedVoiceCapture(asset, makeSnapshot("Must not overwrite"))).toThrow(
+      OfflineVoiceQueueCorruptError,
+    );
+    expect(() => updateQueuedVoiceCaptureSnapshot("vq_any", makeSnapshot("Must not update"))).toThrow(
+      OfflineVoiceQueueCorruptError,
+    );
+    let discardErr: unknown = null;
+    try {
+      await discardQueuedVoiceCapture("vq_any", { deleteFile: true });
+    } catch (err) {
+      discardErr = err;
+    }
+    expect(discardErr).toBeInstanceOf(OfflineVoiceQueueCorruptError);
+    let cleanupErr: unknown = null;
+    try {
+      await cleanupQueuedVoiceAssetIfUnreferenced(asset);
+    } catch (err) {
+      cleanupErr = err;
+    }
+    expect(cleanupErr).toBeInstanceOf(OfflineVoiceQueueCorruptError);
+
+    expect(readKvString(MOBILE_KV_KEYS.pendingVoiceQueue)).toBe(corruptRaw);
+    expect(readKvString(MOBILE_KV_KEYS.pendingVoiceQueueBackup)).toBe(corruptRaw);
+    expect(getLastCorruptVoiceQueueDiagnostic()).toMatchObject({
+      key: MOBILE_KV_KEYS.pendingVoiceQueue,
+      backupKey: MOBILE_KV_KEYS.pendingVoiceQueueBackup,
+      backupPersisted: true,
+    });
+    expect(new fsMod.File(uri).exists).toBe(true);
+
+    purgeMobileUserKvData();
+    expect(readKvString(MOBILE_KV_KEYS.pendingVoiceQueue)).toBeNull();
+    expect(readKvString(MOBILE_KV_KEYS.pendingVoiceQueueBackup)).toBeNull();
+    expect(getLastCorruptVoiceQueueDiagnostic()).toBeNull();
   });
 });

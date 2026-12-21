@@ -454,4 +454,51 @@ describe("P1-08 resumable migration with durable checkpoints (two real services)
     expect(counts[customType]).toBe(2);
     expect(counts["object_blob"]).toBeGreaterThanOrEqual(1);
   });
+
+  test("attaches checkpointPersistError and warns when saving failure checkpoint fails", async () => {
+    const source = startApp();
+    const target = startApp();
+    await Promise.all([source.app.ready, target.app.ready]);
+    await seedSource(source.client, 2);
+
+    const checkpointSaveError = new Error("disk full while saving checkpoint");
+    const warnings: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+
+    let failCheckpointSave = false;
+    let caught: LocalToRemoteMigrationError | null = null;
+    try {
+      await migrateLocalToRemote({
+        mode: "merge_existing",
+        localClient: toMigrationClient(source.client),
+        remoteClient: toMigrationClient(target.client, {
+          failPushAfter: 0,
+          onPush: () => {
+            failCheckpointSave = true;
+          },
+        }),
+        checkpointStore: {
+          load: () => Promise.resolve(null),
+          save: () =>
+            failCheckpointSave ? Promise.reject(checkpointSaveError) : Promise.resolve(),
+        },
+        checkpointKey: "p1-08-checkpoint-write-fail",
+      });
+    } catch (error) {
+      if (error instanceof LocalToRemoteMigrationError) caught = error;
+    } finally {
+      console.warn = origWarn;
+    }
+
+    expect(caught).not.toBeNull();
+    expect(caught!.checkpointPersistError).toBe(checkpointSaveError);
+    expect(caught!.cause).toBeInstanceOf(Error);
+    expect((caught!.cause as Error).message).toContain("injected migration push failure");
+    expect(
+      warnings.some((entry) => String(entry[0]).includes("failed persisting failure checkpoint")),
+    ).toBe(true);
+  });
 });

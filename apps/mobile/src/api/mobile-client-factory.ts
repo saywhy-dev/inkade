@@ -9,7 +9,11 @@ import {
   type ActiveEditorRebaseRegistry,
 } from "@inkade/sdk/react";
 import { createSdkSyncTransport, type SyncTransport } from "@inkade/sync-engine";
-import { loadCredentials, type MobileAuthMode } from "../storage/credentials.ts";
+import {
+  loadCredentials,
+  SecureStorageUnavailableError,
+  type MobileAuthMode,
+} from "../storage/credentials.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
   createMobileHttpTransport,
@@ -277,7 +281,21 @@ async function resolveMobileSecureToken(
   }
 
   const loadPromise = (async (): Promise<string | null> => {
-    const creds = await loadCredentials().catch(() => null);
+    let creds: Awaited<ReturnType<typeof loadCredentials>>;
+    try {
+      creds = await loadCredentials();
+    } catch (err) {
+      console.warn(
+        "[mobile-auth] credential storage read failed; refusing to treat as missing credentials",
+        err,
+      );
+      throw err instanceof SecureStorageUnavailableError
+        ? err
+        : new SecureStorageUnavailableError(
+            "Credential storage read failed; refusing to treat storage failure as missing credentials.",
+            { cause: err },
+          );
+    }
     let resolved: string | null = null;
     if (creds?.authMode === "token" && creds.token) {
       resolved = creds.token;

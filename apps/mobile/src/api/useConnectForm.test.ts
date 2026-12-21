@@ -1,11 +1,21 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { asUserId, asWorkspaceId } from "@inkade/core";
+import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
+import React, { act } from "react";
+import {
+  createRoot,
+  flushMicrotasks,
+  installMobileJsdomSession,
+} from "../test-utils/rn-dom-queries.ts";
 import { ensureRnModuleMocks } from "../test-utils/rn-module-mocks.ts";
 
 let extractClipboardServerUrl: typeof import("./useConnectForm.ts")["extractClipboardServerUrl"];
+let useConnectForm: typeof import("./useConnectForm.ts")["useConnectForm"];
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
-  ({ extractClipboardServerUrl } = await import("./useConnectForm.ts"));
+  initInkadeI18n("en-US");
+  ({ extractClipboardServerUrl, useConnectForm } = await import("./useConnectForm.ts"));
 });
 
 describe("extractClipboardServerUrl", () => {
@@ -73,5 +83,101 @@ describe("extractClipboardServerUrl", () => {
     expect(extractClipboardServerUrl("https://notes.example.com", "")).toBe(
       "https://notes.example.com",
     );
+  });
+
+  test("handleConnect aborts without saving credentials when loadCredentials rejects", async () => {
+    const cleanupDom = installMobileJsdomSession();
+    const credentialsMod = await import("../storage/credentials.ts");
+    const saveSpy = spyOn(credentialsMod, "saveCredentials").mockResolvedValue();
+    const loadSpy = spyOn(credentialsMod, "loadCredentials").mockImplementation(() =>
+      Promise.reject(new Error("Keychain read fault")),
+    );
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith("/api/v1/health")) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ ok: true }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: asWorkspaceId("ws_conn"),
+              serverInstanceId: "srv_conn",
+              principalKind: "user",
+              tokenId: null,
+              tokenName: "Owner",
+              userId: asUserId("usr_conn"),
+              scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+              visibleSpaces: [],
+              effectiveSummary: {
+                permission: "admin",
+                allowedSpaceIds: "*",
+                includeDescendants: true,
+                tagAllowlist: null,
+                allowedEntityTypes: null,
+                allowedTrustTiers: null,
+                denyHardDelete: false,
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      },
+      { preconnect: prevFetch.preconnect },
+    );
+    const warnings: unknown[][] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args);
+    };
+
+    let latestHook!: ReturnType<typeof useConnectForm>;
+    function Harness() {
+      latestHook = useConnectForm();
+      return null;
+    }
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(InkadeI18nProvider, null, React.createElement(Harness)),
+        );
+        await flushMicrotasks();
+      });
+      await act(async () => {
+        latestHook.setField("serverUrl", "https://reconnect.inkade.test");
+        latestHook.setField("authMode", "local-auto");
+        await flushMicrotasks();
+      });
+      await act(async () => {
+        await latestHook.handleConnect();
+        await flushMicrotasks();
+      });
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(latestHook.form.localError).toContain("Connection failed");
+      expect(
+        warnings.some((entry) =>
+          String(entry[0]).includes("aborting to avoid blind overwrite"),
+        ),
+      ).toBe(true);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+      console.warn = origWarn;
+      loadSpy.mockRestore();
+      saveSpy.mockRestore();
+      globalThis.fetch = prevFetch;
+      cleanupDom.restore();
+    }
   });
 });

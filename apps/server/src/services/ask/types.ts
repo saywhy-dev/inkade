@@ -14,6 +14,7 @@ import type {
 import type { InkadeDbKernel } from "@inkade/db";
 import type { AgentStepSource, AskContextMode, DocumentKind } from "@inkade/core";
 import type { SafeFetchTestTransport } from "../../lib/ssrf-fetch.ts";
+import type { ServerLogger } from "../../logger.ts";
 import type { Principal } from "../../types.ts";
 import type { SemanticSearchService } from "../semantic-search-service.ts";
 import type { ViewQueryService } from "../view-query-service.ts";
@@ -24,6 +25,7 @@ export interface AskServiceDeps {
   readonly kernel: InkadeDbKernel;
   readonly semanticSearch: SemanticSearchService;
   readonly viewQuery: ViewQueryService;
+  readonly logger?: Pick<ServerLogger, "warn"> | undefined;
 }
 
 export interface PreparedAskContext {

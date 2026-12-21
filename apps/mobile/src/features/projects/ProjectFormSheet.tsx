@@ -1,6 +1,7 @@
 import {
   canPerformHardDelete,
   dailyDateSchema,
+  ignoreExpectedError,
   projectKeyPrefixSchema,
   type ProjectRecord,
   type ProjectStatus,
@@ -253,17 +254,56 @@ export function ProjectFormSheet({
     setDeleteError(null);
     try {
       await deleteProjectMutation.mutateAsync(project.id);
+      const replicaCleanupErrors: string[] = [];
+      const recordReplicaCleanupError = (step: string, err: unknown): void => {
+        const message = err instanceof Error ? err.message : String(err);
+        replicaCleanupErrors.push(`${step}: ${message}`);
+        console.warn(`[mobile-projects] ${step} failed for ${project.id}`, err);
+      };
       if (syncCtx?.replicaStore) {
-        await syncCtx.replicaStore.deleteByRoot("project", project.id).catch(() => undefined);
+        try {
+          await syncCtx.replicaStore.deleteByRoot("project", project.id);
+        } catch (err) {
+          recordReplicaCleanupError("syncCtx.replicaStore.deleteByRoot", err);
+        }
       }
-      await getActiveMobileSyncStores()
-        .then(async (stores) => {
-          if (stores.replicaStore !== syncCtx?.replicaStore) {
-            await stores.replicaStore.deleteByRoot("project", project.id).catch(() => undefined);
+      try {
+        const stores = await getActiveMobileSyncStores();
+        if (stores.replicaStore !== syncCtx?.replicaStore) {
+          try {
+            await stores.replicaStore.deleteByRoot("project", project.id);
+          } catch (err) {
+            recordReplicaCleanupError("activeStore.replicaStore.deleteByRoot", err);
           }
-        })
-        .catch(() => undefined);
+        }
+      } catch (err) {
+        recordReplicaCleanupError("getActiveMobileSyncStores", err);
+      }
       queryClient.removeQueries({ queryKey: inkadeQueryKeys.project(project.id) });
+      if (replicaCleanupErrors.length > 0) {
+        await syncCtx?.outboxStore
+          ?.appendDiagnostic({
+            id: `diag_prj_del_${project.id}_${Date.now()}`,
+            timestamp: new Date().toISOString(),
+            level: "warn",
+            phase: "storage",
+            message: `Project ${project.id} deleted on server, but local replica cleanup failed; reconciling.`,
+            detail: { projectId: project.id, errors: replicaCleanupErrors },
+          })
+          .catch((diagErr: unknown) => {
+            console.warn("[mobile-projects] failed recording project cleanup diagnostic", diagErr);
+          });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
+          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
+        ]);
+        if (syncCtx?.engine) {
+          void syncCtx.engine.syncNow().catch((syncErr: unknown) => {
+            // syncNow records cycle failures into engine lastError and diagnostics.
+            ignoreExpectedError(syncErr, "optimistic_secondary");
+          });
+        }
+      }
       await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.projectsPrefix() });
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("projects.deletedToast"), tone: "success", haptic: "none" });

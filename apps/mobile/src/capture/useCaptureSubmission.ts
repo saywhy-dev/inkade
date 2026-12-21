@@ -61,6 +61,7 @@ import {
   getQueuedVoiceCaptureForCurrentSession,
   getVoicePurgeEpoch,
   invalidateCachesAfterVoiceIngest,
+  OfflineVoiceQueueCorruptError,
   registerActiveCaptureComposer,
   releaseOfflineVoiceCaptureFlight,
   updateQueuedVoiceCaptureSnapshot,
@@ -258,6 +259,18 @@ async function runCaptureSubmit(params: {
   };
 }
 
+function readQueuedVoiceCaptureSafely(): ReturnType<typeof getQueuedVoiceCaptureForCurrentSession> {
+  try {
+    return getQueuedVoiceCaptureForCurrentSession();
+  } catch (err) {
+    if (err instanceof OfflineVoiceQueueCorruptError) {
+      console.warn("[mobile-capture] pending voice queue is corrupt; refusing to treat as empty", err.diagnostic);
+      return null;
+    }
+    throw err;
+  }
+}
+
 export function useCaptureSubmission(
   params: CaptureIncomingParams,
   options: UseCaptureSubmissionOptions = {},
@@ -289,7 +302,7 @@ export function useCaptureSubmission(
   const [voiceSession, setVoiceSession] = useState<NativeVoiceRecording | null>(null);
   const voiceSessionRef = useRef<NativeVoiceRecording | null>(null);
   const [queuedVoice, setQueuedVoice] = useState<QueuedVoiceCaptureRecord | null>(
-    () => getQueuedVoiceCaptureForCurrentSession()?.record ?? null,
+    () => readQueuedVoiceCaptureSafely()?.record ?? null,
   );
   const surface = useContext(ActivitySurfaceContext);
   const focused = useIsFocused();
@@ -686,7 +699,7 @@ export function useCaptureSubmission(
     if (autoAttemptedQueueIdsRef.current.has(queuedVoice.id)) return;
     if (!claimOfflineVoiceCaptureFlight(queuedVoice.id)) return;
     autoAttemptedQueueIdsRef.current.add(queuedVoice.id);
-    const entry = getQueuedVoiceCaptureForCurrentSession();
+    const entry = readQueuedVoiceCaptureSafely();
     if (!entry || entry.record.id !== queuedVoice.id) {
       releaseOfflineVoiceCaptureFlight(queuedVoice.id);
       setQueuedVoice(entry?.record ?? null);
@@ -828,7 +841,7 @@ export function useCaptureSubmission(
         dismissCapture();
         return;
       }
-      const entry = getQueuedVoiceCaptureForCurrentSession();
+      const entry = readQueuedVoiceCaptureSafely();
       if (entry) {
         setSubmitting(true);
         try {

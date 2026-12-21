@@ -5,6 +5,7 @@ import {
   CORE_ENTITY_TYPES,
   createClientDeterministicId,
   ID_PREFIXES,
+  ignoreExpectedError,
   isPlainRecord,
   type AttachmentId,
   type AttachmentRecord,
@@ -317,7 +318,10 @@ async function bindQuickCaptureWithSyncEngine(
     .then(() => {
       if (queryClient) void Promise.all(inkadeInvalidations.attachmentBound(queryClient, target));
     })
-    .catch(() => undefined);
+    .catch((err: unknown) => {
+      // syncNow records cycle failures into engine lastError and diagnostics.
+      ignoreExpectedError(err, "optimistic_secondary");
+    });
   return { boundLocalIds, failures };
 }
 

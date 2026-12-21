@@ -4,8 +4,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
-import { auditHealthRatchet, buildHealthReport, HEALTH_RATCHET_CEILINGS } from "./check-code-health.ts";
-import { auditRatchetLock, NEW_KEY_BUDGETS } from "./check-ratchet-lock.ts";
+import {
+  auditHealthRatchet,
+  buildHealthReport,
+  HEALTH_RATCHET_CEILINGS,
+  MAX_DOT_CATCH_EMPTY,
+} from "./check-code-health.ts";
+import { auditRatchetLock, auditRatchetLockSnapshots, NEW_KEY_BUDGETS } from "./check-ratchet-lock.ts";
 import { auditWebBundleBudget } from "./check-web-bundle-budget.ts";
 import {
   CODE_SMELL_ALLOWLIST,
@@ -177,17 +182,32 @@ describe("A0 governance guards", () => {
       void p.catch(() => undefined);
       void p.catch(() => null);
       void p.catch(() => void 0);
+      void p.catch(() => []);
+      void p.catch(() => ({}));
+      void p.catch(() => 0);
+      void p.catch(() => false);
+      void p.catch(() => "");
       void p.catch(() => { return; });
       void p.catch(() => { return undefined; });
       void p.catch(() => { return null; });
       void p.catch(() => { return void 0; });
+      void p.catch(() => { return []; });
+      void p.catch(() => { return {}; });
+      void p.catch(() => { return 0; });
+      void p.catch(() => { return false; });
+      void p.catch(() => { return ""; });
       void p.catch((err) => ignoreExpectedError(err, "reason"));
       void p.catch((err) => { logger.warn(err); });
       void p.catch(() => fallbackValue);
+      void p.catch(() => [1]);
+      void p.catch(() => ({ ok: false }));
+      void p.catch(() => 1);
+      void p.catch(() => true);
+      void p.catch(() => "fallback");
       void p.catch(() => void sideEffect());
     `;
     const dotCatchMetrics = measureCodeSmellFile("packages/core/src/dot-catch.ts", dotCatchSample);
-    expect(dotCatchMetrics.dotCatchEmpty).toBe(8);
+    expect(dotCatchMetrics.dotCatchEmpty).toBe(18);
 
     const fp = computeCodeSmellNodeFingerprint("jsonParseAs", "a.ts", "p", "JSON.parse(x) as Foo");
     expect(fp).toHaveLength(16);
@@ -296,6 +316,31 @@ describe("A0 governance guards", () => {
     const audit = auditHealthRatchet(report, { ...HEALTH_RATCHET_CEILINGS, eslintDisableDirectives: 0 });
     expect(audit.passed).toBe(false);
     expect(audit.ratchetDiagnostics.some((d) => d.includes("eslintDisableDirectives=1"))).toBe(true);
+  });
+
+  test("Slice 4B: MAX_DOT_CATCH_EMPTY enforces a zero-slack monotonic cap independently of frozen NEW_KEY_BUDGETS", () => {
+    const repo = createTempDir("inkade-a0-dotcatch-");
+    writeFile(
+      repo,
+      "packages/core/src/dot-catch-over.ts",
+      Array.from({ length: MAX_DOT_CATCH_EMPTY + 1 }, () => "void Promise.resolve().catch(() => []);").join("\n") + "\n",
+    );
+    const report = buildHealthReport(repo);
+    expect(report.dotCatchEmpty).toBe(MAX_DOT_CATCH_EMPTY + 1);
+    const audit = auditHealthRatchet(report);
+    expect(audit.passed).toBe(false);
+    expect(
+      audit.ratchetDiagnostics.some((d) => d.includes(`dotCatchEmpty=${MAX_DOT_CATCH_EMPTY + 1}`)),
+    ).toBe(true);
+
+    const baseHealth = `export const HEALTH_RATCHET_CEILINGS = { giantLogicFiles: 0 } as const;\nexport const MAX_DOT_CATCH_EMPTY = ${MAX_DOT_CATCH_EMPTY};\n`;
+    const relaxed = auditRatchetLockSnapshots(
+      { health: baseHealth },
+      { health: baseHealth.replace(`= ${MAX_DOT_CATCH_EMPTY}`, `= ${MAX_DOT_CATCH_EMPTY + 1}`) },
+      "base",
+    );
+    expect(relaxed.passed).toBe(false);
+    expect(relaxed.violations.some((v) => v.includes("MAX_DOT_CATCH_EMPTY"))).toBe(true);
   });
 
   test("history checks both parents, excluding unrelated target commits, and rejects unknown keys", () => {

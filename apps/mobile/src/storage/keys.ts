@@ -24,6 +24,7 @@ export const MOBILE_KV_KEYS = {
   themePrefsSyncMeta: "inkade:mobile:surface:sync-meta",
   pendingDeepLink: "inkade:mobile:pending-deep-link",
   pendingVoiceQueue: "inkade:mobile:pending-voice-queue",
+  pendingVoiceQueueBackup: "inkade:mobile:pending-voice-queue-corrupt-backup",
   recentSearches: "inkade:mobile:recent-searches",
 } as const;
 
