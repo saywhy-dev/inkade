@@ -706,8 +706,9 @@ test.describe("V3.4b · Real Chromium Web SQLite, OPFS/IDB VFS, Multi-Tab RPC & 
 
       // 4. Advance simulated clock > 24h retention/grace -> trigger Sync so Orphan GC + OPFS sidecar unlink + PRAGMA incremental_vacuum execute
       await page.goto("/settings/sync", { waitUntil: "domcontentloaded" });
-      await page.clock.fastForward("25:00:00");
       const settingsSyncNowBtn = page.getByRole("button", { name: /立即同步|Sync now/i }).first();
+      await expect(settingsSyncNowBtn).toBeEnabled({ timeout: 15_000 });
+      await page.clock.fastForward("25:00:00");
       await expect(settingsSyncNowBtn).toBeEnabled({ timeout: 10_000 });
       await settingsSyncNowBtn.click();
 

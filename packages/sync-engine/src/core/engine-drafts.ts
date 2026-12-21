@@ -5,7 +5,9 @@ import {
   ID_PREFIXES,
   isPlainRecord,
   sha256Hex,
+  SYNC_OP_NAMES,
   type DocumentId,
+  type OpenEntityType,
   type SyncMutationOp,
 } from "@inkade/core";
 import type {
@@ -38,6 +40,67 @@ function hasAtomicReplicaProjection(
     (projection.deletes !== undefined && projection.deletes.length > 0) ||
     projection.metaUpdate !== undefined
   );
+}
+
+/**
+ * Closes the TOCTOU window between caller-side follow-up inspection and outbox lock acquisition:
+ * if `followUpMutationId` settled for the exact same entity while this enqueue waited on
+ * `serializeOutboxOp`, advance `op.expectedVersion` and matching projection entity versions
+ * atomically to `settledVersion`.
+ */
+export function rebaseFollowUpEnqueueInput(
+  input: EnqueueMutationWithProjectionInput,
+  getSettledVersionForEntity: (
+    entityType: OpenEntityType,
+    entityId: string,
+    mutationId: string,
+  ) => number | undefined,
+): EnqueueMutationWithProjectionInput {
+  const followUpId = input.followUpMutationId;
+  if (!followUpId || input.op.op !== SYNC_OP_NAMES.byKey.ObjectPatch) {
+    return input;
+  }
+  const currentExpected = input.op.expectedVersion;
+  if (currentExpected === undefined) {
+    return input;
+  }
+  const settledVersion = getSettledVersionForEntity(
+    input.op.entityType,
+    input.op.entityId,
+    followUpId,
+  );
+  if (settledVersion === undefined || settledVersion <= currentExpected) {
+    return input;
+  }
+  const rebasedOp: SyncMutationOp = { ...input.op, expectedVersion: settledVersion };
+  const puts = input.projection?.puts;
+  if (!puts || puts.length === 0) {
+    return { ...input, op: rebasedOp };
+  }
+  const targetEntityType = input.op.entityType;
+  const targetEntityId = input.op.entityId;
+  const rebasedPuts = puts.map((put) => {
+    if (
+      put.entityType !== targetEntityType ||
+      put.entityId !== targetEntityId ||
+      typeof put.version !== "number" ||
+      put.version >= settledVersion
+    ) {
+      return put;
+    }
+    const nextData =
+      isPlainRecord(put.data) &&
+      typeof put.data.version === "number" &&
+      put.data.version < settledVersion
+        ? { ...put.data, version: settledVersion }
+        : put.data;
+    return { ...put, version: settledVersion, data: nextData };
+  });
+  return {
+    ...input,
+    op: rebasedOp,
+    projection: { ...input.projection, puts: rebasedPuts },
+  };
 }
 
 export async function enqueueSingleMutationWithProjectionForContext(

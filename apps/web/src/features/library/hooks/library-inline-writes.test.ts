@@ -265,4 +265,62 @@ describe("writeLibraryPropertiesInline", () => {
       { expectedVersion: 4, followUpMutationId: undefined },
     ]);
   });
+
+  it("keeps followUpMutationId chained when write 2 rebases cache version to v2 before write 3 enqueues", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    queryClient.setQueryData(inkadeQueryKeys.document(DOC_ID), makeDoc(1, {}));
+    const received: Array<{
+      readonly expectedVersion?: number | undefined;
+      readonly followUpMutationId?: string | null | undefined;
+    }> = [];
+    let call = 0;
+    const localPatchMeta = (input: {
+      readonly documentId: typeof DOC_ID;
+      readonly propertiesPatch: Record<string, unknown>;
+      readonly expectedVersion?: number | undefined;
+      readonly followUpMutationId?: string | null | undefined;
+    }) => {
+      received.push({
+        expectedVersion: input.expectedVersion,
+        followUpMutationId: input.followUpMutationId,
+      });
+      call += 1;
+      if (call === 1) {
+        return Promise.resolve({ document: makeDoc(1, input.propertiesPatch), mutationId: "mut_1" });
+      }
+      if (call === 2) {
+        // mut_1 settled to v2 while mut_2 enqueued, so localPatchMeta returns rebased doc v2.
+        return Promise.resolve({ document: makeDoc(2, input.propertiesPatch), mutationId: "mut_2" });
+      }
+      return Promise.resolve({ document: makeDoc(3, input.propertiesPatch), mutationId: "mut_3" });
+    };
+
+    await writeLibraryPropertiesInline({
+      docId: DOC_ID,
+      changes: { stage: "done" },
+      queryClient,
+      localPatchMeta,
+      fallback: { properties: {}, tags: [], version: 1 },
+    });
+    await writeLibraryPropertiesInline({
+      docId: DOC_ID,
+      changes: { budget: 4200 },
+      queryClient,
+      localPatchMeta,
+      fallback: { properties: {}, tags: [], version: 1 },
+    });
+    await writeLibraryPropertiesInline({
+      docId: DOC_ID,
+      changes: { approved: true },
+      queryClient,
+      localPatchMeta,
+      fallback: { properties: {}, tags: [], version: 1 },
+    });
+
+    expect(received).toEqual([
+      { expectedVersion: 1, followUpMutationId: undefined },
+      { expectedVersion: 1, followUpMutationId: "mut_1" },
+      { expectedVersion: 2, followUpMutationId: "mut_2" },
+    ]);
+  });
 });

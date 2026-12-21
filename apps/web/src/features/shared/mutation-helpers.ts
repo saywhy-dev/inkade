@@ -44,7 +44,12 @@ export function recordFollowUpMetaMutation(
       map = new Map<DocumentId, LastMetaMutation>();
       lastMetaMutationByClient.set(queryClient, map);
     }
-    map.set(docId, { mutationId: result.mutationId, baseVersion });
+    const effectiveBaseVersion =
+      typeof result.document?.version === "number" &&
+      (baseVersion === undefined || result.document.version > baseVersion)
+        ? result.document.version
+        : baseVersion;
+    map.set(docId, { mutationId: result.mutationId, baseVersion: effectiveBaseVersion });
     return;
   }
   if (result.document) {

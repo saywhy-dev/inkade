@@ -7,6 +7,7 @@ import {
   asTaskId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
+  LOCAL_SYNC_STORAGE_VERSION,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_OVERSIZE_ENTITY_BYTES,
@@ -25,6 +26,7 @@ import {
   bufferLocalDraftContent,
   drainLocalDraftsToOutbox,
   enqueueSingleMutationForContext,
+  rebaseFollowUpEnqueueInput,
   stageOfflineAttachmentToOutbox,
 } from "./engine-drafts.ts";
 import { createEngineContext } from "./engine-lifecycle.ts";
@@ -1494,5 +1496,395 @@ describe("engine-drafts boundaries", () => {
     engine.enqueueDraftContent({ documentId: docProjId, baseVersion: 1, contentMarkdown: "unsaved" });
     await engine.stop({ discardLocalDrafts: true, skipStateRefresh: true });
     await engine.stop({ skipStateRefresh: true });
+  });
+
+  test("followUpMutationId rebases expectedVersion and projection atomically inside serializeOutboxOp when prior push settles during lock contention", async () => {
+    const docId = asDocumentId("doc_followup_toctou");
+    const otherDocId = asDocumentId("doc_followup_other");
+    const replica = new MemoryReplicaStore("ns_followup_toctou");
+    const outbox = new MemoryOutboxStore("ns_followup_toctou");
+    await replica.putMeta({
+      key: "primary",
+      syncEpoch: "epoch_1",
+      lastSeq: 1,
+      scopeHash: "scope_1",
+      bootstrapComplete: true,
+      bootstrapPhase: "full",
+      bootstrapStartSeq: 0,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: 1_700_000_000_000,
+      lastPushAt: null,
+      serverInstanceId: "srv_1",
+      protocolVersion: LOCAL_SYNC_STORAGE_VERSION,
+      workspaceSchemaVersion: 1,
+    });
+    await replica.applyEntriesMonotonic([
+      {
+        key: `document:${docId}`,
+        entityType: "document",
+        entityId: docId,
+        spaceId: SPC_ID,
+        scopeRootType: "document",
+        scopeRootId: docId,
+        syncSeq: 1,
+        version: 2,
+        updatedAt: "2026-12-20T00:00:00.000Z",
+        data: { id: docId, version: 2, properties: { stage: "done" } },
+      },
+    ]);
+
+    const pushStartedDeferred = { resolve: () => {} };
+    const pushStarted = new Promise<void>((resolve) => {
+      pushStartedDeferred.resolve = resolve;
+    });
+    const pushGateDeferred = { resolve: () => {} };
+    const pushGate = new Promise<void>((resolve) => {
+      pushGateDeferred.resolve = resolve;
+    });
+    let pushCount = 0;
+    const pushedExpectedVersions: Array<number | undefined> = [];
+
+    const engine = new SyncEngine({
+      namespace: "ns_followup_toctou",
+      clientId: "cli_followup_toctou",
+      replicaStore: replica,
+      outboxStore: outbox,
+      leaderElector: new ControllableLeaderElector(true),
+      initialOnline: true,
+      fallbackPullIntervalMs: 0,
+      transport: {
+        whoami: () => Promise.reject(new Error("unused")),
+        pull: () =>
+          Promise.resolve({
+            protocolVersion: 4,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            workspaceSchemaVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: "epoch_1",
+            scopeHash: "scope_1",
+            serverCurrentSeq: 2,
+            bootstrapStartSeq: null,
+            nextCursor: null,
+            appliedSeq: 2,
+            entries: [],
+            hasMore: false,
+            rebootstrapRequired: false,
+            rebootstrapReason: null,
+          }),
+        push: async (req) => {
+          pushCount += 1;
+          const mut = req.mutations[0]!;
+          if (mut.op.op === "object.patch") {
+            pushedExpectedVersions.push(mut.op.expectedVersion);
+          }
+          if (pushCount === 1) {
+            pushStartedDeferred.resolve();
+            await pushGate;
+            return {
+              protocolVersion: 4,
+              entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+              workspaceSchemaVersion: 1,
+              syncEpoch: "epoch_1",
+              serverCurrentSeq: 2,
+              results: [
+                {
+                  mutationId: mut.mutationId,
+                  status: "applied",
+                  entityType: "document",
+                  entityId: docId,
+                  newVersion: 3,
+                  syncSeq: 2,
+                  entity: { id: docId, version: 3, properties: { stage: "done", budget: 4200 } },
+                },
+              ],
+            };
+          }
+          return {
+            protocolVersion: 4,
+            entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+            workspaceSchemaVersion: 1,
+            syncEpoch: "epoch_1",
+            serverCurrentSeq: 3,
+            results: [
+              {
+                mutationId: mut.mutationId,
+                status: "applied",
+                entityType: "document",
+                entityId: docId,
+                newVersion: 4,
+                syncSeq: 3,
+                entity: {
+                  id: docId,
+                  version: 4,
+                  properties: { stage: "done", budget: 4200, approved: true },
+                },
+              },
+            ],
+          };
+        },
+        checksums: () => Promise.reject(new Error("unused")),
+        uploadBlobChunk: () => Promise.reject(new Error("unused")),
+        getOversizeEntity: () => Promise.reject(new Error("unused")),
+        uploadAttachment: () => Promise.reject(new Error("unused")),
+      },
+    });
+
+    await engine.start();
+    try {
+      const { record: mut2 } = await engine.enqueueMutationWithProjection({
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: docId,
+          expectedVersion: 2,
+          patch: { propertiesPatch: { stage: "done", budget: 4200 } },
+        },
+      });
+      await pushStarted;
+
+      // Wrap replica.applyEntriesMonotonic so mut3 enters enqueueMutationWithProjection while
+      // settlePushBatch holds serializeOutboxOp (the exact TOCTOU window where mut2 has not
+      // settled yet when caller inspects it, but settles before mut3 acquires serializeOutboxOp).
+      const origApply = replica.applyEntriesMonotonic.bind(replica);
+      let mut3Promise: ReturnType<typeof engine.enqueueMutationWithProjection> | null = null;
+      replica.applyEntriesMonotonic = async (...args) => {
+        const res = await origApply(...args);
+        if (!mut3Promise) {
+          mut3Promise = engine.enqueueMutationWithProjection({
+            followUpMutationId: mut2.mutationId,
+            op: {
+              op: "object.patch",
+              entityType: "document",
+              entityId: docId,
+              expectedVersion: 2,
+              patch: { propertiesPatch: { stage: "done", budget: 4200, approved: true } },
+            },
+            projection: {
+              puts: [
+                {
+                  key: `document:${docId}`,
+                  entityType: "document",
+                  entityId: docId,
+                  spaceId: SPC_ID,
+                  scopeRootType: "document",
+                  scopeRootId: docId,
+                  syncSeq: 0,
+                  version: 2,
+                  updatedAt: "2026-12-20T00:00:01.000Z",
+                  data: {
+                    id: docId,
+                    version: 2,
+                    properties: { stage: "done", budget: 4200, approved: true },
+                  },
+                },
+              ],
+            },
+          });
+        }
+        return res;
+      };
+
+      pushGateDeferred.resolve();
+      await engine.syncNow();
+      expect(mut3Promise).not.toBeNull();
+      const mut3 = await mut3Promise!;
+      expect(mut3.record.op.op).toBe("object.patch");
+      if (mut3.record.op.op === "object.patch") {
+        expect(mut3.record.op.expectedVersion).toBe(3);
+      }
+      expect(pushCount).toBe(2);
+      expect(pushedExpectedVersions).toEqual([2, 3]);
+      const projectedDoc = await replica.getEntity<{ readonly version: number; readonly properties: Record<string, unknown> }>("document", docId);
+      expect(projectedDoc?.version).toBe(4);
+      expect(projectedDoc?.data.version).toBe(4);
+      expect(projectedDoc?.data.properties).toEqual({ stage: "done", budget: 4200, approved: true });
+
+      // Negative controls: wrong entity cannot borrow mut2's settled version, and unknown followUpId stays unchanged.
+      const wrongEntity = await engine.enqueueMutationWithProjection({
+        followUpMutationId: mut2.mutationId,
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: otherDocId,
+          expectedVersion: 1,
+          patch: { title: "Other" },
+        },
+      });
+      if (wrongEntity.record.op.op === "object.patch") {
+        expect(wrongEntity.record.op.expectedVersion).toBe(1);
+      }
+      const unknownFollowUp = await engine.enqueueMutationWithProjection({
+        followUpMutationId: "mut_unknown_id",
+        op: {
+          op: "object.patch",
+          entityType: "document",
+          entityId: docId,
+          expectedVersion: 2,
+          patch: { title: "Stale" },
+        },
+      });
+      if (unknownFollowUp.record.op.op === "object.patch") {
+        expect(unknownFollowUp.record.op.expectedVersion).toBe(2);
+      }
+    } finally {
+      await engine.stop();
+    }
+  });
+
+  test("rebaseFollowUpEnqueueInput atomically advances expectedVersion and matching projection puts while leaving non-matching puts and no-op cases untouched", () => {
+    const docId = asDocumentId("doc_rebase_unit");
+    const otherDocId = asDocumentId("doc_rebase_other");
+    const taskId = asTaskId("tsk_rebase_other");
+    const settledLookup = (entityType: string, entityId: string, mutationId: string) =>
+      entityType === "document" && entityId === docId && mutationId === "mut_settled_v5"
+        ? 5
+        : undefined;
+
+    const basePatchInput = {
+      followUpMutationId: "mut_settled_v5",
+      op: {
+        op: "object.patch" as const,
+        entityType: "document" as const,
+        entityId: docId,
+        expectedVersion: 3,
+        patch: { title: "Rebased" },
+      },
+      projection: {
+        puts: [
+          {
+            key: `document:${docId}`,
+            entityType: "document" as const,
+            entityId: docId,
+            spaceId: SPC_ID,
+            scopeRootType: "document" as const,
+            scopeRootId: docId,
+            syncSeq: 0,
+            version: 3,
+            updatedAt: "2026-12-20T00:00:00.000Z",
+            data: { id: docId, version: 3, title: "Rebased" },
+          },
+          {
+            key: `document:${docId}:already_fresh`,
+            entityType: "document" as const,
+            entityId: docId,
+            spaceId: SPC_ID,
+            scopeRootType: "document" as const,
+            scopeRootId: docId,
+            syncSeq: 0,
+            version: 5,
+            updatedAt: "2026-12-20T00:00:00.000Z",
+            data: { id: docId, version: 5, title: "Fresh" },
+          },
+          {
+            key: `document:${docId}:non_record_data`,
+            entityType: "document" as const,
+            entityId: docId,
+            spaceId: SPC_ID,
+            scopeRootType: "document" as const,
+            scopeRootId: docId,
+            syncSeq: 0,
+            version: 4,
+            updatedAt: "2026-12-20T00:00:00.000Z",
+            data: "raw-non-record",
+          },
+          {
+            key: `document:${otherDocId}`,
+            entityType: "document" as const,
+            entityId: otherDocId,
+            spaceId: SPC_ID,
+            scopeRootType: "document" as const,
+            scopeRootId: otherDocId,
+            syncSeq: 0,
+            version: 2,
+            updatedAt: "2026-12-20T00:00:00.000Z",
+            data: { id: otherDocId, version: 2 },
+          },
+          {
+            key: `task:${taskId}`,
+            entityType: "task" as const,
+            entityId: taskId,
+            spaceId: SPC_ID,
+            scopeRootType: "task" as const,
+            scopeRootId: taskId,
+            syncSeq: 0,
+            version: 2,
+            updatedAt: "2026-12-20T00:00:00.000Z",
+            data: { id: taskId, version: 2 },
+          },
+        ],
+      },
+    };
+
+    const rebased = rebaseFollowUpEnqueueInput(basePatchInput, settledLookup);
+    expect(rebased.op.op).toBe("object.patch");
+    if (rebased.op.op === "object.patch") {
+      expect(rebased.op.expectedVersion).toBe(5);
+    }
+    const puts = rebased.projection?.puts ?? [];
+    expect(puts[0]?.version).toBe(5);
+    expect((puts[0]?.data as { readonly version: number }).version).toBe(5);
+    expect(puts[1]).toBe(basePatchInput.projection.puts[1]);
+    expect(puts[2]?.version).toBe(5);
+    expect(puts[2]?.data).toBe("raw-non-record");
+    expect(puts[3]).toBe(basePatchInput.projection.puts[3]);
+    expect(puts[4]).toBe(basePatchInput.projection.puts[4]);
+
+    // No projection puts -> rebases op only without synthesizing projection.
+    const noProj = rebaseFollowUpEnqueueInput(
+      { followUpMutationId: "mut_settled_v5", op: basePatchInput.op },
+      settledLookup,
+    );
+    expect(noProj.projection).toBeUndefined();
+    if (noProj.op.op === "object.patch") {
+      expect(noProj.op.expectedVersion).toBe(5);
+    }
+
+    // Empty projection puts -> keeps projection reference while rebasing op.
+    const emptyPutsInput = {
+      followUpMutationId: "mut_settled_v5",
+      op: basePatchInput.op,
+      projection: { puts: [] },
+    };
+    const emptyPutsRes = rebaseFollowUpEnqueueInput(emptyPutsInput, settledLookup);
+    expect(emptyPutsRes.projection).toBe(emptyPutsInput.projection);
+
+    // No-op paths preserve input reference identically.
+    const noFollowUp = { op: basePatchInput.op };
+    expect(rebaseFollowUpEnqueueInput(noFollowUp, settledLookup)).toBe(noFollowUp);
+
+    const noExpectedVersion = {
+      followUpMutationId: "mut_settled_v5",
+      op: {
+        op: "object.patch" as const,
+        entityType: "document" as const,
+        entityId: docId,
+        patch: { title: "NoVersion" },
+      },
+    };
+    expect(rebaseFollowUpEnqueueInput(noExpectedVersion, settledLookup)).toBe(noExpectedVersion);
+
+    const equalVersion = {
+      followUpMutationId: "mut_settled_v5",
+      op: { ...basePatchInput.op, expectedVersion: 5 },
+    };
+    expect(rebaseFollowUpEnqueueInput(equalVersion, settledLookup)).toBe(equalVersion);
+
+    const higherVersion = {
+      followUpMutationId: "mut_settled_v5",
+      op: { ...basePatchInput.op, expectedVersion: 6 },
+    };
+    expect(rebaseFollowUpEnqueueInput(higherVersion, settledLookup)).toBe(higherVersion);
+
+    const nonPatchOp = {
+      followUpMutationId: "mut_settled_v5",
+      op: {
+        op: "object.lifecycle" as const,
+        entityType: "document" as const,
+        entityId: docId,
+        transition: "trash" as const,
+      },
+    };
+    expect(rebaseFollowUpEnqueueInput(nonPatchOp, settledLookup)).toBe(nonPatchOp);
   });
 });

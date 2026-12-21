@@ -32,7 +32,7 @@ import {
   shiftQueuedState,
   type QuerySnapshotEntry,
 } from "./sync-hook-helpers.ts";
-import { SYNC_LIFECYCLE_TRANSITIONS } from "@inkade/core/pure";
+import { SYNC_LIFECYCLE_TRANSITIONS, SYNC_OP_NAMES } from "@inkade/core/pure";
 
 export interface LocalFirstPatchDocumentMetaInput {
   readonly documentId: DocumentId;
@@ -310,13 +310,19 @@ export function useLocalFirstPatchDocumentMeta(
       }
 
       const nowIso = shared?.nowIso ?? new Date().toISOString();
-      const updatedDoc = applyOptimisticMetaPatch(existingDoc, vars, nowIso);
+      const rawUpdatedDoc = applyOptimisticMetaPatch(existingDoc, vars, nowIso);
       const effectiveExpectedVersion = await resolveFollowUpExpectedVersion({
         vars,
         engine: syncCtx.engine,
         outboxStore: syncCtx.outboxStore,
         replicaDoc,
       });
+      const updatedDoc =
+        rawUpdatedDoc &&
+        effectiveExpectedVersion !== undefined &&
+        effectiveExpectedVersion > rawUpdatedDoc.version
+          ? { ...rawUpdatedDoc, version: effectiveExpectedVersion }
+          : rawUpdatedDoc;
       const optimisticPut =
         updatedDoc && replicaStore
           ? buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
@@ -331,6 +337,7 @@ export function useLocalFirstPatchDocumentMeta(
       let record: Awaited<ReturnType<typeof syncCtx.engine.enqueueMutation>>;
       try {
         const res = await syncCtx.engine.enqueueMutationWithProjection({
+          ...(vars.followUpMutationId ? { followUpMutationId: vars.followUpMutationId } : {}),
           op: {
             op: "object.patch",
             entityType: "document",
@@ -374,8 +381,18 @@ export function useLocalFirstPatchDocumentMeta(
 
       let resultDoc = updatedDoc;
       if (updatedDoc) {
-        await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
-        resultDoc = updatedDoc;
+        const rebasedVersion =
+          record.op.op === SYNC_OP_NAMES.byKey.ObjectPatch &&
+          typeof record.op.expectedVersion === "number" &&
+          record.op.expectedVersion > updatedDoc.version
+            ? record.op.expectedVersion
+            : updatedDoc.version;
+        const nextDoc =
+          rebasedVersion !== updatedDoc.version
+            ? { ...updatedDoc, version: rebasedVersion }
+            : updatedDoc;
+        await applyOptimisticDocToCaches(queryClient, nextDoc, replicaStore);
+        resultDoc = nextDoc;
       }
       return { document: resultDoc, mutationId: record.mutationId };
     },

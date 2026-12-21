@@ -46,6 +46,7 @@ import {
   enqueueMutationGroupWithProjectionForContext,
   enqueueSingleMutationForContext,
   enqueueSingleMutationWithProjectionForContext,
+  rebaseFollowUpEnqueueInput,
   stageOfflineAttachmentToOutbox,
 } from "./engine-drafts.ts";
 import {
@@ -174,6 +175,22 @@ export class SyncEngine {
       if (obs.outcome === SYNC_MUTATION_STATUSES.byKey.Applied || obs.outcome === SYNC_MUTATION_STATUSES.byKey.Merged) {
         return obs.serverVersion;
       }
+    }
+    return undefined;
+  }
+
+  private getSettledMutationVersionForEntity(
+    entityType: OpenEntityType,
+    entityId: string,
+    mutationId: string,
+  ): number | undefined {
+    const obs = this.appliedObservations.get(makeSettlementKey(entityType, entityId, mutationId));
+    if (!obs) return undefined;
+    if (
+      obs.outcome === SYNC_MUTATION_STATUSES.byKey.Applied ||
+      obs.outcome === SYNC_MUTATION_STATUSES.byKey.Merged
+    ) {
+      return obs.serverVersion;
     }
     return undefined;
   }
@@ -518,12 +535,17 @@ export class SyncEngine {
     }
     this.assertNotProtocolMismatchBlocked("enqueueMutationWithProjection");
     const result = await this.serializeOutboxOp(async () => {
+      const resolvedInput = rebaseFollowUpEnqueueInput(
+        input,
+        (entityType, entityId, mutationId) =>
+          this.getSettledMutationVersionForEntity(entityType, entityId, mutationId),
+      );
       const addedKeys = await captureConfirmedBaselinesBeforeProjection(
         this.ctx.replicaStore,
-        input.projection,
+        resolvedInput.projection,
       );
       try {
-        return await enqueueSingleMutationWithProjectionForContext(this.ctx, input);
+        return await enqueueSingleMutationWithProjectionForContext(this.ctx, resolvedInput);
       } catch (err) {
         await releaseCapturedBaselines(this.ctx.replicaStore, addedKeys);
         throw err;

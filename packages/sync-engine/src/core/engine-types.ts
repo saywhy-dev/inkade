@@ -172,6 +172,13 @@ export interface EnqueueMutationWithProjectionInput {
   readonly projection?: AtomicReplicaProjection | undefined;
   readonly groupId?: string | undefined;
   readonly requestId?: string | undefined;
+  /**
+   * Optional immediately preceding mutation ID on the same entity. Resolved atomically inside
+   * `serializeOutboxOp` so if that mutation settled between caller inspection and outbox lock
+   * acquisition, an `object.patch`'s `expectedVersion` (and matching projection version) advances
+   * to the settled server version instead of triggering a self-inflicted `metadata_version_conflict`.
+   */
+  readonly followUpMutationId?: string | null | undefined;
 }
 
 export interface EnqueueMutationGroupWithProjectionInput {

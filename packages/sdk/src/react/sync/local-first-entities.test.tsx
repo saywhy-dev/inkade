@@ -5621,4 +5621,96 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
 
     await engine.stop();
   });
+
+  test("useLocalFirstPatchDocumentMeta forwards followUpMutationId and adopts engine-rebased expectedVersion", async () => {
+    const qc = makeQueryClient();
+    const replicaStore = new MemoryReplicaStore("sdk_followup_meta_rebase");
+    await replicaStore.putMeta(makeBootstrappedMeta());
+    const { engine, outboxStore } = createOfflineEngineWithOutbox("sdk_followup_meta_rebase", replicaStore);
+    const wsId = asWorkspaceId("ws_default");
+    const spcId = asSpaceId("spc_followup");
+    const docId = asDocumentId("doc_followup_sdk");
+    const baseDoc = makeTestDocument({
+      id: docId,
+      workspaceId: wsId,
+      spaceId: spcId,
+      version: 2,
+      properties: { stage: "done", budget: 4200 },
+    });
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("document", docId, baseDoc, {
+        spaceId: spcId,
+        scopeRootType: "document",
+        scopeRootId: docId,
+        version: 2,
+        updatedAt: FIXED_TEST_ISO,
+      }),
+    ]);
+    qc.setQueryData(inkadeQueryKeys.document(docId), baseDoc);
+
+    const seenFollowUps: Array<string | null | undefined> = [];
+    const origEnqueue = engine.enqueueMutationWithProjection.bind(engine);
+    engine.enqueueMutationWithProjection = async (input) => {
+      seenFollowUps.push(input.followUpMutationId);
+      const rebasedInput =
+        input.followUpMutationId === "mut_prev_settled" && input.op.op === "object.patch"
+          ? { ...input, op: { ...input.op, expectedVersion: 3 } }
+          : input;
+      return origEnqueue(rebasedInput);
+    };
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:19999",
+      fetch: () => Promise.reject(new TypeError("offline")),
+    });
+    const patchHook = await mountHook<ReturnType<typeof useLocalFirstPatchDocumentMeta>>((onReady) => {
+      function Probe(): null {
+        onReady(useLocalFirstPatchDocumentMeta());
+        return null;
+      }
+      return (
+        <QueryClientProvider client={qc}>
+          <InkadeSdkProvider client={client}>
+            <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+              <Probe />
+            </SyncEngineProvider>
+          </InkadeSdkProvider>
+        </QueryClientProvider>
+      );
+    });
+
+    const result = await act(() =>
+      patchHook.mutateAsync({
+        documentId: docId,
+        expectedVersion: 2,
+        followUpMutationId: "mut_prev_settled",
+        propertiesPatch: { stage: "done", budget: 4200, approved: true },
+      }),
+    );
+
+    expect(seenFollowUps).toEqual(["mut_prev_settled"]);
+    expect(result.document?.version).toBe(3);
+    expect(qc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))?.version).toBe(3);
+
+    // Also verify pre-enqueue settled version alignment updates optimisticPut.version so monotonic
+    // replica writes accept the optimistic document without dropping it.
+    const origGetSettled = engine.getSettledMutationVersion.bind(engine);
+    engine.getSettledMutationVersion = (id) => (id === "mut_settled_v4" ? 4 : origGetSettled(id));
+    let capturedPutVersion: number | null | undefined;
+    engine.enqueueMutationWithProjection = async (input) => {
+      capturedPutVersion = input.projection?.puts?.[0]?.version;
+      return origEnqueue(input);
+    };
+    const result2 = await act(() =>
+      patchHook.mutateAsync({
+        documentId: docId,
+        expectedVersion: 3,
+        followUpMutationId: "mut_settled_v4",
+        propertiesPatch: { stage: "done", budget: 4200, approved: true, verified: true },
+      }),
+    );
+    expect(capturedPutVersion).toBe(4);
+    expect(result2.document?.version).toBe(4);
+    await engine.stop();
+  });
 });

@@ -318,6 +318,34 @@ async function resetAndRebootstrapFromPush(
   await ctx.refreshState();
 }
 
+function recordAppliedMutationObservations(
+  ctx: EngineRuntimeContext,
+  settledItems: readonly Awaited<ReturnType<typeof settlePushBatch>>[number][],
+): void {
+  for (const item of settledItems) {
+    const { mutation, result: res, outcome, cascadeBlockedWithoutSettle } = item;
+    if (cascadeBlockedWithoutSettle) continue;
+    if (
+      outcome.status === SYNC_MUTATION_STATUSES.byKey.Applied ||
+      outcome.status === SYNC_MUTATION_STATUSES.byKey.Merged ||
+      outcome.status === SYNC_MUTATION_STATUSES.byKey.Redirected
+    ) {
+      const appliedOutcome: LocalFirstAppliedOutcome = outcome.status;
+      ctx.onAppliedMutationObservation?.({
+        namespace: ctx.namespace,
+        entityType: resolveSyncOpMetadata(mutation.op).entityType,
+        entityId: getSyncOpContainerEntityId(mutation.op),
+        mutationId: mutation.mutationId,
+        outcome: appliedOutcome,
+        ...(typeof res.newVersion === "number" ? { serverVersion: res.newVersion } : {}),
+        ...(res.canonicalEntityId !== undefined
+          ? { canonicalEntityId: res.canonicalEntityId }
+          : {}),
+      });
+    }
+  }
+}
+
 async function applySettledMutationSideEffects(
   ctx: EngineRuntimeContext,
   item: Awaited<ReturnType<typeof settlePushBatch>>[number],
@@ -337,19 +365,6 @@ async function applySettledMutationSideEffects(
       ? buildSearchDocInputFromRecord(outcome.searchUpsertDoc)
       : null;
     if (searchInput) searchUpsertDocs.push(searchInput);
-  }
-
-  if (outcome.status === SYNC_MUTATION_STATUSES.byKey.Applied || outcome.status === SYNC_MUTATION_STATUSES.byKey.Merged || outcome.status === SYNC_MUTATION_STATUSES.byKey.Redirected) {
-    const appliedOutcome: LocalFirstAppliedOutcome = outcome.status;
-    ctx.onAppliedMutationObservation?.({
-      namespace: ctx.namespace,
-      entityType: resolveSyncOpMetadata(mutation.op).entityType,
-      entityId: getSyncOpContainerEntityId(mutation.op),
-      mutationId: mutation.mutationId,
-      outcome: appliedOutcome,
-      ...(typeof res.newVersion === "number" ? { serverVersion: res.newVersion } : {}),
-      ...(res.canonicalEntityId !== undefined ? { canonicalEntityId: res.canonicalEntityId } : {}),
-    });
   }
 
   if (outcome.status === SYNC_MUTATION_STATUSES.byKey.Conflict) {
@@ -673,6 +688,7 @@ async function settlePushBatchResults(
         searchDeleteDocIds,
         searchUpsertDocs,
       );
+      recordAppliedMutationObservations(ctx, settled);
       return settled;
     });
   } catch (err) {
