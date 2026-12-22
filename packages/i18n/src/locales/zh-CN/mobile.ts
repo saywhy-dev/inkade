@@ -471,7 +471,7 @@ export const mobileZhCN = {
     highlightTitle: "高亮颜色",
     highlightAction: "高亮",
     clearHighlight: "清除高亮",
-    distillPage: "✦ 提炼本页",
+    distillPage: "提炼本页",
     distilling: "正在提炼本页…",
     distillSuccess: "已提炼本页",
     distillFailed: "提炼本页失败",

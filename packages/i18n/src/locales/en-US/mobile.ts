@@ -471,7 +471,7 @@ export const mobileEnUS = {
     highlightTitle: "Highlight color",
     highlightAction: "Highlight",
     clearHighlight: "Remove highlight",
-    distillPage: "✦ Distill page",
+    distillPage: "Distill page",
     distilling: "Distilling page…",
     distillSuccess: "Page distilled",
     distillFailed: "Couldn't distill page",

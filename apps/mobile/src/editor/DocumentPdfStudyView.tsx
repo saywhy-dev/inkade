@@ -84,13 +84,15 @@ function DefaultSdkPdfPageSurface({
         >
           {asset.filename ?? t("mobile.pdf.togglePdf")}
         </Text>
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.2}
-          style={[styles.zoomBadge, theme.typography.tabularNums, { color: theme.colors.mutedForeground }]}
-        >
-          {`${Math.round(zoomScale * 100)}%`}
-        </Text>
+        {!extracting ? (
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            style={[styles.zoomBadge, theme.typography.tabularNums, { color: theme.colors.mutedForeground }]}
+          >
+            {`${Math.round(zoomScale * 100)}%`}
+          </Text>
+        ) : null}
       </View>
 
       {pageText.trim().length > 0 ? (
@@ -272,13 +274,19 @@ export function DocumentPdfStudyView({
             styles.extractingBanner,
             {
               backgroundColor: theme.colors.actionTintSubtle,
-              borderLeftColor: theme.colors.actionTint,
+              borderColor: theme.colors.surfaceRim,
               borderRadius: theme.radii.control,
               marginLeft: Math.max(insets.left, theme.spacing.screenX),
               marginRight: Math.max(insets.right, theme.spacing.screenX),
             },
           ]}
         >
+          <View
+            style={[
+              styles.extractingBannerAccent,
+              { backgroundColor: theme.colors.actionTint },
+            ]}
+          />
           <Text
             maxFontSizeMultiplier={1.25}
             style={[styles.extractingBannerText, { color: theme.colors.foreground }]}
@@ -545,33 +553,36 @@ export function DocumentPdfStudyView({
           },
         ]}
       >
-        {isExtracting ? (
-          <Text
-            testID="doc-pdf-extracting-status"
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-            style={[styles.extractingStatusText, { color: theme.colors.actionTint }]}
-          >
-            {t("mobile.pdf.extractingChip")}
-          </Text>
-        ) : null}
         <MobileButton
           testID="doc-pdf-highlight-trigger-btn"
           variant="secondary"
           size="md"
+          disabled={isExtracting}
+          style={styles.bottomBarBtn}
           label={t("mobile.pdf.highlightAction")}
-          icon={<HighlighterIcon size={17} color={theme.colors.actionTint} />}
+          icon={
+            <HighlighterIcon
+              size={17}
+              color={isExtracting ? theme.colors.mutedForeground : theme.colors.actionTint}
+            />
+          }
           onPress={() => setHighlightPopoverOpen((prev) => !prev)}
         />
         <MobileButton
           testID="doc-pdf-distill-btn"
-          variant="primary"
+          variant={isExtracting ? "secondary" : "primary"}
           size="md"
           disabled={isExtracting}
           loading={isDistilling}
+          style={styles.bottomBarBtn}
           accessibilityHint={isExtracting ? t("mobile.pdf.extractingBanner") : undefined}
           label={isDistilling ? t("mobile.pdf.distilling") : t("mobile.pdf.distillPage")}
-          icon={<StarsMinimalisticIcon size={17} color={theme.colors.actionTintOnSolid} />}
+          icon={
+            <StarsMinimalisticIcon
+              size={17}
+              color={isExtracting ? theme.colors.mutedForeground : theme.colors.actionTintOnSolid}
+            />
+          }
           onPress={() => void study.distillCurrentPage()}
         />
       </View>
@@ -584,13 +595,23 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   extractingBanner: {
     marginTop: 8,
-    borderLeftWidth: 3,
+    flexDirection: "row",
+    alignItems: "stretch",
+    overflow: "hidden",
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  extractingBannerAccent: {
+    width: 3,
+  },
+  extractingBannerText: {
+    flex: 1,
     paddingHorizontal: 12,
     paddingVertical: 9,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "500",
   },
-  extractingBannerText: { fontSize: 13, lineHeight: 18, fontWeight: "500" },
   extractingChip: { paddingHorizontal: 8, paddingVertical: 3 },
-  extractingStatusText: { fontSize: 12.5, lineHeight: 17, fontWeight: "600" },
   toolbar: {
     flexDirection: "row",
     alignItems: "center",
@@ -642,5 +663,8 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingTop: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  bottomBarBtn: {
+    flex: 1,
   },
 });

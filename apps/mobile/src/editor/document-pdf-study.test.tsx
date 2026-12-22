@@ -512,8 +512,9 @@ describe("Wave 3.4 Single-Screen PDF Study", () => {
     expect(screen.getByTestId("doc-pdf-extracting-chip").textContent).toContain(
       enUS.mobile.pdf.extractingChip,
     );
-    expect(screen.getByTestId("doc-pdf-extracting-status").textContent).toContain(
-      enUS.mobile.pdf.extractingChip,
+    expect(screen.queryByTestId("doc-pdf-extracting-status")).toBeNull();
+    expect(screen.getByTestId("doc-pdf-highlight-trigger-btn").getAttribute("aria-disabled")).toBe(
+      "true",
     );
     expect(screen.getByTestId("doc-pdf-distill-btn").getAttribute("aria-disabled")).toBe("true");
     expect(readCtrl()?.pdfStudy.asset?.pageCount).toBe(0);
