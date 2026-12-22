@@ -67,6 +67,26 @@ Inkade is committed to clean permissive licensing across all workspace code, dep
 - **License**: **MIT License** (copyright notice and permission text retained in the vendored CSS header)
 - **Usage**: Optional XP and Windows 98 skins plus the embedded "Control UI MS Sans Serif" pixel font.
 
+## Server Object Storage Client: `aws4fetch` (MIT)
+
+- **Author**: Michael Hart
+- **Source**: [aws4fetch](https://github.com/mhart/aws4fetch) (`aws4fetch` `1.0.20`, zero runtime dependencies)
+- **License**: **MIT License**
+- **Usage**: AWS Signature V4 request signing for the optional S3-compatible blob store
+  (`apps/server/src/services/blob/s3-object-store.ts`). It signs requests only; it does not bundle
+  any AWS SDK, credential chain, or vendor documentation.
+
+## Optional External Service: Litestream (Apache-2.0)
+
+- **Author**: Ben Johnson and contributors
+- **Source**: [Litestream](https://github.com/benbjohnson/litestream)
+- **License**: **Apache License 2.0**
+- **Usage**: **Optional, not bundled and not distributed with Inkade.** Operators may run the
+  upstream Litestream container or binary next to `inkade-api` to continuously replicate
+  `inkade.db` into S3/R2/MinIO. Inkade only ships configuration templates and a runbook
+  (`deploy/litestream.yml.example` and `docs/DEPLOYMENT.md`), plus honouring
+  `INKADE_SQLITE_WAL_CLEANUP=false` so the SQLite WAL stays available to the replicator.
+
 ## Rust / Tauri Desktop Dependencies (`apps/desktop/src-tauri/Cargo.lock`)
 
 The Tauri v2 desktop shell is built from Rust crates locked in `apps/desktop/src-tauri/Cargo.lock`

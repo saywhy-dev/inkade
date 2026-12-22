@@ -1,0 +1,28 @@
+# Litestream v0.5 configuration for Inkade.
+#
+# Copy this file to deploy/litestream.yml and fill in the bucket/endpoint for your provider:
+#   cp deploy/litestream.yml.example deploy/litestream.yml
+#
+# Credentials are read from the environment (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY), so never
+# put secrets in this file. Reference: https://litestream.io/reference/config/
+#
+# Preconditions for this template (see docs/DEPLOYMENT.md Section 10):
+#   - INKADE_SQLITE_WAL_CLEANUP=false, otherwise Inkade retires the WAL on a clean shutdown.
+#   - Run the replicator as UID/GID 1000:1000 (the Dockerfile `USER bun`) on the same data volume.
+#   - Litestream replicates SQLite only: use INKADE_BLOB_DRIVER=s3 (or tar attachments yourself).
+
+dbs:
+  - path: /data/inkade.db # must match INKADE_DB_PATH inside the inkade-api container
+    replica:
+      type: s3
+      bucket: inkade-backups
+      path: inkade/inkade.db
+      endpoint: https://<account-id>.r2.cloudflarestorage.com
+      region: auto # R2: auto · AWS S3: e.g. eu-central-1 · MinIO: us-east-1
+      force-path-style: true # R2/MinIO: true · AWS S3 virtual-hosted buckets: false
+      sync-interval: 1s # replication RPO window
+
+# Full snapshots bound how much LTX history a restore has to replay.
+snapshot:
+  interval: 1h
+  retention: 24h

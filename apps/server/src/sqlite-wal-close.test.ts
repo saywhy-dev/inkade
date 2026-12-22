@@ -53,6 +53,35 @@ describe("SQLite WAL close/teardown safety", () => {
     expect(countDocuments(dbPath)).toBeGreaterThanOrEqual(0);
   });
 
+  test("INKADE_SQLITE_WAL_CLEANUP=false keeps WAL mode plus sidecars for a Litestream replicator", async () => {
+    const { dir, dbPath } = makeDbDir();
+    const previous = process.env.INKADE_SQLITE_WAL_CLEANUP;
+    process.env.INKADE_SQLITE_WAL_CLEANUP = "false";
+    try {
+      const app = createInkadeApp({ dbPath, dataDir: dir, localAutoAuth: true });
+      await app.ready;
+      app.close();
+    } finally {
+      if (previous === undefined) {
+        delete process.env.INKADE_SQLITE_WAL_CLEANUP;
+      } else {
+        process.env.INKADE_SQLITE_WAL_CLEANUP = previous;
+      }
+    }
+
+    expect(existsSync(`${dbPath}-wal`)).toBe(true);
+    const probe = new Database(dbPath, { readonly: true });
+    try {
+      expect(
+        (probe.query("PRAGMA journal_mode").get() as { readonly journal_mode: string }).journal_mode,
+      ).toBe("wal");
+    } finally {
+      probe.close();
+    }
+    // The database must stay reopenable by the next boot after a replicated shutdown.
+    expect(countDocuments(dbPath)).toBeGreaterThan(0);
+  });
+
   test("a live peer connection blocks the exclusive-exit proof and keeps the sidecars", async () => {
     const { dir, dbPath } = makeDbDir();
     const app = createInkadeApp({ dbPath, dataDir: dir, localAutoAuth: true });

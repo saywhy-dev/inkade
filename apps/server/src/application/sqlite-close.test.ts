@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerLogger } from "../logger.ts";
-import { closeOwnedSqliteCleanly } from "./sqlite-close.ts";
+import { closeOwnedSqliteCleanly, resolveSkipWalCleanupFromEnv } from "./sqlite-close.ts";
 
 function createSilentTestLogger() {
   const warnings: Array<{ readonly obj: unknown; readonly msg: string | undefined }> = [];
@@ -35,6 +35,66 @@ function withTempDir(fn: (dir: string) => void): void {
 }
 
 describe("closeOwnedSqliteCleanly", () => {
+  test("keeps WAL mode and both sidecars when skipWalCleanup is requested for Litestream", () => {
+    withTempDir((dir) => {
+      const dbPath = join(dir, "replicated.db");
+      const { logger, warnings } = createSilentTestLogger();
+      const db = new Database(dbPath, { create: true });
+      db.exec("PRAGMA journal_mode = WAL;");
+      db.exec("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);");
+      db.exec("INSERT INTO items (name) VALUES ('replicated');");
+      expect(existsSync(`${dbPath}-wal`)).toBe(true);
+
+      closeOwnedSqliteCleanly(db, dbPath, logger, { skipWalCleanup: true });
+
+      expect(warnings).toHaveLength(0);
+      // A Litestream replicator tails the journal: neither sidecar may be retired, and the journal
+      // mode must never fall back to DELETE behind the replicator's back.
+      expect(existsSync(`${dbPath}-wal`)).toBe(true);
+      expect(existsSync(`${dbPath}-shm`)).toBe(true);
+      expect(() => db.query("SELECT 1").get()).toThrow();
+
+      const reopened = new Database(dbPath, { readonly: true });
+      try {
+        expect(reopened.query<{ journal_mode: string }, []>("PRAGMA journal_mode").get()?.journal_mode).toBe("wal");
+        expect(reopened.query<{ count: number }, []>("SELECT count(*) AS count FROM items").get()?.count).toBe(1);
+      } finally {
+        reopened.close();
+      }
+    });
+  });
+
+  test("skipWalCleanup only issues a best-effort PASSIVE checkpoint and survives checkpoint errors", () => {
+    withTempDir((dir) => {
+      const dbPath = join(dir, "passive.db");
+      writeFileSync(dbPath, "");
+      const { logger, warnings } = createSilentTestLogger();
+      const queries: string[] = [];
+      let closed = false;
+      const fakeDb = {
+        exec: () => undefined,
+        query: (sql: string) => {
+          queries.push(sql);
+          return {
+            get: () => {
+              throw new Error("checkpoint unavailable");
+            },
+          };
+        },
+        close: () => {
+          closed = true;
+        },
+      } as unknown as Database;
+
+      closeOwnedSqliteCleanly(fakeDb, dbPath, logger, { skipWalCleanup: true });
+
+      expect(closed).toBe(true);
+      expect(queries).toEqual(["PRAGMA wal_checkpoint(PASSIVE);"]);
+      expect(warnings.some((w) => String(w.msg).includes("passive SQLite WAL checkpoint failed"))).toBe(true);
+      expect(existsSync(dbPath)).toBe(true);
+    });
+  });
+
   test("closes :memory: and empty dbPath handles immediately without warning", () => {
     const { logger, warnings } = createSilentTestLogger();
     const mem = new Database(":memory:");
@@ -252,5 +312,30 @@ describe("closeOwnedSqliteCleanly", () => {
       closeOwnedSqliteCleanly(logNonZeroDb, grownPath, logger);
       expect(execs).not.toContain("PRAGMA locking_mode = EXCLUSIVE;");
     });
+  });
+});
+
+describe("resolveSkipWalCleanupFromEnv", () => {
+  test("defaults to full shutdown cleanup and accepts explicit true/1", () => {
+    expect(resolveSkipWalCleanupFromEnv({})).toBe(false);
+    expect(resolveSkipWalCleanupFromEnv({ INKADE_SQLITE_WAL_CLEANUP: "" })).toBe(false);
+    expect(resolveSkipWalCleanupFromEnv({ INKADE_SQLITE_WAL_CLEANUP: "  " })).toBe(false);
+    expect(resolveSkipWalCleanupFromEnv({ INKADE_SQLITE_WAL_CLEANUP: "true" })).toBe(false);
+    expect(resolveSkipWalCleanupFromEnv({ INKADE_SQLITE_WAL_CLEANUP: " TRUE " })).toBe(false);
+    expect(resolveSkipWalCleanupFromEnv({ INKADE_SQLITE_WAL_CLEANUP: "1" })).toBe(false);
+  });
+
+  test("opts out only for an explicit false/0 (Litestream sidecar)", () => {
+    expect(resolveSkipWalCleanupFromEnv({ INKADE_SQLITE_WAL_CLEANUP: "false" })).toBe(true);
+    expect(resolveSkipWalCleanupFromEnv({ INKADE_SQLITE_WAL_CLEANUP: " False " })).toBe(true);
+    expect(resolveSkipWalCleanupFromEnv({ INKADE_SQLITE_WAL_CLEANUP: "0" })).toBe(true);
+  });
+
+  test("fails closed on unknown values instead of guessing", () => {
+    for (const raw of ["yes", "no", "off", "2", "-1", "tru"]) {
+      expect(() => resolveSkipWalCleanupFromEnv({ INKADE_SQLITE_WAL_CLEANUP: raw })).toThrow(
+        'INKADE_SQLITE_WAL_CLEANUP must be "true", "false", "1", or "0"',
+      );
+    }
   });
 });

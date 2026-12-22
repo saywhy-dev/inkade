@@ -34,7 +34,7 @@ import { createRequestLoggerMiddleware, createServerLogger, type ServerLogger } 
 import { createInkadeMcpHttpHandler } from "./mcp/http-handler.ts";
 import { SseHub } from "./realtime/sse-hub.ts";
 import type { DrainableCommandPipeline } from "./application/command-pipeline.ts";
-import { closeOwnedSqliteCleanly } from "./application/sqlite-close.ts";
+import { closeOwnedSqliteCleanly, resolveSkipWalCleanupFromEnv } from "./application/sqlite-close.ts";
 import { createApiV1Router } from "./routes/api-v1.ts";
 import {
   MCP_JSON_BODY_MAX_BYTES,
@@ -259,6 +259,10 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   }
 
   const ownsSqlite = options.dbBundle === undefined;
+  // Litestream deployments set INKADE_SQLITE_WAL_CLEANUP=false so shutdown keeps WAL mode and the
+  // -wal/-shm sidecars for the replicator; desktop sidecar and default single-container boots stay
+  // on the clean-exit path. Resolved here (not in teardown) so a bad value fails closed at startup.
+  const skipWalCleanup = ownsSqlite ? resolveSkipWalCleanupFromEnv(process.env) : false;
   const isMemoryDb = dbPath === ":memory:" || dbPath.startsWith("file::memory:");
   const effectiveDbPath = resolveEffectiveDbPath(dataDir, dbPath, isMemoryDb);
   const { blobStore, blobStoreConfig } = resolveAppBlobStore(
@@ -885,7 +889,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     services.wake.stopBackgroundSweep();
     services.wake.dispose();
     if (ownsSqlite) {
-      closeOwnedSqliteCleanly(bundle.sqlite, dbPath, logger);
+      closeOwnedSqliteCleanly(bundle.sqlite, dbPath, logger, { skipWalCleanup });
     }
   };
 

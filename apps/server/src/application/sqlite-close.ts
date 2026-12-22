@@ -1,9 +1,59 @@
 import type { Database } from "bun:sqlite";
 import { existsSync, rmSync, statSync } from "node:fs";
-import { ignoreExpectedError } from "@inkade/core";
+import { ignoreExpectedError, InkadeError } from "@inkade/core";
 import type { ServerLogger } from "../logger.ts";
 
 const EXCLUSIVE_LOCK_PROBE_TIMEOUT_MS = 250;
+// SQLite `SQLITE_FCNTL_PERSIST_WAL` (opcode 10) keeps `-wal`/`-shm` on disk when the last
+// connection closes (Linux otherwise unlinks them on close), matching `packages/db/src/client.ts`.
+const SQLITE_FCNTL_PERSIST_WAL = 10;
+
+export interface CloseOwnedSqliteOptions {
+  /**
+   * Litestream/replication mode: keep the database in WAL mode and leave `-wal`/`-shm` on disk so
+   * an external sidecar can keep tailing the log after this process exits.
+   */
+  readonly skipWalCleanup?: boolean | undefined;
+}
+
+/**
+ * Resolves `INKADE_SQLITE_WAL_CLEANUP` (default `true`, i.e. full shutdown cleanup).
+ *
+ * Only an explicit `false`/`0` opts out; unknown values fail closed at startup instead of silently
+ * guessing, so a typo can never leave a Litestream-replicated database on a `DELETE` journal with
+ * its WAL already unlinked.
+ */
+export function resolveSkipWalCleanupFromEnv(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  const raw = env.INKADE_SQLITE_WAL_CLEANUP?.trim().toLowerCase();
+  if (raw === undefined || raw.length === 0) return false;
+  if (raw === "true" || raw === "1") return false;
+  if (raw === "false" || raw === "0") return true;
+  throw new InkadeError(
+    "VALIDATION_ERROR",
+    'INKADE_SQLITE_WAL_CLEANUP must be "true", "false", "1", or "0"',
+  );
+}
+
+/**
+ * Litestream tails `<db>-wal`, so shutdown must neither switch the journal mode back to `DELETE`
+ * nor unlink the sidecars: a PASSIVE checkpoint folds committed frames into the database without
+ * truncating the log, and `close()` preserves WAL mode for the replicator.
+ */
+function closeKeepingWal(sqlite: Database, logger: ServerLogger): void {
+  try {
+    sqlite.query("PRAGMA wal_checkpoint(PASSIVE);").get();
+  } catch (err) {
+    logger.warn({ err }, "Best-effort passive SQLite WAL checkpoint failed during close");
+  }
+  try {
+    sqlite.fileControl(SQLITE_FCNTL_PERSIST_WAL, 1);
+  } catch (ctrlErr) {
+    ignoreExpectedError(ctrlErr, "unsupported_platform");
+  }
+  sqlite.close();
+}
 
 /**
  * Proves this connection really holds exclusive SQLite access right now.
@@ -66,10 +116,20 @@ function readSqliteBusyTimeout(sqlite: Database): number {
   }
 }
 
-export function closeOwnedSqliteCleanly(sqlite: Database, dbPath: string, logger: ServerLogger): void {
+export function closeOwnedSqliteCleanly(
+  sqlite: Database,
+  dbPath: string,
+  logger: ServerLogger,
+  options: CloseOwnedSqliteOptions = {},
+): void {
   let verifiedEmptyWalExit = false;
   if (!dbPath || dbPath === ":memory:") {
     sqlite.close();
+    return;
+  }
+
+  if (options.skipWalCleanup === true) {
+    closeKeepingWal(sqlite, logger);
     return;
   }
 

@@ -20,9 +20,9 @@ A single `bun apps/server/src/index.ts` process serves all subsystems on `PORT` 
 | **Artifact Sandbox Host** | `/sandbox/*` & `*.sandbox` | Dual-origin iframe tickets (`Zero Cookie Access`, strict CSP) |
 | **Health Check** | `GET /api/v1/health` | Verifies live SQLite readability (`200 OK` or `503`) |
 | **Web & PWA Static Assets** | `/` | Prebuilt `apps/web/dist` (`INKADE_WEB_DIST_DIR`, `injectManifest` SW) |
-| **SQLite + Blobs** | `INKADE_DB_PATH` & `INKADE_DATA_DIR` | SQLite WAL + FTS5 + single-source Drizzle baseline (`0000_enterprise_kernel.sql` + `0001_fts5.sql`) tables and attachment/sync blob staging on persistent disk |
+| **SQLite + Blobs** | `INKADE_DB_PATH` & `INKADE_DATA_DIR` | SQLite WAL + FTS5 + single-source Drizzle baseline (`0000_enterprise_kernel.sql` + `0001_fts5.sql`) tables and attachment/sync blob staging on persistent disk (local disk or any S3-compatible store, see Section 9) |
 
-On `SIGINT` / `SIGTERM`, the server stops accepting new traffic, cleanly closes active SSE & request handlers, and runs `PRAGMA wal_checkpoint(TRUNCATE)` before exit.
+On `SIGINT` / `SIGTERM`, the server stops accepting new traffic, cleanly closes active SSE & request handlers, and runs `PRAGMA wal_checkpoint(TRUNCATE)` before exit. Setting `INKADE_SQLITE_WAL_CLEANUP=false` keeps the database in WAL mode and leaves `inkade.db-wal` / `inkade.db-shm` in place on a clean exit instead, which is required when an external replicator (Litestream, Section 10) tails the WAL. Any value other than `true`/`false`/`1`/`0` refuses to boot.
 
 ---
 
@@ -159,6 +159,10 @@ server {
 }
 ```
 
+> Serving every request through Bun is the default and remains the simplest topology. To absorb
+> `/assets/*` traffic at the edge or from a local volume — and to block `/internal/*` before it reaches
+> the app — use the same-origin split templates in **Section 8**.
+
 ---
 
 ## 4. Cloudflare Tunnel (`cloudflared`) & Sandbox Domain Notes
@@ -194,7 +198,7 @@ Verify these controls before opening your instance to the internet:
 
 ### Safe Online SQLite Backup (to Local Disk or Cloudflare R2)
 
-Never copy `inkade.db` with plain `cp` while writes are happening in WAL mode. Use SQLite's online backup API or **Litestream**:
+Never copy `inkade.db` with plain `cp` while writes are happening in WAL mode. Use SQLite's online backup API, `VACUUM INTO`, or **Litestream** (continuous WAL replication, see Section 10):
 
 ```bash
 # Consistent point-in-time snapshot without stopping the container
@@ -242,3 +246,343 @@ For single-machine local-first workflows without deploying an external server, t
 - **Port & Lifecycle**: Binds `127.0.0.1:3456` (automatically falling back to `:0` if `3456` is occupied), guards concurrent launches with a PID-checked `<dataDir>/sidecar.lock`, and runs with `INKADE_LOCAL_AUTO_AUTH=true` and `INKADE_SANDBOX_SAME_SITE=true`.
 - **Internal Secret & Mode Switching**: Passes a runtime-generated `INKADE_SIDECAR_SECRET` and executes clean SQLite `VACUUM INTO` / WAL checkpoints before migrating or switching between Local Standalone and Remote Hosted servers.
 - **MCP Auto-Discovery (`~/.config/inkade/local-server.json`)**: When the desktop Sidecar starts cleanly, it writes `{ url, port, pid, serverInstanceId, dataDir, updatedAt, secret }` (`secret` included when configured) to `~/.config/inkade/local-server.json` (`0600` permissions) and removes it on clean shutdown so `@inkade/cli` (`discoverLocalServer`) and external ADE clients connect automatically without manual port edits.
+
+---
+
+## 8. Same-Origin Static/Dynamic Split (Optional)
+
+The stock container serves everything — content-hashed `/assets/*`, `index.html`, `/api/*`, `/mcp`,
+`/events` — from the same Bun process, and `apps/server/src/routes/static-spa.ts` already sends the
+right cache directives for it:
+
+| Path | `Cache-Control` emitted by Inkade |
+| :--- | :--- |
+| `/assets/*` (content-hashed build output) | `public, max-age=31536000, immutable` |
+| `index.html`, deep-link HTML, `/sw.js`, `/registerSW.js`, `/manifest.webmanifest`, `/prewarm-manifest.json` | `no-cache` |
+| Other root-level files (favicon, robots.txt, …) | `public, max-age=3600` |
+
+If you want your edge (or a local volume) to absorb asset traffic, mirror exactly those semantics.
+The split stays **same-origin**: HTML keeps its injected `<base href>` (or the
+`X-Forwarded-Prefix`-derived prefix), SSR Open Graph tags, the strict CSP, and the Workbox service
+worker. Inkade deliberately has **no** cross-origin asset base URL (`INKADE_ASSET_BASE_URL` does not
+exist): rewriting HTML or asset URLs to another host breaks the service-worker precache and the
+`default-src 'self'` CSP.
+
+Extract the built SPA next to the proxy and refresh it after every image upgrade:
+
+```bash
+docker cp inkade:/app/apps/web/dist /srv/inkade/web-dist
+chmod -R a+rX /srv/inkade/web-dist
+```
+
+### Nginx (static volume + API upstream)
+
+```nginx
+upstream inkade_api {
+  server 127.0.0.1:3456;
+  keepalive 32;
+}
+
+server {
+  listen 443 ssl http2;
+  server_name notes.example.com;
+  client_max_body_size 50m;
+
+  # Shared upstream settings: inherited by every proxying location below.
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-Host $host;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header Connection "";       # keepalive to the single Bun writer
+  # Only when the proxy strips an external prefix (`/notes` -> `/`):
+  # proxy_set_header X-Forwarded-Prefix /notes;
+  proxy_buffering off;                   # SSE (/api/v1/events) + streaming sync payloads
+  proxy_cache off;
+  proxy_read_timeout 30s;                # SSE keepalive comments arrive every 20s
+  proxy_send_timeout 30s;
+
+  # 1) Content-hashed build output: served from the volume, cached forever by the edge CDN.
+  location /assets/ {
+    root /srv/inkade/web-dist;
+    try_files $uri @inkade_api;          # a stale volume degrades to Bun instead of 404ing the app
+    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    access_log off;
+  }
+
+  # 2) Internal worker / control namespace must never be reachable from the internet.
+  location = /internal { return 404; }
+  location /internal/  { return 404; }
+
+  # 3) Mutable shell + Workbox/PWA entry points: always back to the API (it answers `no-cache`).
+  location = /index.html            { proxy_pass http://inkade_api; }
+  location = /sw.js                 { proxy_pass http://inkade_api; }
+  location = /registerSW.js         { proxy_pass http://inkade_api; }
+  location = /manifest.webmanifest  { proxy_pass http://inkade_api; }
+  location = /prewarm-manifest.json { proxy_pass http://inkade_api; }
+
+  # 4) API, MCP, SSE (`/api/v1/events`, covered by `/api/`) and every SPA deep link.
+  location = /mcp   { proxy_pass http://inkade_api; }
+  location /api/    { proxy_pass http://inkade_api; }
+  location /        { proxy_pass http://inkade_api; }
+
+  location @inkade_api {
+    proxy_pass http://inkade_api;
+  }
+}
+```
+
+### Caddy (static volume + API upstream)
+
+```caddyfile
+notes.example.com {
+  encode zstd gzip
+  root * /srv/inkade/web-dist        # site root, so the `file` matcher below can see it
+
+  # 1) Content-hashed build output from the volume; missing hashes fall back to Bun without
+  #    attaching `immutable` to 404 responses.
+  handle /assets/* {
+    @exists file {path}
+    header @exists Cache-Control "public, max-age=31536000, immutable"
+    @missing not file {path}
+    reverse_proxy @missing 127.0.0.1:3456
+    file_server {
+      precompressed br gzip          # serve the .br/.gz siblings Inkade already emits
+    }
+  }
+
+  # 2) Never expose the internal namespace.
+  @internal path /internal /internal/*
+  respond @internal 404
+
+  # 3) Everything that is not an immutable asset is served same-origin by inkade-api:
+  #    /, /index.html, /sw.js, /registerSW.js, /manifest.webmanifest, /prewarm-manifest.json,
+  #    /api/* (including SSE at /api/v1/events), /mcp, and every SPA deep link. The SSE stream is
+  #    only unbuffered because of `flush_interval -1`, and its 20s keepalive comments fit
+  #    `read_timeout 30s`.
+  reverse_proxy 127.0.0.1:3456 {
+    flush_interval -1
+    transport http {
+      read_timeout 30s
+    }
+  }
+}
+```
+
+Non-negotiables for any split template:
+
+- `/assets/*` keeps `public, max-age=31536000, immutable`; `index.html`, `/sw.js`, `registerSW.js`,
+  `manifest.webmanifest`, and `prewarm-manifest.json` must stay `no-cache` (do not add an overriding
+  `expires`/`Cache-Control` there, or Workbox will serve a stale shell).
+- `/`, every deep link, `/api/*` (including SSE `/api/v1/events`), and `/mcp` go back to
+  `inkade-api`; a static-only edge would lose SSR Open Graph metadata and the `<base href>` rewrite.
+- `proxy_read_timeout 30s` is safe because the SSE stream writes a `: keepalive` comment every 20 s
+  (`apps/server/src/routes/v1/realtime.ts`). Do not enable response buffering or edge caching for
+  `/api/v1/events` or `/api/v1/sync/*`.
+- `/internal/*` returns 404 at the proxy *and* is never answered by the SPA fallback.
+
+Verify after changing the proxy:
+
+```bash
+curl -sI https://notes.example.com/assets/entry-<hash>.js | grep -i '^cache-control'   # immutable
+curl -sI https://notes.example.com/sw.js                  | grep -i '^cache-control'   # no-cache
+curl -s -o /dev/null -w '%{http_code}\n' https://notes.example.com/internal/worker/jobs # 404
+curl -sN -H 'Accept: text/event-stream' -H 'Authorization: Bearer <api-token>' \
+  https://notes.example.com/api/v1/events | head -1
+```
+
+---
+
+## 9. S3-Compatible Object Storage (R2 / AWS S3 / MinIO)
+
+`INKADE_BLOB_DRIVER=s3` moves attachment blobs out of `<dataDir>/attachments` into any
+S3-compatible bucket (the client is `aws4fetch`, MIT, Signature V4 only — no AWS SDK). The
+configuration is validated fail-closed at boot and every API surface keeps the same scoped access
+paths, so REST, `/mcp`, `/events`, and Sync V4 behave identically.
+
+| Provider | `INKADE_BLOB_S3_REGION` | `INKADE_BLOB_S3_ENDPOINT` | `INKADE_BLOB_S3_FORCE_PATH_STYLE` | `INKADE_BLOB_S3_CONDITIONAL_PUT` |
+| :--- | :--- | :--- | :--- | :--- |
+| **Cloudflare R2** | `auto` | `https://<account-id>.r2.cloudflarestorage.com` | `true` | `if-none-match` (default) |
+| **AWS S3** | e.g. `eu-central-1` | `https://s3.<region>.amazonaws.com` | `false` (virtual-hosted) | `if-none-match` (default) |
+| **MinIO** | `us-east-1` | `http://minio:9000` (non-TLS needs `INKADE_BLOB_S3_ALLOW_INSECURE_HTTP=true`) | `true` | `if-none-match` |
+| **Legacy / custom S3 gateways** | provider-specific | custom | usually `true` | `head-fallback` only if the endpoint rejects `If-None-Match: *` |
+
+```env
+INKADE_BLOB_DRIVER=s3
+INKADE_BLOB_S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+INKADE_BLOB_S3_BUCKET=inkade-blobs
+INKADE_BLOB_S3_REGION=auto
+INKADE_BLOB_S3_ACCESS_KEY_ID=<key-id>
+INKADE_BLOB_S3_SECRET_ACCESS_KEY=<secret>
+INKADE_BLOB_S3_FORCE_PATH_STYLE=true
+# INKADE_BLOB_S3_PREFIX=tenant-a/          # optional key prefix inside the bucket
+# INKADE_BLOB_S3_TIMEOUT_MS=15000          # 1..300000
+# INKADE_SYNC_STAGING_DIR=./data/sync-staging
+```
+
+Notes and hard rules:
+
+- The bucket credentials need `PutObject` / `GetObject` / `HeadObject` / `DeleteObject` on the
+  configured prefix. Grant nothing else; `head-fallback` is a **non-atomic** HEAD-then-PUT fallback
+  and exists only for endpoints without conditional-write support.
+- `INKADE_BLOB_S3_ENDPOINT` must not embed credentials, a query string, or an IP literal when
+  `FORCE_PATH_STYLE=false`; production requires `https://` unless
+  `INKADE_BLOB_S3_ALLOW_INSECURE_HTTP=true`.
+- `INKADE_SYNC_STAGING_DIR` (default `<dataDir>/sync-staging`) holds short-lived, per-actor Sync V4
+  chunk staging. Keep it on **local NVMe inside the data volume** — never S3, NFS, or a network
+  share: it is read/written in tight per-chunk loops and is pruned by age.
+- `sync-blobs/` is the legacy unscoped staging directory. Startup is **fail-closed** while it is
+  non-empty (`services.syncBlobStore.assertLegacyStagingDrained()`): drain or delete its contents
+  before upgrading a pre-`sync-staging` deployment.
+- Litestream (Section 10) replicates SQLite only; it never uploads `attachments/`. With
+  `INKADE_BLOB_DRIVER=local` you must `tar` that directory separately, which is another reason to
+  use S3 in combination with WAL replication.
+- Switching from `local` to `s3` does not move existing files. Upload the current
+  `<dataDir>/attachments` tree to the bucket with your own tooling **before** flipping the driver,
+  otherwise older attachments return `404`.
+
+---
+
+## 10. Litestream (Apache-2.0) Continuous WAL Backup
+
+Litestream is an optional **external** sidecar (it is not bundled in the Inkade image; see
+`THIRD-PARTY-NOTICES.md`) that tails `inkade.db-wal` and ships LTX frames to S3/R2/MinIO. It gives a
+~1 s recovery point objective without stopping the container.
+
+### Hard preconditions
+
+1. **`INKADE_SQLITE_WAL_CLEANUP=false` is mandatory.** It keeps the database in WAL mode and leaves
+   `-wal`/`-shm` on disk on shutdown. Without it, Inkade legitimately switches the journal back to
+   `DELETE` and retires the sidecars on a clean exit; Litestream only reads WAL mode, so that
+   shutdown looks like a database reset — it has to re-enable WAL and re-snapshot to guarantee
+   consistency.
+2. **Litestream only replicates SQLite.** It never copies `<dataDir>/attachments/` or
+   `<dbDir>/backups/pre-migrate-*.db`. In production either set `INKADE_BLOB_DRIVER=s3`
+   (Section 9) or `tar` the attachments directory on its own schedule. The pre-migration
+   `VACUUM INTO` hot backups are local safety nets, not off-site backups; keep them in the volume
+   and prune them, do not point Litestream at them.
+3. **The replicator must run as the owning UID.** The image runs as `USER bun` (`1000:1000`), and
+   Litestream needs to read the WAL and write its local `.inkade.db-litestream/` metadata next to
+   the database. Run the sidecar with `user: "1000:1000"` and mount the same data volume; a
+   root-owned container leaves root-owned files that break the next boot.
+4. **Blob storage and SQLite replicas drift independently.** A database snapshot older than the
+   object store leaves orphan blobs (safe, reclaimable), but an object store rolled back *behind* the
+   database leaves rows pointing at missing blobs. Use bucket versioning / point-in-time snapshots on
+   both sides, or pause writes during a combined restore.
+
+### `litestream.yml` template (Litestream v0.5 schema)
+
+The checked-in template is [`deploy/litestream.yml.example`](../deploy/litestream.yml.example). Copy it
+and fill in the bucket/endpoint for your provider:
+
+```bash
+cp deploy/litestream.yml.example deploy/litestream.yml
+```
+
+| Field | Value for Inkade | Why it matters |
+| :--- | :--- | :--- |
+| `dbs[0].path` | `/data/inkade.db` | Must be the same file as `INKADE_DB_PATH` inside the container; never point it at a directory, or the local `backups/pre-migrate-*.db` files would be replicated as separate databases. |
+| `replica.type` / `bucket` / `path` | `s3` + bucket + key prefix | R2, AWS S3, and MinIO all speak the same S3 replica. |
+| `replica.endpoint` / `region` / `force-path-style` | see the table in the template | R2 uses `auto` + path style; AWS S3 uses the regional endpoint + virtual-hosted style; MinIO uses `us-east-1` + path style. |
+| `replica.sync-interval` | `1s` | Upper bound on the replication RPO window (Litestream is asynchronous). |
+| `snapshot.interval` / `retention` | `1h` / `24h` | Shorter snapshot intervals shorten restore replay time on write-heavy instances; retention must be longer than the interval. |
+
+Validate the parsed configuration (`doctor` checks unknown/duplicate keys; `databases` lists
+resolved DBs and replicas):
+
+```bash
+docker run --rm -v "$PWD/deploy/litestream.yml:/etc/litestream/litestream.yml:ro" \
+  litestream/litestream:latest doctor -config /etc/litestream/litestream.yml
+docker run --rm -v "$PWD/deploy/litestream.yml:/etc/litestream/litestream.yml:ro" \
+  litestream/litestream:latest databases -config /etc/litestream/litestream.yml
+```
+
+Optional compose service (deliberately **not** part of the default `docker-compose.yml`, which must
+stay single-container; supply credentials scoped to your Litestream backup bucket rather than
+reusing a blob-only key):
+
+```yaml
+services:
+  litestream:
+    image: litestream/litestream:latest # Apache-2.0 · pin a version or digest in production
+    restart: unless-stopped
+    user: "1000:1000" # must match the Dockerfile `USER bun` owner of /data
+    command: ["replicate", "-config", "/etc/litestream/litestream.yml"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${LITESTREAM_S3_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${LITESTREAM_S3_SECRET_ACCESS_KEY}
+    volumes:
+      - inkade_data:/data
+      - ./deploy/litestream.yml:/etc/litestream/litestream.yml:ro
+```
+
+Shut down the database writer **first** so the final frames reach the replica, then the replicator:
+
+```bash
+docker compose stop inkade
+docker compose stop litestream
+```
+
+### Restore runbook
+
+```bash
+# 0) Never restore onto a live database or a running replicator.
+cd /srv/inkade
+docker compose stop inkade
+docker compose stop litestream
+
+# Resolve the actual Docker volume name (Compose prefixes named volumes with `<project>_`, e.g.
+# `inkade_inkade_data`; inspect with `docker volume ls | grep inkade_data`).
+DATA_VOL="$(docker volume ls --format '{{.Name}}' | grep -E '(^|_)inkade_data$' | head -n 1)"
+test -n "$DATA_VOL"
+
+# 1) Preserve the broken set inside the named volume so it can be inspected afterwards.
+STAMP="$(date +%F-%H%M)"
+docker run --rm -v "$DATA_VOL:/data" -e STAMP="$STAMP" busybox sh -eu -c '
+  [ -f /data/inkade.db ] && mv /data/inkade.db "/data/inkade.db.broken-$STAMP" || true
+  [ -f /data/inkade.db-wal ] && mv /data/inkade.db-wal "/data/inkade.db.broken-$STAMP.wal" || true
+  [ -f /data/inkade.db-shm ] && mv /data/inkade.db-shm "/data/inkade.db.broken-$STAMP.shm" || true
+  rm -f /data/inkade.db.restoring
+'
+
+# 2) Restore the newest replica into the named volume with Litestream bucket credentials.
+#    Drop `-integrity-check full` for very large databases (it scans every page).
+docker run --rm --user "1000:1000" \
+  -e AWS_ACCESS_KEY_ID="$LITESTREAM_S3_ACCESS_KEY_ID" \
+  -e AWS_SECRET_ACCESS_KEY="$LITESTREAM_S3_SECRET_ACCESS_KEY" \
+  -v "$DATA_VOL:/data" -v "$PWD/deploy:/etc/litestream:ro" \
+  litestream/litestream:latest restore -force \
+  -config /etc/litestream/litestream.yml -integrity-check full -o /data/inkade.db /data/inkade.db
+
+# 3) Fix ownership for the `USER bun` runtime (1000:1000).
+docker run --rm -v "$DATA_VOL:/data" --user 0 busybox chown -R 1000:1000 /data
+docker run --rm -v "$DATA_VOL:/data" --user 0 busybox ls -l /data
+
+# 4) Restart the writer, then the replicator.
+docker compose up -d inkade
+curl -fsS http://127.0.0.1:3456/api/v1/health
+docker compose up -d litestream
+```
+
+Notes for a clean recovery:
+
+- `-force` overwrites an existing database and removes stale `-wal`/`-shm` sidecars; Step 1 still
+  preserves the broken set first for postmortem inspection.
+- If the path now holds a database that did **not** come from this replica (for example a ZIP export
+  or another host), run `litestream reset -config /etc/litestream/litestream.yml /data/inkade.db`
+  before starting the replicator so it stops trusting its local offset metadata and takes a fresh
+  snapshot.
+- A restored database is older than the live one, so every client sees a sync-epoch mismatch and
+  rebootstrap its local replica cache automatically while keeping its outbox (see Section 6).
+- Non-empty `<dbDir>/corrupted/` or a leftover `inkade.db.restoring` makes the server refuse to
+  initialise an empty database; clean those up deliberately, never leave them behind.
+- **Durability window (honest limits):** two independent windows stack up. Inkade opens SQLite with
+  `synchronous=NORMAL`, so a machine power loss can drop the last committed transactions that were
+  not yet fsynced out of the WAL (no fixed bound — typically well under a second, and never a
+  corrupt database). Litestream then replicates asynchronously (`sync-interval: 1s` in the template),
+  so a crash before the next sync leaves the replica at most one interval behind. A normal
+  `SIGTERM`/`docker stop` of the writer drains SQLite, and the final frames reach the replica once
+  Litestream runs again.
+- **Disk headroom:** the pre-migration backup uses `VACUUM INTO`, i.e. a full second copy of the
+  database (`<dbDir>/backups/pre-migrate-*.db`), so keep at least 2× the database size free inside
+  the data volume.
