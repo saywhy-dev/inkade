@@ -103,7 +103,7 @@ function DocumentAgentDiffEntry({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/35 bg-brand-subtle/40 px-3.5 py-2.5" data-slot="document-agent-diff-entry">
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-foreground">
-        <SparklesIcon className="size-4 shrink-0 text-primary" />
+        <SparklesIcon className="size-3.5 shrink-0 text-primary" />
         <span className="font-semibold">{t("reader.inlineSuggestions")}</span>
         {agentDiff.latestRevision?.changeSummary ? (
           <span className="min-w-0 truncate text-muted-foreground">{agentDiff.latestRevision.changeSummary}</span>

@@ -177,7 +177,7 @@ function MarkdownBlockquote({
     return (
       <div className="inkade-callout" data-callout={calloutKind}>
         <div className={cn("mb-1.5 flex items-center gap-1.5 text-xs font-semibold", meta.titleClass)}>
-          <Icon className="size-4 shrink-0" />
+          <Icon className="size-3.5 shrink-0" />
           <span>{customTitle || ctx.calloutTitles[calloutKind]}</span>
         </div>
         <div className="[&>p:first-child]:mt-0 [&>p:last-child]:mb-0">{children}</div>

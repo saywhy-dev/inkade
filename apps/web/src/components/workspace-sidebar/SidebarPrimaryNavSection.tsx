@@ -44,7 +44,7 @@ function PrimaryNavEntryIcon({
   return (
     <WorkspaceNavIcon
       className={cn(
-        "inkade-nav-icon size-4 shrink-0 transition-colors duration-[var(--duration-micro)]",
+        "inkade-nav-icon size-3.5 shrink-0 transition-colors duration-[var(--duration-micro)]",
         iconColor,
       )}
       iconKey={spec.iconKey}
@@ -90,7 +90,7 @@ function SidebarOverflowNavMenu({
           />
         }
       >
-        <MoreHorizontalIcon className="size-4 shrink-0" />
+        <MoreHorizontalIcon className="size-3.5 shrink-0" />
         <span className="truncate">{t("nav.moreNavLabel")}</span>
       </MenuTrigger>
       <MenuPopup align="start" side="right">
@@ -108,7 +108,7 @@ function SidebarOverflowNavMenu({
         })}
         {GRAPH_NAV_SPEC ? (
           <MenuItem key="graph" onClick={() => { onCloseDrawers(); void navigate({ to: "/graph" }); }}>
-            <WorkspaceNavIcon className="size-4 shrink-0 text-muted-foreground" iconKey={GRAPH_NAV_SPEC.iconKey} variant="duotone" />
+            <WorkspaceNavIcon className="size-3.5 shrink-0 text-muted-foreground" iconKey={GRAPH_NAV_SPEC.iconKey} variant="duotone" />
             <span>{t(GRAPH_NAV_SPEC.labelKey)}</span>
           </MenuItem>
         ) : null}

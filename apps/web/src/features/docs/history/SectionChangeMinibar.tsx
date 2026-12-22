@@ -28,7 +28,7 @@ export function SectionChangeMinibar({
     <div className={cn("flex h-full min-h-0 w-full flex-col border-l border-border/70 bg-muted/20", className)} data-slot="section-change-minibar">
       <div className="flex flex-col gap-2 border-b border-border/70 px-3 py-2.5">
         <div className="flex items-center gap-1.5 text-xs font-semibold">
-          <ListTreeIcon className="size-4 text-primary" />
+          <ListTreeIcon className="size-3.5 text-primary" />
           <span>{t("diff.sectionChanges")}</span>
         </div>
         <div className="flex items-center gap-1">

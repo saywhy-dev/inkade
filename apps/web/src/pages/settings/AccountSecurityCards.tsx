@@ -218,12 +218,12 @@ export function AccountSessionsCard({
           className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5"
           data-testid="account-sessions-relogin-hint"
         >
-          <MonitorIcon className="size-4 shrink-0 text-muted-foreground/70" />
+          <MonitorIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
           <span>{t("settings.sessionsRequireRelogin")}</span>
         </div>
       ) : sessions.length === 0 ? (
         <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
-          <MonitorIcon className="size-4 shrink-0 text-muted-foreground/70" />
+          <MonitorIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
           <span>{t("settings.accountSessionsEmpty")}</span>
         </div>
       ) : (

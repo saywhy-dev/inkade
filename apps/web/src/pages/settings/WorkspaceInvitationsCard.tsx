@@ -346,7 +346,7 @@ export function WorkspaceInvitationsCard({
               className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5"
               data-testid="workspace-invites-empty"
             >
-              <Link2Icon className="size-4 shrink-0 text-muted-foreground/70" />
+              <Link2Icon className="size-3.5 shrink-0 text-muted-foreground/70" />
               <span>{t("settings.workspaceInvitesEmpty")}</span>
             </div>
           </>
