@@ -96,98 +96,21 @@ const V33_SE_SQLITE_TESTS = [
 ] as const;
 
 export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
-  {
-    file: "packages/core/src/scope.ts",
-    tests: ["packages/core/src/scope.test.ts", "packages/core/src/scope.property.test.ts"],
-    minKillRatePct: 85, tier: "core",
-  },
-  {
-    file: "packages/core/src/scope-rules.ts",
-    tests: ["packages/core/src/scope-rules.test.ts", "packages/core/src/scope.property.test.ts"],
-    minKillRatePct: 85, tier: "core",
-  },
-  {
-    file: "packages/core/src/markdown-tasks.ts",
-    tests: [
-      "packages/core/src/markdown-tasks.test.ts",
-      "packages/core/src/markdown-tasks.property.test.ts",
-    ],
-    retired: true,
-    // Retired in M1: markdown-tasks.ts physically deleted per Zero-Legacy Kill List; task parsing
-    // moved into tasks.ts, which carries the equivalent floor.
-    replacedBy: ["packages/core/src/tasks.ts"],
-    minKillRatePct: 84,
-    sampleLimit: 60,
-  },
-  {
-    file: "packages/core/src/tasks.ts",
-    tests: ["packages/core/src/tasks.test.ts"],
-    minKillRatePct: 84, tier: "advisory",
-    sampleLimit: 60,
-  },
-  {
-    file: "packages/core/src/agent-control.ts",
-    tests: ["packages/core/src/agent-control.test.ts"],
-    minKillRatePct: 85, tier: "advisory",
-    sampleLimit: 60,
-  },
-  {
-    file: "packages/core/src/guidance.ts",
-    tests: ["packages/core/src/guidance.test.ts"],
-    minKillRatePct: 85, tier: "advisory",
-    sampleLimit: 50,
-  },
+  { file: "packages/core/src/scope.ts", tests: ["packages/core/src/scope.test.ts", "packages/core/src/scope.property.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "packages/core/src/scope-rules.ts", tests: ["packages/core/src/scope-rules.test.ts", "packages/core/src/scope.property.test.ts"], minKillRatePct: 85, tier: "core" },
+  // Retired in M1: markdown-tasks.ts deleted per Zero-Legacy Kill List; moved into tasks.ts.
+  { file: "packages/core/src/markdown-tasks.ts", tests: ["packages/core/src/markdown-tasks.test.ts", "packages/core/src/markdown-tasks.property.test.ts"], retired: true, replacedBy: ["packages/core/src/tasks.ts"], minKillRatePct: 84, sampleLimit: 60 },
+  { file: "packages/core/src/tasks.ts", tests: ["packages/core/src/tasks.test.ts"], minKillRatePct: 84, tier: "advisory", sampleLimit: 60 },
+  { file: "packages/core/src/agent-control.ts", tests: ["packages/core/src/agent-control.test.ts"], minKillRatePct: 85, tier: "advisory", sampleLimit: 60 },
+  { file: "packages/core/src/guidance.ts", tests: ["packages/core/src/guidance.test.ts"], minKillRatePct: 85, tier: "advisory", sampleLimit: 50 },
   { file: "packages/core/src/thread-token-scope.ts", tests: ["packages/core/src/thread-token-scope.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
-  {
-    file: "packages/core/src/entity-registry.ts",
-    tests: ["packages/core/src/entity-registry.test.ts"],
-    minKillRatePct: 85, tier: "advisory",
-    sampleLimit: 50,
-  },
-  {
-    file: "packages/db/src/repositories/sqlite/scope-pushdown.ts",
-    tests: [
-      "packages/db/src/repositories/sqlite/scope-pushdown-and-storage.test.ts",
-      "packages/db/src/repositories/sqlite/entity-kernel.test.ts",
-    ],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 60,
-  },
-  {
-    file: "packages/db/src/repositories/sqlite/task.repo.ts",
-    tests: ["packages/db/src/tasks-repository.test.ts"],
-    retired: true,
-    // Retired in V3.1: task.repo.ts split into repositories/sqlite/stores/work/task-ops.ts,
-    // which now carries the mutation floor below.
-    replacedBy: ["packages/db/src/repositories/sqlite/stores/work/task-ops.ts"],
-    minKillRatePct: 85,
-    sampleLimit: 60,
-  },
-  {
-    file: "packages/db/src/repositories/sqlite/stores/work/task-ops.ts",
-    tests: ["packages/db/src/tasks-repository.test.ts"],
-    minKillRatePct: 85, tier: "advisory",
-    sampleLimit: 60,
-  },
-  {
-    file: "apps/server/src/application/command-pipeline.ts",
-    tests: [
-      "apps/server/src/application/command-pipeline.test.ts",
-      "apps/server/src/application/command-pipeline-domain-commands.test.ts",
-    ],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 60,
-  },
-  {
-    file: "apps/server/src/application/audit-runner.ts",
-    tests: [
-      "apps/server/src/application/audit-runner.test.ts",
-      "apps/server/src/application/command-pipeline.test.ts",
-      "apps/server/src/mcp/tool-command.test.ts",
-    ],
-    minKillRatePct: 85, tier: "core",
-    sampleLimit: 60,
-  },
+  { file: "packages/core/src/entity-registry.ts", tests: ["packages/core/src/entity-registry.test.ts"], minKillRatePct: 85, tier: "advisory", sampleLimit: 50 },
+  { file: "packages/db/src/repositories/sqlite/scope-pushdown.ts", tests: ["packages/db/src/repositories/sqlite/scope-pushdown-and-storage.test.ts", "packages/db/src/repositories/sqlite/entity-kernel.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
+  // Retired in V3.1: task.repo.ts split into repositories/sqlite/stores/work/task-ops.ts.
+  { file: "packages/db/src/repositories/sqlite/task.repo.ts", tests: ["packages/db/src/tasks-repository.test.ts"], retired: true, replacedBy: ["packages/db/src/repositories/sqlite/stores/work/task-ops.ts"], minKillRatePct: 85, sampleLimit: 60 },
+  { file: "packages/db/src/repositories/sqlite/stores/work/task-ops.ts", tests: ["packages/db/src/tasks-repository.test.ts"], minKillRatePct: 85, tier: "advisory", sampleLimit: 60 },
+  { file: "apps/server/src/application/command-pipeline.ts", tests: ["apps/server/src/application/command-pipeline.test.ts", "apps/server/src/application/command-pipeline-domain-commands.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
+  { file: "apps/server/src/application/audit-runner.ts", tests: ["apps/server/src/application/audit-runner.test.ts", "apps/server/src/application/command-pipeline.test.ts", "apps/server/src/mcp/tool-command.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
   {
     file: "packages/sync-engine/src/core/namespace.ts",
     tests: ["packages/sync-engine/src/core/engine.test.ts"],
@@ -450,7 +373,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   // mutants is registered so `--mutate <changed>` can never run zero mutants and exit 0.
   // Floors below are the measured kill rate of the paired suite rounded down with a one-mutant
   // safety margin for suite-order variance (never relaxed afterwards).
-  { file: "apps/server/src/mcp/handlers/ade-wake.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/wake-routing.test.ts", "apps/server/src/mcp/mcp-handlers-behavior.test.ts"], minKillRatePct: 0, tier: "core", sampleLimit: 8 },
+  { file: "apps/server/src/mcp/handlers/ade-wake.ts", tests: ["apps/server/src/mcp/handlers/ade-wake.test.ts", "apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/wake-routing.test.ts", "apps/server/src/mcp/mcp-handlers-behavior.test.ts"], minKillRatePct: 65, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/mcp/handlers/core-spaces.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/mcp/mcp-handlers-behavior.test.ts", "apps/server/src/mcp-v2-architecture.test.ts"], minKillRatePct: 24, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/mcp/handlers/docs-packs.ts", tests: ["apps/server/src/mcp/docs-packs-handlers.test.ts", "apps/server/src/mcp/tool-command.test.ts", "apps/server/src/mcp/mcp-handlers-behavior.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 24 },
   { file: "apps/server/src/mcp/handlers/outline-tasks.ts", tests: ["apps/server/src/mcp/write-limits-mcp.test.ts", "apps/server/src/mcp/mcp-handlers-behavior.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 40 },
@@ -464,7 +387,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "apps/server/src/routes/v1/attachments.ts", tests: ["apps/server/src/routes/v1/base64-strict-rejection.test.ts", "apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/routes/v1/wave0-routes.test.ts", "apps/server/src/routes/v1/attachment-orphans-p1-15.test.ts", "apps/server/src/services/template-and-attachment.test.ts"], minKillRatePct: 37, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/routes/v1/briefings.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/briefing-jobs.test.ts", "apps/server/src/services/briefing/private-gateway.test.ts"], minKillRatePct: 47, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/routes/v1/calendar.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/tasks-sync-engine.test.ts", "apps/server/src/tasks-recurrence.test.ts", "apps/server/src/calendar-enterprise.test.ts"], minKillRatePct: 53, tier: "core", sampleLimit: 8 },
-  { file: "apps/server/src/routes/v1/context-packs.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/context-pack-render-adhoc.test.ts", "apps/server/src/lib/context-pack-assembler.test.ts"], minKillRatePct: 0, tier: "core", sampleLimit: 8 },
+  { file: "apps/server/src/routes/v1/context-packs.ts", tests: ["apps/server/src/routes/routes-core-guards.test.ts", "apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/context-pack-render-adhoc.test.ts", "apps/server/src/lib/context-pack-assembler.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/routes/v1/documents.ts", tests: ["apps/server/src/services/document/trash-generation.test.ts", "apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/routes/v1/documents-idempotency.test.ts", "apps/server/src/server-dual-engine.test.ts", "apps/server/src/services/document/write-validation.test.ts"], minKillRatePct: 49, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/routes/v1/ingest-feeds-webhooks.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/import-pdf-ingest-mirror.test.ts", "apps/server/src/graph-digital-garden.test.ts"], minKillRatePct: 53, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/routes/v1/outline.ts", tests: ["apps/server/src/services/search-route.test.ts", "apps/server/src/import-pdf-ingest-mirror.test.ts", "apps/server/src/security/p1-07-token-trust-scope.test.ts", "apps/server/src/server.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation", sampleLimit: 8 },
@@ -472,7 +395,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "apps/server/src/routes/v1/threads.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/wake-routing.test.ts", "apps/server/src/mcp-realtime.test.ts"], minKillRatePct: 29, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/ai-rewrite-service.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/services/ai-secret-redaction.test.ts", "apps/server/src/lib/ai-stream.test.ts", "apps/server/src/security/ai-private-egress-tenant-isolation.test.ts"], minKillRatePct: 12, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/services/artifact/crud.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/artifact-sandbox.test.ts"], minKillRatePct: 24, tier: "advisory", sampleLimit: 8 },
-  { file: "apps/server/src/services/attachment-orphan-gc.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/services/attachment-lease-and-orphan-gc.test.ts"], minKillRatePct: 0, tier: "core", sampleLimit: 8 },
+  { file: "apps/server/src/services/attachment-orphan-gc.ts", tests: ["apps/server/src/services/attachment-orphan-gc.test.ts", "apps/server/src/services/attachment-lease-and-orphan-gc.test.ts"], minKillRatePct: 55, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/attachment-service.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/services/template-and-attachment.test.ts", "apps/server/src/routes/v1/attachment-orphans-p1-15.test.ts", "apps/server/src/services/sync/sync-infra.test.ts"], minKillRatePct: 62, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/services/briefing-service.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/briefing-jobs.test.ts", "apps/server/src/services/briefing-scheduler.test.ts", "apps/server/src/services/briefing/private-gateway.test.ts"], minKillRatePct: 37, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/services/briefing/commands.ts", tests: ["apps/server/src/server.test.ts", "apps/server/src/permission-matrix.test.ts", "apps/server/src/security/pre-launch-regression-gates.test.ts", "apps/server/src/briefing-jobs.test.ts", "apps/server/src/services/briefing-scheduler.test.ts"], minKillRatePct: 49, tier: "advisory", sampleLimit: 8 },
@@ -617,10 +540,10 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "apps/server/src/mcp/projections-docs.ts", tests: ["apps/server/src/mcp/drift-guard.test.ts"], minKillRatePct: 0, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/realtime/entity-events.ts", tests: ["apps/server/src/realtime/entity-events.test.ts"], minKillRatePct: 75, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/realtime/scope-filter.ts", tests: ["apps/server/src/realtime/sse-hub.test.ts"], minKillRatePct: 45, tier: "core", sampleLimit: 8 },
-  { file: "apps/server/src/routes/api-v1.ts", tests: ["apps/server/src/server.test.ts"], minKillRatePct: 0, tier: "core", sampleLimit: 8 },
-  { file: "apps/server/src/routes/v1/entities.ts", tests: ["apps/server/src/server.test.ts"], minKillRatePct: 0, tier: "core", sampleLimit: 8 },
+  { file: "apps/server/src/routes/api-v1.ts", tests: ["apps/server/src/routes/routes-core-guards.test.ts", "apps/server/src/server.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
+  { file: "apps/server/src/routes/v1/entities.ts", tests: ["apps/server/src/routes/routes-core-guards.test.ts", "apps/server/src/server.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/ask/retrieval.ts", tests: ["apps/server/src/server.test.ts"], minKillRatePct: 0, tier: "advisory", sampleLimit: 8 },
-  { file: "apps/server/src/services/ask/scope-narrowing.ts", tests: ["apps/server/src/server.test.ts"], minKillRatePct: 0, tier: "core", sampleLimit: 8 },
+  { file: "apps/server/src/services/ask/scope-narrowing.ts", tests: ["apps/server/src/services/ask/scope-narrowing.test.ts", "apps/server/src/server.test.ts"], minKillRatePct: 75, tier: "core", sampleLimit: 8 },
   { file: "apps/server/src/services/audit-service.ts", tests: ["apps/server/src/services/audit-rollback/entity-rollback-and-batch.test.ts"], minKillRatePct: 37, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/services/briefing/evidence.ts", tests: ["apps/server/src/services/briefing-scheduler.test.ts"], minKillRatePct: 12, tier: "advisory", sampleLimit: 8 },
   { file: "apps/server/src/services/briefing/schedule.ts", tests: ["apps/server/src/services/briefing-scheduler.test.ts"], minKillRatePct: 62, tier: "advisory", sampleLimit: 8 },
@@ -647,10 +570,10 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/core/src/chunking.ts", tests: ["packages/core/src/guidance.test.ts", "packages/core/src/sync/sync-core.test.ts"], minKillRatePct: 12, tier: "advisory", sampleLimit: 8 },
   { file: "packages/core/src/ids-pure.ts", tests: ["packages/core/src/entity-registry.test.ts", "packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 0, tier: "advisory", sampleLimit: 8 },
   { file: "packages/core/src/ids.ts", tests: ["packages/core/src/foundation.test.ts", "packages/core/src/governance.test.ts"], minKillRatePct: 100, tier: "advisory", sampleLimit: 8 },
-  { file: "packages/core/src/mcp/tool-builder.ts", tests: ["packages/core/src/governance.test.ts", "packages/core/src/foundation.test.ts"], minKillRatePct: 0, tier: "core", sampleLimit: 8 },
+  { file: "packages/core/src/mcp/tool-builder.ts", tests: ["packages/core/src/mcp/tool-builder-and-schemas.test.ts", "packages/core/src/governance.test.ts", "packages/core/src/foundation.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 8 },
   { file: "packages/core/src/mcp/tool-filter.ts", tests: ["packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 87, tier: "core", sampleLimit: 8 },
-  { file: "packages/core/src/mcp/tools/comments.ts", tests: ["packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 0, tier: "core", sampleLimit: 8 },
-  { file: "packages/core/src/mcp/tools/entities.ts", tests: ["packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 0, tier: "core", sampleLimit: 8 },
+  { file: "packages/core/src/mcp/tools/comments.ts", tests: ["packages/core/src/mcp/tool-builder-and-schemas.test.ts", "packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 75, tier: "core", sampleLimit: 8 },
+  { file: "packages/core/src/mcp/tools/entities.ts", tests: ["packages/core/src/mcp/tool-builder-and-schemas.test.ts", "packages/core/src/mcp/domain-drift.test.ts"], minKillRatePct: 65, tier: "core", sampleLimit: 8 },
   { file: "packages/core/src/projections/search-merge.ts", tests: ["packages/core/src/projections/projections.test.ts"], minKillRatePct: 50, tier: "advisory", sampleLimit: 8 },
   { file: "packages/core/src/property-index.ts", tests: ["packages/core/src/property-schema.test.ts"], minKillRatePct: 87, tier: "advisory", sampleLimit: 8 },
   { file: "packages/core/src/types/entity-comment.ts", tests: ["packages/core/src/markdown.test.ts", "packages/core/src/foundation.test.ts"], minKillRatePct: 0, tier: "advisory", sampleLimit: 8 },
@@ -693,7 +616,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/db/src/repositories/sqlite/stores/sync-audit/storage-stats-ops.ts", tests: ["packages/db/src/repositories/sqlite/blob-store-objects.test.ts", "packages/db/src/repositories/sqlite/attachment-lease-gc.test.ts"], minKillRatePct: 0, tier: "advisory", sampleLimit: 8 },
   { file: "packages/db/src/repositories/sqlite/stores/work/project-ops.ts", tests: ["packages/db/src/repositories/sqlite/blob-store-objects.test.ts", "packages/db/src/repositories/sqlite/attachment-lease-gc.test.ts"], minKillRatePct: 0, tier: "advisory", sampleLimit: 8 },
   { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/guidance-doc.ts", tests: ["packages/db/src/repositories/sqlite/stores/workspace-auth/guidance-and-templates.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
-  { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/space-ops.ts", tests: ["packages/db/src/repositories/sqlite/blob-store-objects.test.ts", "packages/db/src/repositories/sqlite/attachment-lease-gc.test.ts"], minKillRatePct: 0, tier: "core", sampleLimit: 8 },
+  { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/space-ops.ts", tests: ["packages/db/src/repositories/sqlite/stores/workspace-auth/space-ops.test.ts", "packages/db/src/repositories/sqlite/blob-store-objects.test.ts", "packages/db/src/repositories/sqlite/attachment-lease-gc.test.ts"], minKillRatePct: 65, tier: "core", sampleLimit: 8 },
   { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/workspace-templates-ops.ts", tests: ["packages/db/src/repositories/sqlite/stores/workspace-auth/guidance-and-templates.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
   { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/workspace-membership-ops.ts", tests: ["packages/db/src/repositories/sqlite/workspace-saas.test.ts"], minKillRatePct: 87, tier: "core", sampleLimit: 8 },
   { file: "packages/db/src/repositories/sqlite/sync-hydrate-core.ts", tests: ["packages/db/src/repositories/sqlite/sync-engine.test.ts", "packages/db/src/repositories/sqlite/blob-store-objects.test.ts"], minKillRatePct: 50, tier: "core", sampleLimit: 8 },
@@ -718,7 +641,7 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "packages/sdk/src/react/replica/replica-reader-primitives.ts", tests: ["packages/sdk/src/react/replica/replica-tasks.test.ts", "packages/sdk/src/react/replica/replica-hydrate.test.ts"], minKillRatePct: 12, tier: "advisory", sampleLimit: 8 },
   { file: "packages/sdk/src/react/sync/local-first-entity-comments.ts", tests: ["packages/sdk/src/react/sync/local-first-entities.test.tsx"], minKillRatePct: 12, tier: "advisory", sampleLimit: 8 },
   { file: "packages/sdk/src/resources/admin.ts", tests: ["packages/sdk/src/resources/admin.test.ts"], minKillRatePct: 80, tier: "advisory", sampleLimit: 8 },
-  { file: "packages/sync-engine/src/core/alias-rewriter-helpers.ts", tests: ["packages/sync-engine/src/core/wave0-sync.test.ts"], minKillRatePct: 0, tier: "core", sampleLimit: 8 },
+  { file: "packages/sync-engine/src/core/alias-rewriter-helpers.ts", tests: ["packages/sync-engine/src/core/alias-rewriter-helpers.test.ts", "packages/sync-engine/src/core/wave0-sync.test.ts"], minKillRatePct: 55, tier: "core", sampleLimit: 8 },
   { file: "packages/sync-engine/src/core/dependency-graph-helpers.ts", tests: ["packages/sync-engine/src/core/wave0-sync.test.ts", "packages/sync-engine/src/core/partitioner-depgraph.test.ts"], minKillRatePct: 50, tier: "core", sampleLimit: 8 },
   // V3.3 new and core rewritten Sync V3 & unified query compiler modules (>= 75-85% floor)
   { file: "packages/core/src/query/operator-matrix.ts", tests: V33_CORE_QUERY_AST_TESTS, minKillRatePct: 85, tier: "core", sampleLimit: 40 },
@@ -910,6 +833,21 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   { file: "apps/server/src/application/sqlite-close.ts", tests: ["apps/server/src/application/sqlite-close.test.ts"], minKillRatePct: 85, tier: "core" },
   { file: "apps/server/src/auth/origin-policy.ts", tests: ["apps/server/src/auth/origin-policy-and-guard.test.ts", "apps/server/src/auth/origin-policy-parity.test.ts", "apps/server/src/cors.test.ts"], minKillRatePct: 85, tier: "core" },
   { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/ai-config-ops.ts", tests: ["packages/db/src/sqlite-repository.test.ts"], minKillRatePct: 85, tier: "core" },
+  // Slice 5D-1: 14 P0 previously unprotected security/auth/scope/merge/blob/route targets (>= 85% new-core floor).
+  { file: "apps/server/src/auth/better-auth.ts", tests: ["apps/server/src/auth-startup.test.ts", "apps/server/src/auth/embed-ticket.test.ts", "apps/server/src/services/v1-domain-security.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "apps/server/src/auth/principal-resolver.ts", tests: ["apps/server/src/auth/principal-resolver.test.ts", "apps/server/src/auth/embed-ticket.test.ts", "apps/server/src/services/briefing/scheduler-principal.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "apps/server/src/auth/tokens.ts", tests: ["apps/server/src/auth/embed-ticket.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "apps/server/src/application/pre-write-guards.ts", tests: ["apps/server/src/application/pre-write-guards.test.ts", "apps/server/src/application/command-pipeline.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "apps/server/src/services/scope-rule-service.ts", tests: ["apps/server/src/services/scope-rule-service.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "apps/server/src/services/blob/blob-unlink-ops.ts", tests: ["apps/server/src/services/blob/blob-unlink-ops.test.ts", "apps/server/src/services/attachment-lease-and-orphan-gc.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "apps/server/src/lib/docx/url-safety.ts", tests: ["apps/server/src/lib/docx.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "packages/core/src/sync/merge3.ts", tests: ["packages/core/src/sync/sync-core.test.ts", "packages/sync-engine/src/core/engine.pbt.test.ts"], minKillRatePct: 85, tier: "core", sampleLimit: 60 },
+  { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/token-rule-ops.ts", tests: ["packages/db/src/repositories/sqlite/stores/workspace-auth/token-rule-ops.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/workspace-invitations-sessions-ops.ts", tests: ["packages/db/src/repositories/sqlite/workspace-saas.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "packages/db/src/repositories/sqlite/stores/workspace-auth/workspace-ops.ts", tests: ["packages/db/src/repositories/sqlite/workspace-saas.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "apps/server/src/routes/v1/write-command.ts", tests: ["apps/server/src/routes/v1/write-command.test.ts", "apps/server/src/routes/v1/documents-idempotency.test.ts"], minKillRatePct: 85, tier: "core" },
+  { file: "apps/server/src/routes/v1/workspaces.ts", tests: ["apps/server/src/security/multi-workspace-saas.test.ts", "apps/server/src/permission-matrix.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation" },
+  { file: "apps/server/src/routes/v1/share-links.ts", tests: ["apps/server/src/security/public-share-attachment.test.ts", "apps/server/src/permission-matrix.test.ts"], minKillRatePct: 85, tier: "core", zeroMutantContract: "delegation" },
 ];
 
 /**

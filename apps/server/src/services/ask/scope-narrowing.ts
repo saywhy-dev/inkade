@@ -180,7 +180,7 @@ export async function narrowScopeBySavedView(
       ...(f.unreadOnly !== undefined ? { unreadOnly: f.unreadOnly } : {}),
       ...(f.query ? { query: f.query } : {}),
       ...(f.propertyFilter ? { propertyFilter: f.propertyFilter } : {}),
-      limit: 500,
+      limit: 200,
       offset: 0,
     });
     return {

@@ -91,7 +91,9 @@ describe("Single-baseline WorkspaceRepo SaaS RBAC, invitations & sessions", () =
 
   test("supports workspace CRUD, member RBAC CRUD, multi-workspace user listing, and owner claiming", async () => {
     await withTestDb(async ({ db, sqlite, kernel }) => {
+      expect(await kernel.workspaceAuth.hasRegisteredUsers()).toBe(false);
       insertTestUser(db, { id: "usr_alice", name: "Alice", email: "alice@example.com" });
+      expect(await kernel.workspaceAuth.hasRegisteredUsers()).toBe(true);
       insertTestUser(db, { id: "usr_bob", name: "Bob", email: "bob@example.com" });
       insertTestUser(db, { id: "usr_carol", name: "Carol", email: "carol@example.com" });
 

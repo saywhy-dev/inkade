@@ -6,7 +6,7 @@ import { isSafeExportHref, isSafeExternalUrl } from "@inkade/core";
  */
 export function isSafeDocxHyperlinkUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.startsWith("#")) return false;
+  if (!trimmed) return false;
   if (isSafeExternalUrl(trimmed)) return true;
   return isSafeExportHref(trimmed) && /^(?:mailto|tel):/i.test(trimmed);
 }

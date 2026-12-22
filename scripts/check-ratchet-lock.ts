@@ -30,6 +30,8 @@ const RATCHET_LOCK_FILE = "scripts/check-ratchet-lock.ts";
 const BUDGET_ANCHOR_SHA = "8202060e9cca1bf1cdc10354b807c905b5943a89";
 
 /**
+ * 首次引入历史锚点（`8202060e`），现役只看 `HEALTH_RATCHET_CEILINGS` 与 `HEALTH_MONOTONIC_UPPER_CAPS`。
+ *
  * Frozen absolute budgets for new Wave 0b `HEALTH_RATCHET_CEILINGS` keys (zero slack on
  * live baselines measured at `4d29013e` via `scripts/check-code-smell-report.ts`).
  * Anchored by the `code-smell-w0-budgets` git tag before any of these keys enter `HEALTH_RATCHET_CEILINGS`.

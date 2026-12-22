@@ -10,6 +10,7 @@ import {
   auditHealthRatchet,
   auditStrictFrontendHealth,
   buildHealthReport,
+  CEILING_METRICS,
   DECLARATIVE_DATA_FILE_RE,
   EXPECTED_ERROR_REASON_CODES,
   HARD_CAP_CC,
@@ -18,6 +19,7 @@ import {
   HEALTH_RATCHET_CEILINGS,
   LEGACY_HIGH_COMPLEXITY_FREEZE_LIST,
   MAX_AS_NEVER_ESCAPES,
+  MAX_DOT_CATCH_EMPTY,
   MAX_FUNCTION_CYCLOMATIC_COMPLEXITY,
   parseBaseHealthRatchetCeilingsFromSource,
   parseHealthRatchetCeilingsFromSource,
@@ -861,55 +863,35 @@ export function ack(err: unknown): void {
   test("check-code-health ratchet ceilings, hard caps, and asNeverEscapes are locked cleanly", () => {
     const live = buildHealthReport();
     expect(live.workspaces).toHaveLength(16);
-    expect(HARD_CAP_LOGIC_FILE_LINES).toBe(1500);
-    expect(HARD_CAP_CC).toBe(60);
-    expect(MAX_AS_NEVER_ESCAPES).toBe(1);
-    expect(LEGACY_HIGH_COMPLEXITY_FREEZE_LIST.size).toBe(0);
-    expect(HEALTH_RATCHET_CEILINGS.giantLogicFiles).toBe(0);
-    expect(HEALTH_RATCHET_CEILINGS.silentCatches).toBe(147);
-    expect(HEALTH_RATCHET_CEILINGS.hardcodedCjkStrings).toBe(95);
-    expect(HEALTH_RATCHET_CEILINGS.typeAssertionEscapes).toBe(221);
-    expect(HEALTH_RATCHET_CEILINGS.highComplexityFunctions).toBe(0);
-    expect(HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity).toBe(35);
-    expect(HEALTH_RATCHET_CEILINGS.intentionalFallbackCatches).toBe(260);
-    expect(HEALTH_RATCHET_CEILINGS.jsonParseAs).toBe(2);
-    expect(HEALTH_RATCHET_CEILINGS.nestedTernaries).toBe(434);
-    expect(HEALTH_RATCHET_CEILINGS.domainFallbackHits).toBe(985);
-    expect(HEALTH_RATCHET_CEILINGS.displayFallbackHits).toBe(651);
-    expect(HEALTH_RATCHET_CEILINGS.residualFallbackHits).toBe(770);
-    expect(HEALTH_RATCHET_CEILINGS.loggedOnlyCatches).toBe(93);
-    expect(HEALTH_RATCHET_CEILINGS.eslintDisableDirectives).toBe(19);
-    expect(HEALTH_RATCHET_CEILINGS.allowlistEntries).toBe(0);
-    expect(HEALTH_RATCHET_CEILINGS.allowlistHits).toBe(0);
-    for (const metric of [
-      "giantLogicFiles",
-      "silentCatches",
-      "hardcodedCjkStrings",
-      "typeAssertionEscapes",
-      "highComplexityFunctions",
-      "intentionalFallbackCatches",
-      "jsonParseAs",
-      "nestedTernaries",
-      "domainFallbackHits",
-      "displayFallbackHits",
-      "residualFallbackHits",
-      "loggedOnlyCatches",
-    ] as const) {
-      // One-way ratchet: paying down debt must never turn green builds red, while any new
-      // violation above the locked ceiling still fails immediately.
+    expect(HARD_CAP_LOGIC_FILE_LINES).toBeGreaterThanOrEqual(hardMaxLogicFileLines);
+    expect(HARD_CAP_CC).toBeGreaterThanOrEqual(MAX_FUNCTION_CYCLOMATIC_COMPLEXITY);
+    expect(Number.isInteger(MAX_AS_NEVER_ESCAPES) && MAX_AS_NEVER_ESCAPES >= 0).toBe(true);
+    expect(Number.isInteger(MAX_DOT_CATCH_EMPTY) && MAX_DOT_CATCH_EMPTY >= 0).toBe(true);
+    expect(LEGACY_HIGH_COMPLEXITY_FREEZE_LIST).toBeInstanceOf(Set);
+    const scalarCeilingKeys = [
+      "maxCyclomaticComplexity",
+      "eslintDisableDirectives",
+      "allowlistEntries",
+      "allowlistHits",
+    ] as const;
+    const expectedCeilingKeys = [...CEILING_METRICS, ...scalarCeilingKeys].sort();
+    expect(Object.keys(HEALTH_RATCHET_CEILINGS).sort()).toEqual(expectedCeilingKeys);
+    for (const key of expectedCeilingKeys) {
+      const ceiling = HEALTH_RATCHET_CEILINGS[key];
+      expect(Number.isInteger(ceiling) && ceiling >= 0).toBe(true);
+    }
+    for (const metric of CEILING_METRICS) {
+      // One-way ratchet (enforced by check:ratchet-lock): paying down debt must never turn green
+      // builds red, while any new violation above the locked ceiling still fails immediately.
       expect(live[metric].length).toBeLessThanOrEqual(HEALTH_RATCHET_CEILINGS[metric]);
     }
-    expect(live.maxCyclomaticComplexity).toBeLessThanOrEqual(
-      HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity,
-    );
-    expect(live.eslintDisableDirectives).toBeLessThanOrEqual(
-      HEALTH_RATCHET_CEILINGS.eslintDisableDirectives,
-    );
-    expect(live.allowlistEntries).toBeLessThanOrEqual(HEALTH_RATCHET_CEILINGS.allowlistEntries);
-    expect(live.allowlistHits).toBeLessThanOrEqual(HEALTH_RATCHET_CEILINGS.allowlistHits);
+    for (const key of scalarCeilingKeys) {
+      expect(live[key]).toBeLessThanOrEqual(HEALTH_RATCHET_CEILINGS[key]);
+    }
     expect(live.hardCapLogicFiles).toEqual([]);
     expect(live.hardCapComplexityFunctions).toEqual([]);
     expect(live.asNeverEscapes.length).toBeLessThanOrEqual(MAX_AS_NEVER_ESCAPES);
+    expect(live.dotCatchEmpty).toBeLessThanOrEqual(MAX_DOT_CATCH_EMPTY);
     expect(auditHealthRatchet(live).passed).toBe(true);
   }, 30_000);
 

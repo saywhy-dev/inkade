@@ -220,18 +220,9 @@ export function createTokenRuleOps(ctx: SqliteRepoContext) {
             input.readonlySpaceIds !== undefined
               ? JSON.stringify(input.readonlySpaceIds)
               : current.readonlySpaceIdsJson,
-          defaultInboxSpaceId:
-            input.defaultInboxSpaceId !== undefined
-              ? input.defaultInboxSpaceId
-              : current.defaultInboxSpaceId,
-          defaultResearchSpaceId:
-            input.defaultResearchSpaceId !== undefined
-              ? input.defaultResearchSpaceId
-              : current.defaultResearchSpaceId,
-          extraInstructions:
-            input.extraInstructions !== undefined
-              ? input.extraInstructions
-              : current.extraInstructions,
+          defaultInboxSpaceId: input.defaultInboxSpaceId ?? current.defaultInboxSpaceId,
+          defaultResearchSpaceId: input.defaultResearchSpaceId ?? current.defaultResearchSpaceId,
+          extraInstructions: input.extraInstructions ?? current.extraInstructions,
           priority: input.priority ?? current.priority,
           updatedAt: ts,
         })

@@ -456,6 +456,182 @@ describe("SyncProtocolV3 Zod schemas", () => {
     }
   });
 
+  test("handles trailing-newline resolution, fence edge cases, table validation, frontmatter integrity, and identical edits", () => {
+    // Identical unchanged vs identical changed
+    expect(mergeMarkdownSafely("Same", "Same", "Same")).toEqual({
+      status: "merged",
+      mergedMarkdown: "Same",
+      autoMergedSections: 0,
+      changedByLocal: false,
+      changedByServer: false,
+    });
+    expect(mergeMarkdownSafely("Old", "New", "New")).toEqual({
+      status: "merged",
+      mergedMarkdown: "New",
+      autoMergedSections: 0,
+      changedByLocal: true,
+      changedByServer: true,
+    });
+
+    // Trailing newline resolution branches
+    expect(mergeMarkdownSafely("A\n\nB\n", "A local\n\nB\n\n", "A\n\nB remote\n\n")).toMatchObject({
+      status: "merged",
+      mergedMarkdown: "A local\n\nB remote\n\n",
+    });
+    expect(mergeMarkdownSafely("A\n\nB\n", "A local\n\nB", "A\n\nB remote\n")).toMatchObject({
+      status: "merged",
+      mergedMarkdown: "A local\n\nB remote\n",
+    });
+    expect(mergeMarkdownSafely("A\n\nB\n\n", "A local\n\nB\n", "A\n\nB remote\n\n")).toMatchObject({
+      status: "merged",
+      mergedMarkdown: "A local\n\nB remote\n",
+    });
+    expect(mergeMarkdownSafely("A\n\nB", "A local\n\nB\n", "A\n\nB remote\n\n\n")).toMatchObject({
+      status: "merged",
+      mergedMarkdown: "A local\n\nB remote\n\n\n",
+    });
+    expect(mergeMarkdownSafely("A\nB", "A\nB\n", "A\nB\n\n")).toMatchObject({
+      status: "merged",
+      mergedMarkdown: "A\nB\n\n",
+      changedByLocal: false,
+      changedByServer: false,
+    });
+    expect(mergeMarkdownSafely("A\nB\n", "A\nB", "A\nB\n")).toMatchObject({
+      status: "merged",
+      mergedMarkdown: "A\nB",
+      changedByLocal: true,
+      changedByServer: false,
+    });
+    expect(mergeMarkdownSafely("A\nB\n", "A\nB\n", "A\nB")).toMatchObject({
+      status: "merged",
+      mergedMarkdown: "A\nB",
+      changedByLocal: false,
+      changedByServer: true,
+    });
+
+    // One-sided frontmatter & typed fence changes merge cleanly
+    const fmRes = mergeMarkdownSafely(
+      "---\ntitle: Base\n---\n\nBody\n\nEnd",
+      "---\ntitle: Local\n---\n\nBody\n\nEnd",
+      "---\ntitle: Base\n---\n\nBody\n\nEnd server",
+    );
+    expect(fmRes.status).toBe("merged");
+
+    const fenceOneSide = mergeMarkdownSafely(
+      "```inkade-view\nmode: table\n```\n\nBody\n\nEnd",
+      "```inkade-view\nmode: board\n```\n\nBody\n\nEnd",
+      "```inkade-view\nmode: table\n```\n\nBody\n\nEnd server",
+    );
+    expect(fenceOneSide.status).toBe("merged");
+
+    // Backtick in info string is not a fence opener
+    const inlineBacktickFence = mergeMarkdownSafely(
+      "Intro\n\nEnd",
+      "Intro\n```a`b\n\nEnd",
+      "Intro\n\nEnd server",
+    );
+    expect(inlineBacktickFence.status).toBe("merged");
+
+    // Mismatched fence char / shorter closing marker / trailing info string stay unclosed
+    expect(
+      mergeMarkdownSafely("Intro\n\nEnd", "Intro\n~~~\ncode\n```\n\nEnd", "Intro\n\nEnd server").status,
+    ).toBe("conflict");
+    expect(
+      mergeMarkdownSafely("Intro\n\nEnd", "Intro\n````\ncode\n```\n\nEnd", "Intro\n\nEnd server").status,
+    ).toBe("conflict");
+    expect(
+      mergeMarkdownSafely("Intro\n\nEnd", "Intro\n```\ncode\n``` trailing\n\nEnd", "Intro\n\nEnd server").status,
+    ).toBe("conflict");
+
+    // Properly closed tilde fence merges cleanly
+    expect(
+      mergeMarkdownSafely("Intro\n\nEnd", "Intro\n~~~\ncode\n~~~\n\nEnd", "Intro\n\nEnd server").status,
+    ).toBe("merged");
+
+    // GFM tables: escaped pipes & fence-wrapped pipes merge; header/sep mismatch conflicts
+    const validTable = mergeMarkdownSafely(
+      "| A | B |\n| --- | --- |\n| x \\| y | z |\n\nTail\n\nNote",
+      "| A | B |\n| --- | --- |\n| x \\| y | z1 |\n\nTail\n\nNote",
+      "| A | B |\n| --- | --- |\n| x \\| y | z |\n\nTail\n\nNote server",
+    );
+    expect(validTable.status).toBe("merged");
+
+    const badHeaderSep = mergeMarkdownSafely(
+      "Intro\n\nEnd",
+      "Intro\n| A | B | C |\n| --- | --- |\n| 1 | 2 | 3 |\n\nEnd",
+      "Intro\n\nEnd server",
+    );
+    expect(badHeaderSep.status).toBe("conflict");
+
+    const fencedPipes = mergeMarkdownSafely(
+      "Intro\n\nEnd",
+      "Intro\n```\n| A | B |\n| --- | --- |\n| 1 |\n```\n\nEnd",
+      "Intro\n\nEnd server",
+    );
+    expect(fencedPipes.status).toBe("merged");
+
+    // Non-matching closing fence char / trailing info string / shorter marker inside table scanner must stay fenced
+    expect(
+      mergeMarkdownSafely(
+        "Intro\n\nMiddle\n\nEnd",
+        "Intro\n\n~~~\ncode\n```\n| A | B |\n| --- | --- |\n| 1 | 2 | 3 |\n~~~\n\nMiddle\n\nEnd",
+        "Intro\n\nMiddle\n\nEnd server",
+      ).status,
+    ).toBe("merged");
+    expect(
+      mergeMarkdownSafely(
+        "Intro\n\nMiddle\n\nEnd",
+        "Intro\n\n```\ncode\n``` keep-open\n| A | B |\n| --- | --- |\n| 1 | 2 | 3 |\n```\n\nMiddle\n\nEnd",
+        "Intro\n\nMiddle\n\nEnd server",
+      ).status,
+    ).toBe("merged");
+    expect(
+      mergeMarkdownSafely(
+        "Intro\n\nMiddle\n\nEnd",
+        "Intro\n\n````\ncode\n```\n| A | B |\n| --- | --- |\n| 1 | 2 | 3 |\n````\n\nMiddle\n\nEnd",
+        "Intro\n\nMiddle\n\nEnd server",
+      ).status,
+    ).toBe("merged");
+    // Tilde fence with backtick in info string still opens a fence in CommonMark
+    expect(
+      mergeMarkdownSafely(
+        "Intro\n\nEnd",
+        "Intro\n~~~a`b\n| A | B |\n| --- | --- |\n| 1 |\n~~~\n\nEnd",
+        "Intro\n\nEnd server",
+      ).status,
+    ).toBe("merged");
+
+    // Non-pipe heading immediately ends table; non-pipe line before separator is not a header
+    expect(
+      mergeMarkdownSafely(
+        "Intro\n\nMiddle\n\nEnd",
+        "Intro\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n# After\na | b | c\n\nMiddle\n\nEnd",
+        "Intro\n\nMiddle\n\nEnd server",
+      ).status,
+    ).toBe("merged");
+    expect(
+      mergeMarkdownSafely(
+        "Intro\n\nEnd",
+        "Intro\nNot a pipe header\n| --- | --- |\n\nEnd",
+        "Intro\n\nEnd server",
+      ).status,
+    ).toBe("merged");
+
+    // Frontmatter YAML errors, non-object YAML, and unclosed leading --- conflict
+    expect(
+      mergeMarkdownSafely("Body\n\nEnd", "---\nkey: [unclosed\n---\nBody\n\nEnd", "Body\n\nEnd server"),
+    ).toMatchObject({ status: "conflict", reason: "ast_integrity_failed" });
+    expect(
+      mergeMarkdownSafely("Body\n\nEnd", "---\n- list\n---\nBody\n\nEnd", "Body\n\nEnd server"),
+    ).toMatchObject({ status: "conflict", reason: "ast_integrity_failed" });
+    expect(
+      mergeMarkdownSafely("Body\n\nEnd", "---\ntitle: unclosed\nBody\n\nEnd", "Body\n\nEnd server"),
+    ).toMatchObject({ status: "conflict", reason: "ast_integrity_failed" });
+    expect(
+      mergeMarkdownSafely("Body\n\nEnd", "Before\n\n---\ntitle: dup\n---\nBody\n\nEnd", "Body\n\nEnd server"),
+    ).toMatchObject({ status: "merged" });
+  });
+
   test("SyncPushErrorCode protocol SSOT covers every InkadeErrorCode and negotiates V3 strictly", () => {
     const allErrorCodes = Object.keys(ERROR_HTTP_STATUS) as InkadeErrorCode[];
     const wireSet = new Set<string>(SYNC_PUSH_ERROR_CODES.values);

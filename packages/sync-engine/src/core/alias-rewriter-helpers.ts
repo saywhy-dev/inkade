@@ -25,7 +25,8 @@ export function buildAliasMap(aliases: readonly ClientAliasMapping[]): Map<strin
 export function resolveAliasedString(aliases: ReadonlyMap<string, string>, raw: string): string {
   let current = raw;
   const visited = new Set<string>();
-  while (aliases.has(current) && !visited.has(current)) {
+  while (aliases.has(current)) {
+    if (visited.has(current)) break;
     visited.add(current);
     const next = aliases.get(current);
     if (next === undefined) break;

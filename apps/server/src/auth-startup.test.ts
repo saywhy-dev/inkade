@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
-import { KNOWN_PLACEHOLDER_SECRETS } from "./auth/better-auth.ts";
+import {
+  createInkadeAuth,
+  isPlaceholderAuthSecret,
+  KNOWN_PLACEHOLDER_SECRETS,
+} from "./auth/better-auth.ts";
 
 const STRONG_SECRET = "sz01-strong-random-secret-0123456789abcdef";
 
@@ -215,5 +219,39 @@ describe("atomic zero-user public sign-up guard", () => {
       .query("SELECT COUNT(*) AS count FROM users")
       .get() as { readonly count: number };
     expect(usersRow.count).toBe(1);
+  });
+
+  test("isPlaceholderAuthSecret enforces exact 32-char boundary and createInkadeAuth requires both flag and https for __Host- cookies", async () => {
+    expect(isPlaceholderAuthSecret(null)).toBe(true);
+    expect(isPlaceholderAuthSecret("a".repeat(31))).toBe(true);
+    expect(isPlaceholderAuthSecret("a".repeat(32))).toBe(false);
+    expect(isPlaceholderAuthSecret(KNOWN_PLACEHOLDER_SECRETS[0])).toBe(true);
+
+    const instance = startApp({ authSecret: STRONG_SECRET });
+    await instance.ready;
+
+    const httpsWithFlag = createInkadeAuth({
+      db: instance.kernel.db,
+      secret: STRONG_SECRET,
+      baseURL: "https://inkade.example.com",
+      useHostCookiePrefix: true,
+    });
+    expect(httpsWithFlag.options.advanced?.cookiePrefix).toBe("__Host-inkade");
+
+    const httpWithFlag = createInkadeAuth({
+      db: instance.kernel.db,
+      secret: STRONG_SECRET,
+      baseURL: "http://localhost:3456",
+      useHostCookiePrefix: true,
+    });
+    expect(httpWithFlag.options.advanced?.cookiePrefix).toBeUndefined();
+
+    const httpsWithoutFlag = createInkadeAuth({
+      db: instance.kernel.db,
+      secret: STRONG_SECRET,
+      baseURL: "https://inkade.example.com",
+      useHostCookiePrefix: false,
+    });
+    expect(httpsWithoutFlag.options.advanced?.cookiePrefix).toBeUndefined();
   });
 });

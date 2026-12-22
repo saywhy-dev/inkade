@@ -3,6 +3,11 @@ import { XMLParser } from "fast-xml-parser";
 import { InkadeError } from "@inkade/core";
 import { markdownToDocxFiles } from "./docx/export.ts";
 import { parseDocxPackageFiles } from "./docx/import.ts";
+import {
+  escapeMarkdownLinkText,
+  escapeMarkdownLinkUrl,
+  isSafeDocxHyperlinkUrl,
+} from "./docx/url-safety.ts";
 
 const xmlParser = new XMLParser({
   ignoreAttributes: false,
@@ -308,5 +313,34 @@ describe("Phase 54 Server: docx + fast-xml-parser OOXML codec", () => {
     expect(parsed.markdown).toContain("```typescript\nexport const checksum: number = 42;\n```");
     expect(parsed.markdown).toContain("`<script>alert('xss')</script>`");
     expect(parsed.markdown).toContain("**Quiet-Complex 极端句**");
+  });
+
+  test("url-safety allows safe hyperlink schemes, rejects XSS/obfuscated schemes, and escapes markdown links", () => {
+    expect(isSafeDocxHyperlinkUrl("https://inkade.dev/docs")).toBe(true);
+    expect(isSafeDocxHyperlinkUrl("http://example.com")).toBe(true);
+    expect(isSafeDocxHyperlinkUrl("  mailto:owner@example.com  ")).toBe(true);
+    expect(isSafeDocxHyperlinkUrl("TEL:+15551234567")).toBe(true);
+
+    for (const unsafe of [
+      "",
+      "   ",
+      "#section-anchor",
+      "/relative/path",
+      "ftp://example.com/file",
+      "javascript:alert(1)",
+      "JAVASCRIPT:alert(1)",
+      "java\tscript:alert(1)",
+      "vbscript:msgbox(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "file:///etc/passwd",
+      "mailto:user@example.com?body=ok",
+    ]) {
+      expect(isSafeDocxHyperlinkUrl(unsafe)).toBe(unsafe === "mailto:user@example.com?body=ok");
+    }
+
+    expect(escapeMarkdownLinkText("a\\b[c]d\r\ne\nf")).toBe("a\\\\b\\[c\\]d e f");
+    expect(escapeMarkdownLinkUrl("https://example.com/a(b)<c>\\d")).toBe(
+      "https://example.com/a\\(b\\)\\<c\\>\\\\d",
+    );
   });
 });
