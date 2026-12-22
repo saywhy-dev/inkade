@@ -1,24 +1,18 @@
 import {
   formatScheduledStartMin,
   isTaskCompleted,
-  TASK_PRIORITIES,
-  type TaskPriority,
   type TaskRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useStartFocusSessionMutation } from "@inkade/sdk/react";
-import { Button, Checkbox, Input, SegmentedControl, SegmentedControlItem, StatusDot } from "@inkade/ui";
+import { Button, Checkbox, Input, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import { ArrowUpRightIcon, ClockIcon, CopyIcon, PlayIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { formatTaskDurationLabel } from "../../shared/formatters.ts";
-import {
-  AGENDA_CONFIG,
-  clampAgendaDurationMin,
-  getTaskPriorityLabelKey,
-  getTaskPriorityStyle,
-} from "../../shared/task-presenters.ts";
+import { AGENDA_CONFIG, clampAgendaDurationMin } from "../../shared/task-presenters.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import { TaskPriorityPicker } from "../../shell/pickers/TaskPriorityPicker.tsx";
 import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 import {
   AGENDA_DURATION_STEPS,
@@ -36,8 +30,6 @@ export interface AgendaTaskQuickEditorProps {
   readonly onDuplicate: (task: TaskRecord) => void;
   readonly onOpenDetail: (task: TaskRecord) => void;
 }
-
-const PRIORITY_CHOICES: readonly (TaskPriority | null)[] = ["p1", "p2", "p3", "p4", null];
 
 function formatTaskTimeLabel(task: TaskRecord, t: ReturnType<typeof useInkadeTranslation>["t"]): string {
   if (task.scheduledStartMin === null || task.scheduledStartMin === undefined) {
@@ -138,27 +130,14 @@ export function AgendaTaskQuickEditor({
         <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {t("tasks.agendaEventPriorityLabel")}
         </span>
-        <SegmentedControl className="grid w-full grid-cols-5" size="sm">
-          {PRIORITY_CHOICES.map((priority) => {
-            const choice = priority ?? "none";
-            const priorityStyle = choice !== TASK_PRIORITIES.byKey.None ? getTaskPriorityStyle(choice) : null;
-            return (
-              <SegmentedControlItem
-                className="min-w-0 justify-center gap-1 px-1 text-[11px]"
-                data-agenda-priority-option={choice}
-                disabled={readonly}
-                key={choice}
-                onClick={() => void Promise.resolve(onUpdateSchedule(task, { priority: choice }))}
-                pressed={task.priority === choice}
-              >
-                {priorityStyle ? (
-                  <StatusDot aria-hidden="true" className={priorityStyle.dotClass} size="xs" />
-                ) : null}
-                <span>{t(getTaskPriorityLabelKey(choice, true))}</span>
-              </SegmentedControlItem>
-            );
-          })}
-        </SegmentedControl>
+        <TaskPriorityPicker
+          ariaLabel={t("tasks.agendaEventPriorityLabel")}
+          className="grid w-full grid-cols-5"
+          disabled={readonly}
+          mode="segmented"
+          onChange={(priority) => void Promise.resolve(onUpdateSchedule(task, { priority }))}
+          value={task.priority}
+        />
       </div>
       {!readonly ? (
         <div className="flex flex-wrap gap-1.5">

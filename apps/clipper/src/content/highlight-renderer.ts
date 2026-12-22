@@ -2,7 +2,7 @@ import {
   CLIPPER_ROOT_ELEMENT_ID,
   CLIPPER_UI_CHROME_ATTR,
 } from "@inkade/clipper-core/dom";
-import { matchHighlightAnchor, type AnchorSpec, type EntityCommentRecord } from "@inkade/core/clipper-lite";
+import { matchHighlightAnchorContextual, type AnchorSpec, type EntityCommentRecord } from "@inkade/core/clipper-lite";
 import { getCommentQuote, isTextQuoteComment } from "../shared/comment-helpers.ts";
 
 export interface TextNodeSegment {
@@ -196,7 +196,7 @@ export function locateHighlightRange(
   if (!targetRoot) return null;
   const allowInsideShadow = Boolean(rootNode && rootNode !== doc.body);
   const index = prebuiltIndex ?? buildDocumentTextIndex(targetRoot, { allowInsideShadow });
-  const match = matchHighlightAnchor(index.fullText, anchor);
+  const match = matchHighlightAnchorContextual(index.fullText, anchor);
   if (!match) return null;
 
   const range = mapOffsetSpanToRange(doc, index, match.start, match.end);
@@ -260,19 +260,28 @@ function mergeLineRects(rawRects: readonly ViewportRect[]): ViewportRect[] {
   return merged;
 }
 
+export interface HighlightOverlayState {
+  readonly geometries: HighlightOverlayGeometry[];
+  readonly driftedHighlights: EntityCommentRecord[];
+}
+
 /**
- * Computes viewport rectangles for all highlights under `rootNode ?? doc.body`.
+ * Computes both resolved viewport geometries and unanchored (drifted) text-quote highlights
+ * under `rootNode ?? doc.body` so callers never silently drop or mis-anchor stale quotes.
  */
-export function computeHighlightGeometries(
+export function computeHighlightOverlayState(
   doc: Document,
   highlights: readonly EntityCommentRecord[],
   rootNode?: Node | null,
-): HighlightOverlayGeometry[] {
+): HighlightOverlayState {
   const targetRoot = rootNode ?? doc.body;
-  if (!targetRoot || highlights.length === 0) return [];
+  if (!targetRoot || highlights.length === 0) {
+    return { geometries: [], driftedHighlights: [] };
+  }
   const allowInsideShadow = Boolean(rootNode && rootNode !== doc.body);
   const index = buildDocumentTextIndex(targetRoot, { allowInsideShadow });
-  const results: HighlightOverlayGeometry[] = [];
+  const geometries: HighlightOverlayGeometry[] = [];
+  const driftedHighlights: EntityCommentRecord[] = [];
 
   for (const highlight of highlights) {
     if (!isTextQuoteComment(highlight)) continue;
@@ -286,7 +295,10 @@ export function computeHighlightGeometries(
       index,
       targetRoot,
     );
-    if (!located) continue;
+    if (!located) {
+      driftedHighlights.push(highlight);
+      continue;
+    }
     const rawList = Array.from(located.range.getClientRects?.() ?? []).map((r) => ({
       left: r.left,
       top: r.top,
@@ -294,14 +306,28 @@ export function computeHighlightGeometries(
       height: r.height,
     }));
     const rects = mergeLineRects(rawList);
-    if (rects.length === 0) continue;
+    if (rects.length === 0) {
+      driftedHighlights.push(highlight);
+      continue;
+    }
 
-    results.push({
+    geometries.push({
       highlight,
       rects,
       anchorRect: rects[0]!,
     });
   }
 
-  return results;
+  return { geometries, driftedHighlights };
+}
+
+/**
+ * Computes viewport rectangles for all highlights under `rootNode ?? doc.body`.
+ */
+export function computeHighlightGeometries(
+  doc: Document,
+  highlights: readonly EntityCommentRecord[],
+  rootNode?: Node | null,
+): HighlightOverlayGeometry[] {
+  return computeHighlightOverlayState(doc, highlights, rootNode).geometries;
 }

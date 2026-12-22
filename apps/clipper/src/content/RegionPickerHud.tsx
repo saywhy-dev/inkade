@@ -9,7 +9,7 @@ import {
   RotateCcwIcon,
 } from "./page-ui-icons.tsx";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
-import type { RegionNavCapabilities } from "./region-selector-core.ts";
+import { isRegionBoxEmpty, type RegionNavCapabilities } from "./region-selector-core.ts";
 import { InkButton } from "./ui/InkButton.tsx";
 import { InkTag } from "./ui/InkTag.tsx";
 
@@ -35,11 +35,11 @@ export const REGION_ROLE_KEYS = {
   table: "clipper.regionTagCode",
 } as const;
 
-/** Renders the human-readable region summary (role, word count, optional image count). */
+/** Renders the human-readable region summary (role, word count, image count). */
 function RegionSummaryMeta({ box }: { readonly box: RegionHighlightBox | null }) {
   const { t } = useInkadeTranslation();
   const summaryText = box
-    ? `${t(REGION_ROLE_KEYS[box.tagName as keyof typeof REGION_ROLE_KEYS] ?? "clipper.regionTagBlock")} · ${t("clipper.regionPickerWords", { count: box.charCount })}${box.imageCount > 0 ? ` · ${t("clipper.imageCountMeta", { count: box.imageCount })}` : ""}`
+    ? `${t(REGION_ROLE_KEYS[box.tagName as keyof typeof REGION_ROLE_KEYS] ?? "clipper.regionTagBlock")} · ${t("clipper.regionPickerWords", { count: box.charCount })} · ${t("clipper.imageCountMeta", { count: box.imageCount })}`
     : t("clipper.regionPickerHint");
   return <span className="ink-region-hud-meta">{summaryText}</span>;
 }
@@ -48,6 +48,8 @@ function RegionSummaryMeta({ box }: { readonly box: RegionHighlightBox | null })
 function LockedRegionContent({
   box,
   hasSelection,
+  saving,
+  saveError,
   navCaps,
   onExpandParent,
   onShrinkChild,
@@ -58,6 +60,8 @@ function LockedRegionContent({
 }: {
   readonly box: RegionHighlightBox | null;
   readonly hasSelection: boolean;
+  readonly saving: boolean;
+  readonly saveError: string;
   readonly navCaps: RegionNavCapabilities;
   readonly onExpandParent: () => void;
   readonly onShrinkChild: () => void;
@@ -67,18 +71,35 @@ function LockedRegionContent({
   readonly onRepick: () => void;
 }) {
   const { t } = useInkadeTranslation();
+  const emptyRegion = isRegionBoxEmpty(box);
+
+  let statusNotice: React.ReactNode = null;
+  if (emptyRegion) {
+    statusNotice = (
+      <span className="ink-region-hud-warning" role="status">
+        {t("clipper.regionEmptyDisabledReason")}
+      </span>
+    );
+  } else if (saveError) {
+    statusNotice = (
+      <span className="ink-region-hud-error" role="alert">
+        {saveError}
+      </span>
+    );
+  }
 
   return (
     <>
       <InkTag dot variant="locked">
-        <span>{t("clipper.regionLockedBadge")}</span>
+        <span>{saving ? t("clipper.regionSavingBadge") : t("clipper.regionLockedBadge")}</span>
       </InkTag>
       <RegionSummaryMeta box={box} />
+      {statusNotice}
       <span className="ink-sep" />
       <div className="ink-region-nav-group">
         <InkButton
           aria-label={t("clipper.regionPrevSiblingBtn")}
-          disabled={!navCaps.canPrevSibling}
+          disabled={saving || !navCaps.canPrevSibling}
           onClick={onPrevSibling}
           title={t("clipper.regionPrevSiblingBtn")}
           variant="icon"
@@ -87,7 +108,7 @@ function LockedRegionContent({
         </InkButton>
         <InkButton
           aria-label={t("clipper.regionNextSiblingBtn")}
-          disabled={!navCaps.canNextSibling}
+          disabled={saving || !navCaps.canNextSibling}
           onClick={onNextSibling}
           title={t("clipper.regionNextSiblingBtn")}
           variant="icon"
@@ -97,7 +118,7 @@ function LockedRegionContent({
       </div>
       <div className="ink-region-nav-group">
         <InkButton
-          disabled={!navCaps.canExpandParent}
+          disabled={saving || !navCaps.canExpandParent}
           onClick={onExpandParent}
           title={t("clipper.regionExpandParentBtn")}
         >
@@ -105,7 +126,7 @@ function LockedRegionContent({
           <span>{t("clipper.regionExpandParentBtn")}</span>
         </InkButton>
         <InkButton
-          disabled={!navCaps.canShrinkChild}
+          disabled={saving || !navCaps.canShrinkChild}
           onClick={onShrinkChild}
           title={t("clipper.regionShrinkChildBtn")}
         >
@@ -116,13 +137,18 @@ function LockedRegionContent({
       {hasSelection ? (
         <>
           <span className="ink-sep" />
-          <InkButton onClick={onRepick} title={t("clipper.regionRepickBtn")}>
+          <InkButton disabled={saving} onClick={onRepick} title={t("clipper.regionRepickBtn")}>
             <RotateCcwIcon size={12} />
             <span>{t("clipper.regionRepickBtn")}</span>
           </InkButton>
-          <InkButton onClick={onConfirm} variant="primary">
+          <InkButton
+            disabled={saving || emptyRegion}
+            onClick={onConfirm}
+            title={emptyRegion ? t("clipper.regionEmptyDisabledReason") : undefined}
+            variant="primary"
+          >
             <CheckIcon size={12} />
-            <span>{t("clipper.regionConfirmClipBtn")}</span>
+            <span>{saving ? t("clipper.regionSavingBadge") : t("clipper.regionConfirmClipBtn")}</span>
             <InkTag variant="kbd">{t("clipper.regionLockEnterHint")}</InkTag>
           </InkButton>
         </>
@@ -148,6 +174,8 @@ export function RegionPickerHud({
   locked,
   dockTop = false,
   hasSelection,
+  saving = false,
+  saveError = "",
   navCaps,
   onExpandParent,
   onShrinkChild,
@@ -161,6 +189,8 @@ export function RegionPickerHud({
   readonly locked: boolean;
   readonly dockTop?: boolean | undefined;
   readonly hasSelection: boolean;
+  readonly saving?: boolean | undefined;
+  readonly saveError?: string | undefined;
   readonly navCaps: RegionNavCapabilities;
   readonly onExpandParent: () => void;
   readonly onShrinkChild: () => void;
@@ -189,12 +219,20 @@ export function RegionPickerHud({
           onPrevSibling={onPrevSibling}
           onRepick={onRepick}
           onShrinkChild={onShrinkChild}
+          saveError={saveError}
+          saving={saving}
         />
       ) : (
         <HoverRegionContent box={box} />
       )}
 
-      <InkButton aria-label={t("common.cancel")} onClick={onCancel} title={t("common.cancel")} variant="icon">
+      <InkButton
+        aria-label={t("common.cancel")}
+        disabled={saving}
+        onClick={onCancel}
+        title={t("common.cancel")}
+        variant="icon"
+      >
         <CloseIcon size={14} />
       </InkButton>
     </div>

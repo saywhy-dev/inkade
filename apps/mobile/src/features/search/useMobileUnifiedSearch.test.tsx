@@ -400,4 +400,113 @@ describe("useMobileUnifiedSearch (two-phase instant search)", () => {
       hasAnySpy.mockRestore();
     }
   });
+
+  test("discards late out-of-order remote response and filters by pinnedOnly (M17)", async () => {
+    setupConnectedTestStore(true);
+    const nowIso = "2026-12-10T10:00:00.000Z";
+    type SearchPage = Awaited<ReturnType<InkadeClient["search"]["query"]>>;
+    const slowOldRemote = createDeferred<SearchPage>();
+    const fastNewRemote = createDeferred<SearchPage>();
+
+    const noopFetch: FetchLike = () =>
+      Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    const client = createInkadeClient({
+      baseUrl: "https://mock.inkade.test",
+      token: "tok_mobile_test",
+      fetch: noopFetch,
+    });
+    client.search.query = (input) => {
+      if (input.q === "OldSlow") return slowOldRemote.promise;
+      return fastNewRemote.promise;
+    };
+
+    const snapshots: UseMobileUnifiedSearchResult[] = [];
+    const mounted = await mountMobileSearch({
+      client,
+      input: {
+        query: "OldSlow",
+        kindFilter: "all",
+        isConnected: true,
+        isOnline: true,
+      },
+      onSnapshot: (res) => {
+        snapshots.push(res);
+      },
+    });
+
+    await mounted.rerender({
+      query: "NewFast",
+      kindFilter: "all",
+      pinnedOnly: true,
+      pinnedDocIds: new Set(["doc_new_pinned"]),
+      isConnected: true,
+      isOnline: true,
+    });
+
+    fastNewRemote.resolve({
+      hits: [
+        {
+          entityType: "document",
+          entityId: "doc_new_pinned",
+          documentId: asDocumentId("doc_new_pinned"),
+          nodeId: null,
+          spaceId: asSpaceId("spc_research"),
+          kind: "article",
+          title: "NewFast",
+          snippet: "pinned exact hit",
+          tags: [],
+          score: 10,
+          updatedAt: nowIso,
+          trustTier: "owner_authored",
+        },
+        {
+          entityType: "document",
+          entityId: "doc_new_unpinned",
+          documentId: asDocumentId("doc_new_unpinned"),
+          nodeId: null,
+          spaceId: asSpaceId("spc_research"),
+          kind: "article",
+          title: "NewFast Unpinned",
+          snippet: "unpinned hit",
+          tags: [],
+          score: 5,
+          updatedAt: nowIso,
+          trustTier: "owner_authored",
+        },
+      ],
+      nextCursor: null,
+      hasMore: false,
+      trustTier: "owner_authored",
+    });
+
+    await waitForCondition(() =>
+      snapshots.at(-1)?.results.some((r) => r.entityId === "doc_new_pinned"),
+    );
+    expect(snapshots.at(-1)?.results.map((r) => r.entityId)).toEqual(["doc_new_pinned"]);
+
+    slowOldRemote.resolve({
+      hits: [
+        {
+          entityType: "document",
+          entityId: "doc_old_stale",
+          documentId: asDocumentId("doc_old_stale"),
+          nodeId: null,
+          spaceId: asSpaceId("spc_research"),
+          kind: "article",
+          title: "OldSlow Stale",
+          snippet: "must be discarded",
+          tags: [],
+          score: 99,
+          updatedAt: nowIso,
+          trustTier: "owner_authored",
+        },
+      ],
+      nextCursor: null,
+      hasMore: false,
+      trustTier: "owner_authored",
+    });
+    await flushMicrotasks();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(snapshots.at(-1)?.results.map((r) => r.entityId)).toEqual(["doc_new_pinned"]);
+  });
 });

@@ -417,4 +417,75 @@ describe("Mobile Space Hub screen", () => {
     );
     expect(notice.textContent).toContain("100");
   });
+
+  test("omits fabricated total counts when paginated without summary and hides collab tab when empty (M16)", async () => {
+    const baseSeed = createMobileSeedState();
+    const docTemplate = baseSeed.documents.find((d) => d.spaceId === "spc_research")!;
+    const manyDocs = Array.from({ length: 55 }, (_, idx) => ({
+      ...docTemplate,
+      id: asDocumentId(`doc_no_sum_${idx + 1}`),
+      title: `No Summary Doc ${idx + 1}`,
+      pinned: false,
+    }));
+    const customState = createMobileSeedState({
+      documents: manyDocs,
+      tasks: [],
+      threadBindings: [],
+      entityComments: [],
+    });
+    const baseFetch = createMockInkadeFetch(customState);
+    const noSummaryFetch: FetchLike = (input, init) => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (new URL(rawUrl).pathname === "/api/v1/spaces/spc_research/summary") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: "Summary unavailable" }), {
+            status: 500,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return baseFetch(input, init);
+    };
+    const client = new InkadeClient({
+      baseUrl: "https://mock.inkade.test",
+      token: "tok_mobile_test",
+      preferJsonAttachmentUpload: true,
+      fetch: noSummaryFetch,
+    });
+
+    const screen = await renderMobileScreen(
+      <InkadeSdkProvider client={client}>
+        <SpaceHubRouteScreen />
+      </InkadeSdkProvider>,
+      {
+        routeParams: { spaceId: "spc_research" },
+        seedData: {
+          documents: manyDocs,
+          tasks: [],
+          threadBindings: [],
+          entityComments: [],
+        },
+      },
+    );
+    activeScreen = screen;
+
+    const loadedNotice = await screen.waitFor(() =>
+      screen.queryByTestId("space-hub-docs-loaded-count"),
+    );
+    expect(loadedNotice.textContent).toContain("50");
+    expect(screen.getByTestId("space-hub-tab-docs").textContent).not.toContain("50");
+    expect(screen.queryByTestId("space-hub-tab-collab")).toBeNull();
+    await screen.unmount();
+    activeScreen = null;
+
+    // Deep-link ?tab=collab remains reachable even when activity count is zero.
+    const deepLinkScreen = await renderMobileScreen(<SpaceHubRouteScreen />, {
+      routeParams: { spaceId: "spc_research", tab: "collab" },
+      seedData: { threadBindings: [], entityComments: [] },
+    });
+    activeScreen = deepLinkScreen;
+    await deepLinkScreen.waitFor(() => deepLinkScreen.queryByTestId("space-hub-tab-collab"));
+    await deepLinkScreen.waitFor(() => deepLinkScreen.queryByTestId("space-hub-collab-empty"));
+  });
 });

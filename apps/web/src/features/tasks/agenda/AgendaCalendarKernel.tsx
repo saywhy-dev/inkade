@@ -278,6 +278,7 @@ export function AgendaCalendarKernel({
         dayMaxEvents={3}
         droppable={!readonly}
         editable={!readonly}
+        eventMaxStack={3}
         eventAfterClass={(info) =>
           !info.isMirror && info.isEndResizable && info.view.type.startsWith("timeGrid")
             ? "inkade-fc-resizer inkade-fc-resizer-end"
@@ -325,6 +326,7 @@ export function AgendaCalendarKernel({
         }
         slotHeaderFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
         slotHeaderInterval="01:00:00"
+        slotEventOverlap={false}
         slotLaneClass="inkade-fc-slot-lane"
         slotMaxTime={AGENDA_CONFIG.slotMaxTime}
         slotMinHeight={densitySpec.slotMinHeight}

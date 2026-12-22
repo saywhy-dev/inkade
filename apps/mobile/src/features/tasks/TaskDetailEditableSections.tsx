@@ -13,16 +13,6 @@ import {
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
-export interface TaskDetailDetailsPatch {
-  readonly title?: string;
-  readonly descriptionMarkdown?: string;
-}
-
-export type OnUpdateTaskDetails = (
-  task: TaskRecord,
-  patch: TaskDetailDetailsPatch,
-) => Promise<boolean> | boolean | void;
-
 export interface TaskDetailEditableTitleProps {
   readonly task: TaskRecord;
   readonly isCompleted: boolean;
@@ -30,7 +20,7 @@ export interface TaskDetailEditableTitleProps {
 }
 
 /**
- * Editable task title block inside `TaskDetailSheet`: renders styled inline
+ * Editable task title block inside `MobileTaskDetailScreen`: renders styled inline
  * markdown when idle and switches inline to a validated text editor on tap.
  */
 export function TaskDetailEditableTitle({
@@ -171,7 +161,7 @@ export interface TaskDetailEditableNotesProps {
 }
 
 /**
- * Editable task notes section inside `TaskDetailSheet`: renders markdown preview
+ * Editable task notes section inside `MobileTaskDetailScreen`: renders markdown preview
  * when reading and switches to a multiline editor with Save/Cancel when editing.
  */
 export function TaskDetailEditableNotes({

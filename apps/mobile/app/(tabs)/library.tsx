@@ -3,7 +3,7 @@ import { useSyncEngineState } from "@inkade/sdk/react";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
 import { useRouter, useLocalSearchParams } from "expo-router";
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import {
   MobileHeader,
@@ -14,7 +14,6 @@ import { resolveMobileSyncDotStatus } from "../../src/features/daily/daily-helpe
 import { LibraryDocumentsList } from "../../src/features/library/LibraryDocumentsList.tsx";
 import { LibraryFilterBar } from "../../src/features/library/LibraryFilterBar.tsx";
 import { LibraryHighlightsFeed } from "../../src/features/library/LibraryHighlightsFeed.tsx";
-import { LibraryTrashList } from "../../src/features/library/LibraryTrashList.tsx";
 import { LibraryViewSheet } from "../../src/features/library/LibraryViewSheet.tsx";
 import { useLibraryTabState } from "../../src/features/library/useLibraryTabState.ts";
 import { NativeProjectsList } from "../../src/features/projects/NativeProjectsList.tsx";
@@ -30,6 +29,7 @@ export default function LibraryTabScreen(): React.ReactElement {
     spaceId?: string | string[];
   }>();
   const state = useLibraryTabState(params);
+  const redirectedTrashRef = useRef(false);
   const isOnline = useAppStore((s) => s.isOnline);
   const isSyncingQueue = useAppStore((s) => s.isSyncingQueue);
   const syncState = useSyncEngineState();
@@ -39,6 +39,23 @@ export default function LibraryTabScreen(): React.ReactElement {
     conflictCount: syncState ? syncState.conflictCount : 0,
     isSyncingQueue,
   });
+
+  useEffect(() => {
+    if (state.viewMode !== "trash") {
+      redirectedTrashRef.current = false;
+      return;
+    }
+    if (redirectedTrashRef.current) return;
+    redirectedTrashRef.current = true;
+    state.handleSelectViewMode("documents");
+    router.push("/trash");
+  }, [router, state]);
+
+  const primarySegmentOptions = useMemo(
+    () => state.viewSegmentOptions.filter((option) => option.value !== "trash"),
+    [state.viewSegmentOptions],
+  );
+  const activePrimaryView = state.viewMode === "trash" ? "documents" : state.viewMode;
 
   const headerActions = useMemo<readonly MobileHeaderAction[]>(
     () => [
@@ -71,8 +88,8 @@ export default function LibraryTabScreen(): React.ReactElement {
       />
 
       <LibraryFilterBar
-        viewSegmentOptions={state.viewSegmentOptions}
-        viewMode={state.viewMode}
+        viewSegmentOptions={primarySegmentOptions}
+        viewMode={activePrimaryView}
         onSelectViewMode={state.handleSelectViewMode}
         onPressFilter={() => state.setViewSheetOpen(true)}
         hasActiveFilter={state.hasActiveFilter}
@@ -82,7 +99,7 @@ export default function LibraryTabScreen(): React.ReactElement {
       />
 
       <View style={styles.content}>
-        {state.viewMode === "documents" ? (
+        {activePrimaryView === "documents" ? (
           <LibraryDocumentsList
             documents={state.documents}
             isPending={state.docsQuery.isPending}
@@ -107,29 +124,24 @@ export default function LibraryTabScreen(): React.ReactElement {
             onClearSavedView={state.handleClearSavedViewFilter}
           />
         ) : null}
-        {state.viewMode === "projects" ? (
+        {activePrimaryView === "projects" ? (
           <NativeProjectsList
             spaceId={state.selectedSpaceId}
             spaceById={state.spaceById}
           />
         ) : null}
-        {state.viewMode === "highlights" ? (
+        {activePrimaryView === "highlights" ? (
           <LibraryHighlightsFeed
             spaceId={state.selectedSpaceId}
             spaceById={state.spaceById}
           />
-        ) : null}
-        {state.viewMode === "trash" ? (
-          // Trash has no space filter row (Design §2.2), so it always spans the whole workspace
-          // instead of silently inheriting the space chip hidden by LibraryFilterBar.
-          <LibraryTrashList spaceId={null} spaceById={state.spaceById} />
         ) : null}
       </View>
 
       <LibraryViewSheet
         visible={state.viewSheetOpen}
         onClose={() => state.setViewSheetOpen(false)}
-        viewMode={state.viewMode}
+        viewMode={activePrimaryView}
         onSelectViewMode={state.handleSelectViewMode}
         sortMode={state.sortMode}
         onSelectSortMode={state.setSortMode}

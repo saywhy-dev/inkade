@@ -1,5 +1,6 @@
 import {
   COMMENT_STATUSES,
+  ENTITY_LINK_REANCHOR_STATUSES,
   type CommentColor,
   type EntityCommentId,
   type EntityCommentListItem,
@@ -140,8 +141,11 @@ export function HighlightFeedCard({
   const { t } = useInkadeTranslation();
   const shiftClick = useShiftClickCapture();
   const isResolved = item.status === COMMENT_STATUSES.byKey.Resolved;
-  const quote = item.anchor?.quote?.trim() ?? "";
-  const targetLabel = item.targetTitle?.trim() || item.targetId;
+  const quote = item.anchor && item.anchor.quote ? item.anchor.quote.trim() : "";
+  const note = item.bodyMarkdown.trim();
+  const isDetachedAnchor =
+    item.anchor?.anchorStatus === ENTITY_LINK_REANCHOR_STATUSES.byKey.Orphaned;
+  const targetLabel = item.targetTitle ? item.targetTitle.trim() || item.targetId : item.targetId;
   const dotClass = getCommentDotClass(item.color);
 
   return (
@@ -172,15 +176,37 @@ export function HighlightFeedCard({
             onCheckedChange={() => onToggleSelect(item.id, shiftClick.consumeShiftKey())}
           />
         </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
           {quote ? (
-            <blockquote className="flex items-start gap-2 text-sm leading-relaxed text-foreground">
-              <span aria-hidden="true" className={cn("mt-2 size-2 shrink-0 rounded-full border", dotClass)} />
-              <span className="min-w-0 flex-1">{quote}</span>
-            </blockquote>
+            <div className="flex flex-col gap-1" data-testid={`highlight-quote-layer-${item.id}`}>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  {t("entities.highlightQuoteLayerLabel")}
+                </span>
+                {isDetachedAnchor ? (
+                  <Badge
+                    data-testid={`highlight-detached-anchor-${item.id}`}
+                    size="sm"
+                    variant="warning"
+                  >
+                    {t("entities.highlightDetachedAnchorBadge")}
+                  </Badge>
+                ) : null}
+              </div>
+              <blockquote className="flex items-start gap-2 text-sm leading-relaxed text-foreground">
+                <span aria-hidden="true" className={cn("mt-2 size-2 shrink-0 rounded-full border", dotClass)} />
+                <span className="min-w-0 flex-1">{quote}</span>
+              </blockquote>
+            </div>
           ) : null}
-          {item.bodyMarkdown.trim() ? (
-            <div className="rounded-md bg-muted/40 px-2.5 py-1.5 text-xs text-foreground/90">
+          {note ? (
+            <div
+              className="flex flex-col gap-1 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs text-foreground/90"
+              data-testid={`highlight-note-layer-${item.id}`}
+            >
+              <span className="text-[11px] font-medium text-muted-foreground">
+                {t("entities.highlightNoteLayerLabel")}
+              </span>
               <InkadeRichText compact markdown={item.bodyMarkdown} />
             </div>
           ) : null}

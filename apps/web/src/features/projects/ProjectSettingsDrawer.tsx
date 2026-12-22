@@ -7,6 +7,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useLocalFirstProjectMutations } from "@inkade/sdk/react";
 import {
   Button,
+  cn,
   ConfirmActionDialog,
   Drawer,
   DrawerDescription,
@@ -14,9 +15,10 @@ import {
   DrawerPanel,
   DrawerPopup,
   DrawerTitle,
+  GridDisclosure,
   Input,
 } from "@inkade/ui";
-import { ArchiveIcon, ArchiveRestoreIcon, SettingsIcon, TrashIcon } from "@inkade/ui/icons";
+import { ArchiveIcon, ArchiveRestoreIcon, ChevronDownIcon, SettingsIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -58,6 +60,7 @@ export function ProjectSettingsDrawer({
   const { t } = useInkadeTranslation();
   const projectMutations = useLocalFirstProjectMutations();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const handleDelete = async (): Promise<void> => {
     try {
@@ -140,6 +143,11 @@ export function ProjectSettingsDrawer({
               spaces={space ? [space] : []}
               value={project.descriptionDocId}
             />
+            {project.descriptionDocId ? (
+              <span className="text-[11px] text-muted-foreground" data-testid="project-unbind-main-doc-hint">
+                {t("entities.projectUnbindMainDocHint")}
+              </span>
+            ) : null}
           </div>
 
           <div className="flex flex-col gap-1">
@@ -165,7 +173,25 @@ export function ProjectSettingsDrawer({
           </div>
 
           {space ? (
-            <ProjectGuidancePanel project={project} readonly={readonly} spaceArticles={spaceArticles} />
+            <div className="border-t border-border/60 pt-2">
+              <Button
+                aria-expanded={advancedOpen}
+                className="w-full justify-between"
+                data-testid="project-advanced-guidance-toggle"
+                onClick={() => setAdvancedOpen((prev) => !prev)}
+                size="xs"
+                type="button"
+                variant="ghost"
+              >
+                <span>{t("entities.projectAdvancedSettingsToggle")}</span>
+                <ChevronDownIcon className={cn("size-3.5 transition-transform", advancedOpen && "rotate-180")} />
+              </Button>
+              <GridDisclosure duration="quick" open={advancedOpen}>
+                <div className="pt-2">
+                  <ProjectGuidancePanel project={project} readonly={readonly} spaceArticles={spaceArticles} />
+                </div>
+              </GridDisclosure>
+            </div>
           ) : null}
 
           {!readonly ? (

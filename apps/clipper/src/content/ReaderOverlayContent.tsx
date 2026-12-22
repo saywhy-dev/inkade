@@ -1,15 +1,19 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/dom";
-import type { EntityCommentId, EntityCommentRecord } from "@inkade/core/clipper-lite";
+import type { DocumentId, EntityCommentId, EntityCommentRecord } from "@inkade/core/clipper-lite";
+import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import type { ClipperReaderFontFamily } from "../shared/storage/types.ts";
+import { AlertTriangleIcon, CloseIcon, ExternalLinkIcon, RotateCcwIcon } from "./page-ui-icons.tsx";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
 import { ReaderSideRail, type ReaderRailTab, type ReaderTocEntry } from "./ReaderSideRail.tsx";
 import { ReaderOverlayHero } from "./ReaderOverlayHero.tsx";
 import type { ReaderLightboxState } from "./ReaderOverlayUtils.ts";
+import { InkButton } from "./ui/InkButton.tsx";
 
 export interface ReaderOverlayRailProps {
   readonly tocItems: readonly ReaderTocEntry[];
   readonly activeHeadingId: string | null;
   readonly highlights: readonly EntityCommentRecord[];
+  readonly driftedHighlightIds?: readonly string[] | undefined;
   readonly tab: ReaderRailTab;
   readonly onChangeTab: (tab: ReaderRailTab) => void;
   readonly onClose: () => void;
@@ -45,10 +49,52 @@ export function ReaderOverlaySkeleton() {
   );
 }
 
+export function ReaderOverlayErrorFallback({
+  error,
+  documentId,
+  onRetry,
+  onOpenInInkade,
+  onClose,
+}: {
+  readonly error: string;
+  readonly documentId?: DocumentId | undefined;
+  readonly onRetry?: (() => void) | undefined;
+  readonly onOpenInInkade?: ((documentId: DocumentId) => void) | undefined;
+  readonly onClose: () => void;
+}) {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="ink-reader-error-card" role="alert">
+      <AlertTriangleIcon size={20} />
+      <h2 className="ink-reader-error-title">{t("clipper.readerExtractFailedTitle")}</h2>
+      <p className="ink-reader-error-desc">{error || t("clipper.readerExtractFailedDesc")}</p>
+      <div className="ink-reader-error-actions">
+        {onRetry ? (
+          <InkButton onClick={onRetry} variant="primary">
+            <RotateCcwIcon size={12} />
+            <span>{t("clipper.readerRetryExtractBtn")}</span>
+          </InkButton>
+        ) : null}
+        {documentId && onOpenInInkade ? (
+          <InkButton onClick={() => onOpenInInkade(documentId)}>
+            <ExternalLinkIcon size={12} />
+            <span>{t("clipper.readerSavedOpenBtn")}</span>
+          </InkButton>
+        ) : null}
+        <InkButton onClick={onClose}>
+          <CloseIcon size={12} />
+          <span>{t("clipper.readerReturnToPageBtn")}</span>
+        </InkButton>
+      </div>
+    </div>
+  );
+}
+
 function ReaderOverlayDesktopRail({
   tocItems,
   activeHeadingId,
   highlights,
+  driftedHighlightIds,
   tab,
   onChangeTab,
   onClose,
@@ -58,6 +104,7 @@ function ReaderOverlayDesktopRail({
   return (
     <ReaderSideRail
       activeHeadingId={activeHeadingId}
+      driftedHighlightIds={driftedHighlightIds}
       highlights={highlights}
       isMobileDrawer={false}
       onChangeTab={onChangeTab}
@@ -72,17 +119,28 @@ function ReaderOverlayDesktopRail({
 
 export function ReaderOverlayMobileRail(props: ReaderOverlayRailProps) {
   return (
-    <ReaderSideRail
-      activeHeadingId={props.activeHeadingId}
-      highlights={props.highlights}
-      isMobileDrawer
-      onChangeTab={props.onChangeTab}
-      onClose={props.onClose}
-      onSelectHeading={props.onSelectHeading}
-      onSelectHighlight={props.onSelectHighlight}
-      tab={props.tab}
-      tocItems={props.tocItems}
-    />
+    <>
+      <div
+        aria-hidden="true"
+        className="ink-reader-rail-scrim"
+        onClick={(e) => {
+          e.stopPropagation();
+          props.onClose();
+        }}
+      />
+      <ReaderSideRail
+        activeHeadingId={props.activeHeadingId}
+        driftedHighlightIds={props.driftedHighlightIds}
+        highlights={props.highlights}
+        isMobileDrawer
+        onChangeTab={props.onChangeTab}
+        onClose={props.onClose}
+        onSelectHeading={props.onSelectHeading}
+        onSelectHighlight={props.onSelectHighlight}
+        tab={props.tab}
+        tocItems={props.tocItems}
+      />
+    </>
   );
 }
 
@@ -133,6 +191,7 @@ interface ReaderOverlayRailBuildParams {
   readonly tocItems: readonly ReaderTocEntry[];
   readonly activeHeadingId: string | null;
   readonly highlights: readonly EntityCommentRecord[];
+  readonly driftedHighlightIds?: readonly string[] | undefined;
   readonly tab: ReaderRailTab;
   readonly onChangeTab: (tab: ReaderRailTab) => void;
   readonly closeRail: () => void;
@@ -143,6 +202,7 @@ export function buildReaderOverlayRails({
   tocItems,
   activeHeadingId,
   highlights,
+  driftedHighlightIds,
   tab,
   onChangeTab,
   closeRail,
@@ -157,6 +217,7 @@ export function buildReaderOverlayRails({
     tocItems,
     activeHeadingId,
     highlights,
+    driftedHighlightIds,
     tab,
     onChangeTab,
     onClose: closeRail,
@@ -184,8 +245,10 @@ export function ReaderOverlayLightbox({
   readonly lightbox: ReaderLightboxState;
   readonly onClose: () => void;
 }) {
+  const { t } = useInkadeTranslation();
   return (
     <div
+      aria-modal="true"
       className="ink-reader-lightbox"
       {...INKADE_UI_CHROME_PROPS}
       onClick={(e) => {
@@ -194,6 +257,11 @@ export function ReaderOverlayLightbox({
       }}
       role="dialog"
     >
+      <div className="ink-reader-lightbox-close">
+        <InkButton aria-label={t("common.close")} onClick={onClose} variant="icon">
+          <CloseIcon size={15} />
+        </InkButton>
+      </div>
       <img alt={lightbox.caption} src={lightbox.src} />
       {lightbox.caption ? (
         <div className="ink-reader-lightbox-caption">{lightbox.caption}</div>

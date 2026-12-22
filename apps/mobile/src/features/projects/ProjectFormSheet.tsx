@@ -96,6 +96,8 @@ export function ProjectFormSheet({
   const [targetDate, setTargetDate] = useState("");
   const [targetDateError, setTargetDateError] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const initializedKeyRef = useRef<string | null>(null);
@@ -103,6 +105,8 @@ export function ProjectFormSheet({
   useEffect(() => {
     if (!visible) {
       initializedKeyRef.current = null;
+      setArchiveConfirmOpen(false);
+      setArchiveError(null);
       setDeleteConfirmOpen(false);
       setDeleteError(null);
       return;
@@ -114,6 +118,8 @@ export function ProjectFormSheet({
 
     setErrorText(null);
     setTargetDateError(null);
+    setArchiveConfirmOpen(false);
+    setArchiveError(null);
     setDeleteConfirmOpen(false);
     setDeleteError(null);
     if (mode === "edit" && project) {
@@ -148,9 +154,15 @@ export function ProjectFormSheet({
     projectMutations.update.isPending ||
     deleteProjectMutation.isPending;
 
-  let desiredSheet: "form" | "deleteConfirm" | null = null;
+  let desiredSheet: "form" | "archiveConfirm" | "deleteConfirm" | null = null;
   if (visible) {
-    desiredSheet = deleteConfirmOpen && allowHardDelete ? "deleteConfirm" : "form";
+    if (deleteConfirmOpen && allowHardDelete) {
+      desiredSheet = "deleteConfirm";
+    } else if (archiveConfirmOpen && mode === "edit" && Boolean(project)) {
+      desiredSheet = "archiveConfirm";
+    } else {
+      desiredSheet = "form";
+    }
   }
   const activeSheet = useSerialSheetTransition(desiredSheet);
 
@@ -169,7 +181,7 @@ export function ProjectFormSheet({
 
     if (mode === "create") {
       const normalizedPrefix = keyPrefix.trim().toUpperCase();
-      if (keyTouched && !projectKeyPrefixSchema.safeParse(normalizedPrefix).success) {
+      if (!projectKeyPrefixSchema.safeParse(normalizedPrefix).success) {
         setErrorText(t("projects.keyPrefixInvalid"));
         return;
       }
@@ -245,6 +257,36 @@ export function ProjectFormSheet({
     } catch (err) {
       const msg = formatErrorMessage(err, t, "mobile.projects.updateFailed");
       void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({ message: msg, tone: "error" });
+    }
+  };
+
+  const executeArchiveToggle = async (nextArchived: boolean): Promise<void> => {
+    if (!project || !writeAccess.canWrite || busy) return;
+    setArchiveError(null);
+    try {
+      const res = await projectMutations.update.mutateAsync({
+        projectId: project.id,
+        baseVersion: project.version,
+        patch: { archived: nextArchived },
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.projectsPrefix() }),
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.project(project.id) }),
+      ]);
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+      showToast({
+        message: t(nextArchived ? "projects.archivedToast" : "projects.unarchivedToast"),
+        tone: "success",
+        haptic: "none",
+      });
+      setArchiveConfirmOpen(false);
+      onClose();
+      if (res.project) onUpdated?.(res.project);
+    } catch (err) {
+      const msg = formatErrorMessage(err, t, "mobile.projects.updateFailed");
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      setArchiveError(msg);
       showToast({ message: msg, tone: "error" });
     }
   };
@@ -339,20 +381,49 @@ export function ProjectFormSheet({
               label={mode === "edit" ? t("mobile.projects.saveBtn") : t("mobile.projects.createBtn")}
               onPress={() => void handleSubmit()}
             />
-            {allowHardDelete ? (
+            {mode === "edit" && project && writeAccess.canWrite ? (
               <MobileButton
-                testID="project-form-delete-btn"
-                variant="destructive"
+                testID="project-form-archive-btn"
+                variant="outline"
                 size="md"
                 fullWidth
                 disabled={busy}
-                icon={<TrashBinMinimalisticIcon size={16} color={theme.colors.destructive} />}
-                label={t("projects.deleteAction")}
+                label={
+                  project.archivedAt === null
+                    ? t("projects.archiveAction")
+                    : t("projects.unarchiveAction")
+                }
                 onPress={() => {
-                  setDeleteError(null);
-                  setDeleteConfirmOpen(true);
+                  if (project.archivedAt === null) {
+                    setArchiveError(null);
+                    setArchiveConfirmOpen(true);
+                    return;
+                  }
+                  void executeArchiveToggle(false);
                 }}
               />
+            ) : null}
+            {allowHardDelete ? (
+              <View
+                style={[
+                  styles.destructiveWrap,
+                  { borderTopColor: theme.colors.hairline },
+                ]}
+              >
+                <MobileButton
+                  testID="project-form-delete-btn"
+                  variant="destructive"
+                  size="md"
+                  fullWidth
+                  disabled={busy}
+                  icon={<TrashBinMinimalisticIcon size={16} color={theme.colors.destructive} />}
+                  label={t("projects.deleteAction")}
+                  onPress={() => {
+                    setDeleteError(null);
+                    setDeleteConfirmOpen(true);
+                  }}
+                />
+              </View>
             ) : null}
           </View>
         }
@@ -464,6 +535,28 @@ export function ProjectFormSheet({
 
       {project ? (
         <ConfirmActionSheet
+          visible={activeSheet === "archiveConfirm"}
+          testID="project-archive-confirm-sheet"
+          confirmTestID="project-archive-confirm-btn"
+          cancelTestID="project-archive-cancel-btn"
+          tone="warning"
+          title={t("mobile.projects.archiveConfirmTitle")}
+          description={t("mobile.projects.archiveConfirmDesc", { name: project.name })}
+          confirmLabel={t("projects.archiveAction")}
+          loading={projectMutations.update.isPending}
+          errorMessage={archiveError}
+          onConfirm={() => executeArchiveToggle(true)}
+          onClose={() => {
+            if (!projectMutations.update.isPending) {
+              setArchiveError(null);
+              setArchiveConfirmOpen(false);
+            }
+          }}
+        />
+      ) : null}
+
+      {project ? (
+        <ConfirmActionSheet
           visible={activeSheet === "deleteConfirm"}
           testID="project-delete-confirm-sheet"
           confirmTestID="project-delete-confirm-btn"
@@ -506,5 +599,10 @@ const styles = StyleSheet.create({
   },
   footerStack: {
     gap: 8,
+  },
+  destructiveWrap: {
+    marginTop: 4,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
 });

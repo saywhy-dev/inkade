@@ -14,6 +14,7 @@ function renderTaskCardTitle(
   container: HTMLElement,
   props: {
     readonly taskKey: string | null;
+    readonly showTaskKey?: boolean | undefined;
     readonly markdownTitle?: string;
   },
 ): void {
@@ -25,6 +26,7 @@ function renderTaskCardTitle(
         cleanTitle={TASK_TITLE}
         descriptionMarkdown={null}
         isCompleted={false}
+        showTaskKey={props.showTaskKey}
         taskKey={props.taskKey}
       />,
     );
@@ -39,9 +41,12 @@ describe("TaskCardTitle task key / title semantic separation", () => {
     harness = null;
   });
 
-  it("renders a project/workspace task key and the complete title as independently addressable elements", () => {
+  it("hides task key by default and renders it separately when showTaskKey is explicitly enabled", () => {
     harness = installWebDomHarness({ locale: "zh-CN" });
     renderTaskCardTitle(harness.container, { taskKey: "KRN-7" });
+    expect(harness.container.querySelector('[data-testid="task-card-key"]')).toBeNull();
+
+    renderTaskCardTitle(harness.container, { taskKey: "KRN-7", showTaskKey: true });
 
     const keyElement = harness.container.querySelector<HTMLElement>(
       '[data-testid="task-card-key"]',

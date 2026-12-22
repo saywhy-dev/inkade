@@ -6,6 +6,7 @@ import {
   type TaskScheduleSlot,
   type WorkflowStateId,
 } from "@inkade/core";
+import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
 import { formatTimestamp } from "../shell/dates.ts";
 
 export interface TaskScheduleValue {
@@ -20,6 +21,7 @@ export interface TaskScheduleValue {
 
 export interface TaskSchedulePatch {
   readonly scheduledDate?: string | null | undefined;
+  readonly scheduledEndDate?: string | null | undefined;
   readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
   readonly scheduledStartMin?: number | null | undefined;
   readonly durationMin?: number | null | undefined;
@@ -96,12 +98,7 @@ export function buildQuickSchedulePresets(
       labelKey: "tasks.whenAnytime",
       batchLabelKey: "tasks.batchMoveAnytime",
       targetDate: null,
-      patch: {
-        scheduledDate: null,
-        scheduledSlot: null,
-        scheduledStartMin: null,
-        durationMin: null,
-      },
+      patch: buildClearTaskSchedulePatch(),
     },
   ];
 }

@@ -8,6 +8,7 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
+  InlineCallout,
   resolveUserFacingError,
 } from "@inkade/ui";
 import { CalendarIcon } from "@inkade/ui/icons";
@@ -76,8 +77,25 @@ function DailyOutlineViewInner(props: DailyOutlineViewProps = {}): React.ReactEl
     : null;
   const redactedErrorDetail = resolvedError?.technicalDetail?.trim() ?? "";
 
+  const invalidNodeTarget = Boolean(
+    props.focusNodeId &&
+      !dailyQuery.isPending &&
+      dailyDoc &&
+      !state.nodes.some((node) => node.id === props.focusNodeId),
+  );
+
   const canvasBody = (
     <>
+      {invalidNodeTarget ? (
+        <InlineCallout
+          className="px-3 py-1.5 text-xs"
+          data-testid="daily-invalid-node-notice"
+          role="status"
+          tone="warning"
+        >
+          {t("entities.dailyInvalidNodeNotice")}
+        </InlineCallout>
+      ) : null}
       <DailyTemplateOfferBanner state={state} />
       <DailyContinueLastBanner state={state} />
       {state.voiceOpen && !state.isReadOnly && dailyDoc ? (
@@ -190,6 +208,7 @@ function DailyOutlineViewInner(props: DailyOutlineViewProps = {}): React.ReactEl
         deleting={state.deleteTaskDetailMutation.isPending}
         loading={state.detailTaskLoading}
         members={state.members}
+        membersLoaded={state.membersLoaded}
         onBackToSource={state.closeTaskDetail}
         onConvertNoteToDoc={
           state.isReadOnly

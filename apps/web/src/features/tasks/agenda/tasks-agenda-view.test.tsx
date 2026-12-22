@@ -111,7 +111,17 @@ describe("TasksAgendaView assembly", () => {
     expect(harness.container.querySelector('[data-testid="agenda-toolbar"]')).not.toBeNull();
     expect(
       harness.container.querySelectorAll("[data-agenda-view-option]").length,
-    ).toBe(6);
+    ).toBe(3);
+    const moreViewsBtn = harness.container.querySelector<HTMLButtonElement>(
+      '[data-testid="agenda-more-views-trigger"]',
+    );
+    expect(moreViewsBtn).not.toBeNull();
+    click(moreViewsBtn);
+    await waitForCondition(
+      () => harness.document.body.querySelectorAll("[data-agenda-view-option]").length === 6,
+      { label: "all 6 agenda views reachable" },
+    );
+    click(moreViewsBtn);
     expect(harness.container.querySelector(".inkade-fc-task-event")).not.toBeNull();
   });
 
@@ -137,6 +147,7 @@ describe("TasksAgendaView assembly", () => {
     });
     expect(dashboard.scheduled[0]?.patch).toEqual({
       scheduledDate: null,
+      scheduledEndDate: null,
       scheduledSlot: null,
       scheduledStartMin: null,
       durationMin: null,

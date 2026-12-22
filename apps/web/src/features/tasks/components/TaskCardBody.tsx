@@ -16,6 +16,7 @@ export interface TaskCardBodyProps {
   readonly readonly: boolean;
   readonly compact: boolean;
   readonly showDetails?: boolean | undefined;
+  readonly showTaskKey?: boolean | undefined;
   readonly checkedForBatch: boolean;
   readonly selectionActive: boolean;
   readonly schedulePopoverOpen: boolean | undefined;
@@ -72,6 +73,7 @@ export function TaskCardBody(props: TaskCardBodyProps): React.ReactElement {
             cleanTitle={model.cleanTitle}
             descriptionMarkdown={task.descriptionMarkdown}
             isCompleted={model.isCompleted}
+            showTaskKey={props.showTaskKey}
             singleLine={isSingleLine}
             taskKey={task.taskKey}
           />

@@ -1,37 +1,58 @@
 import {
+  asDocumentId,
   asEntityCommentId,
+  CORE_ENTITY_TYPES,
   getTaskActionsForSurface,
   isTaskOverdue,
+  resolveDocumentDisplayTitle,
   type AdeThreadBinding,
+  type DocumentId,
   type EntityCommentId,
   type ProjectRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  useInkadeDocument,
+  useInkadeEntityLinks,
   useInkadeProjects,
   useInkadeSpaces,
   useInkadeThreadBindings,
   useInkadeWorkflowStates,
   useInkadeWorkspaceMembers,
 } from "@inkade/sdk/react";
+import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
+import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import { useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type ScrollViewInstance,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ConfirmActionSheet,
   MOBILE_NATIVE_I18N_KEYS,
   MobileBadge,
   MobileButton,
+  MobileCard,
   MobileHeader,
+  MobileRow,
   MobileScreen,
   MobileTaskCheckbox,
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { navigateToTab, useMobileBackAction } from "../../navigation/mobile-navigation.ts";
-import { buildMobileProjectRoutePath } from "../../shell/deep-link-mapper.ts";
+import {
+  buildMobileDocumentRoutePath,
+  buildMobileProjectRoutePath,
+} from "../../shell/deep-link-mapper.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
@@ -58,10 +79,40 @@ export interface MobileTaskDetailScreenProps {
   readonly projectId?: string | undefined;
 }
 
+function SourceDocumentLinkRow({
+  documentId,
+  showDivider,
+  onOpen,
+}: {
+  readonly documentId: DocumentId;
+  readonly showDivider: boolean;
+  readonly onOpen: (docId: DocumentId) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const docQuery = useInkadeDocument(documentId, { enabled: true });
+  const title = docQuery.data
+    ? resolveDocumentDisplayTitle(docQuery.data, t("document.untitledPlaceholder"))
+    : t("document.untitledPlaceholder");
+
+  return (
+    <MobileRow
+      testID={`task-detail-source-doc-${documentId}`}
+      surface="elevated"
+      inset="none"
+      showDivider={showDivider}
+      title={title}
+      leading={<DocumentTextIcon size={16} color={theme.colors.statusIconForeground} />}
+      trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
+      onPress={() => onOpen(documentId)}
+    />
+  );
+}
+
 /**
  * Full-screen native detail page for cross-stack task drill-down (`/task/[taskId]`)
- * launched from Space Hub, Project Detail, Inbox, Library Highlights, or Search without
- * unmounting or mutating the primary `/(tabs)/tasks` filter state.
+ * launched from Tasks List, Agenda, Space Hub, Project Detail, Inbox, Library Highlights,
+ * or Search without unmounting or mutating the primary `/(tabs)/tasks` filter or scroll state.
  */
 export function MobileTaskDetailScreen({
   taskId,
@@ -90,6 +141,10 @@ export function MobileTaskDetailScreen({
   const membersQuery = useInkadeWorkspaceMembers(workspaceId ?? undefined, {
     enabled: isConnected && isOnline,
   });
+  const sourceLinksQuery = useInkadeEntityLinks(
+    { srcType: "task", srcId: taskId ? taskId : "", dstType: "document" },
+    { enabled: isConnected && Boolean(taskId) },
+  );
   const actions = useMobileTaskActions();
   const todayIso = useTodayLocalIso();
 
@@ -97,6 +152,32 @@ export function MobileTaskDetailScreen({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
+  const scrollViewRef = useRef<ScrollViewInstance | null>(null);
+  const commentsSectionYRef = useRef<number | null>(null);
+  const focusedCommentYRef = useRef<number | null>(null);
+  const didScrollCommentRef = useRef<string | null>(null);
+
+  const scrollToFocusedComment = useCallback(() => {
+    if (!taskId || !commentId) return;
+    const sig = `${taskId}:${commentId}`;
+    if (didScrollCommentRef.current === sig) return;
+    const sectionY = commentsSectionYRef.current;
+    const rowY = focusedCommentYRef.current;
+    if (sectionY === null || rowY === null) return;
+    didScrollCommentRef.current = sig;
+    scrollViewRef.current?.scrollTo({
+      y: Math.max(0, sectionY + rowY - 24),
+      animated: true,
+    });
+  }, [commentId, taskId]);
+
+  useEffect(() => {
+    setConfirmDeleteOpen(false);
+    setDeleteError(null);
+    commentsSectionYRef.current = null;
+    focusedCommentYRef.current = null;
+    didScrollCommentRef.current = null;
+  }, [commentId, taskId]);
 
   const task = taskDetail.task;
   const writeAccess = useMobileWriteAccess({
@@ -111,6 +192,20 @@ export function MobileTaskDetailScreen({
   const workflowStates = useMemo(() => workflowQuery.data ?? [], [workflowQuery.data]);
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const bindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
+  const sourceDocIds = useMemo<readonly DocumentId[]>(() => {
+    const seen = new Set<DocumentId>();
+    const list: DocumentId[] = [];
+    const rawLinks = sourceLinksQuery.data;
+    if (!rawLinks) return list;
+    for (const link of rawLinks) {
+      if (link.dstType !== CORE_ENTITY_TYPES.byKey.Document || !link.dstId) continue;
+      const docId = asDocumentId(link.dstId);
+      if (seen.has(docId)) continue;
+      seen.add(docId);
+      list.push(docId);
+    }
+    return list;
+  }, [sourceLinksQuery.data]);
 
   const projectsById = useMemo(
     () => new Map(projects.map((p) => [p.id, p])),
@@ -213,7 +308,8 @@ export function MobileTaskDetailScreen({
     <MobileScreen surface="groupedCanvas" testID="task-detail-screen">
       <MobileHeader
         variant="detail"
-        title={task.taskKey ?? project?.name ?? t("mobile.library.taskDetailTitle")}
+        title={project?.name ?? t("mobile.library.taskDetailTitle")}
+        subtitle={task.taskKey ?? undefined}
         onBack={handleBack}
         bordered={scrolled}
       />
@@ -223,6 +319,7 @@ export function MobileTaskDetailScreen({
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
+          ref={scrollViewRef}
           testID="task-detail-screen-scroll"
           contentContainerStyle={[
             styles.scrollContent,
@@ -247,12 +344,17 @@ export function MobileTaskDetailScreen({
                 checked={isCompleted}
                 disabled={!canWrite}
                 overdue={overdue}
-                accessibilityLabel={t("tasks.toggleTaskAria", { title: task.title })}
+                accessibilityLabel={
+                  !canWrite
+                    ? `${t("tasks.toggleTaskAria", { title: task.title })} (${t("mobile.tasks.readOnlyCheckboxHint")})`
+                    : t("tasks.toggleTaskAria", { title: task.title })
+                }
                 onPress={() => void actions.toggleTaskDone(task, isCompleted)}
               />
             </View>
             <View style={styles.titleWrap}>
               <TaskDetailEditableTitle
+                key={task.id}
                 task={task}
                 isCompleted={isCompleted}
                 onSaveTitle={
@@ -290,6 +392,9 @@ export function MobileTaskDetailScreen({
             onChangeProject={(target, nextProjectId) =>
               void actions.updateTaskProject(target, nextProjectId)
             }
+            onChangeMilestone={(target, nextMilestoneId) =>
+              void actions.updateTaskMilestone(target, nextMilestoneId)
+            }
             onChangeSpace={(target, nextSpaceId) =>
               void actions.updateTaskSpace(target, nextSpaceId)
             }
@@ -302,6 +407,7 @@ export function MobileTaskDetailScreen({
           />
 
           <TaskDetailEditableNotes
+            key={`notes-${task.id}`}
             noteMarkdown={task.descriptionMarkdown.trim()}
             onSaveNotes={
               canEditNotes
@@ -312,14 +418,57 @@ export function MobileTaskDetailScreen({
             }
           />
 
+          {sourceDocIds.length > 0 ? (
+            <MobileCard
+              testID="task-detail-source-docs-section"
+              surface="elevated"
+              padding={14}
+              style={styles.sectionCard}
+            >
+              <Text
+                maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                style={[
+                  styles.sectionLabel,
+                  {
+                    fontSize: theme.typography.caption.fontSize,
+                    lineHeight: theme.typography.caption.lineHeight,
+                    color: theme.colors.mutedForeground,
+                  },
+                ]}
+              >
+                {t("mobile.tasks.sourceDocumentsTitle")}
+              </Text>
+              {sourceDocIds.map((docId, idx) => (
+                <SourceDocumentLinkRow
+                  key={docId}
+                  documentId={docId}
+                  showDivider={idx < sourceDocIds.length - 1}
+                  onOpen={(targetDocId) => router.push(buildMobileDocumentRoutePath(targetDocId))}
+                />
+              ))}
+            </MobileCard>
+          ) : null}
+
           <TaskDetailSubtasksSection key={`subtasks-${task.id}`} task={task} visible />
 
-          <TaskDetailCommentsSection
-            taskId={task.id}
-            spaceId={task.spaceId}
-            visible
-            focusedCommentId={focusedCommentId}
-          />
+          <View
+            onLayout={(event) => {
+              commentsSectionYRef.current = event.nativeEvent.layout.y;
+              scrollToFocusedComment();
+            }}
+          >
+            <TaskDetailCommentsSection
+              key={`comments-${task.id}`}
+              taskId={task.id}
+              spaceId={task.spaceId}
+              visible
+              focusedCommentId={focusedCommentId}
+              onFocusedCommentLayout={(y) => {
+                focusedCommentYRef.current = y;
+                scrollToFocusedComment();
+              }}
+            />
+          </View>
 
           {canDelete ? (
             <View style={styles.dangerZone}>
@@ -392,6 +541,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+  },
+  sectionCard: {
+    gap: 6,
+  },
+  sectionLabel: {
+    fontWeight: "600",
   },
   dangerZone: {
     paddingTop: 8,

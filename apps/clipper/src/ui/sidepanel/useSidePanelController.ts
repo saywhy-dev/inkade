@@ -16,21 +16,36 @@ export function useSidePanelController() {
 
   const dirtyNoteIdsRef = useRef<Set<string>>(new Set());
   const flushPendingNotesRef = useRef<(() => void) | null>(null);
+  const activeContextKeyRef = useRef<string>("");
+  const commitBeforeSwitchRef = useRef<(() => void) | null>(null);
   const isConfigured = Boolean(settings.serverUrl && settings.token);
 
-  const { refreshContext } = useSidePanelContextSync(dirtyNoteIdsRef, flushPendingNotesRef);
+  const contextSync = useSidePanelContextSync(
+    dirtyNoteIdsRef,
+    flushPendingNotesRef,
+    activeContextKeyRef,
+    commitBeforeSwitchRef,
+  );
   const handleFlushOffline = useFlushOfflineQueue(patch);
   const related = useSidePanelRelatedSearch(isConfigured);
   const highlights = useSidePanelHighlights({
     isConfigured,
     dirtyNoteIdsRef,
     flushPendingNotesRef,
+    activeContextKeyRef,
+    commitBeforeSwitchRef,
+    onBackgroundNoteSaveFailed: contextSync.retainFailedNoteDraft,
   });
-  const ade = useSidePanelAdeActions({ isConfigured, refreshContext });
+  const ade = useSidePanelAdeActions({
+    isConfigured,
+    refreshContext: contextSync.refreshContext,
+    activeContextKeyRef,
+    onSavedCaptureDraft: contextSync.clearSavedCaptureDraft,
+  });
 
   return {
     isConfigured,
-    refreshContext,
+    ...contextSync,
     handleFlushOffline,
     ...related,
     ...highlights,

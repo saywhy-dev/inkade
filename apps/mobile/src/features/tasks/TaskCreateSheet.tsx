@@ -225,12 +225,16 @@ function TaskCreateScheduleAndPriorityFields({
 function TaskCreateTextInputs({
   title,
   description,
+  showDescription,
+  onToggleMoreOptions,
   titleAccessory,
   onChangeTitle,
   onChangeDescription,
 }: {
   readonly title: string;
   readonly description: string;
+  readonly showDescription: boolean;
+  readonly onToggleMoreOptions: () => void;
   readonly titleAccessory?: React.ReactNode;
   readonly onChangeTitle: (value: string) => void;
   readonly onChangeDescription: (value: string) => void;
@@ -248,13 +252,23 @@ function TaskCreateTextInputs({
 
       {titleAccessory}
 
-      <MobileInput
-        testID="task-create-description-input"
-        value={description}
-        onChangeText={onChangeDescription}
-        placeholder={t("mobile.tasks.descriptionPlaceholder")}
-        multiline
-      />
+      {showDescription ? (
+        <MobileInput
+          testID="task-create-description-input"
+          value={description}
+          onChangeText={onChangeDescription}
+          placeholder={t("mobile.tasks.descriptionPlaceholder")}
+          multiline
+        />
+      ) : (
+        <View style={styles.moreRow}>
+          <MobileChip
+            testID="task-create-more-options-btn"
+            label={t("mobile.tasks.moreOptions")}
+            onPress={onToggleMoreOptions}
+          />
+        </View>
+      )}
     </>
   );
 }
@@ -291,7 +305,9 @@ export function TaskCreateSheet({
   );
   const [priorityOverride, setPriorityOverride] = useState<TaskPriority | null>(null);
   const [dismissedTokenIds, setDismissedTokenIds] = useState<readonly string[]>([]);
+  const [moreExpanded, setMoreExpanded] = useState(false);
   const prevVisibleRef = useRef(visible);
+  const submitInFlightRef = useRef(false);
 
   useEffect(() => {
     const wasVisible = prevVisibleRef.current;
@@ -309,6 +325,8 @@ export function TaskCreateSheet({
     setScheduledDateOverride(undefined);
     setPriorityOverride(null);
     setDismissedTokenIds([]);
+    setMoreExpanded(false);
+    submitInFlightRef.current = false;
   }, [defaultProjectId, defaultSpaceId, projects, spaces, visible]);
 
   const todayIso = useTodayLocalIso();
@@ -328,6 +346,17 @@ export function TaskCreateSheet({
     () => (projectId ? (milestonesQuery.data ?? []) : []),
     [milestonesQuery.data, projectId],
   );
+
+  useEffect(() => {
+    if (!milestoneId) return;
+    if (!projectId) {
+      setMilestoneId(null);
+      return;
+    }
+    if (!milestonesQuery.isPending && !projectMilestones.some((ms) => ms.id === milestoneId)) {
+      setMilestoneId(null);
+    }
+  }, [milestoneId, milestonesQuery.isPending, projectId, projectMilestones]);
 
   const handleSelectSpace = (nextSpaceId: SpaceId): void => {
     if (nextSpaceId === resolvedSpaceId) return;
@@ -395,7 +424,8 @@ export function TaskCreateSheet({
 
   const handleSubmit = async (): Promise<void> => {
     const cleanTitle = preview.title.trim();
-    if (!cleanTitle || !resolvedSpaceId || isSubmitting) return;
+    if (!cleanTitle || !resolvedSpaceId || isSubmitting || submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     try {
       const ok = await onCreate({
         title: cleanTitle,
@@ -421,10 +451,13 @@ export function TaskCreateSheet({
         setScheduledDateOverride(undefined);
         setPriorityOverride(null);
         setDismissedTokenIds([]);
+        setMoreExpanded(false);
         onClose();
       }
     } catch {
       // Creation failure is surfaced by the caller's toast handler.
+    } finally {
+      submitInFlightRef.current = false;
     }
   };
 
@@ -465,6 +498,8 @@ export function TaskCreateSheet({
         <TaskCreateTextInputs
           title={title}
           description={description}
+          showDescription={moreExpanded || description.trim().length > 0}
+          onToggleMoreOptions={() => setMoreExpanded(true)}
           titleAccessory={titleAccessory}
           onChangeTitle={setTitle}
           onChangeDescription={setDescription}
@@ -514,4 +549,5 @@ const styles = StyleSheet.create({
   syntaxHint: { fontSize: 12, lineHeight: 16, paddingHorizontal: 2 },
   chipsRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   chipsWrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  moreRow: { flexDirection: "row", alignItems: "center" },
 });

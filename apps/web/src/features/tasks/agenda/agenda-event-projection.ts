@@ -15,6 +15,7 @@ import {
   type TaskScheduleSlot,
   type VirtualTaskRecurrenceInstance,
 } from "@inkade/core";
+import { dedupeTaskInstances, resolveTaskInstanceKey } from "@inkade/core/pure";
 import { clampAgendaDurationMin, resolveTaskDisplayTitle } from "../../shared/task-presenters.ts";
 import { shiftDailyDate } from "../../shell/dates.ts";
 import { resolveAgendaAccent } from "./agenda-event-colors.ts";
@@ -282,8 +283,15 @@ export interface BuildAgendaEventsOptions {
 /** Single projection into FullCalendar `EventInput`s (tasks, virtual previews, external meetings). */
 export function buildAgendaEventInputs(options: BuildAgendaEventsOptions): EventInput[] {
   const result: EventInput[] = [];
-  for (const task of options.projectionTasks) {
+  const materializedKeys = new Set<string>();
+  const dedupedTasks = dedupeTaskInstances(
+    options.projectionTasks,
+    (task) => ({ taskId: task.taskId, instanceDate: task.scheduledDate }),
+    { prefer: (candidate, existing) => candidate.task !== null && existing.task === null },
+  );
+  for (const task of dedupedTasks) {
     if (!task.scheduledDate) continue;
+    materializedKeys.add(resolveTaskInstanceKey(task.taskId, task.scheduledDate));
     if (task.completed && !options.showCompleted) continue;
     const timing = resolveAgendaEventTiming(task);
     if (!timing) continue;
@@ -294,7 +302,14 @@ export function buildAgendaEventInputs(options: BuildAgendaEventsOptions): Event
       }),
     );
   }
-  for (const instance of options.virtualRecurrences) {
+  const dedupedRecurrences = dedupeTaskInstances(
+    options.virtualRecurrences,
+    (instance) => ({ taskId: instance.task.id, instanceDate: instance.occurrenceDate }),
+  );
+  for (const instance of dedupedRecurrences) {
+    if (materializedKeys.has(resolveTaskInstanceKey(instance.task.id, instance.occurrenceDate))) {
+      continue;
+    }
     const input = buildRecurrencePreviewInput(instance, { colorMode: options.colorMode });
     if (input) result.push(input);
   }

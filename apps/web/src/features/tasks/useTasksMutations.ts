@@ -42,6 +42,35 @@ export interface UseTasksMutationsOptions {
   readonly navigation: AppNavigationAdapter;
   readonly onCreatedTask: (task: TaskRecord) => void;
   readonly onClearBatchSelection: () => void;
+  readonly onRetainFailedSelection?: ((failedIds: readonly TaskId[]) => void) | undefined;
+}
+
+function resolveUpdatedFieldLabel(
+  patch: TaskSchedulePatch,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (patch.statusId !== undefined) return t("entities.boardFieldStatus");
+  if (patch.projectId !== undefined) return t("entities.boardFieldProject");
+  if (patch.priority !== undefined) return t("entities.boardFieldPriority");
+  return t("entities.boardFieldSchedule");
+}
+
+function buildScheduleRevertPatch(task: TaskRecord, patch: TaskSchedulePatch): UpdateTaskInput {
+  return {
+    ...(patch.statusId !== undefined ? { statusId: task.statusId } : {}),
+    ...(patch.projectId !== undefined ? { projectId: task.projectId } : {}),
+    ...(patch.priority !== undefined ? { priority: task.priority } : {}),
+    ...(patch.scheduledDate !== undefined
+      ? {
+          scheduledDate: task.scheduledDate,
+          scheduledEndDate: task.scheduledEndDate ?? null,
+        }
+      : {}),
+    ...(patch.scheduledSlot !== undefined ? { scheduledSlot: task.scheduledSlot } : {}),
+    ...(patch.scheduledStartMin !== undefined ? { scheduledStartMin: task.scheduledStartMin } : {}),
+    ...(patch.durationMin !== undefined ? { durationMin: task.durationMin } : {}),
+    ...(patch.orderKey !== undefined ? { orderKey: task.orderKey } : {}),
+  };
 }
 
 function useTaskCoreMutations({ t, isReadOnly, todayStr }: {
@@ -121,7 +150,33 @@ function useTaskCoreMutations({ t, isReadOnly, todayStr }: {
       try {
         const res = await localTaskMutations.update.mutateAsync({ taskId: vars.task.id, patch: buildScheduleUpdateInput(vars.patch), baseVersion: vars.task.version });
         setWhenOpenTaskId(null);
-        inkadeNotifier.success(resolveScheduleUpdateToastMessage(vars.patch, todayStr, t));
+        const revertPatch = buildScheduleRevertPatch(vars.task, vars.patch);
+        const hasRevertFields = Object.keys(revertPatch).length > 0;
+        const fieldLabel = resolveUpdatedFieldLabel(vars.patch, t);
+        if (hasRevertFields) {
+          inkadeNotifier.withUndo({
+            title: t("entities.boardScheduleUpdatedToast", { field: fieldLabel }),
+            timeout: 4500,
+            undoLabel: t("common.undo"),
+            undoErrorTitle: t("tasks.rescheduleFailed"),
+            onUndo: async () => {
+              const latest =
+                queryClient.getQueryData<TaskRecord>(inkadeQueryKeys.task(vars.task.id)) ??
+                res.task ??
+                vars.task;
+              const undoRes = await localTaskMutations.update.mutateAsync({
+                taskId: latest.id,
+                patch: revertPatch,
+                baseVersion: latest.version,
+              });
+              if (!undoRes.mutationId) {
+                await Promise.all(invalidateAllTaskDomainCaches(queryClient, vars.task.id));
+              }
+            },
+          });
+        } else {
+          inkadeNotifier.success(resolveScheduleUpdateToastMessage(vars.patch, todayStr, t));
+        }
         const pastDeadline = resolveSchedulePastDeadlineNotice(vars.task, vars.patch, t);
         if (pastDeadline) {
           inkadeNotifier.warning(pastDeadline.title, pastDeadline.description);
@@ -159,7 +214,12 @@ function useTaskCoreMutations({ t, isReadOnly, todayStr }: {
 export function useTasksMutations(options: UseTasksMutationsOptions) {
   const { t, isReadOnly, todayStr } = options;
   const coreMutations = useTaskCoreMutations({ t, isReadOnly, todayStr });
-  const batchAndBinding = useTaskBatchAndBindingMutations({ t, isReadOnly, onClearBatchSelection: options.onClearBatchSelection });
+  const batchAndBinding = useTaskBatchAndBindingMutations({
+    t,
+    isReadOnly,
+    onClearBatchSelection: options.onClearBatchSelection,
+    onRetainFailedSelection: options.onRetainFailedSelection,
+  });
   const quickAddAndDelete = useTaskQuickAddAndDeleteMutations(options);
   const convertNoteToDocMutation = useTaskConvertNoteMutation({ t, isReadOnly, spaces: options.spaces, navigation: options.navigation });
 

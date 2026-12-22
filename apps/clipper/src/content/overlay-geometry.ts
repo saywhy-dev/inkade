@@ -26,7 +26,10 @@ export function isRectInViewport(rect: ViewportRect, margin = 40): boolean {
   );
 }
 
-export function isDisallowedSelectionNode(
+const DISALLOWED_CONTROL_SELECTOR =
+  "input, textarea, select, option, optgroup, [contenteditable]:not([contenteditable='false']), [role='textbox'], [role='searchbox'], [role='combobox'], .cm-editor, .monaco-editor, .ProseMirror";
+
+function isDisallowedSelectionNode(
   node: Node | null,
   readerArticleEl?: HTMLElement | null,
 ): boolean {
@@ -46,10 +49,67 @@ export function isDisallowedSelectionNode(
   if (el instanceof HTMLElement && el.isContentEditable) {
     return true;
   }
-  return Boolean(
-    el.closest(
-      "input, textarea, select, [contenteditable='true'], [contenteditable=''], [role='textbox'], .cm-editor, .monaco-editor, .ProseMirror",
-    ),
+  return Boolean(el.closest(DISALLOWED_CONTROL_SELECTOR));
+}
+
+function isFocusedFormControlDisallowed(
+  sel: Selection,
+  activeEl: Element | null,
+): boolean {
+  if (!activeEl) return false;
+  if (activeEl instanceof HTMLElement && activeEl.isContentEditable) {
+    return activeEl.contains(sel.anchorNode) || activeEl.contains(sel.focusNode);
+  }
+  const isTextFormControl =
+    activeEl.tagName === "INPUT" ||
+    activeEl.tagName === "TEXTAREA" ||
+    activeEl.tagName === "SELECT";
+  if (!isTextFormControl) return false;
+  if (activeEl.contains(sel.anchorNode) || activeEl.contains(sel.focusNode)) {
+    return true;
+  }
+  if (sel.rangeCount === 0) return true;
+  const range = sel.getRangeAt(0);
+  if (typeof range.intersectsNode === "function" && range.intersectsNode(activeEl)) {
+    if (activeEl.getAttribute("type")?.toLowerCase() === "password") return true;
+    const selText = sel.toString().trim();
+    if (!selText) return true;
+    if (
+      (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA") &&
+      (activeEl as HTMLInputElement | HTMLTextAreaElement).value === selText
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Excludes selections inside form controls (including password inputs) and editable regions. */
+export function isDisallowedSelection(
+  sel: Selection,
+  readerArticleEl?: HTMLElement | null,
+  shadowRoot?: ShadowRoot | null,
+): boolean {
+  if (
+    isDisallowedSelectionNode(sel.anchorNode, readerArticleEl) ||
+    isDisallowedSelectionNode(sel.focusNode, readerArticleEl)
+  ) {
+    return true;
+  }
+  if (sel.rangeCount > 0) {
+    const range = sel.getRangeAt(0);
+    if (
+      isDisallowedSelectionNode(range.startContainer, readerArticleEl) ||
+      isDisallowedSelectionNode(range.endContainer, readerArticleEl)
+    ) {
+      return true;
+    }
+  }
+  const docActive = typeof document !== "undefined" ? document.activeElement : null;
+  const shadowActive = shadowRoot?.activeElement ?? null;
+  return (
+    isFocusedFormControlDisallowed(sel, docActive) ||
+    isFocusedFormControlDisallowed(sel, shadowActive)
   );
 }
 

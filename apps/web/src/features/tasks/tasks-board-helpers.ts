@@ -15,6 +15,7 @@ import {
   type WorkflowStateId,
   type WorkflowStateRecord,
 } from "@inkade/core";
+import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import type { PragmaticDropEdge } from "../shared/pragmatic-dnd.ts";
@@ -239,7 +240,7 @@ export function computeBoardDropSchedulePatch(
     if (colBucket === "upcoming" && UPCOMING_COMBINED_BUCKETS.has(currentBucket)) return null;
     if (currentBucket === colBucket) return null;
     return column.targetScheduledDate === null
-      ? { scheduledDate: null, scheduledSlot: null, scheduledStartMin: null, durationMin: null }
+      ? buildClearTaskSchedulePatch()
       : { scheduledDate: column.targetScheduledDate };
   }
   return null;

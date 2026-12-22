@@ -5,6 +5,7 @@ import { ReaderOverlayHeader } from "./ReaderOverlayHeader.tsx";
 import {
   buildReaderOverlayRails,
   ReaderOverlayContent,
+  ReaderOverlayErrorFallback,
   ReaderOverlayLightbox,
   ReaderOverlayMobileRail,
   ReaderOverlaySkeleton,
@@ -22,8 +23,10 @@ import {
 export interface ReaderOverlayViewProps {
   readonly article: ExtractedArticle | null;
   readonly loading: boolean;
+  readonly error?: string | undefined;
   readonly documentId: DocumentId | undefined;
   readonly highlights: readonly EntityCommentRecord[];
+  readonly driftedHighlightIds?: readonly string[] | undefined;
   readonly theme: ClipperReaderTheme;
   readonly fontFamily: ClipperReaderFontFamily;
   readonly lineHeight: ClipperReaderLineHeight;
@@ -32,6 +35,7 @@ export interface ReaderOverlayViewProps {
   readonly chrome: ReaderOverlayChrome;
   readonly doc: ReaderOverlayDocument;
   readonly actions: ReaderOverlayActions;
+  readonly onRetryExtract?: (() => void) | undefined;
   readonly onScrollToHighlight: ((highlightId: EntityCommentId) => void) | undefined;
   readonly onOpenInInkade: ((documentId: DocumentId) => void) | undefined;
   readonly onClose: () => void;
@@ -40,8 +44,10 @@ export interface ReaderOverlayViewProps {
 export function ReaderOverlayView({
   article,
   loading,
+  error = "",
   documentId,
   highlights,
+  driftedHighlightIds,
   theme,
   fontFamily,
   lineHeight,
@@ -50,6 +56,7 @@ export function ReaderOverlayView({
   chrome,
   doc,
   actions,
+  onRetryExtract,
   onScrollToHighlight,
   onOpenInInkade,
   onClose,
@@ -63,6 +70,7 @@ export function ReaderOverlayView({
     tocItems: doc.tocItems,
     activeHeadingId: doc.activeHeadingId,
     highlights,
+    driftedHighlightIds,
     tab: chrome.railTab,
     onChangeTab: chrome.setRailTab,
     closeRail: () => chrome.setRailOpen(false),
@@ -128,9 +136,18 @@ export function ReaderOverlayView({
         onScroll={doc.handleBackdropScroll}
         ref={doc.setBackdropNode}
       >
-        {loading || !article ? (
-          <ReaderOverlaySkeleton />
-        ) : (
+        {loading ? <ReaderOverlaySkeleton /> : null}
+        {!loading && !article && error ? (
+          <ReaderOverlayErrorFallback
+            documentId={documentId}
+            error={error}
+            onClose={onClose}
+            onOpenInInkade={onOpenInInkade}
+            onRetry={onRetryExtract}
+          />
+        ) : null}
+        {!loading && !article && !error ? <ReaderOverlaySkeleton /> : null}
+        {!loading && article ? (
           <ReaderOverlayContent
             article={article}
             faviconBroken={doc.faviconBroken}
@@ -144,7 +161,7 @@ export function ReaderOverlayView({
             showDesktopRail={showDesktopRail}
             {...rails.desktop}
           />
-        )}
+        ) : null}
       </div>
 
       {doc.lightbox ? (

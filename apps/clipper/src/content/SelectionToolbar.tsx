@@ -2,7 +2,7 @@ import {
   formatMarkdownBlockquote,
   type ExtractedHighlightAnchor,
 } from "@inkade/clipper-core/dom";
-import type { CommentColor } from "@inkade/core/clipper-lite";
+import { ignoreExpectedError, type CommentColor } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { ChatPlusIcon, CopyIcon, EyeOffIcon, ScissorsIcon, SparklesIcon } from "./page-ui-icons.tsx";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -18,6 +18,7 @@ import { useSelectionToolbarState } from "./use-selection-toolbar.ts";
 
 export interface SelectionToolbarProps {
   readonly enabled: boolean;
+  readonly showAiAction?: boolean | undefined;
   readonly defaultHighlightColor?: CommentColor | undefined;
   readonly readerArticleEl?: HTMLElement | null | undefined;
   readonly shadowRoot?: ShadowRoot | null | undefined;
@@ -33,6 +34,7 @@ export interface SelectionToolbarProps {
   readonly onAskAde: (anchor: ExtractedHighlightAnchor, prompt?: string) => Promise<void>;
   readonly onCopied: () => void;
   readonly onHiddenForSession?: ((restore: () => void) => void) | undefined;
+  readonly onDisableSite?: (() => void) | undefined;
   readonly onSelectionChange?:
     | ((selection: ExtractedHighlightAnchor | null, selectionMarkdown: string) => void)
     | undefined;
@@ -40,6 +42,7 @@ export interface SelectionToolbarProps {
 
 export function SelectionToolbar({
   enabled,
+  showAiAction = false,
   defaultHighlightColor = "amber",
   readerArticleEl,
   shadowRoot,
@@ -48,6 +51,7 @@ export function SelectionToolbar({
   onAskAde,
   onCopied,
   onHiddenForSession,
+  onDisableSite,
   onSelectionChange,
 }: SelectionToolbarProps) {
   const { t } = useInkadeTranslation();
@@ -73,6 +77,7 @@ export function SelectionToolbar({
   } = useSelectionToolbarState({
     enabled,
     defaultHighlightColor,
+    showAiAction,
     readerArticleEl,
     shadowRoot,
     onSelectionChange,
@@ -154,65 +159,53 @@ export function SelectionToolbar({
     drawerHeight,
   });
 
+  const hasNoteDraft = noteText.trim().length > 0;
   const hasUnsavedDraft =
-    (activePopover === "note" && noteText.trim().length > 0) ||
+    (activePopover === "note" && hasNoteDraft) ||
     (activePopover === "ade" && adePrompt.trim().length > 0);
+
+  const handleClipSelectionClick = async () => {
+    setBusy(true);
+    try {
+      await onClipSelection(state.anchor, state.selectionMarkdown);
+      clearDocumentAndShadowSelection(shadowRoot);
+      setState(null);
+    } catch (err) {
+      // Caller surfaces error feedback; keep selection and toolbar for retry.
+      ignoreExpectedError(err, "optimistic_secondary");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleHidePage = () => {
+    setHiddenForSession(true);
+    setState(null);
+    setActivePopover("none");
+    onHiddenForSession?.(() => setHiddenForSession(false));
+  };
+
+  const handleDisableSite = () => {
+    setState(null);
+    setActivePopover("none");
+    onDisableSite?.();
+  };
 
   return (
     <>
       <div
         className="ink-float-card ink-toolbar-pill"
         {...INKADE_UI_CHROME_PROPS}
-        onMouseDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => {
+          // Never steal focus or collapse the webpage selection when clicking pill buttons.
+          e.preventDefault();
+          e.stopPropagation();
+        }}
         onMouseUp={(e) => e.stopPropagation()}
         ref={pillRef}
         style={{ left: pillLeft, top: pillTop }}
       >
         <div className="ink-toolbar-row">
-          <HighlightColorDots disabled={busy} onSelect={(color) => void handleHighlight(color)} />
-          <span className="ink-sep" />
-          <InkButton
-            active={activePopover === "note"}
-            aria-label={t("clipper.toolbarAddNote")}
-            aria-pressed={activePopover === "note"}
-            disabled={busy}
-            onClick={() => setActivePopover((v) => (v === "note" ? "none" : "note"))}
-            title={t("clipper.toolbarAddNote")}
-            variant="icon"
-          >
-            <ChatPlusIcon size={14} />
-          </InkButton>
-          <InkButton
-            aria-label={t("clipper.toolbarClipSelection")}
-            disabled={busy}
-            onClick={() =>
-              void (async () => {
-                setBusy(true);
-                try {
-                  await onClipSelection(state.anchor, state.selectionMarkdown);
-                  clearDocumentAndShadowSelection(shadowRoot);
-                  setState(null);
-                } finally {
-                  setBusy(false);
-                }
-              })()
-            }
-            title={t("clipper.toolbarClipSelection")}
-            variant="icon"
-          >
-            <ScissorsIcon size={14} />
-          </InkButton>
-          <InkButton
-            active={activePopover === "ade"}
-            aria-label={t("clipper.toolbarAskAde")}
-            aria-pressed={activePopover === "ade"}
-            disabled={busy}
-            onClick={() => setActivePopover((v) => (v === "ade" ? "none" : "ade"))}
-            title={t("clipper.toolbarAskAde")}
-            variant="icon"
-          >
-            <SparklesIcon size={14} />
-          </InkButton>
           <InkButton
             aria-label={t("clipper.toolbarCopyQuote")}
             onClick={() => void handleCopyQuote()}
@@ -222,15 +215,63 @@ export function SelectionToolbar({
             <CopyIcon size={14} />
           </InkButton>
           <span className="ink-sep" />
+          <HighlightColorDots disabled={busy} onSelect={(color) => void handleHighlight(color)} />
+          <span className="ink-sep" />
           <InkButton
-            aria-label={t("clipper.toolbarHidePage")}
+            active={activePopover === "note"}
+            aria-label={
+              hasNoteDraft ? t("clipper.toolbarHasDraftAria") : t("clipper.toolbarAddNote")
+            }
+            aria-pressed={activePopover === "note"}
+            className="ink-toolbar-note-btn"
+            disabled={busy}
+            onClick={() => setActivePopover((v) => (v === "note" ? "none" : "note"))}
+            title={
+              hasNoteDraft ? t("clipper.toolbarHasDraftAria") : t("clipper.toolbarAddNote")
+            }
+            variant="icon"
+          >
+            <ChatPlusIcon size={14} />
+            {hasNoteDraft ? <span aria-hidden="true" className="ink-draft-dot" /> : null}
+          </InkButton>
+          <InkButton
+            aria-label={t("clipper.toolbarClipSelection")}
+            disabled={busy}
+            onClick={() => void handleClipSelectionClick()}
+            title={t("clipper.toolbarClipSelection")}
+            variant="icon"
+          >
+            <ScissorsIcon size={14} />
+          </InkButton>
+          {showAiAction ? (
+            <>
+              <span className="ink-sep" />
+              <InkButton
+                active={activePopover === "ade"}
+                aria-label={t("clipper.toolbarAskAde")}
+                aria-pressed={activePopover === "ade"}
+                disabled={busy}
+                onClick={() => setActivePopover((v) => (v === "ade" ? "none" : "ade"))}
+                title={t("clipper.toolbarAskAde")}
+                variant="icon"
+              >
+                <SparklesIcon size={14} />
+              </InkButton>
+            </>
+          ) : null}
+          <span className="ink-sep" />
+          <InkButton
+            active={activePopover === "visibility"}
+            aria-expanded={activePopover === "visibility"}
+            aria-label={t("clipper.toolbarVisibilityMenuAria")}
             onClick={() => {
-              setHiddenForSession(true);
-              setState(null);
-              setActivePopover("none");
-              onHiddenForSession?.(() => setHiddenForSession(false));
+              if (!onDisableSite) {
+                handleHidePage();
+                return;
+              }
+              setActivePopover((v) => (v === "visibility" ? "none" : "visibility"));
             }}
-            title={t("clipper.toolbarHidePage")}
+            title={t("clipper.toolbarVisibilityMenuAria")}
             variant="icon"
           >
             <EyeOffIcon size={13} />
@@ -257,6 +298,8 @@ export function SelectionToolbar({
             onChangeAdePrompt={setAdePrompt}
             onChangeNoteText={setNoteText}
             onClose={() => setActivePopover("none")}
+            onDisableSite={onDisableSite ? handleDisableSite : undefined}
+            onHidePage={handleHidePage}
             onSaveNote={() => void handleHighlight(noteColor, noteText)}
             onSelectNoteColor={setNoteColor}
             onSubmitAde={() => void handleSubmitAde()}

@@ -935,7 +935,7 @@ describe("Wave 2 router overlay search and workbench contracts", () => {
           documentCount: 1,
           openTaskCount: 0,
           completedTaskCount: 0,
-          activeThreadCount: 0,
+          activeThreadCount: 1,
           waitingThreadCount: 0,
           openCommentCount: 0,
           pinnedDocuments: [],
@@ -1111,8 +1111,8 @@ describe("Wave 2 router overlay search and workbench contracts", () => {
         { label: "SpaceHub hydrates boardGroup=__space__ from URL" },
       );
       const collabTab = await waitForCondition(
-        () => dom.container.querySelector<HTMLElement>('[data-testid="space-hub-tab-collab"]'),
-        { label: "space hub collab tab" },
+        () => dom.container.querySelector<HTMLElement>('[data-testid="space-hub-collab-link"]'),
+        { label: "space hub collab link" },
       );
       act(() => {
         clickEl(collabTab);

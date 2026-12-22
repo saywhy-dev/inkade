@@ -134,9 +134,6 @@ function BacklogTaskRow({
           onClick={() => onOpenDetail?.(task)}
           type="button"
         >
-          {task.taskKey ? (
-            <span className="mr-1 font-mono text-[11px] text-muted-foreground">{task.taskKey}</span>
-          ) : null}
           {displayTitle}
         </button>
         <div className="mt-0.5 flex flex-wrap items-center gap-1">

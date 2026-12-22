@@ -1,11 +1,18 @@
-import type { ProjectId, TaskRecord } from "@inkade/core";
+import {
+  PROJECT_STATUSES,
+  TASK_PRIORITIES,
+  type ProjectId,
+  type TaskPriority,
+  type TaskRecord,
+  type WorkflowStateRecord,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInkadeDocuments,
   useInkadeProject,
   useInkadeSpaces,
   useInkadeTasks,
-  useLocalFirstTaskMutations,
+  useInkadeWorkflowStates,
 } from "@inkade/sdk/react";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
@@ -18,6 +25,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
   InsetGroup,
   MobileBadge,
+  MobileButton,
   MobileCard,
   MobileEmptyState,
   MobileHeader,
@@ -26,13 +34,14 @@ import {
   MobileScreen,
   MobileSegmentedControl,
   MobileTaskCheckbox,
+  NativeInlineMarkdown,
   resolveCompactHitSlop,
   resolveMobileTouchTarget,
   type MobileHeaderAction,
   type MobileSegmentedOption,
 } from "../../components/native/index.ts";
-import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
 import { useMobileBackAction } from "../../navigation/mobile-navigation.ts";
 import {
@@ -41,14 +50,24 @@ import {
 } from "../../shell/deep-link-mapper.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import { resolveSpaceColor } from "../../theme/tokens.ts";
+import { resolveSpaceColor, type MobileTheme } from "../../theme/tokens.ts";
+import { TaskCreateSheet } from "../tasks/TaskCreateSheet.tsx";
+import { WorkflowStateBadge } from "../tasks/TaskMetaBadges.tsx";
+import {
+  classifyTaskDateTone,
+  getTaskEffectiveDate,
+  isTaskOverdue,
+  isTaskRecordDone,
+  resolveTaskPriorityLabelKey,
+} from "../tasks/task-helpers.ts";
+import { useMobileTaskActions } from "../tasks/useMobileTaskActions.ts";
+import { useTodayLocalIso } from "../tasks/useTodayLocalIso.ts";
 import {
   resolveProjectStatusBadgeTone,
   resolveProjectStatusLabelKey,
 } from "./project-helpers.ts";
 import { ProjectFormSheet } from "./ProjectFormSheet.tsx";
 import { ProjectOverviewTab } from "./ProjectOverviewTab.tsx";
-import { PROJECT_STATUSES } from "@inkade/core";
 
 type ProjectDetailTab = "tasks" | "overview";
 
@@ -56,14 +75,93 @@ export interface MobileProjectDetailScreenProps {
   readonly projectId: ProjectId | undefined;
 }
 
+function resolveProjectPriorityDotColor(priority: TaskPriority, theme: MobileTheme): string {
+  if (priority === TASK_PRIORITIES.byKey.P1) return theme.colors.todayFlag;
+  if (priority === TASK_PRIORITIES.byKey.P2) return theme.colors.warning;
+  if (priority === TASK_PRIORITIES.byKey.P3) return theme.colors.actionTint;
+  return theme.colors.statusIconForeground;
+}
+
+function ProjectTaskRowMeta({
+  task,
+  todayIso,
+  isCompleted,
+  workflowState,
+}: {
+  readonly task: TaskRecord;
+  readonly todayIso: string;
+  readonly isCompleted: boolean;
+  readonly workflowState: WorkflowStateRecord | null;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const effectiveDate = getTaskEffectiveDate(task);
+  const priorityKey = resolveTaskPriorityLabelKey(task.priority);
+  const showState = Boolean(workflowState && !workflowState.isDefault && !isCompleted);
+  if (!showState && !effectiveDate && !priorityKey) return null;
+
+  const dateTone = classifyTaskDateTone(effectiveDate, todayIso, isCompleted);
+  const isTodayOrOverdue = !isCompleted && (dateTone === "overdue" || dateTone === "today");
+  const dateColor = isTodayOrOverdue ? theme.colors.todayFlag : theme.colors.mutedForeground;
+  const dateLabel = effectiveDate === todayIso ? t("mobile.daily.today") : effectiveDate;
+  const priorityColor =
+    !isCompleted && task.priority === TASK_PRIORITIES.byKey.P1
+      ? theme.colors.todayFlag
+      : theme.colors.mutedForeground;
+
+  return (
+    <View style={styles.taskMetaRow}>
+      {showState && workflowState ? <WorkflowStateBadge state={workflowState} compact /> : null}
+      {dateLabel ? (
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+          style={[
+            theme.typography.tabularNums,
+            styles.taskMetaText,
+            { color: dateColor, fontWeight: isTodayOrOverdue ? "500" : "400" },
+          ]}
+        >
+          {dateLabel}
+        </Text>
+      ) : null}
+      {priorityKey ? (
+        <View style={styles.priorityMeta}>
+          <View
+            style={[
+              styles.priorityDot,
+              { backgroundColor: resolveProjectPriorityDotColor(task.priority, theme) },
+            ]}
+          />
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={[styles.taskMetaText, { color: priorityColor, fontWeight: "500" }]}
+          >
+            {t(priorityKey)}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function ProjectTasksTabContent({
   tasks,
   projectId,
+  todayIso,
+  canWrite,
+  workflowStateById,
   onToggleTask,
+  onCreateTask,
 }: {
   readonly tasks: readonly TaskRecord[];
   readonly projectId: ProjectId;
-  readonly onToggleTask: (task: TaskRecord) => void;
+  readonly todayIso: string;
+  readonly canWrite: boolean;
+  readonly workflowStateById: ReadonlyMap<string, WorkflowStateRecord>;
+  readonly onToggleTask: (task: TaskRecord, isCompleted: boolean) => void;
+  readonly onCreateTask?: (() => void) | undefined;
 }): React.ReactElement {
   const router = useRouter();
   const { t } = useInkadeTranslation();
@@ -71,43 +169,83 @@ function ProjectTasksTabContent({
 
   if (tasks.length === 0) {
     return (
-      <MobileEmptyState
-        testID="project-tasks-empty"
-        title={t("mobile.library.tasksEmpty")}
-        icon={<CheckSquareIcon size={24} color={theme.colors.mutedForeground} />}
-      />
+      <View style={styles.emptyWrap}>
+        <MobileEmptyState
+          testID="project-tasks-empty"
+          title={t("mobile.library.tasksEmpty")}
+          icon={<CheckSquareIcon size={24} color={theme.colors.mutedForeground} />}
+        />
+        {canWrite && onCreateTask ? (
+          <View style={styles.emptyActionWrap}>
+            <MobileButton
+              testID="project-tasks-empty-create-btn"
+              variant="primary"
+              size="md"
+              label={t("mobile.tasks.createTitle")}
+              onPress={onCreateTask}
+            />
+          </View>
+        ) : null}
+      </View>
     );
   }
 
   return (
     <ScrollView contentContainerStyle={styles.tasksScroll} testID="project-tasks-list">
       <InsetGroup surface="canvas" inset="screen">
-        {tasks.map((task, idx) => (
-          <MobileRow
-            key={task.id}
-            testID={`project-task-row-${task.id}`}
-            inset="none"
-            surface="canvas"
-            title={task.title}
-            meta={task.scheduledDate ? [{ key: "date", label: task.scheduledDate }] : undefined}
-            showDivider={idx < tasks.length - 1}
-            leading={
-              <MobileTaskCheckbox
-                checked={task.completedAt !== null}
-                accessibilityLabel={t("tasks.toggleTaskAria", { title: task.title })}
-                onPress={() => onToggleTask(task)}
-              />
-            }
-            trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
-            onPress={() =>
-              router.push(
-                buildMobileTaskRoutePath(task.id, {
-                  projectId,
-                }),
-              )
-            }
-          />
-        ))}
+        {tasks.map((task, idx) => {
+          const workflowState = workflowStateById.get(task.statusId) ?? null;
+          const isCompleted = isTaskRecordDone(task, workflowState);
+          const overdue = isTaskOverdue(task, todayIso);
+          return (
+            <MobileRow
+              key={task.id}
+              testID={`project-task-row-${task.id}`}
+              inset="none"
+              surface="canvas"
+              title={
+                <NativeInlineMarkdown
+                  text={task.title}
+                  variant="row"
+                  numberOfLines={2}
+                  muted={isCompleted}
+                  color={isCompleted ? theme.colors.mutedForeground : theme.colors.foreground}
+                  style={isCompleted ? styles.completedTitle : undefined}
+                />
+              }
+              subtitle={
+                <ProjectTaskRowMeta
+                  task={task}
+                  todayIso={todayIso}
+                  isCompleted={isCompleted}
+                  workflowState={workflowState}
+                />
+              }
+              showDivider={idx < tasks.length - 1}
+              leading={
+                <MobileTaskCheckbox
+                  checked={isCompleted}
+                  disabled={!canWrite}
+                  overdue={overdue}
+                  accessibilityLabel={
+                    !canWrite
+                      ? `${t("tasks.toggleTaskAria", { title: task.title })} (${t("mobile.tasks.readOnlyCheckboxHint")})`
+                      : t("tasks.toggleTaskAria", { title: task.title })
+                  }
+                  onPress={() => onToggleTask(task, isCompleted)}
+                />
+              }
+              trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
+              onPress={() =>
+                router.push(
+                  buildMobileTaskRoutePath(task.id, {
+                    projectId,
+                  }),
+                )
+              }
+            />
+          );
+        })}
       </InsetGroup>
     </ScrollView>
   );
@@ -121,21 +259,29 @@ export function MobileProjectDetailScreen({
   const { theme } = useMobileTheme();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
-  const showToast = useAppStore((s) => s.showToast);
+  const todayIso = useTodayLocalIso();
 
   const [activeTab, setActiveTab] = useState<ProjectDetailTab>("tasks");
   const [editOpen, setEditOpen] = useState(false);
+  const [createTaskOpen, setCreateTaskOpen] = useState(false);
 
   useEffect(() => {
     setActiveTab("tasks");
     setEditOpen(false);
+    setCreateTaskOpen(false);
   }, [projectId]);
 
   const projectQuery = useInkadeProject(projectId, {
     enabled: isConnected && Boolean(projectId),
   });
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
+  const workflowStatesQuery = useInkadeWorkflowStates({}, { enabled: isConnected });
   const project = projectQuery.data;
+  const taskWriteAccess = useMobileWriteAccess({
+    spaceId: project?.spaceId,
+    entityType: "task",
+  });
+  const taskActions = useMobileTaskActions();
 
   const tasksQuery = useInkadeTasks(
     {
@@ -149,7 +295,17 @@ export function MobileProjectDetailScreen({
     { spaceId: project?.spaceId, kind: "article", limit: 100 },
     { enabled: isConnected && Boolean(project?.spaceId) && activeTab === "overview" },
   );
-  const taskMutations = useLocalFirstTaskMutations();
+
+  const workflowStateById = useMemo(() => {
+    const map = new Map<string, WorkflowStateRecord>();
+    const rawStates = workflowStatesQuery.data;
+    if (rawStates) {
+      for (const state of rawStates) {
+        map.set(state.id, state);
+      }
+    }
+    return map;
+  }, [workflowStatesQuery.data]);
 
   const activeSpaces = useMemo(
     () => selectActiveSpaces(spacesQuery.data ?? []),
@@ -208,20 +364,9 @@ export function MobileProjectDetailScreen({
 
   const handleBack = useMobileBackAction("/(tabs)/library?view=projects");
 
-  const handleToggleTask = (task: TaskRecord): void => {
-    void triggerSelectionHaptic(hapticsEnabled);
-    void taskMutations.complete
-      .mutateAsync({
-        taskId: task.id,
-        completed: task.completedAt === null,
-        baseVersion: task.version,
-      })
-      .then(() => {
-        showToast({ message: t("mobile.tasks.statusUpdatedToast"), tone: "success" });
-      })
-      .catch((err) => {
-        showToast({ message: formatErrorMessage(err, t), tone: "error" });
-      });
+  const handleToggleTask = (task: TaskRecord, isCompleted: boolean): void => {
+    if (!taskWriteAccess.canWrite) return;
+    void taskActions.toggleTaskDone(task, isCompleted);
   };
 
   if (!projectId || (projectQuery.isError && !project)) {
@@ -385,7 +530,11 @@ export function MobileProjectDetailScreen({
           <ProjectTasksTabContent
             tasks={tasks}
             projectId={project.id}
+            todayIso={todayIso}
+            canWrite={taskWriteAccess.canWrite}
+            workflowStateById={workflowStateById}
             onToggleTask={handleToggleTask}
+            onCreateTask={taskWriteAccess.canWrite ? () => setCreateTaskOpen(true) : undefined}
           />
         ) : (
           <ProjectOverviewTab
@@ -395,6 +544,19 @@ export function MobileProjectDetailScreen({
           />
         )}
       </View>
+
+      {createTaskOpen ? (
+        <TaskCreateSheet
+          visible={createTaskOpen}
+          spaces={activeSpaces}
+          projects={[project]}
+          defaultSpaceId={project.spaceId}
+          defaultProjectId={project.id}
+          isSubmitting={taskActions.isMutating}
+          onClose={() => setCreateTaskOpen(false)}
+          onCreate={(input) => taskActions.createFirstClassTask(input)}
+        />
+      ) : null}
 
       <ProjectFormSheet
         visible={editOpen}
@@ -449,5 +611,38 @@ const styles = StyleSheet.create({
   tasksScroll: {
     paddingTop: 14,
     paddingBottom: 40,
+  },
+  emptyWrap: {
+    flex: 1,
+    justifyContent: "center",
+  },
+  emptyActionWrap: {
+    alignItems: "center",
+    paddingBottom: 24,
+  },
+  taskMetaRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 2,
+  },
+  taskMetaText: {
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  priorityMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    flexShrink: 0,
+  },
+  priorityDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  completedTitle: {
+    textDecorationLine: "line-through",
   },
 });

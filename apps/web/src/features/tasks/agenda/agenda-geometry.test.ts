@@ -188,6 +188,7 @@ describe("Agenda schedule patches", () => {
     expect(isAgendaSchedulePatchEqual(snapshot, resolveAgendaUnschedulePatch())).toBe(false);
     expect(resolveAgendaUnschedulePatch()).toEqual({
       scheduledDate: null,
+      scheduledEndDate: null,
       scheduledSlot: null,
       scheduledStartMin: null,
       durationMin: null,

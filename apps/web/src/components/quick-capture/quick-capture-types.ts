@@ -22,7 +22,7 @@ import type {
   QuickCaptureFormDraftValues,
   StoredQuickCaptureDraft,
 } from "../../features/capture/quick-capture-storage.ts";
-import { getTodayDailyDate, shiftDailyDate } from "../../features/shell/dates.ts";
+import { getTodayDailyDate } from "../../features/shell/dates.ts";
 import {
   bindQuickCaptureAttachments,
   formatAttachmentMarkdownLink,
@@ -256,22 +256,6 @@ export interface QuickCaptureContextValue {
   readonly draft: QuickCaptureDraftSlice;
   readonly attachments: QuickCaptureAttachmentsSlice;
   readonly actions: QuickCaptureActionsSlice;
-}
-
-interface ComposerSchedulePreset {
-  readonly scheduledDate: string;
-  readonly scheduledSlot: TaskScheduleSlot | "";
-}
-
-export type ComposerSchedulePresetId = "today" | "tonight" | "tomorrow" | "this_week" | "anytime";
-
-export function resolveSchedulePreset(preset: ComposerSchedulePresetId): ComposerSchedulePreset {
-  const today = getTodayDailyDate();
-  if (preset === "anytime") return { scheduledDate: "", scheduledSlot: "" };
-  if (preset === "today") return { scheduledDate: today, scheduledSlot: "" };
-  if (preset === "tonight") return { scheduledDate: today, scheduledSlot: "evening" };
-  if (preset === "tomorrow") return { scheduledDate: shiftDailyDate(today, 1), scheduledSlot: "" };
-  return { scheduledDate: shiftDailyDate(today, 3), scheduledSlot: "" };
 }
 
 const SPACE_ROUTE_ID_REGEX = /^\/spaces\/([^/?#]+)(?:\/|$)/;

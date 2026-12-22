@@ -11,6 +11,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmActionDialog,
   Drawer,
   DrawerHeader,
   DrawerPopup,
@@ -31,6 +32,7 @@ import {
   SparklesIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { useState } from "react";
 import {
   HEALTH_ACTION_LABEL_KEYS,
   HEALTH_FINDING_KIND_META,
@@ -175,7 +177,21 @@ function HealthAuditScanContent({
         {t("healthAudit.scannedSummary", { count: scanResult.scannedDocumentCount })}
       </p>
 
-      {scanResult.findings.length === 0 ? (
+      {scanResult.scannedDocumentCount === 0 ? (
+        <Empty
+          className="py-12"
+          data-testid="health-audit-no-data-empty"
+          surface="dashed"
+        >
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <ShieldCheckIcon className="text-muted-foreground" />
+            </EmptyMedia>
+            <EmptyTitle>{t("entities.healthAuditNoDataTitle")}</EmptyTitle>
+            <EmptyDescription>{t("entities.healthAuditNoDataDesc")}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : scanResult.findings.length === 0 ? (
         <Empty
           className="py-12"
           data-testid="health-audit-clean-empty"
@@ -225,6 +241,7 @@ export function LibraryHealthAuditDrawer({
     isRollingBack,
     rollbackLastBatch,
   } = useLibraryHealthAudit({ open, spaceId });
+  const [pendingFinding, setPendingFinding] = useState<WorkspaceHealthFinding | null>(null);
 
   return (
     <Drawer onOpenChange={onOpenChange} open={open} position="right">
@@ -285,7 +302,7 @@ export function LibraryHealthAuditDrawer({
             <HealthAuditScanContent
               applyingFindingId={applyingFindingId}
               isScanning={isScanning}
-              onApplyFinding={applyFinding}
+              onApplyFinding={(finding) => setPendingFinding(finding)}
               onClose={() => onOpenChange(false)}
               onOpenDocument={onOpenDocument}
               scanResult={scanResult}
@@ -293,6 +310,37 @@ export function LibraryHealthAuditDrawer({
           </div>
         </ScrollArea>
       </DrawerPopup>
+      <ConfirmActionDialog
+        confirmLabel={
+          pendingFinding
+            ? t(HEALTH_ACTION_LABEL_KEYS[pendingFinding.suggestedAction])
+            : t("common.confirm")
+        }
+        description={
+          pendingFinding
+            ? t("entities.healthAuditApplyConfirmDesc", {
+                count: pendingFinding.documents.length,
+              })
+            : ""
+        }
+        onConfirm={() => {
+          if (!pendingFinding) return;
+          const target = pendingFinding;
+          setPendingFinding(null);
+          applyFinding(target);
+        }}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingFinding(null);
+        }}
+        open={pendingFinding !== null}
+        pending={applyingFindingId !== null}
+        testId="health-audit-apply-confirm"
+        title={
+          pendingFinding
+            ? `${t("entities.healthAuditApplyConfirmTitle")} · ${pendingFinding.title}`
+            : t("entities.healthAuditApplyConfirmTitle")
+        }
+      />
     </Drawer>
   );
 }

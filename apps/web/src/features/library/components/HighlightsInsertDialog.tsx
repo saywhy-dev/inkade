@@ -1,4 +1,4 @@
-import type { DocumentId, DocumentSummary } from "@inkade/core";
+import type { DocumentId, DocumentSummary, EntityCommentListItem } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
@@ -26,6 +26,7 @@ interface HighlightsInsertDialogProps {
   readonly searchText: string;
   readonly onSearchTextChange: (next: string) => void;
   readonly selectedCount: number;
+  readonly selectedItems?: readonly EntityCommentListItem[] | undefined;
   readonly inserting: boolean;
   readonly onConfirm: () => void;
 }
@@ -39,6 +40,7 @@ export function HighlightsInsertDialog({
   searchText,
   onSearchTextChange,
   selectedCount,
+  selectedItems,
   inserting,
   onConfirm,
 }: HighlightsInsertDialogProps): React.ReactElement {
@@ -86,6 +88,34 @@ export function HighlightsInsertDialog({
               testId="highlights-insert-target-list"
             />
           </ScrollArea>
+          {selectedItems && selectedItems.length > 0 ? (
+            <div
+              className="flex flex-col gap-1.5 rounded-md border border-border/60 bg-muted/25 p-2.5 text-[11px]"
+              data-testid="highlights-insert-preview"
+            >
+              <span className="font-medium text-muted-foreground">
+                {t("entities.highlightInsertPreviewTitle", { count: selectedItems.length })}
+              </span>
+              <ol className="flex max-h-28 list-decimal flex-col gap-1 overflow-y-auto pl-4 text-foreground/85">
+                {selectedItems.map((item) => {
+                  const sourceTitle = item.targetTitle
+                    ? item.targetTitle.trim() || item.targetId
+                    : item.targetId;
+                  const rawSnippet =
+                    item.anchor && item.anchor.quote
+                      ? item.anchor.quote.trim()
+                      : item.bodyMarkdown.trim();
+                  const snippet = rawSnippet.slice(0, 72);
+                  return (
+                    <li className="truncate" key={item.id}>
+                      <span className="font-medium">{sourceTitle}</span>
+                      {snippet ? <span className="text-muted-foreground"> · {snippet}</span> : null}
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          ) : null}
         </DialogPanel>
         <DialogFooter>
           <Button disabled={inserting} onClick={() => onOpenChange(false)} size="sm" type="button" variant="outline">

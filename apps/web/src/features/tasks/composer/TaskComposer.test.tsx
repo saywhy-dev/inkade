@@ -331,17 +331,22 @@ describe("TaskComposer", () => {
         scheduleTrigger.click();
         await Promise.resolve();
       });
-      const menuPopup = harness.document.body.querySelector<HTMLElement>('[role="menu"]');
-      expect(menuPopup).not.toBeNull();
-      const firstMenuItem = menuPopup!.querySelector<HTMLElement>('[role="menuitem"]')!;
-      expect(form.contains(firstMenuItem)).toBe(false);
+      const schedulePopup = harness.document.body.querySelector<HTMLElement>(
+        '[data-inkade-slot="popover-popup"]',
+      );
+      expect(schedulePopup).not.toBeNull();
+      const firstOption = schedulePopup!.querySelector<HTMLElement>(
+        '[data-slot="select-popover-option"]',
+      )!;
+      expect(firstOption).not.toBeNull();
+      expect(form.contains(firstOption)).toBe(false);
 
       const input = form.querySelector<HTMLInputElement>("input")!;
       await act(async () => {
         input.dispatchEvent(
           new harness!.window.FocusEvent("focusout", {
             bubbles: true,
-            relatedTarget: firstMenuItem,
+            relatedTarget: firstOption,
           }),
         );
         await Promise.resolve();

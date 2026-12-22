@@ -34,6 +34,7 @@ import {
   MobileRow,
   MobileSectionHeader,
   MobileTaskCheckbox,
+  NativeInlineMarkdown,
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { navigateToTab } from "../../navigation/mobile-navigation.ts";
@@ -47,6 +48,12 @@ import {
   resolveProjectStatusBadgeTone,
   resolveProjectStatusLabelKey,
 } from "../projects/project-helpers.ts";
+import {
+  classifyTaskDateTone,
+  getTaskEffectiveDate,
+  isTaskOverdue,
+} from "../tasks/task-helpers.ts";
+import { useTodayLocalIso } from "../tasks/useTodayLocalIso.ts";
 import {
   computeSpaceProjectStatsRatio,
   partitionSpaceHubDocuments,
@@ -127,6 +134,14 @@ export function SpaceHubDocsTab({
                 inset="none"
                 surface="canvas"
                 title={resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"))}
+                subtitle={doc.excerpt || undefined}
+                meta={[
+                  { key: "kind", label: t(resolveDocKindLabelKey(doc.kind)) },
+                  {
+                    key: "time",
+                    label: formatRelativeTime(doc.updatedAt, { locale: i18n.language }),
+                  },
+                ]}
                 showDivider={idx < pinnedDocs.length - 1}
                 trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
                 onPress={() => {
@@ -144,7 +159,7 @@ export function SpaceHubDocsTab({
           <View style={{ paddingHorizontal: theme.spacing.screenX }}>
             <MobileSectionHeader
               title={t("mobile.spaceHub.tabsDocuments")}
-              count={visibleDocs.length}
+              {...(!hasNextPage ? { count: visibleDocs.length } : {})}
               icon={<DocumentTextIcon size={14} color={theme.colors.statusIconForeground} />}
             />
           </View>
@@ -178,6 +193,20 @@ export function SpaceHubDocsTab({
 
       {hasNextPage && onLoadMore ? (
         <View style={styles.loadMoreWrap}>
+          <Text
+            testID="space-hub-docs-loaded-count"
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={[
+              theme.typography.tabularNums,
+              {
+                color: theme.colors.mutedForeground,
+                fontSize: theme.typography.caption.fontSize,
+                lineHeight: theme.typography.caption.lineHeight,
+              },
+            ]}
+          >
+            {t("mobile.spaceHub.loadedDocsCount", { count: visibleDocs.length })}
+          </Text>
           <MobileButton
             testID="space-hub-docs-load-more"
             variant="outline"
@@ -200,6 +229,7 @@ export function SpaceHubTasksTab({
   hasNextPage = false,
   isFetchingNextPage = false,
   onLoadMore,
+  canWrite = true,
   onToggleTask,
   hapticsEnabled,
 }: {
@@ -210,12 +240,14 @@ export function SpaceHubTasksTab({
   readonly hasNextPage?: boolean | undefined;
   readonly isFetchingNextPage?: boolean | undefined;
   readonly onLoadMore?: (() => void) | undefined;
+  readonly canWrite?: boolean | undefined;
   readonly onToggleTask: (task: TaskRecord) => void;
   readonly hapticsEnabled: boolean;
 }): React.ReactElement {
   const router = useRouter();
-  const { t } = useInkadeTranslation();
+  const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const todayIso = useTodayLocalIso();
   const { open, completed } = partitionSpaceTasks(tasks);
   const combined = [...open, ...completed];
 
@@ -240,30 +272,57 @@ export function SpaceHubTasksTab({
       <InsetGroup surface="canvas" inset="screen" testID="space-hub-tasks-group">
         {combined.map((task, idx) => {
           const isCompleted = task.completedAt !== null;
-          const meta = task.scheduledDate
+          const overdue = isTaskOverdue(task, todayIso);
+          const effectiveDate = getTaskEffectiveDate(task);
+          const dateTone = classifyTaskDateTone(effectiveDate, todayIso, isCompleted);
+          const dateColor =
+            !isCompleted && (dateTone === "overdue" || dateTone === "today")
+              ? theme.colors.todayFlag
+              : theme.colors.mutedForeground;
+          const dateLabel =
+            effectiveDate === todayIso ? t("mobile.daily.today") : effectiveDate;
+          const meta = dateLabel
             ? [
                 {
                   key: "date",
-                  label: task.scheduledDate,
-                  icon: (
-                    <CalendarMinimalisticIcon size={12} color={theme.colors.mutedForeground} />
-                  ),
+                  label: dateLabel,
+                  icon: <CalendarMinimalisticIcon size={12} color={dateColor} />,
                 },
               ]
-            : undefined;
+            : [
+                {
+                  key: "time",
+                  label: formatRelativeTime(task.updatedAt, { locale: i18n.language }),
+                },
+              ];
           return (
             <MobileRow
               key={task.id}
               testID={`space-hub-task-${task.id}`}
               inset="none"
               surface="canvas"
-              title={task.title}
+              title={
+                <NativeInlineMarkdown
+                  text={task.title}
+                  variant="row"
+                  numberOfLines={2}
+                  muted={isCompleted}
+                  color={isCompleted ? theme.colors.mutedForeground : theme.colors.foreground}
+                  style={isCompleted ? styles.completedTitle : undefined}
+                />
+              }
               meta={meta}
               showDivider={idx < combined.length - 1}
               leading={
                 <MobileTaskCheckbox
                   checked={isCompleted}
-                  accessibilityLabel={t("tasks.toggleTaskAria", { title: task.title })}
+                  disabled={!canWrite}
+                  overdue={overdue}
+                  accessibilityLabel={
+                    !canWrite
+                      ? `${t("tasks.toggleTaskAria", { title: task.title })} (${t("mobile.tasks.readOnlyCheckboxHint")})`
+                      : t("tasks.toggleTaskAria", { title: task.title })
+                  }
                   onPress={() => onToggleTask(task)}
                 />
               }
@@ -279,6 +338,20 @@ export function SpaceHubTasksTab({
 
       {hasNextPage && onLoadMore ? (
         <View style={styles.loadMoreWrap}>
+          <Text
+            testID="space-hub-tasks-loaded-count"
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={[
+              theme.typography.tabularNums,
+              {
+                color: theme.colors.mutedForeground,
+                fontSize: theme.typography.caption.fontSize,
+                lineHeight: theme.typography.caption.lineHeight,
+              },
+            ]}
+          >
+            {t("mobile.spaceHub.loadedTasksCount", { count: combined.length })}
+          </Text>
           <MobileButton
             testID="space-hub-tasks-load-more"
             variant="outline"
@@ -614,7 +687,11 @@ const styles = StyleSheet.create({
   },
   loadMoreWrap: {
     alignItems: "center",
+    gap: 8,
     paddingTop: 4,
+  },
+  completedTitle: {
+    textDecorationLine: "line-through",
   },
   truncationNotice: {
     paddingHorizontal: 2,

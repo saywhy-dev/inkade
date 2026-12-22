@@ -62,12 +62,14 @@ export async function runPageAction<T extends PageActionResponse>({
   pushToast,
   successKey,
   onSuccess,
-}: RunPageActionOptions<T>): Promise<void> {
+}: RunPageActionOptions<T>): Promise<boolean> {
+  let succeeded = false;
   await submitClipWithFeedback<T, never>({
     message,
     fallbackError: "Failed",
     onBgSuccess: (res) => {
       onSuccess?.(res);
+      succeeded = true;
       if (successKey) pushToast({ kind: "success", text: t(successKey) });
       else if (res.message) pushToast({ kind: "success", text: res.message, openUrl: res.openUrl });
     },
@@ -80,4 +82,5 @@ export async function runPageAction<T extends PageActionResponse>({
       });
     },
   });
+  return succeeded;
 }

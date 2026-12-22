@@ -49,6 +49,8 @@ interface BoardTaskCardWrapperProps {
   readonly schedulePending: boolean;
   readonly hideRepeatedDate?: boolean | undefined;
   readonly hideRepeatedStatus?: boolean | undefined;
+  readonly hideRepeatedProject?: boolean | undefined;
+  readonly hideRepeatedPriority?: boolean | undefined;
   readonly rowRefs?: React.RefObject<Map<TaskId, HTMLDivElement>> | undefined;
   readonly onSelectTask?: ((taskId: TaskId) => void) | undefined;
   readonly onPriorityPickerOpenChange?: ((taskId: TaskId, open: boolean) => void) | undefined;
@@ -107,6 +109,8 @@ function BoardTaskCardWrapper({
   schedulePending,
   hideRepeatedDate,
   hideRepeatedStatus,
+  hideRepeatedProject,
+  hideRepeatedPriority,
   rowRefs,
   onSelectTask,
   onPriorityPickerOpenChange,
@@ -175,6 +179,8 @@ function BoardTaskCardWrapper({
       draggable={!readonly}
       hideRepeatedDate={hideRepeatedDate}
       hideRepeatedStatus={hideRepeatedStatus}
+      hideRepeatedProject={hideRepeatedProject}
+      hideRepeatedPriority={hideRepeatedPriority}
       isDragging={dragging}
       onClickTag={onClickTag}
       onConvertToDoc={onConvertToDoc}
@@ -333,6 +339,15 @@ export function TasksBoardColumn(props: {
     column.id.startsWith("status:") &&
     column.targetStatusId !== undefined &&
     column.items.every((task) => task.statusId === column.targetStatusId);
+  const columnRepeatsProjectTarget =
+    column.id.startsWith("project:") &&
+    column.targetProjectId !== undefined &&
+    column.targetProjectId !== null &&
+    column.items.every((task) => task.projectId === column.targetProjectId);
+  const columnRepeatsPriorityTarget =
+    column.id.startsWith("priority:") &&
+    column.targetPriority !== undefined &&
+    column.items.every((task) => task.priority === column.targetPriority);
   const targetScheduledDate = column.targetScheduledDate;
   const scheduleColumnRepeatsDate =
     column.id.startsWith("schedule:") &&
@@ -367,7 +382,10 @@ export function TasksBoardColumn(props: {
           {dropHint?.taskId === task.id && dropHint.edge === "top" ? <DropIndicator placement="standalone" /> : null}
           <BoardTaskCardWrapper
             activeTagFilter={props.activeTagFilter} assignee={task.assigneeId ? memberById?.get(task.assigneeId) : undefined}
-            hideRepeatedDate={scheduleColumnRepeatsDate} hideRepeatedStatus={columnRepeatsStatusTarget}
+            hideRepeatedDate={scheduleColumnRepeatsDate}
+            hideRepeatedStatus={columnRepeatsStatusTarget}
+            hideRepeatedProject={columnRepeatsProjectTarget}
+            hideRepeatedPriority={columnRepeatsPriorityTarget}
             bindings={bindingsByTaskId?.get(task.id)} onCardDrop={droppable ? handleCardDrop : undefined}
             onCardEdgeChange={droppable ? handleCardEdgeChange : undefined}
             onClickTag={props.onClickTag} onConvertToDoc={props.onConvertToDoc} onDeleteTask={props.onDeleteTask} onDispatchAde={props.onDispatchAde}

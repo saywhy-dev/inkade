@@ -110,6 +110,8 @@ function TasksVirtualTaskCard({
       activeTagFilter={state.tagFilter || undefined}
       hideRepeatedDate={hideRepeatedDate}
       hideRepeatedStatus={hideRepeatedStatus}
+      hideRepeatedProject={state.projectFilter !== null}
+      hideRepeatedPriority={state.priorityFilter !== null}
       assignee={task.assigneeId ? state.memberById.get(task.assigneeId) : undefined}
       bindings={state.bindingsByTaskId.get(task.id)}
       cardRef={(el) => {

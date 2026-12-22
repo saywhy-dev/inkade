@@ -1,98 +1,15 @@
 import {
-  defineLiteralSet,
   isValidTaskRecurrenceRule,
-  TASK_PRIORITIES,
   TASK_RECURRENCE_RULES,
-  type TaskPriority,
   type TaskRecurrenceRule,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, Input, StatusDot } from "@inkade/ui";
+import { Button, cn, Input } from "@inkade/ui";
 import { ChevronDownIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
-import {
-  getTaskPriorityLabelKey,
-  getTaskRecurrenceLabelKey,
-  TASK_PRIORITY_STYLES,
-} from "../../shared/task-presenters.ts";
+import { getTaskRecurrenceLabelKey } from "../../shared/task-presenters.ts";
 import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
-
-const PRIORITY_SEMANTIC_KEYS: Readonly<
-  Record<
-    Exclude<TaskPriority, "none">,
-    "tasks.priorityUrgent" | "tasks.priorityHigh" | "tasks.priorityMedium" | "tasks.priorityLow"
-  >
-> = {
-  p1: "tasks.priorityUrgent",
-  p2: "tasks.priorityHigh",
-  p3: "tasks.priorityMedium",
-  p4: "tasks.priorityLow",
-};
-
-const PRIORITY_LAYOUT_MODES = /*#__PURE__*/ defineLiteralSet(["grid", "list"]);
-
-export function TaskPriorityButtonsList({
-  value,
-  layout = "grid",
-  disabled,
-  onSelect,
-}: {
-  readonly value: TaskPriority;
-  readonly layout?: "grid" | "list" | undefined;
-  readonly disabled?: boolean | undefined;
-  readonly onSelect: (priority: TaskPriority) => void;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <div className={layout === PRIORITY_LAYOUT_MODES.byKey.Grid ? "grid grid-cols-5 gap-1" : "flex flex-col gap-0.5"}>
-      {TASK_PRIORITIES.values.map((priority) => {
-        const active = value === priority;
-        const style = TASK_PRIORITY_STYLES[priority];
-        const fullLabel = t(getTaskPriorityLabelKey(priority, false));
-        const shortLabel =
-          priority === TASK_PRIORITIES.byKey.None ? t("tasks.priorityShortNone") : t(getTaskPriorityLabelKey(priority, true));
-        const semanticLabel = priority === TASK_PRIORITIES.byKey.None ? null : t(PRIORITY_SEMANTIC_KEYS[priority]);
-        return (
-          <Button
-            aria-label={fullLabel}
-            className={
-              layout === PRIORITY_LAYOUT_MODES.byKey.Grid
-                ? "h-auto flex-col gap-0.5 px-1 py-1 text-[11px]"
-                : "justify-start gap-2 text-xs"
-            }
-            disabled={disabled}
-            key={priority}
-            onClick={() => onSelect(priority)}
-            size="xs"
-            title={fullLabel}
-            type="button"
-            variant={active ? "secondary" : "ghost"}
-          >
-            {layout === PRIORITY_LAYOUT_MODES.byKey.Grid ? (
-              <>
-                <span className="inline-flex items-center gap-1">
-                  <StatusDot className={style.dotClass} size="sm" />
-                  <span className="truncate font-medium">{shortLabel}</span>
-                </span>
-                {semanticLabel ? (
-                  <span className="max-w-full truncate text-[11px] leading-none text-muted-foreground">
-                    {semanticLabel}
-                  </span>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <StatusDot className={style.dotClass} size="sm" />
-                <span className="truncate">{shortLabel}</span>
-              </>
-            )}
-          </Button>
-        );
-      })}
-    </div>
-  );
-}
 
 export function TaskRecurrenceSelector({
   value,

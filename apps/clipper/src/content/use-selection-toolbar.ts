@@ -3,9 +3,11 @@ import {
   extractSelectionMarkdown,
   type ExtractedHighlightAnchor,
 } from "@inkade/clipper-core/dom";
-import type { CommentColor } from "@inkade/core/clipper-lite";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { isDisallowedSelectionNode } from "./overlay-geometry.ts";
+import { ignoreExpectedError, type CommentColor } from "@inkade/core/clipper-lite";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { isDisallowedSelection } from "./overlay-geometry.ts";
+
+export type ToolbarPopoverKind = "none" | "note" | "ade" | "visibility";
 
 export interface FloatingSelectionState {
   readonly anchor: ExtractedHighlightAnchor;
@@ -31,12 +33,14 @@ function resolveAnchorLineRect(range: Range): DOMRect | null {
 export function useSelectionToolbarState({
   enabled,
   defaultHighlightColor,
+  showAiAction = false,
   readerArticleEl,
   shadowRoot,
   onSelectionChange,
 }: {
   readonly enabled: boolean;
   readonly defaultHighlightColor: CommentColor;
+  readonly showAiAction?: boolean | undefined;
   readonly readerArticleEl?: HTMLElement | null | undefined;
   readonly shadowRoot?: ShadowRoot | null | undefined;
   readonly onSelectionChange?:
@@ -45,18 +49,53 @@ export function useSelectionToolbarState({
 }) {
   const [hiddenForSession, setHiddenForSession] = useState(false);
   const [state, setState] = useState<FloatingSelectionState | null>(null);
-  const [activePopover, setActivePopover] = useState<"none" | "note" | "ade">("none");
+  const [activePopover, setActivePopover] = useState<ToolbarPopoverKind>("none");
   const [noteText, setNoteText] = useState("");
   const [adePrompt, setAdePrompt] = useState("");
   const [noteColor, setNoteColor] = useState<CommentColor>(defaultHighlightColor);
   const lastQuoteRef = useRef<string>("");
-  const activePopoverRef = useRef(activePopover);
+  const activePopoverRef = useRef<ToolbarPopoverKind>(activePopover);
   const stateRef = useRef(state);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
     activePopoverRef.current = activePopover;
     stateRef.current = state;
   });
+
+  useEffect(() => {
+    if (!showAiAction && activePopover === "ade") {
+      setActivePopover("none");
+    }
+  }, [activePopover, showAiAction]);
+
+  const setActivePopoverWithFocus = useCallback(
+    (next: ToolbarPopoverKind | ((prev: ToolbarPopoverKind) => ToolbarPopoverKind)) => {
+      const resolved = typeof next === "function" ? next(activePopoverRef.current) : next;
+      if (activePopoverRef.current === "none" && resolved !== "none") {
+        const HtmlEl = typeof window !== "undefined" ? window.HTMLElement : undefined;
+        const currentActive =
+          typeof HtmlEl === "function" && shadowRoot?.activeElement instanceof HtmlEl
+            ? shadowRoot.activeElement
+            : typeof HtmlEl === "function" && document.activeElement instanceof HtmlEl
+              ? document.activeElement
+              : null;
+        prevFocusRef.current = currentActive;
+      } else if (activePopoverRef.current !== "none" && resolved === "none") {
+        const prev = prevFocusRef.current;
+        prevFocusRef.current = null;
+        if (prev && prev.isConnected && prev !== document.body) {
+          try {
+            prev.focus({ preventScroll: true });
+          } catch (err) {
+            ignoreExpectedError(err, "cleanup_best_effort");
+          }
+        }
+      }
+      setActivePopover(resolved);
+    },
+    [shadowRoot],
+  );
 
   useEffect(() => {
     if (activePopover === "none") {
@@ -99,7 +138,12 @@ export function useSelectionToolbarState({
         }
         return;
       }
-      if (isDisallowedSelectionNode(sel.anchorNode, readerArticleEl)) return;
+      if (isDisallowedSelection(sel, readerArticleEl, shadowRoot)) {
+        if (activePopoverRef.current === "none") {
+          setState(null);
+        }
+        return;
+      }
       const text = sel.toString().trim();
       if (text.length < 2) {
         if (activePopoverRef.current === "none") {
@@ -161,7 +205,7 @@ export function useSelectionToolbarState({
         e.preventDefault();
         e.stopPropagation();
         if (activePopoverRef.current !== "none") {
-          setActivePopover("none");
+          setActivePopoverWithFocus("none");
         } else {
           setState(null);
         }
@@ -209,7 +253,7 @@ export function useSelectionToolbarState({
       readerArticleEl?.removeEventListener("mouseup", onMouseUp);
       readerArticleEl?.removeEventListener("mousedown", onMouseDown);
     };
-  }, [enabled, hiddenForSession, readerArticleEl, shadowRoot, onSelectionChange]);
+  }, [enabled, hiddenForSession, readerArticleEl, setActivePopoverWithFocus, shadowRoot, onSelectionChange]);
 
   return {
     hiddenForSession,
@@ -217,7 +261,7 @@ export function useSelectionToolbarState({
     state,
     setState,
     activePopover,
-    setActivePopover,
+    setActivePopover: setActivePopoverWithFocus,
     noteText,
     setNoteText,
     adePrompt,

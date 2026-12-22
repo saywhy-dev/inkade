@@ -9,6 +9,7 @@ import {
   type TaskRecord,
   type WorkflowStateRecord,
 } from "@inkade/core";
+import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, FloatingBulkActionBar } from "@inkade/ui";
 import { CheckIcon } from "@inkade/ui/icons";
@@ -21,6 +22,7 @@ export interface TasksBulkActionBarProps {
   readonly isPending: boolean;
   readonly onBatchUpdate: (input: BatchUpdateTasksInput) => void;
   readonly onClearSelection: () => void;
+  readonly onKeepVisibleOnly?: ((visibleIds: readonly TaskId[]) => void) | undefined;
   readonly onSelectAllVisible: () => void;
   readonly selectedAllCompleted: boolean;
   readonly selectedCount: number;
@@ -35,7 +37,13 @@ export function buildBulkSchedulePresetPatch(
   preset: Pick<SchedulePresetDescriptor, "id" | "targetDate">,
 ): Pick<BatchUpdateTasksInput, "scheduledDate" | "scheduledSlot" | "scheduledStartMin" | "durationMin"> {
   if (preset.id !== "anytime") return { scheduledDate: preset.targetDate };
-  return { scheduledDate: preset.targetDate, scheduledSlot: null, scheduledStartMin: null, durationMin: null };
+  const clear = buildClearTaskSchedulePatch();
+  return {
+    scheduledDate: clear.scheduledDate,
+    scheduledSlot: clear.scheduledSlot,
+    scheduledStartMin: clear.scheduledStartMin,
+    durationMin: clear.durationMin,
+  };
 }
 
 export function filterBulkMetaBySelection(
@@ -75,6 +83,7 @@ export function TasksBulkActionBar({
   isPending,
   onBatchUpdate,
   onClearSelection,
+  onKeepVisibleOnly,
   onSelectAllVisible,
   selectedAllCompleted,
   selectedCount,
@@ -88,6 +97,7 @@ export function TasksBulkActionBar({
   const visibleNotCompleted = visibleOrderedTasks.filter((item) => !isTaskCompleted(item)).length;
   const selectedIdSet = new Set(selectedIds);
   const selectedTasks = visibleOrderedTasks.filter((item) => selectedIdSet.has(item.id));
+  const hiddenSelectedCount = Math.max(0, selectedIds.length - selectedTasks.length);
   const filteredMeta = filterBulkMetaBySelection(selectedTasks, workflowStates, projects);
 
   return (
@@ -98,6 +108,21 @@ export function TasksBulkActionBar({
       testId="tasks-bulk-bar"
     >
       <div className="flex flex-wrap items-center gap-1 md:flex-nowrap">
+        {hiddenSelectedCount > 0 ? (
+          <div className="flex items-center gap-1 rounded-md border border-warning-border bg-warning-subtle px-2 py-0.5 text-[11px] text-warning-text" data-testid="tasks-bulk-hidden-notice">
+            <span>{t("entities.bulkSelectionHiddenNotice", { count: hiddenSelectedCount })}</span>
+            {onKeepVisibleOnly ? (
+              <Button
+                onClick={() => onKeepVisibleOnly(selectedTasks.map((task) => task.id))}
+                size="xs"
+                type="button"
+                variant="ghost"
+              >
+                {t("entities.bulkKeepVisibleOnly")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         <Button
           disabled={isPending}
           onClick={() => onBatchUpdate({ taskIds: [...selectedIds], completed: !selectedAllCompleted })}

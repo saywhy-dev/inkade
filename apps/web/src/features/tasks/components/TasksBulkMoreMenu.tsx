@@ -1,5 +1,4 @@
 import {
-  TASK_PRIORITIES,
   type ProjectId,
   type ProjectRecord,
   type TaskPriority,
@@ -8,6 +7,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  Badge,
   Button,
   Menu,
   MenuItem,
@@ -17,6 +17,7 @@ import {
   MenuSubPopup,
   MenuSubTrigger,
   MenuTrigger,
+  SpaceColorBadge,
   StatusDot,
 } from "@inkade/ui";
 import {
@@ -27,11 +28,8 @@ import {
   PulseIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import {
-  getTaskPriorityLabelKey,
-  getWorkflowStateCategoryStyle,
-  TASK_PRIORITY_STYLES,
-} from "../../shared/task-presenters.ts";
+import { TASK_PRIORITY_META } from "../../shared/task-presenters.ts";
+import { buildWorkflowStatusOptions } from "../../shell/pickers/workflow-status-options.ts";
 
 export interface TasksBulkMoreMenuProps {
   readonly isPending: boolean;
@@ -80,9 +78,9 @@ export function TasksBulkMoreMenu({
               <span>{t("tasks.batchStatus")}</span>
             </MenuSubTrigger>
             <MenuSubPopup>
-              {workflowStates.map((wf) => (
+              {buildWorkflowStatusOptions(workflowStates).map((wf) => (
                 <MenuItem disabled={isPending} key={wf.id} onClick={() => onSetStatusId(wf.id)}>
-                  <StatusDot className={getWorkflowStateCategoryStyle(wf.category).dotClass} size="sm" />
+                  <StatusDot className={wf.dotClass} size="sm" />
                   <span>{wf.name}</span>
                 </MenuItem>
               ))}
@@ -104,7 +102,11 @@ export function TasksBulkMoreMenu({
                 .filter((p) => p.archivedAt === null)
                 .map((p) => (
                   <MenuItem disabled={isPending} key={p.id} onClick={() => onSetProjectId(p.id)}>
-                    <span>{p.keyPrefix} · {p.name}</span>
+                    <SpaceColorBadge color={p.color} size="sm" />
+                    <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                    <Badge className="shrink-0 font-mono text-[10px] text-muted-foreground" size="sm" variant="secondary">
+                      {p.keyPrefix}
+                    </Badge>
                   </MenuItem>
                 ))}
             </MenuSubPopup>
@@ -117,14 +119,14 @@ export function TasksBulkMoreMenu({
             <span>{t("tasks.batchPriority")}</span>
           </MenuSubTrigger>
           <MenuSubPopup>
-            {TASK_PRIORITIES.values.map((priority) => (
+            {TASK_PRIORITY_META.map((meta) => (
               <MenuItem
                 disabled={isPending}
-                key={priority}
-                onClick={() => onSetPriority(priority)}
+                key={meta.priority}
+                onClick={() => onSetPriority(meta.priority)}
               >
-                <StatusDot className={TASK_PRIORITY_STYLES[priority].dotClass} size="sm" />
-                <span>{t(getTaskPriorityLabelKey(priority, false))}</span>
+                <StatusDot className={meta.dotClass} size="sm" />
+                <span>{t(meta.labelKey)}</span>
               </MenuItem>
             ))}
           </MenuSubPopup>

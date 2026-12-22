@@ -68,6 +68,7 @@ function mountPageUi(): void {
         <InkadeI18nProvider>
           <PageUiRoot
             initialAccentPreset={initial.accentPreset}
+            initialAiActionsEnabled={initial.aiProvider.enabled}
             initialDisabledToolbarDomains={initial.disabledToolbarDomains}
             initialFloatingToolbar={initial.showFloatingToolbar}
             initialHighlightColor={initial.highlightColor}

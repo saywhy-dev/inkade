@@ -4,6 +4,7 @@
  * task detail. Every action applies immediately so the grid reflects it without a save step.
  */
 import type { WorkflowStateId, WorkflowStateRecord } from "@inkade/core";
+import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import React, { useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -118,7 +119,7 @@ export function MobileAgendaQuickSheet({
   };
 
   const handleMoveToPool = (): void => {
-    applyPatch({ scheduledDate: null, scheduledStartMin: null, durationMin: null });
+    applyPatch(buildClearTaskSchedulePatch());
     onClose();
   };
 

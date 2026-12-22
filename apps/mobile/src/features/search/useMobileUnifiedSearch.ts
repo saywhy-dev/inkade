@@ -1,4 +1,4 @@
-import type { ProjectId, SpaceId } from "@inkade/core";
+import { CORE_ENTITY_TYPES, type ProjectId, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInstantHybridSearch,
@@ -21,6 +21,8 @@ export interface UseMobileUnifiedSearchInput {
   readonly spaceId?: SpaceId | null | undefined;
   readonly projectId?: ProjectId | null | undefined;
   readonly tag?: string | undefined;
+  readonly pinnedOnly?: boolean | undefined;
+  readonly pinnedDocIds?: ReadonlySet<string> | undefined;
   readonly isConnected: boolean;
   readonly isOnline: boolean;
   readonly limit?: number | undefined;
@@ -46,6 +48,8 @@ export function useMobileUnifiedSearch({
   spaceId,
   projectId,
   tag,
+  pinnedOnly = false,
+  pinnedDocIds,
   isConnected,
   isOnline,
   limit = 30,
@@ -88,10 +92,15 @@ export function useMobileUnifiedSearch({
     },
   );
 
-  const results = useMemo(
-    () => instant.items.map(toMobileSearchResultItem),
-    [instant.items],
-  );
+  const results = useMemo(() => {
+    const mapped = instant.items.map(toMobileSearchResultItem);
+    if (!pinnedOnly) return mapped;
+    return mapped.filter(
+      (item) =>
+        item.entityType === CORE_ENTITY_TYPES.byKey.Document &&
+        Boolean(pinnedDocIds?.has(item.entityId)),
+    );
+  }, [instant.items, pinnedDocIds, pinnedOnly]);
 
   const isSearching =
     rawQuery.length > 0 &&

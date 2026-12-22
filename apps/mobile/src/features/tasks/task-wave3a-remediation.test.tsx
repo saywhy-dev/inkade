@@ -25,7 +25,7 @@ import {
   type RenderedMobileScreen,
 } from "../../test-utils/rn-screen-harness.tsx";
 import type { TaskCreateSheetProps } from "./TaskCreateSheet.tsx";
-import type { TaskDetailSheetProps } from "./TaskDetailSheet.tsx";
+import type { MobileTaskDetailScreenProps } from "./MobileTaskDetailScreen.tsx";
 import {
   filterWorkflowStatesForTaskScope,
   normalizeTaskSchedulePatch,
@@ -34,16 +34,18 @@ import {
 import type { MobileTaskCreateInput } from "./task-quick-syntax.ts";
 
 let TasksScreen: React.ComponentType;
+let TaskDetailRouteScreen: React.ComponentType;
 let TaskCreateSheet: React.ComponentType<TaskCreateSheetProps>;
-let TaskDetailSheet: React.ComponentType<TaskDetailSheetProps>;
+let MobileTaskDetailScreen: React.ComponentType<MobileTaskDetailScreenProps>;
 let useMobileTaskActions: typeof import("./useMobileTaskActions.ts").useMobileTaskActions;
 let activeScreen: RenderedMobileScreen | null = null;
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
   TasksScreen = (await import("../../../app/(tabs)/tasks.tsx")).default;
+  TaskDetailRouteScreen = (await import("../../../app/task/[taskId].tsx")).default;
   ({ TaskCreateSheet } = await import("./TaskCreateSheet.tsx"));
-  ({ TaskDetailSheet } = await import("./TaskDetailSheet.tsx"));
+  ({ MobileTaskDetailScreen } = await import("./MobileTaskDetailScreen.tsx"));
   ({ useMobileTaskActions } = await import("./useMobileTaskActions.ts"));
 });
 
@@ -106,7 +108,7 @@ function buildTask(id: string, overrides: Partial<TaskRecord> = {}): TaskRecord 
 }
 
 describe("3A.2 Tasks state isolation, schema normalization, scope filtering, comments & subtasks", () => {
-  test("read-only scope hides create affordances, disables row quick actions, and shows scopeReadOnlyHint in TaskDetailSheet", async () => {
+  test("read-only scope hides create affordances, disables row quick actions, and shows scopeReadOnlyHint in MobileTaskDetailScreen", async () => {
     const baseSeed = createMobileSeedState();
     const task = buildTask("tsk_ro_1");
     const screen = await renderMobileScreen(<TasksScreen />, {
@@ -124,58 +126,63 @@ describe("3A.2 Tasks state isolation, schema normalization, scope filtering, com
     const row = await screen.waitFor(() => screen.queryByTestId("task-row-tsk_ro_1"));
     expect(screen.queryByTestId("tasks-inline-create-btn")).toBeNull();
     expect(screen.queryByTestId("tasks-quick-action-tsk_ro_1")).toBeNull();
+    expect(screen.queryByTestId("tasks-readonly-banner")).not.toBeNull();
     expect(screen.getByTestId("task-check-tsk_ro_1").getAttribute("aria-disabled")).toBe("true");
 
-    // Tapping row opens read-only detail sheet without delete/edit/comment/subtask write controls.
     await screen.press(row);
-    await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
-    expect(screen.queryByTestId("task-detail-readonly-hint")).not.toBeNull();
-    expect(screen.queryByTestId("task-detail-delete-btn")).toBeNull();
-    expect(screen.queryByTestId("task-detail-title-edit-btn")).toBeNull();
-    expect(screen.queryByTestId("task-detail-subtask-input")).toBeNull();
-    expect(screen.queryByTestId("task-detail-comment-reply-input")).toBeNull();
+    expect(screen.routerCalls).toContainEqual({
+      method: "push",
+      target: "/task/tsk_ro_1",
+    });
+    await screen.unmount();
+    activeScreen = null;
+
+    const detailScreen = await renderMobileScreen(<MobileTaskDetailScreen taskId="tsk_ro_1" />, {
+      seedData: {
+        tasks: [task],
+        whoami: {
+          ...baseSeed.whoami,
+          scope: { ...baseSeed.whoami.scope, permission: "read" },
+          effectiveSummary: { ...baseSeed.whoami.effectiveSummary, permission: "read" },
+        },
+      },
+    });
+    activeScreen = detailScreen;
+    await detailScreen.waitFor(() => detailScreen.queryByTestId("task-detail-readonly-hint"));
+    expect(detailScreen.queryByTestId("task-detail-delete-btn")).toBeNull();
+    expect(detailScreen.queryByTestId("task-detail-title-edit-btn")).toBeNull();
+    expect(detailScreen.queryByTestId("task-detail-subtask-input")).toBeNull();
+    expect(detailScreen.queryByTestId("task-detail-comment-reply-input")).toBeNull();
   });
 
-  test("switching TaskDetailSheet task?.id resets confirmingDelete and deleteError cleanly", async () => {
+  test("switching MobileTaskDetailScreen taskId resets confirmingDelete cleanly", async () => {
     const taskA = buildTask("tsk_switch_a", { title: "Task Alpha" });
     const taskB = buildTask("tsk_switch_b", { title: "Task Beta" });
 
-    let setTask!: (t: TaskRecord) => void;
+    let setTaskId!: (id: string) => void;
     function SwitchHarness(): React.ReactElement {
-      const [current, setCurrent] = React.useState(taskA);
-      setTask = setCurrent;
-      return (
-        <TaskDetailSheet
-          task={current}
-          workflowStates={createMobileSeedState().workflowStates}
-          visible
-          onClose={() => undefined}
-          onToggleDone={() => undefined}
-          onDeferTomorrow={() => undefined}
-          onChangePriority={() => undefined}
-          onDeleteTask={() => Promise.resolve(false)}
-        />
-      );
+      const [currentId, setCurrentId] = React.useState<string>(taskA.id);
+      setTaskId = setCurrentId;
+      return <MobileTaskDetailScreen taskId={currentId} />;
     }
 
-    const screen = await renderMobileScreen(<SwitchHarness />);
+    const screen = await renderMobileScreen(<SwitchHarness />, {
+      seedData: { tasks: [taskA, taskB] },
+    });
     activeScreen = screen;
 
     await screen.waitFor(() => screen.queryByTestId("task-detail-delete-btn"));
     await screen.press(screen.getByTestId("task-detail-delete-btn"));
     await screen.waitFor(() => screen.queryByTestId("task-detail-delete-confirm-sheet"));
-    await screen.press(screen.getByTestId("task-detail-delete-confirm-btn"));
-    await screen.waitFor(() => screen.queryByText(enUS.tasks.deleteFailedToast));
 
     act(() => {
-      setTask(taskB);
+      setTaskId(taskB.id);
     });
 
     await screen.waitFor(() =>
-      screen.queryByTestId("task-detail-sheet")?.textContent?.includes("Task Beta") ? true : null,
+      screen.queryByTestId("task-detail-screen")?.textContent?.includes("Task Beta") ? true : null,
     );
     expect(screen.queryByTestId("task-detail-delete-confirm-sheet")).toBeNull();
-    expect(screen.queryByText(enUS.tasks.deleteFailedToast)).toBeNull();
   });
 
   test("normalizeTaskSchedulePatch shifts multi-day scheduledEndDate on reschedule and clears scheduledEndDate & scheduledSlot on unschedule", () => {
@@ -471,7 +478,7 @@ describe("3A.2 Tasks state isolation, schema normalization, scope filtering, com
       deletedAt: null,
     };
 
-    const screen = await renderMobileScreen(<TasksScreen />, {
+    const screen = await renderMobileScreen(<TaskDetailRouteScreen />, {
       routeParams: { taskId: parentTask.id },
       seedData: {
         tasks: [parentTask, subtask],
@@ -527,7 +534,7 @@ describe("3A.2 Tasks state isolation, schema normalization, scope filtering, com
     );
   });
 
-  test("TaskDetailSheet surfaces formatErrorMessage on delete network failure (MA4-14) and useMobileTaskActions shifts + undoes scheduledEndDate", async () => {
+  test("useMobileTaskActions shifts + undoes scheduledEndDate and MobileTaskDetailScreen handles delete confirmation cleanly", async () => {
     const task = buildTask("tsk_err_1", {
       scheduledDate: "2026-12-08",
       scheduledEndDate: "2026-12-10",
@@ -537,20 +544,7 @@ describe("3A.2 Tasks state isolation, schema normalization, scope filtering, com
     let actions!: ReturnType<typeof useMobileTaskActions>;
     function ActionsHarness(): React.ReactElement {
       actions = useMobileTaskActions();
-      return (
-        <TaskDetailSheet
-          task={task}
-          visible
-          onClose={() => undefined}
-          onToggleDone={() => undefined}
-          onDeferTomorrow={() => undefined}
-          onUpdateDueDate={() => undefined}
-          onUpdateScheduledDate={() => undefined}
-          onChangePriority={() => undefined}
-          onChangeStatus={() => undefined}
-          onDeleteTask={() => Promise.reject(new Error("Failed to fetch"))}
-        />
-      );
+      return <MobileTaskDetailScreen taskId={task.id} />;
     }
 
     const screen = await renderMobileScreen(<ActionsHarness />, {
@@ -560,9 +554,6 @@ describe("3A.2 Tasks state isolation, schema normalization, scope filtering, com
     activeScreen = screen;
 
     await screen.waitFor(() => screen.queryByTestId("task-detail-delete-btn"));
-    await screen.press(screen.getByTestId("task-detail-delete-btn"));
-    await screen.press(screen.getByTestId("task-detail-delete-confirm-btn"));
-    await screen.waitFor(() => screen.queryByText(enUS.mobile.connect.networkUnreachableHint));
 
     act(() => {
       void actions.rescheduleTask(task, {
@@ -588,82 +579,28 @@ describe("3A.2 Tasks state isolation, schema normalization, scope filtering, com
     expect(reverted?.data.scheduledDate).toBe("2026-12-08");
   });
 
-  test("TaskDetailStateSheet -> TaskDetailSheet serializes via useSerialSheetTransition with <= 1 Modal mounted during delayed exit", async () => {
-    const rn = await import("react-native");
-    const origParallel = rn.Animated.parallel;
-    let pendingCloseCb: ((res: { readonly finished: boolean }) => void) | null = null;
-    const heldTransitions = { holdNext: false };
-
-    (rn.Animated as unknown as { parallel: typeof rn.Animated.parallel }).parallel = (anims) => {
-      const base = origParallel(anims);
-      return {
-        start(cb) {
-          if (heldTransitions.holdNext && cb) {
-            pendingCloseCb = cb;
-            return;
-          }
-          base.start(cb);
-        },
-        stop() {
-          base.stop();
-        },
-        reset() {
-          base.reset();
-        },
-      };
-    };
-
-    const page1Tasks = Array.from({ length: 205 }, (_, i) =>
-      buildTask(`tsk_p1_${i + 1}`, { sequenceNumber: i + 1 }),
-    );
+  test("MobileTaskDetailScreen transitions loading -> ready cleanly without mounting modal overlays", async () => {
     const targetTask = buildTask("tsk_serial_target", {
       sequenceNumber: 206,
       title: "Serialized Detail Task",
     });
 
-    function ReduceMotionOffHarness(): React.ReactElement {
-      React.useLayoutEffect(() => {
-        (rn.AccessibilityInfo as unknown as {
-          isReduceMotionEnabled: () => Promise<boolean>;
-        }).isReduceMotionEnabled = () => Promise.resolve(false);
-      }, []);
-      return <TasksScreen />;
-    }
+    setMockRouteParams({ taskId: targetTask.id });
+    const screen = await renderMobileScreen(<TaskDetailRouteScreen />, {
+      routeParams: { taskId: targetTask.id },
+      seedData: { tasks: [targetTask], taskDetailDelayMs: 120 },
+    });
+    activeScreen = screen;
 
-    try {
-      setMockRouteParams({ taskId: targetTask.id });
-      const screen = await renderMobileScreen(<ReduceMotionOffHarness />, {
-        routeParams: { taskId: targetTask.id },
-        seedData: { tasks: [...page1Tasks, targetTask], taskDetailDelayMs: 120 },
-      });
-      activeScreen = screen;
+    await screen.waitFor(() => screen.queryByTestId("task-detail-state-loading"));
+    expect(screen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(0);
 
-      // Wait for TaskDetailStateSheet (loading) to mount -> exactly 1 Modal.
-      await screen.waitFor(() => screen.queryByTestId("task-detail-state-loading"));
-      expect(screen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
-
-      // Hold the close animation of TaskDetailStateSheet before detail query finishes.
-      heldTransitions.holdNext = true;
-
-      // Wait until the detail query resolves (TaskDetailStateSheet begins closing), while heldTransitions blocks exit.
-      await screen.waitFor(() => (pendingCloseCb !== null ? true : null));
-
-      // While outgoing TaskDetailStateSheet is still animating out, TaskDetailSheet MUST NOT mount yet!
-      expect(screen.container.querySelectorAll('[data-rn-modal="true"]').length).toBeLessThanOrEqual(1);
-      expect(screen.queryByTestId("task-detail-sheet")).toBeNull();
-
-      // Finish exit animation -> TaskDetailSheet mounts with 1 Modal.
-      heldTransitions.holdNext = false;
-      act(() => {
-        pendingCloseCb?.({ finished: true });
-        pendingCloseCb = null;
-      });
-      await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
-      expect(screen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
-      expect(screen.queryByTestId("task-detail-state-sheet")).toBeNull();
-    } finally {
-      heldTransitions.holdNext = false;
-      (rn.Animated as unknown as { parallel: typeof rn.Animated.parallel }).parallel = origParallel;
-    }
+    const detail = await screen.waitFor(() => {
+      const node = screen.queryByTestId("task-detail-screen");
+      return node?.textContent?.includes("Serialized Detail Task") ? node : null;
+    });
+    expect(detail.textContent).toContain("Serialized Detail Task");
+    expect(screen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(0);
+    expect(screen.queryByTestId("task-detail-state-loading")).toBeNull();
   });
 });

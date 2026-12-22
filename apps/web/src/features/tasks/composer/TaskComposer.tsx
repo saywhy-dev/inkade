@@ -1,4 +1,4 @@
-import type { TaskCreateContextDefaults, TaskScheduleSlot } from "@inkade/core";
+import type { TaskCreateContextDefaults } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -6,15 +6,15 @@ import {
   cn,
   Input,
   isInsideInkadeOverlay,
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuTrigger,
   Textarea,
 } from "@inkade/ui";
 import { CalendarIcon, FilePlusIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { shiftDailyDate } from "../../shell/dates.ts";
+import { SchedulePresetPicker } from "../../shell/pickers/SchedulePresetPicker.tsx";
+import {
+  resolveSharedSchedulePreset,
+  type SharedSchedulePresetId,
+} from "../../shell/pickers/schedule-presets-shared.ts";
 import { formatTaskComposerTimeRange } from "./task-composer-intent.ts";
 import {
   TASK_COMPOSER_CONTROL_SIZES,
@@ -58,26 +58,12 @@ export interface TaskComposerProps {
   readonly onEmptyOutsideBlur?: (() => void) | undefined;
 }
 
-const SCHEDULE_PRESET_KEYS = {
-  today: "tasks.whenToday",
-  tonight: "tasks.whenTonight",
-  tomorrow: "tasks.whenTomorrow",
-  anytime: "tasks.whenAnytime",
-} as const;
-
-type SchedulePresetId = keyof typeof SCHEDULE_PRESET_KEYS;
-
-function resolveSchedulePreset(
-  preset: SchedulePresetId,
-  referenceDate: string,
-): { readonly scheduledDate: string | null; readonly scheduledSlot: TaskScheduleSlot | null } {
-  if (preset === "anytime") return { scheduledDate: null, scheduledSlot: null };
-  if (preset === "tonight") return { scheduledDate: referenceDate, scheduledSlot: "evening" };
-  if (preset === "tomorrow") {
-    return { scheduledDate: shiftDailyDate(referenceDate, 1), scheduledSlot: null };
-  }
-  return { scheduledDate: referenceDate, scheduledSlot: null };
-}
+const TASK_COMPOSER_PRESET_IDS: readonly SharedSchedulePresetId[] = [
+  "today",
+  "tonight",
+  "tomorrow",
+  "anytime",
+];
 
 function TaskComposerSchedulePill({
   referenceDate,
@@ -93,31 +79,36 @@ function TaskComposerSchedulePill({
   const { t } = useInkadeTranslation();
   const label =
     value === null ? t("tasks.whenAnytime") : value === referenceDate ? t("tasks.whenToday") : value;
+  const activePreset: SharedSchedulePresetId | null =
+    value === null
+      ? "anytime"
+      : TASK_COMPOSER_PRESET_IDS.find(
+          (id) => id !== "tonight" && resolveSharedSchedulePreset(id, referenceDate).scheduledDate === value,
+        ) ?? null;
   return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <Button
-            aria-label={t("taskComposer.schedulePillAria")}
-            className="shrink-0"
-            size={TASK_COMPOSER_CONTROL_SIZES[size].button}
-            type="button"
-            variant="outline"
-          >
-            <CalendarIcon className="size-3.5" />
-            <span className="max-w-28 truncate font-mono tabular-nums">{label}</span>
-          </Button>
-        }
-      />
-      <MenuPopup align="start" side="top">
-        {(Object.keys(SCHEDULE_PRESET_KEYS) as SchedulePresetId[]).map((preset) => (
-          <MenuItem key={preset} onClick={() => onSelect(resolveSchedulePreset(preset, referenceDate))}>
-            <CalendarIcon />
-            <span className="min-w-0 flex-1 truncate">{t(SCHEDULE_PRESET_KEYS[preset])}</span>
-          </MenuItem>
-        ))}
-      </MenuPopup>
-    </Menu>
+    <SchedulePresetPicker
+      align="start"
+      ariaLabel={t("taskComposer.schedulePillAria")}
+      onSelect={(_preset, resolved) =>
+        onSelect({ scheduledDate: resolved.scheduledDate, scheduledSlot: resolved.scheduledSlot })
+      }
+      presetIds={TASK_COMPOSER_PRESET_IDS}
+      referenceDate={referenceDate}
+      side="top"
+      trigger={
+        <Button
+          aria-label={t("taskComposer.schedulePillAria")}
+          className="shrink-0"
+          size={TASK_COMPOSER_CONTROL_SIZES[size].button}
+          type="button"
+          variant="outline"
+        >
+          <CalendarIcon className="size-3.5" />
+          <span className="max-w-28 truncate font-mono tabular-nums">{label}</span>
+        </Button>
+      }
+      value={activePreset}
+    />
   );
 }
 

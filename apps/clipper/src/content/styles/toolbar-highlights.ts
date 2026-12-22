@@ -337,4 +337,75 @@ export const PAGE_UI_TOOLBAR_HIGHLIGHTS_CSS = `
   outline: 2px solid var(--ink-float-focus);
   outline-offset: 2px;
 }
+
+.ink-toolbar-note-btn {
+  position: relative;
+}
+
+.ink-draft-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ink-accent-bg, #2563eb);
+}
+
+.ink-visibility-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ink-drifted-pill {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  z-index: 2147483645;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  corner-shape: round;
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  color: var(--ink-float-fg);
+  cursor: pointer;
+}
+
+.ink-drifted-popover {
+  position: fixed;
+  left: 18px;
+  bottom: 56px;
+  z-index: 2147483646;
+  width: 320px;
+  max-width: calc(100vw - 36px);
+  max-height: min(360px, calc(100vh - 96px));
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.ink-drifted-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.ink-drifted-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--ink-float-border);
+  background: var(--ink-float-quote-bg);
+}
 `;

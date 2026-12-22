@@ -144,14 +144,15 @@ describe("3A.3 Agenda untimed chips, timezone bounds, serial modals, overlap war
     const extChip = screen.getByTestId(`agenda-untimed-event:evt_allday:${today}`);
     expect((extChip as HTMLButtonElement).disabled).toBe(true);
 
-    // Tap opens detail directly.
+    // Tap opens quick sheet first (M07).
     await screen.press(taskChip);
-    expect(openedDetails).toEqual(["tsk_untimed_1"]);
-    expect(screen.queryByTestId("agenda-quick-sheet")).toBeNull();
-
-    // Long-press opens QuickSheet.
-    await screen.longPress(taskChip);
     await screen.waitFor(() => screen.queryByTestId("agenda-quick-sheet"));
+    expect(openedDetails).toEqual([]);
+
+    // Escalate from quick sheet -> invokes onOpenTaskDetail.
+    await screen.press(screen.getByText(enUS.mobile.agenda.openDetails));
+    await screen.waitFor(() => openedDetails.length === 1);
+    expect(openedDetails).toEqual(["tsk_untimed_1"]);
   });
 
   test("MobileAgendaView sends UTC instant bounds and device timezone to calendar events API (M-P1-37)", async () => {
@@ -177,7 +178,7 @@ describe("3A.3 Agenda untimed chips, timezone bounds, serial modals, overlap war
     expect(params.get("timezone")).toBe(expectedTz);
   });
 
-  test("AgendaQuickSheet -> TaskDetailSheet serializes via useSerialSheetTransition with <= 1 Modal mounted during delayed exit (M-P1-38)", async () => {
+  test("AgendaQuickSheet closes cleanly before pushing full-screen /task/[taskId] with <= 1 Modal mounted during delayed exit (M-P1-38)", async () => {
     const rn = await import("react-native");
     const origParallel = rn.Animated.parallel;
     let pendingCloseCb: ((res: { readonly finished: boolean }) => void) | null = null;
@@ -230,27 +231,28 @@ describe("3A.3 Agenda untimed chips, timezone bounds, serial modals, overlap war
       const block = await screen.waitFor(() =>
         screen.queryByTestId("agenda-task-block-tsk_ag_serial"),
       );
-      await screen.longPress(block);
+      await screen.press(block);
       await screen.waitFor(() => screen.queryByTestId("agenda-quick-sheet"));
       expect(screen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
 
-      // Hold the close animation of MobileAgendaQuickSheet before escalating to TaskDetailSheet.
+      // Hold the close animation of MobileAgendaQuickSheet before escalating to full-screen /task/[taskId].
       heldTransitions.holdNext = true;
       await screen.press(screen.getByText(enUS.mobile.agenda.openDetails));
 
-      // Outgoing Modal is closing; incoming TaskDetailSheet MUST NOT mount concurrently.
+      // Outgoing Modal is closing; <= 1 Modal mounted and navigation waits for exit.
       expect(screen.container.querySelectorAll('[data-rn-modal="true"]').length).toBeLessThanOrEqual(1);
-      expect(screen.queryByTestId("task-detail-sheet")).toBeNull();
+      expect(screen.routerCalls.some((c) => c.target === "/task/tsk_ag_serial")).toBe(false);
 
-      // Finish exit animation -> TaskDetailSheet mounts with exactly 1 Modal.
+      // Finish exit animation -> pushes full-screen /task/tsk_ag_serial with 0 Modals remaining.
       heldTransitions.holdNext = false;
       act(() => {
         pendingCloseCb?.({ finished: true });
         pendingCloseCb = null;
       });
-      const detail = await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
-      expect(detail.textContent).toContain("Serialized Agenda Task");
-      expect(screen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
+      await screen.waitFor(() =>
+        screen.routerCalls.some((c) => c.method === "push" && c.target === "/task/tsk_ag_serial"),
+      );
+      expect(screen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(0);
       expect(screen.queryByTestId("agenda-quick-sheet")).toBeNull();
     } finally {
       heldTransitions.holdNext = false;

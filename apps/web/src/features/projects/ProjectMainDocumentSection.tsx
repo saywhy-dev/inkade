@@ -16,6 +16,7 @@ export interface ProjectMainDocumentSectionProps {
   readonly project: ProjectRecord;
   readonly readonly: boolean;
   readonly creating: boolean;
+  readonly flushRef?: React.MutableRefObject<(() => Promise<void>) | null> | undefined;
   readonly onCreateMainDocument: () => void;
   readonly onBindDocument: (documentId: DocumentId) => void;
 }
@@ -29,6 +30,7 @@ export function ProjectMainDocumentSection({
   project,
   readonly,
   creating,
+  flushRef,
   onCreateMainDocument,
   onBindDocument,
 }: ProjectMainDocumentSectionProps): React.ReactElement {
@@ -130,6 +132,16 @@ export function ProjectMainDocumentSection({
   useLayoutEffect(() => {
     saveDraftRef.current = saveDraft;
   }, [saveDraft]);
+
+  useEffect(() => {
+    if (!flushRef) return;
+    flushRef.current = async () => {
+      if (dirtyRef.current) await saveDraftRef.current();
+    };
+    return () => {
+      flushRef.current = null;
+    };
+  }, [flushRef]);
 
   useSaveFlushHandler(() => {
     void saveDraftRef.current();

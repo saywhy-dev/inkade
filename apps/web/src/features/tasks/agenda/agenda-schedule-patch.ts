@@ -1,4 +1,5 @@
 import { slotForScheduledStartMin } from "@inkade/core";
+import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
 import { AGENDA_CONFIG, clampAgendaDurationMin } from "../../shared/task-presenters.ts";
 import type { TaskSchedulePatch } from "../schedule-presets.ts";
 import { instantToWallClock } from "./agenda-timezone.ts";
@@ -24,12 +25,7 @@ export function taskScheduleSnapshot(task: AgendaScheduleState): TaskSchedulePat
 
 /** The "back to the unscheduled pool" patch: clears date, slot, start time and duration. */
 export function resolveAgendaUnschedulePatch(): TaskSchedulePatch {
-  return {
-    scheduledDate: null,
-    scheduledSlot: null,
-    scheduledStartMin: null,
-    durationMin: null,
-  };
+  return buildClearTaskSchedulePatch();
 }
 
 export function isAgendaSchedulePatchEqual(

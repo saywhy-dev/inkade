@@ -7,6 +7,7 @@ import {
   type TaskRecord,
   type UpdateTaskInput,
 } from "@inkade/core";
+import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
 import { resolveUserFacingError } from "@inkade/ui";
 import type { SharedI18nTranslateFn } from "../../shared/formatters.ts";
 import { useCallback, useEffect, useRef } from "react";
@@ -78,26 +79,22 @@ export function buildTaskScheduleDiscretePatch(params: {
   const { task, todayDate, scheduledDateDraft, startTimeDraft, durationDraft, next } = params;
   const nextDuration = next.duration !== undefined ? next.duration : durationDraft;
   if (next.date === "") {
-    return {
-      scheduledDate: null,
-      scheduledStartMin: null,
-      scheduledSlot: null,
-      durationMin: nextDuration,
-    };
+    return buildClearTaskSchedulePatch();
   }
   const nextTime = next.time ?? startTimeDraft;
   const parsedStartMin = nextTime ? parseScheduledTimeHm(nextTime) : null;
   const rawDate = next.date ?? scheduledDateDraft;
   const nextDate = rawDate || (parsedStartMin !== null ? todayDate : "");
-  let scheduledSlot = task.scheduledSlot ?? null;
-  if (parsedStartMin !== null) {
-    scheduledSlot = slotForScheduledStartMin(parsedStartMin);
-  } else if (!nextDate) {
-    scheduledSlot = null;
+  if (!nextDate) {
+    return {
+      durationMin: nextDuration,
+    };
   }
+  const scheduledSlot =
+    parsedStartMin !== null ? slotForScheduledStartMin(parsedStartMin) : (task.scheduledSlot ?? null);
   return {
-    scheduledDate: nextDate || null,
-    scheduledStartMin: nextDate ? parsedStartMin : null,
+    scheduledDate: nextDate,
+    scheduledStartMin: parsedStartMin,
     scheduledSlot,
     durationMin: nextDuration,
   };

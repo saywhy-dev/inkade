@@ -159,6 +159,18 @@ export const PAGE_UI_REGION_CSS = `
   white-space: nowrap;
 }
 
+.ink-region-hud-warning {
+  font-size: 11px;
+  color: #f59e0b;
+  white-space: nowrap;
+}
+
+.ink-region-hud-error {
+  font-size: 11px;
+  color: var(--ink-float-danger-fg);
+  white-space: nowrap;
+}
+
 .ink-region-nav-group {
   display: inline-flex;
   align-items: center;

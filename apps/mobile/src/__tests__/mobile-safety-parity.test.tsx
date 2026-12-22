@@ -11,6 +11,7 @@ import {
 
 let InboxTabScreen: typeof import("../../app/(tabs)/inbox.tsx").default;
 let MobileTasksTabScreen: typeof import("../../app/(tabs)/tasks.tsx").default;
+let TaskDetailRouteScreen: typeof import("../../app/task/[taskId].tsx").default;
 let NativeDocumentDetailScreen: typeof import("../../app/doc/[docId].tsx").default;
 let LibraryTrashList: typeof import("../features/library/LibraryTrashList.tsx").LibraryTrashList;
 let ConflictResolutionContent: typeof import("../features/settings/ConflictResolutionContent.tsx").ConflictResolutionContent;
@@ -21,6 +22,7 @@ beforeAll(async () => {
   await ensureRnModuleMocks();
   InboxTabScreen = (await import("../../app/(tabs)/inbox.tsx")).default;
   MobileTasksTabScreen = (await import("../../app/(tabs)/tasks.tsx")).default;
+  TaskDetailRouteScreen = (await import("../../app/task/[taskId].tsx")).default;
   NativeDocumentDetailScreen = (await import("../../app/doc/[docId].tsx")).default;
   ({ LibraryTrashList } = await import("../features/library/LibraryTrashList.tsx"));
   ({ ConflictResolutionContent } = await import(
@@ -37,12 +39,23 @@ afterEach(async () => {
 
 describe("Wave 3D Task 3.1 — ActionSafetyPolicy mobile parity", () => {
   test("task priority updates show Undo toast and revert priority, while task delete opens single-layer ConfirmActionSheet", async () => {
-    const screen = await renderMobileScreen(<MobileTasksTabScreen />);
-    activeScreen = screen;
+    const listScreen = await renderMobileScreen(<MobileTasksTabScreen />);
+    activeScreen = listScreen;
 
-    const row = await screen.waitFor(() => screen.queryByTestId("task-row-tsk_mobile_open"));
-    await screen.press(row);
-    await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
+    const row = await listScreen.waitFor(() => listScreen.queryByTestId("task-row-tsk_mobile_open"));
+    await listScreen.press(row);
+    expect(listScreen.routerCalls).toContainEqual({
+      method: "push",
+      target: "/task/tsk_mobile_open",
+    });
+    await listScreen.unmount();
+    activeScreen = null;
+
+    const screen = await renderMobileScreen(<TaskDetailRouteScreen />, {
+      routeParams: { taskId: "tsk_mobile_open" },
+    });
+    activeScreen = screen;
+    await screen.waitFor(() => screen.queryByTestId("task-detail-priority-p2"));
 
     // Change priority from seeded p1 -> p2 -> toast shows Undo and task updates.
     await screen.press(screen.getByTestId("task-detail-priority-p2"));
@@ -55,14 +68,14 @@ describe("Wave 3D Task 3.1 — ActionSafetyPolicy mobile parity", () => {
       screen.seedState.tasks.find((t) => t.id === "tsk_mobile_open")?.priority === "p1",
     );
 
-    // Delete task -> hides TaskDetailSheet and opens ConfirmActionSheet (single layer).
+    // Delete task -> opens ConfirmActionSheet on top of full-screen detail (single Modal).
     await screen.press(screen.getByTestId("task-detail-delete-btn"));
     await screen.waitFor(() => screen.queryByTestId("task-detail-delete-confirm-sheet"));
-    expect(screen.queryByTestId("task-detail-sheet")).toBeNull();
+    expect(screen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
 
-    // Cancel returns directly to TaskDetailSheet.
+    // Cancel closes ConfirmActionSheet cleanly.
     await screen.press(screen.getByTestId("task-detail-delete-cancel-btn"));
-    await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
+    await screen.waitFor(() => screen.queryByTestId("task-detail-delete-confirm-sheet") === null);
 
     // Confirm delete removes task from active list.
     await screen.press(screen.getByTestId("task-detail-delete-btn"));
@@ -72,13 +85,13 @@ describe("Wave 3D Task 3.1 — ActionSafetyPolicy mobile parity", () => {
     expect(screen.seedState.tasks.find((t) => t.id === "tsk_mobile_open")?.trashedAt).not.toBeNull();
   });
 
-  test("TaskDetailSheet supports inline title and notes editing with Undo toast", async () => {
-    const screen = await renderMobileScreen(<MobileTasksTabScreen />);
+  test("MobileTaskDetailScreen supports inline title and notes editing with Undo toast", async () => {
+    const screen = await renderMobileScreen(<TaskDetailRouteScreen />, {
+      routeParams: { taskId: "tsk_mobile_open" },
+    });
     activeScreen = screen;
 
-    const row = await screen.waitFor(() => screen.queryByTestId("task-row-tsk_mobile_open"));
-    await screen.press(row);
-    await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
+    await screen.waitFor(() => screen.queryByTestId("task-detail-title-edit-btn"));
 
     // Edit title -> saves & shows Undo toast.
     await screen.press(screen.getByTestId("task-detail-title-edit-btn"));

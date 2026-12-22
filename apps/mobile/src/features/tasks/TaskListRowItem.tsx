@@ -145,15 +145,8 @@ function TaskRowMetadata({
     <View style={styles.metaCol}>
       <View style={styles.metaRow}>
         <View style={styles.metaItemsGroup}>
-          {workflowState ? <WorkflowStateBadge state={workflowState} compact /> : null}
-          {task.taskKey ? (
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-              style={[styles.metaText, theme.typography.tabularNums, { color: theme.colors.mutedForeground }]}
-            >
-              {task.taskKey}
-            </Text>
+          {workflowState && !workflowState.isDefault && !isCompleted ? (
+            <WorkflowStateBadge state={workflowState} compact />
           ) : null}
           {dateLabel ? (
             <Text
@@ -241,7 +234,9 @@ export function TaskListRowItem({
   const task = row.item;
   const isCompleted = isTaskRecordDone(task, workflowState);
   const overdue = isTaskOverdue(task, todayIso);
-  const checkboxLabel = t("tasks.toggleTaskAria", { title: task.title });
+  const checkboxLabel = !canWrite
+    ? `${t("tasks.toggleTaskAria", { title: task.title })} (${t("mobile.tasks.readOnlyCheckboxHint")})`
+    : t("tasks.toggleTaskAria", { title: task.title });
 
   const leftSwipeActions = canWrite
     ? getSwipeActionSpecs("task", "left").map((spec) => ({

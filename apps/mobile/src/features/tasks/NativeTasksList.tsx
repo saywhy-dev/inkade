@@ -1,10 +1,10 @@
-import type { AdeThreadBinding, EntityCommentId, ProjectId, SpaceId, TaskId } from "@inkade/core";
+import type { ProjectId, SpaceId } from "@inkade/core";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTabDockBottomPadding } from "../../components/native/index.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
-import { navigateToTab } from "../../navigation/mobile-navigation.ts";
+import { buildMobileTaskRoutePath } from "../../shell/deep-link-mapper.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
@@ -18,25 +18,21 @@ import { useMobileTaskActions } from "./useMobileTaskActions.ts";
 export interface NativeTasksListProps {
   readonly spaceId?: SpaceId | null | undefined;
   readonly projectId?: ProjectId | null | undefined;
-  readonly initialTaskId?: TaskId | null | undefined;
-  readonly initialCommentId?: EntityCommentId | null | undefined;
+  readonly onProjectIdChange?: ((projectId: ProjectId | null) => void) | undefined;
   readonly createSheetVisible?: boolean | undefined;
   readonly onCloseCreateSheet?: (() => void) | undefined;
   readonly bottomPadding?: number | undefined;
   readonly showInlineControls?: boolean | undefined;
-  readonly onDetailClosed?: (() => void) | undefined;
 }
 
 export function NativeTasksList({
   spaceId = null,
   projectId = null,
-  initialTaskId = null,
-  initialCommentId = null,
+  onProjectIdChange,
   createSheetVisible,
   onCloseCreateSheet,
   bottomPadding,
   showInlineControls = true,
-  onDetailClosed,
 }: NativeTasksListProps): React.ReactElement {
   const router = useRouter();
   const { theme } = useMobileTheme();
@@ -49,8 +45,6 @@ export function NativeTasksList({
     activeWorkspaceId ?? (connection.status === "connected" ? connection.whoami.workspaceId : null);
 
   const [selectedProjectId, setSelectedProjectId] = useState<ProjectId | null>(projectId);
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(initialTaskId);
-  const [focusedCommentId, setFocusedCommentId] = useState<EntityCommentId | null>(initialCommentId);
   const [internalCreateOpen, setInternalCreateOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -58,14 +52,13 @@ export function NativeTasksList({
     setSelectedProjectId(projectId);
   }, [projectId]);
 
-  useEffect(() => {
-    if (initialTaskId) {
-      setSelectedTaskId(initialTaskId);
-      setFocusedCommentId(initialCommentId ?? null);
-    } else if (initialCommentId) {
-      setFocusedCommentId(initialCommentId);
-    }
-  }, [initialCommentId, initialTaskId]);
+  const handleSelectProject = useCallback(
+    (nextProjectId: ProjectId | null) => {
+      setSelectedProjectId(nextProjectId);
+      onProjectIdChange?.(nextProjectId);
+    },
+    [onProjectIdChange],
+  );
 
   const lookups = useNativeTaskLookups({
     isConnected,
@@ -73,7 +66,6 @@ export function NativeTasksList({
     spaceId,
     workspaceId,
     selectedProjectId,
-    selectedTaskId,
   });
   const actions = useMobileTaskActions();
   const writeAccess = useMobileWriteAccess({ spaceId, entityType: "task" });
@@ -83,22 +75,14 @@ export function NativeTasksList({
     void lookups.refetchAll().finally(() => setRefreshing(false));
   }, [lookups]);
 
-  const handleOpenDelegate = useCallback((binding: AdeThreadBinding) => {
-    setSelectedTaskId(null);
-    setFocusedCommentId(null);
-    navigateToTab(router, "inbox", { threadId: binding.id });
-  }, [router]);
-
-  const handleCloseDetail = useCallback(() => {
-    setSelectedTaskId(null);
-    setFocusedCommentId(null);
-    onDetailClosed?.();
-  }, [onDetailClosed]);
-
-  const handleSelectTask = useCallback((taskId: string) => {
-    setSelectedTaskId(taskId);
-    setFocusedCommentId(null);
-  }, []);
+  const handleSelectTask = useCallback(
+    (taskId: string) => {
+      router.push(
+        buildMobileTaskRoutePath(taskId, selectedProjectId ? { projectId: selectedProjectId } : undefined),
+      );
+    },
+    [router, selectedProjectId],
+  );
 
   const handleOpenCreate = useCallback(() => {
     setInternalCreateOpen(true);
@@ -124,7 +108,7 @@ export function NativeTasksList({
         activeProjects={lookups.activeProjects}
         selectedProjectId={selectedProjectId}
         onOpenCreate={handleOpenCreate}
-        onSelectProject={setSelectedProjectId}
+        onSelectProject={handleSelectProject}
       />
       <NativeTasksListBody
         lookups={lookups}
@@ -134,20 +118,12 @@ export function NativeTasksList({
         refreshing={refreshing}
         resolvedBottomPadding={resolvedBottomPadding}
         hasActiveFilter={selectedProjectId !== null}
-        onClearFilter={() => setSelectedProjectId(null)}
+        onClearFilter={() => handleSelectProject(null)}
         onOpenCreate={handleOpenCreate}
         onRefresh={handleRefresh}
         onSelectTask={handleSelectTask}
       />
       <NativeTasksListOverlays
-        selectedTaskId={selectedTaskId}
-        focusedCommentId={focusedCommentId}
-        taskDetail={lookups.taskDetail}
-        workflowStatesById={lookups.workflowStatesById}
-        workflowStates={lookups.workflowStates}
-        projectsById={lookups.projectsById}
-        memberNameById={lookups.memberNameById}
-        bindingsById={lookups.bindingsById}
         effectiveCreateVisible={effectiveCreateVisible}
         activeSpaces={lookups.activeSpaces}
         activeProjects={lookups.activeProjects}
@@ -155,9 +131,6 @@ export function NativeTasksList({
         selectedProject={selectedProject}
         writeAccess={writeAccess}
         actions={actions}
-        onCloseDetail={handleCloseDetail}
-        onOpenDelegate={handleOpenDelegate}
-        onSelectProject={setSelectedProjectId}
         onCloseCreateSheet={closeCreateSheet}
       />
     </View>

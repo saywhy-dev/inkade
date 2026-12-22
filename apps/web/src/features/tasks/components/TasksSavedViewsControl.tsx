@@ -8,6 +8,7 @@ import {
   PopoverPopup,
   PopoverTrigger,
   ScrollArea,
+  StatusDot,
 } from "@inkade/ui";
 import { BookmarkIcon, CloseIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -17,8 +18,12 @@ import { usePendingConfirm } from "../../../lib/use-pending-confirm.ts";
 export interface TasksSavedViewsControlProps {
   readonly savedViews: readonly SavedView[];
   readonly activeSavedViewId: SavedViewId | null;
+  readonly isDirty?: boolean | undefined;
+  readonly updatePending?: boolean | undefined;
   readonly deletePending: boolean;
   readonly onApply: (view: SavedView) => void;
+  readonly onUpdate?: ((view: SavedView) => Promise<unknown> | void) | undefined;
+  readonly onReset?: ((view: SavedView) => void) | undefined;
   readonly onDelete: (viewId: SavedViewId) => Promise<unknown> | void;
   readonly onCreate: () => void;
 }
@@ -30,8 +35,12 @@ export interface TasksSavedViewsControlProps {
 export function TasksSavedViewsControl({
   savedViews,
   activeSavedViewId,
+  isDirty = false,
+  updatePending = false,
   deletePending,
   onApply,
+  onUpdate,
+  onReset,
   onDelete,
   onCreate,
 }: TasksSavedViewsControlProps): React.ReactElement | null {
@@ -39,6 +48,9 @@ export function TasksSavedViewsControl({
   const [open, setOpen] = useState(false);
   const deleteConfirm = usePendingConfirm<SavedViewId>(onDelete, { externalPending: deletePending });
   const pendingDeleteView = savedViews.find((view) => view.id === deleteConfirm.target);
+  const activeView = activeSavedViewId
+    ? savedViews.find((view) => view.id === activeSavedViewId) ?? null
+    : null;
 
   if (savedViews.length === 0) return null;
 
@@ -50,19 +62,66 @@ export function TasksSavedViewsControl({
           <Button
             aria-label={t("tasks.savedViewsAria")}
             className="gap-1"
+            data-dirty={isDirty && activeView ? "true" : undefined}
             data-testid="tasks-saved-views-trigger"
             data-touch-expand="true"
             size="xs"
-            title={t("tasks.savedViewsAria")}
+            title={isDirty && activeView ? t("entities.unsavedViewChanges") : t("tasks.savedViewsAria")}
             variant={activeSavedViewId ? "secondary" : "ghost"}
           />
         }
       >
         <BookmarkIcon className="size-3.5" />
         <span className="hidden md:inline">{t("tasks.savedViewsLabel")}</span>
-        <span className="font-mono text-[11px] tabular-nums">{savedViews.length}</span>
+        {isDirty && activeView ? (
+          <StatusDot data-testid="tasks-saved-view-dirty" size="xs" tone="warning" />
+        ) : (
+          <span className="font-mono text-[11px] tabular-nums">{savedViews.length}</span>
+        )}
       </PopoverTrigger>
-      <PopoverPopup align="end" className="flex w-60 flex-col p-1.5" density="flush" sideOffset={4}>
+      <PopoverPopup align="end" className="flex w-64 flex-col p-1.5" density="flush" sideOffset={4}>
+        {activeView && isDirty ? (
+          <div
+            className="mb-1 flex flex-col gap-1.5 rounded-md border border-warning-border bg-warning-subtle px-2 py-1.5"
+            data-testid="tasks-saved-view-dirty-panel"
+          >
+            <span className="text-[11px] font-medium text-warning-text">
+              {t("entities.unsavedViewChanges")}
+            </span>
+            <div className="flex flex-wrap items-center gap-1">
+              {onUpdate ? (
+                <Button
+                  data-testid="tasks-saved-view-update-btn"
+                  disabled={updatePending}
+                  loading={updatePending}
+                  onClick={() => {
+                    void onUpdate(activeView);
+                    setOpen(false);
+                  }}
+                  size="xs"
+                  type="button"
+                  variant="secondary"
+                >
+                  {t("entities.updateSavedViewAction")}
+                </Button>
+              ) : null}
+              {onReset ? (
+                <Button
+                  data-testid="tasks-saved-view-reset-btn"
+                  onClick={() => {
+                    onReset(activeView);
+                    setOpen(false);
+                  }}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  {t("entities.resetSavedViewAction")}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         <ScrollArea className="max-h-72" lockAxis="x" scrollFade>
           <div className="flex flex-col gap-0.5">
             {savedViews.map((view) => {

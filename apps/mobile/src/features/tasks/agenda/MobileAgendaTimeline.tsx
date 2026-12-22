@@ -57,6 +57,7 @@ export function MobileAgendaTimeline({
   const { width } = useWindowDimensions();
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const didAutoScroll = useRef(false);
+  const scrollOffsetRef = useRef<number | null>(null);
 
   const panResponder = useMemo(
     () =>
@@ -77,7 +78,12 @@ export function MobileAgendaTimeline({
   const timelineHeight = agendaMinuteToOffset(AGENDA_DAY_END_MIN);
 
   const handleContentSizeChange = useCallback(() => {
-    if (didAutoScroll.current) return;
+    if (didAutoScroll.current) {
+      if (scrollOffsetRef.current !== null) {
+        scrollRef.current?.scrollTo({ y: scrollOffsetRef.current, animated: false });
+      }
+      return;
+    }
     didAutoScroll.current = true;
     scrollRef.current?.scrollTo({
       y: Math.max(0, agendaMinuteToOffset(INITIAL_SCROLL_MIN) - 8),
@@ -102,6 +108,10 @@ export function MobileAgendaTimeline({
         ref={scrollRef}
         showsVerticalScrollIndicator={false}
         onContentSizeChange={handleContentSizeChange}
+        onScroll={(event) => {
+          scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
         contentContainerStyle={styles.scrollContent}
         {...panResponder.panHandlers}
       >

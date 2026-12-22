@@ -1,5 +1,6 @@
 import type {
   ProjectId,
+  ProjectMilestoneId,
   SpaceId,
   TaskPriority,
   TaskRecord,
@@ -32,7 +33,7 @@ async function executeToggleTaskDone(
   ctx: TaskActionRunnerContext,
   task: TaskRecord,
   isCurrentlyCompleted: boolean,
-): Promise<void> {
+): Promise<boolean> {
   const nextCompleted = !isCurrentlyCompleted;
   void triggerImpactHaptic(ctx.hapticsEnabled, "light");
   try {
@@ -65,10 +66,12 @@ async function executeToggleTaskDone(
       },
       5000,
     );
+    return true;
   } catch (err) {
     void ctx.invalidateTasks(task.id);
     void triggerOutcomeHaptic(ctx.hapticsEnabled, "error");
     ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
+    return false;
   }
 }
 
@@ -158,9 +161,9 @@ async function executeRescheduleTask(
   ctx: TaskActionRunnerContext,
   task: TaskRecord,
   patch: AgendaSchedulePatch,
-): Promise<void> {
+): Promise<boolean> {
   const normalized = normalizeTaskSchedulePatch(task, patch);
-  await runTaskUpdateWithUndo(ctx, {
+  return runTaskUpdateWithUndo(ctx, {
     task,
     patch: normalized.patch,
     previousPatch: normalized.previousPatch,
@@ -174,8 +177,8 @@ async function executeUpdateTaskDueDate(
   ctx: TaskActionRunnerContext,
   task: TaskRecord,
   dueDate: string | null,
-): Promise<void> {
-  await runTaskUpdateWithUndo(ctx, {
+): Promise<boolean> {
+  return runTaskUpdateWithUndo(ctx, {
     task,
     patch: { dueDate },
     previousPatch: { dueDate: task.dueDate },
@@ -349,8 +352,8 @@ export function useMobileTaskActions() {
   );
 
   const updateTaskStatus = useCallback(
-    async (task: TaskRecord, statusId: WorkflowStateId): Promise<void> => {
-      await runTaskUpdateWithUndo(
+    (task: TaskRecord, statusId: WorkflowStateId): Promise<boolean> =>
+      runTaskUpdateWithUndo(
         { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
         {
           task,
@@ -360,8 +363,7 @@ export function useMobileTaskActions() {
           invalidateOnError: false,
           errorHaptic: false,
         },
-      );
-    },
+      ),
     [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
   );
 
@@ -407,8 +409,24 @@ export function useMobileTaskActions() {
         { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
         {
           task,
-          patch: { projectId },
-          previousPatch: { projectId: task.projectId },
+          patch: { projectId, milestoneId: null },
+          previousPatch: { projectId: task.projectId, milestoneId: task.milestoneId },
+          successMessage: t("mobile.tasks.detailsSavedToast"),
+        },
+      );
+    },
+    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+  );
+
+  const updateTaskMilestone = useCallback(
+    async (task: TaskRecord, milestoneId: ProjectMilestoneId | null): Promise<void> => {
+      if (task.milestoneId === milestoneId) return;
+      await runTaskUpdateWithUndo(
+        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
+        {
+          task,
+          patch: { milestoneId },
+          previousPatch: { milestoneId: task.milestoneId },
           successMessage: t("mobile.tasks.detailsSavedToast"),
         },
       );
@@ -423,8 +441,12 @@ export function useMobileTaskActions() {
         { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
         {
           task,
-          patch: { spaceId, projectId: null },
-          previousPatch: { spaceId: task.spaceId, projectId: task.projectId },
+          patch: { spaceId, projectId: null, milestoneId: null },
+          previousPatch: {
+            spaceId: task.spaceId,
+            projectId: task.projectId,
+            milestoneId: task.milestoneId,
+          },
           successMessage: t("mobile.tasks.detailsSavedToast"),
         },
       );
@@ -448,6 +470,7 @@ export function useMobileTaskActions() {
       updateTaskDueDate,
       updateTaskScheduledDate,
       updateTaskProject,
+      updateTaskMilestone,
       updateTaskSpace,
       deleteTask,
       createFirstClassTask,
@@ -463,6 +486,7 @@ export function useMobileTaskActions() {
       toggleTaskDone,
       updateTaskDetails,
       updateTaskDueDate,
+      updateTaskMilestone,
       updateTaskPriority,
       updateTaskProject,
       updateTaskScheduledDate,

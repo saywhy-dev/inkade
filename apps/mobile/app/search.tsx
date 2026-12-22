@@ -1,4 +1,4 @@
-import { asSpaceId, type Space, type SpaceId } from "@inkade/core";
+import { asSpaceId, type DocumentSummary, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeDocuments, useInkadeSpaces } from "@inkade/sdk/react";
 import { useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -26,6 +26,7 @@ import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
 const EMPTY_SPACES: readonly Space[] = [];
+const EMPTY_DOCS: readonly DocumentSummary[] = [];
 
 export default function MobileSearchScreen(): React.ReactElement {
   const { theme } = useMobileTheme();
@@ -53,6 +54,7 @@ export default function MobileSearchScreen(): React.ReactElement {
   const [selectedTag, setSelectedTag] = useState<string | undefined>(() =>
     initialTagParam || undefined,
   );
+  const [pinnedOnly, setPinnedOnly] = useState(false);
   const lastParamSpaceRef = useRef(initialSpaceParam);
   const lastParamTagRef = useRef(initialTagParam);
   const [recentSearches, setRecentSearches] = useState<readonly string[]>(() =>
@@ -83,17 +85,28 @@ export default function MobileSearchScreen(): React.ReactElement {
   }, [params.spaceId, params.tag]);
 
   const trimmedQuery = query.trim();
+  const recentDocumentsQuery = useInkadeDocuments({ limit: 40 }, { enabled: isConnected });
+  const recentDocuments = recentDocumentsQuery.data ? recentDocumentsQuery.data : EMPTY_DOCS;
+  const pinnedDocsQuery = useInkadeDocuments({ pinnedOnly: true, limit: 200 }, { enabled: isConnected && pinnedOnly });
+  const pinnedDocIds = useMemo(() => {
+    const ids = new Set<string>();
+    const pinnedRows = pinnedDocsQuery.data;
+    if (pinnedRows) {
+      for (const d of pinnedRows) ids.add(d.id);
+    }
+    for (const d of recentDocuments) if (d.pinned) ids.add(d.id);
+    return ids;
+  }, [pinnedDocsQuery.data, recentDocuments]);
   const { results, isSearching, hasSyncedDocs, errorMessage } = useMobileUnifiedSearch({
     query: trimmedQuery,
     kindFilter,
     spaceId: selectedSpaceId,
     tag: selectedTag,
+    pinnedOnly,
+    pinnedDocIds,
     isConnected,
     isOnline,
   });
-
-  const recentDocumentsQuery = useInkadeDocuments({ limit: 40 }, { enabled: isConnected });
-  const recentDocuments = recentDocumentsQuery.data ?? [];
 
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
   const fallbackVisibleSpaces = useAppStore((s) =>
@@ -172,6 +185,8 @@ export default function MobileSearchScreen(): React.ReactElement {
           onChangeSpaceId={setSelectedSpaceId}
           selectedTag={selectedTag}
           onClearTag={() => setSelectedTag(undefined)}
+          pinnedOnly={pinnedOnly}
+          onTogglePinnedOnly={() => setPinnedOnly((prev) => !prev)}
           results={results}
           spaceById={spaceById}
           isOnline={isOnline}

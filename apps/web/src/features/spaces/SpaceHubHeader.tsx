@@ -26,11 +26,13 @@ function SpaceHubTabItem({
   label,
   count,
   title,
+  sublabel,
 }: {
   readonly tabKey: SpaceHubTab;
   readonly label: string;
   readonly count: number | undefined;
   readonly title?: string | undefined;
+  readonly sublabel?: string | undefined;
 }): React.ReactElement {
   return (
     <TabsTab
@@ -45,13 +47,18 @@ function SpaceHubTabItem({
           {count}
         </Badge>
       ) : null}
+      {sublabel ? (
+        <span className="hidden text-[11px] font-normal text-muted-foreground xl:inline">
+          ({sublabel})
+        </span>
+      ) : null}
     </TabsTab>
   );
 }
 
 /**
  * Sleek single-line Space Hub header strip hosting space identity, overview drawer trigger,
- * and 4-way tab switcher (`Documents | Tasks | Projects | Collaboration`).
+ * 3-way peer tab switcher (`Documents | Tasks | Projects`), and conditional activity deep-link.
  */
 export function SpaceHubHeader({
   space,
@@ -79,15 +86,19 @@ export function SpaceHubHeader({
   const collabBreakdownTitle = summary
     ? `${t("spaceHub.statActiveThreads")}: ${totalThreadCount} · ${t("spaceHub.statOpenAnnotations")}: ${summary.openCommentCount}`
     : undefined;
-  const docsBreakdownTitle =
+  const hasSubspaceDocs = Boolean(
     summary &&
-    summary.directDocumentCount !== undefined &&
-    summary.directDocumentCount < summary.documentCount
+      summary.directDocumentCount !== undefined &&
+      summary.directDocumentCount < summary.documentCount,
+  );
+  const docsBreakdownTitle =
+    hasSubspaceDocs && summary && summary.directDocumentCount !== undefined
       ? t("spaceHub.docsCountSubspaceBreakdown", {
           direct: summary.directDocumentCount,
           total: summary.documentCount,
         })
       : undefined;
+  const showCollabLink = (collabCount !== undefined && collabCount > 0) || activeTab === "collab";
 
   return (
     <div
@@ -137,46 +148,62 @@ export function SpaceHubHeader({
         </Button>
       </div>
 
-      <Tabs
-        className="h-full min-w-0 shrink items-end gap-0"
-        onValueChange={(next) => {
-          if (next === "docs" || next === "tasks" || next === "projects" || next === "collab") {
-            onTabChange(next);
-          }
-        }}
-        value={activeTab}
-      >
-        <TabsList
-          aria-label={spaceTitle}
-          className="inkade-scroll-fade-x ml-auto h-full min-w-0 max-w-full gap-2.5 overflow-x-auto pr-4 scroll-px-3"
-          ref={tabsRef}
-          size="sm"
-          variant="underline"
+      <div className="flex h-full min-w-0 shrink items-center gap-2">
+        <Tabs
+          className="h-full min-w-0 shrink items-end gap-0"
+          onValueChange={(next) => {
+            if (next === "docs" || next === "tasks" || next === "projects") {
+              onTabChange(next);
+            }
+          }}
+          value={activeTab === "collab" ? "" : activeTab}
         >
-          <SpaceHubTabItem
-            count={summary?.documentCount}
-            label={t("spaceHub.tabDocuments")}
-            tabKey="docs"
-            title={docsBreakdownTitle}
-          />
-          <SpaceHubTabItem
-            count={summary?.openTaskCount}
-            label={t("spaceHub.tabTasks")}
-            tabKey="tasks"
-          />
-          <SpaceHubTabItem
-            count={projectsCount}
-            label={t("spaceHub.tabProjects")}
-            tabKey="projects"
-          />
-          <SpaceHubTabItem
-            count={collabCount}
-            label={t("spaceHub.tabCollaboration")}
-            tabKey="collab"
+          <TabsList
+            aria-label={spaceTitle}
+            className="inkade-scroll-fade-x ml-auto h-full min-w-0 max-w-full gap-2.5 overflow-x-auto pr-4 scroll-px-3"
+            ref={tabsRef}
+            size="sm"
+            variant="underline"
+          >
+            <SpaceHubTabItem
+              count={summary?.documentCount}
+              label={t("spaceHub.tabDocuments")}
+              sublabel={hasSubspaceDocs ? t("entities.spaceCountIncludesSubspaces") : undefined}
+              tabKey="docs"
+              title={docsBreakdownTitle}
+            />
+            <SpaceHubTabItem
+              count={summary?.openTaskCount}
+              label={t("spaceHub.tabTasks")}
+              tabKey="tasks"
+            />
+            <SpaceHubTabItem
+              count={projectsCount}
+              label={t("spaceHub.tabProjects")}
+              tabKey="projects"
+            />
+          </TabsList>
+        </Tabs>
+        {showCollabLink ? (
+          <Button
+            aria-pressed={activeTab === "collab"}
+            className="shrink-0 gap-1.5 text-xs"
+            data-testid="space-hub-collab-link"
+            onClick={() => onTabChange("collab")}
+            size="xs"
             title={collabBreakdownTitle}
-          />
-        </TabsList>
-      </Tabs>
+            type="button"
+            variant={activeTab === "collab" ? "secondary" : "ghost"}
+          >
+            <span>{t("entities.spaceCollabDeepLinkAction")}</span>
+            {collabCount !== undefined && collabCount > 0 ? (
+              <Badge className="h-4 min-w-4 justify-center px-1 font-mono tabular-nums" size="sm" variant="secondary">
+                {collabCount}
+              </Badge>
+            ) : null}
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

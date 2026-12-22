@@ -41,7 +41,16 @@ export function useReaderOverlayChrome({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const onResize = () => setIsDesktopWide(window.innerWidth >= 1280);
+    let prevWide = window.innerWidth >= 1280;
+    const onResize = () => {
+      const nextWide = window.innerWidth >= 1280;
+      setIsDesktopWide(nextWide);
+      // Auto-collapse the side rail into a closed toggleable drawer when shrinking below 1280px.
+      if (prevWide && !nextWide) {
+        setRailOpen(false);
+      }
+      prevWide = nextWide;
+    };
     window.addEventListener("resize", onResize, { passive: true });
     return () => window.removeEventListener("resize", onResize);
   }, []);

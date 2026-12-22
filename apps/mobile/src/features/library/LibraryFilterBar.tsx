@@ -111,23 +111,21 @@ export function LibraryFilterBar({
         </Pressable>
       </View>
 
-      {viewMode !== "trash" ? (
-        <View style={styles.chipsWrap}>
-          <MobileFilterBar
-            testID="library-space-filter-bar"
-            options={spaceFilterOptions}
-            selectedKey={selectedSpaceId ?? ALL_SPACES_KEY}
-            allKey={ALL_SPACES_KEY}
-            onSelect={(next) => {
-              if (!next || next === ALL_SPACES_KEY) {
-                onSelectSpaceId(null);
-                return;
-              }
-              onSelectSpaceId(next as SpaceId);
-            }}
-          />
-        </View>
-      ) : null}
+      <View style={styles.chipsWrap}>
+        <MobileFilterBar
+          testID="library-space-filter-bar"
+          options={spaceFilterOptions}
+          selectedKey={selectedSpaceId ?? ALL_SPACES_KEY}
+          allKey={ALL_SPACES_KEY}
+          onSelect={(next) => {
+            if (!next || next === ALL_SPACES_KEY) {
+              onSelectSpaceId(null);
+              return;
+            }
+            onSelectSpaceId(next as SpaceId);
+          }}
+        />
+      </View>
     </View>
   );
 }

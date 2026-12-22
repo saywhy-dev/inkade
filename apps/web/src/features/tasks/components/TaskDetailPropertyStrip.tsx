@@ -22,6 +22,7 @@ import { CalendarIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { formatTaskDurationLabel } from "../../shared/formatters.ts";
+import { buildQuickSchedulePresets } from "../schedule-presets.ts";
 import { DeadlinePropertyPill } from "./DeadlinePropertyPill.tsx";
 import { TaskDeadlineBadge } from "./TaskMetaBadges.tsx";
 import { TaskPrimaryPropertySelects } from "./TaskPrimaryPropertySelects.tsx";
@@ -66,6 +67,7 @@ export interface TaskDetailPropertyStripProps {
 }
 
 function SchedulePropertyPill({
+  todayDate,
   scheduledDateDraft,
   startTimeDraft,
   durationDraft,
@@ -73,10 +75,11 @@ function SchedulePropertyPill({
   onScheduleChange,
 }: Pick<
   TaskDetailPropertyStripProps,
-  "scheduledDateDraft" | "startTimeDraft" | "durationDraft" | "readonly" | "onScheduleChange"
+  "todayDate" | "scheduledDateDraft" | "startTimeDraft" | "durationDraft" | "readonly" | "onScheduleChange"
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [open, setOpen] = useState(false);
+  const presets = buildQuickSchedulePresets(todayDate, null);
   const scheduleSummary = [
     scheduledDateDraft,
     startTimeDraft,
@@ -110,6 +113,31 @@ function SchedulePropertyPill({
           onClearToAnytime={() => onScheduleChange({ date: "", time: "", duration: null })}
           scheduledDate={scheduledDateDraft}
         />
+        <div className="grid grid-cols-2 gap-1">
+          {presets.map((preset) => (
+            <Button
+              className="justify-start"
+              disabled={readonly}
+              key={preset.id}
+              onClick={() => {
+                onScheduleChange({ date: preset.targetDate ? preset.targetDate : "" });
+                setOpen(false);
+              }}
+              size="xs"
+              type="button"
+              variant={
+                (scheduledDateDraft || null) === preset.targetDate ? "secondary" : "ghost"
+              }
+            >
+              <span className="flex-1 truncate text-left">{t(preset.labelKey)}</span>
+              {preset.dateLabel ? (
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {preset.dateLabel}
+                </span>
+              ) : null}
+            </Button>
+          ))}
+        </div>
         <TaskDateAndTimePickers
           disabled={readonly}
           onChangeDate={(nextDate) => onScheduleChange({ date: nextDate })}
@@ -186,6 +214,7 @@ export function TaskDetailPropertyStrip({
         readonly={readonly}
         scheduledDateDraft={scheduledDateDraft}
         startTimeDraft={startTimeDraft}
+        todayDate={todayDate}
       />
       <DeadlinePropertyPill
         deadlineStatus={timing.deadlineStatus}

@@ -2,7 +2,7 @@ import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/preset
 import { ADE_THREAD_STATUSES, asDocumentId } from "@inkade/core";
 import { ignoreExpectedError } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { withOfflineFallback } from "../../core/offline-fallback.ts";
 import { enqueueOfflineActionViaBackground } from "../../core/offline-queue.ts";
@@ -22,14 +22,20 @@ import { submitClipViaBackground } from "../shared/submitClipViaBackground.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 
+function readContextKey(ref?: MutableRefObject<string>): string {
+  return ref ? ref.current : "";
+}
+
 export function useSidePanelAdeActions(options: {
   readonly isConfigured: boolean;
   readonly refreshContext: (
     overrideSettings?: ClipperSettings,
     opts?: { readonly lookupOnly?: boolean },
   ) => Promise<void>;
+  readonly activeContextKeyRef?: MutableRefObject<string>;
+  readonly onSavedCaptureDraft?: ((targetKey: string, mode: "clip" | "meta" | "highlight") => void) | undefined;
 }) {
-  const { isConfigured, refreshContext } = options;
+  const { isConfigured, refreshContext, activeContextKeyRef, onSavedCaptureDraft } = options;
   const { t } = useInkadeTranslation();
   const settings = useClipperSettingsStore((s) => s.settings);
   const applyOfflineQueueSnapshotAck = useClipperSettingsStore(
@@ -139,6 +145,8 @@ export function useSidePanelAdeActions(options: {
 
   const handleQuickClip = useCallback(async () => {
     const state = useSidePanelStore.getState();
+    const startedKey = readContextKey(activeContextKeyRef);
+    const isSameContext = () => !activeContextKeyRef || activeContextKeyRef.current === startedKey;
     if (!state.extracted || !isConfigured || state.clipping) return;
     patch({ clipping: true, status: null });
     const clipPayload = buildClipPayload({
@@ -173,6 +181,7 @@ export function useSidePanelAdeActions(options: {
             { kind: "clip-page", label: clipPayload.extracted.title, payload: clipPayload },
             (message, snapshot) => {
               applyOfflineQueueSnapshotAck(snapshot);
+              if (!isSameContext()) return;
               patch({ status: statusSuccess(message) });
             },
             t("clipper.clipQueuedOffline", { title: clipPayload.extracted.title }),
@@ -181,6 +190,8 @@ export function useSidePanelAdeActions(options: {
           ),
         onBgSuccess: async (res) => {
           if (res.queued) applyOfflineQueueSnapshotAck(res.snapshot);
+          if (!isSameContext()) return;
+          onSavedCaptureDraft?.(startedKey, "clip");
           patch({
             status: statusSuccess(
               res.message ||
@@ -209,6 +220,8 @@ export function useSidePanelAdeActions(options: {
           });
         },
         onDirectSuccess: async (result) => {
+          if (!isSameContext()) return;
+          onSavedCaptureDraft?.(startedKey, "clip");
           patch({
             status: statusSuccess(
               t("clipper.clipSuccess", {
@@ -221,6 +234,7 @@ export function useSidePanelAdeActions(options: {
           await refreshContext(settings, { lookupOnly: true });
         },
         onError: (error) => {
+          if (!isSameContext()) return;
           patch({
             status: statusError(
               t("clipper.clipFailed", {
@@ -231,13 +245,17 @@ export function useSidePanelAdeActions(options: {
         },
       });
     } finally {
-      patch({ clipping: false });
+      if (isSameContext()) {
+        patch({ clipping: false });
+      }
     }
-  }, [applyOfflineQueueSnapshotAck, isConfigured, patch, refreshContext, settings, t]);
+  }, [activeContextKeyRef, applyOfflineQueueSnapshotAck, isConfigured, onSavedCaptureDraft, patch, refreshContext, settings, t]);
 
   const handleSaveClipMeta = useCallback(
     async (flushedTags?: readonly string[]) => {
       const state = useSidePanelStore.getState();
+      const startedKey = readContextKey(activeContextKeyRef);
+      const isSameContext = () => !activeContextKeyRef || activeContextKeyRef.current === startedKey;
       const targetDoc = state.lookup?.document;
       if (!isConfigured || !targetDoc || state.savingMeta) return;
       const nextTags = flushedTags ? [...flushedTags] : state.clipTagsDraft;
@@ -251,8 +269,10 @@ export function useSidePanelAdeActions(options: {
           ...(state.spaceId ? { spaceId: state.spaceId } : {}),
           changeSummary: t("clipper.changeSummaryClipMetadataSavedSidePanel"),
         });
+        onSavedCaptureDraft?.(startedKey, "meta");
+        if (!isSameContext()) return;
         const currentLookup = useSidePanelStore.getState().lookup;
-        if (currentLookup) {
+        if (currentLookup && currentLookup.document?.id === targetDoc.id) {
           patch({
             lookup: { ...currentLookup, document: updated },
             clipTitleDraft: updated.title,
@@ -261,20 +281,25 @@ export function useSidePanelAdeActions(options: {
         }
         patch({ status: statusSuccess(t("clipper.sidePanelMetaSaved"), updated.id) });
       } catch (err) {
+        if (!isSameContext()) return;
         patch({
           status: statusError(
             t("clipper.clipFailed", { error: formatLocalizedClipperError(err, { fallback: t("common.unknownError"), isWriteOperation: true, t }) }),
           ),
         });
       } finally {
-        patch({ savingMeta: false });
+        if (isSameContext()) {
+          patch({ savingMeta: false });
+        }
       }
     },
-    [isConfigured, patch, settings, t],
+    [activeContextKeyRef, isConfigured, onSavedCaptureDraft, patch, settings, t],
   );
 
   const handleQuickCreateHighlight = useCallback(async () => {
     const state = useSidePanelStore.getState();
+    const startedKey = readContextKey(activeContextKeyRef);
+    const isSameContext = () => !activeContextKeyRef || activeContextKeyRef.current === startedKey;
     if (!state.selection || !isConfigured || state.creatingHighlight) return;
     patch({ creatingHighlight: true, status: null });
     try {
@@ -302,6 +327,8 @@ export function useSidePanelAdeActions(options: {
       );
       if (res) {
         if (res.queued) applyOfflineQueueSnapshotAck(res.snapshot);
+        onSavedCaptureDraft?.(startedKey, "highlight");
+        if (!isSameContext()) return;
         patch({
           selectionHighlightNote: "",
           status: statusSuccess(
@@ -312,18 +339,23 @@ export function useSidePanelAdeActions(options: {
         await refreshContext(settings, { lookupOnly: true });
       }
     } catch (err) {
+      if (!isSameContext()) return;
       patch({
         status: statusError(
           t("clipper.highlightFailed", { error: formatLocalizedClipperError(err, { fallback: t("common.unknownError"), isWriteOperation: true, t }) }),
         ),
       });
     } finally {
-      patch({ creatingHighlight: false });
+      if (isSameContext()) {
+        patch({ creatingHighlight: false });
+      }
     }
-  }, [applyOfflineQueueSnapshotAck, isConfigured, patch, refreshContext, settings, t]);
+  }, [activeContextKeyRef, applyOfflineQueueSnapshotAck, isConfigured, onSavedCaptureDraft, patch, refreshContext, settings, t]);
 
   const handleDispatchAde = useCallback(async () => {
     const state = useSidePanelStore.getState();
+    const startedKey = readContextKey(activeContextKeyRef);
+    const isSameContext = () => !activeContextKeyRef || activeContextKeyRef.current === startedKey;
     if (!isConfigured || state.adeSubmitting) return;
     const targetUrl = state.extracted?.url || state.activeTab?.url;
     if (!targetUrl) return;
@@ -348,8 +380,11 @@ export function useSidePanelAdeActions(options: {
       await withOfflineFallback(
         async () => {
           const res = await dispatchClipToAde(createClipperSdkClient(settings), adePayload);
-          latestAdeDraftRef.current = { url: targetUrl, prompt: "" };
+          if (latestAdeDraftRef.current?.url === targetUrl) {
+            latestAdeDraftRef.current = { url: targetUrl, prompt: "" };
+          }
           void clearAdeDraft(targetUrl);
+          if (!isSameContext()) return;
           patch({
             adePrompt: "",
             adeUndoPreviousPrompt: null,
@@ -363,21 +398,25 @@ export function useSidePanelAdeActions(options: {
         { kind: "dispatch-ade", label: targetTitle, payload: adePayload },
         (message, snapshot) => {
           applyOfflineQueueSnapshotAck(snapshot);
+          if (!isSameContext()) return;
           patch({ status: statusSuccess(message) });
         },
         t("clipper.clipQueuedOffline", { title: targetTitle }),
         enqueueOfflineActionViaBackground,
       );
     } catch (err) {
+      if (!isSameContext()) return;
       patch({
         status: statusError(
           t("clipper.clipFailed", { error: formatLocalizedClipperError(err, { fallback: t("common.unknownError"), isWriteOperation: true, t }) }),
         ),
       });
     } finally {
-      patch({ adeSubmitting: false });
+      if (isSameContext()) {
+        patch({ adeSubmitting: false });
+      }
     }
-  }, [applyOfflineQueueSnapshotAck, isConfigured, patch, refreshContext, settings, t]);
+  }, [activeContextKeyRef, applyOfflineQueueSnapshotAck, isConfigured, patch, refreshContext, settings, t]);
 
   return {
     handleQuickClip,

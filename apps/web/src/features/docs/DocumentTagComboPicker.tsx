@@ -188,7 +188,9 @@ export function DocumentTagComboPicker({
       }
       if (uniqueNew.length > 0) {
         if (onSelectTags) onSelectTags(uniqueNew);
-        else onSelectTag(uniqueNew[0]!);
+        else {
+          for (const token of uniqueNew) onSelectTag(token);
+        }
       }
     } else {
       const clean = stripTagPrefix(value).trim();

@@ -1,9 +1,7 @@
 import {
   DOCUMENT_KINDS,
   TASK_PRIORITIES,
-  type ProjectId,
   type SpaceId,
-  type TaskPriority,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -12,6 +10,7 @@ import {
   MenuItem,
   MenuPopup,
   MenuTrigger,
+  StatusDot,
 } from "@inkade/ui";
 import {
   CalendarIcon,
@@ -25,32 +24,25 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
+import {
+  getTaskPriorityLabelKey,
+  getTaskPriorityStyle,
+} from "../../features/shared/task-presenters.ts";
 import { getTodayDailyDate } from "../../features/shell/dates.ts";
-import { EntityPickerPopover } from "../../features/shell/EntityPickerPopover.tsx";
+import { ProjectPicker } from "../../features/shell/pickers/ProjectPicker.tsx";
+import { SchedulePresetPicker } from "../../features/shell/pickers/SchedulePresetPicker.tsx";
+import {
+  resolveSharedSchedulePreset,
+  SHARED_SCHEDULE_PRESET_META,
+  type SharedSchedulePresetId,
+} from "../../features/shell/pickers/schedule-presets-shared.ts";
 import { SpacePicker } from "../../features/shell/pickers/SpacePicker.tsx";
+import { TaskPriorityPicker } from "../../features/shell/pickers/TaskPriorityPicker.tsx";
 import { useQuickCaptureActions, useQuickCaptureDraft } from "./quick-capture-context.tsx";
 import {
-  type ComposerSchedulePresetId,
   NOTE_CAPTURE_DESTINATIONS,
   type QuickCaptureDestination,
-  resolveSchedulePreset,
 } from "./quick-capture-types.ts";
-
-const SCHEDULE_PRESET_LABEL_KEYS = {
-  today: "tasks.whenToday",
-  tonight: "tasks.whenTonight",
-  tomorrow: "tasks.whenTomorrow",
-  this_week: "composer.whenThisWeek",
-  anytime: "tasks.whenAnytime",
-} as const;
-
-const PRIORITY_LABEL_KEYS = {
-  p1: "tasks.priorityP1",
-  p2: "tasks.priorityP2",
-  p3: "tasks.priorityP3",
-  p4: "tasks.priorityP4",
-  none: "common.none",
-} as const;
 
 export function ComposerChip({
   icon,
@@ -164,40 +156,23 @@ export function ProjectChip(): React.ReactElement | null {
   const draft = useQuickCaptureDraft();
   if (draft.activeProjects.length === 0) return null;
   const selectedProject = draft.activeProjects.find((p) => p.id === draft.projectId) ?? null;
-  const spaceProjects = draft.activeProjects.filter((p) => p.spaceId === draft.spaceId);
 
   return (
-    <EntityPickerPopover<ProjectId>
+    <ProjectPicker
       align="start"
-      onChange={(val) => {
-        const nextProjectId = val === draft.projectId ? "" : val;
-        draft.form.setValue("projectId", nextProjectId, { shouldDirty: true });
-        const nextProject = draft.activeProjects.find((p) => p.id === nextProjectId);
-        if (nextProject) {
-          draft.form.setValue("spaceId", nextProject.spaceId, { shouldDirty: true });
-        }
+      ariaLabel={t("entities.project")}
+      onChange={(nextProjectId) => {
+        draft.form.setValue("projectId", nextProjectId ? nextProjectId : "", { shouldDirty: true });
       }}
-      options={spaceProjects.map((project) => ({
-        value: project.id,
-        label: project.name,
-        description: project.keyPrefix,
-        icon: <FolderKanbanIcon className="size-3.5 text-muted-foreground" />,
-      }))}
+      onSpaceChange={(nextSpaceId) => {
+        draft.form.setValue("spaceId", nextSpaceId, { shouldDirty: true });
+      }}
+      placeholder={t("entities.project")}
+      projects={draft.activeProjects}
+      searchMode="auto"
       side="top"
-      trigger={
-        <Button
-          aria-label={t("entities.project")}
-          data-testid="quick-capture-project-picker"
-          size="xs"
-          type="button"
-          variant={selectedProject ? "secondary" : "outline"}
-        >
-          <FolderKanbanIcon className="size-3" />
-          <span className="max-w-28 truncate">
-            {selectedProject ? selectedProject.name : t("entities.project")}
-          </span>
-        </Button>
-      }
+      spaceId={draft.spaceId}
+      testId="quick-capture-project-picker"
       value={selectedProject?.id ?? null}
     />
   );
@@ -206,31 +181,33 @@ export function ProjectChip(): React.ReactElement | null {
 export function ScheduleChip(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
-  const activePreset = useMemo<ComposerSchedulePresetId | null>(() => {
+  const referenceDate = getTodayDailyDate();
+  const activePreset = useMemo<SharedSchedulePresetId | null>(() => {
     if (!draft.scheduledDate) return null;
-    const match = (Object.keys(SCHEDULE_PRESET_LABEL_KEYS) as ComposerSchedulePresetId[]).find((preset) => {
-      const resolved = resolveSchedulePreset(preset);
-      return resolved.scheduledDate === draft.scheduledDate && resolved.scheduledSlot === draft.scheduledSlot;
+    const match = SHARED_SCHEDULE_PRESET_META.find((item) => {
+      const resolved = resolveSharedSchedulePreset(item.id, referenceDate);
+      const nextDate = resolved.scheduledDate ? resolved.scheduledDate : "";
+      const nextSlot = resolved.scheduledSlot ? resolved.scheduledSlot : "";
+      return nextDate === draft.scheduledDate && nextSlot === draft.scheduledSlot;
     });
-    return match ?? null;
-  }, [draft.scheduledDate, draft.scheduledSlot]);
-  const label = activePreset
-    ? t(SCHEDULE_PRESET_LABEL_KEYS[activePreset])
+    return match ? match.id : null;
+  }, [draft.scheduledDate, draft.scheduledSlot, referenceDate]);
+  const activeMeta = activePreset
+    ? SHARED_SCHEDULE_PRESET_META.find((item) => item.id === activePreset)
+    : undefined;
+  const label = activeMeta
+    ? t(activeMeta.labelKey)
     : draft.scheduledDate || t("composer.scheduleChip");
 
   return (
-    <EntityPickerPopover<ComposerSchedulePresetId>
+    <SchedulePresetPicker
       align="start"
-      onChange={(preset) => {
-        const resolved = resolveSchedulePreset(preset);
-        draft.form.setValue("scheduledDate", resolved.scheduledDate, { shouldDirty: true });
-        draft.form.setValue("scheduledSlot", resolved.scheduledSlot, { shouldDirty: true });
+      ariaLabel={t("composer.scheduleChip")}
+      onSelect={(_preset, resolved) => {
+        draft.form.setValue("scheduledDate", resolved.scheduledDate ? resolved.scheduledDate : "", { shouldDirty: true });
+        draft.form.setValue("scheduledSlot", resolved.scheduledSlot ? resolved.scheduledSlot : "", { shouldDirty: true });
       }}
-      options={(Object.keys(SCHEDULE_PRESET_LABEL_KEYS) as ComposerSchedulePresetId[]).map((preset) => ({
-        value: preset,
-        label: t(SCHEDULE_PRESET_LABEL_KEYS[preset]),
-        description: resolveSchedulePreset(preset).scheduledDate || undefined,
-      }))}
+      referenceDate={referenceDate}
       side="top"
       trigger={
         <Button aria-label={t("composer.scheduleChip")} size="xs" type="button" variant={activePreset ? "secondary" : "outline"}>
@@ -247,20 +224,24 @@ export function PriorityChip(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
   const active = draft.priority !== TASK_PRIORITIES.byKey.None;
+  const priorityStyle = active ? getTaskPriorityStyle(draft.priority) : null;
   return (
-    <EntityPickerPopover<TaskPriority>
+    <TaskPriorityPicker
       align="start"
+      ariaLabel={t("composer.priorityChip")}
+      mode="popover"
       onChange={(priority) => draft.form.setValue("priority", priority, { shouldDirty: true })}
-      options={TASK_PRIORITIES.values.map((priority) => ({
-        value: priority,
-        label: t(PRIORITY_LABEL_KEYS[priority]),
-      }))}
+      searchMode="never"
       side="top"
       trigger={
         <Button aria-label={t("composer.priorityChip")} size="xs" type="button" variant={active ? "secondary" : "outline"}>
-          <FlagIcon className="size-3" />
+          {priorityStyle ? (
+            <StatusDot className={priorityStyle.dotClass} size="xs" />
+          ) : (
+            <FlagIcon className="size-3" />
+          )}
           <span className="max-w-28 truncate">
-            {active ? t(PRIORITY_LABEL_KEYS[draft.priority]) : t("composer.priorityChip")}
+            {active ? t(getTaskPriorityLabelKey(draft.priority, false)) : t("composer.priorityChip")}
           </span>
         </Button>
       }

@@ -130,6 +130,7 @@ function TasksBoardContentSection({
           })
         }
         onGroupByChange={state.setBoardGroupBy}
+        onSwitchToList={() => state.setViewMode("list")}
         onJumpToContext={state.handleJumpToContext}
         onMarkBindingRead={(b) => state.markBindingReadMutation.mutate(b.id)}
         onOpenBinding={(b) => openBindingInHostOrTab(b)}

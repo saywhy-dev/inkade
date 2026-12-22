@@ -1,12 +1,16 @@
 import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/dom";
+import { ignoreExpectedError } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CHROME_ATTR_SELECTOR } from "./overlay-geometry.ts";
 import { RegionPickerHud, REGION_ROLE_KEYS, type RegionHighlightBox } from "./RegionPickerHud.tsx";
 import { InkTag } from "./ui/InkTag.tsx";
 import {
+  countRegionImages,
   expandRegionToParent,
   findInitialSelectableElement,
   getRegionNavCapabilities,
+  isRegionBoxEmpty,
   moveRegionToSibling,
   shrinkRegionToChild,
   type RegionNavCapabilities,
@@ -14,7 +18,8 @@ import {
 
 export interface RegionPickerProps {
   readonly active: boolean;
-  readonly onSelectElement: (element: Element) => void;
+  /** Returns `true` only when the clip truly succeeded; `false` retains the locked region for retry. */
+  readonly onSelectElement: (element: Element) => boolean | Promise<boolean>;
   readonly onCancel: () => void;
 }
 
@@ -70,15 +75,53 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
   const { t } = useInkadeTranslation();
   const [box, setBox] = useState<RegionHighlightBox | null>(null);
   const [locked, setLocked] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [darkHost, setDarkHost] = useState(false);
   const [navCaps, setNavCaps] = useState<RegionNavCapabilities>(EMPTY_NAV_CAPS);
   const currentElRef = useRef<Element | null>(null);
   const historyStackRef = useRef<Element[]>([]);
   const lockedRef = useRef(false);
+  const savingRef = useRef(false);
+  const boxRef = useRef<RegionHighlightBox | null>(null);
+  const savedPageStateRef = useRef<{
+    readonly activeElement: Element | null;
+    readonly scrollX: number;
+    readonly scrollY: number;
+  } | null>(null);
+  const activeSessionRef = useRef(0);
+
+  const restorePageState = useCallback(() => {
+    const saved = savedPageStateRef.current;
+    savedPageStateRef.current = null;
+    if (!saved || typeof window === "undefined") return;
+    try {
+      window.scrollTo({ left: saved.scrollX, top: saved.scrollY, behavior: "auto" });
+    } catch (err) {
+      ignoreExpectedError(err, "unsupported_platform");
+    }
+    if (
+      typeof window.HTMLElement === "function" &&
+      saved.activeElement instanceof window.HTMLElement &&
+      saved.activeElement.isConnected
+    ) {
+      try {
+        saved.activeElement.focus({ preventScroll: true });
+      } catch (err) {
+        ignoreExpectedError(err, "cleanup_best_effort");
+      }
+    }
+  }, []);
+
+  const exitWithRestore = useCallback(() => {
+    restorePageState();
+    onCancel();
+  }, [onCancel, restorePageState]);
 
   const syncBoxFromElement = (el: Element | null, scrollIntoView = false) => {
     currentElRef.current = el;
     if (!el) {
+      boxRef.current = null;
       setBox(null);
       setNavCaps(EMPTY_NAV_CAPS);
       return;
@@ -87,21 +130,70 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
       el.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
     }
     const rect = el.getBoundingClientRect();
-    setBox({
+    const nextBox: RegionHighlightBox = {
       left: rect.left,
       top: rect.top,
       width: rect.width,
       height: rect.height,
       tagName: el.tagName.toLowerCase(),
       charCount: (el.textContent ?? "").trim().length,
-      imageCount: el.querySelectorAll?.("img")?.length ?? 0,
-    });
+      imageCount: countRegionImages(el),
+    };
+    boxRef.current = nextBox;
+    setBox(nextBox);
+    setSaveError("");
     setNavCaps(getRegionNavCapabilities(el, historyStackRef.current));
   };
+
+  const confirmCurrentElement = useCallback(() => {
+    const curr = currentElRef.current;
+    if (!curr || savingRef.current || isRegionBoxEmpty(boxRef.current)) return;
+    const session = activeSessionRef.current;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError("");
+    void Promise.resolve()
+      .then(() => onSelectElement(curr))
+      .then((ok) => {
+        if (activeSessionRef.current !== session) return;
+        savingRef.current = false;
+        setSaving(false);
+        if (!ok) {
+          lockedRef.current = true;
+          setLocked(true);
+          setSaveError(t("clipper.regionSaveFailedHint"));
+        } else {
+          savedPageStateRef.current = null;
+        }
+      })
+      .catch(() => {
+        if (activeSessionRef.current !== session) return;
+        savingRef.current = false;
+        setSaving(false);
+        lockedRef.current = true;
+        setLocked(true);
+        setSaveError(t("clipper.regionSaveFailedHint"));
+      });
+  }, [onSelectElement, t]);
 
   useEffect(() => {
     lockedRef.current = locked;
   }, [locked]);
+
+  // Capture initial scroll position & focus when entering Region Picker mode.
+  useEffect(() => {
+    if (!active || typeof document === "undefined" || typeof window === "undefined") {
+      return;
+    }
+    savedPageStateRef.current = {
+      activeElement: document.activeElement,
+      scrollX: window.scrollX,
+      scrollY: window.scrollY,
+    };
+    return () => {
+      restorePageState();
+    };
+  }, [active, restorePageState]);
 
   // Apply precision crosshair cursor on host page while hovering unlocked
   useEffect(() => {
@@ -114,11 +206,16 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
   }, [active, locked]);
 
   useEffect(() => {
+    activeSessionRef.current += 1;
     if (!active || typeof document === "undefined") {
       currentElRef.current = null;
       historyStackRef.current = [];
       lockedRef.current = false;
+      savingRef.current = false;
+      boxRef.current = null;
       setLocked(false);
+      setSaving(false);
+      setSaveError("");
       setBox(null);
       setNavCaps(EMPTY_NAV_CAPS);
       return;
@@ -127,11 +224,19 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
 
     const isInsideClipperUi = (event: Event): boolean => {
       const path = typeof event.composedPath === "function" ? event.composedPath() : [];
-      if (path.some((n) => n instanceof Element && n.id === CLIPPER_ROOT_ELEMENT_ID)) {
+      if (
+        path.some(
+          (n) =>
+            n instanceof Element &&
+            (n.id === CLIPPER_ROOT_ELEMENT_ID || Boolean(n.matches?.(CHROME_ATTR_SELECTOR))),
+        )
+      ) {
         return true;
       }
       const target = event.target as Element | null;
-      return Boolean(target?.closest?.(`#${CLIPPER_ROOT_ELEMENT_ID}`));
+      return Boolean(
+        target?.closest?.(`#${CLIPPER_ROOT_ELEMENT_ID}, ${CHROME_ATTR_SELECTOR}`),
+      );
     };
 
     const onMouseMove = (event: MouseEvent) => {
@@ -164,25 +269,28 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
+        if (savingRef.current) return;
         if (lockedRef.current) {
           lockedRef.current = false;
           setLocked(false);
+          setSaveError("");
         } else {
-          onCancel();
+          exitWithRestore();
         }
         return;
       }
 
       const curr = currentElRef.current;
-      if (!curr) return;
+      if (!curr || savingRef.current) return;
 
       if (event.key === "Enter") {
         event.preventDefault();
         event.stopPropagation();
-        onSelectElement(curr);
+        confirmCurrentElement();
         return;
       }
 
@@ -236,7 +344,7 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
       window.removeEventListener("scroll", onScrollOrResize, true);
       window.removeEventListener("resize", onScrollOrResize);
     };
-  }, [active, onCancel, onSelectElement]);
+  }, [active, confirmCurrentElement, exitWithRestore]);
 
   if (!active) return null;
 
@@ -331,9 +439,8 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
               )}
               {" · "}
               {t("clipper.regionPickerWords", { count: visibleBox.charCount })}
-              {visibleBox.imageCount > 0
-                ? ` · ${t("clipper.imageCountMeta", { count: visibleBox.imageCount })}`
-                : ""}
+              {" · "}
+              {t("clipper.imageCountMeta", { count: visibleBox.imageCount })}
             </span>
           </InkTag>
         </>
@@ -345,18 +452,19 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
         hasSelection={Boolean(currentElRef.current)}
         locked={locked}
         navCaps={navCaps}
-        onCancel={onCancel}
-        onConfirm={() => {
-          if (currentElRef.current) onSelectElement(currentElRef.current);
-        }}
+        onCancel={exitWithRestore}
+        onConfirm={confirmCurrentElement}
         onExpandParent={handleExpandParent}
         onNextSibling={() => handleMoveSibling(1)}
         onPrevSibling={() => handleMoveSibling(-1)}
         onRepick={() => {
           lockedRef.current = false;
           setLocked(false);
+          setSaveError("");
         }}
         onShrinkChild={handleShrinkChild}
+        saveError={saveError}
+        saving={saving}
       />
     </>
   );

@@ -31,9 +31,11 @@ import {
   ConfirmActionSheet,
   formatDocumentExcerptPreview,
   MobileBadge,
+  MobileBottomSheet,
   MobileButton,
   MobileCard,
   MobileEmptyState,
+  useSerialSheetTransition,
   useTabDockBottomPadding,
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
@@ -110,6 +112,7 @@ interface TrashDocumentRowProps {
   readonly kindLabels: Readonly<Record<DocumentKind, string>>;
   readonly locale: string;
   readonly allowHardDelete: boolean;
+  readonly onPreview: (doc: DocumentSummary) => void;
   readonly onRestore: (doc: DocumentSummary) => void;
   readonly onRequestHardDelete: (doc: DocumentSummary) => void;
 }
@@ -120,6 +123,7 @@ function TrashDocumentRow({
   kindLabels,
   locale,
   allowHardDelete,
+  onPreview,
   onRestore,
   onRequestHardDelete,
 }: TrashDocumentRowProps): React.ReactElement {
@@ -137,7 +141,13 @@ function TrashDocumentRow({
 
   return (
     <View style={[styles.cardWrap, { paddingHorizontal: theme.spacing.screenX }]}>
-      <MobileCard testID={`trash-row-${doc.id}`} surface="canvas" padding={14} style={styles.card}>
+      <MobileCard
+        testID={`trash-row-${doc.id}`}
+        surface="canvas"
+        padding={14}
+        style={styles.card}
+        onPress={() => onPreview(doc)}
+      >
         <View style={styles.cardRow}>
           <View style={styles.cardMain}>
             <Text
@@ -375,10 +385,18 @@ export function LibraryTrashList({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
   const [refreshing, setRefreshing] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<DocumentSummary | null>(null);
   const [pendingHardDeleteTarget, setPendingHardDeleteTarget] =
     useState<MobileTrashDeleteTarget | null>(null);
   const [hardDeleting, setHardDeleting] = useState(false);
   const [hardDeleteError, setHardDeleteError] = useState<string | null>(null);
+  let desiredTrashSheet: "preview" | "confirm" | null = null;
+  if (pendingHardDeleteTarget !== null) {
+    desiredTrashSheet = "confirm";
+  } else if (previewDoc !== null) {
+    desiredTrashSheet = "preview";
+  }
+  const activeTrashSheet = useSerialSheetTransition(desiredTrashSheet);
 
   const writeAccess = useMobileWriteAccess({ spaceId, entityType: "document" });
 
@@ -548,6 +566,7 @@ export function LibraryTrashList({
           kindLabels={kindLabels}
           locale={i18n.language}
           allowHardDelete={rowCanHardDelete}
+          onPreview={(target) => setPreviewDoc(target)}
           onRestore={handleRestorePress}
           onRequestHardDelete={(target) => {
             const snapshot = toMobileTrashDeleteTarget(target, t("document.untitledPlaceholder"));
@@ -557,6 +576,7 @@ export function LibraryTrashList({
               !pendingLifecycle.pendingRestoreIds.has(snapshot.doc.id) &&
               writeAccess.canHardDeleteInSpace(snapshot.doc.spaceId)
             ) {
+              setPreviewDoc(null);
               setHardDeleteError(null);
               setPendingHardDeleteTarget(snapshot);
             }
@@ -593,10 +613,26 @@ export function LibraryTrashList({
   }
 
   const pendingTitle = pendingHardDeleteTarget ? pendingHardDeleteTarget.title : "";
+  const previewTitle = previewDoc
+    ? resolveDocumentDisplayTitle(previewDoc, t("document.untitledPlaceholder"))
+    : "";
+  const previewExcerpt = previewDoc
+    ? formatDocumentExcerptPreview(previewDoc.excerpt, previewTitle)
+    : "";
   const hasAnyHardDeletableDoc = docs.some((doc) => writeAccess.canHardDeleteInSpace(doc.spaceId));
 
   return (
     <View style={styles.root}>
+      {!isOnline && docs.length > 0 ? (
+        <View style={styles.blockedBanner}>
+          <MobileBadge
+            testID="trash-offline-hard-delete-hint"
+            size="md"
+            icon={<LockIcon size={13} color={theme.colors.warning} />}
+            label={t("mobile.library.trashOfflineHardDeleteHint")}
+          />
+        </View>
+      ) : null}
       {!hasAnyHardDeletableDoc && docs.length > 0 ? (
         <View style={styles.blockedBanner}>
           <MobileBadge
@@ -632,8 +668,41 @@ export function LibraryTrashList({
         }
       />
 
+      <MobileBottomSheet
+        visible={activeTrashSheet === "preview" && previewDoc !== null}
+        onClose={() => setPreviewDoc(null)}
+        detent="half"
+        testID="trash-preview-sheet"
+        title={previewTitle || t("mobile.library.trashPreviewTitle")}
+        footer={
+          previewDoc ? (
+            <MobileButton
+              testID="trash-preview-restore-btn"
+              variant="primary"
+              fullWidth
+              label={t("mobile.library.restore")}
+              onPress={() => {
+                const target = previewDoc;
+                setPreviewDoc(null);
+                handleRestorePress(target);
+              }}
+            />
+          ) : undefined
+        }
+      >
+        <Text
+          style={{
+            color: theme.colors.foreground,
+            fontSize: theme.typography.bodySecondary.fontSize,
+            lineHeight: theme.typography.bodySecondary.lineHeight,
+          }}
+        >
+          {previewExcerpt || t("mobile.common.empty")}
+        </Text>
+      </MobileBottomSheet>
+
       <ConfirmActionSheet
-        visible={pendingHardDeleteTarget !== null}
+        visible={activeTrashSheet === "confirm" && pendingHardDeleteTarget !== null}
         policyId="document.hard_delete"
         title={t("trash.hardDeleteConfirmTitle", { title: pendingTitle })}
         description={t("trash.hardDeleteConfirmDesc")}

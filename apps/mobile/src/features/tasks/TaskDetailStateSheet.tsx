@@ -1,7 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import React from "react";
 import {
-  MobileBottomSheet,
   MobileEmptyState,
   type MobileEmptyStateVariant,
 } from "../../components/native/index.ts";
@@ -79,13 +78,6 @@ function resolveStateVariant(status: TaskDetailStateStatus): MobileEmptyStateVar
   return "empty";
 }
 
-export interface TaskDetailStateSheetProps {
-  readonly visible?: boolean | undefined;
-  readonly status: TaskDetailStateStatus;
-  readonly onClose: () => void;
-  readonly onRetry: () => void;
-}
-
 export interface TaskDetailStateContentProps {
   readonly status: TaskDetailStateStatus;
   readonly onClose: () => void;
@@ -94,7 +86,7 @@ export interface TaskDetailStateContentProps {
 
 /**
  * Shared terminal-state view (loading, offline-not-cached, forbidden, not-found, trashed, error)
- * rendered inside both `TaskDetailStateSheet` and the standalone `/task/[taskId]` screen.
+ * rendered inside the standalone `/task/[taskId]` screen.
  */
 export function TaskDetailStateContent({
   status,
@@ -115,31 +107,5 @@ export function TaskDetailStateContent({
       actionLabel={actionLabel}
       onAction={onAction}
     />
-  );
-}
-
-/**
- * Explicit terminal-state sheet for a task opened by ID: loading, offline-not-cached,
- * forbidden, not-found/deleted, trashed, and transient failure. It keeps the detail
- * container visible instead of silently closing it and leaving the user on the list.
- */
-export function TaskDetailStateSheet({
-  visible = true,
-  status,
-  onClose,
-  onRetry,
-}: TaskDetailStateSheetProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-
-  return (
-    <MobileBottomSheet
-      visible={visible}
-      onClose={onClose}
-      detent="half"
-      title={t("mobile.library.taskDetailTitle")}
-      testID="task-detail-state-sheet"
-    >
-      <TaskDetailStateContent status={status} onClose={onClose} onRetry={onRetry} />
-    </MobileBottomSheet>
   );
 }

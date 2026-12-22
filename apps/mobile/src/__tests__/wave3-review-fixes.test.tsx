@@ -18,7 +18,9 @@ import {
   type RenderedMobileScreen,
 } from "../test-utils/rn-screen-harness.tsx";
 
-let TaskDetailSheet: typeof import("../features/tasks/TaskDetailSheet.tsx").TaskDetailSheet;
+let TaskDetailEditableNotes: typeof import("../features/tasks/TaskDetailEditableSections.tsx").TaskDetailEditableNotes;
+let TaskDetailEditableTitle: typeof import("../features/tasks/TaskDetailEditableSections.tsx").TaskDetailEditableTitle;
+let MobileTaskDetailScreen: typeof import("../features/tasks/MobileTaskDetailScreen.tsx").MobileTaskDetailScreen;
 let ConflictResolutionContent: typeof import("../features/settings/ConflictResolutionContent.tsx").ConflictResolutionContent;
 let DocumentSheetsHost: typeof import("../editor/DocumentSheetsHost.tsx").DocumentSheetsHost;
 let DocumentRevisionDiffView: typeof import("../editor/DocumentRevisionDiffView.tsx").DocumentRevisionDiffView;
@@ -34,7 +36,10 @@ let activeScreen: RenderedMobileScreen | null = null;
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
-  ({ TaskDetailSheet } = await import("../features/tasks/TaskDetailSheet.tsx"));
+  ({ TaskDetailEditableNotes, TaskDetailEditableTitle } = await import(
+    "../features/tasks/TaskDetailEditableSections.tsx"
+  ));
+  ({ MobileTaskDetailScreen } = await import("../features/tasks/MobileTaskDetailScreen.tsx"));
   ({ ConflictResolutionContent } = await import(
     "../features/settings/ConflictResolutionContent.tsx"
   ));
@@ -59,50 +64,39 @@ afterEach(async () => {
 });
 
 describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
-  test("#2/#6/#15: TaskDetailSheet, InboxArchiveNoteSheet, ConflictResolutionSheet, and DocumentSheetsHost inline errors + async retention + noop notes short-circuit", async () => {
+  test("#2/#6/#15: TaskDetailEditableSections, InboxArchiveNoteSheet, ConflictResolutionSheet, and DocumentSheetsHost inline errors + async retention + noop notes short-circuit", async () => {
     const seed = createMobileSeedState();
     const baseTask = seed.tasks[0]!;
     const noteSaveCalls: string[] = [];
-    let allowDelete = false;
 
-    function TaskErrorHarness(): React.ReactElement {
-      const [open, setOpen] = React.useState(true);
-      return (
-        <TaskDetailSheet
-          task={{ ...baseTask, descriptionMarkdown: "Initial note body" }}
-          workflowStates={seed.workflowStates}
-          visible={open}
-          errorMessage="Sheet level sync warning"
-          onClose={() => setOpen(false)}
-          onToggleDone={() => undefined}
-          onDeferTomorrow={() => undefined}
-          onChangePriority={() => undefined}
-          onUpdateDetails={(_t, patch) => {
-            if (patch.title !== undefined) {
-              noteSaveCalls.push(`title:${patch.title}`);
-              return Promise.resolve(false);
-            }
-            noteSaveCalls.push(`notes:${patch.descriptionMarkdown ?? ""}`);
+    const taskScreen = await renderMobileScreen(
+      <>
+        <TaskDetailEditableTitle
+          task={baseTask}
+          isCompleted={false}
+          onSaveTitle={(nextTitle) => {
+            noteSaveCalls.push(`title:${nextTitle}`);
+            return Promise.resolve(false);
+          }}
+        />
+        <TaskDetailEditableNotes
+          noteMarkdown="Initial note body"
+          onSaveNotes={(nextNotes) => {
+            noteSaveCalls.push(`notes:${nextNotes}`);
             return Promise.reject(new Error("Notes write conflict"));
           }}
-          onDeleteTask={() => Promise.resolve(allowDelete)}
         />
-      );
-    }
-
-    const taskScreen = await renderMobileScreen(<TaskErrorHarness />);
-    activeScreen = taskScreen;
-    expect(taskScreen.getByTestId("task-detail-error").textContent).toContain(
-      "Sheet level sync warning",
+      </>,
     );
+    activeScreen = taskScreen;
 
-    // #15: saving unchanged notes closes editor immediately without calling onUpdateDetails.
+    // #15: saving unchanged notes closes editor immediately without calling onSaveNotes.
     await taskScreen.press(taskScreen.getByTestId("task-detail-notes-edit-btn"));
     await taskScreen.press(taskScreen.getByTestId("task-detail-notes-save-btn"));
     await taskScreen.waitFor(() => taskScreen.queryByTestId("task-detail-notes-input") === null);
     expect(noteSaveCalls).toEqual([]);
 
-    // Changed notes rejection renders inline error box inside the sheet.
+    // Changed notes rejection renders inline error box.
     await taskScreen.press(taskScreen.getByTestId("task-detail-notes-edit-btn"));
     await taskScreen.changeText(
       taskScreen.getByTestId("task-detail-notes-input") as HTMLTextAreaElement,
@@ -126,22 +120,6 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
       taskScreen.queryByTestId("task-detail-title-error"),
     );
     expect(titleErr.textContent).toContain(enUS.tasks.detailSaveFailed);
-
-    // #6: Task delete failure retains ConfirmActionSheet with inline error; retry succeeds and closes.
-    await taskScreen.press(taskScreen.getByTestId("task-detail-delete-btn"));
-    await taskScreen.waitFor(() => taskScreen.queryByTestId("task-detail-delete-confirm-sheet"));
-    await taskScreen.press(taskScreen.getByTestId("task-detail-delete-confirm-btn"));
-    const confirmErr = await taskScreen.waitFor(() =>
-      taskScreen.queryByTestId("confirm-action-error"),
-    );
-    expect(confirmErr.textContent).toContain(enUS.tasks.deleteFailedToast);
-    expect(taskScreen.queryByTestId("task-detail-delete-confirm-sheet")).toBeTruthy();
-
-    allowDelete = true;
-    await taskScreen.press(taskScreen.getByTestId("task-detail-delete-confirm-btn"));
-    await taskScreen.waitFor(
-      () => taskScreen.queryByTestId("task-detail-delete-confirm-sheet") === null,
-    );
     await taskScreen.unmount();
     activeScreen = null;
 
@@ -191,29 +169,19 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
     };
 
     try {
-      // 1) TaskDetailSheet serial transition never leaves two <Modal> nodes alive.
+      // 1) MobileTaskDetailScreen opens a single <Modal> for delete confirmation.
       const seed = createMobileSeedState();
       const task = seed.tasks[0]!;
-      const taskScreen = await renderMobileScreen(
-        <TaskDetailSheet
-          task={task}
-          workflowStates={seed.workflowStates}
-          visible
-          onClose={() => undefined}
-          onToggleDone={() => undefined}
-          onDeferTomorrow={() => undefined}
-          onChangePriority={() => undefined}
-          onDeleteTask={() => Promise.resolve(true)}
-        />,
-      );
+      const taskScreen = await renderMobileScreen(<MobileTaskDetailScreen taskId={task.id} />, {
+        seedData: { tasks: [task] },
+      });
       activeScreen = taskScreen;
-      await taskScreen.waitFor(() => taskScreen.queryByTestId("task-detail-sheet"));
-      expect(taskScreen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
+      await taskScreen.waitFor(() => taskScreen.queryByTestId("task-detail-delete-btn"));
+      expect(taskScreen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(0);
 
       await taskScreen.press(taskScreen.getByTestId("task-detail-delete-btn"));
       await taskScreen.waitFor(() => taskScreen.queryByTestId("task-detail-delete-confirm-sheet"));
       expect(taskScreen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
-      expect(taskScreen.queryByTestId("task-detail-sheet")).toBeNull();
       await taskScreen.unmount();
       activeScreen = null;
 

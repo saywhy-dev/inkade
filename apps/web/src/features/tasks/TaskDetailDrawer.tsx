@@ -1,9 +1,12 @@
 import {
   ACTION_SAFETY_POLICIES,
+  DEFAULT_HOST_KIND,
   extractWikilinks,
+  formatHostDisplayName,
   resolveDocumentDisplayTitle,
   resolveTaskActionContract,
   TASK_ACTION_CONTRACTS,
+  type AdeKind,
   type AdeThreadBinding,
   type DocumentId,
   type DocumentSummary,
@@ -20,11 +23,21 @@ import { RichMarkdownComposer, type RichMarkdownComposerHandle } from "@inkade/e
 import { findWorkspaceDocByTarget } from "@inkade/editor/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeTask } from "@inkade/sdk/react";
+import {
+  useDelegateTaskMutation,
+  useInkadeBridgeSessions,
+  useInkadeTask,
+} from "@inkade/sdk/react";
 import {
   Button,
   cn,
   ConfirmActionDialog,
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
   DocumentKindIcon,
   Drawer,
   DrawerPanel,
@@ -37,12 +50,20 @@ import {
   EmptyTitle,
   GridDisclosure,
   InlineCallout,
+  Input,
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
   Skeleton,
+  StatusDot,
   useSaveFlushHandler,
 } from "@inkade/ui";
 import {
   AlertTriangleIcon,
   ChevronDownIcon,
+  HOST_BRAND_REGISTRY,
   Link2Icon,
   SidebarRightIcon,
   SlidersHorizontalIcon,
@@ -53,6 +74,7 @@ import {
   useAppNavigation,
   useOptionalRouterPeekLocation,
 } from "../shell/navigation.ts";
+import { inkadeNotifier } from "../shell/notifier.ts";
 import { parseSidePeekDocParam } from "../shell/route-search.ts";
 import { TaskDetailCommentsSection } from "./components/TaskDetailCommentsSection.tsx";
 import { TaskDetailHeader } from "./components/TaskDetailHeader.tsx";
@@ -85,6 +107,7 @@ export interface TaskDetailDrawerProps {
   readonly workflowState?: WorkflowStateRecord | undefined;
   readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
   readonly members?: readonly WorkspaceMember[] | undefined;
+  readonly membersLoaded?: boolean | undefined;
   readonly subtasks?: readonly TaskRecord[] | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly workspaceDocs?: readonly DocumentSummary[] | undefined;
@@ -218,6 +241,7 @@ function TaskDetailDrawerBody({
   workflowStates,
   spaces,
   members,
+  membersLoaded = false,
   subtasks,
   bindings,
   workspaceDocs,
@@ -240,6 +264,7 @@ function TaskDetailDrawerBody({
   readonly workflowStates: readonly WorkflowStateRecord[];
   readonly spaces: readonly Space[];
   readonly members: readonly WorkspaceMember[];
+  readonly membersLoaded?: boolean | undefined;
   readonly subtasks: readonly TaskRecord[];
   readonly bindings: readonly AdeThreadBinding[];
   readonly workspaceDocs: readonly DocumentSummary[];
@@ -271,19 +296,36 @@ function TaskDetailDrawerBody({
       {blockedTaskId !== null && blockedTaskId === task.id ? (
         <InlineCallout
           actions={
-            <Button
-              onClick={() => {
-                autosave.discardPendingTextEdits();
-                autosave.resetSaveIndicator();
-                onClearBlocked();
-                onOpenChange(false);
-              }}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              {t("tasks.closeDiscardChanges")}
-            </Button>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button
+                data-testid="task-close-copy-draft-btn"
+                onClick={() => {
+                  const payload = [autosave.titleDraft, autosave.noteDraft].filter(Boolean).join("\n\n");
+                  void navigator.clipboard?.writeText(payload).then(
+                    () => inkadeNotifier.success(t("entities.draftCopiedToast")),
+                    () => undefined,
+                  );
+                }}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                {t("entities.copyDraftAction")}
+              </Button>
+              <Button
+                onClick={() => {
+                  autosave.discardPendingTextEdits();
+                  autosave.resetSaveIndicator();
+                  onClearBlocked();
+                  onOpenChange(false);
+                }}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                {t("tasks.closeDiscardChanges")}
+              </Button>
+            </div>
           }
           className="flex-wrap justify-between px-2.5 py-1.5"
           role="alert"
@@ -353,7 +395,7 @@ function TaskDetailDrawerBody({
                 ) : null}
               </div>
             ) : null}
-            <TaskDualTrackSection assigneeIdDraft={autosave.assigneeIdDraft} bindings={bindings} members={members} onOpenBinding={onOpenBinding} onUpdateAssignee={(assigneeId) => autosave.applyDiscretePatch({ assigneeId })} readonly={readonly} task={task} />
+            <TaskDualTrackSection assigneeIdDraft={autosave.assigneeIdDraft} bindings={bindings} members={members} membersLoaded={membersLoaded} onOpenBinding={onOpenBinding} onUpdateAssignee={(assigneeId) => autosave.applyDiscretePatch({ assigneeId })} readonly={readonly} task={task} />
             <TaskDetailLinksAndProperties onOpenDocument={openLinkedDoc} onUpdateProperties={(properties) => autosave.applyDiscretePatch({ properties })} readonly={readonly} spaces={spaces} task={task} workspaceDocs={workspaceDocs} />
           </div>
         </GridDisclosure>
@@ -368,12 +410,110 @@ function TaskDetailDrawerBody({
   );
 }
 
+function TaskDelegateDialog({
+  task,
+  open,
+  onOpenChange,
+}: {
+  readonly task: TaskRecord;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [adeKind, setAdeKind] = useState<AdeKind>(DEFAULT_HOST_KIND);
+  const [prompt, setPrompt] = useState("");
+  const bridgeSessionsQuery = useInkadeBridgeSessions({ status: "online" }, { enabled: open });
+  const onlineHostSet = useMemo(
+    () =>
+      new Set(
+        bridgeSessionsQuery.data ? bridgeSessionsQuery.data.map((s) => s.adeKind) : [],
+      ),
+    [bridgeSessionsQuery.data],
+  );
+  const delegateMutation = useDelegateTaskMutation({
+    onSuccess: () => {
+      inkadeNotifier.success(t("tasks.delegateStartedToast"));
+      onOpenChange(false);
+      setPrompt("");
+    },
+    onError: (err) => inkadeNotifier.error(t("tasks.delegateActionFailed"), err),
+  });
+
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogPopup className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{t("tasks.delegateToAgentBtn")}</DialogTitle>
+          <DialogDescription>{task.title}</DialogDescription>
+        </DialogHeader>
+        <DialogPanel className="flex flex-col gap-2.5">
+          <Select onValueChange={(v) => v && setAdeKind(v)} value={adeKind}>
+            <SelectTrigger data-testid="task-delegate-host-select" size="sm">
+              <SelectValue>
+                <span className="inline-flex items-center gap-1.5">
+                  {onlineHostSet.has(adeKind) ? (
+                    <StatusDot className="bg-emerald-500" size="xs" />
+                  ) : null}
+                  <span>{formatHostDisplayName(adeKind)}</span>
+                </span>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {HOST_BRAND_REGISTRY.map((host) => (
+                <SelectItem key={host.canonicalKey} value={host.canonicalKey}>
+                  <span className="inline-flex items-center gap-1.5">
+                    {onlineHostSet.has(host.canonicalKey) ? (
+                      <StatusDot className="bg-emerald-500" size="xs" />
+                    ) : null}
+                    <span>{formatHostDisplayName(host.canonicalKey)}</span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <Input
+            data-testid="task-delegate-prompt-input"
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder={t("tasks.delegatePromptPlaceholder")}
+            size="sm"
+            value={prompt}
+          />
+          <div className="flex justify-end gap-1.5">
+            <Button onClick={() => onOpenChange(false)} size="xs" type="button" variant="ghost">
+              {t("common.cancel")}
+            </Button>
+            <Button
+              data-testid="task-delegate-confirm-btn"
+              loading={delegateMutation.isPending}
+              onClick={() =>
+                delegateMutation.mutate({
+                  taskId: task.id,
+                  input: {
+                    adeKind,
+                    title: task.title,
+                    ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
+                    expectedVersion: task.version,
+                  },
+                })
+              }
+              size="xs"
+              type="button"
+            >
+              {t("tasks.delegateToAgentBtn")}
+            </Button>
+          </div>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
 export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactElement {
   const {
     task, parentTask: parentTaskProp, open, todayDate, loading = false, unavailable = false, focusedCommentId = null,
     onBackToSource, readonly = false, pending = false, deleting = false,
     convertingNoteToDoc = false, space, spaces = [], project, projects = [],
-    workflowState, workflowStates = [], members = [], subtasks = [], bindings = [], workspaceDocs = [],
+    workflowState, workflowStates = [], members = [], membersLoaded = false, subtasks = [], bindings = [], workspaceDocs = [],
     onOpenChange, onSave, onToggleComplete, onDispatchAde, onOpenBinding,
     onDelete, onJumpToContext, onConvertNoteToDoc, onOpenDocument, onSelectSubtask, onSelectParentTask,
     finalFocus,
@@ -384,8 +524,14 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
   const effectiveOpen = open && !hasSidePeekOpen;
   const { t } = useInkadeTranslation();
   const [blockedTaskId, setBlockedTaskId] = useState<TaskId | null>(null);
+  const [delegateOpen, setDelegateOpen] = useState(false);
+  const [returnChain, setReturnChain] = useState<readonly TaskRecord[]>([]);
   const closingRef = useRef(false);
   const noteComposerRef = useRef<RichMarkdownComposerHandle | null>(null);
+
+  useEffect(() => {
+    if (!open) setReturnChain([]);
+  }, [open]);
   const parentTaskId = task?.parentTaskId ?? null;
   const parentTaskQuery = useInkadeTask(
     parentTaskId && !parentTaskProp ? parentTaskId : undefined,
@@ -517,6 +663,24 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
     navigation.openSidePeek(docId);
   };
 
+  const handleSelectSubtaskWithChain = onSelectSubtask
+    ? (subtask: TaskRecord): void => {
+        setReturnChain((prev) => [...prev, task]);
+        onSelectSubtask(subtask);
+      }
+    : undefined;
+
+  const handleBackNavigation =
+    returnChain.length > 0 && (onSelectParentTask || onSelectSubtask)
+      ? (): void => {
+          const previous = returnChain[returnChain.length - 1];
+          setReturnChain((prev) => prev.slice(0, -1));
+          if (!previous) return;
+          if (onSelectParentTask) onSelectParentTask(previous.id);
+          else onSelectSubtask?.(previous);
+        }
+      : onBackToSource;
+
   return (
     <>
     <Drawer onOpenChange={handleDrawerOpenChange} open={effectiveOpen} side="right">
@@ -524,7 +688,7 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
         <TaskDetailHeader
           canConvertNote={Boolean(onConvertNoteToDoc && autosave.noteDraft.trim().length > 0)}
           convertingNoteToDoc={convertingNoteToDoc}
-          onBack={onBackToSource}
+          onBack={handleBackNavigation}
           onBeforeNavigate={autosave.flushPendingTextEdits}
           onConvertNoteToDoc={onConvertNoteToDoc ? autosave.handleConvertNote : undefined}
           onDispatchAde={onDispatchAde}
@@ -538,6 +702,7 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
               : undefined
           }
           onOpenSpace={(spaceId) => navigation.openSpace(spaceId)}
+          onRequestDelegate={!readonly && !task.delegatedBindingId ? () => setDelegateOpen(true) : undefined}
           onRequestDelete={onDelete ? autosave.requestDelete : undefined}
           onRetrySave={autosave.flushPendingTextEdits} onToggleComplete={onToggleComplete} parentTask={resolvedParentTask} pending={pending}
           project={project} readonly={readonly} saveIndicator={autosave.saveIndicator} space={space} task={task} workflowState={workflowState}
@@ -550,11 +715,12 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
           key={task.id}
           linkedDocs={linkedDocs}
           members={members}
+          membersLoaded={membersLoaded}
           noteComposerRef={noteComposerRef}
           onClearBlocked={() => setBlockedTaskId(null)}
           onOpenBinding={onOpenBinding}
           onOpenChange={onOpenChange}
-          onSelectSubtask={onSelectSubtask}
+          onSelectSubtask={handleSelectSubtaskWithChain}
           openDocInSidePeek={openDocInSidePeek}
           openLinkedDoc={openLinkedDoc}
           projects={projects}
@@ -568,6 +734,11 @@ export function TaskDetailDrawer(props: TaskDetailDrawerProps): React.ReactEleme
         />
       </DrawerPopup>
     </Drawer>
+      <TaskDelegateDialog
+        onOpenChange={setDelegateOpen}
+        open={delegateOpen && !readonly && !task.delegatedBindingId}
+        task={task}
+      />
       <ConfirmActionDialog
         confirmLabel={t("tasks.deleteTaskConfirm")}
         description={t("tasks.deleteTaskConfirmDesc")}

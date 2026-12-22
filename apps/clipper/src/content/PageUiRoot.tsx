@@ -3,11 +3,14 @@ import {
   type ExtractedArticle,
   type ExtractedHighlightAnchor,
 } from "@inkade/clipper-core/dom";
-import type {
-  CommentColor,
-  DocumentId,
-  EntityCommentId,
-  EntityCommentRecord,
+import {
+  asDocumentId,
+  ignoreExpectedError,
+  safeDecodeUriComponent,
+  type CommentColor,
+  type DocumentId,
+  type EntityCommentId,
+  type EntityCommentRecord,
 } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -22,6 +25,7 @@ import type {
   ClipperReaderWidth,
   ClipperSurfaceTheme,
 } from "../shared/storage/types.ts";
+import { computeHighlightOverlayState } from "./highlight-renderer.ts";
 import { HighlightOverlay } from "./HighlightOverlay.tsx";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
 import { formatLocalizedClipperError } from "../shared/error-format.ts";
@@ -43,6 +47,20 @@ export interface PageUiControllerHandles {
   toggleReader: () => void;
 }
 
+function parseDocumentIdFromOpenUrl(openUrl: string | undefined): DocumentId | undefined {
+  if (!openUrl) return undefined;
+  try {
+    const pathname = new URL(openUrl).pathname;
+    const match = /\/docs\/([^/]+)$/.exec(pathname);
+    if (!match?.[1]) return undefined;
+    const decoded = safeDecodeUriComponent(match[1]);
+    return decoded ? asDocumentId(decoded) : undefined;
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
+    return undefined;
+  }
+}
+
 export function PageUiRoot({
   shadowRoot,
   initialFloatingToolbar,
@@ -55,6 +73,7 @@ export function PageUiRoot({
   initialSurfaceTheme,
   initialAccentPreset,
   initialDisabledToolbarDomains,
+  initialAiActionsEnabled = false,
   onBindHandles,
 }: {
   readonly shadowRoot: ShadowRoot;
@@ -68,6 +87,7 @@ export function PageUiRoot({
   readonly initialSurfaceTheme: ClipperSurfaceTheme;
   readonly initialAccentPreset: ClipperAccentPreset;
   readonly initialDisabledToolbarDomains: readonly string[];
+  readonly initialAiActionsEnabled?: boolean | undefined;
   readonly onBindHandles: (handles: PageUiControllerHandles) => void;
 }) {
   const { t } = useInkadeTranslation();
@@ -83,6 +103,7 @@ export function PageUiRoot({
     initialSurfaceTheme,
     initialAccentPreset,
     initialDisabledToolbarDomains,
+    initialAiActionsEnabled,
   });
   const [regionPickerActive, setRegionPickerActive] = useState(false);
   const [readerScrollEl, setReaderScrollEl] = useState<HTMLElement | null>(null);
@@ -118,8 +139,10 @@ export function PageUiRoot({
         settings.surfaceTheme === "system"
           ? Boolean(darkQuery?.matches)
           : settings.surfaceTheme === "dark" || settings.surfaceTheme === "dark-dimmed";
-      const resolvedSurface =
-        settings.surfaceTheme === "system" ? (isDark ? "dark" : "light") : settings.surfaceTheme;
+      let resolvedSurface = settings.surfaceTheme;
+      if (settings.surfaceTheme === "system") {
+        resolvedSurface = isDark ? "dark" : "light";
+      }
       host.setAttribute("data-ink-theme", isDark ? "dark" : "light");
       host.setAttribute("data-ink-surface", resolvedSurface);
       host.setAttribute("data-ink-accent", settings.accentPreset);
@@ -151,7 +174,7 @@ export function PageUiRoot({
     (
       article: ExtractedArticle,
       options?: { readonly dedupeByUrl?: boolean | undefined },
-    ): Promise<void> =>
+    ): Promise<boolean> =>
       runPageAction({
         message: buildClipPayload({
           kind: "article",
@@ -161,9 +184,47 @@ export function PageUiRoot({
         errorKey: "clipper.clipFailed",
         t,
         pushToast,
+        onSuccess: (res) => {
+          if (options?.dedupeByUrl === false) return;
+          const savedDocId = parseDocumentIdFromOpenUrl(res.openUrl);
+          if (savedDocId) {
+            setHighlightsState(savedDocId, highlights);
+          }
+        },
       }),
-    [pushToast, t],
+    [highlights, pushToast, setHighlightsState, t],
   );
+
+  const handleDisableSite = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const host = window.location.hostname.trim().toLowerCase();
+    if (!host) return;
+    const prevDomains = settings.disabledToolbarDomains;
+    if (prevDomains.includes(host)) return;
+    const nextDomains = [...prevDomains, host];
+    settings.setDisabledToolbarDomains(nextDomains);
+    void saveClipperSettings({ disabledToolbarDomains: nextDomains }).catch((err) => {
+      console.warn("[Inkade Clipper] Failed to persist disabled site:", err);
+      settings.setDisabledToolbarDomains(prevDomains);
+    });
+    pushToast({
+      kind: "info",
+      text: t("clipper.toolbarDisabledSiteNotice", { host }),
+      actionLabel: t("common.undo"),
+      onAction: () => {
+        settings.setDisabledToolbarDomains(prevDomains);
+        void saveClipperSettings({ disabledToolbarDomains: prevDomains }).catch((err) => {
+          console.warn("[Inkade Clipper] Failed to restore disabled site list:", err);
+        });
+      },
+    });
+  }, [pushToast, settings, t]);
+
+  const readerDriftedHighlightIds = useMemo(() => {
+    if (!reader.readerOpen || !reader.readerArticleEl || highlights.length === 0) return [];
+    const state = computeHighlightOverlayState(document, highlights, reader.readerArticleEl);
+    return state.driftedHighlights.map((h) => h.id);
+  }, [highlights, reader.readerArticleEl, reader.readerOpen]);
 
   const handleClipSelection = useCallback(
     async (anchor: ExtractedHighlightAnchor, selectionMarkdown: string) => {
@@ -262,13 +323,17 @@ export function PageUiRoot({
       <ReaderOverlay
         article={reader.readerArticle}
         documentId={documentId}
+        driftedHighlightIds={readerDriftedHighlightIds}
+        error={reader.readerError}
         fontFamily={settings.readerFontFamily}
         fontSize={settings.readerFontSize}
         highlights={highlights}
         lineHeight={settings.readerLineHeight}
         loading={reader.readerLoading}
         onArticleElementChange={reader.setReaderArticleEl}
-        onClip={clipArticle}
+        onClip={async (article) => {
+          await clipArticle(article);
+        }}
         onClose={reader.closeReader}
         onCopiedMarkdown={() => pushToast({ kind: "success", text: t("clipper.sidePanelCopied") })}
         onOpenInInkade={handleOpenInInkade}
@@ -280,6 +345,7 @@ export function PageUiRoot({
           settings.setReaderWidth(prefs.readerWidth);
           void saveClipperSettings(prefs);
         }}
+        onRetryExtract={reader.retryExtract}
         onScrollContainerChange={setReaderScrollEl}
         onScrollToHighlight={(hlId) => {
           scrollToHighlight(hlId);
@@ -294,12 +360,15 @@ export function PageUiRoot({
         documentId={documentId}
         highlights={highlights}
         onAskAde={handleAskAde}
+        onCopied={() => pushToast({ kind: "success", text: t("clipper.sidePanelCopied") })}
         onDeleteHighlight={deleteHighlight}
+        onLocateHighlight={scrollToHighlight}
         onOpenInInkade={handleOpenInInkade}
         onUpdateHighlight={updateHighlight}
         pulseHighlightId={pulseId}
         rootNode={reader.readerOpen && reader.readerArticleEl ? reader.readerArticleEl : undefined}
         scrollContainer={reader.readerOpen ? readerScrollEl : undefined}
+        showAiAction={settings.aiActionsEnabled}
         topClipPx={reader.readerOpen ? readerTopClipPx : 0}
       />
 
@@ -315,6 +384,7 @@ export function PageUiRoot({
         onClipSelection={handleClipSelection}
         onCopied={() => pushToast({ kind: "success", text: t("clipper.sidePanelCopied") })}
         onCreateHighlight={createHighlight}
+        onDisableSite={handleDisableSite}
         onHiddenForSession={(restore) => {
           pushToast({
             kind: "info",
@@ -326,18 +396,20 @@ export function PageUiRoot({
         onSelectionChange={handleSelectionChange}
         readerArticleEl={reader.readerOpen ? reader.readerArticleEl : null}
         shadowRoot={shadowRoot}
+        showAiAction={settings.aiActionsEnabled}
       />
 
       <RegionPicker
         active={regionPickerActive}
         onCancel={() => setRegionPickerActive(false)}
-        onSelectElement={(element) => {
-          setRegionPickerActive(false);
+        onSelectElement={async (element) => {
           // A region is only a fragment of the page: never let it dedupe onto (and thereby
           // replace) an existing full-page clip of the same URL.
-          void clipArticle(extractRegionFromElement(element, window.location.href), {
+          const ok = await clipArticle(extractRegionFromElement(element, window.location.href), {
             dedupeByUrl: false,
-          }).then(undefined, () => undefined);
+          });
+          if (ok) setRegionPickerActive(false);
+          return ok;
         }}
       />
 

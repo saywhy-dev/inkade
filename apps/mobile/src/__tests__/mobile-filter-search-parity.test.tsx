@@ -153,7 +153,7 @@ describe("Mobile navigation noise reduction — unified [Search, Settings] heade
     expect(screen.getByTestId("library-seg-documents")).toBeTruthy();
     expect(screen.getByTestId("library-seg-projects")).toBeTruthy();
     expect(screen.getByTestId("library-seg-highlights")).toBeTruthy();
-    expect(screen.getByTestId("library-seg-trash")).toBeTruthy();
+    expect(screen.queryByTestId("library-seg-trash")).toBeNull();
     expect(screen.queryByTestId("library-seg-tasks")).toBeNull();
     expect(screen.getByTestId("library-space-filter-bar")).toBeTruthy();
 

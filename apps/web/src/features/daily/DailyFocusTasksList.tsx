@@ -156,9 +156,6 @@ function DailyFocusTaskRow({
             onClick={handleOpenTask}
             type="button"
           >
-            {task.taskKey ? (
-              <span className="mr-1.5 font-mono text-[11px] text-muted-foreground">{task.taskKey}</span>
-            ) : null}
             {task.title ? <InkadeInlineMarkdown interactive={false} text={task.title} /> : t("common.untitled")}
           </button>
         </p>
@@ -269,8 +266,17 @@ export function DailyFocusTasksList({
               })
               .then(() => undefined)
           }
-          placeholder={t("tasks.quickAddPlaceholderCompact")}
+          placeholder={
+            state.isToday
+              ? t("tasks.quickAddPlaceholderCompact")
+              : t("entities.dailyWriteForDate", { date: activeDate })
+          }
           referenceDate={activeDate}
+          submitLabel={
+            state.isToday
+              ? undefined
+              : t("entities.dailyWriteForDate", { date: activeDate })
+          }
           variant="inline"
         />
       ) : null}

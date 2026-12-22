@@ -142,6 +142,8 @@ function SidePanelView() {
           <TabsPanel className="flex flex-col gap-2.5" value="capture">
             <SidePanelCaptureTab
               isConfigured={controller.isConfigured}
+              noteSaveErrors={controller.noteSaveErrors}
+              onAppendDailyChange={controller.updateAppendDailyDraft}
               onDeleteHighlight={(hl) => void controller.handleDeleteHighlightWithUndo(hl)}
               onFlushNoteNow={controller.flushHighlightNoteNow}
               onLocateHighlight={(id) => void controller.handleLocateHighlight(id)}
@@ -152,8 +154,14 @@ function SidePanelView() {
               onQuickCreateHighlight={() => void controller.handleQuickCreateHighlight()}
               onRetryConnect={() => void controller.refreshContext()}
               onSaveClipMeta={(tags) => void controller.handleSaveClipMeta(tags)}
+              onSelectionColorChange={controller.updateSelectionColorDraft}
+              onSelectionNoteChange={controller.updateSelectionNoteDraft}
+              onSpaceChange={controller.updateSpaceDraft}
+              onTagsDraftChange={controller.updateTagsDraft}
+              onTitleDraftChange={controller.updateTitleDraft}
               onUndoDeleteHighlight={() => void controller.handleUndoDeleteHighlight()}
               onUpdateHighlightColor={(id, color) => void controller.handleUpdateHighlight(id, { color })}
+              switching={controller.switching}
             />
           </TabsPanel>
 

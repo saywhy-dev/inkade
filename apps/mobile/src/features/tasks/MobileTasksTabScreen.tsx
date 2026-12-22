@@ -1,11 +1,11 @@
-import { asEntityCommentId, asProjectId, asTaskId, type EntityCommentId, type TaskId } from "@inkade/core";
+import { asEntityCommentId, asProjectId, asTaskId, type EntityCommentId, type ProjectId, type TaskId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { navigateToTab } from "../../navigation/mobile-navigation.ts";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet } from "react-native";
 import {
   MobileHeader,
@@ -13,6 +13,7 @@ import {
   type MobileHeaderAction,
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { buildMobileTaskRoutePath } from "../../shell/deep-link-mapper.ts";
 import { useRequireMobileConnection } from "../../shell/useRequireMobileConnection.tsx";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -44,12 +45,11 @@ export function MobileTasksTabScreen(): React.ReactElement {
     readonly commentId?: string | string[];
   }>();
   const [viewMode, setViewMode] = useState<MobileTasksViewMode>("list");
-  const [agendaDetailTaskId, setAgendaDetailTaskId] = useState<TaskId | null>(null);
-
-  const projectId = useMemo(() => {
+  const paramProjectId = useMemo(() => {
     const raw = firstParam(params.projectId)?.trim();
     return raw ? asProjectId(raw) : null;
   }, [params.projectId]);
+  const [selectedProjectId, setSelectedProjectId] = useState<ProjectId | null>(paramProjectId);
   const initialTaskId = useMemo(() => {
     const raw = firstParam(params.taskId)?.trim();
     return raw ? asTaskId(raw) : null;
@@ -58,33 +58,50 @@ export function MobileTasksTabScreen(): React.ReactElement {
     const raw = firstParam(params.commentId)?.trim();
     return raw ? asEntityCommentId(raw) : null;
   }, [params.commentId]);
+  const handledDeepLinkRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setSelectedProjectId(paramProjectId);
+  }, [paramProjectId]);
 
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const unscheduledCountQuery = useInfiniteMobileTasks(
     {
       scheduledState: "unscheduled",
       includeCompleted: false,
-      ...(projectId ? { projectId } : {}),
+      ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
     },
     { enabled: isConnected, pageSize: 1 },
   );
   const unscheduledCount = unscheduledCountQuery.total;
 
   useEffect(() => {
-    if (initialTaskId || initialCommentId) {
-      setViewMode("list");
+    if (!initialTaskId) {
+      handledDeepLinkRef.current = null;
+      return;
     }
-  }, [initialCommentId, initialTaskId]);
-
-  const handleDetailClosed = useCallback(() => {
-    setAgendaDetailTaskId(null);
+    const commentPart = initialCommentId ? initialCommentId : "";
+    const projectPart = paramProjectId ? paramProjectId : "";
+    const sig = `${initialTaskId}:${commentPart}:${projectPart}`;
+    if (handledDeepLinkRef.current === sig) return;
+    handledDeepLinkRef.current = sig;
     router.setParams({ taskId: undefined, commentId: undefined });
-  }, [router]);
+    router.push(
+      buildMobileTaskRoutePath(initialTaskId, {
+        projectId: paramProjectId ?? undefined,
+        commentId: initialCommentId ?? undefined,
+      }),
+    );
+  }, [initialCommentId, initialTaskId, paramProjectId, router]);
 
-  const handleOpenAgendaTask = useCallback((taskId: TaskId) => {
-    setAgendaDetailTaskId(taskId);
-    setViewMode("list");
-  }, []);
+  const handleOpenAgendaTask = useCallback(
+    (taskId: TaskId) => {
+      router.push(
+        buildMobileTaskRoutePath(taskId, selectedProjectId ? { projectId: selectedProjectId } : undefined),
+      );
+    },
+    [router, selectedProjectId],
+  );
 
   const headerActions = useMemo<readonly MobileHeaderAction[]>(
     () => [
@@ -146,18 +163,16 @@ export function MobileTasksTabScreen(): React.ReactElement {
       />
       {viewMode === "agenda" || viewMode === "unscheduled" ? (
         <MobileAgendaView
-          projectId={projectId}
+          projectId={selectedProjectId}
           activePane={viewMode === "unscheduled" ? "unscheduled" : "timeline"}
           onRequestTimeline={() => setViewMode("agenda")}
           onOpenTaskDetail={handleOpenAgendaTask}
         />
       ) : (
         <NativeTasksList
-          projectId={projectId}
-          initialTaskId={agendaDetailTaskId ?? initialTaskId}
-          initialCommentId={agendaDetailTaskId ? null : initialCommentId}
+          projectId={selectedProjectId}
+          onProjectIdChange={setSelectedProjectId}
           showInlineControls={false}
-          onDetailClosed={handleDetailClosed}
         />
       )}
     </MobileScreen>

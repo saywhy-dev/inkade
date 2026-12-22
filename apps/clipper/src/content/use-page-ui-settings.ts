@@ -28,6 +28,7 @@ export function usePageUiSettings({
   initialSurfaceTheme,
   initialAccentPreset,
   initialDisabledToolbarDomains,
+  initialAiActionsEnabled = false,
 }: {
   readonly initialFloatingToolbar: boolean;
   readonly initialHighlightColor: CommentColor;
@@ -39,8 +40,10 @@ export function usePageUiSettings({
   readonly initialSurfaceTheme: ClipperSurfaceTheme;
   readonly initialAccentPreset: ClipperAccentPreset;
   readonly initialDisabledToolbarDomains: readonly string[];
+  readonly initialAiActionsEnabled?: boolean | undefined;
 }) {
   const [floatingToolbarEnabled, setFloatingToolbarEnabled] = useState(initialFloatingToolbar);
+  const [aiActionsEnabled, setAiActionsEnabled] = useState(initialAiActionsEnabled);
   const [defaultHighlightColor, setDefaultHighlightColor] =
     useState<CommentColor>(initialHighlightColor);
   const [readerTheme, setReaderTheme] = useState<ClipperReaderTheme>(initialReaderTheme);
@@ -65,6 +68,7 @@ export function usePageUiSettings({
           .then((next) => {
             initInkadeI18n(next.locale);
             setFloatingToolbarEnabled(next.showFloatingToolbar);
+            setAiActionsEnabled(next.aiProvider.enabled);
             setDefaultHighlightColor(next.highlightColor);
             setReaderTheme(next.readerTheme);
             setReaderFontSize(next.readerFontSize);
@@ -86,6 +90,7 @@ export function usePageUiSettings({
 
   return {
     floatingToolbarEnabled,
+    aiActionsEnabled,
     defaultHighlightColor,
     readerTheme,
     readerFontSize,
@@ -95,6 +100,7 @@ export function usePageUiSettings({
     surfaceTheme,
     accentPreset,
     disabledToolbarDomains,
+    setDisabledToolbarDomains,
     setReaderTheme,
     setReaderFontSize,
     setReaderFontFamily,

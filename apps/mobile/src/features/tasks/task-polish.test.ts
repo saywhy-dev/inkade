@@ -120,10 +120,13 @@ describe("Tasks quick-action date helpers stay orthogonal to dueDate", () => {
     );
     expect(unscheduled).toEqual({
       scheduledDate: null,
+      scheduledEndDate: null,
+      scheduledSlot: null,
       scheduledStartMin: null,
       durationMin: null,
     });
     expect(Object.keys(unscheduled)).not.toContain("dueDate");
+    expect(Object.keys(unscheduled)).not.toContain("dueTimeMin");
   });
 
   test("computes tomorrow and next-week preset dates relative to today", () => {

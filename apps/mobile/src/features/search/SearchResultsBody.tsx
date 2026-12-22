@@ -53,6 +53,8 @@ export interface SearchResultsBodyProps {
   readonly onChangeSpaceId?: ((next: SpaceId | null) => void) | undefined;
   readonly selectedTag?: string | undefined;
   readonly onClearTag?: (() => void) | undefined;
+  readonly pinnedOnly?: boolean | undefined;
+  readonly onTogglePinnedOnly?: (() => void) | undefined;
   readonly results: readonly MobileSearchResultItem[];
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly isOnline: boolean;
@@ -264,6 +266,8 @@ export function SearchResultsBody({
   onChangeSpaceId,
   selectedTag,
   onClearTag,
+  pinnedOnly = false,
+  onTogglePinnedOnly,
   results,
   spaceById,
   isOnline,
@@ -300,13 +304,14 @@ export function SearchResultsBody({
   const filteredRecentDocuments = useMemo(
     () =>
       recentDocuments.filter((doc) => {
+        if (pinnedOnly && !doc.pinned) return false;
         if (selectedSpaceId && doc.spaceId !== selectedSpaceId) return false;
         if (selectedTag && !doc.tags.some((item) => tagMatchesHierarchyFilter(item, selectedTag))) {
           return false;
         }
         return true;
       }),
-    [recentDocuments, selectedSpaceId, selectedTag],
+    [pinnedOnly, recentDocuments, selectedSpaceId, selectedTag],
   );
 
   const recentGroups = useMemo(
@@ -488,14 +493,24 @@ export function SearchResultsBody({
             />
           </View>
         ) : null}
-        {selectedTag ? (
+        {selectedTag || onTogglePinnedOnly ? (
           <View style={[styles.tagChipWrap, { paddingHorizontal: theme.spacing.screenX }]}>
-            <MobileChip
-              testID="search-tag-filter-chip"
-              label={`#${selectedTag}`}
-              selected
-              onPress={onClearTag}
-            />
+            {onTogglePinnedOnly ? (
+              <MobileChip
+                testID="search-filter-pinned"
+                label={t("mobile.search.filterPinned")}
+                selected={pinnedOnly}
+                onPress={onTogglePinnedOnly}
+              />
+            ) : null}
+            {selectedTag ? (
+              <MobileChip
+                testID="search-tag-filter-chip"
+                label={`#${selectedTag}`}
+                selected
+                onPress={onClearTag}
+              />
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -514,7 +529,7 @@ export function SearchResultsBody({
 const styles = StyleSheet.create({
   filterBarWrap: { paddingBottom: 8, gap: 6 },
   spaceFilterWrap: { paddingTop: 2 },
-  tagChipWrap: { flexDirection: "row", paddingTop: 2 },
+  tagChipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 2 },
   bannerWrap: { marginBottom: 8 },
   countStrip: { paddingBottom: 6 },
   countText: { fontWeight: "600" },

@@ -2,6 +2,8 @@ import {
   TASK_PRIORITIES,
   type AdeThreadBinding,
   type ProjectId,
+  type ProjectMilestoneId,
+  type ProjectMilestoneRecord,
   type ProjectRecord,
   type Space,
   type SpaceId,
@@ -11,7 +13,11 @@ import {
   type WorkflowStateRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeProjects, useInkadeSpaces } from "@inkade/sdk/react";
+import {
+  useInkadeProjectMilestones,
+  useInkadeProjects,
+  useInkadeSpaces,
+} from "@inkade/sdk/react";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { FlagIcon } from "@solar-icons/react-native/linear/flag";
@@ -49,16 +55,231 @@ function resolvePriorityFlagColor(
   return theme.colors.statusIconForeground;
 }
 
+type DetailPickerField = "space_picker" | "project_picker" | "milestone_picker" | null;
+
+function TaskDetailSpaceRow({
+  task,
+  canWrite,
+  spaces,
+  currentSpace,
+  showDivider,
+  isPickerOpen,
+  onTogglePicker,
+  onSelectSpace,
+}: {
+  readonly task: TaskRecord;
+  readonly canWrite: boolean;
+  readonly spaces: readonly Space[];
+  readonly currentSpace: Space | null;
+  readonly showDivider: boolean;
+  readonly isPickerOpen: boolean;
+  readonly onTogglePicker: () => void;
+  readonly onSelectSpace: ((task: TaskRecord, spaceId: SpaceId) => void) | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  if (spaces.length === 0) return null;
+  const editable = canWrite && Boolean(onSelectSpace);
+  return (
+    <>
+      <MobileRow
+        testID="task-detail-space-row"
+        surface="elevated"
+        inset="none"
+        showDivider={showDivider}
+        title={t("mobile.tasks.spaceLabel")}
+        subtitle={currentSpace ? currentSpace.name : task.spaceId}
+        leading={<LayersIcon size={17} color={theme.colors.statusIconForeground} />}
+        trailing={
+          editable ? <AltArrowRightIcon size={16} color={theme.colors.statusIconForeground} /> : undefined
+        }
+        onPress={editable ? onTogglePicker : undefined}
+      />
+      {isPickerOpen && editable && onSelectSpace ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pickerScroll}>
+          <View style={styles.pickerRow}>
+            {spaces.map((space) => (
+              <MobileChip
+                key={space.id}
+                testID={`task-detail-space-chip-${space.id}`}
+                label={space.name}
+                selected={task.spaceId === space.id}
+                onPress={() => {
+                  if (space.id !== task.spaceId) onSelectSpace(task, space.id);
+                  onTogglePicker();
+                }}
+              />
+            ))}
+          </View>
+        </ScrollView>
+      ) : null}
+    </>
+  );
+}
+
+function TaskDetailProjectRow({
+  task,
+  canWrite,
+  resolvedProject,
+  spaceProjects,
+  isPickerOpen,
+  onTogglePicker,
+  onSelectProject,
+  onFilterByProject,
+}: {
+  readonly task: TaskRecord;
+  readonly canWrite: boolean;
+  readonly resolvedProject: ProjectRecord | null;
+  readonly spaceProjects: readonly ProjectRecord[];
+  readonly isPickerOpen: boolean;
+  readonly onTogglePicker: () => void;
+  readonly onSelectProject: ((task: TaskRecord, projectId: ProjectId | null) => void) | undefined;
+  readonly onFilterByProject: ((project: ProjectRecord) => void) | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const editable = canWrite && Boolean(onSelectProject);
+  return (
+    <>
+      <MobileRow
+        testID="task-detail-project-row"
+        surface="elevated"
+        inset="none"
+        showDivider={isPickerOpen}
+        title={t("mobile.tasks.projectLabel")}
+        subtitle={
+          resolvedProject
+            ? `${resolvedProject.keyPrefix} · ${resolvedProject.name}`
+            : t("mobile.tasks.projectNone")
+        }
+        leading={<FolderIcon size={17} color={theme.colors.statusIconForeground} />}
+        trailing={
+          editable ? <AltArrowRightIcon size={16} color={theme.colors.statusIconForeground} /> : undefined
+        }
+        onPress={editable ? onTogglePicker : undefined}
+      />
+      {isPickerOpen && editable && onSelectProject ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pickerScroll}>
+          <View style={styles.pickerRow}>
+            <MobileChip
+              testID="task-detail-project-none"
+              label={t("mobile.tasks.projectNone")}
+              selected={task.projectId === null}
+              onPress={() => {
+                onSelectProject(task, null);
+                onTogglePicker();
+              }}
+            />
+            {spaceProjects.map((proj) => (
+              <MobileChip
+                key={proj.id}
+                testID={`task-detail-project-chip-${proj.id}`}
+                label={`${proj.keyPrefix} · ${proj.name}`}
+                selected={task.projectId === proj.id}
+                onPress={() => {
+                  onSelectProject(task, proj.id);
+                  onTogglePicker();
+                }}
+              />
+            ))}
+          </View>
+        </ScrollView>
+      ) : null}
+      {resolvedProject && onFilterByProject ? (
+        <View style={styles.filterChipWrap}>
+          <MobileChip
+            testID="task-detail-project-chip"
+            label={`${resolvedProject.keyPrefix} · ${resolvedProject.name}`}
+            tone="accent"
+            onPress={() => onFilterByProject(resolvedProject)}
+          />
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+function TaskDetailMilestoneRow({
+  task,
+  canWrite,
+  milestones,
+  currentMilestone,
+  isPickerOpen,
+  onTogglePicker,
+  onSelectMilestone,
+}: {
+  readonly task: TaskRecord;
+  readonly canWrite: boolean;
+  readonly milestones: readonly ProjectMilestoneRecord[];
+  readonly currentMilestone: ProjectMilestoneRecord | null;
+  readonly isPickerOpen: boolean;
+  readonly onTogglePicker: () => void;
+  readonly onSelectMilestone:
+    | ((task: TaskRecord, milestoneId: ProjectMilestoneId | null) => void)
+    | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  if (!task.projectId || (milestones.length === 0 && task.milestoneId === null)) return null;
+  const editable = canWrite && Boolean(onSelectMilestone) && milestones.length > 0;
+  return (
+    <>
+      <MobileRow
+        testID="task-detail-milestone-row"
+        surface="elevated"
+        inset="none"
+        showDivider={isPickerOpen}
+        title={t("tasks.milestoneLabel")}
+        subtitle={currentMilestone ? currentMilestone.name : t("tasks.noMilestoneOption")}
+        leading={<FlagIcon size={16} color={theme.colors.statusIconForeground} />}
+        trailing={
+          editable ? <AltArrowRightIcon size={16} color={theme.colors.statusIconForeground} /> : undefined
+        }
+        onPress={editable ? onTogglePicker : undefined}
+      />
+      {isPickerOpen && editable && onSelectMilestone ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pickerScroll}>
+          <View style={styles.pickerRow}>
+            <MobileChip
+              testID="task-detail-milestone-none"
+              label={t("tasks.noMilestoneOption")}
+              selected={task.milestoneId === null}
+              onPress={() => {
+                onSelectMilestone(task, null);
+                onTogglePicker();
+              }}
+            />
+            {milestones.map((ms) => (
+              <MobileChip
+                key={ms.id}
+                testID={`task-detail-milestone-chip-${ms.id}`}
+                label={ms.name}
+                selected={task.milestoneId === ms.id}
+                onPress={() => {
+                  onSelectMilestone(task, ms.id);
+                  onTogglePicker();
+                }}
+              />
+            ))}
+          </View>
+        </ScrollView>
+      ) : null}
+    </>
+  );
+}
+
 function TaskDetailStatusAndProjectSection({
   task,
   canWrite,
   project,
   spaces,
   projects,
+  milestones = [],
   workflowStates = [],
   sectionLabelStyle,
   onChangeStatus,
   onChangeProject,
+  onChangeMilestone,
   onChangeSpace,
   onFilterByProject,
 }: {
@@ -67,16 +288,17 @@ function TaskDetailStatusAndProjectSection({
   readonly project?: ProjectRecord | null | undefined;
   readonly spaces: readonly Space[];
   readonly projects: readonly ProjectRecord[];
+  readonly milestones?: readonly ProjectMilestoneRecord[] | undefined;
   readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
   readonly sectionLabelStyle: StyleProp<TextStyle>;
   readonly onChangeStatus?: ((task: TaskRecord, statusId: WorkflowStateId) => void) | undefined;
   readonly onChangeProject?: ((task: TaskRecord, projectId: ProjectId | null) => void) | undefined;
+  readonly onChangeMilestone?: ((task: TaskRecord, milestoneId: ProjectMilestoneId | null) => void) | undefined;
   readonly onChangeSpace?: ((task: TaskRecord, spaceId: SpaceId) => void) | undefined;
   readonly onFilterByProject?: ((project: ProjectRecord) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { theme } = useMobileTheme();
-  const [editingField, setEditingField] = useState<"space_picker" | "project_picker" | null>(null);
+  const [editingField, setEditingField] = useState<DetailPickerField>(null);
 
   useEffect(() => {
     setEditingField(null);
@@ -93,6 +315,12 @@ function TaskDetailStatusAndProjectSection({
   );
   const resolvedProject =
     project ?? projects.find((p) => p.id === task.projectId) ?? null;
+  const currentMilestone = task.milestoneId
+    ? (milestones.find((ms) => ms.id === task.milestoneId) ?? null)
+    : null;
+  const toggleField = (field: Exclude<DetailPickerField, null>) => {
+    setEditingField((prev) => (prev === field ? null : field));
+  };
 
   return (
     <>
@@ -110,110 +338,42 @@ function TaskDetailStatusAndProjectSection({
       ) : null}
 
       <MobileCard surface="elevated" padding={14} style={styles.groupCard}>
-        {spaces.length > 0 ? (
-          <>
-            <MobileRow
-              testID="task-detail-space-row"
-              surface="elevated"
-              inset="none"
-              showDivider={spaceProjects.length > 0 || Boolean(resolvedProject) || Boolean(onChangeProject) || editingField === "space_picker"}
-              title={t("mobile.tasks.spaceLabel")}
-              subtitle={currentSpace?.name ?? task.spaceId}
-              leading={<LayersIcon size={17} color={theme.colors.statusIconForeground} />}
-              trailing={
-                canWrite && onChangeSpace ? (
-                  <AltArrowRightIcon size={16} color={theme.colors.statusIconForeground} />
-                ) : undefined
-              }
-              onPress={
-                canWrite && onChangeSpace
-                  ? () => setEditingField((prev) => (prev === "space_picker" ? null : "space_picker"))
-                  : undefined
-              }
-            />
-            {editingField === "space_picker" && canWrite && onChangeSpace ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pickerScroll}>
-                <View style={styles.pickerRow}>
-                  {spaces.map((space) => (
-                    <MobileChip
-                      key={space.id}
-                      testID={`task-detail-space-chip-${space.id}`}
-                      label={space.name}
-                      selected={task.spaceId === space.id}
-                      onPress={() => {
-                        if (space.id !== task.spaceId) onChangeSpace(task, space.id);
-                        setEditingField(null);
-                      }}
-                    />
-                  ))}
-                </View>
-              </ScrollView>
-            ) : null}
-          </>
-        ) : null}
-
-        <MobileRow
-          testID="task-detail-project-row"
-          surface="elevated"
-          inset="none"
-          showDivider={editingField === "project_picker"}
-          title={t("mobile.tasks.projectLabel")}
-          subtitle={
-            resolvedProject
-              ? `${resolvedProject.keyPrefix} · ${resolvedProject.name}`
-              : t("mobile.tasks.projectNone")
+        <TaskDetailSpaceRow
+          task={task}
+          canWrite={canWrite}
+          spaces={spaces}
+          currentSpace={currentSpace}
+          showDivider={
+            spaceProjects.length > 0 ||
+            Boolean(resolvedProject) ||
+            Boolean(onChangeProject) ||
+            editingField === "space_picker"
           }
-          leading={<FolderIcon size={17} color={theme.colors.statusIconForeground} />}
-          trailing={
-            canWrite && onChangeProject ? (
-              <AltArrowRightIcon size={16} color={theme.colors.statusIconForeground} />
-            ) : undefined
-          }
-          onPress={
-            canWrite && onChangeProject
-              ? () => setEditingField((prev) => (prev === "project_picker" ? null : "project_picker"))
-              : undefined
-          }
+          isPickerOpen={editingField === "space_picker"}
+          onTogglePicker={() => toggleField("space_picker")}
+          onSelectSpace={onChangeSpace}
         />
 
-        {editingField === "project_picker" && canWrite && onChangeProject ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pickerScroll}>
-            <View style={styles.pickerRow}>
-              <MobileChip
-                testID="task-detail-project-none"
-                label={t("mobile.tasks.projectNone")}
-                selected={task.projectId === null}
-                onPress={() => {
-                  onChangeProject(task, null);
-                  setEditingField(null);
-                }}
-              />
-              {spaceProjects.map((proj) => (
-                <MobileChip
-                  key={proj.id}
-                  testID={`task-detail-project-chip-${proj.id}`}
-                  label={`${proj.keyPrefix} · ${proj.name}`}
-                  selected={task.projectId === proj.id}
-                  onPress={() => {
-                    onChangeProject(task, proj.id);
-                    setEditingField(null);
-                  }}
-                />
-              ))}
-            </View>
-          </ScrollView>
-        ) : null}
+        <TaskDetailProjectRow
+          task={task}
+          canWrite={canWrite}
+          resolvedProject={resolvedProject}
+          spaceProjects={spaceProjects}
+          isPickerOpen={editingField === "project_picker"}
+          onTogglePicker={() => toggleField("project_picker")}
+          onSelectProject={onChangeProject}
+          onFilterByProject={onFilterByProject}
+        />
 
-        {resolvedProject && onFilterByProject ? (
-          <View style={styles.filterChipWrap}>
-            <MobileChip
-              testID="task-detail-project-chip"
-              label={`${resolvedProject.keyPrefix} · ${resolvedProject.name}`}
-              tone="accent"
-              onPress={() => onFilterByProject(resolvedProject)}
-            />
-          </View>
-        ) : null}
+        <TaskDetailMilestoneRow
+          task={task}
+          canWrite={canWrite}
+          milestones={milestones}
+          currentMilestone={currentMilestone}
+          isPickerOpen={editingField === "milestone_picker"}
+          onTogglePicker={() => toggleField("milestone_picker")}
+          onSelectMilestone={onChangeMilestone}
+        />
       </MobileCard>
     </>
   );
@@ -281,6 +441,7 @@ export function TaskDetailMetaSection({
   onChangePriority,
   onChangeStatus,
   onChangeProject,
+  onChangeMilestone,
   onChangeSpace,
   onOpenDelegate,
   onFilterByProject,
@@ -301,6 +462,7 @@ export function TaskDetailMetaSection({
   readonly onChangePriority: (task: TaskRecord, priority: TaskPriority) => void;
   readonly onChangeStatus?: ((task: TaskRecord, statusId: WorkflowStateId) => void) | undefined;
   readonly onChangeProject?: ((task: TaskRecord, projectId: ProjectId | null) => void) | undefined;
+  readonly onChangeMilestone?: ((task: TaskRecord, milestoneId: ProjectMilestoneId | null) => void) | undefined;
   readonly onChangeSpace?: ((task: TaskRecord, spaceId: SpaceId) => void) | undefined;
   readonly onOpenDelegate?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onFilterByProject?: ((project: ProjectRecord) => void) | undefined;
@@ -313,6 +475,13 @@ export function TaskDetailMetaSection({
     { includeArchived: false },
     { enabled: isConnected && !projectsProp },
   );
+  const milestonesQuery = useInkadeProjectMilestones(task.projectId ? task.projectId : undefined, {
+    enabled: isConnected && Boolean(task.projectId),
+  });
+  const milestones = useMemo<readonly ProjectMilestoneRecord[]>(() => {
+    if (!task.projectId || !milestonesQuery.data) return [];
+    return milestonesQuery.data;
+  }, [milestonesQuery.data, task.projectId]);
   const spaces = useMemo(
     () => spacesProp ?? selectActiveSpaces(spacesQuery.data ?? []),
     [spacesProp, spacesQuery.data],
@@ -352,10 +521,12 @@ export function TaskDetailMetaSection({
         project={project}
         spaces={spaces}
         projects={projects}
+        milestones={milestones}
         workflowStates={workflowStates}
         sectionLabelStyle={sectionLabelStyle}
         onChangeStatus={onChangeStatus}
         onChangeProject={onChangeProject}
+        onChangeMilestone={onChangeMilestone}
         onChangeSpace={onChangeSpace}
         onFilterByProject={onFilterByProject}
       />

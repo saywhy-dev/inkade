@@ -4,6 +4,7 @@ import type React from "react";
 
 export function TaskCardTitle({
   taskKey,
+  showTaskKey = false,
   cleanTitle,
   cleanMarkdownTitle,
   descriptionMarkdown,
@@ -11,6 +12,7 @@ export function TaskCardTitle({
   singleLine = false,
 }: {
   readonly taskKey?: string | null | undefined;
+  readonly showTaskKey?: boolean | undefined;
   readonly cleanTitle: string;
   readonly cleanMarkdownTitle: string;
   readonly descriptionMarkdown: string | null | undefined;
@@ -28,7 +30,7 @@ export function TaskCardTitle({
             : "line-clamp-2 break-words",
         )}
       >
-        {taskKey ? (
+        {showTaskKey && taskKey ? (
           <>
             <span
               className="mr-1.5 font-mono [font-size:var(--inkade-text-schedule-numeric-size)] [line-height:var(--inkade-text-schedule-numeric-leading)] font-medium text-muted-foreground"

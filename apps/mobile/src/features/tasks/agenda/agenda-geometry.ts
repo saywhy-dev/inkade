@@ -1,3 +1,5 @@
+import type { TaskScheduleSlot } from "@inkade/core";
+
 /**
  * Pure minute-space geometry for the native Mobile Agenda timeline.
  *
@@ -35,6 +37,8 @@ export type AgendaRangeMode = "day" | "three-day";
 
 export interface AgendaSchedulePatch {
   readonly scheduledDate: string | null;
+  readonly scheduledEndDate?: string | null | undefined;
+  readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
   readonly scheduledStartMin: number | null;
   readonly durationMin: number | null;
 }

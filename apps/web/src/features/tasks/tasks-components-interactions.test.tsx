@@ -19,10 +19,8 @@ import {
 } from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { TaskComposerTokenChips } from "./composer/TaskComposerTokenChips.tsx";
-import {
-  TaskPriorityButtonsList,
-  TaskRecurrenceSelector,
-} from "./components/TaskAttributeFields.tsx";
+import { TaskPriorityPicker } from "../shell/pickers/TaskPriorityPicker.tsx";
+import { TaskRecurrenceSelector } from "./components/TaskAttributeFields.tsx";
 import {
   TaskDateAndTimePickers,
   TaskDurationButtonsGrid,
@@ -79,14 +77,16 @@ describe("tasks UI components interactive rendering", () => {
           onChangeDue={(d) => events.push(`due:${d}`)}
           onClear={() => events.push("due:clear")}
         />
-        <TaskPriorityButtonsList
-          layout="grid"
-          onSelect={(p) => events.push(`prio_grid:${p}`)}
+        <TaskPriorityPicker
+          inlineLayout="grid"
+          mode="inline-buttons"
+          onChange={(p) => events.push(`prio_grid:${p}`)}
           value="p2"
         />
-        <TaskPriorityButtonsList
-          layout="list"
-          onSelect={(p) => events.push(`prio_list:${p}`)}
+        <TaskPriorityPicker
+          inlineLayout="list"
+          mode="inline-buttons"
+          onChange={(p) => events.push(`prio_list:${p}`)}
           value="none"
         />
         <TaskRecurrenceSelector

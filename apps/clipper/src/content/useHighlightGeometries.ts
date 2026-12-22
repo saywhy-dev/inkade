@@ -1,8 +1,8 @@
 import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/dom";
 import type { EntityCommentRecord } from "@inkade/core/clipper-lite";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  computeHighlightGeometries,
+  computeHighlightOverlayState,
   type HighlightOverlayGeometry,
   type ViewportRect,
 } from "./highlight-renderer.ts";
@@ -12,6 +12,12 @@ interface PageSpaceGeometry {
   readonly highlight: HighlightOverlayGeometry["highlight"];
   readonly rects: readonly ViewportRect[];
   readonly anchorRect: ViewportRect;
+}
+
+export interface HighlightGeometriesResult {
+  readonly geometries: readonly HighlightOverlayGeometry[];
+  readonly driftedHighlights: readonly EntityCommentRecord[];
+  readonly remeasure: () => void;
 }
 
 /** Measures highlight bounding boxes in container-relative coordinates and attaches click hit testing. */
@@ -29,11 +35,14 @@ export function useHighlightGeometries({
   readonly hasActivePopover?: boolean | undefined;
   readonly onHitHighlight: (highlight: EntityCommentRecord) => void;
   readonly onClearActive: () => void;
-}): readonly HighlightOverlayGeometry[] {
+}): HighlightGeometriesResult {
   const [measured, setMeasured] = useState<readonly PageSpaceGeometry[]>([]);
+  const [driftedHighlights, setDriftedHighlights] = useState<readonly EntityCommentRecord[]>([]);
+  const [remeasureTick, setRemeasureTick] = useState(0);
   const [scrollOffset, setScrollOffset] = useState({ x: 0, y: 0 });
   const scrollOffsetRef = useRef({ x: 0, y: 0 });
   const hasActiveRef = useRef(Boolean(hasActivePopover));
+  const remeasure = useCallback(() => setRemeasureTick((n) => n + 1), []);
 
   useLayoutEffect(() => {
     hasActiveRef.current = Boolean(hasActivePopover);
@@ -46,6 +55,7 @@ export function useHighlightGeometries({
       typeof window === "undefined"
     ) {
       setMeasured([]);
+      setDriftedHighlights([]);
       return;
     }
 
@@ -58,10 +68,15 @@ export function useHighlightGeometries({
         : { x: window.scrollX, y: window.scrollY };
 
     const measure = () => {
-      const raw = computeHighlightGeometries(document, highlights, rootNode ?? document.body);
+      const { geometries: raw, driftedHighlights: drifted } = computeHighlightOverlayState(
+        document,
+        highlights,
+        rootNode ?? document.body,
+      );
       const { x: sx, y: sy } = readScroll();
       scrollOffsetRef.current = { x: sx, y: sy };
       setScrollOffset({ x: sx, y: sy });
+      setDriftedHighlights(drifted);
       setMeasured(
         raw.map((item) => ({
           highlight: item.highlight,
@@ -178,7 +193,7 @@ export function useHighlightGeometries({
       parentAttrObserver?.disconnect();
       resizeObserver?.disconnect();
     };
-  }, [highlights, rootNode, scrollContainer]);
+  }, [highlights, remeasureTick, rootNode, scrollContainer]);
 
   const geometries = useMemo<readonly HighlightOverlayGeometry[]>(
     () =>
@@ -242,5 +257,5 @@ export function useHighlightGeometries({
     };
   }, [highlights.length, rootNode, scrollContainer, onHitHighlight, onClearActive]);
 
-  return geometries;
+  return { geometries, driftedHighlights, remeasure };
 }

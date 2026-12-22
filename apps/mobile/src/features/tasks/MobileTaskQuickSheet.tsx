@@ -6,8 +6,9 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import React, { useMemo } from "react";
-import { StyleSheet, View } from "react-native";
-import { MobileBottomSheet, MobileChip } from "../../components/native/index.ts";
+import { StyleSheet, Text, View } from "react-native";
+import { MobileBottomSheet, MobileButton, MobileChip } from "../../components/native/index.ts";
+import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
   buildQuickSchedulePatch,
   computeNextWeekIsoDate,
@@ -24,11 +25,13 @@ export interface MobileTaskQuickSheetProps {
   readonly workflowStates: readonly WorkflowStateRecord[];
   readonly project?: ProjectRecord | null | undefined;
   readonly todayIso: string;
+  readonly errorMessage?: string | null | undefined;
   readonly onClose: () => void;
   readonly onToggleDone: (task: TaskRecord, isCompleted: boolean) => void;
   readonly onChangeStatus: (task: TaskRecord, statusId: WorkflowStateId) => void;
   readonly onReschedule: (task: TaskRecord, patch: AgendaSchedulePatch) => void;
   readonly onUpdateDueDate: (task: TaskRecord, dueDate: string | null) => void;
+  readonly onOpenDetail?: ((task: TaskRecord) => void) | undefined;
 }
 
 /**
@@ -43,13 +46,16 @@ export function MobileTaskQuickSheet({
   workflowStates,
   project,
   todayIso,
+  errorMessage,
   onClose,
   onToggleDone,
   onChangeStatus,
   onReschedule,
   onUpdateDueDate,
+  onOpenDetail,
 }: MobileTaskQuickSheetProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
   const tomorrowIso = useMemo(() => computeTomorrowIsoDate(todayIso), [todayIso]);
   const nextWeekIso = useMemo(() => computeNextWeekIsoDate(todayIso), [todayIso]);
   const scopedWorkflowStates = useMemo(
@@ -65,7 +71,7 @@ export function MobileTaskQuickSheet({
       null)
     : null;
   const isCompleted = task ? isTaskRecordDone(task, workflowState) : false;
-  const subtitle = task ? (task.taskKey ?? project?.name ?? undefined) : undefined;
+  const subtitle = project?.name ?? undefined;
 
   const schedule = (target: TaskRecord, date: string | null): void => {
     onReschedule(target, buildQuickSchedulePatch(target, date));
@@ -82,6 +88,26 @@ export function MobileTaskQuickSheet({
     >
       {task ? (
         <View style={styles.body}>
+          {errorMessage ? (
+            <View
+              testID="task-quick-error"
+              style={[
+                styles.errorBanner,
+                {
+                  backgroundColor: theme.colors.destructiveSubtle,
+                  borderRadius: theme.radii.control,
+                },
+              ]}
+            >
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[styles.errorText, { color: theme.colors.destructive }]}
+              >
+                {errorMessage}
+              </Text>
+            </View>
+          ) : null}
+
           <TaskSharedQuickActions
             completed={isCompleted}
             completeTestID="task-quick-done"
@@ -130,6 +156,16 @@ export function MobileTaskQuickSheet({
               />
             ) : null}
           </TaskQuickSheetSection>
+
+          {onOpenDetail ? (
+            <MobileButton
+              testID="task-quick-open-detail"
+              variant="secondary"
+              minHeight={44}
+              label={t("mobile.agenda.openDetails")}
+              onPress={() => onOpenDetail(task)}
+            />
+          ) : null}
         </View>
       ) : null}
     </MobileBottomSheet>
@@ -138,4 +174,6 @@ export function MobileTaskQuickSheet({
 
 const styles = StyleSheet.create({
   body: { gap: 16, paddingBottom: 24 },
+  errorBanner: { paddingHorizontal: 12, paddingVertical: 10 },
+  errorText: { fontSize: 13.5, lineHeight: 18, fontWeight: "500" },
 });

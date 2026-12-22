@@ -25,6 +25,7 @@ let ConnectScreen: React.ComponentType;
 let NativeDailyTabScreen: React.ComponentType;
 let InboxTabScreen: React.ComponentType;
 let LibraryTabScreen: React.ComponentType;
+let TrashRouteScreen: React.ComponentType;
 let LegacyTasksRedirectScreen: React.ComponentType;
 
 let activeScreen: RenderedMobileScreen | null = null;
@@ -35,6 +36,7 @@ beforeAll(async () => {
   NativeDailyTabScreen = (await import("../(tabs)/daily.tsx")).default;
   InboxTabScreen = (await import("../(tabs)/inbox.tsx")).default;
   LibraryTabScreen = (await import("../(tabs)/library.tsx")).default;
+  TrashRouteScreen = (await import("../trash.tsx")).default;
   LegacyTasksRedirectScreen = (await import("../tasks.tsx")).default;
 });
 
@@ -251,7 +253,7 @@ describe("Mobile native screens — Connect & Primary Tabs (5/11)", () => {
     expect(screen.getByTestId("library-seg-documents")).toBeTruthy();
     expect(screen.getByTestId("library-seg-projects")).toBeTruthy();
     expect(screen.getByTestId("library-seg-highlights")).toBeTruthy();
-    expect(screen.getByTestId("library-seg-trash")).toBeTruthy();
+    expect(screen.queryByTestId("library-seg-trash")).toBeNull();
     expect(screen.queryByTestId("library-seg-tasks")).toBeNull();
     await screen.waitFor(() => screen.queryByTestId("library-space-spc_research"));
     await screen.waitFor(() => screen.queryByText("Mobile Architecture Blueprint"));
@@ -279,27 +281,31 @@ describe("Mobile native screens — Connect & Primary Tabs (5/11)", () => {
       screen.queryByText("Offline-first sync preserves every user edit."),
     );
 
-    // Switch to Trash view.
-    await screen.press(screen.getByTestId("library-seg-trash"));
-    await screen.waitFor(() => screen.queryByText("Archived Legacy Draft"));
+    // Open Trash via More / View sheet -> routes to dedicated /trash screen (M14).
+    await screen.press(screen.getByTestId("library-view-filter-btn"));
+    await screen.waitFor(() => screen.queryByTestId("library-mode-trash"));
+    await screen.press(screen.getByTestId("library-mode-trash"));
+    expect(screen.routerCalls.some((c) => c.method === "push" && c.target === "/trash")).toBe(true);
   });
 
-  test("4b. Library trash ignores the space chip hidden by LibraryFilterBar", async () => {
-    const screen = await renderMobileScreen(<LibraryTabScreen />);
+  test("4b. Library legacy ?view=trash redirects to /trash and dedicated trash screen ignores Library space chip", async () => {
+    const screen = await renderMobileScreen(<LibraryTabScreen />, {
+      routeParams: { view: "trash" },
+    });
     activeScreen = screen;
 
-    await screen.waitFor(() => screen.queryByTestId("library-space-spc_inbox"));
-    expect(screen.getByTestId("library-space-filter-bar")).toBeTruthy();
-    await screen.press(screen.getByTestId("library-space-spc_inbox"));
-    await screen.waitFor(
-      () => screen.getByTestId("library-space-spc_inbox").getAttribute("aria-selected") === "true",
+    await screen.waitFor(() =>
+      screen.routerCalls.some((c) => c.method === "push" && c.target === "/trash"),
     );
+    expect(screen.queryByTestId("library-seg-trash")).toBeNull();
+    await screen.unmount();
+    activeScreen = null;
 
-    await screen.press(screen.getByTestId("library-seg-trash"));
-    await screen.waitFor(() => screen.queryByTestId("library-space-filter-bar") === null);
-    // The trashed Research doc must remain visible even though Inbox is still the selected space.
-    await screen.waitFor(() => screen.queryByText("Archived Legacy Draft"));
-    expect(screen.queryByText("Trash is empty")).toBeNull();
+    const trashScreen = await renderMobileScreen(<TrashRouteScreen />);
+    activeScreen = trashScreen;
+    await trashScreen.waitFor(() => trashScreen.queryByText("Archived Legacy Draft"));
+    expect(trashScreen.queryByTestId("library-space-filter-bar")).toBeNull();
+    expect(trashScreen.queryByText("Trash is empty")).toBeNull();
   });
 
   test("6. Legacy /tasks route redirects into /(tabs)/tasks while preserving deep-link params", async () => {

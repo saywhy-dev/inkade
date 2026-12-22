@@ -1,6 +1,16 @@
 import type { CommentColor, DocumentId, EntityCommentId, EntityCommentRecord } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
-import { ChatIcon, CloseIcon, ExternalLinkIcon, SparklesIcon, TrashIcon } from "./page-ui-icons.tsx";
+import {
+  AlertTriangleIcon,
+  ArrowUpRightIcon,
+  ChatIcon,
+  CloseIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  RotateCcwIcon,
+  SparklesIcon,
+  TrashIcon,
+} from "./page-ui-icons.tsx";
 import React, { useCallback, useState } from "react";
 import { getCommentQuote } from "../shared/comment-helpers.ts";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
@@ -20,11 +30,14 @@ export interface HighlightOverlayProps {
   readonly rootNode?: HTMLElement | null | undefined;
   readonly scrollContainer?: HTMLElement | null | undefined;
   readonly topClipPx?: number | undefined;
+  readonly showAiAction?: boolean | undefined;
   readonly onUpdateHighlight: (
     commentId: EntityCommentId,
     patch: { readonly color?: CommentColor; readonly bodyMarkdown?: string },
   ) => Promise<void>;
   readonly onDeleteHighlight: (highlight: EntityCommentRecord) => Promise<void>;
+  readonly onLocateHighlight?: ((highlightId: EntityCommentId) => boolean) | undefined;
+  readonly onCopied?: (() => void) | undefined;
   readonly onAskAde: (
     anchor: {
       readonly quote: string;
@@ -43,27 +56,35 @@ export function HighlightOverlay({
   rootNode,
   scrollContainer,
   topClipPx = 0,
+  showAiAction = false,
   onUpdateHighlight,
   onDeleteHighlight,
+  onLocateHighlight,
+  onCopied,
   onAskAde,
   onOpenInInkade,
 }: HighlightOverlayProps) {
   const { t } = useInkadeTranslation();
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [driftedOpen, setDriftedOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
   const [busy, setBusy] = useState(false);
 
   const handleHitHighlight = useCallback((highlight: EntityCommentRecord) => {
+    setDriftedOpen(false);
     setActiveId(highlight.id);
     setNoteDraft(highlight.bodyMarkdown);
   }, []);
-  const handleClearActive = useCallback(() => setActiveId(null), []);
+  const handleClearActive = useCallback(() => {
+    setActiveId(null);
+    setDriftedOpen(false);
+  }, []);
 
-  const geometries = useHighlightGeometries({
+  const { geometries, driftedHighlights, remeasure } = useHighlightGeometries({
     highlights,
     rootNode,
     scrollContainer,
-    hasActivePopover: activeId !== null,
+    hasActivePopover: activeId !== null || driftedOpen,
     onHitHighlight: handleHitHighlight,
     onClearActive: handleClearActive,
   });
@@ -71,6 +92,15 @@ export function HighlightOverlay({
   if (highlights.length === 0) return null;
 
   const activeGeom = geometries.find((g) => g.highlight.id === activeId) ?? null;
+
+  const copyQuoteText = async (quote: string) => {
+    try {
+      await navigator.clipboard.writeText(quote);
+      onCopied?.();
+    } catch (err) {
+      console.warn("[Inkade Clipper] Failed to copy drifted highlight quote:", err);
+    }
+  };
 
   const runOverlayMutation = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -215,23 +245,38 @@ export function HighlightOverlay({
               >
                 {t("clipper.toolbarSaveNoteBtn")}
               </InkButton>
-              <InkButton
-                disabled={busy}
-                onClick={() =>
-                  void onAskAde(
-                    {
-                      quote: getCommentQuote(activeGeom.highlight),
-                      prefixContext: activeGeom.highlight.anchor?.prefixContext,
-                      suffixContext: activeGeom.highlight.anchor?.suffixContext,
-                    },
-                    noteDraft.trim() || undefined,
-                  )
-                }
-                title={t("clipper.toolbarAskAde")}
-              >
-                <SparklesIcon size={12} />
-                <span>{t("clipper.toolbarAskAde")}</span>
-              </InkButton>
+              {onLocateHighlight ? (
+                <InkButton
+                  aria-label={t("clipper.sidePanelLocateHighlight")}
+                  onClick={() => {
+                    onLocateHighlight(activeGeom.highlight.id);
+                    remeasure();
+                  }}
+                  title={t("clipper.sidePanelLocateHighlight")}
+                  variant="icon"
+                >
+                  <ArrowUpRightIcon size={12} />
+                </InkButton>
+              ) : null}
+              {showAiAction ? (
+                <InkButton
+                  disabled={busy}
+                  onClick={() =>
+                    void onAskAde(
+                      {
+                        quote: getCommentQuote(activeGeom.highlight),
+                        prefixContext: activeGeom.highlight.anchor?.prefixContext,
+                        suffixContext: activeGeom.highlight.anchor?.suffixContext,
+                      },
+                      noteDraft.trim() || undefined,
+                    )
+                  }
+                  title={t("clipper.toolbarAskAde")}
+                >
+                  <SparklesIcon size={12} />
+                  <span>{t("clipper.toolbarAskAde")}</span>
+                </InkButton>
+              ) : null}
             </div>
             <div className="ink-toolbar-row">
               {documentId && onOpenInInkade ? (
@@ -261,6 +306,102 @@ export function HighlightOverlay({
             </div>
           </div>
         </div>
+      ) : null}
+      {driftedHighlights.length > 0 ? (
+        <>
+          <button
+            aria-expanded={driftedOpen}
+            className="ink-float-card ink-drifted-pill"
+            {...INKADE_UI_CHROME_PROPS}
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveId(null);
+              setDriftedOpen((prev) => !prev);
+            }}
+            type="button"
+          >
+            <AlertTriangleIcon size={13} />
+            <span>{t("clipper.overlayDriftedBadge", { count: driftedHighlights.length })}</span>
+          </button>
+
+          {driftedOpen ? (
+            <div
+              aria-label={t("clipper.overlayDriftedTitle")}
+              className="ink-float-card ink-drifted-popover"
+              {...INKADE_UI_CHROME_PROPS}
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+            >
+              <div className="ink-popover-actions">
+                <span className="ink-popover-title">{t("clipper.overlayDriftedTitle")}</span>
+                <InkButton
+                  aria-label={t("common.close")}
+                  onClick={() => setDriftedOpen(false)}
+                  variant="icon"
+                >
+                  <CloseIcon size={13} />
+                </InkButton>
+              </div>
+              <div className="ink-drifted-list">
+                {driftedHighlights.map((hl) => {
+                  const quote = getCommentQuote(hl);
+                  return (
+                    <div className="ink-drifted-item" key={hl.id}>
+                      <div className={`ink-reader-hl-quote ${hl.color}`}>{quote}</div>
+                      {hl.bodyMarkdown.trim() ? (
+                        <div className="ink-popover-hint">{hl.bodyMarkdown}</div>
+                      ) : null}
+                      <div className="ink-popover-actions">
+                        <div className="ink-toolbar-row">
+                          <InkButton
+                            onClick={() => {
+                              remeasure();
+                              onLocateHighlight?.(hl.id);
+                            }}
+                          >
+                            <RotateCcwIcon size={11} />
+                            <span>{t("clipper.overlayRelocateBtn")}</span>
+                          </InkButton>
+                          <InkButton
+                            aria-label={t("clipper.sidePanelHighlightCopyQuoteBtn")}
+                            onClick={() => void copyQuoteText(quote)}
+                            title={t("clipper.sidePanelHighlightCopyQuoteBtn")}
+                            variant="icon"
+                          >
+                            <CopyIcon size={12} />
+                          </InkButton>
+                        </div>
+                        <div className="ink-toolbar-row">
+                          {documentId && onOpenInInkade ? (
+                            <InkButton
+                              aria-label={t("clipper.openInInkade")}
+                              onClick={() => onOpenInInkade(documentId)}
+                              title={t("clipper.openInInkade")}
+                              variant="icon"
+                            >
+                              <ExternalLinkIcon size={12} />
+                            </InkButton>
+                          ) : null}
+                          <InkButton
+                            aria-label={t("clipper.sidePanelDeleteHighlight")}
+                            disabled={busy}
+                            onClick={() =>
+                              void runOverlayMutation(() => onDeleteHighlight(hl))
+                            }
+                            title={t("clipper.sidePanelDeleteHighlight")}
+                            variant="danger"
+                          >
+                            <TrashIcon size={12} />
+                          </InkButton>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+        </>
       ) : null}
     </>
   );

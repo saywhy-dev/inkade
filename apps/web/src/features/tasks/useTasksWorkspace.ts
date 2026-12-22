@@ -55,6 +55,10 @@ export function useTasksWorkspace({
   } | null>(null);
   const setSelectedBatchIds = selection.setSelectedBatchIds;
   const clearBatchSelection = useCallback(() => setSelectedBatchIds(new Set()), [setSelectedBatchIds]);
+  const retainFailedSelection = useCallback(
+    (failedIds: readonly TaskId[]) => setSelectedBatchIds(new Set(failedIds)),
+    [setSelectedBatchIds],
+  );
   const handleJumpToContext = useTaskContextJump(navigation);
 
   const data = useTasksWorkspaceData({
@@ -70,6 +74,7 @@ export function useTasksWorkspace({
     urlState,
     onUrlStateChange,
     clearBatchSelection,
+    onRetainFailedSelection: retainFailedSelection,
   });
   const { filterState, mutations, listModel, visibleOrderedTasks } = data;
 

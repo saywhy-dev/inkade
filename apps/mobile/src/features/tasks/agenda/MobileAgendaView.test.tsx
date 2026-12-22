@@ -298,6 +298,8 @@ describe("MobileAgendaView surface", () => {
     await screen.waitFor(() => calls.reschedules.length === 3);
     expect(calls.reschedules[2]?.[1]).toEqual({
       scheduledDate: null,
+      scheduledEndDate: null,
+      scheduledSlot: null,
       scheduledStartMin: null,
       durationMin: null,
     });
@@ -324,27 +326,31 @@ describe("MobileAgendaView surface", () => {
     expect(screen.getAllByTestId("agenda-quick-sheet")).toHaveLength(1);
   });
 
-  test("short-pressing a timed block navigates directly to full task detail", async () => {
+  test("short-pressing a timed block opens the quick edit sheet first instead of jumping straight to full detail", async () => {
     const { screen, calls } = await renderSurface();
     await screen.press(screen.getByTestId("agenda-task-block-tsk_sched"));
-    await screen.waitFor(() => calls.details.length === 1);
-    expect(calls.details[0]).toBe("tsk_sched");
-    expect(screen.queryByTestId("agenda-quick-sheet")).toBeNull();
+    const sheet = await screen.waitFor(() => screen.queryByTestId("agenda-quick-sheet"));
+    expect(sheet.textContent).toContain("Deep work");
+    expect(calls.details).toHaveLength(0);
   });
 
   test("escalates to the full task detail from the quick sheet", async () => {
     const { screen, calls } = await renderSurface();
-    await screen.longPress(screen.getByTestId("agenda-task-block-tsk_sched"));
+    await screen.press(screen.getByTestId("agenda-task-block-tsk_sched"));
     await screen.waitFor(() => screen.queryByTestId("agenda-quick-sheet"));
     await screen.press(screen.getByText("Open full details"));
     await screen.waitFor(() => calls.details.length === 1);
     expect(calls.details[0]).toBe("tsk_sched");
   });
 
-  test("schedules a pooled task from the unscheduled pool pane and returns to the timeline", async () => {
+  test("unscheduled pool hides irrelevant day/range switching controls and schedules onto the chosen target date", async () => {
     const { screen, calls } = await renderSurface(makeCalls(), "unscheduled");
     const pool = screen.getByTestId("agenda-unscheduled-pool");
     expect(pool.textContent).toContain("Backlog item");
+    expect(screen.queryByTestId("agenda-range-mode")).toBeNull();
+    expect(screen.queryByTestId("agenda-prev-btn")).toBeNull();
+    expect(screen.queryByTestId("agenda-next-btn")).toBeNull();
+    expect(screen.queryByTestId("agenda-pool-target-date-btn")).not.toBeNull();
 
     await screen.press(screen.getByTestId("agenda-pool-task-tsk_pool"));
     await screen.waitFor(() => calls.reschedules.length === 1);
@@ -354,6 +360,19 @@ describe("MobileAgendaView surface", () => {
     ]);
     await screen.waitFor(() => calls.requestsTimeline === 1);
     await screen.waitFor(() => screen.queryByTestId("agenda-task-block-tsk_sched"));
+  });
+
+  test("deduplicates duplicate task instances on the timeline projection", async () => {
+    const { buildAgendaProjection } = await import("./agenda-layout.ts");
+    const duplicate = TASKS[0]!;
+    const projection = buildAgendaProjection({
+      focusDate: FOCUS,
+      mode: "day",
+      todayIso: FOCUS,
+      tasks: [duplicate, duplicate],
+      events: [],
+    });
+    expect(projection.days[0]?.timed.filter((entry) => entry.taskId === duplicate.id)).toHaveLength(1);
   });
 
   test("an empty hour slot opens the create callback with that start minute", async () => {

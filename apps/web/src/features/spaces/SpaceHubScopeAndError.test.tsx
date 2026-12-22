@@ -339,7 +339,7 @@ describe("SpaceHub V2: single header, locked scope, collab parity & 404", () => 
     );
     expect(collabTotalBadge.textContent).toBe("7");
     expect(
-      harness.container.querySelector('[data-testid="space-hub-tab-collab"]')?.textContent,
+      harness.container.querySelector('[data-testid="space-hub-collab-link"]')?.textContent,
     ).toContain("7");
 
     const errorCard = await waitForCondition(
@@ -467,7 +467,7 @@ describe("SpaceHub V2: single header, locked scope, collab parity & 404", () => 
 
     expect(harness.container.querySelector('[data-testid="space-collab-empty"]')).toBeNull();
     expect(harness.container.textContent).not.toContain("Open in Threads");
-    expect(harness.container.querySelector('[data-testid="space-hub-tab-collab"]')?.textContent).toContain("2");
+    expect(harness.container.querySelector('[data-testid="space-hub-collab-link"]')?.textContent).toContain("2");
     expect(harness.document.body.querySelector('[data-testid="space-overview-stat-collab-total"]')?.textContent).toBe("2");
 
     // Stop action fires cancel mutation
@@ -586,7 +586,7 @@ describe("SpaceHub V2: single header, locked scope, collab parity & 404", () => 
     );
 
     expect(harness.container.querySelector('[data-testid="space-collab-empty"]')).toBeNull();
-    expect(harness.container.querySelector('[data-testid="space-hub-tab-collab"]')?.textContent).toContain("1");
+    expect(harness.container.querySelector('[data-testid="space-hub-collab-link"]')?.textContent).toContain("1");
     expect(harness.document.body.querySelector('[data-testid="space-overview-stat-collab-total"]')?.textContent).toBe("1");
     expect(harness.document.body.querySelector('[data-testid="space-overview-stat-threads"]')?.textContent).toContain("1");
   });

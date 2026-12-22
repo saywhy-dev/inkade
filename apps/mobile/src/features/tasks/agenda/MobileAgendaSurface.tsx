@@ -123,6 +123,17 @@ export function MobileAgendaSurface({
     [canWriteTask],
   );
 
+  const handleTapTaskBlock = useCallback(
+    (taskId: string): void => {
+      if (canWriteTask && !canWriteTask(taskId)) {
+        onOpenTaskDetail(taskId);
+        return;
+      }
+      openQuickSheet(taskId);
+    },
+    [canWriteTask, onOpenTaskDetail, openQuickSheet],
+  );
+
   const closeQuickSheet = useCallback((): void => {
     setSheetMode(null);
     setSheetTaskId(null);
@@ -216,20 +227,25 @@ export function MobileAgendaSurface({
 
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.canvas }]}>
-      <MobileAgendaRangeHeader
-        mode={mode}
-        focusDate={focusDate}
-        todayIso={todayIso}
-        rangeLabel={rangeLabel}
-        onChangeMode={onChangeMode}
-        onChangeFocusDate={onChangeFocusDate}
-        onStep={handleStep}
-      />
+      {activePane !== "unscheduled" ? (
+        <MobileAgendaRangeHeader
+          mode={mode}
+          focusDate={focusDate}
+          todayIso={todayIso}
+          rangeLabel={rangeLabel}
+          onChangeMode={onChangeMode}
+          onChangeFocusDate={onChangeFocusDate}
+          onStep={handleStep}
+        />
+      ) : null}
 
       {activePane === "unscheduled" ? (
         <View style={styles.root}>
           <MobileAgendaUnscheduledPool
             tasks={poolTasks}
+            targetDate={focusDate}
+            todayIso={todayIso}
+            onChangeTargetDate={onChangeFocusDate}
             canWriteTask={canWriteTask}
             onScheduleTask={handleScheduleFromPool}
           />
@@ -328,7 +344,7 @@ export function MobileAgendaSurface({
                       accessibilityLabel={
                         isExternal ? `${label} · ${t("mobile.agenda.externalReadOnly")}` : label
                       }
-                      onPress={taskChipId ? () => onOpenTaskDetail(taskChipId) : undefined}
+                      onPress={taskChipId ? () => handleTapTaskBlock(taskChipId) : undefined}
                       onLongPress={
                         taskChipId && canWriteChip ? () => openQuickSheet(taskChipId) : undefined
                       }
@@ -349,7 +365,7 @@ export function MobileAgendaSurface({
             nowMinute={nowMinute}
             canCreate={canCreate}
             canWriteTask={canWriteTask}
-            onPressTask={onOpenTaskDetail}
+            onPressTask={handleTapTaskBlock}
             onLongPressTask={openQuickSheet}
             onToggleDone={onToggleDone}
             onCreateAt={onCreateAt}

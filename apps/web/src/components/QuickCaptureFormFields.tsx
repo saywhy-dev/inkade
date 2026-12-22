@@ -1,10 +1,10 @@
-import { asSpaceId, parseQuickTaskSyntax, stripTagPrefix, type SpaceId, type WorkspaceTagEntry } from "@inkade/core";
+import { asSpaceId, parseQuickTaskSyntax, type SpaceId, type WorkspaceTagEntry } from "@inkade/core";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeTags, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
   Badge, Button, cn, FormControl, FormField, FormItem, FormMessage, Input,
-  isImeReactKeyEvent, SpaceIcon, Spinner, TagChipsInput, TagPill, isSemanticHue, type SemanticHue, type TagSuggestionItem,
+  isImeReactKeyEvent, SpaceIcon, Spinner, TagChipsInput, TagPill, type TagSuggestionItem,
 } from "@inkade/ui";
 import {
   ArrowRightIcon, CheckCircleIcon, GlobeIcon, Link2Icon, SparklesIcon,
@@ -12,6 +12,7 @@ import {
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { parseCaptureTags } from "../features/capture/quick-capture-core.ts";
+import { resolveTagSemanticHue } from "../features/docs/DocumentTagComboPicker.tsx";
 import { getTodayDailyDate } from "../features/shell/dates.ts";
 import { SpacePicker } from "../features/shell/pickers/SpacePicker.tsx";
 import { TaskComposerTokenChips } from "../features/tasks/composer/TaskComposerTokenChips.tsx";
@@ -200,12 +201,6 @@ function QuickCaptureTagRegistryReader({ onTags }: { readonly onTags: (tags: rea
   return null;
 }
 
-function resolveQuickCaptureTagColor(tag: string, workspaceTags: readonly WorkspaceTagEntry[]): SemanticHue | undefined {
-  const key = stripTagPrefix(tag).trim().toLowerCase();
-  const found = workspaceTags.find((entry) => entry.tagKey.toLowerCase() === key);
-  return found && isSemanticHue(found.color) ? found.color : undefined;
-}
-
 function QuickCaptureOptionalFields({
   tagsFieldVisible, urlFieldVisible, tagSuggestions, workspaceTags,
 }: {
@@ -233,7 +228,7 @@ function QuickCaptureOptionalFields({
                   ref={actions.tagsInputRef}
                   renderTag={(tag, onRemove) => (
                     <TagPill
-                      color={resolveQuickCaptureTagColor(tag, workspaceTags)}
+                      color={resolveTagSemanticHue(tag, workspaceTags)}
                       onRemove={onRemove}
                       removeLabel={t("document.removeTagAria", { tag })}
                       size="sm"

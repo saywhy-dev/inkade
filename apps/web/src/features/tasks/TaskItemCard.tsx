@@ -7,6 +7,7 @@ import {
   type WorkflowStateRecord,
   type WorkspaceMember,
 } from "@inkade/core";
+import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
 import { cn } from "@inkade/ui";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
@@ -51,6 +52,9 @@ export interface TaskItemCardProps {
   readonly showDetails?: boolean | undefined;
   readonly hideRepeatedDate?: boolean | undefined;
   readonly hideRepeatedStatus?: boolean | undefined;
+  readonly hideRepeatedProject?: boolean | undefined;
+  readonly hideRepeatedPriority?: boolean | undefined;
+  readonly showTaskKey?: boolean | undefined;
   readonly draggable?: boolean | undefined;
   readonly isDragging?: boolean | undefined;
   readonly cardRef?: ((el: HTMLDivElement | null) => void) | undefined;
@@ -73,7 +77,7 @@ function buildTaskCardSchedulePatch(
   preset: "today" | "tonight" | "tomorrow" | "anytime",
   todayDate: string,
 ): TaskSchedulePatch {
-  if (preset === "anytime") return { scheduledDate: null, scheduledSlot: null };
+  if (preset === "anytime") return buildClearTaskSchedulePatch();
   if (preset === "tonight") return { scheduledDate: todayDate, scheduledSlot: "evening" };
   return {
     scheduledDate: preset === "tomorrow" ? computeDeferTargetDate(todayDate, "tomorrow") : todayDate,
@@ -89,6 +93,8 @@ function TaskCardDetails({
   showDetails,
   hideRepeatedDate,
   hideRepeatedStatus,
+  hideRepeatedProject,
+  hideRepeatedPriority,
   singleLine,
   space,
   project,
@@ -111,6 +117,8 @@ function TaskCardDetails({
   readonly showDetails: boolean;
   readonly hideRepeatedDate?: boolean | undefined;
   readonly hideRepeatedStatus?: boolean | undefined;
+  readonly hideRepeatedProject?: boolean | undefined;
+  readonly hideRepeatedPriority?: boolean | undefined;
   readonly singleLine: boolean;
   readonly space: Space | undefined;
   readonly project: ProjectRecord | undefined;
@@ -135,6 +143,8 @@ function TaskCardDetails({
         compact={compact}
         hideRepeatedDate={hideRepeatedDate}
         hideRepeatedStatus={hideRepeatedStatus}
+        hideRepeatedProject={hideRepeatedProject}
+        hideRepeatedPriority={hideRepeatedPriority}
         isOverdue={model.isOverdue}
         isToday={model.isToday}
         isTomorrow={model.isTomorrow}
@@ -204,6 +214,7 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
       onOpenBinding={props.onOpenBinding} onToggleSubtask={props.onToggleSubtask}
       onToggleSubtasks={() => setSubtasksExpanded((prev) => !prev)} project={project} readonly={readonly}
       hideRepeatedDate={props.hideRepeatedDate} hideRepeatedStatus={props.hideRepeatedStatus}
+      hideRepeatedProject={props.hideRepeatedProject} hideRepeatedPriority={props.hideRepeatedPriority}
       showDetails={showDetails} singleLine={!compact && !showDetails} space={space} subtasksExpanded={subtasksExpanded}
       syncIssue={props.syncIssue}
       task={task} workflowState={workflowState}
@@ -229,6 +240,7 @@ export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
           onUpdateSchedule={props.onUpdateSchedule} readonly={readonly} schedulePending={props.schedulePending ?? false}
           schedulePopoverOpen={props.schedulePopoverOpen} selectionActive={selectionActive}
           showDetails={showDetails}
+          showTaskKey={props.showTaskKey}
           task={task}
           todayDate={todayDate}
         />

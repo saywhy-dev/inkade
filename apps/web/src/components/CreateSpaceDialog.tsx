@@ -17,6 +17,7 @@ import {
   FormItem,
   FormLabel,
   FormMessage,
+  InlineCallout,
   Input,
   Select,
   SelectItem,
@@ -63,6 +64,8 @@ function CreateSpaceFormFields({
   watchedIcon,
   watchedColor,
   watchedDefaultKind,
+  watchedParentId,
+  editingSpace,
   spaces,
   excludedParentIds,
 }: {
@@ -70,6 +73,8 @@ function CreateSpaceFormFields({
   readonly watchedIcon: string;
   readonly watchedColor: string;
   readonly watchedDefaultKind: SpaceFormValues["defaultKind"];
+  readonly watchedParentId: string | null;
+  readonly editingSpace: Space | null;
   readonly spaces: readonly Space[];
   readonly excludedParentIds: readonly SpaceId[];
 }): React.ReactElement {
@@ -77,6 +82,7 @@ function CreateSpaceFormFields({
   const kindOptionLabels = useMemo(() => getDocumentKindLabels(t, "detailed"), [t]);
   const kindOptions = useMemo(() => getDocumentKindOptions(t, "detailed"), [t]);
   const colorLabels = useMemo(() => getSpaceColorLabels(t), [t]);
+  const isParentChanged = Boolean(editingSpace && watchedParentId !== editingSpace.parentId);
 
   return (
     <DialogPanel className="flex flex-col gap-4">
@@ -122,6 +128,15 @@ function CreateSpaceFormFields({
               />
             </FormControl>
             <FormMessage />
+            {isParentChanged ? (
+              <InlineCallout
+                className="mt-1.5 text-xs"
+                data-testid="space-change-parent-hint"
+                tone="warning"
+              >
+                {t("entities.spaceChangeParentHint")}
+              </InlineCallout>
+            ) : null}
           </FormItem>
         )}
       />
@@ -184,6 +199,7 @@ export function CreateSpaceDialog({
   const watchedIcon = useWatch({ control: form.control, name: "icon" });
   const watchedColor = useWatch({ control: form.control, name: "color" });
   const watchedDefaultKind = useWatch({ control: form.control, name: "defaultKind" });
+  const watchedParentId = useWatch({ control: form.control, name: "parentId" });
   const resetSpaceForm = useCallback(() => {
     form.reset(
       editingSpace
@@ -281,12 +297,14 @@ export function CreateSpaceDialog({
         >
           <Form {...form}>
             <CreateSpaceFormFields
+              editingSpace={editingSpace}
               excludedParentIds={excludedParentIds}
               form={form}
               spaces={spaces}
               watchedColor={watchedColor}
               watchedDefaultKind={watchedDefaultKind}
               watchedIcon={watchedIcon}
+              watchedParentId={watchedParentId}
             />
             <DraftDiscardCallout
               className="mx-6"

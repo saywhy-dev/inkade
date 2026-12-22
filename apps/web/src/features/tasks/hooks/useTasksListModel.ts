@@ -313,7 +313,8 @@ function useTaskWorkspaceEntities(spaces: readonly Space[]) {
   const projectById = useMemo(() => new Map<ProjectId, ProjectRecord>(projects.map((p) => [p.id, p])), [projects]);
   const members = useMemo<readonly WorkspaceMember[]>(() => membersQuery.data?.members ?? [], [membersQuery.data?.members]);
   const memberById = useMemo(() => new Map<UserId, WorkspaceMember>(members.map((m) => [m.userId, m])), [members]);
-  return { spaceById, bindingsQuery, workspaceDocs, workflowStates, workflowStateById, projects, projectById, members, memberById };
+  const membersLoaded = membersQuery.isSuccess;
+  return { spaceById, bindingsQuery, workspaceDocs, workflowStates, workflowStateById, projects, projectById, members, membersLoaded, memberById };
 }
 
 export function useTasksListModel(opts: UseTasksListModelOptions) {

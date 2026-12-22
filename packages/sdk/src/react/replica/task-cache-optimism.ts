@@ -283,14 +283,36 @@ function patchCalendarOverviewItem(
     canceledAt = statusCategory === WORKFLOW_STATE_CATEGORIES.byKey.Canceled ? (item.canceledAt ?? nowIso) : null;
   }
 
+  const clearingSchedule = patch.scheduledDate === null;
   const nextScheduledDate =
     patch.scheduledDate !== undefined ? patch.scheduledDate : item.scheduledDate;
-  const nextScheduledEndDate =
-    nextScheduledDate === null
-      ? null
-      : patch.scheduledEndDate !== undefined
-        ? patch.scheduledEndDate
-        : (item.scheduledEndDate ?? null);
+  let nextScheduledEndDate: string | null;
+  if (nextScheduledDate === null) {
+    nextScheduledEndDate = null;
+  } else if (patch.scheduledEndDate !== undefined) {
+    nextScheduledEndDate = patch.scheduledEndDate;
+  } else {
+    nextScheduledEndDate = item.scheduledEndDate ?? null;
+  }
+
+  let nextScheduledSlot = item.scheduledSlot;
+  if (patch.scheduledSlot !== undefined) {
+    nextScheduledSlot = patch.scheduledSlot;
+  } else if (clearingSchedule) {
+    nextScheduledSlot = null;
+  }
+  let nextScheduledStartMin = item.scheduledStartMin;
+  if (patch.scheduledStartMin !== undefined) {
+    nextScheduledStartMin = patch.scheduledStartMin;
+  } else if (clearingSchedule) {
+    nextScheduledStartMin = null;
+  }
+  let nextDurationMin = item.durationMin;
+  if (patch.durationMin !== undefined) {
+    nextDurationMin = patch.durationMin;
+  } else if (clearingSchedule) {
+    nextDurationMin = null;
+  }
 
   return {
     ...item,
@@ -301,9 +323,9 @@ function patchCalendarOverviewItem(
     ...(patch.title !== undefined ? { title: patch.title } : {}),
     scheduledDate: nextScheduledDate,
     scheduledEndDate: nextScheduledEndDate,
-    ...(patch.scheduledSlot !== undefined ? { scheduledSlot: patch.scheduledSlot } : {}),
-    ...(patch.scheduledStartMin !== undefined ? { scheduledStartMin: patch.scheduledStartMin } : {}),
-    ...(patch.durationMin !== undefined ? { durationMin: patch.durationMin } : {}),
+    scheduledSlot: nextScheduledSlot,
+    scheduledStartMin: nextScheduledStartMin,
+    durationMin: nextDurationMin,
     ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
     ...(patch.dueTimeMin !== undefined ? { dueTimeMin: patch.dueTimeMin } : {}),
     ...(patch.recurrenceRule !== undefined ? { recurrenceRule: patch.recurrenceRule } : {}),

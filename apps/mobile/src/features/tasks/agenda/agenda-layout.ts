@@ -5,6 +5,7 @@
  * minute-accurate timed blocks with conflict lanes, an untimed/all-day strip, and the
  * unscheduled backlog pool. No React Native imports, so the whole contract is unit tested.
  */
+import { dedupeTaskInstances } from "@inkade/core/pure";
 import {
   AGENDA_DEFAULT_DURATION_MIN,
   assignAgendaLanes,
@@ -189,10 +190,14 @@ function projectDayTimed(
  * all-day items away from the minute-accurate timeline and collecting the backlog pool.
  */
 export function buildAgendaProjection(input: BuildAgendaProjectionInput): AgendaProjection {
+  const uniqueTasks = dedupeTaskInstances(input.tasks, (task) => ({
+    taskId: task.id,
+    instanceDate: task.scheduledDate,
+  }));
   const range = resolveAgendaDateRange(input.focusDate, input.mode);
   const visibleDates = new Set(range.dates);
   const days = createDayBuckets(range.dates, input.todayIso);
-  const taskBlocks = collectTaskBlocks(input.tasks, visibleDates);
+  const taskBlocks = collectTaskBlocks(uniqueTasks, visibleDates);
   const eventBlocks = collectEventBlocks(input.events, visibleDates);
 
   const projectedDays = range.dates.map((date): AgendaDayBucket => {
@@ -212,7 +217,7 @@ export function buildAgendaProjection(input: BuildAgendaProjectionInput): Agenda
     };
   });
 
-  const pool = input.tasks
+  const pool = uniqueTasks
     .filter((task) => task.scheduledDate === null && !task.completed)
     .sort(compareAgendaTasks);
 

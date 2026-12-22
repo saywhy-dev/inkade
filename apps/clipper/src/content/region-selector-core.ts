@@ -140,6 +140,20 @@ export function moveRegionToSibling(
   return null;
 }
 
+/** Counts images inside `el`, including `el` itself when the user picks a standalone `<img>`. */
+export function countRegionImages(el: Element): number {
+  const selfCount = el.tagName.toUpperCase() === "IMG" ? 1 : 0;
+  return selfCount + (el.querySelectorAll?.("img")?.length ?? 0);
+}
+
+/** Returns true when a picked region has zero text and zero images and must not be submitted. */
+export function isRegionBoxEmpty(
+  box: { readonly charCount: number; readonly imageCount: number } | null,
+): boolean {
+  if (!box) return true;
+  return box.charCount <= 0 && box.imageCount <= 0;
+}
+
 export interface RegionNavCapabilities {
   readonly canExpandParent: boolean;
   readonly canShrinkChild: boolean;

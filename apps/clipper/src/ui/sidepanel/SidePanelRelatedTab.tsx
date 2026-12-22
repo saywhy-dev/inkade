@@ -19,7 +19,7 @@ import {
   Separator,
   ThinkingIndicator,
 } from "@inkade/ui/primitives";
-import React from "react";
+import React, { useState } from "react";
 import {
   useSidePanelStore,
   type RelatedHitItem,
@@ -53,6 +53,22 @@ function renderHighlightedSnippet(snippet: string): React.ReactNode {
   });
 }
 
+const MATCH_SOURCE_LABEL_KEYS: Readonly<
+  Record<
+    string,
+    | "clipper.sidePanelRelatedMatchSemantic"
+    | "clipper.sidePanelRelatedMatchHybrid"
+    | "clipper.sidePanelRelatedMatchKeyword"
+    | "clipper.sidePanelRelatedMatchFilter"
+  >
+> = {
+  semantic: "clipper.sidePanelRelatedMatchSemantic",
+  hybrid: "clipper.sidePanelRelatedMatchHybrid",
+  keyword: "clipper.sidePanelRelatedMatchKeyword",
+  fts: "clipper.sidePanelRelatedMatchKeyword",
+  filter: "clipper.sidePanelRelatedMatchFilter",
+};
+
 export interface SidePanelRelatedTabProps {
   readonly isConfigured: boolean;
   readonly onSearchSubmit: (query: string) => void;
@@ -69,6 +85,7 @@ export function SidePanelRelatedTab({
   onOpenDoc,
 }: SidePanelRelatedTabProps) {
   const { t } = useInkadeTranslation();
+  const [previewHitId, setPreviewHitId] = useState<string | null>(null);
   const {
     relatedQuery,
     relatedQueryEdited,
@@ -76,6 +93,7 @@ export function SidePanelRelatedTab({
     relatedLoading,
     relatedError,
     relatedHits,
+    spaces,
     selection,
     extracted,
     activeTab,
@@ -91,11 +109,38 @@ export function SidePanelRelatedTab({
         activeTabTitle: activeTab?.title,
       });
 
+  const resetToArticleRelated = () => {
+    setPreviewHitId(null);
+    patch({
+      relatedQueryEdited: false,
+      relatedQuery: "",
+      relatedScope: "title",
+    });
+  };
+
+  const scopeNotice =
+    spaces.length > 0
+      ? t("clipper.sidePanelRelatedScopeNotice", { count: spaces.length })
+      : t("clipper.sidePanelRelatedScopeDefault");
+
   return (
     <Card className="gap-2.5 rounded-lg px-3 py-3">
-      <h2 className="m-0 text-xs font-semibold text-foreground">
-        {t("clipper.sidePanelRelatedTitle")}
-      </h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="m-0 text-xs font-semibold text-foreground">
+          {t("clipper.sidePanelRelatedTitle")}
+        </h2>
+        {relatedQueryEdited ? (
+          <Button
+            className="h-auto px-1 py-0 text-[11px]"
+            onClick={resetToArticleRelated}
+            size="xs"
+            type="button"
+            variant="link"
+          >
+            {t("clipper.sidePanelRelatedBackToArticle")}
+          </Button>
+        ) : null}
+      </div>
 
       <form
         onSubmit={(e) => {
@@ -111,9 +156,9 @@ export function SidePanelRelatedTab({
                 <Button
                   aria-label={t("clipper.sidePanelSearchClearAria")}
                   className="size-5 rounded-full p-0 text-muted-foreground hover:bg-muted-foreground/15 hover:text-foreground sm:size-5"
-                  onClick={() => patch({ relatedQueryEdited: true, relatedQuery: "" })}
+                  onClick={resetToArticleRelated}
                   size="icon-xs"
-                  title={t("clipper.sidePanelSearchClearAria")}
+                  title={t("clipper.sidePanelRelatedBackToArticle")}
                   type="button"
                   variant="ghost"
                 >
@@ -139,7 +184,7 @@ export function SidePanelRelatedTab({
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Escape") {
               e.preventDefault();
-              patch({ relatedQueryEdited: true, relatedQuery: "" });
+              resetToArticleRelated();
             }
           }}
           placeholder={t("clipper.sidePanelRelatedSearchPlaceholder")}
@@ -150,9 +195,10 @@ export function SidePanelRelatedTab({
         />
       </form>
 
-      <span className="text-[10.5px] text-muted-foreground">
-        {t("clipper.sidePanelSearchFilterHint")}
-      </span>
+      <div className="flex flex-col gap-0.5 text-[10.5px] text-muted-foreground">
+        <span>{t("clipper.sidePanelSearchFilterHint")}</span>
+        <span>{scopeNotice}</span>
+      </div>
 
       <div className="flex flex-wrap items-center gap-1">
         {RELATED_SCOPES.map(({ scope, labelKey }) => {
@@ -194,61 +240,107 @@ export function SidePanelRelatedTab({
           </Button>
         </div>
       ) : relatedHits.length > 0 ? (
-        relatedHits.map((hit, index) => (
-          <div className="flex flex-col gap-1.5" key={hit.documentId}>
-            {index > 0 ? <Separator /> : null}
-            <div className="flex items-center justify-between gap-2">
-              <strong className="min-w-0 truncate text-[12.5px] font-semibold text-foreground">
-                {hit.title}
-              </strong>
-              {hit.matchSource ? (
-                <Badge size="sm" variant="secondary">
-                  {hit.matchSource}
-                </Badge>
+        relatedHits.map((hit, index) => {
+          const isPreviewOpen = previewHitId === hit.documentId;
+          const matchKey = hit.matchSource ? MATCH_SOURCE_LABEL_KEYS[hit.matchSource] : undefined;
+          const matchBadgeLabel = matchKey ? t(matchKey) : hit.matchSource;
+          return (
+            <div className="flex flex-col gap-1.5" key={hit.documentId}>
+              {index > 0 ? <Separator /> : null}
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  className="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-left text-[12.5px] font-semibold text-foreground hover:underline"
+                  onClick={() => setPreviewHitId((prev) => (prev === hit.documentId ? null : hit.documentId))}
+                  title={hit.title}
+                  type="button"
+                >
+                  {hit.title}
+                </button>
+                {matchBadgeLabel ? (
+                  <Badge className="shrink-0" size="sm" variant="secondary">
+                    {matchBadgeLabel}
+                  </Badge>
+                ) : null}
+              </div>
+              {hit.snippet ? (
+                <p
+                  className={cn(
+                    "ink-search-snippet m-0 text-xs leading-relaxed text-muted-foreground",
+                    isPreviewOpen ? "whitespace-pre-wrap" : "line-clamp-2",
+                  )}
+                >
+                  {renderHighlightedSnippet(hit.snippet)}
+                </p>
               ) : null}
-            </div>
-            {hit.snippet ? (
-              <p className="ink-search-snippet m-0 text-xs leading-relaxed text-muted-foreground">
-                {renderHighlightedSnippet(hit.snippet)}
-              </p>
-            ) : null}
-            <div className="flex items-center justify-between gap-1.5 pt-0.5">
-              <Button onClick={() => onCiteInAde(hit)} size="xs" variant="outline">
-                <SparklesIcon className="size-3" />
-                <span>{t("clipper.sidePanelInsertWikilinkToAde")}</span>
-              </Button>
-              <div className="flex items-center gap-1">
-                <CopyButton
-                  copiedLabel={t("clipper.sidePanelCopied")}
-                  label={t("clipper.sidePanelCopyWikilink")}
-                  size="xs"
-                  value={`[[${hit.title}]]`}
-                  variant="ghost"
-                />
+              <div className="flex flex-wrap items-center justify-between gap-1 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1">
+                  <Button
+                    aria-expanded={isPreviewOpen}
+                    onClick={() =>
+                      setPreviewHitId((prev) => (prev === hit.documentId ? null : hit.documentId))
+                    }
+                    size="xs"
+                    type="button"
+                    variant="outline"
+                  >
+                    <span>
+                      {isPreviewOpen
+                        ? t("clipper.sidePanelRelatedHidePreviewBtn")
+                        : t("clipper.sidePanelRelatedPreviewBtn")}
+                    </span>
+                  </Button>
+                  <Button
+                    onClick={() => onOpenDoc(hit.documentId)}
+                    size="xs"
+                    type="button"
+                    variant="outline"
+                  >
+                    <ExternalLinkIcon className="size-3" />
+                    <span>{t("clipper.openInInkade")}</span>
+                  </Button>
+                  <CopyButton
+                    copiedLabel={t("clipper.sidePanelCopied")}
+                    label={t("clipper.sidePanelCopyWikilink")}
+                    showLabel
+                    size="xs"
+                    value={`[[${hit.title}]]`}
+                    variant="ghost"
+                  />
+                  <Button
+                    onClick={() => onAppendDaily(hit)}
+                    size="xs"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <CalendarPlusIcon className="size-3" />
+                    <span>{t("clipper.sidePanelAppendDailyBtn")}</span>
+                  </Button>
+                </div>
                 <Button
-                  aria-label={t("clipper.sidePanelAppendDailyBtn")}
-                  onClick={() => onAppendDaily(hit)}
+                  aria-label={t("clipper.sidePanelInsertWikilinkToAde")}
+                  onClick={() => onCiteInAde(hit)}
                   size="icon-xs"
-                  title={t("clipper.sidePanelAppendDailyBtn")}
+                  title={t("clipper.sidePanelInsertWikilinkToAde")}
+                  type="button"
                   variant="ghost"
                 >
-                  <CalendarPlusIcon className="size-3.5" />
-                </Button>
-                <Button
-                  aria-label={t("clipper.openInInkade")}
-                  onClick={() => onOpenDoc(hit.documentId)}
-                  size="icon-xs"
-                  title={t("clipper.openInInkade")}
-                  variant="ghost"
-                >
-                  <ExternalLinkIcon className="size-3.5" />
+                  <SparklesIcon className="size-3.5" />
                 </Button>
               </div>
             </div>
-          </div>
-        ))
+          );
+        })
       ) : (
-        <span className="text-xs text-muted-foreground">{t("clipper.sidePanelRelatedEmpty")}</span>
+        <div className="flex flex-col gap-2 py-1 text-xs text-muted-foreground">
+          <span>{t("clipper.sidePanelRelatedEmptyHint")}</span>
+          {relatedQueryEdited ? (
+            <div>
+              <Button onClick={resetToArticleRelated} size="xs" type="button" variant="outline">
+                {t("clipper.sidePanelRelatedBackToArticle")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
       )}
     </Card>
   );

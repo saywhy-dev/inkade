@@ -181,9 +181,7 @@ export function MobileAgendaTimedBlock({
           accessibilityRole="button"
           accessibilityLabel={`${t("mobile.agenda.openTask", { title: entry.title })} · ${timeLabel}`}
           hitSlop={4}
-          onPress={() => {
-            if (DEFAULT_ROW_GESTURE_CONTRACT.tap === "open_detail") onPressTask(taskId);
-          }}
+          onPress={() => onPressTask(taskId)}
           onLongPress={
             canWrite
               ? () => {

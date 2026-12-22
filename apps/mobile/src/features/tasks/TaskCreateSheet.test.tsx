@@ -179,4 +179,35 @@ describe("Mobile TaskCreateSheet quick-syntax integration", () => {
     expect(hint.textContent ?? "").toContain("!");
     expect(hint.textContent ?? "").not.toContain("✕");
   });
+
+  test("rapid double submit only calls onCreate once", async () => {
+    let callCount = 0;
+    let resolveCreate!: (ok: boolean) => void;
+    const pendingCreate = new Promise<boolean>((resolve) => {
+      resolveCreate = resolve;
+    });
+    const screen = await renderMobileScreen(
+      <TaskCreateSheet
+        visible
+        spaces={[SPACE]}
+        projects={[PROJECT]}
+        defaultSpaceId={SPACE.id}
+        isSubmitting={false}
+        onClose={() => undefined}
+        onCreate={() => {
+          callCount += 1;
+          return pendingCreate;
+        }}
+      />,
+    );
+    activeScreen = screen;
+    await screen.waitFor(() => screen.queryByTestId("task-create-title-input"));
+    await screen.changeText(titleInput(screen), "Single create only");
+    const submitBtn = screen.getByText(CREATE_LABEL);
+    await screen.press(submitBtn);
+    await screen.press(submitBtn);
+    expect(callCount).toBe(1);
+    resolveCreate(true);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
 });

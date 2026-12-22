@@ -14,6 +14,7 @@ import {
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
+import { dedupeTaskInstances } from "@inkade/core/pure";
 import { useMemo } from "react";
 import { filterDocumentsCreatedOnDate } from "../shell/daily-studio.ts";
 import { hasAppliedDailyTemplate, isRolloverDismissedForDoc } from "./daily-storage.ts";
@@ -40,7 +41,10 @@ function buildFocusAndScheduleData(params: {
   readonly allBindings: readonly AdeThreadBinding[];
 }) {
   const { scheduledTasks, allBindings } = params;
-  const activeTasks = scheduledTasks.filter((task) => task.trashedAt === null);
+  const activeTasks = dedupeTaskInstances(
+    scheduledTasks.filter((task) => task.trashedAt === null),
+    (task) => ({ taskId: task.id, instanceDate: task.scheduledDate }),
+  );
   const openTasks = activeTasks.filter((task) => !isTaskCompleted(task));
 
   const bindingsByTaskId = new Map<TaskId, AdeThreadBinding[]>();

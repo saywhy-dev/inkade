@@ -120,10 +120,7 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
       });
 
       const p1Btn = await waitForCondition(
-        () =>
-          Array.from(body.querySelectorAll("button")).find(
-            (b) => b.textContent?.trim() === "P1",
-          ),
+        () => body.querySelector<HTMLButtonElement>('[data-priority-option="p1"]'),
         { label: "P1 priority option" },
       );
 
@@ -372,8 +369,16 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
 
     try {
       const body = harness.document.body;
+      const moreActionsBtn = await waitForCondition(
+        () => body.querySelector<HTMLButtonElement>('[aria-label="More task actions"]'),
+        { label: "more task actions trigger" },
+      );
+      await act(async () => {
+        moreActionsBtn.click();
+        await Promise.resolve();
+      });
       const startBtn = await waitForCondition(
-        () => body.querySelector<HTMLButtonElement>('[data-testid="task-delegate-start-btn"]'),
+        () => body.querySelector<HTMLElement>('[data-testid="task-delegate-start-btn"]'),
         { label: "delegate start btn" },
       );
       await act(async () => {
@@ -1831,11 +1836,18 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
       });
       expect(selectedParents).toEqual([parentTask.id]);
 
-      // Online bridge green dot & embedded ThreadSteeringBar visible when writable
+      // Online bridge green dot visible; steering bar collapsed behind explicit Manage & steer toggle
       await waitForCondition(
         () => body.querySelector<HTMLElement>('[data-testid="task-bridge-online-indicator"]'),
         { label: "bridge online indicator rendered" },
       );
+      expect(body.querySelector('[data-testid="task-delegate-steering-bar"]')).toBeNull();
+      const manageToggle = body.querySelector<HTMLButtonElement>('[data-testid="task-delegate-manage-toggle"]')!;
+      expect(manageToggle).not.toBeNull();
+      await act(async () => {
+        manageToggle.click();
+        await Promise.resolve();
+      });
       expect(body.querySelector('[data-testid="task-delegate-steering-bar"]')).not.toBeNull();
 
       // Escape during subtask rename cancels without blur committing

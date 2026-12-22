@@ -124,7 +124,7 @@ describe("Tasks V2 cards, WorkflowState board columns & quick-syntax", () => {
       />,
     );
 
-    expect(html).toContain("KRN-1");
+    expect(html).not.toContain("KRN-1");
     expect(html).toContain("In Progress");
     expect(html).toContain("Kernel V2");
     expect(html).toContain("Bob");
@@ -163,6 +163,7 @@ describe("Tasks V2 cards, WorkflowState board columns & quick-syntax", () => {
     expect(anytimeCol).toBeDefined();
     expect(computeBoardDropSchedulePatch(schedTask, anytimeCol!, "schedule", "2026-12-01")).toEqual({
       scheduledDate: null,
+      scheduledEndDate: null,
       scheduledSlot: null,
       scheduledStartMin: null,
       durationMin: null,

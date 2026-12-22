@@ -1,4 +1,4 @@
-import type { TaskRecord } from "@inkade/core";
+import type { TaskId, TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSpaces } from "@inkade/sdk/react";
 import { useCallback, useMemo } from "react";
@@ -28,6 +28,7 @@ export interface TasksWorkspaceDataOptions {
   readonly lockedProjectId?: TasksViewProps["lockedProjectId"];
   readonly lockedSpaceId?: TasksViewProps["lockedSpaceId"];
   readonly clearBatchSelection: () => void;
+  readonly onRetainFailedSelection?: ((failedIds: readonly TaskId[]) => void) | undefined;
 }
 
 function useTaskRuleSeedState(filterState: ReturnType<typeof useTasksFilterAndUrlState>) {
@@ -120,6 +121,7 @@ export function useTasksWorkspaceData(options: TasksWorkspaceDataOptions) {
     navigation,
     onCreatedTask: handleCreatedTask,
     onClearBatchSelection: clearBatchSelection,
+    onRetainFailedSelection: options.onRetainFailedSelection,
   });
   // Agenda owns completion visibility through `preferences.agenda.showCompleted` and the
   // top-bar unified filters, so its backing fetch ignores the default open-only status and

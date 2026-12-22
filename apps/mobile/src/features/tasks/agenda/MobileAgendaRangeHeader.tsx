@@ -1,18 +1,21 @@
 /**
- * Agenda range header: focused range label, return-to-today chip, previous/next paging,
- * and the Day / 3-Day segmented switch.
+ * Compact single-row Agenda range header: date paging & clickable date picker trigger,
+ * return-to-today chip, and the Day / 3-Day segmented switch.
  */
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   MobileChip,
   MobileSegmentedControl,
+  resolveCompactHitSlop,
+  resolveMobileTouchTarget,
   type MobileSegmentedOption,
 } from "../../../components/native/index.ts";
 import { useMobileTheme } from "../../../theme/ThemeProvider.tsx";
+import { TaskInlineCalendarPicker } from "../TaskInlineCalendarPicker.tsx";
 import type { AgendaRangeMode } from "./agenda-geometry.ts";
 
 export interface MobileAgendaRangeHeaderProps {
@@ -36,6 +39,9 @@ export function MobileAgendaRangeHeader({
 }: MobileAgendaRangeHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const minTouch = resolveMobileTouchTarget(theme);
+  const navHitSlop = resolveCompactHitSlop(30, minTouch, 6);
   const modeOptions = useMemo<readonly MobileSegmentedOption<AgendaRangeMode>[]>(
     () => [
       { value: "day", label: t("mobile.agenda.rangeDay"), testID: "agenda-range-day" },
@@ -50,82 +56,134 @@ export function MobileAgendaRangeHeader({
 
   return (
     <View style={[styles.header, { paddingHorizontal: theme.spacing.screenX }]}>
-      <View style={styles.titleRow}>
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.25}
-          style={[styles.rangeLabel, { color: theme.colors.foreground }]}
-          testID="agenda-range-label"
-        >
-          {rangeLabel}
-        </Text>
-        <MobileChip
-          testID="agenda-today-btn"
-          label={t("mobile.agenda.today")}
-          selected={focusDate === todayIso}
-          onPress={() => onChangeFocusDate(todayIso)}
-        />
-      </View>
-      <View style={styles.navRow}>
-        <Pressable
-          testID="agenda-prev-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.agenda.previousRange")}
-          hitSlop={8}
-          onPress={() => onStep(-1)}
-          style={({ pressed }) => [
-            styles.navButton,
-            {
-              backgroundColor: theme.colors.subtleSurface,
-              opacity: pressed ? 0.7 : 1,
-              borderRadius: theme.radii.pill,
-            },
-          ]}
-        >
-          <AltArrowLeftIcon size={17} color={theme.colors.foreground} />
-        </Pressable>
-        <View style={styles.modeSwitch}>
-          <MobileSegmentedControl
-            variant="pill"
-            options={modeOptions}
-            value={mode}
-            onChange={onChangeMode}
-            accessibilityLabel={t("mobile.agenda.rangeModeLabel")}
-            testID="agenda-range-mode"
-          />
+      <View style={styles.singleRow}>
+        <View style={styles.dateCluster}>
+          <Pressable
+            testID="agenda-prev-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.agenda.previousRange")}
+            hitSlop={navHitSlop}
+            onPress={() => onStep(-1)}
+            style={({ pressed }) => [
+              styles.navButton,
+              {
+                backgroundColor: theme.colors.subtleSurface,
+                opacity: pressed ? 0.7 : 1,
+                borderRadius: theme.radii.pill,
+              },
+            ]}
+          >
+            <AltArrowLeftIcon size={15} color={theme.colors.foreground} />
+          </Pressable>
+          <Pressable
+            testID="agenda-date-picker-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.daily.calendarPicker")}
+            hitSlop={4}
+            onPress={() => setPickerOpen((open) => !open)}
+            style={styles.dateTrigger}
+          >
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[styles.rangeLabel, { color: theme.colors.foreground }]}
+              testID="agenda-range-label"
+            >
+              {rangeLabel}
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="agenda-next-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.agenda.nextRange")}
+            hitSlop={navHitSlop}
+            onPress={() => onStep(1)}
+            style={({ pressed }) => [
+              styles.navButton,
+              {
+                backgroundColor: theme.colors.subtleSurface,
+                opacity: pressed ? 0.7 : 1,
+                borderRadius: theme.radii.pill,
+              },
+            ]}
+          >
+            <AltArrowRightIcon size={15} color={theme.colors.foreground} />
+          </Pressable>
         </View>
-        <Pressable
-          testID="agenda-next-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.agenda.nextRange")}
-          hitSlop={8}
-          onPress={() => onStep(1)}
-          style={({ pressed }) => [
-            styles.navButton,
-            {
-              backgroundColor: theme.colors.subtleSurface,
-              opacity: pressed ? 0.7 : 1,
-              borderRadius: theme.radii.pill,
-            },
-          ]}
-        >
-          <AltArrowRightIcon size={17} color={theme.colors.foreground} />
-        </Pressable>
+
+        <View style={styles.controlsCluster}>
+          <MobileChip
+            testID="agenda-today-btn"
+            label={t("mobile.agenda.today")}
+            selected={focusDate === todayIso}
+            onPress={() => {
+              setPickerOpen(false);
+              onChangeFocusDate(todayIso);
+            }}
+          />
+          <View style={styles.modeSwitch}>
+            <MobileSegmentedControl
+              variant="pill"
+              options={modeOptions}
+              value={mode}
+              onChange={onChangeMode}
+              accessibilityLabel={t("mobile.agenda.rangeModeLabel")}
+              testID="agenda-range-mode"
+            />
+          </View>
+        </View>
       </View>
+
+      {pickerOpen ? (
+        <TaskInlineCalendarPicker
+          testIDPrefix="agenda-inline-date-picker"
+          title={t("mobile.daily.calendarPicker")}
+          selectedDate={focusDate}
+          todayIso={todayIso}
+          onSelectDate={(nextDate) => {
+            if (nextDate) onChangeFocusDate(nextDate);
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { paddingTop: 10, paddingBottom: 8, gap: 8 },
-  titleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  rangeLabel: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: "700" },
-  navRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  header: { paddingTop: 6, paddingBottom: 6, gap: 8 },
+  singleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  dateCluster: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  dateTrigger: {
+    flexShrink: 1,
+    minHeight: 36,
+    justifyContent: "center",
+    paddingHorizontal: 2,
+  },
+  rangeLabel: { fontSize: 13.5, lineHeight: 18, fontWeight: "700" },
   navButton: {
-    width: 38,
-    height: 38,
+    width: 30,
+    height: 30,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
-  modeSwitch: { flex: 1 },
+  controlsCluster: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
+  },
+  modeSwitch: { width: 108 },
 });

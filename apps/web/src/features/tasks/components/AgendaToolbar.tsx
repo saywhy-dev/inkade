@@ -3,6 +3,10 @@ import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
   Button,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
   PaneHeader,
   Popover,
   PopoverPopup,
@@ -12,6 +16,8 @@ import {
 } from "@inkade/ui";
 import {
   CalendarIcon,
+  CheckIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   LayersIcon,
@@ -20,13 +26,24 @@ import {
 import type React from "react";
 import { formatAgendaWeekRange, formatDailyHeading, shiftDailyDate } from "../../shell/dates.ts";
 import {
-  AGENDA_CALENDAR_VIEW_TYPES,
   AGENDA_VIEW_LABEL_KEYS,
   isSingleDayAgendaView,
   type AgendaCalendarViewType,
 } from "../agenda/agenda-view-config.ts";
 import { AgendaCalendarLayers } from "../agenda/AgendaCalendarLayers.tsx";
 import { AgendaViewOptionsPopover } from "../agenda/AgendaViewOptionsPopover.tsx";
+
+const PRIMARY_AGENDA_VIEWS: readonly AgendaCalendarViewType[] = [
+  "timeGridDay",
+  "timeGridWeek",
+  "dayGridMonth",
+];
+
+const SECONDARY_AGENDA_VIEWS: readonly AgendaCalendarViewType[] = [
+  "timeGridThreeDay",
+  "timeGridWorkWeek",
+  "listWeek",
+];
 
 export interface AgendaToolbarProps {
   readonly calendarView: AgendaCalendarViewType;
@@ -100,12 +117,16 @@ export function AgendaCalendarToolbar({
   const { locale } = useInkadeLocale();
   const title = resolveAgendaToolbarTitle({ calendarView, activeDate, visibleRange, locale });
 
+  const activeSecondaryView = SECONDARY_AGENDA_VIEWS.includes(calendarView)
+    ? calendarView
+    : null;
+
   return (
     <PaneHeader
       actions={
         <>
           <SegmentedControl size="sm">
-            {AGENDA_CALENDAR_VIEW_TYPES.map((view) => (
+            {PRIMARY_AGENDA_VIEWS.map((view) => (
               <SegmentedControlItem
                 data-agenda-view-option={view}
                 key={view}
@@ -116,6 +137,38 @@ export function AgendaCalendarToolbar({
               </SegmentedControlItem>
             ))}
           </SegmentedControl>
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  aria-label={t("entities.agendaMoreViews")}
+                  data-testid="agenda-more-views-trigger"
+                  size="xs"
+                  type="button"
+                  variant={activeSecondaryView ? "secondary" : "ghost"}
+                >
+                  <span className="max-w-20 truncate">
+                    {activeSecondaryView
+                      ? t(AGENDA_VIEW_LABEL_KEYS[activeSecondaryView])
+                      : t("entities.agendaMoreViews")}
+                  </span>
+                  <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground" />
+                </Button>
+              }
+            />
+            <MenuPopup align="end">
+              {SECONDARY_AGENDA_VIEWS.map((view) => (
+                <MenuItem
+                  data-agenda-view-option={view}
+                  key={view}
+                  onClick={() => onSwitchView(view)}
+                >
+                  <span className="min-w-0 flex-1 truncate">{t(AGENDA_VIEW_LABEL_KEYS[view])}</span>
+                  {calendarView === view ? <CheckIcon className="size-3.5 shrink-0 text-primary" /> : null}
+                </MenuItem>
+              ))}
+            </MenuPopup>
+          </Menu>
           <Popover>
             <PopoverTrigger
               render={

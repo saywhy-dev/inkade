@@ -1,12 +1,13 @@
 import type { CommentColor } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
-import { CloseIcon, SendIcon } from "./page-ui-icons.tsx";
+import { CloseIcon, EyeOffIcon, SendIcon } from "./page-ui-icons.tsx";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
 import { InkButton } from "./ui/InkButton.tsx";
 import { InkTag } from "./ui/InkTag.tsx";
+import type { ToolbarPopoverKind } from "./use-selection-toolbar.ts";
 
 export interface SelectionToolbarPopoversProps {
-  readonly activePopover: "none" | "note" | "ade";
+  readonly activePopover: ToolbarPopoverKind;
   readonly busy: boolean;
   readonly hasUnsavedDraft?: boolean | undefined;
   readonly noteColor: CommentColor;
@@ -17,6 +18,8 @@ export interface SelectionToolbarPopoversProps {
   readonly onSaveNote: () => void;
   readonly onChangeAdePrompt: (text: string) => void;
   readonly onSubmitAde: () => void;
+  readonly onHidePage: () => void;
+  readonly onDisableSite?: (() => void) | undefined;
   readonly onClose: () => void;
 }
 
@@ -32,6 +35,8 @@ export function SelectionToolbarPopovers({
   onSaveNote,
   onChangeAdePrompt,
   onSubmitAde,
+  onHidePage,
+  onDisableSite,
   onClose,
 }: SelectionToolbarPopoversProps) {
   const { t } = useInkadeTranslation();
@@ -142,6 +147,29 @@ export function SelectionToolbarPopovers({
           </InkButton>
         </div>
       </>
+    );
+  }
+
+  if (activePopover === "visibility") {
+    return (
+      <div className="ink-visibility-menu" role="menu">
+        <div className="ink-popover-actions">
+          <span className="ink-popover-title">{t("clipper.toolbarVisibilityMenuAria")}</span>
+          <InkButton aria-label={t("common.close")} onClick={onClose} variant="icon">
+            <CloseIcon size={12} />
+          </InkButton>
+        </div>
+        <InkButton onClick={onHidePage} role="menuitem">
+          <EyeOffIcon size={13} />
+          <span>{t("clipper.toolbarHidePage")}</span>
+        </InkButton>
+        {onDisableSite ? (
+          <InkButton onClick={onDisableSite} role="menuitem" variant="danger">
+            <EyeOffIcon size={13} />
+            <span>{t("clipper.toolbarDisableSite")}</span>
+          </InkButton>
+        ) : null}
+      </div>
     );
   }
 

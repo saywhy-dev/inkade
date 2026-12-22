@@ -303,6 +303,7 @@ describe("tasks-mutation-helpers & tasks-board-helpers", () => {
     });
     expect(computeBoardDropSchedulePatch(tToday, anytimeCol, "schedule", todayDate)).toEqual({
       scheduledDate: null,
+      scheduledEndDate: null,
       scheduledSlot: null,
       scheduledStartMin: null,
       durationMin: null,
@@ -607,7 +608,13 @@ describe("tasks hooks: batch/keyboard, draft flusher, and lifecycle mutations", 
         durationDraft: 30,
         next: { date: "" },
       }),
-    ).toEqual({ scheduledDate: null, scheduledStartMin: null, scheduledSlot: null, durationMin: 30 });
+    ).toEqual({
+      scheduledDate: null,
+      scheduledEndDate: null,
+      scheduledStartMin: null,
+      scheduledSlot: null,
+      durationMin: null,
+    });
 
     expect(
       buildTaskScheduleDiscretePatch({

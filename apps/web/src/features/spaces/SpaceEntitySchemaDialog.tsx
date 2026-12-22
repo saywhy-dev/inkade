@@ -18,6 +18,7 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  InlineCallout,
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
@@ -126,6 +127,16 @@ export function SpaceEntitySchemaDialog({
                 ))}
               </SegmentedControl>
             </div>
+          ) : null}
+
+          {currentFields.length > 0 ? (
+            <InlineCallout
+              className="text-xs"
+              data-testid="space-schema-compat-hint"
+              tone="warning"
+            >
+              {t("entities.spaceSchemaTypeCompatHint")}
+            </InlineCallout>
           ) : null}
 
           <SpaceSchemaEditor

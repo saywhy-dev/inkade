@@ -1,9 +1,18 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asProjectId, asSpaceId, asWorkflowStateId, type SavedViewTaskFilter } from "@inkade/core";
+import {
+  asProjectId,
+  asSpaceId,
+  asTaskId,
+  asWorkflowStateId,
+  buildClearTaskSchedulePatch,
+  type SavedViewTaskFilter,
+  type TaskRecord,
+} from "@inkade/core";
 import React, { act } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import { buildTaskScheduleDiscretePatch } from "./hooks/useTaskDraftTextFlusher.ts";
 import { useTasksFilterAndUrlState } from "./hooks/useTasksFilterAndUrlState.ts";
 import { buildQuickSchedulePresets } from "./schedule-presets.ts";
 import {
@@ -98,12 +107,44 @@ describe("tasks V2 filter model & schedule presets", () => {
     expect(presets[2]?.patch).toEqual({
       scheduledDate: "2026-12-07",
     });
-    expect(presets[3]?.patch).toEqual({
+    expect(presets[3]?.patch).toEqual(buildClearTaskSchedulePatch());
+    expect("dueDate" in (presets[3]?.patch ?? {})).toBe(false);
+    expect("dueTimeMin" in (presets[3]?.patch ?? {})).toBe(false);
+  });
+
+  it("buildTaskScheduleDiscretePatch preserves duration-only updates without emitting scheduledDate: null", () => {
+    const unscheduledTask = {
+      id: asTaskId("tsk_dur"),
+      spaceId: asSpaceId("spc_work"),
       scheduledDate: null,
       scheduledSlot: null,
       scheduledStartMin: null,
-      durationMin: null,
+      durationMin: 30,
+      dueDate: "2026-12-20",
+      dueTimeMin: 600,
+    } as unknown as TaskRecord;
+
+    const durationPatch = buildTaskScheduleDiscretePatch({
+      task: unscheduledTask,
+      todayDate: "2026-12-12",
+      scheduledDateDraft: "",
+      startTimeDraft: "",
+      durationDraft: 30,
+      next: { duration: 45 },
     });
+    expect(durationPatch).toEqual({ durationMin: 45 });
+    expect("scheduledDate" in durationPatch).toBe(false);
+
+    const clearPatch = buildTaskScheduleDiscretePatch({
+      task: { ...unscheduledTask, scheduledDate: "2026-12-12" },
+      todayDate: "2026-12-12",
+      scheduledDateDraft: "2026-12-12",
+      startTimeDraft: "09:00",
+      durationDraft: 45,
+      next: { date: "" },
+    });
+    expect(clearPatch).toEqual(buildClearTaskSchedulePatch());
+    expect("dueDate" in clearPatch).toBe(false);
   });
 
   it("shares next-week Monday semantics with Native Mobile via @inkade/core", () => {

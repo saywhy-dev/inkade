@@ -43,11 +43,16 @@ export function AgendaExternalDetails({
           ? t("tasks.agendaEventAllDay")
           : `${startText} – ${endText}`}
       </p>
-      {calendarName ? (
-        <Badge className="w-fit" size="sm" variant="secondary">
-          {calendarName}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {calendarName ? (
+          <Badge className="w-fit" size="sm" variant="secondary">
+            {calendarName}
+          </Badge>
+        ) : null}
+        <Badge className="w-fit" data-testid="agenda-external-readonly-badge" size="sm" variant="outline">
+          {t("entities.agendaExternalReadOnly")}
         </Badge>
-      ) : null}
+      </div>
       {instance.location ? (
         locationUrl ? (
           <a

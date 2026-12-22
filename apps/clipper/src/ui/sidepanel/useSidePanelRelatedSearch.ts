@@ -136,6 +136,7 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
               documentId: asDocumentId(doc.id),
               title: doc.title,
               snippet: doc.excerpt || doc.sourceUrl || "",
+              matchSource: "filter",
             })),
           });
           return;
@@ -190,6 +191,7 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
               documentId: asDocumentId(h.documentId),
               title: h.title,
               snippet: h.snippet,
+              matchSource: "keyword",
             })),
         });
       } catch (err) {
@@ -211,11 +213,23 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
     [patch, t],
   );
 
-  // Debounce user-typed queries by 300ms while firing immediately on tab/scope switch
+  const activeTabSegment = store.activeTab?.id !== undefined ? store.activeTab.id : "none";
+  let activeUrlSegment = "";
+  if (store.extracted?.url) activeUrlSegment = store.extracted.url;
+  else if (store.activeTab?.url) activeUrlSegment = store.activeTab.url;
+  const activeContextKey = `${activeTabSegment}::${activeUrlSegment}`;
+
+  // Cancel any in-flight search when leaving the tab, switching pages, or clearing query.
   useEffect(() => {
-    if (store.sectionTab !== "related") return;
+    if (store.sectionTab !== "related") {
+      abortRef.current?.abort();
+      requestSeqRef.current += 1;
+      return;
+    }
     const q = effectiveRelatedQuery.trim();
     if (!q || !isConfigured) {
+      abortRef.current?.abort();
+      requestSeqRef.current += 1;
       patch({ relatedHits: [], relatedLoading: false, relatedError: "" });
       return;
     }
@@ -223,8 +237,13 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
     const timer = setTimeout(() => {
       void loadRelatedForQuery(q, settings, store.lookup?.document?.id, store.relatedScope);
     }, delayMs);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      abortRef.current?.abort();
+      requestSeqRef.current += 1;
+    };
   }, [
+    activeContextKey,
     effectiveRelatedQuery,
     isConfigured,
     loadRelatedForQuery,

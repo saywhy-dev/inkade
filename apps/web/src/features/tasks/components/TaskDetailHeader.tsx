@@ -19,6 +19,7 @@ import {
 } from "@inkade/ui";
 import {
   ArrowRightIcon,
+  BotIcon,
   ChevronLeftIcon,
   FileTextIcon,
   FolderKanbanIcon,
@@ -50,6 +51,7 @@ export interface TaskDetailHeaderProps {
   readonly onBeforeNavigate: () => void;
   readonly onConvertNoteToDoc?: (() => void) | undefined;
   readonly onDispatchAde?: ((task: TaskRecord) => void) | undefined;
+  readonly onRequestDelegate?: ((task: TaskRecord) => void) | undefined;
   readonly onRequestDelete?: (() => void) | undefined;
 }
 
@@ -98,6 +100,7 @@ function TaskDetailMoreActionsMenu({
   convertingNoteToDoc,
   onConvertNoteToDoc,
   onDispatchAde,
+  onRequestDelegate,
   onRequestDelete,
 }: Pick<
   TaskDetailHeaderProps,
@@ -106,6 +109,7 @@ function TaskDetailMoreActionsMenu({
   | "convertingNoteToDoc"
   | "onConvertNoteToDoc"
   | "onDispatchAde"
+  | "onRequestDelegate"
   | "onRequestDelete"
 >): React.ReactElement | null {
   const { t } = useInkadeTranslation();
@@ -119,6 +123,16 @@ function TaskDetailMoreActionsMenu({
       icon: <FileTextIcon className="size-3.5" />,
       disabled: convertingNoteToDoc,
       onSelect: onConvertNoteToDoc,
+    });
+  }
+  if (onRequestDelegate && !task.delegatedBindingId) {
+    items.push({
+      kind: "item",
+      id: "delegate-to-agent",
+      testId: "task-delegate-start-btn",
+      label: t("tasks.delegateToAgentBtn"),
+      icon: <BotIcon className="size-3.5" />,
+      onSelect: () => onRequestDelegate(task),
     });
   }
   if (onDispatchAde) {
@@ -174,11 +188,12 @@ export function TaskDetailHeader({
   onBeforeNavigate,
   onConvertNoteToDoc,
   onDispatchAde,
+  onRequestDelegate,
   onRequestDelete,
 }: TaskDetailHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const completed = isTaskCompleted(task);
-  const showMoreMenu = !readonly && (canConvertNote || onDispatchAde || onRequestDelete);
+  const showMoreMenu = !readonly && (canConvertNote || onDispatchAde || (onRequestDelegate && !task.delegatedBindingId) || onRequestDelete);
   const wfStyle = getWorkflowStateCategoryStyle(workflowState?.category);
 
   return (
@@ -288,6 +303,7 @@ export function TaskDetailHeader({
               convertingNoteToDoc={convertingNoteToDoc}
               onConvertNoteToDoc={onConvertNoteToDoc}
               onDispatchAde={onDispatchAde}
+              onRequestDelegate={onRequestDelegate}
               onRequestDelete={onRequestDelete}
               task={task}
             />

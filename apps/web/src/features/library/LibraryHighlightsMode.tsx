@@ -614,6 +614,7 @@ export function LibraryHighlightsMode({
         open={insertHighlight.open}
         searchText={insertHighlight.searchText}
         selectedCount={selectedItems.length}
+        selectedItems={selectedItems}
         targetDocId={insertHighlight.targetDocId}
         targetDocs={insertHighlight.targetDocs}
       />

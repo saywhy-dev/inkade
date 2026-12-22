@@ -1,5 +1,6 @@
+import { ignoreExpectedError, type DocumentId } from "@inkade/core/clipper-lite";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { clampReaderFontSize } from "../shared/clipper-catalog.ts";
 import type { ClipperReaderWidth } from "../shared/storage/types.ts";
 import type { ReaderPrefsUpdate } from "./ReaderPrefsPopover.tsx";
@@ -10,6 +11,8 @@ import { isEditableKeyboardTarget, WIDTH_ORDER } from "./ReaderOverlayUtils.ts";
 export interface ReaderOverlayHotkeysParams {
   readonly open: boolean;
   readonly backdropRef: RefObject<HTMLDivElement | null>;
+  readonly documentId?: DocumentId | undefined;
+  readonly onOpenInInkade?: ((documentId: DocumentId) => void) | undefined;
   readonly onClose: () => void;
   readonly handleSave: () => void | Promise<void>;
   readonly emitPrefs: (patch: Partial<ReaderPrefsUpdate>) => void;
@@ -31,6 +34,8 @@ export interface ReaderOverlayHotkeysParams {
 export function useReaderOverlayHotkeys({
   open,
   backdropRef,
+  documentId,
+  onOpenInInkade,
   onClose,
   handleSave,
   emitPrefs,
@@ -48,18 +53,62 @@ export function useReaderOverlayHotkeys({
   safeFontSize,
   width,
 }: ReaderOverlayHotkeysParams): void {
-  // Lock background page scroll + layered Escape stack + guarded Reader hotkeys
+  const savedPageStateRef = useRef<{
+    readonly prevOverflow: string;
+    readonly scrollX: number;
+    readonly scrollY: number;
+    readonly activeElement: Element | null;
+  } | null>(null);
+
+  // Capture/restore host scroll position, overflow lock, and focus strictly on Reader open/close.
+  useEffect(() => {
+    if (!open || typeof document === "undefined" || typeof window === "undefined") return;
+    savedPageStateRef.current = {
+      prevOverflow: document.documentElement.style.overflow,
+      scrollX: window.scrollX,
+      scrollY: window.scrollY,
+      activeElement: document.activeElement,
+    };
+    document.documentElement.style.overflow = "hidden";
+
+    return () => {
+      const saved = savedPageStateRef.current;
+      savedPageStateRef.current = null;
+      if (!saved) return;
+      document.documentElement.style.overflow = saved.prevOverflow;
+      try {
+        window.scrollTo({ left: saved.scrollX, top: saved.scrollY, behavior: "auto" });
+      } catch (err) {
+        ignoreExpectedError(err, "unsupported_platform");
+      }
+      if (
+        typeof window.HTMLElement === "function" &&
+        saved.activeElement instanceof window.HTMLElement &&
+        saved.activeElement.isConnected
+      ) {
+        try {
+          saved.activeElement.focus({ preventScroll: true });
+        } catch (err) {
+          ignoreExpectedError(err, "cleanup_best_effort");
+        }
+      }
+    };
+  }, [open]);
+
+  // Layered Escape stack + guarded Reader hotkeys
   useEffect(() => {
     if (!open || typeof document === "undefined") return;
-    const prevOverflow = document.documentElement.style.overflow;
-    document.documentElement.style.overflow = "hidden";
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         event.stopPropagation();
-        void handleSave();
+        if (documentId && onOpenInInkade) {
+          onOpenInInkade(documentId);
+        } else {
+          void handleSave();
+        }
         return;
       }
 
@@ -118,16 +167,17 @@ export function useReaderOverlayHotkeys({
 
     window.addEventListener("keydown", onKeyDown, false);
     return () => {
-      document.documentElement.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown, false);
     };
   }, [
     backdropRef,
+    documentId,
     emitPrefs,
     handleSave,
     isDesktopWide,
     lightbox,
     onClose,
+    onOpenInInkade,
     open,
     prefsOpen,
     railOpen,

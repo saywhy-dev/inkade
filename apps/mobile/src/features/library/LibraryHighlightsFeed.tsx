@@ -8,15 +8,21 @@ import {
   type Space,
   type SpaceId,
 } from "@inkade/core";
+import { resolveSafeTaskSourceExcerpt } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeInvalidations } from "@inkade/sdk";
+import { useLocalFirstTaskMutations } from "@inkade/sdk/react";
 import { LegendList } from "@legendapp/list/react-native";
 import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
+import { CheckSquareIcon } from "@solar-icons/react-native/linear/check-square";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   MobileBadge,
+  MobileButton,
   MobileCard,
   MobileEmptyState,
   MobileFilterBar,
@@ -25,6 +31,10 @@ import {
   useTabDockBottomPadding,
   type MobileFilterOption,
 } from "../../components/native/index.ts";
+import { formatErrorMessage } from "../../lib/errors.ts";
+import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
+import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
+import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData, resolveSpaceColor } from "../../theme/tokens.ts";
 import {
@@ -42,16 +52,21 @@ interface CommentFeedCardProps {
   readonly item: EntityCommentListItem;
   readonly space: Space | undefined;
   readonly locale: string;
+  readonly canConvertToTask: boolean;
+  readonly isConverting: boolean;
+  readonly onConvertToTask: (item: EntityCommentListItem) => void;
 }
 
 function HighlightCardMetaRow({
   space,
   docTitle,
   relativeTime,
+  trailing,
 }: {
   readonly space: Space | undefined;
   readonly docTitle: string;
   readonly relativeTime: string;
+  readonly trailing?: React.ReactNode | undefined;
 }): React.ReactElement {
   const { theme } = useMobileTheme();
   const captionStyle = {
@@ -87,6 +102,7 @@ function HighlightCardMetaRow({
       >
         {relativeTime}
       </Text>
+      {trailing}
     </View>
   );
 }
@@ -95,18 +111,21 @@ function CommentFeedCard({
   item,
   space,
   locale,
+  canConvertToTask,
+  isConverting,
+  onConvertToTask,
 }: CommentFeedCardProps): React.ReactElement {
   const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const palette = theme.colors.commentColors[item.color] ?? theme.colors.commentColors.amber;
   const docTitle = resolveDocumentDisplayTitle(
-    { title: item.targetTitle ?? "" },
+    { title: item.targetTitle ? item.targetTitle : "" },
     t("document.untitledPlaceholder"),
   );
   const relativeTime = formatRelativeTime(item.createdAt, { locale });
   const isDiscussion = isEntityDiscussionComment(item);
-  const quoteText = item.anchor?.quote ?? "";
+  const quoteText = item.anchor?.quote ? item.anchor.quote : "";
   const hasNote = item.bodyMarkdown.trim().length > 0;
 
   const headerOrQuote = isDiscussion ? (
@@ -124,6 +143,7 @@ function CommentFeedCard({
     />
   ) : (
     <View
+      testID={`highlight-quote-layer-${item.id}`}
       style={[
         styles.quoteBlock,
         {
@@ -134,6 +154,12 @@ function CommentFeedCard({
         },
       ]}
     >
+      <Text
+        maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+        style={[styles.layerLabel, { color: theme.colors.mutedForeground }]}
+      >
+        {t("mobile.library.highlightQuoteLabel")}
+      </Text>
       <View style={styles.quoteRow}>
         <View style={[styles.quoteSwatchDot, { backgroundColor: palette.border }]} />
         <View style={styles.quoteTextWrap}>
@@ -158,20 +184,35 @@ function CommentFeedCard({
         style={styles.card}
         onPress={() => {
           if (item.targetType === CORE_ENTITY_TYPES.byKey.Task) {
-            router.push(buildMobileTaskRoutePath(item.targetId));
+            router.push(buildMobileTaskRoutePath(item.targetId, { commentId: item.id }));
             return;
           }
           if (item.targetType === CORE_ENTITY_TYPES.byKey.Project) {
             router.push(buildMobileProjectRoutePath(item.targetId));
             return;
           }
-          router.push(buildMobileDocumentRoutePath(item.targetId));
+          router.push(buildMobileDocumentRoutePath(item.targetId, { commentId: item.id }));
         }}
       >
         {headerOrQuote}
         <View style={styles.cardBody}>
           {hasNote ? (
-            <View style={styles.noteWrap}>
+            <View
+              testID={`highlight-note-layer-${item.id}`}
+              style={[
+                styles.noteWrap,
+                {
+                  backgroundColor: theme.colors.trough,
+                  borderRadius: theme.radii.control,
+                },
+              ]}
+            >
+              <Text
+                maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                style={[styles.layerLabel, { color: theme.colors.mutedForeground }]}
+              >
+                {t("mobile.library.highlightNoteLabel")}
+              </Text>
               <NativeRichText
                 markdown={item.bodyMarkdown}
                 usePaperPalette={false}
@@ -180,7 +221,25 @@ function CommentFeedCard({
               />
             </View>
           ) : null}
-          <HighlightCardMetaRow space={space} docTitle={docTitle} relativeTime={relativeTime} />
+          <HighlightCardMetaRow
+            space={space}
+            docTitle={docTitle}
+            relativeTime={relativeTime}
+            trailing={
+              canConvertToTask ? (
+                <MobileButton
+                  testID={`highlight-convert-task-${item.id}`}
+                  variant="tonal"
+                  size="compact"
+                  loading={isConverting}
+                  disabled={isConverting}
+                  label={t("mobile.library.highlightConvertToTask")}
+                  icon={<CheckSquareIcon size={13} color={theme.colors.actionTint} />}
+                  onPress={() => onConvertToTask(item)}
+                />
+              ) : undefined
+            }
+          />
         </View>
       </MobileCard>
     </View>
@@ -205,6 +264,14 @@ const COMMENT_COLORS: readonly CommentColor[] = [
   CORE_COMMENT_COLORS.byKey.Slate,
 ];
 
+function deriveTaskTitleFromHighlight(item: EntityCommentListItem, fallback: string): string {
+  const quote = item.anchor?.quote ? item.anchor.quote.trim() : "";
+  const source = quote.length > 0 ? quote : item.bodyMarkdown.trim();
+  if (!source) return fallback;
+  const singleLine = source.replace(/\s+/g, " ").trim();
+  return singleLine.length > 80 ? `${singleLine.slice(0, 77)}…` : singleLine;
+}
+
 export function LibraryHighlightsFeed({
   spaceId,
   spaceById,
@@ -212,9 +279,16 @@ export function LibraryHighlightsFeed({
 }: LibraryHighlightsFeedProps): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const queryClient = useQueryClient();
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const showToast = useAppStore((s) => s.showToast);
+  const taskWriteAccess = useMobileWriteAccess({ spaceId, entityType: "task" });
+  const taskMutations = useLocalFirstTaskMutations();
   const resolvedBottomPadding = useTabDockBottomPadding(bottomPadding);
   const [selectedColor, setSelectedColor] = useState<CommentColor | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [convertingIds, setConvertingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const convertingRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setSelectedColor(null);
@@ -222,6 +296,66 @@ export function LibraryHighlightsFeed({
   }, [spaceId]);
 
   const feed = useMobileHighlightsFeed({ spaceId, color: selectedColor });
+
+  const handleConvertToTask = useCallback(
+    async (item: EntityCommentListItem): Promise<void> => {
+      if (convertingRef.current.has(item.id)) return;
+      if (!taskWriteAccess.canWriteInSpace(item.spaceId)) return;
+      convertingRef.current.add(item.id);
+      setConvertingIds((prev) => new Set(prev).add(item.id));
+      try {
+        const docTitle = resolveDocumentDisplayTitle(
+          { title: item.targetTitle ? item.targetTitle : "" },
+          t("document.untitledPlaceholder"),
+        );
+        const quote = item.anchor?.quote ? item.anchor.quote.trim() : "";
+        const safeExcerpt = resolveSafeTaskSourceExcerpt({
+          sourceSpaceId: item.spaceId,
+          targetSpaceId: item.spaceId,
+          excerpt: quote || item.bodyMarkdown.trim(),
+          sourceRef: docTitle,
+        });
+        const descriptionParts: string[] = [];
+        if (safeExcerpt.excerpt) {
+          descriptionParts.push(quote ? `> ${safeExcerpt.excerpt}` : safeExcerpt.excerpt);
+        }
+        if (quote && item.bodyMarkdown.trim().length > 0) {
+          descriptionParts.push(item.bodyMarkdown.trim());
+        }
+        const res = await taskMutations.create.mutateAsync({
+          input: {
+            spaceId: item.spaceId,
+            title: deriveTaskTitleFromHighlight(item, docTitle),
+            descriptionMarkdown: descriptionParts.join("\n\n"),
+            parseQuickSyntax: false,
+          },
+        });
+        await Promise.all(inkadeInvalidations.taskChanged(queryClient, res.task?.id)).catch(
+          () => undefined,
+        );
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+        showToast({
+          message: t("mobile.library.highlightConvertedToast"),
+          tone: "success",
+          haptic: "none",
+        });
+      } catch (err) {
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        showToast({
+          message: formatErrorMessage(err, t, "mobile.library.highlightConvertFailedToast"),
+          tone: "error",
+        });
+      } finally {
+        convertingRef.current.delete(item.id);
+        setConvertingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(item.id);
+          return next;
+        });
+      }
+    },
+    [hapticsEnabled, queryClient, showToast, t, taskMutations, taskWriteAccess],
+  );
 
   const colorOptions = useMemo<readonly MobileFilterOption<HighlightColorFilterKey>[]>(
     () => [
@@ -260,9 +394,14 @@ export function LibraryHighlightsFeed({
         item={item}
         space={spaceById.get(item.spaceId)}
         locale={i18n.language}
+        canConvertToTask={taskWriteAccess.canWriteInSpace(item.spaceId)}
+        isConverting={convertingIds.has(item.id)}
+        onConvertToTask={(target) => {
+          void handleConvertToTask(target);
+        }}
       />
     ),
-    [i18n.language, spaceById],
+    [convertingIds, handleConvertToTask, i18n.language, spaceById, taskWriteAccess],
   );
 
   let listBody: React.ReactElement;
@@ -322,13 +461,14 @@ const styles = StyleSheet.create({
   cardWrap: { paddingBottom: 10 },
   card: { gap: 8 },
   cardBody: { gap: 8 },
+  layerLabel: { fontSize: 11, lineHeight: 14, fontWeight: "600", marginBottom: 4 },
   quoteBlock: { paddingHorizontal: 12, paddingVertical: 10 },
   quoteRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   quoteSwatchDot: { width: 7, height: 7, borderRadius: 3.5, marginTop: 8, flexShrink: 0 },
   quoteTextWrap: { flex: 1, minWidth: 0 },
-  noteWrap: { paddingLeft: 4 },
-  metaRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  noteWrap: { paddingHorizontal: 10, paddingVertical: 8 },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   metaItem: { flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 0 },
   spaceDot: { width: 7, height: 7, borderRadius: 3.5 },
-  docTitleMeta: { flex: 1, fontWeight: "500" },
+  docTitleMeta: { flex: 1, minWidth: 60, fontWeight: "500" },
 });

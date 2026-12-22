@@ -40,6 +40,7 @@ import {
 } from "@inkade/ui/icons";
 import type { EntityActionSpec } from "./entity-actions.ts";
 import { CORE_ENTITY_TYPES } from "@inkade/core";
+import { TASK_PRIORITY_META } from "../shared/task-presenters.ts";
 
 type ContextMenuTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
 
@@ -270,13 +271,12 @@ export function buildTaskContextMenuEntries(
         id: "priority-sub",
         label: t("common.contextPriority"),
         icon: <FlagIcon className="size-3.5" />,
-        items: [
-          { kind: "item", id: "prio-p1", label: t("tasks.priorityP1"), onSelect: () => handlers.onSetPriority?.("p1") },
-          { kind: "item", id: "prio-p2", label: t("tasks.priorityP2"), onSelect: () => handlers.onSetPriority?.("p2") },
-          { kind: "item", id: "prio-p3", label: t("tasks.priorityP3"), onSelect: () => handlers.onSetPriority?.("p3") },
-          { kind: "item", id: "prio-p4", label: t("tasks.priorityP4"), onSelect: () => handlers.onSetPriority?.("p4") },
-          { kind: "item", id: "prio-none", label: t("common.none"), onSelect: () => handlers.onSetPriority?.("none") },
-        ],
+        items: TASK_PRIORITY_META.map((meta) => ({
+          kind: "item" as const,
+          id: `prio-${meta.priority}`,
+          label: t(meta.labelKey),
+          onSelect: () => handlers.onSetPriority?.(meta.priority),
+        })),
       });
     }
     if (handlers.onManageTags) {

@@ -248,9 +248,10 @@ export function useDailyWorkspace({
       ? queries.whoamiQuery.data.workspaceId
       : undefined;
   const membersQuery = useInkadeWorkspaceMembers(memberWorkspaceId);
+  const membersLoaded = membersQuery.isSuccess;
   const members = useMemo(
-    () => membersQuery.data?.members ?? [],
-    [membersQuery.data?.members],
+    () => (membersQuery.data ? membersQuery.data.members : []),
+    [membersQuery.data],
   );
   const convertNoteToDocMutation = useTaskConvertNoteMutation({
     t,
@@ -271,7 +272,7 @@ export function useDailyWorkspace({
     dailyQuery: queries.dailyQuery, summaryQuery: queries.summaryQuery, whoamiQuery: queries.whoamiQuery,
     allDocsQuery: queries.allDocsQuery, bindingsQuery: queries.bindingsQuery,
     dailyDoc: queries.dailyDoc, nodes: queries.nodes, spaces, projects, projectsById,
-    members, convertNoteToDocMutation,
+    members, membersLoaded, convertNoteToDocMutation,
     workflowStates, workflowStatesById,
     detailTaskId, detailTask, detailTaskLoading, detailTaskUnavailable,
     openTaskDetail, closeTaskDetail,

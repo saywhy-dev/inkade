@@ -26,8 +26,9 @@ import {
   getTaskPriorityStyle,
   getTaskRecurrenceLabelKey,
 } from "../../shared/task-presenters.ts";
+import { TaskPriorityPicker } from "../../shell/pickers/TaskPriorityPicker.tsx";
 import { findPresetRecurrenceRule } from "../task-filters.ts";
-import { TaskPriorityButtonsList, TaskRecurrenceSelector } from "./TaskAttributeFields.tsx";
+import { TaskRecurrenceSelector } from "./TaskAttributeFields.tsx";
 
 export function PriorityPropertyPill({
   priorityDraft,
@@ -43,42 +44,40 @@ export function PriorityPropertyPill({
   const priorityStyle = getTaskPriorityStyle(priorityDraft);
 
   return (
-    <Popover onOpenChange={setOpen} open={open}>
-      <PopoverTrigger
-        render={
-          <Button
-            aria-label={t("tasks.priorityLabel")}
-            className="gap-1.5 px-2 text-xs font-normal"
-            disabled={readonly}
-            size="sm"
-            type="button"
-            variant={priorityDraft !== TASK_PRIORITIES.byKey.None ? "secondary" : "outline"}
-          />
-        }
-      >
-        {priorityDraft === TASK_PRIORITIES.byKey.None ? (
-          <FlagIcon className="size-3.5 text-muted-foreground" />
-        ) : (
-          <StatusDot className={priorityStyle.dotClass} size="sm" />
-        )}
-        <span>
-          {priorityDraft === TASK_PRIORITIES.byKey.None
-            ? t("tasks.priorityLabel")
-            : t(getTaskPriorityLabelKey(priorityDraft, true))}
-        </span>
-      </PopoverTrigger>
-      <PopoverPopup align="start" className="flex w-40 flex-col gap-0.5 p-1.5" density="flush">
-        <TaskPriorityButtonsList
+    <TaskPriorityPicker
+      align="start"
+      ariaLabel={t("tasks.priorityLabel")}
+      disabled={readonly}
+      mode="popover"
+      onChange={onSelectPriority}
+      onOpenChange={setOpen}
+      open={open}
+      popupClassName="w-48 p-1.5"
+      searchMode="never"
+      size="sm"
+      trigger={
+        <Button
+          aria-label={t("tasks.priorityLabel")}
+          className="gap-1.5 px-2 text-xs font-normal"
           disabled={readonly}
-          layout="list"
-          onSelect={(priority) => {
-            onSelectPriority(priority);
-            setOpen(false);
-          }}
-          value={priorityDraft}
-        />
-      </PopoverPopup>
-    </Popover>
+          size="sm"
+          type="button"
+          variant={priorityDraft !== TASK_PRIORITIES.byKey.None ? "secondary" : "outline"}
+        >
+          {priorityDraft === TASK_PRIORITIES.byKey.None ? (
+            <FlagIcon className="size-3.5 text-muted-foreground" />
+          ) : (
+            <StatusDot className={priorityStyle.dotClass} size="sm" />
+          )}
+          <span>
+            {priorityDraft === TASK_PRIORITIES.byKey.None
+              ? t("tasks.priorityLabel")
+              : t(getTaskPriorityLabelKey(priorityDraft, true))}
+          </span>
+        </Button>
+      }
+      value={priorityDraft}
+    />
   );
 }
 

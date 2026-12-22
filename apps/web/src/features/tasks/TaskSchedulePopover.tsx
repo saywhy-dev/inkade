@@ -3,6 +3,7 @@ import {
   slotForScheduledStartMin,
   type TaskPriority,
 } from "@inkade/core";
+import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
@@ -28,10 +29,8 @@ import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import {
-  TaskPriorityButtonsList,
-  TaskRecurrenceSelector,
-} from "./components/TaskAttributeFields.tsx";
+import { TaskPriorityPicker } from "../shell/pickers/TaskPriorityPicker.tsx";
+import { TaskRecurrenceSelector } from "./components/TaskAttributeFields.tsx";
 import {
   TaskDurationButtonsGrid,
   TaskScheduleDeadlineField,
@@ -104,7 +103,7 @@ function SchedulePrimarySection({
           <button
             className="cursor-pointer text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
             disabled={isDisabled}
-            onClick={() => applyPatch({ scheduledDate: null, scheduledSlot: null, scheduledStartMin: null, durationMin: null })}
+            onClick={() => applyPatch(buildClearTaskSchedulePatch())}
             type="button"
           >
             {t("tasks.whenClearToAnytime")}
@@ -135,7 +134,7 @@ function SchedulePrimarySection({
           className="w-full"
           disabled={isDisabled}
           onChange={(nextDate) =>
-            applyPatch({ scheduledDate: nextDate || null, ...(nextDate ? {} : { scheduledSlot: null, scheduledStartMin: null, durationMin: null }) }, true)
+            applyPatch(nextDate ? { scheduledDate: nextDate } : buildClearTaskSchedulePatch(), true)
           }
           placeholder={t("tasks.whenCustomDate")}
           size="xs"
@@ -167,10 +166,11 @@ function SchedulePrimarySection({
           <FlagIcon className="size-3" />
           <span>{t("tasks.priorityLabel")}</span>
         </span>
-        <TaskPriorityButtonsList
+        <TaskPriorityPicker
           disabled={isDisabled}
-          layout="grid"
-          onSelect={(priority) => applyPatch({ priority })}
+          inlineLayout="grid"
+          mode="inline-buttons"
+          onChange={(priority) => applyPatch({ priority })}
           value={resolvedPriority}
         />
       </div>

@@ -1,8 +1,10 @@
+import { TASK_PRIORITIES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { SpaceIcon, StatusDot } from "@inkade/ui";
+import { SpaceColorBadge, SpaceIcon, StatusDot } from "@inkade/ui";
 import { CheckCircleIcon, FlagIcon, FolderKanbanIcon, HashtagIcon, LayersIcon, PulseIcon } from "@inkade/ui/icons";
 import { useMemo } from "react";
-import { getWorkflowStateCategoryStyle } from "../../shared/task-presenters.ts";
+import { TASK_PRIORITY_META } from "../../shared/task-presenters.ts";
+import { buildWorkflowStatusOptions } from "../../shell/pickers/workflow-status-options.ts";
 import {
   type ActiveFilterRule,
   type FilterDimensionDefinition,
@@ -52,11 +54,11 @@ function buildTaskFilterDimensions({
         icon: <PulseIcon className="size-3.5" />,
         multiple: true,
         allowExclude: true,
-        options: state.workflowStates.map((wf) => ({
+        options: buildWorkflowStatusOptions(state.workflowStates).map((wf) => ({
           value: wf.id,
           label: wf.name,
           count: optionCounts.statusId[wf.id] ?? 0,
-          icon: <StatusDot className={getWorkflowStateCategoryStyle(wf.category).dotClass} size="sm" />,
+          icon: <StatusDot className={wf.dotClass} size="sm" />,
         })),
       },
       {
@@ -65,17 +67,12 @@ function buildTaskFilterDimensions({
         icon: <FlagIcon className="size-3.5" />,
         multiple: true,
         allowExclude: true,
-        options: [
-          { value: "p1", label: t("tasks.priorityP1"), count: optionCounts.priority.p1 },
-          { value: "p2", label: t("tasks.priorityP2"), count: optionCounts.priority.p2 },
-          { value: "p3", label: t("tasks.priorityP3"), count: optionCounts.priority.p3 },
-          { value: "p4", label: t("tasks.priorityP4"), count: optionCounts.priority.p4 },
-          {
-            value: TASK_PRIORITY_NONE_VALUE,
-            label: t("tasks.priorityNone"),
-            count: optionCounts.priority.none,
-          },
-        ],
+        options: TASK_PRIORITY_META.map((meta) => ({
+          value: meta.priority === TASK_PRIORITIES.byKey.None ? TASK_PRIORITY_NONE_VALUE : meta.priority,
+          label: t(meta.labelKey),
+          count: optionCounts.priority[meta.priority],
+          icon: <StatusDot className={meta.dotClass} size="sm" />,
+        })),
       },
       {
         id: TASK_RULE_PROJECT,
@@ -89,6 +86,7 @@ function buildTaskFilterDimensions({
             value: p.id,
             label: `${p.keyPrefix} · ${p.name}`,
             count: optionCounts.project[p.id] ?? 0,
+            icon: <SpaceColorBadge color={p.color} size="sm" />,
           })),
       },
       {

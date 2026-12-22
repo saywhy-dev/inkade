@@ -165,7 +165,7 @@ describe("Project Detail & CRUD", () => {
     await screen.press(screen.getByTestId("project-tab-overview"));
     await screen.waitFor(() => screen.queryByTestId("project-main-spec-doc-doc_article_1"));
     expect(screen.getByTestId("project-milestone-row-mls_alpha")).toBeTruthy();
-    expect(screen.getByTestId("project-related-doc-doc_article_1")).toBeTruthy();
+    await screen.waitFor(() => screen.queryByTestId("project-related-doc-doc_article_1"));
 
     // Add a new milestone.
     await screen.changeText(
@@ -470,5 +470,42 @@ describe("Project Detail & CRUD", () => {
       deleteSpy.mockRestore();
       invalidateSpy.mockRestore();
     }
+  });
+
+  test("shows single empty-project create task CTA and separates archive from destructive delete (M15)", async () => {
+    const baseSeed = createMobileSeedState();
+    const screen = await renderMobileScreen(<ProjectDetailRouteScreen />, {
+      routeParams: { projectId: "prj_mobile" },
+      seedData: {
+        tasks: [],
+        whoami: {
+          ...baseSeed.whoami,
+          scope: { ...baseSeed.whoami.scope, permission: "admin", denyHardDelete: false },
+          effectiveSummary: {
+            ...baseSeed.whoami.effectiveSummary,
+            permission: "admin",
+            denyHardDelete: false,
+          },
+        },
+      },
+    });
+    activeScreen = screen;
+
+    const emptyCreateBtn = await screen.waitFor(() =>
+      screen.queryByTestId("project-tasks-empty-create-btn"),
+    );
+    await screen.press(emptyCreateBtn);
+    await screen.waitFor(() => screen.queryByTestId("task-create-sheet"));
+    await screen.press(screen.getByTestId("task-create-sheet").querySelector('[aria-label="Close"]') ?? emptyCreateBtn);
+
+    await screen.press(screen.getByTestId("project-edit-btn"));
+    await screen.waitFor(() => screen.queryByTestId("project-form-archive-btn"));
+    expect(screen.getByTestId("project-form-delete-btn")).toBeTruthy();
+    await screen.press(screen.getByTestId("project-form-archive-btn"));
+    await screen.waitFor(() => screen.queryByTestId("project-archive-confirm-sheet"));
+    await screen.press(screen.getByTestId("project-archive-confirm-btn"));
+    await screen.waitFor(() =>
+      screen.seedState.projects.some((p) => p.id === "prj_mobile" && p.archivedAt !== null),
+    );
   });
 });

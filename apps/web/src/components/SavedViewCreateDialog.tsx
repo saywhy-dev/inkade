@@ -516,6 +516,11 @@ export function SavedViewCreateDialog({
             <span>{title ?? t("nav.newSavedView")}</span>
           </DialogTitle>
           <DialogDescription>{description ?? t("nav.savedViewDialogDesc")}</DialogDescription>
+      {!isNameOnlyMode ? (
+        <p className="mt-1 text-[11px] text-muted-foreground" data-testid="saved-view-scope-note">
+          {t("entities.savedViewScopeNote")}
+        </p>
+      ) : null}
         </DialogHeader>
         <form
           noValidate

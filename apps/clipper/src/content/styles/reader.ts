@@ -847,4 +847,81 @@ export const PAGE_UI_READER_CSS = `
   border-color: transparent;
   color: #09090b;
 }
+
+.ink-reader-rail-scrim {
+  position: fixed;
+  inset: 52px 0 0 0;
+  z-index: 2147483644;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.ink-reader-hl-item-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ink-reader-hl-item.drifted {
+  border-style: dashed;
+}
+
+.ink-reader-hl-drifted {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--reader-border);
+}
+
+.ink-reader-error-card {
+  max-width: 460px;
+  margin: 72px auto;
+  padding: 28px 24px;
+  border-radius: 12px;
+  border: 1px solid var(--reader-border);
+  background: var(--reader-card);
+  color: var(--reader-fg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.ink-reader-error-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.ink-reader-error-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--reader-muted);
+}
+
+.ink-reader-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.ink-reader-lightbox-close {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+}
 `;

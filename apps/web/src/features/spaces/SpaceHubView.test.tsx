@@ -235,7 +235,7 @@ describe("SpaceHubView", () => {
         tabText(harness!, "docs") === "Documents7" &&
         tabText(harness!, "tasks") === "Tasks3" &&
         tabText(harness!, "projects") === "Projects1" &&
-        tabText(harness!, "collab") === "Collaboration7",
+        harness!.container.querySelector('[data-testid="space-hub-collab-link"]')?.textContent === "Activity7",
       { label: "space hub header and tab counters loaded" },
     );
 
@@ -243,6 +243,7 @@ describe("SpaceHubView", () => {
     const tasksTab = harness.container.querySelector('[data-testid="space-hub-tab-tasks"]');
     const projectsTab = harness.container.querySelector('[data-testid="space-hub-tab-projects"]');
     const collabTab = harness.container.querySelector('[data-testid="space-hub-tab-collab"]');
+    const collabLink = harness.container.querySelector('[data-testid="space-hub-collab-link"]');
 
     expect(docsTab?.textContent).toContain("Documents");
     expect(docsTab?.textContent).toContain("7");
@@ -250,8 +251,9 @@ describe("SpaceHubView", () => {
     expect(tasksTab?.textContent).toContain("3");
     expect(projectsTab?.textContent).toContain("Projects");
     expect(projectsTab?.textContent).toContain("1");
-    expect(collabTab?.textContent).toContain("Collaboration");
-    expect(collabTab?.textContent).toContain("7");
+    expect(collabTab).toBeNull();
+    expect(collabLink?.textContent).toContain("Activity");
+    expect(collabLink?.textContent).toContain("7");
 
     clickElement(harness.container.querySelector('[data-testid="space-hub-overview-btn"]'));
 

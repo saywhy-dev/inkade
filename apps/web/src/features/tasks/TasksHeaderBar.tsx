@@ -38,8 +38,12 @@ export interface TasksHeaderBarProps {
   readonly onViewModeChange: (next: TasksWorkspaceMode) => void;
   readonly taskSavedViews: readonly SavedView[];
   readonly activeSavedViewId: SavedViewId | null;
+  readonly isSavedViewDirty?: boolean | undefined;
+  readonly savedViewUpdatePending?: boolean | undefined;
   readonly savedViewDeletePending: boolean;
   readonly onApplySavedView: (view: SavedView) => void;
+  readonly onUpdateSavedView?: ((view: SavedView) => Promise<unknown> | void) | undefined;
+  readonly onResetSavedView?: ((view: SavedView) => void) | undefined;
   readonly onDeleteSavedView: (viewId: SavedViewId) => Promise<unknown> | void;
   readonly onCreateSavedView: () => void;
   readonly showCompletedInAll: boolean;
@@ -107,8 +111,12 @@ function TasksHeaderActions({
   viewMode,
   taskSavedViews,
   activeSavedViewId,
+  isSavedViewDirty,
+  savedViewUpdatePending,
   savedViewDeletePending,
   onApplySavedView,
+  onUpdateSavedView,
+  onResetSavedView,
   onDeleteSavedView,
   onCreateSavedView,
 }: Omit<
@@ -145,10 +153,14 @@ function TasksHeaderActions({
       <TasksSavedViewsControl
         activeSavedViewId={activeSavedViewId}
         deletePending={savedViewDeletePending}
+        isDirty={isSavedViewDirty}
         onApply={onApplySavedView}
         onCreate={onCreateSavedView}
         onDelete={onDeleteSavedView}
+        onReset={onResetSavedView}
+        onUpdate={onUpdateSavedView}
         savedViews={taskSavedViews}
+        updatePending={savedViewUpdatePending}
       />
 
       <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">

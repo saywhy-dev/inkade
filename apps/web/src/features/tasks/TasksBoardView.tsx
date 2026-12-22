@@ -13,9 +13,24 @@ import {
   type WorkspaceMember,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { BoardTrack, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
+import {
+  BoardTrack,
+  Button,
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  INKADE_MEDIA_QUERIES,
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@inkade/ui";
+import { ListIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useMediaQuery } from "usehooks-ts";
+import { shiftDailyDate } from "../shell/dates.ts";
 import { bindPragmaticEdgeAutoScroll, type PragmaticDropEdge } from "../shared/pragmatic-dnd.ts";
 import { TasksBoardColumn } from "./components/TasksBoardColumn.tsx";
 import type { TaskSyncIssue } from "./hooks/useTaskSyncIssues.ts";
@@ -44,6 +59,7 @@ export interface TasksBoardViewProps {
   readonly groupBy?: ExtendedTasksBoardGroupMode | undefined;
   readonly hideGroupControls?: boolean | undefined;
   readonly onGroupByChange?: ((next: ExtendedTasksBoardGroupMode) => void) | undefined;
+  readonly onSwitchToList?: (() => void) | undefined;
   readonly activeTagFilter?: string | undefined;
   readonly selectedTaskId?: TaskId | null | undefined;
   readonly priorityPickerTaskId?: TaskId | null | undefined;
@@ -101,9 +117,14 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
     hideGroupControls = false, onGroupByChange, onUpdateSchedule, onQuickAddToColumn,
   } = props;
   const { t } = useInkadeTranslation();
+  const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.md);
   const internalTrackRef = useRef<HTMLDivElement>(null);
   const trackRef = props.trackRef ?? internalTrackRef;
   const [uncontrolledGroupBy, setUncontrolledGroupBy] = useState<ExtendedTasksBoardGroupMode>("schedule");
+  const [pendingUpcomingDrop, setPendingUpcomingDrop] = useState<{
+    readonly task: TaskRecord;
+    readonly orderKey: string | null;
+  } | null>(null);
   const groupBy = groupByProp ?? uncontrolledGroupBy;
   const setGroupBy = (next: ExtendedTasksBoardGroupMode): void => {
     if (groupByProp === undefined) setUncontrolledGroupBy(next);
@@ -142,16 +163,57 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
       edge,
       targetTaskId,
     });
+    if (groupBy === "schedule" && column.id === "schedule:upcoming" && patch?.scheduledDate !== undefined) {
+      setPendingUpcomingDrop({ task, orderKey });
+      return;
+    }
     const combinedPatch: TaskSchedulePatch | null =
       patch || orderKey ? { ...(patch ?? {}), ...(orderKey ? { orderKey } : {}) } : null;
     if (combinedPatch) {
-      void onUpdateSchedule(task, combinedPatch);
+      void Promise.resolve(onUpdateSchedule(task, combinedPatch)).catch(() => {
+        window.requestAnimationFrame(() => props.rowRefs?.current.get(task.id)?.focus());
+      });
     }
   };
 
+  const commitUpcomingDrop = (targetDate: string): void => {
+    const pending = pendingUpcomingDrop;
+    setPendingUpcomingDrop(null);
+    if (!pending) return;
+    const combinedPatch: TaskSchedulePatch = {
+      scheduledDate: targetDate,
+      ...(pending.orderKey ? { orderKey: pending.orderKey } : {}),
+    };
+    void Promise.resolve(onUpdateSchedule(pending.task, combinedPatch)).catch(() => {
+      window.requestAnimationFrame(() => props.rowRefs?.current.get(pending.task.id)?.focus());
+    });
+  };
+
+  const daysUntilNextMonday = (() => {
+    const d = new Date(`${todayDate}T12:00:00`);
+    const day = d.getDay();
+    return day === 0 ? 1 : 8 - day;
+  })();
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden pb-3" data-testid="tasks-board-view">
-      {!hideGroupControls && <TasksBoardGroupSwitcher groupBy={groupBy} onChange={setGroupBy} />}
+      {!hideGroupControls || (!isMdUp && props.onSwitchToList) ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {!hideGroupControls ? <TasksBoardGroupSwitcher groupBy={groupBy} onChange={setGroupBy} /> : <span />}
+          {!isMdUp && props.onSwitchToList ? (
+            <Button
+              data-testid="tasks-board-switch-to-list"
+              onClick={props.onSwitchToList}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              <ListIcon className="size-3.5" />
+              <span>{t("entities.boardSwitchToList")}</span>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <BoardTrack trackRef={trackRef}>
         {columns.map((column) => (
           <TasksBoardColumn
@@ -175,6 +237,30 @@ export function TasksBoardView(props: TasksBoardViewProps): React.ReactElement {
           />
         ))}
       </BoardTrack>
+      <Dialog
+        onOpenChange={(open) => {
+          if (!open) setPendingUpcomingDrop(null);
+        }}
+        open={pendingUpcomingDrop !== null}
+      >
+        <DialogPopup className="max-w-xs">
+          <DialogHeader>
+            <DialogTitle>{t("entities.boardScheduleUpcomingPrompt")}</DialogTitle>
+            <DialogDescription>{pendingUpcomingDrop?.task.title}</DialogDescription>
+          </DialogHeader>
+          <DialogPanel className="flex flex-col gap-1.5">
+            <Button onClick={() => commitUpcomingDrop(shiftDailyDate(todayDate, 1))} size="sm" type="button" variant="outline">
+              {t("tasks.whenTomorrow")} ({shiftDailyDate(todayDate, 1)})
+            </Button>
+            <Button onClick={() => commitUpcomingDrop(shiftDailyDate(todayDate, 3))} size="sm" type="button" variant="outline">
+              {t("entities.boardScheduleInThreeDays")} ({shiftDailyDate(todayDate, 3)})
+            </Button>
+            <Button onClick={() => commitUpcomingDrop(shiftDailyDate(todayDate, daysUntilNextMonday))} size="sm" type="button" variant="outline">
+              {t("entities.boardScheduleNextMonday")} ({shiftDailyDate(todayDate, daysUntilNextMonday)})
+            </Button>
+          </DialogPanel>
+        </DialogPopup>
+      </Dialog>
     </div>
   );
 }

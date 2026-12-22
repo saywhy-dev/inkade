@@ -242,7 +242,7 @@ describe("Wave 4 Primitives, Modal/Keyboard Ergonomics & Governance Convergence"
     );
   });
 
-  test("enforces single-Modal invariant across AgendaQuickSheet -> TaskDetailSheet and TaskDetailStateSheet -> TaskDetailSheet using harness delayed exit (M-P1-43)", async () => {
+  test("enforces single-Modal invariant for AgendaQuickSheet -> /task/[taskId] navigation using harness delayed exit (M-P1-43)", async () => {
     const today = todayLocalDateString();
     const scheduledTask = buildWave4Task("tsk_w4_ag", {
       title: "W4 Agenda Serial Task",
@@ -251,7 +251,6 @@ describe("Wave 4 Primitives, Modal/Keyboard Ergonomics & Governance Convergence"
       durationMin: 45,
     });
 
-    // 1) MobileAgendaQuickSheet -> TaskDetailSheet
     const agendaScreen = await renderMobileScreen(<TasksScreen />, {
       seedData: { tasks: [scheduledTask] },
       seedReplicaTasks: [scheduledTask],
@@ -265,55 +264,49 @@ describe("Wave 4 Primitives, Modal/Keyboard Ergonomics & Governance Convergence"
     const block = await agendaScreen.waitFor(() =>
       agendaScreen.queryByTestId("agenda-task-block-tsk_w4_ag"),
     );
-    await agendaScreen.longPress(block);
+    await agendaScreen.press(block);
     await agendaScreen.waitFor(() => agendaScreen.queryByTestId("agenda-quick-sheet"));
     expect(agendaScreen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
 
     await agendaScreen.press(agendaScreen.getByText(enUS.mobile.agenda.openDetails));
     expect(agendaScreen.container.querySelectorAll('[data-rn-modal="true"]').length).toBeLessThanOrEqual(1);
-    expect(agendaScreen.queryByTestId("task-detail-sheet")).toBeNull();
+    expect(agendaScreen.routerCalls.some((c) => c.target === "/task/tsk_w4_ag")).toBe(false);
 
     act(() => {
       flushPendingMockModalExits();
     });
-    const detail = await agendaScreen.waitFor(() => agendaScreen.queryByTestId("task-detail-sheet"));
-    expect(detail.textContent).toContain("W4 Agenda Serial Task");
-    expect(agendaScreen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
+    await agendaScreen.waitFor(() =>
+      agendaScreen.routerCalls.some((c) => c.method === "push" && c.target === "/task/tsk_w4_ag"),
+    );
+    expect(agendaScreen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(0);
     await agendaScreen.unmount();
     activeScreen = null;
 
-    // 2) TaskDetailStateSheet -> TaskDetailSheet
-    const page1Tasks = Array.from({ length: 205 }, (_, i) =>
-      buildWave4Task(`tsk_w4_p1_${i + 1}`, { sequenceNumber: i + 1 }),
-    );
+    // Standalone MobileTaskDetailScreen handles loading -> ready without modal layers.
     const deepLinkTarget = buildWave4Task("tsk_w4_deep", {
       sequenceNumber: 206,
       title: "W4 Serial Deep Detail Task",
     });
 
+    const { MobileTaskDetailScreen } = await import("../features/tasks/MobileTaskDetailScreen.tsx");
     setMockRouteParams({ taskId: deepLinkTarget.id });
-    const deepScreen = await renderMobileScreen(<TasksScreen />, {
-      routeParams: { taskId: deepLinkTarget.id },
-      seedData: { tasks: [...page1Tasks, deepLinkTarget], taskDetailDelayMs: 60 },
+    const deepScreen = await renderMobileScreen(<MobileTaskDetailScreen taskId={deepLinkTarget.id} />, {
+      seedData: { tasks: [deepLinkTarget], taskDetailDelayMs: 60 },
       reduceMotion: false,
       delayedModalExit: true,
     });
     activeScreen = deepScreen;
 
     await deepScreen.waitFor(() => deepScreen.queryByTestId("task-detail-state-loading"));
-    expect(deepScreen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
+    expect(deepScreen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(0);
 
-    // Wait past server delay for TaskDetailStateSheet to close into exit hold without mounting TaskDetailSheet concurrently.
-    await new Promise((resolve) => setTimeout(resolve, 90));
-    expect(deepScreen.container.querySelectorAll('[data-rn-modal="true"]').length).toBeLessThanOrEqual(1);
-    expect(deepScreen.queryByTestId("task-detail-sheet")).toBeNull();
-
-    act(() => {
-      flushPendingMockModalExits();
-    });
-    await deepScreen.waitFor(() => deepScreen.queryByTestId("task-detail-sheet"));
-    expect(deepScreen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(1);
-    expect(deepScreen.queryByTestId("task-detail-state-sheet")).toBeNull();
+    await deepScreen.waitFor(() =>
+      deepScreen.queryByTestId("task-detail-screen")?.textContent?.includes("W4 Serial Deep Detail Task")
+        ? true
+        : null,
+    );
+    expect(deepScreen.container.querySelectorAll('[data-rn-modal="true"]')).toHaveLength(0);
+    expect(deepScreen.queryByTestId("task-detail-state-loading")).toBeNull();
   });
 
   test("ConfirmActionSheet pins action buttons in footer, scrolls body, and expands maxHeight with fontScale (M-P1-41)", async () => {

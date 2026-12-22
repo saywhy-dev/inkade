@@ -117,8 +117,9 @@ export function useTaskBatchAndBindingMutations(params: {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly isReadOnly: boolean;
   readonly onClearBatchSelection: () => void;
+  readonly onRetainFailedSelection?: ((failedIds: readonly TaskId[]) => void) | undefined;
 }) {
-  const { t, isReadOnly, onClearBatchSelection } = params;
+  const { t, isReadOnly, onClearBatchSelection, onRetainFailedSelection } = params;
   const syncCtx = useOptionalSyncEngine();
   const queryClient = useQueryClient();
   const localTaskMutations = useLocalFirstTaskMutations();
@@ -144,18 +145,21 @@ export function useTaskBatchAndBindingMutations(params: {
       return { ...res, snapshots };
     },
     onSuccess: (res, input) => {
-      onClearBatchSelection();
       if (!syncCtx?.engine && res.mutationIds.length === 0) {
         void Promise.all(invalidateAllTaskDomainCaches(queryClient));
       }
-      const requestedCount = new Set(input.taskIds).size;
-      const failedCount = Math.max(0, requestedCount - res.updated.length);
-      if (failedCount > 0) {
+      const uniqueIds = [...new Set(input.taskIds)];
+      const updatedIdSet = new Set(res.updated.map((item) => item.id));
+      const failedIds = uniqueIds.filter((id) => !updatedIdSet.has(id));
+      if (failedIds.length > 0) {
+        if (onRetainFailedSelection) onRetainFailedSelection(failedIds);
+        else onClearBatchSelection();
         inkadeNotifier.warning(
-          t("tasks.batchPartialUpdatedToast", { updated: res.updated.length, failed: failedCount }),
+          t("tasks.batchPartialUpdatedToast", { updated: res.updated.length, failed: failedIds.length }),
         );
         return;
       }
+      onClearBatchSelection();
       if (res.updated.length > 0 && res.snapshots.length > 0) {
         const updatedById = new Map(res.updated.map((item) => [item.id, item]));
         inkadeNotifier.withUndo({

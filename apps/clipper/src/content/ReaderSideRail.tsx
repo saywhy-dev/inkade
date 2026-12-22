@@ -1,9 +1,10 @@
 import type { EntityCommentId, EntityCommentRecord } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { getCommentQuote, isTextQuoteComment } from "../shared/comment-helpers.ts";
-import { CloseIcon } from "./page-ui-icons.tsx";
+import { CloseIcon, RotateCcwIcon } from "./page-ui-icons.tsx";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
 import { InkButton } from "./ui/InkButton.tsx";
+import { InkTag } from "./ui/InkTag.tsx";
 
 export interface ReaderTocEntry {
   readonly id: string;
@@ -20,6 +21,7 @@ export interface ReaderSideRailProps {
   readonly tocItems: readonly ReaderTocEntry[];
   readonly activeHeadingId: string | null;
   readonly highlights: readonly EntityCommentRecord[];
+  readonly driftedHighlightIds?: readonly string[] | undefined;
   readonly isMobileDrawer: boolean;
   readonly onSelectHeading: (entry: ReaderTocEntry) => void;
   readonly onSelectHighlight: (highlightId: EntityCommentId) => void;
@@ -32,6 +34,7 @@ export function ReaderSideRail({
   tocItems,
   activeHeadingId,
   highlights,
+  driftedHighlightIds = [],
   isMobileDrawer,
   onSelectHeading,
   onSelectHighlight,
@@ -72,22 +75,33 @@ export function ReaderSideRail({
       <div className="ink-reader-rail-list">
         {highlights.map((hl) => {
           const isDiscussion = !isTextQuoteComment(hl);
+          const isDrifted = !isDiscussion && driftedHighlightIds.includes(hl.id);
           return (
-            <button
-              className="ink-reader-hl-item"
-              key={hl.id}
-              onClick={() => {
-                if (!isDiscussion) onSelectHighlight(hl.id);
-              }}
-              type="button"
-            >
-              <span className={`ink-reader-hl-quote ${hl.color}`}>
-                {isDiscussion ? t("clipper.discussionsTitle") : getCommentQuote(hl)}
-              </span>
-              {hl.bodyMarkdown.trim() ? (
-                <span className="ink-reader-hl-note">{hl.bodyMarkdown}</span>
+            <div className={`ink-reader-hl-item ${isDrifted ? "drifted" : ""}`} key={hl.id}>
+              <button
+                className="ink-reader-hl-item-btn"
+                onClick={() => {
+                  if (!isDiscussion) onSelectHighlight(hl.id);
+                }}
+                type="button"
+              >
+                <span className={`ink-reader-hl-quote ${hl.color}`}>
+                  {isDiscussion ? t("clipper.discussionsTitle") : getCommentQuote(hl)}
+                </span>
+                {hl.bodyMarkdown.trim() ? (
+                  <span className="ink-reader-hl-note">{hl.bodyMarkdown}</span>
+                ) : null}
+              </button>
+              {isDrifted ? (
+                <div className="ink-reader-hl-drifted">
+                  <InkTag variant="draft">{t("clipper.sidePanelHighlightDriftedBadge")}</InkTag>
+                  <InkButton onClick={() => onSelectHighlight(hl.id)}>
+                    <RotateCcwIcon size={11} />
+                    <span>{t("clipper.overlayRelocateBtn")}</span>
+                  </InkButton>
+                </div>
               ) : null}
-            </button>
+            </div>
           );
         })}
       </div>

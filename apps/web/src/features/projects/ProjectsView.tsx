@@ -18,7 +18,7 @@ import {
   SpaceIcon,
   StatusDot,
 } from "@inkade/ui";
-import { FolderKanbanIcon, PlusIcon, ShieldCheckIcon } from "@inkade/ui/icons";
+import { FolderKanbanIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -130,11 +130,6 @@ function ProjectListCard({
                 <span className="truncate">{space.name}</span>
               </span>
             ) : null}
-            {project.guidanceDocId ? (
-              <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
-                <ShieldCheckIcon className="size-3" />
-              </span>
-            ) : null}
           </div>
           <div className="flex items-center gap-2 font-mono tabular-nums">
             <span>{t("projects.tasksCount", { completed, total })}</span>
@@ -156,6 +151,8 @@ function ProjectsBodyGrid({
   projects,
   spaceById,
   isReadOnly,
+  hasActiveFilters,
+  onClearFilters,
   scrollViewportRef,
   cardRefs,
   onOpenProject,
@@ -170,6 +167,8 @@ function ProjectsBodyGrid({
   readonly projects: readonly ProjectWithTaskStats[];
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly isReadOnly: boolean;
+  readonly hasActiveFilters: boolean;
+  readonly onClearFilters: () => void;
   readonly scrollViewportRef: React.RefObject<HTMLDivElement | null>;
   readonly cardRefs: React.MutableRefObject<Map<string, HTMLButtonElement>>;
   readonly onOpenProject: (id: ProjectRecord["id"]) => void;
@@ -204,12 +203,19 @@ function ProjectsBodyGrid({
             <EmptyTitle>{t("projects.emptyTitle")}</EmptyTitle>
             <EmptyDescription>{t("projects.emptyDesc")}</EmptyDescription>
           </EmptyHeader>
-          {!isReadOnly ? (
+          {hasActiveFilters || !isReadOnly ? (
             <EmptyContent>
-              <Button onClick={onOpenCreate} size="sm" type="button">
-                <PlusIcon className="size-3.5" />
-                <span>{t("projects.newProject")}</span>
-              </Button>
+              {hasActiveFilters ? (
+                <Button data-testid="projects-clear-filters-btn" onClick={onClearFilters} size="sm" type="button" variant="outline">
+                  {t("entities.projectsClearFilters")}
+                </Button>
+              ) : null}
+              {!isReadOnly ? (
+                <Button onClick={onOpenCreate} size="sm" type="button" variant={hasActiveFilters ? "ghost" : "default"}>
+                  <PlusIcon className="size-3.5" />
+                  <span>{t("projects.newProject")}</span>
+                </Button>
+              ) : null}
             </EmptyContent>
           ) : null}
         </Empty>
@@ -419,10 +425,22 @@ export function ProjectsView(props: ProjectsViewProps = {}): React.ReactElement 
         ) : null}
         <ProjectsBodyGrid
           cardRefs={cardRefs}
+          hasActiveFilters={
+            statusFilter !== "all" ||
+            searchQuery.trim().length > 0 ||
+            (!scopedSpaceId && spaceFilter !== null) ||
+            includeArchived
+          }
           hasData={projectsQuery.data !== undefined}
           isError={projectsQuery.isError}
           isPending={projectsQuery.isPending}
           isReadOnly={isReadOnly}
+          onClearFilters={() => {
+            setSearchQuery("");
+            setStatusFilter("all");
+            if (!scopedSpaceId) setSpaceFilter(null);
+            setIncludeArchived(false);
+          }}
           onOpenCreate={() => setCreateOpen(true)}
           onOpenProject={handleOpenProject}
           onRequestDeleteProject={setDeleteTarget}

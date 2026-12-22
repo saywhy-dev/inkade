@@ -24,6 +24,7 @@ import {
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -75,6 +76,7 @@ export function MobileSpaceHubScreen({
     { enabled },
   );
   const taskMutations = useLocalFirstTaskMutations();
+  const taskWriteAccess = useMobileWriteAccess({ spaceId, entityType: "task" });
 
   const activeSpaces = useMemo(
     () => selectActiveSpaces(spacesQuery.data ?? []),
@@ -106,35 +108,39 @@ export function MobileSpaceHubScreen({
     [commentsQuery.data, docs, spaceId, summary?.pinnedDocuments, t, threadsQuery.data],
   );
 
-  const openTaskCount = useMemo(
-    () => summary?.openTaskCount ?? partitionSpaceTasks(tasks).open.length,
-    [summary?.openTaskCount, tasks],
-  );
-  const docsCount = useMemo(
-    () => summary?.documentCount ?? docs.filter((d) => d.trashedAt === null).length,
-    [docs, summary?.documentCount],
-  );
-  const collabCount = useMemo(
-    () =>
-      resolveSpaceCollaborationCount(
-        summary,
-        collabGroups.reduce((acc, g) => acc + g.threads.length + g.comments.length, 0),
-      ),
-    [collabGroups, summary],
-  );
+  const openTaskCount = useMemo<number | undefined>(() => {
+    if (summary?.openTaskCount !== undefined) return summary.openTaskCount;
+    if (!tasksQuery.hasNextPage) return partitionSpaceTasks(tasks).open.length;
+    return undefined;
+  }, [summary?.openTaskCount, tasks, tasksQuery.hasNextPage]);
+  const docsCount = useMemo<number | undefined>(() => {
+    if (summary?.documentCount !== undefined) return summary.documentCount;
+    if (!docsQuery.hasNextPage) return docs.filter((d) => d.trashedAt === null).length;
+    return undefined;
+  }, [docs, docsQuery.hasNextPage, summary?.documentCount]);
+  const collabCount = useMemo<number | undefined>(() => {
+    if (summary !== undefined) return resolveSpaceCollaborationCount(summary);
+    if (!commentsTruncated) {
+      return collabGroups.reduce((acc, g) => acc + g.threads.length + g.comments.length, 0);
+    }
+    return undefined;
+  }, [collabGroups, commentsTruncated, summary]);
 
-  const tabOptions = useMemo<readonly MobileSegmentedOption<SpaceHubTab>[]>(
-    () => [
+  const showCollabTab =
+    initialTab === "collab" || (collabCount ?? 0) > 0 || collabGroups.length > 0;
+
+  const tabOptions = useMemo<readonly MobileSegmentedOption<SpaceHubTab>[]>(() => {
+    const base: MobileSegmentedOption<SpaceHubTab>[] = [
       {
         value: "docs",
         label: t("mobile.spaceHub.tabsDocuments"),
-        count: docsCount,
+        ...(docsCount !== undefined ? { count: docsCount } : {}),
         testID: "space-hub-tab-docs",
       },
       {
         value: "tasks",
         label: t("mobile.spaceHub.tabsTasks"),
-        count: openTaskCount,
+        ...(openTaskCount !== undefined ? { count: openTaskCount } : {}),
         testID: "space-hub-tab-tasks",
       },
       {
@@ -143,19 +149,22 @@ export function MobileSpaceHubScreen({
         count: projects.length,
         testID: "space-hub-tab-projects",
       },
-      {
+    ];
+    if (showCollabTab) {
+      base.push({
         value: "collab",
         label: t("mobile.spaceHub.tabsCollaboration"),
-        count: collabCount,
+        ...(collabCount !== undefined ? { count: collabCount } : {}),
         testID: "space-hub-tab-collab",
-      },
-    ],
-    [collabCount, docsCount, openTaskCount, projects.length, t],
-  );
+      });
+    }
+    return base;
+  }, [collabCount, docsCount, openTaskCount, projects.length, showCollabTab, t]);
 
   const handleBack = useMobileBackAction("/(tabs)/library");
 
   const handleToggleTask = (task: TaskRecord): void => {
+    if (!taskWriteAccess.canWrite) return;
     void triggerSelectionHaptic(hapticsEnabled);
     void taskMutations.complete
       .mutateAsync({
@@ -265,6 +274,7 @@ export function MobileSpaceHubScreen({
                 void tasksQuery.fetchNextPage();
               }
             }}
+            canWrite={taskWriteAccess.canWrite}
             onToggleTask={handleToggleTask}
             hapticsEnabled={hapticsEnabled}
           />

@@ -228,8 +228,11 @@ function ProjectDetailTabs({
   );
 }
 
+const LAST_PROJECT_TAB_MEMORY = new Map<ProjectId, ProjectDetailTab>();
+
 function ProjectOverviewCanvas({
   creatingMainDoc,
+  flushMainDocRef,
   isReadOnly,
   onBindDocument,
   onCreateMainDocument,
@@ -239,6 +242,7 @@ function ProjectOverviewCanvas({
   tasks,
 }: {
   readonly creatingMainDoc: boolean;
+  readonly flushMainDocRef: React.MutableRefObject<(() => Promise<void>) | null>;
   readonly isReadOnly: boolean;
   readonly onBindDocument: (documentId: DocumentId) => void;
   readonly onCreateMainDocument: () => void;
@@ -252,6 +256,7 @@ function ProjectOverviewCanvas({
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 lg:px-6">
         <ProjectMainDocumentSection
           creating={creatingMainDoc}
+          flushRef={flushMainDocRef}
           onCreateMainDocument={onCreateMainDocument}
           onBindDocument={onBindDocument}
           project={project}
@@ -284,9 +289,12 @@ export function ProjectDetailView({
     { includeCompleted: true, limit: 200, ...(project ? { projectId: project.id } : {}) },
     { enabled: Boolean(project) },
   );
-  const [localTab, setLocalTab] = useState<ProjectDetailTab>(tab ?? "tasks");
+  const [localTab, setLocalTab] = useState<ProjectDetailTab>(
+    () => tab ?? LAST_PROJECT_TAB_MEMORY.get(projectId) ?? "tasks",
+  );
   const activeTab: ProjectDetailTab = onTabChange ? (tab ?? "tasks") : localTab;
   const overviewScrollRef = useRef<HTMLDivElement | null>(null);
+  const flushMainDocRef = useRef<(() => Promise<void>) | null>(null);
   const restoreKey = buildCurrentRouteRestoreKey();
   useRegisterRouteSnapshotCapturer(restoreKey, () => {
     if (activeTab !== "overview") return null;
@@ -302,7 +310,9 @@ export function ProjectDetailView({
     getScrollContainer: () => overviewScrollRef.current,
   });
   const handleSelectTab = (nextTab: ProjectDetailTab): void => {
+    LAST_PROJECT_TAB_MEMORY.set(projectId, nextTab);
     if (activeTab === "overview" && nextTab !== "overview") {
+      void flushMainDocRef.current?.();
       recordWorkspaceListSnapshot(restoreKey, {
         scrollTop: overviewScrollRef.current?.scrollTop ?? 0,
         anchorId: null,
@@ -394,6 +404,14 @@ export function ProjectDetailView({
           space={space}
         />
         <ProjectDetailTabs activeTab={activeTab} onChange={handleSelectTab} />
+        {project.taskStats.totalTaskCount === 0 && !project.descriptionDocId && !isReadOnly ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/20 px-4 py-2 text-xs text-muted-foreground lg:px-6" data-testid="project-empty-guide">
+            <span>{t("entities.projectEmptyGuideDesc")}</span>
+            <Button disabled={creatingMainDoc} loading={creatingMainDoc} onClick={() => void createMainDocument(project)} size="xs" type="button" variant="outline">
+              {t("projects.mainDocumentCreate")}
+            </Button>
+          </div>
+        ) : null}
         {activeTab === "tasks" ? (
           <div
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -412,6 +430,7 @@ export function ProjectDetailView({
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <ProjectOverviewCanvas
               creatingMainDoc={creatingMainDoc}
+              flushMainDocRef={flushMainDocRef}
               isReadOnly={isReadOnly}
               onBindDocument={(documentId) =>
                 void patchProject({ descriptionDocId: documentId }).catch(() => undefined)

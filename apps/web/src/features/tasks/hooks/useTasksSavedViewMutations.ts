@@ -41,6 +41,34 @@ export function useTasksSavedViewMutations({
     [savedViewsQuery.data],
   );
 
+  const currentTaskFilter = useMemo(
+    () =>
+      serializeTaskFilterToSavedView(filterState, {
+        viewMode,
+        boardGroupBy,
+        groupFilter,
+        statusFilter,
+        filterRules,
+      }),
+    [boardGroupBy, filterRules, filterState, groupFilter, statusFilter, viewMode],
+  );
+
+  const activeSavedView = useMemo(
+    () =>
+      activeSavedViewId
+        ? (taskSavedViews.find((view) => view.id === activeSavedViewId) ?? null)
+        : null,
+    [activeSavedViewId, taskSavedViews],
+  );
+
+  const isSavedViewDirty = useMemo(() => {
+    if (!activeSavedView) return false;
+    const savedFilter = activeSavedView.filter.taskFilter
+      ? activeSavedView.filter.taskFilter
+      : {};
+    return JSON.stringify(savedFilter) !== JSON.stringify(currentTaskFilter);
+  }, [activeSavedView, currentTaskFilter]);
+
   const createTaskSavedViewMutation = useInkadeMutation<SavedView, string>(
     {
       mutationFn: (_client, name) =>
@@ -50,13 +78,7 @@ export function useTasksSavedViewMutations({
           filter: {
             target: "tasks",
             targetEntityType: "task",
-            taskFilter: serializeTaskFilterToSavedView(filterState, {
-              viewMode,
-              boardGroupBy,
-              groupFilter,
-              statusFilter,
-              filterRules,
-            }),
+            taskFilter: currentTaskFilter,
           },
         }),
     },
@@ -65,6 +87,30 @@ export function useTasksSavedViewMutations({
       onSuccess: (created) => {
         setActiveSavedViewId(created.id);
         inkadeNotifier.success(t("tasks.savedViewCreated", { name: created.name }));
+      },
+      onError: (err) => inkadeNotifier.error(t("tasks.savedViewActionFailed"), err),
+    },
+  );
+
+  const updateTaskSavedViewMutation = useInkadeMutation<SavedView, SavedView>(
+    {
+      mutationFn: (_client, view) =>
+        savedViewMutations.update.mutateAsync({
+          view,
+          patch: {
+            filter: {
+              ...view.filter,
+              target: "tasks",
+              targetEntityType: "task",
+              taskFilter: currentTaskFilter,
+            },
+          },
+        }),
+    },
+    {
+      networkMode: "always",
+      onSuccess: (updated) => {
+        inkadeNotifier.success(t("entities.savedViewUpdatedToast", { name: updated.name }));
       },
       onError: (err) => inkadeNotifier.error(t("tasks.savedViewActionFailed"), err),
     },
@@ -87,9 +133,19 @@ export function useTasksSavedViewMutations({
   return useMemo(
     () => ({
       taskSavedViews,
+      activeSavedView,
+      isSavedViewDirty,
       createTaskSavedViewMutation,
+      updateTaskSavedViewMutation,
       deleteTaskSavedViewMutation,
     }),
-    [taskSavedViews, createTaskSavedViewMutation, deleteTaskSavedViewMutation],
+    [
+      taskSavedViews,
+      activeSavedView,
+      isSavedViewDirty,
+      createTaskSavedViewMutation,
+      updateTaskSavedViewMutation,
+      deleteTaskSavedViewMutation,
+    ],
   );
 }

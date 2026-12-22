@@ -1,4 +1,5 @@
-import { getTaskProjectionRowKey, type TaskRecord } from "@inkade/core";
+import type { TaskRecord } from "@inkade/core";
+import { dedupeTaskInstances } from "@inkade/core/pure";
 import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
 import {
@@ -67,14 +68,16 @@ export function useInfiniteMobileTasks(
   });
 
   const tasks = useMemo<readonly TaskRecord[]>(() => {
-    const deduped = new Map<string, TaskRecord>();
+    const raw: TaskRecord[] = [];
     for (const page of query.data?.pages ?? []) {
       for (const item of page.tasks) {
-        const key = getTaskProjectionRowKey(item);
-        if (!deduped.has(key)) deduped.set(key, item);
+        raw.push(item);
       }
     }
-    return [...deduped.values()];
+    return dedupeTaskInstances(raw, (item) => ({
+      taskId: item.id,
+      instanceDate: item.scheduledDate,
+    }));
   }, [query.data]);
 
   const pages = query.data?.pages;

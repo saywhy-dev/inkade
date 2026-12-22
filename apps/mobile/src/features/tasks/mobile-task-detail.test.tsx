@@ -30,11 +30,13 @@ import {
 } from "../../test-utils/rn-screen-harness.tsx";
 
 let MobileTasksScreen: React.ComponentType;
+let TaskDetailRouteScreen: React.ComponentType;
 let activeScreen: RenderedMobileScreen | null = null;
 
 beforeAll(async () => {
   await ensureRnModuleMocks();
   MobileTasksScreen = (await import("../../../app/(tabs)/tasks.tsx")).default;
+  TaskDetailRouteScreen = (await import("../../../app/task/[taskId].tsx")).default;
 });
 
 afterEach(async () => {
@@ -158,44 +160,53 @@ async function renderDeepLink(
   taskId: string,
   options: RenderMobileScreenOptions = {},
 ): Promise<RenderedMobileScreen> {
-  const screen = await renderMobileScreen(<MobileTasksScreen />, {
+  const screen = await renderMobileScreen(<TaskDetailRouteScreen />, {
     ...options,
-    routeParams: { taskId },
+    routeParams: { taskId, ...options.routeParams },
     seedData: { tasks: buildTasks(), ...options.seedData },
   });
   activeScreen = screen;
   return screen;
 }
 
-describe("P1-12 mobile task detail resolves any task ID independently of loaded list pages", () => {
-  test("RD-200 deep link opens the task detail and revalidates it by ID", async () => {
+describe("P1-12 mobile full-screen task detail resolves any task ID independently of loaded list pages", () => {
+  test("RD-200 deep link opens full-screen task detail and revalidates it by ID", async () => {
     const screen = await renderDeepLink("tsk_rd_200");
-    const sheet = await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
+    const detail = await screen.waitFor(() => {
+      const node = screen.queryByTestId("task-detail-screen");
+      return node?.textContent?.includes("Task RD-200") ? node : null;
+    });
 
-    expect(sheet.textContent).toContain("Task RD-200");
+    expect(detail.textContent).toContain("Task RD-200");
     expect(detailRequests(screen).some((req) => req.path === "/api/v1/tasks/tsk_rd_200")).toBe(true);
-    expectNoSecondListPage(screen);
+    expect(listPageRequests(screen)).toHaveLength(0);
   });
 
-  test("RD-201 deep link opens the task detail although page 1 only holds the first 200 tasks", async () => {
+  test("RD-201 deep link opens full-screen task detail independently of page 1", async () => {
     const screen = await renderDeepLink("tsk_rd_201");
-    const sheet = await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
+    const detail = await screen.waitFor(() => {
+      const node = screen.queryByTestId("task-detail-screen");
+      return node?.textContent?.includes("Task RD-201") ? node : null;
+    });
 
-    expect(sheet.textContent).toContain("Task RD-201");
+    expect(detail.textContent).toContain("Task RD-201");
     expect(detailRequests(screen).some((req) => req.path === "/api/v1/tasks/tsk_rd_201")).toBe(true);
-    expectNoSecondListPage(screen);
+    expect(listPageRequests(screen)).toHaveLength(0);
   });
 
-  test("RD-207 deep link opens the task detail without prefetching the remaining list pages", async () => {
+  test("RD-207 deep link opens full-screen task detail without prefetching list pages", async () => {
     const screen = await renderDeepLink("tsk_rd_207");
-    const sheet = await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
+    const detail = await screen.waitFor(() => {
+      const node = screen.queryByTestId("task-detail-screen");
+      return node?.textContent?.includes("Task RD-207") ? node : null;
+    });
 
-    expect(sheet.textContent).toContain("Task RD-207");
+    expect(detail.textContent).toContain("Task RD-207");
     expect(detailRequests(screen).some((req) => req.path === "/api/v1/tasks/tsk_rd_207")).toBe(true);
-    expectNoSecondListPage(screen);
+    expect(listPageRequests(screen)).toHaveLength(0);
   });
 
-  test("loading deep link keeps the detail container visible with an explicit loading state", async () => {
+  test("loading deep link keeps the detail screen visible with an explicit loading state", async () => {
     const screen = await renderDeepLink("tsk_rd_207", {
       seedData: { tasks: buildTasks(), taskDetailDelayMs: 150 },
     });
@@ -203,8 +214,11 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
     const loading = await screen.waitFor(() => screen.queryByTestId("task-detail-state-loading"));
     expect(loading.textContent).toContain("Loading task details");
 
-    const sheet = await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
-    expect(sheet.textContent).toContain("Task RD-207");
+    const detail = await screen.waitFor(() => {
+      const node = screen.queryByTestId("task-detail-screen");
+      return node?.textContent?.includes("Task RD-207") ? node : null;
+    });
+    expect(detail.textContent).toContain("Task RD-207");
   });
 
   test("offline cached RD-207 opens from the local replica without any network detail request", async () => {
@@ -215,9 +229,12 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
       seedReplicaTasks: tasks,
       isOnline: false,
     });
-    const sheet = await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
+    const detail = await screen.waitFor(() => {
+      const node = screen.queryByTestId("task-detail-screen");
+      return node?.textContent?.includes("Task RD-207") ? node : null;
+    });
 
-    expect(sheet.textContent).toContain("Task RD-207");
+    expect(detail.textContent).toContain("Task RD-207");
     expect(detailRequests(screen)).toHaveLength(0);
   });
 
@@ -231,14 +248,14 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
     expect(screen.queryByTestId("task-detail-state-not_found")).toBeNull();
   });
 
-  test("403 on a stale list placeholder shows the forbidden state instead of an editable detail", async () => {
+  test("403 shows the forbidden state with explicit exit instead of an editable detail", async () => {
     const screen = await renderDeepLink("tsk_rd_201", {
       seedData: { tasks: buildTasks(), deniedTaskIds: ["tsk_rd_201"] },
     });
 
     const state = await screen.waitFor(() => screen.queryByTestId("task-detail-state-forbidden"));
     expect(state.textContent).toContain("don't have access");
-    expect(screen.queryByTestId("task-detail-sheet")).toBeNull();
+    expect(screen.queryByTestId("task-detail-delete-btn")).toBeNull();
   });
 
   test("404 shows the task-not-found state", async () => {
@@ -258,16 +275,18 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
     expect(state.textContent).toContain("Task deleted");
   });
 
-  test("closing the detail returns to the same list page without resetting pagination", async () => {
+  test("tapping a task row hides taskKey/default Todo badge and pushes /task/[taskId] without resetting list state", async () => {
+    const tasks = buildTasks();
+    tasks[0] = buildTask(1, { taskKey: "INTERNAL-901", title: "Ship clean list row" });
     const screen = await renderMobileScreen(<MobileTasksScreen />, {
-      seedData: { tasks: buildTasks() },
+      seedData: { tasks, workflowStates: [...buildWorkflowStates()] },
     });
     activeScreen = screen;
 
     const row = await screen.waitFor(() => screen.queryByTestId("task-row-tsk_rd_1"));
-    await screen.press(row);
-    const sheet = await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
-    expect(sheet.textContent).toContain("Task RD-1");
+    expect(row.textContent).toContain("Ship clean list row");
+    expect(row.textContent).not.toContain("INTERNAL-901");
+    expect(screen.queryByTestId("workflow-state-badge-wst_todo")).toBeNull();
 
     const listQueryKey = [...inkadeQueryKeys.tasks({ includeCompleted: true }), "infinite"];
     const cachedBefore = screen.queryClient.getQueryData(listQueryKey);
@@ -275,14 +294,17 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
     expect(cachedBefore).toBeTruthy();
     expect(listPageRequests(screen)).toHaveLength(1);
 
-    await screen.press(screen.getByAriaLabel("Close"));
-    await screen.waitFor(() => (screen.queryByTestId("task-detail-sheet") === null ? true : null));
+    await screen.press(row);
+    expect(screen.routerCalls).toContainEqual({
+      method: "push",
+      target: "/task/tsk_rd_1",
+    });
 
     expect(screen.getByTestId("tasks-list")).toBe(listNodeBefore);
     expect(screen.getByTestId("task-row-tsk_rd_1")).toBeTruthy();
     expect(screen.queryClient.getQueryData(listQueryKey)).toBe(cachedBefore);
     expect(listPageRequests(screen)).toHaveLength(1);
-    expect(screen.routerCalls.some((call) => call.method === "setParams")).toBe(true);
+    expectNoSecondListPage(screen);
   });
 
   test("long-press opens the single-layer task quick sheet, updates status with undo feedback, and keeps dueDate", async () => {
@@ -300,7 +322,7 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
     await screen.longPress(row);
     await screen.waitFor(() => screen.queryByTestId("task-quick-sheet"));
     expect(screen.getAllByTestId("task-quick-sheet")).toHaveLength(1);
-    expect(screen.queryByTestId("task-detail-sheet")).toBeNull();
+    expect(screen.queryByTestId("task-detail-screen")).toBeNull();
 
     await screen.press(screen.getByTestId("task-quick-status-wst_progress"));
     await screen.waitFor(() => screen.queryByTestId("task-quick-sheet") === null);
@@ -328,7 +350,7 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
     await screen.press(screen.getByTestId("task-quick-action-tsk_rd_1"));
     await screen.waitFor(() => screen.queryByTestId("task-quick-sheet"));
     expect(screen.getAllByTestId("task-quick-sheet")).toHaveLength(1);
-    expect(screen.queryByTestId("task-detail-sheet")).toBeNull();
+    expect(screen.queryByTestId("task-detail-screen")).toBeNull();
 
     await screen.press(screen.getByTestId("task-quick-next-week"));
     await screen.waitFor(() => screen.queryByTestId("task-quick-sheet") === null);
@@ -342,7 +364,7 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
     expect(updated?.dueDate).toBe("2026-12-20");
   });
 
-  test("deep link with taskId and commentId switches back from Agenda subview, highlights target comment, and notices missing comments", async () => {
+  test("deep link with taskId and commentId forwards from Tasks tab to /task/[taskId], highlights target comment, and notices missing comments", async () => {
     const task = buildTask(1);
     const focusedCommentId = asEntityCommentId("cmt_task_focus_1");
     const taskComment: EntityCommentListItem = {
@@ -372,30 +394,34 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
       deletedAt: null,
     };
 
+    const tabScreen = await renderMobileScreen(<MobileTasksScreen />, {
+      routeParams: { taskId: task.id, commentId: focusedCommentId },
+      seedData: { tasks: [task], entityComments: [taskComment] },
+    });
+    activeScreen = tabScreen;
+    await tabScreen.waitFor(() =>
+      tabScreen.routerCalls.some(
+        (call) =>
+          call.method === "push" &&
+          call.target === `/task/${task.id}?commentId=${focusedCommentId}`,
+      ),
+    );
+    await tabScreen.unmount();
+    activeScreen = null;
+
     let triggerRerender!: () => void;
-    function TasksDeepLinkHarness(): React.ReactElement {
+    function DetailDeepLinkHarness(): React.ReactElement {
       const [, setTick] = React.useState(0);
       triggerRerender = () => setTick((v) => v + 1);
-      return <MobileTasksScreen />;
+      return <TaskDetailRouteScreen />;
     }
 
-    const screen = await renderMobileScreen(<TasksDeepLinkHarness />, {
+    const screen = await renderMobileScreen(<DetailDeepLinkHarness />, {
+      routeParams: { taskId: task.id, commentId: focusedCommentId },
       seedData: { tasks: [task], entityComments: [taskComment] },
     });
     activeScreen = screen;
 
-    await screen.waitFor(() => screen.queryByTestId("tasks-list"));
-    await screen.press(screen.getByTestId("tasks-mode-agenda"));
-    await screen.waitFor(() => (screen.queryByTestId("tasks-list") === null ? true : null));
-
-    // Incoming deep link while Agenda subview is active must switch back to List, open sheet, and focus comment.
-    act(() => {
-      setMockRouteParams({ taskId: task.id, commentId: focusedCommentId });
-      triggerRerender();
-    });
-
-    await screen.waitFor(() => screen.queryByTestId("tasks-list"));
-    await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
     const focusedCard = await screen.waitFor(() =>
       screen.queryByTestId(`task-detail-comment-${focusedCommentId}`),
     );
@@ -403,10 +429,7 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
     expect(focusedCard.getAttribute("aria-selected")).toBe("true");
     expect(screen.queryByTestId("task-detail-comment-missing")).toBeNull();
 
-    // Missing commentId shows explicit missing-comment notice inside TaskDetailSheet.
-    await screen.press(screen.getByAriaLabel("Close"));
-    await screen.waitFor(() => (screen.queryByTestId("task-detail-sheet") === null ? true : null));
-
+    // Missing commentId shows explicit missing-comment notice inside MobileTaskDetailScreen.
     act(() => {
       setMockRouteParams({ taskId: task.id, commentId: "cmt_missing_999" });
       triggerRerender();
@@ -562,7 +585,7 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
       deletedAt: null,
     };
 
-    const screen = await renderMobileScreen(<MobileTasksScreen />, {
+    const screen = await renderMobileScreen(<TaskDetailRouteScreen />, {
       routeParams: { taskId: parentTask.id },
       seedData: {
         tasks: [parentTask, existingSubtask],
@@ -573,7 +596,7 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
     });
     activeScreen = screen;
 
-    await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
+    await screen.waitFor(() => screen.queryByTestId("task-detail-due-date-pick-btn"));
 
     // 1. Arbitrary next-month calendar date for dueDate (does not alter scheduledDate)
     const todayDate = parseIsoToLocalCalendarDate(todayLocalDateString());
@@ -757,7 +780,7 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
     function SwitchTaskHarness(): React.ReactElement {
       const [, setTick] = React.useState(0);
       triggerRerender = () => setTick((v) => v + 1);
-      return <MobileTasksScreen />;
+      return <TaskDetailRouteScreen />;
     }
 
     const screen = await renderMobileScreen(<SwitchTaskHarness />, {
@@ -766,7 +789,7 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
     });
     activeScreen = screen;
 
-    await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
+    await screen.waitFor(() => screen.queryByTestId("task-detail-subtask-input"));
     await screen.changeText(
       screen.getByTestId("task-detail-subtask-input") as HTMLInputElement,
       "Unsent subtask draft",
@@ -782,7 +805,7 @@ describe("P1-12 mobile task detail resolves any task ID independently of loaded 
       triggerRerender();
     });
     await screen.waitFor(() =>
-      screen.queryByTestId("task-detail-sheet")?.textContent?.includes("Task Beta") ? true : null,
+      screen.queryByTestId("task-detail-screen")?.textContent?.includes("Task Beta") ? true : null,
     );
 
     const subtaskInputB = screen.getByTestId("task-detail-subtask-input") as HTMLInputElement;

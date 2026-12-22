@@ -32,10 +32,11 @@ export interface TaskDetailCommentsSectionProps {
   readonly spaceId: SpaceId;
   readonly visible: boolean;
   readonly focusedCommentId?: EntityCommentId | null | undefined;
+  readonly onFocusedCommentLayout?: ((yOffset: number) => void) | undefined;
 }
 
 /**
- * Task comments list and reply composer inside `TaskDetailSheet`, wired to
+ * Task comments list and reply composer inside `MobileTaskDetailScreen`, wired to
  * `useInkadeEntityComments` and `useLocalFirstEntityCommentMutations`.
  */
 export function TaskDetailCommentsSection({
@@ -43,6 +44,7 @@ export function TaskDetailCommentsSection({
   spaceId,
   visible,
   focusedCommentId = null,
+  onFocusedCommentLayout,
 }: TaskDetailCommentsSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -188,6 +190,11 @@ export function TaskDetailCommentsSection({
             key={comment.id}
             testID={`task-detail-comment-${comment.id}`}
             accessibilityState={{ selected: isFocused }}
+            onLayout={
+              isFocused && onFocusedCommentLayout
+                ? (event) => onFocusedCommentLayout(event.nativeEvent.layout.y)
+                : undefined
+            }
             style={[
               styles.commentCard,
               isFocused

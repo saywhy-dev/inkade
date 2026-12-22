@@ -20,8 +20,10 @@ export interface ReaderOverlayProps {
   readonly open: boolean;
   readonly article: ExtractedArticle | null;
   readonly loading?: boolean | undefined;
+  readonly error?: string | undefined;
   readonly documentId?: DocumentId | undefined;
   readonly highlights?: readonly EntityCommentRecord[] | undefined;
+  readonly driftedHighlightIds?: readonly string[] | undefined;
   readonly theme?: ClipperReaderTheme | undefined;
   readonly fontSize?: number | undefined;
   readonly fontFamily?: ClipperReaderFontFamily | undefined;
@@ -34,6 +36,7 @@ export interface ReaderOverlayProps {
   readonly onTopClipChange?: ((px: number) => void) | undefined;
   readonly onOpenInInkade?: ((documentId: DocumentId) => void) | undefined;
   readonly onCopiedMarkdown?: (() => void) | undefined;
+  readonly onRetryExtract?: (() => void) | undefined;
   readonly onClip: (article: ExtractedArticle) => Promise<void>;
   readonly onClose: () => void;
 }
@@ -43,8 +46,10 @@ export function ReaderOverlay(props: ReaderOverlayProps) {
     open,
     article,
     loading = false,
+    error = "",
     documentId,
     highlights = [],
+    driftedHighlightIds,
     theme = "sepia",
     fontSize = CLIPPER_READER_FONT_SIZE.default,
     fontFamily = "sans",
@@ -57,6 +62,7 @@ export function ReaderOverlay(props: ReaderOverlayProps) {
     onTopClipChange,
     onOpenInInkade,
     onCopiedMarkdown,
+    onRetryExtract,
     onClip,
     onClose,
   } = props;
@@ -87,6 +93,8 @@ export function ReaderOverlay(props: ReaderOverlayProps) {
   useReaderOverlayHotkeys({
     open,
     backdropRef: readerDocument.backdropRef,
+    documentId,
+    onOpenInInkade,
     onClose,
     handleSave: actions.handleSave,
     emitPrefs: actions.emitPrefs,
@@ -114,12 +122,15 @@ export function ReaderOverlay(props: ReaderOverlayProps) {
       chrome={chrome}
       doc={readerDocument}
       documentId={documentId}
+      driftedHighlightIds={driftedHighlightIds}
+      error={error}
       fontFamily={fontFamily}
       highlights={highlights}
       lineHeight={lineHeight}
       loading={loading}
       onClose={onClose}
       onOpenInInkade={onOpenInInkade}
+      onRetryExtract={onRetryExtract}
       onScrollToHighlight={onScrollToHighlight}
       safeFontSize={safeFontSize}
       theme={theme}

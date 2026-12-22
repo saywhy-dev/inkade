@@ -99,6 +99,8 @@ export interface TaskMetaBadgesProps {
   readonly singleLine?: boolean | undefined;
   readonly hideRepeatedDate?: boolean | undefined;
   readonly hideRepeatedStatus?: boolean | undefined;
+  readonly hideRepeatedProject?: boolean | undefined;
+  readonly hideRepeatedPriority?: boolean | undefined;
   readonly isOverdue: boolean;
   readonly isToday: boolean;
   readonly isTomorrow: boolean;
@@ -235,8 +237,12 @@ function DeadlineBadge({
   const { t } = useInkadeTranslation();
   if (!dueDate) return null;
   return (
-    <span className={cn("inline-flex items-center text-[11px] leading-[1.2] tabular-nums", DEADLINE_TEXT_CLASS[timing.deadlineStatus])}>
-      {formatTaskDeadlineText(timing, dueDate, t)}
+    <span
+      className={cn("inline-flex items-center gap-1 text-[11px] leading-[1.2] tabular-nums", DEADLINE_TEXT_CLASS[timing.deadlineStatus])}
+      data-slot="task-deadline-badge"
+    >
+      <ClockIcon className="size-3 shrink-0" />
+      <span>{formatTaskDeadlineText(timing, dueDate, t)}</span>
     </span>
   );
 }
@@ -350,6 +356,7 @@ function TaskContextBadgesGroup({
   compact,
   showDetails,
   singleLine = false,
+  hideRepeatedProject = false,
   mergedTags,
   activeTagFilter,
   onClickTag,
@@ -361,7 +368,7 @@ function TaskContextBadgesGroup({
 
   return (
     <>
-      {!singleLine && showDetails && project && (
+      {!singleLine && showDetails && !hideRepeatedProject && project && (
         <button
           className="inline-flex h-[var(--inkade-pill-h-compact)] cursor-pointer items-center gap-1 rounded-[var(--nest-radius,var(--pill-radius))] px-1 text-[length:var(--inkade-pill-text)] leading-none text-foreground/80 transition-colors hover:bg-muted/50 hover:text-foreground"
           onClick={(e) => {
@@ -414,6 +421,8 @@ export function TaskMetaBadges(props: TaskMetaBadgesProps): React.ReactElement {
     singleLine = false,
     hideRepeatedDate = false,
     hideRepeatedStatus = false,
+    hideRepeatedProject = false,
+    hideRepeatedPriority = false,
     isOverdue,
     isToday,
     isTomorrow,
@@ -422,7 +431,7 @@ export function TaskMetaBadges(props: TaskMetaBadgesProps): React.ReactElement {
   } = props;
   const baseClass = "flex min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] leading-[1.2] text-muted-foreground";
   const contextBadges = (
-    <TaskContextBadgesGroup {...rest} compact={compact} showDetails={showDetails} singleLine={singleLine} />
+    <TaskContextBadgesGroup {...rest} compact={compact} hideRepeatedProject={hideRepeatedProject} showDetails={showDetails} singleLine={singleLine} />
   );
 
   if (singleLine) {
@@ -457,7 +466,7 @@ export function TaskMetaBadges(props: TaskMetaBadgesProps): React.ReactElement {
             ) : (
               <WorkflowStatePill rail workflowState={rest.workflowState} />
             )}
-            <PriorityBadge priority={rest.task.priority} rail />
+            {hideRepeatedPriority ? null : <PriorityBadge priority={rest.task.priority} rail />}
           </div>
           {hideRepeatedDate ? (
             <span
@@ -479,7 +488,7 @@ export function TaskMetaBadges(props: TaskMetaBadgesProps): React.ReactElement {
       {hideRepeatedStatus ? null : <WorkflowStatePill workflowState={rest.workflowState} />}
       <RecurrenceBadge recurrenceRule={rest.task.recurrenceRule} />
       <DeadlineBadge dueDate={rest.task.dueDate} timing={timing} />
-      <PriorityBadge priority={rest.task.priority} />
+      {hideRepeatedPriority ? null : <PriorityBadge priority={rest.task.priority} />}
       {hideRepeatedDate ? null : (
         <ScheduledDateBadge isOverdue={isOverdue} isToday={isToday} isTomorrow={isTomorrow} scheduledDate={rest.task.scheduledDate} />
       )}

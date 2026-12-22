@@ -195,11 +195,6 @@ export function LibraryViewSheet({
       label: t("mobile.library.viewHighlights"),
       icon: <HighlighterIcon size={20} color={theme.colors.statusIconForeground} />,
     },
-    {
-      value: "trash",
-      label: t("mobile.library.viewTrash"),
-      icon: <TrashBinMinimalisticIcon size={20} color={theme.colors.destructive} />,
-    },
   ];
 
   return (
@@ -318,6 +313,30 @@ export function LibraryViewSheet({
             </InsetGroup>
           </View>
         ) : null}
+        <View style={styles.section} testID="library-more-section">
+          <Text
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={labelStyle}
+          >
+            {t("mobile.common.moreActions")}
+          </Text>
+          <InsetGroup surface={rowSurface} padding={16}>
+            <MobileRow
+              testID="library-mode-trash"
+              inset="none"
+              surface={rowSurface}
+              title={t("mobile.library.viewTrash")}
+              leading={<TrashBinMinimalisticIcon size={20} color={theme.colors.destructive} />}
+              showDivider={false}
+              trailing={<AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />}
+              onPress={() => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                onClose();
+                router.push("/trash");
+              }}
+            />
+          </InsetGroup>
+        </View>
       </View>
     </MobileBottomSheet>
   );

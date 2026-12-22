@@ -15,7 +15,7 @@ import {
 } from "@inkade/ui";
 import type React from "react";
 import { ProjectPicker } from "../../shell/pickers/ProjectPicker.tsx";
-import { getWorkflowStateCategoryStyle } from "../../shared/task-presenters.ts";
+import { buildWorkflowStatusOptions } from "../../shell/pickers/workflow-status-options.ts";
 
 export function TaskPrimaryPropertySelects({
   projectIdDraft,
@@ -35,10 +35,11 @@ export function TaskPrimaryPropertySelects({
   readonly onSelectStatusId: (statusId: WorkflowStateRecord["id"]) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const activeState = workflowStates.find((workflow) => workflow.id === statusIdDraft);
+  const statusOptions = buildWorkflowStatusOptions(workflowStates);
+  const activeState = statusOptions.find((workflow) => workflow.id === statusIdDraft);
   return (
     <>
-      {workflowStates.length > 0 ? (
+      {statusOptions.length > 0 ? (
         <Select
           disabled={readonly}
           onValueChange={(next) => {
@@ -47,16 +48,14 @@ export function TaskPrimaryPropertySelects({
           value={statusIdDraft}
         >
           <SelectTrigger aria-label={t("tasks.workflowStatusLabel")} className="w-auto max-w-full gap-1.5 px-2 text-xs" data-testid="task-detail-workflow-select" size="sm">
-            {activeState ? (
-              <StatusDot className={getWorkflowStateCategoryStyle(activeState.category).dotClass} size="sm" />
-            ) : null}
+            {activeState ? <StatusDot className={activeState.dotClass} size="sm" /> : null}
             <SelectValue>{activeState?.name ?? t("tasks.workflowStatusLabel")}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            {workflowStates.map((workflow) => (
+            {statusOptions.map((workflow) => (
               <SelectItem key={workflow.id} value={workflow.id}>
                 <span className="inline-flex items-center gap-1.5">
-                  <StatusDot className={getWorkflowStateCategoryStyle(workflow.category).dotClass} size="sm" />
+                  <StatusDot className={workflow.dotClass} size="sm" />
                   <span>{workflow.name}</span>
                 </span>
               </SelectItem>

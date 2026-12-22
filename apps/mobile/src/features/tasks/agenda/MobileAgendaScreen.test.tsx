@@ -135,7 +135,7 @@ describe("Mobile tasks screen Agenda mode", () => {
     expect(screen.queryByTestId("agenda-task-block-tsk_agenda_1")).toBeNull();
   });
 
-  test("taps directly open full task detail while long-press opens quick sheet and escalates to full detail", async () => {
+  test("tapping a timed block opens quick sheet first and escalating pushes full-screen /task/[taskId] without losing Agenda state", async () => {
     const today = todayLocalDateString();
     const tasks = [
       buildTask(3, { scheduledDate: today, scheduledStartMin: 10 * 60, durationMin: 60 }),
@@ -144,19 +144,22 @@ describe("Mobile tasks screen Agenda mode", () => {
 
     await screen.press(screen.getByTestId("tasks-mode-agenda"));
     const block = await screen.waitFor(() => screen.queryByTestId("agenda-task-block-tsk_agenda_3"));
-    await screen.longPress(block);
+    await screen.press(block);
     await screen.waitFor(() => screen.queryByTestId("agenda-quick-sheet"));
     await screen.press(screen.getByText("Open full details"));
 
-    const detail = await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
-    expect(detail.textContent).toContain("Agenda task 3");
-    expect(screen.queryByTestId("agenda-task-block-tsk_agenda_3")).toBeNull();
+    await screen.waitFor(() =>
+      screen.routerCalls.some((c) => c.method === "push" && c.target === "/task/tsk_agenda_3"),
+    );
+    expect(screen.queryByTestId("agenda-quick-sheet")).toBeNull();
+    // Agenda stays mounted underneath the pushed full-screen detail so Back keeps date & scroll.
+    expect(screen.queryByTestId("agenda-task-block-tsk_agenda_3")).not.toBeNull();
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
   });
 
-  test("short-pressing an agenda timed block opens full task detail directly", async () => {
+  test("short-pressing an agenda timed block opens inline quick-edit sheet instead of navigating straight to full detail", async () => {
     const today = todayLocalDateString();
     const tasks = [
       buildTask(4, { scheduledDate: today, scheduledStartMin: 11 * 60, durationMin: 60 }),
@@ -167,8 +170,10 @@ describe("Mobile tasks screen Agenda mode", () => {
     const block = await screen.waitFor(() => screen.queryByTestId("agenda-task-block-tsk_agenda_4"));
     await screen.press(block);
 
-    const detail = await screen.waitFor(() => screen.queryByTestId("task-detail-sheet"));
-    expect(detail.textContent).toContain("Agenda task 4");
-    expect(screen.queryByTestId("agenda-quick-sheet")).toBeNull();
+    const quick = await screen.waitFor(() => screen.queryByTestId("agenda-quick-sheet"));
+    expect(quick.textContent).toContain("Agenda task 4");
+    expect(
+      screen.routerCalls.some((c) => typeof c.target === "string" && c.target.startsWith("/task/")),
+    ).toBe(false);
   });
 });

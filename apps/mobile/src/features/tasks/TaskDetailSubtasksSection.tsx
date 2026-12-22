@@ -184,8 +184,8 @@ function SubtaskRowItem({
 }
 
 /**
- * Subtask list, completion toggles, inline creation, rename, and delete inside `TaskDetailSheet`,
- * powered by `useInkadeTaskSubtasks` and `useLocalFirstTaskMutations`.
+ * Subtask list, completion toggles, inline creation, rename, and delete inside
+ * `MobileTaskDetailScreen`, powered by `useInkadeTaskSubtasks` and `useLocalFirstTaskMutations`.
  */
 export function TaskDetailSubtasksSection({
   task,

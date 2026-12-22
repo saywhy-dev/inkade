@@ -54,6 +54,7 @@ export function useReaderState({
 }) {
   const [readerOpen, setReaderOpen] = useState(false);
   const [readerLoading, setReaderLoading] = useState(false);
+  const [readerError, setReaderError] = useState("");
   const [readerArticle, setReaderArticle] = useState<ExtractedArticle | null>(null);
   const [readerArticleEl, setReaderArticleEl] = useState<HTMLElement | null>(null);
   const readerOpenRef = useRef(false);
@@ -69,32 +70,29 @@ export function useReaderState({
     };
   }, []);
 
-  const toggleReader = useCallback(() => {
-    const nextOpen = !readerOpenRef.current;
-    readerOpenRef.current = nextOpen;
-    window.getSelection()?.removeAllRanges();
-    setReaderOpen(nextOpen);
-
-    if (!nextOpen) {
-      extractSeqRef.current += 1;
-      setReaderLoading(false);
-      return;
-    }
-
+  const runExtract = useCallback(() => {
     const seq = ++extractSeqRef.current;
+    setReaderError("");
     setReaderLoading(true);
     void extractArticle(document, window.location.href)
       .then((article) => {
         if (extractSeqRef.current !== seq || !readerOpenRef.current) return;
         setReaderArticle(article);
+        setReaderError("");
       })
       .catch((err) => {
-        if (extractSeqRef.current !== seq) return;
-        readerOpenRef.current = false;
-        setReaderOpen(false);
+        if (extractSeqRef.current !== seq || !readerOpenRef.current) return;
+        // Keep the Reader overlay open with a clear fallback and return-to-page exit instead of
+        // silently slamming it shut.
+        const localized = formatLocalizedClipperError(err, {
+          fallback: t("clipper.readerExtractFailedDesc"),
+          t,
+        });
+        setReaderArticle(null);
+        setReaderError(localized);
         pushToast({
           kind: "error",
-          text: t("clipper.clipFailed", { error: formatLocalizedClipperError(err, { t }) }),
+          text: t("clipper.clipFailed", { error: localized }),
         });
       })
       .finally(() => {
@@ -104,21 +102,45 @@ export function useReaderState({
       });
   }, [extractArticle, pushToast, t]);
 
+  const toggleReader = useCallback(() => {
+    const nextOpen = !readerOpenRef.current;
+    readerOpenRef.current = nextOpen;
+    window.getSelection()?.removeAllRanges();
+    setReaderOpen(nextOpen);
+
+    if (!nextOpen) {
+      extractSeqRef.current += 1;
+      setReaderLoading(false);
+      setReaderError("");
+      return;
+    }
+
+    runExtract();
+  }, [runExtract]);
+
+  const retryExtract = useCallback(() => {
+    if (!readerOpenRef.current) return;
+    runExtract();
+  }, [runExtract]);
+
   const closeReader = useCallback(() => {
     window.getSelection()?.removeAllRanges();
     extractSeqRef.current += 1;
     readerOpenRef.current = false;
     setReaderOpen(false);
     setReaderLoading(false);
+    setReaderError("");
   }, []);
 
   return {
     readerOpen,
     readerLoading,
+    readerError,
     readerArticle,
     readerArticleEl,
     setReaderArticleEl,
     toggleReader,
+    retryExtract,
     closeReader,
   };
 }

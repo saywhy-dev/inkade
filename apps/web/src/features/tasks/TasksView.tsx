@@ -72,6 +72,7 @@ function TasksViewOverlays({ state }: { readonly state: TasksWorkspaceState }): 
         focusedCommentId={state.focusedCommentId}
         loading={state.detailTaskLoading}
         members={state.members}
+        membersLoaded={state.membersLoaded}
         onBackToSource={state.handleCloseDetailAndReturn}
         onConvertNoteToDoc={async (task, noteMarkdown) => {
           const res = await state.convertNoteToDocMutation.mutateAsync({ task, noteMarkdown });
@@ -160,6 +161,7 @@ function TasksViewMainBody({
           isPending={state.batchUpdateMutation.isPending}
           onBatchUpdate={(input) => state.batchUpdateMutation.mutate(input)}
           onClearSelection={state.clearBatchSelection}
+          onKeepVisibleOnly={(visibleIds) => state.setSelectedBatchIds(new Set(visibleIds))}
           onSelectAllVisible={() =>
             state.setSelectedBatchIds(new Set(state.visibleOrderedTasks.map((item) => item.id)))
           }
@@ -324,6 +326,8 @@ function TasksViewInner(props: TasksViewProps = {}): React.ReactElement {
       boardGroupBy={state.boardGroupBy}
       canvasWidth={state.canvasWidth}
       embeddedInSpaceHub={state.embeddedInSpaceHub}
+      isSavedViewDirty={state.isSavedViewDirty}
+      savedViewUpdatePending={state.updateTaskSavedViewMutation.isPending}
       filterSlot={
         <UnifiedFilterTrigger
           compact
@@ -339,6 +343,8 @@ function TasksViewInner(props: TasksViewProps = {}): React.ReactElement {
       isReadOnly={state.isReadOnly}
       kpiGroups={state.kpiGroups}
       onApplySavedView={(view) => state.applyTaskSavedView(view)}
+      onResetSavedView={(view) => state.applyTaskSavedView(view)}
+      onUpdateSavedView={(view) => state.updateTaskSavedViewMutation.mutateAsync(view)}
       onBoardGroupByChange={state.setBoardGroupBy}
       onCanvasWidthChange={(next) => state.updatePreferences({ layout: { workspaceCanvasWidth: next } })}
       onCreateSavedView={() => setSaveViewOpen(true)}

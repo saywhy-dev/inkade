@@ -189,7 +189,14 @@ export function AgendaEventCard({
       {layout === "roomy" && meta ? (
         <span className={cn("w-full truncate pl-0.5 font-mono text-[11px]", metaToneClass)}>{meta}</span>
       ) : null}
-      {layout === "roomy" && model.calendarName ? (
+      {layout === "roomy" && model.kind === "external" ? (
+        <span className="w-full truncate pl-0.5 text-[11px] text-muted-foreground">
+          {model.calendarName
+            ? `${model.calendarName} · ${t("entities.agendaExternalReadOnly")}`
+            : t("entities.agendaExternalReadOnly")}
+        </span>
+      ) : null}
+      {layout === "roomy" && model.kind !== "external" && model.calendarName ? (
         <span className="w-full truncate pl-0.5 text-[11px] text-muted-foreground">
           {model.calendarName}
         </span>

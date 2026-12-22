@@ -230,7 +230,7 @@ describe("Spaces V2 collaboration & guidance", () => {
     );
 
     expect(harness.container.querySelector('[data-testid="space-hub-tab-projects"]')?.textContent).toContain("3");
-    expect(harness.container.querySelector('[data-testid="space-hub-tab-collab"]')?.textContent).toContain("3");
+    expect(harness.container.querySelector('[data-testid="space-hub-collab-link"]')?.textContent).toContain("3");
 
     const attestBtn = await waitForCondition(
       () => harness!.document.body.querySelector('[data-testid="space-guidance-attest-btn"]'),

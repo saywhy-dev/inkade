@@ -18,7 +18,6 @@ import {
   type ProjectRecord,
   type SpaceId,
   type TaskDateVisualTone,
-  type TaskId,
   type TaskPriority,
   type TaskProjectionItem,
   type TaskProjectionSectionKey,
@@ -28,6 +27,10 @@ import {
   type WorkflowStateId,
   type WorkflowStateRecord,
 } from "@inkade/core";
+import {
+  buildClearTaskSchedulePatch,
+  normalizeTaskScheduleUpdate,
+} from "@inkade/core/pure";
 
 export {
   classifyTaskDateTone,
@@ -97,7 +100,7 @@ export function computeNextWeekIsoDate(todayIso?: string): string {
   return resolveTaskSchedulePresetDate("next_week", todayIso ?? todayLocalDateString());
 }
 
-/** Builds a schedule patch that only touches scheduling fields (never `dueDate`). */
+/** Builds a schedule patch that only touches scheduling fields (never `dueDate` / `dueTimeMin`). */
 export function buildQuickSchedulePatch(
   task: Pick<TaskRecord, "scheduledStartMin" | "durationMin"> & {
     readonly scheduledDate?: string | null | undefined;
@@ -113,13 +116,7 @@ export function buildQuickSchedulePatch(
   readonly durationMin: number | null;
 } {
   if (scheduledDate === null) {
-    return {
-      scheduledDate: null,
-      ...(task.scheduledEndDate !== undefined ? { scheduledEndDate: null } : {}),
-      ...(task.scheduledSlot !== undefined ? { scheduledSlot: null } : {}),
-      scheduledStartMin: null,
-      durationMin: null,
-    };
+    return buildClearTaskSchedulePatch();
   }
   const shiftedEnd = shiftTaskScheduledEndDate(
     task.scheduledDate,
@@ -246,13 +243,7 @@ export function normalizeTaskSchedulePatch(
 
   if (rawPatch.scheduledDate === null) {
     return {
-      patch: {
-        scheduledDate: null,
-        scheduledEndDate: null,
-        scheduledSlot: null,
-        scheduledStartMin: null,
-        durationMin: null,
-      },
+      patch: buildClearTaskSchedulePatch(),
       previousPatch,
     };
   }
@@ -279,16 +270,18 @@ export function normalizeTaskSchedulePatch(
         : slotForScheduledStartMin(rawPatch.scheduledStartMin);
   }
 
+  const normalized = normalizeTaskScheduleUpdate(task, {
+    ...(rawPatch.scheduledDate !== undefined ? { scheduledDate: nextScheduledDate } : {}),
+    ...(nextEndDate !== undefined ? { scheduledEndDate: nextEndDate } : {}),
+    ...(nextSlot !== undefined ? { scheduledSlot: nextSlot } : {}),
+    ...(rawPatch.scheduledStartMin !== undefined
+      ? { scheduledStartMin: rawPatch.scheduledStartMin }
+      : {}),
+    ...(rawPatch.durationMin !== undefined ? { durationMin: rawPatch.durationMin } : {}),
+  });
+
   return {
-    patch: {
-      ...(rawPatch.scheduledDate !== undefined ? { scheduledDate: nextScheduledDate } : {}),
-      ...(nextEndDate !== undefined ? { scheduledEndDate: nextEndDate } : {}),
-      ...(nextSlot !== undefined ? { scheduledSlot: nextSlot } : {}),
-      ...(rawPatch.scheduledStartMin !== undefined
-        ? { scheduledStartMin: rawPatch.scheduledStartMin }
-        : {}),
-      ...(rawPatch.durationMin !== undefined ? { durationMin: rawPatch.durationMin } : {}),
-    },
+    patch: normalized,
     previousPatch,
   };
 }
@@ -375,14 +368,6 @@ export function resolveTaskProject(
 ): ProjectRecord | null {
   if (!task.projectId) return null;
   return projectsById.get(task.projectId) ?? null;
-}
-
-export function resolveTaskById(
-  tasks: readonly TaskRecord[],
-  taskId: TaskId | string | null | undefined,
-): TaskRecord | null {
-  if (!taskId) return null;
-  return tasks.find((t) => t.id === taskId) ?? null;
 }
 
 export type GroupMobileTasksOptions = Pick<

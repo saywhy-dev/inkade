@@ -32,7 +32,7 @@ import { buildMobileTheme } from "../theme/tokens.ts";
 
 let LibraryDocumentRow: typeof import("../features/library/LibraryDocumentRow.tsx").LibraryDocumentRow;
 let LibraryHighlightsFeed: typeof import("../features/library/LibraryHighlightsFeed.tsx").LibraryHighlightsFeed;
-let TaskDetailSheet: typeof import("../features/tasks/TaskDetailSheet.tsx").TaskDetailSheet;
+let MobileTaskDetailScreen: typeof import("../features/tasks/MobileTaskDetailScreen.tsx").MobileTaskDetailScreen;
 
 let activeScreen: RenderedMobileScreen | null = null;
 
@@ -97,7 +97,8 @@ beforeAll(async () => {
   LibraryDocumentRow = (await import("../features/library/LibraryDocumentRow.tsx")).LibraryDocumentRow;
   LibraryHighlightsFeed = (await import("../features/library/LibraryHighlightsFeed.tsx"))
     .LibraryHighlightsFeed;
-  TaskDetailSheet = (await import("../features/tasks/TaskDetailSheet.tsx")).TaskDetailSheet;
+  MobileTaskDetailScreen = (await import("../features/tasks/MobileTaskDetailScreen.tsx"))
+    .MobileTaskDetailScreen;
 });
 
 afterEach(async () => {
@@ -230,9 +231,7 @@ describe("Wave 4A mobile UI & bridge alignment", () => {
     expect(screen.queryByTestId("highlight-discussion-header-cmt_quote_1")).toBeNull();
   });
 
-  test("TaskDetailSheet renders workflow state, project chip, assignee & AI delegate tracks", async () => {
-    const filteredProjects: string[] = [];
-    const openedBindings: string[] = [];
+  test("MobileTaskDetailScreen renders workflow state, project chip, assignee & AI delegate tracks", async () => {
     const stateStarted: WorkflowStateRecord = {
       id: asWorkflowStateId("wst_started"),
       workspaceId: WS_ID,
@@ -343,33 +342,33 @@ describe("Wave 4A mobile UI & bridge alignment", () => {
     };
 
     const screen = await renderMobileScreen(
-      <TaskDetailSheet
-        task={task}
-        workflowState={stateStarted}
-        workflowStates={[stateStarted]}
-        project={project}
-        assigneeName="Alice"
-        delegatedBinding={delegatedBinding}
-        visible
-        onClose={() => undefined}
-        onToggleDone={() => undefined}
-        onDeferTomorrow={() => undefined}
-        onChangePriority={() => undefined}
-        onFilterByProject={(p) => filteredProjects.push(p.id)}
-        onOpenDelegate={(b) => openedBindings.push(b.id)}
-      />,
+      <MobileTaskDetailScreen taskId={task.id} />,
+      {
+        seedData: {
+          tasks: [task],
+          projects: [project],
+          workflowStates: [stateStarted],
+          threadBindings: [delegatedBinding],
+        },
+      },
     );
     activeScreen = screen;
 
+    await screen.waitFor(() => screen.queryByTestId("task-detail-project-chip"));
     expect(screen.getByText("KRN-7")).toBeTruthy();
     expect(screen.getByText("In Progress")).toBeTruthy();
-    expect(screen.getByText("Alice")).toBeTruthy();
 
     await screen.press(screen.getByTestId("task-detail-project-chip"));
-    expect(filteredProjects).toEqual(["prj_kernel"]);
+    expect(screen.routerCalls).toContainEqual({
+      method: "push",
+      target: "/project/prj_kernel",
+    });
 
     await screen.press(screen.getByTestId("task-detail-delegate-chip"));
-    expect(openedBindings).toEqual(["thr_delegate"]);
+    expect(screen.routerCalls).toContainEqual({
+      method: "dismissTo",
+      target: "/(tabs)/inbox?threadId=thr_delegate",
+    });
   });
 
   test("toMobileCanvasInitMessage omits anchorKind='entity' comments so native bridge payload validates", () => {

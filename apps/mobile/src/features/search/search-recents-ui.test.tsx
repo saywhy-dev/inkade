@@ -344,4 +344,24 @@ describe("Search zero-query recents UI", () => {
     await screen.press(screen.getByTestId("search-filter-task"));
     await screen.waitFor(() => screen.queryByTestId("search-result-doc_sqlite_research") === null);
   });
+
+  test("filters zero-query recent documents by pinned chip (M17)", async () => {
+    const now = new Date();
+    const screen = await renderMobileScreen(<MobileSearchScreen />, {
+      seedData: {
+        documents: [
+          makeDocRecord("doc_pinned_1", "article", "Pinned Spec", now, { pinned: true }),
+          makeDocRecord("doc_unpinned_1", "article", "Regular Note", now, { pinned: false }),
+        ],
+      },
+    });
+    activeScreen = screen;
+
+    await screen.waitFor(() => screen.queryByTestId("search-recent-doc-doc_pinned_1"));
+    expect(screen.queryByTestId("search-recent-doc-doc_unpinned_1")).toBeTruthy();
+
+    await screen.press(screen.getByTestId("search-filter-pinned"));
+    await screen.waitFor(() => screen.queryByTestId("search-recent-doc-doc_unpinned_1") === null);
+    expect(screen.queryByTestId("search-recent-doc-doc_pinned_1")).toBeTruthy();
+  });
 });

@@ -2,7 +2,7 @@ import { LazyInkadeRichText, LazyRichMarkdownComposer } from "../shared/LazyEdit
 import type { CommentColor, EntityCommentId, EntityCommentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, CopyButton, Separator } from "@inkade/ui/primitives";
-import { MapPinIcon, TrashIcon } from "@inkade/ui/icons";
+import { MapPinIcon, RefreshIcon, TrashIcon } from "@inkade/ui/icons";
 import { useState } from "react";
 import { getCommentQuote, isTextQuoteComment } from "../../shared/comment-helpers.ts";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
@@ -13,6 +13,7 @@ export interface SidePanelHighlightsCardProps {
   readonly highlights: readonly EntityCommentRecord[];
   readonly noteDrafts: Readonly<Record<string, string>>;
   readonly noteSaveStates: Readonly<Record<string, NoteSaveState>>;
+  readonly noteSaveErrors?: Readonly<Record<string, string>> | undefined;
   readonly driftedHighlightIds: readonly string[];
   readonly busyHlId: EntityCommentId | null;
   readonly onUpdateColor: (highlightId: EntityCommentId, color: CommentColor) => void;
@@ -20,12 +21,14 @@ export interface SidePanelHighlightsCardProps {
   readonly onDelete: (hl: EntityCommentRecord) => void;
   readonly onNoteChange: (highlightId: EntityCommentId, value: string) => void;
   readonly onFlushNoteNow: (highlightId: EntityCommentId) => void;
+  readonly onRetryNoteSave?: ((highlightId: EntityCommentId) => void) | undefined;
 }
 
 export function SidePanelHighlightsCard({
   highlights,
   noteDrafts,
   noteSaveStates,
+  noteSaveErrors,
   driftedHighlightIds,
   busyHlId,
   onUpdateColor,
@@ -33,6 +36,7 @@ export function SidePanelHighlightsCard({
   onDelete,
   onNoteChange,
   onFlushNoteNow,
+  onRetryNoteSave,
 }: SidePanelHighlightsCardProps) {
   const { t } = useInkadeTranslation();
   const [editingHighlightId, setEditingHighlightId] = useState<EntityCommentId | null>(null);
@@ -45,11 +49,14 @@ export function SidePanelHighlightsCard({
       {highlights.length > 0 ? (
         highlights.map((hl, index) => {
           const saveState = noteSaveStates[hl.id];
+          const saveError = noteSaveErrors && hl.id in noteSaveErrors ? noteSaveErrors[hl.id] : undefined;
           const quote = getCommentQuote(hl);
           const isDiscussion = !isTextQuoteComment(hl);
           const isDrifted = !isDiscussion && driftedHighlightIds.includes(hl.id);
+          const noteDraftValue = hl.id in noteDrafts ? noteDrafts[hl.id] : undefined;
           let saveStateLabel = "";
           if (saveState === "saving") saveStateLabel = t("clipper.noteSaving");
+          else if (saveError) saveStateLabel = t("clipper.noteSaveFailed");
           else if (saveState === "saved") saveStateLabel = t("clipper.noteSaved");
           else if (saveState === "dirty") saveStateLabel = t("clipper.noteDirty");
 
@@ -67,18 +74,29 @@ export function SidePanelHighlightsCard({
                 </span>
               </div>
               {isDrifted ? (
-                <div className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-muted/40 px-2 py-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/80 bg-muted/40 px-2 py-1">
                   <Badge size="sm" variant="warning">
                     {t("clipper.sidePanelHighlightDriftedBadge")}
                   </Badge>
-                  <CopyButton
-                    copiedLabel={t("clipper.sidePanelCopied")}
-                    label={t("clipper.sidePanelHighlightCopyQuoteBtn")}
-                    showLabel
-                    size="xs"
-                    value={quote}
-                    variant="outline"
-                  />
+                  <div className="flex items-center gap-1">
+                    <Button
+                      onClick={() => onLocate(hl.id)}
+                      size="xs"
+                      type="button"
+                      variant="outline"
+                    >
+                      <MapPinIcon className="size-3" />
+                      <span>{t("clipper.overlayRelocateBtn")}</span>
+                    </Button>
+                    <CopyButton
+                      copiedLabel={t("clipper.sidePanelCopied")}
+                      label={t("clipper.sidePanelHighlightCopyQuoteBtn")}
+                      showLabel
+                      size="xs"
+                      value={quote}
+                      variant="outline"
+                    />
+                  </div>
                 </div>
               ) : null}
               <div className="flex items-center justify-between gap-2">
@@ -88,9 +106,27 @@ export function SidePanelHighlightsCard({
                   value={hl.color}
                   variant="compact"
                 />
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   {saveStateLabel ? (
-                    <span className="text-[10.5px] text-muted-foreground">{saveStateLabel}</span>
+                    <span
+                      className={
+                        saveError && saveState !== "saving"
+                          ? "text-[10.5px] font-medium text-destructive-text"
+                          : "text-[10.5px] text-muted-foreground"
+                      }
+                      role={saveError && saveState !== "saving" ? "alert" : "status"}
+                    >
+                      {saveStateLabel}
+                    </span>
+                  ) : null}
+                  {!isDiscussion ? (
+                    <CopyButton
+                      copiedLabel={t("clipper.sidePanelCopied")}
+                      label={t("clipper.sidePanelHighlightCopyQuoteBtn")}
+                      size="xs"
+                      value={quote}
+                      variant="ghost"
+                    />
                   ) : null}
                   {!isDiscussion ? (
                     <Button
@@ -115,6 +151,35 @@ export function SidePanelHighlightsCard({
                   </Button>
                 </div>
               </div>
+              {saveError && saveState !== "saving" ? (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive-border bg-destructive-subtle px-2 py-1 text-[11px] text-destructive-text"
+                  role="alert"
+                >
+                  <span className="min-w-0 flex-1 break-words">{saveError}</span>
+                  <div className="flex items-center gap-1">
+                    {noteDraftValue ? (
+                      <CopyButton
+                        copiedLabel={t("clipper.sidePanelCopied")}
+                        label={t("clipper.sidePanelCopyNoteDraft")}
+                        showLabel
+                        size="xs"
+                        value={noteDraftValue}
+                        variant="outline"
+                      />
+                    ) : null}
+                    <Button
+                      onClick={() => (onRetryNoteSave ?? onFlushNoteNow)(hl.id)}
+                      size="xs"
+                      type="button"
+                      variant="outline"
+                    >
+                      <RefreshIcon className="size-3" />
+                      <span>{t("common.retry")}</span>
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
               {editingHighlightId === hl.id ? (
                 <LazyRichMarkdownComposer
                   ariaLabel={t("clipper.highlightNoteLabel")}
