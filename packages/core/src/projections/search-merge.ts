@@ -1,10 +1,32 @@
 import { isSystemInternalDocument } from "../document-text.ts";
-import { CORE_ENTITY_TYPES } from "../domain-constants-pure.ts";
+import { CORE_ENTITY_TYPES, SEMANTIC_SEARCH_MODES } from "../domain-constants-pure.ts";
 import { asDocumentId, type DocumentId, type OutlineNodeId, type ProjectId, type SpaceId } from "../ids-pure.ts";
 import { stripLeadingDuplicateExcerptTitle } from "../markdown/inline-tokenizer.ts";
-import type { DocumentKind, DocumentVisibility, OpenEntityType } from "../types/index.ts";
+import type { DocumentKind, DocumentVisibility, OpenEntityType, SemanticSearchMode } from "../types/index.ts";
 
 export type UnifiedSearchSource = "local" | "remote" | "both";
+
+export const SEARCH_MATCH_TIERS = {
+  exactTitle: 0,
+  prefixTitle: 1,
+  substringTitle: 2,
+  bodyOrKeyword: 3,
+  semantic: 4,
+} as const;
+
+export type SearchMatchTier = (typeof SEARCH_MATCH_TIERS)[keyof typeof SEARCH_MATCH_TIERS];
+
+export interface RankableSearchHit {
+  readonly entityType?: OpenEntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly id?: DocumentId | string | undefined;
+  readonly documentId?: DocumentId | string | null | undefined;
+  readonly title: string;
+  readonly score?: number | undefined;
+  readonly updatedAt?: string | null | undefined;
+  readonly source?: UnifiedSearchSource | undefined;
+  readonly matchSource?: SemanticSearchMode | undefined;
+}
 
 export interface HighlightSegment {
   readonly text: string;
@@ -29,6 +51,7 @@ export interface UnifiedSearchHitInput {
   readonly trashedAt?: string | null | undefined;
   readonly visibility?: DocumentVisibility | undefined;
   readonly nodeId?: OutlineNodeId | null | undefined;
+  readonly matchSource?: SemanticSearchMode | undefined;
 }
 
 export interface UnifiedSearchResultItem {
@@ -49,6 +72,7 @@ export interface UnifiedSearchResultItem {
   readonly source: UnifiedSearchSource;
   readonly score: number;
   readonly nodeId: OutlineNodeId | null;
+  readonly matchSource?: SemanticSearchMode | undefined;
 }
 
 export interface MergeUnifiedSearchHitsInput {
@@ -230,6 +254,110 @@ interface KeyedSearchHit {
   readonly hit: UnifiedSearchHitInput;
 }
 
+function isSemanticOnlyHit(hit: Pick<RankableSearchHit, "matchSource" | "source">): boolean {
+  return (
+    hit.matchSource === SEMANTIC_SEARCH_MODES.byKey.Semantic &&
+    hit.source !== "both" &&
+    hit.source !== "local"
+  );
+}
+
+function resolveRankableId(hit: RankableSearchHit): string {
+  const entityType: OpenEntityType = hit.entityType ?? "document";
+  const raw =
+    hit.entityId ??
+    (entityType === CORE_ENTITY_TYPES.byKey.Document ? hit.documentId : undefined) ??
+    hit.id;
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+/**
+ * Classifies a search hit into a deterministic match tier relative to `query`
+ * (ignoring case and surrounding whitespace):
+ * exact title (0) < prefix title (1) < substring title (2) < body/keyword (3) < semantic-only (4).
+ */
+export function classifySearchMatchTier(
+  hit: Pick<RankableSearchHit, "title" | "matchSource" | "source">,
+  query: string,
+): SearchMatchTier {
+  const normalizedQuery = query.trim().toLowerCase();
+  const semanticOnly = isSemanticOnlyHit(hit);
+  if (!normalizedQuery) {
+    return semanticOnly ? SEARCH_MATCH_TIERS.semantic : SEARCH_MATCH_TIERS.bodyOrKeyword;
+  }
+  const normalizedTitle = hit.title.trim().toLowerCase();
+  if (normalizedTitle === normalizedQuery) return SEARCH_MATCH_TIERS.exactTitle;
+  if (normalizedTitle.startsWith(normalizedQuery)) return SEARCH_MATCH_TIERS.prefixTitle;
+  if (normalizedTitle.includes(normalizedQuery)) return SEARCH_MATCH_TIERS.substringTitle;
+  return semanticOnly ? SEARCH_MATCH_TIERS.semantic : SEARCH_MATCH_TIERS.bodyOrKeyword;
+}
+
+/**
+ * Comparator enforcing exact-title-first ordering and preventing async semantic-only
+ * recommendations from outranking or reordering keyword/hybrid hits in the same tier.
+ */
+export function compareSearchHitsExactTitleFirst(
+  a: RankableSearchHit,
+  b: RankableSearchHit,
+  query: string,
+): number {
+  const tierDiff = classifySearchMatchTier(a, query) - classifySearchMatchTier(b, query);
+  if (tierDiff !== 0) return tierDiff;
+  const semDiff = (isSemanticOnlyHit(a) ? 1 : 0) - (isSemanticOnlyHit(b) ? 1 : 0);
+  if (semDiff !== 0) return semDiff;
+  const scoreA = normalizeScore(a.score);
+  const scoreB = normalizeScore(b.score);
+  if (scoreA !== scoreB) return scoreB - scoreA;
+  const updCmp = compareLexicalDesc(a.updatedAt ?? "", b.updatedAt ?? "");
+  if (updCmp !== 0) return updCmp;
+  return compareLexicalAsc(resolveRankableId(a), resolveRankableId(b));
+}
+
+/** Returns a new array sorted by `compareSearchHitsExactTitleFirst` without mutating `hits`. */
+export function sortSearchHitsExactTitleFirst<T extends RankableSearchHit>(
+  hits: readonly T[],
+  query: string,
+): readonly T[] {
+  if (hits.length <= 1) return hits;
+  return [...hits].sort((a, b) => compareSearchHitsExactTitleFirst(a, b, query));
+}
+
+/**
+ * Deduplicates search hits by `(entityType, entityId)`, keeping the higher-priority hit
+ * (non-semantic-only preferred on equal scores) while preserving first-seen slot order.
+ */
+export function dedupeSearchHits<T extends RankableSearchHit>(hits: readonly T[]): readonly T[] {
+  if (hits.length <= 1) return hits;
+  const indexByKey = new Map<string, number>();
+  const result: T[] = [];
+  for (const hit of hits) {
+    const entityType: OpenEntityType = hit.entityType ?? "document";
+    const entityId = resolveRankableId(hit);
+    if (!entityId) {
+      result.push(hit);
+      continue;
+    }
+    const key = `${entityType}:${entityId}`;
+    const prevIdx = indexByKey.get(key);
+    if (prevIdx === undefined) {
+      indexByKey.set(key, result.length);
+      result.push(hit);
+      continue;
+    }
+    const prev = result[prevIdx];
+    if (!prev) continue;
+    const prevSem = isSemanticOnlyHit(prev) ? 1 : 0;
+    const curSem = isSemanticOnlyHit(hit) ? 1 : 0;
+    const shouldReplace =
+      curSem < prevSem ||
+      (curSem === prevSem && normalizeScore(hit.score) > normalizeScore(prev.score));
+    if (shouldReplace) {
+      result[prevIdx] = hit;
+    }
+  }
+  return result;
+}
+
 function indexBestHits(
   hits: readonly UnifiedSearchHitInput[],
 ): Map<string, KeyedSearchHit> {
@@ -239,7 +367,17 @@ function indexBestHits(
     const resolved = resolveHitKey(hit);
     if (!resolved) continue;
     const prev = indexed.get(resolved.key);
-    if (!prev || normalizeScore(hit.score) > normalizeScore(prev.hit.score)) {
+    if (!prev) {
+      indexed.set(resolved.key, {
+        entityType: resolved.entityType,
+        entityId: resolved.entityId,
+        hit,
+      });
+      continue;
+    }
+    const prevSem = isSemanticOnlyHit(prev.hit) ? 1 : 0;
+    const curSem = isSemanticOnlyHit(hit) ? 1 : 0;
+    if (curSem < prevSem || (curSem === prevSem && normalizeScore(hit.score) > normalizeScore(prev.hit.score))) {
       indexed.set(resolved.key, {
         entityType: resolved.entityType,
         entityId: resolved.entityId,
@@ -319,6 +457,7 @@ function mergeKeyedHitEntry(
   const remoteTags = remote?.tags;
   const tags = remoteTags && remoteTags.length > 0 ? remoteTags : (local?.tags ?? []);
   const { source, score } = resolveMergedScoreAndSource(local, remote);
+  const matchSource = remote?.matchSource ?? local?.matchSource;
 
   return {
     entityType,
@@ -338,13 +477,15 @@ function mergeKeyedHitEntry(
     source,
     score,
     nodeId: remote?.nodeId ?? local?.nodeId ?? null,
+    ...(matchSource !== undefined ? { matchSource } : {}),
   };
 }
 
 /**
  * Merges local offline FTS hits and remote server search hits across all entity types
  * (`document`, `task`, `project`, etc.), deduplicating by `(entityType, entityId)`,
- * combining metadata and relevance scores on overlap, and attaching XSS-free highlight segments.
+ * combining metadata and relevance scores on overlap, ranking exact-title matches first
+ * ahead of prefix/substring/FTS/semantic hits, and attaching XSS-free highlight segments.
  */
 export function mergeUnifiedSearchHits(
   input: MergeUnifiedSearchHitsInput,
@@ -360,12 +501,7 @@ export function mergeUnifiedSearchHits(
     if (item) merged.push(item);
   }
 
-  merged.sort((a, b) => {
-    if (a.score !== b.score) return b.score - a.score;
-    const updCmp = compareLexicalDesc(a.updatedAt ?? "", b.updatedAt ?? "");
-    if (updCmp !== 0) return updCmp;
-    return compareLexicalAsc(a.id, b.id);
-  });
+  merged.sort((a, b) => compareSearchHitsExactTitleFirst(a, b, input.query));
 
   return input.limit !== undefined
     ? merged.slice(0, Math.max(0, Math.floor(input.limit)))

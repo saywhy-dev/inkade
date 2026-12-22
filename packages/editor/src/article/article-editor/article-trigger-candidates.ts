@@ -8,8 +8,27 @@ import type {
   TriggerMatch,
 } from "../../core/triggers/types.ts";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
-import { scoreSlashCommand } from "../markdown-utils.ts";
+import {
+  filterAndSortCommands,
+  scoreObjectSearchMatch,
+} from "../../core/triggers/command-match.ts";
 import { TRIGGER_KINDS } from "@inkade/core/pure";
+
+function rankDocumentCandidates(
+  candidates: readonly MentionDocumentCandidate[],
+  docId: string,
+  rawQuery: string,
+  limit: number,
+): readonly MentionDocumentCandidate[] {
+  const eligible = candidates.filter((d) => d.id !== docId);
+  if (!rawQuery) return eligible.slice(0, limit);
+  return eligible
+    .map((doc, idx) => ({ doc, idx, score: scoreObjectSearchMatch(doc, rawQuery) }))
+    .filter((entry) => entry.score >= 0)
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .slice(0, limit)
+    .map((entry) => entry.doc);
+}
 
 function computeMentionTriggerItems({
   rawQuery,
@@ -27,15 +46,17 @@ function computeMentionTriggerItems({
   readonly t: InkadeTranslate;
 }): readonly TriggerCandidate[] {
   const effectiveTitle = rawQuery || t("common.untitled");
-  const docItems: TriggerCandidate[] = mentionCandidates
-    .filter((d) => d.id !== docId && (!q || d.title.toLowerCase().includes(q)))
-    .slice(0, 8)
-    .map((d) => ({
-      triggerKind: "mention-doc",
-      id: d.id,
-      title: d.title,
-      docKind: d.kind,
-    }));
+  const docItems: TriggerCandidate[] = rankDocumentCandidates(
+    mentionCandidates,
+    docId,
+    rawQuery,
+    8,
+  ).map((d) => ({
+    triggerKind: "mention-doc",
+    id: d.id,
+    title: d.title,
+    docKind: d.kind,
+  }));
 
   const dateItems: TriggerCandidate[] = buildMentionDateTriggerItems(t).filter(
     (item) =>
@@ -103,26 +124,17 @@ export function computeArticleTriggerItems({
 
   switch (triggerMatch.kind) {
     case TRIGGER_KINDS.byKey.Slash: {
-      const matchedCommands = !q
-        ? slashCommands
-        : slashCommands
-            .map((item, idx) => ({ item, idx, score: scoreSlashCommand(item, rawQuery) }))
-            .filter((entry) => entry.score >= 0)
-            .sort((a, b) => b.score - a.score || a.idx - b.idx)
-            .map((entry) => entry.item);
+      const matchedCommands = filterAndSortCommands(slashCommands, rawQuery);
       return matchedCommands.map((cmd) => ({ triggerKind: "slash", ...cmd }));
     }
 
     case TRIGGER_KINDS.byKey.Wikilink:
-      return mentionCandidates
-        .filter((d) => d.id !== docId && (!q || d.title.toLowerCase().includes(q)))
-        .slice(0, 12)
-        .map((d) => ({
-          triggerKind: "wikilink",
-          id: d.id,
-          title: d.title,
-          kind: d.kind,
-        }));
+      return rankDocumentCandidates(mentionCandidates, docId, rawQuery, 12).map((d) => ({
+        triggerKind: "wikilink",
+        id: d.id,
+        title: d.title,
+        kind: d.kind,
+      }));
 
     case TRIGGER_KINDS.byKey.Mention:
       return computeMentionTriggerItems({ rawQuery, q, mentionCandidates, bindings, docId, t });

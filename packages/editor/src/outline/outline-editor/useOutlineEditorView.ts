@@ -279,6 +279,13 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
         handleOutlinePaste(v, event, latestRef, (immediate) => callbacksRef.current.scheduleFlush(immediate)),
       handleDOMEvents: {
         copy: (v, event) => handleOutlineCopy(v, event, latestRef),
+        compositionend: (v) => {
+          requestAnimationFrame(() => {
+            if (v.isDestroyed) return;
+            callbacksRef.current.updateTriggerFromView(v);
+          });
+          return false;
+        },
       },
       handleClick: (_v, _pos, event) => handleOutlineClick(event, latestRef),
     });

@@ -23,6 +23,7 @@ import type {
   ViewQueryResponse,
 } from "@inkade/core";
 import type { DispatchEntityCommentResult } from "../core/marginalia-helpers.ts";
+import type { TagColorResolver } from "../core/editor-surface-context.tsx";
 import type {
   PromoteChecklistToTaskHandler,
   QuickCreateTaskEmbedHandler,
@@ -147,6 +148,7 @@ export interface ArticleEditorProps {
   readonly onQuickCreateTask?: QuickCreateTaskEmbedHandler | undefined;
   readonly onPromoteChecklistToTask?: PromoteChecklistToTaskHandler | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly mentionDocuments?: readonly import("../core/triggers/types.ts").MentionDocumentCandidate[] | undefined;
   readonly templates?: readonly DocumentTemplate[] | undefined;
   readonly hasVersionConflict?: boolean | undefined;

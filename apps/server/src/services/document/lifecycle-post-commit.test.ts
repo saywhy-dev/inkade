@@ -258,6 +258,7 @@ describe("document lifecycle post-commit deferral", () => {
     expect(created.sourceMeta).toEqual({
       captureSource: "web_clipper",
       captureClient: "clipper-ext",
+      readingMinutes: 1,
     });
 
     const singleSection = await document.scaffoldDocument(owner, {

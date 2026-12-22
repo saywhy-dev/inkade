@@ -758,4 +758,75 @@ describe("useInstantHybridSearch", () => {
     expect(listEntitiesCalls).toBe(0);
     expect(elapsedMs).toBeLessThan(250);
   });
+
+  test("keeps exact-title local hit pinned ahead of higher-scored async semantic recommendations", async () => {
+    const { replicaStore, searchIndex } = await setupSqliteStores();
+    await replicaStore.applyEntriesMonotonic([
+      makeDocEntry("doc_exact", "Roadmap", "Brief roadmap note", 1),
+      makeDocEntry("doc_prefix", "Roadmap 2027", "Future roadmap plan", 2),
+    ]);
+
+    const semanticDeferred = createDeferred<SemanticSearchResult>();
+    const noopFetch: FetchLike = () => Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    const client = createInkadeClient({ baseUrl: "http://127.0.0.1:4100", token: "tok_test", fetch: noopFetch });
+    client.search.semantic = () => semanticDeferred.promise;
+
+    const snapshots: UseInstantHybridSearchResult[] = [];
+    await renderInstantSearch({
+      client,
+      queryClient: makeQueryClient(),
+      params: { query: "  roadmap ", limit: 2 },
+      options: {
+        remoteMode: "hybrid",
+        debounceMs: 10,
+        searchIndex,
+        replicaStore,
+      },
+      onSnapshot: (res) => {
+        snapshots.push(res);
+      },
+    });
+
+    await waitForCondition(() => snapshots.at(-1)?.items[0]?.entityId === "doc_exact");
+
+    semanticDeferred.resolve({
+      hits: [
+        {
+          entityType: "document",
+          entityId: "doc_semantic_high",
+          documentId: asDocumentId("doc_semantic_high"),
+          nodeId: null,
+          spaceId: asSpaceId("spc_research"),
+          kind: "article",
+          title: "AI Strategic Memo",
+          snippet: "High vector score neighbor",
+          tags: [],
+          score: 999,
+          updatedAt: FIXED_TEST_ISO,
+          matchSource: "semantic",
+        },
+        {
+          entityType: "document",
+          entityId: "doc_exact",
+          documentId: asDocumentId("doc_exact"),
+          nodeId: null,
+          spaceId: asSpaceId("spc_research"),
+          kind: "article",
+          title: "Roadmap",
+          snippet: "Semantic duplicate of exact hit",
+          tags: ["perf"],
+          score: 0.1,
+          updatedAt: FIXED_TEST_ISO,
+          matchSource: "semantic",
+        },
+      ],
+      mode: "hybrid",
+      provider: "test",
+      model: "test-model",
+    });
+
+    await waitForCondition(() => snapshots.at(-1)?.isRemoteLoading === false);
+    const merged = snapshots.at(-1)!;
+    expect(merged.items.map((item) => item.entityId)).toEqual(["doc_exact", "doc_prefix"]);
+  });
 });

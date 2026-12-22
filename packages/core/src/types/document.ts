@@ -79,6 +79,7 @@ export interface DocumentSummaryBase {
   readonly sourceUrl: string | null;
   readonly sourceMeta: Record<string, unknown> | null;
   readonly properties: Record<string, unknown> | null;
+  readonly readingMinutes?: number | undefined;
   readonly version: number;
   readonly pinned: boolean;
   readonly unreadAgentUpdate: boolean;

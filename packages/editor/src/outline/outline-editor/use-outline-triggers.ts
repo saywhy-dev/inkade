@@ -4,6 +4,10 @@ import type { useInkadeTranslation } from "@inkade/i18n";
 import type { EditorView } from "@tiptap/pm/view";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { computeMentionDateCandidates } from "../../article/markdown-utils.ts";
+import {
+  filterAndSortCommands,
+  scoreObjectSearchMatch,
+} from "../../core/triggers/command-match.ts";
 import { extractBlockRefTrigger, extractTagTrigger } from "../outline-diff-ops.ts";
 import { getOutlineItemAttrs } from "../outline-schema.ts";
 import {
@@ -32,15 +36,15 @@ export interface UseOutlineTriggersOptions {
 const MENTION_DATE_META = {
   "date-today": {
     labelKey: "editor.mentionTodayLabel",
-    keywords: "today 今天",
+    keywords: "today 今天 今日 jt jr rq",
   },
   "date-tomorrow": {
     labelKey: "editor.mentionTomorrowLabel",
-    keywords: "tomorrow 明天",
+    keywords: "tomorrow 明天 明日 mt mr rq",
   },
   "date-next-monday": {
     labelKey: "editor.mentionNextMondayLabel",
-    keywords: "monday 下周一",
+    keywords: "monday 下周一 下周 周一 xzy xz zy rq",
   },
 } as const;
 
@@ -121,14 +125,7 @@ export function useOutlineTriggers({
     const q = activeTrigger.query.trim().toLowerCase();
 
     if (activeTrigger.kind === "slash") {
-      return slashCommands
-        .filter(
-          (cmd) =>
-            !q ||
-            cmd.label.toLowerCase().includes(q) ||
-            cmd.id.includes(q) ||
-            (cmd.keywords?.toLowerCase().includes(q) ?? false),
-        )
+      return filterAndSortCommands(slashCommands, activeTrigger.query)
         .slice(0, 10)
         .map((cmd) => ({ type: "slash" as const, cmd }));
     }
@@ -143,27 +140,36 @@ export function useOutlineTriggers({
         }
       }
 
-      if (latestRef.current.onDispatchToAde && (!q || "ade agent thread 绑定派单".includes(q))) {
+      if (latestRef.current.onDispatchToAde && (!q || "ade agent thread 绑定派单 bd pd".includes(q))) {
         items.push({ type: "at-ade" });
       }
 
-      for (const doc of workspaceDocs
-        .filter(
-          (d) =>
-            d.id !== documentId &&
-            (!q || d.title.toLowerCase().includes(q) || d.slug.toLowerCase().includes(q)),
-        )
-        .slice(0, 6)) {
+      const rankedDocs = !q
+        ? workspaceDocs.filter((d) => d.id !== documentId).slice(0, 6)
+        : workspaceDocs
+            .filter((d) => d.id !== documentId)
+            .map((doc, idx) => ({ doc, idx, score: scoreObjectSearchMatch(doc, activeTrigger.query) }))
+            .filter((entry) => entry.score >= 0)
+            .sort((a, b) => b.score - a.score || a.idx - b.idx)
+            .slice(0, 6)
+            .map((entry) => entry.doc);
+      for (const doc of rankedDocs) {
         items.push({ type: "at-doc", doc });
       }
       return items;
     }
 
     if (activeTrigger.kind === "wikilink") {
-      return workspaceDocs
-        .filter((d) => d.id !== documentId && (!q || d.title.toLowerCase().includes(q)))
-        .slice(0, 8)
-        .map((doc) => ({ type: "wikilink" as const, doc }));
+      const rankedDocs = !q
+        ? workspaceDocs.filter((d) => d.id !== documentId).slice(0, 8)
+        : workspaceDocs
+            .filter((d) => d.id !== documentId)
+            .map((doc, idx) => ({ doc, idx, score: scoreObjectSearchMatch(doc, activeTrigger.query) }))
+            .filter((entry) => entry.score >= 0)
+            .sort((a, b) => b.score - a.score || a.idx - b.idx)
+            .slice(0, 8)
+            .map((entry) => entry.doc);
+      return rankedDocs.map((doc) => ({ type: "wikilink" as const, doc }));
     }
 
     if (activeTrigger.kind === "blockref") {

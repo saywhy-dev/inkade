@@ -184,4 +184,35 @@ describe("OutlineTriggerPopover", () => {
     expect(domEnv!.document.body.textContent).toContain("roadmap");
     expect(domEnv!.document.body.textContent).toContain(enUS.outline.blockRefMenuEmpty);
   });
+
+  it("propagates resolveTagColor to the embedded DocumentHoverPreviewCard", async () => {
+    const mountRoot = createRoot(domEnv!.container);
+    root = mountRoot;
+    const taggedDoc: ProseMirrorWorkspaceDocSummary = {
+      ...DOC_1,
+      tags: ["design"],
+    };
+    const docsByKey = new Map<string, ProseMirrorWorkspaceDocSummary>([[taggedDoc.id, taggedDoc]]);
+
+    await act(async () => {
+      mountRoot.render(
+        <InkadeI18nProvider locale="en-US">
+          <OutlineTriggerPopover
+            activeTrigger={BASE_TRIGGER}
+            docsByKey={docsByKey}
+            filteredTriggerItems={[{ type: "at-doc", doc: taggedDoc }]}
+            kindLabels={KIND_LABELS}
+            onSelectIndex={() => {}}
+            resolveTagColor={(tag) => (tag === "design" ? "teal" : null)}
+            triggerIndex={0}
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const pill = domEnv!.document.body.querySelector('[data-slot="tag-pill"]');
+    expect(pill?.getAttribute("data-tag-color")).toBe("teal");
+    expect(pill?.className).toContain("h-6");
+  });
 });

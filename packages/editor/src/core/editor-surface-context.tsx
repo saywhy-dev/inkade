@@ -13,10 +13,13 @@ import type {
   ViewQueryRequestInput,
   ViewQueryResponse,
 } from "@inkade/core";
+import type { SemanticHue } from "@inkade/ui";
 import type React from "react";
 import { createContext, useContext } from "react";
 import type { DispatchEntityCommentResult } from "./marginalia-helpers.ts";
 import type { TaskEmbedSummary } from "./task-embed-types.ts";
+
+export type TagColorResolver = (tag: string) => SemanticHue | (string & {}) | null | undefined;
 
 export type EditorWorkspaceDocSummary = Pick<
   DocumentRecord,
@@ -41,6 +44,7 @@ export interface EditorSurfaceContextValue {
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
   readonly onSidePeekDocument?: ((docId: DocumentId) => void) | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
   readonly embeddedViewSnapshots?: Readonly<Record<string, ViewQueryResponse>> | undefined;
   readonly resolveTask?: ((taskId: string) => TaskEmbedSummary | null | undefined) | undefined;
@@ -64,6 +68,7 @@ const DEFAULT_SURFACE_CTX: EditorSurfaceContextValue = {
   onOpenDocument: undefined,
   onSidePeekDocument: undefined,
   onCreateMissingDoc: undefined,
+  resolveTagColor: undefined,
   onQueryInkadeView: undefined,
   embeddedViewSnapshots: undefined,
   resolveTask: undefined,

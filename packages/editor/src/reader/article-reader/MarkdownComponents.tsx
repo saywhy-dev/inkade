@@ -46,6 +46,7 @@ import React, {
 import Markdown from "react-markdown";
 import rehypeSlug from "rehype-slug";
 import type { PluggableList } from "unified";
+import type { TagColorResolver } from "../../core/editor-surface-context.tsx";
 import { DocumentHoverPreviewPopup } from "../../render/DocumentHoverPreviewCard.tsx";
 import { InkadeArtifactBlock } from "../../core/blocks/InkadeArtifactBlock.tsx";
 import { InkadePendingBlock } from "../../core/blocks/InkadePendingBlock.tsx";
@@ -97,6 +98,7 @@ export interface MemoizedProseProps {
   readonly onOpenWikilink?: ((targetSlugOrTitle: string, event?: React.MouseEvent) => void) | undefined;
   readonly onSidePeekDocument?: ((docId: DocumentId) => void) | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly onOpenBindingById?: ((bindingId: string) => void) | undefined;
 }
 
@@ -123,6 +125,7 @@ interface MarkdownCallbacks {
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
   readonly onSidePeekDocument?: ((docId: DocumentId) => void) | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenBindingById?: ((bindingId: string) => void) | undefined;
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
@@ -499,6 +502,7 @@ function WikilinkPreviewAnchor({
           doc={matchedDoc}
           onOpenDocument={onOpenPreviewDoc}
           onSidePeek={onSidePeek}
+          resolveTagColor={callbacks.resolveTagColor}
           space={matchedSpace}
         />
       </PreviewCard>
@@ -714,6 +718,7 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
   onOpenWikilink,
   onSidePeekDocument,
   onCreateMissingDoc,
+  resolveTagColor,
   onOpenBindingById,
 }: MemoizedProseProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -736,6 +741,7 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
     onOpenDocument,
     onSidePeekDocument,
     onCreateMissingDoc,
+    resolveTagColor,
     onOpenBinding,
     onOpenBindingById,
     onQueryInkadeView,
@@ -753,6 +759,7 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
       onOpenDocument,
       onSidePeekDocument,
       onCreateMissingDoc,
+      resolveTagColor,
       onOpenBinding,
       onOpenBindingById,
       onQueryInkadeView,

@@ -357,6 +357,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
         onSearchWorkspaceNodes={props.onSearchWorkspaceNodes}
         onUnbindBinding={props.onUnbindBinding}
         resolveLiveItemPos={sync.resolveLiveItemPos}
+        resolveTagColor={props.resolveTagColor}
         rolloverDialogOpen={rolloverDialogOpen}
         rolloverDocDatesById={rolloverDocDatesById}
         rolloverSelection={rolloverSelection}

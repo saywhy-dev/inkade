@@ -48,7 +48,7 @@ export function buildMentionDateTriggerItems(
         isoDate: entry.isoDate,
         label: t("editor.mentionDateToday", { date: entry.isoDate }),
         description: t("editor.mentionDateTodayDesc", { date: entry.isoDate }),
-        keywords: `today 今天 ${entry.isoDate}`,
+        keywords: `today 今天 今日 jt jr rq ${entry.isoDate}`,
       };
     }
     if (entry.id === "date-tomorrow") {
@@ -58,7 +58,7 @@ export function buildMentionDateTriggerItems(
         isoDate: entry.isoDate,
         label: t("editor.mentionDateTomorrow", { date: entry.isoDate }),
         description: t("editor.mentionDateTomorrowDesc", { date: entry.isoDate }),
-        keywords: `tomorrow 明天 ${entry.isoDate}`,
+        keywords: `tomorrow 明天 明日 mt mr rq ${entry.isoDate}`,
       };
     }
     return {
@@ -67,7 +67,7 @@ export function buildMentionDateTriggerItems(
       isoDate: entry.isoDate,
       label: t("editor.mentionDateNextWeek", { date: entry.isoDate }),
       description: t("editor.mentionDateNextWeekDesc", { date: entry.isoDate }),
-      keywords: `next monday 下周 周一 ${entry.isoDate}`,
+      keywords: `next monday 下周 周一 下周一 xzy xz zy rq ${entry.isoDate}`,
     };
   });
 }

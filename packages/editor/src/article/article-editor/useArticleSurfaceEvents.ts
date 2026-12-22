@@ -18,6 +18,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type {
   EditorSurfaceContextValue,
   EditorWorkspaceDocSummary,
+  TagColorResolver,
 } from "../../core/editor-surface-context.tsx";
 import {
   readCommentMarkId,
@@ -61,6 +62,7 @@ export interface UseArticleSurfaceEventsOptions {
   readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly onQueryInkadeView?: ((spec: ViewQueryRequestInput) => Promise<ViewQueryResponse>) | undefined;
   readonly onIssueArtifactTicket?: ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>) | undefined;
   readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<DispatchEntityCommentResult>) | undefined;
@@ -183,6 +185,7 @@ export function useArticleSurfaceEvents({
   onOpenWikilink,
   onOpenDocument,
   onCreateMissingDoc,
+  resolveTagColor,
   onQueryInkadeView,
   onIssueArtifactTicket,
   onSubmitArtifactComment,
@@ -211,6 +214,7 @@ export function useArticleSurfaceEvents({
       onOpenWikilink,
       onOpenDocument,
       onCreateMissingDoc,
+      resolveTagColor,
       onQueryInkadeView,
       embeddedViewSnapshots,
       resolveTask,
@@ -238,6 +242,7 @@ export function useArticleSurfaceEvents({
       paperMode,
       readOnly,
       resolveTask,
+      resolveTagColor,
       spaces,
       theme,
       workspaceDocs,

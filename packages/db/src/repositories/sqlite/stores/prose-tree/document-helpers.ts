@@ -5,6 +5,7 @@ import {
   computeBoundCursorScopeHash,
   computeDocumentListFingerprint,
   computeGuidanceContentHash,
+  computeReadingStats,
   CONTENT_TRUST_TIERS,
   createId,
   decodeBoundCursor,
@@ -12,10 +13,14 @@ import {
   DOCUMENT_VISIBILITIES,
   ID_PREFIXES,
   InkadeError,
+  jsonRecordSchema,
+  parseJsonWithSchema,
   resolveCaptureSourceIntersection,
   type ActorType,
   type BoundCursorSortEntry,
+  type DocumentKind,
   type DocumentRecord,
+  type DocumentSummary,
   type ExecutionMode,
   type ExtractedWikilink,
 } from "@inkade/core";
@@ -240,6 +245,53 @@ export function encodeOptionalJson(
   return val ? JSON.stringify(val) : null;
 }
 
+/**
+ * Extracts a positive integer `readingMinutes` value from parsed `sourceMeta`.
+ * Missing, corrupted, zero, negative, or fractional values safely yield `undefined`.
+ */
+function extractReadingMinutesFromSourceMeta(
+  sourceMeta: Record<string, unknown> | null,
+): number | undefined {
+  const raw = sourceMeta?.readingMinutes;
+  if (typeof raw !== "number" || !Number.isFinite(raw) || !Number.isInteger(raw) || raw <= 0) {
+    return undefined;
+  }
+  return raw;
+}
+
+/** Projects `sourceMeta.readingMinutes` onto a `DocumentSummary` / `DocumentRecord` without scanning body columns. */
+export function withProjectedReadingMinutes<T extends DocumentSummary>(summary: T): T {
+  const readingMinutes = extractReadingMinutesFromSourceMeta(summary.sourceMeta);
+  if (readingMinutes === undefined) return summary;
+  return { ...summary, readingMinutes };
+}
+
+/**
+ * Losslessly merges `computeReadingStats(contentMarkdown).readingMinutes` into `source_meta_json`
+ * for `article`/`clip` documents while preserving all unrelated metadata keys.
+ * Empty documents remove any stale `readingMinutes` key instead of writing `0`.
+ */
+export function mergeReadingMinutesIntoSourceMetaJson(
+  kind: DocumentKind,
+  contentMarkdown: string,
+  sourceMetaJson: string | null,
+): string | null {
+  if (kind !== DOCUMENT_KINDS.byKey.Article && kind !== DOCUMENT_KINDS.byKey.Clip) {
+    return sourceMetaJson;
+  }
+  const readingMinutes = computeReadingStats(contentMarkdown).readingMinutes;
+  const parsed = parseJsonWithSchema(sourceMetaJson, jsonRecordSchema.nullable(), null);
+  if (readingMinutes > 0) {
+    return JSON.stringify(parsed ? { ...parsed, readingMinutes } : { readingMinutes });
+  }
+  if (!parsed || !Object.prototype.hasOwnProperty.call(parsed, "readingMinutes")) {
+    return sourceMetaJson;
+  }
+  const next: Record<string, unknown> = { ...parsed };
+  delete next.readingMinutes;
+  return Object.keys(next).length > 0 ? JSON.stringify(next) : null;
+}
+
 export function upsertDocumentSearchIndexSync(
   sqlite: SqliteRepoContext["sqlite"],
   doc: typeof documents.$inferSelect,
@@ -413,7 +465,7 @@ export function finalizeCreatedDocumentSync(
     },
   ]);
   // Freshly created document has no document_triage row yet; pass explicit null context.
-  return mapDocumentRow(row, params.tags, null);
+  return withProjectedReadingMinutes(mapDocumentRow(row, params.tags, null));
 }
 
 const GUIDANCE_HASH_HEX_RE = /^[0-9a-f]{64}$/;

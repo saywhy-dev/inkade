@@ -106,6 +106,15 @@ function buildComposerEditorConfig(params: BuildEditorConfigParams) {
         }
         return false;
       },
+      handleDOMEvents: {
+        compositionend: () => {
+          const activeEd = editorRef.current;
+          if (activeEd && !activeEd.isDestroyed) {
+            requestAnimationFrame(() => triggersRef.current?.syncTriggerFromEditor(activeEd));
+          }
+          return false;
+        },
+      },
     },
     onUpdate({ editor: activeEditor }: { editor: Editor }) {
       triggersRef.current?.syncTriggerFromEditor(activeEditor);

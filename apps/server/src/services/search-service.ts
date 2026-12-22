@@ -2,8 +2,10 @@ import {
   computeBoundCursorScopeHash,
   computeSearchFtsFingerprint,
   decodeBoundCursor,
+  dedupeSearchHits,
   InkadeError,
   intersectEntityTypePatterns,
+  sortSearchHitsExactTitleFirst,
   type ContentTrustTier,
   type SearchHit,
   type SearchQueryInput,
@@ -110,7 +112,7 @@ export class SearchService {
       return { hits: [], nextCursor: null, hasMore: false };
     }
 
-    return this.kernel.searchRag.searchFtsPaginated(principal.workspaceId, input.q, {
+    const page = await this.kernel.searchRag.searchFtsPaginated(principal.workspaceId, input.q, {
       spaceId: input.spaceId,
       spaceIds: searchSpaceIds,
       projectId: input.projectId,
@@ -124,6 +126,10 @@ export class SearchService {
       cursor: input.cursor,
       limit: input.limit ?? 25,
     });
+    return {
+      ...page,
+      hits: sortSearchHitsExactTitleFirst(dedupeSearchHits(page.hits), input.q),
+    };
   }
 
   private intersectTrustTiers(

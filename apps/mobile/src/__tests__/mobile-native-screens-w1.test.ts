@@ -674,17 +674,17 @@ describe("Search helpers: FTS5 + remote deduplication & snippet highlighting", (
     });
 
     expect(merged.map((r) => r.id)).toEqual([
+      asDocumentId("doc_remote_clip"),
       asDocumentId("doc_shared"),
       asDocumentId("doc_local_only"),
-      asDocumentId("doc_remote_clip"),
     ]);
-    expect(merged[0]?.source).toBe("both");
-    expect(merged[0]?.title).toBe("Sync Architecture v2");
-    expect(merged[0]?.spaceId).toBe(SPACE_WORK);
-    expect(merged[0]?.tags).toEqual(["sync", "sqlite"]);
-    expect(merged[0]?.snippetMarkdown).toContain("==FTS5==");
-    expect(merged[1]?.source).toBe("local");
-    expect(merged[2]?.source).toBe("remote");
+    expect(merged[0]?.source).toBe("remote");
+    expect(merged[1]?.source).toBe("both");
+    expect(merged[1]?.title).toBe("Sync Architecture v2");
+    expect(merged[1]?.spaceId).toBe(SPACE_WORK);
+    expect(merged[1]?.tags).toEqual(["sync", "sqlite"]);
+    expect(merged[1]?.snippetMarkdown).toContain("==FTS5==");
+    expect(merged[2]?.source).toBe("local");
 
     const clipsOnly = mergeSearchResults({
       localHits,

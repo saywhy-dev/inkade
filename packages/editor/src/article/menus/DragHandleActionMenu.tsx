@@ -3,6 +3,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Input,
+  isImeEvent,
   MenuItem,
   MenuPopup,
   MenuSeparator,
@@ -10,6 +11,7 @@ import {
   MenuSubPopup,
   MenuSubTrigger,
 } from "@inkade/ui";
+import { filterAndSortCommands } from "../../core/triggers/command-match.ts";
 import { ListCheckIcon } from "@inkade/ui/icons";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
@@ -62,15 +64,20 @@ export function DragHandleActionMenu({
   const normalizedFilter = actionFilter.trim().toLowerCase();
   const isChecklistItem = activeTarget?.node.type.name === "taskItem";
 
-  const visibleDescriptors = BLOCK_ACTION_DESCRIPTORS.filter((descriptor) => {
+  const baseDescriptors = BLOCK_ACTION_DESCRIPTORS.filter((descriptor) => {
     if (descriptor.id === "turnInto" && !canTurnBlockInto) return false;
     if (descriptor.id === "extract" && !onExtractBlockToDocument) return false;
-    if (!normalizedFilter) return true;
-    return (
-      t(descriptor.labelKey).toLowerCase().includes(normalizedFilter) ||
-      descriptor.keywords.toLowerCase().includes(normalizedFilter)
-    );
+    return true;
   });
+  const visibleDescriptors = normalizedFilter
+    ? filterAndSortCommands(
+        baseDescriptors.map((descriptor) => ({
+          ...descriptor,
+          label: t(descriptor.labelKey),
+        })),
+        actionFilter,
+      )
+    : baseDescriptors;
 
   const handleAction = (id: BlockHandleActionId): void => {
     if (!activeTarget) return;
@@ -116,6 +123,10 @@ export function DragHandleActionMenu({
           className="h-7 text-xs"
           onChange={(e) => onChangeFilter(e.target.value)}
           onKeyDown={(e) => {
+            if (isImeEvent(e.nativeEvent)) {
+              e.stopPropagation();
+              return;
+            }
             if (e.key !== "Escape") e.stopPropagation();
           }}
           placeholder={t("editor.filterActionsPlaceholder")}

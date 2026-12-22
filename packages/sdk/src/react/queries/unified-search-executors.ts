@@ -8,7 +8,12 @@ import type {
   UnifiedSearchHitInput,
   UnifiedSearchResultItem,
 } from "@inkade/core";
-import { CORE_ENTITY_TYPES, SEMANTIC_SEARCH_MODES, tagMatchesHierarchyFilter } from "@inkade/core/pure";
+import {
+  CORE_ENTITY_TYPES,
+  SEMANTIC_SEARCH_MODES,
+  sortSearchHitsExactTitleFirst,
+  tagMatchesHierarchyFilter,
+} from "@inkade/core/pure";
 import type {
   LocalReplicaStore,
   SyncSearchEnrichedHit,
@@ -544,6 +549,7 @@ export function attachMatchSourceToMergedItems(
   items: readonly UnifiedSearchResultItem[],
   remoteHits: readonly InstantHybridRemoteHit[],
   remoteMode: InstantHybridRemoteMode,
+  query?: string,
 ): readonly InstantHybridSearchResultItem[] {
   if (items.length === 0) return items;
   const remoteMatchByKey = new Map<string, SemanticSearchMode>();
@@ -554,7 +560,7 @@ export function attachMatchSourceToMergedItems(
       remoteMatchByKey.set(key, hit.matchSource);
     }
   }
-  return items.map((item): InstantHybridSearchResultItem => {
+  const annotated = items.map((item): InstantHybridSearchResultItem => {
     const remoteSource = remoteMatchByKey.get(`${item.entityType}:${item.entityId}`);
     if (remoteSource) {
       return { ...item, matchSource: remoteSource };
@@ -564,4 +570,5 @@ export function attachMatchSourceToMergedItems(
     }
     return { ...item, matchSource: remoteMode };
   });
+  return query !== undefined ? sortSearchHitsExactTitleFirst(annotated, query) : annotated;
 }

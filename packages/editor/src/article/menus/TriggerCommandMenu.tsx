@@ -2,7 +2,7 @@
 
 import type { DocumentKind, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { cn, GlideHighlight } from "@inkade/ui";
+import { cn, GlideHighlight, isImeEvent } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
@@ -10,6 +10,7 @@ import { formatDocumentKindLabel } from "../../core/document-kind-labels.ts";
 import {
   useEditorSurface,
   type EditorWorkspaceDocSummary,
+  type TagColorResolver,
 } from "../../core/editor-surface-context.tsx";
 import { FloatingTriggerMenu, toDomRect } from "../../core/FloatingTriggerMenu.tsx";
 import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
@@ -26,6 +27,7 @@ export interface TriggerCommandMenuProps {
   readonly kindLabels?: Readonly<Record<DocumentKind, string>> | undefined;
   readonly workspaceDocs?: readonly EditorWorkspaceDocSummary[] | undefined;
   readonly spaces?: readonly Pick<Space, "id" | "name" | "color" | "icon">[] | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly onSelectIndex: (index: number) => void;
   readonly onHoverIndex: (index: number) => void;
 }
@@ -39,6 +41,7 @@ export function TriggerCommandMenu({
   kindLabels,
   workspaceDocs: explicitWorkspaceDocs,
   spaces: explicitSpaces,
+  resolveTagColor: explicitResolveTagColor,
   onSelectIndex,
   onHoverIndex,
 }: TriggerCommandMenuProps): React.ReactElement | null {
@@ -46,6 +49,7 @@ export function TriggerCommandMenu({
   const surface = useEditorSurface();
   const workspaceDocs = explicitWorkspaceDocs ?? surface.workspaceDocs;
   const spaces = explicitSpaces ?? surface.spaces;
+  const resolveTagColor = explicitResolveTagColor ?? surface.resolveTagColor;
   const [pointerHoveredIdx, setPointerHoveredIdx] = useState<number | null>(null);
 
   const resolveKindLabel = (kind: DocumentKind): string =>
@@ -73,6 +77,7 @@ export function TriggerCommandMenu({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const handleKeyDown = (event: KeyboardEvent): void => {
+      if (isImeEvent(event)) return;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         setPointerHoveredIdx(null);
       }
@@ -196,7 +201,12 @@ export function TriggerCommandMenu({
       portal
       preview={
         previewDoc ? (
-          <DocumentHoverPreviewCard compact doc={previewDoc} space={previewSpace} />
+          <DocumentHoverPreviewCard
+            compact
+            doc={previewDoc}
+            resolveTagColor={resolveTagColor}
+            space={previewSpace}
+          />
         ) : undefined
       }
       scrollResetKey={scrollResetKey}

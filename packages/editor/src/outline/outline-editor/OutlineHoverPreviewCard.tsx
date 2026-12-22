@@ -7,6 +7,7 @@ import { RepeatIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { EditorPopoverSurface } from "@inkade/ui";
 import { lookupDocByKey } from "../../reader/article-reader/reader-utils.ts";
+import type { TagColorResolver } from "../../core/editor-surface-context.tsx";
 import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
 import type { HoverPreviewState, ProseMirrorWorkspaceDocSummary } from "./types.ts";
 
@@ -16,6 +17,7 @@ export interface OutlineHoverPreviewCardProps {
   readonly coords: { readonly x: number; readonly y: number } | null;
   readonly docsByKey: ReadonlyMap<string, ProseMirrorWorkspaceDocSummary>;
   readonly spaces?: readonly Pick<Space, "id" | "name" | "color" | "icon">[] | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly activeById: ReadonlyMap<OutlineNodeId, OutlineNode>;
 }
 
@@ -23,17 +25,25 @@ function WikilinkHoverBody({
   target,
   docsByKey,
   spaces,
+  resolveTagColor,
 }: {
   readonly target: string;
   readonly docsByKey: ReadonlyMap<string, ProseMirrorWorkspaceDocSummary>;
   readonly spaces: readonly Pick<Space, "id" | "name" | "color" | "icon">[];
+  readonly resolveTagColor?: TagColorResolver | undefined;
 }): React.ReactElement {
   const doc = lookupDocByKey(docsByKey, target);
   if (!doc) {
     return <DocumentHoverPreviewCard missingTargetTitle={target} />;
   }
   const matchedSpace = doc.spaceId ? spaces.find((s) => s.id === doc.spaceId) : undefined;
-  return <DocumentHoverPreviewCard doc={doc} space={matchedSpace} />;
+  return (
+    <DocumentHoverPreviewCard
+      doc={doc}
+      resolveTagColor={resolveTagColor}
+      space={matchedSpace}
+    />
+  );
 }
 
 function BlockRefHoverBody({
@@ -70,6 +80,7 @@ export function OutlineHoverPreviewCard({
   coords,
   docsByKey,
   spaces = [],
+  resolveTagColor,
   activeById,
 }: OutlineHoverPreviewCardProps): React.ReactElement {
   return (
@@ -84,7 +95,12 @@ export function OutlineHoverPreviewCard({
       surfaceRef={floatingRef}
     >
       {hoverPreview.kind === TRIGGER_KINDS.byKey.Wikilink ? (
-        <WikilinkHoverBody docsByKey={docsByKey} spaces={spaces} target={hoverPreview.target} />
+        <WikilinkHoverBody
+          docsByKey={docsByKey}
+          resolveTagColor={resolveTagColor}
+          spaces={spaces}
+          target={hoverPreview.target}
+        />
       ) : (
         <BlockRefHoverBody activeById={activeById} target={hoverPreview.target} />
       )}

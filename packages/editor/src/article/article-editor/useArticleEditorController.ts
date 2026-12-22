@@ -102,6 +102,7 @@ export function useArticleEditorController(
     onOpenWikilink: props.onOpenWikilink,
     onOpenDocument: props.onOpenDocument,
     onCreateMissingDoc: props.onCreateMissingDoc,
+    resolveTagColor: props.resolveTagColor,
     onQueryInkadeView: props.onQueryInkadeView,
     onIssueArtifactTicket: props.onIssueArtifactTicket,
     onSubmitArtifactComment: props.onSubmitArtifactComment,

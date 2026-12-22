@@ -261,6 +261,15 @@ export function useArticleEditorInstance({
 
           return false;
         },
+        handleDOMEvents: {
+          compositionend: () => {
+            const activeEd = editorRef.current;
+            if (activeEd) {
+              requestAnimationFrame(() => syncTriggerFromEditor(activeEd));
+            }
+            return false;
+          },
+        },
       },
       onUpdate({ editor: activeEditor, transaction }) {
         syncTriggerFromEditor(activeEditor);

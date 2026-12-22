@@ -5,7 +5,11 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, useResolvedTheme } from "@inkade/ui";
 import { EditorContent } from "@tiptap/react";
 import React, { forwardRef, useMemo, useRef } from "react";
-import { EditorSurfaceContext, type EditorWorkspaceDocSummary } from "../core/editor-surface-context.tsx";
+import {
+  EditorSurfaceContext,
+  type EditorWorkspaceDocSummary,
+  type TagColorResolver,
+} from "../core/editor-surface-context.tsx";
 import { registerMarginaliaSlots } from "../core/marginalia-slots.tsx";
 import { ComposerBareUrlBar } from "./ComposerBareUrlBar.tsx";
 import { ComposerSelectionToolbar } from "./ComposerSelectionToolbar.tsx";
@@ -58,6 +62,7 @@ export interface RichMarkdownComposerProps {
   readonly onMentionedDocsChange?: ((docIds: string[]) => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, event?: React.MouseEvent) => void) | undefined;
   readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly preserveTemplateMustaches?: boolean | undefined;
   readonly showFooterHint?: boolean | undefined;
   readonly minRows?: number | undefined;
@@ -319,6 +324,7 @@ export const RichMarkdownComposer = forwardRef<
           onSelectIndex={triggers.handleSelectTriggerItem}
           previewDoc={triggers.triggerPreviewDoc}
           previewSpace={triggers.triggerPreviewSpace}
+          resolveTagColor={props.resolveTagColor}
           selectedIdx={triggers.triggerSelectedIdx}
           triggerItems={triggers.triggerItems}
           triggerMatch={triggers.triggerMatch}

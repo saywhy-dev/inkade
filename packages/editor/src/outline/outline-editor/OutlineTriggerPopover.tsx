@@ -4,6 +4,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn } from "@inkade/ui";
 import { AtSignIcon, CalendarIcon, HashtagIcon } from "@inkade/ui/icons";
 import type React from "react";
+import type { TagColorResolver } from "../../core/editor-surface-context.tsx";
 import { FloatingTriggerMenu, toDomRect } from "../../core/FloatingTriggerMenu.tsx";
 import { lookupDocByKey } from "../../reader/article-reader/reader-utils.ts";
 import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
@@ -21,6 +22,7 @@ export interface OutlineTriggerPopoverProps {
   readonly triggerIndex: number;
   readonly kindLabels: OutlineKindLabels;
   readonly docsByKey?: ReadonlyMap<string, ProseMirrorWorkspaceDocSummary> | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly onHoverIndex?: ((index: number) => void) | undefined;
   readonly onSelectIndex: (index: number) => void;
 }
@@ -79,6 +81,7 @@ export function OutlineTriggerPopover({
   triggerIndex,
   kindLabels,
   docsByKey,
+  resolveTagColor,
   onHoverIndex,
   onSelectIndex,
 }: OutlineTriggerPopoverProps): React.ReactElement {
@@ -105,7 +108,15 @@ export function OutlineTriggerPopover({
       }
       isEmpty={filteredTriggerItems.length === 0}
       listClassName="max-h-72 p-1.5"
-      preview={hoveredDoc ? <DocumentHoverPreviewCard compact doc={hoveredDoc} /> : undefined}
+      preview={
+        hoveredDoc ? (
+          <DocumentHoverPreviewCard
+            compact
+            doc={hoveredDoc}
+            resolveTagColor={resolveTagColor}
+          />
+        ) : undefined
+      }
       role="listbox"
       selectedIndex={triggerIndex}
     >

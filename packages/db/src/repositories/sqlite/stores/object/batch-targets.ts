@@ -17,6 +17,7 @@ import { documentTriage, documents, objects, outlineNodes, projects, tasks } fro
 import { chunkIdsForInArray, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
 import { mapObjectRow } from "../../mappers/entities.ts";
 import { mapDocumentRow } from "../../mappers/documents.ts";
+import { withProjectedReadingMinutes } from "../prose-tree/document-helpers.ts";
 import { mapProjectRow, mapTaskRow } from "../../mappers/work-items.ts";
 
 /**
@@ -391,10 +392,12 @@ function loadGroupedTargets(
   const loaded = new Map<string, BatchLoadedEntityTarget>();
   const documentById = new Map<string, DocumentRecord>();
   for (const [documentId, row] of documentRowById) {
-    const document = mapDocumentRow(
-      row.document,
-      tagsByKey.get(`document:${documentId}`) ?? [],
-      row.triage,
+    const document = withProjectedReadingMinutes(
+      mapDocumentRow(
+        row.document,
+        tagsByKey.get(`document:${documentId}`) ?? [],
+        row.triage,
+      ),
     );
     documentById.set(documentId, document);
     loaded.set(`document:${documentId}`, toDocumentTarget(document));

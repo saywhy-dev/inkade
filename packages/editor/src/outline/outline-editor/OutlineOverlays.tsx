@@ -9,6 +9,7 @@ import type {
 } from "@inkade/core";
 import type { EditorView } from "@tiptap/pm/view";
 import type React from "react";
+import type { TagColorResolver } from "../../core/editor-surface-context.tsx";
 import { OutlineHoverPreviewCard } from "./OutlineHoverPreviewCard.tsx";
 import { OutlineMetaPortals } from "./OutlineMetaPortals.tsx";
 import { OutlineMirrorDialog, type OutlineMirrorDialogState } from "./OutlineMirrorDialog.tsx";
@@ -83,6 +84,7 @@ export interface OutlineOverlaysProps {
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenDate?: ((date: string) => void) | undefined;
   readonly onOpenDocument?: ((docIdOrSlug: string) => void) | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly onOpenMirroredSource?: ((mirrorOfNodeId: OutlineNodeId) => void) | undefined;
   readonly onUnbindBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onCopyBlockLink?: ((nodeId: OutlineNodeId, deepLinkUri: string) => void) | undefined;
@@ -285,6 +287,7 @@ export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement
           kindLabels={kindLabels}
           onHoverIndex={setTriggerIndex}
           onSelectIndex={applyTriggerOption}
+          resolveTagColor={props.resolveTagColor}
           triggerIndex={triggerIndex}
         />
       )}
@@ -295,6 +298,7 @@ export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement
           docsByKey={docsByKey}
           floatingRef={hoverPreviewFloatingRef}
           hoverPreview={hoverPreview}
+          resolveTagColor={props.resolveTagColor}
         />
       )}
       <OutlineRolloverAndDeleteDialogs

@@ -558,7 +558,12 @@ export function useInstantHybridSearch(
       matchingSpaceIds: params.matchingSpaceIds ?? null,
       limit: params.limit,
     });
-    return attachMatchSourceToMergedItems(merged, remote.remoteHits, input.remoteMode);
+    return attachMatchSourceToMergedItems(
+      merged,
+      remote.remoteHits,
+      input.remoteMode,
+      input.trimmedQuery,
+    );
   }, [
     input.isActive,
     input.remoteMode,

@@ -408,4 +408,90 @@ describe("Search routes allowedTrustTiers query forwarding & scope intersection"
     );
     expect(restRevMixedRes.status).toBe(400);
   });
+
+  test("GET /api/v1/search ranks exact title match strictly before prefix, substring, and body FTS hits", async () => {
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-search-exact-title-",
+    });
+    const owner = makeOwnerPrincipal();
+
+    const bodyDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Weekly Log",
+      contentMarkdown: "quartzrank quartzrank quartzrank quartzrank quartzrank",
+    });
+    const subDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Project QuartzRank Guide",
+      contentMarkdown: "quartzrank quartzrank",
+    });
+    const prefixDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "QuartzRank Overview",
+      contentMarkdown: "quartzrank overview",
+    });
+    const exactDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "QuartzRank",
+      contentMarkdown: "minimal body",
+    });
+
+    const res = await instance.app.request("/api/v1/search?q=%20quartzrank%20");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { hits: Array<{ entityId: string; title: string }> };
+    expect(body.hits.map((h) => h.entityId)).toEqual([
+      exactDoc.id,
+      prefixDoc.id,
+      subDoc.id,
+      bodyDoc.id,
+    ]);
+  });
+
+  test("GET /api/v1/search keeps exact title match on page 1 even when >25 substring-title docs have high BM25", async () => {
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-search-exact-page1-",
+    });
+    const owner = makeOwnerPrincipal();
+
+    for (let i = 0; i < 26; i += 1) {
+      await instance.services.document.createDocument(owner, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: `Archive Note ${String(i).padStart(2, "0")} QuartzRank Guide`,
+        contentMarkdown: "quartzrank ".repeat(30),
+      });
+    }
+    const exactDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "QuartzRank",
+      contentMarkdown: "brief note",
+    });
+
+    const page1Res = await instance.app.request("/api/v1/search?q=quartzrank&limit=25");
+    expect(page1Res.status).toBe(200);
+    const page1 = (await page1Res.json()) as {
+      hits: Array<{ entityId: string; title: string }>;
+      hasMore: boolean;
+      nextCursor: string | null;
+    };
+    expect(page1.hits).toHaveLength(25);
+    expect(page1.hits[0]?.entityId).toBe(exactDoc.id);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextCursor).toBeTruthy();
+
+    const page2Res = await instance.app.request(
+      `/api/v1/search?q=quartzrank&limit=25&cursor=${encodeURIComponent(page1.nextCursor ?? "")}`,
+    );
+    expect(page2Res.status).toBe(200);
+    const page2 = (await page2Res.json()) as { hits: Array<{ entityId: string }> };
+    expect(page2.hits).toHaveLength(2);
+    expect(page2.hits.some((h) => h.entityId === exactDoc.id)).toBe(false);
+  });
 });

@@ -23,6 +23,7 @@ export function WikilinkNodeView({
     onOpenDocument,
     onOpenWikilink,
     onSidePeekDocument,
+    resolveTagColor,
     spaces,
     workspaceDocs,
   } = useEditorSurface();
@@ -122,6 +123,7 @@ export function WikilinkNodeView({
           onCreateMissingDoc={onCreateMissingDoc}
           onOpenDocument={onOpenPreviewDoc}
           onSidePeek={onSidePeek}
+          resolveTagColor={resolveTagColor}
           space={matchedSpace}
         />
       </PreviewCard>

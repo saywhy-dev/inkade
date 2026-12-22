@@ -104,4 +104,29 @@ describe("DocumentHoverPreviewCard", () => {
       initInkadeI18n("zh-CN");
     }
   });
+
+  it("renders md (24px) TagPills with resolveTagColor injection and safe fallback", () => {
+    const html = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <DocumentHoverPreviewCard
+          doc={{
+            id: asDocumentId("doc_colored_tags"),
+            kind: "article",
+            title: "Tagged Preview",
+            excerpt: "Preview with workspace tag colors.",
+            tags: ["research", "custom-tag", "fallback-tag"],
+          }}
+          resolveTagColor={(tag) => {
+            if (tag === "research") return "rose";
+            if (tag === "custom-tag") return "not-a-valid-hue";
+            return null;
+          }}
+        />
+      </InkadeI18nProvider>,
+    );
+
+    expect(html).toContain("h-6 px-2.5 text-xs");
+    expect(html).not.toContain("h-5 px-2 text-[11px]");
+    expect(html).toContain('data-tag-color="rose"');
+  });
 });

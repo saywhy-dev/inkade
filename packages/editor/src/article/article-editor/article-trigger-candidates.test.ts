@@ -136,4 +136,38 @@ describe("article trigger candidate composition", () => {
     expect(filtered).toHaveLength(1);
     expect(filtered[0]).toMatchObject({ id: "heading:related-work" });
   });
+
+  it("matches Chinese colloquial/pinyin keywords and ranks exact object titles first", () => {
+    const slashResult = computeArticleTriggerItems({
+      triggerMatch: { kind: "slash", query: "bg", rangeFrom: 0, rangeTo: 3 },
+      slashCommands: [
+        command("columns", "Columns", "layout 分栏 fl bgx"),
+        command("table", "Table", "grid 表格 bg"),
+      ],
+      mentionCandidates: [],
+      docId: "doc_self",
+      docTitle: "Self Note",
+      docTocEntries: [],
+      t,
+    });
+    expect(slashResult.map((i) => (i.triggerKind === "slash" ? i.id : ""))).toEqual([
+      "table",
+      "columns",
+    ]);
+
+    const wikiResult = computeArticleTriggerItems({
+      triggerMatch: { kind: "wikilink", query: "spec", rangeFrom: 0, rangeTo: 6 },
+      slashCommands: [],
+      mentionCandidates: [
+        { id: "doc_sub", title: "My Spec Notes", kind: "article" },
+        { id: "doc_prefix", title: "Spec Guide", kind: "article" },
+        { id: "doc_exact", title: "Spec", kind: "article" },
+      ],
+      docId: "doc_self",
+      docTitle: "Self Note",
+      docTocEntries: [],
+      t,
+    });
+    expect(wikiResult.map((i) => i.id)).toEqual(["doc_exact", "doc_prefix", "doc_sub"]);
+  });
 });

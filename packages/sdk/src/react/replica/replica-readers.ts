@@ -77,14 +77,32 @@ export interface ReadReplicaSpacesOptions {
   readonly includeArchived?: boolean | undefined;
 }
 
+function extractReplicaReadingMinutes(doc: DocumentRecord): number | undefined {
+  if (
+    typeof doc.readingMinutes === "number" &&
+    Number.isFinite(doc.readingMinutes) &&
+    Number.isInteger(doc.readingMinutes) &&
+    doc.readingMinutes > 0
+  ) {
+    return doc.readingMinutes;
+  }
+  const raw = doc.sourceMeta?.readingMinutes;
+  if (typeof raw === "number" && Number.isFinite(raw) && Number.isInteger(raw) && raw > 0) {
+    return raw;
+  }
+  return undefined;
+}
+
 function buildDocumentSummary(doc: DocumentRecord): DocumentSummary {
   const { contentMarkdown: _md, contentText: _txt, ...rest } = doc;
   const fallbackExcerpt =
     typeof doc.excerpt === "string" && doc.excerpt.length > 0
       ? doc.excerpt
       : stripMarkdownToExcerpt(doc.contentMarkdown ?? "");
+  const readingMinutes = extractReplicaReadingMinutes(doc);
   return {
     ...rest,
+    ...(readingMinutes !== undefined ? { readingMinutes } : {}),
     excerpt: fallbackExcerpt,
     tags: Array.isArray(doc.tags) ? deduplicateTags(doc.tags) : [],
   };

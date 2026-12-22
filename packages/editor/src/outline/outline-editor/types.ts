@@ -10,6 +10,7 @@ import type {
   OutlineNodeId,
 } from "@inkade/core";
 import type React from "react";
+import type { TagColorResolver } from "../../core/editor-surface-context.tsx";
 import type { SlashCommandId } from "./outline-slash-registry.tsx";
 
 export type { SlashCommandId };
@@ -104,6 +105,7 @@ export interface ProseMirrorOutlineEditorProps {
   readonly onOpenDocument?: ((docIdOrSlug: string) => void) | undefined;
   readonly onOpenDate?: ((date: string) => void) | undefined;
   readonly onClickTag?: ((tag: string) => void) | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onMarkBindingRead?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onUnbindBinding?: ((binding: AdeThreadBinding) => void) | undefined;

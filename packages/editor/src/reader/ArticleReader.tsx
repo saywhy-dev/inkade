@@ -32,6 +32,7 @@ import type {
   MarginaliaOverlayProps,
   MarginaliaSharedUiProps,
 } from "../core/MarginaliaOverlay.tsx";
+import type { TagColorResolver } from "../core/editor-surface-context.tsx";
 import { MemoizedMarkdownProse } from "./article-reader/MarkdownComponents.tsx";
 import type {
   ArticleReaderAgentActions,
@@ -114,6 +115,7 @@ export interface ArticleReaderProps {
   readonly navigationActions?: ArticleReaderNavigationActions | undefined;
   readonly artifactActions?: ArticleReaderArtifactActions | undefined;
   readonly taskActions?: ArticleReaderTaskActions | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
 }
 
 interface ArticleReaderBodySectionProps {
@@ -255,6 +257,7 @@ function ArticleReaderBodySection({
             paperMode={paperMode}
             readOnly={readOnly}
             renderedMarkdown={ctrl.renderedMarkdown}
+            resolveTagColor={props.resolveTagColor}
             resolveTask={taskActions?.resolveTask}
             spaceById={ctrl.spaceById}
             spaces={spaces}

@@ -20,7 +20,11 @@ import {
 } from "@inkade/core";
 import { documents } from "../../../../schema/sqlite.ts";
 import type { CreateDocumentOptions } from "./types.ts";
-import { finalizeCreatedDocumentSync, requireSpaceSync } from "./document-helpers.ts";
+import {
+  finalizeCreatedDocumentSync,
+  mergeReadingMinutesIntoSourceMetaJson,
+  requireSpaceSync,
+} from "./document-helpers.ts";
 import { hydrateDocumentRowSync } from "./document-hydrate.ts";
 import { upsertObjectRootSync } from "../../helpers/objects-root.ts";
 import {
@@ -245,7 +249,11 @@ export function createDocumentSync(
     contentText: parsed.plainText,
     excerpt: parsed.excerpt,
     sourceUrl: input.sourceUrl ?? null,
-    sourceMetaJson: input.sourceMeta ? JSON.stringify(input.sourceMeta) : null,
+    sourceMetaJson: mergeReadingMinutesIntoSourceMetaJson(
+      input.kind ?? "article",
+      contentMarkdown,
+      input.sourceMeta ? JSON.stringify(input.sourceMeta) : null,
+    ),
     propertiesJson: input.properties ? JSON.stringify(input.properties) : null,
     pinned: input.pinned ?? false,
     unreadAgentUpdate: options?.unreadAgentUpdate ?? actorType === ACTOR_TYPES.byKey.Agent,

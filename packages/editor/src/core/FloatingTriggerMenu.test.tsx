@@ -142,4 +142,59 @@ describe("FloatingTriggerMenu scroll stability", () => {
     });
     expect(scrollIntoViewCalls).toBe(1);
   });
+
+  it("stops propagation for CJK IME composing Enter, digit, and pause-mark keys", async () => {
+    root = createRoot(domEnv!.container);
+    const anchorRect = createAnchorRect();
+    const leakedKeys: string[] = [];
+    const onParentKeyDown = (e: KeyboardEvent) => {
+      leakedKeys.push(e.key);
+    };
+    domEnv!.container.addEventListener("keydown", onParentKeyDown);
+
+    await act(async () => {
+      root!.render(
+        <FloatingTriggerMenu
+          anchorRect={anchorRect}
+          open
+          selectedIndex={0}
+          testId="ime-guard-menu"
+        >
+          <button data-active="true" type="button">Item</button>
+        </FloatingTriggerMenu>,
+      );
+      await Promise.resolve();
+    });
+
+    const target = domEnv!.container.querySelector<HTMLButtonElement>("button")!;
+    for (const key of ["Enter", "1", "、"]) {
+      const imeEv = new domEnv!.window.KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(imeEv, "isComposing", { value: true });
+      target.dispatchEvent(imeEv);
+    }
+    expect(leakedKeys).toEqual([]);
+
+    const keyCode229 = new domEnv!.window.KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(keyCode229, "keyCode", { value: 229 });
+    target.dispatchEvent(keyCode229);
+    expect(leakedKeys).toEqual([]);
+
+    const normalEnter = new domEnv!.window.KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(normalEnter);
+    expect(leakedKeys).toEqual(["Enter"]);
+
+    domEnv!.container.removeEventListener("keydown", onParentKeyDown);
+  });
 });

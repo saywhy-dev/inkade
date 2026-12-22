@@ -3,6 +3,7 @@
 import { formatRelativeTime, resolveDocumentDisplayTitle } from "@inkade/core/pure";
 import type { DocumentKind, DocumentStatus, Space } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
+import { isSemanticHue } from "@inkade/ui";
 import {
   Badge,
   Button,
@@ -15,6 +16,7 @@ import {
 import { ExternalLinkIcon, FilePlusIcon, SidebarRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatDocumentKindLabel } from "../core/document-kind-labels.ts";
+import type { TagColorResolver } from "../core/editor-surface-context.tsx";
 import { InkadeInlineMarkdown } from "./InkadeInlineMarkdown.tsx";
 
 export interface DocumentHoverPreviewDoc {
@@ -38,6 +40,7 @@ export interface DocumentHoverPreviewCardProps {
   readonly onSidePeek?: ((event?: React.MouseEvent) => void) | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
   readonly onClickTag?: ((tag: string) => void) | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly compact?: boolean | undefined;
   readonly className?: string | undefined;
 }
@@ -81,6 +84,7 @@ export function DocumentHoverPreviewCard({
   onSidePeek,
   onCreateMissingDoc,
   onClickTag,
+  resolveTagColor,
   compact = false,
   className,
 }: DocumentHoverPreviewCardProps): React.ReactElement {
@@ -191,14 +195,19 @@ export function DocumentHoverPreviewCard({
 
       {doc.tags && doc.tags.length > 0 && (
         <div className="flex flex-wrap gap-1">
-          {doc.tags.slice(0, 3).map((tag) => (
-            <TagPill
-              key={tag}
-              onClick={onClickTag ? () => onClickTag(tag) : undefined}
-              size="sm"
-              tag={tag}
-            />
-          ))}
+          {doc.tags.slice(0, 3).map((tag) => {
+            const rawColor = resolveTagColor?.(tag);
+            const tagColor = isSemanticHue(rawColor) ? rawColor : undefined;
+            return (
+              <TagPill
+                color={tagColor}
+                key={tag}
+                onClick={onClickTag ? () => onClickTag(tag) : undefined}
+                size="md"
+                tag={tag}
+              />
+            );
+          })}
         </div>
       )}
 

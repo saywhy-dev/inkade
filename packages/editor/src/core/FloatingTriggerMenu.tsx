@@ -1,7 +1,7 @@
 "use client";
 
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-import { cn, EditorPopoverSurface, ScrollArea } from "@inkade/ui";
+import { cn, EditorPopoverSurface, isImeEvent, ScrollArea } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EditorPortal, type EditorPortalAnchor } from "./EditorPortal.tsx";
@@ -167,6 +167,18 @@ export function FloatingTriggerMenu({
     update();
     return autoUpdate(virtualEl, floatingEl, update);
   }, [contextElement, height, left, offsetPx, open, padding, placement, top, width]);
+
+  useEffect(() => {
+    const el = floatingRef.current;
+    if (!open || !el) return;
+    const guardImeKeyDown = (event: KeyboardEvent): void => {
+      if (isImeEvent(event)) {
+        event.stopPropagation();
+      }
+    };
+    el.addEventListener("keydown", guardImeKeyDown);
+    return () => el.removeEventListener("keydown", guardImeKeyDown);
+  }, [open]);
 
   useEffect(() => {
     const justOpened = open && !prevOpenRef.current;

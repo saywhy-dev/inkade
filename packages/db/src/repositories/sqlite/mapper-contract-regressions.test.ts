@@ -370,7 +370,7 @@ describe("tightened DB mapper contracts", () => {
         spaceId: SPACE,
         kind: "article",
         title: "Explicit null doc",
-        contentMarkdown: "body",
+        contentMarkdown: "",
       });
       ctx.kernel.db
         .insert(documentTriage)

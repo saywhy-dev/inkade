@@ -62,7 +62,7 @@ describe("Stage 3.1 Sync V3 creative-domain gaps & task VERSION_CONFLICT", () =>
     const updated = await kernel.proseTree.getDocumentById(owner.workspaceId, docId);
     expect(updated?.slug).toBe("renamed-slug");
     expect(updated?.sourceUrl).toBe("https://example.com/post");
-    expect(updated?.sourceMeta).toEqual({ origin: "offline-clip", edition: 2 });
+    expect(updated?.sourceMeta).toEqual({ origin: "offline-clip", edition: 2, readingMinutes: 1 });
   });
 
   test("daily redirect preserves offline content, tags, properties, and title without losing data", async () => {

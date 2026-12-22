@@ -17,6 +17,7 @@ import { documentTriage, documents } from "../../../../schema/sqlite.ts";
 import type { UpdateDocumentOptions } from "./types.ts";
 import {
   encodeOptionalJson,
+  mergeReadingMinutesIntoSourceMetaJson,
   requireDocumentSync,
   requireSpaceSync,
 } from "./document-helpers.ts";
@@ -271,7 +272,14 @@ export function buildDocumentUpdatePlan(
     nextText: mdChanged && parsedNext ? parsedNext.plainText : current.contentText,
     nextExcerpt: mdChanged && parsedNext ? parsedNext.excerpt : current.excerpt,
     nextSourceUrl: input.sourceUrl !== undefined ? input.sourceUrl : current.sourceUrl,
-    nextSourceMetaJson: encodeOptionalJson(input.sourceMeta, current.sourceMetaJson),
+    nextSourceMetaJson:
+      mdChanged || input.sourceMeta !== undefined
+        ? mergeReadingMinutesIntoSourceMetaJson(
+            current.kind,
+            nextMarkdown,
+            encodeOptionalJson(input.sourceMeta, current.sourceMetaJson),
+          )
+        : current.sourceMetaJson,
     nextPropertiesJson: encodeOptionalJson(input.properties, current.propertiesJson),
     nextPinned: input.pinned ?? current.pinned,
     nextUnread,

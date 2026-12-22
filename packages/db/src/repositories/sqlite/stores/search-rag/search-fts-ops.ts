@@ -524,7 +524,17 @@ async function collectRyowPendingMatches(
         terms,
       );
     }
-    const titleBonus = titleLower.includes(queryLower) ? -50.0 : 0.0;
+    const trimmedTitleLower = titleLower.trim();
+    let titleBonus = 0.0;
+    if (queryLower.length > 0) {
+      if (trimmedTitleLower === queryLower) {
+        titleBonus = -1000.0;
+      } else if (trimmedTitleLower.startsWith(queryLower)) {
+        titleBonus = -500.0;
+      } else if (titleLower.includes(queryLower)) {
+        titleBonus = -50.0;
+      }
+    }
     matched.push({
       fts_rowid: -(i + 1),
       entity_key: doc.entityKey,
@@ -580,8 +590,11 @@ function buildSearchQuerySpec(ctx: SqliteRepoContext,
       );
     }
 
+    const queryLower = query.trim().slice(0, MAX_FTS_QUERY_INPUT_CHARS).toLowerCase();
     const params: Array<string | number> = [
-      query.trim().slice(0, MAX_FTS_QUERY_INPUT_CHARS).toLowerCase(),
+      queryLower,
+      queryLower,
+      queryLower,
       workspaceId,
       workspaceId,
       ftsQuery,
@@ -678,7 +691,12 @@ async function runPaginatedSearch(
              si.trust_tier,
              si.updated_at,
              search_fts.title AS title,
-             ((CASE WHEN instr(lower(search_fts.title), ?) > 0 THEN -50.0 ELSE 0.0 END) +
+             ((CASE
+                 WHEN lower(trim(search_fts.title)) = ? THEN -1000.0
+                 WHEN instr(lower(trim(search_fts.title)), ?) = 1 THEN -500.0
+                 WHEN instr(lower(search_fts.title), ?) > 0 THEN -50.0
+                 ELSE 0.0
+               END) +
                bm25(search_fts, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0, 1.0, 2.0)) AS rank
            FROM search_fts
            INNER JOIN search_index si ON si.entity_key = search_fts.entity_key

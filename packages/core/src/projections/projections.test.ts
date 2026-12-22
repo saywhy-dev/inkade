@@ -46,6 +46,10 @@ import {
   projectInboxDocuments,
   projectLibraryDocuments,
   resolveInboxSpaceId,
+  SEARCH_MATCH_TIERS,
+  classifySearchMatchTier,
+  dedupeSearchHits,
+  sortSearchHitsExactTitleFirst,
   selectResurfacingCandidates,
   tagMatchesHierarchyFilter,
   type TaskProjectionItem,
@@ -885,6 +889,69 @@ describe("projections/search-merge", () => {
       expect(item.excerpt).not.toContain("</mark>");
       expect(formatHighlightSegmentsAsMarkdown(item.snippetSegments)).not.toContain("mark");
     }
+  });
+
+  test("ranks exact title > prefix > substring > body FTS > semantic-only and resists async semantic displacement", () => {
+    expect(classifySearchMatchTier({ title: "  Roadmap  ", matchSource: "keyword" }, "roadmap")).toBe(
+      SEARCH_MATCH_TIERS.exactTitle,
+    );
+    expect(classifySearchMatchTier({ title: "Roadmap 2026", matchSource: "keyword" }, "roadmap")).toBe(
+      SEARCH_MATCH_TIERS.prefixTitle,
+    );
+    expect(classifySearchMatchTier({ title: "Q4 Roadmap", matchSource: "keyword" }, "roadmap")).toBe(
+      SEARCH_MATCH_TIERS.substringTitle,
+    );
+    expect(classifySearchMatchTier({ title: "Daily Notes", matchSource: "keyword" }, "roadmap")).toBe(
+      SEARCH_MATCH_TIERS.bodyOrKeyword,
+    );
+    expect(classifySearchMatchTier({ title: "Related Plan", matchSource: "semantic" }, "roadmap")).toBe(
+      SEARCH_MATCH_TIERS.semantic,
+    );
+
+    const merged = mergeUnifiedSearchHits({
+      query: "  Roadmap ",
+      limit: 4,
+      localHits: [
+        { id: asDocumentId("doc_body"), title: "Weekly Notes", excerpt: "roadmap mention", spaceId: SPC_ROOT, score: 50, matchSource: "keyword" },
+        { id: asDocumentId("doc_sub"), title: "Q4 Roadmap", spaceId: SPC_ROOT, score: 30, matchSource: "keyword" },
+        { id: asDocumentId("doc_prefix"), title: "Roadmap 2027", spaceId: SPC_ROOT, score: 20, matchSource: "keyword" },
+        { id: asDocumentId("doc_exact_kw"), title: "Roadmap", spaceId: SPC_ROOT, score: 0.5, matchSource: "keyword" },
+      ],
+      remoteHits: [
+        { id: asDocumentId("doc_exact_sem"), title: "roadmap", spaceId: SPC_ROOT, score: 999, matchSource: "semantic" },
+        { id: asDocumentId("doc_sem_only"), title: "AI Related Plan", spaceId: SPC_ROOT, score: 999, matchSource: "semantic" },
+        { id: asDocumentId("doc_exact_kw"), title: "Roadmap", spaceId: SPC_ROOT, score: 0.2, matchSource: "semantic" },
+      ],
+    });
+
+    // Exact keyword match stays strictly first despite lower numeric score; duplicate is collapsed once.
+    expect(merged.map((item) => item.id)).toEqual([
+      asDocumentId("doc_exact_kw"),
+      asDocumentId("doc_exact_sem"),
+      asDocumentId("doc_prefix"),
+      asDocumentId("doc_sub"),
+    ]);
+    expect(merged[0]?.source).toBe("both");
+
+    const sorted = sortSearchHitsExactTitleFirst(
+      [
+        { entityType: "document", entityId: "doc_s", title: "Semantic Idea", score: 100, matchSource: "semantic" },
+        { entityType: "document", entityId: "doc_b", title: "Body Only", score: 50, matchSource: "keyword" },
+        { entityType: "document", entityId: "doc_sub", title: "My Roadmap", score: 10, matchSource: "keyword" },
+        { entityType: "document", entityId: "doc_p", title: "Roadmap Spec", score: 5, matchSource: "keyword" },
+        { entityType: "document", entityId: "doc_e", title: "ROADMAP", score: 1, matchSource: "keyword" },
+      ],
+      "roadmap",
+    );
+    expect(sorted.map((h) => h.entityId)).toEqual(["doc_e", "doc_p", "doc_sub", "doc_b", "doc_s"]);
+
+    const deduped = dedupeSearchHits([
+      { entityType: "document", entityId: "doc_dup", title: "Roadmap", score: 99, matchSource: "semantic" },
+      { entityType: "document", entityId: "doc_dup", title: "Roadmap", score: 1, matchSource: "keyword" },
+      { entityType: "document", entityId: "doc_other", title: "Other", score: 5, matchSource: "keyword" },
+    ]);
+    expect(deduped).toHaveLength(2);
+    expect(deduped[0]?.matchSource).toBe("keyword");
   });
 });
 

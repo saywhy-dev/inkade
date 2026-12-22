@@ -366,6 +366,20 @@ describe("Article slash catalog Linear parity", () => {
     expect(rank("toggle")[0]).toBe("toggle");
     expect(rank("view")[0]).toBe("inkade-view");
     expect(rank("task")[0]).toBe("task");
+    expect(rank("bt")[0]).toBe("h1");
+    expect(rank("bg")[0]).toBe("table");
+    expect(rank("dm")[0]).toBe("code");
+    expect(rank("tp")[0]).toBe("image");
+    expect(rank("rw")[0]).toBe("task");
+    expect(rank("fl")[0]).toBe("columns");
+    expect(rank("yy")[0]).toBe("blockquote");
+    expect(rank("lb")[0]).toBe("bullet");
+    expect(rank("gs")[0]).toBe("math");
+    expect(rank("fgx")[0]).toBe("divider");
+    expect(rank("tsh")[0]).toBe("callout-note");
+    expect(rank("表格")[0]).toBe("table");
+    expect(rank("公式")[0]).toBe("math");
+    expect(rank("分栏")[0]).toBe("columns");
   });
 
   it("WikilinkNodeView passes parsed.fullTarget (stripping |Alias) on click and AdeThreadChipNodeView reacts to locale changes", async () => {

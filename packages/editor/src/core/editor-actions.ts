@@ -287,41 +287,41 @@ export interface BlockHandleActionDescriptor {
  * Declarative action descriptor table driving `EditorDragHandle` filtering and menu rendering.
  */
 export const BLOCK_ACTION_DESCRIPTORS: readonly BlockHandleActionDescriptor[] = [
-  { id: "moveUp", labelKey: "editor.blockMoveUp", keywords: "move up 上移", icon: ArrowUpIcon },
+  { id: "moveUp", labelKey: "editor.blockMoveUp", keywords: "move up 上移 sy", icon: ArrowUpIcon },
   {
     id: "moveDown",
     labelKey: "editor.blockMoveDown",
-    keywords: "move down 下移",
+    keywords: "move down 下移 xy",
     icon: ArrowDownIcon,
   },
   {
     id: "turnInto",
     labelKey: "editor.blockTurnInto",
-    keywords: "turn into heading list quote code callout toggle 转换",
+    keywords: "turn into heading list quote code callout toggle 转换 变成 zh bc bt lb yy dm tsh zdk",
     icon: ParagraphIcon,
   },
   {
     id: "duplicate",
     labelKey: "editor.blockDuplicate",
-    keywords: "duplicate copy 复制",
+    keywords: "duplicate copy 复制 副本 fz fb",
     icon: CopyIcon,
   },
   {
     id: "copyText",
     labelKey: "editor.blockCopyLink",
-    keywords: "copy text 复制",
+    keywords: "copy text 复制 文本 fz wb",
     icon: CopyIcon,
   },
   {
     id: "extract",
     labelKey: "editor.extractToDocument",
-    keywords: "extract split document 拆出 独立文档",
+    keywords: "extract split document 拆出 独立文档 提取 cc dlwd tq",
     icon: ExportIcon,
   },
   {
     id: "delete",
     labelKey: "editor.blockDelete",
-    keywords: "delete remove 删除",
+    keywords: "delete remove 删除 移除 sc yc",
     icon: TrashIcon,
     variant: "destructive",
   },

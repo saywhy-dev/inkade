@@ -14,7 +14,10 @@ import {
 import type React from "react";
 import { formatDocumentKindLabel } from "../core/document-kind-labels.ts";
 import type { EditorPortalAnchor } from "../core/EditorPortal.tsx";
-import type { EditorWorkspaceDocSummary } from "../core/editor-surface-context.tsx";
+import type {
+  EditorWorkspaceDocSummary,
+  TagColorResolver,
+} from "../core/editor-surface-context.tsx";
 import { FloatingTriggerMenu } from "../core/FloatingTriggerMenu.tsx";
 import type { TriggerMatch } from "../core/triggers/index.ts";
 import { DocumentHoverPreviewCard } from "../render/DocumentHoverPreviewCard.tsx";
@@ -28,6 +31,7 @@ export interface ComposerTriggerMenuProps {
   readonly anchorEl?: EditorPortalAnchor;
   readonly previewDoc: EditorWorkspaceDocSummary | null;
   readonly previewSpace?: Pick<Space, "id" | "name" | "color" | "icon"> | undefined;
+  readonly resolveTagColor?: TagColorResolver | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, event?: React.MouseEvent) => void) | undefined;
   readonly onSelectIndex: (idx: number) => void;
   readonly onHoverIndex: (idx: number) => void;
@@ -41,6 +45,7 @@ export function ComposerTriggerMenu({
   anchorEl,
   previewDoc,
   previewSpace,
+  resolveTagColor,
   onOpenDocument,
   onSelectIndex,
   onHoverIndex,
@@ -84,6 +89,7 @@ export function ComposerTriggerMenu({
             onOpenDocument={
               onOpenDocument ? (id) => onOpenDocument(asDocumentId(id)) : undefined
             }
+            resolveTagColor={resolveTagColor}
             space={previewSpace}
           />
         ) : undefined

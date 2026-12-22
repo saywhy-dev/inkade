@@ -193,7 +193,16 @@ export {
   resolveInboxSpaceId,
 } from "./projections/inbox-rules.ts";
 export { tagMatchesHierarchyFilter } from "./projections/library-projection.ts";
-export { mergeUnifiedSearchHits } from "./projections/search-merge.ts";
+export {
+  SEARCH_MATCH_TIERS,
+  classifySearchMatchTier,
+  compareSearchHitsExactTitleFirst,
+  dedupeSearchHits,
+  mergeUnifiedSearchHits,
+  sortSearchHitsExactTitleFirst,
+  type RankableSearchHit,
+  type SearchMatchTier,
+} from "./projections/search-merge.ts";
 export type { SpaceCollabGroup } from "./projections/space-collab.ts";
 export {
   LEGACY_LOCAL_SYNC_STORAGE_VERSION,
