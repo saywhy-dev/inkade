@@ -224,6 +224,7 @@ describe("MCP docs-packs handlers coverage", () => {
       Promise.resolve({
         targetSpaceId: DEFAULT_SPACE_IDS.research,
         tags: [],
+        trustTier: "external_clip",
         title: "Clip Stub",
         markdown: "# Clip",
         finalUrl: "https://example.com/clip",

@@ -16,6 +16,7 @@ import {
   scheduleAttachmentImageOcrIfConfigured,
   type AttachmentImageOcrSchedulerTarget,
 } from "./image-ocr.ts";
+import { createLocalBlobObjectStore } from "./object-store.ts";
 import { DefaultBlobProcessorRegistry } from "./processor-registry.ts";
 import { createImageProcessor } from "./processor-types.ts";
 
@@ -913,14 +914,18 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
       hasCustomImageOcrHook: () => true,
       scheduleImageOcr: (input) => scheduled.push(input),
     };
-    const resolveSafeBlobPath = (storageKey: string) =>
-      `${harness.dataDir}/attachments/${storageKey}`;
+    const blobStore = createLocalBlobObjectStore(`${harness.dataDir}/attachments`);
+    let getBytesCalls = 0;
+    const getBytes = (storageKey: string, maxBytes: number) => {
+      getBytesCalls += 1;
+      return blobStore.getBytes(storageKey, maxBytes);
+    };
 
     // No blobProcessors target -> no-op.
     await scheduleAttachmentImageOcrIfConfigured({
       kernel,
       blobProcessors: undefined,
-      resolveSafeBlobPath,
+      getBytes,
       principal: owner,
       attachment: uploaded.attachment,
     });
@@ -928,7 +933,7 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
     await scheduleAttachmentImageOcrIfConfigured({
       kernel,
       blobProcessors: customTarget,
-      resolveSafeBlobPath,
+      getBytes,
       principal: owner,
       attachment: { ...uploaded.attachment, mimeType: "application/pdf" },
     });
@@ -936,7 +941,7 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
     await scheduleAttachmentImageOcrIfConfigured({
       kernel,
       blobProcessors: customTarget,
-      resolveSafeBlobPath,
+      getBytes,
       principal: owner,
       attachment: {
         ...uploaded.attachment,
@@ -950,7 +955,7 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
     await scheduleAttachmentImageOcrIfConfigured({
       kernel,
       blobProcessors: customTarget,
-      resolveSafeBlobPath,
+      getBytes,
       principal: owner,
       attachment: {
         ...uploaded.attachment,
@@ -961,7 +966,7 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
     await scheduleAttachmentImageOcrIfConfigured({
       kernel,
       blobProcessors: customTarget,
-      resolveSafeBlobPath,
+      getBytes,
       principal: owner,
       attachment: {
         ...uploaded.attachment,
@@ -972,7 +977,9 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
     expect(scheduled).toHaveLength(2);
     expect("imageOcrSettings" in scheduled[0]!).toBe(false);
 
-    // loadBytes returns null once the attachment is deleted.
+    // loadBytes reads through the blob object store while live, then returns null once deleted.
+    expect(await scheduled[0]!.loadBytes()).toEqual(bytes);
+    expect(getBytesCalls).toBeGreaterThan(0);
     await services.attachment.deleteAttachment(owner, uploaded.attachment.id);
     expect(await scheduled[0]!.loadBytes()).toBeNull();
 
@@ -991,7 +998,7 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
     await scheduleAttachmentImageOcrIfConfigured({
       kernel,
       blobProcessors: configuredTarget,
-      resolveSafeBlobPath,
+      getBytes,
       principal: owner,
       attachment: { ...uploaded.attachment, extractionStatus: "none", extractedText: null },
     });

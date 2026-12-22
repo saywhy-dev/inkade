@@ -15,9 +15,9 @@ export function registerClipRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
-  // Clipping is dominated by external HTTP (main page, Tier-2 renderer, up to 20 mirrored images).
-  // `prepareClipIngest` performs every fetch into memory buffers outside the write lock, so
-  // `commitClipIngest` only runs the document/attachment writes inside `BEGIN IMMEDIATE`.
+  // Clipping is dominated by external HTTP and blob uploads. `prepareClipIngest` fetches into
+  // memory outside the write lock, and `commitClipIngest` stages attachment uploads in their own
+  // short transactions before opening the document transaction (`openTx: false`, like import).
   const ingestCommand = defineCommand<
     Parameters<InkadeServices["clipper"]["prepareClipIngest"]>[1],
     Awaited<ReturnType<InkadeServices["clipper"]["prepareClipIngest"]>>,
@@ -27,6 +27,7 @@ export function registerClipRoutes(
     auditAction: "clip_url",
     mutating: true,
     mutatesSync: true,
+    openTx: false,
     auditTarget: ({ input }) => ({ spaceId: input.spaceId ?? null }),
     prepare: ({ principal, input }) => services.clipper.prepareClipIngest(principal, input),
     commit: ({ principal, input, prepared, execCtx }) =>

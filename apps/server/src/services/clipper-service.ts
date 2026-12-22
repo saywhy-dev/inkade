@@ -1,8 +1,19 @@
 import { inferClipImageFilename, type ClipperFetchLike } from "@inkade/clipper-core/extractor";
 import {
   buildCaptureSourceMeta,
-  evaluateScopeAccess, InkadeError, isSafeCaptureOriginUrl, normalizeClipUrl,
-  type ClipLookupResult, type DocumentRecord, type IngestClipUrlInput, type SpaceId,
+  evaluateScopeAccess,
+  ignoreExpectedError,
+  INKADE_ERROR_CODES,
+  InkadeError,
+  isInkadeError,
+  isSafeCaptureOriginUrl,
+  normalizeClipUrl,
+  type AttachmentId,
+  type ClipLookupResult,
+  type ContentTrustTier,
+  type DocumentRecord,
+  type IngestClipUrlInput,
+  type SpaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { parseClipHtmlAsync } from "../lib/clip-html-parser.ts";
@@ -19,14 +30,13 @@ import {
 import { withSuppressedAudit, type ExecutionContext } from "../application/execution-context.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
-import type { AttachmentService } from "./attachment-service.ts";
+import type { AttachmentService, UploadAttachmentResult } from "./attachment-service.ts";
 import type { DocumentService } from "./document-service.ts";
 import {
   assertScope,
   buildEntityScopePushdown,
   getAllWorkspaceSpaces,
   isWorkspaceOwnerPrincipal,
-  resolvePrincipalActorKey,
 } from "./scope-guard.ts";
 
 const MAX_REDIRECTS = 5;
@@ -60,6 +70,7 @@ interface PreparedClipImage {
 interface PreparedClipIngest {
   readonly targetSpaceId: SpaceId;
   readonly tags: string[];
+  readonly trustTier: ContentTrustTier;
   readonly title: string;
   readonly markdown: string;
   readonly finalUrl: string;
@@ -67,6 +78,19 @@ interface PreparedClipIngest {
   readonly snapshotBytes: Uint8Array | undefined;
   readonly images: readonly PreparedClipImage[];
   readonly coverImageUrl: string | undefined;
+}
+
+interface StagedClipImage {
+  readonly origUrl: string;
+  readonly uploaded: UploadAttachmentResult;
+}
+
+/** Blobs uploaded lock-free before the document transaction; exact ids drive rollback cleanup. */
+export interface StagedClipAttachments {
+  readonly snapshot: UploadAttachmentResult | null;
+  readonly images: readonly StagedClipImage[];
+  readonly writtenStorageKeys: readonly string[];
+  readonly attachmentIds: readonly AttachmentId[];
 }
 
 export class ClipperService {
@@ -400,6 +424,7 @@ export class ClipperService {
     return {
       targetSpaceId: targetSpace.id,
       tags,
+      trustTier: clipTrustTier,
       title: finalTitle,
       markdown: parsed.markdown,
       finalUrl: fetched.finalUrl,
@@ -411,22 +436,110 @@ export class ClipperService {
   }
 
   /**
-   * Short transactional half of a clip ingest: creates the document, uploads the buffered snapshot
-   * and mirrored images, then rewrites the markdown with the local download URLs.
-   *
-   * Zero external HTTP runs here. Attachment uploads reuse `withSuppressedAudit(ctx)` so a clip
-   * commit never adds per-attachment `attachment.upload` audit rows while still deferring the
-   * `bindToEntity` SSE frames onto `ctx.postCommit`. If anything after `createDocument` throws,
-   * every blob this call wrote is unlinked before the error is rethrown — no orphan disk files.
+   * Lock-free upload half of a clip commit: uploads the buffered snapshot and mirrored images as
+   * unbound drafts, each through `AttachmentService.uploadAttachment`'s own short transaction.
+   * Must never run inside `kernel.withTx` (avoids SQLite write-lock <-> blob-lock AB-BA deadlock).
    */
-  async commitClipIngest(
+  async stageClipAttachments(
     principal: Principal,
-    input: IngestClipUrlInput,
     prepared: PreparedClipIngest,
     ctx?: ExecutionContext,
-  ): Promise<{ readonly document: DocumentRecord; readonly mirroredImages: number }> {
+  ): Promise<StagedClipAttachments> {
+    if (this.deps.kernel.tx.isInTransaction()) {
+      throw new InkadeError(
+        "INTERNAL_ERROR",
+        "Clip attachment uploads must run outside kernel.withTx",
+      );
+    }
     const attachmentCtx = withSuppressedAudit(ctx);
+    const draftScope = {
+      spaceId: prepared.targetSpaceId,
+      tags: prepared.tags,
+      trustTier: prepared.trustTier,
+    } as const;
     const writtenStorageKeys: string[] = [];
+    const attachmentIds: AttachmentId[] = [];
+    let snapshot: UploadAttachmentResult | null = null;
+    if (prepared.snapshotBytes !== undefined) {
+      try {
+        snapshot = await this.deps.attachmentService.uploadAttachment(
+          principal,
+          {
+            filename: "snapshot.html",
+            mimeType: "text/html; charset=utf-8",
+            bytes: prepared.snapshotBytes,
+          },
+          attachmentCtx,
+          { draftScope },
+        );
+        writtenStorageKeys.push(snapshot.attachment.storageKey);
+        attachmentIds.push(snapshot.attachment.id);
+      } catch (err) {
+        this.deps.logger?.warn({ err }, "Clip snapshot attachment failed");
+      }
+    }
+    const images: StagedClipImage[] = [];
+    for (const image of prepared.images) {
+      try {
+        const uploaded = await this.deps.attachmentService.uploadAttachment(
+          principal,
+          {
+            filename: image.filename,
+            mimeType: image.mimeType,
+            bytes: image.bytes,
+          },
+          attachmentCtx,
+          { draftScope },
+        );
+        writtenStorageKeys.push(uploaded.attachment.storageKey);
+        attachmentIds.push(uploaded.attachment.id);
+        images.push({ origUrl: image.origUrl, uploaded });
+      } catch (err) {
+        this.deps.logger?.warn({ err, imgUrl: image.origUrl }, "Clip image mirror skipped");
+      }
+    }
+    return { snapshot, images, writtenStorageKeys, attachmentIds };
+  }
+
+  private async cleanupStagedAttachments(
+    staged: StagedClipAttachments,
+    attachmentIds?: readonly AttachmentId[],
+  ): Promise<void> {
+    const targetIds = attachmentIds ?? staged.attachmentIds;
+    if (targetIds.length === 0) return;
+    const idSet = new Set(targetIds);
+    const keys = new Set<string>();
+    if (staged.snapshot && idSet.has(staged.snapshot.attachment.id)) {
+      keys.add(staged.snapshot.attachment.storageKey);
+    }
+    for (const image of staged.images) {
+      if (idSet.has(image.uploaded.attachment.id)) {
+        keys.add(image.uploaded.attachment.storageKey);
+      }
+    }
+    if (keys.size === 0) return;
+    await this.deps.attachmentService.deleteBlobsByStorageKeys([...keys], {
+      attachmentIds: targetIds,
+    });
+  }
+
+  private async commitClipDocument(
+    principal: Principal,
+    prepared: PreparedClipIngest,
+    staged: StagedClipAttachments,
+    ctx?: ExecutionContext,
+  ): Promise<{
+    readonly document: DocumentRecord;
+    readonly mirroredImages: number;
+    readonly failedAttachmentIds: readonly AttachmentId[];
+  }> {
+    const attachmentCtx = withSuppressedAudit(ctx);
+    const failedAttachmentIds: AttachmentId[] = [];
+    const isReclaimedAttachmentError = (err: unknown, attachmentId: AttachmentId): boolean =>
+      isInkadeError(err) &&
+      err.code === INKADE_ERROR_CODES.byKey.Conflict &&
+      err.details?.attachmentStatus === "reclaimed" &&
+      (err.details?.attachmentId === undefined || err.details?.attachmentId === attachmentId);
     let doc = await this.deps.documentService.createDocument(
       principal,
       {
@@ -442,102 +555,128 @@ export class ClipperService {
       ctx,
     );
 
-    try {
-      let snapshotAttachmentId: string | undefined;
-      if (prepared.snapshotBytes !== undefined) {
-        try {
-          const snap = await this.deps.attachmentService.uploadAttachment(
-            principal,
-            {
-              bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
-              filename: "snapshot.html",
-              mimeType: "text/html; charset=utf-8",
-              bytes: prepared.snapshotBytes,
-            },
-            attachmentCtx,
-          );
-          snapshotAttachmentId = snap.attachment.id;
-          if (snap.createdStorageFile) writtenStorageKeys.push(snap.attachment.storageKey);
-        } catch (err) {
-          // Non-fatal if snapshot attachment fails
-          this.deps.logger?.warn({ err, documentId: doc.id }, "Clip snapshot attachment failed");
-        }
-      }
-
-      const mirroredReplacements = new Map<string, string>();
-      for (const image of prepared.images) {
-        try {
-          const uploaded = await this.deps.attachmentService.uploadAttachment(
-            principal,
-            {
-              bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
-              filename: image.filename,
-              mimeType: image.mimeType,
-              bytes: image.bytes,
-            },
-            attachmentCtx,
-          );
-          if (uploaded.createdStorageFile) writtenStorageKeys.push(uploaded.attachment.storageKey);
-          mirroredReplacements.set(image.origUrl, uploaded.downloadUrl);
-        } catch (err) {
-          this.deps.logger?.warn(
-            { err, imgUrl: image.origUrl, documentId: doc.id },
-            "Clip image mirror skipped",
-          );
-        }
-      }
-
-      const mirroredImages = mirroredReplacements.size;
-      let updatedMarkdown = prepared.markdown;
-      for (const [origUrl, localUrl] of mirroredReplacements.entries()) {
-        updatedMarkdown = updatedMarkdown.split(origUrl).join(localUrl);
-      }
-
-      const mirroredCoverUrl =
-        prepared.coverImageUrl && mirroredReplacements.get(prepared.coverImageUrl)
-          ? mirroredReplacements.get(prepared.coverImageUrl)
-          : prepared.coverImageUrl;
-
-      if (
-        updatedMarkdown !== prepared.markdown ||
-        snapshotAttachmentId !== undefined ||
-        mirroredCoverUrl !== prepared.coverImageUrl
-      ) {
-        doc = await this.deps.documentService.updateDocument(
+    let snapshotAttachmentId: string | undefined;
+    if (staged.snapshot) {
+      try {
+        await this.deps.attachmentService.bindToEntity(
           principal,
-          doc.id,
-          {
-            ...(updatedMarkdown !== prepared.markdown
-              ? { contentMarkdown: updatedMarkdown, changeSummary: "Mirrored clip images" }
-              : {}),
-            sourceMeta: {
-              ...prepared.sourceMeta,
-              image: mirroredCoverUrl,
-              coverImageUrl: mirroredCoverUrl,
-              ...(snapshotAttachmentId ? { snapshotAttachmentId } : {}),
-              mirroredImages,
-            },
-          },
-          ctx,
+          staged.snapshot.attachment.id,
+          { entityType: "document", entityId: doc.id, role: "inline" },
+          attachmentCtx,
+        );
+        snapshotAttachmentId = staged.snapshot.attachment.id;
+      } catch (err) {
+        if (isReclaimedAttachmentError(err, staged.snapshot.attachment.id)) throw err;
+        failedAttachmentIds.push(staged.snapshot.attachment.id);
+        this.deps.logger?.warn({ err, documentId: doc.id }, "Clip snapshot attachment failed");
+      }
+    }
+
+    const mirroredReplacements = new Map<string, string>();
+    for (const image of staged.images) {
+      try {
+        await this.deps.attachmentService.bindToEntity(
+          principal,
+          image.uploaded.attachment.id,
+          { entityType: "document", entityId: doc.id, role: "inline" },
+          attachmentCtx,
+        );
+        mirroredReplacements.set(image.origUrl, image.uploaded.downloadUrl);
+      } catch (err) {
+        if (isReclaimedAttachmentError(err, image.uploaded.attachment.id)) throw err;
+        failedAttachmentIds.push(image.uploaded.attachment.id);
+        this.deps.logger?.warn(
+          { err, imgUrl: image.origUrl, documentId: doc.id },
+          "Clip image mirror skipped",
         );
       }
+    }
 
-      return { document: doc, mirroredImages };
+    const mirroredImages = mirroredReplacements.size;
+    let updatedMarkdown = prepared.markdown;
+    for (const [origUrl, localUrl] of mirroredReplacements.entries()) {
+      updatedMarkdown = updatedMarkdown.split(origUrl).join(localUrl);
+    }
+    const mirroredCoverUrl =
+      prepared.coverImageUrl && mirroredReplacements.get(prepared.coverImageUrl)
+        ? mirroredReplacements.get(prepared.coverImageUrl)
+        : prepared.coverImageUrl;
+
+    if (
+      updatedMarkdown !== prepared.markdown ||
+      snapshotAttachmentId !== undefined ||
+      mirroredCoverUrl !== prepared.coverImageUrl
+    ) {
+      doc = await this.deps.documentService.updateDocument(
+        principal,
+        doc.id,
+        {
+          ...(updatedMarkdown !== prepared.markdown
+            ? { contentMarkdown: updatedMarkdown, changeSummary: "Mirrored clip images" }
+            : {}),
+          sourceMeta: {
+            ...prepared.sourceMeta,
+            image: mirroredCoverUrl,
+            coverImageUrl: mirroredCoverUrl,
+            ...(snapshotAttachmentId ? { snapshotAttachmentId } : {}),
+            mirroredImages,
+          },
+        },
+        ctx,
+      );
+    }
+    return { document: doc, mirroredImages, failedAttachmentIds };
+  }
+
+  /**
+   * Short transactional half of a clip ingest: uploads run lock-free before the transaction,
+   * the document + bindings commit in one short transaction, and cleanup is awaited explicitly
+   * outside that transaction (never via a detached rollback hook or nested savepoint).
+   */
+  async commitClipIngest(
+    principal: Principal,
+    input: IngestClipUrlInput,
+    prepared: PreparedClipIngest,
+    ctx?: ExecutionContext,
+    staged?: StagedClipAttachments,
+  ): Promise<{ readonly document: DocumentRecord; readonly mirroredImages: number }> {
+    void input;
+    if (this.deps.kernel.tx.isInTransaction()) {
+      throw new InkadeError(
+        "INTERNAL_ERROR",
+        "Clip attachment uploads must run outside kernel.withTx",
+      );
+    }
+    const activeStaged = staged ?? (await this.stageClipAttachments(principal, prepared, ctx));
+    let committed: Awaited<ReturnType<ClipperService["commitClipDocument"]>>;
+    try {
+      committed = await this.deps.kernel.withTx(() =>
+        this.commitClipDocument(principal, prepared, activeStaged, ctx),
+      );
     } catch (err) {
-      // The write never commits: drop every blob this commit wrote so no orphan files remain.
-      if (writtenStorageKeys.length > 0) {
-        await this.deps.attachmentService.deleteBlobsByStorageKeys(writtenStorageKeys, {
-          actorKey: resolvePrincipalActorKey(principal),
-          forceUnlink: this.deps.kernel.tx.isInTransaction(),
-        });
+      try {
+        await this.cleanupStagedAttachments(activeStaged);
+      } catch (cleanupErr) {
+        this.deps.logger?.warn({ err: cleanupErr }, "Failed to clean up rolled-back clip attachments");
+        ignoreExpectedError(cleanupErr, "cleanup_best_effort");
       }
       throw err;
     }
+    if (committed.failedAttachmentIds.length > 0) {
+      try {
+        await this.cleanupStagedAttachments(activeStaged, committed.failedAttachmentIds);
+      } catch (cleanupErr) {
+        this.deps.logger?.warn({ err: cleanupErr }, "Failed to clean up unbound clip attachments");
+        ignoreExpectedError(cleanupErr, "cleanup_best_effort");
+      }
+    }
+    return { document: committed.document, mirroredImages: committed.mirroredImages };
   }
 
   /**
    * Clip ingest entrypoint for MCP `clip_url` and direct service callers: the network-heavy
-   * prepare runs with no lock held, then one short transaction commits the document and its blobs.
+   * prepare and attachment staging run with no lock held, then one short transaction commits the
+   * document and its bindings.
    */
   async ingestUrl(
     principal: Principal,
@@ -545,8 +684,6 @@ export class ClipperService {
     ctx?: ExecutionContext,
   ): Promise<{ readonly document: DocumentRecord; readonly mirroredImages: number }> {
     const prepared = await this.prepareClipIngest(principal, input);
-    return this.deps.kernel.withTx(() =>
-      this.commitClipIngest(principal, input, prepared, ctx),
-    );
+    return this.commitClipIngest(principal, input, prepared, ctx);
   }
 }

@@ -8,8 +8,10 @@ import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../../te
 import * as blobWorkspaceLock from "../blob-workspace-lock.ts";
 import {
   deleteBlobsByStorageKeysOp,
-  quarantineAndSyncPendingUnlink,
+  releaseBlobIfUnreferenced,
 } from "./blob-unlink-ops.ts";
+import { retryPendingBlobUnlinksWithIntent } from "../attachment-orphan-gc.ts";
+import { createLocalBlobObjectStore, type BlobObjectStore } from "./object-store.ts";
 
 registerAutoCleanup();
 
@@ -28,7 +30,7 @@ afterEach(() => {
 });
 
 describe("services/blob/blob-unlink-ops", () => {
-  test("quarantineAndSyncPendingUnlink records failed unlinks and clears pending entries on success", async () => {
+  test("releaseBlobIfUnreferenced records failed unlinks and clears pending entries on success", async () => {
     const harness = await createTestApp({ prefix: "inkade-unlink-sync-", inMemory: true });
     const root = makeAttachmentsRoot();
     const wsId = asWorkspaceId("ws_default");
@@ -36,6 +38,12 @@ describe("services/blob/blob-unlink-ops", () => {
     const absPath = join(root, key);
     mkdirSync(dirname(absPath), { recursive: true });
     writeFileSync(absPath, new Uint8Array([1, 2, 3]));
+    const deps = {
+      kernel: harness.instance.kernel,
+      blobStore: createLocalBlobObjectStore(root),
+      attachmentsRoot: root,
+      nowIso: () => "2026-12-22T00:00:00.000Z",
+    };
 
     const spy = spyOn(blobWorkspaceLock, "quarantineAndUnlinkBlob").mockResolvedValueOnce({
       quarantinePath: ".quarantine/stuck-1",
@@ -43,13 +51,7 @@ describe("services/blob/blob-unlink-ops", () => {
       errorCode: "EACCES",
     });
     try {
-      await quarantineAndSyncPendingUnlink(
-        harness.instance.kernel,
-        root,
-        wsId,
-        key,
-        "2026-12-22T00:00:00.000Z",
-      );
+      await releaseBlobIfUnreferenced(deps, wsId, key);
       const pending = await harness.instance.kernel.blob.listPendingBlobUnlinks(wsId);
       expect(pending).toHaveLength(1);
       expect(pending[0]?.storageKey).toBe(key);
@@ -58,56 +60,69 @@ describe("services/blob/blob-unlink-ops", () => {
       spy.mockRestore();
     }
 
-    await quarantineAndSyncPendingUnlink(
-      harness.instance.kernel,
-      root,
+    await releaseBlobIfUnreferenced(
+      { ...deps, nowIso: () => "2026-12-22T00:05:00.000Z" },
       wsId,
       key,
-      "2026-12-22T00:05:00.000Z",
     );
     expect(existsSync(absPath)).toBe(false);
     expect(await harness.instance.kernel.blob.listPendingBlobUnlinks(wsId)).toEqual([]);
   });
 
-  test("deleteBlobsByStorageKeysOp respects blank/duplicate keys, forceUnlink, actorKey draft ownership, and live rows", async () => {
+  test("deleteBlobsByStorageKeysOp respects blank/invalid keys, precise attachmentIds, actorKey draft ownership, and live rows", async () => {
     const harness = await createTestApp({ prefix: "inkade-delete-blobs-", inMemory: true });
     const owner = makeOwnerPrincipal();
     const attachmentsRoot = blobWorkspaceLock.resolveAttachmentsRoot(harness.dataDir);
+    const warnings: unknown[] = [];
     const deps = {
       kernel: harness.instance.kernel,
+      blobStore: createLocalBlobObjectStore(attachmentsRoot),
       attachmentsRoot,
       nowIso: () => "2026-12-22T00:10:00.000Z",
+      logger: { warn: (...args: unknown[]) => warnings.push(args) } as unknown as import("../../logger.ts").ServerLogger,
     };
 
-    // Blank keys and keys without workspace prefix are ignored safely.
-    await deleteBlobsByStorageKeysOp(deps, ["", "   ", "/leading-slash"]);
+    // Blank keys are skipped; invalid keys are skipped with a warning (never silently).
+    await deleteBlobsByStorageKeysOp(deps, ["", "   ", "/leading-slash", "bad%key"]);
+    expect(warnings.length).toBeGreaterThanOrEqual(2);
 
-    // forceUnlink quarantines and removes the physical file immediately.
-    const forcedKey = `${owner.workspaceId}/sha256/bb/forced.bin`;
-    const forcedPath = join(attachmentsRoot, forcedKey);
-    mkdirSync(dirname(forcedPath), { recursive: true });
-    writeFileSync(forcedPath, new Uint8Array([9, 8, 7]));
-    await deleteBlobsByStorageKeysOp(deps, [forcedKey, forcedKey], { forceUnlink: true });
-    expect(existsSync(forcedPath)).toBe(false);
-
-    // Upload a draft attachment owned by the caller, then delete it via matching actorKey.
+    // Two drafts by the same actor sharing one content-addressed key.
     const uploaded = await harness.instance.services.attachment.uploadAttachment(owner, {
       filename: "draft.txt",
       mimeType: "text/plain",
       bytes: new TextEncoder().encode("draft-unlink-payload"),
     });
+    const sibling = await harness.instance.services.attachment.uploadAttachment(owner, {
+      filename: "sibling.txt",
+      mimeType: "text/plain",
+      bytes: new TextEncoder().encode("draft-unlink-payload"),
+    });
+    expect(sibling.attachment.id).not.toBe(uploaded.attachment.id);
+    expect(sibling.attachment.storageKey).toBe(uploaded.attachment.storageKey);
     const draftPath = join(attachmentsRoot, uploaded.attachment.storageKey);
     expect(existsSync(draftPath)).toBe(true);
 
-    // Non-matching actorKey keeps both row and file alive and cancels pre-commit intent entries.
+    // Precise attachmentIds cleanup tombstones only the requested draft; the sibling draft keeps the file alive.
+    await deleteBlobsByStorageKeysOp(deps, [uploaded.attachment.storageKey], {
+      attachmentIds: [uploaded.attachment.id],
+    });
+    expect(
+      await harness.instance.kernel.blob.getAttachmentById(owner.workspaceId, uploaded.attachment.id),
+    ).toBeNull();
+    expect(
+      await harness.instance.kernel.blob.getAttachmentById(owner.workspaceId, sibling.attachment.id),
+    ).not.toBeNull();
+    expect(existsSync(draftPath)).toBe(true);
+
+    // Non-matching actorKey keeps the sibling row and file alive and cancels pre-commit intent entries.
     await harness.instance.kernel.blob.recordPendingBlobUnlink(
       owner.workspaceId,
-      uploaded.attachment.storageKey,
-      uploaded.attachment.storageKey,
+      sibling.attachment.storageKey,
+      sibling.attachment.storageKey,
       "2026-12-22T00:00:00.000Z",
       "PRE_COMMIT_INTENT",
     );
-    await deleteBlobsByStorageKeysOp(deps, [uploaded.attachment.storageKey], {
+    await deleteBlobsByStorageKeysOp(deps, [sibling.attachment.storageKey], {
       actorKey: "actor:someone-else",
     });
     expect(existsSync(draftPath)).toBe(true);
@@ -132,39 +147,143 @@ describe("services/blob/blob-unlink-ops", () => {
     });
     expect(existsSync(claimedPath)).toBe(true);
 
-    // Upload a second distinct draft and tombstone it so storageKey and deletedAt filters are both exercised.
+    // Upload a distinct draft and tombstone it so storageKey and deletedAt filters are both exercised.
     const otherUploaded = await harness.instance.services.attachment.uploadAttachment(owner, {
       filename: "other.txt",
       mimeType: "text/plain",
       bytes: new TextEncoder().encode("other-distinct-payload"),
     });
-    const tombstoned = await harness.instance.services.attachment.uploadAttachment(owner, {
-      filename: "tombstoned.txt",
-      mimeType: "text/plain",
-      bytes: new TextEncoder().encode("draft-unlink-payload"),
-    });
-    await harness.instance.kernel.blob.deleteAttachment(owner.workspaceId, tombstoned.attachment.id);
+    await harness.instance.kernel.blob.deleteAttachment(owner.workspaceId, otherUploaded.attachment.id);
     expect(otherUploaded.attachment.storageKey).not.toBe(uploaded.attachment.storageKey);
 
-    // Matching actorKey tombstones the still-draft row and unlinks the physical file.
-    await deleteBlobsByStorageKeysOp(deps, [uploaded.attachment.storageKey], {
-      actorKey: uploaded.attachment.uploadedByActorKey ?? owner.actorId,
+    // Matching actorKey tombstones the remaining draft row and unlinks the physical file.
+    await deleteBlobsByStorageKeysOp(deps, [sibling.attachment.storageKey], {
+      actorKey: sibling.attachment.uploadedByActorKey ?? owner.actorId,
     });
     expect(existsSync(draftPath)).toBe(false);
     expect(
-      existsSync(join(attachmentsRoot, otherUploaded.attachment.storageKey)),
-    ).toBe(true);
-    expect(
-      await harness.instance.kernel.blob.getAttachmentById(
-        owner.workspaceId,
-        otherUploaded.attachment.id,
-      ),
-    ).not.toBeNull();
-    expect(
-      await harness.instance.kernel.blob.getAttachmentById(
-        owner.workspaceId,
-        uploaded.attachment.id,
-      ),
+      await harness.instance.kernel.blob.getAttachmentById(owner.workspaceId, sibling.attachment.id),
     ).toBeNull();
+  });
+
+  test("non-local stores never bypass the liveRef re-check", async () => {
+    const harness = await createTestApp({ prefix: "inkade-delete-blobs-s3-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+    const attachmentsRoot = blobWorkspaceLock.resolveAttachmentsRoot(harness.dataDir);
+    const localStore = createLocalBlobObjectStore(attachmentsRoot);
+    const deletedKeys: string[] = [];
+    const s3LikeStore: BlobObjectStore = {
+      driver: "s3",
+      putIfAbsent: (key, bytes, contentType) => localStore.putIfAbsent(key, bytes, contentType),
+      getBytes: (key, maxBytes) => localStore.getBytes(key, maxBytes),
+      openReadStream: (key, range) => localStore.openReadStream(key, range),
+      head: (key) => localStore.head(key),
+      deleteObject: async (key) => {
+        deletedKeys.push(key);
+        await localStore.deleteObject(key);
+      },
+    };
+    const deps = {
+      kernel: harness.instance.kernel,
+      blobStore: s3LikeStore,
+      attachmentsRoot,
+      nowIso: () => "2026-12-22T00:20:00.000Z",
+    };
+    const uploaded = await harness.instance.services.attachment.uploadAttachment(owner, {
+      filename: "live-s3.txt",
+      mimeType: "text/plain",
+      bytes: new TextEncoder().encode("live-s3-payload"),
+    });
+    await deleteBlobsByStorageKeysOp(deps, [uploaded.attachment.storageKey]);
+    expect(deletedKeys).toEqual([]);
+    expect(await localStore.head(uploaded.attachment.storageKey)).not.toBeNull();
+
+    // A pending pre-commit intent for a live key is cancelled instead of deleting the live object.
+    await harness.instance.kernel.blob.recordPendingBlobUnlink(
+      owner.workspaceId,
+      uploaded.attachment.storageKey,
+      uploaded.attachment.storageKey,
+      "2026-12-22T00:21:00.000Z",
+      "PRE_COMMIT_INTENT",
+    );
+    await retryPendingBlobUnlinksWithIntent(
+      deps,
+      owner.workspaceId,
+      "2026-12-22T00:22:00.000Z",
+    );
+    expect(deletedKeys).toEqual([]);
+    expect(await localStore.head(uploaded.attachment.storageKey)).not.toBeNull();
+    expect(await harness.instance.kernel.blob.listPendingBlobUnlinks(owner.workspaceId)).toEqual([]);
+  });
+
+  test("retryPendingBlobUnlinksWithIntent increments attempts when release fails and rejects non-quarantine paths", async () => {
+    const harness = await createTestApp({ prefix: "inkade-unlink-retry-attempts-", inMemory: true });
+    const root = makeAttachmentsRoot();
+    const wsId = asWorkspaceId("ws_default");
+    const key = `${wsId}/sha256/aa/retry.bin`;
+    const absPath = join(root, key);
+    mkdirSync(dirname(absPath), { recursive: true });
+    writeFileSync(absPath, new Uint8Array([1, 2, 3]));
+    const deps = {
+      kernel: harness.instance.kernel,
+      blobStore: createLocalBlobObjectStore(root),
+      attachmentsRoot: root,
+      nowIso: () => "2026-12-22T00:00:00.000Z",
+    };
+    await harness.instance.kernel.blob.recordPendingBlobUnlink(
+      wsId,
+      key,
+      key,
+      "2026-12-22T00:00:00.000Z",
+      "PRE_COMMIT_INTENT",
+    );
+    const spy = spyOn(blobWorkspaceLock, "quarantineAndUnlinkBlob").mockResolvedValueOnce({
+      quarantinePath: ".quarantine/stuck-1",
+      unlinked: false,
+      errorCode: "EACCES",
+    });
+    try {
+      await retryPendingBlobUnlinksWithIntent(deps, wsId, "2026-12-22T00:05:00.000Z");
+    } finally {
+      spy.mockRestore();
+    }
+    const pendingAfterFailure = await harness.instance.kernel.blob.listPendingBlobUnlinks(wsId);
+    expect(pendingAfterFailure).toHaveLength(1);
+    expect(pendingAfterFailure[0]?.attempts).toBe(2);
+    expect(pendingAfterFailure[0]?.quarantinePath).toBe(".quarantine/stuck-1");
+    expect(pendingAfterFailure[0]?.lastErrorCode).toBe("EACCES");
+
+    // A ledger row with a non-.quarantine path must never be passed to deleteObject.
+    const badKey = `${wsId}/sha256/bb/bad.bin`;
+    await harness.instance.kernel.blob.recordPendingBlobUnlink(
+      wsId,
+      badKey,
+      "../outside.txt",
+      "2026-12-22T00:00:00.000Z",
+      "EIO",
+    );
+    const deletedKeys: string[] = [];
+    const spyStore: BlobObjectStore = {
+      driver: "local",
+      putIfAbsent: (k, bytes, contentType) => deps.blobStore.putIfAbsent(k, bytes, contentType),
+      getBytes: (k, max) => deps.blobStore.getBytes(k, max),
+      openReadStream: (k, range) => deps.blobStore.openReadStream(k, range),
+      head: (k) => deps.blobStore.head(k),
+      deleteObject: async (k) => {
+        deletedKeys.push(k);
+        await deps.blobStore.deleteObject(k);
+      },
+    };
+    await retryPendingBlobUnlinksWithIntent(
+      { ...deps, blobStore: spyStore },
+      wsId,
+      "2026-12-22T00:10:00.000Z",
+    );
+    expect(deletedKeys).not.toContain("../outside.txt");
+    const badPending = (await harness.instance.kernel.blob.listPendingBlobUnlinks(wsId)).find(
+      (entry) => entry.storageKey === badKey,
+    );
+    expect(badPending?.attempts).toBe(2);
+    expect(badPending?.lastErrorCode).toBe("INVALID_QUARANTINE_PATH");
   });
 });

@@ -177,13 +177,33 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
     expect(uploaded.asset.extractedPages).toHaveLength(2);
     expect(uploaded.asset.extractedPages?.[0]?.text).toContain("Quantum Fourier Transform");
 
+    // Full download returns HTTP 200 with inline PDF disposition and application/pdf.
+    const fullRes = await fetch(`${baseUrl}/api/v1/pdf-assets/${uploaded.asset.id}/file`);
+    expect(fullRes.status).toBe(200);
+    expect(fullRes.headers.get("content-type")).toBe("application/pdf");
+    expect(fullRes.headers.get("content-disposition")).toContain("inline;");
+    expect(fullRes.headers.get("accept-ranges")).toBe("bytes");
+    expect(new TextDecoder().decode(await fullRes.arrayBuffer())).toBe(
+      new TextDecoder().decode(pdfBytes),
+    );
+
     // Range request returns HTTP 206 Partial Content
     const rangeRes = await fetch(
       `${baseUrl}/api/v1/pdf-assets/${uploaded.asset.id}/file`,
       { headers: { range: "bytes=0-7" } },
     );
     expect(rangeRes.status).toBe(206);
+    expect(rangeRes.headers.get("content-range")).toBe(`bytes 0-7/${pdfBytes.byteLength}`);
     expect(await rangeRes.text()).toBe("%PDF-1.4");
+
+    const unsatisfiablePdfRes = await fetch(
+      `${baseUrl}/api/v1/pdf-assets/${uploaded.asset.id}/file`,
+      { headers: { range: `bytes=${pdfBytes.byteLength + 10}-${pdfBytes.byteLength + 20}` } },
+    );
+    expect(unsatisfiablePdfRes.status).toBe(416);
+    expect(unsatisfiablePdfRes.headers.get("content-range")).toBe(
+      `bytes */${pdfBytes.byteLength}`,
+    );
 
     // TokenScope isolation rejects cross-space token reading research PDF
     const { rawToken: inboxOnlyToken } = await sdk.tokens.create({

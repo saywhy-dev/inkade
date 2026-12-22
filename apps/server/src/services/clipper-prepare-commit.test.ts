@@ -1,18 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { InkadeError, type CreateDocumentInput } from "@inkade/core";
+import { asDocumentId, InkadeError, type CreateDocumentInput } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { createInkadeClient } from "@inkade/sdk";
 import {
   createExecutionContext,
   type ExecutionContext,
 } from "../application/execution-context.ts";
 import { createPostCommitQueue } from "../application/post-commit.ts";
 import {
+  connectMcpClient,
   createTestApp,
   expectInkadeError,
   makeOwnerPrincipal,
   registerAutoCleanup,
+  startTestServer,
   type TestAppHarness,
 } from "../test/harness.ts";
 import type { Principal } from "../types.ts";
@@ -68,12 +71,18 @@ async function createClipHarness(prefix: string): Promise<TestAppHarness> {
 }
 
 describe("clipper ingest prepare/commit split", () => {
-  test("prepareClipIngest does zero DB and zero disk writes; commitClipIngest lands the document, snapshot and mirrored image", async () => {
+  test("prepareClipIngest does zero DB and zero disk writes; commitClipIngest stages uploads outside tx and lands the document, snapshot and mirrored image", async () => {
     const harness = await createClipHarness("inkade-clip-split-");
     const owner = makeOwnerPrincipal();
     const services = harness.instance.services;
     const attachmentsRoot = join(harness.dataDir, "attachments");
     const documentsBefore = (await services.document.listDocuments(owner)).length;
+    const uploadTxStates: boolean[] = [];
+    const origUpload = services.attachment.uploadAttachment.bind(services.attachment);
+    services.attachment.uploadAttachment = async (...args) => {
+      uploadTxStates.push(harness.instance.kernel.tx.isInTransaction());
+      return origUpload(...args);
+    };
 
     // --- Lock-free prepare: all external HTTP, zero DB rows, zero bytes on disk ---
     const prepared = await services.clipper.prepareClipIngest(owner, CLIP_INPUT);
@@ -86,16 +95,15 @@ describe("clipper ingest prepare/commit split", () => {
     expect(await services.document.listDocuments(owner)).toHaveLength(documentsBefore);
     expect(countBlobFiles(attachmentsRoot)).toBe(0);
 
-    // --- Short commit: one document, snapshot + mirrored image on disk, markdown rewritten ---
+    // --- Short commit: uploads run outside any write tx, then one document tx lands bindings ---
     const commitQueue = createPostCommitQueue();
-    const committed = await harness.instance.kernel.withTx(() =>
-      services.clipper.commitClipIngest(
-        owner,
-        CLIP_INPUT,
-        prepared,
-        createExecutionContext({ transport: "rest", postCommit: commitQueue }),
-      ),
+    const committed = await services.clipper.commitClipIngest(
+      owner,
+      CLIP_INPUT,
+      prepared,
+      createExecutionContext({ transport: "rest", postCommit: commitQueue }),
     );
+    expect(uploadTxStates).toEqual([false, false]);
     expect(committed.mirroredImages).toBe(1);
     expect(committed.document.sourceUrl).toBe(ARTICLE_URL);
     expect(committed.document.contentMarkdown).not.toContain(IMAGE_URL);
@@ -136,13 +144,256 @@ describe("clipper ingest prepare/commit split", () => {
     });
 
     await expectInkadeError(
-      harness.instance.kernel.withTx(() =>
-        failingClipper.commitClipIngest(owner, CLIP_INPUT, prepared),
-      ),
+      failingClipper.commitClipIngest(owner, CLIP_INPUT, prepared),
       { status: 409, code: "CONFLICT", messageIncludes: "clip commit boom" },
     );
 
     // Every blob the failed commit wrote is gone, and the rolled-back document row never appears.
+    expect(countBlobFiles(attachmentsRoot)).toBe(0);
+    expect(await services.document.listDocuments(owner)).toHaveLength(documentsBefore);
+  });
+
+  test("tagAllowlist scoped token keeps clip snapshot and mirrored image over REST and MCP", async () => {
+    const restPageUrl = "https://clip-tag.example/rest-post";
+    const mcpPageUrl = "https://clip-tag.example/mcp-post";
+    const imageUrl = "https://clip-tag.example/hero.png";
+    const harness = await startTestServer({
+      prefix: "inkade-clip-tag-allowlist-",
+      inMemory: true,
+      clipperResolveDns: () => Promise.resolve(["93.184.216.34"]),
+      clipperFetch: (input: string | URL | Request) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url === restPageUrl || url === mcpPageUrl) {
+          return Promise.resolve(
+            new Response(
+              `<!doctype html><html><head><title>Tag Clip</title></head><body><p>Body paragraph long enough to skip the Tier-2 fallback entirely.</p><img src="${imageUrl}" alt="hero" /></body></html>`,
+              { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+            ),
+          );
+        }
+        if (url === imageUrl) {
+          return Promise.resolve(
+            new Response(PNG_BYTES, { status: 200, headers: { "content-type": "image/png" } }),
+          );
+        }
+        return Promise.resolve(new Response("Not Found", { status: 404 }));
+      },
+    });
+    const owner = makeOwnerPrincipal();
+    const ownerSdk = createInkadeClient({ baseUrl: harness.baseUrl });
+    const { rawToken } = await ownerSdk.tokens.create({
+      name: "clip-tag-allowlist",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+        tagAllowlist: ["clipped"],
+      },
+    });
+
+    const restRes = await fetch(`${harness.baseUrl}/api/v1/clips/ingest-url`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${rawToken}` },
+      body: JSON.stringify({
+        url: restPageUrl,
+        spaceId: DEFAULT_SPACE_IDS.research,
+        tags: ["clipped"],
+        mirrorImages: true,
+        saveHtmlSnapshot: true,
+      }),
+    });
+    expect(restRes.status).toBe(201);
+    const restPayload = (await restRes.json()) as {
+      mirroredImages: number;
+      document: { id: string; sourceMeta?: { snapshotAttachmentId?: string } };
+    };
+    expect(restPayload.mirroredImages).toBe(1);
+    expect(restPayload.document.sourceMeta?.snapshotAttachmentId).toBeTruthy();
+
+    const mcp = await connectMcpClient(harness.baseUrl, { token: rawToken });
+    try {
+      const result = await mcp.client.callTool({
+        name: "clip_url",
+        arguments: {
+          url: mcpPageUrl,
+          spaceId: DEFAULT_SPACE_IDS.research,
+          tags: ["clipped"],
+          mirrorImages: true,
+          saveHtmlSnapshot: true,
+        },
+      });
+      expect(result.isError).toBeFalsy();
+      const payload = result.structuredContent as {
+        mirroredImages: number;
+        document: { id: string };
+      };
+      expect(payload.mirroredImages).toBe(1);
+      const mcpDoc = await harness.instance.services.document.getDocument(
+        owner,
+        asDocumentId(payload.document.id),
+      );
+      expect(mcpDoc.sourceMeta?.snapshotAttachmentId).toBeTruthy();
+    } finally {
+      await mcp.close();
+    }
+  });
+
+  test("same-actor concurrent clips sharing one image hash keep the surviving clip's draft and download", async () => {
+    const pageA = "https://clip-race.example/a";
+    const pageB = "https://clip-race.example/b";
+    const imageUrl = "https://clip-race.example/hero.png";
+    const harness = await createTestApp({
+      prefix: "inkade-clip-race-",
+      inMemory: true,
+      clipperResolveDns: () => Promise.resolve(["93.184.216.34"]),
+      clipperFetch: (input: string | URL | Request) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url === pageA || url === pageB) {
+          return Promise.resolve(
+            new Response(
+              `<!doctype html><html><head><title>Race Clip</title></head><body><p>Body paragraph long enough to skip the Tier-2 fallback entirely.</p><img src="${imageUrl}" alt="hero" /></body></html>`,
+              { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+            ),
+          );
+        }
+        if (url === imageUrl) {
+          return Promise.resolve(
+            new Response(PNG_BYTES, { status: 200, headers: { "content-type": "image/png" } }),
+          );
+        }
+        return Promise.resolve(new Response("Not Found", { status: 404 }));
+      },
+    });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const attachmentsRoot = join(harness.dataDir, "attachments");
+    const inputA = { ...CLIP_INPUT, url: pageA };
+    const inputB = { ...CLIP_INPUT, url: pageB };
+    const preparedA = await services.clipper.prepareClipIngest(owner, inputA);
+    const preparedB = await services.clipper.prepareClipIngest(owner, inputB);
+    const stagedA = await services.clipper.stageClipAttachments(owner, preparedA);
+    const stagedB = await services.clipper.stageClipAttachments(owner, preparedB);
+    expect(stagedA.attachmentIds).toHaveLength(2);
+    expect(stagedB.attachmentIds).toHaveLength(2);
+    const imageA = stagedA.images[0]!;
+    const imageB = stagedB.images[0]!;
+    expect(imageA.uploaded.attachment.storageKey).toBe(imageB.uploaded.attachment.storageKey);
+    const sharedImagePath = join(attachmentsRoot, imageA.uploaded.attachment.storageKey);
+    expect(existsSync(sharedImagePath)).toBe(true);
+
+    const failingClipper = new ClipperService({
+      kernel,
+      documentService: {
+        createDocument: (
+          principal: Principal,
+          documentInput: CreateDocumentInput,
+          ctx?: ExecutionContext,
+        ) => services.document.createDocument(principal, documentInput, ctx),
+        updateDocument: () => {
+          throw new InkadeError("CONFLICT", "clip A boom");
+        },
+      } as unknown as DocumentService,
+      attachmentService: services.attachment,
+    });
+    await expectInkadeError(
+      failingClipper.commitClipIngest(owner, inputA, preparedA, undefined, stagedA),
+      { status: 409, code: "CONFLICT", messageIncludes: "clip A boom" },
+    );
+    for (const id of stagedA.attachmentIds) {
+      expect(await kernel.blob.getAttachmentById(owner.workspaceId, id)).toBeNull();
+    }
+    for (const id of stagedB.attachmentIds) {
+      expect(await kernel.blob.getAttachmentById(owner.workspaceId, id)).not.toBeNull();
+    }
+    expect(existsSync(sharedImagePath)).toBe(true);
+
+    const committed = await services.clipper.commitClipIngest(
+      owner,
+      inputB,
+      preparedB,
+      undefined,
+      stagedB,
+    );
+    expect(committed.mirroredImages).toBe(1);
+    expect(committed.document.sourceMeta?.snapshotAttachmentId).toBeTruthy();
+    const downloaded = await services.attachment.downloadAttachment(
+      owner,
+      imageB.uploaded.attachment.id,
+    );
+    expect(downloaded.bytes).toEqual(PNG_BYTES);
+    expect(existsSync(sharedImagePath)).toBe(true);
+  });
+
+  test("single image bind failure commits the document and cleans up the failed draft", async () => {
+    const harness = await createClipHarness("inkade-clip-bind-fail-");
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const attachmentsRoot = join(harness.dataDir, "attachments");
+    const prepared = await services.clipper.prepareClipIngest(owner, CLIP_INPUT);
+    const staged = await services.clipper.stageClipAttachments(owner, prepared);
+    const image = staged.images[0]!;
+    const imagePath = join(attachmentsRoot, image.uploaded.attachment.storageKey);
+    const snapshotId = staged.snapshot!.attachment.id;
+    const origBind = services.attachment.bindToEntity.bind(services.attachment);
+    services.attachment.bindToEntity = async (principal, attachmentId, input, ctx) => {
+      if (attachmentId === image.uploaded.attachment.id) {
+        throw new Error("simulated image bind failure");
+      }
+      return origBind(principal, attachmentId, input, ctx);
+    };
+    let committed: Awaited<ReturnType<typeof services.clipper.commitClipIngest>>;
+    try {
+      committed = await services.clipper.commitClipIngest(
+        owner,
+        CLIP_INPUT,
+        prepared,
+        undefined,
+        staged,
+      );
+    } finally {
+      services.attachment.bindToEntity = origBind;
+    }
+    expect(committed.mirroredImages).toBe(0);
+    expect(committed.document.sourceMeta?.snapshotAttachmentId).toBe(snapshotId);
+    expect(committed.document.contentMarkdown).toContain(IMAGE_URL);
+    expect(
+      await kernel.blob.getAttachmentById(owner.workspaceId, image.uploaded.attachment.id),
+    ).toBeNull();
+    expect(await kernel.blob.getAttachmentById(owner.workspaceId, snapshotId)).not.toBeNull();
+    expect(existsSync(imagePath)).toBe(false);
+  });
+
+  test("a reclaimed staged draft during bind aborts the commit and cleans remaining drafts", async () => {
+    const harness = await createClipHarness("inkade-clip-reclaimed-race-");
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const attachmentsRoot = join(harness.dataDir, "attachments");
+    const documentsBefore = (await services.document.listDocuments(owner)).length;
+    const prepared = await services.clipper.prepareClipIngest(owner, CLIP_INPUT);
+    const staged = await services.clipper.stageClipAttachments(owner, prepared);
+    const image = staged.images[0]!;
+    const origBind = services.attachment.bindToEntity.bind(services.attachment);
+    services.attachment.bindToEntity = async (principal, attachmentId, input, ctx) => {
+      if (attachmentId === image.uploaded.attachment.id) {
+        throw new InkadeError("CONFLICT", "reclaimed", {
+          attachmentStatus: "reclaimed",
+          attachmentId,
+        });
+      }
+      return origBind(principal, attachmentId, input, ctx);
+    };
+    try {
+      await expectInkadeError(
+        services.clipper.commitClipIngest(owner, CLIP_INPUT, prepared, undefined, staged),
+        { status: 409, code: "CONFLICT" },
+      );
+    } finally {
+      services.attachment.bindToEntity = origBind;
+    }
+    expect(await kernel.blob.listAttachments(owner.workspaceId)).toHaveLength(0);
     expect(countBlobFiles(attachmentsRoot)).toBe(0);
     expect(await services.document.listDocuments(owner)).toHaveLength(documentsBefore);
   });

@@ -49,6 +49,8 @@ import {
   validateAiEndpointUrl,
 } from "./ai-provider-factory.ts";
 import type { AttachmentService } from "./attachment-service.ts";
+import { MAX_PDF_BYTES } from "./blob/blob-limits.ts";
+import type { ResolvedBlobHandle } from "./blob/object-store.ts";
 import type { BlobProcessorRegistry } from "./blob/processor-registry.ts";
 import {
   applySafeFetchTransport,
@@ -78,7 +80,6 @@ import {
   type PdfCommandDeps,
 } from "./pdf/commands.ts";
 
-const MAX_PDF_BYTES = 50 * 1024 * 1024;
 /** Hard budget for one AI page-distillation call (falls back to the local summary on timeout). */
 const PDF_DISTILL_TIMEOUT_MS = 60_000;
 
@@ -257,12 +258,17 @@ export class PdfService {
 
     // The attachment blob write owns its own transaction + filesystem I/O: it stays outside the
     // command transaction, exactly as before the pipeline cutover.
-    const uploaded = await this.deps.attachmentService.uploadAttachment(principal, {
-      bindTarget: { entityType: "document", entityId: companionDoc.id, role: "source_pdf" },
-      filename: cleanFilename,
-      mimeType: "application/pdf",
-      bytes: input.bytes,
-    });
+    const uploaded = await this.deps.attachmentService.uploadAttachment(
+      principal,
+      {
+        bindTarget: { entityType: "document", entityId: companionDoc.id, role: "source_pdf" },
+        filename: cleanFilename,
+        mimeType: "application/pdf",
+        bytes: input.bytes,
+      },
+      undefined,
+      { maxBytes: MAX_PDF_BYTES },
+    );
 
     // Lock-free: extraction and all I/O happen before the asset command takes the write lock.
     const extracted = await this.extractPdfPages(
@@ -415,16 +421,16 @@ export class PdfService {
     };
   }
 
-  async downloadPdfBytes(
+  async resolvePdfAssetFile(
     principal: Principal,
     assetId: DocumentAssetId,
-  ): Promise<{ readonly asset: DocumentAsset; readonly bytes: Uint8Array }> {
+  ): Promise<{ readonly asset: DocumentAsset; readonly resolved: ResolvedBlobHandle }> {
     const asset = await this.getPdfAssetById(principal, assetId);
-    const { bytes } = await this.deps.attachmentService.downloadAttachment(
+    const resolved = await this.deps.attachmentService.resolveDownloadBlob(
       principal,
       asset.attachmentId,
     );
-    return { asset, bytes };
+    return { asset, resolved };
   }
 
   async createAnnotation(

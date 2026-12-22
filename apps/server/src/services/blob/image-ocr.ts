@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { generateText } from "ai";
 import {
   AI_PROVIDER_PRESETS,
@@ -228,21 +227,27 @@ export interface AttachmentImageOcrSchedulerTarget {
 
 async function readAttachmentBytesIfLive(
   kernel: Pick<InkadeDbKernel, "blob">,
-  resolveSafeBlobPath: (storageKey: string) => string,
+  getBytes: (storageKey: string, maxBytes: number) => Promise<Uint8Array | null>,
   logger: ServerLogger | undefined,
   workspaceId: WorkspaceId,
   attachmentId: AttachmentId,
 ): Promise<Uint8Array | null> {
   const attachment = await kernel.blob.getAttachmentById(workspaceId, attachmentId);
   if (!attachment || attachment.deletedAt !== null) return null;
-  const blobPath = resolveSafeBlobPath(attachment.storageKey);
   try {
-    const data = await readFile(blobPath);
-    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    const bytes = await getBytes(attachment.storageKey, Math.max(attachment.byteSize, 1));
+    if (bytes === null) {
+      logger?.warn(
+        { workspaceId, attachmentId },
+        "Skipped image OCR because attachment blob is missing from the blob store",
+      );
+      return null;
+    }
+    return bytes;
   } catch (err) {
     logger?.warn(
       { err: redactErrorForLogging(err), workspaceId, attachmentId },
-      "Skipped image OCR because attachment blob could not be read from disk",
+      "Skipped image OCR because attachment blob could not be read from the blob store",
     );
     return null;
   }
@@ -256,7 +261,7 @@ async function readAttachmentBytesIfLive(
 export async function scheduleAttachmentImageOcrIfConfigured(input: {
   readonly kernel: Pick<InkadeDbKernel, "blob" | "workspaceAuth">;
   readonly blobProcessors?: AttachmentImageOcrSchedulerTarget | undefined;
-  readonly resolveSafeBlobPath: (storageKey: string) => string;
+  readonly getBytes: (storageKey: string, maxBytes: number) => Promise<Uint8Array | null>;
   readonly logger?: ServerLogger | undefined;
   readonly principal: Principal;
   readonly attachment: AttachmentRecord;
@@ -286,7 +291,7 @@ export async function scheduleAttachmentImageOcrIfConfigured(input: {
       loadBytes: () =>
         readAttachmentBytesIfLive(
           input.kernel,
-          input.resolveSafeBlobPath,
+          input.getBytes,
           input.logger,
           principal.workspaceId,
           attachment.id,

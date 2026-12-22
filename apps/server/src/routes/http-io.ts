@@ -76,38 +76,39 @@ export async function parseOptionalJsonBody(
   }
 }
 
+export type ParsedByteRange =
+  | { readonly kind: "none" }
+  | { readonly kind: "range"; readonly start: number; readonly end: number }
+  | { readonly kind: "unsatisfiable" };
+
 /**
  * Parses a single-range `Range: bytes=<start>-<end>` header against a known total length.
- * Returns `null` for absent/unsatisfiable/multi-range requests so callers serve the full body.
+ * Absent/malformed/multi-range headers serve the full body (`none`); a syntactically valid but
+ * unsatisfiable range returns `unsatisfiable` so callers answer HTTP 416 with `Content-Range`.
  */
 export function parseByteRangeHeader(
   rangeHeader: string | undefined,
   totalLength: number,
-): { readonly start: number; readonly end: number } | null {
-  if (!rangeHeader) return null;
+): ParsedByteRange {
+  if (!rangeHeader) return { kind: "none" };
   const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
-  if (!match) return null;
+  if (!match) return { kind: "none" };
   const startRaw = match[1] ?? "";
   const endRaw = match[2] ?? "";
-  if (!startRaw && !endRaw) return null;
+  if (!startRaw && !endRaw) return { kind: "none" };
 
+  if (totalLength <= 0) return { kind: "unsatisfiable" };
   let start = startRaw ? Number.parseInt(startRaw, 10) : 0;
   let end = endRaw ? Number.parseInt(endRaw, 10) : totalLength - 1;
   if (!startRaw && endRaw) {
     const suffixLen = Number.parseInt(endRaw, 10);
+    if (!Number.isFinite(suffixLen) || suffixLen <= 0) return { kind: "unsatisfiable" };
     start = Math.max(0, totalLength - suffixLen);
     end = totalLength - 1;
   }
-  if (
-    !Number.isFinite(start) ||
-    !Number.isFinite(end) ||
-    start < 0 ||
-    start > end ||
-    start >= totalLength
-  ) {
-    return null;
-  }
-  return { start, end: Math.min(end, totalLength - 1) };
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return { kind: "none" };
+  if (start < 0 || start > end || start >= totalLength) return { kind: "unsatisfiable" };
+  return { kind: "range", start, end: Math.min(end, totalLength - 1) };
 }
 
 export interface MultipartFileResult {
@@ -159,8 +160,12 @@ export async function readCappedFormData(
 ): Promise<FormData> {
   const bytes = await readRequestBytesWithLimit(c.req.raw, maxBytes);
   const contentType = c.req.header("content-type");
+  const body =
+    bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+      ? bytes.buffer
+      : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   return new Response(
-    bytes.slice(),
+    body as BodyInit,
     contentType ? { headers: { "Content-Type": contentType } } : undefined,
   ).formData();
 }

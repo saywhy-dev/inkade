@@ -127,6 +127,8 @@ export interface McpToolCommandSpec<Input, Prepared = undefined> {
   readonly auditTarget: AuditTargetIds;
   readonly invoke: McpToolHandlerRun<Input>;
   readonly split?: McpToolCommandSplit<Input, Prepared> | undefined;
+  /** Set `false` when the split commit owns its own short transactions (e.g. `clip_url` staging). */
+  readonly openTx?: boolean | undefined;
 }
 
 /**
@@ -145,6 +147,7 @@ export function createMcpToolCommand<Input, Prepared = undefined>(
   return {
     kind: `mcp.${spec.toolName}`,
     mutating: plan.mutating,
+    ...(spec.openTx === false ? { openTx: false } : {}),
     mutatesSync: (_input, _prepared, output) =>
       plan.mutatesSync && (mcpSyncMutatedByResult.get(output) ?? true),
     // Target ids only: returning `resource`/`summary` here would fork the audit sink object and

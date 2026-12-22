@@ -6,7 +6,6 @@ import {
   isSystemInternalDocument,
   resolveDocumentDisplayTitle,
   type AttachmentId,
-  type AttachmentRecord,
   type CreateShareLinkInput,
   type DocumentId,
   type DocumentRecord,
@@ -43,6 +42,7 @@ import {
   publishDocumentEntityChanged,
   type EntityChange,
 } from "../realtime/entity-events.ts";
+import type { ResolvedBlobHandle } from "./blob/object-store.ts";
 import { assertActivePublicAttachmentBinding } from "./public-attachment-binding.ts";
 import { resolvePublicBasePath } from "./public-site/types.ts";
 
@@ -217,8 +217,8 @@ export class ShareService {
     resolveBlob: (
       workspaceId: WorkspaceId,
       id: AttachmentId,
-    ) => Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }>,
-  ): Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }> {
+    ) => Promise<ResolvedBlobHandle>,
+  ): Promise<ResolvedBlobHandle> {
     const { shareLink, doc } = await this.loadActivePublicShareDoc(token);
     await assertActivePublicAttachmentBinding(
       this.kernel,

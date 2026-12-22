@@ -3,9 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInkadeApp, type InkadeAppInstance } from "../app.ts";
+import { sha256Hex } from "../auth/tokens.ts";
 import { createServerLogger } from "../logger.ts";
 import { readRequestBytesWithLimit } from "../routes/http-body-limit.ts";
 import { AttachmentService } from "../services/attachment-service.ts";
+import { contentAddressedStorageKey } from "../services/blob-workspace-lock.ts";
+import { createLocalBlobObjectStore } from "../services/blob/object-store.ts";
 import type { Principal } from "../types.ts";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import {
@@ -601,6 +604,16 @@ describe("W1 S07-P1-5 / S06-07: attachment downloads are bounded, streamed and s
       "abcdefghij",
     );
 
+    const unsatisfiableRes = await instance.app.request(
+      `http://127.0.0.1/api/v1/attachments/${uploaded.attachment.id}/download`,
+      { headers: { range: "bytes=999-1000" } },
+    );
+    expect(unsatisfiableRes.status).toBe(416);
+    expect(unsatisfiableRes.headers.get("content-range")).toBe(
+      `bytes */${payload.byteLength}`,
+    );
+    expect(unsatisfiableRes.headers.get("accept-ranges")).toBe("bytes");
+
     const cappedAttachmentService = new AttachmentService({
       kernel: instance.kernel,
       blobStorageDir: dataDir,
@@ -621,5 +634,40 @@ describe("W1 S07-P1-5 / S06-07: attachment downloads are bounded, streamed and s
     expect(overflowError instanceof Error ? overflowError.message : "").toMatch(
       /exceeds max limit of 8 bytes/,
     );
+  });
+
+  test("zero-byte attachments stream as empty 200 bodies with content-length 0 and 416 for ranges", async () => {
+    const { instance, dataDir } = await createTestApp({
+      prefix: "inkade-w1-attach-zero-",
+      inMemory: true,
+      localAutoAuth: true,
+    });
+    const owner: Principal = makeOwnerPrincipal();
+    const store = createLocalBlobObjectStore(join(dataDir, "attachments"));
+    const empty = new Uint8Array(0);
+    const sha = await sha256Hex(empty);
+    const storageKey = contentAddressedStorageKey(owner.workspaceId, sha);
+    expect(await store.putIfAbsent(storageKey, empty)).toBe(true);
+    const attachment = await instance.kernel.blob.createAttachment(owner.workspaceId, {
+      filename: "empty.txt",
+      mimeType: "text/plain",
+      byteSize: 0,
+      sha256: sha,
+      storageKey,
+      uploadedByActorKey: owner.actorId,
+      draftLeaseExpiresAt: null,
+    });
+    const fullRes = await instance.app.request(
+      `http://127.0.0.1/api/v1/attachments/${attachment.id}/download`,
+    );
+    expect(fullRes.status).toBe(200);
+    expect(fullRes.headers.get("content-length")).toBe("0");
+    expect((await fullRes.arrayBuffer()).byteLength).toBe(0);
+    const rangedRes = await instance.app.request(
+      `http://127.0.0.1/api/v1/attachments/${attachment.id}/download`,
+      { headers: { range: "bytes=0-0" } },
+    );
+    expect(rangedRes.status).toBe(416);
+    expect(rangedRes.headers.get("content-range")).toBe("bytes */0");
   });
 });

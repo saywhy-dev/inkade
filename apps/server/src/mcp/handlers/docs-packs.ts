@@ -184,9 +184,10 @@ export function createPatchDocumentSectionSplitHandler(deps: McpToolExecutionDep
 }
 
 /**
- * Lock-free `prepareClipIngest` + transactional `commitClipIngest` split for MCP `clip_url`.
- * `CommandPipeline` runs `prepare` outside SQLite's write lock and `commit` inside `kernel.withTx`
- * alongside the principal audit row.
+ * Lock-free `prepareClipIngest` + `commitClipIngest` split for MCP `clip_url`.
+ * `prepare` performs only pure network/read work (zero DB or disk writes); `commit` runs with
+ * `openTx: false` so attachment staging stays outside SQLite's write lock and only the document
+ * bindings commit in one short transaction, awaiting exact attachment cleanup on failure.
  */
 export function createClipUrlSplitHandler(deps: McpToolExecutionDeps): {
   readonly prepare: (

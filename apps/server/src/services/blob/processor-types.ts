@@ -5,6 +5,11 @@ import {
   type BlobExtractionErrorCode,
 } from "@inkade/core";
 import type { AiSettingsSecretRecord } from "@inkade/db";
+import {
+  MAX_ATTACHMENT_BYTES,
+  MAX_AUDIO_PROCESSOR_BYTES,
+  MAX_PDF_BYTES,
+} from "./blob-limits.ts";
 
 /** Closed, redacted failure surface: no path, stack, secret or third-party message escapes. */
 export class BlobProcessorError extends Error {
@@ -74,7 +79,7 @@ function assertDeadline(signal: AbortSignal | undefined): void {
   if (signal?.aborted === true) fail("EXTRACTION_TIMEOUT");
 }
 
-const PDF_MAX_BYTES = 50 * 1024 * 1024;
+const PDF_MAX_BYTES = MAX_PDF_BYTES;
 const PDF_MAX_PAGES = 500;
 const PDF_TIMEOUT_MS = 15_000;
 
@@ -180,7 +185,7 @@ export function createTextProcessor(): BlobProcessor {
 }
 
 const IMAGE_HEADER_LIMIT = 64 * 1024;
-const IMAGE_OCR_MAX_BYTES = 25 * 1024 * 1024;
+const IMAGE_OCR_MAX_BYTES = MAX_ATTACHMENT_BYTES;
 const AUTO_IMAGE_OCR_MIMES = new Set([
   "image/png",
   "image/jpeg",
@@ -374,7 +379,7 @@ export function createAudioProcessor(
 ): BlobProcessor {
   return {
     kind: "transcript",
-    maxBytes: 50 * 1024 * 1024,
+    maxBytes: MAX_AUDIO_PROCESSOR_BYTES,
     timeoutMs: 15_000,
     match: (mimeType) => baseMime(mimeType).startsWith("audio/"),
     async process(ctx) {

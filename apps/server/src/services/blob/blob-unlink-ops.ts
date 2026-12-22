@@ -1,90 +1,231 @@
-import { asWorkspaceId } from "@inkade/core";
+import {
+  asWorkspaceId,
+  type AttachmentId,
+  type WorkspaceId,
+} from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
-import { cancelLiveIntentPendingUnlinks } from "../attachment-orphan-gc.ts";
+import type { ServerLogger } from "../../logger.ts";
 import { quarantineAndUnlinkBlob, withWorkspaceBlobLock } from "../blob-workspace-lock.ts";
+import {
+  normalizeAndValidateStorageKey,
+  type BlobObjectStore,
+} from "./object-store.ts";
+
+export interface BlobReleaseDeps {
+  readonly kernel: Pick<InkadeDbKernel, "tx" | "blob">;
+  readonly blobStore: BlobObjectStore;
+  readonly attachmentsRoot?: string | undefined;
+  readonly nowIso: () => string;
+  readonly logger?: ServerLogger | undefined;
+}
+
+function errorCodeOf(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return typeof code === "string" && code.length > 0 ? code : "UNLINK_FAILED";
+}
 
 /**
- * Moves a blob storage key into quarantine, unlinks it when possible, and keeps the durable
- * pending-unlink ledger synchronized so startup recovery cleans up failed unlinks safely.
+ * Cancels a pre-commit unlink intent when the content-addressed storage key became live again
+ * (for example a concurrent re-upload reused the same bytes before post-commit cleanup ran).
  */
-export async function quarantineAndSyncPendingUnlink(
+export async function cancelLiveIntentPendingUnlinks(
   kernel: Pick<InkadeDbKernel, "blob">,
-  attachmentsRoot: string,
-  workspaceId: string,
+  workspaceId: WorkspaceId,
   storageKey: string,
-  nowIsoValue: string,
 ): Promise<void> {
-  const scopedWorkspaceId = asWorkspaceId(workspaceId);
-  const outcome = await quarantineAndUnlinkBlob(attachmentsRoot, storageKey);
-  if (!outcome.unlinked) {
-    await kernel.blob.recordPendingBlobUnlink(
-      scopedWorkspaceId,
-      storageKey,
-      outcome.quarantinePath,
-      nowIsoValue,
-      outcome.errorCode,
-    );
+  const pending = await kernel.blob.listPendingBlobUnlinks(workspaceId);
+  if (
+    pending.some(
+      (entry) => entry.storageKey === storageKey && entry.quarantinePath === storageKey,
+    )
+  ) {
+    await kernel.blob.deletePendingBlobUnlink(workspaceId, storageKey);
+  }
+}
+
+type ReleaseFailureMode = "record" | "rethrow";
+
+/** Performs the physical delete/quarantine and synchronizes the durable pending-unlink ledger. */
+async function releaseStorageKeyLocked(
+  deps: BlobReleaseDeps,
+  workspaceId: WorkspaceId,
+  storageKey: string,
+  options?: { readonly onFailure?: ReleaseFailureMode | undefined },
+): Promise<void> {
+  const onFailure = options?.onFailure ?? "record";
+  if (deps.blobStore.driver === "local") {
+    if (!deps.attachmentsRoot) {
+      throw new Error("attachmentsRoot is required for the local blob object store");
+    }
+    let outcome: Awaited<ReturnType<typeof quarantineAndUnlinkBlob>>;
+    try {
+      outcome = await quarantineAndUnlinkBlob(
+        deps.attachmentsRoot,
+        storageKey,
+        (relativeKey) => deps.blobStore.deleteObject(relativeKey),
+      );
+    } catch (err) {
+      await deps.kernel.blob.recordPendingBlobUnlink(
+        workspaceId,
+        storageKey,
+        storageKey,
+        deps.nowIso(),
+        errorCodeOf(err),
+      );
+      if (onFailure === "rethrow") throw err;
+      return;
+    }
+    if (!outcome.unlinked) {
+      const errorCode = outcome.errorCode ?? "UNLINK_FAILED";
+      await deps.kernel.blob.recordPendingBlobUnlink(
+        workspaceId,
+        storageKey,
+        outcome.quarantinePath,
+        deps.nowIso(),
+        errorCode,
+      );
+      if (onFailure === "rethrow") {
+        throw Object.assign(new Error("Failed to unlink quarantined blob"), { code: errorCode });
+      }
+      return;
+    }
+    await deps.kernel.blob.deletePendingBlobUnlink(workspaceId, storageKey);
     return;
   }
-  await kernel.blob.deletePendingBlobUnlink(scopedWorkspaceId, storageKey);
+
+  try {
+    await deps.blobStore.deleteObject(storageKey);
+    await deps.kernel.blob.deletePendingBlobUnlink(workspaceId, storageKey);
+  } catch (err) {
+    await deps.kernel.blob.recordPendingBlobUnlink(
+      workspaceId,
+      storageKey,
+      storageKey,
+      deps.nowIso(),
+      errorCodeOf(err),
+    );
+    if (onFailure === "rethrow") throw err;
+  }
+}
+
+/**
+ * Unified release guard used by every delete/rollback/GC path. Must run under the per-workspace
+ * blob lock: re-checks `liveRef === 0` before touching storage, so a concurrent re-upload of the
+ * same content hash can never be deleted. S3/non-local drivers always perform this re-check and
+ * never take an unconditional force-unlink shortcut.
+ */
+export async function releaseBlobIfUnreferencedLocked(
+  deps: BlobReleaseDeps,
+  workspaceId: WorkspaceId,
+  storageKey: string,
+  options?: { readonly onFailure?: ReleaseFailureMode | undefined },
+): Promise<void> {
+  const normalized = normalizeAndValidateStorageKey(storageKey, workspaceId);
+  const liveRows = await deps.kernel.blob.listAttachments(workspaceId);
+  const stillLive = liveRows.some(
+    (row) => row.storageKey === normalized && row.deletedAt === null,
+  );
+  if (stillLive) {
+    await cancelLiveIntentPendingUnlinks(deps.kernel, workspaceId, normalized);
+    return;
+  }
+  await releaseStorageKeyLocked(deps, workspaceId, normalized, options);
+}
+
+/** Public lock-acquiring form of `releaseBlobIfUnreferencedLocked` (for service/GC callers). */
+export async function releaseBlobIfUnreferenced(
+  deps: BlobReleaseDeps,
+  workspaceId: string,
+  storageKey: string,
+): Promise<void> {
+  const scopedWorkspaceId = asWorkspaceId(workspaceId);
+  normalizeAndValidateStorageKey(storageKey, scopedWorkspaceId);
+  await withWorkspaceBlobLock(scopedWorkspaceId, () =>
+    releaseBlobIfUnreferencedLocked(deps, scopedWorkspaceId, storageKey),
+  );
+}
+
+/**
+ * Rollback cleanup: releases the file through the unified guard; if the guard itself fails,
+ * records a durable pre-commit unlink intent inside the workspace blob lock so startup/GC retry
+ * still has a ledger row outside any rolled-back transaction.
+ */
+export async function releaseBlobOnRollback(
+  deps: BlobReleaseDeps,
+  workspaceId: WorkspaceId,
+  storageKey: string,
+): Promise<void> {
+  try {
+    await releaseBlobIfUnreferenced(deps, workspaceId, storageKey);
+  } catch (releaseErr) {
+    await withWorkspaceBlobLock(workspaceId, () =>
+      deps.kernel.blob.recordPendingBlobUnlink(
+        workspaceId,
+        storageKey,
+        storageKey,
+        deps.nowIso(),
+        errorCodeOf(releaseErr),
+      ),
+    );
+  }
+}
+
+export interface DeleteBlobsByStorageKeysOptions {
+  /** Legacy actor-scoped draft tombstone selector (import rollback). */
+  readonly actorKey?: string | null | undefined;
+  /** Precise selector: only tombstone these staged draft rows, never a concurrent same-hash draft. */
+  readonly attachmentIds?: readonly AttachmentId[] | undefined;
 }
 
 /**
  * Lock-safe rollback cleanup for content-addressed storage keys. Tombstones only the caller's own
- * still-draft rows when `actorKey` is specified, and quarantines the physical file only when no
- * live `blobs` row remains for that key (unless `forceUnlink` is explicitly set on tx rollback).
+ * still-draft rows selected by exact `attachmentIds` (or legacy `actorKey`), then re-checks
+ * `liveRef === 0` before releasing the physical file. No option ever bypasses that guard.
  */
 export async function deleteBlobsByStorageKeysOp(
-  deps: {
-    readonly kernel: Pick<InkadeDbKernel, "tx" | "blob">;
-    readonly attachmentsRoot: string;
-    readonly nowIso: () => string;
-  },
+  deps: BlobReleaseDeps,
   storageKeys: readonly string[],
-  options?: { readonly actorKey?: string | null; readonly forceUnlink?: boolean | undefined },
+  options?: DeleteBlobsByStorageKeysOptions,
 ): Promise<void> {
   const uniqueKeys = [...new Set(storageKeys.filter((k) => k.trim().length > 0))];
+  const targetIds = options?.attachmentIds !== undefined ? new Set(options.attachmentIds) : undefined;
   for (const key of uniqueKeys) {
-    const rawWorkspaceId = key.split("/", 1)[0];
-    if (!rawWorkspaceId) continue;
+    let normalized: string;
+    try {
+      normalized = normalizeAndValidateStorageKey(key);
+    } catch (err) {
+      deps.logger?.warn(
+        { err, storageKey: key },
+        "Skipping invalid blob storage key during cleanup",
+      );
+      continue;
+    }
+    const rawWorkspaceId = normalized.split("/", 1)[0];
+    if (!rawWorkspaceId) {
+      deps.logger?.warn({ storageKey: key }, "Skipping blob storage key without workspace prefix");
+      continue;
+    }
     const workspaceId = asWorkspaceId(rawWorkspaceId);
     await withWorkspaceBlobLock(workspaceId, async () => {
-      if (options?.forceUnlink) {
-        await quarantineAndSyncPendingUnlink(
-          deps.kernel,
-          deps.attachmentsRoot,
-          workspaceId,
-          key,
-          deps.nowIso(),
-        );
-        return;
-      }
       const allRows = await deps.kernel.blob.listAttachments(workspaceId);
-      const matching = allRows.filter((row) => row.storageKey === key && row.deletedAt === null);
-      if (options?.actorKey) {
-        for (const draft of matching) {
-          if (draft.draftLeaseExpiresAt === null || draft.uploadedByActorKey !== options.actorKey) {
-            continue;
-          }
-          await deps.kernel.tx.runInTx(() =>
-            deps.kernel.blob.deleteAttachment(workspaceId, draft.id),
-          );
+      const matching = allRows.filter(
+        (row) => row.storageKey === normalized && row.deletedAt === null,
+      );
+      for (const draft of matching) {
+        if (draft.draftLeaseExpiresAt === null) continue;
+        if (targetIds !== undefined) {
+          if (!targetIds.has(draft.id)) continue;
+          if (options?.actorKey && draft.uploadedByActorKey !== options.actorKey) continue;
+        } else if (options?.actorKey) {
+          if (draft.uploadedByActorKey !== options.actorKey) continue;
+        } else {
+          continue;
         }
+        await deps.kernel.tx.runInTx(() =>
+          deps.kernel.blob.deleteAttachment(workspaceId, draft.id),
+        );
       }
-      const stillLive = (await deps.kernel.blob.listAttachments(workspaceId)).some(
-        (row) => row.storageKey === key && row.deletedAt === null,
-      );
-      if (stillLive) {
-        await cancelLiveIntentPendingUnlinks(deps.kernel, workspaceId, key);
-        return;
-      }
-      await quarantineAndSyncPendingUnlink(
-        deps.kernel,
-        deps.attachmentsRoot,
-        workspaceId,
-        key,
-        deps.nowIso(),
-      );
+      await releaseBlobIfUnreferencedLocked(deps, workspaceId, normalized);
     });
   }
 }

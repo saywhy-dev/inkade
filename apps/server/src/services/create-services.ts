@@ -6,6 +6,8 @@ import { ArtifactService, resolveSandboxRuntimeConfig } from "./artifact-service
 import { AskService } from "./ask-service.ts";
 import { AttachmentService } from "./attachment-service.ts";
 import { AuditRollbackService } from "./audit-rollback-service.ts";
+import { createLocalBlobObjectStore } from "./blob/object-store.ts";
+import { resolveAttachmentsRoot } from "./blob-workspace-lock.ts";
 import { AuditService } from "./audit-service.ts";
 import { createBlobProcessorRegistry } from "./blob/processor-registry.ts";
 import { BootstrapService } from "./bootstrap-service.ts";
@@ -69,6 +71,8 @@ export type { CreateInkadeServicesDeps, InkadeServices } from "./service-contrac
 /** Content/indexing services: the audit/embedding spine plus every prose-tree writer it feeds. */
 function createCoreServices(deps: CreateInkadeServicesDeps) {
   const { kernel, sseHub } = deps;
+  const blobStore =
+    deps.blobStore ?? createLocalBlobObjectStore(resolveAttachmentsRoot(deps.dataDir));
   const audit = new AuditService(kernel);
   const oramaIndex = new OramaIndexService();
   const largeDocWorker = new LargeDocWorkerService({ logger: deps.logger });
@@ -124,6 +128,7 @@ function createCoreServices(deps: CreateInkadeServicesDeps) {
   const attachment = new AttachmentService({
     kernel,
     blobStorageDir: deps.dataDir,
+    blobStore,
     sseHub,
     auditService: audit,
     blobProcessors,

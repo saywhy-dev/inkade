@@ -347,6 +347,7 @@ export function createInkadeMcpServer(
               auditTarget: targetIds,
               invoke,
               split,
+              ...(toolName === "clip_url" ? { openTx: false } : {}),
             }),
             principal,
             parsedArgs,

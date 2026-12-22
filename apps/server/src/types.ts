@@ -4,6 +4,7 @@ import type { InkadeSqliteDb, SeedMode, SqliteDatabaseBundle } from "@inkade/db"
 import type { ExecutionContext } from "./application/execution-context.ts";
 import type { DnsResolver, FetchFn } from "./lib/ssrf-fetch.ts";
 import type { BriefingServiceTransport } from "./services/briefing-service.ts";
+import type { BlobObjectStore } from "./services/blob/object-store.ts";
 import type { EmbeddingFetchFn, EmbeddingProvider } from "./services/semantic-search-service.ts";
 
 export type Principal =
@@ -43,6 +44,8 @@ export interface CreateInkadeAppOptions {
   readonly dbPath?: string | undefined;
   readonly dbBundle?: SqliteDatabaseBundle | undefined;
   readonly dataDir?: string | undefined;
+  /** Optional blob store override; production composes the local store under `<dataDir>/attachments`. */
+  readonly blobStore?: BlobObjectStore | undefined;
   readonly localAutoAuth?: boolean | undefined;
   readonly allowSignup?: boolean | undefined;
   readonly authSecret?: string | undefined;

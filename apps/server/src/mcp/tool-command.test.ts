@@ -1,7 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import {
   INKADE_MCP_TOOL_NAMES,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
+  InkadeError,
   type InkadeEvent,
   type InkadeMcpToolName,
   type InkadeToolArgsMap,
@@ -261,9 +264,9 @@ describe("MCP lock-free prepare/commit split hands pipeline context and commits 
     expect(f.published.filter((e) => e.type === "sync.poke")).toHaveLength(0);
   });
 
-  test("MCP clip_url prepares lock-free with zero DB writes and commits doc + audit atomically", async () => {
+  test("MCP clip_url prepares lock-free with zero DB writes and commits outside the write tx with audit", async () => {
     const harness = await createTestApp({ prefix: "inkade-mcp-clip-split-", inMemory: true });
-    const { kernel, services, sseHub } = harness.instance;
+    const { kernel, services } = harness.instance;
     const owner = makeOwnerPrincipal();
     const initialDocsTotal = (await services.document.listDocumentsPage(owner, { limit: 10 })).total;
     const prepareSpy = spyOn(services.clipper, "prepareClipIngest").mockImplementation(() => {
@@ -271,6 +274,7 @@ describe("MCP lock-free prepare/commit split hands pipeline context and commits 
       return Promise.resolve({
         targetSpaceId: DEFAULT_SPACE_IDS.research,
         tags: ["clipped"],
+        trustTier: "external_clip",
         title: "Prepared Clip Title",
         markdown: "# Prepared Clip",
         finalUrl: "https://example.com/prepared-clip",
@@ -291,51 +295,6 @@ describe("MCP lock-free prepare/commit split hands pipeline context and commits 
     };
 
     try {
-      // 1) In-tx audit failure rolls back both clipped document and audit row
-      const failingAudit = new AuditService(kernel);
-      failingAudit.recordPrincipalEvent = () => Promise.reject(new Error("clip audit boom"));
-      const failingPipeline = createCommandPipeline({ kernel, sseHub, auditService: failingAudit });
-      const failingSink: AuditSink = {};
-      const clipErr = await failingPipeline
-        .run(
-          createMcpToolCommand<InkadeToolArgsMap["clip_url"], PreparedMcpClipUrl>({
-            toolName: "clip_url",
-            plan: resolveMcpToolWritePlan("clip_url", args, baseMutating("clip_url")),
-            auditTarget: { spaceId: DEFAULT_SPACE_IDS.research, documentId: null, artifactId: null },
-            invoke: () => Promise.reject(new Error("invoke must not run")),
-            split: {
-              prepare: (input, ctx) => split.prepare(owner, input, ctx),
-              commit: (input, prepared, ctx) => {
-                expect(kernel.tx.isInTransaction()).toBe(true);
-                return split.commit(owner, input, prepared, ctx);
-              },
-            },
-          }),
-          owner,
-          args,
-          createExecutionContext({ transport: "mcp", commandTransport: "mcp", auditSink: failingSink }),
-          { action: "clip_url" },
-        )
-        .then(
-          () => {
-            throw new Error("Expected clip_url audit failure to reject");
-          },
-          (err: unknown) => err,
-        );
-      expect(clipErr instanceof Error ? clipErr.message : String(clipErr)).toContain("clip audit boom");
-      expect(prepareSpy).toHaveBeenCalledTimes(1);
-      expect(commitSpy).toHaveBeenCalledTimes(1);
-      expect(failingSink.recorded).toBe(true);
-      const afterRollbackDocs = await services.document.listDocumentsPage(owner, { limit: 10 });
-      expect(afterRollbackDocs.total).toBe(initialDocsTotal);
-      expect(afterRollbackDocs.documents.some((d) => d.title === "Prepared Clip Title")).toBe(false);
-      expect(
-        (await kernel.syncAudit.listAuditLogs(owner.workspaceId, { limit: 20 })).filter(
-          (row) => row.action === "clip_url",
-        ),
-      ).toHaveLength(0);
-
-      // 2) Normal commit persists doc + allowed audit row atomically with stamped documentId
       const okSink: AuditSink = {};
       await services.commandPipeline.run(
         createMcpToolCommand<InkadeToolArgsMap["clip_url"], PreparedMcpClipUrl>({
@@ -343,10 +302,11 @@ describe("MCP lock-free prepare/commit split hands pipeline context and commits 
           plan: resolveMcpToolWritePlan("clip_url", args, baseMutating("clip_url")),
           auditTarget: { spaceId: DEFAULT_SPACE_IDS.research, documentId: null, artifactId: null },
           invoke: () => Promise.reject(new Error("invoke must not run")),
+          openTx: false,
           split: {
             prepare: (input, ctx) => split.prepare(owner, input, ctx),
             commit: (input, prepared, ctx) => {
-              expect(kernel.tx.isInTransaction()).toBe(true);
+              expect(kernel.tx.isInTransaction()).toBe(false);
               return split.commit(owner, input, prepared, ctx);
             },
           },
@@ -356,6 +316,8 @@ describe("MCP lock-free prepare/commit split hands pipeline context and commits 
         createExecutionContext({ transport: "mcp", commandTransport: "mcp", auditSink: okSink }),
         { action: "clip_url" },
       );
+      expect(prepareSpy).toHaveBeenCalledTimes(1);
+      expect(commitSpy).toHaveBeenCalledTimes(1);
       const docs = await services.document.listDocumentsPage(owner, { limit: 10 });
       expect(docs.total).toBe(initialDocsTotal + 1);
       const clippedDoc = docs.documents.find((d) => d.title === "Prepared Clip Title");
@@ -371,6 +333,103 @@ describe("MCP lock-free prepare/commit split hands pipeline context and commits 
       prepareSpy.mockRestore();
       commitSpy.mockRestore();
     }
+  });
+
+  test("MCP clip_url prepare does zero DB/disk writes and failed commit synchronously cleans staged snapshot and image", async () => {
+    const pageUrl = "https://mcp-real-clip.example/post";
+    const imageUrl = "https://mcp-real-clip.example/hero.png";
+    const pngBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    const harness = await createTestApp({
+      prefix: "inkade-mcp-clip-real-",
+      inMemory: true,
+      clipperResolveDns: () => Promise.resolve(["93.184.216.34"]),
+      clipperFetch: (input: string | URL | Request) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url === pageUrl) {
+          return Promise.resolve(
+            new Response(
+              `<!doctype html><html><head><title>Real MCP Clip</title></head><body><p>Body paragraph long enough to skip the Tier-2 fallback entirely.</p><img src="${imageUrl}" alt="hero" /></body></html>`,
+              { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+            ),
+          );
+        }
+        if (url === imageUrl) {
+          return Promise.resolve(
+            new Response(pngBytes, { status: 200, headers: { "content-type": "image/png" } }),
+          );
+        }
+        return Promise.resolve(new Response("Not Found", { status: 404 }));
+      },
+    });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const attachmentsRoot = join(harness.dataDir, "attachments");
+    const countFiles = (): number =>
+      existsSync(attachmentsRoot)
+        ? readdirSync(attachmentsRoot, { withFileTypes: true, recursive: true }).filter((entry) =>
+            entry.isFile(),
+          ).length
+        : 0;
+    const split = createClipUrlSplitHandler({ services, kernel, activeToolsets: [] });
+    const args: InkadeToolArgsMap["clip_url"] = {
+      url: pageUrl,
+      spaceId: DEFAULT_SPACE_IDS.research,
+      tags: [],
+      mirrorImages: true,
+      saveHtmlSnapshot: true,
+    };
+    const documentsBefore = (await services.document.listDocuments(owner)).length;
+
+    const prepared = await split.prepare(
+      owner,
+      args,
+      createExecutionContext({ transport: "mcp" }),
+    );
+    expect(prepared.prepared.snapshotBytes).toBeInstanceOf(Uint8Array);
+    expect(prepared.prepared.images).toHaveLength(1);
+    expect(await kernel.blob.listAttachments(owner.workspaceId)).toHaveLength(0);
+    expect(countFiles()).toBe(0);
+    expect((await services.document.listDocuments(owner)).length).toBe(documentsBefore);
+
+    const origUpdate = services.document.updateDocument.bind(services.document);
+    services.document.updateDocument = () =>
+      Promise.reject(new InkadeError("CONFLICT", "mcp clip commit boom"));
+    let thrown: unknown;
+    try {
+      await services.commandPipeline.run(
+        createMcpToolCommand<InkadeToolArgsMap["clip_url"], PreparedMcpClipUrl>({
+          toolName: "clip_url",
+          plan: resolveMcpToolWritePlan("clip_url", args, baseMutating("clip_url")),
+          auditTarget: { spaceId: DEFAULT_SPACE_IDS.research, documentId: null, artifactId: null },
+          invoke: () => Promise.reject(new Error("invoke must not run")),
+          openTx: false,
+          split: {
+            prepare: (input, ctx) => split.prepare(owner, input, ctx),
+            commit: (input, preparedClip, ctx) => {
+              expect(kernel.tx.isInTransaction()).toBe(false);
+              return split.commit(owner, input, preparedClip, ctx);
+            },
+          },
+        }),
+        owner,
+        args,
+        createExecutionContext({ transport: "mcp", commandTransport: "mcp", auditSink: {} }),
+        { action: "clip_url" },
+      );
+    } catch (err) {
+      thrown = err;
+    } finally {
+      services.document.updateDocument = origUpdate;
+    }
+    expect(thrown).toBeInstanceOf(InkadeError);
+    expect(thrown instanceof Error ? thrown.message : "").toContain("mcp clip commit boom");
+
+    // Synchronous cleanup: no drafts, no files, no pending intents, and no document.
+    expect(await kernel.blob.listAttachments(owner.workspaceId)).toHaveLength(0);
+    expect(countFiles()).toBe(0);
+    expect(await kernel.blob.listPendingBlobUnlinks(owner.workspaceId)).toEqual([]);
+    expect((await services.document.listDocuments(owner)).length).toBe(documentsBefore);
   });
 
   test("MCP poll_wake_events waits with zero DB writes in prepare and commits claim + audit atomically", async () => {

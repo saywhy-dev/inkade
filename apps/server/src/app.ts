@@ -52,6 +52,8 @@ import {
 import { registerStaticSpaRoutes } from "./routes/static-spa.ts";
 import { servePublicSiteFeedResponse } from "./routes/v1/bootstrap.ts";
 import { resolveSandboxRuntimeConfig } from "./services/artifact-service.ts";
+import { createLocalBlobObjectStore } from "./services/blob/object-store.ts";
+import { resolveAttachmentsRoot } from "./services/blob-workspace-lock.ts";
 import { createInkadeServices, type InkadeServices } from "./services/index.ts";
 import {
   CalendarRefreshScheduler,
@@ -238,11 +240,14 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const sseHub = new SseHub({
     spaces: kernel,
   });
+  const blobStore =
+    options.blobStore ?? createLocalBlobObjectStore(resolveAttachmentsRoot(dataDir));
   const services = createInkadeServices({
     kernel,
     auth,
     sseHub,
     dataDir,
+    blobStore,
     defaultWorkspaceId,
     localAutoAuth,
     allowSignup,

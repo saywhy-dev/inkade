@@ -338,7 +338,7 @@ export function registerPublicBootstrapRoutes(
         id,
         (wsId, attId) => deps.services.attachment.resolvePublicBlobById(wsId, attId),
       );
-      return buildAttachmentStreamResponse(c.req.header("range"), resolved, {
+      return await buildAttachmentStreamResponse(c.req.header("range"), resolved, {
         cacheControl: "private, no-store",
       });
     },
@@ -398,7 +398,7 @@ export function registerPublicBootstrapRoutes(
         id,
         (wsId, attId) => deps.services.attachment.resolvePublicBlobById(wsId, attId),
       );
-      return buildAttachmentStreamResponse(c.req.header("range"), resolved, {
+      return await buildAttachmentStreamResponse(c.req.header("range"), resolved, {
         cacheControl: "public, max-age=60",
       });
     },

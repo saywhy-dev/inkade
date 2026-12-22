@@ -20,13 +20,14 @@ import type { AuditService } from "../audit-service.ts";
 import type { DocumentService } from "../document-service.ts";
 import type { OutlineService } from "../outline-service.ts";
 import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
+import { MAX_AUDIO_BYTES } from "../blob/blob-limits.ts";
+export { MAX_AUDIO_BYTES };
 
 export const MAX_RSS_BYTES = 5 * 1024 * 1024;
 export const MAX_REDIRECTS = 5;
 export const FETCH_TIMEOUT_MS = 15_000;
 export const WEBHOOK_RATE_WINDOW_MS = 60_000;
 export const WEBHOOK_RATE_LIMIT = 60;
-export const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 export const MAX_AUDIO_RESPONSE_BYTES = 1024 * 1024;
 export const AUDIO_TRANSCRIPTION_TIMEOUT_MS = 30_000;
 

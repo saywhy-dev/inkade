@@ -24,11 +24,9 @@ import {
   registerAutoCleanup,
 } from "../test/harness.ts";
 import { isEventVisibleToScope } from "../realtime/scope-filter.ts";
-import {
-  quarantineAndUnlinkBlob,
-  resolveBlobPath,
-  retryPendingBlobUnlinks,
-} from "./blob-workspace-lock.ts";
+import { retryPendingBlobUnlinksWithIntent } from "./attachment-orphan-gc.ts";
+import { createLocalBlobObjectStore } from "./blob/object-store.ts";
+import { quarantineAndUnlinkBlob, resolveBlobPath } from "./blob-workspace-lock.ts";
 
 afterEach(cleanupAllTestServers);
 registerAutoCleanup();
@@ -164,9 +162,13 @@ describe("V3.2 Wave 3A red-team regressions", () => {
     );
     // A concurrent re-upload of the same bytes recreates the canonical path.
     await writeFile(canonical, BYTES);
-    await retryPendingBlobUnlinks(
-      harness.instance.kernel,
-      root,
+    await retryPendingBlobUnlinksWithIntent(
+      {
+        kernel: harness.instance.kernel,
+        blobStore: createLocalBlobObjectStore(root),
+        attachmentsRoot: root,
+        nowIso: () => new Date().toISOString(),
+      },
       owner.workspaceId,
       new Date().toISOString(),
     );

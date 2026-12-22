@@ -23,13 +23,10 @@ import {
   pdfUploadMultipartSchema,
 } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
+import { MAX_PDF_BYTES } from "../../services/blob/blob-limits.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import {
-  buildDownloadHeaders,
-  parseByteRangeHeader,
-  readMultipartFileOrBase64,
-  safeParseMultipartFields,
-} from "../http-io.ts";
+import { readMultipartFileOrBase64, safeParseMultipartFields } from "../http-io.ts";
+import { buildAttachmentStreamResponse } from "./attachments.ts";
 import {
   contractJson,
   parseContractJsonValue,
@@ -49,10 +46,15 @@ export function registerPdfRoutes(
 
   router.post(v1Subpath(POST_PDF_UPLOAD_ENDPOINT), async (c) => {
     const principal = c.get("principal");
+    const contentType = c.req.header("content-type") ?? "";
+    const maxUploadBytes = contentType.includes("multipart/form-data")
+      ? MAX_PDF_BYTES + 1024 * 1024
+      : Math.ceil((MAX_PDF_BYTES * 4) / 3) + 1024 * 1024;
     const upload = await readMultipartFileOrBase64(c, {
       defaultFilename: "document.pdf",
       defaultMimeType: "application/pdf",
       missingBase64Message: "contentBase64 or multipart file is required",
+      maxBytes: maxUploadBytes,
     });
 
     // Dual-mode upload: `multipart/form-data` parses FormData fields outside single-branch
@@ -137,43 +139,15 @@ export function registerPdfRoutes(
     v1Subpath(GET_PDF_ASSET_FILE_ENDPOINT),
     validateContractParam(GET_PDF_ASSET_FILE_ENDPOINT, documentAssetParamSchema),
     async (c) => {
-      const { asset, bytes } = await services.pdf.downloadPdfBytes(
+      const { asset, resolved } = await services.pdf.resolvePdfAssetFile(
         c.get("principal"),
         c.req.valid("param").assetId,
       );
-      const range = parseByteRangeHeader(c.req.header("range"), bytes.byteLength);
-      const filename = asset.filename ?? "document.pdf";
-      if (range) {
-        const slice = bytes.slice(range.start, range.end + 1);
-        return new Response(slice, {
-          status: 206,
-          headers: buildDownloadHeaders({
-            filename,
-            mimeType: "application/pdf",
-            byteLength: slice.byteLength,
-            disposition: "inline",
-            fallbackFilename: "document.pdf",
-            extraHeaders: {
-              "accept-ranges": "bytes",
-              "content-range": `bytes ${range.start}-${range.end}/${bytes.byteLength}`,
-            },
-          }),
-        });
-      }
-      const body = new Uint8Array(bytes.byteLength);
-      body.set(bytes);
-      return new Response(body, {
-        status: 200,
-        headers: buildDownloadHeaders({
-          filename,
-          mimeType: "application/pdf",
-          byteLength: bytes.byteLength,
-          disposition: "inline",
-          fallbackFilename: "document.pdf",
-          extraHeaders: {
-            "accept-ranges": "bytes",
-          },
-        }),
+      return await buildAttachmentStreamResponse(c.req.header("range"), resolved, {
+        disposition: "inline",
+        mimeType: "application/pdf",
+        filename: asset.filename ?? "document.pdf",
+        fallbackFilename: "document.pdf",
       });
     },
   );

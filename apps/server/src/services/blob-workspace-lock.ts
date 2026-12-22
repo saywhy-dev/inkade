@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { basename, dirname, resolve, sep } from "node:path";
-import type { WorkspaceId } from "@inkade/core";
-import type { InkadeDbKernel } from "@inkade/db";
 
 /**
  * Per-workspace serialization for physical blob mutations (D4). Upload draft registration + `wx`
@@ -72,6 +70,7 @@ export interface QuarantinedBlob {
 export async function quarantineAndUnlinkBlob(
   attachmentsRoot: string,
   storageKey: string,
+  deleteQuarantined?: (relativeKey: string) => Promise<void>,
 ): Promise<{ readonly quarantinePath: string; readonly unlinked: boolean; readonly errorCode: string | null }> {
   const source = resolveBlobPath(attachmentsRoot, storageKey);
   const target = quarantineTargetPath(attachmentsRoot);
@@ -87,7 +86,11 @@ export async function quarantineAndUnlinkBlob(
     throw err;
   }
   try {
-    await rm(target.absolute, { force: true });
+    if (deleteQuarantined) {
+      await deleteQuarantined(target.relative);
+    } else {
+      await rm(target.absolute, { force: true });
+    }
     return { quarantinePath: target.relative, unlinked: true, errorCode: null };
   } catch (err) {
     return {
@@ -95,30 +98,6 @@ export async function quarantineAndUnlinkBlob(
       unlinked: false,
       errorCode: (err as NodeJS.ErrnoException).code ?? "UNLINK_FAILED",
     };
-  }
-}
-
-/** Retries only the recorded quarantined generation of a failed unlink. */
-export async function retryPendingBlobUnlinks(
-  kernel: Pick<InkadeDbKernel, "blob">,
-  attachmentsRoot: string,
-  workspaceId: string,
-  nowIsoValue: string,
-): Promise<void> {
-  const scopedWorkspaceId = workspaceId as WorkspaceId;
-  const pending = await kernel.blob.listPendingBlobUnlinks(scopedWorkspaceId);
-  for (const entry of pending) {
-    try {
-      await rm(resolveBlobPath(attachmentsRoot, entry.quarantinePath), { force: true });
-      await kernel.blob.deletePendingBlobUnlink(scopedWorkspaceId, entry.storageKey);
-    } catch (err) {
-      await kernel.blob.incrementPendingBlobUnlinkAttempt(
-        scopedWorkspaceId,
-        entry.storageKey,
-        nowIsoValue,
-        (err as NodeJS.ErrnoException).code ?? "UNLINK_FAILED",
-      );
-    }
   }
 }
 

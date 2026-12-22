@@ -1,15 +1,11 @@
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import {
   bindEntityAttachmentInputSchema,
-  CORE_ENTITY_TYPES,
   createEntityChangedPayload,
   createId,
   ID_PREFIXES,
   ignoreExpectedError,
   INKADE_ERROR_CODES,
   InkadeError,
-  isClientDeterministicId,
   isCustomEntityType,
   isInkadeError,
   unbindEntityAttachmentInputSchema,
@@ -22,6 +18,7 @@ import {
   type Space,
   type SpaceId,
   type UnbindEntityAttachmentInput,
+  type WorkspaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
@@ -35,9 +32,20 @@ import type { SseHub } from "../realtime/sse-hub.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
 import {
+  cancelLiveIntentPendingUnlinks,
   deleteBlobsByStorageKeysOp,
-  quarantineAndSyncPendingUnlink,
+  releaseBlobIfUnreferenced,
+  releaseBlobOnRollback,
+  type BlobReleaseDeps,
+  type DeleteBlobsByStorageKeysOptions,
 } from "./blob/blob-unlink-ops.ts";
+import { MAX_ATTACHMENT_BYTES, MAX_PDF_BYTES } from "./blob/blob-limits.ts";
+import {
+  createLocalBlobObjectStore,
+  normalizeAndValidateStorageKey,
+  type BlobObjectStore,
+  type ResolvedBlobHandle,
+} from "./blob/object-store.ts";
 import {
   decodeExtractedTextPayload,
   indexBoundObjects,
@@ -56,7 +64,6 @@ import {
 import {
   contentAddressedStorageKey,
   resolveAttachmentsRoot,
-  resolveBlobPath,
   withWorkspaceBlobLock,
 } from "./blob-workspace-lock.ts";
 import type { AuditService } from "./audit-service.ts";
@@ -70,8 +77,13 @@ import {
 import {
   enqueueBindingChangedEvent,
   recordUploadAuditInTx,
-  type UploadBindTargetAuth,
 } from "./attachment-service-helpers.ts";
+import {
+  assertAttachmentUploadAuthorized,
+  BINDABLE_ATTACHMENT_ENTITY_TYPES,
+  validateAttachmentUploadInputAndSha,
+  type AttachmentDraftScope,
+} from "./attachment-upload-auth.ts";
 export {
   assertCanBindExistingAttachment,
   purgeDocumentAttachmentFts,
@@ -83,13 +95,12 @@ import {
   assertNonEmptyWritePrincipal,
   assertScope,
   getAllWorkspaceSpaces,
-  hasScopeAccess,
   isUnrestrictedAdmin,
   resolvePrincipalActorKey,
   type ScopeAction,
 } from "./scope-guard.ts";
 
-const DEFAULT_MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+const DEFAULT_MAX_ATTACHMENT_BYTES = MAX_ATTACHMENT_BYTES;
 /**
  * Default draft lease for an uploaded-but-not-yet-bound attachment. While the lease is live the
  * orphan sweep can never reclaim the bytes, which closes the "upload 201 -> another tab runs
@@ -97,12 +108,6 @@ const DEFAULT_MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
  */
 const DEFAULT_ATTACHMENT_DRAFT_LEASE_MS = 30 * 60 * 1000;
 const EXTRACTED_TEXT_MAX_CHARS = 500_000;
-const BINDABLE_ATTACHMENT_ENTITY_TYPES: ReadonlySet<OpenEntityType> = new Set([
-  CORE_ENTITY_TYPES.byKey.Document,
-  CORE_ENTITY_TYPES.byKey.Task,
-  CORE_ENTITY_TYPES.byKey.Project,
-  CORE_ENTITY_TYPES.byKey.OutlineNode,
-]);
 
 /**
  * Kernel slice the attachment service needs: blob rows + entity-attachment bindings, document/task/
@@ -123,6 +128,7 @@ type AttachmentServiceKernel = Pick<
 export interface AttachmentServiceDeps {
   readonly kernel: AttachmentServiceKernel;
   readonly blobStorageDir: string;
+  readonly blobStore?: BlobObjectStore | undefined;
   readonly maxAttachmentBytes?: number | undefined;
   /** Draft upload lease duration granted to every new upload (defaults to 30 minutes). */
   readonly draftLeaseTtlMs?: number | undefined;
@@ -163,13 +169,25 @@ export interface AttachmentUploadSpec {
 
 export class AttachmentService {
   private readonly attachmentsRoot: string;
+  private readonly blobStore: BlobObjectStore;
   private readonly maxBytes: number;
   private readonly draftLeaseTtlMs: number;
 
   constructor(private readonly deps: AttachmentServiceDeps) {
     this.attachmentsRoot = resolveAttachmentsRoot(deps.blobStorageDir);
+    this.blobStore = deps.blobStore ?? createLocalBlobObjectStore(this.attachmentsRoot);
     this.maxBytes = deps.maxAttachmentBytes ?? DEFAULT_MAX_ATTACHMENT_BYTES;
     this.draftLeaseTtlMs = deps.draftLeaseTtlMs ?? DEFAULT_ATTACHMENT_DRAFT_LEASE_MS;
+  }
+
+  private blobReleaseDeps(): BlobReleaseDeps {
+    return {
+      kernel: this.deps.kernel,
+      blobStore: this.blobStore,
+      attachmentsRoot: this.attachmentsRoot,
+      nowIso: () => this.nowIso(),
+      ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),
+    };
   }
 
   private nowIso(): string {
@@ -180,25 +198,9 @@ export class AttachmentService {
     return new Date(Date.parse(this.nowIso()) + this.draftLeaseTtlMs).toISOString();
   }
 
-  private resolveSafeBlobPath(storageKey: string): string {
-    try {
-      return resolveBlobPath(this.attachmentsRoot, storageKey);
-    } catch {
-      throw new InkadeError("VALIDATION_ERROR", "Invalid attachment storage key");
-    }
-  }
-
-  /** Atomic content-addressed write: `wx` never overwrites a file another upload already made. */
-  private async writeContentAddressedBlob(storageKey: string, bytes: Uint8Array): Promise<boolean> {
-    const blobPath = this.resolveSafeBlobPath(storageKey);
-    try {
-      await mkdir(dirname(blobPath), { recursive: true });
-      await writeFile(blobPath, bytes, { flag: "wx" });
-      return true;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
-      throw err;
-    }
+  /** Atomic content-addressed write through the blob store: `wx` never overwrites existing bytes. */
+  private writeContentAddressedBlob(storageKey: string, bytes: Uint8Array): Promise<boolean> {
+    return this.blobStore.putIfAbsent(storageKey, bytes);
   }
 
   private async authorizeEntity(
@@ -220,38 +222,6 @@ export class AttachmentService {
     return { spaceId: loaded.spaceId, tags: loaded.tags, allSpaces };
   }
 
-  private async assertUploadAuthorized(
-    principal: Principal,
-    bindTarget?: BindEntityAttachmentInput,
-  ): Promise<UploadBindTargetAuth | undefined> {
-    assertNonEmptyWritePrincipal(principal, "upload attachment");
-    if (bindTarget) {
-      const parsed = bindEntityAttachmentInputSchema.parse(bindTarget);
-      const { spaceId, tags, allSpaces } = await this.authorizeEntity(
-        principal,
-        parsed.entityType,
-        parsed.entityId,
-        "write",
-      );
-      assertScope(
-        principal.scope,
-        "write",
-        { entityType: "attachment_meta", spaceId, tags },
-        allSpaces,
-      );
-      return { parsedTarget: parsed, spaceId, tags, allSpaces };
-    }
-    if (isUnrestrictedAdmin(principal)) return undefined;
-    const allSpaces = await getAllWorkspaceSpaces(this.deps.kernel, principal.workspaceId);
-    const hasAnyWriteSpace = allSpaces.some((space) =>
-      hasScopeAccess(principal.scope, "write", { entityType: "attachment_meta", spaceId: space.id }, allSpaces),
-    );
-    if (!hasAnyWriteSpace) {
-      throw new InkadeError("FORBIDDEN", "Caller lacks write permission for attachment uploads");
-    }
-    return undefined;
-  }
-
   async createUploadSpec(
     principal: Principal,
     input: {
@@ -260,7 +230,7 @@ export class AttachmentService {
       readonly byteSize?: number | undefined;
     },
   ): Promise<AttachmentUploadSpec> {
-    await this.assertUploadAuthorized(principal);
+    await assertAttachmentUploadAuthorized(this.deps.kernel, principal);
     if (input.byteSize !== undefined && input.byteSize > this.maxBytes) {
       throw new InkadeError(
         "VALIDATION_ERROR",
@@ -300,52 +270,66 @@ export class AttachmentService {
     if (existing.sha256 !== computedSha) {
       throw new InkadeError("CONFLICT", `Attachment "${input.id}" exists with a different checksum`);
     }
+    let current = existing;
     await withWorkspaceBlobLock(principal.workspaceId, async () => {
-      await this.writeContentAddressedBlob(existing.storageKey, input.bytes);
+      await this.deps.kernel.tx.runInTx(async () => {
+        const rechecked = await this.deps.kernel.blob.getAttachmentById(
+          principal.workspaceId,
+          existing.id,
+        );
+        if (!rechecked || rechecked.deletedAt !== null) {
+          throw new InkadeError(
+            "CONFLICT",
+            `Attachment "${input.id}" was reclaimed as an orphan and can no longer be retried`,
+            { attachmentStatus: "reclaimed", attachmentId: existing.id },
+          );
+        }
+        if (rechecked.sha256 !== computedSha) {
+          throw new InkadeError(
+            "CONFLICT",
+            `Attachment "${input.id}" exists with a different checksum`,
+          );
+        }
+        current = rechecked;
+        await this.writeContentAddressedBlob(rechecked.storageKey, input.bytes);
+        await cancelLiveIntentPendingUnlinks(
+          this.deps.kernel,
+          principal.workspaceId,
+          rechecked.storageKey,
+        );
+      });
     });
-    const binding = input.bindTarget ? await this.bindToEntity(principal, existing.id, input.bindTarget, ctx) : undefined;
+    const binding = input.bindTarget ? await this.bindToEntity(principal, current.id, input.bindTarget, ctx) : undefined;
     if (!input.extractedText?.trim()) {
-      await this.scheduleAsyncImageOcrIfConfigured(principal, existing, ctx);
+      await this.scheduleAsyncImageOcrIfConfigured(principal, current, ctx);
     }
-    return { attachment: this.normalizeAttachmentRecord(existing), downloadUrl: buildAttachmentDownloadUrl(existing.id), createdStorageFile: false, ...(binding ? { binding } : {}) };
+    return { attachment: this.normalizeAttachmentRecord(current), downloadUrl: buildAttachmentDownloadUrl(current.id), createdStorageFile: false, ...(binding ? { binding } : {}) };
   }
 
-  private async validateUploadInputAndSha(
-    principal: Principal,
-    input: UploadAttachmentServiceInput,
-  ): Promise<{
-    readonly computedSha: string;
-    readonly bindTargetAuth: UploadBindTargetAuth | undefined;
-  }> {
-    const bindTargetAuth = await this.assertUploadAuthorized(principal, input.bindTarget);
-    if (input.bytes.byteLength === 0) {
-      throw new InkadeError("VALIDATION_ERROR", "Attachment payload cannot be empty");
-    }
-    if (input.bytes.byteLength > this.maxBytes) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Attachment size ${input.bytes.byteLength} exceeds max limit of ${this.maxBytes} bytes`,
-      );
-    }
-    if (input.id !== undefined && !isClientDeterministicId(ID_PREFIXES.attachment, input.id)) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        'Client-supplied attachment id must match deterministic "att_<16+ chars>" format',
-      );
-    }
-    const computedSha = await sha256Hex(input.bytes);
-    if (input.sha256 && input.sha256.toLowerCase() !== computedSha) {
-      throw new InkadeError("VALIDATION_ERROR", "Attachment sha256 checksum mismatch");
-    }
-    return { computedSha, bindTargetAuth };
+  private async releaseRolledBackStorageFile(workspaceId: WorkspaceId, storageKey: string): Promise<void> {
+    await releaseBlobOnRollback(this.blobReleaseDeps(), workspaceId, storageKey).catch((err: unknown) => {
+      this.deps.logger?.warn({ err, storageKey }, "Failed to record pending unlink for rolled-back attachment blob");
+      if (!this.deps.logger) ignoreExpectedError(err, "cleanup_best_effort");
+    });
   }
 
   async uploadAttachment(
     principal: Principal,
     input: UploadAttachmentServiceInput,
     ctx?: ExecutionContext,
+    options?: {
+      readonly maxBytes?: number | undefined;
+      readonly draftScope?: AttachmentDraftScope | undefined;
+    },
   ): Promise<UploadAttachmentResult> {
-    const { computedSha, bindTargetAuth } = await this.validateUploadInputAndSha(principal, input);
+    const maxBytes = options?.maxBytes ?? this.maxBytes;
+    const { computedSha, bindTargetAuth } = await validateAttachmentUploadInputAndSha(
+      this.deps.kernel,
+      principal,
+      input,
+      maxBytes,
+      options?.draftScope,
+    );
     const retryResult = await this.tryIdempotentAttachmentRetry(principal, input, computedSha, ctx);
     if (retryResult) return retryResult;
 
@@ -354,16 +338,15 @@ export class AttachmentService {
     const mimeType = input.mimeType.trim() || "application/octet-stream";
     // Content-addressed physical path: identical bytes share one file, never overwritten (D4).
     const storageKey = contentAddressedStorageKey(principal.workspaceId, computedSha);
-    const blobPath = this.resolveSafeBlobPath(storageKey);
 
     let attachment!: AttachmentRecord;
-    let binding: EntityAttachmentRecord | undefined;
     let createdStorageFile = false;
-    await withWorkspaceBlobLock(principal.workspaceId, async () => {
-      const createdFile = await this.writeContentAddressedBlob(storageKey, input.bytes);
-      createdStorageFile = createdFile;
-      try {
-        const committed = await this.deps.kernel.tx.runInTx(async () => {
+    let committed!: { readonly attachment: AttachmentRecord; readonly binding: EntityAttachmentRecord | undefined; readonly auditedInTx: boolean };
+    try {
+      committed = await withWorkspaceBlobLock(principal.workspaceId, async () => {
+        const createdFile = await this.writeContentAddressedBlob(storageKey, input.bytes);
+        createdStorageFile = createdFile;
+        return await this.deps.kernel.tx.runInTx(async () => {
           const createdAttachment = await this.deps.kernel.blob.createAttachment(
             principal.workspaceId,
             {
@@ -377,6 +360,9 @@ export class AttachmentService {
               draftLeaseExpiresAt: this.draftLeaseExpiryIso(),
             },
           );
+          // Same tx: reviving/inserting this content-addressed row clears only a stale
+          // pre-commit intent; a `.quarantine/*` failed-generation ledger row must survive.
+          await cancelLiveIntentPendingUnlinks(this.deps.kernel, principal.workspaceId, storageKey);
           const createdBinding = bindTargetAuth
             ? await this.deps.kernel.blob.bindEntityAttachment(principal.workspaceId, {
                 spaceId: bindTargetAuth.spaceId,
@@ -395,28 +381,19 @@ export class AttachmentService {
           );
           return { attachment: createdAttachment, binding: createdBinding, auditedInTx };
         });
-        if (committed.auditedInTx && ctx?.auditSink) {
-          ctx.auditSink.recorded = true;
-        }
-        attachment = committed.attachment;
-        binding = committed.binding;
-      } catch (err) {
-        // Only remove a file this upload created; an EEXIST reuse belongs to another live row.
-        if (createdFile) {
-          await rm(blobPath, { force: true }).catch((unlinkErr: unknown) => {
-            if (this.deps.logger) {
-              this.deps.logger.warn(
-                { err: unlinkErr, storageKey, blobPath },
-                "Failed to remove rolled-back attachment blob file",
-              );
-            } else {
-              ignoreExpectedError(unlinkErr, "optimistic_secondary");
-            }
-          });
-        }
-        throw err;
+      });
+    } catch (err) {
+      // Only release a file this upload created; an EEXIST reuse belongs to another live row.
+      if (createdStorageFile) {
+        await this.releaseRolledBackStorageFile(principal.workspaceId, storageKey);
       }
-    });
+      throw err;
+    }
+    if (committed.auditedInTx && ctx?.auditSink) {
+      ctx.auditSink.recorded = true;
+    }
+    attachment = committed.attachment;
+    const binding = committed.binding;
 
     if (binding && bindTargetAuth) {
       const decodedExtracted = decodeExtractedTextPayload(attachment.extractedText)?.trim();
@@ -467,7 +444,7 @@ export class AttachmentService {
     await scheduleAttachmentImageOcrIfConfigured({
       kernel: this.deps.kernel,
       blobProcessors: this.deps.blobProcessors,
-      resolveSafeBlobPath: (storageKey) => this.resolveSafeBlobPath(storageKey),
+      getBytes: (storageKey, maxBytes) => this.blobStore.getBytes(storageKey, maxBytes),
       logger: this.deps.logger,
       principal,
       attachment,
@@ -827,7 +804,7 @@ export class AttachmentService {
   async resolveDownloadBlob(
     principal: Principal,
     attachmentId: AttachmentId,
-  ): Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }> {
+  ): Promise<ResolvedBlobHandle> {
     let attachment: AttachmentRecord;
     try {
       attachment = await this.getAttachment(principal, attachmentId);
@@ -848,30 +825,35 @@ export class AttachmentService {
       }
       throw err;
     }
-    const blobPath = this.resolveSafeBlobPath(attachment.storageKey);
-    try {
-      await access(blobPath);
-    } catch {
+    const storageKey = normalizeAndValidateStorageKey(
+      attachment.storageKey,
+      principal.workspaceId,
+    );
+    const head = await this.blobStore.head(storageKey);
+    if (!head) {
       throw new InkadeError(
         "NOT_FOUND",
         `Attachment blob "${attachmentId}" is missing on disk`,
       );
     }
-    return { attachment, blobPath };
+    return {
+      attachment,
+      storageKey,
+      store: this.blobStore,
+      head,
+    };
   }
 
   async downloadAttachment(
     principal: Principal,
     attachmentId: AttachmentId,
   ): Promise<{ readonly attachment: AttachmentRecord; readonly bytes: Uint8Array }> {
-    const { attachment, blobPath } = await this.resolveDownloadBlob(principal, attachmentId);
-    let data: Buffer;
-    try {
-      data = await readFile(blobPath);
-    } catch {
+    const { attachment, storageKey } = await this.resolveDownloadBlob(principal, attachmentId);
+    const maxReadBytes = Math.max(this.maxBytes, MAX_PDF_BYTES);
+    const bytes = await this.blobStore.getBytes(storageKey, maxReadBytes);
+    if (!bytes) {
       throw new InkadeError("NOT_FOUND", `Attachment blob "${attachmentId}" is missing on disk`);
     }
-    const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     const actualHash = await sha256Hex(bytes);
     if (actualHash !== attachment.sha256) {
       throw new InkadeError("INTERNAL_ERROR", `Attachment "${attachmentId}" failed SHA-256 check`);
@@ -882,7 +864,7 @@ export class AttachmentService {
   async resolvePublicBlobById(
     workspaceId: Principal["workspaceId"],
     attachmentId: AttachmentId,
-  ): Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }> {
+  ): Promise<ResolvedBlobHandle> {
     const attachment = await this.deps.kernel.blob.getAttachmentById(
       workspaceId,
       attachmentId,
@@ -890,36 +872,32 @@ export class AttachmentService {
     if (!attachment) {
       throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
     }
-    const blobPath = this.resolveSafeBlobPath(attachment.storageKey);
-    try {
-      await access(blobPath);
-    } catch {
+    const storageKey = normalizeAndValidateStorageKey(attachment.storageKey, workspaceId);
+    const head = await this.blobStore.head(storageKey);
+    if (!head) {
       throw new InkadeError(
         "NOT_FOUND",
         `Attachment blob "${attachmentId}" is missing on disk`,
       );
     }
-    return { attachment, blobPath };
+    return {
+      attachment,
+      storageKey,
+      store: this.blobStore,
+      head,
+    };
   }
 
   async deleteBlobsByStorageKeys(
     storageKeys: readonly string[],
-    options?: { readonly actorKey?: string | null; readonly forceUnlink?: boolean | undefined },
+    options?: DeleteBlobsByStorageKeysOptions,
   ): Promise<void> {
-    await deleteBlobsByStorageKeysOp(
-      {
-        kernel: this.deps.kernel,
-        attachmentsRoot: this.attachmentsRoot,
-        nowIso: () => this.nowIso(),
-      },
-      storageKeys,
-      options,
-    );
+    await deleteBlobsByStorageKeysOp(this.blobReleaseDeps(), storageKeys, options);
   }
 
   /** Drains durable pre-commit unlink intents left behind by a crash, under the workspace lock. */
   async drainPendingBlobUnlinksOnStartup(): Promise<void> {
-    await drainPendingBlobUnlinksOp(this.deps.kernel, this.attachmentsRoot, this.nowIso());
+    await drainPendingBlobUnlinksOp(this.blobReleaseDeps(), this.nowIso());
   }
   /** Tombstones a blob and releases its physical file only when it was the final live row. */
   async deleteAttachment(
@@ -936,15 +914,7 @@ export class AttachmentService {
     if (deleted.releasableStorageKey !== null) {
       const storageKey = deleted.releasableStorageKey;
       const release = (): Promise<void> =>
-        withWorkspaceBlobLock(principal.workspaceId, () =>
-          quarantineAndSyncPendingUnlink(
-            this.deps.kernel,
-            this.attachmentsRoot,
-            principal.workspaceId,
-            storageKey,
-            this.nowIso(),
-          ),
-        );
+        releaseBlobIfUnreferenced(this.blobReleaseDeps(), principal.workspaceId, storageKey);
       const postCommit = ctx?.postCommit;
       if (postCommit !== undefined) {
         postCommit.enqueueCleanup("attachment.delete_quarantine", release);
@@ -967,9 +937,7 @@ export class AttachmentService {
         this.findAuthorizedOrphanCandidates(principal, nowIso, attachmentIds),
       deleteBlobsByStorageKeys: (keys) => this.deleteBlobsByStorageKeys(keys),
       retryPendingUnlinks: (workspaceId, nowIsoValue) =>
-        withWorkspaceBlobLock(workspaceId, () =>
-          retryPendingBlobUnlinksWithIntent(this.deps.kernel, this.attachmentsRoot, workspaceId, nowIsoValue),
-        ),
+        retryPendingBlobUnlinksWithIntent(this.blobReleaseDeps(), workspaceId, nowIsoValue),
     };
   }
 

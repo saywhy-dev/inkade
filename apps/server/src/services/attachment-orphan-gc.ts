@@ -1,4 +1,3 @@
-import { rm } from "node:fs/promises";
 import {
   DOCUMENT_VISIBILITIES,
   InkadeError,
@@ -9,11 +8,11 @@ import {
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import { buildAttachmentDownloadUrl } from "../lib/internal-asset-urls.ts";
+import { withWorkspaceBlobLock } from "./blob-workspace-lock.ts";
 import {
-  quarantineAndUnlinkBlob,
-  resolveBlobPath,
-  withWorkspaceBlobLock,
-} from "./blob-workspace-lock.ts";
+  releaseBlobIfUnreferencedLocked,
+  type BlobReleaseDeps,
+} from "./blob/blob-unlink-ops.ts";
 import type { Principal } from "../types.ts";
 import {
   buildEntityScopePushdown,
@@ -219,77 +218,55 @@ export async function executeTransactionalOrphanCleanup(
 
 /**
  * Retries durable unlink ledger rows. Pre-commit intent rows (`quarantinePath === storageKey`)
- * quarantine the current canonical file generation before deleting, so a concurrently re-uploaded
- * file with the same content hash is never unlinked by a stale intent.
+ * re-run the unified `releaseBlobIfUnreferenced` guard under the workspace blob lock, so a
+ * concurrently re-uploaded file with the same content hash is never unlinked by a stale intent.
+ * Local quarantine generations are deleted directly; non-local drivers always re-check live refs.
  */
 export async function retryPendingBlobUnlinksWithIntent(
-  kernel: Pick<InkadeDbKernel, "blob">,
-  attachmentsRoot: string,
+  deps: BlobReleaseDeps,
   workspaceId: string,
   nowIsoValue: string,
 ): Promise<void> {
   const scopedWorkspaceId = workspaceId as WorkspaceId;
-  const pending = await kernel.blob.listPendingBlobUnlinks(scopedWorkspaceId);
-  for (const entry of pending) {
-    try {
-      if (entry.quarantinePath === entry.storageKey) {
-        const outcome = await quarantineAndUnlinkBlob(attachmentsRoot, entry.storageKey);
-        if (outcome.unlinked) {
-          await kernel.blob.deletePendingBlobUnlink(scopedWorkspaceId, entry.storageKey);
-        } else {
-          await kernel.blob.recordPendingBlobUnlink(
+  await withWorkspaceBlobLock(scopedWorkspaceId, async () => {
+    const pending = await deps.kernel.blob.listPendingBlobUnlinks(scopedWorkspaceId);
+    for (const entry of pending) {
+      try {
+        if (entry.quarantinePath === entry.storageKey || deps.blobStore.driver !== "local") {
+          await releaseBlobIfUnreferencedLocked(
+            { ...deps, nowIso: () => nowIsoValue },
             scopedWorkspaceId,
             entry.storageKey,
-            outcome.quarantinePath,
-            nowIsoValue,
-            outcome.errorCode,
+            { onFailure: "rethrow" },
           );
+          continue;
         }
-        continue;
+        if (!entry.quarantinePath.startsWith(".quarantine/")) {
+          throw Object.assign(new Error("Invalid pending quarantine path"), {
+            code: "INVALID_QUARANTINE_PATH",
+          });
+        }
+        await deps.blobStore.deleteObject(entry.quarantinePath);
+        await deps.kernel.blob.deletePendingBlobUnlink(scopedWorkspaceId, entry.storageKey);
+      } catch (err) {
+        await deps.kernel.blob.incrementPendingBlobUnlinkAttempt(
+          scopedWorkspaceId,
+          entry.storageKey,
+          nowIsoValue,
+          (err as NodeJS.ErrnoException).code ?? "UNLINK_FAILED",
+        );
       }
-      await rm(resolveBlobPath(attachmentsRoot, entry.quarantinePath), { force: true });
-      await kernel.blob.deletePendingBlobUnlink(scopedWorkspaceId, entry.storageKey);
-    } catch (err) {
-      await kernel.blob.incrementPendingBlobUnlinkAttempt(
-        scopedWorkspaceId,
-        entry.storageKey,
-        nowIsoValue,
-        (err as NodeJS.ErrnoException).code ?? "UNLINK_FAILED",
-      );
     }
-  }
+  });
 }
 
 /** Drains every workspace's pending unlink ledger rows on startup under the blob lock. */
 export async function drainPendingBlobUnlinksOp(
-  kernel: Pick<InkadeDbKernel, "blob">,
-  attachmentsRoot: string,
+  deps: BlobReleaseDeps,
   nowIsoValue: string,
 ): Promise<void> {
-  const workspaceIds = await kernel.blob.listWorkspacesWithPendingBlobUnlinks();
+  const workspaceIds = await deps.kernel.blob.listWorkspacesWithPendingBlobUnlinks();
   for (const workspaceId of workspaceIds) {
-    await withWorkspaceBlobLock(workspaceId, () =>
-      retryPendingBlobUnlinksWithIntent(kernel, attachmentsRoot, workspaceId, nowIsoValue),
-    );
-  }
-}
-
-/**
- * Cancels a pre-commit unlink intent when the content-addressed storage key became live again
- * (for example a concurrent re-upload reused the same bytes before post-commit cleanup ran).
- */
-export async function cancelLiveIntentPendingUnlinks(
-  kernel: Pick<InkadeDbKernel, "blob">,
-  workspaceId: string,
-  storageKey: string,
-): Promise<void> {
-  const scopedWorkspaceId = workspaceId as WorkspaceId;
-  const pending = await kernel.blob.listPendingBlobUnlinks(scopedWorkspaceId);
-  if (
-    pending.some(
-      (entry) => entry.storageKey === storageKey && entry.quarantinePath === entry.storageKey,
-    )
-  ) {
-    await kernel.blob.deletePendingBlobUnlink(scopedWorkspaceId, storageKey);
+    await retryPendingBlobUnlinksWithIntent(deps, workspaceId, nowIsoValue);
   }
 }

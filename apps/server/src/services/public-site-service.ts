@@ -5,7 +5,6 @@ import {
   publicSiteSlugSchema,
   slugifyTitle,
   type AttachmentId,
-  type AttachmentRecord,
   type CreatePublicSiteInput,
   type PublicSite,
   type PublicSiteDocumentPayload,
@@ -22,6 +21,7 @@ import {
   assertPrincipalGovernanceAllowed,
   getAllWorkspaceSpaces,
 } from "./scope-guard.ts";
+import type { ResolvedBlobHandle } from "./blob/object-store.ts";
 import { assertActivePublicAttachmentBinding } from "./public-attachment-binding.ts";
 import { selectGardenDocsCachedOp } from "./public-site/selection.ts";
 import {
@@ -206,8 +206,8 @@ export class PublicSiteService {
     resolveBlob: (
       workspaceId: WorkspaceId,
       id: AttachmentId,
-    ) => Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }>,
-  ): Promise<{ readonly attachment: AttachmentRecord; readonly blobPath: string }> {
+    ) => Promise<ResolvedBlobHandle>,
+  ): Promise<ResolvedBlobHandle> {
     const site = await this.kernel.proseTree.getPublicSiteBySlug(slug);
     if (!site || !site.enabled) {
       throw new InkadeError("NOT_FOUND", `Public garden "${slug}" not found`);

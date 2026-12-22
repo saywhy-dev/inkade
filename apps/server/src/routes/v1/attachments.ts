@@ -14,6 +14,7 @@ import {
   type ObjectBlobRole,
   type OpenEntityType,
 } from "@inkade/core";
+import { BlobRangeError, type ResolvedBlobHandle } from "../../services/blob/object-store.ts";
 import {
   GET_ATTACHMENTS_ENDPOINT,
   GET_ATTACHMENT_DOWNLOAD_ENDPOINT,
@@ -29,6 +30,7 @@ import {
   attachmentUploadMultipartSchema,
 } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
+import { MAX_ATTACHMENT_BYTES } from "../../services/blob/blob-limits.ts";
 import {
   isUnrestrictedAdmin,
   rethrowAsResourceNotFound,
@@ -108,57 +110,98 @@ function parseJsonAttachmentUpload(rawJson: unknown, bytes: Uint8Array) {
   };
 }
 
-export function buildAttachmentStreamResponse(
+export interface AttachmentStreamResponseOptions {
+  readonly cacheControl?: string | undefined;
+  readonly disposition?: "inline" | "attachment" | undefined;
+  readonly mimeType?: string | undefined;
+  readonly filename?: string | undefined;
+  readonly fallbackFilename?: string | undefined;
+}
+
+export async function buildAttachmentStreamResponse(
   rangeHeader: string | undefined,
-  resolved: { readonly attachment: { readonly filename: string; readonly mimeType: string }; readonly blobPath: string },
-  options?: { readonly cacheControl?: string | undefined },
-): Response {
-  const { attachment, blobPath } = resolved;
-  const file = Bun.file(blobPath);
-  const totalBytes = file.size;
-  const normalizedMime = attachment.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  resolved: ResolvedBlobHandle,
+  options?: AttachmentStreamResponseOptions,
+): Promise<Response> {
+  const { attachment, storageKey, store, head } = resolved;
+  const totalBytes = head.size;
+  const mimeType = options?.mimeType ?? attachment.mimeType ?? "application/octet-stream";
+  const filename = options?.filename ?? attachment.filename;
+  const fallbackFilename = options?.fallbackFilename ?? "attachment.bin";
+  const normalizedMime = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
   const isSafeInline =
     SAFE_INLINE_ATTACHMENT_MIMES.has(normalizedMime) ||
     normalizedMime.startsWith("audio/") ||
     normalizedMime.startsWith("video/");
-  const disposition = isSafeInline ? "inline" : "attachment";
+  const disposition = options?.disposition ?? (isSafeInline ? "inline" : "attachment");
   const sharedHeaders: Record<string, string> = {
     "accept-ranges": "bytes",
     "x-content-type-options": "nosniff",
     "content-security-policy": "default-src 'none'; sandbox",
     ...(options?.cacheControl ? { "cache-control": options.cacheControl } : {}),
   };
-  const range = parseByteRangeHeader(rangeHeader, totalBytes);
-  if (range) {
-    const sliceLength = range.end - range.start + 1;
-    // `.stream()` keeps Bun from re-applying the request Range to a file-backed body; the
-    // slice itself is lazy, so only the requested bytes are ever read.
-    return new Response(file.slice(range.start, range.end + 1).stream(), {
-      status: 206,
+  const buildRangeNotSatisfiable = (total: number): Response =>
+    new Response(null, {
+      status: 416,
       headers: buildDownloadHeaders({
-        filename: attachment.filename,
-        mimeType: attachment.mimeType || "application/octet-stream",
-        byteLength: sliceLength,
+        filename,
+        mimeType,
         disposition,
-        fallbackFilename: "attachment.bin",
+        fallbackFilename,
         extraHeaders: {
           ...sharedHeaders,
-          "content-range": `bytes ${range.start}-${range.end}/${totalBytes}`,
+          "content-range": `bytes */${total}`,
         },
       }),
     });
+  const parsed = parseByteRangeHeader(rangeHeader, totalBytes);
+  if (parsed.kind === "unsatisfiable") {
+    return buildRangeNotSatisfiable(totalBytes);
   }
-  return new Response(file.stream(), {
-    status: 200,
-    headers: buildDownloadHeaders({
-      filename: attachment.filename,
-      mimeType: attachment.mimeType || "application/octet-stream",
-      byteLength: totalBytes,
-      disposition,
-      fallbackFilename: "attachment.bin",
-      extraHeaders: sharedHeaders,
-    }),
-  });
+  try {
+    const result = await store.openReadStream(
+      storageKey,
+      parsed.kind === "range" ? { start: parsed.start, end: parsed.end } : undefined,
+    );
+    if (!result) {
+      throw new InkadeError(
+        "NOT_FOUND",
+        `Attachment blob "${attachment.id}" is missing on disk`,
+      );
+    }
+    if (parsed.kind === "range") {
+      return new Response(result.stream, {
+        status: 206,
+        headers: buildDownloadHeaders({
+          filename,
+          mimeType,
+          byteLength: result.end - result.start + 1,
+          disposition,
+          fallbackFilename,
+          extraHeaders: {
+            ...sharedHeaders,
+            "content-range": `bytes ${result.start}-${result.end}/${result.totalBytes}`,
+          },
+        }),
+      });
+    }
+    return new Response(result.stream, {
+      status: 200,
+      headers: buildDownloadHeaders({
+        filename,
+        mimeType,
+        byteLength: result.totalBytes,
+        disposition,
+        fallbackFilename,
+        extraHeaders: sharedHeaders,
+      }),
+    });
+  } catch (err) {
+    if (err instanceof BlobRangeError) {
+      return buildRangeNotSatisfiable(err.totalBytes);
+    }
+    throw err;
+  }
 }
 
 export function registerAttachmentRoutes(
@@ -268,10 +311,15 @@ export function registerAttachmentRoutes(
   // `multipart/form-data` uploads read streamed FormData fields outside single-branch `validateContractJson`.
   router.post(v1Subpath(POST_ATTACHMENTS_UPLOAD_ENDPOINT), async (c) => {
     const principal = c.get("principal");
+    const contentType = c.req.header("content-type") ?? "";
+    const maxUploadBytes = contentType.includes("multipart/form-data")
+      ? MAX_ATTACHMENT_BYTES + 1024 * 1024
+      : Math.ceil((MAX_ATTACHMENT_BYTES * 4) / 3) + 1024 * 1024;
     const input = await readMultipartFileOrBase64(c, {
       defaultFilename: "attachment.bin",
       defaultMimeType: "application/octet-stream",
       missingBase64Message: "Invalid attachment upload payload",
+      maxBytes: maxUploadBytes,
     });
     const upload =
       input.kind === "multipart"
@@ -441,7 +489,7 @@ export function registerAttachmentRoutes(
       }
       rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
     }
-      return buildAttachmentStreamResponse(c.req.header("range"), resolved);
+      return await buildAttachmentStreamResponse(c.req.header("range"), resolved);
     },
   );
 }

@@ -102,6 +102,15 @@ describe("Public Share & Public Site scoped inline attachment downloads", () => 
     expect(shareAttRes.headers.get("cache-control")).toBe("private, no-store");
     expect(new Uint8Array(await shareAttRes.arrayBuffer())).toEqual(pngBytes);
 
+    const shareRangeRes = await fetch(`${baseUrl}${expectedShareAttUrl}`, {
+      headers: { range: "bytes=0-7" },
+    });
+    expect(shareRangeRes.status).toBe(206);
+    expect(shareRangeRes.headers.get("content-range")).toBe(
+      `bytes 0-7/${pngBytes.byteLength}`,
+    );
+    expect(new Uint8Array(await shareRangeRes.arrayBuffer())).toEqual(pngBytes.slice(0, 8));
+
     // 3. Unreferenced attachment on the same doc & attachment on a private doc fail closed (404).
     const unrefRes = await fetch(
       `${baseUrl}/api/v1/public/shares/${shareLink.token}/attachments/${unreferencedAtt.attachment.id}`,
@@ -133,6 +142,15 @@ describe("Public Share & Public Site scoped inline attachment downloads", () => 
     const siteAttRes = await fetch(`${baseUrl}${expectedSiteAttUrl}`);
     expect(siteAttRes.status).toBe(200);
     expect(new Uint8Array(await siteAttRes.arrayBuffer())).toEqual(pngBytes);
+
+    const siteRangeRes = await fetch(`${baseUrl}${expectedSiteAttUrl}`, {
+      headers: { range: "bytes=4-11" },
+    });
+    expect(siteRangeRes.status).toBe(206);
+    expect(siteRangeRes.headers.get("content-range")).toBe(
+      `bytes 4-11/${pngBytes.byteLength}`,
+    );
+    expect(new Uint8Array(await siteRangeRes.arrayBuffer())).toEqual(pngBytes.slice(4, 12));
 
     const siteUnrefRes = await fetch(
       `${baseUrl}/api/v1/public/sites/${site.slug}/docs/${sharedDoc.slug}/attachments/${unreferencedAtt.attachment.id}`,

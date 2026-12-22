@@ -10,6 +10,7 @@ import type { AiRewriteService, AiRewriteTestTransport } from "./ai-rewrite-serv
 import type { ArtifactService, SandboxRuntimeConfig } from "./artifact-service.ts";
 import type { AskService, AskServiceTransport } from "./ask-service.ts";
 import type { AttachmentService } from "./attachment-service.ts";
+import type { BlobObjectStore } from "./blob/object-store.ts";
 import type { AuditRollbackService } from "./audit-rollback-service.ts";
 import type { AuditService } from "./audit-service.ts";
 import type { BootstrapService } from "./bootstrap-service.ts";
@@ -153,6 +154,8 @@ export interface CreateInkadeServicesDeps {
   readonly principalResolver?: PrincipalResolver | undefined;
   readonly sseHub: SseHub;
   readonly dataDir: string;
+  /** Single composition-root blob object store; defaults to a local store under `<dataDir>/attachments`. */
+  readonly blobStore?: BlobObjectStore | undefined;
   readonly defaultWorkspaceId: WorkspaceId;
   readonly localAutoAuth: boolean;
   readonly seedMode?: SeedMode | undefined;

@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { dirname } from "node:path";
 import {
   asAttachmentId,
   createClientDeterministicId,
   ID_PREFIXES,
+  InkadeError,
   sha256Hex,
   type InkadeEvent,
 } from "@inkade/core";
@@ -14,6 +16,7 @@ import {
   makeOwnerPrincipal,
   registerAutoCleanup,
 } from "../test/harness.ts";
+import { MAX_PDF_BYTES } from "./blob/blob-limits.ts";
 import { contentAddressedStorageKey, resolveBlobPath } from "./blob-workspace-lock.ts";
 
 registerAutoCleanup();
@@ -262,5 +265,248 @@ describe("AttachmentService upload transaction boundary & rollback", () => {
     expect(auditLogs).toHaveLength(0);
     expect(existsSync(blobPath)).toBe(false);
     expect(auditSink.recorded).not.toBe(true);
+  });
+
+  test("uploadAttachment clears a stale pending unlink intent inside the same transaction", async () => {
+    const harness = await createTestApp({ prefix: "inkade-att-intent-clear-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const bytes = new TextEncoder().encode("clear-stale-intent-payload");
+    const storageKey = contentAddressedStorageKey(owner.workspaceId, sha256Hex(bytes));
+    await kernel.blob.recordPendingBlobUnlink(
+      owner.workspaceId,
+      storageKey,
+      storageKey,
+      "2026-12-22T00:00:00.000Z",
+      "PRE_COMMIT_INTENT",
+    );
+
+    const origDeletePending = kernel.blob.deletePendingBlobUnlink.bind(kernel.blob);
+    const deleteTxStates: boolean[] = [];
+    kernel.blob.deletePendingBlobUnlink = async (...args) => {
+      deleteTxStates.push(kernel.tx.isInTransaction());
+      return origDeletePending(...args);
+    };
+    try {
+      await services.attachment.uploadAttachment(owner, {
+        filename: "intent.txt",
+        mimeType: "text/plain",
+        bytes,
+      });
+    } finally {
+      kernel.blob.deletePendingBlobUnlink = origDeletePending;
+    }
+
+    expect(deleteTxStates).toContain(true);
+    expect(await kernel.blob.listPendingBlobUnlinks(owner.workspaceId)).toEqual([]);
+  });
+
+  test("rollback cleanup failure records pending_blob_unlinks under the workspace blob lock", async () => {
+    const harness = await createTestApp({ prefix: "inkade-att-intent-rollback-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const doc = await services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Rollback Pending Intent Target",
+      contentMarkdown: "body",
+    });
+    const bytes = new TextEncoder().encode("rollback-pending-intent-payload");
+    const storageKey = contentAddressedStorageKey(owner.workspaceId, sha256Hex(bytes));
+    const blobPath = resolveBlobPath(`${harness.dataDir}/attachments`, storageKey);
+
+    const bindError = new Error("simulated bind failure for pending intent");
+    const origBind = kernel.blob.bindEntityAttachment.bind(kernel.blob);
+    const origList = kernel.blob.listAttachments.bind(kernel.blob);
+    kernel.blob.bindEntityAttachment = () => Promise.reject(bindError);
+    kernel.blob.listAttachments = () =>
+      Promise.reject(Object.assign(new Error("simulated live-ref read failure"), { code: "EIO" }));
+    let thrown: unknown;
+    try {
+      await services.attachment.uploadAttachment(owner, {
+        filename: "rollback-intent.txt",
+        mimeType: "text/plain",
+        bytes,
+        bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
+      });
+    } catch (err) {
+      thrown = err;
+    } finally {
+      kernel.blob.bindEntityAttachment = origBind;
+      kernel.blob.listAttachments = origList;
+    }
+
+    expect(thrown).toBe(bindError);
+    expect(existsSync(blobPath)).toBe(true);
+    const pending = await kernel.blob.listPendingBlobUnlinks(owner.workspaceId);
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.storageKey).toBe(storageKey);
+    expect(pending[0]?.quarantinePath).toBe(storageKey);
+    expect(pending[0]?.lastErrorCode).toBe("EIO");
+  });
+
+  test("PDF upload override accepts 25-50 MiB payloads while normal attachment upload stays at 25 MiB", async () => {
+    const harness = await createTestApp({ prefix: "inkade-att-pdf-limit-", inMemory: true });
+    const { services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const bytes = new Uint8Array(25 * 1024 * 1024 + 1);
+    bytes[0] = 0x25;
+
+    let normalError: unknown;
+    try {
+      await services.attachment.uploadAttachment(owner, {
+        filename: "too-big-normal.pdf",
+        mimeType: "application/pdf",
+        bytes,
+      });
+    } catch (err) {
+      normalError = err;
+    }
+    expect(normalError).toBeInstanceOf(Error);
+    expect(normalError instanceof Error ? normalError.message : "").toMatch(
+      /exceeds max limit of 26214400 bytes/,
+    );
+
+    const uploaded = await services.attachment.uploadAttachment(
+      owner,
+      {
+        filename: "legal-50mib.pdf",
+        mimeType: "application/pdf",
+        bytes,
+      },
+      undefined,
+      { maxBytes: MAX_PDF_BYTES },
+    );
+    expect(uploaded.attachment.byteSize).toBe(bytes.byteLength);
+    const downloaded = await services.attachment.downloadAttachment(owner, uploaded.attachment.id);
+    expect(downloaded.bytes.byteLength).toBe(bytes.byteLength);
+  });
+
+  test("re-upload and idempotent retry only cancel pre-commit intents and preserve .quarantine ledgers", async () => {
+    const harness = await createTestApp({ prefix: "inkade-att-quarantine-ledger-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const attachmentsRoot = `${harness.dataDir}/attachments`;
+
+    const bytes = new TextEncoder().encode("quarantine-ledger-payload");
+    const storageKey = contentAddressedStorageKey(owner.workspaceId, sha256Hex(bytes));
+    const canonicalPath = resolveBlobPath(attachmentsRoot, storageKey);
+    await services.attachment.uploadAttachment(owner, {
+      filename: "q.txt",
+      mimeType: "text/plain",
+      bytes,
+    });
+    const quarantineRelative = ".quarantine/2026-12-22T00-00-00-stuck";
+    const quarantineAbs = resolveBlobPath(attachmentsRoot, quarantineRelative);
+    mkdirSync(dirname(quarantineAbs), { recursive: true });
+    renameSync(canonicalPath, quarantineAbs);
+    await kernel.blob.recordPendingBlobUnlink(
+      owner.workspaceId,
+      storageKey,
+      quarantineRelative,
+      "2026-12-22T00:00:00.000Z",
+      "EACCES",
+    );
+
+    // Same-byte normal re-upload keeps the failed-generation quarantine ledger intact.
+    const second = await services.attachment.uploadAttachment(owner, {
+      filename: "q2.txt",
+      mimeType: "text/plain",
+      bytes,
+    });
+    expect(second.attachment.storageKey).toBe(storageKey);
+    expect(existsSync(canonicalPath)).toBe(true);
+    let pending = await kernel.blob.listPendingBlobUnlinks(owner.workspaceId);
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.quarantinePath).toBe(quarantineRelative);
+
+    // Same-id idempotent retry also keeps the quarantine ledger intact.
+    const retryBytes = new TextEncoder().encode("quarantine-ledger-retry-payload");
+    const retryId = asAttachmentId(createClientDeterministicId(ID_PREFIXES.attachment));
+    const retryKey = contentAddressedStorageKey(owner.workspaceId, sha256Hex(retryBytes));
+    await services.attachment.uploadAttachment(owner, {
+      id: retryId,
+      filename: "r.txt",
+      mimeType: "text/plain",
+      bytes: retryBytes,
+    });
+    const retryQuarantine = ".quarantine/2026-12-22T00-00-01-stuck";
+    const retryQuarantineAbs = resolveBlobPath(attachmentsRoot, retryQuarantine);
+    mkdirSync(dirname(retryQuarantineAbs), { recursive: true });
+    renameSync(resolveBlobPath(attachmentsRoot, retryKey), retryQuarantineAbs);
+    await kernel.blob.recordPendingBlobUnlink(
+      owner.workspaceId,
+      retryKey,
+      retryQuarantine,
+      "2026-12-22T00:00:01.000Z",
+      "EACCES",
+    );
+    const retried = await services.attachment.uploadAttachment(owner, {
+      id: retryId,
+      filename: "r.txt",
+      mimeType: "text/plain",
+      bytes: retryBytes,
+    });
+    expect(retried.attachment.id).toBe(retryId);
+    pending = await kernel.blob.listPendingBlobUnlinks(owner.workspaceId);
+    expect(pending.find((entry) => entry.storageKey === retryKey)?.quarantinePath).toBe(retryQuarantine);
+
+    // Retrying the ledger removes only quarantine generations and leaves the new canonical files untouched.
+    await services.attachment.drainPendingBlobUnlinksOnStartup();
+    expect(existsSync(quarantineAbs)).toBe(false);
+    expect(existsSync(retryQuarantineAbs)).toBe(false);
+    expect(existsSync(canonicalPath)).toBe(true);
+    expect(existsSync(resolveBlobPath(attachmentsRoot, retryKey))).toBe(true);
+    expect(await kernel.blob.listPendingBlobUnlinks(owner.workspaceId)).toEqual([]);
+  });
+
+  test("idempotent retry re-checks the active row under lock and rejects a concurrently reclaimed draft", async () => {
+    const harness = await createTestApp({ prefix: "inkade-att-retry-toctou-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const bytes = new TextEncoder().encode("retry-toctou-payload");
+    const attachmentId = asAttachmentId(createClientDeterministicId(ID_PREFIXES.attachment));
+    const uploaded = await services.attachment.uploadAttachment(owner, {
+      id: attachmentId,
+      filename: "toctou.txt",
+      mimeType: "text/plain",
+      bytes,
+    });
+    const blobPath = resolveBlobPath(`${harness.dataDir}/attachments`, uploaded.attachment.storageKey);
+    expect(existsSync(blobPath)).toBe(true);
+
+    const origGet = kernel.blob.getAttachmentById.bind(kernel.blob);
+    let calls = 0;
+    kernel.blob.getAttachmentById = async (...args) => {
+      calls += 1;
+      if (calls === 1) {
+        const row = await origGet(...args);
+        await kernel.blob.deleteAttachment(owner.workspaceId, attachmentId);
+        rmSync(blobPath, { force: true });
+        return row;
+      }
+      return origGet(...args);
+    };
+    let thrown: unknown;
+    try {
+      await services.attachment.uploadAttachment(owner, {
+        id: attachmentId,
+        filename: "toctou.txt",
+        mimeType: "text/plain",
+        bytes,
+      });
+    } catch (err) {
+      thrown = err;
+    } finally {
+      kernel.blob.getAttachmentById = origGet;
+    }
+
+    expect(thrown).toBeInstanceOf(InkadeError);
+    expect((thrown as InkadeError).code).toBe("CONFLICT");
+    expect(existsSync(blobPath)).toBe(false);
+    const deleted = await kernel.blob.getAttachmentById(owner.workspaceId, attachmentId, {
+      includeDeleted: true,
+    });
+    expect(deleted?.deletedAt).not.toBeNull();
   });
 });
