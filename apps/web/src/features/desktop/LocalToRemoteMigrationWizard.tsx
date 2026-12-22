@@ -330,8 +330,8 @@ export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizard
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Input aria-label={t("desktop.remoteServerUrlLabel")} onChange={(e) => invalidatePreflight({ remoteUrl: e.target.value })} placeholder={t("desktop.remoteServerUrlPlaceholder")} type="url" value={state.remoteUrl} />
-        <Input aria-label={t("desktop.remoteTokenLabel")} onChange={(e) => invalidatePreflight({ token: e.target.value })} placeholder={t("desktop.remoteTokenPlaceholder")} type="password" value={state.token} />
+        <Input aria-label={t("desktop.remoteServerUrlLabel")} autoComplete="off" name="migration-remote-url" onChange={(e) => invalidatePreflight({ remoteUrl: e.target.value })} placeholder={t("desktop.remoteServerUrlPlaceholder")} type="url" value={state.remoteUrl} />
+        <Input aria-label={t("desktop.remoteTokenLabel")} autoComplete="new-password" name="migration-remote-token" onChange={(e) => invalidatePreflight({ token: e.target.value })} placeholder={t("desktop.remoteTokenPlaceholder")} type="password" value={state.token} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button data-testid="migration-preflight-btn" disabled={!resolvedLocalClient || !state.remoteUrl.trim() || !state.token.trim() || state.running || state.preflightLoading} onClick={() => void runPreflight()} size="sm" variant="outline">

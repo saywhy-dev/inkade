@@ -202,7 +202,7 @@ function SignInTabPanels({
             <FormItem>
               <FormLabel>{t("auth.bearerToken")}</FormLabel>
               <FormControl>
-                <Input placeholder="ink_..." type="password" {...field} />
+                <Input autoComplete="new-password" placeholder="ink_..." type="password" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>

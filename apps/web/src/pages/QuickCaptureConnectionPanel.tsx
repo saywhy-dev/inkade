@@ -24,6 +24,8 @@ export function QuickCaptureConnectionPanel({
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
         <span>{t("desktop.serverUrlLabel")}</span>
         <Input
+          autoComplete="off"
+          name="quick-capture-server-url"
           onChange={(e) => onServerUrlChange(e.target.value)}
           size="sm"
           type="url"
@@ -33,6 +35,8 @@ export function QuickCaptureConnectionPanel({
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
         <span>{t("desktop.tokenLabel")}</span>
         <Input
+          autoComplete="new-password"
+          name="quick-capture-token"
           onChange={(e) => onTokenChange(e.target.value)}
           size="sm"
           type="password"

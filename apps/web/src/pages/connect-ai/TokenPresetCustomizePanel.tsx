@@ -153,6 +153,8 @@ export function TokenPresetCustomizePanel({
               <span>{t("connect.serverNameLabel")}</span>
               <Input
                 aria-label={t("connect.serverNameLabel")}
+                autoComplete="off"
+                name="connect-server-alias"
                 onChange={(e) => onServerAliasChange(e.target.value)}
                 size="sm"
                 value={serverAlias}
@@ -162,6 +164,8 @@ export function TokenPresetCustomizePanel({
               <span>{t("connect.manualTokenLabel")}</span>
               <Input
                 aria-label={t("connect.manualTokenPlaceholder")}
+                autoComplete="new-password"
+                name="connect-manual-token"
                 onChange={(e) => onManualTokenChange(e.target.value)}
                 placeholder={t("connect.manualTokenPlaceholder")}
                 size="sm"

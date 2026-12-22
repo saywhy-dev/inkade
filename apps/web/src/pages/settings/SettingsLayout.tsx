@@ -130,6 +130,7 @@ function SettingsDesktopSidebarRail({
         )}
         <Input
           aria-label={t("settings.filterSectionsPlaceholder")}
+          autoComplete="off"
           endAddon={
             filterQuery ? (
               <Button
@@ -145,6 +146,7 @@ function SettingsDesktopSidebarRail({
               </Button>
             ) : undefined
           }
+          name="settings-filter"
           onChange={(e) => onFilterChange(e.target.value)}
           placeholder={t("settings.filterSectionsPlaceholder")}
           size="sm" startAddon={<SearchIcon />} value={filterQuery}

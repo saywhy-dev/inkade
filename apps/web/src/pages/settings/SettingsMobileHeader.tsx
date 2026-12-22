@@ -51,6 +51,7 @@ export function SettingsMobileHeader({
       <div className="flex items-center gap-2">
         <Input
           aria-label={t("settings.filterSectionsPlaceholder")}
+          autoComplete="off"
           className="min-w-0 flex-1"
           endAddon={
             filterQuery ? (
@@ -67,6 +68,7 @@ export function SettingsMobileHeader({
               </Button>
             ) : undefined
           }
+          name="settings-filter-mobile"
           onChange={(e) => onFilterChange(e.target.value)}
           placeholder={t("settings.filterSectionsPlaceholder")}
           size="sm"
