@@ -8,12 +8,14 @@ import type {
   BatchUpdateTasksInput,
   CreateTaskInput,
   DocumentId,
+  DocumentRecord,
   EntityLinkAnchor,
   EntityLinkRecord,
   EntityLinkRelationKind,
   LinkId,
   LocalFirstMutationSettlement,
   OutlineNodeId,
+  SpaceId,
   SyncMutationOp,
   TaskId,
   TaskRecord,
@@ -50,9 +52,16 @@ import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-prov
 import {
   applyOptimisticTaskPatch,
   buildOptimisticTaskRecord,
+  clearPendingPromoteIntentByKey,
   loadExistingTask,
+  normalizeUpdateTaskPatch,
+  PartialTaskLinkError,
+  readPendingPromoteIntent,
+  recordPendingPromoteIntent,
+  resolveKnownSourceSpaceId,
   resolveStatusCategoryForPatch,
   resolveTaskScopeRoot,
+  sanitizePromoteTaskInput,
   syncTaskListCaches,
 } from "./local-first-task-helpers.ts";
 import { resolveTaskStatusIdForCategory } from "./sync-hook-helpers.ts";
@@ -94,6 +103,13 @@ export interface LocalFirstPromoteChecklistInput {
   readonly linkId?: LinkId | undefined;
   readonly requestId?: string | undefined;
   readonly sourceDocumentId: DocumentId;
+  readonly sourceSpaceId?: SpaceId | null | undefined;
+  readonly sourceRef?: string | undefined;
+  readonly allowCrossSpaceExcerpt?: boolean | undefined;
+  readonly fallbackTitle?: string | undefined;
+  /** Pass when repairing a failed source link for an already-created task (skips task creation). */
+  readonly existingTask?: TaskRecord | undefined;
+  readonly existingTaskId?: TaskId | undefined;
   readonly outlineNodeId?: OutlineNodeId | undefined;
   readonly relationKind?: EntityLinkRelationKind | undefined;
   readonly anchor?: EntityLinkAnchor | null | undefined;
@@ -144,6 +160,7 @@ interface TaskRunnerDeps {
 const pendingClientTaskIds = new WeakMap<object, TaskId>();
 const pendingClientLinkIds = new WeakMap<object, LinkId>();
 const pendingClientRequestIds = new WeakMap<object, string>();
+const pendingCreatedTasks = new WeakMap<object, TaskRecord>();
 
 function getOrCreatePendingTaskId(vars: object, explicitId?: TaskId): TaskId {
   if (explicitId) return explicitId;
@@ -175,6 +192,67 @@ function clearPendingIntentState(vars: object): void {
   pendingClientTaskIds.delete(vars);
   pendingClientLinkIds.delete(vars);
   pendingClientRequestIds.delete(vars);
+  pendingCreatedTasks.delete(vars);
+}
+
+function clearPendingPromoteIntent(vars: LocalFirstPromoteChecklistInput): void {
+  clearPendingIntentState(vars);
+  clearPendingPromoteIntentByKey(vars);
+}
+
+async function runOnlinePromoteChecklistWithLink(
+  deps: TaskRunnerDeps,
+  vars: LocalFirstPromoteChecklistInput,
+  safeInput: CreateTaskInput,
+  relationKind: EntityLinkRelationKind,
+  anchor: EntityLinkAnchor | null,
+  requestId: string,
+): Promise<LocalFirstPromoteChecklistResult> {
+  const client = requireInkadeClient(deps.client);
+  const stableIntent = readPendingPromoteIntent(vars);
+  let createdTask =
+    vars.existingTask ??
+    (vars.existingTaskId ? null : (pendingCreatedTasks.get(vars) ?? stableIntent?.createdTask ?? null));
+  if (!createdTask && vars.existingTaskId) {
+    createdTask =
+      (await loadExistingTask(null, deps.queryClient, vars.existingTaskId)) ??
+      (await client.tasks.get(vars.existingTaskId));
+  }
+  if (!createdTask) {
+    createdTask = await client.tasks.create(safeInput, {
+      idempotencyKey: requestId,
+    });
+    pendingCreatedTasks.set(vars, createdTask);
+    pendingClientTaskIds.set(vars, createdTask.id);
+    recordPendingPromoteIntent(vars, {
+      taskId: createdTask.id,
+      linkId: getOrCreatePendingLinkId(vars, vars.linkId),
+      requestId,
+      createdTask,
+    });
+    deps.queryClient.setQueryData(inkadeQueryKeys.task(createdTask.id), createdTask);
+  }
+  let createdLink: EntityLinkRecord;
+  try {
+    createdLink = await client.links.create({
+      srcType: "task",
+      srcId: createdTask.id,
+      dstType: "document",
+      dstId: vars.sourceDocumentId,
+      relationKind,
+      anchor,
+    });
+  } catch (linkError) {
+    deps.queryClient.setQueryData(inkadeQueryKeys.task(createdTask.id), createdTask);
+    throw new PartialTaskLinkError(createdTask, vars.sourceDocumentId, linkError);
+  }
+  deps.queryClient.setQueryData(inkadeQueryKeys.task(createdTask.id), createdTask);
+  await Promise.all([
+    ...inkadeInvalidations.taskChanged(deps.queryClient, createdTask.id),
+    ...inkadeInvalidations.entityLinkChanged(deps.queryClient, vars.sourceDocumentId),
+    invalidateCalendarEventsCaches(deps.queryClient),
+  ]);
+  return { task: createdTask, link: createdLink, mutationIds: [] };
 }
 
 async function runCreateTask(
@@ -235,7 +313,9 @@ async function runUpdateTask(
   vars: LocalFirstUpdateTaskInput,
 ): Promise<LocalFirstTaskResult> {
   if (!deps.syncCtx?.engine) {
-    const updated = await requireInkadeClient(deps.client).tasks.update(vars.taskId, vars.patch);
+    const cached = deps.queryClient.getQueryData<TaskRecord>(inkadeQueryKeys.task(vars.taskId));
+    const normalizedPatch = normalizeUpdateTaskPatch(cached, vars.patch);
+    const updated = await requireInkadeClient(deps.client).tasks.update(vars.taskId, normalizedPatch);
     reconcileUpdatedTasksInCaches(deps.queryClient, [updated]);
     await Promise.all([
       ...inkadeInvalidations.taskChanged(deps.queryClient, updated.id),
@@ -249,14 +329,15 @@ async function runUpdateTask(
     ? await replicaStore.getEntity<TaskRecord>("task", vars.taskId)
     : null;
   const existing = await loadExistingTask(replicaStore, deps.queryClient, vars.taskId);
+  const normalizedPatch = normalizeUpdateTaskPatch(existing, vars.patch);
   const statusCategory = await resolveStatusCategoryForPatch(
     replicaStore,
     deps.queryClient,
-    vars.patch.statusId,
+    normalizedPatch.statusId,
   );
   const nowIso = new Date().toISOString();
   const updated = existing
-    ? applyOptimisticTaskPatch(existing, vars.patch, nowIso, statusCategory)
+    ? applyOptimisticTaskPatch(existing, normalizedPatch, nowIso, statusCategory)
     : null;
   const knownVersion = existingEntity?.version ?? existing?.version;
   const baseVersion =
@@ -269,7 +350,7 @@ async function runUpdateTask(
       entityType: "task",
       entityId: vars.taskId,
       ...(baseVersion !== undefined ? { expectedVersion: baseVersion } : {}),
-      patch: vars.patch,
+      patch: normalizedPatch,
     },
     ...(vars.groupId ? { groupId: vars.groupId } : {}),
     ...(updated && replicaStore
@@ -397,40 +478,56 @@ async function runPromoteChecklistWithLink(
 ): Promise<LocalFirstPromoteChecklistResult> {
   const relationKind = vars.relationKind ?? "derived_from";
   const anchor: EntityLinkAnchor | null = vars.anchor ?? (vars.outlineNodeId ? { nodeId: vars.outlineNodeId } : null);
-  const taskId = getOrCreatePendingTaskId(vars, vars.taskId);
-  const linkId = getOrCreatePendingLinkId(vars, vars.linkId);
-  const requestId = getOrCreatePendingRequestId(vars, vars.requestId, `req_promote_${taskId}_${linkId}`);
+  const stableIntent = readPendingPromoteIntent(vars);
+  const existingRepairTask =
+    vars.existingTask ??
+    (vars.existingTaskId ? undefined : (pendingCreatedTasks.get(vars) ?? stableIntent?.createdTask));
+  const taskId = getOrCreatePendingTaskId(
+    vars,
+    existingRepairTask?.id ?? vars.existingTaskId ?? stableIntent?.taskId ?? vars.taskId,
+  );
+  const linkId = getOrCreatePendingLinkId(vars, vars.linkId ?? stableIntent?.linkId);
+  const requestId = getOrCreatePendingRequestId(
+    vars,
+    vars.requestId ?? stableIntent?.requestId,
+    `req_promote_${taskId}_${linkId}`,
+  );
+  if (!vars.existingTask && !vars.existingTaskId) {
+    recordPendingPromoteIntent(vars, {
+      taskId,
+      linkId,
+      requestId,
+      ...(existingRepairTask ? { createdTask: existingRepairTask } : {}),
+    });
+  }
+  const knownSourceSpaceId = await resolveKnownSourceSpaceId(
+    deps.syncCtx?.replicaStore,
+    deps.queryClient,
+    vars,
+  );
+  const safeInput = sanitizePromoteTaskInput(vars.input, knownSourceSpaceId, vars);
   if (!deps.syncCtx?.engine) {
-    const client = requireInkadeClient(deps.client);
-    const createdTask = await client.tasks.create(vars.input, {
-      idempotencyKey: requestId,
-    });
-    const createdLink = await client.links.create({
-      srcType: "task",
-      srcId: createdTask.id,
-      dstType: "document",
-      dstId: vars.sourceDocumentId,
-      relationKind,
-      anchor,
-    });
-    deps.queryClient.setQueryData(inkadeQueryKeys.task(createdTask.id), createdTask);
-    await Promise.all([
-      ...inkadeInvalidations.taskChanged(deps.queryClient, createdTask.id),
-      ...inkadeInvalidations.entityLinkChanged(deps.queryClient, vars.sourceDocumentId),
-      invalidateCalendarEventsCaches(deps.queryClient),
-    ]);
-    return { task: createdTask, link: createdLink, mutationIds: [] };
+    return runOnlinePromoteChecklistWithLink(deps, vars, safeInput, relationKind, anchor, requestId);
   }
 
   const replicaStore = deps.syncCtx.replicaStore;
   const nowIso = new Date().toISOString();
-  const optimisticTask = await buildOptimisticTaskRecord(
-    replicaStore,
-    deps.queryClient,
-    taskId,
-    vars.input,
-    nowIso,
-  );
+  const isLinkOnlyRepair = Boolean(existingRepairTask || vars.existingTaskId);
+  const loadedRepairTask = isLinkOnlyRepair
+    ? (existingRepairTask ?? (await loadExistingTask(replicaStore, deps.queryClient, taskId)))
+    : null;
+  if (isLinkOnlyRepair && !loadedRepairTask) {
+    throw new Error(`Cannot repair link for missing local task "${taskId}"`);
+  }
+  const optimisticTask =
+    loadedRepairTask ??
+    (await buildOptimisticTaskRecord(
+      replicaStore,
+      deps.queryClient,
+      taskId,
+      safeInput,
+      nowIso,
+    ));
   const optimisticLink: EntityLinkRecord = {
     id: linkId,
     workspaceId: optimisticTask.workspaceId,
@@ -439,7 +536,7 @@ async function runPromoteChecklistWithLink(
     srcSpaceId: optimisticTask.spaceId,
     dstType: "document",
     dstId: vars.sourceDocumentId,
-    dstSpaceId: null,
+    dstSpaceId: knownSourceSpaceId ?? null,
     dstUnresolvedKey: null,
     relationKind,
     anchor,
@@ -449,49 +546,48 @@ async function runPromoteChecklistWithLink(
     updatedAt: nowIso,
   };
 
-  const ops: SyncMutationOp[] = [
-    { op: "object.upsert", entityType: "task", entityId: taskId, payload: vars.input },
-    {
-      op: "relation.mutate",
-      relation: "entity_link",
-      action: "create",
-      entityId: linkId,
-      input: {
-        srcType: "task",
-        srcId: taskId,
-        dstType: "document",
-        dstId: vars.sourceDocumentId,
-        relationKind,
-        anchor,
-      },
+  const linkOp: SyncMutationOp = {
+    op: "relation.mutate",
+    relation: "entity_link",
+    action: "create",
+    entityId: linkId,
+    input: {
+      srcType: "task",
+      srcId: taskId,
+      dstType: "document",
+      dstId: vars.sourceDocumentId,
+      relationKind,
+      anchor,
     },
+  };
+  const ops: SyncMutationOp[] = isLinkOnlyRepair
+    ? [linkOp]
+    : [{ op: "object.upsert", entityType: "task", entityId: taskId, payload: safeInput }, linkOp];
+  const puts = [
+    ...(isLinkOnlyRepair
+      ? []
+      : [
+          buildReplicaEntityRecord("task", taskId, optimisticTask, {
+            spaceId: optimisticTask.spaceId,
+            ...resolveTaskScopeRoot(optimisticTask),
+            version: optimisticTask.version,
+            updatedAt: nowIso,
+          }),
+        ]),
+    buildReplicaEntityRecord("entity_link", linkId, optimisticLink, {
+      spaceId: optimisticTask.spaceId,
+      scopeRootType: "task",
+      scopeRootId: taskId,
+      version: 1,
+      updatedAt: nowIso,
+    }),
   ];
   const { records } = await deps.syncCtx.engine.enqueueMutationGroupWithProjection({
     ops,
     atomicity: "atomic",
     requestId,
     ...(vars.groupId !== undefined ? { groupId: vars.groupId } : {}),
-    ...(replicaStore
-      ? {
-          projection: {
-            puts: [
-              buildReplicaEntityRecord("task", taskId, optimisticTask, {
-                spaceId: optimisticTask.spaceId,
-                ...resolveTaskScopeRoot(optimisticTask),
-                version: optimisticTask.version,
-                updatedAt: nowIso,
-              }),
-              buildReplicaEntityRecord("entity_link", linkId, optimisticLink, {
-                spaceId: optimisticTask.spaceId,
-                scopeRootType: "task",
-                scopeRootId: taskId,
-                version: 1,
-                updatedAt: nowIso,
-              }),
-            ],
-          },
-        }
-      : {}),
+    ...(replicaStore ? { projection: { puts } } : {}),
   });
   if (replicaStore) {
     await syncTaskListCaches(deps.queryClient, replicaStore);
@@ -717,8 +813,7 @@ export function useLocalFirstTaskMutations(
   const create = useMutation({
     ...buildLocalFirstTaskCallbacks<LocalFirstTaskResult, LocalFirstCreateTaskInput>(deps, {
       applyOptimistic: (vars) => {
-        const tempId = vars.id ?? createClientDeterministicId(ID_PREFIXES.task);
-        if (!vars.id) pendingClientTaskIds.set(vars, tempId);
+        const tempId = getOrCreatePendingTaskId(vars, vars.id);
         return {
           snapshot: applyOptimisticCreateToTaskCaches(
             queryClient,
@@ -805,24 +900,35 @@ export function useLocalFirstTaskMutations(
       LocalFirstPromoteChecklistInput
     >(deps, {
       applyOptimistic: (vars) => {
-        const tempId = vars.taskId ?? createClientDeterministicId(ID_PREFIXES.task);
-        if (!vars.taskId) pendingClientTaskIds.set(vars, tempId);
+        const stableIntent = readPendingPromoteIntent(vars);
+        const existingTask =
+          vars.existingTask ??
+          (vars.existingTaskId ? undefined : (pendingCreatedTasks.get(vars) ?? stableIntent?.createdTask));
+        const existingTaskId = existingTask?.id ?? vars.existingTaskId;
+        if (existingTaskId) {
+          return { snapshot: { entries: [], affectedTaskIds: [] }, tempId: existingTaskId };
+        }
+        const tempId = getOrCreatePendingTaskId(vars, stableIntent?.taskId ?? vars.taskId);
+        const syncSourceSpaceId =
+          vars.sourceSpaceId !== undefined
+            ? vars.sourceSpaceId
+            : (queryClient.getQueryData<DocumentRecord>(
+                inkadeQueryKeys.document(vars.sourceDocumentId),
+              )?.spaceId ?? null);
+        const safeOptimisticInput = sanitizePromoteTaskInput(vars.input, syncSourceSpaceId, vars);
         return {
           snapshot: applyOptimisticCreateToTaskCaches(
             queryClient,
             tempId,
-            vars.input,
+            safeOptimisticInput,
             new Date().toISOString(),
           ),
           tempId,
         };
       },
       onSuccessInternal: ({ data, variables, tempId }) => {
-        clearPendingIntentState(variables);
+        clearPendingPromoteIntent(variables);
         reconcileCreatedTaskInCaches(queryClient, tempId, data.task);
-      },
-      onErrorInternal: (vars) => {
-        clearPendingIntentState(vars);
       },
       options: options?.promoteChecklistWithLink,
     }),

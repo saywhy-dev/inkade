@@ -21,7 +21,7 @@ import {
   TaskInvalidIdNotice,
   TaskMissingFallbackCard,
 } from "./TaskBlockParts.tsx";
-import { TASK_PRIORITIES, WORKFLOW_STATE_CATEGORIES } from "@inkade/core/pure";
+import { ID_PREFIXES, isPrefixedId, TASK_PRIORITIES, WORKFLOW_STATE_CATEGORIES } from "@inkade/core/pure";
 import { TASK_EMBED_DISPLAY_MODES } from "@inkade/core/editor-lite";
 
 export type { TaskEmbedSummary };
@@ -119,7 +119,7 @@ export function InkadeTaskBlock({
   const normalizedFallback = fallbackTitle?.trim() || "";
   const isCompact = display === TASK_EMBED_DISPLAY_MODES.byKey.Compact || display === TASK_EMBED_DISPLAY_MODES.byKey.Inline;
 
-  if (!normalizedId) {
+  if (!normalizedId || !isPrefixedId(ID_PREFIXES.task, normalizedId)) {
     return (
       <TaskInvalidIdNotice
         className={className}
@@ -129,7 +129,8 @@ export function InkadeTaskBlock({
     );
   }
 
-  const activeTask = task && task.trashedAt == null ? task : null;
+  const activeTask =
+    task && task.trashedAt == null && task.id === normalizedId ? task : null;
   if (!activeTask) {
     return (
       <TaskMissingFallbackCard

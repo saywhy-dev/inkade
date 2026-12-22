@@ -63,6 +63,7 @@ export function TaskMissingFallbackCard({
       )}
       data-task-display={display}
       data-task-id={taskId}
+      data-task-state="missing"
       data-testid="inkade-task-fallback"
     >
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">

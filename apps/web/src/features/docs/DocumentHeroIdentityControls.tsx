@@ -1,7 +1,6 @@
-import { DOCUMENT_STATUSES, type DocumentRecord, type DocumentStatus } from "@inkade/core";
+import type { DocumentRecord, DocumentStatus } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Badge,
   Button,
   Popover,
   PopoverPopup,
@@ -10,9 +9,13 @@ import {
   SpaceIcon,
   cn,
 } from "@inkade/ui";
-import { CheckCircleIcon, CloseIcon, FileTextIcon, SparklesIcon } from "@inkade/ui/icons";
+import { CheckCircleIcon, CloseIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
+import {
+  DocumentStatusBadge,
+  DocumentStatusPicker,
+} from "../shell/pickers/DocumentStatusPicker.tsx";
 
 const QUICK_DOCUMENT_EMOJIS = [
   "📝",
@@ -24,13 +27,6 @@ const QUICK_DOCUMENT_EMOJIS = [
   "📚",
   "🌿",
 ] as const;
-
-const DOCUMENT_STATUS_CONFIG = {
-  draft: { key: "document.statusDraft", variant: "outline" },
-  active: { key: "document.statusActive", variant: "info" },
-  evergreen: { key: "document.statusEvergreen", variant: "success" },
-  archived: { key: "document.statusArchived", variant: "secondary" },
-} as const;
 
 export interface DocumentHeroIdentityControlsProps {
   readonly doc: DocumentRecord;
@@ -151,81 +147,53 @@ function DocumentStatusPickerControl({
   readonly onSelectStatus?: ((next: DocumentStatus | null) => void) | undefined;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const statusMeta = currentStatus ? DOCUMENT_STATUS_CONFIG[currentStatus] : null;
-  if (!statusMeta && (isReadOnly || !onSelectStatus)) return null;
+  const hasStatus = Boolean(currentStatus);
+  if (!hasStatus && (isReadOnly || !onSelectStatus)) return null;
+
+  const triggerButton = (
+    <Button
+      className={cn(
+        "h-6 gap-1 px-1.5 text-[11px] text-muted-foreground transition-opacity duration-[var(--duration-quick)] hover:text-foreground",
+        !hasStatus &&
+          (inlineSiblingEmpty
+            ? "pointer-events-none absolute bottom-full left-0 z-10 mb-0.5 group-hover/hero:pointer-events-auto group-hover/hero:opacity-100 group-focus-within/hero:pointer-events-auto group-focus-within/hero:opacity-100"
+            : "group-hover/hero:opacity-100 group-focus-within/hero:opacity-100"),
+        !hasStatus && !open && "opacity-0",
+        !hasStatus && inlineSiblingEmpty && open && "pointer-events-auto",
+        open && "opacity-100",
+      )}
+      data-testid="doc-hero-status-trigger"
+      disabled={isReadOnly || !onSelectStatus}
+      size="xs"
+      type="button"
+      variant="ghost"
+    >
+      {currentStatus ? (
+        <DocumentStatusBadge status={currentStatus} />
+      ) : (
+        <>
+          <CheckCircleIcon className="size-3" />
+          <span>{t("document.addStatusBtn")}</span>
+        </>
+      )}
+    </Button>
+  );
+
+  if (isReadOnly || !onSelectStatus) {
+    return triggerButton;
+  }
 
   return (
-    <Popover onOpenChange={onOpenChange} open={open}>
-      <PopoverTrigger
-        disabled={isReadOnly || !onSelectStatus}
-        render={
-          <Button
-            className={cn(
-              "h-6 gap-1 px-1.5 text-[11px] text-muted-foreground transition-opacity duration-[var(--duration-quick)] hover:text-foreground",
-              !statusMeta &&
-                (inlineSiblingEmpty
-                  ? "pointer-events-none absolute bottom-full left-0 z-10 mb-0.5 group-hover/hero:pointer-events-auto group-hover/hero:opacity-100 group-focus-within/hero:pointer-events-auto group-focus-within/hero:opacity-100"
-                  : "group-hover/hero:opacity-100 group-focus-within/hero:opacity-100"),
-              !statusMeta && !open && "opacity-0",
-              !statusMeta && inlineSiblingEmpty && open && "pointer-events-auto",
-              open && "opacity-100",
-            )}
-            data-testid="doc-hero-status-trigger"
-            size="xs"
-            type="button"
-            variant="ghost"
-          />
-        }
-      >
-        {statusMeta ? (
-          <Badge size="sm" variant={statusMeta.variant}>{t(statusMeta.key)}</Badge>
-        ) : (
-          <>
-            <CheckCircleIcon className="size-3" />
-            <span>{t("document.addStatusBtn")}</span>
-          </>
-        )}
-      </PopoverTrigger>
-      {!isReadOnly && onSelectStatus ? (
-        <PopoverPopup align="start" className="w-44 p-1.5" collisionPadding={12} sideOffset={4}>
-          <div className="flex flex-col gap-0.5">
-            {DOCUMENT_STATUSES.values.map((status) => {
-              const cfg = DOCUMENT_STATUS_CONFIG[status];
-              const active = currentStatus === status;
-              return (
-                <button
-                  className={cn("flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors", active ? "bg-accent text-accent-foreground" : "hover:bg-accent/60")}
-                  key={status}
-                  onClick={() => { onSelectStatus(status); onOpenChange(false); }}
-                  type="button"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <FileTextIcon className="size-3 text-muted-foreground" />
-                    <span>{t(cfg.key)}</span>
-                  </span>
-                  {active ? <CheckCircleIcon className="size-3 text-primary" /> : null}
-                </button>
-              );
-            })}
-            {statusMeta ? (
-              <div className="mt-1 border-t border-border/50 pt-1">
-                <Button
-                  className="w-full justify-start px-2 text-[11px] text-muted-foreground hover:text-foreground"
-                  data-testid="doc-hero-clear-status-btn"
-                  onClick={() => { onSelectStatus(null); onOpenChange(false); }}
-                  size="xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  <CloseIcon />
-                  <span>{t("document.clearStatus")}</span>
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        </PopoverPopup>
-      ) : null}
-    </Popover>
+    <DocumentStatusPicker
+      clearTestId="doc-hero-clear-status-btn"
+      collisionPadding={12}
+      onChange={onSelectStatus}
+      onOpenChange={onOpenChange}
+      open={open}
+      sideOffset={4}
+      trigger={triggerButton}
+      value={currentStatus ?? null}
+    />
   );
 }
 

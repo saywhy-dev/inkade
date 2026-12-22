@@ -18,9 +18,12 @@ import {
 } from "../../../test-utils/factories.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../../test-utils/render-with-app.tsx";
 import { DocumentPicker } from "./DocumentPicker.tsx";
+import { DocumentStatusPicker } from "./DocumentStatusPicker.tsx";
+import { EnumOptionPicker } from "./EnumOptionPicker.tsx";
 import { MemberPicker } from "./MemberPicker.tsx";
 import { ProjectPicker } from "./ProjectPicker.tsx";
 import { SpacePicker } from "./SpacePicker.tsx";
+import { TaskPriorityPicker } from "./TaskPriorityPicker.tsx";
 
 describe("Unified domain pickers (SpacePicker, ProjectPicker, MemberPicker, DocumentPicker)", () => {
   let harness: WebDomHarness | null = null;
@@ -229,5 +232,274 @@ describe("Unified domain pickers (SpacePicker, ProjectPicker, MemberPicker, Docu
     expect(activeOpt.querySelector('[data-slot="document-kind-icon"]')).not.toBeNull();
     expect(activeOpt.textContent).toContain("Notes");
     expect(popover.querySelector(`[data-picker-option="${trashedDoc.id}"]`)).toBeNull();
+  });
+
+  it("EnumOptionPicker omits search input for <= 7 options and shows search input when > 7 options", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const sevenOpts = Array.from({ length: 7 }, (_, i) => ({
+      value: `opt_${i + 1}`,
+      label: `Option ${i + 1}`,
+    }));
+    rendered = await renderWithApp(
+      <EnumOptionPicker onChange={() => {}} open options={sevenOpts} testId="enum-seven" value="opt_1" />,
+      { container: harness.container },
+    );
+    expect(
+      harness.document.body.querySelector('[data-testid="enum-seven-popover"] input'),
+    ).toBeNull();
+
+    await rendered.unmount();
+    const eightOpts = [...sevenOpts, { value: "opt_8", label: "Option 8" }];
+    rendered = await renderWithApp(
+      <EnumOptionPicker onChange={() => {}} open options={eightOpts} testId="enum-eight" value="opt_1" />,
+      { container: harness.container },
+    );
+    expect(
+      harness.document.body.querySelector('[data-testid="enum-eight-popover"] input'),
+    ).not.toBeNull();
+  });
+
+  it("TaskPriorityPicker supports custom shortcuts (1..4, 0, ignoring 5), j/k nav, IME guard, and search priority", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const selected: string[] = [];
+    rendered = await renderWithApp(
+      <TaskPriorityPicker
+        mode="popover"
+        onChange={(p) => selected.push(p)}
+        open
+        testId="prio-picker"
+        value="p2"
+      />,
+      { container: harness.container },
+    );
+
+    const popover = harness.document.body.querySelector<HTMLElement>(
+      '[data-testid="prio-picker-popover"]',
+    )!;
+    expect(popover.querySelector("input")).toBeNull();
+
+    // Pressing "5" must NOT mistakenly clear to "none" (index 4).
+    act(() => {
+      popover.dispatchEvent(
+        new harness!.window.KeyboardEvent("keydown", { key: "5", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(selected).toEqual([]);
+
+    // IME composing event must NOT trigger selection.
+    const imeEvent = new harness.window.KeyboardEvent("keydown", {
+      key: "1",
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(imeEvent, "isComposing", { value: true });
+    act(() => {
+      popover.dispatchEvent(imeEvent);
+    });
+    expect(selected).toEqual([]);
+
+    // j/k navigation moves from p2 (index 1) -> j -> p3 (index 2) -> k -> p2 -> k -> p1 -> Enter.
+    act(() => {
+      popover.dispatchEvent(
+        new harness!.window.KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }),
+      );
+      popover.dispatchEvent(
+        new harness!.window.KeyboardEvent("keydown", { key: "k", bubbles: true, cancelable: true }),
+      );
+      popover.dispatchEvent(
+        new harness!.window.KeyboardEvent("keydown", { key: "k", bubbles: true, cancelable: true }),
+      );
+    });
+    act(() => {
+      popover.dispatchEvent(
+        new harness!.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(selected).toEqual(["p1"]);
+
+    // Direct custom shortcut "0" selects "none" and "3" selects "p3".
+    act(() => {
+      popover.dispatchEvent(
+        new harness!.window.KeyboardEvent("keydown", { key: "0", bubbles: true, cancelable: true }),
+      );
+      popover.dispatchEvent(
+        new harness!.window.KeyboardEvent("keydown", { key: "3", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(selected).toEqual(["p1", "none", "p3"]);
+
+    // When search input is visible and non-empty, digit keys belong to search text rather than shortcut pick.
+    await rendered.unmount();
+    const searchSelected: string[] = [];
+    rendered = await renderWithApp(
+      <TaskPriorityPicker
+        mode="popover"
+        onChange={(p) => searchSelected.push(p)}
+        open
+        searchMode="always"
+        testId="prio-search-picker"
+        value="p2"
+      />,
+      { container: harness.container },
+    );
+    const input = harness.document.body.querySelector<HTMLInputElement>(
+      '[data-testid="prio-search-picker-popover"] input',
+    )!;
+    const valueDescriptor = Object.getOwnPropertyDescriptor(
+      harness.window.HTMLInputElement.prototype,
+      "value",
+    );
+    act(() => {
+      valueDescriptor?.set?.call(input, "p");
+      input.dispatchEvent(new harness!.window.Event("input", { bubbles: true }));
+    });
+    act(() => {
+      input.dispatchEvent(
+        new harness!.window.KeyboardEvent("keydown", { key: "1", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(searchSelected).toEqual([]);
+  });
+
+  it("TaskPriorityPicker supports inline-buttons and segmented modes, and DocumentStatusPicker clears cleanly", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const inlineSelected: string[] = [];
+    const statusChanges: Array<string | null> = [];
+    rendered = await renderWithApp(
+      <div>
+        <TaskPriorityPicker
+          mode="segmented"
+          onChange={(p) => inlineSelected.push(`seg:${p}`)}
+          testId="prio-seg"
+          value="p2"
+        />
+        <TaskPriorityPicker
+          inlineLayout="list"
+          mode="inline-buttons"
+          onChange={(p) => inlineSelected.push(`btn:${p}`)}
+          testId="prio-inline"
+          value="p2"
+        />
+        <DocumentStatusPicker
+          clearTestId="doc-status-clear"
+          onChange={(s) => statusChanges.push(s)}
+          open
+          testId="doc-status-picker"
+          value="active"
+        />
+      </div>,
+      { container: harness.container },
+    );
+
+    const segP1 = harness.container.querySelector<HTMLButtonElement>(
+      '[data-testid="prio-seg"] [data-priority-option="p1"]',
+    )!;
+    const btnNone = harness.container.querySelector<HTMLButtonElement>(
+      '[data-testid="prio-inline"] [data-priority-option="none"]',
+    )!;
+    act(() => {
+      segP1.click();
+      btnNone.click();
+    });
+    expect(inlineSelected).toEqual(["seg:p1", "btn:none"]);
+
+    const clearBtn = harness.document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="doc-status-clear"]',
+    )!;
+    expect(clearBtn).not.toBeNull();
+    // Focusing Clear button and pressing Enter must NOT select an option from the container keydown handler
+    const enterOnClear = new harness.window.KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      clearBtn.focus();
+      clearBtn.dispatchEvent(enterOnClear);
+    });
+    expect(enterOnClear.defaultPrevented).toBe(false);
+    expect(statusChanges).toEqual([]);
+    act(() => {
+      clearBtn.click();
+    });
+    expect(statusChanges).toEqual([null]);
+  });
+
+  it("preserves j/k typing in search input and auto type-to-filter, and prevents Enter double-select on focused option rows", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const prioSelected: string[] = [];
+    const spaceSelected: string[] = [];
+    const journalSpace = makeTestSpace({ id: asSpaceId("spc_journal"), name: "Journal", slug: "journal" });
+    const kernelSpace = makeTestSpace({ id: asSpaceId("spc_kernel"), name: "Kernel", slug: "kernel" });
+
+    rendered = await renderWithApp(
+      <div>
+        <TaskPriorityPicker
+          mode="popover"
+          onChange={(p) => prioSelected.push(p)}
+          open
+          testId="prio-focus-row"
+          value="p2"
+        />
+        <TaskPriorityPicker
+          mode="popover"
+          onChange={() => undefined}
+          open
+          searchMode="always"
+          testId="prio-input-jk"
+          value="p2"
+        />
+        <SpacePicker
+          onChange={(id) => spaceSelected.push(id)}
+          open
+          spaces={[journalSpace, kernelSpace]}
+          testId="space-jk-filter"
+          value={null}
+        />
+      </div>,
+      { container: harness.container },
+    );
+
+    // 1. Focus P4 row and press Enter -> onChange called ONCE with "p4" (no double-select back to "p2")
+    const p4Row = harness.document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="prio-focus-row-popover"] [data-priority-option="p4"]',
+    )!;
+    expect(p4Row).not.toBeNull();
+    act(() => {
+      p4Row.focus();
+      p4Row.dispatchEvent(
+        new harness!.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(prioSelected).toEqual(["p4"]);
+
+    // 2. Empty search input must NEVER swallow j/k into vim nav
+    const searchInput = harness.document.body.querySelector<HTMLInputElement>(
+      '[data-testid="prio-input-jk-popover"] input',
+    )!;
+    const jInInput = new harness.window.KeyboardEvent("keydown", {
+      key: "j",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      searchInput.dispatchEvent(jInInput);
+    });
+    expect(jInInput.defaultPrevented).toBe(false);
+
+    // 3. SpacePicker (searchMode="auto" <=5) must allow j to type-to-filter "Journal" instead of vim nav
+    const spacePopover = harness.document.body.querySelector<HTMLElement>(
+      '[data-testid="space-jk-filter-popover"]',
+    )!;
+    act(() => {
+      spacePopover.dispatchEvent(
+        new harness!.window.KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }),
+      );
+    });
+    const filterChip = harness.document.body.querySelector<HTMLElement>(
+      '[data-testid="space-jk-filter-popover-type-filter"]',
+    );
+    expect(filterChip?.textContent).toContain("j");
+    expect(spaceSelected).toEqual([]);
   });
 });

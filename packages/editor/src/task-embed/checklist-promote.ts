@@ -1,4 +1,5 @@
 import type { TaskEmbedDisplayMode } from "@inkade/core";
+import { ID_PREFIXES, isPrefixedId } from "@inkade/core/pure";
 import { Fragment, type Node as PmNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
@@ -107,6 +108,8 @@ export function replaceChecklistItemWithTaskEmbed(
   target: PromotedTaskEmbedResult,
 ): boolean {
   if (editor.isDestroyed) return false;
+  const normalizedId = target.id.trim();
+  if (!isPrefixedId(ID_PREFIXES.task, normalizedId)) return false;
   const { state, view } = editor;
   const taskNodeType = state.schema.nodes.inkadeTask;
   const taskListType = info.listNode.type;
@@ -115,7 +118,7 @@ export function replaceChecklistItemWithTaskEmbed(
   const title = (target.title ?? info.title).trim() || info.title;
   const display: TaskEmbedDisplayMode = target.display ?? "card";
   const taskEmbedNode = taskNodeType.create({
-    taskId: target.id,
+    taskId: normalizedId,
     title,
     display,
     rawBody: "",
@@ -180,7 +183,8 @@ export async function promoteChecklistItemToTask(
   const created = await onPromoteChecklistToTask(initialInfo.title, {
     checked: initialInfo.checked,
   });
-  if (!created || !created.id.trim()) {
+  const createdId = created ? created.id.trim() : "";
+  if (!created || !isPrefixedId(ID_PREFIXES.task, createdId)) {
     return { promoted: false, reason: "callback_cancelled" };
   }
   if (editor.isDestroyed) {
@@ -190,7 +194,7 @@ export async function promoteChecklistItemToTask(
   const liveInfo = findActiveChecklistItem(editor, options?.pos) ?? initialInfo;
   const resolvedDisplay: TaskEmbedDisplayMode = created.display ?? options?.display ?? "card";
   const replaced = replaceChecklistItemWithTaskEmbed(editor, liveInfo, {
-    id: created.id.trim(),
+    id: createdId,
     title: created.title ?? initialInfo.title,
     display: resolvedDisplay,
   });
@@ -200,7 +204,7 @@ export async function promoteChecklistItemToTask(
 
   return {
     promoted: true,
-    taskId: created.id.trim(),
+    taskId: createdId,
     title: (created.title ?? initialInfo.title).trim(),
     display: resolvedDisplay,
   };

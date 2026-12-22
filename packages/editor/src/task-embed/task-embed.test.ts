@@ -307,6 +307,21 @@ describe("@inkade/editor/task-embed (M5-01)", () => {
       expect(md).toContain("```inkade-task");
       expect(md).toContain("id: tsk_promoted_2");
       expect(md).toContain("title: Promote middle checklist item");
+
+      // Rejects malformed / non-tsk_ shadow IDs without mutating remaining checklist items
+      let firstPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (firstPos === -1 && node.isText && node.text?.includes("Keep first checklist item")) {
+          firstPos = pos + 2;
+        }
+      });
+      editor.commands.setTextSelection(firstPos);
+      const rejectedOutcome = await promoteChecklistItemToTask(editor, (title) =>
+        Promise.resolve({ id: "shadow_legacy_1", title }),
+      );
+      expect(rejectedOutcome).toEqual({ promoted: false, reason: "callback_cancelled" });
+      expect(editor.getMarkdown()).toContain("Keep first checklist item");
+      expect(editor.getMarkdown()).not.toContain("shadow_legacy_1");
     } finally {
       editor.destroy();
     }

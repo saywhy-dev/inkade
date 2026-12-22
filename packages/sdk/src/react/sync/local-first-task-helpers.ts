@@ -1,6 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type {
   CreateTaskInput,
+  DocumentId,
+  DocumentRecord,
+  EntityLinkAnchor,
+  EntityLinkRelationKind,
+  LinkId,
+  OutlineNodeId,
+  SpaceId,
   TaskId,
   TaskRecord,
   UpdateTaskInput,
@@ -12,6 +19,8 @@ import {
   asUserId,
   deduplicateTags,
   isPlainRecord,
+  normalizeTaskScheduleUpdate,
+  resolveSafeTaskSourceExcerpt,
   stripMarkdownToPlainText,
   resolveTaskScheduleSpan,
   WORKFLOW_STATE_CATEGORIES,
@@ -98,22 +107,22 @@ export async function buildOptimisticTaskRecord(
   };
 }
 
-/** Projects a schedule patch, clearing a dangling end date and rejecting inverted spans locally. */
+/**
+ * Projects a schedule patch via K05 single-source normalization: clearing `scheduledDate`
+ * cascades to `scheduledEndDate`, `scheduledSlot`, `scheduledStartMin`, and `durationMin`
+ * without ever mutating `dueDate` / `dueTimeMin`; inverted spans throw locally.
+ */
 function buildScheduledSpanPatch(
   existing: TaskRecord,
   patch: UpdateTaskInput,
 ): Partial<TaskRecord> {
-  if (patch.scheduledDate === undefined && patch.scheduledEndDate === undefined) return {};
-  const span = resolveTaskScheduleSpan({
-    scheduledDate: patch.scheduledDate !== undefined ? patch.scheduledDate : existing.scheduledDate,
-    scheduledEndDate:
-      patch.scheduledEndDate !== undefined
-        ? patch.scheduledEndDate
-        : (existing.scheduledEndDate ?? null),
-  });
+  const normalized = normalizeTaskScheduleUpdate(existing, patch);
   return {
-    ...(patch.scheduledDate !== undefined ? { scheduledDate: span.scheduledDate } : {}),
-    scheduledEndDate: span.scheduledEndDate,
+    ...(normalized.scheduledDate !== undefined ? { scheduledDate: normalized.scheduledDate } : {}),
+    ...(normalized.scheduledEndDate !== undefined ? { scheduledEndDate: normalized.scheduledEndDate } : {}),
+    ...(normalized.scheduledSlot !== undefined ? { scheduledSlot: normalized.scheduledSlot } : {}),
+    ...(normalized.scheduledStartMin !== undefined ? { scheduledStartMin: normalized.scheduledStartMin } : {}),
+    ...(normalized.durationMin !== undefined ? { durationMin: normalized.durationMin } : {}),
   };
 }
 
@@ -178,9 +187,6 @@ function buildOptimisticTaskFields(
     "statusId",
     "priority",
     "estimate",
-    "scheduledSlot",
-    "scheduledStartMin",
-    "durationMin",
     "dueDate",
     "dueTimeMin",
     "timezone",
@@ -230,4 +236,161 @@ export async function loadExistingTask(
     if (fromReplica) return fromReplica;
   }
   return queryClient.getQueryData<TaskRecord>(inkadeQueryKeys.task(taskId)) ?? null;
+}
+
+export function normalizeUpdateTaskPatch(
+  existing: TaskRecord | null | undefined,
+  patch: UpdateTaskInput,
+): UpdateTaskInput {
+  const normalizedSchedule = normalizeTaskScheduleUpdate(
+    {
+      scheduledDate: existing?.scheduledDate ?? null,
+      scheduledEndDate: existing?.scheduledEndDate ?? null,
+      scheduledSlot: existing?.scheduledSlot ?? null,
+      scheduledStartMin: existing?.scheduledStartMin ?? null,
+      durationMin: existing?.durationMin ?? null,
+    },
+    patch,
+  );
+  return {
+    ...patch,
+    ...normalizedSchedule,
+  };
+}
+
+export interface PromoteIntentLike {
+  readonly sourceDocumentId: DocumentId;
+  readonly sourceSpaceId?: SpaceId | null | undefined;
+  readonly sourceRef?: string | null | undefined;
+  readonly allowCrossSpaceExcerpt?: boolean | undefined;
+  readonly fallbackTitle?: string | undefined;
+  readonly existingTask?: TaskRecord | undefined;
+  readonly existingTaskId?: TaskId | undefined;
+  readonly outlineNodeId?: OutlineNodeId | undefined;
+  readonly relationKind?: EntityLinkRelationKind | undefined;
+  readonly anchor?: EntityLinkAnchor | null | undefined;
+  readonly input: CreateTaskInput;
+}
+
+const PROMOTE_INTENT_TTL_MS = 5 * 60_000;
+const MAX_PENDING_PROMOTE_INTENTS = 64;
+const CROSS_SPACE_FALLBACK_TASK_TITLE = "Task from linked document";
+
+interface PendingPromoteIntentRecord {
+  readonly taskId: TaskId;
+  readonly linkId: LinkId;
+  readonly requestId: string;
+  readonly createdTask?: TaskRecord | undefined;
+  readonly createdAtMs: number;
+}
+
+const pendingPromoteIntentsByKey = new Map<string, PendingPromoteIntentRecord>();
+
+function derivePromoteIntentKey(vars: PromoteIntentLike): string {
+  let anchorKey = "";
+  if (vars.outlineNodeId) anchorKey = vars.outlineNodeId;
+  else if (vars.anchor?.nodeId) anchorKey = vars.anchor.nodeId;
+  else if (vars.anchor?.blockKey) anchorKey = vars.anchor.blockKey;
+  else if (vars.anchor?.quote) anchorKey = vars.anchor.quote;
+  const rel = vars.relationKind !== undefined ? vars.relationKind : "derived_from";
+  return [
+    vars.sourceDocumentId,
+    rel,
+    anchorKey,
+    vars.input.spaceId,
+    vars.input.title.trim(),
+  ].join("::");
+}
+
+export function readPendingPromoteIntent(
+  vars: PromoteIntentLike,
+  nowMs: number = Date.now(),
+): PendingPromoteIntentRecord | undefined {
+  if (vars.existingTask || vars.existingTaskId) return undefined;
+  const key = derivePromoteIntentKey(vars);
+  const hit = pendingPromoteIntentsByKey.get(key);
+  if (!hit) return undefined;
+  if (nowMs - hit.createdAtMs > PROMOTE_INTENT_TTL_MS) {
+    pendingPromoteIntentsByKey.delete(key);
+    return undefined;
+  }
+  return hit;
+}
+
+export function recordPendingPromoteIntent(
+  vars: PromoteIntentLike,
+  record: Omit<PendingPromoteIntentRecord, "createdAtMs">,
+): void {
+  const key = derivePromoteIntentKey(vars);
+  if (
+    pendingPromoteIntentsByKey.size >= MAX_PENDING_PROMOTE_INTENTS &&
+    !pendingPromoteIntentsByKey.has(key)
+  ) {
+    const oldestKey = pendingPromoteIntentsByKey.keys().next().value;
+    if (oldestKey !== undefined) pendingPromoteIntentsByKey.delete(oldestKey);
+  }
+  pendingPromoteIntentsByKey.set(key, { ...record, createdAtMs: Date.now() });
+}
+
+export function clearPendingPromoteIntentByKey(vars: PromoteIntentLike): void {
+  pendingPromoteIntentsByKey.delete(derivePromoteIntentKey(vars));
+}
+
+export class PartialTaskLinkError extends Error {
+  readonly task: TaskRecord;
+  readonly taskId: TaskId;
+  readonly sourceDocumentId: DocumentId;
+  readonly linkStatus = "partial_link_failed" as const;
+  readonly linkError: unknown;
+
+  constructor(task: TaskRecord, sourceDocumentId: DocumentId, linkError: unknown) {
+    const detail = linkError instanceof Error ? linkError.message : String(linkError);
+    super(`Task ${task.id} was created, but linking to document ${sourceDocumentId} failed: ${detail}`, {
+      cause: linkError,
+    });
+    this.name = "PartialTaskLinkError";
+    this.task = task;
+    this.taskId = task.id;
+    this.sourceDocumentId = sourceDocumentId;
+    this.linkError = linkError;
+  }
+}
+
+export async function resolveKnownSourceSpaceId(
+  replicaStore: LocalReplicaStore | null | undefined,
+  queryClient: QueryClient,
+  vars: Pick<PromoteIntentLike, "sourceSpaceId" | "sourceDocumentId">,
+): Promise<SpaceId | null | undefined> {
+  if (vars.sourceSpaceId !== undefined) return vars.sourceSpaceId;
+  if (replicaStore) {
+    const docEntity = await replicaStore.getEntity<DocumentRecord>("document", vars.sourceDocumentId);
+    if (docEntity?.spaceId) return docEntity.spaceId;
+  }
+  const cachedDoc = queryClient.getQueryData<DocumentRecord>(
+    inkadeQueryKeys.document(vars.sourceDocumentId),
+  );
+  return cachedDoc?.spaceId;
+}
+
+export function sanitizePromoteTaskInput(
+  input: CreateTaskInput,
+  knownSourceSpaceId: SpaceId | null | undefined,
+  vars: Pick<PromoteIntentLike, "sourceRef" | "sourceDocumentId" | "allowCrossSpaceExcerpt" | "fallbackTitle">,
+): CreateTaskInput {
+  const sourceSpaceForGuard = knownSourceSpaceId ?? null;
+  const probeText = input.descriptionMarkdown?.trim() || input.title.trim();
+  const decision = resolveSafeTaskSourceExcerpt({
+    sourceSpaceId: sourceSpaceForGuard,
+    targetSpaceId: input.spaceId,
+    excerpt: probeText,
+    sourceRef: vars.sourceRef ?? vars.sourceDocumentId,
+    allowCrossSpaceExcerpt: vars.allowCrossSpaceExcerpt,
+  });
+  if (decision.allowed) return input;
+  const safeTitle = vars.fallbackTitle?.trim() || CROSS_SPACE_FALLBACK_TASK_TITLE;
+  return {
+    ...input,
+    title: safeTitle,
+    descriptionMarkdown: "",
+  };
 }

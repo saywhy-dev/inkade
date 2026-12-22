@@ -159,6 +159,7 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
         : undefined;
       const promoted = await localTasks.promoteChecklistWithLink.mutateAsync({
         sourceDocumentId: targetDoc.id,
+        sourceSpaceId: targetDoc.spaceId,
         relationKind: "derived_from",
         input: {
           spaceId: targetDoc.spaceId,
@@ -184,6 +185,7 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
       const title = input?.title?.trim() || t("common.untitled");
       const promoted = await localTasks.promoteChecklistWithLink.mutateAsync({
         sourceDocumentId: targetDoc.id,
+        sourceSpaceId: targetDoc.spaceId,
         relationKind: "embeds",
         input: {
           spaceId: targetDoc.spaceId,

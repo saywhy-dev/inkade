@@ -1,5 +1,6 @@
 import {
   extractInlineTags,
+  TASK_PRIORITIES,
   type TaskPriority,
   type TaskRecurrencePreset,
   type TaskRecurrenceRule,
@@ -7,68 +8,127 @@ import {
   type WorkflowStateCategory,
 } from "@inkade/core";
 
+export type TaskPriorityShortcut = "1" | "2" | "3" | "4" | "0";
+
+export type TaskPriorityFullLabelKey =
+  | "tasks.priorityP1"
+  | "tasks.priorityP2"
+  | "tasks.priorityP3"
+  | "tasks.priorityP4"
+  | "tasks.priorityNone";
+
+export type TaskPriorityShortLabelKey =
+  | "tasks.priorityShortP1"
+  | "tasks.priorityShortP2"
+  | "tasks.priorityShortP3"
+  | "tasks.priorityShortP4"
+  | "tasks.priorityShortNone";
+
+export type TaskPrioritySemanticLabelKey =
+  | "tasks.priorityUrgent"
+  | "tasks.priorityHigh"
+  | "tasks.priorityMedium"
+  | "tasks.priorityLow";
+
+export type TaskPriorityLabelKey = TaskPriorityFullLabelKey | TaskPriorityShortLabelKey;
+
 export interface TaskPriorityStyleSpec {
   readonly iconClass: string;
   readonly dotClass: string;
   readonly pillClass: string;
 }
 
-export const TASK_PRIORITY_STYLES: Readonly<Record<TaskPriority, TaskPriorityStyleSpec>> = {
-  p1: {
+export interface TaskPriorityMeta extends TaskPriorityStyleSpec {
+  readonly priority: TaskPriority;
+  readonly shortcut: TaskPriorityShortcut;
+  readonly labelKey: TaskPriorityFullLabelKey;
+  readonly shortLabelKey: TaskPriorityShortLabelKey;
+  readonly semanticKey: TaskPrioritySemanticLabelKey | null;
+}
+
+/**
+ * Single source of truth for ordered task priority metadata, shortcuts (`none` = `"0"`),
+ * semantic classes, and i18n keys across Web pickers, badges, and keyboard cycling.
+ */
+export const TASK_PRIORITY_META: readonly TaskPriorityMeta[] = [
+  {
+    priority: "p1",
+    shortcut: "1",
     iconClass: "text-red-500 dark:text-red-400",
     dotClass: "bg-red-500",
     pillClass:
       "border-red-500/25 bg-red-500/10 text-red-700 dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-400",
+    labelKey: "tasks.priorityP1",
+    shortLabelKey: "tasks.priorityShortP1",
+    semanticKey: "tasks.priorityUrgent",
   },
-  p2: {
+  {
+    priority: "p2",
+    shortcut: "2",
     iconClass: "text-amber-600 dark:text-warning",
     dotClass: "bg-warning",
     pillClass: "border-warning-border bg-warning-subtle text-warning-text",
+    labelKey: "tasks.priorityP2",
+    shortLabelKey: "tasks.priorityShortP2",
+    semanticKey: "tasks.priorityHigh",
   },
-  p3: {
+  {
+    priority: "p3",
+    shortcut: "3",
     iconClass: "text-sky-600 dark:text-sky-400",
     dotClass: "bg-blue-500",
     pillClass:
       "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-400",
+    labelKey: "tasks.priorityP3",
+    shortLabelKey: "tasks.priorityShortP3",
+    semanticKey: "tasks.priorityMedium",
   },
-  p4: {
+  {
+    priority: "p4",
+    shortcut: "4",
     iconClass: "text-muted-foreground",
     dotClass: "bg-slate-400 dark:bg-slate-500",
     pillClass: "border-border/70 bg-muted/70 text-muted-foreground",
+    labelKey: "tasks.priorityP4",
+    shortLabelKey: "tasks.priorityShortP4",
+    semanticKey: "tasks.priorityLow",
   },
-  none: {
+  {
+    priority: "none",
+    shortcut: "0",
     iconClass: "",
     dotClass: "bg-muted-foreground/35",
     pillClass: "",
+    labelKey: "tasks.priorityNone",
+    shortLabelKey: "tasks.priorityShortNone",
+    semanticKey: null,
   },
-};
+];
 
-export type TaskPriorityLabelKey =
-  | "tasks.priorityP1"
-  | "tasks.priorityP2"
-  | "tasks.priorityP3"
-  | "tasks.priorityP4"
-  | "tasks.priorityNone"
-  | "tasks.priorityShortP1"
-  | "tasks.priorityShortP2"
-  | "tasks.priorityShortP3"
-  | "tasks.priorityShortP4";
+export const TASK_PRIORITY_STYLES: Readonly<Record<TaskPriority, TaskPriorityStyleSpec>> =
+  Object.fromEntries(
+    TASK_PRIORITY_META.map((entry) => [
+      entry.priority,
+      {
+        iconClass: entry.iconClass,
+        dotClass: entry.dotClass,
+        pillClass: entry.pillClass,
+      },
+    ]),
+  ) as Record<TaskPriority, TaskPriorityStyleSpec>;
 
-const FULL_PRIORITY_LABEL_KEYS: Readonly<Record<TaskPriority, TaskPriorityLabelKey>> = {
-  p1: "tasks.priorityP1",
-  p2: "tasks.priorityP2",
-  p3: "tasks.priorityP3",
-  p4: "tasks.priorityP4",
-  none: "tasks.priorityNone",
-};
+const FULL_PRIORITY_LABEL_KEYS: Readonly<Record<TaskPriority, TaskPriorityLabelKey>> =
+  Object.fromEntries(
+    TASK_PRIORITY_META.map((entry) => [entry.priority, entry.labelKey]),
+  ) as Record<TaskPriority, TaskPriorityLabelKey>;
 
-const SHORT_PRIORITY_LABEL_KEYS: Readonly<Record<TaskPriority, TaskPriorityLabelKey>> = {
-  p1: "tasks.priorityShortP1",
-  p2: "tasks.priorityShortP2",
-  p3: "tasks.priorityShortP3",
-  p4: "tasks.priorityShortP4",
-  none: "tasks.priorityNone",
-};
+const SHORT_PRIORITY_LABEL_KEYS: Readonly<Record<TaskPriority, TaskPriorityLabelKey>> =
+  Object.fromEntries(
+    TASK_PRIORITY_META.map((entry) => [
+      entry.priority,
+      entry.priority === TASK_PRIORITIES.byKey.None ? entry.labelKey : entry.shortLabelKey,
+    ]),
+  ) as Record<TaskPriority, TaskPriorityLabelKey>;
 
 export function getTaskPriorityStyle(
   priority: TaskPriority | null | undefined,

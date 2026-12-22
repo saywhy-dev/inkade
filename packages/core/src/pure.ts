@@ -161,8 +161,21 @@ export {
 } from "./project-task-stats.ts";
 export { createOrderKeyBetween, isValidOrderKey } from "./ordering.ts";
 export {
+  buildClearTaskSchedulePatch,
+  dedupeTaskInstances,
   isTaskScheduleSpanValid,
+  normalizeTaskScheduleUpdate,
+  resolveSafeTaskSourceExcerpt,
+  resolveTaskInstanceKey,
   resolveTaskScheduleSpan,
+  type ClearTaskSchedulePatch,
+  type DedupeTaskInstancesOptions,
+  type ResolveSafeTaskSourceExcerptInput,
+  type SafeTaskSourceExcerptResult,
+  type TaskInstanceIdentity,
+  type TaskScheduleFields,
+  type TaskScheduleSpan,
+  type TaskSourceExcerptDecisionReason,
 } from "./task-schedule-span.ts";
 export {
   isSystemInternalDocument,

@@ -1787,6 +1787,44 @@ describe("TaskReminderRepo, FocusSessionRepo & TaskAssignmentRepo", () => {
       const batched = await env.taskRepo.batchUpdateTasks(env.wsId, { taskIds: [parentTask.id, childTask.id], completed: true });
       expect(batched).toHaveLength(2);
       expect(batched.every((t) => t.completedAt !== null)).toBe(true);
+
+      // [K05] Unrelated update on a duration-only task preserves slot/start/duration; explicit scheduledDate:null cascades without touching dueDate
+      const durationOnly = await env.taskRepo.createTask(env.wsId, {
+        spaceId: spaceA.id,
+        title: "45m unscheduled",
+        scheduledSlot: "morning",
+        scheduledStartMin: 540,
+        durationMin: 45,
+        dueDate: "2026-12-31",
+        dueTimeMin: 1080,
+      });
+      const renamed = await env.taskRepo.updateTask(env.wsId, durationOnly.id, {
+        title: "45m unscheduled renamed",
+      });
+      expect(renamed.scheduledDate).toBeNull();
+      expect(renamed.scheduledSlot).toBe("morning");
+      expect(renamed.scheduledStartMin).toBe(540);
+      expect(renamed.durationMin).toBe(45);
+      expect(renamed.dueDate).toBe("2026-12-31");
+      expect(renamed.dueTimeMin).toBe(1080);
+
+      const scheduled = await env.taskRepo.updateTask(env.wsId, durationOnly.id, {
+        scheduledDate: "2026-12-20",
+        scheduledEndDate: "2026-12-22",
+      });
+      expect(scheduled.scheduledDate).toBe("2026-12-20");
+      expect(scheduled.scheduledEndDate).toBe("2026-12-22");
+
+      const cleared = await env.taskRepo.updateTask(env.wsId, durationOnly.id, {
+        scheduledDate: null,
+      });
+      expect(cleared.scheduledDate).toBeNull();
+      expect(cleared.scheduledEndDate).toBeNull();
+      expect(cleared.scheduledSlot).toBeNull();
+      expect(cleared.scheduledStartMin).toBeNull();
+      expect(cleared.durationMin).toBeNull();
+      expect(cleared.dueDate).toBe("2026-12-31");
+      expect(cleared.dueTimeMin).toBe(1080);
     } finally {
       env.sqlite.close();
     }

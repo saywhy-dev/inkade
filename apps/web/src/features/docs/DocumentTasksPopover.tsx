@@ -243,6 +243,7 @@ function useLinkedDocumentTasksData(
       const fields = intent.fields;
       await localTasks.promoteChecklistWithLink.mutateAsync({
         sourceDocumentId: doc.id,
+        sourceSpaceId: doc.spaceId,
         relationKind: "derived_from",
         input: {
           spaceId: doc.spaceId,

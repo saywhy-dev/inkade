@@ -7,6 +7,7 @@ import {
   getTaskSlotLabelKey,
   getWorkflowStateCategoryStyle,
   resolveTaskDisplayTitle,
+  TASK_PRIORITY_META,
   TASK_PRIORITY_STYLES,
 } from "./task-presenters.ts";
 
@@ -72,6 +73,22 @@ describe("shared task-presenters", () => {
     expect(getWorkflowStateCategoryStyle("started").dotClass).toContain("bg-indigo");
     expect(getWorkflowStateCategoryStyle("completed").dotClass).toContain("bg-emerald");
     expect(getWorkflowStateCategoryStyle(null).dotClass).toContain("bg-sky");
+
+    expect(TASK_PRIORITY_META.map((m) => [m.priority, m.shortcut])).toEqual([
+      ["p1", "1"],
+      ["p2", "2"],
+      ["p3", "3"],
+      ["p4", "4"],
+      ["none", "0"],
+    ]);
+    for (const meta of TASK_PRIORITY_META) {
+      expect(TASK_PRIORITY_STYLES[meta.priority]).toEqual({
+        iconClass: meta.iconClass,
+        dotClass: meta.dotClass,
+        pillClass: meta.pillClass,
+      });
+      expect(getTaskPriorityLabelKey(meta.priority)).toBe(meta.labelKey);
+    }
   });
 
   it("exposes AGENDA_CONFIG and clamps agenda durations safely", () => {

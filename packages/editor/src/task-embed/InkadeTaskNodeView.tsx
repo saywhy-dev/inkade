@@ -7,6 +7,7 @@ import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import type React from "react";
 import { useEditorSurface } from "../core/editor-surface-context.tsx";
 import { readStringAttr } from "../core/extensions/markdown-node-helpers.ts";
+import { ID_PREFIXES, isPrefixedId } from "@inkade/core/pure";
 import { normalizeTaskEmbedDisplay, TASK_EMBED_DISPLAY_MODES } from "@inkade/core/editor-lite";
 import { InkadeTaskBlock } from "./InkadeTaskBlock.tsx";
 import type { InkadeTaskExtensionOptions } from "./inkade-task-extension.ts";
@@ -23,16 +24,19 @@ export function InkadeTaskNodeView({
   const opts = extension.options as InkadeTaskExtensionOptions;
 
   const taskId = readStringAttr(node.attrs, "taskId");
+  const normalizedTaskId = taskId.trim();
   const fallbackTitle = readStringAttr(node.attrs, "title");
   const display = normalizeTaskEmbedDisplay(node.attrs?.display) ?? "card";
-  const hasValidTaskId = taskId.trim().length > 0;
+  const hasValidTaskId = isPrefixedId(ID_PREFIXES.task, normalizedTaskId);
 
-  const resolvedTask = hasValidTaskId
-    ? opts.resolveTask?.(taskId) ??
-      surface.resolveTask?.(taskId) ??
-      surface.embeddedTaskSnapshots?.[taskId] ??
+  const candidateTask = hasValidTaskId
+    ? opts.resolveTask?.(normalizedTaskId) ??
+      surface.resolveTask?.(normalizedTaskId) ??
+      surface.embeddedTaskSnapshots?.[normalizedTaskId] ??
       null
     : null;
+  const resolvedTask =
+    candidateTask && candidateTask.id === normalizedTaskId ? candidateTask : null;
 
   const onToggleComplete = opts.onToggleTaskComplete ?? surface.onToggleTaskComplete;
   const onOpenTask = opts.onOpenTask ?? surface.onOpenTask;
@@ -84,7 +88,7 @@ export function InkadeTaskNodeView({
         onToggleComplete={onToggleComplete}
         readOnly={surface.readOnly}
         task={resolvedTask}
-        taskId={taskId}
+        taskId={normalizedTaskId}
       />
     </NodeViewWrapper>
   );

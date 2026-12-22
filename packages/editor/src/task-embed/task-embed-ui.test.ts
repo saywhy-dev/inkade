@@ -147,6 +147,65 @@ describe("@inkade/editor/task-embed UI & checklist promotion menus", () => {
       }),
     );
     expect(invalidHtml).toContain('data-testid="inkade-task-invalid"');
+
+    const shadowIdHtml = renderToStaticMarkup(
+      React.createElement(InkadeI18nProvider, {
+        locale: "en-US",
+        children: React.createElement(InkadeTaskBlock, {
+          fallbackTitle: "Legacy checklist shadow",
+          onOpenTask: () => undefined,
+          onToggleComplete: () => undefined,
+          task: {
+            id: "shadow_123",
+            title: "Should never render",
+          },
+          taskId: "shadow_123",
+        }),
+      }),
+    );
+    expect(shadowIdHtml).toContain('data-testid="inkade-task-invalid"');
+    expect(shadowIdHtml).not.toContain("Should never render");
+    expect(shadowIdHtml).not.toContain("inkade-task-open-");
+
+    const trashedHtml = renderToStaticMarkup(
+      React.createElement(InkadeI18nProvider, {
+        locale: "en-US",
+        children: React.createElement(InkadeTaskBlock, {
+          fallbackTitle: "Safe doc embed title",
+          onOpenTask: () => undefined,
+          onToggleComplete: () => undefined,
+          task: {
+            id: "tsk_trashed_1",
+            title: "Private trashed title",
+            trashedAt: "2026-12-20T00:00:00.000Z",
+          },
+          taskId: "tsk_trashed_1",
+        }),
+      }),
+    );
+    expect(trashedHtml).toContain('data-testid="inkade-task-fallback"');
+    expect(trashedHtml).toContain('data-task-state="missing"');
+    expect(trashedHtml).toContain("Safe doc embed title");
+    expect(trashedHtml).not.toContain("Private trashed title");
+    expect(trashedHtml).not.toContain("inkade-task-open-");
+
+    const mismatchedHtml = renderToStaticMarkup(
+      React.createElement(InkadeI18nProvider, {
+        locale: "en-US",
+        children: React.createElement(InkadeTaskBlock, {
+          fallbackTitle: "Expected task",
+          onOpenTask: () => undefined,
+          task: {
+            id: "tsk_other_999",
+            title: "Unrelated private task",
+          },
+          taskId: "tsk_expected_1",
+        }),
+      }),
+    );
+    expect(mismatchedHtml).toContain('data-testid="inkade-task-fallback"');
+    expect(mismatchedHtml).not.toContain("Unrelated private task");
+    expect(mismatchedHtml).not.toContain("inkade-task-open-");
   });
 
   it("exposes Promote to Task in BubbleMenuControls and EditorContextMenu for checklist items", async () => {

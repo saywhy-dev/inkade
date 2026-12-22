@@ -141,9 +141,12 @@ export function useCommentTaskMutations(
         if (!documentId) throw new Error("Missing documentId");
         const quoteText = payload.comment.anchor?.quote?.trim() ?? "";
         const title = (payload.comment.bodyMarkdown.trim() || quoteText || t("common.untitled")).slice(0, 200);
+        const sourceSpaceId = payload.comment.spaceId ?? defaultSpaceId ?? null;
         const resolvedSpaceId = payload.spaceId ?? payload.comment.spaceId ?? defaultSpaceId ?? asSpaceId("spc_research");
         return localTasks.promoteChecklistWithLink.mutateAsync({
           sourceDocumentId: documentId,
+          sourceSpaceId,
+          fallbackTitle: t("common.untitled"),
           relationKind: "derived_from",
           anchor: {
             ...(quoteText ? { quote: quoteText } : {}),

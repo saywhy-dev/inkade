@@ -132,6 +132,7 @@ export function SpacePicker(props: SpacePickerProps): React.ReactElement {
       popupClassName={popupClassName}
       searchableCount={flatSpaces.length}
       searchMode={searchMode}
+      searchThreshold={5}
       searchPlaceholder={t("common.pickerSearchPlaceholder")}
       side={side}
       testId={testId ? `${testId}-popover` : undefined}

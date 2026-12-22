@@ -135,6 +135,7 @@ function applySingleTaskUpdateSync(
     scheduledDate: notUndefinedOrNull(input.scheduledDate, existing.scheduledDate),
     scheduledEndDate: notUndefinedOrNull(input.scheduledEndDate, existing.scheduledEndDate),
   });
+  const clearedSchedule = input.scheduledDate === null;
 
   ctx.db.update(tasks).set({
     spaceId, projectId, milestoneId, parentTaskId, treeDepth,
@@ -146,9 +147,9 @@ function applySingleTaskUpdateSync(
     estimate: notUndefinedOrNull(input.estimate, existing.estimate),
     scheduledDate: scheduleSpan.scheduledDate,
     scheduledEndDate: scheduleSpan.scheduledEndDate,
-    scheduledSlot: notUndefinedOrNull(input.scheduledSlot, existing.scheduledSlot),
-    scheduledStartMin: notUndefinedOrNull(input.scheduledStartMin, existing.scheduledStartMin),
-    durationMin: notUndefinedOrNull(input.durationMin, existing.durationMin),
+    scheduledSlot: clearedSchedule ? null : notUndefinedOrNull(input.scheduledSlot, existing.scheduledSlot),
+    scheduledStartMin: clearedSchedule ? null : notUndefinedOrNull(input.scheduledStartMin, existing.scheduledStartMin),
+    durationMin: clearedSchedule ? null : notUndefinedOrNull(input.durationMin, existing.durationMin),
     dueDate: notUndefinedOrNull(input.dueDate, existing.dueDate),
     dueTimeMin: notUndefinedOrNull(input.dueTimeMin, existing.dueTimeMin),
     timezone: definedOr(input.timezone, existing.timezone),
