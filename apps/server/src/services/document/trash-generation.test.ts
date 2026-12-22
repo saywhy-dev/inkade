@@ -131,8 +131,12 @@ describe("permanent document deletion", () => {
   });
 
   test("restore winning the writer lock invalidates preflight before even reading purge resources", async () => {
-    const { owner, document, doc, kernel } = await fixture();
+    const { instance, owner, document, doc, kernel } = await fixture();
     const confirmed = await document.trashDocument(owner, doc.id);
+    // Background semantic indexing also calls `getDocumentAssetByDocumentId`; drain it and stop
+    // new scheduling so the spy below observes only the hard-delete transaction's own reads.
+    await instance.services.semanticSearch.drainPendingJobs();
+    instance.services.semanticSearch.beginShutdown();
     const postCommit = createPostCommitQueue();
     const untouched = postCommit.pendingCounts();
     const tx = kernel.tx;

@@ -69,8 +69,13 @@ export interface JobQueuePort {
   releaseUnstartedFtsJobLease(lease: FtsJobLease): Promise<boolean>;
   completeFtsJob(input: CompleteFtsJobInput): Promise<CompletePendingIndexJobOutcome>;
   failFtsJob(input: FailFtsJobInput): Promise<MarkPendingIndexJobFailedOutcome>;
-  claimWorkerJobs(options?: { readonly limit?: number | undefined }): Promise<readonly WorkerJobRow[]>;
+  claimWorkerJobs(options?: {
+    readonly limit?: number | undefined;
+    readonly jobTypes?: readonly string[] | undefined;
+  }): Promise<readonly WorkerJobRow[]>;
   heartbeatWorkerJob(lease: WorkerJobLease): Promise<boolean>;
+  /** Returns a claimed-but-never-started lease without spending its `attempts`. */
+  releaseUnstartedWorkerJobLease(lease: WorkerJobLease): Promise<boolean>;
   completeWorkerJob(lease: WorkerJobLease): Promise<CompleteWorkerJobOutcome>;
   failWorkerJob(input: FailWorkerJobInput): Promise<FailWorkerJobOutcome>;
   getWorkerJob(jobId: string): Promise<WorkerJobRow | null>;
@@ -175,6 +180,7 @@ export function createSqliteJobQueuePort(
         nowIso: stamp.nowIso,
         leaseUntilIso: stamp.leaseUntilIso,
         limit: claimOptions.limit ?? DEFAULT_CLAIM_LIMIT,
+        ...(claimOptions.jobTypes !== undefined ? { jobTypes: claimOptions.jobTypes } : {}),
       });
     },
     heartbeatWorkerJob(lease) {
@@ -185,6 +191,14 @@ export function createSqliteJobQueuePort(
         targetVersion: lease.targetVersion,
         nowIso: stamp.nowIso,
         leaseUntilIso: stamp.leaseUntilIso,
+      });
+    },
+    releaseUnstartedWorkerJobLease(lease) {
+      return kernel.workerJobs.releaseUnstartedWorkerJobLease({
+        jobId: lease.jobId,
+        leaseToken: lease.leaseToken,
+        targetVersion: lease.targetVersion,
+        nowIso: stamps().nowIso,
       });
     },
     completeWorkerJob(lease) {

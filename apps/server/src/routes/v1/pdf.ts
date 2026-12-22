@@ -25,7 +25,11 @@ import {
 import type { InkadeServices } from "../../services/index.ts";
 import { MAX_PDF_BYTES } from "../../services/blob/blob-limits.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { readMultipartFileOrBase64, safeParseMultipartFields } from "../http-io.ts";
+import {
+  readMultipartFileOrBase64,
+  safeParseMultipartFields,
+  type MultipartOrBase64Result,
+} from "../http-io.ts";
 import { buildAttachmentStreamResponse } from "./attachments.ts";
 import {
   contractJson,
@@ -34,6 +38,57 @@ import {
   validateContractJson,
   validateContractParam,
 } from "../contract-route.ts";
+
+/** Exactly what `uploadPdfWorkspace` consumes; never the enclosing FormData or raw JSON body. */
+type PdfUploadServiceInput = Parameters<InkadeServices["pdf"]["uploadPdfWorkspace"]>[1];
+
+/**
+ * Narrows the two upload modes to the service input in one frame. The multipart `FormData` and the
+ * parsed JSON body (which carries the ~67 MiB `contentBase64` string beside the decoded bytes)
+ * become unreachable as soon as this returns, so only the bytes themselves are still pinned while
+ * the route awaits the bounded worker wait.
+ */
+function projectPdfUploadBody(upload: MultipartOrBase64Result): PdfUploadServiceInput {
+  if (upload.kind === "multipart") {
+    const fd = upload.formData;
+    const meta = safeParseMultipartFields(
+      pdfUploadMultipartSchema,
+      {
+        spaceId: fd.get("spaceId"),
+        title: fd.get("title"),
+        documentId: fd.get("documentId"),
+        tags: fd.get("tags"),
+      },
+      "Invalid PDF upload multipart fields",
+    );
+    return {
+      filename: upload.file.filename,
+      mimeType: upload.file.mimeType,
+      bytes: upload.file.bytes,
+      ...(meta.spaceId !== undefined ? { spaceId: meta.spaceId } : {}),
+      ...(meta.title !== undefined ? { title: meta.title } : {}),
+      ...(meta.documentId !== undefined ? { documentId: meta.documentId } : {}),
+      ...(meta.tags ? { tags: meta.tags } : {}),
+    };
+  }
+
+  const parsed = parseContractJsonValue(
+    POST_PDF_UPLOAD_ENDPOINT,
+    pdfUploadJsonBodySchema,
+    upload.json,
+    "Invalid PDF upload payload",
+  );
+  const filename = parsed.filename && parsed.filename.length > 0 ? parsed.filename : "document.pdf";
+  const title = parsed.title && parsed.title.trim().length > 0 ? parsed.title : undefined;
+  return {
+    filename,
+    bytes: upload.bytes,
+    ...(parsed.spaceId !== undefined ? { spaceId: parsed.spaceId } : {}),
+    ...(title !== undefined ? { title } : {}),
+    ...(parsed.documentId !== undefined ? { documentId: parsed.documentId } : {}),
+    ...(parsed.tags && parsed.tags.length > 0 ? { tags: parsed.tags } : {}),
+  };
+}
 
 export function registerPdfRoutes(
   router: Hono<InkadeAppEnv>,
@@ -50,64 +105,17 @@ export function registerPdfRoutes(
     const maxUploadBytes = contentType.includes("multipart/form-data")
       ? MAX_PDF_BYTES + 1024 * 1024
       : Math.ceil((MAX_PDF_BYTES * 4) / 3) + 1024 * 1024;
-    const upload = await readMultipartFileOrBase64(c, {
-      defaultFilename: "document.pdf",
-      defaultMimeType: "application/pdf",
-      missingBase64Message: "contentBase64 or multipart file is required",
-      maxBytes: maxUploadBytes,
-    });
-
     // Dual-mode upload: `multipart/form-data` parses FormData fields outside single-branch
-    // `validateContractJson`; JSON payloads bind to `POST_PDF_UPLOAD_ENDPOINT` below.
-    if (upload.kind === "multipart") {
-      const fd = upload.formData;
-      const meta = safeParseMultipartFields(
-        pdfUploadMultipartSchema,
-        {
-          spaceId: fd.get("spaceId"),
-          title: fd.get("title"),
-          documentId: fd.get("documentId"),
-          tags: fd.get("tags"),
-        },
-        "Invalid PDF upload multipart fields",
-      );
-
-      const result = await services.pdf.uploadPdfWorkspace(
-        principal,
-        {
-          filename: upload.file.filename,
-          mimeType: upload.file.mimeType,
-          bytes: upload.file.bytes,
-          ...(meta.spaceId !== undefined ? { spaceId: meta.spaceId } : {}),
-          ...(meta.title !== undefined ? { title: meta.title } : {}),
-          ...(meta.documentId !== undefined ? { documentId: meta.documentId } : {}),
-          ...(meta.tags ? { tags: meta.tags } : {}),
-        },
-        c.get("execCtx"),
-      );
-      return contractJson(c, POST_PDF_UPLOAD_ENDPOINT, result, 201);
-    }
-
-    const parsed = parseContractJsonValue(
-      POST_PDF_UPLOAD_ENDPOINT,
-      pdfUploadJsonBodySchema,
-      upload.json,
-      "Invalid PDF upload payload",
+    // `validateContractJson`, JSON payloads bind to `POST_PDF_UPLOAD_ENDPOINT`.
+    const body = projectPdfUploadBody(
+      await readMultipartFileOrBase64(c, {
+        defaultFilename: "document.pdf",
+        defaultMimeType: "application/pdf",
+        missingBase64Message: "contentBase64 or multipart file is required",
+        maxBytes: maxUploadBytes,
+      }),
     );
-    const filename = parsed.filename && parsed.filename.length > 0 ? parsed.filename : "document.pdf";
-    const title = parsed.title && parsed.title.trim().length > 0 ? parsed.title : undefined;
-    const result = await services.pdf.uploadPdfWorkspace(
-      principal,
-      {
-        filename,
-        bytes: upload.bytes,
-        ...(parsed.spaceId !== undefined ? { spaceId: parsed.spaceId } : {}),
-        ...(title !== undefined ? { title } : {}),
-        ...(parsed.documentId !== undefined ? { documentId: parsed.documentId } : {}),
-        ...(parsed.tags && parsed.tags.length > 0 ? { tags: parsed.tags } : {}),
-      },
-      c.get("execCtx"),
-    );
+    const result = await services.pdf.uploadPdfWorkspace(principal, body, c.get("execCtx"));
     return contractJson(c, POST_PDF_UPLOAD_ENDPOINT, result, 201);
   });
 

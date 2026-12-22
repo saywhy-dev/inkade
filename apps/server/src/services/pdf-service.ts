@@ -1,17 +1,15 @@
 import { extname } from "node:path";
+import { randomUUID } from "node:crypto";
 import { generateText } from "ai";
 import {
   AI_PROVIDER_PRESETS,
   ASSET_KINDS,
-  ATTACHMENT_EXTRACTION_STATUSES,
-  BLOB_DERIVATIVE_KINDS,
   buildPdfCitationUri,
   containsCjk,
   createId,
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
-  isPlainRecord,
   SUPPORTED_LOCALES,
   type AttachmentId,
   type CreatePdfAnnotationInput,
@@ -23,7 +21,6 @@ import {
   type PdfAnnotationMutationResult,
   type PdfDistillPageInput,
   type PdfDistillPageResult,
-  type PdfExtractedPage,
   type SpaceId,
   type UpdatePdfAnnotationInput,
   type UploadPdfWorkspaceResult,
@@ -51,7 +48,6 @@ import {
 import type { AttachmentService } from "./attachment-service.ts";
 import { MAX_PDF_BYTES } from "./blob/blob-limits.ts";
 import type { ResolvedBlobHandle } from "./blob/object-store.ts";
-import type { BlobProcessorRegistry } from "./blob/processor-registry.ts";
 import {
   applySafeFetchTransport,
   createPinnedFetchForTransport,
@@ -70,6 +66,9 @@ import {
 } from "./scope-guard.ts";
 import type { DocumentService } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
+import type { WorkerJobRow } from "@inkade/db";
+import type { JobActivityNotifier } from "./worker/job-notifier.ts";
+import { WORKER_TASK_SPECS } from "./worker/task-specs.ts";
 import {
   attachPdfAssetCommand,
   createPdfAnnotationCommand,
@@ -82,6 +81,9 @@ import {
 
 /** Hard budget for one AI page-distillation call (falls back to the local summary on timeout). */
 const PDF_DISTILL_TIMEOUT_MS = 60_000;
+/** Bounded synchronous upload budget for the PDF extraction job (degrades to `pageCount: 0`). */
+const PDF_UPLOAD_SYNC_WAIT_MS = 15_000;
+const EMPTY_PDF_BYTES = new Uint8Array(0);
 
 export type PdfServiceTransport = SafeFetchTestTransport;
 
@@ -107,10 +109,15 @@ function buildFallbackPageDistillation(
 export interface PdfServiceDeps {
   readonly kernel: InkadeDbKernel;
   readonly attachmentService: AttachmentService;
-  readonly blobProcessors: BlobProcessorRegistry;
   readonly documentService: DocumentService;
   readonly outlineService: OutlineService;
   readonly sseHub: SseHub;
+  /** Durable-job wake-ups for the PDF extraction job (`blob_extract_pdf`). */
+  readonly jobNotifier: JobActivityNotifier;
+  /** Test seam: shrink the bounded synchronous upload wait (production is 15s). */
+  readonly pdfSyncWaitMs?: number | undefined;
+  /** App shutdown signal so a waiting upload aborts instead of pinning a connection. */
+  readonly shutdownSignal?: AbortSignal | undefined;
   readonly onDocumentChanged?: (workspaceId: Principal["workspaceId"], docId: DocumentId) => void;
   /** Shared transactional command pipeline; a local one over `kernel` is built when omitted. */
   readonly commandPipeline?: CommandPipeline | undefined;
@@ -163,41 +170,14 @@ export class PdfService {
     applySafeFetchTransport(this.transport, transport);
   }
 
-  /** Parsing is delegated to the bounded registry; no PDF work ever runs inside a write lock. */
-  private async extractPdfPages(
-    principal: Principal,
-    blobId: AttachmentId,
-    bytes: Uint8Array,
-  ): Promise<{ readonly totalPages: number; readonly pages: PdfExtractedPage[] }> {
-    const result = await this.deps.blobProcessors.processBlob({
-      workspaceId: principal.workspaceId,
-      blobId,
-      mimeType: "application/pdf",
-      bytes,
-      principal,
-    });
-    if (result.status !== ATTACHMENT_EXTRACTION_STATUSES.byKey.Ready) return { totalPages: 1, pages: [] };
-    const payload = result.derivatives.find((entry) => entry.kind === BLOB_DERIVATIVE_KINDS.byKey.PdfPages);
-    if (!payload) return { totalPages: 1, pages: [] };
-    try {
-      const parsed: unknown = JSON.parse(payload.payloadJson);
-      const record = isPlainRecord(parsed) ? parsed : null;
-      const rawPages = record && Array.isArray(record.pages) ? record.pages : [];
-      const pages: PdfExtractedPage[] = rawPages.filter(
-        (page): page is PdfExtractedPage =>
-          typeof page === "object" &&
-          page !== null &&
-          typeof (page as PdfExtractedPage).page === "number" &&
-          typeof (page as PdfExtractedPage).text === "string",
-      );
-      const totalPages = record && typeof record.totalPages === "number" ? record.totalPages : 1;
-      return { totalPages, pages };
-    } catch {
-      // intentional-fallback: a malformed processor payload falls back to an empty page set.
-      return { totalPages: 1, pages: [] };
-    }
-  }
-
+  /**
+   * Uploads a PDF, durably enqueues its extraction job and mounts the companion document.
+   *
+   * The bytes land in `BlobObjectStore` first; the job row is then committed in its own short
+   * transaction and only after that commit is a worker notified. The synchronous wait is bounded
+   * (`MAX_SYNC_PDF_WAITERS` + `pdfSyncWaitMs`): saturation or timeout mounts the documented
+   * `pageCount: 0` placeholder and the worker's late commit backfills it.
+   */
   async uploadPdfWorkspace(
     principal: Principal,
     input: {
@@ -223,9 +203,12 @@ export class PdfService {
       input.title?.trim() ||
       cleanFilename.replace(new RegExp(`${extname(cleanFilename).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), "").trim() ||
       "PDF Study";
+    const requestedDocumentId = input.documentId;
+    const requestedSpaceId = input.spaceId;
+    const requestedTags = input.tags;
     assertDocumentFinalStateLimits({
-      title: input.documentId ? undefined : defaultTitle,
-      tags: input.documentId ? undefined : input.tags,
+      title: requestedDocumentId ? undefined : defaultTitle,
+      tags: requestedDocumentId ? undefined : requestedTags,
     });
 
     const execCtx = this.resolveExecCtx(ctx);
@@ -236,22 +219,22 @@ export class PdfService {
     );
 
     let companionDoc: DocumentRecord;
-    if (input.documentId) {
+    if (requestedDocumentId) {
       companionDoc = (
-        await loadAuthorizedActiveDocument(this.deps.kernel, principal, input.documentId, "write", {
+        await loadAuthorizedActiveDocument(this.deps.kernel, principal, requestedDocumentId, "write", {
           allSpaces,
         })
       ).doc;
     } else {
       const targetSpace = resolveTargetSpaceOrThrow(allSpaces, {
-        preferredSpaceId: input.spaceId,
+        preferredSpaceId: requestedSpaceId,
         preferredPresets: ["research"],
         notFoundMessage: "No target space available for PDF workspace",
       });
       companionDoc = await this.pipeline.run(
         createPdfCompanionDocumentCommand(this.commandDeps),
         principal,
-        { spaceId: targetSpace.id, title: defaultTitle, tags: input.tags ?? [] },
+        { spaceId: targetSpace.id, title: defaultTitle, tags: requestedTags ?? [] },
         execCtx,
       );
     }
@@ -269,28 +252,36 @@ export class PdfService {
       undefined,
       { maxBytes: MAX_PDF_BYTES },
     );
+    // Drop this frame's reference to the (up to 50 MiB) upload buffer *before* the synchronous
+    // wait: nothing below closes over it, so a saturated/timeout wait can never pin it.
+    input = { filename: cleanFilename, bytes: EMPTY_PDF_BYTES };
 
-    // Lock-free: extraction and all I/O happen before the asset command takes the write lock.
-    const extracted = await this.extractPdfPages(
-      principal,
-      uploaded.attachment.id,
-      input.bytes,
+    const attachmentId = uploaded.attachment.id;
+    const job = await this.enqueuePdfExtractionJob(
+      principal.workspaceId,
+      attachmentId,
+      companionDoc.id,
     );
-    const mergedPdfText = extracted.pages
-      .map((p) => p.text.trim())
-      .filter(Boolean)
-      .join("\n\n")
-      .slice(0, 200_000);
+    // Register the bounded wait *before* waking the loop: a fast worker can commit between the two
+    // calls, and a wake-up fired with no waiter parked would leave the HTTP request waiting out
+    // its whole timeout even though the job is already finished.
+    const completion = this.deps.jobNotifier.waitForCompletion(
+      job.id,
+      this.deps.pdfSyncWaitMs ?? PDF_UPLOAD_SYNC_WAIT_MS,
+      this.deps.shutdownSignal,
+    );
+    this.deps.jobNotifier.notifyJobAvailable("blob_extract_pdf");
+    await completion;
+
+    // The command re-reads `pdf_pages` inside its own commit, so a worker that finished during or
+    // just after the wait still contributes real page counts (zero TOCTOU).
     const attached = await this.pipeline.run(
       attachPdfAssetCommand(this.commandDeps),
       principal,
       {
         companionDocumentId: companionDoc.id,
-        attachmentId: uploaded.attachment.id,
+        attachmentId,
         filename: cleanFilename,
-        pageCount: extracted.totalPages,
-        pages: extracted.pages,
-        extractedText: mergedPdfText,
       },
       execCtx,
     );
@@ -301,6 +292,33 @@ export class PdfService {
       nodes: attached.nodes,
       downloadUrl: buildPdfAssetFileUrl(attached.asset.id),
     };
+  }
+
+  /**
+   * Durable enqueue for one PDF extraction. `dedupe_key = pdf:<attachmentId>` makes a retried
+   * upload idempotent while the job is pending, and the monotonic fence revives a terminal row.
+   */
+  private enqueuePdfExtractionJob(
+    workspaceId: Principal["workspaceId"],
+    attachmentId: AttachmentId,
+    companionDocumentId: DocumentId,
+  ): Promise<WorkerJobRow> {
+    const nowIso = new Date().toISOString();
+    return this.deps.kernel.tx.runInTx(async () => {
+      const result = await this.deps.kernel.workerJobs.enqueueWorkerJob({
+        id: randomUUID(),
+        workspaceId,
+        jobType: "blob_extract_pdf",
+        dedupeKey: `pdf:${attachmentId}`,
+        blobId: attachmentId,
+        entityType: "document",
+        entityId: companionDocumentId,
+        maxAttempts: WORKER_TASK_SPECS.blob_extract_pdf.maxAttempts,
+        payloadJson: JSON.stringify({ blobId: attachmentId, mimeType: "application/pdf" }),
+        nowIso,
+      });
+      return result.job;
+    });
   }
 
   private async assertAssetAccess(

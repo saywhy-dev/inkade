@@ -20,6 +20,7 @@ import { documentEntityChanged, workspaceEntityChanged } from "../../realtime/en
 import type { Principal } from "../../types.ts";
 import type { DocumentService } from "../document-service.ts";
 import type { OutlineService } from "../outline-service.ts";
+import { decodePdfPagesPayload, hasRealPdfPages } from "./page-payload.ts";
 import type { InkadeDbKernel } from "@inkade/db";
 
 export interface PdfCommandDeps {
@@ -80,9 +81,6 @@ export interface PdfAssetAttachInput {
   readonly companionDocumentId: DocumentId | null | undefined;
   readonly attachmentId: DocumentAsset["attachmentId"];
   readonly filename: string;
-  readonly pageCount: number;
-  readonly pages: readonly PdfExtractedPage[];
-  readonly extractedText: string;
 }
 
 export interface PdfAssetAttachOutput {
@@ -123,8 +121,14 @@ async function indexPdfPagesToFts(
 }
 
 /**
- * Attaches the uploaded PDF: the extraction text, the asset row, the companion document's PDF
- * properties, the first outline node and the per-page FTS rows all commit together.
+ * Attaches the uploaded PDF: the asset row, the companion document's PDF properties, the first
+ * outline node and the per-page FTS rows all commit together.
+ *
+ * The page payload is re-read from the committed `pdf_pages` derivative **inside this commit's own
+ * transaction**, never from a pre-commit snapshot. That closes the timeout→complete TOCTOU: a
+ * worker that finished in the millisecond gap between the upload wait and this write still lands
+ * real page counts with zero loss, and a still-running worker leaves the documented
+ * `pageCount: 0` placeholder that the worker committer backfills later.
  */
 export function attachPdfAssetCommand(deps: PdfCommandDeps) {
   return defineCommand<PdfAssetAttachInput, PreparedPdfAssetAttach, PdfAssetAttachOutput>({
@@ -150,23 +154,26 @@ export function attachPdfAssetCommand(deps: PdfCommandDeps) {
     commit: async ({ kernel, principal, input, prepared, execCtx }) => {
       const writeCtx = nestedWriteCtx(execCtx);
       const { document } = prepared;
-      if (input.extractedText) {
-        await kernel.blob.updateAttachmentExtraction(
-          principal.workspaceId,
-          input.attachmentId,
-          input.extractedText,
-          "ready",
-        );
-      }
+      const derivative = await kernel.blob.getBlobDerivative(
+        principal.workspaceId,
+        input.attachmentId,
+        "pdf_pages",
+      );
+      const decoded = derivative?.errorCode === null || derivative?.errorCode === undefined
+        ? decodePdfPagesPayload(derivative?.payloadJson)
+        : null;
+      const realPages = hasRealPdfPages(decoded) ? decoded : null;
+      const pageCount = realPages?.totalPages ?? 0;
+      const pages: readonly PdfExtractedPage[] = realPages?.pages ?? [];
       const asset: DocumentAsset = await kernel.blob.createDocumentAsset(
         principal.workspaceId,
         {
           attachmentId: input.attachmentId,
           companionDocumentId: document?.id ?? null,
           assetKind: "pdf",
-          pageCount: input.pageCount,
+          pageCount,
           annotations: [],
-          extractedPages: [...input.pages],
+          extractedPages: [...pages],
         },
       );
       if (!document) {
@@ -188,9 +195,12 @@ export function attachPdfAssetCommand(deps: PdfCommandDeps) {
             ...(document.properties ?? {}),
             pdfAssetId: asset.id,
             pdfAttachmentId: input.attachmentId,
-            pdfPageCount: input.pageCount,
+            pdfPageCount: pageCount,
           },
-          changeSummary: `Attached PDF "${input.filename}" (${input.pageCount} pages)`,
+          changeSummary:
+            pageCount > 0
+              ? `Attached PDF "${input.filename}" (${pageCount} pages)`
+              : `Attached PDF "${input.filename}"`,
         },
         writeCtx,
       );
@@ -202,7 +212,10 @@ export function attachPdfAssetCommand(deps: PdfCommandDeps) {
           {
             documentId: updatedDoc.id,
             parentNodeId: null,
-            contentMarkdown: `${input.filename} (${input.pageCount}p)`,
+            // The pending placeholder deliberately omits the page count: `(0p)`/`(1p)` would both
+            // be lies until the worker actually reports how many pages the PDF has.
+            contentMarkdown:
+              pageCount > 0 ? `${input.filename} (${pageCount}p)` : input.filename,
             checked: null,
             collapsed: false,
           },
@@ -211,7 +224,11 @@ export function attachPdfAssetCommand(deps: PdfCommandDeps) {
         nodes = await kernel.proseTree.listOutlineNodes(updatedDoc.id);
       }
 
-      await indexPdfPagesToFts(kernel, asset, updatedDoc, input.pages);
+      // Single FTS key regime: a worker commit that finished before this transaction may have
+      // projected `att:<blobId>:<docId>`; owning the pages through `pdf:<assetId>:p<n>` supersedes
+      // it, exactly like `document/lifecycle.ts` purges both prefixes on hard delete.
+      await kernel.searchRag.deleteFtsByEntityKeyPrefix(`att:${input.attachmentId}:`);
+      await indexPdfPagesToFts(kernel, asset, updatedDoc, pages);
       // The document SSE frame + reindex are already queued by `documentService.updateDocument`
       // (and by `outlineService.createNode`); only the PDF-specific asset frame is added here, so
       // one committed document yields exactly one `onDocumentChanged`.

@@ -59,6 +59,8 @@ import {
 } from "./services/blob/blob-store-config.ts";
 import type { BlobObjectStore } from "./services/blob/object-store.ts";
 import { createInkadeServices, type InkadeServices } from "./services/index.ts";
+import { resolveWorkerModeFromEnv, WORKER_MODES } from "./services/worker/worker-mode.ts";
+import { startWorkerJobPruneTimer, startupWorkerJobPrune } from "./services/worker/worker-job-prune.ts";
 import {
   CalendarRefreshScheduler,
   DEFAULT_CALENDAR_REFRESH_INTERVAL_MS,
@@ -357,6 +359,10 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       syncBlobPruneTimer = null;
     }
   };
+  let workerJobPruneTimer: ReturnType<typeof startWorkerJobPruneTimer> | null = null;
+  const stopWorkerJobPruneTimer = (): void => {
+    workerJobPruneTimer?.stop();
+  };
   let walCheckpointTimer: ReturnType<typeof setTimeout> | null = null;
   let walCheckpointFailures = 0;
   const stopWalCheckpointTimer = (): void => {
@@ -422,6 +428,10 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     }
     if (closed) return;
     services.ftsIndexJobRunner.start();
+    if (resolveWorkerModeFromEnv() === WORKER_MODES.byKey.Embedded) {
+      services.localJobLoop.start();
+    }
+    await startupWorkerJobPrune(kernel, logger);
     try {
       const workspaceIds = await kernel.workspaceAuth.listWorkspaceIds();
       await services.semanticSearch.scheduleMissingChunkRepair(workspaceIds);
@@ -438,6 +448,9 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       }
       if (options.enableCalendarRefreshScheduler) {
         calendarRefreshScheduler.start();
+      }
+      if (!closed) {
+        workerJobPruneTimer = startWorkerJobPruneTimer({ kernel, logger });
       }
       if (syncBlobPruneIntervalMs > 0 && !closed) {
         syncBlobPruneTimer = setInterval(() => {
@@ -880,10 +893,13 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     draining = true;
     stopWalCheckpointTimer();
     stopSyncBlobPruneTimer();
+    stopWorkerJobPruneTimer();
     lastTouchedByTokenId.clear();
     calendarRefreshScheduler.stop();
     services.briefing.stopScheduler();
     services.ftsIndexJobRunner.dispose();
+    services.localJobLoop.dispose();
+    services.jobNotifier.dispose();
     services.semanticSearch.dispose();
     services.largeDocWorker.dispose();
     services.wake.stopBackgroundSweep();
@@ -905,6 +921,12 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     draining = true;
     stopWalCheckpointTimer();
     stopSyncBlobPruneTimer();
+    stopWorkerJobPruneTimer();
+    // Abort every parked job waiter first: a bounded PDF upload wait and a `/internal/worker` long
+    // poll must never keep `waitForInFlightRequests()` alive for their full timeout.
+    services.jobNotifier.dispose();
+    // Stop claiming before draining: a drain-triggered pump would otherwise claim a fresh 15 s job.
+    services.localJobLoop.beginShutdown();
     calendarRefreshScheduler.stop();
     services.briefing.stopScheduler();
     services.semanticSearch.beginShutdown();
@@ -940,10 +962,12 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
             services.briefing.drainActiveJobs(),
             calendarRefreshScheduler.drainActiveTick(),
             services.ftsIndexJobRunner.drain(),
+            services.localJobLoop.drain(),
             services.semanticSearch.drainPendingJobs(),
           ]),
         );
         await waitBounded(services.ftsIndexJobRunner.stop());
+        await waitBounded(services.localJobLoop.stop());
         if (!startupBlocked) {
           await waitBounded(services.syncBlobStore.pruneExpiredBlobs());
         }

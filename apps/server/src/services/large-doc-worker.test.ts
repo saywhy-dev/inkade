@@ -14,8 +14,18 @@ import type { EmbeddingProvider } from "./semantic-search-service.ts";
 import {
   LARGE_DOC_WORKER_THRESHOLD_CHARS,
   LargeDocWorkerService,
+  type LargeDocWorkerHandle,
 } from "./large-doc-worker.ts";
-import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../test/harness.ts";
+import type {
+  LargeDocWorkerRequest,
+  LargeDocWorkerResponse,
+} from "./large-doc-worker-entry.ts";
+import {
+  buildMinimalPdfBytes,
+  createTestApp,
+  makeOwnerPrincipal,
+  registerAutoCleanup,
+} from "../test/harness.ts";
 
 registerAutoCleanup();
 
@@ -896,5 +906,140 @@ describe("LargeDocWorkerService", () => {
       .query<{ count: number }, []>("SELECT COUNT(*) AS count FROM chunk_embeddings")
       .get();
     expect(remainingEmbeddings?.count ?? 0).toBe(0);
+  });
+});
+
+/** Deterministic stand-in worker: replies to FTS tokenization instantly, holds PDF extraction. */
+class FakeLaneWorker implements LargeDocWorkerHandle {
+  onmessage: ((event: MessageEvent<LargeDocWorkerResponse>) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  onmessageerror: ((event: MessageEvent) => void) | null = null;
+  private readonly closeListeners = new Set<() => void>();
+  private pendingPdf: { readonly id: number } | null = null;
+
+  get pendingPdfCount(): number {
+    return this.pendingPdf === null ? 0 : 1;
+  }
+
+  postMessage(message: LargeDocWorkerRequest, _transfer?: Transferable[]): void {
+    if (message.kind === "extract_pdf") {
+      this.pendingPdf = { id: message.id };
+      return;
+    }
+    if (message.kind === "tokenize_fts") {
+      const result = tokenizeForFtsIndex(message.text);
+      queueMicrotask(() => {
+        this.emit({ id: message.id, kind: "tokenize_fts", ok: true, result });
+      });
+      return;
+    }
+    if (message.kind === "parse") {
+      this.emit({ id: message.id, kind: "parse", ok: true, result: parseDocumentOnce(message.markdown) });
+      return;
+    }
+    for (const listener of [...this.closeListeners]) listener();
+  }
+
+  addEventListener(type: string, listener: () => void): void {
+    if (type === "close") this.closeListeners.add(listener);
+  }
+
+  removeEventListener(type: string, listener: () => void): void {
+    if (type === "close") this.closeListeners.delete(listener);
+  }
+
+  terminate(): void {
+    // noop
+  }
+
+  unref(): void {
+    // noop
+  }
+
+  /** Completes the parked PDF extraction with a validated `ready` result. */
+  resolvePdf(): void {
+    const request = this.pendingPdf;
+    if (request === null) return;
+    this.pendingPdf = null;
+    const pagesPayload = JSON.stringify({
+      totalPages: 1,
+      pages: [{ page: 1, text: "fake lane" }],
+    });
+    const metadataPayload = JSON.stringify({ pageCount: 1 });
+    const textPayload = JSON.stringify("fake lane");
+    this.emit({
+      id: request.id,
+      kind: "extract_pdf",
+      ok: true,
+      result: {
+        status: "ready",
+        derivatives: [
+          { kind: "pdf_pages", payloadJson: pagesPayload, byteSize: Buffer.byteLength(pagesPayload, "utf8") },
+          { kind: "metadata", payloadJson: metadataPayload, byteSize: Buffer.byteLength(metadataPayload, "utf8") },
+          { kind: "extracted_text", payloadJson: textPayload, byteSize: Buffer.byteLength(textPayload, "utf8") },
+        ],
+        indexText: "fake lane",
+      },
+    });
+  }
+
+  private emit(response: LargeDocWorkerResponse): void {
+    this.onmessage?.(new MessageEvent("message", { data: response }));
+  }
+}
+
+describe("LargeDocWorkerService pdfLane", () => {
+  test("extractPdf rejects when the worker is unavailable instead of parsing on the main thread", async () => {
+    const service = new LargeDocWorkerService({
+      thresholdChars: 32,
+      workerFactory: () => {
+        throw new Error("worker unavailable in test runtime");
+      },
+    });
+    activeWorkers.push(service);
+    let pdfErr: unknown = null;
+    try {
+      await service.extractPdf(buildMinimalPdfBytes("worker-down"));
+    } catch (err) {
+      pdfErr = err;
+    }
+    expect(pdfErr).toBeInstanceOf(Error);
+    expect((pdfErr as Error).name).toBe("WorkerUnavailableError");
+    expect((pdfErr as Error).message).toMatch(/unavailable/);
+    expect(service.hasActiveWorker).toBe(false);
+
+    // Parse/index lanes keep their documented main-thread fallback: only PDF refuses to do so.
+    const markdown = `# Fallback\n\n${"hello world ".repeat(10)}`;
+    expect(await service.parseDocument(markdown)).toEqual(parseDocumentOnce(markdown));
+    expect(await service.tokenizeForFts("z".repeat(64))).toBe(tokenizeForFtsIndex("z".repeat(64)));
+  });
+
+  test("a busy pdfLane never head-blocks indexLane FTS tokenization", async () => {
+    const lanes: FakeLaneWorker[] = [];
+    const service = new LargeDocWorkerService({
+      thresholdChars: 16,
+      workerFactory: () => {
+        const lane = new FakeLaneWorker();
+        lanes.push(lane);
+        return lane;
+      },
+    });
+    activeWorkers.push(service);
+
+    const pdfPromise = service.extractPdf(buildMinimalPdfBytes("lane independence"));
+    const text = "q".repeat(256);
+    const tokenized = await service.tokenizeForFts(text);
+    expect(tokenized).toBe(tokenizeForFtsIndex(text));
+    // The PDF task is still parked on the pdf lane: tokenization did not wait behind it.
+    expect(lanes.some((lane) => lane.pendingPdfCount > 0)).toBe(true);
+
+    for (const lane of lanes) lane.resolvePdf();
+    const pdf = await pdfPromise;
+    expect(pdf.status).toBe("ready");
+    expect(pdf.derivatives.map((entry) => entry.kind)).toEqual([
+      "pdf_pages",
+      "metadata",
+      "extracted_text",
+    ]);
   });
 });

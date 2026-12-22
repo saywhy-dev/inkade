@@ -65,6 +65,8 @@ import { TokenService } from "./token-service.ts";
 import { ViewQueryService } from "./view-query-service.ts";
 import { ViewerContextStore } from "./viewer-context-store.ts";
 import { WakeService } from "./wake-service.ts";
+import { createJobActivityNotifier } from "./worker/job-notifier.ts";
+import { LocalJobLoop } from "./worker/local-job-loop.ts";
 import { WorkflowStateService } from "./workflow-state-service.ts";
 import { WorkspaceHealthService } from "./workspace-health-service.ts";
 import { WorkspaceSaasService } from "./workspace-saas-service.ts";
@@ -109,6 +111,10 @@ function createCoreServices(deps: ResolvedServicesDeps) {
   const audit = new AuditService(kernel);
   const oramaIndex = new OramaIndexService();
   const largeDocWorker = new LargeDocWorkerService({ logger: deps.logger });
+  const jobNotifier = createJobActivityNotifier({
+    tx: kernel.tx,
+    ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
+  });
   const ftsIndexJobRunner = new FtsIndexJobRunner({
     kernel,
     largeDocWorker,
@@ -157,6 +163,17 @@ function createCoreServices(deps: ResolvedServicesDeps) {
     ...(deps.imageOcrTransport !== undefined
       ? { imageOcrTransport: deps.imageOcrTransport }
       : {}),
+  });
+  // `embedded` mode consumes `worker_jobs` in-process; the remote dispatcher (S2-3) reuses the
+  // same specs/executors/committers through `inkade-worker` + `JobQueuePort`.
+  const localJobLoop = new LocalJobLoop({
+    kernel,
+    notifier: jobNotifier,
+    blobStore: deps.blobStore,
+    pdfExtract: (bytes) => largeDocWorker.extractPdf(bytes),
+    ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
+    commitSink: { sseHub, onDocumentChanged: notifyDocumentChanged },
+    ...(deps.now !== undefined ? { now: deps.now } : {}),
   });
   const attachment = new AttachmentService({
     kernel,
@@ -209,6 +226,8 @@ function createCoreServices(deps: ResolvedServicesDeps) {
     audit,
     oramaIndex,
     largeDocWorker,
+    jobNotifier,
+    localJobLoop,
     ftsIndexJobRunner,
     semanticSearch,
     notifyDocumentChanged,
@@ -354,7 +373,7 @@ function createPipelineServices(
         outlineService: outline,
         sseHub,
         commandPipeline,
-        blobProcessors,
+        jobNotifier: core.jobNotifier,
         onDocumentChanged: notifyDocumentChanged,
       },
       deps.pdfTransport,

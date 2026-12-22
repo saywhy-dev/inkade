@@ -37,6 +37,8 @@ import type { ImportService } from "./import-service.ts";
 import type { IngestService, IngestServiceTransport } from "./ingest-service.ts";
 import type { InboxFeedService } from "./inbox-feed-service.ts";
 import type { LargeDocWorkerService } from "./large-doc-worker.ts";
+import type { JobActivityNotifier } from "./worker/job-notifier.ts";
+import type { LocalJobLoop } from "./worker/local-job-loop.ts";
 import type { MigrationTargetService } from "./migration-target-service.ts";
 import type { ObjectService } from "./object/object-service.ts";
 import type { ObjectCommands } from "./object/commands.ts";
@@ -117,6 +119,10 @@ export interface InkadeServices {
   readonly clipper: ClipperService;
   readonly semanticSearch: SemanticSearchService;
   readonly ftsIndexJobRunner: FtsIndexJobRunner;
+  /** In-memory wake-ups for durable jobs (sync PDF upload waiters + claim long polls). */
+  readonly jobNotifier: JobActivityNotifier;
+  /** `embedded` (`INKADE_WORKER_MODE`) consumer of `worker_jobs`. */
+  readonly localJobLoop: LocalJobLoop;
   readonly oramaIndex: OramaIndexService;
   readonly largeDocWorker: LargeDocWorkerService;
   readonly aiRewrite: AiRewriteService;

@@ -66,6 +66,12 @@ export interface ClaimDueWorkerJobsInput {
   readonly nowIso: string;
   readonly leaseUntilIso: string;
   readonly limit: number;
+  /**
+   * Only claim job types the caller can actually execute. Embedded loops and worker replicas
+   * pass the keys of their task registry so a newer producer can never starve them on a type
+   * they have no executor/committer for.
+   */
+  readonly jobTypes?: readonly string[] | undefined;
 }
 
 export type CompleteWorkerJobOutcome = "completed" | "lease_expired" | "stale_version";
@@ -352,15 +358,27 @@ export function createWorkerJobsOps(ctx: SqliteRepoContext) {
           .run(input.nowIso, input.nowIso);
 
         const capped = Math.min(Math.max(input.limit, 1), 100);
-        const due = ctx.sqlite
-          .query<{ id: string }, [string, number]>(
-            `SELECT id
-             FROM worker_jobs
-             WHERE status = 'pending' AND next_retry_at <= ?
-             ORDER BY priority DESC, next_retry_at ASC, created_at ASC
-             LIMIT ?`,
-          )
-          .all(input.nowIso, capped);
+        const typeFilter = input.jobTypes?.length ? [...new Set(input.jobTypes)] : null;
+        const due = typeFilter
+          ? ctx.sqlite
+              .query<{ id: string }, Array<string | number>>(
+                `SELECT id
+                 FROM worker_jobs
+                 WHERE status = 'pending' AND next_retry_at <= ?
+                   AND job_type IN (${typeFilter.map(() => "?").join(", ")})
+                 ORDER BY priority DESC, next_retry_at ASC, created_at ASC
+                 LIMIT ?`,
+              )
+              .all(input.nowIso, ...typeFilter, capped)
+          : ctx.sqlite
+              .query<{ id: string }, [string, number]>(
+                `SELECT id
+                 FROM worker_jobs
+                 WHERE status = 'pending' AND next_retry_at <= ?
+                 ORDER BY priority DESC, next_retry_at ASC, created_at ASC
+                 LIMIT ?`,
+              )
+              .all(input.nowIso, capped);
 
         const claim = ctx.sqlite.query(
           `UPDATE worker_jobs
@@ -407,6 +425,40 @@ export function createWorkerJobsOps(ctx: SqliteRepoContext) {
           )
           .run(
             input.leaseUntilIso,
+            input.nowIso,
+            input.jobId,
+            input.leaseToken,
+            input.nowIso,
+            input.targetVersion ?? null,
+            input.targetVersion ?? null,
+          );
+        return result.changes === 1;
+      });
+    },
+
+    /**
+     * Hands a claimed-but-never-started lease back without spending its attempt: `claim` already
+     * incremented `attempts`, so this decrements it again (never below zero) and clears the lease.
+     * Used by shutdown so a restart resumes instantly instead of burning a retry budget.
+     */
+    releaseUnstartedWorkerJobLease(input: WorkerJobLeaseRef): Promise<boolean> {
+      return syncToPromise(() => {
+        const result = ctx.sqlite
+          .query(
+            `UPDATE worker_jobs
+             SET status = 'pending',
+                 attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END,
+                 lease_owner = NULL,
+                 lease_token = NULL,
+                 lease_until = NULL,
+                 updated_at = ?
+             WHERE id = ?
+               AND status = 'leased'
+               AND lease_token = ?
+               AND lease_until > ?
+               AND (? IS NULL OR target_version = ?)`,
+          )
+          .run(
             input.nowIso,
             input.jobId,
             input.leaseToken,

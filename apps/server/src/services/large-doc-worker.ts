@@ -10,6 +10,12 @@ import {
 } from "@inkade/core";
 import { computeLocalTextEmbedding } from "../lib/rag.ts";
 import type { ServerLogger } from "../logger.ts";
+import { MAX_PDF_BYTES } from "./blob/blob-limits.ts";
+import {
+  assertWorkerTaskResultWithinBudget,
+  WORKER_TASK_SPECS,
+  type PdfExtractionTaskResult,
+} from "./worker/task-specs.ts";
 import type {
   LargeDocChunkAndEmbedResult,
   LargeDocChunkAndEmbedWireResult,
@@ -58,14 +64,20 @@ interface QueuedTask {
   readonly req: LargeDocTaskRequest;
   readonly resolve: (value: LargeDocWorkerSuccessResponse) => void;
   readonly reject: (reason: unknown) => void;
+  /** Transferables handed to `postMessage` exactly once when this task is dispatched. */
+  readonly transfer?: readonly Transferable[] | undefined;
 }
 
 export interface LargeDocWorkerServiceOptions {
   readonly logger?: ServerLogger | undefined;
   readonly thresholdChars?: number | undefined;
   readonly taskTimeoutMs?: number | undefined;
+  /** Budget for one `blob_extract_pdf` task; defaults to the task spec (15s). */
+  readonly pdfTaskTimeoutMs?: number | undefined;
   readonly idleTerminateMs?: number | undefined;
   readonly maxQueueLength?: number | undefined;
+  /** Test seam: lets a suite force worker boot failures or inject a deterministic stand-in. */
+  readonly workerFactory?: ((url: URL) => LargeDocWorkerHandle) | undefined;
 }
 
 function estimateChunkInputSize(input: ChunkEntityInput): number {
@@ -92,12 +104,23 @@ function resolveLargeDocWorkerUrl(): URL {
   return new URL("./large-doc-worker-entry.ts", import.meta.url);
 }
 
-interface UnrefableWorker extends Worker {
-  readonly unref?: () => void;
+/**
+ * Structural worker handle the lanes drive. Declared explicitly (instead of `Worker`) so tests can
+ * inject a deterministic stand-in through `workerFactory` without a single type cast.
+ */
+export interface LargeDocWorkerHandle {
+  onmessage: ((event: MessageEvent<LargeDocWorkerResponse>) => void) | null;
+  onerror: ((event: ErrorEvent) => void) | null;
+  onmessageerror: ((event: MessageEvent) => void) | null;
+  postMessage(message: unknown, transfer?: Transferable[]): void;
+  addEventListener(type: "close", listener: () => void): void;
+  removeEventListener(type: "close", listener: () => void): void;
+  terminate(): void;
+  unref?: (() => void) | undefined;
 }
 
 class BoundedWorkerLane {
-  private worker: UnrefableWorker | null = null;
+  private worker: LargeDocWorkerHandle | null = null;
   private closeListener: (() => void) | null = null;
   private workerUnavailable = false;
   private activeTask: {
@@ -114,6 +137,7 @@ class BoundedWorkerLane {
     private readonly taskTimeoutMs: number,
     private readonly idleTerminateMs: number,
     private readonly maxQueueLength: number,
+    private readonly workerFactory: (url: URL) => LargeDocWorkerHandle,
   ) {}
 
   get hasActiveWorker(): boolean {
@@ -165,9 +189,9 @@ class BoundedWorkerLane {
     }
   }
 
-  private ensureWorker(): UnrefableWorker {
+  private ensureWorker(): LargeDocWorkerHandle {
     if (this.worker !== null) return this.worker;
-    const worker: UnrefableWorker = new Worker(resolveLargeDocWorkerUrl());
+    const worker: LargeDocWorkerHandle = this.workerFactory(resolveLargeDocWorkerUrl());
     worker.onmessage = (event: MessageEvent<LargeDocWorkerResponse>) => {
       if (this.worker !== worker) return;
       this.handleWorkerMessage(event.data);
@@ -228,7 +252,7 @@ class BoundedWorkerLane {
       return;
     }
     this.clearIdleTimer();
-    let worker: Worker;
+    let worker: LargeDocWorkerHandle;
     try {
       worker = this.ensureWorker();
     } catch (err) {
@@ -236,7 +260,7 @@ class BoundedWorkerLane {
         this.workerUnavailable = true;
         this.logger?.warn(
           { err, lane: this.name },
-          "Large document worker unavailable; falling back to main thread",
+          "Large document worker unavailable; rejecting instead of falling back to the main thread",
         );
       }
       next.reject(new WorkerUnavailableError(err));
@@ -251,13 +275,20 @@ class BoundedWorkerLane {
     (timer as { readonly unref?: () => void }).unref?.();
     this.activeTask = { task: next, timer };
     try {
-      worker.postMessage(next.req);
+      if (next.transfer) {
+        worker.postMessage(next.req, [...next.transfer]);
+      } else {
+        worker.postMessage(next.req);
+      }
     } catch (err) {
       this.failActiveAndResetWorker(err instanceof Error ? err : new Error(String(err)));
     }
   }
 
-  enqueue(req: LargeDocTaskRequest): Promise<LargeDocWorkerSuccessResponse> {
+  enqueue(
+    req: LargeDocTaskRequest,
+    transfer?: readonly Transferable[],
+  ): Promise<LargeDocWorkerSuccessResponse> {
     if (this.disposed) {
       return Promise.reject(new Error("LargeDocWorkerService is disposed"));
     }
@@ -268,7 +299,7 @@ class BoundedWorkerLane {
       return Promise.reject(new Error(`Large document ${this.name} worker queue is full`));
     }
     return new Promise<LargeDocWorkerSuccessResponse>((resolve, reject) => {
-      this.queue.push({ req, resolve, reject });
+      this.queue.push({ req, resolve, reject, ...(transfer ? { transfer: [...transfer] } : {}) });
       this.pumpNext();
     });
   }
@@ -291,14 +322,19 @@ class BoundedWorkerLane {
 }
 
 /**
- * Two bounded lazy Bun Worker lanes isolating foreground Markdown parsing from background BPE
- * chunking and local embeddings so indexing bursts never starve HTTP write latency or `/health`.
- * Each lane auto-terminates after idling and terminates immediately on `dispose()`.
+ * Three bounded lazy Bun Worker lanes isolating foreground Markdown parsing from background BPE
+ * chunking, local embeddings and PDF extraction so indexing bursts never starve HTTP write latency
+ * or `/health`. Each lane auto-terminates after idling and terminates immediately on `dispose()`.
+ *
+ * The `pdfLane` is deliberately never backed by a main-thread fallback: a 50 MiB PDF parsed on the
+ * API event loop would freeze health checks and every queued request, so worker unavailability is
+ * surfaced as a retryable error instead of silently degrading into synchronous parsing.
  */
 export class LargeDocWorkerService {
   private readonly thresholdChars: number;
   private readonly parseLane: BoundedWorkerLane;
   private readonly indexLane: BoundedWorkerLane;
+  private readonly pdfLane: BoundedWorkerLane;
   private nextRequestId = 1;
   private disposed = false;
 
@@ -306,6 +342,7 @@ export class LargeDocWorkerService {
     const taskTimeoutMs = options?.taskTimeoutMs ?? DEFAULT_TASK_TIMEOUT_MS;
     const idleTerminateMs = options?.idleTerminateMs ?? DEFAULT_IDLE_TERMINATE_MS;
     const maxQueueLength = options?.maxQueueLength ?? DEFAULT_MAX_QUEUE_LENGTH;
+    const workerFactory = options?.workerFactory ?? ((url: URL) => new Worker(url));
     this.thresholdChars = options?.thresholdChars ?? LARGE_DOC_WORKER_THRESHOLD_CHARS;
     this.parseLane = new BoundedWorkerLane(
       "parse",
@@ -313,6 +350,7 @@ export class LargeDocWorkerService {
       taskTimeoutMs,
       idleTerminateMs,
       maxQueueLength,
+      workerFactory,
     );
     this.indexLane = new BoundedWorkerLane(
       "index",
@@ -320,11 +358,46 @@ export class LargeDocWorkerService {
       taskTimeoutMs,
       idleTerminateMs,
       maxQueueLength,
+      workerFactory,
+    );
+    // Concurrency 1 comes from the task spec: one PDF at a time per host, never blocking indexLane.
+    this.pdfLane = new BoundedWorkerLane(
+      "pdf",
+      options?.logger,
+      options?.pdfTaskTimeoutMs ?? WORKER_TASK_SPECS.blob_extract_pdf.timeoutMs,
+      idleTerminateMs,
+      maxQueueLength,
+      workerFactory,
     );
   }
 
   get hasActiveWorker(): boolean {
-    return this.parseLane.hasActiveWorker || this.indexLane.hasActiveWorker;
+    return this.parseLane.hasActiveWorker || this.indexLane.hasActiveWorker || this.pdfLane.hasActiveWorker;
+  }
+
+  /**
+   * Extracts a PDF strictly on the `pdfLane` worker. The bytes are copied once (the caller keeps
+   * ownership of its buffer) and that private copy is transferred zero-copy to the worker thread.
+   * `WorkerUnavailableError` is rethrown — never resolved by parsing on the API event loop.
+   */
+  async extractPdf(bytes: Uint8Array): Promise<PdfExtractionTaskResult> {
+    if (this.disposed) {
+      throw new Error("LargeDocWorkerService is disposed");
+    }
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_PDF_BYTES) {
+      throw new Error(`PDF payload outside the ${MAX_PDF_BYTES}-byte extraction budget`);
+    }
+    const id = this.nextRequestId++;
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const response = await this.pdfLane.enqueue({ id, kind: "extract_pdf", bytes: copy }, [
+      copy.buffer,
+    ]);
+    if (response.kind !== "extract_pdf") {
+      throw new Error("Unexpected response from large document PDF worker");
+    }
+    assertWorkerTaskResultWithinBudget("blob_extract_pdf", response.result);
+    return response.result;
   }
 
   async parseDocument(markdown: string): Promise<ParsedMarkdownDocument> {
@@ -428,5 +501,6 @@ export class LargeDocWorkerService {
     this.disposed = true;
     this.parseLane.dispose();
     this.indexLane.dispose();
+    this.pdfLane.dispose();
   }
 }

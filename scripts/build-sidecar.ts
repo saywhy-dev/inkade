@@ -477,6 +477,23 @@ function assertSearchHit(
   console.log(`[build-sidecar --smoke] ${label} FTS hit: ${hit.title} (${hit.snippet})`);
 }
 
+/**
+ * Large bodies (>= 64 KiB) are indexed through `pending_index_jobs` asynchronously, so the smoke
+ * must poll — an immediate single read would race the worker lane that this very test proves.
+ */
+async function waitForDocumentFtsRows(
+  dbPath: string,
+  documentId: string,
+  timeoutMs = 10_000,
+): Promise<number> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const rowCount = countSearchFtsRows(dbPath, documentId);
+    if (rowCount > 0 || Date.now() >= deadline) return rowCount;
+    await Bun.sleep(50);
+  }
+}
+
 function countSearchFtsRows(dbPath: string, documentId: string): number {
   const db = new Database(dbPath, { readonly: true });
   try {
@@ -505,7 +522,7 @@ async function assertDocumentSearchable(
     throw new Error(`${phase}: persisted document title/content mismatch`);
   }
 
-  const ftsRows = countSearchFtsRows(paths.dbPath, fixture.documentId);
+  const ftsRows = await waitForDocumentFtsRows(paths.dbPath, fixture.documentId);
   if (ftsRows < 1) {
     throw new Error(`${phase}: search_fts has no row for ${fixture.documentId}`);
   }

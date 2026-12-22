@@ -212,12 +212,19 @@ export class FtsIndexJobRunner {
 
   private triggerPump(): void {
     if (!this.canRun() || this.activePump !== null) return;
-    this.activePump = this.runPumpLoop().finally(() => {
-      this.activePump = null;
-      if (this.canRun() && this.dirty) {
-        this.triggerPump();
-      }
-    });
+    this.activePump = this.runPumpLoop()
+      // A pump that races `dispose()`/`close()` can observe a closed database; that shutdown race
+      // must be swallowed here instead of surfacing as an unhandled rejection.
+      .catch((err: unknown) => {
+        if (this.stopped) return;
+        this.logger?.warn({ err }, "Async FTS5 index job pump failed");
+      })
+      .finally(() => {
+        this.activePump = null;
+        if (this.canRun() && this.dirty) {
+          this.triggerPump();
+        }
+      });
   }
 
   private async runPumpLoop(): Promise<void> {

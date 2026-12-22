@@ -198,6 +198,11 @@ export async function syncDocumentAttachmentFtsFromDerivatives(
   const textByBlob = new Map<AttachmentId, string>();
   for (const binding of targets) {
     if (textByBlob.has(binding.blobId)) continue;
+    // A PDF that owns a `document_assets` row is indexed exclusively through
+    // `pdf:<assetId>:p<n>`; projecting `att:<blobId>:<docId>` here would double-index the same
+    // document and split the FTS cleanup keys in `document/lifecycle.ts`.
+    const assets = await kernel.blob.listDocumentAssetsByAttachment(workspaceId, binding.blobId);
+    if (assets.length > 0) continue;
     const derivative = await kernel.blob.getBlobDerivative(
       workspaceId,
       binding.blobId,

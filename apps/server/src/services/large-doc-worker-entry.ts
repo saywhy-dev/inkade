@@ -8,6 +8,9 @@ import {
   type ParsedMarkdownDocument,
 } from "@inkade/core";
 import { computeLocalTextEmbedding } from "../lib/rag.ts";
+import { extractPdfDerivatives, type ExtractedPdfDerivatives } from "./blob/processor-types.ts";
+import type { PdfExtractionTaskResult } from "./worker/task-specs.ts";
+import { toPdfExtractionTaskResult } from "./worker/task-executors.ts";
 
 export type LargeDocWorkerRequest =
   | {
@@ -27,6 +30,12 @@ export type LargeDocWorkerRequest =
       readonly id: number;
       readonly kind: "tokenize_fts";
       readonly text: string;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "extract_pdf";
+      /** Transferred from the caller's private copy; this thread becomes the sole owner. */
+      readonly bytes: Uint8Array;
     }
   | {
       readonly kind: "shutdown";
@@ -63,7 +72,13 @@ export type LargeDocWorkerResponse =
     }
   | {
       readonly id: number;
-      readonly kind: "parse" | "chunk_and_embed" | "tokenize_fts";
+      readonly kind: "extract_pdf";
+      readonly ok: true;
+      readonly result: PdfExtractionTaskResult;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "parse" | "chunk_and_embed" | "tokenize_fts" | "extract_pdf";
       readonly ok: false;
       readonly error: string;
     };
@@ -97,6 +112,26 @@ self.onmessage = (event: MessageEvent<LargeDocWorkerRequest>) => {
         ok: true,
         result: tokenizeForFtsIndex(req.text),
       });
+      return;
+    }
+    if (req.kind === "extract_pdf") {
+      void extractPdfDerivatives(req.bytes)
+        .then((extracted: ExtractedPdfDerivatives) => {
+          self.postMessage({
+            id: req.id,
+            kind: "extract_pdf",
+            ok: true,
+            result: toPdfExtractionTaskResult(extracted),
+          });
+        })
+        .catch((err: unknown) => {
+          self.postMessage({
+            id: req.id,
+            kind: "extract_pdf",
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
       return;
     }
     const chunkOptions: ChunkingOptions = {

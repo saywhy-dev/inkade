@@ -525,6 +525,22 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
     ));
   },
 
+  /**
+   * Every asset row pointing at one blob. `idx_document_assets_workspace_att` is deliberately
+   * non-unique, so the PDF late-backfill must walk all of these rows instead of assuming one.
+   */
+  listDocumentAssetsByAttachment(workspaceId: WorkspaceId, attachmentId: AttachmentId): Promise<readonly DocumentAsset[]> {
+    return syncToPromise(() => {
+      const rows = ctx.db.select().from(documentAssets)
+        .where(and(eq(documentAssets.workspaceId, workspaceId), eq(documentAssets.attachmentId, attachmentId)))
+        .orderBy(asc(documentAssets.createdAt))
+        .all();
+      if (rows.length === 0) return [];
+      const blob = ctx.db.select().from(blobs).where(eq(blobs.id, attachmentId)).get() ?? null;
+      return rows.map((row) => mapDocumentAssetRow(row, blob));
+    });
+  },
+
   listDocumentAssets(workspaceId: WorkspaceId, options?: { readonly assetKind?: AssetKind | undefined }): Promise<readonly DocumentAsset[]> {
     return syncToPromise(() => {
       const conds = [eq(documentAssets.workspaceId, workspaceId)];
