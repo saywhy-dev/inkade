@@ -1,4 +1,4 @@
-import type { WorkspaceId } from "@inkade/core";
+import type { OpenEntityType, WorkspaceId } from "@inkade/core";
 import type {
   CompletePendingIndexJobLeaseInput,
   CompletePendingIndexJobOutcome,
@@ -6,6 +6,7 @@ import type {
   FailWorkerJobOutcome,
   InkadeDbKernel,
   MarkPendingIndexJobFailedOutcome,
+  PendingIndexJobDocumentPayload,
   PendingIndexJobRow,
   WorkerJobRow,
 } from "@inkade/db";
@@ -36,6 +37,17 @@ export type WorkerJobLease = {
 export interface ClaimFtsJobsOptions {
   readonly limit?: number | undefined;
   readonly maxAttempts?: number | undefined;
+  /** Per-claim lease budget; the router honours `INKADE_WORKER_LEASE_MS` this way. */
+  readonly leaseMs?: number | undefined;
+  /** Stable remote-worker identity recorded on the lease (defaults to this port's owner). */
+  readonly leaseOwner?: string | undefined;
+}
+
+export interface ClaimWorkerJobsOptions {
+  readonly limit?: number | undefined;
+  readonly jobTypes?: readonly string[] | undefined;
+  readonly leaseMs?: number | undefined;
+  readonly leaseOwner?: string | undefined;
 }
 
 export interface FailFtsJobInput extends FtsJobLease {
@@ -60,26 +72,37 @@ export interface BlobJobLeaseCheckInput {
   readonly blobId: string;
 }
 
+export interface FtsJobLeaseCheckInput {
+  readonly entityKey: string;
+  readonly leaseToken: string;
+  readonly workspaceId: WorkspaceId;
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+}
+
 export interface JobQueuePort {
   readonly leaseOwner: string;
   readonly leaseMs: number;
   claimFtsJobs(options?: ClaimFtsJobsOptions): Promise<readonly PendingIndexJobRow[]>;
-  heartbeatFtsJob(lease: FtsJobLease): Promise<boolean>;
+  heartbeatFtsJob(lease: FtsJobLease, leaseMs?: number): Promise<boolean>;
   /** Returns a claimed-but-never-started lease without spending its `attempts`. */
   releaseUnstartedFtsJobLease(lease: FtsJobLease): Promise<boolean>;
   completeFtsJob(input: CompleteFtsJobInput): Promise<CompletePendingIndexJobOutcome>;
   failFtsJob(input: FailFtsJobInput): Promise<MarkPendingIndexJobFailedOutcome>;
-  claimWorkerJobs(options?: {
-    readonly limit?: number | undefined;
-    readonly jobTypes?: readonly string[] | undefined;
-  }): Promise<readonly WorkerJobRow[]>;
-  heartbeatWorkerJob(lease: WorkerJobLease): Promise<boolean>;
+  claimWorkerJobs(options?: ClaimWorkerJobsOptions): Promise<readonly WorkerJobRow[]>;
+  heartbeatWorkerJob(lease: WorkerJobLease, leaseMs?: number): Promise<boolean>;
   /** Returns a claimed-but-never-started lease without spending its `attempts`. */
   releaseUnstartedWorkerJobLease(lease: WorkerJobLease): Promise<boolean>;
   completeWorkerJob(lease: WorkerJobLease): Promise<CompleteWorkerJobOutcome>;
   failWorkerJob(input: FailWorkerJobInput): Promise<FailWorkerJobOutcome>;
   getWorkerJob(jobId: string): Promise<WorkerJobRow | null>;
   assertValidBlobJobLease(input: BlobJobLeaseCheckInput): Promise<boolean>;
+  /** Fail-closed lease check for `/internal/worker/documents` (exact `entity_key` triple). */
+  assertValidFtsJobLease(input: FtsJobLeaseCheckInput): Promise<boolean>;
+  /** Live pending document body for a leased `fts_tokenize` job, or `null` when it is gone. */
+  loadPendingIndexJobDocumentPayloadByKey(
+    entityKey: string,
+  ): Promise<PendingIndexJobDocumentPayload | null>;
   pruneCompletedWorkerJobs(cutoffIso: string, limit?: number): Promise<number>;
 }
 
@@ -110,11 +133,11 @@ export function createSqliteJobQueuePort(
   const defaultMaxAttempts = normalizePositiveInt(options.maxAttempts, DEFAULT_MAX_ATTEMPTS);
   const now = options.now ?? (() => Date.now());
 
-  const stamps = (): { readonly nowIso: string; readonly leaseUntilIso: string } => {
+  const stamps = (leaseMsOverride?: number): { readonly nowIso: string; readonly leaseUntilIso: string } => {
     const base = now();
     return {
       nowIso: new Date(base).toISOString(),
-      leaseUntilIso: new Date(base + leaseMs).toISOString(),
+      leaseUntilIso: new Date(base + normalizePositiveInt(leaseMsOverride, leaseMs)).toISOString(),
     };
   };
 
@@ -122,17 +145,17 @@ export function createSqliteJobQueuePort(
     leaseOwner,
     leaseMs,
     claimFtsJobs(claimOptions = {}) {
-      const stamp = stamps();
+      const stamp = stamps(claimOptions.leaseMs);
       return kernel.searchRag.claimDuePendingIndexJobs({
-        leaseOwner,
+        leaseOwner: claimOptions.leaseOwner ?? leaseOwner,
         nowIso: stamp.nowIso,
         leaseUntilIso: stamp.leaseUntilIso,
         limit: claimOptions.limit ?? DEFAULT_CLAIM_LIMIT,
         maxAttempts: normalizePositiveInt(claimOptions.maxAttempts, defaultMaxAttempts),
       });
     },
-    heartbeatFtsJob(lease) {
-      const stamp = stamps();
+    heartbeatFtsJob(lease, leaseMsOverride) {
+      const stamp = stamps(leaseMsOverride);
       return kernel.searchRag.heartbeatPendingIndexJobLease({
         entityKey: lease.entityKey,
         leaseToken: lease.leaseToken,
@@ -174,17 +197,17 @@ export function createSqliteJobQueuePort(
       });
     },
     claimWorkerJobs(claimOptions = {}) {
-      const stamp = stamps();
+      const stamp = stamps(claimOptions.leaseMs);
       return kernel.workerJobs.claimDueWorkerJobs({
-        leaseOwner,
+        leaseOwner: claimOptions.leaseOwner ?? leaseOwner,
         nowIso: stamp.nowIso,
         leaseUntilIso: stamp.leaseUntilIso,
         limit: claimOptions.limit ?? DEFAULT_CLAIM_LIMIT,
         ...(claimOptions.jobTypes !== undefined ? { jobTypes: claimOptions.jobTypes } : {}),
       });
     },
-    heartbeatWorkerJob(lease) {
-      const stamp = stamps();
+    heartbeatWorkerJob(lease, leaseMsOverride) {
+      const stamp = stamps(leaseMsOverride);
       return kernel.workerJobs.heartbeatWorkerJobLease({
         jobId: lease.jobId,
         leaseToken: lease.leaseToken,
@@ -231,6 +254,19 @@ export function createSqliteJobQueuePort(
         blobId: input.blobId,
         nowIso: stamps().nowIso,
       });
+    },
+    assertValidFtsJobLease(input) {
+      return kernel.searchRag.assertValidFtsJobLease({
+        entityKey: input.entityKey,
+        leaseToken: input.leaseToken,
+        workspaceId: input.workspaceId,
+        entityType: input.entityType,
+        entityId: input.entityId,
+        nowIso: stamps().nowIso,
+      });
+    },
+    loadPendingIndexJobDocumentPayloadByKey(entityKey) {
+      return kernel.searchRag.loadPendingIndexJobDocumentPayloadByKey(entityKey);
     },
     pruneCompletedWorkerJobs(cutoffIso, limit) {
       return limit === undefined

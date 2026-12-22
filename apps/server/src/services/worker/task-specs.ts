@@ -14,7 +14,7 @@ import {
  */
 
 /** Honest physical home of a job type: FTS tokenization never shares a table with blob work. */
-const WORKER_TASK_QUEUES = {
+export const WORKER_TASK_QUEUES = {
   byKey: { FtsIndex: "fts_index", WorkerJobs: "worker_jobs" },
   values: ["fts_index", "worker_jobs"],
 } as const;
@@ -148,10 +148,15 @@ export interface WorkerTaskSpec<JobType extends string, ResultSchema extends z.Z
 }
 
 /**
- * The two honestly-supported task types. Adding a task means adding one entry here, one executor
- * in `task-executors.ts` and (when it writes rows) one committer in `job-committers.ts` — no
- * migration, no new route, no table rebuild.
+ * The two honestly-supported task types. Adding a task means adding its kind here, one entry in
+ * `WORKER_TASK_SPECS`, one executor in `task-executors.ts` and (when it writes rows) one
+ * committer in `job-committers.ts` — no migration, no new route, no table rebuild. The tuple is
+ * the single source of the wire kind enum, and `satisfies Record<WorkerJobType, ...>` makes a
+ * kind/spec drift a compile error in both directions.
  */
+export const WORKER_TASK_KINDS = ["fts_tokenize", "blob_extract_pdf"] as const;
+export type WorkerJobType = (typeof WORKER_TASK_KINDS)[number];
+
 export const WORKER_TASK_SPECS = {
   fts_tokenize: {
     jobType: "fts_tokenize",
@@ -171,9 +176,37 @@ export const WORKER_TASK_SPECS = {
     maxResultBytes: WORKER_TASK_RESULT_MAX_BYTES,
     resultSchema: pdfExtractionResultSchema,
   },
-} as const satisfies Record<string, WorkerTaskSpec<string, z.ZodType>>;
+} as const satisfies Record<WorkerJobType, WorkerTaskSpec<WorkerJobType, z.ZodType>>;
 
-export type WorkerJobType = keyof typeof WORKER_TASK_SPECS;
+/**
+ * One claimed job as it crosses `/internal/worker/claim`: lease metadata only. Bodies, attachment
+ * bytes and AI keys are fetched through their own lease-bound endpoints, never carried here.
+ */
+export interface WorkerClaimedJob {
+  readonly queue: WorkerTaskQueue;
+  /** `worker_jobs.id`, or `pending_index_jobs.entity_key` for `fts_index`. */
+  readonly jobId: string;
+  readonly jobType: WorkerJobType;
+  readonly workspaceId: string;
+  readonly entityType: string | null;
+  readonly entityId: string | null;
+  readonly blobId: string | null;
+  readonly targetVersion: number | null;
+  readonly leaseToken: string;
+  readonly leaseMs: number;
+  readonly attempts: number;
+  readonly maxAttempts: number;
+}
+
+/** Body returned by `/internal/worker/documents` for one leased `fts_tokenize` job. */
+export interface WorkerDocumentPayload {
+  readonly workspaceId: string;
+  readonly entityType: "document";
+  readonly entityId: string;
+  readonly title: string;
+  readonly body: string;
+  readonly version: number;
+}
 
 /**
  * Rejects a result that would fail the API envelope limit before it is ever posted. The check is

@@ -172,11 +172,16 @@ function isLeaseActive(row: RawWorkerJobRow, nowIso: string): boolean {
   );
 }
 
+/**
+ * A stored `target_version` can never be skipped by omitting the caller's version: `null` only
+ * matches a row that carries no fence at all. This mirrors the strict check in `pdf-commit.ts`,
+ * so a future versioned job type cannot renew, fail or complete a lease with an unstamped call.
+ */
 function hasStaleTargetVersion(
   row: RawWorkerJobRow,
   targetVersion: number | null | undefined,
 ): boolean {
-  return targetVersion !== null && targetVersion !== undefined && row.target_version !== targetVersion;
+  return (targetVersion ?? null) !== row.target_version;
 }
 
 export function createWorkerJobsOps(ctx: SqliteRepoContext) {
@@ -421,7 +426,7 @@ export function createWorkerJobsOps(ctx: SqliteRepoContext) {
                AND status = 'leased'
                AND lease_token = ?
                AND lease_until > ?
-               AND (? IS NULL OR target_version = ?)`,
+               AND target_version IS ?`,
           )
           .run(
             input.leaseUntilIso,
@@ -429,7 +434,6 @@ export function createWorkerJobsOps(ctx: SqliteRepoContext) {
             input.jobId,
             input.leaseToken,
             input.nowIso,
-            input.targetVersion ?? null,
             input.targetVersion ?? null,
           );
         return result.changes === 1;
@@ -456,14 +460,13 @@ export function createWorkerJobsOps(ctx: SqliteRepoContext) {
                AND status = 'leased'
                AND lease_token = ?
                AND lease_until > ?
-               AND (? IS NULL OR target_version = ?)`,
+               AND target_version IS ?`,
           )
           .run(
             input.nowIso,
             input.jobId,
             input.leaseToken,
             input.nowIso,
-            input.targetVersion ?? null,
             input.targetVersion ?? null,
           );
         return result.changes === 1;
@@ -491,14 +494,13 @@ export function createWorkerJobsOps(ctx: SqliteRepoContext) {
                AND status = 'leased'
                AND lease_token = ?
                AND lease_until > ?
-               AND (? IS NULL OR target_version = ?)`,
+               AND target_version IS ?`,
           )
           .run(
             input.nowIso,
             input.jobId,
             input.leaseToken,
             input.nowIso,
-            input.targetVersion ?? null,
             input.targetVersion ?? null,
           );
         if (result.changes !== 1) {
@@ -538,7 +540,7 @@ export function createWorkerJobsOps(ctx: SqliteRepoContext) {
                AND status = 'leased'
                AND lease_token = ?
                AND lease_until > ?
-               AND (? IS NULL OR target_version = ?)`,
+               AND target_version IS ?`,
           )
           .run(
             isTerminalFailure ? "failed" : "pending",
@@ -548,7 +550,6 @@ export function createWorkerJobsOps(ctx: SqliteRepoContext) {
             input.jobId,
             input.leaseToken,
             input.nowIso,
-            input.targetVersion ?? null,
             input.targetVersion ?? null,
           );
         if (result.changes !== 1) {

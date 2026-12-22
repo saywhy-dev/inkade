@@ -349,6 +349,44 @@ export function createIndexJobsOps(ctx: SqliteRepoContext) {
       )
       .get(workspaceId, entityId);
 
+  /**
+   * Live pending body for one leased document. Trashed, `system_hidden`, version-drifted and
+   * non-document rows all collapse to `null`: a worker must never receive the body of a document
+   * the user just deleted, and a stale version must not be tokenized as the current one.
+   */
+  const loadLivePayload = (
+    entityKey: string,
+    workspaceId: string,
+    entityType: OpenEntityType,
+    entityId: string,
+    targetVersion: number,
+  ): PendingIndexJobDocumentPayload | null => {
+    if (entityType !== CORE_ENTITY_TYPES.byKey.Document) return null;
+    const doc = readLiveDocument(workspaceId, entityId);
+    if (
+      !doc ||
+      doc.trashed_at !== null ||
+      doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden ||
+      doc.version !== targetVersion
+    ) {
+      return null;
+    }
+    return {
+      entityKey,
+      workspaceId: doc.workspace_id as WorkspaceId,
+      entityType: "document",
+      entitySubtype: doc.kind,
+      entityId: asDocumentId(doc.id),
+      scopeRootId: doc.id,
+      spaceId: doc.space_id as SpaceId,
+      trustTier: doc.trust_tier,
+      updatedAt: doc.updated_at,
+      version: doc.version,
+      title: doc.title,
+      body: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "" : doc.content_text,
+    };
+  };
+
   return {
     listDuePendingIndexJobs(nowIsoStr: string, limit = 16): Promise<readonly PendingIndexJobRow[]> {
       return syncToPromise(() => {
@@ -371,31 +409,74 @@ export function createIndexJobsOps(ctx: SqliteRepoContext) {
     loadPendingIndexJobDocumentPayload(
       job: PendingIndexJobRow,
     ): Promise<PendingIndexJobDocumentPayload | null> {
+      return syncToPromise(() =>
+        loadLivePayload(
+          job.entityKey,
+          job.workspaceId,
+          job.entityType,
+          job.entityId,
+          job.targetVersion,
+        ),
+      );
+    },
+
+    /**
+     * The same live-document projection keyed by `entity_key` only. `/internal/worker/documents`
+     * and the remote `fts_tokenize` committer both start from the `entity_key` a worker was leased,
+     * so neither has to reconstruct a full `PendingIndexJobRow` to read the pending body.
+     */
+    loadPendingIndexJobDocumentPayloadByKey(
+      entityKey: string,
+    ): Promise<PendingIndexJobDocumentPayload | null> {
       return syncToPromise(() => {
-        if (job.entityType !== CORE_ENTITY_TYPES.byKey.Document) return null;
-        const doc = readLiveDocument(job.workspaceId, job.entityId);
-        if (
-          !doc ||
-          doc.trashed_at !== null ||
-          doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden ||
-          doc.version !== job.targetVersion
-        ) {
-          return null;
-        }
-        return {
-          entityKey: job.entityKey,
-          workspaceId: doc.workspace_id as WorkspaceId,
-          entityType: "document",
-          entitySubtype: doc.kind,
-          entityId: asDocumentId(doc.id),
-          scopeRootId: doc.id,
-          spaceId: doc.space_id as SpaceId,
-          trustTier: doc.trust_tier,
-          updatedAt: doc.updated_at,
-          version: doc.version,
-          title: doc.title,
-          body: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "" : doc.content_text,
-        };
+        const job = readJob(entityKey);
+        return job
+          ? loadLivePayload(
+              job.entity_key,
+              job.workspace_id,
+              job.entity_type,
+              job.entity_id,
+              job.target_version,
+            )
+          : null;
+      });
+    },
+
+    /**
+     * Single-SQL lease check for `/internal/worker/documents`: the row is addressed by its exact
+     * `entity_key` plus the workspace/entity triple, so a lease token from another document, an
+     * expired lease, or a reclaimed row can never authorize a body read.
+     */
+    assertValidFtsJobLease(input: {
+      readonly entityKey: string;
+      readonly leaseToken: string;
+      readonly workspaceId: WorkspaceId;
+      readonly entityType: OpenEntityType;
+      readonly entityId: string;
+      readonly nowIso: string;
+    }): Promise<boolean> {
+      return syncToPromise(() => {
+        const row = ctx.sqlite
+          .query<{ ok: number }, [string, string, string, string, string, string]>(
+            `SELECT 1 AS ok
+             FROM pending_index_jobs
+             WHERE entity_key = ?
+               AND status = 'pending'
+               AND lease_token = ?
+               AND lease_until > ?
+               AND workspace_id = ?
+               AND entity_type = ?
+               AND entity_id = ?`,
+          )
+          .get(
+            input.entityKey,
+            input.leaseToken,
+            input.nowIso,
+            input.workspaceId,
+            input.entityType,
+            input.entityId,
+          );
+        return row !== null;
       });
     },
 

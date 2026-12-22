@@ -5,6 +5,7 @@ import type { ExecutionContext } from "./application/execution-context.ts";
 import type { DnsResolver, FetchFn } from "./lib/ssrf-fetch.ts";
 import type { BriefingServiceTransport } from "./services/briefing-service.ts";
 import type { BlobObjectStore } from "./services/blob/object-store.ts";
+import type { WorkerMode } from "./services/worker/worker-mode.ts";
 import type { EmbeddingFetchFn, EmbeddingProvider } from "./services/semantic-search-service.ts";
 
 export type Principal =
@@ -84,6 +85,14 @@ export interface CreateInkadeAppOptions {
   readonly backupBeforeMigration?: boolean | undefined;
   readonly sidecarSecret?: string | undefined;
   readonly onShutdownRequest?: (() => void) | undefined;
+  /** Compute-plane mode override (defaults to `INKADE_WORKER_MODE`, i.e. `embedded`). */
+  readonly workerMode?: WorkerMode | undefined;
+  /**
+   * `/internal/worker/*` bearer secret override (defaults to `INKADE_WORKER_SECRET`). `null`
+   * explicitly disables the surface (`404` on every endpoint) without consulting the environment;
+   * the desktop sidecar uses it so an exported host variable can never open the worker ingress.
+   */
+  readonly workerSecret?: string | null | undefined;
   readonly now?: (() => number) | undefined;
 }
 

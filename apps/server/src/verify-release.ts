@@ -62,7 +62,13 @@ async function run(dir: string) {
   });
   try {
     await instance.ready;
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req, http) => instance.fetch(req, http) });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (req, http) => instance.fetch(req, http),
+      // Must exceed `/internal/worker/claim`'s longest `waitMs` (15s); Bun's 10s default would cut it.
+      idleTimeout: 120,
+    });
     try {
       const baseUrl = `http://127.0.0.1:${server.port}`;
       const owner = createInkadeClient({ baseUrl });

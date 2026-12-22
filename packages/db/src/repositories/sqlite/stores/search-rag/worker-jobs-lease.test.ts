@@ -444,6 +444,15 @@ describe("worker_jobs lease state machine", () => {
         leaseUntilIso: iso(40_000),
       }),
     ).toBe(false);
+    // Omitting the stored version must never skip the fence: an unstamped stale lease cannot renew.
+    expect(
+      await kernel.workerJobs.heartbeatWorkerJobLease({
+        jobId,
+        leaseToken,
+        nowIso: iso(1_000),
+        leaseUntilIso: iso(40_000),
+      }),
+    ).toBe(false);
     expect(
       await kernel.workerJobs.heartbeatWorkerJobLease({
         jobId,
@@ -458,6 +467,7 @@ describe("worker_jobs lease state machine", () => {
       await kernel.workerJobs.completeWorkerJobIfLeaseMatches({
         jobId,
         leaseToken: "wrong-token",
+        targetVersion: 3,
         nowIso: iso(2_000),
       }),
     ).toBe("lease_expired");
@@ -469,15 +479,40 @@ describe("worker_jobs lease state machine", () => {
         nowIso: iso(2_000),
       }),
     ).toBe("stale_version");
+    // Same fence for an unstamped completion: `null` only matches an unversioned row.
+    expect(
+      await kernel.workerJobs.completeWorkerJobIfLeaseMatches({
+        jobId,
+        leaseToken,
+        nowIso: iso(2_000),
+      }),
+    ).toBe("stale_version");
     expect(
       await kernel.workerJobs.failWorkerJobLease({
         jobId,
         leaseToken: "wrong-token",
+        targetVersion: 3,
         nowIso: iso(2_000),
         errorMessage: "nope",
         nextRetryAt: iso(3_000),
       }),
     ).toBe("stale");
+    expect(
+      await kernel.workerJobs.failWorkerJobLease({
+        jobId,
+        leaseToken,
+        nowIso: iso(2_000),
+        errorMessage: "unstamped failure",
+        nextRetryAt: iso(3_000),
+      }),
+    ).toBe("stale");
+    expect(
+      await kernel.workerJobs.releaseUnstartedWorkerJobLease({
+        jobId,
+        leaseToken,
+        nowIso: iso(2_000),
+      }),
+    ).toBe(false);
 
     const untouched = await kernel.workerJobs.getWorkerJobById(jobId);
     expect(untouched?.status).toBe("leased");

@@ -1,6 +1,11 @@
+import { BLOB_EXTRACTION_ERROR_CODES, type BlobExtractionErrorCode } from "@inkade/core";
 import type { PdfExtractionTaskResult } from "./task-specs.ts";
-import type { ExtractedPdfDerivatives, PdfTextExtraction } from "../blob/processor-types.ts";
-import { extractPdfDerivatives } from "../blob/processor-types.ts";
+import {
+  BlobProcessorError,
+  extractPdfDerivatives,
+  type ExtractedPdfDerivatives,
+  type PdfTextExtraction,
+} from "../blob/processor-types.ts";
 
 /**
  * Layer 2 of the three-layer worker registry: pure, stateless executors.
@@ -81,5 +86,24 @@ export async function extractPdfTaskResult(
     ...(options.signal ? { signal: options.signal } : {}),
   });
   return toPdfExtractionTaskResult(extracted);
+}
+
+/** Closed extraction codes that can never succeed on retry (limits and unsupported payloads). */
+const NON_RETRYABLE_EXTRACTION_CODES: readonly BlobExtractionErrorCode[] = [
+  BLOB_EXTRACTION_ERROR_CODES.byKey.ExtractionLimitExceeded,
+  BLOB_EXTRACTION_ERROR_CODES.byKey.ExtractionUnsupported,
+];
+
+/**
+ * A closed, non-retryable extraction code, or `null` for anything transient. The worker lane
+ * rejects with a plain `Error` whose message is the closed code (`large-doc-worker-entry.ts`), so
+ * both that wire form and a direct `BlobProcessorError` seam are recognised. Shared by the
+ * embedded loop and the remote runner so both report the exact same terminal outcome.
+ */
+export function nonRetryableExtractionCode(err: unknown): BlobExtractionErrorCode | null {
+  const candidate =
+    err instanceof BlobProcessorError ? err.code : err instanceof Error ? err.message : null;
+  if (candidate === null) return null;
+  return NON_RETRYABLE_EXTRACTION_CODES.find((code) => code === candidate) ?? null;
 }
 

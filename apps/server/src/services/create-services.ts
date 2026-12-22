@@ -113,6 +113,7 @@ function createCoreServices(deps: ResolvedServicesDeps) {
   const largeDocWorker = new LargeDocWorkerService({ logger: deps.logger });
   const jobNotifier = createJobActivityNotifier({
     tx: kernel.tx,
+    ...(deps.shutdownSignal !== undefined ? { shutdownSignal: deps.shutdownSignal } : {}),
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
   });
   const ftsIndexJobRunner = new FtsIndexJobRunner({
@@ -130,6 +131,9 @@ function createCoreServices(deps: ResolvedServicesDeps) {
   });
   const notifyDocumentChanged = (workspaceId: WorkspaceId, documentId: DocumentId): void => {
     ftsIndexJobRunner.notifyJobsEnqueued();
+    // Wakes a parked `/internal/worker/claim` long poll; deferred to after-commit when enqueued
+    // inside a transaction so a worker cannot claim a row `COMMIT` has not made visible yet.
+    jobNotifier.notifyJobAvailable("fts_tokenize");
     semanticSearch.scheduleIndexDocument(workspaceId, documentId);
     blobProcessors.scheduleSyncDocumentAttachmentFts(workspaceId, documentId);
     deps.onDocumentChanged?.(workspaceId, documentId);

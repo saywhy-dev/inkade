@@ -232,7 +232,11 @@ pub(super) fn start_sidecar_inner(
         .env("INKADE_SANDBOX_SAME_SITE", "true")
         .env("INKADE_LOCAL_AUTO_AUTH", "true")
         .env("INKADE_DATA_DIR", &data_dir_str)
-        .env("INKADE_DB_PATH", &db_path_str);
+        .env("INKADE_DB_PATH", &db_path_str)
+        // Defence in depth: the sidecar already forces `embedded` + no worker secret in Rust
+        // and TypeScript, but the child must never inherit these from the desktop host either.
+        .env_remove("INKADE_WORKER_MODE")
+        .env_remove("INKADE_WORKER_SECRET");
 
     if let Some(ref web_dist) = web_dist_dir {
         cmd.env("INKADE_WEB_DIST_DIR", web_dist);

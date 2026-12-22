@@ -150,6 +150,60 @@ describe("pending_index_jobs lease state machine", () => {
     expect(await claim(kernel, { nowIso: iso(10_000), leaseUntilIso: iso(40_000) })).toEqual([]);
   });
 
+  test("assertValidFtsJobLease binds the exact entity_key triple and the live document payload", async () => {
+    const kernel = createTestKernel();
+    await seedDefaultWorkspace(kernel, { mode: "structure_only" });
+    const doc = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Lease payload doc",
+      contentMarkdown: buildLargeBody("LEASE_PAYLOAD"),
+    });
+    const [claimed] = await claim(kernel);
+    expect(claimed).toBeDefined();
+    const leaseInput = {
+      entityKey: claimed!.entityKey,
+      leaseToken: claimed!.leaseToken ?? "",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      entityType: "document" as const,
+      entityId: doc.id,
+      nowIso: iso(1),
+    };
+    expect(await kernel.searchRag.assertValidFtsJobLease(leaseInput)).toBe(true);
+    expect(
+      await kernel.searchRag.assertValidFtsJobLease({ ...leaseInput, leaseToken: "other" }),
+    ).toBe(false);
+    expect(
+      await kernel.searchRag.assertValidFtsJobLease({ ...leaseInput, entityId: "doc_other" }),
+    ).toBe(false);
+    expect(
+      await kernel.searchRag.assertValidFtsJobLease({ ...leaseInput, nowIso: iso(60_000) }),
+    ).toBe(false);
+
+    const payload = await kernel.searchRag.loadPendingIndexJobDocumentPayloadByKey(
+      claimed!.entityKey,
+    );
+    expect(payload?.title).toBe("Lease payload doc");
+    expect(payload?.version).toBe(claimed!.targetVersion);
+    expect(payload?.body).toContain("LEASE_PAYLOAD");
+
+    // Trashed / hidden / deleted documents never yield a payload, even while still leased.
+    kernel.sqlite.query("UPDATE documents SET trashed_at = ? WHERE id = ?").run(T0, doc.id);
+    expect(
+      await kernel.searchRag.loadPendingIndexJobDocumentPayloadByKey(claimed!.entityKey),
+    ).toBeNull();
+    kernel.sqlite.query("UPDATE documents SET trashed_at = NULL WHERE id = ?").run(doc.id);
+    kernel.sqlite
+      .query("UPDATE documents SET visibility = 'system_hidden' WHERE id = ?")
+      .run(doc.id);
+    expect(
+      await kernel.searchRag.loadPendingIndexJobDocumentPayloadByKey(claimed!.entityKey),
+    ).toBeNull();
+    expect(
+      await kernel.searchRag.loadPendingIndexJobDocumentPayloadByKey("doc_missing"),
+    ).toBeNull();
+  });
+
   test("expired leases are reclaimed and exhausted jobs stop looping as dead letters", async () => {
     const kernel = createTestKernel();
     await seedDefaultWorkspace(kernel, { mode: "structure_only" });

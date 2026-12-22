@@ -118,6 +118,12 @@ export interface InkadeServices {
   readonly graph: GraphService;
   readonly clipper: ClipperService;
   readonly semanticSearch: SemanticSearchService;
+  /**
+   * Fan-out every background writer uses after a document changed (FTS wake, semantic index,
+   * attachment FTS). Exposed on the container so `remote` mode can reuse the same post-commit
+   * signal for `/internal/worker/jobs/complete` instead of inventing a second one.
+   */
+  readonly notifyDocumentChanged: (workspaceId: WorkspaceId, documentId: DocumentId) => void;
   readonly ftsIndexJobRunner: FtsIndexJobRunner;
   /** In-memory wake-ups for durable jobs (sync PDF upload waiters + claim long polls). */
   readonly jobNotifier: JobActivityNotifier;
@@ -196,5 +202,7 @@ export interface CreateInkadeServicesDeps {
   readonly attachmentDraftLeaseTtlMs?: number | undefined;
   /** Injectable wall clock in epoch milliseconds (used by attachment leases and embed tickets). */
   readonly now?: (() => number) | undefined;
+  /** App shutdown signal: parked job waiters and `/internal/worker/claim` long polls release. */
+  readonly shutdownSignal?: AbortSignal | undefined;
   readonly onDocumentChanged?: ((workspaceId: WorkspaceId, documentId: DocumentId) => void) | undefined;
 }

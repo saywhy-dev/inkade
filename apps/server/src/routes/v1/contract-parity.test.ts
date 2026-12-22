@@ -92,12 +92,22 @@ const ZOD_MODULE_REFERENCE_RE =
   /from\s+["']zod["']|import\(\s*["'`]zod["'`]\s*\)|require\(\s*["'`]zod["'`]\s*\)/;
 
 /** Concrete non-`/api/v1/` mounts registered by `createInkadeApp({ localAutoAuth: true })`. */
-const EXPECTED_NON_V1_CONCRETE_ROUTES = ["GET /sandbox/:ticket", "GET /site/:slug/feed.xml"] as const;
+const EXPECTED_NON_V1_CONCRETE_ROUTES = [
+  "GET /internal/worker/blobs/:workspaceId/:blobId",
+  "GET /internal/worker/documents/:workspaceId/:entityType/:entityId",
+  "GET /sandbox/:ticket",
+  "GET /site/:slug/feed.xml",
+  "POST /internal/worker/claim",
+  "POST /internal/worker/jobs/complete",
+  "POST /internal/worker/jobs/fail",
+  "POST /internal/worker/jobs/heartbeat",
+] as const;
 
 /** Full non-`/api/v1/` mount table, including wildcard auth/SPA/MCP middleware mounts. */
 const EXPECTED_NON_V1_RAW_ROUTES = [
   "ALL /*",
   "ALL /api/auth/*",
+  "ALL /internal/worker/*",
   "ALL /mcp",
   "ALL /sandbox/*",
   "GET /*",
@@ -106,6 +116,12 @@ const EXPECTED_NON_V1_RAW_ROUTES = [
   "GET /site/:slug/feed.xml",
   "POST /api/auth/*",
   "POST /api/auth/sign-up/*",
+  "GET /internal/worker/blobs/:workspaceId/:blobId",
+  "GET /internal/worker/documents/:workspaceId/:entityType/:entityId",
+  "POST /internal/worker/claim",
+  "POST /internal/worker/jobs/complete",
+  "POST /internal/worker/jobs/fail",
+  "POST /internal/worker/jobs/heartbeat",
 ] as const;
 
 interface RuntimeDescriptor {

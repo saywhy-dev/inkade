@@ -2,16 +2,13 @@ import { randomUUID } from "node:crypto";
 import {
   asAttachmentId,
   ATTACHMENT_EXTRACTION_STATUSES,
-  BLOB_EXTRACTION_ERROR_CODES,
   ignoreExpectedError,
-  type BlobExtractionErrorCode,
 } from "@inkade/core";
 import type { InkadeDbKernel, WorkerJobRow } from "@inkade/db";
 import { createConcurrencyGate, type ConcurrencyGate } from "../../lib/concurrency-gate.ts";
 import type { ServerLogger } from "../../logger.ts";
 import { MAX_PDF_BYTES } from "../blob/blob-limits.ts";
 import { normalizeAndValidateStorageKey, type BlobObjectStore } from "../blob/object-store.ts";
-import { BlobProcessorError } from "../blob/processor-types.ts";
 import {
   API_COMMITTED_JOB_TYPES,
   API_JOB_COMMITTERS,
@@ -29,6 +26,7 @@ import {
 } from "./job-queue-port.ts";
 import {
   WORKER_EXECUTORS,
+  nonRetryableExtractionCode,
   type BlobExtractPdfTaskPayload,
   type WorkerExecutorDeps,
   type WorkerTaskPayloads,
@@ -127,12 +125,6 @@ const DEFAULT_POLL_INTERVAL_MS = 5_000;
 const DEFAULT_BASE_BACKOFF_MS = 500;
 const DEFAULT_MAX_BACKOFF_MS = 60_000;
 
-/** Closed extraction codes that can never succeed on retry (limits and unsupported payloads). */
-const NON_RETRYABLE_EXTRACTION_CODES: readonly BlobExtractionErrorCode[] = [
-  BLOB_EXTRACTION_ERROR_CODES.byKey.ExtractionLimitExceeded,
-  BLOB_EXTRACTION_ERROR_CODES.byKey.ExtractionUnsupported,
-];
-
 function defaultYield(): Promise<void> {
   return new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
@@ -140,17 +132,6 @@ function defaultYield(): Promise<void> {
 /** `fts_tokenize` lives in `pending_index_jobs`; this loop must never be asked to tokenize. */
 function unsupportedTokenizer(): Promise<string> {
   return Promise.reject(new Error("fts_tokenize is not handled by LocalJobLoop"));
-}
-
-/**
- * A closed, non-retryable extraction code, or `null` for anything transient. The worker lane
- * rejects with a plain `Error` whose message is the closed code (`large-doc-worker-entry.ts`), so
- * both that wire form and a direct `BlobProcessorError` seam are recognised.
- */
-function nonRetryableExtractionCode(err: unknown): BlobExtractionErrorCode | null {
-  const candidate = err instanceof BlobProcessorError ? err.code : err instanceof Error ? err.message : null;
-  if (candidate === null) return null;
-  return NON_RETRYABLE_EXTRACTION_CODES.find((code) => code === candidate) ?? null;
 }
 
 export class LocalJobLoop {
@@ -239,7 +220,13 @@ export class LocalJobLoop {
         },
       },
     };
-    this.unsubscribe = this.notifier.onJobAvailable(() => this.notifyJobsEnqueued());
+    // Only wake for kinds this loop can actually commit: an `fts_tokenize` notification (every
+    // document change) must not turn into a `worker_jobs` claim that can never succeed.
+    this.unsubscribe = this.notifier.onJobAvailable((kinds) => {
+      if (kinds.some((kind) => (API_COMMITTED_JOB_TYPES as readonly string[]).includes(kind))) {
+        this.notifyJobsEnqueued();
+      }
+    });
   }
 
   getStats(): LocalJobLoopStats {

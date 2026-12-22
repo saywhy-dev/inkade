@@ -94,4 +94,12 @@ export const REST_ROUTE_KERNEL_COVERAGE = {
   "POST /api/v1/thread-bindings/:id/release": { status: "exposed", mcpTool: "manage_thread_binding" },
   "POST /api/v1/thread-bindings/:id/cancel": { status: "exposed", mcpTool: "manage_thread_binding" },
   "POST /api/v1/artifacts/:id/sandbox-ticket": { status: "exposed", mcpTool: SHOW_INKADE_VIEW_TOOL_NAME, note: "Browser iframe sandbox ticket issuance (MCP uses show_inkade_view)" },
+
+  // Compute-plane ingress (`/internal/worker/*`): bearer-only machine protocol, never an agent surface
+  "POST /internal/worker/claim": { status: "rest_only", reason: "Standalone worker lease claim (bearer secret + long poll); internal machine protocol, not agent-facing" },
+  "GET /internal/worker/blobs/:workspaceId/:blobId": { status: "rest_only", reason: "Lease-bound streaming attachment read for the standalone worker; never an agent-facing download surface" },
+  "GET /internal/worker/documents/:workspaceId/:entityType/:entityId": { status: "rest_only", reason: "Lease-bound pending tokenization body read for the standalone worker" },
+  "POST /internal/worker/jobs/heartbeat": { status: "rest_only", reason: "Standalone worker lease renewal inside the internal machine protocol" },
+  "POST /internal/worker/jobs/complete": { status: "rest_only", reason: "Standalone worker result commit (API-side committers) inside the internal machine protocol" },
+  "POST /internal/worker/jobs/fail": { status: "rest_only", reason: "Standalone worker failure reporting inside the internal machine protocol" },
 } as const satisfies Record<string, RestRouteMcpCoverageEntry>;

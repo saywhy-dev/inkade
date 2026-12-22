@@ -17,6 +17,11 @@ import { buildCorsOriginAllowlist, isAllowedCorsOrigin, isSameWebSocketOrigin } 
 import { createPrincipalMiddleware, parseBearerHeader, resolvePrincipalContextFromRequest } from "./auth/principal.ts";
 import { createBunCompressMiddleware } from "./lib/compress-middleware.ts";
 import {
+  assertLocalAutoAuthIsSafe,
+  crossOriginMutationForbidden,
+  isCrossSiteFetchMetadata,
+} from "./lib/host-guards.ts";
+import {
   resolveProxyTrustFromEnv,
   sanitizeForwardedPrefix,
 } from "./lib/forwarded-origin.ts";
@@ -35,6 +40,10 @@ import { createInkadeMcpHttpHandler } from "./mcp/http-handler.ts";
 import { SseHub } from "./realtime/sse-hub.ts";
 import type { DrainableCommandPipeline } from "./application/command-pipeline.ts";
 import { closeOwnedSqliteCleanly, resolveSkipWalCleanupFromEnv } from "./application/sqlite-close.ts";
+import {
+  createWalCheckpointScheduler,
+  shouldRunWalCheckpointScheduler,
+} from "./application/sqlite-wal-checkpoint.ts";
 import { createApiV1Router } from "./routes/api-v1.ts";
 import {
   MCP_JSON_BODY_MAX_BYTES,
@@ -59,7 +68,8 @@ import {
 } from "./services/blob/blob-store-config.ts";
 import type { BlobObjectStore } from "./services/blob/object-store.ts";
 import { createInkadeServices, type InkadeServices } from "./services/index.ts";
-import { resolveWorkerModeFromEnv, WORKER_MODES } from "./services/worker/worker-mode.ts";
+import { registerInternalWorkerSurface, startWorkerModeLoops } from "./worker-surface.ts";
+import { resolveWorkerRuntimeConfig } from "./services/worker/worker-mode.ts";
 import { startWorkerJobPruneTimer, startupWorkerJobPrune } from "./services/worker/worker-job-prune.ts";
 import {
   CalendarRefreshScheduler,
@@ -95,51 +105,9 @@ export interface InkadeAppInstance {
 }
 
 const SYNC_BLOB_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
-const WAL_PASSIVE_CHECKPOINT_INTERVAL_MS = 10_000;
 const APP_SHUTDOWN_GRACE_MS = 5_000;
 
 const UNSAFE_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-const LOOPBACK_BIND_HOSTNAMES = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-
-function isLoopbackBindHostname(rawHost: string | undefined): boolean {
-  const trimmed = rawHost?.trim().toLowerCase();
-  if (!trimmed) return false;
-  return LOOPBACK_BIND_HOSTNAMES.has(trimmed);
-}
-
-/** Fetch Metadata already classifies the request as not same-origin. */
-function isCrossSiteFetchMetadata(rawSecFetchSite: string | undefined): boolean {
-  const value = rawSecFetchSite?.trim().toLowerCase();
-  return value === "cross-site" || value === "same-site";
-}
-
-function crossOriginMutationForbidden(c: Context<InkadeAppEnv, "*">): Response {
-  return c.json(
-    {
-      error: {
-        code: "FORBIDDEN",
-        message: "Cross-origin cookie-authenticated mutations are blocked",
-      },
-    },
-    403,
-  );
-}
-
-/**
- * Production fail-closed gate for passwordless local auto-auth: an instance that can be reached
- * from a non-loopback interface must never turn anonymous requests into the workspace owner.
- */
-function assertLocalAutoAuthIsSafe(localAutoAuth: boolean): void {
-  if (!localAutoAuth || process.env.NODE_ENV !== "production") return;
-  if (process.env.INKADE_ALLOW_REMOTE_LOCAL_AUTO_AUTH === "true") return;
-  const bindHost = process.env.HOST ?? "0.0.0.0";
-  if (isLoopbackBindHostname(bindHost)) return;
-  throw new Error(
-    `INKADE_LOCAL_AUTO_AUTH=true is refused in production while HOST="${bindHost}" is not loopback. ` +
-      "Bind to 127.0.0.1/localhost/::1, disable local auto-auth, or set " +
-      "INKADE_ALLOW_REMOTE_LOCAL_AUTO_AUTH=true to explicitly accept anonymous owner access",
-  );
-}
 
 /**
  * Resolves the background ICS poll cadence: explicit option > `INKADE_CALENDAR_REFRESH_INTERVAL_MS`
@@ -260,6 +228,17 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     throw new Error("sidecarSecret must be a non-empty string when configured");
   }
 
+  // Compute-plane startup gate: `remote` without a >=32 char secret fails closed here, before the
+  // database is opened; `embedded` without a secret simply disables `/internal/worker/*` (404).
+  const workerRuntime = resolveWorkerRuntimeConfig({
+    env: process.env,
+    mode: options.workerMode,
+    secret: options.workerSecret,
+  });
+  // Aborted the instant shutdown starts so parked `/internal/worker/claim` long polls return `[]`
+  // without holding `waitForInFlightRequests()` for their whole `waitMs`.
+  const shutdownAbortController = new AbortController();
+
   const ownsSqlite = options.dbBundle === undefined;
   // Litestream deployments set INKADE_SQLITE_WAL_CLEANUP=false so shutdown keeps WAL mode and the
   // -wal/-shm sidecars for the replicator; desktop sidecar and default single-container boots stay
@@ -318,6 +297,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     embeddingFetch: options.embeddingFetch,
     briefingTransport: options.briefingTransport,
     attachmentDraftLeaseTtlMs: options.attachmentDraftLeaseTtlMs,
+    shutdownSignal: shutdownAbortController.signal,
     now: options.now,
   });
 
@@ -363,35 +343,13 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const stopWorkerJobPruneTimer = (): void => {
     workerJobPruneTimer?.stop();
   };
-  let walCheckpointTimer: ReturnType<typeof setTimeout> | null = null;
-  let walCheckpointFailures = 0;
-  const stopWalCheckpointTimer = (): void => {
-    if (walCheckpointTimer !== null) {
-      clearTimeout(walCheckpointTimer);
-      walCheckpointTimer = null;
-    }
-  };
-  const scheduleWalCheckpoint = (delayMs = WAL_PASSIVE_CHECKPOINT_INTERVAL_MS): void => {
-    if (!ownsSqlite || isMemoryDb || closed || draining || tornDown) return;
-    if (walCheckpointTimer !== null) return;
-    walCheckpointTimer = setTimeout(() => {
-      walCheckpointTimer = null;
-      if (closed || draining || tornDown) return;
-      let nextDelayMs = WAL_PASSIVE_CHECKPOINT_INTERVAL_MS;
-      if (!kernel.tx.isInTransaction()) {
-        try {
-          bundle.sqlite.query("PRAGMA wal_checkpoint(PASSIVE);").get();
-          walCheckpointFailures = 0;
-        } catch (err) {
-          walCheckpointFailures += 1;
-          nextDelayMs = Math.min(60_000, WAL_PASSIVE_CHECKPOINT_INTERVAL_MS * Math.min(6, walCheckpointFailures));
-          logger.warn({ err, consecutiveFailures: walCheckpointFailures }, "Idle SQLite passive WAL checkpoint failed");
-        }
-      }
-      scheduleWalCheckpoint(nextDelayMs);
-    }, delayMs);
-    (walCheckpointTimer as { readonly unref?: () => void }).unref?.();
-  };
+  const walCheckpoint = createWalCheckpointScheduler({
+    enabled: shouldRunWalCheckpointScheduler(ownsSqlite, isMemoryDb),
+    kernel,
+    sqlite: bundle.sqlite,
+    logger,
+    isStopped: () => closed || draining || tornDown,
+  });
 
   const waitForInFlightRequests = (): Promise<void> => {
     if (inFlightRequests === 0) return Promise.resolve();
@@ -427,10 +385,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       logger.warn({ err }, "Startup sync blob prune failed");
     }
     if (closed) return;
-    services.ftsIndexJobRunner.start();
-    if (resolveWorkerModeFromEnv() === WORKER_MODES.byKey.Embedded) {
-      services.localJobLoop.start();
-    }
+    startWorkerModeLoops(services, workerRuntime.mode);
     await startupWorkerJobPrune(kernel, logger);
     try {
       const workspaceIds = await kernel.workspaceAuth.listWorkspaceIds();
@@ -460,7 +415,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
         }, syncBlobPruneIntervalMs);
         (syncBlobPruneTimer as { readonly unref?: () => void }).unref?.();
       }
-      scheduleWalCheckpoint();
+      walCheckpoint.schedule();
     }
   })();
 
@@ -860,6 +815,17 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     });
   }
 
+  registerInternalWorkerSurface(app, {
+    config: workerRuntime,
+    kernel,
+    services,
+    blobStore,
+    sseHub,
+    logger,
+    shutdownSignal: shutdownAbortController.signal,
+    now: options.now,
+  });
+
   registerSandboxHostRoutes(app, services, runtimeConfig, { trustProxy });
   registerStaticSpaRoutes(app, {
     webDistDir: options.webDistDir,
@@ -891,7 +857,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     tornDown = true;
     closed = true;
     draining = true;
-    stopWalCheckpointTimer();
+    walCheckpoint.stop();
     stopSyncBlobPruneTimer();
     stopWorkerJobPruneTimer();
     lastTouchedByTokenId.clear();
@@ -919,7 +885,9 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     const graceMs = Math.max(0, shutdownOptions?.graceMs ?? defaultGraceMs);
     closed = true;
     draining = true;
-    stopWalCheckpointTimer();
+    // First signal: every parked `/claim` long poll must leave the in-flight set immediately.
+    shutdownAbortController.abort();
+    walCheckpoint.stop();
     stopSyncBlobPruneTimer();
     stopWorkerJobPruneTimer();
     // Abort every parked job waiter first: a bounded PDF upload wait and a `/internal/worker` long

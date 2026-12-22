@@ -284,6 +284,12 @@ async function runSidecarServer(): Promise<void> {
       backupBeforeMigration: true,
       sidecarSecret,
       authSecret: process.env.INKADE_AUTH_SECRET ?? sidecarSecret,
+      // A desktop sidecar is a single-user embedded runtime. Lock the compute plane to the
+      // in-process loops and disable `/internal/worker/*` unconditionally: an `INKADE_WORKER_MODE`
+      // or `INKADE_WORKER_SECRET` inherited from the host shell must never turn this process into
+      // a networked worker API or silently pause its local PDF/FTS queues.
+      workerMode: "embedded",
+      workerSecret: null,
       onShutdownRequest: () => {
         const timer = setTimeout(() => {
           void handleShutdown("INTERNAL_SHUTDOWN");
