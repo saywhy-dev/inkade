@@ -1769,7 +1769,7 @@ describe("SyncPushService staged-body preparation (D0)", () => {
   test("daily redirect enforces inline tag scope even when incoming text is already included, updates group target tags, and rejects patch to missing space", async () => {
     const { service, kernel } = await setupStagedPush({ bodies: new Map() });
     const owner = makeOwnerPrincipal();
-    const dailyDate = "2026-12-22";
+    const dailyDate = "2099-12-22";
     const canonicalDaily = asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
     await service.push(
       owner,
