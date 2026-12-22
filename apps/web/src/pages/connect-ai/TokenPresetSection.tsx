@@ -1,4 +1,5 @@
 import {
+  CONNECT_PRESET_IDS,
   CONNECT_PRESET_TEMPLATES,
   type ConnectHostKind,
   type ConnectPresetId,
@@ -15,12 +16,13 @@ import {
   Button,
   CopyButton,
   HostBrandIcon,
+  InlineCallout,
   MonoPreviewBlock,
   SettingRow,
   SettingsGroup,
   cn,
 } from "@inkade/ui";
-import { CheckCircleIcon, ShieldCheckIcon } from "@inkade/ui/icons";
+import { CheckCircleIcon, InfoCircleIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
@@ -42,6 +44,10 @@ export interface TokenPresetSectionProps {
   readonly isAdmin: boolean;
   readonly issuedSecret: string;
   readonly manualToken: string;
+  readonly configCopied?: boolean | undefined;
+  readonly hasHandshakeOnline?: boolean | undefined;
+  readonly hasVerifiedWrite?: boolean | undefined;
+  readonly onConfigCopied?: (() => void) | undefined;
   readonly onIssuedSecretChange: (secret: string) => void;
   readonly onManualTokenChange: (token: string) => void;
 }
@@ -58,16 +64,19 @@ function resolvePresetDefaultSpaceIds(
 export function buildPresetTokenInput(
   tmpl: ConnectPresetTemplate,
   presetSpaceIds: readonly SpaceId[],
+  options?: { readonly allowFullWorkspace?: boolean | undefined },
 ): CreateApiTokenInput {
   let resolvedSpaceIds: "*" | SpaceId[];
-  if (presetSpaceIds.length > 0) {
+  if (options?.allowFullWorkspace) {
+    resolvedSpaceIds = "*";
+  } else if (presetSpaceIds.length > 0) {
     resolvedSpaceIds = [...presetSpaceIds];
   } else if (tmpl.defaultSpaceSlugs === "*" && !tmpl.requiresSpaceSelection) {
     resolvedSpaceIds = "*";
   } else {
     throw new Error("At least one space must be selected before generating this preset token");
   }
-  const scope: TokenScope = { ...tmpl.scopeTemplate, spaceIds: resolvedSpaceIds };
+  const scope: TokenScope = { ...tmpl.scopeTemplate, spaceIds: resolvedSpaceIds, denyHardDelete: true };
   return {
     name: `${tmpl.defaultTokenName} (${formatTimestamp(new Date().toISOString(), { variant: "month-day" })})`,
     scope,
@@ -150,16 +159,67 @@ function TokenPresetGrid({
   );
 }
 
+function ConnectionProgressStrip({
+  configGenerated,
+  configCopied,
+  handshakeOnline,
+  writeVerified,
+}: {
+  readonly configGenerated: boolean;
+  readonly configCopied: boolean;
+  readonly handshakeOnline: boolean;
+  readonly writeVerified: boolean;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const steps = [
+    { id: "config_generated", label: t("connect.connectionStateGenerated"), done: configGenerated },
+    { id: "config_copied", label: t("connect.connectionStateCopied"), done: configCopied },
+    { id: "handshake_online", label: t("connect.connectionStateHandshake"), done: handshakeOnline },
+    { id: "write_verified", label: t("connect.connectionStateWriteVerified"), done: writeVerified },
+  ] as const;
+
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-xl border border-border/70 bg-muted/25 px-3.5 py-3"
+      data-testid="connect-four-state-progress"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-foreground">{t("connect.connectionStatesTitle")}</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {steps.map((step, index) => (
+            <Badge
+              data-state={step.done ? "done" : "pending"}
+              data-testid={`connect-state-${step.id}`}
+              key={step.id}
+              size="sm"
+              variant={step.done ? "success" : "outline"}
+            >
+              {`${index + 1}. ${step.label}`}
+            </Badge>
+          ))}
+        </div>
+      </div>
+      {!handshakeOnline ? (
+        <p className="text-[11px] text-muted-foreground" data-testid="connect-not-yet-connected-note">
+          {t("connect.connectionNotYetConnectedNote")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function TokenPresetSnippetOutput({
   issuedSecret,
   snippetText,
   selectedHost,
   hostLabel,
+  onConfigCopied,
 }: {
   readonly issuedSecret: string;
   readonly snippetText: string;
   readonly selectedHost: ConnectHostKind;
   readonly hostLabel: string;
+  readonly onConfigCopied?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -185,6 +245,7 @@ function TokenPresetSnippetOutput({
         content={snippetText}
         copiedLabel={t("connect.copiedConfigToast", { host: hostLabel })}
         copyLabel={t("connect.copyConfigBtn")}
+        onCopy={() => onConfigCopied?.()}
         title={
           <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-muted-foreground">
             <HostBrandIcon className="size-3.5 shrink-0" kind={selectedHost} variant="color" />
@@ -250,6 +311,10 @@ export function TokenPresetSection({
   isAdmin,
   issuedSecret,
   manualToken,
+  configCopied = false,
+  hasHandshakeOnline = false,
+  hasVerifiedWrite = false,
+  onConfigCopied,
   onIssuedSecretChange,
   onManualTokenChange,
 }: TokenPresetSectionProps): React.ReactElement {
@@ -259,6 +324,8 @@ export function TokenPresetSection({
     readonly presetId: ConnectPresetId;
     readonly spaceIds: readonly SpaceId[];
   } | null>(null);
+  const [fullWorkspaceOptIn, setFullWorkspaceOptIn] = useState(false);
+  const [fullWorkspaceConfirmed, setFullWorkspaceConfirmed] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
 
   const selectedPreset = useMemo(
@@ -280,6 +347,8 @@ export function TokenPresetSection({
   const handleSelectPreset = (presetId: ConnectPresetId): void => {
     setSelectedPresetId(presetId);
     setCustomSpaceSelection(null);
+    setFullWorkspaceOptIn(false);
+    setFullWorkspaceConfirmed(false);
     const tmpl = CONNECT_PRESET_TEMPLATES.find((p) => p.id === presetId);
     const materialized = resolvePresetDefaultSpaceIds(tmpl, spaces);
     if (
@@ -292,7 +361,14 @@ export function TokenPresetSection({
 
   const allowAllSpaces =
     selectedPreset?.defaultSpaceSlugs === "*" && !selectedPreset.requiresSpaceSelection;
-  const spaceSelectionMissing = Boolean(selectedPreset && !allowAllSpaces && presetSpaceIds.length === 0);
+  const canOptInFullWorkspace = Boolean(selectedPreset && selectedPreset.requiresSpaceSelection);
+  const fullWorkspaceReady = fullWorkspaceOptIn && fullWorkspaceConfirmed;
+  const spaceSelectionMissing = Boolean(
+    selectedPreset &&
+      !allowAllSpaces &&
+      presetSpaceIds.length === 0 &&
+      !fullWorkspaceReady,
+  );
 
   const generateTokenMutation = useCreateTokenMutation({
     onSuccess: (created) => {
@@ -305,6 +381,7 @@ export function TokenPresetSection({
 
   const hasCustomOverrides =
     customSpaceSelection !== null ||
+    fullWorkspaceOptIn ||
     serverAlias.trim() !== "inkade" ||
     (manualToken.trim() !== "" && manualToken !== issuedSecret);
 
@@ -316,7 +393,11 @@ export function TokenPresetSection({
           isPending={generateTokenMutation.isPending}
           issuedSecret={issuedSecret}
           onGenerate={(preset) =>
-            generateTokenMutation.mutate(buildPresetTokenInput(preset, presetSpaceIds))
+            generateTokenMutation.mutate(
+              buildPresetTokenInput(preset, presetSpaceIds, {
+                allowFullWorkspace: fullWorkspaceReady,
+              }),
+            )
           }
           selectedPreset={selectedPreset}
           spaceSelectionMissing={spaceSelectionMissing}
@@ -352,8 +433,20 @@ export function TokenPresetSection({
             {t("connect.selectPresetRequired")}
           </p>
         ) : null}
+        {selectedPreset?.id === CONNECT_PRESET_IDS.byKey.ReadonlyOracle ? (
+          <InlineCallout
+            icon={<InfoCircleIcon />}
+            testId="connect-readonly-disclosure"
+            tone="info"
+          >
+            {t("connect.readonlyDisclosureNotice")}
+          </InlineCallout>
+        ) : null}
         <TokenPresetCustomizePanel
           allowAllSpaces={allowAllSpaces}
+          canOptInFullWorkspace={canOptInFullWorkspace}
+          fullWorkspaceConfirmed={fullWorkspaceConfirmed}
+          fullWorkspaceOptIn={fullWorkspaceOptIn}
           hasCustomOverrides={hasCustomOverrides}
           manualToken={manualToken}
           onClearSpaces={() => {
@@ -362,6 +455,15 @@ export function TokenPresetSection({
           }}
           onManualTokenChange={onManualTokenChange}
           onServerAliasChange={onServerAliasChange}
+          onToggleFullWorkspaceConfirmed={setFullWorkspaceConfirmed}
+          onToggleFullWorkspaceOptIn={(checked) => {
+            setFullWorkspaceOptIn(checked);
+            if (checked && selectedPresetId) {
+              setCustomSpaceSelection({ presetId: selectedPresetId, spaceIds: [] });
+            } else {
+              setFullWorkspaceConfirmed(false);
+            }
+          }}
           onToggleOpen={() => setCustomizeOpen((prev) => !prev)}
           onToggleSpace={(spaceId) => {
             if (!selectedPresetId) return;
@@ -378,9 +480,16 @@ export function TokenPresetSection({
           spaceSelectionMissing={spaceSelectionMissing}
           spaces={spaces}
         />
+        <ConnectionProgressStrip
+          configCopied={configCopied}
+          configGenerated={Boolean(issuedSecret)}
+          handshakeOnline={hasHandshakeOnline}
+          writeVerified={hasVerifiedWrite}
+        />
         <TokenPresetSnippetOutput
           hostLabel={hostLabelMap[selectedHost]}
           issuedSecret={issuedSecret}
+          onConfigCopied={issuedSecret ? onConfigCopied : undefined}
           selectedHost={selectedHost}
           snippetText={snippetText}
         />

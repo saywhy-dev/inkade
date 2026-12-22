@@ -44,6 +44,7 @@ export interface AuditRollbackServiceDeps {
 
 export interface SingleRollbackOptions {
   readonly force?: boolean | undefined;
+  readonly purgeCreated?: boolean | undefined;
 }
 
 /** Explicit list of entity-creation actions eligible for creation-undo rollback without a prior version. */
@@ -161,6 +162,7 @@ export interface BatchDocRollbackContext {
   readonly docBatchAuditIds: readonly AuditLogId[];
   readonly docBatchAfterRevIds: readonly RevisionId[];
   readonly isCreatedImport: boolean;
+  readonly purgeCreated: boolean;
 }
 
 /** Non-document entity mutation item queued for batch rollback (ordered newest-first). */

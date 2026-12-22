@@ -18,6 +18,7 @@ import {
   selectionAnchorSchema,
   type AdeThreadBinding,
   type AuditLogRecord,
+  type AuditPrincipalKind,
   type AuditUndoPayload,
   type DocumentRecord,
   type EntityRef,
@@ -25,6 +26,7 @@ import {
   type ExecutionMode,
   type OutlineNode,
   type SelectionAnchor,
+  type TokenPermission,
 } from "./types/index.ts";
 import { isPlainRecord } from "./utils/object.ts";
 import { defineLiteralSet } from "./domain-literals.ts";
@@ -138,10 +140,52 @@ export interface EntityCascadePreview {
   readonly totalAffectedCount: number;
 }
 
+export const BATCH_ROLLBACK_COMPENSATION_MODES = /*#__PURE__*/ defineLiteralSet([
+  "restore_revision",
+  "move_to_trash",
+  "purge_created",
+  "undo_entity",
+  "delete_empty_space",
+]);
+export type BatchRollbackCompensationMode =
+  (typeof BATCH_ROLLBACK_COMPENSATION_MODES.values)[number];
+
+export const BATCH_ROLLBACK_IRREVERSIBLE_REASONS = /*#__PURE__*/ defineLiteralSet([
+  "PERMISSION_NARROWED",
+  "REVISION_MISSING",
+  "ALREADY_REVERSED",
+  "ENTITY_TRASHED",
+  "ENTITY_NOT_FOUND",
+  "NON_EMPTY_SPACE",
+  "UNSUPPORTED_ACTION",
+]);
+export type BatchRollbackIrreversibleReason =
+  (typeof BATCH_ROLLBACK_IRREVERSIBLE_REASONS.values)[number];
+
+export const BATCH_ROLLBACK_PREVIEW_BUCKETS = /*#__PURE__*/ defineLiteralSet([
+  "reversible",
+  "needs_comparison",
+  "irreversible",
+]);
+export type BatchRollbackPreviewBucket =
+  (typeof BATCH_ROLLBACK_PREVIEW_BUCKETS.values)[number];
+
+export const BATCH_ROLLBACK_OPERATION_TYPES = /*#__PURE__*/ defineLiteralSet([
+  "create",
+  "update",
+  "move",
+  "soft_delete",
+  "other",
+]);
+export type BatchRollbackOperationType =
+  (typeof BATCH_ROLLBACK_OPERATION_TYPES.values)[number];
+
 export interface AuditRollbackResult {
   readonly target: EntityRef;
   readonly restoredRevisionId?: RevisionId | null | undefined;
   readonly restoredVersion?: number | null | undefined;
+  readonly trashedDocumentId?: DocumentId | undefined;
+  readonly compensationMode?: BatchRollbackCompensationMode | undefined;
   readonly rollbackAuditLog: AuditLogRecord;
   readonly affectedAuditIds: readonly AuditLogId[];
   readonly document?: DocumentRecord | undefined;
@@ -150,6 +194,8 @@ export interface AuditRollbackResult {
 
 export const batchRollbackInputSchema = z.object({
   force: z.boolean().optional(),
+  /** Defaults to false: newly created documents move to Trash (soft-delete) with regular write scope. */
+  purgeCreated: z.boolean().optional(),
 });
 export type BatchRollbackInput = z.infer<typeof batchRollbackInputSchema>;
 
@@ -159,6 +205,44 @@ export interface BatchRollbackConflict {
   readonly conflictReason: string;
   readonly conflictingAuditIds: readonly AuditLogId[];
   readonly latestHumanEditAt: string | null;
+}
+
+export interface BatchRollbackPreviewItem {
+  readonly auditLogId: AuditLogId;
+  readonly target: EntityRef | null;
+  readonly targetTitle: string | null;
+  readonly objectType: OpenEntityType | null;
+  readonly action: string;
+  readonly operationType: BatchRollbackOperationType;
+  readonly actorKind: AuditPrincipalKind;
+  readonly actorName: string | null;
+  readonly bucket: BatchRollbackPreviewBucket;
+  readonly compensation: BatchRollbackCompensationMode | null;
+  readonly reasonCode: BatchRollbackIrreversibleReason | null;
+  readonly conflictReason: string | null;
+  readonly latestHumanEditAt: string | null;
+  readonly revisionEvidenceComplete: boolean;
+  readonly alreadyReversed: boolean;
+  readonly createdAt: string;
+}
+
+export interface BatchRollbackPreviewResult {
+  readonly batchId: AuditBatchId;
+  readonly actorKinds: readonly AuditPrincipalKind[];
+  readonly actorNames: readonly string[];
+  readonly callerPermission: TokenPermission;
+  readonly callerDenyHardDelete: boolean;
+  readonly totalEntries: number;
+  readonly reversible: readonly BatchRollbackPreviewItem[];
+  readonly needsComparison: readonly BatchRollbackPreviewItem[];
+  readonly irreversible: readonly BatchRollbackPreviewItem[];
+  readonly skippedAlreadyReversedCount: number;
+  readonly hasCreatedDocuments: boolean;
+  readonly createdDocumentCompensation: "move_to_trash" | "purge_created" | null;
+  readonly redactedCount: number;
+  readonly canExecuteBatch: boolean;
+  readonly blockingReasonCode: BatchRollbackIrreversibleReason | null;
+  readonly generatedAt: string;
 }
 
 export interface BatchRollbackItemResult {
@@ -177,6 +261,7 @@ export interface BatchRollbackResult {
   readonly skippedAlreadyReversedCount: number;
   readonly conflicts: readonly BatchRollbackConflict[];
   readonly items: readonly BatchRollbackItemResult[];
+  readonly trashedDocumentIds?: readonly DocumentId[] | undefined;
   readonly deletedDocumentIds?: readonly DocumentId[] | undefined;
   readonly deletedSpaceIds?: readonly SpaceId[] | undefined;
   readonly restoredSchemaSpaceIds?: readonly SpaceId[] | undefined;

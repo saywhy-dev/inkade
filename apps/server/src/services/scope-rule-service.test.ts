@@ -86,10 +86,37 @@ describe("ScopeRuleService authorization and CRUD", () => {
     const matched = await service.matchRules(researchReadToken, { repoName: "inkade" });
     expect(matched.matched?.rule.id).toBe(created.id);
     expect(matched.matches).toHaveLength(1);
+    // Rules can only narrow server authorization: a read-only token scoped to [research]
+    // must NOT gain write access or access to [inbox] even when the matched rule grants both.
+    expect(matched.effectiveScope).toMatchObject({
+      effectiveWritableSpaceIds: [],
+      effectiveAppendSpaceIds: [],
+      effectiveReadonlySpaceIds: [DEFAULT_SPACE_IDS.research],
+      effectiveReadableSpaceIds: [DEFAULT_SPACE_IDS.research],
+      blockedWritableSpaceIds: [DEFAULT_SPACE_IDS.research],
+      deniedByTokenSpaceIds: [DEFAULT_SPACE_IDS.inbox],
+      narrowedByToken: true,
+    });
+
+    const appendToken = makeScopedPrincipal({
+      permission: "append",
+      spaceIds: [DEFAULT_SPACE_IDS.research, DEFAULT_SPACE_IDS.inbox],
+      includeDescendants: true,
+      denyHardDelete: true,
+    });
+    const appendMatched = await service.matchRules(appendToken, { repoName: "inkade" });
+    expect(appendMatched.effectiveScope).toMatchObject({
+      effectiveWritableSpaceIds: [],
+      effectiveAppendSpaceIds: [DEFAULT_SPACE_IDS.research],
+      effectiveReadonlySpaceIds: [DEFAULT_SPACE_IDS.inbox],
+      deniedByTokenSpaceIds: [],
+      narrowedByToken: true,
+    });
 
     const unmatched = await service.matchRules(owner, { repoName: "other-repo" });
     expect(unmatched.matched).toBeNull();
     expect(unmatched.matches).toEqual([]);
+    expect(unmatched.effectiveScope).toBeUndefined();
 
     await expectInkadeError(
       service.updateRule(nonAdminToken, created.id, { priority: 99 }),

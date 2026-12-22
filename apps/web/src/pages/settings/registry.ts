@@ -180,7 +180,7 @@ export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
     descriptionKey: "settings.sectionIntegrationsDesc",
     keywords: ["connect", "agent", "mcp", "claude", "codex", "cursor", "opencode", "guardrail", "kill switch", "context pack", "外部", "连接", "集成", "熔断"],
     Icon: BoltIcon,
-    render: () => createElement(LazyIntegrationsSettings),
+    render: (ctx) => createElement(LazyIntegrationsSettings, { onNavigateSection: ctx.onNavigateSection }),
   },
   {
     id: "tokens-scope",
@@ -190,7 +190,7 @@ export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
     descriptionKey: "settings.sectionTokensScopeDesc",
     keywords: ["tokens", "api", "bearer", "scope", "rules", "repo", "git", "autonomy", "revoke", "密钥", "令牌", "作用域", "规则"],
     Icon: KeyIcon,
-    render: () => createElement(LazyTokensAndScopeSettings),
+    render: (ctx) => createElement(LazyTokensAndScopeSettings, { onNavigateSection: ctx.onNavigateSection }),
   },
   {
     id: "sync",

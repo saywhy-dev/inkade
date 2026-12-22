@@ -292,6 +292,7 @@ export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
       allowedEntityTypes: ["document", "outline_node", "task"],
       denyHardDelete: true,
     },
+    requiresSpaceSelection: true,
     quietAutonomy: true,
     boundaryBullets: [
       "quiet_autonomy",
@@ -330,6 +331,7 @@ export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
       allowedEntityTypes: ["document", "entity_tag", "entity_comment"],
       denyHardDelete: true,
     },
+    requiresSpaceSelection: true,
     quietAutonomy: true,
     boundaryBullets: [
       "quiet_autonomy",

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { asProjectRuleId, asSpaceId } from "./ids.ts";
 import {
   evaluateProjectScopeRule,
+  intersectScopeRuleWithTokenScope,
   matchProjectScopeRule,
   matchProjectScopeRules,
   matchProjectScopeRulesInputSchema,
@@ -271,5 +272,81 @@ describe("scope-rules: git remote normalization, path globs, tie-breaking, and n
       false,
     );
     expect(evaluateProjectScopeRule(pathRule, { localPath: "///" })).toBe(false);
+  });
+
+  test("intersectScopeRuleWithTokenScope strictly narrows rule spaces and never expands token authorization", () => {
+    const RESEARCH = asSpaceId("spc_research");
+    const DAILY = asSpaceId("spc_daily");
+    const INBOX = asSpaceId("spc_inbox");
+    const spaces = [
+      { id: RESEARCH, parentId: null },
+      { id: DAILY, parentId: null },
+      { id: INBOX, parentId: null },
+    ];
+    const matched = {
+      writableSpaceIds: [RESEARCH, DAILY],
+      readonlySpaceIds: [INBOX],
+      allReadableSpaceIds: [RESEARCH, DAILY, INBOX],
+    };
+
+    const readOnlyToken = intersectScopeRuleWithTokenScope(
+      matched,
+      { permission: "read", spaceIds: [RESEARCH], includeDescendants: true, denyHardDelete: true },
+      spaces,
+    );
+    expect(readOnlyToken.effectiveWritableSpaceIds).toEqual([]);
+    expect(readOnlyToken.effectiveAppendSpaceIds).toEqual([]);
+    expect(readOnlyToken.effectiveReadonlySpaceIds).toEqual([RESEARCH]);
+    expect(readOnlyToken.effectiveReadableSpaceIds).toEqual([RESEARCH]);
+    expect(readOnlyToken.blockedWritableSpaceIds).toEqual([RESEARCH, DAILY]);
+    expect(readOnlyToken.deniedByTokenSpaceIds).toEqual([DAILY, INBOX]);
+    expect(readOnlyToken.narrowedByToken).toBe(true);
+
+    const appendToken = intersectScopeRuleWithTokenScope(
+      matched,
+      { permission: "append", spaceIds: [RESEARCH, INBOX], includeDescendants: true, denyHardDelete: true },
+      spaces,
+    );
+    expect(appendToken.effectiveWritableSpaceIds).toEqual([]);
+    expect(appendToken.effectiveAppendSpaceIds).toEqual([RESEARCH]);
+    expect(appendToken.effectiveReadonlySpaceIds).toEqual([INBOX]);
+    expect(appendToken.deniedByTokenSpaceIds).toEqual([DAILY]);
+    expect(appendToken.narrowedByToken).toBe(true);
+
+    const fullWriteToken = intersectScopeRuleWithTokenScope(
+      matched,
+      { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+      spaces,
+    );
+    expect(fullWriteToken.effectiveWritableSpaceIds).toEqual([RESEARCH, DAILY]);
+    expect(fullWriteToken.effectiveReadonlySpaceIds).toEqual([INBOX]);
+    expect(fullWriteToken.deniedByTokenSpaceIds).toEqual([]);
+    expect(fullWriteToken.narrowedByToken).toBe(false);
+
+    // Explicit empty allowlists (deny-all) on entityTypes / tags / trustTiers yield empty effective scope.
+    for (const emptyConstraint of [
+      { allowedEntityTypes: [] },
+      { tagAllowlist: [] },
+      { allowedTrustTiers: [] },
+    ]) {
+      const denied = intersectScopeRuleWithTokenScope(
+        matched,
+        {
+          permission: "write",
+          spaceIds: "*",
+          includeDescendants: true,
+          denyHardDelete: true,
+          ...emptyConstraint,
+        },
+        spaces,
+      );
+      expect(denied.deniedByScopeConstraint).toBe(true);
+      expect(denied.narrowedByToken).toBe(true);
+      expect(denied.effectiveWritableSpaceIds).toEqual([]);
+      expect(denied.effectiveAppendSpaceIds).toEqual([]);
+      expect(denied.effectiveReadonlySpaceIds).toEqual([]);
+      expect(denied.effectiveReadableSpaceIds).toEqual([]);
+      expect(denied.deniedByTokenSpaceIds).toEqual([RESEARCH, DAILY, INBOX]);
+    }
   });
 });

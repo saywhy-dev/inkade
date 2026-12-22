@@ -3,6 +3,7 @@ import {
   type AuditLogId,
   type AuditRollbackResult,
   type BatchRollbackInput,
+  type BatchRollbackPreviewResult,
   type BatchRollbackResult,
 } from "@inkade/core";
 import {
@@ -21,6 +22,7 @@ import type {
   AuditRollbackServiceDeps,
   SingleRollbackOptions,
 } from "./audit-rollback/contracts.ts";
+import { previewBatchRollback } from "./audit-rollback/preview.ts";
 
 export {
   CREATED_ENTITY_ACTIONS,
@@ -56,12 +58,13 @@ export class AuditRollbackService {
     maybeCtx?: ExecutionContext,
   ): Promise<AuditRollbackResult> {
     const force = isExecutionContext(optionsOrCtx) ? false : optionsOrCtx?.force === true;
+    const purgeCreated = isExecutionContext(optionsOrCtx) ? false : optionsOrCtx?.purgeCreated === true;
     const ctx = isExecutionContext(optionsOrCtx) ? optionsOrCtx : maybeCtx;
 
     const outcome = await this.pipeline.run(
       createRollbackSingleCommand(this.deps),
       principal,
-      { auditLogId, force },
+      { auditLogId, force, purgeCreated },
       resolveRollbackExecCtx(ctx),
     );
 
@@ -73,6 +76,12 @@ export class AuditRollbackService {
       ...(outcome.restoredVersion !== undefined
         ? { restoredVersion: outcome.restoredVersion }
         : {}),
+      ...(outcome.trashedDocumentId !== undefined
+        ? { trashedDocumentId: outcome.trashedDocumentId }
+        : {}),
+      ...(outcome.compensationMode !== undefined
+        ? { compensationMode: outcome.compensationMode }
+        : {}),
       rollbackAuditLog: outcome.rollbackAuditLog,
       affectedAuditIds: outcome.affectedAuditIds,
       ...(outcome.document ? { document: outcome.document } : {}),
@@ -81,8 +90,22 @@ export class AuditRollbackService {
   }
 
   /**
+   * Read-only preflight reversibility matrix for an audit batch. Classifies every entry into
+   * `reversible`, `needsComparison`, or `irreversible` without mutating state or leaking
+   * unauthorized target titles/IDs outside the caller's effective scope.
+   */
+  previewBatchRollback(
+    principal: Principal,
+    batchId: AuditBatchId,
+  ): Promise<BatchRollbackPreviewResult> {
+    return previewBatchRollback(this.deps, principal, batchId);
+  }
+
+  /**
    * Atomically rewinds every entity and document touched in a Quiet Autonomy `batchId` back to
    * its pre-batch state, reporting ConflictRadar conflicts when subsequent edits or version drift exist.
+   * Created documents default to soft-delete (move to Trash); pass `purgeCreated: true` with
+   * `hard_delete` permission only for explicit permanent purge.
    */
   async rollbackBatch(
     principal: Principal,
@@ -93,7 +116,7 @@ export class AuditRollbackService {
     const output = await this.pipeline.run(
       createRollbackBatchCommand(this.deps),
       principal,
-      { batchId, force: input.force === true },
+      { batchId, force: input.force === true, purgeCreated: input.purgeCreated === true },
       resolveRollbackExecCtx(execCtx),
     );
     return output.kind === "noop" ? output.result : output.outcome.batchResult;

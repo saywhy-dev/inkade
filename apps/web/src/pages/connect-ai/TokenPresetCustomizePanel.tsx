@@ -1,6 +1,6 @@
 import type { ConnectHostKind, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, FilterChip, GridDisclosure, HostBrandIcon, Input, cn } from "@inkade/ui";
+import { Badge, Checkbox, FilterChip, GridDisclosure, HostBrandIcon, Input, cn } from "@inkade/ui";
 import { ChevronRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 
@@ -51,6 +51,9 @@ interface TokenPresetCustomizePanelProps {
   readonly open: boolean;
   readonly onToggleOpen: () => void;
   readonly allowAllSpaces: boolean;
+  readonly canOptInFullWorkspace?: boolean | undefined;
+  readonly fullWorkspaceOptIn?: boolean | undefined;
+  readonly fullWorkspaceConfirmed?: boolean | undefined;
   readonly spaceSelectionMissing: boolean;
   readonly hasCustomOverrides: boolean;
   readonly presetSpaceIds: readonly SpaceId[];
@@ -59,6 +62,8 @@ interface TokenPresetCustomizePanelProps {
   readonly manualToken: string;
   readonly onClearSpaces: () => void;
   readonly onToggleSpace: (spaceId: SpaceId) => void;
+  readonly onToggleFullWorkspaceOptIn?: ((checked: boolean) => void) | undefined;
+  readonly onToggleFullWorkspaceConfirmed?: ((checked: boolean) => void) | undefined;
   readonly onServerAliasChange: (alias: string) => void;
   readonly onManualTokenChange: (token: string) => void;
 }
@@ -67,6 +72,9 @@ export function TokenPresetCustomizePanel({
   open,
   onToggleOpen,
   allowAllSpaces,
+  canOptInFullWorkspace = false,
+  fullWorkspaceOptIn = false,
+  fullWorkspaceConfirmed = false,
   spaceSelectionMissing,
   hasCustomOverrides,
   presetSpaceIds,
@@ -75,6 +83,8 @@ export function TokenPresetCustomizePanel({
   manualToken,
   onClearSpaces,
   onToggleSpace,
+  onToggleFullWorkspaceOptIn,
+  onToggleFullWorkspaceConfirmed,
   onServerAliasChange,
   onManualTokenChange,
 }: TokenPresetCustomizePanelProps): React.ReactElement {
@@ -123,12 +133,15 @@ export function TokenPresetCustomizePanel({
                 </FilterChip>
               ) : null}
               {spaces.map((space) => {
-                const active = presetSpaceIds.includes(space.id);
+                const active = !fullWorkspaceOptIn && presetSpaceIds.includes(space.id);
                 return (
                   <FilterChip
                     active={active}
+                    disabled={fullWorkspaceOptIn}
                     key={space.id}
-                    onClick={() => onToggleSpace(space.id)}
+                    onClick={() => {
+                      if (!fullWorkspaceOptIn) onToggleSpace(space.id);
+                    }}
                     shape="pill"
                     size="sm"
                     variant="primary"
@@ -145,6 +158,39 @@ export function TokenPresetCustomizePanel({
               >
                 {t("connect.spaceSelectionRequired")}
               </span>
+            ) : null}
+
+            {canOptInFullWorkspace ? (
+              <div className="mt-2 flex flex-col gap-2 rounded-lg border border-warning-border bg-warning-subtle/60 p-3">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+                  <Checkbox
+                    checked={fullWorkspaceOptIn}
+                    data-testid="connect-full-workspace-opt-in"
+                    onCheckedChange={(checked) => onToggleFullWorkspaceOptIn?.(Boolean(checked))}
+                  />
+                  <span>{t("connect.fullWorkspaceOptInLabel")}</span>
+                  <Badge size="sm" variant="warning">
+                    {t("connect.fullWorkspaceBadge")}
+                  </Badge>
+                </label>
+                {fullWorkspaceOptIn ? (
+                  <>
+                    <p className="text-[11px] leading-relaxed text-warning-text">
+                      {t("connect.fullWorkspaceOptInWarning")}
+                    </p>
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                      <Checkbox
+                        checked={fullWorkspaceConfirmed}
+                        data-testid="connect-full-workspace-confirm"
+                        onCheckedChange={(checked) =>
+                          onToggleFullWorkspaceConfirmed?.(Boolean(checked))
+                        }
+                      />
+                      <span>{t("connect.fullWorkspaceOptInConfirmLabel")}</span>
+                    </label>
+                  </>
+                ) : null}
+              </div>
             ) : null}
           </div>
 

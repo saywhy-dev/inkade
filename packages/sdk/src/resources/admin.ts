@@ -10,6 +10,7 @@ import type {
   AuditLogRecord,
   AuditRollbackResult,
   BatchRollbackInput,
+  BatchRollbackPreviewResult,
   BatchRollbackResult,
   BindEntityAttachmentInput,
   CreateApiTokenInput,
@@ -33,6 +34,7 @@ import {
   GET_ATTACHMENT_DOWNLOAD_ENDPOINT,
   GET_ATTACHMENT_ENDPOINT,
   GET_AUDIT_BATCHES_ENDPOINT,
+  GET_AUDIT_BATCH_ROLLBACK_PREVIEW_ENDPOINT,
   GET_AUDIT_LOGS_ENDPOINT,
   GET_SCOPE_RULES_ENDPOINT,
   GET_WORKSPACE_GRAPH_ENDPOINT,
@@ -123,6 +125,7 @@ export interface AuditLogsResource {
   list(params?: ListAuditLogsParams): Promise<readonly AuditLogRecord[]>;
   rollback(auditLogId: AuditLogId): Promise<AuditRollbackResult>;
   listBatches(limit?: number): Promise<readonly AuditBatchDigestSummary[]>;
+  previewBatchRollback(batchId: AuditBatchId): Promise<BatchRollbackPreviewResult>;
   rollbackBatch(batchId: AuditBatchId, input?: BatchRollbackInput): Promise<BatchRollbackResult>;
 }
 
@@ -337,6 +340,12 @@ export function createAuditLogsResource(transport: InkadeHttpTransport): AuditLo
         query: { limit },
       });
       return res.batches;
+    },
+
+    previewBatchRollback(batchId) {
+      return transport.requestContract(GET_AUDIT_BATCH_ROLLBACK_PREVIEW_ENDPOINT, {
+        params: { batchId },
+      });
     },
 
     rollbackBatch(batchId, input) {

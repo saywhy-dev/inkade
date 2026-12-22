@@ -173,8 +173,54 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
 
       const dailyPartner = CONNECT_PRESET_TEMPLATES.find((p) => p.id === "daily_partner")!;
       expect(() => buildPresetTokenInput(dailyPartner, [])).toThrow();
+      expect(
+        buildPresetTokenInput(dailyPartner, [], { allowFullWorkspace: true }).scope,
+      ).toMatchObject({ spaceIds: "*", denyHardDelete: true });
       const readonlyOracle = CONNECT_PRESET_TEMPLATES.find((p) => p.id === "readonly_oracle")!;
       expect(buildPresetTokenInput(readonlyOracle, []).scope.spaceIds).toBe("*");
+
+      // Four-state progress strip never marks config generated/copied as connected before handshake.
+      expect(view.container.querySelector('[data-testid="connect-state-config_generated"]')?.getAttribute("data-state")).toBe("pending");
+      expect(view.container.querySelector('[data-testid="connect-state-config_copied"]')?.getAttribute("data-state")).toBe("pending");
+      expect(view.container.querySelector('[data-testid="connect-state-handshake_online"]')?.getAttribute("data-state")).toBe("pending");
+      expect(view.container.querySelector('[data-testid="connect-state-write_verified"]')?.getAttribute("data-state")).toBe("pending");
+      expect(view.container.querySelector('[data-testid="connect-not-yet-connected-note"]')).not.toBeNull();
+
+      // Explicit secondary opt-in confirmation unlocks full workspace scope with denyHardDelete locked true.
+      const optIn = view.container.querySelector<HTMLButtonElement>('[data-testid="connect-full-workspace-opt-in"]');
+      expect(optIn).not.toBeNull();
+      await act(async () => {
+        optIn?.click();
+        await Promise.resolve();
+      });
+      expect(generateButton()?.disabled).toBe(true);
+      // Space chips are disabled while full workspace opt-in is active.
+      const dailyChipWhileFull = Array.from(view.container.querySelectorAll("button")).find(
+        (btn) => btn.textContent?.trim() === "Daily",
+      );
+      expect(dailyChipWhileFull?.disabled).toBe(true);
+      const confirmOptIn = view.container.querySelector<HTMLButtonElement>('[data-testid="connect-full-workspace-confirm"]');
+      await act(async () => {
+        confirmOptIn?.click();
+        await Promise.resolve();
+      });
+      expect(generateButton()?.disabled).toBe(false);
+      await act(async () => {
+        generateButton()?.click();
+        await Promise.resolve();
+      });
+      expect(mintedPayloads).toHaveLength(2);
+      expect(mintedPayloads[1]?.scope).toMatchObject({ spaceIds: "*", denyHardDelete: true });
+
+      // Read-only oracle displays scope disclosure notice.
+      const oracleBtn = Array.from(view.container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Oracle"),
+      );
+      await act(async () => {
+        oracleBtn?.click();
+        await Promise.resolve();
+      });
+      expect(view.container.querySelector('[data-testid="connect-readonly-disclosure"]')).not.toBeNull();
     } finally {
       await queryClient.cancelQueries();
       await view.unmount();
@@ -201,6 +247,8 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
         if (url.includes("/api/v1/tasks")) return Promise.resolve(new Response(JSON.stringify({ tasks: [] }), { status: 200 }));
         if (url.includes("/api/v1/documents")) return Promise.resolve(new Response(JSON.stringify({ documents: [] }), { status: 200 }));
         if (url.includes("/api/v1/wake/sessions")) return Promise.resolve(new Response(JSON.stringify({ sessions: [] }), { status: 200 }));
+        if (url.includes("/api/v1/tokens")) return Promise.resolve(new Response(JSON.stringify({ tokens: [] }), { status: 200 }));
+        if (url.includes("/api/v1/audit-batches")) return Promise.resolve(new Response(JSON.stringify({ batches: [] }), { status: 200 }));
         return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
       },
     });
@@ -238,6 +286,8 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
         if (url.includes("/api/v1/tasks")) return Promise.resolve(new Response(JSON.stringify({ tasks: [] }), { status: 200 }));
         if (url.includes("/api/v1/documents")) return Promise.resolve(new Response(JSON.stringify({ documents: [], total: 0 }), { status: 200 }));
         if (url.includes("/api/v1/wake/sessions")) return Promise.resolve(new Response(JSON.stringify({ sessions: [] }), { status: 200 }));
+        if (url.includes("/api/v1/tokens")) return Promise.resolve(new Response(JSON.stringify({ tokens: [] }), { status: 200 }));
+        if (url.includes("/api/v1/audit-batches")) return Promise.resolve(new Response(JSON.stringify({ batches: [] }), { status: 200 }));
         return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
       });
 

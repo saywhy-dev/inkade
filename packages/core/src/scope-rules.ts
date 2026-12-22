@@ -2,7 +2,8 @@ import { z } from "zod";
 import { assertNever } from "./domain-literals.ts";
 import { matchGlob } from "./glob.ts";
 import type { SpaceId } from "./ids.ts";
-import type { ProjectScopeRule } from "./types/index.ts";
+import { PERMISSION_RANK, resolveAllowedSpaceIds } from "./scope.ts";
+import type { ProjectScopeRule, Space, TokenScope } from "./types/index.ts";
 import { PROJECT_SCOPE_RULE_MATCH_TYPES } from "./types/common.ts";
 
 export interface RepoContext {
@@ -42,6 +43,7 @@ export type ParsedMatchProjectScopeRulesInput = z.infer<
 export interface MatchProjectScopeRulesResponse {
   readonly matched: MatchedProjectScopeRule<ProjectScopeRule> | null;
   readonly matches: readonly MatchedProjectScopeRule<ProjectScopeRule>[];
+  readonly effectiveScope?: EffectiveScopeRuleIntersection | undefined;
 }
 
 function hasGlobWildcards(pattern: string): boolean {
@@ -212,4 +214,70 @@ export function matchProjectScopeRule<TRule extends ProjectScopeRuleCandidate>(
   rules: readonly TRule[],
 ): MatchedProjectScopeRule<TRule> | null {
   return matchProjectScopeRules(repoContext, rules)[0] ?? null;
+}
+
+export interface EffectiveScopeRuleIntersection {
+  readonly effectiveWritableSpaceIds: readonly SpaceId[];
+  readonly effectiveAppendSpaceIds: readonly SpaceId[];
+  readonly effectiveReadonlySpaceIds: readonly SpaceId[];
+  readonly effectiveReadableSpaceIds: readonly SpaceId[];
+  readonly blockedWritableSpaceIds: readonly SpaceId[];
+  readonly deniedByTokenSpaceIds: readonly SpaceId[];
+  readonly narrowedByToken: boolean;
+  readonly deniedByScopeConstraint?: boolean | undefined;
+}
+
+/**
+ * Intersects a matched project scope rule with an active `TokenScope`.
+ * Rules can only narrow the spaces granted by a server token and never expand its authorization.
+ */
+export function intersectScopeRuleWithTokenScope(
+  matched: Pick<MatchedProjectScopeRule, "writableSpaceIds" | "readonlySpaceIds" | "allReadableSpaceIds">,
+  tokenScope: TokenScope,
+  allSpaces: readonly Pick<Space, "id" | "parentId">[],
+): EffectiveScopeRuleIntersection {
+  const deniedByScopeConstraint =
+    tokenScope.allowedEntityTypes?.length === 0 ||
+    tokenScope.tagAllowlist?.length === 0 ||
+    tokenScope.allowedTrustTiers?.length === 0;
+  if (deniedByScopeConstraint) {
+    return {
+      effectiveWritableSpaceIds: [],
+      effectiveAppendSpaceIds: [],
+      effectiveReadonlySpaceIds: [],
+      effectiveReadableSpaceIds: [],
+      blockedWritableSpaceIds: [...matched.writableSpaceIds],
+      deniedByTokenSpaceIds: [...matched.allReadableSpaceIds],
+      narrowedByToken: true,
+      deniedByScopeConstraint: true,
+    };
+  }
+
+  const allowedSpaces = resolveAllowedSpaceIds(tokenScope, allSpaces);
+  const allowsSpace = (id: SpaceId): boolean => allowedSpaces === "*" || allowedSpaces.has(id);
+  const rank = PERMISSION_RANK[tokenScope.permission];
+  const canWrite = rank >= PERMISSION_RANK.write;
+  const canAppend = rank >= PERMISSION_RANK.append;
+
+  const allowedWritable = matched.writableSpaceIds.filter(allowsSpace);
+  const effectiveWritableSpaceIds = canWrite ? allowedWritable : [];
+  const effectiveAppendSpaceIds = !canWrite && canAppend ? allowedWritable : [];
+  const elevatedSet = new Set<SpaceId>([...effectiveWritableSpaceIds, ...effectiveAppendSpaceIds]);
+  const effectiveReadableSpaceIds = matched.allReadableSpaceIds.filter(allowsSpace);
+  const effectiveReadonlySpaceIds = effectiveReadableSpaceIds.filter((id) => !elevatedSet.has(id));
+  const deniedByTokenSpaceIds = matched.allReadableSpaceIds.filter((id) => !allowsSpace(id));
+  const blockedWritableSpaceIds = matched.writableSpaceIds.filter(
+    (id) => !effectiveWritableSpaceIds.includes(id),
+  );
+  const narrowedByToken = deniedByTokenSpaceIds.length > 0 || blockedWritableSpaceIds.length > 0;
+
+  return {
+    effectiveWritableSpaceIds,
+    effectiveAppendSpaceIds,
+    effectiveReadonlySpaceIds,
+    effectiveReadableSpaceIds,
+    blockedWritableSpaceIds,
+    deniedByTokenSpaceIds,
+    narrowedByToken,
+  };
 }

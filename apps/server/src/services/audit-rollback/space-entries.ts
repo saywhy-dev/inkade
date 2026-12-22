@@ -88,13 +88,10 @@ export async function rollbackCreatedSpacesInTx(
     if (!spaceRecord) continue;
     const deleted = await deps.kernel.workspaceAuth.deleteSpaceIfEmpty(principal.workspaceId, spaceId);
     if (!deleted) {
-      if (input.action === "audit.rollback") {
-        throw new InkadeError(
-          "CONFLICT",
-          `Space "${spaceRecord.name}" is no longer empty and cannot be deleted on rollback`,
-        );
-      }
-      continue;
+      throw new InkadeError(
+        "CONFLICT",
+        `Space "${spaceRecord.name}" is no longer empty and cannot be deleted on rollback`,
+      );
     }
     const rollbackAuditLog = await recordRollbackAuditAndMarkReversed(deps, principal, execCtx, {
       event: {

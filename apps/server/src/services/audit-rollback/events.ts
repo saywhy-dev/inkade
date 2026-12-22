@@ -21,7 +21,7 @@ import type { PendingSseEvent, RollbackDocRef } from "./contracts.ts";
 export function documentChangedEvent(
   doc: RollbackDocRef,
   principal: Principal,
-  action: "created" | "updated" | "deleted" = "updated",
+  action: "created" | "updated" | "deleted" | "trashed" = "updated",
 ): PendingSseEvent {
   return documentEntityChanged(principal, doc, { entity: "document", action, entityId: doc.id });
 }

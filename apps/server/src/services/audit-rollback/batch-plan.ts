@@ -31,7 +31,7 @@ import {
 } from "./contracts.ts";
 import { inspectAndAuthorizeEntityUndo } from "./entity-restore.ts";
 import { computeTargetEntityCascade } from "./ledger.ts";
-import { authorizeSpaceRollbackEntries } from "./space-entries.ts";
+import { authorizeSpaceRollbackEntries, resolveSpaceIdForAuditEntry } from "./space-entries.ts";
 
 export type BatchRollbackPlanResult =
   | { readonly kind: "already-reversed"; readonly skippedAlreadyReversedCount: number }
@@ -67,6 +67,7 @@ async function resolveDocRollbackContext(
   docBatchEntries: readonly AuditLogRecord[],
   allSpaces: readonly Space[],
   force: boolean,
+  purgeCreated: boolean,
 ): Promise<{ context?: BatchDocRollbackContext; conflict?: BatchRollbackConflict } | null> {
   const ordered = [...docBatchEntries].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const earliestEntry = ordered[0];
@@ -74,9 +75,9 @@ async function resolveDocRollbackContext(
   if (!earliestEntry || !latestEntry) return null;
 
   const isCreatedImport = isCreatedDocBatchEntry(earliestEntry);
-  if (isCreatedImport) {
-    const rawDoc = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, docId);
-    if (!rawDoc) {
+  const rawDoc = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, docId);
+  if (!rawDoc) {
+    if (isCreatedImport) {
       if (earliestEntry.spaceId) {
         if (
           !hasScopeAccess(
@@ -93,19 +94,32 @@ async function resolveDocRollbackContext(
       }
       return null;
     }
-    const scopeTarget = {
-      entityType: "document" as const,
-      spaceId: rawDoc.spaceId,
-      tags: rawDoc.tags,
-      ...(rawDoc.trustTier !== undefined ? { trustTier: rawDoc.trustTier } : {}),
-    };
-    if (!hasScopeAccess(principal.scope, "read", scopeTarget, allSpaces)) {
-      throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
+    throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
+  }
+  const scopeTarget = {
+    entityType: "document" as const,
+    spaceId: rawDoc.spaceId,
+    tags: rawDoc.tags,
+    ...(rawDoc.trustTier !== undefined ? { trustTier: rawDoc.trustTier } : {}),
+  };
+  if (!hasScopeAccess(principal.scope, "read", scopeTarget, allSpaces)) {
+    throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
+  }
+  // Authorize every historical space the document passed through in this batch (aligns with single-rollback).
+  for (const histEntry of ordered) {
+    if (histEntry.spaceId && histEntry.spaceId !== rawDoc.spaceId) {
+      const histTarget = { entityType: "space" as const, spaceId: histEntry.spaceId };
+      if (!hasScopeAccess(principal.scope, "read", histTarget, allSpaces)) {
+        throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
+      }
+      assertScope(principal.scope, "write", histTarget, allSpaces);
     }
+  }
+  if (isCreatedImport && purgeCreated) {
     assertScope(principal.scope, "hard_delete", scopeTarget, allSpaces);
   }
   const doc = await loadWriteAuthorizedDocument(deps.kernel, principal, docId, allSpaces);
-  if (!isCreatedImport && doc.trashedAt !== null) {
+  if (doc.trashedAt !== null) {
     throw new InkadeError(
       "CONFLICT",
       `Document "${doc.id}" is trashed; restore it before rolling back batch "${batchId}"`,
@@ -179,6 +193,7 @@ async function resolveDocRollbackContext(
         .map((e) => e.afterRevisionId)
         .filter((id): id is RevisionId => id != null),
       isCreatedImport,
+      purgeCreated,
     },
   };
 }
@@ -264,6 +279,7 @@ export async function planBatchRollback(
   principal: Principal,
   batchId: AuditBatchId,
   force: boolean,
+  purgeCreated = false,
 ): Promise<BatchRollbackPlanResult> {
   const batchEntries = await deps.kernel.syncAudit.listAuditLogsByBatch(principal.workspaceId, batchId);
   if (batchEntries.length === 0) {
@@ -307,6 +323,23 @@ export async function planBatchRollback(
 
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
   authorizeSpaceRollbackEntries(principal, reversibleSpaceEntries, allSpaces);
+  // Pre-flight empty-space check aligned with previewBatchRollback (`NON_EMPTY_SPACE`).
+  // When `purgeCreated` is true, newly created docs in the same batch are purged inside the tx first.
+  if (!purgeCreated && reversibleSpaceEntries.length > 0) {
+    for (const spaceEntry of reversibleSpaceEntries) {
+      const spaceId = resolveSpaceIdForAuditEntry(spaceEntry);
+      if (!spaceId) continue;
+      const existing = await deps.kernel.workspaceAuth.getSpaceById(principal.workspaceId, spaceId);
+      if (!existing) continue;
+      const isEmpty = await deps.kernel.workspaceAuth.isSpaceEmpty(principal.workspaceId, spaceId);
+      if (!isEmpty) {
+        throw new InkadeError(
+          "CONFLICT",
+          `Space "${existing.name}" is not empty and cannot be deleted on rollback`,
+        );
+      }
+    }
+  }
 
   const contexts: BatchDocRollbackContext[] = [];
   const entityContexts: BatchEntityRollbackContext[] = [];
@@ -321,6 +354,7 @@ export async function planBatchRollback(
       docBatchEntries,
       allSpaces,
       force,
+      purgeCreated,
     );
     if (!resolved) continue;
     if (resolved.conflict) conflicts.push(resolved.conflict);

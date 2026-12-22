@@ -17,6 +17,7 @@ import {
   SettingsSectionHeader,
 } from "@inkade/ui";
 import { PlusIcon } from "@inkade/ui/icons";
+import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback } from "react";
 import { AutonomyDial } from "../../features/agents/AutonomyDial.tsx";
@@ -33,6 +34,7 @@ import { EditScopeDialog } from "./tokens/EditScopeDialog.tsx";
 import { toMutableTokenScope } from "./tokens/token-scope-utils.ts";
 import { TokenListGroup } from "./tokens/TokenListGroup.tsx";
 import { TokenRevealDialog } from "./tokens/TokenRevealDialog.tsx";
+import type { SettingsSectionId } from "./types.ts";
 import { useTokensAndScopeState } from "./useTokensAndScopeState.ts";
 
 function TokensAndScopeDialogs({
@@ -168,8 +170,15 @@ function QuickAutonomyGroup({
   );
 }
 
-export function TokensAndScopeSettings(): React.ReactElement {
+export interface TokensAndScopeSettingsProps {
+  readonly onNavigateSection?: ((section: SettingsSectionId) => void) | undefined;
+}
+
+export function TokensAndScopeSettings({
+  onNavigateSection,
+}: TokensAndScopeSettingsProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const navigate = useNavigate();
   const s = useTokensAndScopeState();
   const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
@@ -177,12 +186,33 @@ export function TokensAndScopeSettings(): React.ReactElement {
 
   useSettingsDisclosureAutoExpand(SCOPE_MATCHER_SETTING_IDS, expandScopeMatcher);
 
+  const openIntegrations = (): void => {
+    if (onNavigateSection) {
+      onNavigateSection("integrations");
+      return;
+    }
+    void navigate({ to: "/settings/$section", params: { section: "integrations" } });
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <SettingsSectionHeader
         description={t("settings.sectionTokensScopeDesc")}
         title={t("settings.sectionTokensScopeLabel")}
       />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/25 px-3.5 py-2.5 text-xs">
+        <span className="text-muted-foreground">{t("settings.integrationsBackLinkHint")}</span>
+        <Button
+          data-testid="tokens-scope-open-integrations"
+          onClick={openIntegrations}
+          size="xs"
+          type="button"
+          variant="outline"
+        >
+          {t("settings.openIntegrationsBtn")}
+        </Button>
+      </div>
 
       <TokenListGroup
         action={
@@ -247,7 +277,9 @@ export function TokensAndScopeSettings(): React.ReactElement {
             matchedRules={s.matchedRules}
             onTestInputChange={(testInput) => s.patchUi({ testInput })}
             spaceById={s.spaceById}
+            spaces={s.spaces}
             testInput={s.ui.testInput}
+            tokens={s.activeTokens}
           />
         ) : null}
       </SettingsDisclosure>

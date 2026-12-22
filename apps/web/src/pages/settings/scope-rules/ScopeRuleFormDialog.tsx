@@ -21,6 +21,7 @@ import {
   FormItem,
   FormLabel,
   FormMessage,
+  InlineCallout,
   Input,
   Select,
   SelectItem,
@@ -29,6 +30,7 @@ import {
   SelectValue,
   Textarea,
 } from "@inkade/ui";
+import { InfoCircleIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo } from "react";
 import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
@@ -197,6 +199,9 @@ export function ScopeRuleFormDialog({
         <form noValidate onSubmit={(e) => void handleSubmit(e)}>
           <Form {...form}>
             <DialogPanel className="flex flex-col gap-4">
+              <InlineCallout icon={<InfoCircleIcon />} tone="info">
+                {t("settings.rulesNarrowingBoundaryNotice")}
+              </InlineCallout>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <FormField
                   control={form.control}

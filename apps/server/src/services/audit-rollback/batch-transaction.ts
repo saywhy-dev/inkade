@@ -25,7 +25,7 @@ import {
   outlineBatchMutatedEvent,
 } from "./events.ts";
 import { getAllWorkspaceSpaces } from "../scope-guard.ts";
-import { purgeCreatedDocumentInTx } from "./purge.ts";
+import { purgeCreatedDocumentInTx, trashCreatedDocumentInTx } from "./purge.ts";
 import { restoreOneDocumentInTx } from "./restore.ts";
 import { rollbackCreatedSpacesInTx } from "./space-entries.ts";
 
@@ -33,6 +33,7 @@ interface BatchDocEffects {
   readonly purged?: PurgedDocumentResources | undefined;
   readonly item?: BatchRollbackItemResult | undefined;
   readonly events: readonly PendingSseEvent[];
+  readonly trashedDocumentId?: DocumentId | undefined;
   readonly deletedDocumentId?: DocumentId | undefined;
   readonly changedDocumentId?: DocumentId | undefined;
   readonly rollbackAuditId: AuditLogId;
@@ -47,19 +48,63 @@ async function rollbackOneBatchDocument(
   ctx: BatchDocRollbackContext,
 ): Promise<BatchDocEffects | null> {
   if (ctx.isCreatedImport) {
-    const purgedOutcome = await purgeCreatedDocumentInTx(deps, principal, execCtx, {
+    const target = { entityType: "document" as const, entityId: ctx.doc.id };
+    if (ctx.purgeCreated) {
+      const purgedOutcome = await purgeCreatedDocumentInTx(deps, principal, execCtx, {
+        action: "audit.batch_rollback",
+        resource: `audit-batch:${batchId}`,
+        summary: `Batch-undid created document "${ctx.doc.title}" (removed)`,
+        doc: ctx.doc,
+        reversedAuditIds: ctx.docBatchAuditIds,
+        reversedRevisionIds: ctx.docBatchAfterRevIds,
+      });
+      const rolledEvent = auditRolledBackEvent(
+        { spaceId: ctx.doc.spaceId, target, tags: ctx.doc.tags },
+        principal,
+        {
+          restoredRevisionId: null,
+          restoredVersion: null,
+          rollbackAuditLog: purgedOutcome.rollbackAuditLog,
+          affectedAuditIds: [],
+        },
+      );
+      return {
+        purged: purgedOutcome.purged,
+        events: [purgedOutcome.event, rolledEvent],
+        deletedDocumentId: ctx.doc.id,
+        rollbackAuditId: purgedOutcome.rollbackAuditLog.id,
+      };
+    }
+
+    const trashedOutcome = await trashCreatedDocumentInTx(deps, principal, execCtx, {
       action: "audit.batch_rollback",
       resource: `audit-batch:${batchId}`,
-      summary: `Batch-undid created document "${ctx.doc.title}" (removed)`,
+      summary: `Batch-undid created document "${ctx.doc.title}" (moved to trash)`,
       doc: ctx.doc,
       reversedAuditIds: ctx.docBatchAuditIds,
       reversedRevisionIds: ctx.docBatchAfterRevIds,
     });
+    const rolledEvent = auditRolledBackEvent(
+      { spaceId: trashedOutcome.trashedDoc.spaceId, target, tags: trashedOutcome.trashedDoc.tags },
+      principal,
+      {
+        restoredRevisionId: null,
+        restoredVersion: trashedOutcome.trashedDoc.version,
+        rollbackAuditLog: trashedOutcome.rollbackAuditLog,
+        affectedAuditIds: [],
+      },
+    );
     return {
-      purged: purgedOutcome.purged,
-      events: [purgedOutcome.event],
-      deletedDocumentId: ctx.doc.id,
-      rollbackAuditId: purgedOutcome.rollbackAuditLog.id,
+      events: [trashedOutcome.event, rolledEvent],
+      trashedDocumentId: trashedOutcome.trashedDoc.id,
+      rollbackAuditId: trashedOutcome.rollbackAuditLog.id,
+      item: {
+        auditLogId: ctx.earliestEntry.id,
+        target,
+        restoredRevisionId: null,
+        restoredVersion: trashedOutcome.trashedDoc.version,
+        rollbackAuditLog: trashedOutcome.rollbackAuditLog,
+      },
     };
   }
 
@@ -194,6 +239,7 @@ export async function runBatchRollbackTx(
 ): Promise<BatchRollbackTxOutcome> {
   return deps.kernel.tx.runInTx(async () => {
     const items: BatchRollbackItemResult[] = [];
+    const trashedDocumentIds: DocumentId[] = [];
     const deletedDocumentIds: DocumentId[] = [];
     const restoredSchemaSpaceIds: SpaceId[] = [];
     const purgedResources: PurgedDocumentResources[] = [];
@@ -214,6 +260,7 @@ export async function runBatchRollbackTx(
       lastRollbackAuditId = effects.rollbackAuditId;
       if (effects.purged) purgedResources.push(effects.purged);
       if (effects.item) items.push(effects.item);
+      if (effects.trashedDocumentId) trashedDocumentIds.push(effects.trashedDocumentId);
       if (effects.deletedDocumentId) deletedDocumentIds.push(effects.deletedDocumentId);
       if (effects.changedDocumentId) changedDocIds.push(effects.changedDocumentId);
       pendingEvents.push(...effects.events);
@@ -260,6 +307,7 @@ export async function runBatchRollbackTx(
       skippedAlreadyReversedCount: plan.skippedAlreadyReversedCount,
       conflicts: [],
       items,
+      ...(trashedDocumentIds.length > 0 ? { trashedDocumentIds } : {}),
       ...(deletedDocumentIds.length > 0 ? { deletedDocumentIds } : {}),
       ...(spaceOutcome.deletedSpaceIds.length > 0
         ? { deletedSpaceIds: spaceOutcome.deletedSpaceIds }

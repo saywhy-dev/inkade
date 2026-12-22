@@ -14,6 +14,7 @@ export interface MonoPreviewBlockProps {
   readonly wrap?: boolean | undefined;
   readonly className?: string | undefined;
   readonly testId?: string | undefined;
+  readonly onCopy?: ((value: string) => void) | undefined;
 }
 
 /** Shared monospace preview surface for JSON / command / template snippets. */
@@ -27,6 +28,7 @@ export function MonoPreviewBlock({
   wrap = false,
   className,
   testId,
+  onCopy,
 }: MonoPreviewBlockProps): React.ReactElement {
   return (
     <div
@@ -45,6 +47,7 @@ export function MonoPreviewBlock({
             <CopyButton
               copiedLabel={copiedLabel}
               label={copyLabel}
+              onCopy={onCopy}
               value={content}
             />
           ) : null}

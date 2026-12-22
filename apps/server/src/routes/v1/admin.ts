@@ -18,6 +18,7 @@ import {
   DELETE_SCOPE_RULE_ENDPOINT,
   GET_API_TOKENS_ENDPOINT,
   GET_AUDIT_BATCHES_ENDPOINT,
+  GET_AUDIT_BATCH_ROLLBACK_PREVIEW_ENDPOINT,
   GET_AUDIT_LOGS_ENDPOINT,
   GET_SCOPE_RULES_ENDPOINT,
   PATCH_API_TOKEN_ENDPOINT,
@@ -307,6 +308,18 @@ export function registerAdminRoutes(
       const { limit } = c.req.valid("query");
       const batches = await services.audit.listBatchSummaries(c.get("principal"), limit);
       return contractJson(c, GET_AUDIT_BATCHES_ENDPOINT, { batches });
+    },
+  );
+
+  router.get(
+    v1Subpath(GET_AUDIT_BATCH_ROLLBACK_PREVIEW_ENDPOINT),
+    validateContractParam(GET_AUDIT_BATCH_ROLLBACK_PREVIEW_ENDPOINT, auditBatchIdParamSchema),
+    async (c) => {
+      const preview = await services.auditRollback.previewBatchRollback(
+        c.get("principal"),
+        c.req.valid("param").batchId,
+      );
+      return contractJson(c, GET_AUDIT_BATCH_ROLLBACK_PREVIEW_ENDPOINT, preview);
     },
   );
 

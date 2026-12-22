@@ -47,7 +47,7 @@ import {
   collectCascadeReversedIds,
   computeAndVerifyCascade,
 } from "./ledger.ts";
-import { purgeCreatedDocumentInTx } from "./purge.ts";
+import { purgeCreatedDocumentInTx, trashCreatedDocumentInTx } from "./purge.ts";
 import { restoreOneDocumentInTx } from "./restore.ts";
 import {
   authorizeSpaceRollbackEntries,
@@ -62,6 +62,13 @@ export type SingleRollbackTarget =
       readonly target: EntityRef;
       readonly doc: AuthorizedDocument<"write">;
       readonly targetRevision: { readonly id: RevisionId; readonly version: number };
+      readonly cascade: EntityCascadePreview;
+    }
+  | {
+      readonly kind: "document_trash";
+      readonly record: AuditLogRecord;
+      readonly target: EntityRef;
+      readonly doc: AuthorizedDocument<"write">;
       readonly cascade: EntityCascadePreview;
     }
   | {
@@ -89,6 +96,8 @@ export interface SingleRollbackOutcome {
   readonly target: EntityRef;
   readonly restoredRevisionId?: RevisionId | null | undefined;
   readonly restoredVersion?: number | null | undefined;
+  readonly trashedDocumentId?: DocumentRecord["id"] | undefined;
+  readonly compensationMode?: "restore_revision" | "move_to_trash" | "purge_created" | "undo_entity" | "delete_empty_space" | undefined;
   readonly rollbackAuditLog: AuditLogRecord;
   readonly affectedAuditIds: readonly AuditLogId[];
   readonly document?: DocumentRecord | undefined;
@@ -104,6 +113,7 @@ async function resolveDocumentRollbackTarget(
   record: AuditLogRecord,
   allSpaces: readonly Space[],
   force: boolean,
+  purgeCreated: boolean,
 ): Promise<SingleRollbackTarget> {
   const docId = record.documentId ?? (record.entityId ? asDocumentId(record.entityId) : null);
   if (!docId) {
@@ -127,7 +137,9 @@ async function resolveDocumentRollbackTarget(
     if (record.spaceId && record.spaceId !== rawDoc.spaceId) {
       assertScope(principal.scope, "write", { entityType: "space", spaceId: record.spaceId }, allSpaces);
     }
-    assertScope(principal.scope, "hard_delete", scopeTarget, allSpaces);
+    if (purgeCreated) {
+      assertScope(principal.scope, "hard_delete", scopeTarget, allSpaces);
+    }
   }
   const doc = await loadWriteAuthorizedDocument(deps.kernel, principal, docId, allSpaces);
   if (!isCreated && record.spaceId && record.spaceId !== doc.spaceId) {
@@ -141,7 +153,13 @@ async function resolveDocumentRollbackTarget(
       currentEntityVersion: doc.version,
       currentDocumentRevisionId: latestRev?.id ?? null,
     });
-    return { kind: "document_purge", record, target, doc, cascade };
+    return {
+      kind: purgeCreated ? "document_purge" : "document_trash",
+      record,
+      target,
+      doc,
+      cascade,
+    };
   }
 
   if (!record.beforeRevisionId) {
@@ -173,6 +191,7 @@ export async function resolveSingleRollbackTarget(
   principal: Principal,
   auditLogId: AuditLogId,
   force = false,
+  purgeCreated = false,
 ): Promise<SingleRollbackTarget> {
   const record = await deps.kernel.syncAudit.getAuditLogById(principal.workspaceId, auditLogId);
   if (!record) {
@@ -201,7 +220,7 @@ export async function resolveSingleRollbackTarget(
     throw new InkadeError("VALIDATION_ERROR", `Audit log "${auditLogId}" has no rollback target`);
   }
   if (targetRef.entityType === CORE_ENTITY_TYPES.byKey.Document && !record.undoPayload) {
-    return resolveDocumentRollbackTarget(deps, principal, record, allSpaces, force);
+    return resolveDocumentRollbackTarget(deps, principal, record, allSpaces, force, purgeCreated);
   }
   if (targetRef.entityType === CORE_ENTITY_TYPES.byKey.Space) {
     authorizeSpaceRollbackEntries(principal, [record], allSpaces);
@@ -229,6 +248,38 @@ export async function runSingleRollbackTx(
 ): Promise<SingleRollbackOutcome> {
   const suppressedCtx = withSuppressedAudit(ctx, { suppressSse: true });
   return deps.kernel.tx.runInTx(async () => {
+    if (resolved.kind === "document_trash") {
+      const { reversedAuditIds, reversedRevisionIds } = collectCascadeReversedIds(resolved.record, resolved.cascade);
+      const trashed = await trashCreatedDocumentInTx(deps, principal, ctx, {
+        action: "audit.rollback",
+        resource: `audit:${resolved.record.id}`,
+        summary: `Rolled back creation of "${resolved.doc.title}" (moved to trash)`,
+        doc: resolved.doc,
+        reversedAuditIds,
+        reversedRevisionIds,
+      });
+      const rolledEvent = auditRolledBackEvent(
+        { spaceId: trashed.trashedDoc.spaceId, target: resolved.target, tags: trashed.trashedDoc.tags },
+        principal,
+        {
+          restoredRevisionId: null,
+          restoredVersion: trashed.trashedDoc.version,
+          rollbackAuditLog: trashed.rollbackAuditLog,
+          affectedAuditIds: resolved.cascade.affectedAuditIds,
+        },
+      );
+      return {
+        target: resolved.target,
+        restoredRevisionId: null,
+        restoredVersion: trashed.trashedDoc.version,
+        trashedDocumentId: trashed.trashedDoc.id,
+        compensationMode: "move_to_trash",
+        rollbackAuditLog: trashed.rollbackAuditLog,
+        affectedAuditIds: resolved.cascade.affectedAuditIds,
+        pendingEvents: [trashed.event, rolledEvent],
+      };
+    }
+
     if (resolved.kind === "document_purge") {
       const { reversedAuditIds, reversedRevisionIds } = collectCascadeReversedIds(resolved.record, resolved.cascade);
       const purged = await purgeCreatedDocumentInTx(deps, principal, ctx, {
@@ -253,6 +304,7 @@ export async function runSingleRollbackTx(
         target: resolved.target,
         restoredRevisionId: null,
         restoredVersion: null,
+        compensationMode: "purge_created",
         rollbackAuditLog: purged.rollbackAuditLog,
         affectedAuditIds: resolved.cascade.affectedAuditIds,
         purgedResources: purged.purged,

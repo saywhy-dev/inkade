@@ -5,19 +5,22 @@ import {
   type AuditDecision,
   type AuditLogId,
   type AuditTransport,
+  type BatchRollbackConflict,
   computeEntityCascade,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeAuditBatches,
   useInkadeAuditLogs,
+  useInkadeClient,
   useInkadeDocuments,
   useInkadeMutation,
   useInkadeTokens,
   useRollbackAuditBatchMutation,
   useSessionCapabilities,
 } from "@inkade/sdk/react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Badge,
   Button,
@@ -41,6 +44,7 @@ import {
   AuditLogsFilterToolbar,
   AuditLogsListBody,
 } from "./audit-logs/AuditLogsToolbar.tsx";
+import { AuditBatchRollbackPreviewDialog } from "./audit-logs/AuditBatchRollbackPreviewDialog.tsx";
 import { useHighlightedSettingId, useSettingsSearchRegistry } from "./settings-search-context.tsx";
 
 export { isReadOnlyAuditPollingEntry } from "./audit-logs/audit-log-helpers.ts";
@@ -236,11 +240,14 @@ function updateOptionalRouterSearchQuery(router: unknown, nextQuery: string): vo
 
 function useAuditLogsController() {
   const { t } = useInkadeTranslation();
+  const client = useInkadeClient();
   const capabilities = useSessionCapabilities();
   const canRollback = capabilities.isUnrestrictedAdmin;
   const router = useRouter({ warn: false }) as unknown;
   const [viewMode, setViewMode] = useState<"timeline" | "table">("timeline");
   const [hoveredAuditId, setHoveredAuditId] = useState<AuditLogId | null>(null);
+  const [previewBatchId, setPreviewBatchId] = useState<AuditBatchId | null>(null);
+  const [rollbackConflicts, setRollbackConflicts] = useState<readonly BatchRollbackConflict[]>([]);
   const [transportFilter, setTransportFilter] = useState<AuditTransport | null>(null);
   const [decisionFilter, setDecisionFilter] = useState<AuditDecision | null>(null);
   const [tokenFilter, setTokenFilter] = useState<ApiTokenId | null>(null);
@@ -277,12 +284,35 @@ function useAuditLogsController() {
   const rollbackMutation = useAuditRollbackMutation(() => setHoveredAuditId(null));
   const rollbackBatchMutation = useRollbackAuditBatchMutation({
     onSuccess: (res) => {
+      if (res.conflicts.length > 0) {
+        setRollbackConflicts(res.conflicts);
+        inkadeNotifier.error(
+          t("settings.auditPreviewConflictsReturnedTitle", { count: res.conflicts.length }),
+          t("settings.auditPreviewConflictsReturnedDesc"),
+        );
+        return;
+      }
+      setRollbackConflicts([]);
+      setPreviewBatchId(null);
       inkadeNotifier.success(
         t("settings.auditBatchRollbackSuccessTitle"),
         t("settings.auditBatchRollbackSuccessDesc", { count: res.items.length }),
       );
     },
     onError: (err) => inkadeNotifier.error(t("settings.auditBatchRollbackFailedToast"), err),
+  });
+  const previewQuery = useQuery({
+    queryKey: previewBatchId
+      ? inkadeQueryKeys.auditBatchRollbackPreview(previewBatchId)
+      : ["audit-batch-rollback-preview", "none"],
+    queryFn: () => {
+      if (!previewBatchId) {
+        return Promise.reject(new Error("Missing batchId"));
+      }
+      return client.auditLogs.previewBatchRollback(previewBatchId);
+    },
+    enabled: Boolean(previewBatchId),
+    retry: false,
   });
 
   const tokens = useMemo(() => tokensQuery.data ?? [], [tokensQuery.data]);
@@ -317,6 +347,9 @@ function useAuditLogsController() {
   return {
     viewMode, setViewMode,
     hoveredAuditId, setHoveredAuditId,
+    previewBatchId, setPreviewBatchId,
+    rollbackConflicts, setRollbackConflicts,
+    previewQuery,
     transportFilter, setTransportFilter,
     decisionFilter, setDecisionFilter,
     tokenFilter, setTokenFilter,
@@ -376,12 +409,34 @@ export function AuditLogsSection(): React.ReactElement {
         <AuditBatchesStrip
           batches={ctrl.batches}
           canRollback={ctrl.canRollback}
-          onRollbackBatch={(batchId) => ctrl.rollbackBatchMutation.mutate({ batchId })}
+          onRollbackBatch={(batchId) => {
+            ctrl.setRollbackConflicts([]);
+            ctrl.setPreviewBatchId(batchId);
+          }}
           onSelectBatch={ctrl.setBatchFilter}
           rollingBackBatchId={
             ctrl.rollbackBatchMutation.isPending ? (ctrl.rollbackBatchMutation.variables?.batchId ?? null) : null
           }
           selectedBatchId={ctrl.batchFilter}
+        />
+        <AuditBatchRollbackPreviewDialog
+          batchId={ctrl.previewBatchId}
+          conflicts={ctrl.rollbackConflicts}
+          isError={ctrl.previewQuery.isError}
+          isPending={ctrl.previewQuery.isPending}
+          onClose={() => {
+            ctrl.setRollbackConflicts([]);
+            ctrl.setPreviewBatchId(null);
+          }}
+          onConfirmRollback={(batchId, options) =>
+            ctrl.rollbackBatchMutation.mutate({
+              batchId,
+              input: { force: options.force, purgeCreated: false },
+            })
+          }
+          onRetry={() => void ctrl.previewQuery.refetch()}
+          preview={ctrl.previewQuery.data}
+          rollingBack={ctrl.rollbackBatchMutation.isPending}
         />
         <AuditLogsListBody
           affectedCascadeIdSet={ctrl.affectedCascadeIdSet}

@@ -356,6 +356,7 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "GET /api/v1/audit-logs": REST_OP_MCP_COVERAGE.get_audit_logs,
   "POST /api/v1/audit-logs/:id/rollback": { status: "rest_only", reason: "Human-controlled rollback of audited agent actions" },
   "GET /api/v1/audit-batches": { status: "rest_only", reason: "Human-controlled batch rollback inspection" },
+  "GET /api/v1/audit/batches/:batchId/rollback-preview": { status: "rest_only", reason: "Read-only reversibility matrix preflight before human batch rollback" },
   "POST /api/v1/audit/batches/:batchId/rollback": { status: "rest_only", reason: "Human-controlled rollback of batch revisions" },
 
   // Artifacts, context packs, briefings, PDF & feeds

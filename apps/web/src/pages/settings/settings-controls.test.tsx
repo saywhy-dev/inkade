@@ -298,8 +298,21 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       await Promise.resolve();
     });
 
+    // Empty space selection must block submit until a space is explicitly selected.
     const submitBtn = document.body.querySelector<HTMLButtonElement>('form button[type="submit"]');
     expect(submitBtn).not.toBeNull();
+    expect(submitBtn!.disabled).toBe(true);
+
+    const engCheckbox = Array.from(document.body.querySelectorAll("label")).find((lbl) =>
+      lbl.textContent?.includes("Engineering"),
+    )?.querySelector<HTMLButtonElement>('[role="checkbox"]');
+    expect(engCheckbox).not.toBeNull();
+    await act(async () => {
+      engCheckbox!.click();
+      await Promise.resolve();
+    });
+    expect(submitBtn!.disabled).toBe(false);
+
     await act(async () => {
       submitBtn!.click();
       await Promise.resolve();
@@ -318,10 +331,20 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     expect(plaintextField !== undefined || bodyTextWithReveal.includes("ink_live_plaintext_once_999")).toBe(true);
     expect(bodyTextWithReveal).toContain("/mcp");
 
+    const savedConfirmCheckbox = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="token-reveal-saved-confirm"]',
+    );
+    expect(savedConfirmCheckbox).not.toBeNull();
+    await act(async () => {
+      savedConfirmCheckbox!.click();
+      await Promise.resolve();
+    });
+
     const dismissRevealBtn = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
     ).at(-1);
     expect(dismissRevealBtn).toBeDefined();
+    expect(dismissRevealBtn!.disabled).toBe(false);
     await act(async () => {
       dismissRevealBtn!.click();
       await Promise.resolve();

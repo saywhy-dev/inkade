@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
   Button,
+  InlineCallout,
   Menu,
   MenuItem,
   MenuPopup,
@@ -10,7 +11,7 @@ import {
   MenuTrigger,
   SettingsGroup,
 } from "@inkade/ui";
-import { MoreHorizontalIcon, PencilIcon, TrashIcon } from "@inkade/ui/icons";
+import { InfoCircleIcon, MoreHorizontalIcon, PencilIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "../SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "../SettingsSkeletons.tsx";
@@ -56,6 +57,15 @@ export function ScopeRuleRowList({
 
   return (
     <SettingsGroup action={canManage ? action : undefined} description={description} title={title}>
+      <div className="border-b border-border/70 px-4 py-3 sm:px-5">
+        <InlineCallout
+          icon={<InfoCircleIcon />}
+          testId="scope-rules-narrowing-notice"
+          tone="info"
+        >
+          {t("settings.rulesNarrowingBoundaryNotice")}
+        </InlineCallout>
+      </div>
       {!canManage && !isError ? (
         <SettingsReadOnlyNotice
           message={t("connect.adminRequiredNote")}

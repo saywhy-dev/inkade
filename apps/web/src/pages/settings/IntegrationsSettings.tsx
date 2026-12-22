@@ -2,9 +2,12 @@ import { CONNECT_HOST_KINDS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
+  Button,
   SettingsDisclosure,
   SettingsSectionHeader,
 } from "@inkade/ui";
+import { ArrowRightIcon } from "@inkade/ui/icons";
+import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { BridgeDiagnosticsSection } from "../connect-ai/BridgeDiagnosticsSection.tsx";
@@ -17,22 +20,81 @@ import {
   useSettingsDisclosureAutoExpand,
   useSettingsSearchRegistry,
 } from "./settings-search-context.tsx";
+import type { SettingsSectionId } from "./types.ts";
 
 const BRIDGE_DIAGNOSTICS_SETTING_IDS = ["integrations-bridge-diagnostics"] as const;
 
-export function IntegrationsSettings(): React.ReactElement {
+export interface IntegrationsSettingsProps {
+  readonly onNavigateSection?: ((section: SettingsSectionId) => void) | undefined;
+}
+
+export function IntegrationsSettings({
+  onNavigateSection,
+}: IntegrationsSettingsProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const navigate = useNavigate();
   const highlightedSettingId = useHighlightedSettingId();
   const registry = useSettingsSearchRegistry();
   const s = useConnectAiWorkspaceState();
   const [diagOpen, setDiagOpen] = useState(
     highlightedSettingId === "integrations-bridge-diagnostics",
   );
+  const [packsOpen, setPacksOpen] = useState(false);
   const expandBridgeDiagnostics = useCallback(() => setDiagOpen(true), []);
 
   useSettingsDisclosureAutoExpand(BRIDGE_DIAGNOSTICS_SETTING_IDS, expandBridgeDiagnostics);
 
   const healthyTools = s.statusQuery.data?.ok ? s.statusQuery.data.totalTools : null;
+  const hasActiveConnections = s.activeTokens.length > 0;
+
+  const openTokensScope = (): void => {
+    if (onNavigateSection) {
+      onNavigateSection("tokens-scope");
+      return;
+    }
+    void navigate({ to: "/settings/$section", params: { section: "tokens-scope" } });
+  };
+
+  const connectedSection = (
+    <ConnectedAgentsAndGuardrailsSection
+      bridgeSessions={s.bridgeSessions}
+      canAdminTokens={s.canAdminTokens}
+      onlineBridgeCount={s.onlineBridgeCount}
+      spaces={s.spaces}
+      verifiedWriteTokenIds={s.verifiedWriteTokenIds}
+    />
+  );
+
+  const presetSection = (
+    <div
+      className="rounded-[var(--radius-panel)]"
+      data-setting-id="integrations-mcp"
+      ref={(el) => registry?.registerSettingAnchor("integrations-mcp", el)}
+    >
+      <TokenPresetSection
+        configCopied={s.configCopied}
+        hasHandshakeOnline={s.hasHandshakeOnline}
+        hasVerifiedWrite={s.hasVerifiedWrite}
+        hostKinds={CONNECT_HOST_KINDS.values}
+        hostLabelMap={s.hostLabelMap}
+        isAdmin={s.canAdminTokens}
+        issuedSecret={s.issuedSecret}
+        manualToken={s.manualToken}
+        onConfigCopied={() => s.setConfigCopied(true)}
+        onIssuedSecretChange={(secret) => {
+          s.setIssuedSecret(secret);
+          s.setConfigCopied(false);
+        }}
+        onManualTokenChange={s.setManualToken}
+        onSelectHost={s.setSelectedHost}
+        onServerAliasChange={s.setServerAlias}
+        selectedHost={s.selectedHost}
+        serverAlias={s.serverAlias}
+        snippetText={s.snippetText}
+        spaces={s.spaces}
+      />
+    </div>
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -41,34 +103,35 @@ export function IntegrationsSettings(): React.ReactElement {
         title={t("settings.sectionIntegrationsLabel")}
       />
 
-      <div
-        className="rounded-[var(--radius-panel)]"
-        data-setting-id="integrations-mcp"
-        ref={(el) => registry?.registerSettingAnchor("integrations-mcp", el)}
-      >
-        <TokenPresetSection
-          hostKinds={CONNECT_HOST_KINDS.values}
-          hostLabelMap={s.hostLabelMap}
-          isAdmin={s.canAdminTokens}
-          issuedSecret={s.issuedSecret}
-          manualToken={s.manualToken}
-          onIssuedSecretChange={s.setIssuedSecret}
-          onManualTokenChange={s.setManualToken}
-          onSelectHost={s.setSelectedHost}
-          onServerAliasChange={s.setServerAlias}
-          selectedHost={s.selectedHost}
-          serverAlias={s.serverAlias}
-          snippetText={s.snippetText}
-          spaces={s.spaces}
-        />
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/25 px-3.5 py-2.5 text-xs">
+        <span className="text-muted-foreground">
+          {hasActiveConnections
+            ? t("settings.integrationsRevisitHint")
+            : t("settings.tokensScopeLinkHint")}
+        </span>
+        <Button
+          data-testid="integrations-open-tokens-scope"
+          onClick={openTokensScope}
+          size="xs"
+          type="button"
+          variant="outline"
+        >
+          <span>{t("settings.openTokensScopeBtn")}</span>
+          <ArrowRightIcon className="size-3" />
+        </Button>
       </div>
 
-      <ConnectedAgentsAndGuardrailsSection
-        bridgeSessions={s.bridgeSessions}
-        canAdminTokens={s.canAdminTokens}
-        onlineBridgeCount={s.onlineBridgeCount}
-        spaces={s.spaces}
-      />
+      {hasActiveConnections ? (
+        <>
+          {connectedSection}
+          {presetSection}
+        </>
+      ) : (
+        <>
+          {presetSection}
+          {connectedSection}
+        </>
+      )}
 
       <SettingsDisclosure
         badge={
@@ -91,13 +154,21 @@ export function IntegrationsSettings(): React.ReactElement {
         />
       </SettingsDisclosure>
 
-      <ContextPackSection
-        docs={s.docs}
-        isAdmin={s.canManageContextPacks}
-        projects={s.projects}
-        spaces={s.spaces}
-        tasks={s.tasks}
-      />
+      <SettingsDisclosure
+        description={t("settings.integrationsContextPacksDesc")}
+        onOpenChange={setPacksOpen}
+        open={packsOpen}
+        settingId="integrations-context-packs"
+        title={t("settings.integrationsContextPacksTitle")}
+      >
+        <ContextPackSection
+          docs={s.docs}
+          isAdmin={s.canManageContextPacks}
+          projects={s.projects}
+          spaces={s.spaces}
+          tasks={s.tasks}
+        />
+      </SettingsDisclosure>
     </div>
   );
 }

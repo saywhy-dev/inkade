@@ -15,6 +15,7 @@ import type { Principal } from "../../types.ts";
 import {
   assertAdminPrincipal,
   assertScope,
+  hasScopeAccess,
   loadAuthorizedProject,
   loadAuthorizedTask,
 } from "../scope-guard.ts";
@@ -157,6 +158,22 @@ async function inspectCommentUndo(
   allSpaces: readonly Space[],
 ): Promise<InspectedEntityUndoTarget> {
   const existing = await deps.kernel.object.getCommentById(principal.workspaceId, payload.commentId);
+  const spaceId =
+    existing?.spaceId ?? (payload.kind === "entity_comment_restore" ? payload.spaceId : record.spaceId);
+  // Visibility-first authorization MUST run before any existence/soft-delete 409 check to avoid oracles.
+  if (spaceId) {
+    const scopeTarget = {
+      entityType: "entity_comment" as const,
+      spaceId,
+      ...(existing ? { trustTier: existing.trustTier } : {}),
+    };
+    if (!hasScopeAccess(principal.scope, "read", scopeTarget, allSpaces)) {
+      throw new InkadeError("NOT_FOUND", `Comment "${payload.commentId}" not found`);
+    }
+    assertScope(principal.scope, "write", scopeTarget, allSpaces);
+  } else {
+    assertAdminPrincipal(principal, allSpaces);
+  }
   if (payload.kind === "entity_comment_delete" && !existing) {
     throw new InkadeError("NOT_FOUND", `Comment "${payload.commentId}" not found`);
   }
@@ -166,20 +183,6 @@ async function inspectCommentUndo(
       `Comment "${payload.commentId}" was soft-deleted and cannot be updated in place`,
     );
   }
-  const spaceId =
-    existing?.spaceId ?? (payload.kind === "entity_comment_restore" ? payload.spaceId : record.spaceId);
-  if (spaceId) {
-    assertScope(
-      principal.scope,
-      "write",
-      {
-        entityType: "entity_comment",
-        spaceId,
-        ...(existing ? { trustTier: existing.trustTier } : {}),
-      },
-      allSpaces,
-    );
-  } else assertAdminPrincipal(principal, allSpaces);
   return {
     record,
     target: { entityType: "entity_comment", entityId: payload.commentId },

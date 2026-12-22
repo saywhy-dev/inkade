@@ -44,6 +44,21 @@ export interface ConnectedAgentsAndGuardrailsSectionProps {
   readonly bridgeSessions: readonly BridgeSessionRecord[];
   readonly onlineBridgeCount: number;
   readonly canAdminTokens: boolean;
+  readonly verifiedWriteTokenIds?: ReadonlySet<string> | undefined;
+}
+
+function getConnectionStateMeta(
+  writeVerified: boolean,
+  handshakeOnline: boolean,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): { readonly variant: "success" | "info" | "outline"; readonly label: string } {
+  if (writeVerified) {
+    return { variant: "success", label: t("connect.connectionWriteVerifiedBadge") };
+  }
+  if (handshakeOnline) {
+    return { variant: "info", label: t("connect.connectionOnlineBadge") };
+  }
+  return { variant: "outline", label: t("connect.connectionPendingBadge") };
 }
 
 export function ConnectedAgentsAndGuardrailsSection({
@@ -51,6 +66,7 @@ export function ConnectedAgentsAndGuardrailsSection({
   bridgeSessions,
   onlineBridgeCount,
   canAdminTokens,
+  verifiedWriteTokenIds,
 }: ConnectedAgentsAndGuardrailsSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const tokensQuery = useInkadeTokens();
@@ -168,48 +184,62 @@ export function ConnectedAgentsAndGuardrailsSection({
             </SettingRow>
           ) : null}
 
-          {activeTokens.map((tok) => (
-            <div
-              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5"
-              key={tok.id}
-            >
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <KeyIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate text-sm font-medium text-foreground">{tok.name}</span>
-                  <Badge size="sm" variant="secondary">
-                    {getPermissionLabel(tok.scope.permission, t)}
-                  </Badge>
+          {activeTokens.map((tok) => {
+            const stateMeta = getConnectionStateMeta(
+              verifiedWriteTokenIds?.has(tok.id) ?? false,
+              tok.lastUsedAt !== null,
+              t,
+            );
+            return (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5"
+                key={tok.id}
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <KeyIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="truncate text-sm font-medium text-foreground">{tok.name}</span>
+                    <Badge size="sm" variant="secondary">
+                      {getPermissionLabel(tok.scope.permission, t)}
+                    </Badge>
+                    <Badge
+                      data-testid={`agent-conn-state-${tok.id}`}
+                      size="sm"
+                      variant={stateMeta.variant}
+                    >
+                      {stateMeta.label}
+                    </Badge>
+                  </div>
+                  <ScopeSentence scope={tok.scope} spaces={spaces} />
+                  <p className="font-mono text-[11px] text-muted-foreground">
+                    {t("settings.connectedAgentsTokenMeta", {
+                      permission: getPermissionLabel(tok.scope.permission, t),
+                      prefix: tok.tokenPrefix,
+                    })}
+                    {" · "}
+                    {tok.lastUsedAt
+                      ? t("settings.lastUsedAt", {
+                          time: formatTimestamp(tok.lastUsedAt, { variant: "local-short" }),
+                        })
+                      : t("settings.neverUsed")}
+                  </p>
                 </div>
-                <ScopeSentence scope={tok.scope} spaces={spaces} />
-                <p className="font-mono text-[11px] text-muted-foreground">
-                  {t("settings.connectedAgentsTokenMeta", {
-                    permission: getPermissionLabel(tok.scope.permission, t),
-                    prefix: tok.tokenPrefix,
-                  })}
-                  {" · "}
-                  {tok.lastUsedAt
-                    ? t("settings.lastUsedAt", {
-                        time: formatTimestamp(tok.lastUsedAt, { variant: "local-short" }),
-                      })
-                    : t("settings.neverUsed")}
-                </p>
+                {canAdminTokens ? (
+                  <Button
+                    data-testid={`agent-kill-switch-${tok.id}`}
+                    disabled={revokeMutation.isPending}
+                    onClick={() => setKillTarget(tok)}
+                    size="sm"
+                    type="button"
+                    variant="destructive-outline"
+                  >
+                    <ShieldWarningIcon className="size-3.5" />
+                    <span>{t("settings.killSwitchAction")}</span>
+                  </Button>
+                ) : null}
               </div>
-              {canAdminTokens ? (
-                <Button
-                  data-testid={`agent-kill-switch-${tok.id}`}
-                  disabled={revokeMutation.isPending}
-                  onClick={() => setKillTarget(tok)}
-                  size="sm"
-                  type="button"
-                  variant="destructive-outline"
-                >
-                  <ShieldWarningIcon className="size-3.5" />
-                  <span>{t("settings.killSwitchAction")}</span>
-                </Button>
-              ) : null}
-            </div>
-          ))}
+            );
+          })}
         </SettingsPanelStateShell>
       </SettingsGroup>
 

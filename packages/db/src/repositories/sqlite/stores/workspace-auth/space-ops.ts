@@ -235,6 +235,21 @@ function computeSpaceSummarySync(
   };
 }
 
+function hasSpaceBlockersSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  spaceId: SpaceId,
+): boolean {
+  const blockers = [
+    ctx.db.select({ id: documents.id }).from(documents).where(and(eq(documents.workspaceId, workspaceId), eq(documents.spaceId, spaceId))).get(),
+    ctx.db.select({ id: projects.id }).from(projects).where(and(eq(projects.workspaceId, workspaceId), eq(projects.spaceId, spaceId))).get(),
+    ctx.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.spaceId, spaceId))).get(),
+    ctx.db.select({ id: objects.id }).from(objects).where(and(eq(objects.workspaceId, workspaceId), eq(objects.spaceId, spaceId), or(ne(objects.typeId, "space"), ne(objects.id, spaceId)))).get(),
+    ctx.db.select({ id: spaces.id }).from(spaces).where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.parentId, spaceId))).get(),
+  ];
+  return blockers.some(Boolean);
+}
+
 export function createSpaceOps(ctx: SqliteRepoContext, authOptions?: CreateWorkspaceAuthStoreOptions) {
   return {
 
@@ -349,19 +364,21 @@ export function createSpaceOps(ctx: SqliteRepoContext, authOptions?: CreateWorks
     });
   },
 
+  isSpaceEmpty(workspaceId: WorkspaceId, spaceId: SpaceId): Promise<boolean> {
+    return syncToPromise(() => {
+      const existing = ctx.db.select({ id: spaces.id }).from(spaces)
+        .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId))).get();
+      if (!existing) return false;
+      return !hasSpaceBlockersSync(ctx, workspaceId, spaceId);
+    });
+  },
+
   deleteSpaceIfEmpty(workspaceId: WorkspaceId, spaceId: SpaceId): Promise<boolean> {
     return ctx.tx.runAtomic(() => {
       const existing = ctx.db.select({ id: spaces.id }).from(spaces)
         .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId))).get();
       if (!existing) return false;
-      const blockers = [
-        ctx.db.select({ id: documents.id }).from(documents).where(and(eq(documents.workspaceId, workspaceId), eq(documents.spaceId, spaceId))).get(),
-        ctx.db.select({ id: projects.id }).from(projects).where(and(eq(projects.workspaceId, workspaceId), eq(projects.spaceId, spaceId))).get(),
-        ctx.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.spaceId, spaceId))).get(),
-        ctx.db.select({ id: objects.id }).from(objects).where(and(eq(objects.workspaceId, workspaceId), eq(objects.spaceId, spaceId), or(ne(objects.typeId, "space"), ne(objects.id, spaceId)))).get(),
-        ctx.db.select({ id: spaces.id }).from(spaces).where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.parentId, spaceId))).get(),
-      ];
-      if (blockers.some(Boolean)) return false;
+      if (hasSpaceBlockersSync(ctx, workspaceId, spaceId)) return false;
 
       ctx.db.delete(spaces).where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId))).run();
       deleteObjectRootSync(ctx.db, workspaceId, "space", spaceId);

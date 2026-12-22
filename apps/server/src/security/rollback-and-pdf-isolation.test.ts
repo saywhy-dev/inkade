@@ -124,8 +124,17 @@ describe("Security: Audit rollback scope & orphan/trashed resource fail-closed i
       { status: 403, code: "FORBIDDEN" },
     );
 
-    // Workspace admin with denyHardDelete: false succeeds cleanly
-    const ownerRolled = await adminSdk.auditLogs.rollbackBatch(committed.batchId, { force: true });
+    // Workspace admin with explicit purgeCreated: true hard-purges created docs and deletes the empty space.
+    // First confirm read-only preview classifies the created items safely.
+    const preview = await adminSdk.auditLogs.previewBatchRollback(committed.batchId);
+    expect(preview.batchId).toBe(committed.batchId);
+    expect(preview.hasCreatedDocuments).toBe(true);
+    expect(preview.createdDocumentCompensation).toBe("move_to_trash");
+
+    const ownerRolled = await adminSdk.auditLogs.rollbackBatch(committed.batchId, {
+      force: true,
+      purgeCreated: true,
+    });
     expect(ownerRolled.deletedSpaceIds).toContain(createdSpaceId);
   });
 

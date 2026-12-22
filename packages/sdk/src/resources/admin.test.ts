@@ -246,6 +246,26 @@ describe("SDK admin resources", () => {
       if (request.url.includes("/audit-batches")) {
         return { batches: [] };
       }
+      if (request.url.includes("/audit/batches/") && request.url.endsWith("/rollback-preview")) {
+        return {
+          batchId: asAuditBatchId("bat_admin_1"),
+          actorKinds: ["token"],
+          actorNames: ["agent"],
+          callerPermission: "write",
+          callerDenyHardDelete: true,
+          totalEntries: 0,
+          reversible: [],
+          needsComparison: [],
+          irreversible: [],
+          skippedAlreadyReversedCount: 0,
+          hasCreatedDocuments: false,
+          createdDocumentCompensation: null,
+          redactedCount: 0,
+          canExecuteBatch: false,
+          blockingReasonCode: null,
+          generatedAt: FIXED_TEST_ISO,
+        };
+      }
       if (request.url.includes("/audit/batches/")) {
         return { rolledBack: true };
       }
@@ -312,6 +332,9 @@ describe("SDK admin resources", () => {
     expect(await audit.list({ action: "document.create", limit: 5 })).toEqual([]);
     await audit.rollback(auditLogId);
     expect(await audit.listBatches(10)).toEqual([]);
+    expect((await audit.previewBatchRollback(asAuditBatchId("bat_admin_1"))).batchId).toBe(
+      asAuditBatchId("bat_admin_1"),
+    );
     await audit.rollbackBatch(asAuditBatchId("bat_admin_1"));
   });
 });

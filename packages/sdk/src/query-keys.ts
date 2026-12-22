@@ -266,6 +266,8 @@ export const inkadeQueryKeys = {
   auditLogs: (filter: AuditLogListFilter = {}) => queryCollectionKey("audit-logs", filter),
   auditBatchesPrefix: () => queryCollectionKey("audit-batches"),
   auditBatches: (limit = 20) => queryCollectionKey("audit-batches", limit),
+  auditBatchRollbackPreview: (batchId: string) =>
+    queryCollectionKey("audit-batch-rollback-preview", batchId),
   calendarSubscriptions: () => queryCollectionKey("calendar-subscriptions"),
   calendarEventsPrefix: () => queryCollectionKey("calendar-events"),
   calendarEvents: (filter: ListCalendarEventsQuery) => queryCollectionKey("calendar-events", filter),

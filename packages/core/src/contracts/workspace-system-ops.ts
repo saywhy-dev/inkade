@@ -45,6 +45,7 @@ import type {
   AuditBatchDigestSummary,
   AuditRollbackResult,
   BatchRollbackInput,
+  BatchRollbackPreviewResult,
   BatchRollbackResult,
   StorageBucketsResponse,
 } from "../agent-control.ts";
@@ -337,6 +338,8 @@ export const GET_AUDIT_LOGS_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/
 export const POST_AUDIT_LOG_ROLLBACK_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/audit-logs/:id/rollback", { readonly id: AuditLogId }, Empty, undefined, AuditRollbackResult, Ok>({ method: "POST", path: "/api/v1/audit-logs/:id/rollback", statuses: [200] as const });
 
 export const GET_AUDIT_BATCHES_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/audit-batches", Empty, { readonly limit?: number | undefined }, undefined, { readonly batches: readonly AuditBatchDigestSummary[] }, Ok>({ method: "GET", path: "/api/v1/audit-batches", statuses: [200] as const });
+
+export const GET_AUDIT_BATCH_ROLLBACK_PREVIEW_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/audit/batches/:batchId/rollback-preview", { readonly batchId: AuditBatchId }, Empty, undefined, BatchRollbackPreviewResult, Ok>({ method: "GET", path: "/api/v1/audit/batches/:batchId/rollback-preview", statuses: [200] as const });
 
 export const POST_AUDIT_BATCH_ROLLBACK_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/audit/batches/:batchId/rollback", { readonly batchId: AuditBatchId }, Empty, BatchRollbackInput, BatchRollbackResult, Ok>({ method: "POST", path: "/api/v1/audit/batches/:batchId/rollback", statuses: [200] as const });
 

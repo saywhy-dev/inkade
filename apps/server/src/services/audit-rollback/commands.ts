@@ -23,11 +23,13 @@ import {
 export interface RollbackSingleCommandInput {
   readonly auditLogId: AuditLogId;
   readonly force: boolean;
+  readonly purgeCreated: boolean;
 }
 
 export interface RollbackBatchCommandInput {
   readonly batchId: AuditBatchId;
   readonly force: boolean;
+  readonly purgeCreated: boolean;
 }
 
 /** Batch planning is lock-free: the plan either short-circuits or carries the writes to commit. */
@@ -75,7 +77,7 @@ export function createRollbackSingleCommand(deps: AuditRollbackServiceDeps) {
     pokeReason: "rollback",
     // Optimistic version / ConflictRadar verification happens before the write lock is taken.
     prepare: ({ principal, input }) =>
-      resolveSingleRollbackTarget(deps, principal, input.auditLogId, input.force),
+      resolveSingleRollbackTarget(deps, principal, input.auditLogId, input.force, input.purgeCreated),
     commit: async ({ principal, prepared, execCtx }) => {
       const outcome = await runSingleRollbackTx(deps, principal, prepared, execCtx);
       enqueueRollbackEffects(
@@ -125,7 +127,7 @@ export function createRollbackBatchCommand(deps: AuditRollbackServiceDeps) {
     pokeReason: "rollback",
     // ConflictRadar planning only reads: nothing is written until the plan is provably clean.
     prepare: ({ principal, input }) =>
-      planBatchRollback(deps, principal, input.batchId, input.force),
+      planBatchRollback(deps, principal, input.batchId, input.force, input.purgeCreated),
     commit: async ({ principal, input, prepared, execCtx }) => {
       if (prepared.kind !== "ready") {
         return { kind: "noop", result: shortCircuitResult(input.batchId, prepared) };

@@ -5,11 +5,13 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  useInkadeAuditBatches,
   useInkadeBridgeSessions,
   useInkadeConnectStatus,
   useInkadeProjects,
   useInkadeSpaces,
   useInkadeTasks,
+  useInkadeTokens,
   useSessionCapabilities,
 } from "@inkade/sdk/react";
 import { useMemo, useState } from "react";
@@ -24,6 +26,8 @@ export function useConnectAiWorkspaceState() {
   const tasksQuery = useInkadeTasks({ limit: 50 });
   const statusQuery = useInkadeConnectStatus();
   const bridgeSessionsQuery = useInkadeBridgeSessions({ includeOffline: true });
+  const tokensQuery = useInkadeTokens();
+  const auditBatchesQuery = useInkadeAuditBatches(20);
   const { activeDocs: docs } = useActiveWorkspaceDocuments();
 
   const spaces = useMemo(
@@ -49,8 +53,30 @@ export function useConnectAiWorkspaceState() {
     () => bridgeSessions.filter((s) => s.status === BRIDGE_SESSION_STATUSES.byKey.Online).length,
     [bridgeSessions],
   );
+  const activeTokens = useMemo(
+    () => (tokensQuery.data ? tokensQuery.data.filter((tok) => tok.revokedAt === null) : []),
+    [tokensQuery.data],
+  );
+  const hasHandshakeOnline = useMemo(
+    () => onlineBridgeCount > 0 || activeTokens.some((tok) => tok.lastUsedAt !== null),
+    [activeTokens, onlineBridgeCount],
+  );
+  const verifiedWriteTokenIds = useMemo(() => {
+    const activeSet = new Set(activeTokens.map((tok) => tok.id));
+    const verified = new Set<string>();
+    const batches = auditBatchesQuery.data;
+    if (!batches) return verified;
+    for (const batch of batches) {
+      if (batch.tokenId && activeSet.has(batch.tokenId) && batch.mutationCount > 0) {
+        verified.add(batch.tokenId);
+      }
+    }
+    return verified;
+  }, [activeTokens, auditBatchesQuery.data]);
+  const hasVerifiedWrite = verifiedWriteTokenIds.size > 0;
 
   const [issuedSecret, setIssuedSecret] = useState("");
+  const [configCopied, setConfigCopied] = useState(false);
   const [manualToken, setManualToken] = useState("");
   const [selectedHost, setSelectedHost] = useState<ConnectHostKind>("claude_code");
   const [serverAlias, setServerAlias] = useState("inkade");
@@ -84,13 +110,17 @@ export function useConnectAiWorkspaceState() {
   );
 
   return {
+    activeTokens,
     baseUrl,
     bridgeSessions,
     bridgeSessionsQuery,
     canAdminTokens,
     canManageContextPacks,
     capabilities,
+    configCopied,
     docs,
+    hasHandshakeOnline,
+    hasVerifiedWrite,
     hostLabelMap,
     isAdmin,
     issuedSecret,
@@ -99,6 +129,7 @@ export function useConnectAiWorkspaceState() {
     projects,
     selectedHost,
     serverAlias,
+    setConfigCopied,
     setIssuedSecret,
     setManualToken,
     setSelectedHost,
@@ -107,5 +138,6 @@ export function useConnectAiWorkspaceState() {
     spaces,
     statusQuery,
     tasks,
+    verifiedWriteTokenIds,
   };
 }

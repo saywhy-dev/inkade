@@ -2,6 +2,7 @@ import {
   AUDIT_PRINCIPAL_KINDS,
   evaluateScopeAccess,
   InkadeError,
+  intersectScopeRuleWithTokenScope,
   matchProjectScopeRules,
   type MatchProjectScopeRulesInput,
   type MatchProjectScopeRulesResponse,
@@ -64,11 +65,19 @@ export class ScopeRuleService {
     input: MatchProjectScopeRulesInput,
   ): Promise<MatchProjectScopeRulesResponse> {
     await this.assertWorkspaceReadPrincipal(principal);
-    const rules = await this.kernel.workspaceAuth.listProjectScopeRules(principal.workspaceId);
+    const [rules, allSpaces] = await Promise.all([
+      this.kernel.workspaceAuth.listProjectScopeRules(principal.workspaceId),
+      getAllWorkspaceSpaces(this.kernel, principal.workspaceId),
+    ]);
     const matches = matchProjectScopeRules(input, rules);
+    const matched = matches[0] ?? null;
+    const effectiveScope = matched
+      ? intersectScopeRuleWithTokenScope(matched, principal.scope, allSpaces)
+      : undefined;
     return {
-      matched: matches[0] ?? null,
+      matched,
       matches,
+      ...(effectiveScope ? { effectiveScope } : {}),
     };
   }
 

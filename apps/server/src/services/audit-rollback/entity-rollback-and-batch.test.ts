@@ -415,6 +415,17 @@ describe("AuditService + AuditRollbackService + patchSection", () => {
       actorType: "agent",
       actorId: asApiTokenId("tok_rollback_scoped_deny"),
     };
+    const scopedWriteDenyHard: Principal = {
+      ...scopedDeny,
+      tokenId: asApiTokenId("tok_rollback_write_deny_hard"),
+      actorId: asApiTokenId("tok_rollback_write_deny_hard"),
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    };
     const scopedWriteAllowHard: Principal = {
       ...scopedDeny,
       tokenId: asApiTokenId("tok_rollback_write_allow_hard"),
@@ -438,23 +449,283 @@ describe("AuditService + AuditRollbackService + patchSection", () => {
       expect((err as InkadeError).code).toBe("NOT_FOUND");
     }
 
-    let docDenyErr: unknown;
+    // Default rollback uses soft-delete compensation (write permission, never requires hard_delete).
+    let docReadOnlyErr: unknown;
     try {
       await rollbackService.rollback(scopedDeny, docLog.id);
     } catch (caught) {
-      docDenyErr = caught;
+      docReadOnlyErr = caught;
     }
-    expect(docDenyErr).toMatchObject({ code: "HARD_DELETE_BLOCKED" });
+    expect(docReadOnlyErr).toMatchObject({ code: "FORBIDDEN" });
 
-    let docAllowNonAdminErr: unknown;
+    // Explicit purgeCreated: true still enforces HARD_DELETE_BLOCKED / FORBIDDEN.
+    let docDenyPurgeErr: unknown;
     try {
-      await rollbackService.rollback(scopedWriteAllowHard, docLog.id);
+      await rollbackService.rollback(scopedDeny, docLog.id, { purgeCreated: true });
     } catch (caught) {
-      docAllowNonAdminErr = caught;
+      docDenyPurgeErr = caught;
     }
-    expect(docAllowNonAdminErr).toMatchObject({ code: "FORBIDDEN" });
+    expect(docDenyPurgeErr).toMatchObject({ code: "HARD_DELETE_BLOCKED" });
+
+    let docAllowNonAdminPurgeErr: unknown;
+    try {
+      await rollbackService.rollback(scopedWriteAllowHard, docLog.id, { purgeCreated: true });
+    } catch (caught) {
+      docAllowNonAdminPurgeErr = caught;
+    }
+    expect(docAllowNonAdminPurgeErr).toMatchObject({ code: "FORBIDDEN" });
+
+    // Regular write token with denyHardDelete: true safely moves created document to Trash and keeps it restorable.
+    const softRolled = await rollbackService.rollback(scopedWriteDenyHard, docLog.id);
+    expect(softRolled.compensationMode).toBe("move_to_trash");
+    expect(softRolled.trashedDocumentId).toBe(visibleDoc.id);
+    const trashedDoc = await kernel.proseTree.getDocumentById(owner.workspaceId, visibleDoc.id);
+    expect(trashedDoc?.trashedAt).not.toBeNull();
+    const restoredDoc = await kernel.proseTree.restoreDocument(owner.workspaceId, visibleDoc.id);
+    expect(restoredDoc.trashedAt).toBeNull();
 
     expect((await kernel.work.getTaskById(owner.workspaceId, hiddenTask.id))?.id).toBe(hiddenTask.id);
+  });
+
+  test("previewBatchRollback classifies reversible, needs_comparison, irreversible, and redacts out-of-scope entries", async () => {
+    const { kernel, auditService, documentService, rollbackService, agent } = await setupAuditFixture();
+    const ownerId = asUserId("usr_local_owner");
+    const owner: Principal = {
+      kind: "user",
+      userId: ownerId,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: "owner",
+      scope: resolveScopeForWorkspaceRole("owner"),
+      actorType: "human",
+      actorId: ownerId,
+    };
+    const secretSpace = await kernel.workspaceAuth.createSpace(DEFAULT_WORKSPACE_ID, {
+      name: "Top Secret Space",
+    });
+    const secretDoc = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: secretSpace.id,
+      kind: "article",
+      title: "SECRET_TITLE_DO_NOT_LEAK",
+      contentMarkdown: "top secret",
+    });
+    const createdDoc = await documentService.createDocument(agent, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Agent Created Draft",
+      contentMarkdown: "draft body",
+    });
+    const updatedDoc = await documentService.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Doc With Human Followup",
+      contentMarkdown: "# Intro\n\nOriginal paragraph.",
+    });
+    const missingRevDoc = await documentService.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Doc Missing Revision",
+      contentMarkdown: "initial",
+    });
+
+    const batchId = asAuditBatchId(`bat_preview_${Date.now()}`);
+    const ctx = createExecutionContext({ transport: "mcp", batchId, executionMode: "autonomous" });
+
+    // Created doc entry (reversible via move_to_trash even when denyHardDelete: true)
+    await auditService.recordCapturedEvent(
+      agent,
+      {
+        action: "document.create",
+        resource: `document:${createdDoc.id}`,
+        spaceId: createdDoc.spaceId,
+        documentId: createdDoc.id,
+        entityType: "document",
+        entityId: createdDoc.id,
+        entityVersionBefore: null,
+        entityVersionAfter: createdDoc.version,
+        reversible: true,
+        summary: "Created draft in batch",
+      },
+      ctx,
+    );
+
+    // Updated doc entry inside batch + subsequent human edit outside batch
+    await documentService.updateDocument(
+      agent,
+      updatedDoc.id,
+      { contentMarkdown: "# Intro\n\nAgent paragraph." },
+      ctx,
+    );
+    await documentService.updateDocument(owner, updatedDoc.id, {
+      contentMarkdown: "# Intro\n\nHuman follow-up edit.",
+    });
+
+    // Missing revision evidence entry
+    await auditService.recordCapturedEvent(
+      agent,
+      {
+        action: "document.update",
+        resource: `document:${missingRevDoc.id}`,
+        spaceId: missingRevDoc.spaceId,
+        documentId: missingRevDoc.id,
+        entityType: "document",
+        entityId: missingRevDoc.id,
+        entityVersionBefore: 1,
+        entityVersionAfter: 2,
+        beforeRevisionId: null,
+        reversible: true,
+        summary: "Update without beforeRevisionId",
+      },
+      ctx,
+    );
+
+    // Out-of-scope secret entry
+    await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "document.create",
+      resource: `document:${secretDoc.id}`,
+      spaceId: secretSpace.id,
+      documentId: secretDoc.id,
+      entityType: "document",
+      entityId: secretDoc.id,
+      batchId,
+      decision: "allowed",
+      reversible: true,
+      summary: "SECRET_SUMMARY_DO_NOT_LEAK",
+    });
+
+    // Already reversed entry
+    const alreadyReversed = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "token",
+      tokenId: agent.tokenId,
+      tokenName: agent.tokenName,
+      transport: "mcp",
+      action: "document.create",
+      resource: `document:${createdDoc.id}`,
+      spaceId: createdDoc.spaceId,
+      documentId: createdDoc.id,
+      entityType: "document",
+      entityId: createdDoc.id,
+      batchId,
+      decision: "allowed",
+      reversible: true,
+      summary: "Duplicate already reversed",
+    });
+    const marker = await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "audit.rollback",
+      resource: `audit:${alreadyReversed.id}`,
+      entityType: "document",
+      entityId: createdDoc.id,
+      decision: "allowed",
+      reversible: false,
+      summary: "Prior rollback marker",
+    });
+    await kernel.syncAudit.markAuditLogsReversed(DEFAULT_WORKSPACE_ID, [alreadyReversed.id], marker.id);
+
+    const researchWriterDenyHard: Principal = {
+      kind: "token",
+      tokenId: asApiTokenId("tok_preview_writer"),
+      tokenName: "Preview Writer",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+      actorType: "agent",
+      actorId: asApiTokenId("tok_preview_writer"),
+    };
+
+    const preview = await rollbackService.previewBatchRollback(researchWriterDenyHard, batchId);
+    expect(preview.hasCreatedDocuments).toBe(true);
+    expect(preview.createdDocumentCompensation).toBe("move_to_trash");
+    expect(preview.callerDenyHardDelete).toBe(true);
+    expect(preview.skippedAlreadyReversedCount).toBe(1);
+    expect(preview.redactedCount).toBe(1);
+
+    expect(
+      preview.reversible.some(
+        (item) => item.target?.entityId === createdDoc.id && item.compensation === "move_to_trash",
+      ),
+    ).toBe(true);
+
+    const conflictItem = preview.needsComparison.find(
+      (item) => item.target?.entityId === updatedDoc.id,
+    );
+    expect(conflictItem).toBeDefined();
+    expect(conflictItem?.compensation).toBe("restore_revision");
+    expect(conflictItem?.latestHumanEditAt).not.toBeNull();
+    expect(conflictItem?.conflictReason).toBeTruthy();
+
+    expect(
+      preview.irreversible.some(
+        (item) => item.target?.entityId === missingRevDoc.id && item.reasonCode === "REVISION_MISSING",
+      ),
+    ).toBe(true);
+    expect(
+      preview.irreversible.some((item) => item.reasonCode === "ALREADY_REVERSED"),
+    ).toBe(true);
+
+    // Zero secret title/space/ID leakage in redacted item
+    const serialized = JSON.stringify(preview);
+    expect(serialized).not.toContain("SECRET_TITLE_DO_NOT_LEAK");
+    expect(serialized).not.toContain(secretDoc.id);
+    expect(serialized).not.toContain(secretSpace.id);
+    const redactedItem = preview.irreversible.find(
+      (item) => item.reasonCode === "PERMISSION_NARROWED",
+    );
+    expect(redactedItem?.target).toBeNull();
+    expect(redactedItem?.targetTitle).toBeNull();
+    expect(redactedItem?.actorName).toBeNull();
+    expect(redactedItem?.action).toBe("redacted");
+    expect(redactedItem?.objectType).toBeNull();
+    expect(preview.canExecuteBatch).toBe(false);
+    expect(preview.blockingReasonCode).not.toBeNull();
+
+    // Non-forced rollback preserves human edits (no overwrite)
+    const noOverwrite = await rollbackService.rollbackBatch(owner, batchId);
+    expect(noOverwrite.conflicts.some((c) => c.target.entityId === updatedDoc.id)).toBe(true);
+    const preservedDoc = await kernel.proseTree.getDocumentById(owner.workspaceId, updatedDoc.id);
+    expect(preservedDoc?.contentMarkdown).toContain("Human follow-up edit.");
+
+    // Soft-delete rollback of created doc alone succeeds for write+denyHardDelete token and stays restorable
+    const softBatchId = asAuditBatchId(`bat_soft_doc_${Date.now()}`);
+    const softCtx = createExecutionContext({ transport: "mcp", batchId: softBatchId, executionMode: "autonomous" });
+    const softDoc = await documentService.createDocument(
+      researchWriterDenyHard,
+      { spaceId: DEFAULT_SPACE_IDS.research, kind: "article", title: "Soft Undo Doc", contentMarkdown: "keep in trash" },
+      softCtx,
+    );
+    await auditService.recordCapturedEvent(
+      researchWriterDenyHard,
+      {
+        action: "document.create",
+        resource: `document:${softDoc.id}`,
+        spaceId: softDoc.spaceId,
+        documentId: softDoc.id,
+        entityType: "document",
+        entityId: softDoc.id,
+        entityVersionBefore: null,
+        entityVersionAfter: softDoc.version,
+        reversible: true,
+        summary: "Created soft undo doc",
+      },
+      softCtx,
+    );
+    const softRes = await rollbackService.rollbackBatch(researchWriterDenyHard, softBatchId);
+    expect(softRes.trashedDocumentIds).toContain(softDoc.id);
+    expect(softRes.deletedDocumentIds).toBeUndefined();
+    expect((await kernel.proseTree.getDocumentById(owner.workspaceId, softDoc.id))?.trashedAt).not.toBeNull();
+    // Repeat rollback is idempotent and skips already reversed entries
+    const repeatRes = await rollbackService.rollbackBatch(researchWriterDenyHard, softBatchId);
+    expect(repeatRes.rolledBackCount).toBe(0);
+    expect(repeatRes.skippedAlreadyReversedCount).toBeGreaterThanOrEqual(1);
+    // Recoverable from Trash
+    const recovered = await kernel.proseTree.restoreDocument(owner.workspaceId, softDoc.id);
+    expect(recovered.trashedAt).toBeNull();
   });
 
   test("B1 blind-review P1: rollbackBatch fails closed with NOT_FOUND on pure-hidden and mixed created-doc batches without silent skip", async () => {
