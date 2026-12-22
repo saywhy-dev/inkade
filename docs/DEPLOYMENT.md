@@ -586,3 +586,129 @@ Notes for a clean recovery:
 - **Disk headroom:** the pre-migration backup uses `VACUUM INTO`, i.e. a full second copy of the
   database (`<dbDir>/backups/pre-migrate-*.db`), so keep at least 2× the database size free inside
   the data volume.
+
+---
+
+## 11. Dual-Process Split (`docker-compose.split.yml`) & Horizontal Scaling
+
+The stock `docker-compose.yml` stays a single-container deployment (`INKADE_WORKER_MODE=embedded`).
+When PDF extraction and FTS tokenization should not compete with HTTP/SSE traffic, use
+`docker-compose.split.yml` to split the system along the three-plane boundary:
+
+| Plane | Process | Scaling | Responsibilities |
+| :--- | :--- | :--- | :--- |
+| **Control & State** | `inkade-api` | **Exactly one active replica** | Sole SQLite WAL writer, `CommandPipeline`, `SseHub`, search index, schedulers, auth/token scope, AI/embedding keys, `/internal/worker/*` gateway |
+| **Compute** | `inkade-worker` | **1..N replicas** (`--scale inkade-worker=N`) | Stateless PDF extraction and FTS tokenization. Zero `/data` volume, zero published ports, no SQLite handle, no AI/S3 credentials; talks to the API only through `/internal/worker/*` |
+| **Storage** | `BlobObjectStore` (`local` or `s3`) + SQLite volume | — | Durable blobs and the single SQLite database (optionally replicated by Litestream) |
+
+> **Honest boundary:** SQLite WAL allows many readers but only one active writer. Never scale
+> `inkade-api` above one replica against the same `/data` volume — only `inkade-worker` replicas
+> scale horizontally. The workers are stateless; killing any worker mid-task is safe because its
+> lease expires and another replica (or a restarted one) reclaims the job.
+
+### Step 1: Generate the shared worker secret
+
+`INKADE_WORKER_SECRET` authenticates every `/internal/worker/*` request. It must be at least 32
+characters; generate one and add it to `.env` next to `INKADE_AUTH_SECRET`:
+
+```bash
+openssl rand -hex 32
+# then in .env:
+# INKADE_WORKER_SECRET=<paste-the-64-char-hex-secret>
+```
+
+`inkade-api` runs with `INKADE_WORKER_MODE=remote`; `inkade-worker` connects to
+`http://inkade-api:3456` over the private Compose network. Missing or short secrets fail closed at
+startup (and Compose refuses to render the file without the variable).
+
+### Step 2: Start the API + worker(s)
+
+```bash
+docker compose -f docker-compose.split.yml up -d --build
+curl -fsS http://127.0.0.1:3456/api/v1/health
+docker compose -f docker-compose.split.yml logs -f inkade-worker
+```
+
+Horizontal scaling needs no code or volume change (the worker service deliberately has no fixed
+`container_name`, no `ports`, and no `volumes`):
+
+```bash
+docker compose -f docker-compose.split.yml up -d --scale inkade-worker=3
+```
+
+Each replica accepts the task kinds listed in `INKADE_WORKER_KINDS` (default
+`fts_tokenize,blob_extract_pdf`), renews leases on `INKADE_WORKER_LEASE_MS` (default `30000`, min
+`10000`), and long-polls `/internal/worker/claim` for `INKADE_WORKER_CLAIM_WAIT_MS` (default
+`15000`, max `15000`).
+
+### Optional: Litestream continuous backup
+
+When running the `litestream` profile, **you must set `INKADE_SQLITE_WAL_CLEANUP=false`** in `.env`
+so Inkade keeps WAL mode and leaves `-wal`/`-shm` in place on shutdown (see Section 10). Copy the
+template, fill in the backup bucket, and supply dedicated credentials:
+
+```bash
+cp deploy/litestream.yml.example deploy/litestream.yml
+# .env:
+# INKADE_SQLITE_WAL_CLEANUP=false
+# LITESTREAM_S3_ACCESS_KEY_ID=<backup-bucket-key-id>
+# LITESTREAM_S3_SECRET_ACCESS_KEY=<backup-bucket-secret>
+docker compose -f docker-compose.split.yml --profile litestream up -d
+```
+
+The replicator runs as `user: "1000:1000"` (matching the image's `USER bun`), mounts the same
+`inkade_data:/data` volume read-write (it needs the WAL and its local Litestream metadata), and
+reads `./deploy/litestream.yml` read-only. Use keys scoped to the backup bucket only — never reuse
+the blob-store keys.
+
+### Optional: local MinIO for development/testing
+
+The `minio` profile starts a single-node S3-compatible server on ports `9000`/`9001`. It is
+**development/testing only** (default credentials, no TLS); production deployments should use R2
+or AWS S3 with scoped keys.
+
+```bash
+docker compose -f docker-compose.split.yml --profile minio up -d
+# .env for local S3 blob trials:
+# INKADE_BLOB_DRIVER=s3
+# INKADE_BLOB_S3_ENDPOINT=http://minio:9000
+# INKADE_BLOB_S3_BUCKET=inkade-blobs
+# INKADE_BLOB_S3_REGION=us-east-1
+# INKADE_BLOB_S3_ACCESS_KEY_ID=inkade
+# INKADE_BLOB_S3_SECRET_ACCESS_KEY=inkade-dev-only-password
+# INKADE_BLOB_S3_FORCE_PATH_STYLE=true
+# INKADE_BLOB_S3_ALLOW_INSECURE_HTTP=true
+```
+
+### Graceful shutdown order
+
+Drain the compute plane first, then the SQLite writer, and finally the replicator so the last WAL
+frames reach the backup replica:
+
+```bash
+# 1) Workers stop claiming immediately; in-flight jobs finish or their leases expire.
+docker compose -f docker-compose.split.yml stop inkade-worker
+# 2) API drains HTTP/SSE and checkpoints SQLite (keeps WAL when WAL cleanup is disabled).
+docker compose -f docker-compose.split.yml stop inkade-api
+# 3) Litestream (only when the profile is enabled) flushes its final frames.
+docker compose -f docker-compose.split.yml stop litestream
+```
+
+Both `inkade-api` and `inkade-worker` set `stop_grace_period: 30s`: `inkade-api` drains active
+HTTP/SSE connections and checkpoints SQLite before exit, while `inkade-worker` immediately stops
+claiming and aborts pending long-polls/in-flight downloads (any abandoned lease expires and is
+reclaimed cleanly once a worker starts again). A hard `SIGKILL` of a worker never affects the API
+or the database.
+
+### Public proxy boundary
+
+`/internal/*` is an internal-only surface authenticated with `INKADE_WORKER_SECRET`. It is mounted
+at the root path (never under `INKADE_BASE_PATH`) and must **never** be reachable from the public
+internet: keep the Nginx `location /internal/ { return 404; }` / Caddy `respond @internal 404`
+rules from Section 8 in front of `inkade-api`, and do not publish the API port directly to the
+public network. Verify:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://notes.example.com/internal/worker/claim  # 404
+curl -fsS http://127.0.0.1:3456/api/v1/health
+```

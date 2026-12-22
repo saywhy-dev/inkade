@@ -619,7 +619,8 @@ export class RemoteWorkerRunner {
         resolve();
       };
       timer = setTimeout(wake, ms);
-      (timer as { readonly unref?: () => void }).unref?.();
+      // Keep the standalone `inkade-worker` process alive while it backs off: unlike the API there
+      // is no listening server or other ref'd handle, so an unref'd timer would let Bun exit.
       this.sleepers.add(wake);
     });
   }

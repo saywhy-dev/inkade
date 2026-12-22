@@ -1,0 +1,141 @@
+# Split-plane topology: one single-writer `inkade-api` (Control & State Plane) plus
+# horizontally scalable `inkade-worker` replicas (Compute Plane).
+#
+# The default `docker-compose.yml` stays a single-container deployment with
+# `INKADE_WORKER_MODE=embedded`. Use this file when you want to isolate heavy PDF/FTS work:
+#   docker compose -f docker-compose.split.yml up -d --build
+#   docker compose -f docker-compose.split.yml up -d --scale inkade-worker=3
+#
+# Optional profiles (see docs/DEPLOYMENT.md §11):
+#   --profile litestream  continuous SQLite WAL backup (requires INKADE_SQLITE_WAL_CLEANUP=false)
+#   --profile minio       local S3-compatible object store for development/testing only
+services:
+  inkade-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: inkade:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${PORT:-3456}:3456"
+    environment:
+      NODE_ENV: production
+      PORT: "3456"
+      HOST: "0.0.0.0"
+      INKADE_DB_PATH: /data/inkade.db
+      INKADE_DATA_DIR: /data
+      INKADE_MAX_RETAINED_REVISIONS: ${INKADE_MAX_RETAINED_REVISIONS:-200}
+      INKADE_STORAGE_QUOTA_BYTES: ${INKADE_STORAGE_QUOTA_BYTES:-0}
+      # Remote mode pauses the in-process consumers and exposes `/internal/worker/*` behind the
+      # shared >=32 char bearer secret. Set INKADE_SQLITE_WAL_CLEANUP=false when running Litestream.
+      INKADE_SQLITE_WAL_CLEANUP: ${INKADE_SQLITE_WAL_CLEANUP:-true}
+      INKADE_WORKER_MODE: remote
+      INKADE_WORKER_SECRET: "${INKADE_WORKER_SECRET:?INKADE_WORKER_SECRET (>=32 chars) is required}"
+      INKADE_BLOB_DRIVER: ${INKADE_BLOB_DRIVER:-local}
+      INKADE_SYNC_STAGING_DIR: ${INKADE_SYNC_STAGING_DIR:-}
+      INKADE_BLOB_S3_ENDPOINT: ${INKADE_BLOB_S3_ENDPOINT:-}
+      INKADE_BLOB_S3_BUCKET: ${INKADE_BLOB_S3_BUCKET:-}
+      INKADE_BLOB_S3_REGION: ${INKADE_BLOB_S3_REGION:-}
+      INKADE_BLOB_S3_PREFIX: ${INKADE_BLOB_S3_PREFIX:-}
+      INKADE_BLOB_S3_ACCESS_KEY_ID: ${INKADE_BLOB_S3_ACCESS_KEY_ID:-}
+      INKADE_BLOB_S3_SECRET_ACCESS_KEY: ${INKADE_BLOB_S3_SECRET_ACCESS_KEY:-}
+      INKADE_BLOB_S3_FORCE_PATH_STYLE: ${INKADE_BLOB_S3_FORCE_PATH_STYLE:-}
+      INKADE_BLOB_S3_CONDITIONAL_PUT: ${INKADE_BLOB_S3_CONDITIONAL_PUT:-}
+      INKADE_BLOB_S3_TIMEOUT_MS: ${INKADE_BLOB_S3_TIMEOUT_MS:-}
+      INKADE_BLOB_S3_ALLOW_INSECURE_HTTP: ${INKADE_BLOB_S3_ALLOW_INSECURE_HTTP:-}
+      INKADE_AUTH_SECRET: ${INKADE_AUTH_SECRET:?INKADE_AUTH_SECRET must be set; run `bun run init:env`}
+      INKADE_BASE_URL: ${INKADE_BASE_URL:-http://localhost:3456}
+      INKADE_BASE_PATH: ${INKADE_BASE_PATH:-}
+      INKADE_APP_ORIGIN: ${INKADE_APP_ORIGIN:-}
+      INKADE_SANDBOX_ORIGIN: ${INKADE_SANDBOX_ORIGIN:-}
+      INKADE_SANDBOX_SAME_SITE: ${INKADE_SANDBOX_SAME_SITE:-false}
+      INKADE_SANDBOX_ALLOWED_NETWORK_ORIGINS: ${INKADE_SANDBOX_ALLOWED_NETWORK_ORIGINS:-}
+      INKADE_TRUSTED_ORIGINS: ${INKADE_TRUSTED_ORIGINS:-}
+      INKADE_CORS_ORIGINS: ${INKADE_CORS_ORIGINS:-}
+      INKADE_TRUST_PROXY: ${INKADE_TRUST_PROXY:-}
+      INKADE_TRUSTED_PROXY_HOPS: ${INKADE_TRUSTED_PROXY_HOPS:-}
+      INKADE_FRAME_ANCESTORS: ${INKADE_FRAME_ANCESTORS:-}
+      INKADE_ALLOW_SIGNUP: ${INKADE_ALLOW_SIGNUP:-false}
+      INKADE_ALLOW_REMOTE_LOCAL_AUTO_AUTH: ${INKADE_ALLOW_REMOTE_LOCAL_AUTO_AUTH:-false}
+      INKADE_LOCAL_AUTO_AUTH: ${INKADE_LOCAL_AUTO_AUTH:-false}
+      INKADE_AI_STREAM_GENERATION_TIMEOUT_MS: ${INKADE_AI_STREAM_GENERATION_TIMEOUT_MS:-}
+      INKADE_EMBEDDING_REQUEST_TIMEOUT_MS: ${INKADE_EMBEDDING_REQUEST_TIMEOUT_MS:-}
+      INKADE_EMBEDDING_PROVIDER: ${INKADE_EMBEDDING_PROVIDER:-}
+      INKADE_EMBEDDING_BASE_URL: ${INKADE_EMBEDDING_BASE_URL:-}
+      INKADE_EMBEDDING_MODEL: ${INKADE_EMBEDDING_MODEL:-}
+      INKADE_EMBEDDING_API_KEY: ${INKADE_EMBEDDING_API_KEY:-}
+      INKADE_ALLOW_PRIVATE_AI_ENDPOINTS: ${INKADE_ALLOW_PRIVATE_AI_ENDPOINTS:-false}
+      INKADE_PRIVATE_AI_ALLOWLIST: ${INKADE_PRIVATE_AI_ALLOWLIST:-}
+      INKADE_CALENDAR_REFRESH_INTERVAL_MS: ${INKADE_CALENDAR_REFRESH_INTERVAL_MS:-}
+      INKADE_LOG_LEVEL: ${INKADE_LOG_LEVEL:-info}
+      INKADE_WEB_DIST_DIR: /app/apps/web/dist
+      INKADE_DISABLE_STATIC: ${INKADE_DISABLE_STATIC:-false}
+    volumes:
+      - inkade_data:/data
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3456/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    stop_grace_period: 30s
+
+  inkade-worker:
+    # Same image as `inkade-api` (Dockerfile WORKDIR is `/app`), but a stateless compute process:
+    # zero `/data` mounts, zero published ports, zero SQLite/AI/S3 credentials, no fixed
+    # `container_name` so `--scale inkade-worker=N` works out of the box.
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: inkade:latest
+    restart: unless-stopped
+    command: ["bun", "apps/server/src/worker.ts"]
+    environment:
+      NODE_ENV: production
+      INKADE_API_BASE_URL: http://inkade-api:3456
+      INKADE_WORKER_SECRET: "${INKADE_WORKER_SECRET:?INKADE_WORKER_SECRET (>=32 chars) is required}"
+      INKADE_WORKER_KINDS: ${INKADE_WORKER_KINDS:-fts_tokenize,blob_extract_pdf}
+      INKADE_WORKER_LEASE_MS: ${INKADE_WORKER_LEASE_MS:-30000}
+      INKADE_WORKER_CLAIM_WAIT_MS: ${INKADE_WORKER_CLAIM_WAIT_MS:-15000}
+      INKADE_LOG_LEVEL: ${INKADE_LOG_LEVEL:-info}
+    depends_on:
+      inkade-api:
+        condition: service_healthy
+    stop_grace_period: 30s
+
+  litestream:
+    image: litestream/litestream:latest # Apache-2.0 · pin a version or digest in production
+    profiles: ["litestream"]
+    restart: unless-stopped
+    user: "1000:1000" # must match the Dockerfile `USER bun` owner of /data
+    command: ["replicate", "-config", "/etc/litestream/litestream.yml"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${LITESTREAM_S3_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${LITESTREAM_S3_SECRET_ACCESS_KEY:-}
+    volumes:
+      - inkade_data:/data
+      - ./deploy/litestream.yml:/etc/litestream/litestream.yml:ro
+    depends_on:
+      - inkade-api
+
+  minio:
+    # Development/test only: local S3-compatible object store for `INKADE_BLOB_DRIVER=s3` trials.
+    # Do not expose this profile in production; use R2/AWS S3 with scoped credentials instead.
+    image: minio/minio:latest # Apache-2.0
+    profiles: ["minio"]
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-inkade}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-inkade-dev-only-password}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+
+volumes:
+  inkade_data:
+  minio_data:
