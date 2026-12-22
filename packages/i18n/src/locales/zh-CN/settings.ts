@@ -335,7 +335,7 @@ export const zhCNSettings = {
     shareLinkRevokeFailed: "吊销分享链接失败",
     openFullPage: "全页打开",
     closeSettingsModalAria: "关闭设置",
-    sectionRagLabel: "语义检索与索引（工作区内置智能）",
+    sectionRagLabel: "语义检索与索引",
     sectionRagDesc: "工作区内置能力：本地 BM25 + 128 维向量混合检索、全库索引重建与内置 AI 改写网关（独立于外部 Agent 连接）。",
     builtinCapabilityBadge: "工作区内置能力",
     sectionSyncLabel: "离线缓存与同步",

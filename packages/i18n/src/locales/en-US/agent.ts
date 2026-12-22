@@ -156,6 +156,7 @@ export const enUSAgent = {
     presetSpaceFilterLabel: "Restrict to Spaces",
     allSpacesPill: "All Spaces",
     spaceSelectionRequired: "Select at least one Space before generating this token.",
+    selectPresetRequired: "Select an access preset before generating a token.",
     generatePresetAction: "Generate Scoped Token",
     regeneratePresetAction: "Regenerate Token",
     generatingAction: "Generating…",
@@ -359,5 +360,10 @@ export const enUSAgent = {
     packAdvancedSection: "Advanced scope & pinned entities",
     packExportConnectDesc: "Skip the saved pack: render a one-off export for an external AI.",
     graphIsolatedFallbackNotice: "No wikilinks in this space yet — showing recent notes.",
+  },
+  outboundScope: {
+    selectionOnly: "Selection only (full document excluded)",
+    withContext: "Includes surrounding excerpt (up to {{chars}} chars)",
+    includeContextToggle: "Include surrounding document context",
   },
 } as const;

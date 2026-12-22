@@ -52,7 +52,6 @@ export function PickerSelectTrigger({
       aria-label={resolvedAriaLabel}
       className={cn(
         "justify-between gap-1.5 font-normal",
-        size === "xs" && "h-7 px-2 text-xs sm:h-7",
         className,
       )}
       data-testid={testId}

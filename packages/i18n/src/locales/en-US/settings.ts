@@ -339,7 +339,7 @@ export const enUSSettings = {
     shareLinkRevokeFailed: "Failed to revoke share link",
     openFullPage: "Open Full Page",
     closeSettingsModalAria: "Close settings",
-    sectionRagLabel: "Semantic Search & Built-in Intelligence",
+    sectionRagLabel: "Semantic Search & Indexing",
     sectionRagDesc: "Workspace built-in capability: local BM25 + 128-dim hybrid vector search, index rebuild, and built-in AI rewrite gateway (separate from external Agent connections).",
     builtinCapabilityBadge: "Workspace Built-in",
     sectionSyncLabel: "Offline & Sync",

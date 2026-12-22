@@ -13,9 +13,11 @@ import type {
   OutboxMutationRecord,
   OutboxMutationStatus,
   OutboxTxContext,
+  RpcDedupRecord,
   SqliteExecutor,
   SyncDiagnosticEntry,
 } from "../types/index.ts";
+import { getRpcDedupRecordSql, putRpcDedupRecordSql } from "./outbox-dedup.ts";
 import { appendDiagnosticSql, listDiagnosticsSql } from "./outbox-diagnostics.ts";
 import {
   dismissMergeReviewInTx,
@@ -107,6 +109,8 @@ function createSqliteOutboxTxContext(executorTx: SqliteExecutor): OutboxTxContex
       await upsertMergeReviewSql(executorTx, review);
       await pruneMergeReviewsInTx(executorTx, review.documentId);
     },
+    getRpcDedup: (requestId) => getRpcDedupRecordSql(executorTx, requestId),
+    putRpcDedup: (record) => putRpcDedupRecordSql(executorTx, record),
   };
 }
 
@@ -129,12 +133,17 @@ async function listClientAliasesSql(executor: SqliteExecutor): Promise<readonly 
  */
 export function createTxScopedOutboxStore(
   tx: SqliteExecutor,
-): Pick<LocalOutboxStore, "listAliases" | "nextClientSeq" | "runAtomicOutboxTx"> {
+): Pick<
+  LocalOutboxStore,
+  "listAliases" | "nextClientSeq" | "runAtomicOutboxTx" | "getRpcDedup" | "putRpcDedup"
+> {
   return {
     listAliases: () => listClientAliasesSql(tx),
     nextClientSeq: () => nextClientSeqSql(tx),
     runAtomicOutboxTx: <T>(fn: (outboxTx: OutboxTxContext) => Promise<T>): Promise<T> =>
       fn(createSqliteOutboxTxContext(tx)),
+    getRpcDedup: (requestId) => getRpcDedupRecordSql(tx, requestId),
+    putRpcDedup: (record) => putRpcDedupRecordSql(tx, record),
   };
 }
 
@@ -598,6 +607,16 @@ export class SqliteOutboxStore implements LocalOutboxStore {
         base64: uint8ArrayToBase64(blob.bytes),
       })),
     };
+  }
+
+  async getRpcDedup(requestId: string): Promise<RpcDedupRecord | null> {
+    await ensureSqliteSyncSchema(this.executor);
+    return getRpcDedupRecordSql(this.executor, requestId);
+  }
+
+  async putRpcDedup(record: RpcDedupRecord): Promise<void> {
+    await ensureSqliteSyncSchema(this.executor);
+    await putRpcDedupRecordSql(this.executor, record);
   }
 
   async clearAll(): Promise<void> {

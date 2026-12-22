@@ -59,6 +59,7 @@ import { resolveTaskStatusIdForCategory } from "./sync-hook-helpers.ts";
 
 export interface LocalFirstCreateTaskInput {
   readonly id?: TaskId | undefined;
+  readonly requestId?: string | undefined;
   readonly input: CreateTaskInput;
   readonly groupId?: string | undefined;
 }
@@ -91,6 +92,7 @@ export interface LocalFirstDeleteTaskInput {
 export interface LocalFirstPromoteChecklistInput {
   readonly taskId?: TaskId | undefined;
   readonly linkId?: LinkId | undefined;
+  readonly requestId?: string | undefined;
   readonly sourceDocumentId: DocumentId;
   readonly outlineNodeId?: OutlineNodeId | undefined;
   readonly relationKind?: EntityLinkRelationKind | undefined;
@@ -140,14 +142,51 @@ interface TaskRunnerDeps {
 }
 
 const pendingClientTaskIds = new WeakMap<object, TaskId>();
+const pendingClientLinkIds = new WeakMap<object, LinkId>();
+const pendingClientRequestIds = new WeakMap<object, string>();
+
+function getOrCreatePendingTaskId(vars: object, explicitId?: TaskId): TaskId {
+  if (explicitId) return explicitId;
+  const existing = pendingClientTaskIds.get(vars);
+  if (existing) return existing;
+  const next = createClientDeterministicId(ID_PREFIXES.task);
+  pendingClientTaskIds.set(vars, next);
+  return next;
+}
+
+function getOrCreatePendingLinkId(vars: object, explicitId?: LinkId): LinkId {
+  if (explicitId) return explicitId;
+  const existing = pendingClientLinkIds.get(vars);
+  if (existing) return existing;
+  const next = createClientDeterministicId(ID_PREFIXES.link);
+  pendingClientLinkIds.set(vars, next);
+  return next;
+}
+
+function getOrCreatePendingRequestId(vars: object, explicitRequestId: string | undefined, fallback: string): string {
+  if (explicitRequestId) return explicitRequestId;
+  const existing = pendingClientRequestIds.get(vars);
+  if (existing) return existing;
+  pendingClientRequestIds.set(vars, fallback);
+  return fallback;
+}
+
+function clearPendingIntentState(vars: object): void {
+  pendingClientTaskIds.delete(vars);
+  pendingClientLinkIds.delete(vars);
+  pendingClientRequestIds.delete(vars);
+}
 
 async function runCreateTask(
   deps: TaskRunnerDeps,
   vars: LocalFirstCreateTaskInput,
 ): Promise<LocalFirstTaskResult> {
+  const taskId = getOrCreatePendingTaskId(vars, vars.id);
+  const requestId = getOrCreatePendingRequestId(vars, vars.requestId, `req_${taskId}`);
   if (!deps.syncCtx?.engine) {
-    pendingClientTaskIds.delete(vars);
-    const created = await requireInkadeClient(deps.client).tasks.create(vars.input);
+    const created = await requireInkadeClient(deps.client).tasks.create(vars.input, {
+      idempotencyKey: requestId,
+    });
     deps.queryClient.setQueryData(inkadeQueryKeys.task(created.id), created);
     await Promise.all([
       ...inkadeInvalidations.taskChanged(deps.queryClient, created.id),
@@ -157,8 +196,6 @@ async function runCreateTask(
   }
 
   const replicaStore = deps.syncCtx.replicaStore;
-  const taskId = vars.id ?? pendingClientTaskIds.get(vars) ?? createClientDeterministicId(ID_PREFIXES.task);
-  pendingClientTaskIds.delete(vars);
   const nowIso = new Date().toISOString();
   const optimistic = await buildOptimisticTaskRecord(
     replicaStore,
@@ -169,6 +206,7 @@ async function runCreateTask(
   );
   const { record } = await deps.syncCtx.engine.enqueueMutationWithProjection({
     op: { op: "object.upsert", entityType: "task", entityId: taskId, payload: vars.input },
+    requestId,
     ...(vars.groupId ? { groupId: vars.groupId } : {}),
     ...(replicaStore
       ? {
@@ -359,10 +397,14 @@ async function runPromoteChecklistWithLink(
 ): Promise<LocalFirstPromoteChecklistResult> {
   const relationKind = vars.relationKind ?? "derived_from";
   const anchor: EntityLinkAnchor | null = vars.anchor ?? (vars.outlineNodeId ? { nodeId: vars.outlineNodeId } : null);
+  const taskId = getOrCreatePendingTaskId(vars, vars.taskId);
+  const linkId = getOrCreatePendingLinkId(vars, vars.linkId);
+  const requestId = getOrCreatePendingRequestId(vars, vars.requestId, `req_promote_${taskId}_${linkId}`);
   if (!deps.syncCtx?.engine) {
-    pendingClientTaskIds.delete(vars);
     const client = requireInkadeClient(deps.client);
-    const createdTask = await client.tasks.create(vars.input);
+    const createdTask = await client.tasks.create(vars.input, {
+      idempotencyKey: requestId,
+    });
     const createdLink = await client.links.create({
       srcType: "task",
       srcId: createdTask.id,
@@ -381,9 +423,6 @@ async function runPromoteChecklistWithLink(
   }
 
   const replicaStore = deps.syncCtx.replicaStore;
-  const taskId = vars.taskId ?? pendingClientTaskIds.get(vars) ?? createClientDeterministicId(ID_PREFIXES.task);
-  pendingClientTaskIds.delete(vars);
-  const linkId = vars.linkId ?? createClientDeterministicId(ID_PREFIXES.link);
   const nowIso = new Date().toISOString();
   const optimisticTask = await buildOptimisticTaskRecord(
     replicaStore,
@@ -430,6 +469,7 @@ async function runPromoteChecklistWithLink(
   const { records } = await deps.syncCtx.engine.enqueueMutationGroupWithProjection({
     ops,
     atomicity: "atomic",
+    requestId,
     ...(vars.groupId !== undefined ? { groupId: vars.groupId } : {}),
     ...(replicaStore
       ? {
@@ -689,11 +729,9 @@ export function useLocalFirstTaskMutations(
           tempId,
         };
       },
-      onSuccessInternal: ({ data, tempId }) => {
+      onSuccessInternal: ({ data, variables, tempId }) => {
+        clearPendingIntentState(variables);
         if (data.task) reconcileCreatedTaskInCaches(queryClient, tempId, data.task);
-      },
-      onErrorInternal: (vars) => {
-        pendingClientTaskIds.delete(vars);
       },
       options: options?.create,
     }),
@@ -779,11 +817,12 @@ export function useLocalFirstTaskMutations(
           tempId,
         };
       },
-      onSuccessInternal: ({ data, tempId }) => {
+      onSuccessInternal: ({ data, variables, tempId }) => {
+        clearPendingIntentState(variables);
         reconcileCreatedTaskInCaches(queryClient, tempId, data.task);
       },
       onErrorInternal: (vars) => {
-        pendingClientTaskIds.delete(vars);
+        clearPendingIntentState(vars);
       },
       options: options?.promoteChecklistWithLink,
     }),

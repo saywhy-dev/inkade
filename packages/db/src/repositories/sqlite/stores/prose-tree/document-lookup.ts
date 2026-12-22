@@ -135,6 +135,7 @@ function buildInboxScopeConditions(
       spaceIds: options?.spaceIds,
       entitySubtypes: options?.entitySubtypes,
       allowedEntityTypes: options?.allowedEntityTypes,
+      allowedTrustTiers: options?.allowedTrustTiers,
       tagAllowlist: options?.tagAllowlist,
       includeSystem: false,
       includeTrashed: false,

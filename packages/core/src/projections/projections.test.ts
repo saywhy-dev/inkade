@@ -23,6 +23,7 @@ import {
   buildHighlightSegments,
   buildMatchingSpaceIds,
   classifyTaskDateTone,
+  computeInboxActionCount,
   computeTaskProjectionStats,
   computeTomorrowMorningIso,
   deriveBindingAttention,
@@ -39,6 +40,7 @@ import {
   isInboxDocumentStale,
   isInboxEligibleDocument,
   isInboxSnoozeActive,
+  isSelfAuthoredInboxComment,
   isTaskOverdue,
   mergeUnifiedSearchHits,
   projectInboxDocuments,
@@ -381,6 +383,78 @@ describe("projections/inbox-rules", () => {
         documentIds: overCap,
         triage: { archived: true },
       }).success,
+    ).toBe(false);
+  });
+
+  test("computeInboxActionCount deduplicates by key, excludes snoozed/archived/running items, and isSelfAuthoredInboxComment distinguishes viewer notes", () => {
+    const nowMs = Date.parse("2026-12-22T10:00:00.000Z");
+    const summary = computeInboxActionCount(
+      [
+        { key: "doc:1", kind: "capture" },
+        // Same key reported as both capture and exception -> counted once as exception
+        { key: "doc:1", kind: "exception" },
+        { key: "thr:wait", kind: "decision", needsAction: true },
+        // Running thread does not inflate urgency
+        { key: "thr:run", kind: "decision", running: true, needsAction: true },
+        // Snoozed item excluded from actionable count
+        { key: "doc:snoozed", kind: "capture", snoozedUntil: "2026-12-23T09:00:00.000Z" },
+        // Expired snooze re-enters actionable count
+        { key: "doc:expired", kind: "capture", snoozedUntil: "2026-12-22T09:00:00.000Z" },
+        // Archived and non-actionable excluded
+        { key: "doc:archived", kind: "exception", archived: true },
+        { key: "doc:info", kind: "capture", needsAction: false },
+      ],
+      nowMs,
+    );
+    expect(summary).toEqual({
+      actionableCount: 3,
+      captureCount: 1,
+      decisionCount: 1,
+      exceptionCount: 1,
+      snoozedCount: 1,
+    });
+
+    expect(
+      isSelfAuthoredInboxComment(
+        { authorType: "human", authorId: "usr_me", parentId: null },
+        "usr_me",
+      ),
+    ).toBe(true);
+    expect(
+      isSelfAuthoredInboxComment(
+        { authorType: "human", authorId: "usr_me", parentId: "cmt_root" },
+        "usr_me",
+      ),
+    ).toBe(true);
+    expect(
+      isSelfAuthoredInboxComment(
+        { authorType: "collaborator", authorId: "usr_me", parentId: null },
+        "usr_me",
+      ),
+    ).toBe(true);
+    expect(
+      isSelfAuthoredInboxComment(
+        { authorType: "human", authorId: null, parentId: null },
+        "usr_me",
+      ),
+    ).toBe(false);
+    expect(
+      isSelfAuthoredInboxComment(
+        { authorType: "human", authorId: "usr_other", parentId: "cmt_root" },
+        "usr_me",
+      ),
+    ).toBe(false);
+    expect(
+      isSelfAuthoredInboxComment(
+        { authorType: "collaborator", authorId: "usr_collab", parentId: "cmt_root" },
+        "usr_me",
+      ),
+    ).toBe(false);
+    expect(
+      isSelfAuthoredInboxComment(
+        { authorType: "agent", authorId: "tok_1", parentId: "cmt_root" },
+        "usr_me",
+      ),
     ).toBe(false);
   });
 });

@@ -54,6 +54,7 @@ export async function hydrateDocumentListsFromReplica(
     readonly pulledDocumentIds?: ReadonlySet<string> | undefined;
     readonly serverAuthoritativeIds?: ReadonlySet<string> | undefined;
     readonly hasBootstrap?: boolean | undefined;
+    readonly viewerUserId?: string | null | undefined;
   },
 ): Promise<void> {
   const preserveExistingOnlineLists = options?.online === true;
@@ -191,6 +192,7 @@ export async function hydrateDocumentListsFromReplica(
     pulledDocumentIds,
     serverAuthoritativeIds: options?.serverAuthoritativeIds,
     hasBootstrap,
+    viewerUserId: options?.viewerUserId,
   });
 }
 

@@ -139,10 +139,10 @@ export function DocumentHoverPreviewCard({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <Badge className="shrink-0" size="sm" variant="secondary">
-            <DocumentKindIcon kind={doc.kind} size="xs" />
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium leading-none text-muted-foreground">
+            <DocumentKindIcon className="size-3" kind={doc.kind} size="xs" />
             <span>{formatDocumentKindLabel(doc.kind, t)}</span>
-          </Badge>
+          </span>
           {statusMeta && (
             <Badge className="shrink-0" size="sm" variant={statusMeta.variant}>
               {t(statusMeta.key)}

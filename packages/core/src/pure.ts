@@ -170,10 +170,13 @@ export {
   stripLeadingDuplicateTitle,
 } from "./document-text.ts";
 export { slugifyTitle } from "./markdown/slug.ts";
+export { AUDIT_PRINCIPAL_KINDS } from "./types/common-pure.ts";
 export {
+  computeInboxActionCount,
   isInboxArchivedDocument,
   isInboxEligibleDocument,
   isInboxSnoozeActive,
+  isSelfAuthoredInboxComment,
   resolveInboxSpaceId,
 } from "./projections/inbox-rules.ts";
 export { tagMatchesHierarchyFilter } from "./projections/library-projection.ts";

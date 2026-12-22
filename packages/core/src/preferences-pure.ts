@@ -130,6 +130,7 @@ export interface PureUserPreferences {
     readonly defaultHomeView: "last" | "daily" | "tasks" | "inbox" | "library";
     readonly sendMessageKey: "mod-enter" | "enter";
     readonly weekStartDay: "monday" | "sunday";
+    readonly showAiShortcuts: boolean;
   };
   readonly reader: {
     readonly fontFamily: "sans" | "serif" | "mono";
@@ -235,6 +236,7 @@ export function cloneDefaultUserPreferences(): PureUserPreferences {
       defaultHomeView: "daily",
       sendMessageKey: "mod-enter",
       weekStartDay: "monday",
+      showAiShortcuts: true,
     },
     reader: {
       fontFamily: "sans",

@@ -5,6 +5,8 @@ import {
   asOutlineNodeId,
   asProjectId,
   asTaskId,
+  AUDIT_PRINCIPAL_KINDS,
+  computeInboxActionCount,
   CORE_ENTITY_TYPES,
   DOCUMENT_VISIBILITIES,
   evaluateScopeAccess,
@@ -16,6 +18,7 @@ import {
   type AdeThreadBinding,
   type DocumentId,
   type DocumentSummary,
+  type InboxActionableEntry,
   type InboxFeedAgentUpdateItem,
   type InboxFeedCounts,
   type InboxFeedItem,
@@ -41,14 +44,25 @@ type InboxFeedKeysetCursor = NonNullable<
   >["before"]
 >;
 
+/** Max raw keyset pages scanned in one inbox feed request when post-filtering shrinks results. */
+const MAX_INBOX_FEED_SCAN_PAGES = 3;
+
 interface InboxFeedCursor {
   readonly updatedAt: string;
   readonly entityKey: string;
 }
 
-function encodeCursor(item: InboxFeedItem): string {
-  const payload = JSON.stringify({ updatedAt: item.updatedAt, entityKey: item.id });
+function encodeCursorValue(cursor: InboxFeedCursor): string {
+  const payload = JSON.stringify({ updatedAt: cursor.updatedAt, entityKey: cursor.entityKey });
   return Buffer.from(payload, "utf8").toString("base64url");
+}
+
+function compareCursorsDesc(a: InboxFeedCursor, b: InboxFeedCursor): number {
+  if (a.updatedAt > b.updatedAt) return -1;
+  if (a.updatedAt < b.updatedAt) return 1;
+  if (a.entityKey > b.entityKey) return -1;
+  if (a.entityKey < b.entityKey) return 1;
+  return 0;
 }
 
 function decodeCursor(raw: string): InboxFeedCursor {
@@ -160,46 +174,6 @@ function filterAccessibleDocsMap(
     }
   }
   return visible;
-}
-
-/** Merge pre-sorted descending streams up to `pageSize` items and detect remaining rows. */
-function mergeSortedStreamsPage(
-  streams: readonly (readonly InboxFeedItem[])[],
-  cursor: InboxFeedCursor | null,
-  pageSize: number,
-): { readonly items: readonly InboxFeedItem[]; readonly hasMore: boolean } {
-  const cursors = streams.map((stream) => {
-    if (!cursor) return 0;
-    let idx = 0;
-    while (idx < stream.length) {
-      const entry = stream[idx];
-      if (!entry || isAfterCursor(entry, cursor)) break;
-      idx += 1;
-    }
-    return idx;
-  });
-
-  const collected: InboxFeedItem[] = [];
-  while (collected.length < pageSize) {
-    let bestStream = -1;
-    let bestItem: InboxFeedItem | null = null;
-    for (let i = 0; i < streams.length; i += 1) {
-      const stream = streams[i];
-      const cursorIdx = cursors[i];
-      const candidate = stream && cursorIdx !== undefined ? stream[cursorIdx] : undefined;
-      if (!candidate) continue;
-      if (!bestItem || compareFeedItemsDesc(candidate, bestItem) < 0) {
-        bestItem = candidate;
-        bestStream = i;
-      }
-    }
-    if (bestStream < 0 || !bestItem) break;
-    collected.push(bestItem);
-    cursors[bestStream] = (cursors[bestStream] ?? 0) + 1;
-  }
-
-  const hasMore = streams.some((stream, i) => (cursors[i] ?? 0) < stream.length);
-  return { items: collected, hasMore };
 }
 
 interface ResolvedOutlineNodeMeta {
@@ -347,6 +321,56 @@ export class InboxFeedService {
     return items;
   }
 
+  private async fetchRawFeedPage(params: {
+    readonly workspaceId: Principal["workspaceId"];
+    readonly docPushdownEmpty: boolean;
+    readonly commentPushdownEmpty: boolean;
+    readonly needTriage: boolean;
+    readonly needAgentUpdate: boolean;
+    readonly needCommentReply: boolean;
+    readonly docQueryBase: Omit<
+      Parameters<InkadeDbKernel["proseTree"]["listInboxCandidateDocuments"]>[1],
+      "stream" | "before" | "limit"
+    >;
+    readonly commentFilterBase: Omit<
+      NonNullable<Parameters<InkadeDbKernel["object"]["listInboxCommentReplies"]>[1]>,
+      "before" | "limit"
+    >;
+    readonly currentCursor: InboxFeedCursor | null;
+    readonly pageFetchLimit: number;
+  }): Promise<{
+    readonly triageDocs: readonly DocumentSummary[];
+    readonly agentDocs: readonly DocumentSummary[];
+    readonly rawCommentReplies: readonly InboxFeedItem[];
+  }> {
+    const [triageDocs, agentDocs, rawCommentReplies] = await Promise.all([
+      params.docPushdownEmpty || !params.needTriage
+        ? Promise.resolve([] as readonly DocumentSummary[])
+        : this.kernel.proseTree.listInboxCandidateDocuments(params.workspaceId, {
+            ...params.docQueryBase,
+            stream: "triage",
+            before: resolveDocStreamBeforeCursor(params.currentCursor, "triage:"),
+            limit: params.pageFetchLimit,
+          }),
+      params.docPushdownEmpty || !params.needAgentUpdate
+        ? Promise.resolve([] as readonly DocumentSummary[])
+        : this.kernel.proseTree.listInboxCandidateDocuments(params.workspaceId, {
+            ...params.docQueryBase,
+            stream: "agent_update",
+            before: resolveDocStreamBeforeCursor(params.currentCursor, "agent_update:"),
+            limit: params.pageFetchLimit,
+          }),
+      params.commentPushdownEmpty || !params.needCommentReply
+        ? Promise.resolve([] as readonly InboxFeedItem[])
+        : this.kernel.object.listInboxCommentReplies(params.workspaceId, {
+            ...params.commentFilterBase,
+            before: resolveCommentBeforeCursor(params.currentCursor),
+            limit: params.pageFetchLimit,
+          }),
+    ]);
+    return { triageDocs, agentDocs, rawCommentReplies };
+  }
+
   async getInboxFeed(principal: Principal, query: ParsedInboxFeedQuery): Promise<InboxFeedResponse> {
     const allSpaces = await getAllWorkspaceSpaces(this.kernel, principal.workspaceId);
     const filter = buildScopeFilter(principal, allSpaces);
@@ -364,6 +388,8 @@ export class InboxFeedService {
     const inboxSpaceId = resolveInboxSpaceId(allSpaces);
     const docPushdown = buildEntityScopePushdown(principal, allSpaces, "document");
     const commentPushdown = buildEntityScopePushdown(principal, allSpaces, "entity_comment");
+    const viewerUserId =
+      principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : null;
     const needTriage = !query.kind || query.kind === INBOX_FEED_KINDS.byKey.Triage;
     const needAgentUpdate = !query.kind || query.kind === INBOX_FEED_KINDS.byKey.AgentUpdate;
     const needCommentReply = !query.kind || query.kind === INBOX_FEED_KINDS.byKey.CommentReply;
@@ -372,81 +398,294 @@ export class InboxFeedService {
       inboxSpaceId,
       spaceIds: docPushdown.filter.spaceIds,
       allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
+      allowedTrustTiers: docPushdown.filter.allowedTrustTiers,
       tagAllowlist: docPushdown.filter.tagAllowlist,
       includeRead: query.includeRead,
       nowIso,
     };
+    const commentFilterBase = {
+      ...commentPushdown.filter,
+      includeRead: query.includeRead,
+      viewerUserId,
+    };
 
-    const [triageDocs, agentDocs, docCounts, bindings, rawCommentReplies, commentCounts] = await Promise.all([
-      docPushdown.isEmpty || !needTriage
-        ? Promise.resolve([] as readonly DocumentSummary[])
-        : this.kernel.proseTree.listInboxCandidateDocuments(principal.workspaceId, {
-            ...docQueryBase,
-            stream: "triage",
-            before: resolveDocStreamBeforeCursor(parsedCursor, "triage:"),
-            limit: pageFetchLimit,
-          }),
-      docPushdown.isEmpty || !needAgentUpdate
-        ? Promise.resolve([] as readonly DocumentSummary[])
-        : this.kernel.proseTree.listInboxCandidateDocuments(principal.workspaceId, {
-            ...docQueryBase,
-            stream: "agent_update",
-            before: resolveDocStreamBeforeCursor(parsedCursor, "agent_update:"),
-            limit: pageFetchLimit,
-          }),
+    const [docCounts, bindings, commentCounts] = await Promise.all([
       docPushdown.isEmpty
         ? Promise.resolve({ triage: 0, triageUnread: 0, agentUpdate: 0, agentUpdateUnread: 0 })
         : this.kernel.proseTree.countInboxCandidateDocuments(principal.workspaceId, docQueryBase),
       this.kernel.object.listThreadBindings(principal.workspaceId),
-      commentPushdown.isEmpty || !needCommentReply
-        ? Promise.resolve([] as readonly InboxFeedItem[])
-        : this.kernel.object.listInboxCommentReplies(principal.workspaceId, {
-            ...commentPushdown.filter,
-            includeRead: query.includeRead,
-            before: resolveCommentBeforeCursor(parsedCursor),
-            limit: pageFetchLimit,
-          }),
       commentPushdown.isEmpty
         ? Promise.resolve({ total: 0, unread: 0 })
-        : this.kernel.object.countInboxCommentReplies(principal.workspaceId, {
-            ...commentPushdown.filter,
-            includeRead: query.includeRead,
-          }),
+        : this.kernel.object.countInboxCommentReplies(principal.workspaceId, commentFilterBase),
     ]);
 
-    const visibleDocsById = filterAccessibleDocsMap(principal, allSpaces, [triageDocs, agentDocs]);
-    const triageItems = toTriageFeedItems(triageDocs.filter((d) => visibleDocsById.has(d.id)), query.includeRead, nowMs);
-    const agentItems = toAgentUpdateFeedItems(agentDocs.filter((d) => visibleDocsById.has(d.id)), query.includeRead);
-    const threadItems = await this.collectThreadWaitingItems(principal, bindings, visibleDocsById, allSpaces, query.includeRead);
-    const commentItems = [...rawCommentReplies].sort(compareFeedItemsDesc);
+    const pendingItemsById = new Map<string, InboxFeedItem>();
+    const seenCursorTokens = new Set<string>();
+    if (parsedCursor) seenCursorTokens.add(encodeCursorValue(parsedCursor));
 
-    const counts: InboxFeedCounts = {
-      total: docCounts.triage + docCounts.agentUpdate + threadItems.length + commentCounts.total,
-      unread:
-        docCounts.triageUnread +
-        docCounts.agentUpdateUnread +
-        threadItems.filter((item) => !item.isRead).length +
-        commentCounts.unread,
-      triage: docCounts.triage,
-      agent_update: docCounts.agentUpdate,
-      thread_waiting: threadItems.length,
-      comment_reply: commentCounts.total,
+    const visibleDocsById = new Map<string, DocumentSummary>();
+    let threadItems: InboxFeedItem[] = [];
+    let threadItemsLoaded = false;
+    let currentCursor: InboxFeedCursor | null = parsedCursor;
+    let collected: InboxFeedItem[] = [];
+    let hasMore = false;
+    let hasMoreAfterScanCap = false;
+    let resumeCursor: InboxFeedCursor | null = null;
+
+    for (let pageIdx = 0; pageIdx < MAX_INBOX_FEED_SCAN_PAGES; pageIdx += 1) {
+      const { triageDocs, agentDocs, rawCommentReplies } = await this.fetchRawFeedPage({
+        workspaceId: principal.workspaceId,
+        docPushdownEmpty: docPushdown.isEmpty,
+        commentPushdownEmpty: commentPushdown.isEmpty,
+        needTriage,
+        needAgentUpdate,
+        needCommentReply,
+        docQueryBase,
+        commentFilterBase,
+        currentCursor,
+        pageFetchLimit,
+      });
+
+      const pageVisibleDocs = filterAccessibleDocsMap(principal, allSpaces, [triageDocs, agentDocs]);
+      for (const [docId, doc] of pageVisibleDocs) {
+        if (!visibleDocsById.has(docId)) visibleDocsById.set(docId, doc);
+      }
+      if (!threadItemsLoaded) {
+        threadItems = await this.collectThreadWaitingItems(
+          principal,
+          bindings,
+          visibleDocsById,
+          allSpaces,
+          query.includeRead,
+        );
+        threadItemsLoaded = true;
+      }
+
+      const triageItems = needTriage
+        ? toTriageFeedItems(triageDocs.filter((d) => pageVisibleDocs.has(d.id)), query.includeRead, nowMs)
+        : [];
+      const agentItems = needAgentUpdate
+        ? toAgentUpdateFeedItems(agentDocs.filter((d) => pageVisibleDocs.has(d.id)), query.includeRead)
+        : [];
+      const commentItems = needCommentReply ? [...rawCommentReplies].sort(compareFeedItemsDesc) : [];
+      const streams = selectStreamsForFeedQuery({
+        kind: query.kind,
+        triageItems,
+        agentItems,
+        threadItems,
+        commentItems,
+        includeThreadItems: pageIdx === 0,
+      });
+
+      for (const stream of streams) {
+        for (const item of stream) {
+          if (parsedCursor && !isAfterCursor(item, parsedCursor)) continue;
+          if (!pendingItemsById.has(item.id)) pendingItemsById.set(item.id, item);
+        }
+      }
+
+      const rawBoundaries = collectExhaustedRawBoundaries({
+        pageFetchLimit,
+        needTriage,
+        needAgentUpdate,
+        needCommentReply,
+        triageDocs,
+        agentDocs,
+        rawCommentReplies,
+      });
+      const step = evaluateBoundedScanStep({
+        pendingItemsById,
+        rawBoundaries,
+        limit: query.limit,
+        currentCursor,
+        seenCursorTokens,
+        isLastScanPage: pageIdx === MAX_INBOX_FEED_SCAN_PAGES - 1,
+      });
+      if (step.done) {
+        collected = step.collected;
+        hasMore = step.hasMore;
+        hasMoreAfterScanCap = step.hasMoreAfterScanCap;
+        resumeCursor = step.resumeCursor;
+        break;
+      }
+      seenCursorTokens.add(step.nextToken);
+      currentCursor = step.nextCursor;
+    }
+
+    const counts = buildInboxFeedCounts({ docCounts, commentCounts, threadItems, nowMs });
+    const nextCursor = hasMore && resumeCursor ? encodeCursorValue(resumeCursor) : null;
+    return {
+      items: collected,
+      nextCursor,
+      counts,
+      ...(hasMoreAfterScanCap ? { hasMoreAfterScanCap: true } : {}),
     };
-
-    const streams = query.kind
-      ? [
-          query.kind === INBOX_FEED_KINDS.byKey.Triage
-            ? triageItems
-            : query.kind === INBOX_FEED_KINDS.byKey.AgentUpdate
-              ? agentItems
-              : query.kind === INBOX_FEED_KINDS.byKey.ThreadWaiting
-                ? threadItems
-                : commentItems,
-        ]
-      : [triageItems, agentItems, threadItems, commentItems];
-
-    const { items, hasMore } = mergeSortedStreamsPage(streams, parsedCursor, query.limit);
-    const lastItem = items.at(-1);
-    return { items, nextCursor: hasMore && lastItem ? encodeCursor(lastItem) : null, counts };
   }
+}
+
+function selectStreamsForFeedQuery(params: {
+  readonly kind: ParsedInboxFeedQuery["kind"];
+  readonly triageItems: readonly InboxFeedItem[];
+  readonly agentItems: readonly InboxFeedItem[];
+  readonly threadItems: readonly InboxFeedItem[];
+  readonly commentItems: readonly InboxFeedItem[];
+  readonly includeThreadItems: boolean;
+}): readonly (readonly InboxFeedItem[])[] {
+  const { kind, triageItems, agentItems, threadItems, commentItems, includeThreadItems } = params;
+  if (!kind) {
+    return [triageItems, agentItems, includeThreadItems ? threadItems : [], commentItems];
+  }
+  switch (kind) {
+    case INBOX_FEED_KINDS.byKey.Triage:
+      return [triageItems];
+    case INBOX_FEED_KINDS.byKey.AgentUpdate:
+      return [agentItems];
+    case INBOX_FEED_KINDS.byKey.ThreadWaiting:
+      return [threadItems];
+    case INBOX_FEED_KINDS.byKey.CommentReply:
+      return [commentItems];
+  }
+}
+
+function collectExhaustedRawBoundaries(params: {
+  readonly pageFetchLimit: number;
+  readonly needTriage: boolean;
+  readonly needAgentUpdate: boolean;
+  readonly needCommentReply: boolean;
+  readonly triageDocs: readonly DocumentSummary[];
+  readonly agentDocs: readonly DocumentSummary[];
+  readonly rawCommentReplies: readonly InboxFeedItem[];
+}): InboxFeedCursor[] {
+  const boundaries: InboxFeedCursor[] = [];
+  if (params.needTriage && params.triageDocs.length >= params.pageFetchLimit) {
+    const lastRaw = params.triageDocs.at(-1);
+    if (lastRaw) boundaries.push({ updatedAt: lastRaw.updatedAt, entityKey: `triage:${lastRaw.id}` });
+  }
+  if (params.needAgentUpdate && params.agentDocs.length >= params.pageFetchLimit) {
+    const lastRaw = params.agentDocs.at(-1);
+    if (lastRaw) boundaries.push({ updatedAt: lastRaw.updatedAt, entityKey: `agent_update:${lastRaw.id}` });
+  }
+  if (params.needCommentReply && params.rawCommentReplies.length >= params.pageFetchLimit) {
+    const lastRaw = params.rawCommentReplies.at(-1);
+    if (lastRaw) boundaries.push({ updatedAt: lastRaw.updatedAt, entityKey: lastRaw.id });
+  }
+  return boundaries;
+}
+
+function evaluateBoundedScanStep(params: {
+  readonly pendingItemsById: ReadonlyMap<string, InboxFeedItem>;
+  readonly rawBoundaries: InboxFeedCursor[];
+  readonly limit: number;
+  readonly currentCursor: InboxFeedCursor | null;
+  readonly seenCursorTokens: ReadonlySet<string>;
+  readonly isLastScanPage: boolean;
+}):
+  | {
+      readonly done: true;
+      readonly collected: InboxFeedItem[];
+      readonly hasMore: boolean;
+      readonly hasMoreAfterScanCap: boolean;
+      readonly resumeCursor: InboxFeedCursor | null;
+    }
+  | {
+      readonly done: false;
+      readonly nextCursor: InboxFeedCursor;
+      readonly nextToken: string;
+    } {
+  const allPendingSorted = [...params.pendingItemsById.values()].sort(compareFeedItemsDesc);
+  if (params.rawBoundaries.length === 0) {
+    const collected = allPendingSorted.slice(0, params.limit);
+    const hasMore = allPendingSorted.length > params.limit;
+    const lastItem = collected.at(-1);
+    return {
+      done: true,
+      collected,
+      hasMore,
+      hasMoreAfterScanCap: false,
+      resumeCursor: hasMore && lastItem ? { updatedAt: lastItem.updatedAt, entityKey: lastItem.id } : null,
+    };
+  }
+
+  // Never emit slow-stream items older than the newest un-scanned raw boundary; doing so
+  // causes out-of-order pages and cross-page duplicates when earlier streams are filtered.
+  params.rawBoundaries.sort(compareCursorsDesc);
+  const safeWatermark = params.rawBoundaries[0];
+  if (!safeWatermark) {
+    const collected = allPendingSorted.slice(0, params.limit);
+    const hasMore = allPendingSorted.length > params.limit;
+    const lastItem = collected.at(-1);
+    return {
+      done: true,
+      collected,
+      hasMore,
+      hasMoreAfterScanCap: false,
+      resumeCursor: hasMore && lastItem ? { updatedAt: lastItem.updatedAt, entityKey: lastItem.id } : null,
+    };
+  }
+
+  const safeEligible = allPendingSorted.filter(
+    (item) => compareCursorsDesc({ updatedAt: item.updatedAt, entityKey: item.id }, safeWatermark) <= 0,
+  );
+  if (safeEligible.length >= params.limit) {
+    const collected = safeEligible.slice(0, params.limit);
+    const lastItem = collected.at(-1);
+    return {
+      done: true,
+      collected,
+      hasMore: true,
+      hasMoreAfterScanCap: false,
+      resumeCursor: lastItem ? { updatedAt: lastItem.updatedAt, entityKey: lastItem.id } : null,
+    };
+  }
+
+  const nextToken = encodeCursorValue(safeWatermark);
+  const didAdvance = !params.currentCursor || compareCursorsDesc(safeWatermark, params.currentCursor) > 0;
+  if (!didAdvance || params.seenCursorTokens.has(nextToken)) {
+    return { done: true, collected: safeEligible, hasMore: false, hasMoreAfterScanCap: false, resumeCursor: null };
+  }
+  if (params.isLastScanPage) {
+    return {
+      done: true,
+      collected: safeEligible,
+      hasMore: true,
+      hasMoreAfterScanCap: true,
+      resumeCursor: safeWatermark,
+    };
+  }
+  return { done: false, nextCursor: safeWatermark, nextToken };
+}
+
+function buildInboxFeedCounts(params: {
+  readonly docCounts: {
+    readonly triage: number;
+    readonly triageUnread: number;
+    readonly agentUpdate: number;
+    readonly agentUpdateUnread: number;
+  };
+  readonly commentCounts: { readonly total: number; readonly unread: number };
+  readonly threadItems: readonly InboxFeedItem[];
+  readonly nowMs: number;
+}): InboxFeedCounts {
+  const { docCounts, commentCounts, threadItems, nowMs } = params;
+  const unreadThreadCount = threadItems.filter((item) => !item.isRead).length;
+  const actionableEntries: InboxActionableEntry[] = threadItems.map((item) => ({
+    key: item.id,
+    kind: "decision" as const,
+    needsAction: !item.isRead,
+    running:
+      item.kind === INBOX_FEED_KINDS.byKey.ThreadWaiting &&
+      item.status === ADE_THREAD_STATUSES.byKey.Running &&
+      !(item.pendingApproval && !item.pendingApproval.decision),
+  }));
+  const threadActionSummary = computeInboxActionCount(actionableEntries, nowMs);
+  return {
+    total: docCounts.triage + docCounts.agentUpdate + threadItems.length + commentCounts.total,
+    unread: docCounts.triageUnread + docCounts.agentUpdateUnread + unreadThreadCount + commentCounts.unread,
+    triage: docCounts.triage,
+    agent_update: docCounts.agentUpdate,
+    thread_waiting: threadItems.length,
+    comment_reply: commentCounts.total,
+    actionableCount: docCounts.triageUnread + threadActionSummary.actionableCount,
+    commentUnread: commentCounts.unread,
+  };
 }

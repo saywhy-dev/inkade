@@ -78,7 +78,7 @@ function TokenPresetGrid({
   selectedPresetId,
   onSelectPreset,
 }: {
-  readonly selectedPresetId: ConnectPresetId;
+  readonly selectedPresetId: ConnectPresetId | null;
   readonly onSelectPreset: (presetId: ConnectPresetId) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -254,7 +254,7 @@ export function TokenPresetSection({
   onManualTokenChange,
 }: TokenPresetSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const [selectedPresetId, setSelectedPresetId] = useState<ConnectPresetId>("daily_partner");
+  const [selectedPresetId, setSelectedPresetId] = useState<ConnectPresetId | null>(null);
   const [customSpaceSelection, setCustomSpaceSelection] = useState<{
     readonly presetId: ConnectPresetId;
     readonly spaceIds: readonly SpaceId[];
@@ -263,12 +263,14 @@ export function TokenPresetSection({
 
   const selectedPreset = useMemo(
     () =>
-      CONNECT_PRESET_TEMPLATES.find((p) => p.id === selectedPresetId) ??
-      CONNECT_PRESET_TEMPLATES[0],
+      selectedPresetId
+        ? CONNECT_PRESET_TEMPLATES.find((p) => p.id === selectedPresetId)
+        : undefined,
     [selectedPresetId],
   );
 
   const presetSpaceIds = useMemo(() => {
+    if (!selectedPresetId) return [];
     if (customSpaceSelection && customSpaceSelection.presetId === selectedPresetId) {
       return customSpaceSelection.spaceIds;
     }
@@ -290,7 +292,7 @@ export function TokenPresetSection({
 
   const allowAllSpaces =
     selectedPreset?.defaultSpaceSlugs === "*" && !selectedPreset.requiresSpaceSelection;
-  const spaceSelectionMissing = !allowAllSpaces && presetSpaceIds.length === 0;
+  const spaceSelectionMissing = Boolean(selectedPreset && !allowAllSpaces && presetSpaceIds.length === 0);
 
   const generateTokenMutation = useCreateTokenMutation({
     onSuccess: (created) => {
@@ -342,24 +344,34 @@ export function TokenPresetSection({
         title={t("connect.step2AccessTitle")}
       >
         <TokenPresetGrid onSelectPreset={handleSelectPreset} selectedPresetId={selectedPresetId} />
+        {!selectedPreset ? (
+          <p
+            className="text-xs text-muted-foreground"
+            data-testid="connect-select-preset-required"
+          >
+            {t("connect.selectPresetRequired")}
+          </p>
+        ) : null}
         <TokenPresetCustomizePanel
           allowAllSpaces={allowAllSpaces}
           hasCustomOverrides={hasCustomOverrides}
           manualToken={manualToken}
-          onClearSpaces={() =>
-            setCustomSpaceSelection({ presetId: selectedPresetId, spaceIds: [] })
-          }
+          onClearSpaces={() => {
+            if (!selectedPresetId) return;
+            setCustomSpaceSelection({ presetId: selectedPresetId, spaceIds: [] });
+          }}
           onManualTokenChange={onManualTokenChange}
           onServerAliasChange={onServerAliasChange}
           onToggleOpen={() => setCustomizeOpen((prev) => !prev)}
-          onToggleSpace={(spaceId) =>
+          onToggleSpace={(spaceId) => {
+            if (!selectedPresetId) return;
             setCustomSpaceSelection({
               presetId: selectedPresetId,
               spaceIds: presetSpaceIds.includes(spaceId)
                 ? presetSpaceIds.filter((id) => id !== spaceId)
                 : [...presetSpaceIds, spaceId],
-            })
-          }
+            });
+          }}
           open={customizeOpen || spaceSelectionMissing}
           presetSpaceIds={presetSpaceIds}
           serverAlias={serverAlias}

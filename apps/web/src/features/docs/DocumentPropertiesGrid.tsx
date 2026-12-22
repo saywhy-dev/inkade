@@ -27,8 +27,6 @@ export interface DocumentPropertiesGridProps {
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
 }
 
-const DIRECT_VISIBLE_PROPERTY_LIMIT = 4;
-
 type PropertyGridRow =
   | { readonly kind: "schema"; readonly key: string; readonly field: PropertyFieldDefinition; readonly missingRequired: boolean }
   | { readonly kind: "custom"; readonly key: string; readonly value: unknown };
@@ -355,17 +353,25 @@ export function DocumentPropertiesGrid({
   const schemaPropKeys = useMemo(() => new Set(schemaFields.map((f) => f.key)), [schemaFields]);
   const missingRequiredCount = useMemo(() => getMissingRequiredSchemaFields(doc, schemaFields).length, [doc, schemaFields]);
   const allRows = useMemo(() => buildPropertyGridRows(doc, schemaFields, schemaPropKeys), [doc, schemaFields, schemaPropKeys]);
+  const missingRequiredRows = useMemo(
+    () => allRows.filter((row) => row.kind === "schema" && row.missingRequired),
+    [allRows],
+  );
   const populatedRows = useMemo(
     () => allRows.filter((row) => row.kind === "custom" || !isSchemaFieldValueMissing(row.field, doc.properties)),
     [allRows, doc.properties],
   );
-  const visibleRows = !isReadOnly && addComposerOpen ? allRows : populatedRows;
+  const isComposerExpanded = !isReadOnly && addComposerOpen;
+  const directRows = isComposerExpanded ? allRows : !isReadOnly ? missingRequiredRows : [];
+  const collapsedRows = isComposerExpanded ? [] : populatedRows;
+  const showInlineOverflowToggle = isReadOnly && collapsedRows.length > 0;
+  const hasVisibleChrome = directRows.length > 0 || showInlineOverflowToggle || isComposerExpanded;
   const availablePresets = useMemo(
     () => getPropertyPresets(doc.kind).filter((p) => !(doc.properties && p.key in doc.properties) && !schemaPropKeys.has(p.key)),
     [doc.kind, doc.properties, schemaPropKeys],
   );
 
-  if (visibleRows.length === 0 && !addComposerOpen) {
+  if (!hasVisibleChrome) {
     if (!schemaLoading) return null;
     return (
       <div
@@ -390,35 +396,34 @@ export function DocumentPropertiesGrid({
     onUpdateProps(Object.keys(next).length > 0 ? next : null);
   };
 
-  const directRows = visibleRows.slice(0, DIRECT_VISIBLE_PROPERTY_LIMIT);
-  const overflowRows = visibleRows.slice(DIRECT_VISIBLE_PROPERTY_LIMIT);
-
   return (
     <div
       aria-busy={schemaLoading ? "true" : undefined}
       aria-label={missingRequiredCount > 0 ? t("inspector.requiredMissingBanner", { count: missingRequiredCount }) : t("document.metaSchemaToggle")}
-      className="flex flex-col gap-0.5 pt-1"
+      className={cn("flex flex-col", hasVisibleChrome && "gap-0.5 pt-1")}
       data-schema-loading={schemaLoading ? "true" : undefined}
       data-testid="doc-hero-properties-grid"
     >
       {directRows.map((row) => (
         <PropertyGridRowView doc={doc} editingKey={editingKey} editingVal={editingVal} isReadOnly={isReadOnly} key={`${row.kind}:${row.key}`} onOpenDocument={onOpenDocument} onUpdateProps={onUpdateProps} onUpdateSingleProperty={updateSingleProperty} row={row} setEditingKey={setEditingKey} setEditingVal={setEditingVal} workspaceDocs={workspaceDocs} />
       ))}
-      {overflowRows.length > 0 ? (
+      {collapsedRows.length > 0 ? (
         <>
           <GridDisclosure duration="quick" open={expanded}>
             <div className="flex flex-col gap-0.5">
-              {overflowRows.map((row) => (
+              {collapsedRows.map((row) => (
                 <PropertyGridRowView doc={doc} editingKey={editingKey} editingVal={editingVal} isReadOnly={isReadOnly} key={`${row.kind}:${row.key}`} onOpenDocument={onOpenDocument} onUpdateProps={onUpdateProps} onUpdateSingleProperty={updateSingleProperty} row={row} setEditingKey={setEditingKey} setEditingVal={setEditingVal} workspaceDocs={workspaceDocs} />
               ))}
             </div>
           </GridDisclosure>
-          <div className="flex items-center pt-0.5">
-            <button aria-expanded={expanded} className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground" data-testid="doc-props-overflow-toggle" onClick={() => setExpanded((prev) => !prev)} type="button">
-              {expanded ? <ChevronDownIcon className="size-3" /> : <ChevronRightIcon className="size-3" />}
-              <span>{expanded ? t("document.collapseProps") : t("document.showMoreProps", { count: overflowRows.length })}</span>
-            </button>
-          </div>
+          {showInlineOverflowToggle ? (
+            <div className="flex items-center pt-0.5">
+              <button aria-expanded={expanded} className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent/55 hover:text-foreground" data-testid="doc-props-overflow-toggle" onClick={() => setExpanded((prev) => !prev)} type="button">
+                {expanded ? <ChevronDownIcon className="size-3" /> : <ChevronRightIcon className="size-3" />}
+                <span>{expanded ? t("document.collapseProps") : t("document.metaSchemaBadgeCount", { count: collapsedRows.length })}</span>
+              </button>
+            </div>
+          ) : null}
         </>
       ) : null}
       {!isReadOnly && addComposerOpen ? (

@@ -99,6 +99,27 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
           btn.textContent?.includes("Generate Scoped Token"),
         );
 
+      // No wide-permission preset is pre-selected by default: Generate stays disabled with zero POSTs.
+      expect(generateButton()?.disabled).toBe(true);
+      expect(
+        view.container.querySelector('[data-testid="connect-select-preset-required"]'),
+      ).not.toBeNull();
+      await act(async () => {
+        generateButton()?.click();
+        await Promise.resolve();
+      });
+      expect(mintedPayloads).toHaveLength(0);
+
+      // Explicitly selecting Daily Partner enables Generate scoped strictly to [daily, inbox].
+      const dailyPresetButton = Array.from(view.container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Daily Partner"),
+      );
+      expect(dailyPresetButton).toBeTruthy();
+      await act(async () => {
+        dailyPresetButton?.click();
+        await Promise.resolve();
+      });
+
       expect(generateButton()?.disabled).toBe(false);
       await act(async () => {
         generateButton()?.click();
@@ -107,6 +128,31 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
 
       expect(mintedPayloads).toHaveLength(1);
       expect(mintedPayloads[0]?.scope.spaceIds).toEqual([daily.id, inbox.id]);
+
+      // Clearing selected spaces disables Generate instead of falling back to '*'.
+      const toggleBtn = view.container.querySelector<HTMLButtonElement>('[data-testid="connect-customize-toggle"]');
+      await act(async () => {
+        toggleBtn?.click();
+        await Promise.resolve();
+      });
+      for (const spaceName of ["Daily", "Inbox"]) {
+        const chip = Array.from(view.container.querySelectorAll("button")).find(
+          (btn) => btn.textContent?.trim() === spaceName,
+        );
+        await act(async () => {
+          chip?.click();
+          await Promise.resolve();
+        });
+      }
+      expect(generateButton()?.disabled).toBe(true);
+      expect(
+        view.container.querySelector('[data-testid="connect-space-selection-required"]'),
+      ).not.toBeNull();
+      await act(async () => {
+        generateButton()?.click();
+        await Promise.resolve();
+      });
+      expect(mintedPayloads).toHaveLength(1);
 
       // Switching to research_assistant (requiresSpaceSelection: true) with no matching "research" space
       // automatically reveals customization and blocks Generate instead of falling back to '*'.

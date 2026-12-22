@@ -146,7 +146,7 @@ function DocumentTasksPopoverPanel(p: DocumentTasksPopoverPanelProps): React.Rea
           <span className="text-[11px] tabular-nums text-muted-foreground">{p.doneCount}/{p.totalCount}</span>
         </div>
         {p.hasRouter ? (
-          <Button className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground" data-testid="doc-tasks-open-view-btn" onClick={p.onOpenTasksView} size="xs" type="button" variant="ghost">
+          <Button className="gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground" data-testid="doc-tasks-open-view-btn" onClick={p.onOpenTasksView} size="xs" type="button" variant="ghost">
             <span>{t("nav.tasks")}</span>
             <ArrowUpRightIcon className="size-3" />
           </Button>
@@ -293,6 +293,10 @@ function ConnectedDocumentTasksPopover({ doc, isReadOnly, onTasksPresenceChange 
 
   const doneCount = linkedTasks.filter((task) => isTaskCompleted(task, stateById)).length;
   const totalCount = linkedTasks.length;
+  const isEmpty = totalCount === 0;
+  const triggerAriaLabel = isEmpty
+    ? t("document.addLinkedTaskAction")
+    : `${t("document.linkedTasksTitle")} ${doneCount}/${totalCount}`;
 
   const handleQuickAddSubmit = (draft: {
     readonly rawText: string;
@@ -306,9 +310,13 @@ function ConnectedDocumentTasksPopover({ doc, isReadOnly, onTasksPresenceChange 
 
   return (
     <Popover onOpenChange={setOpen} open={open}>
-      <PopoverTrigger render={<Button aria-label={`${t("document.linkedTasksTitle")} ${doneCount}/${totalCount}`} className="h-6 rounded-[var(--nest-radius,var(--pill-radius))] px-2 text-xs text-foreground/85" data-testid="doc-meta-tasks-pill" size="xs" title={t("document.linkedTasksTitle")} type="button" variant="secondary" />}>
+      <PopoverTrigger render={<Button aria-label={triggerAriaLabel} className={cn("rounded-[var(--nest-radius,var(--pill-radius))] px-2 text-xs", isEmpty ? "text-muted-foreground hover:text-foreground" : "text-foreground/85")} data-testid="doc-meta-tasks-pill" size="xs" title={t("document.linkedTasksTitle")} type="button" variant={isEmpty ? "ghost" : "secondary"} />}>
         <CheckSquareIcon className={cn("size-3", totalCount > 0 && doneCount === totalCount ? "text-success" : "text-muted-foreground")} />
-        <span className="tabular-nums">{doneCount}/{totalCount}</span>
+        {isEmpty ? (
+          <span>{t("document.addLinkedTaskAction")}</span>
+        ) : (
+          <span className="tabular-nums">{doneCount}/{totalCount}</span>
+        )}
       </PopoverTrigger>
       <DocumentTasksPopoverPanel
         canMutate={canMutate}
@@ -331,8 +339,10 @@ function ConnectedDocumentTasksPopover({ doc, isReadOnly, onTasksPresenceChange 
 }
 
 /**
- * Quiet Document Hero linked-tasks progress pill (`☑ done/total`) and interactive popover.
- * Safely returns `null` when mounted outside `<InkadeSdkProvider>` / `<QueryClientProvider>` or when 0 tasks link to the document.
+ * Quiet Document Hero linked-tasks trigger (`Add task` ghost action when empty and editable;
+ * `done/total` progress pill when tasks are linked) and interactive popover.
+ * Safely returns `null` when mounted outside `<InkadeSdkProvider>` / `<QueryClientProvider>`,
+ * or when read-only with 0 linked tasks.
  */
 export function DocumentTasksPopover(props: DocumentTasksPopoverProps): React.ReactElement | null {
   const sdkCtx = useOptionalInkadeSdkContext();

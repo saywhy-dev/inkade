@@ -97,6 +97,9 @@ describe("DocumentHoverPreviewCard", () => {
       expect(html).toContain("Evergreen");
       expect(html).toContain("🧩");
       expect(html).toContain('data-side-peek="true"');
+      expect(html).toContain("text-muted-foreground");
+      expect(html).toContain("shrink-0 text-indigo-600 dark:text-indigo-400 size-3");
+      expect(html).not.toContain('data-variant="secondary"');
     } finally {
       initInkadeI18n("zh-CN");
     }

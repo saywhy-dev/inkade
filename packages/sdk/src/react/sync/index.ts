@@ -50,10 +50,13 @@ export {
   type UseDocumentSyncStatusOptions,
 } from "./use-document-sync-status.ts";
 export {
+  executeDocumentWriteWithAttachments,
   useLocalFirstCreateDocument,
   useLocalFirstSaveDocumentContent,
+  type LocalFirstAttachmentUploadResult,
   type LocalFirstCreateDocumentInput,
   type LocalFirstCreateDocumentResult,
+  type LocalFirstDocumentWriteReceipt,
   type LocalFirstSaveDocumentContentInput,
   type LocalFirstSaveDocumentContentResult,
 } from "./local-first-documents.ts";

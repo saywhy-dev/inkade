@@ -42,17 +42,114 @@ import { clearPendingCreate, markPendingCreate } from "./pending-create.ts";
 
 export interface LocalFirstCreateDocumentInput extends CreateDocumentInput {
   readonly id?: DocumentId | undefined;
+  readonly requestId?: string | undefined;
   readonly referencedAttachmentIds?: readonly AttachmentId[] | undefined;
+}
+
+export interface LocalFirstDocumentAttachmentItem {
+  readonly id: string;
+  readonly filename: string;
+}
+
+export type LocalFirstAttachmentUploadResult<TAttachment = LocalFirstDocumentAttachmentItem> =
+  | {
+      readonly ok: true;
+      readonly item: TAttachment;
+      readonly url: string;
+      readonly filename: string;
+    }
+  | {
+      readonly ok: false;
+      readonly item: TAttachment;
+      readonly error: string;
+    };
+
+export interface LocalFirstDocumentWriteReceipt<TAttachment = LocalFirstDocumentAttachmentItem> {
+  readonly document: DocumentRecord;
+  readonly mutationId: string | null;
+  readonly requestId: string | null;
+  readonly bodyPersisted: true;
+  readonly attachmentResults: readonly LocalFirstAttachmentUploadResult<TAttachment>[];
+  readonly failedAttachments: readonly TAttachment[];
+  readonly canClearDraft: boolean;
+  readonly retryFailedAttachments: () => Promise<LocalFirstDocumentWriteReceipt<TAttachment>>;
+}
+
+/**
+ * Executes a document body write followed by independent per-attachment uploads so partial
+ * failures never recreate the document and never clear the last usable draft prematurely.
+ */
+export async function executeDocumentWriteWithAttachments<TAttachment extends LocalFirstDocumentAttachmentItem>(params: {
+  readonly persistBody: () => Promise<LocalFirstCreateDocumentResult>;
+  readonly attachments: readonly TAttachment[];
+  readonly uploadAttachment: (
+    documentId: DocumentId,
+    item: TAttachment,
+  ) => Promise<{ readonly url: string; readonly filename: string }>;
+  readonly onBodyPersisted?: ((body: LocalFirstCreateDocumentResult) => void | Promise<void>) | undefined;
+  readonly onDraftClearAllowed?: ((receipt: LocalFirstDocumentWriteReceipt<TAttachment>) => void | Promise<void>) | undefined;
+}): Promise<LocalFirstDocumentWriteReceipt<TAttachment>> {
+  const body = await params.persistBody();
+  await params.onBodyPersisted?.(body);
+
+  const runUploads = async (
+    existingSucceeded: readonly LocalFirstAttachmentUploadResult<TAttachment>[],
+    targets: readonly TAttachment[],
+  ): Promise<LocalFirstDocumentWriteReceipt<TAttachment>> => {
+    const nextResults: LocalFirstAttachmentUploadResult<TAttachment>[] = [...existingSucceeded];
+    const failedAttachments: TAttachment[] = [];
+
+    for (const item of targets) {
+      try {
+        const uploaded = await params.uploadAttachment(body.document.id, item);
+        nextResults.push({ ok: true, item, url: uploaded.url, filename: uploaded.filename });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        nextResults.push({ ok: false, item, error: message });
+        failedAttachments.push(item);
+      }
+    }
+
+    const canClearDraft = failedAttachments.length === 0;
+    let inFlightRetry: Promise<LocalFirstDocumentWriteReceipt<TAttachment>> | null = null;
+    const receipt: LocalFirstDocumentWriteReceipt<TAttachment> = {
+      document: body.document,
+      mutationId: body.mutationId,
+      requestId: body.requestId ?? null,
+      bodyPersisted: true,
+      attachmentResults: nextResults,
+      failedAttachments,
+      canClearDraft,
+      retryFailedAttachments: () => {
+        if (failedAttachments.length === 0) return Promise.resolve(receipt);
+        if (inFlightRetry) return inFlightRetry;
+        const succeeded = nextResults.filter((entry) => entry.ok);
+        inFlightRetry = runUploads(succeeded, failedAttachments).finally(() => {
+          inFlightRetry = null;
+        });
+        return inFlightRetry;
+      },
+    };
+
+    if (canClearDraft) {
+      await params.onDraftClearAllowed?.(receipt);
+    }
+    return receipt;
+  };
+
+  return runUploads([], params.attachments);
 }
 
 export interface LocalFirstCreateDocumentResult {
   readonly document: DocumentRecord;
   readonly mutationId: string | null;
+  readonly requestId?: string | null | undefined;
 }
 
 export interface LocalFirstSaveDocumentContentInput {
   readonly documentId: DocumentId;
   readonly contentMarkdown: string;
+  readonly requestId?: string | undefined;
   readonly baseVersion?: number | undefined;
   readonly baseContentSha256?: string | undefined;
   readonly immediate?: boolean | undefined;
@@ -65,16 +162,19 @@ export interface LocalFirstSaveDocumentContentResult {
   readonly contentSha256: string;
   readonly referencedAttachmentIds: readonly AttachmentId[];
   readonly mutationId: string | null;
+  readonly requestId?: string | null | undefined;
 }
 
 interface CreateDocumentSharedState {
   readonly docId: DocumentId;
+  readonly requestId: string;
   readonly nowIso: string;
   readonly workspaceId: WorkspaceId;
   readonly optimisticDoc: DocumentRecord;
 }
 
 interface SaveContentSharedState {
+  readonly requestId: string;
   readonly nowIso: string;
   readonly preMutateDetail: DocumentRecord | undefined;
 }
@@ -83,9 +183,17 @@ const createDocumentSharedMap = new WeakMap<
   LocalFirstCreateDocumentInput,
   CreateDocumentSharedState[]
 >();
+const createDocumentRetryMap = new WeakMap<
+  LocalFirstCreateDocumentInput,
+  CreateDocumentSharedState
+>();
 const saveContentSharedMap = new WeakMap<
   LocalFirstSaveDocumentContentInput,
   SaveContentSharedState[]
+>();
+const saveContentRetryMap = new WeakMap<
+  LocalFirstSaveDocumentContentInput,
+  SaveContentSharedState
 >();
 
 function buildOptimisticDocumentRecord(params: {
@@ -146,8 +254,9 @@ export function useLocalFirstCreateDocument(
       if (!syncCtx?.engine) {
         return options?.onMutate?.(vars, mutCtx);
       }
-      const { id: explicitId, referencedAttachmentIds: _ignoredRefs, ...docInput } = vars;
+      const { id: explicitId, requestId: explicitRequestId, referencedAttachmentIds: _ignoredRefs, ...docInput } = vars;
       const docId = explicitId ?? createClientDeterministicId(ID_PREFIXES.document);
+      const requestId = explicitRequestId ?? `req_${docId}`;
       const nowIso = new Date().toISOString();
       const workspaceId = resolveWorkspaceIdSync(queryClient);
       const optimisticDoc = buildOptimisticDocumentRecord({
@@ -156,8 +265,9 @@ export function useLocalFirstCreateDocument(
         nowIso,
         docInput,
       });
-      const shared: CreateDocumentSharedState = { docId, nowIso, workspaceId, optimisticDoc };
+      const shared: CreateDocumentSharedState = { docId, requestId, nowIso, workspaceId, optimisticDoc };
       pushQueuedState(createDocumentSharedMap, vars, shared);
+      createDocumentRetryMap.set(vars, shared);
 
       const snapshots: QuerySnapshotEntry[] = [
         [inkadeQueryKeys.document(docId), queryClient.getQueryData(inkadeQueryKeys.document(docId))],
@@ -180,11 +290,21 @@ export function useLocalFirstCreateDocument(
       return { snapshots, docId, shared, userCtx };
     },
     mutationFn: async (vars): Promise<LocalFirstCreateDocumentResult> => {
-      const shared = shiftQueuedState(createDocumentSharedMap, vars);
-      const { id: explicitId, referencedAttachmentIds: explicitRefs, ...docInput } = vars;
+      const shared = shiftQueuedState(createDocumentSharedMap, vars) ?? createDocumentRetryMap.get(vars);
+      const { id: explicitId, requestId: explicitRequestId, referencedAttachmentIds: explicitRefs, ...docInput } = vars;
+      const docId = shared?.docId ?? explicitId ?? createClientDeterministicId(ID_PREFIXES.document);
+      const requestId = shared?.requestId ?? explicitRequestId ?? `req_${docId}`;
 
       if (!syncCtx?.engine) {
-        const created = await requireInkadeClient(sdkCtx?.client ?? null).documents.create(docInput);
+        if (!shared) {
+          const nowIso = new Date().toISOString();
+          const workspaceId = resolveWorkspaceIdSync(queryClient);
+          const optimisticDoc = buildOptimisticDocumentRecord({ docId, workspaceId, nowIso, docInput });
+          createDocumentRetryMap.set(vars, { docId, requestId, nowIso, workspaceId, optimisticDoc });
+        }
+        const created = await requireInkadeClient(sdkCtx?.client ?? null).documents.create(docInput, {
+          idempotencyKey: requestId,
+        });
         queryClient.setQueryData(inkadeQueryKeys.document(created.id), created);
         await Promise.all(
           inkadeInvalidations.documentChanged(queryClient, {
@@ -192,11 +312,10 @@ export function useLocalFirstCreateDocument(
             kind: created.kind,
           }),
         );
-        return { document: created, mutationId: null };
+        return { document: created, mutationId: null, requestId };
       }
 
       const replicaStore = syncCtx.replicaStore;
-      const docId = shared?.docId ?? explicitId ?? createClientDeterministicId(ID_PREFIXES.document);
       const nowIso = shared?.nowIso ?? new Date().toISOString();
       const workspaceId = await resolveWorkspaceId(replicaStore, queryClient);
       const contentMarkdown = docInput.contentMarkdown ?? "";
@@ -209,6 +328,9 @@ export function useLocalFirstCreateDocument(
         shared && shared.workspaceId === workspaceId
           ? shared.optimisticDoc
           : buildOptimisticDocumentRecord({ docId, workspaceId, nowIso, docInput });
+      if (!shared) {
+        createDocumentRetryMap.set(vars, { docId, requestId, nowIso, workspaceId, optimisticDoc });
+      }
 
       const { contentMarkdown: _ignoredContent, ...documentMeta } = docInput;
       const { record } = await syncCtx.engine.enqueueMutationWithProjection({
@@ -222,6 +344,7 @@ export function useLocalFirstCreateDocument(
             ...(mergedRefs.length > 0 ? { referencedAttachmentIds: mergedRefs } : {}),
           },
         },
+        requestId,
         ...(replicaStore
           ? {
               projection: {
@@ -251,7 +374,7 @@ export function useLocalFirstCreateDocument(
       // Navigate immediately: the document page must know this id is only locally optimistic
       // until the create mutation settles remotely, so its secondary queries stay gated.
       markPendingCreate(docId);
-      return { document: optimisticDoc, mutationId: record.mutationId };
+      return { document: optimisticDoc, mutationId: record.mutationId, requestId };
     },
     onError: (error, vars, context, mutCtx) => {
       const ctx = context as
@@ -270,6 +393,9 @@ export function useLocalFirstCreateDocument(
         | { readonly shared?: CreateDocumentSharedState; readonly userCtx?: unknown }
         | undefined;
       removeQueuedState(createDocumentSharedMap, vars, ctx?.shared);
+      if (!error && (!ctx?.shared || createDocumentRetryMap.get(vars) === ctx.shared)) {
+        createDocumentRetryMap.delete(vars);
+      }
       options?.onSettled?.(data, error, vars, ctx?.userCtx ?? context, mutCtx);
     },
   });
@@ -313,14 +439,24 @@ export function useLocalFirstSaveDocumentContent(
           updatedAt: nowIso,
         });
       }
-      const shared: SaveContentSharedState = { nowIso, preMutateDetail: existingDetail };
+      const existingRetry = saveContentRetryMap.get(vars);
+      const requestId =
+        vars.requestId ??
+        existingRetry?.requestId ??
+        `req_save_${vars.documentId}_${createClientDeterministicId(ID_PREFIXES.document)}`;
+      const shared: SaveContentSharedState = { requestId, nowIso, preMutateDetail: existingDetail };
       pushQueuedState(saveContentSharedMap, vars, shared);
+      saveContentRetryMap.set(vars, shared);
       const userCtx = options?.onMutate?.(vars, mutCtx);
       return { snapshots, shared, userCtx };
     },
     mutationFn: async (vars): Promise<LocalFirstSaveDocumentContentResult> => {
-      const shared = shiftQueuedState(saveContentSharedMap, vars);
+      const shared = shiftQueuedState(saveContentSharedMap, vars) ?? saveContentRetryMap.get(vars);
       const contentSha256 = sha256Hex(vars.contentMarkdown);
+      const requestId =
+        shared?.requestId ??
+        vars.requestId ??
+        `req_save_${vars.documentId}_${createClientDeterministicId(ID_PREFIXES.document)}`;
       const referencedAttachmentIds = [
         ...new Set([
           ...(vars.referencedAttachmentIds ?? []),
@@ -343,7 +479,7 @@ export function useLocalFirstSaveDocumentContent(
             kind: updated.kind,
           }),
         );
-        return { document: updated, contentSha256, referencedAttachmentIds, mutationId: null };
+        return { document: updated, contentSha256, referencedAttachmentIds, mutationId: null, requestId };
       }
 
       const replicaStore = syncCtx.replicaStore;
@@ -365,6 +501,13 @@ export function useLocalFirstSaveDocumentContent(
             ? existingEntity.contentSha256
             : sha256Hex(existingDoc?.contentMarkdown ?? ""));
       const nowIso = shared?.nowIso ?? new Date().toISOString();
+      if (!shared) {
+        saveContentRetryMap.set(vars, {
+          requestId,
+          nowIso,
+          preMutateDetail: existingDoc ?? undefined,
+        });
+      }
       const updatedDoc: DocumentRecord | null = existingDoc
         ? {
             ...existingDoc,
@@ -399,6 +542,7 @@ export function useLocalFirstSaveDocumentContent(
             contentSha256,
             referencedAttachmentIds,
           },
+          requestId,
           ...(optimisticPut ? { projection: { puts: [optimisticPut] } } : {}),
         });
         mutationId = record.mutationId;
@@ -426,7 +570,7 @@ export function useLocalFirstSaveDocumentContent(
         }
       }
 
-      return { document: resultDoc, contentSha256, referencedAttachmentIds, mutationId };
+      return { document: resultDoc, contentSha256, referencedAttachmentIds, mutationId, requestId };
     },
     onError: (error, vars, context, mutCtx) => {
       const ctx = context as
@@ -442,6 +586,9 @@ export function useLocalFirstSaveDocumentContent(
         | { readonly shared?: SaveContentSharedState; readonly userCtx?: unknown }
         | undefined;
       removeQueuedState(saveContentSharedMap, vars, ctx?.shared);
+      if (!error && (!ctx?.shared || saveContentRetryMap.get(vars) === ctx.shared)) {
+        saveContentRetryMap.delete(vars);
+      }
       options?.onSettled?.(data, error, vars, ctx?.userCtx ?? context, mutCtx);
     },
   });

@@ -1,10 +1,23 @@
-import type { UserPreferencesPatch, UserPreferencesRecord } from "@inkade/core";
+import {
+  AUDIT_PRINCIPAL_KINDS,
+  cloneDefaultUserPreferences,
+  createEntityChangedPayload,
+  mergeUserPreferences,
+  type UserPreferencesPatch,
+  type UserPreferencesRecord,
+} from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { resolvePrincipalActorKey } from "./scope-guard.ts";
-import { AUDIT_PRINCIPAL_KINDS, createEntityChangedPayload } from "@inkade/core";
+
+function normalizePreferencesRecord(record: UserPreferencesRecord): UserPreferencesRecord {
+  return {
+    ...record,
+    preferences: mergeUserPreferences(cloneDefaultUserPreferences(), record.preferences),
+  };
+}
 
 export class PreferencesService {
   constructor(
@@ -14,7 +27,8 @@ export class PreferencesService {
 
   async getPreferences(principal: Principal): Promise<UserPreferencesRecord> {
     const principalKey = resolvePrincipalActorKey(principal);
-    return this.kernel.workspaceAuth.getUserPreferences(principal.workspaceId, principalKey);
+    const record = await this.kernel.workspaceAuth.getUserPreferences(principal.workspaceId, principalKey);
+    return normalizePreferencesRecord(record);
   }
 
   async updatePreferences(
@@ -23,10 +37,12 @@ export class PreferencesService {
     ctx?: ExecutionContext,
   ): Promise<UserPreferencesRecord> {
     const principalKey = resolvePrincipalActorKey(principal);
-    const updated = await this.kernel.workspaceAuth.upsertUserPreferences(
-      principal.workspaceId,
-      principalKey,
-      patch,
+    const updated = normalizePreferencesRecord(
+      await this.kernel.workspaceAuth.upsertUserPreferences(
+        principal.workspaceId,
+        principalKey,
+        patch,
+      ),
     );
     if (ctx?.suppressSse) return updated;
     const publish = (): void => {

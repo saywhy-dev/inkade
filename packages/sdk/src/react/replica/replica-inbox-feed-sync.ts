@@ -5,14 +5,18 @@ import type {
   InboxFeedResponse,
   InboxFeedTriageItem,
   SpaceId,
+  WhoAmIResponse,
 } from "@inkade/core";
+import type { SessionBootResponse } from "@inkade/core/contracts";
 import {
   ACTOR_TYPES,
+  AUDIT_PRINCIPAL_KINDS,
   INBOX_FEED_KINDS,
   isInboxArchivedDocument,
   isInboxEligibleDocument,
   isInboxSnoozeActive,
   isPlainRecord,
+  isSelfAuthoredInboxComment,
   isSystemInternalDocument,
   resolveInboxSpaceId,
 } from "@inkade/core/pure";
@@ -25,6 +29,26 @@ import {
   readReplicaDocuments,
   readReplicaSpaces,
 } from "./replica-readers.ts";
+
+function extractViewerUserIdFromWhoAmI(value: WhoAmIResponse | null | undefined): string | null {
+  if (!value) return null;
+  if (value.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User && typeof value.userId === "string" && value.userId.length > 0) {
+    return value.userId;
+  }
+  return null;
+}
+
+function readCachedViewerUserId(queryClient: QueryClient): string | null {
+  const fromWhoAmI = extractViewerUserIdFromWhoAmI(
+    queryClient.getQueryData<WhoAmIResponse>(inkadeQueryKeys.whoami()),
+  );
+  if (fromWhoAmI) return fromWhoAmI;
+  const sessionBoot = queryClient.getQueryData<SessionBootResponse>(inkadeQueryKeys.sessionBoot());
+  if (sessionBoot && sessionBoot.authenticated) {
+    return extractViewerUserIdFromWhoAmI(sessionBoot.whoami);
+  }
+  return null;
+}
 
 async function readServerAuthFeedDocIds(
   replicaStore: LocalReplicaStore,
@@ -102,6 +126,7 @@ function patchFeedPageFromReplica(params: {
   readonly pulledDocumentIds?: ReadonlySet<string> | undefined;
   readonly serverAuthoritativeIds?: ReadonlySet<string> | undefined;
   readonly hasBootstrap?: boolean | undefined;
+  readonly viewerUserId?: string | null | undefined;
 }): { readonly changed: boolean; readonly page: InboxFeedResponse } {
   const {
     page,
@@ -115,11 +140,20 @@ function patchFeedPageFromReplica(params: {
     pulledDocumentIds,
     serverAuthoritativeIds,
     hasBootstrap,
+    viewerUserId,
   } = params;
   let changed = prependItems.length > 0;
   const nextItems: InboxFeedItem[] = prependItems.length > 0 ? [...prependItems] : [];
 
   for (const item of page.items) {
+    if (
+      item.kind === INBOX_FEED_KINDS.byKey.CommentReply &&
+      viewerUserId &&
+      isSelfAuthoredInboxComment(item, viewerUserId)
+    ) {
+      changed = true;
+      continue;
+    }
     if (item.kind !== INBOX_FEED_KINDS.byKey.Triage && item.kind !== INBOX_FEED_KINDS.byKey.AgentUpdate) {
       nextItems.push(item);
       continue;
@@ -238,6 +272,7 @@ export async function syncInboxFeedCachesFromReplica(
     readonly pulledDocumentIds?: ReadonlySet<string> | undefined;
     readonly serverAuthoritativeIds?: ReadonlySet<string> | undefined;
     readonly hasBootstrap?: boolean | undefined;
+    readonly viewerUserId?: string | null | undefined;
   },
 ): Promise<void> {
   const cachedQueries = queryClient
@@ -269,6 +304,8 @@ export async function syncInboxFeedCachesFromReplica(
   const inboxSpaceId = resolveInboxSpaceId(spaces);
   const nowMs = Date.now();
 
+  const resolvedViewerUserId = options?.viewerUserId ?? readCachedViewerUserId(queryClient);
+
   for (const query of cachedQueries) {
     const filter = isPlainRecord(query.queryKey[2]) ? (query.queryKey[2] as InboxFeedQuery) : {};
     if (isInfiniteInboxFeedData(query.state.data)) {
@@ -295,6 +332,7 @@ export async function syncInboxFeedCachesFromReplica(
           pulledDocumentIds: options?.pulledDocumentIds,
           serverAuthoritativeIds,
           hasBootstrap,
+          viewerUserId: resolvedViewerUserId,
         });
         if (patched.changed) anyPageChanged = true;
         return patched.page;
@@ -331,6 +369,7 @@ export async function syncInboxFeedCachesFromReplica(
         pulledDocumentIds: options?.pulledDocumentIds,
         serverAuthoritativeIds,
         hasBootstrap,
+        viewerUserId: resolvedViewerUserId,
       });
       if (patched.changed) {
         queryClient.setQueryData(query.queryKey, patched.page, setDataOpts);

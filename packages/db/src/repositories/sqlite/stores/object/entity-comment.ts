@@ -95,6 +95,13 @@ function buildInboxCommentReplyWhere(
     whereClauses.push("ec.status != 'resolved'");
   }
   const params: Array<string | number> = [workspaceId];
+  if (options.viewerUserId) {
+    // Matches `isSelfAuthoredInboxComment` SSOT in `@inkade/core`: excludes self-authored
+    // owner/collaborator notes while preserving agent replies, other members' replies, and
+    // legacy rows with missing author_id (explicit NULL check avoids SQL 3-valued NOT NULL).
+    whereClauses.push("(ec.author_type = 'agent' OR ec.author_id IS NULL OR ec.author_id != ?)");
+    params.push(options.viewerUserId);
+  }
   if (!applyCommentScopePushdown(whereClauses, params, options)) return null;
   if (options.before) {
     whereClauses.push("(ec.updated_at < ? OR (ec.updated_at = ? AND ec.id < ?))");
@@ -386,6 +393,7 @@ export function createEntityCommentStore(ctx: SqliteRepoContext) {
             anchorKind: mapped.anchorKind,
             quote: mapped.anchor?.quote ?? "",
             authorType: mapped.authorType,
+            authorId: mapped.authorId,
             authorName: mapped.authorName,
             bodyMarkdown: mapped.bodyMarkdown,
             commentStatus: mapped.status,

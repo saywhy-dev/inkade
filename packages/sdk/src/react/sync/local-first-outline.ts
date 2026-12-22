@@ -40,7 +40,30 @@ import {
 export interface LocalFirstOutlineBatchInput {
   readonly documentId: DocumentId;
   readonly dailyDate?: string | undefined;
+  readonly requestId?: string | undefined;
   readonly operations: readonly SyncOutlineBatchOperation[];
+}
+
+interface OutlineBatchRetryState {
+  readonly requestId: string;
+  readonly generatedCreateIds: Map<number, OutlineNodeId>;
+}
+
+const outlineBatchRetryMap = new WeakMap<LocalFirstOutlineBatchInput, OutlineBatchRetryState>();
+
+function stabilizeOutlineCreateOperations(
+  operations: readonly SyncOutlineBatchOperation[],
+  generatedCreateIds: Map<number, OutlineNodeId>,
+): readonly SyncOutlineBatchOperation[] {
+  return operations.map((op, index) => {
+    if (op.op !== "create" || op.id !== undefined) return op;
+    let nodeId = generatedCreateIds.get(index);
+    if (!nodeId) {
+      nodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+      generatedCreateIds.set(index, nodeId);
+    }
+    return { ...op, id: nodeId };
+  });
 }
 
 export interface LocalFirstOutlineBatchResult {
@@ -283,6 +306,20 @@ export function useLocalFirstOutlineBatch(
     networkMode: "always",
     ...options,
     mutationFn: async (vars): Promise<LocalFirstOutlineBatchResult> => {
+      let retryState = outlineBatchRetryMap.get(vars);
+      if (!retryState) {
+        retryState = {
+          requestId:
+            vars.requestId ??
+            `req_outline_${vars.documentId}_${createClientDeterministicId(ID_PREFIXES.outlineNode)}`,
+          generatedCreateIds: new Map(),
+        };
+        outlineBatchRetryMap.set(vars, retryState);
+      }
+      const stabilizedOps = stabilizeOutlineCreateOperations(
+        vars.operations,
+        retryState.generatedCreateIds,
+      );
       const existingNodes = await loadMergedOutlineNodesForBatch(
         queryClient,
         syncCtx?.replicaStore ?? null,
@@ -291,7 +328,7 @@ export function useLocalFirstOutlineBatch(
       if (!syncCtx?.engine) {
         const result = await requireInkadeClient(sdkCtx?.client ?? null).outlineNodes.batch({
           documentId: vars.documentId,
-          operations: [...withOutlineBatchBaselines(vars.operations, existingNodes)],
+          operations: [...withOutlineBatchBaselines(stabilizedOps, existingNodes)],
         });
         queryClient.setQueryData(inkadeQueryKeys.outlineNodes(vars.documentId), result.nodes);
         await Promise.all(inkadeInvalidations.outlineChanged(queryClient, vars.documentId));
@@ -329,7 +366,7 @@ export function useLocalFirstOutlineBatch(
         tempIdMap: {},
         normalizedOps: [],
       };
-      applyOutlineBatchToDraft(draft, vars.operations);
+      applyOutlineBatchToDraft(draft, stabilizedOps);
 
       const puts: StoredSyncEntity[] = [];
       for (const putId of draft.dirtyPutIds) {
@@ -363,6 +400,7 @@ export function useLocalFirstOutlineBatch(
       const { records } = await syncCtx.engine.enqueueMutationGroupWithProjection({
         ops,
         atomicity: "outline_sequence",
+        requestId: retryState.requestId,
         ...(replicaStore && (puts.length > 0 || deletes.length > 0)
           ? { projection: { puts, deletes } }
           : {}),
@@ -387,6 +425,12 @@ export function useLocalFirstOutlineBatch(
         tempIdMap: draft.tempIdMap,
         mutationIds: records.map((record) => record.mutationId),
       };
+    },
+    onSettled: (data, error, vars, context, mutCtx) => {
+      if (!error) {
+        outlineBatchRetryMap.delete(vars);
+      }
+      options?.onSettled?.(data, error, vars, context, mutCtx);
     },
   });
 }

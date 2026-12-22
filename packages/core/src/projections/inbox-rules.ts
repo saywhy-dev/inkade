@@ -1,5 +1,5 @@
 import { isSystemInternalDocument } from "../document-text.ts";
-import { DOCUMENT_KINDS } from "../domain-constants-pure.ts";
+import { COMMENT_AUTHOR_TYPES, DOCUMENT_KINDS, type CommentAuthorType } from "../domain-constants-pure.ts";
 import { DEFAULT_SPACE_SLUGS, type SpaceId } from "../ids-pure.ts";
 import type { DocumentSummary, Space } from "../types/index.ts";
 import { extractSourceDomain } from "../utils/url.ts";
@@ -173,4 +173,115 @@ export function projectInboxDocuments<TDoc extends DocumentSummary>(
     if (updatedCmp !== 0) return updatedCmp;
     return compareLexicalAsc(a.doc.id, b.doc.id);
   });
+}
+
+export type InboxActionableKind = "capture" | "decision" | "exception";
+
+export interface InboxActionableEntry {
+  readonly key: string;
+  readonly kind: InboxActionableKind;
+  readonly archived?: boolean | undefined;
+  readonly snoozedUntil?: string | null | undefined;
+  readonly needsAction?: boolean | undefined;
+  readonly running?: boolean | undefined;
+}
+
+export interface InboxActionCountSummary {
+  readonly actionableCount: number;
+  readonly captureCount: number;
+  readonly decisionCount: number;
+  readonly exceptionCount: number;
+  readonly snoozedCount: number;
+}
+
+const ACTIONABLE_KIND_PRIORITY: Readonly<Record<InboxActionableKind, number>> = {
+  capture: 1,
+  decision: 2,
+  exception: 3,
+};
+
+/**
+ * Computes the deduplicated union of active, non-snoozed, actionable Inbox items across
+ * captures, decisions/blockers, and exceptions. Running items never inflate urgency counts.
+ */
+export function computeInboxActionCount(
+  entries: readonly InboxActionableEntry[],
+  nowMs: number = Date.now(),
+): InboxActionCountSummary {
+  const merged = new Map<
+    string,
+    {
+      kind: InboxActionableKind;
+      archived: boolean;
+      snoozed: boolean;
+      needsAction: boolean;
+      running: boolean;
+    }
+  >();
+
+  for (const entry of entries) {
+    const snoozed = isInboxSnoozeActive(entry.snoozedUntil, nowMs);
+    const prev = merged.get(entry.key);
+    if (!prev) {
+      merged.set(entry.key, {
+        kind: entry.kind,
+        archived: entry.archived === true,
+        snoozed,
+        needsAction: entry.needsAction !== false,
+        running: entry.running === true,
+      });
+      continue;
+    }
+    if (ACTIONABLE_KIND_PRIORITY[entry.kind] > ACTIONABLE_KIND_PRIORITY[prev.kind]) {
+      prev.kind = entry.kind;
+    }
+    if (entry.archived === true) prev.archived = true;
+    if (snoozed) prev.snoozed = true;
+    if (entry.needsAction === false) prev.needsAction = false;
+    if (entry.running === true) prev.running = true;
+  }
+
+  let captureCount = 0;
+  let decisionCount = 0;
+  let exceptionCount = 0;
+  let snoozedCount = 0;
+
+  for (const item of merged.values()) {
+    if (item.archived) continue;
+    if (item.snoozed) {
+      snoozedCount += 1;
+      continue;
+    }
+    if (item.running || !item.needsAction) continue;
+    if (item.kind === "exception") exceptionCount += 1;
+    else if (item.kind === "decision") decisionCount += 1;
+    else captureCount += 1;
+  }
+
+  return {
+    actionableCount: captureCount + decisionCount + exceptionCount,
+    captureCount,
+    decisionCount,
+    exceptionCount,
+    snoozedCount,
+  };
+}
+
+/**
+ * Identifies whether a comment/reply was authored by the current viewer (whether workspace
+ * owner `human` or non-owner member `collaborator`), so self-authored annotations stay on the
+ * source document without polluting the viewer's Inbox queue or unread counts.
+ * Unknown legacy records (`authorId` missing) are never dropped so other users' replies cannot
+ * be swallowed in multi-user workspaces.
+ */
+export function isSelfAuthoredInboxComment(
+  comment: {
+    readonly authorType: CommentAuthorType;
+    readonly authorId?: string | null | undefined;
+    readonly parentId?: string | null | undefined;
+  },
+  viewerUserId: string | null | undefined,
+): boolean {
+  if (!viewerUserId || comment.authorType === COMMENT_AUTHOR_TYPES.byKey.Agent) return false;
+  return comment.authorId === viewerUserId;
 }

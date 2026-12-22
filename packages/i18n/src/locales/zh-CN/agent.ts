@@ -155,6 +155,7 @@ export const zhCNAgent = {
     presetSpaceFilterLabel: "限定授权空间",
     allSpacesPill: "全部空间",
     spaceSelectionRequired: "请至少选择一个授权空间后再签发该 Token。",
+    selectPresetRequired: "请先选择一个权限档位后再签发 Token。",
     generatePresetAction: "一键签发专属 Token",
     regeneratePresetAction: "重新签发 Token",
     generatingAction: "签发中…",
@@ -354,5 +355,10 @@ export const zhCNAgent = {
     packAdvancedSection: "高级范围与置顶实体",
     packExportConnectDesc: "无需新建持久 Pack，直接生成一次性导出文本给外部 AI。",
     graphIsolatedFallbackNotice: "当前空间尚无双链，已展示近期笔记",
+  },
+  outboundScope: {
+    selectionOnly: "仅发送选中文字（不含整篇正文）",
+    withContext: "将附带前后文摘要（最多 {{chars}} 字符）",
+    includeContextToggle: "附带当前文档上下文",
   },
 } as const;

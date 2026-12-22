@@ -176,6 +176,7 @@ export interface ListEntityCommentsOptions {
 
 export interface ListInboxCommentRepliesOptions extends EntityScopePushdownFilter {
   readonly includeRead?: boolean | undefined;
+  readonly viewerUserId?: string | null | undefined;
   readonly before?: { readonly updatedAt: string; readonly id: string } | undefined;
   readonly limit?: number | undefined;
 }

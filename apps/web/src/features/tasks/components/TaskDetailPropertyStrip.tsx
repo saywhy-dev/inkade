@@ -91,9 +91,9 @@ function SchedulePropertyPill({
         render={
           <Button
             aria-label={t("tasks.scheduleSectionTitle")}
-            className="h-7 gap-1.5 px-2 text-xs font-normal"
+            className="gap-1.5 px-2 text-xs font-normal"
             disabled={readonly}
-            size="xs"
+            size="sm"
             type="button"
             variant={scheduleSummary ? "secondary" : "outline"}
           />

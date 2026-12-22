@@ -130,9 +130,11 @@ describe("DocumentTasksPopover (V2 TaskRecord + EntityLinkRecord)", () => {
     });
     const pill = await waitForCondition(
       () => harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]'),
-      { label: "0/0 mutable tasks pill" },
+      { label: "empty mutable add-task trigger" },
     );
-    expect(pill.textContent).toContain("0/0");
+    expect(pill.textContent).toContain("Add task");
+    expect(pill.textContent).not.toContain("0/0");
+    expect(pill.getAttribute("data-variant")).toBe("ghost");
     clickElement(pill);
     const popover = await waitForCondition(
       () => harness!.document.body.querySelector('[data-testid="doc-tasks-popover"]'),

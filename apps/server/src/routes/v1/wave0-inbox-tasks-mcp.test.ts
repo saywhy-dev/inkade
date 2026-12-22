@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asApprovalId } from "@inkade/core";
+import { asApprovalId, type EntityCommentId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import {
@@ -165,7 +165,7 @@ describe("Wave 0A routes & MCP: document highlights, task provenance/docId, and 
       contentMarkdown: "Generated brief (agent updated)",
     });
 
-    // 3. Thread waiting item + 4. Comment reply item
+    // 3. Thread waiting item + 4. Comment reply item (self-authored stays on doc, agent reply enters inbox)
     const comment = await owner.comments.create({
       targetType: "document",
       targetId: archivedResearch.id,
@@ -173,7 +173,8 @@ describe("Wave 0A routes & MCP: document highlights, task provenance/docId, and 
       anchor: { quote: "Generated brief" },
       bodyMarkdown: "Check accuracy",
     });
-    await owner.comments.reply(comment.id, { bodyMarkdown: "Please verify figure 2." });
+    await owner.comments.reply(comment.id, { bodyMarkdown: "Self note on figure 2." });
+    await agentClient.comments.reply(comment.id, { bodyMarkdown: "Agent verified figure 2." });
     await owner.threadBindings.upsert({
       target: { entityType: "document", entityId: archivedResearch.id },
       title: "Research Review Thread",
@@ -186,21 +187,24 @@ describe("Wave 0A routes & MCP: document highlights, task provenance/docId, and 
     expect(fullFeed.counts.triage).toBe(1);
     expect(fullFeed.counts.agent_update).toBe(1);
     expect(fullFeed.counts.thread_waiting).toBe(1);
-    expect(fullFeed.counts.comment_reply).toBe(2);
-    expect(fullFeed.counts.total).toBe(5);
+    expect(fullFeed.counts.comment_reply).toBe(1);
+    expect(fullFeed.counts.total).toBe(4);
     expect(fullFeed.items.length).toBe(3);
     expect(fullFeed.nextCursor).not.toBeNull();
 
     const page2 = await owner.inbox.feed({ limit: 3, cursor: fullFeed.nextCursor ?? undefined });
-    expect(page2.items.length).toBe(2);
+    expect(page2.items.length).toBe(1);
     expect(page2.nextCursor).toBeNull();
     const allKinds = new Set([...fullFeed.items, ...page2.items].map((item) => item.kind));
     expect([...allKinds].sort()).toEqual(["agent_update", "comment_reply", "thread_waiting", "triage"]);
 
-    // Filter by kind
+    // Filter by kind: only the agent reply enters comment_reply, while self-authored comments stay on doc
     const repliesOnly = await owner.inbox.feed({ kind: "comment_reply" });
-    expect(repliesOnly.items).toHaveLength(2);
-    expect(repliesOnly.items.every((item) => item.kind === "comment_reply")).toBe(true);
+    expect(repliesOnly.items).toHaveLength(1);
+    expect(repliesOnly.items.every((item) => item.kind === "comment_reply" && item.authorType === "agent")).toBe(true);
+    const docComments = await owner.comments.list({ targetType: "document", targetId: archivedResearch.id });
+    expect(docComments.some((c) => c.id === comment.id)).toBe(true);
+    expect(docComments).toHaveLength(3);
 
     // Archive clip triage -> hidden unless includeRead=true
     await owner.documents.update(clipDoc.id, {
@@ -469,16 +473,19 @@ describe("Wave 0A routes & MCP: document highlights, task provenance/docId, and 
       targetType: "document",
       targetId: tiedAgentDoc.id,
       anchorKind: "entity",
-      bodyMarkdown: "Tied comment",
+      bodyMarkdown: "Tied owner comment",
+    });
+    const tiedAgentReply = await agentClient.comments.reply(tiedComment.id, {
+      bodyMarkdown: "Tied agent reply",
     });
     harness.instance.sqlite
       .query("UPDATE documents SET updated_at = ? WHERE id IN (?, ?)")
       .run(tiedTs, tiedClip.id, tiedAgentDoc.id);
     harness.instance.sqlite
-      .query("UPDATE entity_comments SET updated_at = ? WHERE id = ?")
-      .run(tiedTs, tiedComment.id);
+      .query("UPDATE entity_comments SET updated_at = ? WHERE id IN (?, ?)")
+      .run(tiedTs, tiedComment.id, tiedAgentReply.id);
 
-    // Walk limit=1 across tied timestamps: every item appears exactly once in deterministic desc order
+    // Walk limit=1 across tied timestamps: every eligible item appears exactly once in deterministic desc order
     const seenIds: string[] = [];
     let cursor: string | undefined;
     for (let step = 0; step < 6; step += 1) {
@@ -491,7 +498,8 @@ describe("Wave 0A routes & MCP: document highlights, task provenance/docId, and 
     expect(new Set(seenIds).size).toBe(3);
     expect(seenIds).toContain(`triage:${tiedClip.id}`);
     expect(seenIds).toContain(`agent_update:${tiedAgentDoc.id}`);
-    expect(seenIds).toContain(tiedComment.id);
+    expect(seenIds).toContain(tiedAgentReply.id);
+    expect(seenIds).not.toContain(tiedComment.id);
 
     // Mark agent update read: hidden when includeRead=false, visible as isRead=true when includeRead=true;
     // human-edited doc must never leak into agent_update even when includeRead=true.
@@ -585,5 +593,152 @@ describe("Wave 0A routes & MCP: document highlights, task provenance/docId, and 
     await owner.documents.trash(outlineDoc.id);
     const afterTrashOutline = await owner.inbox.feed({ kind: "thread_waiting", includeRead: false });
     expect(afterTrashOutline.items.some((i) => i.kind === "thread_waiting" && i.bindingId === activeNodeBinding.id)).toBe(false);
+  });
+
+  test("[K04] 101 self-authored annotations stay on document, exit inbox counts, and never bury subsequent capture or agent reply", async () => {
+    const harness = await startTestServer({ prefix: "inkade-k04-self-notes-", inMemory: true });
+    const owner = createInkadeClient({ baseUrl: harness.baseUrl });
+
+    const capture = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "clip",
+      title: "Important Buried Capture",
+      contentMarkdown: "Capture body",
+    });
+    harness.instance.sqlite
+      .query("UPDATE documents SET updated_at = '2026-01-01T00:00:00.000Z' WHERE id = ?")
+      .run(capture.id);
+
+    const article = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Annotated Research Paper",
+      contentMarkdown: "Research body with many self-annotations.",
+    });
+
+    const agentTok = await owner.tokens.create({
+      name: "k04-agent",
+      scope: { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research], includeDescendants: true, denyHardDelete: true },
+    });
+    const agentClient = createInkadeClient({ baseUrl: harness.baseUrl, token: agentTok.rawToken });
+
+    // Create 101 self-authored annotations strictly newer than the capture.
+    const selfCommentIds: EntityCommentId[] = [];
+    for (let i = 0; i < 101; i += 1) {
+      const cmt = await owner.comments.create({
+        targetType: "document",
+        targetId: article.id,
+        anchorKind: "entity",
+        bodyMarkdown: `Self reading note #${i}`,
+      });
+      selfCommentIds.push(cmt.id);
+      const ts = new Date(Date.parse("2026-12-01T00:00:00.000Z") + i * 1000).toISOString();
+      harness.instance.sqlite
+        .query("UPDATE entity_comments SET updated_at = ? WHERE id = ?")
+        .run(ts, cmt.id);
+    }
+
+    const agentReply = await agentClient.comments.reply(selfCommentIds[0]!, {
+      bodyMarkdown: "Agent answer on note #0",
+    });
+    harness.instance.sqlite
+      .query("UPDATE entity_comments SET updated_at = '2026-06-01T00:00:00.000Z' WHERE id = ?")
+      .run(agentReply.id);
+
+    const feed = await owner.inbox.feed({ limit: 50 });
+    expect(feed.counts.triage).toBe(1);
+    expect(feed.counts.comment_reply).toBe(1);
+    expect(feed.counts.actionableCount).toBe(1);
+    expect(feed.counts.commentUnread).toBe(1);
+    expect(feed.items.some((i) => i.kind === "triage" && i.documentId === capture.id)).toBe(true);
+    expect(feed.items.some((i) => i.kind === "comment_reply" && i.commentId === agentReply.id)).toBe(true);
+    expect(
+      feed.items.some((i) => i.kind === "comment_reply" && selfCommentIds.includes(i.commentId)),
+    ).toBe(false);
+
+    // Original 101 self-authored annotations remain fully intact on the document.
+    const listed = await owner.comments.list({ targetType: "document", targetId: article.id, limit: 200 });
+    expect(listed.length).toBe(102);
+  });
+
+  test("[K04] mixed-stream pagination with allowedTrustTiers pushdown stays strictly descending with zero cross-page duplicates", async () => {
+    const harness = await startTestServer({ prefix: "inkade-k04-watermark-", inMemory: true });
+    const owner = createInkadeClient({ baseUrl: harness.baseUrl });
+
+    const ownerOnlyTok = await owner.tokens.create({
+      name: "k04-owner-only",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.inbox, DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        allowedTrustTiers: ["owner_authored"],
+        denyHardDelete: true,
+      },
+    });
+    const scopedReader = createInkadeClient({ baseUrl: harness.baseUrl, token: ownerOnlyTok.rawToken });
+
+    // Create 3 newest agent_authored clips + 2 owner_authored clips (2026-12-07 / 2026-12-06)
+    const agentClipIds: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const d = await owner.documents.create({
+        spaceId: DEFAULT_SPACE_IDS.inbox,
+        kind: "clip",
+        title: `Agent Clip #${i}`,
+        contentMarkdown: "Agent clip body",
+      });
+      agentClipIds.push(d.id);
+      const ts = `2026-12-1${i}T00:00:00.000Z`;
+      harness.instance.sqlite
+        .query("UPDATE documents SET trust_tier = 'agent_authored', updated_at = ? WHERE id = ?")
+        .run(ts, d.id);
+    }
+
+    const ownerDocA = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "clip",
+      title: "Owner Clip Dec 7",
+      contentMarkdown: "Owner A",
+    });
+    harness.instance.sqlite
+      .query("UPDATE documents SET trust_tier = 'owner_authored', updated_at = '2026-12-07T00:00:00.000Z' WHERE id = ?")
+      .run(ownerDocA.id);
+
+    const ownerDocB = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "clip",
+      title: "Owner Clip Dec 6",
+      contentMarkdown: "Owner B",
+    });
+    harness.instance.sqlite
+      .query("UPDATE documents SET trust_tier = 'owner_authored', updated_at = '2026-12-06T00:00:00.000Z' WHERE id = ?")
+      .run(ownerDocB.id);
+
+    const researchDoc = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Research Note",
+      contentMarkdown: "Research",
+    });
+    const oldComment = await owner.comments.create({
+      targetType: "document",
+      targetId: researchDoc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Older owner_authored comment",
+    });
+    harness.instance.sqlite
+      .query("UPDATE entity_comments SET updated_at = '2026-01-01T00:00:00.000Z' WHERE id = ?")
+      .run(oldComment.id);
+
+    const page1 = await scopedReader.inbox.feed({ limit: 2 });
+    expect(page1.counts.triage).toBe(2);
+    expect(page1.items.map((i) => i.id)).toEqual([`triage:${ownerDocA.id}`, `triage:${ownerDocB.id}`]);
+    expect(page1.nextCursor).toBeTruthy();
+
+    const page2 = await scopedReader.inbox.feed({ limit: 2, cursor: page1.nextCursor! });
+    expect(page2.items.map((i) => i.id)).toEqual([oldComment.id]);
+    expect(page2.nextCursor).toBeNull();
+
+    const combinedIds = [...page1.items, ...page2.items].map((i) => i.id);
+    expect(new Set(combinedIds).size).toBe(combinedIds.length);
   });
 });

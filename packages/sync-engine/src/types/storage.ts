@@ -244,7 +244,10 @@ export interface AtomicReplicaProjection {
  * exclusive database transaction so SDK/engine callers never touch `SqliteExecutor`.
  */
 export interface AtomicSyncWriteTxContext {
-  readonly outbox: Pick<LocalOutboxStore, "listAliases" | "nextClientSeq" | "runAtomicOutboxTx">;
+  readonly outbox: Pick<
+    LocalOutboxStore,
+    "listAliases" | "nextClientSeq" | "runAtomicOutboxTx" | "getRpcDedup" | "putRpcDedup"
+  >;
   readonly replica: Pick<
     LocalReplicaStore,
     "getEntity" | "listEntities" | "applyEntriesMonotonic" | "deleteByRoot" | "deleteEntity"
@@ -392,6 +395,8 @@ export interface OutboxTxContext {
   deleteDeadLetter(mutationId: string): Promise<void>;
   putAlias(entityType: OpenEntityType, clientEntityId: string, canonicalEntityId: string): Promise<void>;
   putMergeReview(review: AutoMergeReviewRecord): Promise<void>;
+  getRpcDedup?(requestId: string): Promise<RpcDedupRecord | null>;
+  putRpcDedup?(record: RpcDedupRecord): Promise<void>;
 }
 
 export interface LocalOutboxStore {
@@ -438,6 +443,8 @@ export interface LocalOutboxStore {
   nextClientSeq(): Promise<number>;
   getPendingCount(): Promise<number>;
   exportEscapeBundle(): Promise<OutboxEscapeBundle>;
+  getRpcDedup?(requestId: string): Promise<RpcDedupRecord | null>;
+  putRpcDedup?(record: RpcDedupRecord): Promise<void>;
   clearAll(): Promise<void>;
   close(): Promise<void>;
 }

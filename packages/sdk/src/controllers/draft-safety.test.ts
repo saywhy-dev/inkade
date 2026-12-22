@@ -719,4 +719,36 @@ describe("DraftSafetyController (Task 1.2)", () => {
     expect(storage.loadDraft("document", "doc_rev_guard", "owner_a")).toBeNull();
     controller.dispose();
   });
+
+  test("markClean with recoveryConfirmed: false preserves both in-memory and persisted draft until recovery is confirmed", async () => {
+    const clock = new FakeDraftClock();
+    const storage = new MemoryDraftStorage();
+    const controller = new DraftSafetyController({ storage, debounceMs: 50, clock });
+
+    controller.markDirty({
+      entityType: "document",
+      entityId: "doc_partial_att",
+      ownerKey: "owner_a",
+      payload: { markdown: "body saved, attachment still failing" },
+      immediate: true,
+    });
+    await flushMicrotasks();
+
+    await controller.markClean("document", "doc_partial_att", "owner_a", {
+      recoveryConfirmed: false,
+    });
+    expect(storage.loadDraft("document", "doc_partial_att", "owner_a")?.payload.markdown).toBe(
+      "body saved, attachment still failing",
+    );
+    expect(controller.getEntityState("document", "doc_partial_att", "owner_a").status).toBe(
+      "persisted",
+    );
+
+    await controller.markClean("document", "doc_partial_att", "owner_a", {
+      recoveryConfirmed: true,
+    });
+    expect(storage.loadDraft("document", "doc_partial_att", "owner_a")).toBeNull();
+    expect(controller.getEntityState("document", "doc_partial_att", "owner_a").status).toBe("clean");
+    controller.dispose();
+  });
 });

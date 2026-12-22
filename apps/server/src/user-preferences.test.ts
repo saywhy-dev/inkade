@@ -77,5 +77,37 @@ describe("Phase 36 — User Preferences Server Persistence & SSE Sync", () => {
     const ownerStillBoard = await ownerClient.preferences.get();
     expect(ownerStillBoard.preferences.tasks.viewMode).toBe("board");
     expect(ownerStillBoard.preferences.threads.viewMode).toBe("status");
+    expect(ownerStillBoard.preferences.layout.showAiShortcuts).toBe(true);
+
+    // R1 showAiShortcuts round-trip and sibling preservation
+    const toggledOff = await ownerClient.preferences.update({
+      layout: { showAiShortcuts: false },
+    });
+    expect(toggledOff.preferences.layout.showAiShortcuts).toBe(false);
+    expect(toggledOff.preferences.layout.workspaceCanvasWidth).toBe("centered");
+    expect(toggledOff.preferences.tasks.viewMode).toBe("board");
+    const reread = await ownerClient.preferences.get();
+    expect(reread.preferences.layout.showAiShortcuts).toBe(false);
+  });
+
+  test("backfills showAiShortcuts=true for legacy stored preference records missing the key", async () => {
+    const { baseUrl, instance } = await startTestServer();
+    const ownerClient = createInkadeClient({ baseUrl });
+    const whoami = await ownerClient.auth.whoami();
+    const principalKey =
+      whoami.principalKind === "user" ? `user:${whoami.userId}` : `token:${whoami.tokenId}`;
+    const legacyJson = JSON.stringify({
+      layout: { workspaceCanvasWidth: "centered", sidebarMode: "doc" },
+    });
+    instance.sqlite
+      .query(
+        "INSERT INTO user_preferences (workspace_id, principal_key, prefs_json, updated_at) VALUES (?, ?, ?, ?)",
+      )
+      .run(whoami.workspaceId, principalKey, legacyJson, "2026-01-01T00:00:00.000Z");
+
+    const loaded = await ownerClient.preferences.get();
+    expect(loaded.preferences.layout.workspaceCanvasWidth).toBe("centered");
+    expect(loaded.preferences.layout.sidebarMode).toBe("doc");
+    expect(loaded.preferences.layout.showAiShortcuts).toBe(true);
   });
 });

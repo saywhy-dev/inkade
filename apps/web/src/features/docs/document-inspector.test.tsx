@@ -58,7 +58,10 @@ import { DocumentHeaderBar } from "./DocumentHeaderBar.tsx";
 import { DocumentInspectorPanel } from "./DocumentInspectorPanel.tsx";
 import { DocumentPropertiesGrid } from "./DocumentPropertiesGrid.tsx";
 import { InlineTagPillEditor } from "./InlineTagPillEditor.tsx";
-import { uploadDocumentAttachmentWithOfflineFallback } from "./DocumentDetailStage.tsx";
+import {
+  buildOutboundRewriteContext,
+  uploadDocumentAttachmentWithOfflineFallback,
+} from "./DocumentDetailStage.tsx";
 import { notifyAttachmentMetaReady } from "../../lib/attachment-resolver.ts";
 import { filterActiveShareLinks } from "./share/ShareLinkRow.tsx";
 import { useDocumentPdfStudy } from "./useDocumentPdfStudy.ts";
@@ -444,6 +447,17 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
     expect(rejectedErr).toMatchObject({ status: 413, code: "PAYLOAD_TOO_LARGE" });
   });
 
+  it("buildOutboundRewriteContext omits full document by default and bounds opt-in excerpts", () => {
+    const fullDoc = `${"Intro ".repeat(300)}TARGET SENTENCE${" Outro".repeat(300)}`;
+    expect(buildOutboundRewriteContext(fullDoc, "TARGET SENTENCE", false)).toBeUndefined();
+
+    const optedIn = buildOutboundRewriteContext(fullDoc, "TARGET SENTENCE", true);
+    expect(optedIn).toBeDefined();
+    expect(optedIn!).toContain("TARGET SENTENCE");
+    expect(optedIn!.length).toBeLessThanOrEqual(800 + "TARGET SENTENCE".length);
+    expect(optedIn!.length).toBeLessThan(fullDoc.length);
+  });
+
   it("InspectorAttachmentsAndShareSection renders attachment items and reacts to notifyAttachmentMetaReady", async () => {
     harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
     const att = {
@@ -674,7 +688,7 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
     }
   });
 
-  it("hides empty properties even when Space schema exists, expands filled properties up to 4 (editable + read-only), and reveals missing required fields in add composer", () => {
+  it("auto-shows only missing required properties at rest, keeps top props toggle single-track when editable, and preserves compact toggle in read-only mode", () => {
     initInkadeI18n("zh-CN");
     const manyFields: readonly PropertyFieldDefinition[] = [
       makeField({ key: "owner", label: "Owner", type: "text", requiredByAgent: true }),
@@ -683,8 +697,24 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       makeField({ key: "area", label: "Area", type: "text" }),
       makeField({ key: "extra", label: "Extra", type: "text" }),
     ];
+    const optionalFields = manyFields.filter((f) => !f.requiredByAgent);
     const blankDoc = makeTestDoc({ id: asDocumentId("doc_blank_props"), properties: {} });
-    const blankHtml = renderToStaticMarkup(
+    const optionalBlankHtml = renderToStaticMarkup(
+      <InkadeI18nProvider locale="zh-CN">
+        <DocumentPropertiesGrid
+          addComposerOpen={false}
+          doc={blankDoc}
+          isReadOnly={false}
+          onAddComposerOpenChange={() => {}}
+          onUpdateProps={() => {}}
+          schemaFields={optionalFields}
+          workspaceDocs={[]}
+        />
+      </InkadeI18nProvider>,
+    );
+    expect(optionalBlankHtml).toBe("");
+
+    const missingReqBlankHtml = renderToStaticMarkup(
       <InkadeI18nProvider locale="zh-CN">
         <DocumentPropertiesGrid
           addComposerOpen={false}
@@ -697,7 +727,8 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
         />
       </InkadeI18nProvider>,
     );
-    expect(blankHtml).toBe("");
+    expect(missingReqBlankHtml).toContain("prop-required-dot-owner");
+    expect(missingReqBlankHtml).not.toContain("schema-prop-priority");
 
     const filledDoc = makeTestDoc({
       id: asDocumentId("doc_filled_props"),
@@ -779,7 +810,9 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
     );
 
     expect(heroHtml).not.toContain("hero-required-props-banner");
-    expect(heroHtml).toContain("doc-props-overflow-toggle");
+    expect(heroHtml).toContain("doc-meta-props-toggle");
+    expect(heroHtml).toContain('aria-expanded="false"');
+    expect(heroHtml).not.toContain("doc-props-overflow-toggle");
     expect(heroHtml).toContain("doc-hero-attachments-pill");
     expect(heroHtml).toContain("🧪");
 
@@ -798,6 +831,7 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
     );
     expect(readOnlyFilledHtml).toContain("doc-hero-properties-grid");
     expect(readOnlyFilledHtml).toContain("doc-props-overflow-toggle");
+    expect(readOnlyFilledHtml).toContain('aria-expanded="false"');
 
     const composerMissingRequiredHtml = renderToStaticMarkup(
       <InkadeI18nProvider locale="zh-CN">
@@ -813,6 +847,8 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       </InkadeI18nProvider>,
     );
     expect(composerMissingRequiredHtml).toContain("prop-required-dot-owner");
+    expect(composerMissingRequiredHtml).toContain("schema-prop-extra");
+    expect(composerMissingRequiredHtml).not.toContain("doc-props-overflow-toggle");
   });
 
   it("renders orthogonal 4-tab Inspector without duplicate property editors and creates anchorKind=document discussions", async () => {

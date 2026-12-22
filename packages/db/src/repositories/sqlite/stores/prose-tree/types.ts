@@ -86,6 +86,7 @@ export interface ListInboxCandidateDocumentsOptions {
   readonly spaceIds?: readonly SpaceId[] | undefined;
   readonly entitySubtypes?: readonly DocumentKind[] | undefined;
   readonly allowedEntityTypes?: readonly EntityTypePattern[] | undefined;
+  readonly allowedTrustTiers?: readonly ContentTrustTier[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly includeRead?: boolean | undefined;
   readonly stream?: InboxDocumentStream | undefined;

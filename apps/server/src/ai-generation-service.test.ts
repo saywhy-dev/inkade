@@ -261,5 +261,27 @@ describe("Phase 33 — AI Gateway Settings, SSRF Guard & Streaming Rewrite Proxy
     }
     expect(upstreamErr).toBeInstanceOf(InkadeApiError);
     expect((upstreamErr as InkadeApiError).message).toContain("Rate limit exceeded");
+
+    // Outbound guard: omit duplicate contextMarkdown === selectedText and cap excerpt at 1200 chars
+    simulateUpstreamError = false;
+    observedUpstreamCalls.length = 0;
+    await adminSdk.ai.rewriteStream({
+      action: "polish",
+      selectedText: "Same body text",
+      contextMarkdown: "Same body text",
+    });
+    const dupMessages = JSON.stringify(observedUpstreamCalls[0]?.body.messages ?? []);
+    expect(dupMessages).not.toContain("Surrounding document context");
+
+    observedUpstreamCalls.length = 0;
+    const hugeContext = "A".repeat(4000);
+    await adminSdk.ai.rewriteStream({
+      action: "polish",
+      selectedText: "Short selection",
+      contextMarkdown: hugeContext,
+    });
+    const cappedMessages = JSON.stringify(observedUpstreamCalls[0]?.body.messages ?? []);
+    expect(cappedMessages).toContain("A".repeat(1200));
+    expect(cappedMessages).not.toContain("A".repeat(1201));
   });
 });

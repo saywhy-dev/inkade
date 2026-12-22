@@ -2,7 +2,7 @@ import { type DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   MobileBottomSheet,
   MobileButton,
@@ -49,6 +49,25 @@ function resolveAiAdeTitle(
   return tab === "ask" ? t("mobile.doc.aiAskTitle") : t("mobile.doc.aiRewriteTitle");
 }
 
+const MAX_MOBILE_REWRITE_CONTEXT_CHARS = 800;
+
+function buildMobileOutboundContext(
+  fullMarkdown: string,
+  quote: string,
+  includeContext: boolean,
+): string | undefined {
+  if (!includeContext) return undefined;
+  const trimmedQuote = quote.trim();
+  if (!trimmedQuote || !fullMarkdown) return undefined;
+  const idx = fullMarkdown.indexOf(trimmedQuote);
+  if (idx < 0) return fullMarkdown.slice(0, MAX_MOBILE_REWRITE_CONTEXT_CHARS);
+  const half = Math.floor(MAX_MOBILE_REWRITE_CONTEXT_CHARS / 2);
+  const start = Math.max(0, idx - half);
+  const end = Math.min(fullMarkdown.length, idx + trimmedQuote.length + half);
+  const excerpt = fullMarkdown.slice(start, end);
+  return excerpt.trim() === trimmedQuote ? undefined : excerpt;
+}
+
 export function DocumentAiAdeSheet({
   visible,
   initialTab,
@@ -69,6 +88,7 @@ export function DocumentAiAdeSheet({
   const [tab, setTab] = useState<DocumentAiAdeTab>(initialTab);
   const [rewritePrompt, setRewritePrompt] = useState("");
   const [rewrittenText, setRewrittenText] = useState("");
+  const [includeDocContext, setIncludeDocContext] = useState(false);
   const [askPrompt, setAskPrompt] = useState("");
   const [askAnswer, setAskAnswer] = useState("");
   const [taskState, setTaskState] = useState<AiAdeTaskState>({ kind: "idle" });
@@ -82,6 +102,7 @@ export function DocumentAiAdeSheet({
     setTab(initialTab);
     setRewritePrompt("");
     setRewrittenText("");
+    setIncludeDocContext(false);
     setAskPrompt("");
     setAskAnswer("");
     setTaskState({ kind: "idle" });
@@ -161,13 +182,18 @@ export function DocumentAiAdeSheet({
     void runStreamingTask({
       resetOutput: () => setRewrittenText(""),
       execute: async (signal) => {
+        const contextMarkdown = buildMobileOutboundContext(
+          document.contentMarkdown,
+          quote,
+          includeDocContext,
+        );
         const result = await client.ai.rewriteStream(
           {
             documentId: document.id,
             action: "polish",
             ...(rewritePrompt.trim() ? { prompt: rewritePrompt.trim() } : {}),
             selectedText: quote,
-            contextMarkdown: document.contentMarkdown.slice(0, 4000),
+            ...(contextMarkdown ? { contextMarkdown } : {}),
             docTitle: displayTitle,
           },
           {
@@ -300,6 +326,43 @@ export function DocumentAiAdeSheet({
               placeholder={t("mobile.doc.aiRewritePlaceholder")}
               multiline
             />
+            <View style={styles.scopeRow}>
+              <Text
+                testID="doc-ai-outbound-scope-notice"
+                maxFontSizeMultiplier={1.2}
+                style={[styles.scopeText, { color: theme.colors.mutedForeground }]}
+              >
+                {includeDocContext
+                  ? t("outboundScope.withContext", { chars: MAX_MOBILE_REWRITE_CONTEXT_CHARS })
+                  : t("outboundScope.selectionOnly")}
+              </Text>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: includeDocContext }}
+                onPress={() => {
+                  void triggerSelectionHaptic(hapticsEnabled);
+                  setIncludeDocContext((prev) => !prev);
+                }}
+                style={styles.scopeToggle}
+                testID="doc-ai-include-context-toggle"
+              >
+                <View
+                  style={[
+                    styles.checkbox,
+                    {
+                      borderColor: includeDocContext ? theme.colors.actionTint : theme.colors.surfaceRim,
+                      backgroundColor: includeDocContext ? theme.colors.actionTint : "transparent",
+                    },
+                  ]}
+                />
+                <Text
+                  maxFontSizeMultiplier={1.2}
+                  style={[styles.scopeToggleLabel, { color: theme.colors.foreground }]}
+                >
+                  {t("outboundScope.includeContextToggle")}
+                </Text>
+              </Pressable>
+            </View>
             <View style={styles.rowActions}>
               <MobileButton
                 testID="doc-ai-rewrite-submit-btn"
@@ -405,5 +468,10 @@ const styles = StyleSheet.create({
   rowActions: { flexDirection: "row", alignItems: "center", gap: 8 },
   diffWrap: { gap: 10 },
   answerCard: { padding: 12, borderWidth: StyleSheet.hairlineWidth },
+  scopeRow: { gap: 6 },
+  scopeText: { fontSize: 12, lineHeight: 16 },
+  scopeToggle: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 },
+  checkbox: { width: 16, height: 16, borderRadius: 4, borderWidth: 1.5 },
+  scopeToggleLabel: { fontSize: 12.5, lineHeight: 17 },
   errorText: { fontSize: 13.5, lineHeight: 19, fontWeight: "500" },
 });

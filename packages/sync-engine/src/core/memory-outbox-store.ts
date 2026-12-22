@@ -13,6 +13,7 @@ import type {
   OutboxMutationRecord,
   OutboxMutationStatus,
   OutboxTxContext,
+  RpcDedupRecord,
   SyncDiagnosticEntry,
 } from "../types/index.ts";
 import { uint8ArrayToBase64 } from "./base64.ts";
@@ -63,6 +64,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
   private diagnostics: SyncDiagnosticEntry[] = [];
   private mergeReviews = new Map<string, AutoMergeReviewRecord>();
   private aliases = new Map<string, ClientAliasMapping>();
+  private rpcDedup = new Map<string, RpcDedupRecord>();
   private seqCounter = 0;
   private txTail: Promise<void> = Promise.resolve();
 
@@ -114,6 +116,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
       const snapDeadLetters = new Map(this.deadLetters);
       const snapMergeReviews = new Map(this.mergeReviews);
       const snapAliases = new Map(this.aliases);
+      const snapRpcDedup = new Map(this.rpcDedup);
 
       const tx: OutboxTxContext = {
         nextClientSeq: () => this.nextClientSeq(),
@@ -158,6 +161,11 @@ export class MemoryOutboxStore implements LocalOutboxStore {
           this.pruneMergeReviews(review.documentId);
           return Promise.resolve();
         },
+        getRpcDedup: (requestId) => Promise.resolve(this.rpcDedup.get(requestId) ?? null),
+        putRpcDedup: (record) => {
+          this.rpcDedup.set(record.requestId, { ...record });
+          return Promise.resolve();
+        },
       };
 
       try {
@@ -167,6 +175,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
         this.deadLetters = snapDeadLetters;
         this.mergeReviews = snapMergeReviews;
         this.aliases = snapAliases;
+        this.rpcDedup = snapRpcDedup;
         throw err;
       }
     };
@@ -342,6 +351,15 @@ export class MemoryOutboxStore implements LocalOutboxStore {
     });
   }
 
+  getRpcDedup(requestId: string): Promise<RpcDedupRecord | null> {
+    return Promise.resolve(this.rpcDedup.get(requestId) ?? null);
+  }
+
+  putRpcDedup(record: RpcDedupRecord): Promise<void> {
+    this.rpcDedup.set(record.requestId, { ...record });
+    return Promise.resolve();
+  }
+
   clearAll(): Promise<void> {
     this.mutations.clear();
     this.deadLetters.clear();
@@ -349,6 +367,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
     this.diagnostics = [];
     this.mergeReviews.clear();
     this.aliases.clear();
+    this.rpcDedup.clear();
     this.seqCounter = 0;
     return Promise.resolve();
   }

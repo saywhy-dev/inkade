@@ -107,7 +107,7 @@ export function reconcileRemotePreferences(
   }
   return {
     next: {
-      preferences: remote.preferences,
+      preferences: mergeUserPreferences(cloneDefaultUserPreferences(), remote.preferences),
       updatedAt: remote.updatedAt,
       pendingPatch: null,
     },

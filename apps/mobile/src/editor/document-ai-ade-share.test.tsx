@@ -148,6 +148,7 @@ describe("Wave 3.3 Calibrated Inline AI, ADE Dispatch, Public Share & Markdown E
   test("Mode A streams rewriteStream diff and applies via bridge; Mode B upserts threadBindings without /capture", async () => {
     let upsertedPayload: Record<string, unknown> | null = null;
     let shareCreatedPayload: Record<string, unknown> | null = null;
+    const rewritePayloads: Array<Record<string, unknown>> = [];
     let exportedDocId: string | null = null;
     let shouldFailRewrite = false;
     let abortObserved = false;
@@ -162,6 +163,7 @@ describe("Wave 3.3 Calibrated Inline AI, ADE Dispatch, Public Share & Markdown E
       const method = (init?.method ?? "GET").toUpperCase();
 
       if (path === "/api/v1/ai/rewrite/stream" && method === "POST") {
+        rewritePayloads.push(parseRequestBodyJson(init?.body));
         if (init?.signal) {
           init.signal.addEventListener("abort", () => {
             abortObserved = true;
@@ -330,6 +332,12 @@ describe("Wave 3.3 Calibrated Inline AI, ADE Dispatch, Public Share & Markdown E
     expect(readProbe().readSelection?.active).toBe(true);
 
     // 3. Retry stream successfully -> inspect red/green diff -> apply via bridge
+    // Default outbound payload must NOT silently send full document / 4000-char contextMarkdown.
+    expect(rewritePayloads).toHaveLength(1);
+    expect(rewritePayloads[0]?.contextMarkdown).toBeUndefined();
+    expect(screen.getByTestId("doc-ai-outbound-scope-notice").textContent).toContain(
+      enUS.outboundScope.selectionOnly,
+    );
     shouldFailRewrite = false;
     await screen.press(screen.getByTestId("doc-ai-rewrite-submit-btn"));
     await screen.waitFor(() => screen.queryByTestId("doc-ai-diff-preview"));

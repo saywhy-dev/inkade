@@ -10,8 +10,9 @@ import {
 import type { MarginaliaAnchorPosition } from "@inkade/editor/core";
 import { ArticleReader, toggleMarkdownChecklistAtIndex } from "@inkade/editor/reader";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { Checkbox } from "@inkade/ui";
 import type React from "react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useResolveDomAttachmentImages } from "../../lib/attachment-resolver.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
@@ -35,6 +36,29 @@ import {
 } from "./useDocumentTaskEmbedHandlers.ts";
 
 export { uploadDocumentAttachmentWithOfflineFallback };
+
+const AI_REWRITE_CONTEXT_EXCERPT_CHARS = 800;
+
+/**
+ * Resolves the outbound context sent to AI rewrite. Defaults strictly to selection-only
+ * (`undefined`) so full document bodies are never silently exfiltrated.
+ */
+export function buildOutboundRewriteContext(
+  fullMarkdown: string,
+  selectedText: string,
+  includeContext: boolean,
+): string | undefined {
+  if (!includeContext) return undefined;
+  const trimmedSelected = selectedText.trim();
+  if (!trimmedSelected || !fullMarkdown) return undefined;
+  const idx = fullMarkdown.indexOf(trimmedSelected);
+  if (idx < 0) return fullMarkdown.slice(0, AI_REWRITE_CONTEXT_EXCERPT_CHARS);
+  const half = Math.floor(AI_REWRITE_CONTEXT_EXCERPT_CHARS / 2);
+  const start = Math.max(0, idx - half);
+  const end = Math.min(fullMarkdown.length, idx + trimmedSelected.length + half);
+  const excerpt = fullMarkdown.slice(start, end);
+  return excerpt.trim() === trimmedSelected ? undefined : excerpt;
+}
 
 export interface DocumentDetailStageProps {
   readonly state: DocumentDetailState;
@@ -79,6 +103,7 @@ function buildArticleEditBridgeActions({
   doc,
   offlineEngine,
   taskEmbed,
+  includeAiContext,
   onQueryInkadeView,
   onIssueArtifactTicket,
   onSubmitArtifactComment,
@@ -87,6 +112,7 @@ function buildArticleEditBridgeActions({
 }: DocumentDetailStageProps & {
   readonly offlineEngine: NonNullable<ReturnType<typeof useWebSyncActions>>["runtime"]["engine"] | null;
   readonly taskEmbed: ReturnType<typeof useDocumentTaskEmbedHandlers>;
+  readonly includeAiContext: boolean;
   readonly annotationUi?: ReturnType<typeof useOptionalDocumentAnnotationUi>;
 }): React.ComponentProps<typeof DocumentArticleEditStage>["actions"] {
   const { t, client, navigation, queryClient, draft, stage, review } = state;
@@ -124,8 +150,20 @@ function buildArticleEditBridgeActions({
     onAiRewriteStream: async ({ action, prompt, selectedText, fullMarkdown, onDelta, signal }) => {
       const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: "article" });
       if (!resolvedDoc) throw new Error(t("document.createDocFailed"));
+      const contextMarkdown = buildOutboundRewriteContext(
+        fullMarkdown,
+        selectedText,
+        includeAiContext,
+      );
       return client.ai.rewriteStream(
-        { documentId: resolvedDoc.id, docTitle: resolvedDoc.title, action, ...(prompt ? { prompt } : {}), selectedText, contextMarkdown: fullMarkdown },
+        {
+          documentId: resolvedDoc.id,
+          docTitle: resolvedDoc.title,
+          action,
+          ...(prompt ? { prompt } : {}),
+          selectedText,
+          ...(contextMarkdown ? { contextMarkdown } : {}),
+        },
         { onDelta, signal },
       );
     },
@@ -216,54 +254,75 @@ function DocumentArticleEditBridge(
   },
 ): React.ReactElement {
   const { state, doc } = props;
-  const { draft, stage, review } = state;
+  const { draft, stage, review, t } = state;
+  const [includeAiContext, setIncludeAiContext] = useState(false);
   const annotationUi = useOptionalDocumentAnnotationUi();
   const ctx = buildSharedCommentContext(state, doc, annotationUi);
-  const actions = buildArticleEditBridgeActions({ ...props, annotationUi });
+  const actions = buildArticleEditBridgeActions({ ...props, includeAiContext, annotationUi });
   const marginaliaUi = buildMarginaliaSharedUiProps(annotationUi);
 
   return (
-    <DocumentArticleEditStage
-      actions={actions}
-      marginalia={{
-        activeCommentId: annotationUi?.activeCommentId ?? stage.activeCommentId,
-        anchorPositions: stage.editorAnchorPositions,
-        marginaliaUi,
-        batchSending: review.batchSendCommentsMutation.isPending,
-        bindings: ctx.sharedBindings,
-        bridgeSessions: stage.onlineBridgeSessions,
-        comments: ctx.sharedComments,
-        deliveryReceipts: review.deliveryReceipts,
-        linkedTasksByCommentId: props.linkedTasksByCommentId,
-        marginRailActive: props.marginRailActive,
-        repliesByCommentId: ctx.repliesByCommentId,
-        replyingCommentId: ctx.replyingCommentId,
-        sendingCommentId: ctx.sendingCommentId,
-        statusFilter: annotationUi?.statusFilter ?? stage.commentStatusFilter,
-      }}
-      session={{
-        autosaveStatus: draft.autosaveStatus,
-        doc,
-        editorHostRef: stage.editorHostRef,
-        onEditorHostChange: stage.setEditorHostEl,
-        editorMode: stage.editorMode,
-        editorRef: stage.editorRef,
-        editorSessionKey: stage.editorSessionKey,
-        effectiveTheme: stage.effectiveTheme,
-        findOpen: stage.findOpen,
-        hasConflict: review.hasConflict,
-        isDirty: draft.isDirty,
-        isReadOnly: state.isReadOnly,
-        saving: review.saveMutation.isPending,
-        showFormatBar: stage.showFormatBar,
-        typographyPrefs: stage.typographyPrefs,
-      }}
-      workspace={{
-        spaces: state.spaces,
-        templates: state.dialogs.templatesQuery.data ?? [],
-        workspaceDocs: state.workspaceDocs,
-      }}
-    />
+    <>
+      <DocumentArticleEditStage
+        actions={actions}
+        marginalia={{
+          activeCommentId: annotationUi?.activeCommentId ?? stage.activeCommentId,
+          anchorPositions: stage.editorAnchorPositions,
+          marginaliaUi,
+          batchSending: review.batchSendCommentsMutation.isPending,
+          bindings: ctx.sharedBindings,
+          bridgeSessions: stage.onlineBridgeSessions,
+          comments: ctx.sharedComments,
+          deliveryReceipts: review.deliveryReceipts,
+          linkedTasksByCommentId: props.linkedTasksByCommentId,
+          marginRailActive: props.marginRailActive,
+          repliesByCommentId: ctx.repliesByCommentId,
+          replyingCommentId: ctx.replyingCommentId,
+          sendingCommentId: ctx.sendingCommentId,
+          statusFilter: annotationUi?.statusFilter ?? stage.commentStatusFilter,
+        }}
+        session={{
+          autosaveStatus: draft.autosaveStatus,
+          doc,
+          editorHostRef: stage.editorHostRef,
+          onEditorHostChange: stage.setEditorHostEl,
+          editorMode: stage.editorMode,
+          editorRef: stage.editorRef,
+          editorSessionKey: stage.editorSessionKey,
+          effectiveTheme: stage.effectiveTheme,
+          findOpen: stage.findOpen,
+          hasConflict: review.hasConflict,
+          isDirty: draft.isDirty,
+          isReadOnly: state.isReadOnly,
+          saving: review.saveMutation.isPending,
+          showFormatBar: stage.showFormatBar,
+          typographyPrefs: stage.typographyPrefs,
+        }}
+        workspace={{
+          spaces: state.spaces,
+          templates: state.dialogs.templatesQuery.data ?? [],
+          workspaceDocs: state.workspaceDocs,
+        }}
+      />
+      <div
+        className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground"
+        data-testid="ai-outbound-scope-notice"
+      >
+        <span>
+          {includeAiContext
+            ? t("outboundScope.withContext", { chars: AI_REWRITE_CONTEXT_EXCERPT_CHARS })
+            : t("outboundScope.selectionOnly")}
+        </span>
+        <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
+          <Checkbox
+            checked={includeAiContext}
+            data-testid="ai-outbound-include-context-toggle"
+            onCheckedChange={(checked) => setIncludeAiContext(checked === true)}
+          />
+          <span>{t("outboundScope.includeContextToggle")}</span>
+        </label>
+      </div>
+    </>
   );
 }
 

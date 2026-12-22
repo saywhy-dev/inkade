@@ -318,4 +318,35 @@ describe("UserPreferences domain schema & helpers", () => {
         .success,
     ).toBe(false);
   });
+
+  test("defaults layout.showAiShortcuts to true, backfills legacy payloads, and merges patches cleanly", () => {
+    expect(DEFAULT_USER_PREFERENCES.layout.showAiShortcuts).toBe(true);
+
+    const legacy = parseUserPreferences({
+      layout: { workspaceCanvasWidth: "centered", sidebarMode: "doc" },
+    });
+    expect(legacy.layout).toEqual({
+      ...DEFAULT_USER_PREFERENCES.layout,
+      workspaceCanvasWidth: "centered",
+      sidebarMode: "doc",
+      showAiShortcuts: true,
+    });
+
+    const invalid = parseUserPreferences({
+      layout: { showAiShortcuts: "yes", showFormatBar: true },
+    });
+    expect(invalid.layout.showAiShortcuts).toBe(true);
+    expect(invalid.layout.showFormatBar).toBe(true);
+
+    const patched = mergeUserPreferences(legacy, {
+      layout: { showAiShortcuts: false },
+    });
+    expect(patched.layout.showAiShortcuts).toBe(false);
+    expect(patched.layout.workspaceCanvasWidth).toBe("centered");
+    expect(patched.layout.sidebarMode).toBe("doc");
+
+    expect(userPreferencesPatchSchema.parse({ layout: { showAiShortcuts: false } })).toEqual({
+      layout: { showAiShortcuts: false },
+    });
+  });
 });

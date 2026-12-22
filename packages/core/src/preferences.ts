@@ -364,6 +364,7 @@ const layoutBaseShape = {
   defaultHomeView: defaultHomeViewSchema,
   sendMessageKey: sendMessageKeySchema,
   weekStartDay: weekStartDaySchema,
+  showAiShortcuts: z.boolean(),
 };
 export const layoutPreferencesSchema = z.object({
   workspaceCanvasWidth: layoutBaseShape.workspaceCanvasWidth.default("fluid"),
@@ -373,6 +374,7 @@ export const layoutPreferencesSchema = z.object({
   defaultHomeView: layoutBaseShape.defaultHomeView.default("daily"),
   sendMessageKey: layoutBaseShape.sendMessageKey.default("mod-enter"),
   weekStartDay: layoutBaseShape.weekStartDay.default("monday"),
+  showAiShortcuts: layoutBaseShape.showAiShortcuts.default(true),
 });
 
 const readerBaseShape = {

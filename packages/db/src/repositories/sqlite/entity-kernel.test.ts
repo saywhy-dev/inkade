@@ -375,6 +375,109 @@ describe("Entity Kernel V2 repositories", () => {
     }
   });
 
+  test("[K04] EntityCommentRepo viewerUserId excludes self-authored comments from inbox list & count while keeping replies and originals", async () => {
+    const k = setupKernel();
+    try {
+      seedDoc(k, "doc_k04", SPC_A, "K04 Doc", "k04-doc");
+      const ownDocComment = await k.entityComment.createComment(WS_ID, {
+        spaceId: SPC_A,
+        targetType: "document",
+        targetId: "doc_k04",
+        anchorKind: "entity",
+        bodyMarkdown: "Personal margin note",
+        authorType: "human",
+        authorId: "usr_owner",
+        authorName: "Owner",
+      });
+      const ownReply = await k.entityComment.createComment(WS_ID, {
+        spaceId: SPC_A,
+        targetType: "document",
+        targetId: "doc_k04",
+        parentId: ownDocComment.id,
+        bodyMarkdown: "Follow-up to myself",
+        authorType: "human",
+        authorId: "usr_owner",
+        authorName: "Owner",
+      });
+      const agentReply = await k.entityComment.createComment(WS_ID, {
+        spaceId: SPC_A,
+        targetType: "document",
+        targetId: "doc_k04",
+        parentId: ownDocComment.id,
+        bodyMarkdown: "Verified via primary source",
+        authorType: "agent",
+        authorName: "ResearchBot",
+      });
+      const collabReply = await k.entityComment.createComment(WS_ID, {
+        spaceId: SPC_A,
+        targetType: "document",
+        targetId: "doc_k04",
+        parentId: ownDocComment.id,
+        bodyMarkdown: "Collaborator feedback",
+        authorType: "collaborator",
+        authorId: "usr_collab",
+        authorName: "Alice",
+      });
+      const otherHumanReply = await k.entityComment.createComment(WS_ID, {
+        spaceId: SPC_A,
+        targetType: "document",
+        targetId: "doc_k04",
+        parentId: ownDocComment.id,
+        bodyMarkdown: "Other human note",
+        authorType: "human",
+        authorId: "usr_other",
+        authorName: "Bob",
+      });
+
+      const legacyUnknownAuthorComment = await k.entityComment.createComment(WS_ID, {
+        spaceId: SPC_A,
+        targetType: "document",
+        targetId: "doc_k04",
+        bodyMarkdown: "Legacy note without authorId",
+        authorType: "human",
+        authorId: null,
+        authorName: "Legacy",
+      });
+
+      const viewerList = await k.entityComment.listInboxCommentReplies(WS_ID, {
+        spaceIds: [SPC_A],
+        viewerUserId: "usr_owner",
+        includeRead: false,
+      });
+      const viewerCount = await k.entityComment.countInboxCommentReplies(WS_ID, {
+        spaceIds: [SPC_A],
+        viewerUserId: "usr_owner",
+        includeRead: false,
+      });
+      expect(viewerList.some((i) => i.commentId === ownDocComment.id)).toBe(false);
+      expect(viewerList.some((i) => i.commentId === ownReply.id)).toBe(false);
+      expect(viewerList.some((i) => i.commentId === agentReply.id)).toBe(true);
+      expect(viewerList.some((i) => i.commentId === collabReply.id)).toBe(true);
+      expect(viewerList.some((i) => i.commentId === otherHumanReply.id)).toBe(true);
+      expect(viewerList.some((i) => i.commentId === legacyUnknownAuthorComment.id)).toBe(true);
+      expect(viewerCount.total).toBe(viewerList.length);
+      expect(viewerCount.unread).toBe(viewerList.length);
+
+      // Non-owner collaborator's own note is excluded when viewed by that collaborator.
+      const collabViewerList = await k.entityComment.listInboxCommentReplies(WS_ID, {
+        spaceIds: [SPC_A],
+        viewerUserId: "usr_collab",
+        includeRead: false,
+      });
+      expect(collabViewerList.some((i) => i.commentId === collabReply.id)).toBe(false);
+      expect(collabViewerList.some((i) => i.commentId === ownDocComment.id)).toBe(true);
+
+      const docComments = await k.entityComment.listCommentsByTarget(WS_ID, {
+        entityType: "document",
+        entityId: "doc_k04",
+      });
+      expect(docComments.some((c) => c.id === ownDocComment.id)).toBe(true);
+      expect(docComments.some((c) => c.id === ownReply.id)).toBe(true);
+    } finally {
+      k.sqlite.close();
+    }
+  });
+
   test("EntityPropertyRepo handles schema inheritance, multi-value indexing, range queries & workspace reindex", async () => {
     const k = setupKernel();
     try {

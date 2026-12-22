@@ -293,8 +293,12 @@ export class DraftSafetyController<T = unknown> {
     options?: {
       readonly deletePersisted?: boolean | undefined;
       readonly expectedRevision?: number | undefined;
+      readonly recoveryConfirmed?: boolean | undefined;
     },
   ): Promise<void> {
+    if (options?.recoveryConfirmed === false) {
+      return;
+    }
     const key = makeDraftStorageKey(entityType, entityId, ownerKey);
     const entry = this.entries.get(key);
     const deletePersisted = options?.deletePersisted !== false;

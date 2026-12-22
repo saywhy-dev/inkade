@@ -93,6 +93,7 @@ export interface InboxFeedCommentReplyItem {
   readonly anchorKind: CommentAnchorKind;
   readonly quote: string;
   readonly authorType: CommentAuthorType;
+  readonly authorId?: string | null | undefined;
   readonly authorName: string;
   readonly bodyMarkdown: string;
   readonly commentStatus: CommentStatus;
@@ -113,10 +114,13 @@ export interface InboxFeedCounts {
   readonly agent_update: number;
   readonly thread_waiting: number;
   readonly comment_reply: number;
+  readonly actionableCount?: number | undefined;
+  readonly commentUnread?: number | undefined;
 }
 
 export interface InboxFeedResponse {
   readonly items: readonly InboxFeedItem[];
   readonly nextCursor: string | null;
   readonly counts: InboxFeedCounts;
+  readonly hasMoreAfterScanCap?: boolean | undefined;
 }

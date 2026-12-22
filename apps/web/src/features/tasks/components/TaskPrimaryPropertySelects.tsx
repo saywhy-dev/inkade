@@ -46,7 +46,7 @@ export function TaskPrimaryPropertySelects({
           }}
           value={statusIdDraft}
         >
-          <SelectTrigger aria-label={t("tasks.workflowStatusLabel")} className="h-7 w-auto max-w-full gap-1.5 px-2 text-xs" data-testid="task-detail-workflow-select" size="sm">
+          <SelectTrigger aria-label={t("tasks.workflowStatusLabel")} className="w-auto max-w-full gap-1.5 px-2 text-xs" data-testid="task-detail-workflow-select" size="sm">
             {activeState ? (
               <StatusDot className={getWorkflowStateCategoryStyle(activeState.category).dotClass} size="sm" />
             ) : null}
@@ -67,13 +67,13 @@ export function TaskPrimaryPropertySelects({
 
       <ProjectPicker
         ariaLabel={t("tasks.projectLabel")}
-        className="h-7 w-auto min-w-28 max-w-full text-xs"
+        className="w-auto min-w-28 max-w-full text-xs"
         clearLabel={t("tasks.noProjectOption")}
         disabled={readonly}
         onChange={onSelectProjectId}
         placeholder={t("tasks.projectLabel")}
         projects={spaceProjects}
-        size="xs"
+        size="sm"
         testId="task-detail-project-select"
         value={projectIdDraft}
       />

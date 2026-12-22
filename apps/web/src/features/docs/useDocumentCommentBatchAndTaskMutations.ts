@@ -75,7 +75,6 @@ export function useCommentBatchSendMutation(
           action: "custom",
           prompt: `Apply these marginalia review notes cleanly to the document:\n${reviewBrief}`,
           selectedText: doc.contentMarkdown,
-          contextMarkdown: doc.contentMarkdown,
         });
         const updatedDocument = await client.documents.update(doc.id, {
           contentMarkdown: rewritten,

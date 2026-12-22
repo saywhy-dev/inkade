@@ -78,12 +78,14 @@ import { inkadeQueryKeys } from "../../query-keys.ts";
 import { InkadeSdkProvider } from "../provider.tsx";
 import { useInkadeAttachments } from "../queries/attachments-artifacts.ts";
 import { hydrateQueryClientFromReplica } from "../replica/replica-hydrate.ts";
+import { syncInboxFeedCachesFromReplica } from "../replica/replica-inbox-feed-sync.ts";
 import { buildReplicaEntityRecord, readReplicaObjectBlobs } from "../replica/replica-readers.ts";
 import { readReplicaWorkspaceSummary } from "../replica/replica-summary.ts";
 import { SyncEngineContext, SyncEngineProvider, type SyncEngineContextValue } from "../sync-provider.tsx";
 import {
   clearPendingCreate,
   createActiveEditorRebaseRegistry,
+  executeDocumentWriteWithAttachments,
   isPendingCreate,
   markPendingCreate,
   resetPendingCreateForTests,
@@ -5712,5 +5714,321 @@ describe("@inkade/sdk V2 local-first entity mutations & replica summary", () => 
     expect(capturedPutVersion).toBe(4);
     expect(result2.document?.version).toBe(4);
     await engine.stop();
+  });
+
+  test("[K01] create retry preserves stable docId/requestId and partial attachment failure retries only failed attachments without recreating document", async () => {
+    const qc = makeQueryClient();
+    const replicaStore = new MemoryReplicaStore("k01_retry_ns");
+    await replicaStore.putMeta(makeBootstrappedMeta());
+    const { engine, outboxStore } = createOfflineEngineWithOutbox("k01_retry_ns", replicaStore);
+    const spcId = asSpaceId("spc_daily");
+
+    const seenDocIds: string[] = [];
+    const seenRequestIds: Array<string | undefined> = [];
+    const origEnqueue = engine.enqueueMutationWithProjection.bind(engine);
+    let failFirst = true;
+    engine.enqueueMutationWithProjection = async (input) => {
+      if (input.op.op === "object.upsert" && input.op.entityType === "document") {
+        seenDocIds.push(input.op.entityId);
+        seenRequestIds.push(input.requestId);
+        if (failFirst) {
+          failFirst = false;
+          throw new TypeError("simulated network drop after request");
+        }
+      }
+      return origEnqueue(input);
+    };
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:19999",
+      fetch: () => Promise.reject(new TypeError("offline")),
+    });
+    const createHook = await mountHook<ReturnType<typeof useLocalFirstCreateDocument>>((onReady) => {
+      function Probe(): null {
+        onReady(useLocalFirstCreateDocument({ retry: 1 }));
+        return null;
+      }
+      return (
+        <QueryClientProvider client={qc}>
+          <InkadeSdkProvider client={client}>
+            <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+              <Probe />
+            </SyncEngineProvider>
+          </InkadeSdkProvider>
+        </QueryClientProvider>
+      );
+    });
+
+    const created = await act(() =>
+      createHook.mutateAsync({
+        spaceId: spcId,
+        kind: "article",
+        title: "Idempotent Doc",
+        contentMarkdown: "Body text",
+      }),
+    );
+
+    expect(seenDocIds).toHaveLength(2);
+    expect(seenDocIds[0]).toBe(seenDocIds[1]);
+    expect(seenDocIds[0]).toBe(created.document.id);
+    expect(seenRequestIds[0]).toBeTruthy();
+    expect(seenRequestIds[0]).toBe(seenRequestIds[1]);
+    expect(created.requestId).toBe(seenRequestIds[0]);
+
+    // Partial attachment failure: body persisted once, draft NOT cleared, retry touches only failed attachment.
+    let bodyPersistCalls = 0;
+    const uploadedAttempts: string[] = [];
+    let draftClearedCount = 0;
+    let bodyPersistedCount = 0;
+    let failSecondOnce = true;
+
+    const firstReceipt = await executeDocumentWriteWithAttachments({
+      persistBody: () => {
+        bodyPersistCalls += 1;
+        return Promise.resolve(created);
+      },
+      attachments: [
+        { id: "att_ok", filename: "ok.png" },
+        { id: "att_flaky", filename: "flaky.png" },
+      ],
+      uploadAttachment: (_docId, item) => {
+        uploadedAttempts.push(item.id);
+        if (item.id === "att_flaky" && failSecondOnce) {
+          failSecondOnce = false;
+          return Promise.reject(new Error("upload timeout"));
+        }
+        return Promise.resolve({ url: `/api/v1/attachments/${item.id}/download`, filename: item.filename });
+      },
+      onBodyPersisted: () => {
+        bodyPersistedCount += 1;
+      },
+      onDraftClearAllowed: () => {
+        draftClearedCount += 1;
+      },
+    });
+
+    expect(bodyPersistCalls).toBe(1);
+    expect(bodyPersistedCount).toBe(1);
+    expect(firstReceipt.bodyPersisted).toBe(true);
+    expect(firstReceipt.canClearDraft).toBe(false);
+    expect(draftClearedCount).toBe(0);
+    expect(firstReceipt.failedAttachments.map((a) => a.id)).toEqual(["att_flaky"]);
+
+    const retryReceipt = await firstReceipt.retryFailedAttachments();
+    expect(bodyPersistCalls).toBe(1);
+    expect(uploadedAttempts).toEqual(["att_ok", "att_flaky", "att_flaky"]);
+    expect(retryReceipt.canClearDraft).toBe(true);
+    expect(retryReceipt.failedAttachments).toEqual([]);
+    expect(retryReceipt.attachmentResults).toHaveLength(2);
+    expect(draftClearedCount).toBe(1);
+
+    await engine.stop();
+  });
+
+  test("[K01] leader direct requestId deduplicates without double enqueue, distinct saves of same content get distinct requestIds, and REST fallback sends Idempotency-Key", async () => {
+    const qc = makeQueryClient();
+    const replicaStore = new MemoryReplicaStore("k01_dedup_ns");
+    await replicaStore.putMeta(makeBootstrappedMeta());
+    const { engine, outboxStore } = createOfflineEngineWithOutbox("k01_dedup_ns", replicaStore);
+    const spcId = asSpaceId("spc_daily");
+    const docId = asDocumentId("doc_dedup_1");
+
+    // 1) Leader/direct-write path deduplicates identical requestId without double outbox enqueue
+    const firstDirect = await engine.enqueueMutationWithProjection({
+      op: {
+        op: "object.upsert",
+        entityType: "document",
+        entityId: docId,
+        payload: { spaceId: spcId, kind: "article", title: "Dedup Doc", contentMarkdown: "v1" },
+      },
+      requestId: "req_leader_dedup_1",
+    });
+    const secondDirect = await engine.enqueueMutationWithProjection({
+      op: {
+        op: "object.upsert",
+        entityType: "document",
+        entityId: docId,
+        payload: { spaceId: spcId, kind: "article", title: "Dedup Doc", contentMarkdown: "v1" },
+      },
+      requestId: "req_leader_dedup_1",
+    });
+    expect(secondDirect.record.mutationId).toBe(firstDirect.record.mutationId);
+    const queuedAfterDedup = await outboxStore.listMutations();
+    expect(queuedAfterDedup).toHaveLength(1);
+
+    // 2) Two separate save invocations with identical content produce distinct requestIds (undo-safe)
+    const offlineClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:19999",
+      fetch: () => Promise.reject(new TypeError("offline")),
+    });
+    const saveHook = await mountHook<ReturnType<typeof useLocalFirstSaveDocumentContent>>((onReady) => {
+      function Probe(): null {
+        onReady(useLocalFirstSaveDocumentContent());
+        return null;
+      }
+      return (
+        <QueryClientProvider client={qc}>
+          <InkadeSdkProvider client={offlineClient}>
+            <SyncEngineProvider engine={engine} replicaStore={replicaStore} outboxStore={outboxStore}>
+              <Probe />
+            </SyncEngineProvider>
+          </InkadeSdkProvider>
+        </QueryClientProvider>
+      );
+    });
+    const saveA = await act(() =>
+      saveHook.mutateAsync({ documentId: docId, contentMarkdown: "Hello undo", immediate: true }),
+    );
+    const saveB = await act(() =>
+      saveHook.mutateAsync({ documentId: docId, contentMarkdown: "Hello undo", immediate: true }),
+    );
+    expect(saveA.requestId).toBeTruthy();
+    expect(saveB.requestId).toBeTruthy();
+    expect(saveA.requestId).not.toBe(saveB.requestId);
+    await engine.stop();
+
+    // 3) REST fallback without sync engine sends Idempotency-Key for both document & task create
+    const seenHeaders: Array<{ readonly path: string; readonly key: string | null }> = [];
+    const restFetch: FetchLike = (input, init) => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
+      );
+      const hdrs = new Headers(init?.headers);
+      seenHeaders.push({ path: url.pathname, key: hdrs.get("Idempotency-Key") });
+      if (url.pathname === "/api/v1/documents") {
+        return Promise.resolve(jsonResponse({ document: makeTestDocument({ id: asDocumentId("doc_rest_1") }) }, 201));
+      }
+      if (url.pathname === "/api/v1/tasks") {
+        return Promise.resolve(jsonResponse({ task: makeTestTask({ id: asTaskId("tsk_rest_1") }) }, 201));
+      }
+      return Promise.resolve(jsonResponse({}));
+    };
+    const restClient = createInkadeClient({ baseUrl: "http://127.0.0.1:4555", fetch: restFetch });
+    const restQc = makeQueryClient();
+    interface RestHooks {
+      readonly createDoc: ReturnType<typeof useLocalFirstCreateDocument>;
+      readonly tasks: ReturnType<typeof useLocalFirstTaskMutations>;
+    }
+    const restHooks = await mountHook<RestHooks>((onReady) => {
+      function Probe(): null {
+        onReady({ createDoc: useLocalFirstCreateDocument(), tasks: useLocalFirstTaskMutations() });
+        return null;
+      }
+      return (
+        <QueryClientProvider client={restQc}>
+          <InkadeSdkProvider client={restClient}>
+            <Probe />
+          </InkadeSdkProvider>
+        </QueryClientProvider>
+      );
+    });
+    await act(() =>
+      restHooks.createDoc.mutateAsync({ spaceId: spcId, kind: "article", title: "REST Idem" }),
+    );
+    await act(() =>
+      restHooks.tasks.create.mutateAsync({ input: { spaceId: spcId, title: "REST Task Idem" } }),
+    );
+    expect(seenHeaders.find((h) => h.path === "/api/v1/documents")?.key).toBeTruthy();
+    expect(seenHeaders.find((h) => h.path === "/api/v1/tasks")?.key).toBeTruthy();
+  });
+
+  test("[K04] syncInboxFeedCachesFromReplica auto-resolves viewerUserId from cached whoami and strips self-authored notes via SSOT", async () => {
+    const qc = makeQueryClient();
+    const replicaStore = new MemoryReplicaStore("k04_replica_whoami");
+    await replicaStore.putMeta(makeBootstrappedMeta());
+
+    qc.setQueryData(inkadeQueryKeys.whoami(), {
+      workspaceId: asWorkspaceId("ws_test"),
+      principalKind: "user",
+      tokenId: null,
+      tokenName: null,
+      userId: "usr_me",
+      scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+      visibleSpaces: [],
+    });
+
+    const feedKey = inkadeQueryKeys.inboxFeed({});
+    qc.setQueryData(feedKey, {
+      items: [
+        {
+          kind: "comment_reply",
+          id: "cmt_self_human",
+          commentId: asEntityCommentId("cmt_self_human"),
+          targetType: "document",
+          targetId: asDocumentId("doc_1"),
+          targetTitle: "Doc 1",
+          spaceId: asSpaceId("spc_daily"),
+          parentId: null,
+          quote: null,
+          bodyMarkdown: "My own note",
+          authorType: "human",
+          authorId: "usr_me",
+          authorName: "Me",
+          status: "open",
+          updatedAt: FIXED_TEST_ISO,
+          isRead: false,
+        },
+        {
+          kind: "comment_reply",
+          id: "cmt_self_collab",
+          commentId: asEntityCommentId("cmt_self_collab"),
+          targetType: "document",
+          targetId: asDocumentId("doc_1"),
+          targetTitle: "Doc 1",
+          spaceId: asSpaceId("spc_daily"),
+          parentId: null,
+          quote: null,
+          bodyMarkdown: "My own collaborator note",
+          authorType: "collaborator",
+          authorId: "usr_me",
+          authorName: "Me",
+          status: "open",
+          updatedAt: FIXED_TEST_ISO,
+          isRead: false,
+        },
+        {
+          kind: "comment_reply",
+          id: "cmt_other_user",
+          commentId: asEntityCommentId("cmt_other_user"),
+          targetType: "document",
+          targetId: asDocumentId("doc_1"),
+          targetTitle: "Doc 1",
+          spaceId: asSpaceId("spc_daily"),
+          parentId: asEntityCommentId("cmt_self_human"),
+          quote: null,
+          bodyMarkdown: "Reply from Alice",
+          authorType: "collaborator",
+          authorId: "usr_alice",
+          authorName: "Alice",
+          status: "open",
+          updatedAt: FIXED_TEST_ISO,
+          isRead: false,
+        },
+        {
+          kind: "comment_reply",
+          id: "cmt_agent",
+          commentId: asEntityCommentId("cmt_agent"),
+          targetType: "document",
+          targetId: asDocumentId("doc_1"),
+          targetTitle: "Doc 1",
+          spaceId: asSpaceId("spc_daily"),
+          parentId: asEntityCommentId("cmt_self_human"),
+          quote: null,
+          bodyMarkdown: "Reply from Agent",
+          authorType: "agent",
+          authorId: "tok_1",
+          authorName: "Agent",
+          status: "open",
+          updatedAt: FIXED_TEST_ISO,
+          isRead: false,
+        },
+      ],
+      nextCursor: null,
+      counts: { total: 4, unread: 4, triage: 0, agent_update: 0, thread_waiting: 0, comment_reply: 4 },
+    });
+
+    await syncInboxFeedCachesFromReplica(qc, replicaStore, { online: true });
+    const patched = qc.getQueryData<{ readonly items: readonly { readonly id: string }[] }>(feedKey);
+    expect(patched?.items.map((i) => i.id)).toEqual(["cmt_other_user", "cmt_agent"]);
   });
 });

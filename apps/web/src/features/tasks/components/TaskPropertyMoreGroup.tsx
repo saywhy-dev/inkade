@@ -48,9 +48,9 @@ export function PriorityPropertyPill({
         render={
           <Button
             aria-label={t("tasks.priorityLabel")}
-            className="h-7 gap-1.5 px-2 text-xs font-normal"
+            className="gap-1.5 px-2 text-xs font-normal"
             disabled={readonly}
-            size="xs"
+            size="sm"
             type="button"
             variant={priorityDraft !== TASK_PRIORITIES.byKey.None ? "secondary" : "outline"}
           />
@@ -107,9 +107,9 @@ export function RecurrencePropertyPill({
         render={
           <Button
             aria-label={t("tasks.recurrenceLabel")}
-            className="h-7 gap-1.5 px-2 text-xs font-normal"
+            className="gap-1.5 px-2 text-xs font-normal"
             disabled={readonly}
-            size="xs"
+            size="sm"
             type="button"
             variant={recurrenceSummary ? "secondary" : "outline"}
           />
@@ -178,10 +178,10 @@ export function TaskPropertyMoreGroup({
           <Button
             aria-expanded={open}
             aria-label={t("tasks.morePropertiesLabel")}
-            className="h-7 gap-1 px-2 text-xs font-normal"
+            className="gap-1 px-2 text-xs font-normal"
             data-testid="task-detail-more-properties"
             onClick={() => setOpen((prev) => !prev)}
-            size="xs"
+            size="sm"
             type="button"
             variant="outline"
           >
@@ -229,7 +229,7 @@ function MilestonePropertyPill({
   return (
     <OptionalSelect
       ariaLabel={t("tasks.milestoneLabel")}
-      className="h-7 w-auto min-w-32 max-w-full text-xs"
+      className="w-auto min-w-32 max-w-full text-xs"
       disabled={readonly || milestones.length === 0}
       emptyLabel={t("tasks.noMilestoneOption")}
       onValueChange={(next) => onSelectMilestone(next ? asProjectMilestoneId(next) : null)}

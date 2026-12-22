@@ -40,6 +40,7 @@ import {
 
 const DEFAULT_AI_REWRITE_RATE_LIMIT_MAX_PER_MIN = 30;
 const DEFAULT_AI_REWRITE_RATE_LIMIT_WINDOW_MS = 60_000;
+const MAX_REWRITE_CONTEXT_CHARS = 1200;
 
 export interface AiRewritePreparedContext {
   readonly provider: AiProviderPreset;
@@ -95,8 +96,9 @@ function buildRewritePrompts(input: AiRewriteStreamInput): {
   if (input.prompt?.trim()) {
     userParts.push(`Instruction: ${input.prompt.trim()}`);
   }
-  if (input.contextMarkdown?.trim()) {
-    const excerpt = input.contextMarkdown.slice(0, 4000);
+  const rawContext = input.contextMarkdown?.trim();
+  if (rawContext && rawContext !== input.selectedText.trim()) {
+    const excerpt = rawContext.slice(0, MAX_REWRITE_CONTEXT_CHARS);
     userParts.push(`Surrounding document context (for reference only):\n${excerpt}`);
   }
   userParts.push(`Selected text to transform:\n${input.selectedText}`);
