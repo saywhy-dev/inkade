@@ -10,7 +10,16 @@ const CREDENTIAL_PATTERNS: readonly RegExp[] = [
   /\bink_[A-Za-z0-9_-]{8,}/g,
   /\bapi[_-]?key\s*[:=]\s*["']?[^\s"'`,;}\]]+/gi,
   /\bx-api-key\s*[:=]\s*["']?[^\s"'`,;}\]]+/gi,
+  /\bX-Amz-(?:Signature|Credential|Security-Token)=[^\s&"'`,;}\]]+/gi,
+  /\bSignature=[0-9a-f]{16,}\b/gi,
+  /\bAWS4-HMAC-SHA256\b(?:\s+[^\r\n"']+)?/gi,
 ];
+
+function secretVariants(secret: string): readonly string[] {
+  const encoded = encodeURIComponent(secret);
+  const variants = new Set<string>([secret, encoded, encoded.replace(/%20/g, "+")]);
+  return [...variants].sort((left, right) => right.length - left.length);
+}
 
 /** Removes known secrets and common credential shapes from arbitrary text. */
 export function redactSensitiveSecrets(
@@ -20,7 +29,9 @@ export function redactSensitiveSecrets(
   let redacted = text;
   for (const secret of knownSecrets) {
     if (!secret || !secret.trim()) continue;
-    redacted = redacted.split(secret).join("[REDACTED]");
+    for (const variant of secretVariants(secret)) {
+      redacted = redacted.split(variant).join("[REDACTED]");
+    }
   }
   for (const pattern of CREDENTIAL_PATTERNS) {
     redacted = redacted.replace(pattern, "[REDACTED]");

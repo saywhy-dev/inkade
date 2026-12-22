@@ -23,6 +23,26 @@ describe("redactSensitiveSecrets", () => {
     }
   });
 
+  test("scrubs URL-encoded secrets and AWS SigV4 query/header fields", () => {
+    const secret = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
+    const encodedSecret = encodeURIComponent(secret);
+    const text =
+      `X-Amz-Credential=AKIA_TEST_KEY%2F20261222&X-Amz-Signature=deadbeef0123456789abcdef` +
+      `&X-Amz-Security-Token=token123&encoded=${encodedSecret}` +
+      ` Signature=deadbeef0123456789abcdef` +
+      ` Authorization: AWS4-HMAC-SHA256 Credential=AKIA/20261222/auto/s3/aws4_request`;
+    const redacted = redactSensitiveSecrets(text, [secret]);
+    expect(redacted).not.toContain(secret);
+    expect(redacted).not.toContain(encodedSecret);
+    expect(redacted).not.toContain("deadbeef0123456789abcdef");
+    expect(redacted).not.toContain("token123");
+    expect(redacted).not.toContain("AWS4-HMAC-SHA256");
+    expect(redacted).toContain("[REDACTED]");
+    expect(redactSensitiveSecrets(`token=${encodeURIComponent("a b+c")}`, ["a b+c"])).not.toContain(
+      encodeURIComponent("a b+c"),
+    );
+  });
+
   test("redactErrorForLogging drops AI SDK response bodies and scrubs stack traces", () => {
     const err = Object.assign(new Error(`AI_APICallError: ${CANARY}`), {
       name: "AI_APICallError",

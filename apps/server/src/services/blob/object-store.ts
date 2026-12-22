@@ -110,7 +110,7 @@ export function normalizeAndValidateStorageKey(
   return storageKey;
 }
 
-function assertValidByteLimit(maxBytes: number): void {
+export function assertValidByteLimit(maxBytes: number): void {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
     throw new InkadeError("VALIDATION_ERROR", "Invalid blob byte limit");
   }

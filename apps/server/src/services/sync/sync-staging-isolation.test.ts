@@ -23,6 +23,7 @@ import {
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeApp } from "../../app.ts";
+import type { BlobObjectStore } from "../blob/object-store.ts";
 import {
   createTestApp,
   makeOwnerPrincipal,
@@ -1673,5 +1674,151 @@ describe("A4a.2 preflight authorization before staged reads", () => {
       expect(afterTrashPreflight.redirectTo).toBeUndefined();
       expect(afterTrashPreflight.targetDocId).toBe(replacementDailyA);
     }
+  });
+});
+
+async function withTemporaryEnv(
+  overrides: Readonly<Record<string, string | undefined>>,
+  fn: () => Promise<void>,
+): Promise<void> {
+  const previous = new Map<string, string | undefined>();
+  for (const [key, value] of Object.entries(overrides)) {
+    previous.set(key, process.env[key]);
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+  try {
+    await fn();
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  }
+}
+
+function s3Env(overrides: Readonly<Record<string, string | undefined>> = {}) {
+  return {
+    INKADE_BLOB_DRIVER: "s3",
+    INKADE_BLOB_S3_ENDPOINT: "https://s3.example.com",
+    INKADE_BLOB_S3_BUCKET: "my-bucket",
+    INKADE_BLOB_S3_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
+    INKADE_BLOB_S3_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    ...overrides,
+  };
+}
+
+describe("A4a.2 sync-staging isolation from S3 blob store", () => {
+  test("INKADE_BLOB_DRIVER=s3 keeps SyncBlobStore local in a custom sync-staging dir with zero S3ObjectStore calls", async () => {
+    const calls: string[] = [];
+    const unexpectedBlobStore: BlobObjectStore = {
+      driver: "s3",
+      putIfAbsent: () => {
+        calls.push("putIfAbsent");
+        return Promise.reject(new Error("unexpected S3 putIfAbsent"));
+      },
+      getBytes: () => {
+        calls.push("getBytes");
+        return Promise.reject(new Error("unexpected S3 getBytes"));
+      },
+      openReadStream: () => {
+        calls.push("openReadStream");
+        return Promise.reject(new Error("unexpected S3 openReadStream"));
+      },
+      head: () => {
+        calls.push("head");
+        return Promise.reject(new Error("unexpected S3 head"));
+      },
+      deleteObject: () => {
+        calls.push("deleteObject");
+        return Promise.reject(new Error("unexpected S3 deleteObject"));
+      },
+    };
+    await withTempDir(async (dir) => {
+      const dataDir = join(dir, "data");
+      const customStaging = join(dir, "custom-staging");
+      await withTemporaryEnv(
+        s3Env({ INKADE_SYNC_STAGING_DIR: customStaging }),
+        async () => {
+          const harness = await createTestApp({
+            prefix: "inkade-s3-sync-staging-",
+            dbPath: join(dir, "inkade.db"),
+            dataDir,
+            blobStore: unexpectedBlobStore,
+          });
+          try {
+            const store = harness.instance.services.syncBlobStore;
+            const actorKey = "user:usr_sync_staging_s3";
+            const markdown = "# Local sync staging under S3 driver\n" + "x".repeat(500);
+            const bytes = new TextEncoder().encode(markdown);
+            const sha256 = sha256Hex(bytes);
+            const key = { workspaceId: "ws_default", actorKey, sha256 };
+            const put = await store.putChunk(key, 0, 1, bytes);
+            expect(put.complete).toBe(true);
+            const expectedBlobDir = join(
+              customStaging,
+              "ws_default",
+              sha256Hex(actorKey),
+              sha256,
+            );
+            expect(existsSync(join(expectedBlobDir, "assembled.bin"))).toBe(true);
+            expect(existsSync(join(dataDir, "sync-blobs"))).toBe(false);
+            expect(existsSync(join(dataDir, "sync-staging"))).toBe(false);
+
+            const read = await store.readAssembledUtf8(key);
+            expect(read?.markdown).toBe(markdown);
+            if (read === null) throw new Error("Expected staged sync blob");
+            expect(await store.releaseAssembledBlob(read.receipt)).toBe(true);
+            expect(existsSync(expectedBlobDir)).toBe(false);
+            expect(calls).toEqual([]);
+          } finally {
+            await harness.cleanup();
+          }
+        },
+      );
+    });
+  });
+
+  test("non-empty <dataDir>/sync-blobs still fails closed at startup under INKADE_BLOB_DRIVER=s3", async () => {
+    await withTempDir(async (dir) => {
+      const dataDir = join(dir, "data");
+      const legacyFile = join(dataDir, "sync-blobs", "ws_default", "a".repeat(64), "meta.json");
+      mkdirSync(join(dataDir, "sync-blobs", "ws_default", "a".repeat(64)), { recursive: true });
+      writeFileSync(legacyFile, '{"legacy":true}');
+      await withTemporaryEnv(
+        s3Env({ INKADE_SYNC_STAGING_DIR: join(dir, "custom-staging") }),
+        async () => {
+          const app = createInkadeApp({
+            dbPath: join(dir, "inkade.db"),
+            dataDir,
+            localAutoAuth: true,
+            authSecret: STRONG_SECRET,
+            enableBriefingScheduler: false,
+            enableCalendarRefreshScheduler: false,
+          });
+          try {
+            const startupError = await app.ready.then(
+              () => null,
+              (err: unknown) => err,
+            );
+            expect(startupError).toBeInstanceOf(Error);
+            expect((startupError as Error).message).toMatch(/Legacy sync staging/i);
+            const health = await app.app.request("http://localhost/api/v1/health");
+            expect(health.status).toBe(503);
+            await health.arrayBuffer();
+          } finally {
+            await app.shutdown({ graceMs: 500 });
+          }
+          expect(existsSync(legacyFile)).toBe(true);
+          expect(await readFile(legacyFile, "utf8")).toBe('{"legacy":true}');
+        },
+      );
+    });
   });
 });

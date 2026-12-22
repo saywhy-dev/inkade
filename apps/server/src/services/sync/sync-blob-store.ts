@@ -48,6 +48,11 @@ export interface SyncBlobStoreOptions {
   readonly maxBytesPerPrincipal?: number | undefined;
 }
 
+export interface SyncBlobStoreDataDirOptions {
+  readonly dataDir: string;
+  readonly stagingDir?: string | undefined;
+}
+
 interface SyncBlobMetaBase {
   readonly workspaceId: string;
   readonly actorDigest: string;
@@ -300,8 +305,8 @@ async function validatePartialBlobDirectory(
 
 /**
  * Stages >400KB sync markdown payloads per authenticated actor under
- * `<dataDir>/sync-staging/<ws>/<sha256(actorKey)>/<sha256>/`, with one per-actor serialization lock
- * and generation-bound consumption receipts.
+ * `<stagingDir>/<ws>/<sha256(actorKey)>/<sha256>/` (defaults to `<dataDir>/sync-staging/...`), with
+ * one per-actor serialization lock and generation-bound consumption receipts.
  */
 export class SyncBlobStore implements SyncBlobStager {
   private readonly stagingRoot: string;
@@ -311,8 +316,15 @@ export class SyncBlobStore implements SyncBlobStager {
   private readonly actorLockTails = new Map<string, Promise<void>>();
   private readonly principalUsage = new Map<string, Map<string, number>>();
 
-  constructor(dataDir: string, options?: SyncBlobStoreOptions) {
-    this.stagingRoot = resolve(dataDir, NEW_STAGING_DIRNAME);
+  constructor(
+    dataDirOrOptions: string | SyncBlobStoreDataDirOptions,
+    options?: SyncBlobStoreOptions,
+  ) {
+    const dataDir =
+      typeof dataDirOrOptions === "string" ? dataDirOrOptions : dataDirOrOptions.dataDir;
+    const stagingDir =
+      typeof dataDirOrOptions === "string" ? undefined : dataDirOrOptions.stagingDir;
+    this.stagingRoot = resolve(stagingDir ?? join(dataDir, NEW_STAGING_DIRNAME));
     this.legacyRoot = resolve(dataDir, LEGACY_STAGING_DIRNAME);
     this.maxBlobsPerPrincipal =
       options?.maxBlobsPerPrincipal ?? SYNC_BLOB_MAX_BLOBS_PER_PRINCIPAL;

@@ -122,9 +122,13 @@ export async function stopListeningServer(server: {
 export function resolveStandardServerAppOptions(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): CreateInkadeAppOptions {
+  const syncStagingDir = env.INKADE_SYNC_STAGING_DIR?.trim();
   return {
     dbPath: env.INKADE_DB_PATH ?? "./data/inkade.db",
     dataDir: env.INKADE_DATA_DIR ?? "./data",
+    ...(syncStagingDir !== undefined && syncStagingDir.length > 0
+      ? { syncStagingDir }
+      : {}),
     localAutoAuth: env.INKADE_LOCAL_AUTO_AUTH === "true",
     webDistDir: env.INKADE_WEB_DIST_DIR,
     enableBriefingScheduler: true,

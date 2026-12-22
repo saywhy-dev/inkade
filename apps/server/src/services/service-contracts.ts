@@ -11,6 +11,7 @@ import type { ArtifactService, SandboxRuntimeConfig } from "./artifact-service.t
 import type { AskService, AskServiceTransport } from "./ask-service.ts";
 import type { AttachmentService } from "./attachment-service.ts";
 import type { BlobObjectStore } from "./blob/object-store.ts";
+import type { BlobStoreConfig } from "./blob/blob-store-config.ts";
 import type { AuditRollbackService } from "./audit-rollback-service.ts";
 import type { AuditService } from "./audit-service.ts";
 import type { BootstrapService } from "./bootstrap-service.ts";
@@ -154,7 +155,13 @@ export interface CreateInkadeServicesDeps {
   readonly principalResolver?: PrincipalResolver | undefined;
   readonly sseHub: SseHub;
   readonly dataDir: string;
-  /** Single composition-root blob object store; defaults to a local store under `<dataDir>/attachments`. */
+  /** Optional database path used to validate non-overlapping blob/sync staging roots. */
+  readonly dbPath?: string | undefined;
+  /** Optional sync staging root override (defaults to `INKADE_SYNC_STAGING_DIR` or `<dataDir>/sync-staging`). */
+  readonly syncStagingDir?: string | undefined;
+  /** Pre-resolved blob store config from the app composition root (avoids re-reading env). */
+  readonly blobStoreConfig?: BlobStoreConfig | undefined;
+  /** Single composition-root blob object store; defaults to the validated config's local/S3 store. */
   readonly blobStore?: BlobObjectStore | undefined;
   readonly defaultWorkspaceId: WorkspaceId;
   readonly localAutoAuth: boolean;

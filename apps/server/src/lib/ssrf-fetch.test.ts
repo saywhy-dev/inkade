@@ -558,7 +558,30 @@ describe("ssrf-fetch: safeFetchExternal redirect guards & readBytesWithLimit str
       Promise.resolve().then(() => assertNoCloudMetadataAddress("64:ff9b::169.254.169.254")),
       { code: "FORBIDDEN" },
     );
-    expect(() => assertNoCloudMetadataAddress("192.168.1.50")).not.toThrow();
+    for (const blocked of [
+      "[fd00:ec2::254]",
+      "fd00:ec2::254",
+      "fd00:ec2::1",
+      "100.100.100.200",
+      "metadata.google.internal.",
+      "instance-data.",
+      "metadata.azure.internal.",
+      "metadata.",
+      "foo.internal.",
+    ]) {
+      await expectInkadeError(
+        Promise.resolve().then(() => assertNoCloudMetadataAddress(blocked)),
+        { code: "FORBIDDEN" },
+      );
+    }
+    for (const allowed of [
+      "192.168.1.50",
+      "10.0.0.8",
+      "fd12:3456::1",
+      "s3.internal.example.com",
+    ]) {
+      expect(() => assertNoCloudMetadataAddress(allowed)).not.toThrow();
+    }
 
     const loopFetch = createPinnedFetchForTransport(
       createSafeFetchTransport({

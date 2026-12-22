@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { DocumentId, WorkspaceId } from "@inkade/core";
 import { createCommandPipeline } from "../application/command-pipeline.ts";
 import { PrincipalResolver } from "../auth/principal-resolver.ts";
@@ -6,8 +7,13 @@ import { ArtifactService, resolveSandboxRuntimeConfig } from "./artifact-service
 import { AskService } from "./ask-service.ts";
 import { AttachmentService } from "./attachment-service.ts";
 import { AuditRollbackService } from "./audit-rollback-service.ts";
-import { createLocalBlobObjectStore } from "./blob/object-store.ts";
-import { resolveAttachmentsRoot } from "./blob-workspace-lock.ts";
+import {
+  createBlobObjectStoreFromConfig,
+  resolveBlobStoreConfigFromEnv,
+  resolveBlobStorePathsFromEnv,
+  type BlobStorePaths,
+} from "./blob/blob-store-config.ts";
+import type { BlobObjectStore } from "./blob/object-store.ts";
 import { AuditService } from "./audit-service.ts";
 import { createBlobProcessorRegistry } from "./blob/processor-registry.ts";
 import { BootstrapService } from "./bootstrap-service.ts";
@@ -69,10 +75,37 @@ import type { CreateInkadeServicesDeps, InkadeServices } from "./service-contrac
 export type { CreateInkadeServicesDeps, InkadeServices } from "./service-contracts.ts";
 
 /** Content/indexing services: the audit/embedding spine plus every prose-tree writer it feeds. */
-function createCoreServices(deps: CreateInkadeServicesDeps) {
+type ResolvedServicesDeps = CreateInkadeServicesDeps & {
+  readonly blobStore: BlobObjectStore;
+  readonly blobStorePaths: BlobStorePaths;
+};
+
+function resolveServicesBlobStore(deps: CreateInkadeServicesDeps): {
+  readonly blobStore: BlobObjectStore;
+  readonly paths: BlobStorePaths;
+} {
+  const pathInput = {
+    env: process.env,
+    dataDir: deps.dataDir,
+    dbPath: deps.dbPath ?? join(deps.dataDir, "inkade.db"),
+    ...(deps.syncStagingDir !== undefined ? { syncStagingDir: deps.syncStagingDir } : {}),
+  };
+  if (deps.blobStoreConfig !== undefined) {
+    return {
+      blobStore: deps.blobStore ?? createBlobObjectStoreFromConfig(deps.blobStoreConfig),
+      paths: deps.blobStoreConfig.paths,
+    };
+  }
+  if (deps.blobStore !== undefined) {
+    return { blobStore: deps.blobStore, paths: resolveBlobStorePathsFromEnv(pathInput) };
+  }
+  const config = resolveBlobStoreConfigFromEnv(pathInput);
+  return { blobStore: createBlobObjectStoreFromConfig(config), paths: config.paths };
+}
+
+function createCoreServices(deps: ResolvedServicesDeps) {
   const { kernel, sseHub } = deps;
-  const blobStore =
-    deps.blobStore ?? createLocalBlobObjectStore(resolveAttachmentsRoot(deps.dataDir));
+  const blobStore = deps.blobStore;
   const audit = new AuditService(kernel);
   const oramaIndex = new OramaIndexService();
   const largeDocWorker = new LargeDocWorkerService({ logger: deps.logger });
@@ -285,7 +318,7 @@ type ContentServices = ReturnType<typeof createContentServices>;
 
 /** Import/PDF/ingest/briefing/artifact plus the Sync V2 + idempotency pipeline. */
 function createPipelineServices(
-  deps: CreateInkadeServicesDeps,
+  deps: ResolvedServicesDeps,
   core: CoreServices,
   entities: EntityServices,
   content: ContentServices,
@@ -296,7 +329,10 @@ function createPipelineServices(
   const { aiRewrite, viewQuery, contextPack } = content;
   const principalResolver = deps.principalResolver ?? new PrincipalResolver({ kernel });
   const serverInstanceId = resolveOrCreateServerInstanceId(deps.dataDir);
-  const syncBlobStore = new SyncBlobStore(deps.dataDir);
+  const syncBlobStore = new SyncBlobStore({
+    dataDir: deps.dataDir,
+    stagingDir: deps.blobStorePaths.syncStagingDir,
+  });
   return {
     principalResolver,
     serverInstanceId,
@@ -396,9 +432,15 @@ function createPipelineServices(
 
 /** Builds the full server service graph over one shared SQLite kernel. */
 export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServices {
-  const core = createCoreServices(deps);
-  const entities = createEntityServices(deps, core);
-  const content = createContentServices(deps, core);
-  const pipeline = createPipelineServices(deps, core, entities, content);
+  const resolvedBlob = resolveServicesBlobStore(deps);
+  const resolvedDeps: ResolvedServicesDeps = {
+    ...deps,
+    blobStore: resolvedBlob.blobStore,
+    blobStorePaths: resolvedBlob.paths,
+  };
+  const core = createCoreServices(resolvedDeps);
+  const entities = createEntityServices(resolvedDeps, core);
+  const content = createContentServices(resolvedDeps, core);
+  const pipeline = createPipelineServices(resolvedDeps, core, entities, content);
   return { ...core, ...entities, ...content, ...pipeline };
 }

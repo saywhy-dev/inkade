@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
@@ -52,8 +52,12 @@ import {
 import { registerStaticSpaRoutes } from "./routes/static-spa.ts";
 import { servePublicSiteFeedResponse } from "./routes/v1/bootstrap.ts";
 import { resolveSandboxRuntimeConfig } from "./services/artifact-service.ts";
-import { createLocalBlobObjectStore } from "./services/blob/object-store.ts";
-import { resolveAttachmentsRoot } from "./services/blob-workspace-lock.ts";
+import {
+  createBlobObjectStoreFromConfig,
+  resolveBlobStoreConfigFromEnv,
+  type BlobStoreConfig,
+} from "./services/blob/blob-store-config.ts";
+import type { BlobObjectStore } from "./services/blob/object-store.ts";
 import { createInkadeServices, type InkadeServices } from "./services/index.ts";
 import {
   CalendarRefreshScheduler,
@@ -155,6 +159,44 @@ function resolveDefaultXFrameOptions(frameAncestors: string): "SAMEORIGIN" | "DE
   return null;
 }
 
+function resolveEffectiveDbPath(dataDir: string, dbPath: string, isMemoryDb: boolean): string {
+  return isMemoryDb ? join(dataDir, "inkade.db") : dbPath;
+}
+
+function resolveAppBlobStoreConfig(
+  options: CreateInkadeAppOptions,
+  dataDir: string,
+  dbPath: string,
+  isMemoryDb: boolean,
+): BlobStoreConfig {
+  return resolveBlobStoreConfigFromEnv({
+    env: process.env,
+    dataDir,
+    dbPath: resolveEffectiveDbPath(dataDir, dbPath, isMemoryDb),
+    ...(options.syncStagingDir !== undefined
+      ? { syncStagingDir: options.syncStagingDir }
+      : {}),
+  });
+}
+
+function resolveAppBlobStore(
+  options: CreateInkadeAppOptions,
+  dataDir: string,
+  dbPath: string,
+  isMemoryDb: boolean,
+): { readonly blobStore: BlobObjectStore; readonly blobStoreConfig: BlobStoreConfig | undefined } {
+  if (options.blobStore !== undefined) {
+    // A caller-injected store bypasses S3 credential/endpoint resolution; create-services still
+    // validates the local path layout from env/dataDir.
+    return { blobStore: options.blobStore, blobStoreConfig: undefined };
+  }
+  const blobStoreConfig = resolveAppBlobStoreConfig(options, dataDir, dbPath, isMemoryDb);
+  return {
+    blobStore: createBlobObjectStoreFromConfig(blobStoreConfig),
+    blobStoreConfig,
+  };
+}
+
 export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeAppInstance {
   const dbPath = options.dbPath ?? process.env.INKADE_DB_PATH ?? "./data/inkade.db";
   const dataDir = resolve(options.dataDir ?? process.env.INKADE_DATA_DIR ?? "./data");
@@ -218,6 +260,13 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
 
   const ownsSqlite = options.dbBundle === undefined;
   const isMemoryDb = dbPath === ":memory:" || dbPath.startsWith("file::memory:");
+  const effectiveDbPath = resolveEffectiveDbPath(dataDir, dbPath, isMemoryDb);
+  const { blobStore, blobStoreConfig } = resolveAppBlobStore(
+    options,
+    dataDir,
+    dbPath,
+    isMemoryDb,
+  );
   const bundle =
     options.dbBundle ??
     createSqliteDatabase(dbPath, {
@@ -240,13 +289,14 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const sseHub = new SseHub({
     spaces: kernel,
   });
-  const blobStore =
-    options.blobStore ?? createLocalBlobObjectStore(resolveAttachmentsRoot(dataDir));
   const services = createInkadeServices({
     kernel,
     auth,
     sseHub,
     dataDir,
+    dbPath: effectiveDbPath,
+    syncStagingDir: options.syncStagingDir,
+    blobStoreConfig,
     blobStore,
     defaultWorkspaceId,
     localAutoAuth,

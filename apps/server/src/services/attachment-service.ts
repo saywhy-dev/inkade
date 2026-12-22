@@ -271,34 +271,57 @@ export class AttachmentService {
       throw new InkadeError("CONFLICT", `Attachment "${input.id}" exists with a different checksum`);
     }
     let current = existing;
-    await withWorkspaceBlobLock(principal.workspaceId, async () => {
-      await this.deps.kernel.tx.runInTx(async () => {
-        const rechecked = await this.deps.kernel.blob.getAttachmentById(
+    let createdStorageFile = false;
+    let cleanupStorageKey = existing.storageKey;
+    const reclaimedError = (): InkadeError =>
+      new InkadeError(
+        "CONFLICT",
+        `Attachment "${input.id}" was reclaimed as an orphan and can no longer be retried`,
+        { attachmentStatus: "reclaimed", attachmentId: existing.id },
+      );
+    try {
+      await withWorkspaceBlobLock(principal.workspaceId, async () => {
+        // S3 `putIfAbsent` must never run inside `BEGIN IMMEDIATE`: verify the active row and
+        // write the content-addressed blob before opening the short recheck transaction.
+        const locked = await this.deps.kernel.blob.getAttachmentById(
           principal.workspaceId,
           existing.id,
         );
-        if (!rechecked || rechecked.deletedAt !== null) {
-          throw new InkadeError(
-            "CONFLICT",
-            `Attachment "${input.id}" was reclaimed as an orphan and can no longer be retried`,
-            { attachmentStatus: "reclaimed", attachmentId: existing.id },
-          );
-        }
-        if (rechecked.sha256 !== computedSha) {
+        if (!locked || locked.deletedAt !== null) throw reclaimedError();
+        if (locked.sha256 !== computedSha) {
           throw new InkadeError(
             "CONFLICT",
             `Attachment "${input.id}" exists with a different checksum`,
           );
         }
-        current = rechecked;
-        await this.writeContentAddressedBlob(rechecked.storageKey, input.bytes);
-        await cancelLiveIntentPendingUnlinks(
-          this.deps.kernel,
-          principal.workspaceId,
-          rechecked.storageKey,
-        );
+        cleanupStorageKey = locked.storageKey;
+        createdStorageFile = await this.writeContentAddressedBlob(locked.storageKey, input.bytes);
+        await this.deps.kernel.tx.runInTx(async () => {
+          const rechecked = await this.deps.kernel.blob.getAttachmentById(
+            principal.workspaceId,
+            existing.id,
+          );
+          if (!rechecked || rechecked.deletedAt !== null) throw reclaimedError();
+          if (rechecked.sha256 !== computedSha) {
+            throw new InkadeError(
+              "CONFLICT",
+              `Attachment "${input.id}" exists with a different checksum`,
+            );
+          }
+          current = rechecked;
+          await cancelLiveIntentPendingUnlinks(
+            this.deps.kernel,
+            principal.workspaceId,
+            rechecked.storageKey,
+          );
+        });
       });
-    });
+    } catch (err) {
+      if (createdStorageFile) {
+        await this.releaseRolledBackStorageFile(principal.workspaceId, cleanupStorageKey);
+      }
+      throw err;
+    }
     const binding = input.bindTarget ? await this.bindToEntity(principal, current.id, input.bindTarget, ctx) : undefined;
     if (!input.extractedText?.trim()) {
       await this.scheduleAsyncImageOcrIfConfigured(principal, current, ctx);

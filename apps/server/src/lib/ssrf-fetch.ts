@@ -153,6 +153,8 @@ const BLOCKED_HOSTNAMES = new Set([
 
 const NAT64_WELL_KNOWN_CIDR = ipaddr.IPv6.parseCIDR("64:ff9b::/96");
 const NAT64_LOCAL_CIDR = ipaddr.IPv6.parseCIDR("64:ff9b:1::/48");
+const AWS_IMDS_IPV6_CIDR = ipaddr.IPv6.parseCIDR("fd00:ec2::/112");
+const ALIYUN_METADATA_IPV4 = "100.100.100.200";
 const BLOCKED_CLOUD_METADATA_RANGES = new Set([
   "linkLocal",
   "unspecified",
@@ -202,6 +204,11 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
   }
 }
 
+function isBlockedIpv4(parsed: ipaddr.IPv4): boolean {
+  return parsed.toNormalizedString() === ALIYUN_METADATA_IPV4 ||
+    BLOCKED_CLOUD_METADATA_RANGES.has(parsed.range());
+}
+
 function isCloudMetadataOrBlockedRangeIp(rawIp: string): boolean {
   const cleaned = cleanIpLiteral(rawIp);
   if (!cleaned || !ipaddr.isValid(cleaned)) {
@@ -209,10 +216,16 @@ function isCloudMetadataOrBlockedRangeIp(rawIp: string): boolean {
   }
   try {
     const parsed = ipaddr.parse(cleaned);
-    if (parsed instanceof ipaddr.IPv6 && parsed.isIPv4MappedAddress()) {
-      return BLOCKED_CLOUD_METADATA_RANGES.has(parsed.toIPv4Address().range());
+    if (parsed instanceof ipaddr.IPv4) {
+      return isBlockedIpv4(parsed);
     }
-    if (parsed instanceof ipaddr.IPv6 && (parsed.match(NAT64_WELL_KNOWN_CIDR) || parsed.match(NAT64_LOCAL_CIDR))) {
+    if (parsed.isIPv4MappedAddress()) {
+      return isBlockedIpv4(parsed.toIPv4Address());
+    }
+    if (parsed.match(AWS_IMDS_IPV6_CIDR)) {
+      return true;
+    }
+    if (parsed.match(NAT64_WELL_KNOWN_CIDR) || parsed.match(NAT64_LOCAL_CIDR)) {
       return true;
     }
     return BLOCKED_CLOUD_METADATA_RANGES.has(parsed.range());
@@ -228,7 +241,7 @@ function isCloudMetadataOrBlockedRangeIp(rawIp: string): boolean {
  * 6to4/teredo forms of those addresses. Allows ordinary private LAN / loopback hosts.
  */
 export function assertNoCloudMetadataAddress(rawHost: string, contextLabel = "Target host"): void {
-  const host = cleanIpLiteral(rawHost).toLowerCase();
+  const host = cleanIpLiteral(rawHost).toLowerCase().replace(/\.+$/, "");
   if (!host) {
     throw new InkadeError("FORBIDDEN", `${contextLabel} hostname is empty`);
   }

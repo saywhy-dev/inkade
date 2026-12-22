@@ -44,7 +44,9 @@ export interface CreateInkadeAppOptions {
   readonly dbPath?: string | undefined;
   readonly dbBundle?: SqliteDatabaseBundle | undefined;
   readonly dataDir?: string | undefined;
-  /** Optional blob store override; production composes the local store under `<dataDir>/attachments`. */
+  /** Optional sync staging root override (defaults to `INKADE_SYNC_STAGING_DIR` or `<dataDir>/sync-staging`). */
+  readonly syncStagingDir?: string | undefined;
+  /** Optional blob store override; production composes local or S3 from the validated env config. */
   readonly blobStore?: BlobObjectStore | undefined;
   readonly localAutoAuth?: boolean | undefined;
   readonly allowSignup?: boolean | undefined;
