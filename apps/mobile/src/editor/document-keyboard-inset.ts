@@ -12,6 +12,8 @@ export interface EffectiveCanvasKeyboardInsetInput {
   readonly mode: MobileCanvasMode;
   readonly keyboardHeight: number;
   readonly formatMatrixOpen: boolean;
+  /** Optional bottom safe-area inset added to the docked toolbar/matrix when the IME is closed. */
+  readonly insetBottom?: number | undefined;
 }
 
 /**
@@ -20,8 +22,8 @@ export interface EffectiveCanvasKeyboardInsetInput {
  *
  * Read mode never occludes the canvas. In edit mode the 54dp keyboard toolbar always sits above
  * the WebView; the live IME adds its own height, while a closed IME reveals the 260dp matrix deck
- * beneath that toolbar. Non-finite/negative keyboard heights collapse to a closed IME, and the
- * result stays inside the Bridge v2 `0..1200` range.
+ * beneath that toolbar plus the optional bottom safe-area inset. Non-finite/negative heights
+ * collapse to `0`, and the result stays inside the Bridge v2 `0..1200` range.
  */
 export function resolveEffectiveCanvasKeyboardInsetPx(
   input: EffectiveCanvasKeyboardInsetInput,
@@ -31,11 +33,17 @@ export function resolveEffectiveCanvasKeyboardInsetPx(
     Number.isFinite(input.keyboardHeight) && input.keyboardHeight > 0
       ? input.keyboardHeight
       : 0;
-  let dockHeight = 0;
+  const safeBottom =
+    input.insetBottom !== undefined &&
+    Number.isFinite(input.insetBottom) &&
+    input.insetBottom > 0
+      ? input.insetBottom
+      : 0;
+  let dockHeight = safeBottom;
   if (keyboardHeight > 0) {
     dockHeight = keyboardHeight;
   } else if (input.formatMatrixOpen) {
-    dockHeight = DOCUMENT_FORMAT_MATRIX_HEIGHT_PX;
+    dockHeight = DOCUMENT_FORMAT_MATRIX_HEIGHT_PX + safeBottom;
   }
   return Math.min(
     DOCUMENT_MAX_CANVAS_KEYBOARD_INSET_PX,

@@ -90,6 +90,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     mode: ctrl.mode,
     keyboardHeight,
     formatMatrixOpen: ctrl.formatMatrixOpen,
+    insetBottom: insets.bottom,
   });
   useEffect(() => {
     ctrl.canvasRef.current?.setKeyboardInset(effectiveCanvasKeyboardInsetPx);
@@ -120,6 +121,17 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
   }
 
   if (!surfaceDocument) {
+    if (ctrl.isAccessDeniedError) {
+      return (
+        <DocumentLoadFallback
+          variant="error"
+          title={t("document.notFoundOrForbidden")}
+          actionLabel={t("mobile.common.back")}
+          onBack={ctrl.handleNavigateBack}
+          onAction={ctrl.handleNavigateBack}
+        />
+      );
+    }
     return (
       <DocumentLoadFallback
         variant="error"

@@ -6,6 +6,7 @@ import {
   ignoreExpectedError,
   isSafeExternalUrl,
   MOBILE_SELECTION_INTENTS,
+  resolveSafeTaskSourceExcerpt,
   todayLocalDateString,
   type CommentColor,
   type DocumentId,
@@ -37,13 +38,19 @@ import { navigateToTab } from "../navigation/mobile-navigation.ts";
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
 import * as ReactNative from "react-native";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { readReplicaWorkspaceDocuments } from "../lib/workspace-document-pool.ts";
 import { useAppStore } from "../store/app-store.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
 import { findMobileWorkspaceDocByTarget } from "./editor-canvas-mappers.ts";
 import { formatMobileWikilinkTarget } from "./document-wikilink-target.ts";
+import {
+  exportMarkdownAsLocalFile,
+  shareMarkdownAsText,
+  type MarkdownFileSystemLike,
+  type ShareTextApi,
+} from "./export-markdown-file.ts";
 import { useDocumentAiRewriteCoordinator } from "./useDocumentAiRewriteCoordinator.ts";
 
 export interface UseDocumentActionsParams {
@@ -399,13 +406,25 @@ function useDocumentSelectionQuickActions(
       const cleanQuote = selection.quote.trim();
       if (!document || selection.documentId !== document.id || !cleanQuote) return;
       const backlink = formatMobileWikilinkTarget(document, t("common.untitled"));
+      const safeExcerpt = resolveSafeTaskSourceExcerpt({
+        sourceSpaceId: document.spaceId,
+        targetSpaceId: document.spaceId,
+        excerpt: cleanQuote,
+        sourceRef: backlink,
+      });
+      const descriptionMarkdown = safeExcerpt.excerpt
+        ? `> ${safeExcerpt.excerpt}\n\n${backlink}`
+        : backlink;
       try {
         const result = await taskMutations.create.mutateAsync({
           input: {
             spaceId: document.spaceId,
             title: buildSelectionTaskTitle(cleanQuote),
-            descriptionMarkdown: `> ${cleanQuote}\n\n${backlink}`,
-            properties: { sourceDocumentId: document.id },
+            descriptionMarkdown,
+            properties: {
+              sourceDocumentId: document.id,
+              sourceSpaceId: document.spaceId,
+            },
             parseQuickSyntax: false,
           },
         });
@@ -426,6 +445,53 @@ function useDocumentSelectionQuickActions(
   );
 
   return { handleSaveSelectionNote, handleCopySelectionQuote, handleCreateTaskFromSelection };
+}
+
+function resolveNativeShareApi(): ShareTextApi | null {
+  const shareApi = (
+    ReactNative as {
+      readonly Share?: ShareTextApi;
+    }
+  ).Share;
+  return shareApi ?? null;
+}
+
+async function loadNativeMarkdownFileSystem(): Promise<MarkdownFileSystemLike> {
+  const modernFs = await import("expo-file-system");
+  const NativeFile = modernFs.File;
+  const FileAdapter = class {
+    private readonly instance: InstanceType<typeof NativeFile>;
+    readonly uri: string;
+    constructor(...parts: unknown[]) {
+      const [first, second] = parts;
+      const dir = first === modernFs.Paths.cache ? modernFs.Paths.cache : modernFs.Paths.document;
+      const name = typeof second === "string" ? second : "inkade-note.md";
+      this.instance = new NativeFile(dir, name);
+      this.uri = this.instance.uri;
+    }
+    create(options?: { readonly overwrite?: boolean; readonly intermediates?: boolean }): void {
+      this.instance.create(options);
+    }
+    write(content: string | Uint8Array): Promise<void> | void {
+      return this.instance.write(content);
+    }
+    delete(): void {
+      this.instance.delete();
+    }
+  };
+  if (Platform.OS !== "android") {
+    return {
+      Paths: modernFs.Paths,
+      File: FileAdapter,
+    };
+  }
+  const legacyFs = await import("expo-file-system/legacy");
+  return {
+    Paths: modernFs.Paths,
+    File: FileAdapter,
+    StorageAccessFramework: legacyFs.StorageAccessFramework,
+    writeAsStringAsync: legacyFs.writeAsStringAsync,
+  };
 }
 
 function useDocumentShareExportAndDailyActions(
@@ -458,12 +524,36 @@ function useDocumentShareExportAndDailyActions(
         input: { contentMarkdown },
       });
       void triggerOutcomeHaptic(hapticsEnabled, "success");
-      showToast({ message: t("mobile.doc.selectionNoteSavedToast"), tone: "success" });
+      showToast({ message: t("mobile.doc.selectionExcerptSavedToast"), tone: "success" });
     } catch {
       void triggerOutcomeHaptic(hapticsEnabled, "error");
-      showToast({ message: t("document.actionFailed"), tone: "error" });
+      showToast({ message: t("mobile.doc.selectionExcerptFailedToast"), tone: "error" });
     }
   }, [dailyAppend, document, hapticsEnabled, showToast, t]);
+
+  const handleExcerptSelectionToDaily = useCallback(
+    async (
+      selection: DocumentSelectionAnchor,
+      clearSelection?: () => void,
+    ): Promise<void> => {
+      const cleanQuote = selection.quote.trim();
+      if (!document || selection.documentId !== document.id || !cleanQuote) return;
+      const backlink = formatMobileWikilinkTarget(document, t("common.untitled"));
+      try {
+        await dailyAppend.mutateAsync({
+          date: todayLocalDateString(),
+          input: { contentMarkdown: `> ${cleanQuote}\n\n— ${backlink}` },
+        });
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+        showToast({ message: t("mobile.doc.selectionExcerptSavedToast"), tone: "success" });
+        clearSelection?.();
+      } catch {
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        showToast({ message: t("mobile.doc.selectionExcerptFailedToast"), tone: "error" });
+      }
+    },
+    [dailyAppend, document, hapticsEnabled, showToast, t],
+  );
 
   const handleCreateShareLink = useCallback(async (): Promise<void> => {
     if (!document) return;
@@ -483,43 +573,69 @@ function useDocumentShareExportAndDailyActions(
     }
   }, [connectionBaseUrl, createShareLinkMutation, document, hapticsEnabled, showToast, t]);
 
+  const handleShareMarkdownText = useCallback(async (): Promise<void> => {
+    if (!document) return;
+    try {
+      const markdown = sdkCtx?.client
+        ? await sdkCtx.client.documents.exportMarkdown(document.id)
+        : document.contentMarkdown;
+      const outcome = await shareMarkdownAsText({
+        title: displayTitle || t("document.untitledPlaceholder"),
+        markdown,
+        shareApi: resolveNativeShareApi(),
+      });
+      if (outcome.status === "cancelled") return;
+      if (outcome.status === "unsupported") {
+        showToast({ message: t("mobile.doc.shareMarkdownUnsupported"), tone: "warning" });
+        return;
+      }
+      if (outcome.status === "failed") {
+        showToast({ message: t("mobile.doc.exportMarkdownFailed"), tone: "error" });
+        return;
+      }
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+    } catch {
+      showToast({ message: t("mobile.doc.exportMarkdownFailed"), tone: "error" });
+    }
+  }, [displayTitle, document, hapticsEnabled, sdkCtx?.client, showToast, t]);
+
   const handleExportMarkdown = useCallback(async (): Promise<void> => {
     if (!document) return;
     try {
       const markdown = sdkCtx?.client
         ? await sdkCtx.client.documents.exportMarkdown(document.id)
         : document.contentMarkdown;
-      await Clipboard.setStringAsync(markdown).catch((err: unknown) => {
-        ignoreExpectedError(err, "unsupported_platform");
+      const outcome = await exportMarkdownAsLocalFile({
+        title: displayTitle || t("document.untitledPlaceholder"),
+        markdown,
+        platformOs: Platform.OS,
+        fileSystemLoader: loadNativeMarkdownFileSystem,
+        shareApi: resolveNativeShareApi(),
       });
-      const shareApi = (
-        ReactNative as {
-          readonly Share?: {
-            readonly share?: (content: { readonly message: string; readonly title?: string }) => Promise<unknown>;
-          };
-        }
-      ).Share;
-      if (typeof shareApi?.share === "function") {
-        await shareApi
-          .share({
-            message: markdown,
-            title: `${displayTitle || t("document.untitledPlaceholder")}.md`,
-          })
-          .catch((err: unknown) => {
-            ignoreExpectedError(err, "abort_cancelled");
-          });
+      if (outcome.status === "cancelled") return;
+      if (outcome.status === "unsupported") {
+        showToast({ message: t("mobile.doc.exportMarkdownUnsupported"), tone: "warning" });
+        return;
+      }
+      if (outcome.status === "failed") {
+        showToast({ message: t("mobile.doc.exportMarkdownFailed"), tone: "error" });
+        return;
       }
       void triggerOutcomeHaptic(hapticsEnabled, "success");
-      showToast({ message: t("mobile.doc.exportMarkdownSuccess"), tone: "success" });
+      showToast({
+        message: t("mobile.doc.exportMarkdownSuccess", { filename: outcome.filename }),
+        tone: "success",
+      });
     } catch {
-      void triggerOutcomeHaptic(hapticsEnabled, "error");
       showToast({ message: t("mobile.doc.exportMarkdownFailed"), tone: "error" });
     }
   }, [displayTitle, document, hapticsEnabled, sdkCtx?.client, showToast, t]);
 
   return {
     handleExcerptToDaily,
+    handleExcerptSelectionToDaily,
     handleCreateShareLink,
+    handleShareMarkdownText,
     handleExportMarkdown,
   };
 }

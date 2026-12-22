@@ -384,7 +384,10 @@ describe("Create linked task", () => {
     expect(op.payload.descriptionMarkdown).toBe(
       `> ${ACTIVE_QUOTE}\n\n[[Mobile Architecture Blueprint]]`,
     );
-    expect(op.payload.properties).toEqual({ sourceDocumentId: "doc_article_1" });
+    expect(op.payload.properties).toEqual({
+      sourceDocumentId: "doc_article_1",
+      sourceSpaceId: "spc_research",
+    });
     expect(op.payload.parseQuickSyntax).toBe(false);
 
     await screen.waitFor(() => clearSelectionCalls === 1);

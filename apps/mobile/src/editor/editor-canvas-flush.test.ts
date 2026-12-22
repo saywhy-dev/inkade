@@ -161,4 +161,22 @@ describe("canvas flush ledger (S12-P2-5)", () => {
       { requestId: "flush_5" },
     ]);
   });
+
+  test("resolves false on ok:false flush_ack and ignores acks with mismatched generation or documentId", async () => {
+    const { ledger, sent } = createLedger();
+
+    const rejected = ledger.request("done_edit", { generation: 2, documentId: "doc_a" });
+    expect(sent[0]).toEqual({ kind: "flush_now", requestId: "done_edit_1_g2" });
+    ledger.acknowledge("done_edit_1_g2", false, { generation: 2, documentId: "doc_a" });
+    expect(await rejected).toBe(false);
+
+    const scoped = ledger.request("navigate_back", { generation: 3, documentId: "doc_b" });
+    ledger.acknowledge("navigate_back_2_g3", true, { generation: 2, documentId: "doc_b" });
+    ledger.acknowledge("navigate_back_2_g3", true, { generation: 3, documentId: "doc_a" });
+    expect(ledger.pendingCount()).toBe(1);
+
+    ledger.acknowledge("navigate_back_2_g3", true, { generation: 3, documentId: "doc_b" });
+    expect(await scoped).toBe(true);
+    expect(ledger.pendingCount()).toBe(0);
+  });
 });

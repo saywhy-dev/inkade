@@ -335,8 +335,8 @@ describe("@inkade/i18n", () => {
         "Editor initialization timed out",
       ],
       "mobile.editor.initTimeoutDesc": [
-        "移动端编辑器在 10 秒内未完成握手，请检查网络连接后重试。",
-        "The mobile editor did not finish its handshake within 10 seconds. Check your connection and try again.",
+        "移动端编辑器未能在 10 秒内准备就绪，请检查网络连接后重试。",
+        "The mobile editor did not finish preparing within 10 seconds. Check your connection and try again.",
       ],
       "mobile.editor.initFailedTitle": [
         "编辑器初始化失败",

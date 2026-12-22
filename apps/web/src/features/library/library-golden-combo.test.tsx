@@ -108,6 +108,8 @@ describe("Library Golden Combo opening matrix & Space isolation", () => {
         bindingsByDocId: new Map(),
         allWorkspaceTags: [],
         selectedDocIds: new Set(),
+        selectedDocs: [],
+        docsQuery: { hasNextPage: false },
         activeCursorDocId: null,
         openPriorityEditorDocId: null,
         setOpenPriorityEditorDocId: () => {},

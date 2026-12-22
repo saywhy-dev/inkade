@@ -76,6 +76,8 @@ function makeWorkspaceStateBase(
     bindingsByDocId: new Map(),
     allWorkspaceTags: ["alpha", "beta", "gamma"],
     selectedDocIds: new Set(),
+    selectedDocs: [],
+    docsQuery: { hasNextPage: false },
     activeCursorDocId: null,
     openPriorityEditorDocId: null,
     setOpenPriorityEditorDocId: () => {},

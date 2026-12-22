@@ -98,6 +98,7 @@ export function DocumentCanvasSurface({
       {ctrl.recoverableDraft ? (
         <DocumentCrashDraftBanner
           draft={ctrl.recoverableDraft}
+          currentMarkdown={document.contentMarkdown}
           onRestore={ctrl.handleRestoreCrashDraft}
           onDiscard={ctrl.handleDiscardCrashDraft}
         />

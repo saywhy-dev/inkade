@@ -23,14 +23,23 @@ export interface CanvasFlushLedgerOptions {
   readonly onTimeout?: ((info: CanvasFlushTimeoutInfo) => void) | undefined;
 }
 
+export interface CanvasFlushMeta {
+  readonly generation?: number | undefined;
+  readonly documentId?: string | null | undefined;
+}
+
 export interface CanvasFlushLedger {
   /**
-   * Posts `flush_now` to the canvas and resolves `true` once the matching `flush_ack` arrives,
-   * or `false` when the ack times out or the request is settled by teardown.
+   * Posts `flush_now` to the canvas and resolves `true` once the matching `flush_ack` (`ok !== false`)
+   * arrives within the same session generation/document, or `false` when rejected, timed out,
+   * or settled by teardown.
    */
-  request(reason?: string): Promise<boolean>;
-  /** Resolves the pending request with a successful `flush_ack`. */
-  acknowledge(requestId: string): void;
+  request(reason?: string, meta?: CanvasFlushMeta): Promise<boolean>;
+  /**
+   * Resolves the pending request with the canvas's `flush_ack` result (`ok` defaults to `true`).
+   * Mismatched generation or document acks are ignored so stale acks never clear a newer draft.
+   */
+  acknowledge(requestId: string, ok?: boolean, meta?: CanvasFlushMeta): void;
   /** Resolves every pending request (WebView reload / unmount) instead of dropping them. */
   settleAll(acked: boolean): void;
   pendingCount(): number;
@@ -39,6 +48,8 @@ export interface CanvasFlushLedger {
 interface PendingFlush {
   readonly resolve: (acked: boolean) => void;
   readonly timer: number;
+  readonly generation: number | undefined;
+  readonly documentId: string | null | undefined;
 }
 
 function toRequestIdSegment(reason: string | undefined): string {
@@ -74,13 +85,17 @@ export function createCanvasFlushLedger(options: CanvasFlushLedgerOptions): Canv
   };
 
   return {
-    request(reason?: string): Promise<boolean> {
+    request(reason?: string, meta?: CanvasFlushMeta): Promise<boolean> {
       sequence += 1;
       const normalizedReason = reason?.trim() || undefined;
-      const requestId = `${toRequestIdSegment(reason)}_${sequence}`;
+      const genSegment =
+        meta?.generation !== undefined ? `_g${meta.generation}` : "";
+      const requestId = `${toRequestIdSegment(reason)}_${sequence}${genSegment}`;
       const acked = new Promise<boolean>((resolve) => {
         pending.set(requestId, {
           resolve,
+          generation: meta?.generation,
+          documentId: meta?.documentId,
           timer: schedule(() => {
             if (!settle(requestId, false)) return;
             options.onTimeout?.({
@@ -98,8 +113,24 @@ export function createCanvasFlushLedger(options: CanvasFlushLedgerOptions): Canv
       options.send({ kind: "flush_now", requestId });
       return acked;
     },
-    acknowledge(requestId: string): void {
-      settle(requestId, true);
+    acknowledge(requestId: string, ok = true, meta?: CanvasFlushMeta): void {
+      const entry = pending.get(requestId);
+      if (!entry) return;
+      if (
+        meta?.generation !== undefined &&
+        entry.generation !== undefined &&
+        entry.generation !== meta.generation
+      ) {
+        return;
+      }
+      if (
+        meta?.documentId !== undefined &&
+        entry.documentId !== undefined &&
+        entry.documentId !== meta.documentId
+      ) {
+        return;
+      }
+      settle(requestId, Boolean(ok));
     },
     settleAll(acked: boolean): void {
       for (const requestId of [...pending.keys()]) settle(requestId, acked);

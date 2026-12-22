@@ -6,6 +6,7 @@ import {
   type Space,
   type SpaceId,
 } from "@inkade/core";
+import { sortSearchHitsExactTitleFirst } from "@inkade/core/pure";
 import {
   matchesDocumentSuperFilters,
   type ParsedSuperCommandQuery,
@@ -73,7 +74,7 @@ export function filterCommandSearchHits(params: {
   readonly spaceSlugById: ReadonlyMap<SpaceId, string>;
 }): readonly CommandPaletteSearchHit[] {
   if (params.isCommandMode || params.queryTextLength === 0) return [];
-  return params.rawHits.filter((hit) => {
+  const filtered = params.rawHits.filter((hit) => {
     const doc = hit.documentId ? params.docById.get(hit.documentId) : undefined;
     if (params.effectiveScopeSpace && hit.spaceId !== params.effectiveScopeSpace.id) return false;
     if (
@@ -94,6 +95,7 @@ export function filterCommandSearchHits(params: {
       hit.tags.some((tag) => tagMatchesHierarchyFilter(tag, req)),
     );
   });
+  return sortSearchHitsExactTitleFirst(filtered, params.parsedLive.textQuery);
 }
 
 export function buildCommandActiveFilterChips(params: {

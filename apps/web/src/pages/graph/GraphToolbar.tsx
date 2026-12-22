@@ -1,7 +1,7 @@
 import type { DocumentKind, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, FilterSelect, Switch, type SwitchProps } from "@inkade/ui";
-import { CloseIcon, MaximizeIcon, RefreshIcon } from "@inkade/ui/icons";
+import { CloseIcon, ListIcon, MaximizeIcon, RefreshIcon, StructureIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { getDocumentKindOptions } from "../../components/shell/domain-labels.ts";
@@ -38,6 +38,8 @@ export interface GraphToolbarProps {
   readonly scopeExpanded: boolean;
   readonly scopeSpaceName?: string | undefined;
   readonly onToggleScopeExpanded: () => void;
+  readonly viewMode?: "canvas" | "list" | undefined;
+  readonly onViewModeChange?: ((mode: "canvas" | "list") => void) | undefined;
 }
 
 /**
@@ -54,6 +56,8 @@ function GraphScopeBanner({
   readonly scopeExpanded: boolean;
   readonly scopeSpaceName?: string | undefined;
   readonly onToggleScopeExpanded: () => void;
+  readonly viewMode?: "canvas" | "list" | undefined;
+  readonly onViewModeChange?: ((mode: "canvas" | "list") => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const hiddenCount = Math.max(0, scope.totalNodeCount - scope.nodes.length);
@@ -96,11 +100,15 @@ function GraphScopeBanner({
 function GraphToolbarHeader({
   nodeCount,
   edgeCount,
+  viewMode,
+  onViewModeChange,
   onRunLayout,
   onResetCamera,
 }: {
   readonly nodeCount: number;
   readonly edgeCount: number;
+  readonly viewMode: "canvas" | "list";
+  readonly onViewModeChange?: ((mode: "canvas" | "list") => void) | undefined;
   readonly onRunLayout: () => void;
   readonly onResetCamera: () => void;
 }): React.ReactElement {
@@ -116,14 +124,30 @@ function GraphToolbarHeader({
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-        <Button onClick={onRunLayout} size="xs" variant="outline">
-          <RefreshIcon />
-          <span>{t("graph.runLayout")}</span>
-        </Button>
-        <Button onClick={onResetCamera} size="xs" variant="ghost">
-          <MaximizeIcon />
-          <span>{t("graph.resetCamera")}</span>
-        </Button>
+        {onViewModeChange ? (
+          <Button
+            data-testid="graph-view-mode-toggle"
+            onClick={() => onViewModeChange(viewMode === "canvas" ? "list" : "canvas")}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            {viewMode === "canvas" ? <ListIcon /> : <StructureIcon />}
+            <span>{viewMode === "canvas" ? t("graph.listViewToggle") : t("graph.canvasViewToggle")}</span>
+          </Button>
+        ) : null}
+        {viewMode === "canvas" ? (
+          <>
+            <Button onClick={onRunLayout} size="xs" variant="outline">
+              <RefreshIcon />
+              <span>{t("graph.runLayout")}</span>
+            </Button>
+            <Button onClick={onResetCamera} size="xs" variant="ghost">
+              <MaximizeIcon />
+              <span>{t("graph.resetCamera")}</span>
+            </Button>
+          </>
+        ) : null}
       </div>
     </div>
   );
@@ -287,6 +311,8 @@ export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
     scopeExpanded,
     scopeSpaceName,
     onToggleScopeExpanded,
+    viewMode = "canvas",
+    onViewModeChange,
   } = props;
 
   const activeSpaceOptions = useMemo(
@@ -309,6 +335,8 @@ export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
         nodeCount={nodeCount}
         onResetCamera={onResetCamera}
         onRunLayout={onRunLayout}
+        onViewModeChange={onViewModeChange}
+        viewMode={viewMode}
       />
       <GraphScopeBanner
         onToggleScopeExpanded={onToggleScopeExpanded}

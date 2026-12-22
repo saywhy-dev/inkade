@@ -138,6 +138,42 @@ describe("command filters", () => {
     expect(filterCommandSearchHits({ ...base, parsedLive: parsed("space:research #alpha") })).toEqual([HIT]);
   });
 
+  it("keeps exact title hits pinned ahead of higher-scored semantic-only hits", () => {
+    const semanticHit = {
+      ...HIT,
+      entityId: asDocumentId("doc_semantic"),
+      documentId: asDocumentId("doc_semantic"),
+      title: "Related Overview",
+      score: 99,
+      matchSource: "semantic" as const,
+    };
+    const prefixHit = {
+      ...HIT,
+      entityId: asDocumentId("doc_prefix"),
+      documentId: asDocumentId("doc_prefix"),
+      title: "Filter Doc Notes",
+      score: 50,
+      matchSource: "hybrid" as const,
+    };
+    const sorted = filterCommandSearchHits({
+      rawHits: [semanticHit, prefixHit, HIT],
+      isCommandMode: false,
+      queryTextLength: "Filter Doc".length,
+      effectiveScopeSpace: null,
+      quickTagFilter: null,
+      parsedLive: parsed("Filter Doc"),
+      docById: new Map([[DOC.id, DOC]]),
+      waitingDocIds: new Set(),
+      spaceNameById: new Map([[SPACE.id, SPACE.name]]),
+      spaceSlugById: new Map([[SPACE.id, SPACE.slug]]),
+    });
+    expect(sorted.map((h) => h.documentId)).toEqual([
+      DOC.id,
+      asDocumentId("doc_prefix"),
+      asDocumentId("doc_semantic"),
+    ]);
+  });
+
   it("builds active filter chips for tags, quick tag, space, kind and flags", () => {
     const formatters = {
       tag: (tag: string) => `#${tag}`,

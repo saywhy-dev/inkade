@@ -169,6 +169,10 @@ function LibraryGridCardHeader({
   );
 }
 
+function resolvePositiveReadingMinutes(value: number | undefined): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
+}
+
 function LibraryGridCardFooter({
   card,
   isCompact,
@@ -183,6 +187,7 @@ function LibraryGridCardFooter({
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
   const { doc, space, adeSummary, propsInfo, cardProperties } = card;
+  const readingMinutes = resolvePositiveReadingMinutes(doc.readingMinutes);
 
   return (
     <div className="flex flex-col gap-2">
@@ -226,12 +231,16 @@ function LibraryGridCardFooter({
           {displayOptions.showAdeBadge && <DocAdeBadge summary={adeSummary} />}
         </div>
 
-        <span
-          className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums"
-          title={doc.updatedAt}
-        >
-          {formatRelativeTime(doc.updatedAt, { locale })}
-        </span>
+        <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums">
+          {readingMinutes !== null ? (
+            <span data-testid={`library-grid-card-reading-min-${doc.id}`}>
+              {t("library.readingMinutesShort", { minutes: readingMinutes })}
+            </span>
+          ) : null}
+          <span title={doc.updatedAt}>
+            {formatRelativeTime(doc.updatedAt, { locale })}
+          </span>
+        </div>
       </div>
 
       {displayOptions.showTags && doc.tags.length > 0 && (

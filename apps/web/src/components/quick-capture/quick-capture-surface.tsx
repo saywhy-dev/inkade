@@ -22,6 +22,7 @@ import { CloseIcon, FileSendIcon, MaximizeIcon, MinimizeIcon } from "@inkade/ui/
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import { refocusComposerAfterReset } from "./quick-capture-commit-helpers.ts";
 import {
   ComposerCreateMoreToggle,
   ComposerSplitButton,
@@ -424,6 +425,29 @@ export function QuickCaptureSurface({
   const actions = useQuickCaptureActions();
   const expanded = !isMobile && draft.expanded;
   const dropAndPasteProps = useQuickCaptureDropAndPaste(actions);
+  const prevOpenForFocusRef = useRef(false);
+
+  useEffect(() => {
+    const justOpened = open && !prevOpenForFocusRef.current;
+    prevOpenForFocusRef.current = open;
+    if (!justOpened) return;
+    let cancelled = false;
+    const targetIntent = draft.intent;
+    const targetDestination = draft.destination;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      refocusComposerAfterReset(
+        targetIntent,
+        targetDestination,
+        actions.titleInputRef,
+        actions.composerRef,
+      );
+    }, 30);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [actions.composerRef, actions.titleInputRef, draft.destination, draft.intent, open]);
 
   const formProps = {
     ...dropAndPasteProps,
@@ -489,7 +513,10 @@ export function QuickCaptureSurface({
               <QuickCaptureIntentTabs />
               <QuickCaptureTopBarActions guard={guard} showExpand />
             </div>
-            <DialogPanel className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-3">
+            <DialogPanel
+              className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-3"
+              padding="none"
+            >
               <div
                 className={cn("flex flex-col gap-2.5", expanded && "min-h-0 flex-1")}
                 data-testid="quick-capture-composer-body"

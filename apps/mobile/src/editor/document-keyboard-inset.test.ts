@@ -81,4 +81,19 @@ describe("resolveEffectiveCanvasKeyboardInsetPx", () => {
       0,
     ]);
   });
+
+  test("adds bottom safe-area inset when IME is closed and avoids double-counting while IME is open", () => {
+    expect(
+      inset({ mode: "edit", keyboardHeight: 0, formatMatrixOpen: false, insetBottom: 34 }),
+    ).toBe(TOOLBAR + 34);
+    expect(
+      inset({ mode: "edit", keyboardHeight: 0, formatMatrixOpen: true, insetBottom: 34 }),
+    ).toBe(MATRIX_WITH_TOOLBAR + 34);
+    expect(
+      inset({ mode: "edit", keyboardHeight: 336, formatMatrixOpen: false, insetBottom: 34 }),
+    ).toBe(336 + TOOLBAR);
+    expect(
+      inset({ mode: "read", keyboardHeight: 0, formatMatrixOpen: false, insetBottom: 34 }),
+    ).toBe(0);
+  });
 });

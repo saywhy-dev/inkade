@@ -30,6 +30,7 @@ import {
   EmptyTitle,
   PreviewCard,
   PreviewCardTrigger,
+  type SemanticHue,
 } from "@inkade/ui";
 import { ArrowUpRightIcon, Link2Icon, ListTreeIcon } from "@inkade/ui/icons";
 import { QueryClientContext, useQueries, type QueryClient } from "@tanstack/react-query";
@@ -250,6 +251,7 @@ export interface BacklinksPanelProps {
   readonly onNavigate?: ((sourceDocumentId: DocumentId, sourceNodeId: OutlineNodeId | null) => void) | undefined;
   readonly onLinkMention?: ((mention: UnlinkedMentionItem) => void) | undefined;
   readonly linkingMentionKey?: string | null | undefined;
+  readonly resolveTagColor?: ((tag: string) => SemanticHue | (string & {}) | null | undefined) | undefined;
   readonly className?: string | undefined;
 }
 
@@ -268,12 +270,14 @@ function BacklinkGroupCard({
   spaceMap,
   nodeMap,
   onNavigate,
+  resolveTagColor,
 }: {
   readonly group: BacklinkGroup;
   readonly kindLabels: Readonly<Record<DocumentKind, string>>;
   readonly spaceMap: ReadonlyMap<string, Space>;
   readonly nodeMap: ReadonlyMap<OutlineNodeId, BacklinkSourceNodeSummary>;
   readonly onNavigate?: ((sourceDocumentId: DocumentId, sourceNodeId: OutlineNodeId | null) => void) | undefined;
+  readonly resolveTagColor?: ((tag: string) => SemanticHue | (string & {}) | null | undefined) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const canNavigateDoc = group.sourceDocumentId !== null && Boolean(onNavigate);
@@ -305,6 +309,7 @@ function BacklinkGroupCard({
               compact
               doc={group.doc}
               onOpenDocument={onNavigate ? (id) => onNavigate(asDocumentId(id), null) : undefined}
+              resolveTagColor={resolveTagColor}
               space={matchedSpace}
             />
           </PreviewCard>
@@ -364,6 +369,7 @@ function BacklinksPanelBody({
   onNavigate,
   onLinkMention,
   linkingMentionKey,
+  resolveTagColor,
   className,
 }: BacklinksPanelProps & {
   readonly nodeMap: ReadonlyMap<OutlineNodeId, BacklinkSourceNodeSummary>;
@@ -425,12 +431,12 @@ function BacklinksPanelBody({
       ) : (
         <div className="flex flex-col gap-3">
           {grouped.map((group) => (
-            <BacklinkGroupCard group={group} key={group.groupKey} kindLabels={kindLabels} nodeMap={nodeMap} onNavigate={onNavigate} spaceMap={spaceMap} />
+            <BacklinkGroupCard group={group} key={group.groupKey} kindLabels={kindLabels} nodeMap={nodeMap} onNavigate={onNavigate} resolveTagColor={resolveTagColor} spaceMap={spaceMap} />
           ))}
         </div>
       )}
       {(variant === "panel" || unlinkedMentions.length > 0) && (
-        <UnlinkedMentionsSection docMap={docMap} hasGroupedLinks={grouped.length > 0} linkingMentionKey={linkingMentionKey} onLinkMention={onLinkMention} onNavigate={onNavigate} spaceMap={spaceMap} unlinkedMentions={unlinkedMentions} />
+        <UnlinkedMentionsSection docMap={docMap} hasGroupedLinks={grouped.length > 0} linkingMentionKey={linkingMentionKey} onLinkMention={onLinkMention} onNavigate={onNavigate} resolveTagColor={resolveTagColor} spaceMap={spaceMap} unlinkedMentions={unlinkedMentions} />
       )}
     </div>
   );

@@ -13,6 +13,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
+import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React from "react";
@@ -32,11 +33,13 @@ import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 function CommentAnnotationCard({
   comment,
   isFocused,
+  onLocateComment,
   onToggleResolveComment,
   onDeleteComment,
 }: {
   readonly comment: EntityCommentRecord;
   readonly isFocused: boolean;
+  readonly onLocateComment?: ((comment: EntityCommentRecord) => void) | undefined;
   readonly onToggleResolveComment?: ((comment: EntityCommentRecord) => void) | undefined;
   readonly onDeleteComment?: ((commentId: EntityCommentId) => void) | undefined;
 }): React.ReactElement {
@@ -112,6 +115,21 @@ function CommentAnnotationCard({
         )}
 
         <View style={styles.highlightActions}>
+          {onLocateComment && !isDiscussion && quoteText.trim().length > 0 ? (
+            <Pressable
+              testID={`annotation-locate-${comment.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={t("mobile.doc.locateAnnotation")}
+              onPress={() => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                onLocateComment(comment);
+              }}
+              style={styles.iconBtn}
+            >
+              <MagnifierIcon size={17} color={theme.colors.actionTint} />
+            </Pressable>
+          ) : null}
+
           {onToggleResolveComment ? (
             <Pressable
               accessibilityRole="button"
@@ -224,11 +242,13 @@ export function TocTabView({
 export function AnnotationsTabView({
   comments,
   focusedCommentId,
+  onLocateComment,
   onToggleResolveComment,
   onDeleteComment,
 }: {
   readonly comments: readonly EntityCommentRecord[];
   readonly focusedCommentId?: string | null | undefined;
+  readonly onLocateComment?: ((comment: EntityCommentRecord) => void) | undefined;
   readonly onToggleResolveComment?: ((comment: EntityCommentRecord) => void) | undefined;
   readonly onDeleteComment?: ((commentId: EntityCommentId) => void) | undefined;
 }): React.ReactElement {
@@ -243,6 +263,7 @@ export function AnnotationsTabView({
           key={comment.id}
           comment={comment}
           isFocused={focusedCommentId === comment.id}
+          onLocateComment={onLocateComment}
           onToggleResolveComment={onToggleResolveComment}
           onDeleteComment={onDeleteComment}
         />

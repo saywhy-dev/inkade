@@ -199,9 +199,14 @@ export function LibraryPowerTable({
       <LibraryTableToolbar
         groupableSelectFields={groupableSelectFields}
         grouping={grouping}
-        onExportCsv={handleExportCsv}
+        hasNextPage={Boolean(state.docsQuery.hasNextPage)}
+        loadedCount={visibleDataDocs.length || state.filteredDocs.length}
+        onExportCsv={(scope) =>
+          handleExportCsv(scope === "selected" ? state.selectedDocs : undefined)
+        }
         onGroupingChange={setGrouping}
         onToggleColVisibility={handleToggleColVisibility}
+        selectedCount={state.selectedDocs.length}
         toggleableColumns={toggleableColumns}
       />
 

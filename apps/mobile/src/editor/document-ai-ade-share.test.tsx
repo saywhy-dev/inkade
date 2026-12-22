@@ -415,12 +415,15 @@ describe("Wave 3.3 Calibrated Inline AI, ADE Dispatch, Public Share & Markdown E
       readProbe().setActiveSheet({ kind: "more" });
       await Promise.resolve();
     });
-    await screen.waitFor(() => screen.queryByTestId("doc-more-export-md-btn"));
+    await screen.waitFor(() => screen.queryByTestId("doc-more-copy-md-btn"));
+    expect(screen.queryByTestId("doc-more-share-text-btn")).toBeTruthy();
+    expect(screen.queryByTestId("doc-more-export-md-btn")).toBeTruthy();
+    expect(screen.queryByTestId("doc-more-share-btn")).toBeTruthy();
+    const clipBeforeExport = await Clipboard.getStringAsync();
     await screen.press(screen.getByTestId("doc-more-export-md-btn"));
     await screen.waitFor(() => exportedDocId === "doc_article_1");
-    await screen.waitFor(async () =>
-      (await Clipboard.getStringAsync()).includes("# Exported Title"),
-    );
+    // Exporting a .md file must never silently overwrite the clipboard.
+    expect(await Clipboard.getStringAsync()).toBe(clipBeforeExport);
     expect(abortObserved).toBe(false);
     expect(enUS.mobile.doc.shareLinkCreated).toBeTruthy();
   });

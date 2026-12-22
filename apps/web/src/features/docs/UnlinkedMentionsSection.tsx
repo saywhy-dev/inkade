@@ -8,6 +8,7 @@ import {
   DocumentKindIcon,
   PreviewCard,
   PreviewCardTrigger,
+  type SemanticHue,
 } from "@inkade/ui";
 import { LinkIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -20,6 +21,7 @@ export interface UnlinkedMentionsSectionProps {
   readonly linkingMentionKey?: string | null | undefined;
   readonly onNavigate?: ((sourceDocumentId: DocumentId, sourceNodeId: OutlineNodeId | null) => void) | undefined;
   readonly onLinkMention?: ((mention: UnlinkedMentionItem) => void) | undefined;
+  readonly resolveTagColor?: ((tag: string) => SemanticHue | (string & {}) | null | undefined) | undefined;
 }
 
 export function UnlinkedMentionsSection({
@@ -30,6 +32,7 @@ export function UnlinkedMentionsSection({
   linkingMentionKey,
   onNavigate,
   onLinkMention,
+  resolveTagColor,
 }: UnlinkedMentionsSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
@@ -74,6 +77,7 @@ export function UnlinkedMentionsSection({
                       <DocumentHoverPreviewPopup
                         doc={mentionDoc}
                         onOpenDocument={onNavigate ? (id) => onNavigate(asDocumentId(id), null) : undefined}
+                        resolveTagColor={resolveTagColor}
                         space={mentionSpace}
                       />
                     </PreviewCard>

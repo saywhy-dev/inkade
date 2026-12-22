@@ -1,9 +1,9 @@
 import type { DocumentRecord, DocumentSummary, OutlineNodeId, PdfExtractedPage, SelectionAnchor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ProseMirrorOutlineEditor, type ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
-import { InlineCallout } from "@inkade/ui";
+import { InlineCallout, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import type React from "react";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { lazyNamed } from "../../router/lazy-named.ts";
 import { OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
 import type { PdfStudyViewer } from "./PdfStudyViewer.tsx";
@@ -49,10 +49,12 @@ export interface DocumentOutlineStageProps {
   readonly onOpenMirroredSource: OutlineEditorProps["onOpenMirroredSource"];
   readonly onOpenPdfCitation: OutlineEditorProps["onOpenPdfCitation"];
   readonly onSearchWorkspaceNodes: OutlineEditorProps["onSearchWorkspaceNodes"];
+  readonly resolveTagColor?: OutlineEditorProps["resolveTagColor"];
 }
 
 export function DocumentOutlineStage(props: DocumentOutlineStageProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const [compactPdfPane, setCompactPdfPane] = useState<"source" | "outline">("source");
   if (props.isPending) return <OutlineTreeSkeleton rows={6} showToolbar />;
 
   const outlineEditor = (
@@ -78,6 +80,7 @@ export function DocumentOutlineStage(props: DocumentOutlineStageProps): React.Re
       onSearchWorkspaceNodes={props.onSearchWorkspaceNodes}
       readOnly={props.isReadOnly}
       ref={props.outlineEditorRef}
+      resolveTagColor={props.resolveTagColor}
       rootTitle={props.doc.title}
       workspaceDocs={props.workspaceDocs}
     />
@@ -87,37 +90,61 @@ export function DocumentOutlineStage(props: DocumentOutlineStageProps): React.Re
   const extracting = props.pdfAsset.pageCount === 0 && (props.pdfAsset.extractedPages?.length ?? 0) === 0;
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2" data-slot="pdf-study-split">
-      <div className="flex h-[65vh] min-h-[420px] flex-col overflow-hidden rounded-xl border border-border/80 bg-muted/20 lg:sticky lg:top-3 lg:h-[calc(100vh-10.5rem)]">
-        <Suspense
-          fallback={
-            <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
-              {t("pdfStudy.loadingPdf")}
-            </div>
-          }
-        >
-          <LazyPdfStudyViewer
-            annotations={props.pdfAsset.annotations}
-            assetId={props.pdfAsset.id}
-            distillingPage={props.distillingPdfPage}
-            extracting={extracting}
-            fetchPdfBytes={props.fetchPdfBytes}
-            focusAnnotationId={props.activePdfAnnotationId}
-            focusPage={props.activePdfPage}
-            onCreateAnnotation={props.onCreatePdfAnnotation}
-            onDeleteAnnotation={props.onDeletePdfAnnotation}
-            onDistillPage={props.onDistillPdfPage}
-            readOnly={props.isReadOnly}
-          />
-        </Suspense>
+    <div className="flex flex-col gap-3" data-slot="pdf-study-split">
+      <div className="flex items-center lg:hidden" data-testid="pdf-study-compact-switcher">
+        <SegmentedControl aria-label={t("pdfStudy.uploadPdfBtn")} className="w-full" size="sm">
+          <SegmentedControlItem
+            className="flex-1"
+            onClick={() => setCompactPdfPane("source")}
+            pressed={compactPdfPane === "source"}
+          >
+            {t("pdfStudy.paneSourceTab")}
+          </SegmentedControlItem>
+          <SegmentedControlItem
+            className="flex-1"
+            onClick={() => setCompactPdfPane("outline")}
+            pressed={compactPdfPane === "outline"}
+          >
+            {t("pdfStudy.paneOutlineTab")}
+          </SegmentedControlItem>
+        </SegmentedControl>
       </div>
-      <div className="min-w-0">
-        {outlineEditor}
-        {props.nodes.length <= 1 ? (
-          <InlineCallout className="mt-3" tone="neutral">
-            {t("pdfStudy.outlineCompanionHint")}
-          </InlineCallout>
-        ) : null}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div
+          className={`${
+            compactPdfPane === "source" ? "flex" : "hidden lg:flex"
+          } h-[65vh] min-h-[420px] flex-col overflow-hidden rounded-xl border border-border/80 bg-muted/20 lg:sticky lg:top-3 lg:h-[calc(100vh-10.5rem)]`}
+        >
+          <Suspense
+            fallback={
+              <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
+                {t("pdfStudy.loadingPdf")}
+              </div>
+            }
+          >
+            <LazyPdfStudyViewer
+              annotations={props.pdfAsset.annotations}
+              assetId={props.pdfAsset.id}
+              distillingPage={props.distillingPdfPage}
+              extracting={extracting}
+              fetchPdfBytes={props.fetchPdfBytes}
+              focusAnnotationId={props.activePdfAnnotationId}
+              focusPage={props.activePdfPage}
+              onCreateAnnotation={props.onCreatePdfAnnotation}
+              onDeleteAnnotation={props.onDeletePdfAnnotation}
+              onDistillPage={props.onDistillPdfPage}
+              readOnly={props.isReadOnly}
+            />
+          </Suspense>
+        </div>
+        <div className={`${compactPdfPane === "outline" ? "block" : "hidden lg:block"} min-w-0`}>
+          {outlineEditor}
+          {props.nodes.length <= 1 ? (
+            <InlineCallout className="mt-3" tone="neutral">
+              {t("pdfStudy.outlineCompanionHint")}
+            </InlineCallout>
+          ) : null}
+        </div>
       </div>
     </div>
   );

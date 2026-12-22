@@ -9,6 +9,7 @@ html[data-mobile-editor="true"] {
   -webkit-tap-highlight-color: transparent;
   --inkade-mobile-font-scale: 1;
   --inkade-mobile-keyboard-inset: 0px;
+  scroll-padding-bottom: calc(var(--inkade-mobile-keyboard-inset, 0px) + 40px);
 }
 
 html[data-mobile-editor="true"] body,
@@ -67,6 +68,11 @@ html[data-mobile-editor="true"] .inkade-mobile-canvas {
   box-shadow: none;
   padding: 14px 18px;
   padding-bottom: calc(116px + var(--inkade-mobile-keyboard-inset, 0px));
+  scroll-padding-bottom: calc(var(--inkade-mobile-keyboard-inset, 0px) + 40px);
+}
+
+html[data-mobile-editor="true"] .inkade-mobile-canvas[data-mobile-mode="edit"] {
+  padding-bottom: calc(128px + var(--inkade-mobile-keyboard-inset, 0px));
 }
 
 /* Mobile canvas owns the 18px outer screenX margin and 14px top rhythm; strip DocumentCanvasFrame desktop padding */

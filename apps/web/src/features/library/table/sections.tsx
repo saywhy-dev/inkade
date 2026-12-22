@@ -14,6 +14,8 @@ import {
   PopoverPopup,
   PopoverTrigger,
   PropertyOptionPill,
+  SegmentedControl,
+  SegmentedControlItem,
   TableCell,
   TableFooter,
   TableHead,
@@ -29,6 +31,7 @@ import {
   type Row,
 } from "@tanstack/react-table";
 import type React from "react";
+import { useState } from "react";
 import { SortColumnHeader } from "../LibrarySharedControls.tsx";
 import {
   BUILTIN_COLUMN_IDS,
@@ -99,15 +102,31 @@ export function LibraryTableToolbar({
   toggleableColumns,
   onToggleColVisibility,
   onExportCsv,
+  loadedCount = 0,
+  selectedCount = 0,
+  hasNextPage = false,
 }: {
   readonly grouping: GroupingState;
   readonly onGroupingChange: (next: GroupingState) => void;
   readonly groupableSelectFields: readonly PropertyFieldDefinition[];
   readonly toggleableColumns: readonly Column<DocumentSummary, unknown>[];
   readonly onToggleColVisibility: (colId: string, nextVisible: boolean) => void;
-  readonly onExportCsv: () => void;
+  readonly onExportCsv: (scope?: "selected" | "loaded") => void;
+  readonly loadedCount?: number | undefined;
+  readonly selectedCount?: number | undefined;
+  readonly hasNextPage?: boolean | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportScope, setExportScope] = useState<"selected" | "loaded">("loaded");
+  const effectiveScope: "selected" | "loaded" =
+    selectedCount > 0 && exportScope === "selected" ? "selected" : "loaded";
+
+  const handleExportOpenChange = (nextOpen: boolean): void => {
+    setExportOpen(nextOpen);
+    if (nextOpen) setExportScope(selectedCount > 0 ? "selected" : "loaded");
+  };
+
   return (
     <div className="sticky left-0 flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -162,10 +181,65 @@ export function LibraryTableToolbar({
           </PopoverPopup>
         </Popover>
       </div>
-      <Button onClick={onExportCsv} size="xs" type="button" variant="outline">
-        <DownloadIcon className="size-3.5" />
-        <span>{t("library.exportCsvButton")}</span>
-      </Button>
+      <Popover onOpenChange={handleExportOpenChange} open={exportOpen}>
+        <PopoverTrigger
+          render={
+            <Button data-testid="library-export-csv-trigger" size="xs" type="button" variant="outline">
+              <DownloadIcon className="size-3.5" />
+              <span>{t("library.exportCsvButton")}</span>
+            </Button>
+          }
+        />
+        <PopoverPopup align="end" className="w-72 p-3" data-testid="library-export-csv-popover" density="flush">
+          <div className="flex flex-col gap-2.5">
+            <p className="text-xs font-semibold text-foreground">{t("library.exportCsvTitle")}</p>
+            <SegmentedControl
+              aria-label={t("library.exportCsvTitle")}
+              className="w-full"
+              size="sm"
+            >
+              {selectedCount > 0 ? (
+                <SegmentedControlItem
+                  className="flex-1"
+                  onClick={() => setExportScope("selected")}
+                  pressed={effectiveScope === "selected"}
+                >
+                  {t("library.exportCsvScopeSelected", { count: selectedCount })}
+                </SegmentedControlItem>
+              ) : null}
+              <SegmentedControlItem
+                className="flex-1"
+                onClick={() => setExportScope("loaded")}
+                pressed={effectiveScope === "loaded"}
+              >
+                {t("library.exportCsvScopeLoaded", { count: loadedCount })}
+              </SegmentedControlItem>
+            </SegmentedControl>
+            {hasNextPage ? (
+              <p className="text-[11px] leading-snug text-warning-text" data-testid="library-export-csv-partial-warning">
+                {t("library.exportCsvPartialWarning")}
+              </p>
+            ) : null}
+            <div className="flex items-center justify-end gap-1.5 pt-1">
+              <Button onClick={() => setExportOpen(false)} size="xs" type="button" variant="ghost">
+                {t("common.cancel")}
+              </Button>
+              <Button
+                data-testid="library-export-csv-confirm"
+                onClick={() => {
+                  onExportCsv(effectiveScope);
+                  setExportOpen(false);
+                }}
+                size="xs"
+                type="button"
+                variant="default"
+              >
+                {t("library.exportCsvConfirm")}
+              </Button>
+            </div>
+          </div>
+        </PopoverPopup>
+      </Popover>
     </div>
   );
 }

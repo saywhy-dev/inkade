@@ -20,6 +20,7 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 import { useWebSyncActions } from "../sync/index.ts";
 import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
 import { DocumentOutlineStage } from "./DocumentOutlineStage.tsx";
+import { useWorkspaceTagColorResolver } from "./DocumentTagComboPicker.tsx";
 import {
   buildMarginaliaSharedUiProps,
   buildSharedCommentContext,
@@ -251,6 +252,7 @@ function DocumentArticleEditBridge(
   props: DocumentDetailStageProps & {
     readonly offlineEngine: NonNullable<ReturnType<typeof useWebSyncActions>>["runtime"]["engine"] | null;
     readonly taskEmbed: ReturnType<typeof useDocumentTaskEmbedHandlers>;
+    readonly resolveTagColor: ReturnType<typeof useWorkspaceTagColorResolver>;
   },
 ): React.ReactElement {
   const { state, doc } = props;
@@ -299,6 +301,7 @@ function DocumentArticleEditBridge(
           typographyPrefs: stage.typographyPrefs,
         }}
         workspace={{
+          resolveTagColor: props.resolveTagColor,
           spaces: state.spaces,
           templates: state.dialogs.templatesQuery.data ?? [],
           workspaceDocs: state.workspaceDocs,
@@ -340,6 +343,7 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
   } = props;
   const { client, draft, navigation, stage, review } = state;
   const annotationUi = useOptionalDocumentAnnotationUi();
+  const resolveTagColor = useWorkspaceTagColorResolver();
   const marginaliaUi = useMemo(() => buildMarginaliaSharedUiProps(annotationUi), [annotationUi]);
   const webSync = useWebSyncActions();
   const offlineEngine =
@@ -391,13 +395,13 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
           })();
         }}
         onSearchWorkspaceNodes={stage.handleSearchWorkspaceNodes} outlineEditorRef={stage.outlineEditorRef}
-        pdfAsset={stage.pdfAsset} workspaceDocs={state.workspaceDocs}
+        pdfAsset={stage.pdfAsset} resolveTagColor={resolveTagColor} workspaceDocs={state.workspaceDocs}
       />
     );
   }
 
   if (stage.editing) {
-    return <DocumentArticleEditBridge {...props} doc={displayDoc} offlineEngine={offlineEngine} taskEmbed={taskEmbed} />;
+    return <DocumentArticleEditBridge {...props} doc={displayDoc} offlineEngine={offlineEngine} resolveTagColor={resolveTagColor} taskEmbed={taskEmbed} />;
   }
 
   const ctx = buildSharedCommentContext(state, doc, annotationUi);
@@ -443,6 +447,7 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
       readerFont={stage.typographyPrefs.fontFamily}
       readerFontSize={stage.typographyPrefs.fontSize} readerMeasure={stage.typographyPrefs.measure}
       readOnly={state.isReadOnly}
+      resolveTagColor={resolveTagColor}
       repliesByCommentId={ctx.repliesByCommentId}
       replyingCommentId={ctx.replyingCommentId}
       sendingCommentId={ctx.sendingCommentId}

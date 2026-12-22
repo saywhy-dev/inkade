@@ -17,11 +17,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { AppState, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, Linking, StyleSheet, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { classifyWebViewNavigation } from "../shell/web-shell-bridge.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import { DocumentFirstFrameVeil } from "./DocumentFirstFrameVeil.tsx";
+import { CanvasInitErrorOverlay, CanvasRecoveryBanner } from "./EditorCanvasOverlays.tsx";
 import {
   toMobileCanvasDocumentUpdateMessage,
   toMobileCanvasInitMessage,
@@ -49,6 +50,7 @@ import {
   type OutgoingRecoverySnapshot,
 } from "./editor-canvas-recovery.ts";
 import { resolveMobileExternalLaunchUrl } from "./editor-external-link-policy.ts";
+import { buildScopedCanvasMessageHandlers } from "./editor-canvas-message-guard.ts";
 import {
   buildUpdateSignature,
   createCanvasHandle,
@@ -160,10 +162,14 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       recordDocReuse: sessionFence.recordDocReuse,
     });
     const switchGenerationRef = useRef(0);
+    const mountGenerationRef = useRef(0);
+    const outgoingFlushDocIdRef = useRef<string | null>(null);
     const rotationSeqRef = useRef(0);
     const pendingRotationRef = useRef<{
       readonly requestId: string;
       readonly nextToken: string;
+      readonly generation: number;
+      readonly mountGeneration: number;
       readonly documentUpdate: MobileHostToCanvasMessage;
       readonly timer: ReturnType<typeof setTimeout>;
     } | null>(null);
@@ -348,7 +354,10 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     const flushNow = useCallback(
       (reason?: string): Promise<boolean> => {
         if (!canvasReadyRef.current || !webViewRef.current) return Promise.resolve(false);
-        return flushLedger.request(reason);
+        return flushLedger.request(reason, {
+          generation: switchGenerationRef.current,
+          documentId: initializedDocIdRef.current ?? latestPropsRef.current.document.id,
+        });
       },
       [flushLedger],
     );
@@ -372,7 +381,9 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     useEffect(() => {
       if (appliedFenceEpochRef.current === sessionFence.fenceEpoch) return;
       appliedFenceEpochRef.current = sessionFence.fenceEpoch;
+      mountGenerationRef.current += 1;
       switchGenerationRef.current += 1;
+      outgoingFlushDocIdRef.current = null;
       clearPendingRotation();
       clearDirtyProbeTimer();
       dirtyProbeFiredForCycleRef.current = false;
@@ -405,7 +416,9 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     }, [entry.isReadyToMount, initState, sessionFence.isReusableInStack, reloadAttempt, updateInitState]);
 
     const retryCanvasLoad = useCallback((): void => {
+      mountGenerationRef.current += 1;
       switchGenerationRef.current += 1;
+      outgoingFlushDocIdRef.current = null;
       clearPendingRotation();
       clearDirtyProbeTimer();
       dirtyProbeFiredForCycleRef.current = false;
@@ -458,7 +471,10 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           return;
         }
         dirtyProbeFiredForCycleRef.current = true;
-        void flushLedger.request(DIRTY_LIVENESS_PROBE_REASON);
+        void flushLedger.request(DIRTY_LIVENESS_PROBE_REASON, {
+          generation: switchGenerationRef.current,
+          documentId: initializedDocIdRef.current ?? latestPropsRef.current.document.id,
+        });
       }, DIRTY_LIVENESS_PROBE_DELAY_MS);
       return clearDirtyProbeTimer;
     }, [canvasReady, clearDirtyProbeTimer, fenceReusable, flushLedger, isDirty]);
@@ -509,6 +525,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           return;
         }
         const gen = ++switchGenerationRef.current;
+        const mountGen = mountGenerationRef.current;
         clearPendingRotation();
         const updateMessage = toMobileCanvasDocumentUpdateMessage({
           document,
@@ -521,7 +538,17 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         void (async () => {
           let flushOk = true;
           if (dirtyAtSwitch) {
-            flushOk = await flushLedger.request("session_fence_doc_switch");
+            outgoingFlushDocIdRef.current = outgoingDocId;
+            try {
+              flushOk = await flushLedger.request("session_fence_doc_switch", {
+                generation: gen,
+                documentId: outgoingDocId,
+              });
+            } finally {
+              if (outgoingFlushDocIdRef.current === outgoingDocId) {
+                outgoingFlushDocIdRef.current = null;
+              }
+            }
           }
           await handlersRef.current.onBeforeDocumentSwitch?.(outgoingDocId, document.id);
           if (flushOk && dirtyAtSwitch && outgoingSnapshot) {
@@ -534,6 +561,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           if (
             unmountedRef.current ||
             switchGenerationRef.current !== gen ||
+            mountGenerationRef.current !== mountGen ||
             !canvasReadyRef.current ||
             !webViewRef.current
           ) {
@@ -541,7 +569,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           }
           const nextToken = createMobileBridgeSessionToken();
           rotationSeqRef.current += 1;
-          const requestId = `rot_${rotationSeqRef.current}`;
+          const requestId = `rot_g${gen}_${rotationSeqRef.current}`;
           const timer = setTimeout(() => {
             if (pendingRotationRef.current?.requestId === requestId) {
               pendingRotationRef.current = null;
@@ -551,6 +579,8 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           pendingRotationRef.current = {
             requestId,
             nextToken,
+            generation: gen,
+            mountGeneration: mountGen,
             documentUpdate: updateMessage,
             timer,
           };
@@ -618,11 +648,19 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
 
     const handleWebMessage = useCallback(
       (event: WebViewMessageEvent): void => {
+        const scopedHandlers = buildScopedCanvasMessageHandlers({
+          getActiveDocId: () => initializedDocIdRef.current ?? latestPropsRef.current.document.id,
+          getOutgoingFlushDocId: () => outgoingFlushDocIdRef.current,
+          getHandlers: () => handlersRef.current,
+        });
         try {
           dispatchMobileCanvasToHostMessage(event.nativeEvent.data, {
             ...handlersRef.current,
+            ...scopedHandlers,
             onFlushAck: (ack) => {
-              flushLedger.acknowledge(ack.requestId);
+              flushLedger.acknowledge(ack.requestId, ack.ok, {
+                generation: switchGenerationRef.current,
+              });
               handlersRef.current.onFlushAck?.(ack);
             },
             onBridgeAuthMismatch: (mismatch) => {
@@ -633,7 +671,16 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
             },
             onSessionTokenRotated: (ack) => {
               const pending = pendingRotationRef.current;
-              if (!pending || pending.requestId !== ack.requestId) return;
+              if (
+                !pending ||
+                pending.requestId !== ack.requestId ||
+                pending.generation !== switchGenerationRef.current ||
+                pending.mountGeneration !== mountGenerationRef.current ||
+                unmountedRef.current ||
+                !canvasReadyRef.current
+              ) {
+                return;
+              }
               clearTimeout(pending.timer);
               pendingRotationRef.current = null;
               if (!ack.ok) {
@@ -792,6 +839,9 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           onLoadStart={() => {
             // A loading page (reload / origin switch / crash recovery) starts a new handshake
             // cycle: drop the ready claim and settle flushes the dead context can never ack.
+            mountGenerationRef.current += 1;
+            switchGenerationRef.current += 1;
+            outgoingFlushDocIdRef.current = null;
             clearPendingRotation();
             clearDirtyProbeTimer();
             dirtyProbeFiredForCycleRef.current = false;
@@ -815,74 +865,14 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
             }
           }}
         />
-        {recoveryExhausted ? (
-          <View
-            testID="editor-canvas-recovery-warning"
-            accessibilityRole="alert"
-            style={[
-              styles.recoveryBanner,
-              {
-                backgroundColor: theme.colors.warningWash,
-                borderBottomColor: theme.colors.warningBorder,
-              },
-            ]}
-          >
-            <Text style={[styles.recoveryText, { color: theme.colors.foreground }]}>
-              {t("mobile.editor.recoveryUnsavedBanner")}
-            </Text>
-            <Pressable
-              testID="editor-canvas-recovery-retry"
-              accessibilityRole="button"
-              onPress={handleManualRetry}
-              style={({ pressed }) => [
-                styles.recoveryRetryButton,
-                {
-                  backgroundColor: pressed
-                    ? theme.colors.actionTintSubtle
-                    : theme.colors.actionTint,
-                },
-              ]}
-            >
-              <Text style={[styles.recoveryRetryLabel, { color: theme.colors.actionTintOnSolid }]}>
-                {t("mobile.editor.retryLoad")}
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
+        {recoveryExhausted ? <CanvasRecoveryBanner onRetry={handleManualRetry} /> : null}
         {!canvasReady && initState === "loading" ? firstFrameVeil : null}
         {!canvasReady && (initState === "timeout" || initState === "error") ? (
-          <View
-            testID="editor-canvas-init-error"
-            style={[styles.initOverlay, { backgroundColor: canvasBg }]}
-          >
-            <Text style={[styles.initTitle, { color: theme.colors.foreground }]}>
-              {t(
-                initState === "timeout"
-                  ? "mobile.editor.initTimeoutTitle"
-                  : "mobile.editor.initFailedTitle",
-              )}
-            </Text>
-            <Text style={[styles.initDescription, { color: theme.colors.mutedForeground }]}>
-              {t(
-                initState === "timeout"
-                  ? "mobile.editor.initTimeoutDesc"
-                  : "mobile.editor.initFailedDesc",
-              )}
-            </Text>
-            <Pressable
-              testID="editor-canvas-retry"
-              accessibilityRole="button"
-              onPress={handleManualRetry}
-              style={({ pressed }) => [
-                styles.retryButton,
-                { backgroundColor: pressed ? theme.colors.actionTintSubtle : theme.colors.actionTint },
-              ]}
-            >
-              <Text style={[styles.retryLabel, { color: theme.colors.actionTintOnSolid }]}>
-                {t("mobile.editor.retryLoad")}
-              </Text>
-            </Pressable>
-          </View>
+          <CanvasInitErrorOverlay
+            kind={initState}
+            backgroundColor={canvasBg}
+            onRetry={handleManualRetry}
+          />
         ) : null}
       </View>
     );
@@ -892,66 +882,4 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
 const styles = StyleSheet.create({
   container: { flex: 1, position: "relative" },
   webView: { flex: 1 },
-  initOverlay: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 28,
-    gap: 10,
-  },
-  initTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  initDescription: {
-    fontSize: 13,
-    lineHeight: 19,
-    textAlign: "center",
-  },
-  retryButton: {
-    marginTop: 6,
-    minHeight: 44,
-    paddingHorizontal: 18,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  retryLabel: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  recoveryBanner: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    left: 0,
-    zIndex: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  recoveryText: {
-    flex: 1,
-    fontSize: 12.5,
-    lineHeight: 17,
-  },
-  recoveryRetryButton: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  recoveryRetryLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
 });

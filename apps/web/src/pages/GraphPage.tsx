@@ -3,6 +3,7 @@ import {
   asProjectId,
   CORE_ENTITY_TYPES,
   formatInkadeDeepLink,
+  ignoreExpectedError,
   type DocumentKind,
   type EntityType,
   type SpaceId,
@@ -38,6 +39,7 @@ import {
 } from "../features/shell/useWorkspaceListReturnRestore.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { GraphCanvas } from "./graph/GraphCanvas.tsx";
+import { GraphListView } from "./graph/GraphListView.tsx";
 import { resolveGraphPrimaryNodeTarget } from "./graph/graph-navigation.ts";
 import { computeGraphNeighbors } from "./graph/graph-neighbors.ts";
 import { buildGraphologyInstance } from "./graph/graph-layout.ts";
@@ -216,6 +218,24 @@ export function GraphPage({
   const client = useInkadeClient();
   const navigation = useAppNavigation();
   const isLgUp = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
+  const isSmUp = useMediaQuery(INKADE_MEDIA_QUERIES.sm);
+  const [viewModeOverride, setViewModeOverride] = useState<"canvas" | "list" | null>(null);
+  const hasWebGl = useMemo(() => {
+    if (typeof document === "undefined") return false;
+    try {
+      const canvas = document.createElement("canvas");
+      const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+      if (!gl) return false;
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      return true;
+    } catch (err) {
+      ignoreExpectedError(err, "unsupported_platform");
+      return false;
+    }
+  }, []);
+  const effectiveViewMode: "canvas" | "list" =
+    viewModeOverride ?? (!isSmUp || !hasWebGl ? "list" : "canvas");
+  const isAutoListFallback = viewModeOverride === null && (!isSmUp || !hasWebGl);
   const requestOpenSplitDoc = useWorkspaceShellStore((s) => s.openSplitDocument);
   const graphProbeRef = useRef<HTMLDivElement | null>(null);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
@@ -510,7 +530,9 @@ export function GraphPage({
           updateGraphFilter({ spaceId }, { spaceId: spaceId ?? undefined })
         }
         onTagFilterChange={(tag) => updateGraphFilter({ tag }, { tag: tag ?? undefined })}
+        onViewModeChange={(mode) => setViewModeOverride(mode)}
         searchQuery={filters.searchQuery} spaceFilter={filters.spaceId} spaces={spaces} tagFilter={filters.tag}
+        viewMode={effectiveViewMode}
       />
       {showIsolatedFallback ? (
         <p
@@ -526,19 +548,33 @@ export function GraphPage({
         ref={canvasStageRef}
         tabIndex={-1}
       >
-        <GraphCanvas
-          buildNodeMenuItems={buildNodeMenuItems}
-          edges={edges} fitSignal={interaction.fitSignal} focusedNodeId={interaction.selectedNodeId}
-          hasSelectedNode={Boolean(selectedNode)} hoveredNodeId={interaction.hoveredNodeId}
-          initialCamera={restoredCamera}
-          isError={graphQuery.isError} isPending={graphQuery.isPending} layoutVersion={interaction.layoutVersion}
-          nodes={nodes}
-          onCameraChange={(cam) => {
-            cameraRef.current = cam;
-          }}
-          onHoverNode={handleHoverNode} onRetry={() => void graphQuery.refetch()} onSelectNode={handleSelectNode}
-          palette={palette} searchMatchedIds={searchMatchedIds} spaceColorMap={spaceColorMap}
-        />
+        {effectiveViewMode === "list" ? (
+          <GraphListView
+            canSplit={isLgUp}
+            edges={edges}
+            isFallbackNotice={isAutoListFallback}
+            nodes={nodes}
+            onOpenPrimary={(node) => openGraphPrimaryNode(node, navigation)}
+            onOpenSplit={(node) => requestOpenSplitDoc(asDocumentId(node.id))}
+            onSelectNode={handleSelectNode}
+            selectedNodeId={interaction.selectedNodeId}
+            spaceNameMap={spaceNameMap}
+          />
+        ) : (
+          <GraphCanvas
+            buildNodeMenuItems={buildNodeMenuItems}
+            edges={edges} fitSignal={interaction.fitSignal} focusedNodeId={interaction.selectedNodeId}
+            hasSelectedNode={Boolean(selectedNode)} hoveredNodeId={interaction.hoveredNodeId}
+            initialCamera={restoredCamera}
+            isError={graphQuery.isError} isPending={graphQuery.isPending} layoutVersion={interaction.layoutVersion}
+            nodes={nodes}
+            onCameraChange={(cam) => {
+              cameraRef.current = cam;
+            }}
+            onHoverNode={handleHoverNode} onRetry={() => void graphQuery.refetch()} onSelectNode={handleSelectNode}
+            palette={palette} searchMatchedIds={searchMatchedIds} spaceColorMap={spaceColorMap}
+          />
+        )}
         {selectedNode ? (
           <GraphNodeDrawer
             buildNodeMenuItems={buildNodeMenuItems}

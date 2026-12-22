@@ -40,6 +40,7 @@ function CircularProgressRing({
   return (
     <View style={styles.ringRoot}>
       <View
+        testID="doc-title-task-ring-track"
         style={[
           styles.ringTrack,
           { borderColor: trackColor, borderWidth: RING_STROKE },
@@ -106,6 +107,10 @@ export function DocumentTaskRingBadge({
   const allDone = remaining === 0;
   const accentColor = allDone ? theme.colors.success : theme.colors.actionTint;
   const bgColor = allDone ? theme.colors.successSubtle : theme.colors.subtleSurface;
+  let trackColor = theme.isDark ? "rgba(255, 255, 255, 0.22)" : "rgba(15, 23, 42, 0.16)";
+  if (allDone) {
+    trackColor = theme.isDark ? "rgba(52, 211, 153, 0.3)" : "rgba(5, 150, 105, 0.24)";
+  }
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
   return (
@@ -135,7 +140,7 @@ export function DocumentTaskRingBadge({
     >
       <CircularProgressRing
         progress={progress}
-        trackColor={theme.colors.hairline}
+        trackColor={trackColor}
         fillColor={accentColor}
       />
       <Text

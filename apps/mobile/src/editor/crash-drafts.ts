@@ -29,6 +29,73 @@ import { toMobileCanvasDocumentUpdateMessage } from "./editor-canvas-mappers.ts"
 export const CRASH_DRAFT_KEY_PREFIX = "inkade.mobile.crashDraft:" as const;
 const DEFAULT_CRASH_DRAFT_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 7;
 
+export interface CrashDraftPreviewDiff {
+  readonly addedCount: number;
+  readonly removedCount: number;
+  readonly addedLines: readonly string[];
+  readonly removedLines: readonly string[];
+  readonly snippet: string;
+}
+
+const MAX_PREVIEW_LINES_PER_SIDE = 3;
+const MAX_PREVIEW_SNIPPET_CHARS = 160;
+
+/**
+ * Computes a compact, side-effect-free line diff summary so users can inspect a crash draft
+ * before explicitly choosing to restore or discard it.
+ */
+export function buildCrashDraftPreviewDiff(
+  currentMarkdown: string,
+  draftMarkdown: string,
+): CrashDraftPreviewDiff {
+  const splitLines = (value: string): string[] =>
+    value
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+  const currentLines = splitLines(currentMarkdown);
+  const draftLines = splitLines(draftMarkdown);
+  const currentCounts = new Map<string, number>();
+  for (const line of currentLines) {
+    currentCounts.set(line, (currentCounts.get(line) ?? 0) + 1);
+  }
+  const addedAll: string[] = [];
+  for (const line of draftLines) {
+    const remaining = currentCounts.get(line) ?? 0;
+    if (remaining > 0) {
+      currentCounts.set(line, remaining - 1);
+    } else {
+      addedAll.push(line);
+    }
+  }
+  const draftCounts = new Map<string, number>();
+  for (const line of draftLines) {
+    draftCounts.set(line, (draftCounts.get(line) ?? 0) + 1);
+  }
+  const removedAll: string[] = [];
+  for (const line of currentLines) {
+    const remaining = draftCounts.get(line) ?? 0;
+    if (remaining > 0) {
+      draftCounts.set(line, remaining - 1);
+    } else {
+      removedAll.push(line);
+    }
+  }
+  const rawSnippet = (addedAll[0] ?? draftLines[0] ?? "").trim();
+  const snippet =
+    rawSnippet.length > MAX_PREVIEW_SNIPPET_CHARS
+      ? `${rawSnippet.slice(0, MAX_PREVIEW_SNIPPET_CHARS - 1)}…`
+      : rawSnippet;
+  return {
+    addedCount: addedAll.length,
+    removedCount: removedAll.length,
+    addedLines: addedAll.slice(0, MAX_PREVIEW_LINES_PER_SIDE),
+    removedLines: removedAll.slice(0, MAX_PREVIEW_LINES_PER_SIDE),
+    snippet,
+  };
+}
+
 export interface MobileCrashDraft {
   readonly docId: string;
   readonly baseVersion: number;

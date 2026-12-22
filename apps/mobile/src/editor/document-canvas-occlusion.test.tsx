@@ -128,9 +128,9 @@ describe("edit dock occlusion ownership on the real document route", () => {
       bottom: 0,
     });
 
-    // Closed IME still occludes the toolbar dock, and the canvas already owns that height.
+    // Closed IME still occludes the toolbar dock + safe-area bottom inset, owned by the canvas.
     await screen.waitFor(() => publishedInsets.length > 0);
-    expect(lastPublishedInset()).toBe(TOOLBAR_PX);
+    expect(lastPublishedInset()).toBe(TOOLBAR_PX + MOCK_SAFE_AREA_INSETS.bottom);
     expect(readRenderedStyle(canvasWrap).marginBottom ?? 0).toBe(0);
 
     await emitKeyboardShow(MOCK_KEYBOARD_HEIGHT_PX);
@@ -158,7 +158,9 @@ describe("edit dock occlusion ownership on the real document route", () => {
     await screen.waitFor(() => screen.queryByTestId("editor-format-matrix"));
 
     await screen.waitFor(
-      () => lastPublishedInset() === FORMAT_MATRIX_DECK_PX + TOOLBAR_PX,
+      () =>
+        lastPublishedInset() ===
+        FORMAT_MATRIX_DECK_PX + TOOLBAR_PX + MOCK_SAFE_AREA_INSETS.bottom,
     );
     expect(readRenderedStyle(canvasWrap).marginBottom ?? 0).toBe(0);
   });

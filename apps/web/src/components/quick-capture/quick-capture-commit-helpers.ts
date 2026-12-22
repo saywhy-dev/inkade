@@ -29,15 +29,22 @@ export function mergeNoteWithAttachments(
 }
 
 export function refocusComposerAfterReset(
-  _intent: QuickCaptureFormValues["intent"],
+  intent: QuickCaptureFormValues["intent"],
   _destination: QuickCaptureFormValues["destination"],
-  _titleInputRef: React.RefObject<HTMLInputElement | null>,
+  titleInputRef: React.RefObject<HTMLInputElement | null>,
   composerRef: React.RefObject<{ focus: () => void } | null>,
 ): void {
-  composerRef.current?.focus();
+  const focusPrimary = (): void => {
+    if (intent === "task" && titleInputRef.current) {
+      titleInputRef.current.focus();
+      return;
+    }
+    composerRef.current?.focus();
+  };
+  focusPrimary();
   if (typeof requestAnimationFrame === "function") {
     requestAnimationFrame(() => {
-      composerRef.current?.focus();
+      focusPrimary();
     });
   }
 }

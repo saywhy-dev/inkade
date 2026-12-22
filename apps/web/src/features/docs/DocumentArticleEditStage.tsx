@@ -77,6 +77,7 @@ export interface DocumentArticleWorkspaceProps {
   readonly spaces: readonly Space[];
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly templates: React.ComponentProps<typeof ArticleEditor>["templates"];
+  readonly resolveTagColor?: React.ComponentProps<typeof ArticleEditor>["resolveTagColor"];
 }
 
 export interface DocumentArticleEditActions {
@@ -255,6 +256,7 @@ function EditArticleEditorSurface({
       onUploadError={actions.onUploadError} onUploadFile={actions.onUploadFile}
       paperMode={session.typographyPrefs.paper} readerFont={session.typographyPrefs.fontFamily}
       readerMeasure={session.typographyPrefs.measure} ref={session.editorRef}
+      resolveTagColor={workspace.resolveTagColor}
       resolveTask={actions.resolveTask} saving={session.saving}
       serverSyncToken={doc.updatedAt} showToolbar={session.showFormatBar} spaces={workspace.spaces}
       stripDuplicateTitle suppressInnerSepiaBox templates={workspace.templates}

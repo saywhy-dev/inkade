@@ -29,6 +29,7 @@ import {
   resolveBacklinkSourceDocumentId,
   useBacklinkSourceNodeMap,
 } from "../BacklinksPanel.tsx";
+import { useWorkspaceTagColorResolver } from "../DocumentTagComboPicker.tsx";
 import {
   RelatedNoteReasonBadge,
   resolveRelatedNoteReason,
@@ -262,6 +263,7 @@ export function InspectorRelationsTab({
   activeDocTags = EMPTY_DOC_TAGS, onOpenRelatedDoc,
 }: InspectorRelationsTabProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const resolveTagColor = useWorkspaceTagColorResolver();
   const [hideSameTag, setHideSameTag] = useState(false);
   const backlinkNodeMap = useBacklinkSourceNodeMap(backlinks);
   const backlinkDocumentIds = useMemo(() => {
@@ -325,6 +327,7 @@ export function InspectorRelationsTab({
                 links={backlinks}
                 onLinkMention={onLinkMention}
                 onNavigate={(sourceDocId, sourceNodeId) => onNavigateDoc(sourceDocId, sourceNodeId)}
+                resolveTagColor={resolveTagColor}
                 sourceDocuments={allDocs}
                 spaces={spaces}
                 unlinkedMentions={unlinkedMentions}

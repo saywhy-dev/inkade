@@ -155,8 +155,14 @@ export function DocumentFloatingCanvasOverlay({
             onHighlightAndNote={() =>
               ctrl.setActiveSheet({ kind: "selectionNote", selection })
             }
-            onAiRewrite={() =>
-              ctrl.setActiveSheet({ kind: "aiAde", initialTab: "rewrite", selection })
+            onExcerpt={() => {
+              void ctrl.handleExcerptSelectionToDaily(selection, ctrl.handleClearSelection);
+            }}
+            onAiRewrite={
+              ctrl.showAiShortcuts
+                ? () =>
+                    ctrl.setActiveSheet({ kind: "aiAde", initialTab: "rewrite", selection })
+                : undefined
             }
             onCopyQuote={() => {
               void ctrl.handleCopySelectionQuote(selection, ctrl.handleClearSelection);

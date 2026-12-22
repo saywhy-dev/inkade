@@ -608,6 +608,61 @@ describe("command palette shared surfaces", () => {
     }
   });
 
+  it("renders active scope and clear-filters action in empty state and passes resolveTagColor to preview card", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    harness.window.HTMLElement.prototype.scrollTo = () => {};
+    let clearedCount = 0;
+    const handle = await renderWithApp(
+      <CommandPalette
+        activeFilters={[{ key: "tag:alpha", label: "#alpha" }]}
+        onClearQueryAndFilters={() => {
+          clearedCount += 1;
+        }}
+        onOpenChange={() => {}}
+        onQueryChange={() => {}}
+        open
+        query="nonexistent"
+        scopeLockChip={{ label: "Space: Lab", onClear: () => {} }}
+      />,
+      { container: harness!.container },
+    );
+    try {
+      const scope = harness!.document.body.querySelector('[data-testid="command-empty-scope"]');
+      expect(scope?.textContent).toContain("Space: Lab");
+      expect(scope?.textContent).toContain("#alpha");
+      const clearBtn = harness!.document.body.querySelector<HTMLButtonElement>(
+        '[data-testid="command-empty-clear-filters"]',
+      );
+      expect(clearBtn).not.toBeNull();
+      click(clearBtn);
+      expect(clearedCount).toBe(1);
+    } finally {
+      await handle.unmount();
+    }
+
+    harness.reset();
+    const resolvedTags: string[] = [];
+    const entries = makeEntries();
+    const handlePreview = await renderWithApp(
+      <CommandPreviewPane
+        activeEntry={entries[2]!}
+        docById={new Map([[DOC.id, DOC]])}
+        onSelectEntry={() => {}}
+        resolveTagColor={(tag) => {
+          resolvedTags.push(tag);
+          return "violet";
+        }}
+        spaceById={new Map([[SPACE.id, SPACE]])}
+      />,
+      { container: harness!.container },
+    );
+    try {
+      expect(resolvedTags).toContain("alpha");
+    } finally {
+      await handlePreview.unmount();
+    }
+  });
+
   it("highlights the active submenu item on pushSubPanel and ignores stationary cursor mouseover until pointer moves", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     harness.window.HTMLElement.prototype.scrollTo = () => {};

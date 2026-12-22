@@ -255,6 +255,7 @@ export function DocumentPdfStudyView({
   );
 
   const isDistilling = study.distillingPage === study.currentPage;
+  const hasDistillError = study.distillErrorPage === study.currentPage && !isDistilling;
 
   const handleConfirmHighlight = (): void => {
     void study
@@ -441,6 +442,34 @@ export function DocumentPdfStudyView({
         ]}
       >
         {pageSurface}
+
+        {hasDistillError ? (
+          <View
+            testID="doc-pdf-distill-error-banner"
+            style={[
+              styles.distillErrorBanner,
+              {
+                backgroundColor: theme.colors.warningSubtle,
+                borderColor: theme.colors.warning,
+                borderRadius: theme.radii.control,
+              },
+            ]}
+          >
+            <Text
+              maxFontSizeMultiplier={1.2}
+              style={[styles.distillErrorText, { color: theme.colors.foreground }]}
+            >
+              {t("mobile.pdf.distillFailed")}
+            </Text>
+            <MobileButton
+              testID="doc-pdf-distill-retry-btn"
+              variant="secondary"
+              size="sm"
+              label={t("mobile.common.retry")}
+              onPress={() => void study.distillCurrentPage()}
+            />
+          </View>
+        ) : null}
 
         {highlightPopoverOpen ? (
           <View
@@ -666,5 +695,20 @@ const styles = StyleSheet.create({
   },
   bottomBarBtn: {
     flex: 1,
+  },
+  distillErrorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  distillErrorText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "500",
   },
 });

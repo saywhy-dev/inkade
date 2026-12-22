@@ -98,6 +98,13 @@ export function resolveActiveCaretBottom(doc?: Document | null): number | null {
         ? range.getBoundingClientRect()
         : null;
     if (isUsableCaretRect(rangeRect) && rangeRect) return rangeRect.bottom;
+    if (typeof range.getClientRects === "function") {
+      const clientRects = range.getClientRects();
+      for (let i = clientRects.length - 1; i >= 0; i -= 1) {
+        const candidate = clientRects[i];
+        if (isUsableCaretRect(candidate) && candidate) return candidate.bottom;
+      }
+    }
     const containerElement = elementFromNode(range.endContainer);
     if (
       containerElement &&

@@ -1,4 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { BookmarkIcon } from "@solar-icons/react-native/linear/bookmark";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import { CopyIcon } from "@solar-icons/react-native/linear/copy";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
@@ -17,6 +18,7 @@ import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 export interface DocumentSelectionActionBarProps {
   readonly quote: string;
   readonly onHighlightAndNote: () => void;
+  readonly onExcerpt?: (() => void) | undefined;
   readonly onAiRewrite?: (() => void) | undefined;
   readonly onCopyQuote: () => void;
   readonly onCreateTask: () => void;
@@ -66,6 +68,7 @@ function SelectionActionButton({
 export function DocumentSelectionActionBar({
   quote,
   onHighlightAndNote,
+  onExcerpt,
   onAiRewrite,
   onCopyQuote,
   onCreateTask,
@@ -105,6 +108,24 @@ export function DocumentSelectionActionBar({
           contentContainerStyle={styles.scrollRow}
         >
           <SelectionActionButton
+            testID="doc-selection-quote-btn"
+            accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionQuote)}
+            tint={pressedTint}
+            onPress={onCopyQuote}
+          >
+            <CopyIcon size={17} color={iconColor} />
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.15}
+              style={[styles.actionLabel, { color: theme.colors.foreground }]}
+            >
+              {t(MOBILE_NATIVE_I18N_KEYS.doc.selectionQuote)}
+            </Text>
+          </SelectionActionButton>
+
+          <View pointerEvents="none" style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
+
+          <SelectionActionButton
             testID="doc-selection-annotate-btn"
             accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionAnnotate)}
             tint={pressedTint}
@@ -117,6 +138,45 @@ export function DocumentSelectionActionBar({
               style={[styles.actionLabel, { color: theme.colors.actionTint }]}
             >
               {t(MOBILE_NATIVE_I18N_KEYS.doc.selectionAnnotate)}
+            </Text>
+          </SelectionActionButton>
+
+          {onExcerpt ? (
+            <>
+              <View pointerEvents="none" style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
+              <SelectionActionButton
+                testID="doc-selection-excerpt-btn"
+                accessibilityLabel={t("mobile.doc.selectionExcerpt")}
+                tint={pressedTint}
+                onPress={onExcerpt}
+              >
+                <BookmarkIcon size={17} color={iconColor} />
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.15}
+                  style={[styles.actionLabel, { color: theme.colors.foreground }]}
+                >
+                  {t("mobile.doc.selectionExcerpt")}
+                </Text>
+              </SelectionActionButton>
+            </>
+          ) : null}
+
+          <View pointerEvents="none" style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
+
+          <SelectionActionButton
+            testID="doc-selection-task-btn"
+            accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionTask)}
+            tint={pressedTint}
+            onPress={onCreateTask}
+          >
+            <ChecklistMinimalisticIcon size={17} color={iconColor} />
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.15}
+              style={[styles.actionLabel, { color: theme.colors.foreground }]}
+            >
+              {t(MOBILE_NATIVE_I18N_KEYS.doc.selectionTask)}
             </Text>
           </SelectionActionButton>
 
@@ -140,42 +200,6 @@ export function DocumentSelectionActionBar({
               </SelectionActionButton>
             </>
           ) : null}
-
-          <View pointerEvents="none" style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
-
-          <SelectionActionButton
-            testID="doc-selection-quote-btn"
-            accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionQuote)}
-            tint={pressedTint}
-            onPress={onCopyQuote}
-          >
-            <CopyIcon size={17} color={iconColor} />
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.15}
-              style={[styles.actionLabel, { color: theme.colors.foreground }]}
-            >
-              {t(MOBILE_NATIVE_I18N_KEYS.doc.selectionQuote)}
-            </Text>
-          </SelectionActionButton>
-
-          <View pointerEvents="none" style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
-
-          <SelectionActionButton
-            testID="doc-selection-task-btn"
-            accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.selectionTask)}
-            tint={pressedTint}
-            onPress={onCreateTask}
-          >
-            <ChecklistMinimalisticIcon size={17} color={iconColor} />
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.15}
-              style={[styles.actionLabel, { color: theme.colors.foreground }]}
-            >
-              {t(MOBILE_NATIVE_I18N_KEYS.doc.selectionTask)}
-            </Text>
-          </SelectionActionButton>
         </ScrollView>
       </NativeGlassSurface>
     </View>

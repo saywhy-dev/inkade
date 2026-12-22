@@ -368,4 +368,96 @@ describe("Mobile DocumentRevisionsSheet selective hunk review", () => {
     expect(activeScreen.queryByTestId("doc-revision-hunk-list")).toBeNull();
     expect(activeScreen.queryByTestId("doc-revision-restore-btn")).toBeTruthy();
   });
+
+  test("warns and requires confirmation with expectedVersion before restoring, and refreshes instead of overwriting on applyHunks conflict", async () => {
+    const doc = makeDoc({ version: 5 });
+    const restoreBodies: Array<Record<string, unknown>> = [];
+    const patchBodies: Array<Record<string, unknown>> = [];
+    const latestRemoteDoc: DocumentRecord = {
+      ...doc,
+      version: 7,
+      contentMarkdown: "# Title\n\nRemote concurrent edit on v7.",
+    };
+    const conflictFetch: FetchLike = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/revisions/") && url.includes("/restore")) {
+        const parsed =
+          typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+        restoreBodies.push(parsed);
+        return Promise.resolve(
+          new Response(JSON.stringify({ document: { ...doc, version: 8 } }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (init?.method === "PATCH") {
+        const parsed =
+          typeof init.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+        patchBodies.push(parsed);
+        return Promise.resolve(
+          new Response(JSON.stringify({ document: { ...latestRemoteDoc, version: 8 } }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes("/revisions")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ revisions: REVISIONS }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes(`/api/v1/documents/${doc.id}`) && (!init?.method || init.method === "GET")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ document: latestRemoteDoc }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    };
+    const conflictClient = createInkadeClient({ baseUrl: "http://inkade.test", fetch: conflictFetch });
+    const refreshedDocs: DocumentRecord[] = [];
+    activeScreen = await renderMobileScreen(
+      <InkadeSdkProvider client={conflictClient}>
+        <DocumentRevisionsSheet
+          visible
+          document={doc}
+          onRestored={(updated) => refreshedDocs.push(updated)}
+          onClose={() => undefined}
+        />
+      </InkadeSdkProvider>,
+      { connected: true, isOnline: true, locale: "en-US" },
+    );
+    await flushUi();
+    await activeScreen.press(activeScreen.getByTestId("doc-revision-row-v2"));
+    await flushUi();
+
+    // 1. applyHunks detects v7 > v5 and refreshes to v7 instead of blindly PATCHing stale v5 text.
+    await activeScreen.press(activeScreen.getByTestId("doc-revision-hunk-revert-hunk-2"));
+    await flushUi();
+    await activeScreen.press(activeScreen.getByTestId("doc-revision-apply-hunks-btn"));
+    await flushUi();
+    expect(patchBodies).toHaveLength(0);
+    expect(activeScreen.queryByTestId("doc-revision-remote-conflict-banner")).toBeTruthy();
+
+    await activeScreen.press(activeScreen.getByTestId("doc-revision-remote-conflict-confirm-btn"));
+    await flushUi();
+    expect(patchBodies).toHaveLength(0);
+    expect(refreshedDocs[0]?.version).toBe(7);
+
+    // 2. restore explicitly sends expectedVersion: 7 after conflict confirmation.
+    await activeScreen.press(activeScreen.getByTestId("doc-revision-restore-btn"));
+    await flushUi();
+    expect(restoreBodies).toHaveLength(0);
+    expect(activeScreen.queryByTestId("doc-revision-remote-conflict-banner")).toBeTruthy();
+
+    await activeScreen.press(activeScreen.getByTestId("doc-revision-remote-conflict-confirm-btn"));
+    await flushUi();
+    expect(restoreBodies).toEqual([{ expectedVersion: 7 }]);
+  });
 });

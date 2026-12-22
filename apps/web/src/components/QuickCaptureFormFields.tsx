@@ -74,6 +74,7 @@ function QuickCaptureTitleField({ showTitle }: { readonly showTitle: boolean }):
               <Input
                 {...field}
                 aria-label={titlePlaceholder}
+                autoFocus={draft.intent === "task"}
                 className="w-full px-0.5 text-base font-semibold text-foreground placeholder:text-muted-foreground/70"
                 data-testid="quick-capture-title-input"
                 onChange={(event) => {
@@ -150,7 +151,7 @@ function QuickCaptureBodyField(): React.ReactElement {
             <FormControl>
               <RichMarkdownComposer
                 ariaLabel={t("dialogs.thoughtLabel")}
-                autoFocus
+                autoFocus={draft.intent !== "task"}
                 className={cn(
                   draft.isDraggingFiles && "border-primary",
                   draft.expanded && "min-h-0 flex-1",

@@ -96,7 +96,13 @@ function useLibraryBoardMoveHandler(state: LibraryWorkspaceState, effectiveGroup
     if (!doc) return;
     if (effectiveGroupField === BOARD_GROUP_SPACE_FIELD) {
       if (!targetBucket || doc.spaceId === targetBucket) return;
-      quickMoveSpaceMutation.mutate({ docId, spaceId: asSpaceId(targetBucket) });
+      quickMoveSpaceMutation.mutate(
+        { docId, spaceId: asSpaceId(targetBucket) },
+        {
+          onSuccess: () =>
+            inkadeNotifier.info(t("library.boardCrossSpaceWarning", { space: targetLabel })),
+        },
+      );
       return;
     }
     quickUpdatePropertiesMutation.mutate(
@@ -164,16 +170,29 @@ export function LibraryBoardMode({
       {isEmptyGrouping ? (
         <InlineCallout
           actions={
-            <Button
-              data-testid="library-board-switch-to-space"
-              onClick={() => setBoardGroupByField(BOARD_GROUP_SPACE_FIELD)}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              <FolderKanbanIcon className="size-3.5" />
-              <span>{t("library.boardGroupBySpace")}</span>
-            </Button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {state.hasExtraFilters ? (
+                <Button
+                  data-testid="library-board-clear-filters"
+                  onClick={state.handleResetFilters}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  {t("library.clearFilters")}
+                </Button>
+              ) : null}
+              <Button
+                data-testid="library-board-switch-to-space"
+                onClick={() => setBoardGroupByField(BOARD_GROUP_SPACE_FIELD)}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                <FolderKanbanIcon className="size-3.5" />
+                <span>{t("library.boardGroupBySpace")}</span>
+              </Button>
+            </div>
           }
           className="shrink-0 justify-between"
           testId="library-board-empty-group-banner"

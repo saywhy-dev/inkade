@@ -367,6 +367,25 @@ export function LibraryBoardColumn({
 
   const colorStyle = column.color ? getPropertyOptionColorStyle(column.color) : null;
 
+  const columnTitleNode = column.color ? (
+    <PropertyOptionPill color={column.color} label={column.label} />
+  ) : column.spaceColor !== undefined || column.spaceIcon !== undefined ? (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <SpaceIcon
+        color={column.spaceColor ?? undefined}
+        icon={column.spaceIcon ?? undefined}
+        size="xs"
+      />
+      <span className="truncate text-xs font-semibold tracking-tight text-foreground">
+        {column.label}
+      </span>
+    </span>
+  ) : (
+    <span className="truncate text-xs font-semibold tracking-tight text-foreground">
+      {column.label}
+    </span>
+  );
+
   return (
     <BoardLane
       bodyClassName={isCompact ? "gap-1.5 p-1.5" : undefined}
@@ -376,23 +395,19 @@ export function LibraryBoardColumn({
       isDragOver={emptyActive} isEmpty={docs.length === 0} laneRef={colRef}
       tintClassName={colorStyle?.laneTintClass}
       title={
-        column.color ? (
-          <PropertyOptionPill color={column.color} label={column.label} />
-        ) : column.spaceColor !== undefined || column.spaceIcon !== undefined ? (
+        readOnly ? (
           <span className="inline-flex min-w-0 items-center gap-1.5">
-            <SpaceIcon
-              color={column.spaceColor ?? undefined}
-              icon={column.spaceIcon ?? undefined}
-              size="xs"
-            />
-            <span className="truncate text-xs font-semibold tracking-tight text-foreground">
-              {column.label}
-            </span>
+            {columnTitleNode}
+            <Badge
+              data-testid={`board-column-readonly-${column.key}`}
+              size="sm"
+              variant="outline"
+            >
+              {t("library.boardReadOnlyBadge")}
+            </Badge>
           </span>
         ) : (
-          <span className="truncate text-xs font-semibold tracking-tight text-foreground">
-            {column.label}
-          </span>
+          columnTitleNode
         )
       }
     >

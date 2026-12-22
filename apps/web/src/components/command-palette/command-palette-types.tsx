@@ -7,7 +7,7 @@ import {
   type Space,
   type SpaceId,
 } from "@inkade/core";
-import { cn } from "@inkade/ui";
+import { cn, type SemanticHue } from "@inkade/ui";
 import type React from "react";
 import { useMemo } from "react";
 import { parseHighlightSegments } from "./command-highlight.ts";
@@ -148,6 +148,7 @@ export interface CommandPaletteProps {
   readonly onOpenInSplit?: ((documentId: DocumentId) => void) | undefined;
   readonly onOpenInSidePeek?: ((documentId: DocumentId) => void) | undefined;
   readonly onDispatchAde?: ((documentId: DocumentId, title: string) => void) | undefined;
+  readonly resolveTagColor?: ((tag: string) => SemanticHue | (string & {}) | null | undefined) | undefined;
   readonly className?: string | undefined;
 }
 

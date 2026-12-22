@@ -59,6 +59,7 @@ export interface DocumentRelationsSheetProps {
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly onNavigateDocument: (documentId: DocumentId) => void;
   readonly onTabChange?: ((tab: DocumentRelationsTab) => void) | undefined;
+  readonly onLocateComment?: ((comment: EntityCommentRecord) => void) | undefined;
   readonly onToggleResolveComment?:
     | ((comment: EntityCommentRecord) => void)
     | undefined;
@@ -160,6 +161,7 @@ export function DocumentRelationsSheet({
   workspaceDocs,
   onNavigateDocument,
   onTabChange,
+  onLocateComment,
   onToggleResolveComment,
   onDeleteComment,
   onClose,
@@ -220,6 +222,7 @@ export function DocumentRelationsSheet({
           <AnnotationsTabView
             comments={comments}
             focusedCommentId={focusedCommentId}
+            onLocateComment={onLocateComment}
             onToggleResolveComment={onToggleResolveComment}
             onDeleteComment={onDeleteComment}
           />

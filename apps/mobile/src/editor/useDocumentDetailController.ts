@@ -4,6 +4,7 @@ import type {
   MobileCanvasMode,
   MobileCanvasToHostMessage,
 } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
 import { useOptionalSyncEngine } from "@inkade/sdk/react";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import { useQueryClient } from "@tanstack/react-query";
@@ -52,9 +53,11 @@ export function useDocumentDetailController(
   const router = useRouter();
   const navigation = useNavigation();
   const queryClient = useQueryClient();
+  const { t } = useInkadeTranslation();
   const syncCtx = useOptionalSyncEngine();
   const connectionStatus = useAppStore((s) => s.connection.status);
   const isOnline = useAppStore((s) => s.isOnline);
+  const showToast = useAppStore((s) => s.showToast);
   const isConnected = connectionStatus === "connected";
 
   const [inStackTarget, setInStackTarget] = useState<{
@@ -108,7 +111,9 @@ export function useDocumentDetailController(
     (activeSheet?.kind === "relations" && activeSheet.tab === "backlinks") ||
     (activeSheet?.kind === "trigger" && activeSheet.triggerKind !== MOBILE_CANVAS_TRIGGER_KINDS.byKey.Slash);
   const hasDeepLinkAnchor = Boolean(
-    activeInitialNodeId?.trim() || activeInitialCommentId?.trim(),
+    activeInitialNodeId?.trim() ||
+      activeInitialCommentId?.trim() ||
+      activeInitialPage !== undefined,
   );
 
   const onRebaseApplied = useCallback((event: ActiveEditorRebaseEvent): void => {
@@ -136,6 +141,11 @@ export function useDocumentDetailController(
     rebaseAppliedRef,
   });
 
+  const handleFlushUnacked = useCallback((): void => {
+    save.persistCrashDraftNow();
+    showToast({ message: t("mobile.doc.flushUnconfirmedToast"), tone: "warning" });
+  }, [save, showToast, t]);
+
   const chrome = useDocumentChromeState({
     documentId: activeDocumentId,
     initialMode: activeInitialMode,
@@ -145,10 +155,13 @@ export function useDocumentDetailController(
     document: queries.document,
     outlineNodes: queries.outlineNodes,
     outlineLoading: queries.outlineQuery.isLoading,
+    comments: queries.comments,
+    commentsLoaded: queries.commentsLoaded,
     isDirty: save.isDirty,
     canvasRef,
     activeSheet,
     onActiveSheetChange: setActiveSheet,
+    onFlushUnacked: handleFlushUnacked,
   });
 
   const clearSheet = useCallback((): void => setActiveSheet(null), []);
@@ -321,8 +334,10 @@ export function useDocumentDetailController(
       canvas: canvasRef.current,
       isDirty: save.isDirty,
       fallback: resolveDocumentExitFallback(queries.document?.spaceId),
-      onFlushed: () => {
-        if (save.isDirty) {
+      onFlushed: (acked) => {
+        if (save.isDirty && !acked) {
+          handleFlushUnacked();
+        } else if (save.isDirty) {
           save.persistCrashDraftNow();
         }
       },

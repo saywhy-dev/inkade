@@ -1,6 +1,6 @@
 import { asDocumentId, DOCUMENT_KINDS, resolveDocumentDisplayTitle, type DocumentId, type DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeQueryKeys, isInkadeApiError } from "@inkade/sdk";
 import {
   readReplicaOutlineNodes,
   useInfiniteInkadeDocuments,
@@ -8,6 +8,7 @@ import {
   useInkadeDocument,
   useInkadeEntityComments,
   useInkadeOutlineNodes,
+  useInkadePreferences,
   useInkadeRelatedDocuments,
   useInkadeSpaces,
   useInkadeThreadBindings,
@@ -115,9 +116,17 @@ export function useDocumentQueriesAndSync({
     enabled: isConnected && Boolean(resolvedDocumentId),
   });
   const document = docQuery.data;
+  const isAccessDeniedError =
+    !document &&
+    isInkadeApiError(docQuery.error) &&
+    (docQuery.error.status === 403 ||
+      docQuery.error.status === 404 ||
+      docQuery.error.code === "FORBIDDEN" ||
+      docQuery.error.code === "NOT_FOUND");
   const syncCtx = useOptionalSyncEngine();
   const pendingCreate = usePendingCreateEntity(resolvedDocumentId);
-  const secondaryQueriesEnabled = isConnected && Boolean(resolvedDocumentId) && !pendingCreate;
+  const secondaryQueriesEnabled =
+    isConnected && Boolean(resolvedDocumentId) && !pendingCreate && !isAccessDeniedError;
 
   useEffect(() => {
     if (!pendingCreate || !resolvedDocumentId || document?.kind !== DOCUMENT_KINDS.byKey.Outline) return;
@@ -164,7 +173,11 @@ export function useDocumentQueriesAndSync({
     {},
     { enabled: isConnected && workspaceDocsPoolEnabled },
   );
-  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
+  const spacesQuery = useInkadeSpaces({ enabled: isConnected && !isAccessDeniedError });
+  const preferencesQuery = useInkadePreferences({
+    enabled: isConnected && !isAccessDeniedError,
+  });
+  const showAiShortcuts = preferencesQuery.data?.preferences.layout.showAiShortcuts ?? true;
   const syncState = useSyncEngineState();
 
   const comments = useMemo(() => commentsQuery.data ?? [], [commentsQuery.data]);
@@ -225,6 +238,9 @@ export function useDocumentQueriesAndSync({
     docQuery,
     outlineQuery,
     document,
+    isAccessDeniedError,
+    showAiShortcuts,
+    commentsLoaded: commentsQuery.isSuccess,
     outlineNodes,
     taskCounts,
     comments,

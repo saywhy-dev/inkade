@@ -75,9 +75,28 @@ export function SidePeekDrawer(): React.ReactElement {
   const clearPeekStack = useWorkspaceShellStore((s) => s.clearPeekStack);
   const queuePeekStackSync = useWorkspaceShellStore((s) => s.queuePeekStackSync);
   const lastPathnameRef = useRef<string | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   const parsedPeek = parseSidePeekDocParam(peekRaw);
   const isOpen = parsedPeek.status !== "none";
+
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+        previousFocusRef.current = document.activeElement;
+      }
+    } else if (!isOpen && wasOpenRef.current) {
+      const target = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (target && typeof window !== "undefined") {
+        window.requestAnimationFrame(() => {
+          if (target.isConnected) target.focus({ preventScroll: true });
+        });
+      }
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen]);
   const isAtLeast1440 = useSyncExternalStore(subscribeMin1440, getMin1440Snapshot, () => false);
   const activeDocId = parsedPeek.status === "valid" ? parsedPeek.docId : null;
   const activeStack = useWorkspaceShellStore((s) =>

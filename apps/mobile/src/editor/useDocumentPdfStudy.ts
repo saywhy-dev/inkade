@@ -61,6 +61,7 @@ export interface DocumentPdfStudyState {
   readonly creatingAnnotation: boolean;
   readonly deletingAnnotationId: string | null;
   readonly distillingPage: number | null;
+  readonly distillErrorPage: number | null;
   readonly setActiveView: (next: MobilePdfStudyView) => void;
   readonly setPage: (page: number) => void;
   readonly prevPage: () => void;
@@ -104,6 +105,8 @@ export function useDocumentPdfStudy({
   const [currentPage, setCurrentPage] = useState(normalizedInitialPage ?? 1);
   const [zoomScale, setZoomScale] = useState(1);
   const [mutationState, setMutationState] = useState<PdfMutationState>({ kind: "idle" });
+  const [distillErrorPage, setDistillErrorPage] = useState<number | null>(null);
+  const warnedOutOfRangePageKeyRef = useRef<string | null>(null);
   const requestEpochRef = useRef(0);
   const creatingAnnotation = mutationState.kind === "creating_annotation";
   const deletingAnnotationId =
@@ -116,6 +119,7 @@ export function useDocumentPdfStudy({
     setCurrentPage(normalizedInitialPage ?? 1);
     setZoomScale(1);
     setMutationState({ kind: "idle" });
+    setDistillErrorPage(null);
     return () => {
       requestEpochRef.current += 1;
     };
@@ -137,6 +141,18 @@ export function useDocumentPdfStudy({
   const hasAsset = asset !== null;
   const pageCount = Math.max(1, asset?.pageCount ?? 1);
   const clampedPage = Math.max(1, Math.min(currentPage, pageCount));
+
+  useEffect(() => {
+    if (!documentId || !asset || !normalizedInitialPage || asset.pageCount <= 0) return;
+    if (normalizedInitialPage <= asset.pageCount) return;
+    const key = `${documentId}:${normalizedInitialPage}`;
+    if (warnedOutOfRangePageKeyRef.current === key) return;
+    warnedOutOfRangePageKeyRef.current = key;
+    showToast({
+      message: t("mobile.doc.anchorPageOutOfRangeToast", { page: asset.pageCount }),
+      tone: "warning",
+    });
+  }, [asset, documentId, normalizedInitialPage, showToast, t]);
 
   const setActiveView = useCallback(
     (next: MobilePdfStudyView): void => {
@@ -261,17 +277,20 @@ export function useDocumentPdfStudy({
     if (!client || !asset || !documentId || mutationState.kind !== "idle") return null;
     const epoch = requestEpochRef.current;
     const targetPage = clampedPage;
+    setDistillErrorPage(null);
     setMutationState({ kind: "distilling", page: targetPage });
     try {
       const result = await client.pdf.distillPage(asset.id, { page: targetPage });
       if (epoch !== requestEpochRef.current) return null;
       await invalidatePdfAndOutline();
       if (epoch !== requestEpochRef.current) return null;
+      setDistillErrorPage(null);
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("mobile.pdf.distillSuccess"), tone: "success" });
       return result;
     } catch {
       if (epoch !== requestEpochRef.current) return null;
+      setDistillErrorPage(targetPage);
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       showToast({ message: t("mobile.pdf.distillFailed"), tone: "error" });
       return null;
@@ -312,6 +331,7 @@ export function useDocumentPdfStudy({
     creatingAnnotation,
     deletingAnnotationId,
     distillingPage,
+    distillErrorPage,
     setActiveView,
     setPage,
     prevPage,

@@ -3,6 +3,7 @@ import {
   buildInlineReviewModel,
   computeRevisionDiff,
   DOCUMENT_KINDS,
+  ignoreExpectedError,
   reconstructMarkdownFromSuggestions,
   type ActorType,
   type AuditBatchId,
@@ -19,12 +20,15 @@ import {
   useInkadeMutation,
   useInkadeRevisionDiff,
   useInkadeRevisions,
+  useOptionalInkadeSdkContext,
 } from "@inkade/sdk/react";
 import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   MobileBottomSheet,
+  MobileButton,
   MobileChip,
   MobileEmptyState,
   MobileRow,
@@ -115,7 +119,7 @@ function RevisionHistoryItem({
     : actorLabel;
 
   return (
-    <View>
+    <View style={{ backgroundColor: theme.colors.canvas }}>
       <MobileRow
         testID={`doc-revision-row-v${rev.version}`}
         surface="popover"
@@ -145,7 +149,12 @@ function RevisionHistoryItem({
         onPress={onToggleSelect}
       />
       {isSelected && !isCurrent ? (
-        <View style={styles.diffContainer}>
+        <View
+          style={[
+            styles.diffContainer,
+            { backgroundColor: theme.colors.canvas },
+          ]}
+        >
           <DocumentRevisionDiffView
             diff={diff}
             oldText={rev.contentMarkdown}
@@ -183,6 +192,9 @@ export function DocumentRevisionsSheet({
   onClose,
 }: DocumentRevisionsSheetProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const queryClient = useQueryClient();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const connectionStatus = useAppStore((s) => s.connection.status);
   const isOnline = useAppStore((s) => s.isOnline);
@@ -192,6 +204,25 @@ export function DocumentRevisionsSheet({
   const [selectedRevision, setSelectedRevision] = useState<DocumentRevision | null>(null);
   const [conflictBatchId, setConflictBatchId] = useState<AuditBatchId | null>(null);
   const [hunkDecisions, setHunkDecisions] = useState<Record<string, SuggestionDecision>>({});
+  const [pendingRemoteConflict, setPendingRemoteConflict] = useState<{
+    readonly targetVersion: number;
+    readonly remoteVersion: number;
+    readonly latestRemoteDocument: DocumentRecord;
+    readonly action: "restore" | "applyHunks";
+  } | null>(null);
+  const precheckInFlightRef = useRef(false);
+  const activeContextRef = useRef({
+    visible,
+    docId: document.id,
+    version: document.version,
+  });
+  useEffect(() => {
+    activeContextRef.current = {
+      visible,
+      docId: document.id,
+      version: document.version,
+    };
+  }, [document.id, document.version, visible]);
   const activeSelectedRevision =
     visible && selectedRevision?.documentId === document.id ? selectedRevision : null;
 
@@ -200,6 +231,7 @@ export function DocumentRevisionsSheet({
       setSelectedRevision(null);
       setConflictBatchId(null);
       setHunkDecisions({});
+      setPendingRemoteConflict(null);
     }
   }, [visible]);
 
@@ -207,16 +239,19 @@ export function DocumentRevisionsSheet({
     setSelectedRevision(null);
     setConflictBatchId(null);
     setHunkDecisions({});
+    setPendingRemoteConflict(null);
   }, [document.id]);
 
   useEffect(() => {
     setHunkDecisions({});
+    setPendingRemoteConflict(null);
   }, [document.version]);
 
   const handleClose = useCallback(() => {
     setSelectedRevision(null);
     setConflictBatchId(null);
     setHunkDecisions({});
+    setPendingRemoteConflict(null);
     onClose();
   }, [onClose]);
 
@@ -312,6 +347,57 @@ export function DocumentRevisionsSheet({
     [],
   );
 
+  const checkRemoteVersionConflict = useCallback(
+    async (
+      targetVersion: number,
+      action: "restore" | "applyHunks",
+    ): Promise<"proceed" | "conflict" | "stale"> => {
+      if (precheckInFlightRef.current) return "stale";
+      if (!sdkCtx?.client || !isOnline || !isConnected) return "proceed";
+      const startedDocId = document.id;
+      const startedVersion = document.version;
+      precheckInFlightRef.current = true;
+      try {
+        const latestRemote = await sdkCtx.client.documents.get(startedDocId);
+        const current = activeContextRef.current;
+        if (!current.visible || current.docId !== startedDocId || current.version !== startedVersion) {
+          return "stale";
+        }
+        if (
+          latestRemote &&
+          typeof latestRemote.version === "number" &&
+          Number.isFinite(latestRemote.version) &&
+          latestRemote.version > startedVersion
+        ) {
+          setPendingRemoteConflict({
+            targetVersion,
+            remoteVersion: latestRemote.version,
+            latestRemoteDocument: latestRemote,
+            action,
+          });
+          showToast({
+            message: t("mobile.doc.revisionRemoteConflictTitle", {
+              version: latestRemote.version,
+            }),
+            tone: "warning",
+          });
+          return "conflict";
+        }
+      } catch (err) {
+        // Proceed when pre-check cannot reach server; server-side expectedVersion guard still applies.
+        ignoreExpectedError(err, "network_offline");
+        const current = activeContextRef.current;
+        if (!current.visible || current.docId !== startedDocId || current.version !== startedVersion) {
+          return "stale";
+        }
+      } finally {
+        precheckInFlightRef.current = false;
+      }
+      return "proceed";
+    },
+    [document.id, document.version, isConnected, isOnline, sdkCtx?.client, showToast, t],
+  );
+
   const handleApplyHunks = useCallback((): void => {
     if (
       document.kind === DOCUMENT_KINDS.byKey.Outline ||
@@ -332,17 +418,27 @@ export function DocumentRevisionsSheet({
       hunkDecisions,
       "new",
     );
-    applyHunksMutation.mutate({
-      contentMarkdown: resolvedMarkdown,
-      expectedVersion: document.version,
-      changeSummary: t("mobile.doc.revisionHunkApplySummary", {
-        version: activeSelectedRevision.version,
-        count: revertedCount,
-      }),
-    });
+    const submit = (): void => {
+      applyHunksMutation.mutate({
+        contentMarkdown: resolvedMarkdown,
+        expectedVersion: document.version,
+        changeSummary: t("mobile.doc.revisionHunkApplySummary", {
+          version: activeSelectedRevision.version,
+          count: revertedCount,
+        }),
+      });
+    };
+    void checkRemoteVersionConflict(activeSelectedRevision.version, "applyHunks")
+      .then((outcome) => {
+        if (outcome === "proceed") submit();
+      })
+      .catch((err: unknown) => {
+        ignoreExpectedError(err, "network_offline");
+      });
   }, [
     activeSelectedRevision,
     applyHunksMutation,
+    checkRemoteVersionConflict,
     document.kind,
     document.version,
     hunkDecisions,
@@ -352,12 +448,18 @@ export function DocumentRevisionsSheet({
     t,
   ]);
 
-  const restoreMutation = useInkadeMutation<DocumentRecord, number>(
+  const restoreMutation = useInkadeMutation<
+    DocumentRecord,
+    { readonly version: number; readonly expectedVersion: number }
+  >(
     {
-      mutationFn: (client, version) => client.documents.restoreRevision(document.id, version),
-      onSuccessInvalidate: ({ data: restored, queryClient }) => {
-        queryClient.setQueryData(inkadeQueryKeys.document(restored.id), restored);
-        return inkadeInvalidations.documentChanged(queryClient, {
+      mutationFn: (client, vars) =>
+        client.documents.restoreRevision(document.id, vars.version, {
+          expectedVersion: vars.expectedVersion,
+        }),
+      onSuccessInvalidate: ({ data: restored, queryClient: qc }) => {
+        qc.setQueryData(inkadeQueryKeys.document(restored.id), restored);
+        return inkadeInvalidations.documentChanged(qc, {
           documentId: restored.id,
           kind: restored.kind,
         });
@@ -374,7 +476,18 @@ export function DocumentRevisionsSheet({
         onRestored?.(restored);
         handleClose();
       },
-      onError: () => showToast({ message: t("inspector.restoreRevisionFailed"), tone: "error" }),
+      onError: (err) => {
+        const isConflict =
+          isInkadeApiError(err) &&
+          err.code !== "PROTOCOL_MISMATCH_BLOCKED" &&
+          (err.status === 409 || err.code === "VERSION_CONFLICT");
+        showToast({
+          message: isConflict
+            ? t("mobile.doc.revisionHunkConflictToast")
+            : t("inspector.restoreRevisionFailed"),
+          tone: isConflict ? "warning" : "error",
+        });
+      },
     },
   );
 
@@ -484,12 +597,26 @@ export function DocumentRevisionsSheet({
               onToggleSelect={() => {
                 void triggerSelectionHaptic(hapticsEnabled);
                 setConflictBatchId(null);
+                setPendingRemoteConflict(null);
                 setHunkDecisions({});
                 setSelectedRevision(isSelected ? null : rev);
               }}
               onToggleHunkDecision={handleToggleHunkDecision}
               onApplyHunks={handleApplyHunks}
-              onRestore={() => restoreMutation.mutate(rev.version)}
+              onRestore={() => {
+                void checkRemoteVersionConflict(rev.version, "restore")
+                  .then((outcome) => {
+                    if (outcome === "proceed") {
+                      restoreMutation.mutate({
+                        version: rev.version,
+                        expectedVersion: document.version,
+                      });
+                    }
+                  })
+                  .catch((err: unknown) => {
+                    ignoreExpectedError(err, "network_offline");
+                  });
+              }}
               onRollbackBatch={
                 batchId ? () => rollbackBatchMutation.mutate({ batchId }) : undefined
               }
@@ -521,6 +648,70 @@ export function DocumentRevisionsSheet({
           />
         </View>
       ) : null}
+      {pendingRemoteConflict ? (
+        <View
+          testID="doc-revision-remote-conflict-banner"
+          style={[
+            styles.remoteConflictBanner,
+            {
+              backgroundColor: theme.colors.warningSubtle,
+              borderColor: theme.colors.warning,
+              borderRadius: theme.radii.control,
+            },
+          ]}
+        >
+          <Text style={[styles.remoteConflictTitle, { color: theme.colors.foreground }]}>
+            {t("mobile.doc.revisionRemoteConflictTitle", {
+              version: pendingRemoteConflict.remoteVersion,
+            })}
+          </Text>
+          <Text style={[styles.remoteConflictDesc, { color: theme.colors.mutedForeground }]}>
+            {t("mobile.doc.revisionRemoteConflictDesc")}
+          </Text>
+          <View style={styles.remoteConflictActions}>
+            <MobileButton
+              testID="doc-revision-remote-conflict-cancel-btn"
+              variant="secondary"
+              size="sm"
+              label={t("mobile.common.cancel")}
+              onPress={() => setPendingRemoteConflict(null)}
+            />
+            <MobileButton
+              testID="doc-revision-remote-conflict-confirm-btn"
+              variant={pendingRemoteConflict.action === "restore" ? "destructive" : "primary"}
+              size="sm"
+              label={
+                pendingRemoteConflict.action === "restore"
+                  ? t("mobile.doc.revisionRemoteConflictConfirm")
+                  : t("common.refresh")
+              }
+              onPress={() => {
+                const pending = pendingRemoteConflict;
+                setPendingRemoteConflict(null);
+                if (pending.action === "restore") {
+                  restoreMutation.mutate({
+                    version: pending.targetVersion,
+                    expectedVersion: pending.remoteVersion,
+                  });
+                } else {
+                  // Never blindly submit stale hunk reconstructions with the newer remote
+                  // version; refresh to the latest remote document so the user re-reviews diff.
+                  queryClient.setQueryData(
+                    inkadeQueryKeys.document(pending.latestRemoteDocument.id),
+                    pending.latestRemoteDocument,
+                  );
+                  void inkadeInvalidations.documentChanged(queryClient, {
+                    documentId: pending.latestRemoteDocument.id,
+                    kind: pending.latestRemoteDocument.kind,
+                  });
+                  setHunkDecisions({});
+                  onRestored?.(pending.latestRemoteDocument);
+                }
+              }}
+            />
+          </View>
+        </View>
+      ) : null}
       {content}
     </MobileBottomSheet>
   );
@@ -531,4 +722,13 @@ const styles = StyleSheet.create({
   markReadRow: { flexDirection: "row", justifyContent: "flex-end", paddingBottom: 8 },
   timestamp: { fontSize: 12.5, lineHeight: 17 },
   diffContainer: { paddingHorizontal: 12, paddingBottom: 12 },
+  remoteConflictBanner: {
+    marginBottom: 10,
+    padding: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 6,
+  },
+  remoteConflictTitle: { fontSize: 13.5, lineHeight: 18, fontWeight: "600" },
+  remoteConflictDesc: { fontSize: 12.5, lineHeight: 17 },
+  remoteConflictActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, paddingTop: 4 },
 });

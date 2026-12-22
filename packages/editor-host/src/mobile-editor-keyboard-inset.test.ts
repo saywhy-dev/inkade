@@ -206,6 +206,11 @@ describe("resolveActiveCaretBottom and calibrateCaretForKeyboardInset", () => {
     expect(resolveActiveCaretBottom(document)).toBeNull();
 
     range.getBoundingClientRect = () => makeRect({ top: 0, bottom: 0, height: 0 });
+    range.getClientRects = () =>
+      [makeRect({ top: 410, bottom: 432, height: 22 })] as unknown as DOMRectList;
+    expect(resolveActiveCaretBottom(document)).toBe(432);
+
+    range.getClientRects = () => [] as unknown as DOMRectList;
     paragraph.getBoundingClientRect = () =>
       makeRect({ top: 200, bottom: 240, height: 40 });
     expect(resolveActiveCaretBottom(document)).toBe(240);

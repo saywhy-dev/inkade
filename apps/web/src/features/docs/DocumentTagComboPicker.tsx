@@ -14,7 +14,7 @@ import {
 } from "@inkade/ui";
 import { PlusIcon, TagIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export function WorkspaceTagRegistryReader({
@@ -41,6 +41,19 @@ export function resolveTagSemanticHue(
   const found = entries.find((entry) => entry.tagKey.toLowerCase() === key);
   if (!found?.color) return undefined;
   return isSemanticHue(found.color) ? found.color : undefined;
+}
+
+/** Resolves workspace tag semantic colors for editors, hover cards, and command palette previews. */
+export function useWorkspaceTagColorResolver(options?: {
+  readonly enabled?: boolean | undefined;
+}): (tag: string) => SemanticHue | undefined {
+  const tagsQuery = useInkadeTags(options);
+  const workspaceTags = tagsQuery.data;
+  return useCallback(
+    (tag: string): SemanticHue | undefined =>
+      workspaceTags ? resolveTagSemanticHue(tag, workspaceTags) : undefined,
+    [workspaceTags],
+  );
 }
 
 interface ComboOptionItem {

@@ -2,6 +2,8 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  Badge,
+  Button,
   cn,
   CommandDialog,
   CommandEmpty,
@@ -21,7 +23,9 @@ import { CommandSearchHeader } from "./CommandSearchHeader.tsx";
 import { buildCommandPaletteGroups, isCommandQuery, stripCommandQueryPrefix } from "./command-helpers.ts";
 import {
   type CommandPaletteAction,
+  type CommandPaletteFilterChip,
   type CommandPaletteProps,
+  type CommandPaletteScopeLockChip,
   extractHighlightedEntryId,
   type InternalCommandPaletteEntry,
   type InternalCommandPaletteGroup,
@@ -90,24 +94,52 @@ function CommandPaletteSubPanelBar({
 function CommandPaletteResults({
   groups,
   loading,
+  activeFilters,
+  scopeLockChip,
+  canClearFilters,
+  onClearFilters,
   onHover,
   onSelect,
 }: {
   readonly groups: readonly InternalCommandPaletteGroup[];
   readonly loading: boolean;
+  readonly activeFilters: readonly CommandPaletteFilterChip[];
+  readonly scopeLockChip: CommandPaletteScopeLockChip | null;
+  readonly canClearFilters: boolean;
+  readonly onClearFilters?: (() => void) | undefined;
   readonly onHover: (entryId: string) => void;
   readonly onSelect: (entry: InternalCommandPaletteEntry) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const hasScope = Boolean(scopeLockChip) || activeFilters.length > 0;
   return (
     <CommandList className="min-w-0 flex-1 pb-2" getResultsLabel={(count: number) => t("command.resultsCount", { count })}>
       {loading && <CommandPaletteLoadingSkeleton />}
       {groups.length === 0 && !loading && (
         <CommandEmpty>
-          <div className="flex flex-col items-center gap-1.5 py-6 text-center">
+          <div className="flex flex-col items-center gap-2 py-6 text-center" data-testid="command-empty-state">
             <SearchIcon className="size-5 text-muted-foreground/70" />
             <p className="text-sm font-medium text-foreground">{t("command.noResultsTitle")}</p>
+            {hasScope ? (
+              <div className="flex flex-wrap items-center justify-center gap-1.5 px-4" data-testid="command-empty-scope">
+                {scopeLockChip ? <Badge size="sm" variant="info">{scopeLockChip.label}</Badge> : null}
+                {activeFilters.map((chip) => (
+                  <Badge key={chip.key} size="sm" variant="outline">{chip.label}</Badge>
+                ))}
+              </div>
+            ) : null}
             <p className="text-xs text-muted-foreground">{t("command.noResultsDesc")}</p>
+            {canClearFilters && onClearFilters ? (
+              <Button
+                data-testid="command-empty-clear-filters"
+                onClick={onClearFilters}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                {t("library.clearFilters")}
+              </Button>
+            ) : null}
           </div>
         </CommandEmpty>
       )}
@@ -172,7 +204,7 @@ export function CommandPalette({
   selectedSpaceId = null, onToggleSpace, availableTags = [], selectedTag = null, onToggleTag,
   bypassDocumentFilter = false, actions = [], extraGroups = [], loading = false, placeholder,
   hintText, searchMode = "keyword", onSearchModeChange, semanticFallbackError = null,
-  urlClipAction = null, onSelectHit, onSelectDocument, onOpenInSplit, onOpenInSidePeek, onDispatchAde, className,
+  urlClipAction = null, onSelectHit, onSelectDocument, onOpenInSplit, onOpenInSidePeek, onDispatchAde, resolveTagColor, className,
 }: CommandPaletteProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -230,6 +262,13 @@ export function CommandPalette({
 
   const showPreviewPane =
     !subPanel && !isCommandMode && normalizedFilter.length > 0 && (activeEntry?.entryType === "document" || activeEntry?.entryType === "hit");
+  const canClearEmptyFilters =
+    !subPanel && Boolean(onClearQueryAndFilters) &&
+    (query.length > 0 || Boolean(scopeLockChip) || Boolean(selectedSpaceId) || Boolean(selectedTag) || activeFilters.length > 0);
+  const handleClearFromEmpty = useCallback(() => {
+    onClearQueryAndFilters?.();
+    searchInputRef.current?.focus();
+  }, [onClearQueryAndFilters]);
   const { resolvedPlaceholder, resolvedFooterHint } = resolvePaletteTexts({
     subPanelTitle: subPanel?.title ?? null, placeholder, hintText, t,
   });
@@ -272,9 +311,24 @@ export function CommandPalette({
           onMouseMoveCapture={(event) => handlePointerMoveCapture(event.clientX, event.clientY)}
           onPointerMoveCapture={(event) => handlePointerMoveCapture(event.clientX, event.clientY)}
         >
-          <CommandPaletteResults groups={groups} loading={loading && !subPanel} onHover={handleHoverEntry} onSelect={handleSelectEntry} />
+          <CommandPaletteResults
+            activeFilters={subPanel ? [] : activeFilters}
+            canClearFilters={canClearEmptyFilters}
+            groups={groups}
+            loading={loading && !subPanel}
+            onClearFilters={onClearQueryAndFilters ? handleClearFromEmpty : undefined}
+            onHover={handleHoverEntry}
+            onSelect={handleSelectEntry}
+            scopeLockChip={subPanel ? null : scopeLockChip}
+          />
           {showPreviewPane ? (
-            <CommandPreviewPane activeEntry={activeEntry} docById={docById} onSelectEntry={handleSelectEntry} spaceById={spaceById} />
+            <CommandPreviewPane
+              activeEntry={activeEntry}
+              docById={docById}
+              onSelectEntry={handleSelectEntry}
+              resolveTagColor={resolveTagColor}
+              spaceById={spaceById}
+            />
           ) : null}
         </div>
       </CommandPanel>

@@ -4,6 +4,7 @@ const HORIZONTAL_SCROLLER_SELECTOR = `pre, ${CODE_WRAPPER_SELECTOR}, .inkade-tab
 const EXCLUDED_HINT_CONTAINER_SELECTOR = ".not-typeset";
 const TABLE_SCROLLER_SELECTOR = ".inkade-table-wrap, .tableWrapper";
 const OVERFLOW_FADE_ATTR = "data-scroll-fade-x";
+const SCROLL_X_ACTIVE_ATTR = "data-scroll-x-overflow";
 const RIGHT_EDGE = "right";
 
 function isEligibleHorizontalScroller(el: HTMLElement): boolean {
@@ -32,6 +33,11 @@ function syncMobileOverflowFade(el: HTMLElement): void {
   const maxScrollLeft = source.scrollWidth - source.clientWidth;
   const hasOverflow = maxScrollLeft > 1;
   const atRightEdge = source.scrollLeft >= maxScrollLeft - 1;
+  if (hasOverflow) {
+    el.setAttribute(SCROLL_X_ACTIVE_ATTR, "true");
+  } else {
+    el.removeAttribute(SCROLL_X_ACTIVE_ATTR);
+  }
   if (hasOverflow && !atRightEdge) {
     el.setAttribute(OVERFLOW_FADE_ATTR, RIGHT_EDGE);
   } else {
@@ -69,13 +75,21 @@ export function observeMobileOverflowFade(container: HTMLElement): () => void {
     const handleScroll = (): void => {
       syncMobileOverflowFade(el);
     };
+    const handleTouchStart = (event: TouchEvent): void => {
+      if (source.scrollWidth - source.clientWidth > 1) {
+        // Keep horizontal swipes inside wide code/table scrollers from triggering edge-back navigation.
+        event.stopPropagation();
+      }
+    };
     source.addEventListener("scroll", handleScroll, { passive: true });
+    source.addEventListener("touchstart", handleTouchStart, { passive: true });
     resizeObserver?.observe(source);
     if (source !== el) {
       resizeObserver?.observe(el);
     }
     teardown.push(() => {
       source.removeEventListener("scroll", handleScroll);
+      source.removeEventListener("touchstart", handleTouchStart);
       resizeObserver?.unobserve(source);
       if (source !== el) {
         resizeObserver?.unobserve(el);

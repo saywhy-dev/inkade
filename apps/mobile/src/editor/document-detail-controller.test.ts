@@ -332,19 +332,19 @@ describe("effective canvas keyboard inset sync", () => {
 
     await screen.press(screen.getByTestId("doc-header-edit-btn"));
     await screen.waitFor(() => screen.queryByTestId("doc-edit-header"));
-    await screen.waitFor(() => lastInset(recording) === 54);
+    await screen.waitFor(() => lastInset(recording) === 54 + 34);
 
     await emitKeyboardShow(336);
     await screen.waitFor(() => lastInset(recording) === 336 + 54);
 
     await emitKeyboardHide();
-    await screen.waitFor(() => lastInset(recording) === 54);
+    await screen.waitFor(() => lastInset(recording) === 54 + 34);
 
     await screen.press(screen.getByTestId("editor-toolbar-formatMatrix"));
-    await screen.waitFor(() => lastInset(recording) === 54 + 260);
+    await screen.waitFor(() => lastInset(recording) === 54 + 260 + 34);
 
     await screen.press(screen.getByTestId("editor-toolbar-formatMatrix"));
-    await screen.waitFor(() => lastInset(recording) === 54);
+    await screen.waitFor(() => lastInset(recording) === 54 + 34);
 
     await screen.press(screen.getByTestId("doc-edit-done-btn"));
     await screen.waitFor(() => screen.queryByTestId("doc-read-header"));

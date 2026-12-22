@@ -1,6 +1,7 @@
 import type { DocumentSummary } from "@inkade/core";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useWorkspaceTagColorResolver } from "../features/docs/DocumentTagComboPicker.tsx";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { CommandPalette } from "./command-palette/CommandPalette.tsx";
 import { useCommandPaletteActions } from "./command-palette/useCommandPaletteActions.tsx";
@@ -97,6 +98,7 @@ export function GlobalCommandPalette({
   onExportContextPack,
 }: GlobalCommandPaletteProps): React.ReactElement {
   const state = useCommandPaletteState({ open, onOpenChange });
+  const resolveTagColor = useWorkspaceTagColorResolver({ enabled: open });
   const handleRequestDailySerendipity = useDailySerendipityTrigger(state.pathname, () =>
     state.navigate({ to: "/daily" }),
   );
@@ -134,7 +136,7 @@ export function GlobalCommandPalette({
       onSelectHit={(hit) => void state.handleSelectHit(hit)} onTabAction={state.handleTabAction}
       onToggleSpace={(spaceId) => state.setLockedSpaceId((prev) => (prev === spaceId ? null : spaceId))}
       onToggleTag={(tag) => state.setQuickTagFilter((prev) => (prev === tag ? null : tag))}
-      open={open} query={state.query} recentDocuments={recentDocuments} scopeLockChip={state.scopeLockChip}
+      open={open} query={state.query} recentDocuments={recentDocuments} resolveTagColor={resolveTagColor} scopeLockChip={state.scopeLockChip}
       searchHits={state.filteredSearchHits} searchMode={state.searchMode}
       semanticFallbackError={state.semanticFallbackError} selectedSpaceId={state.lockedSpaceId}
       selectedTag={state.quickTagFilter} spaces={state.activeSpaces} urlClipAction={state.urlClipAction}

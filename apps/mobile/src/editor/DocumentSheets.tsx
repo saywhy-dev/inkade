@@ -8,6 +8,7 @@ import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { PinIcon } from "@solar-icons/react-native/linear/pin";
 import { PinOffIcon } from "@solar-icons/react-native/linear/pin-off";
+import { ShareIcon } from "@solar-icons/react-native/linear/share";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React, { useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
@@ -45,6 +46,7 @@ export interface DocumentMoreSheetProps {
   readonly onChangeSpace: (spaceId: SpaceId) => void;
   readonly onExcerptToDaily?: (() => void) | undefined;
   readonly onCreateShareLink?: (() => void) | undefined;
+  readonly onShareMarkdownText?: (() => void) | undefined;
   readonly onExportMarkdown?: (() => void) | undefined;
   readonly onCopyMarkdown: () => void;
   readonly onTogglePin: () => void;
@@ -98,6 +100,7 @@ function MoreActionRows({
   onOpenRevisions,
   onExcerptToDaily,
   onCreateShareLink,
+  onShareMarkdownText,
   onExportMarkdown,
   onCopyMarkdown,
   onTogglePin,
@@ -149,6 +152,7 @@ function MoreActionRows({
       ) : null}
 
       <MobileRow
+        testID="doc-more-copy-md-btn"
         surface="popover"
         title={t("mobile.offline.copyMarkdownBtn")}
         leading={<CopyIcon size={20} color={theme.colors.statusIconForeground} />}
@@ -157,6 +161,19 @@ function MoreActionRows({
           onClose();
         }}
       />
+
+      {onShareMarkdownText ? (
+        <MobileRow
+          testID="doc-more-share-text-btn"
+          surface="popover"
+          title={t("mobile.doc.shareMarkdownText")}
+          leading={<ShareIcon size={20} color={theme.colors.statusIconForeground} />}
+          onPress={() => {
+            onClose();
+            onShareMarkdownText();
+          }}
+        />
+      ) : null}
 
       {onExcerptToDaily ? (
         <MobileRow
@@ -171,19 +188,6 @@ function MoreActionRows({
         />
       ) : null}
 
-      {onCreateShareLink ? (
-        <MobileRow
-          testID="doc-more-share-btn"
-          surface="popover"
-          title={t("mobile.doc.createShareLink")}
-          leading={<LinkIcon size={20} color={theme.colors.statusIconForeground} />}
-          onPress={() => {
-            onClose();
-            onCreateShareLink();
-          }}
-        />
-      ) : null}
-
       {onExportMarkdown ? (
         <MobileRow
           testID="doc-more-export-md-btn"
@@ -193,6 +197,19 @@ function MoreActionRows({
           onPress={() => {
             onClose();
             onExportMarkdown();
+          }}
+        />
+      ) : null}
+
+      {onCreateShareLink ? (
+        <MobileRow
+          testID="doc-more-share-btn"
+          surface="popover"
+          title={t("mobile.doc.createShareLink")}
+          leading={<LinkIcon size={20} color={theme.colors.statusIconForeground} />}
+          onPress={() => {
+            onClose();
+            onCreateShareLink();
           }}
         />
       ) : null}
@@ -249,6 +266,7 @@ export function DocumentMoreSheet({
   onChangeSpace,
   onExcerptToDaily,
   onCreateShareLink,
+  onShareMarkdownText,
   onExportMarkdown,
   onCopyMarkdown,
   onTogglePin,
@@ -281,6 +299,7 @@ export function DocumentMoreSheet({
           onOpenRevisions={onOpenRevisions}
           onExcerptToDaily={onExcerptToDaily}
           onCreateShareLink={onCreateShareLink}
+          onShareMarkdownText={onShareMarkdownText}
           onExportMarkdown={onExportMarkdown}
           onCopyMarkdown={onCopyMarkdown}
           onTogglePin={onTogglePin}

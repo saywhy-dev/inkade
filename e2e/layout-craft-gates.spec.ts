@@ -542,6 +542,8 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await page.reload();
       const reloadedHero = page.getByTestId("document-hero");
       await expect(reloadedHero.getByTestId("doc-meta-tags").getByText("v82persisted")).toBeVisible();
+      await expect(reloadedHero.getByTestId("doc-hero-properties-grid")).toHaveCount(0);
+      await reloadedHero.getByTestId("doc-meta-props-toggle").click();
       await expect(reloadedHero.getByTestId("doc-hero-properties-grid").getByText("v82-ok")).toBeVisible();
       await page.getByRole("button", { name: "切换右侧上下文检查器" }).click();
       await expect(inspectorAside).toBeVisible();
@@ -663,7 +665,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       ]) {
         await page.setViewportSize(vp);
 
-        // 1. Inbox 5-tab (exceptions / digest / clips / system / snoozed) zero clipping + "打开全文" button fully visible inside viewport & detail pane
+        // 1. Inbox 3 primary queues (clips / exceptions / digest) + 2 fixed secondary entries (snoozed / system) zero clipping + "打开全文" button fully visible inside viewport & detail pane
         await page.goto("/inbox?tab=clips");
         const inboxPane = page.getByTestId("inbox-list-pane");
         await expect(inboxPane).toBeVisible();
@@ -671,19 +673,26 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         await expect(tablist).toBeVisible();
         const tabMetrics = await tablist.evaluate((el) => {
           const listRect = el.getBoundingClientRect();
-          const tabs = Array.from(el.querySelectorAll('[data-slot="segmented-control-item"]'));
+          const primaryTabs = Array.from(el.querySelectorAll('[data-slot="segmented-control-item"]'));
+          const secondaryBtns = [
+            el.querySelector('[data-testid="inbox-pill-tab-snoozed"]'),
+            el.querySelector('[data-testid="inbox-pill-tab-system"]'),
+          ].filter((node): node is Element => Boolean(node));
           return {
             scrollWidth: el.scrollWidth,
             clientWidth: el.clientWidth,
             listLeft: listRect.left,
             listRight: listRect.right,
-            tabRects: tabs.map((tab) => {
+            primaryCount: primaryTabs.length,
+            secondaryCount: secondaryBtns.length,
+            tabRects: [...primaryTabs, ...secondaryBtns].map((tab) => {
               const r = tab.getBoundingClientRect();
               return { left: r.left, right: r.right, width: r.width };
             }),
           };
         });
-        expect(tabMetrics.tabRects).toHaveLength(5);
+        expect(tabMetrics.primaryCount).toBe(3);
+        expect(tabMetrics.secondaryCount).toBe(2);
         expect(tabMetrics.scrollWidth).toBeLessThanOrEqual(tabMetrics.clientWidth + 1);
         for (const rect of tabMetrics.tabRects) {
           expect(rect.width).toBeGreaterThan(24);
@@ -1788,6 +1797,252 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await Promise.all(
         createdTaskIds.map((id) => apiJson(request, "DELETE", `/api/v1/tasks/${id}?hard=true`).catch(() => undefined)),
       );
+    }
+  });
+
+  test("A3.3 7-group rendered geometry gates & 390px narrow viewport spot-check", async ({
+    page,
+    request,
+    seeder,
+  }) => {
+    test.setTimeout(90_000);
+    const suffix = uniqueSuffix("a33geom");
+    const today = getTodayLocalDate();
+    const docRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `A33 Doc-${suffix}`,
+          contentMarkdown: `# A33 Doc-${suffix}\n\nBody copy for A3.3 geometry verification.`,
+          tags: ["a33"],
+        },
+      },
+    );
+    expect(docRes.status).toBe(201);
+    const docId = docRes.body.document.id;
+    seeder.trackDocument(docId);
+
+    const clipRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_inbox",
+          kind: "clip",
+          title: `A33 Clip-${suffix}`,
+          sourceUrl: `https://example.com/${suffix}`,
+          contentMarkdown: `Clip content for A3.3 Inbox detail card gate (${suffix}).`,
+        },
+      },
+    );
+    expect(clipRes.status).toBe(201);
+    const clipId = clipRes.body.document.id;
+    seeder.trackDocument(clipId);
+
+    const taskRes = await apiJson<{ task: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          spaceId: "spc_daily",
+          title: `A33 Daily Task-${suffix}`,
+          scheduledDate: today,
+          parseQuickSyntax: false,
+        },
+      },
+    );
+    expect(taskRes.status).toBe(201);
+    seeder.trackTask(taskRes.body.task.id);
+
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/daily");
+      await expect(page.getByTestId("sidebar-footer-bar")).toBeVisible();
+      await waitForTwoFrames(page);
+
+      // (3) Sidebar Footer vertical-to-horizontal padding ratio in [0.7, 1.3]
+      const footerMetrics = await page.evaluate(() => {
+        const footer = document.querySelector<HTMLElement>('[data-testid="sidebar-footer-bar"]');
+        const firstBtn = footer?.querySelector<HTMLElement>("button, a");
+        if (!footer || !firstBtn) return null;
+        const fr = footer.getBoundingClientRect();
+        const br = firstBtn.getBoundingClientRect();
+        const vPad = (fr.height - br.height) / 2;
+        const hPad = br.left - fr.left;
+        return { vPad, hPad, ratio: hPad > 0 ? vPad / hPad : 0 };
+      });
+      expect(footerMetrics, "sidebar footer metrics").not.toBeNull();
+      expect(footerMetrics!.ratio, `footer pad ratio ${JSON.stringify(footerMetrics)}`).toBeGreaterThanOrEqual(0.7);
+      expect(footerMetrics!.ratio, `footer pad ratio ${JSON.stringify(footerMetrics)}`).toBeLessThanOrEqual(1.3);
+
+      // (5) Daily todo single-row vertical centerline delta <= 2px
+      const focusStrip = page.getByTestId("daily-today-focus");
+      const dailyTaskRow = focusStrip.locator("li", { hasText: `A33 Daily Task-${suffix}` }).first();
+      await expect(dailyTaskRow).toBeVisible();
+      await waitForTwoFrames(page);
+      const dailyDelta = await dailyTaskRow.evaluate((row) => {
+        const toggle = row.querySelector<HTMLElement>('[role="checkbox"]');
+        const text = row.querySelector<HTMLElement>("button span:last-child");
+        if (!toggle || !text) return null;
+        const tr = toggle.getBoundingClientRect();
+        const lr = text.getBoundingClientRect();
+        return Math.abs((tr.top + tr.bottom) / 2 - (lr.top + lr.bottom) / 2);
+      });
+      expect(dailyDelta, "daily todo row centerline delta").not.toBeNull();
+      expect(dailyDelta!).toBeLessThanOrEqual(2);
+
+      // (1) Quick Capture same-row height delta <= 1px & header gap <= 18px
+      await page.goto("/tasks");
+      await expect(page.getByTestId("tasks-header")).toBeVisible();
+      await page.keyboard.press("n");
+      const qcDialog = page.getByTestId("quick-capture-dialog");
+      await expect(qcDialog).toBeVisible();
+      const noteIntentTab = qcDialog.locator('[data-testid="quick-capture-intent-tabs"] [data-intent="note"]');
+      if ((await noteIntentTab.count()) > 0) {
+        await noteIntentTab.click();
+      }
+      await waitForTwoFrames(page);
+      const qcMetrics = await qcDialog.evaluate((dialog) => {
+        const pickerCandidates = [
+          dialog.querySelector<HTMLElement>('[data-testid="quick-capture-destination-picker"]'),
+          dialog.querySelector<HTMLElement>('[data-testid="quick-capture-space-picker"]'),
+          dialog.querySelector<HTMLElement>('[data-testid="quick-capture-more-props-toggle"]'),
+        ].filter((el): el is HTMLElement => Boolean(el && el.getBoundingClientRect().height > 0));
+        const fallbackRowControls =
+          pickerCandidates.length >= 2
+            ? pickerCandidates
+            : Array.from(dialog.querySelectorAll<HTMLElement>("button")).filter((el) => {
+                const r = el.getBoundingClientRect();
+                return r.height > 0 && r.height <= 40;
+              });
+        const baselineTop = fallbackRowControls[0]?.getBoundingClientRect().top ?? 0;
+        const sameRow = fallbackRowControls.filter(
+          (el) => Math.abs(el.getBoundingClientRect().top - baselineTop) <= 8,
+        );
+        const targetControls = pickerCandidates.length >= 2 ? pickerCandidates : sameRow;
+        const heights = targetControls.map((el) => el.getBoundingClientRect().height);
+        const heightDelta = heights.length >= 2 ? Math.max(...heights) - Math.min(...heights) : 0;
+        const tabs = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-intent-tabs"]');
+        const titleInput = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-title-input"]');
+        const headerBottom = tabs?.closest<HTMLElement>("div.border-b")?.getBoundingClientRect().bottom
+          ?? tabs?.getBoundingClientRect().bottom;
+        const bodyTop =
+          dialog.querySelector<HTMLElement>('[data-testid="quick-capture-composer-body"]')?.getBoundingClientRect().top
+          ?? dialog.querySelector<HTMLElement>('[data-slot="body"]')?.getBoundingClientRect().top
+          ?? titleInput?.getBoundingClientRect().top;
+        const headerGap =
+          headerBottom !== undefined && bodyTop !== undefined
+            ? Math.max(0, bodyTop - headerBottom)
+            : null;
+        return { controlCount: targetControls.length, heightDelta, headerGap };
+      });
+      expect.soft(qcMetrics.controlCount, "quick capture row controls >= 2").toBeGreaterThanOrEqual(2);
+      expect.soft(qcMetrics.heightDelta, `quick capture row height delta (${qcMetrics.heightDelta})`).toBeLessThanOrEqual(1);
+      if (qcMetrics.headerGap !== null) {
+        expect.soft(qcMetrics.headerGap, `quick capture header gap (${qcMetrics.headerGap})`).toBeLessThanOrEqual(18);
+      }
+      await page.keyboard.press("Escape");
+      await expect(qcDialog).toHaveCount(0);
+
+      // (2) Hero text & icon vertical centerline delta <= 2px & light empty-task entry
+      await page.goto(`/docs/${docId}`);
+      const hero = page.getByTestId("document-hero");
+      await expect(hero).toBeVisible();
+      await waitForTwoFrames(page);
+      const heroDelta = await hero.evaluate((el) => {
+        const btn = el.querySelector<HTMLElement>('[data-testid="doc-meta-add-tag-btn"]');
+        const icon = btn?.querySelector<SVGElement>("svg");
+        const label = btn?.querySelector<HTMLElement>("span");
+        if (!icon || !label) return null;
+        const ir = icon.getBoundingClientRect();
+        const lr = label.getBoundingClientRect();
+        return Math.abs((ir.top + ir.bottom) / 2 - (lr.top + lr.bottom) / 2);
+      });
+      expect(heroDelta, "hero tag button icon/text centerline delta").not.toBeNull();
+      expect(heroDelta!).toBeLessThanOrEqual(2);
+
+      // (4) 1440px Settings sidebar items unclipped (current locale)
+      await page.goto("/settings/appearance");
+      const settingsAside = page.locator("aside[aria-label]").first();
+      await expect(settingsAside).toBeVisible();
+      await waitForTwoFrames(page);
+      const clippedSettingsLabels = await settingsAside.evaluate((aside) => {
+        const offenders: string[] = [];
+        for (const btn of Array.from(aside.querySelectorAll<HTMLElement>("button, a"))) {
+          const rect = btn.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          const span = btn.querySelector<HTMLElement>("span.truncate");
+          if (span && span.scrollWidth > span.clientWidth + 1) {
+            offenders.push(`${span.textContent?.trim() ?? ""} (${span.scrollWidth}>${span.clientWidth})`);
+          }
+        }
+        return offenders;
+      });
+      expect(clippedSettingsLabels, "settings sidebar labels must not truncate at 1440px").toEqual([]);
+
+      // (6) Inbox tab bar fits at 360px pane & remains reachable at 272px + (7) Inbox detail <= 1 emphasis card
+      await page.goto("/inbox?tab=clips");
+      const inboxPane = page.getByTestId("inbox-list-pane");
+      await expect(inboxPane).toBeVisible();
+      await inboxPane.getByText(`A33 Clip-${suffix}`).first().click();
+      await expect(page.getByTestId("inbox-open-full-doc-btn")).toBeVisible();
+      await waitForTwoFrames(page);
+
+      const inboxTabCheck = await inboxPane.evaluate((pane) => {
+        const tabs = pane.querySelector<HTMLElement>('[data-testid="inbox-filter-tabs"]');
+        if (!tabs) return null;
+        const origWidth = pane.style.width;
+        pane.style.width = "360px";
+        const items360 = Array.from(tabs.querySelectorAll<HTMLElement>('[data-slot="segmented-control-item"]'));
+        const clipped360 = items360
+          .filter((item) => item.scrollWidth > item.clientWidth + 1)
+          .map((item) => item.textContent?.trim() ?? "");
+
+        pane.style.width = "272px";
+        const maxScrollLeft = Math.max(0, tabs.scrollWidth - tabs.clientWidth);
+        tabs.scrollLeft = maxScrollLeft;
+        const tabRect = tabs.getBoundingClientRect();
+        const lastItem = items360[items360.length - 1];
+        const lastReachable = lastItem ? lastItem.getBoundingClientRect().right <= tabRect.right + 2 : false;
+        pane.style.width = origWidth;
+        tabs.scrollLeft = 0;
+        return { clipped360, lastReachable };
+      });
+      expect(inboxTabCheck, "inbox tab check").not.toBeNull();
+      expect(inboxTabCheck!.clipped360, "inbox tabs must not clip at 360px").toEqual([]);
+      expect(inboxTabCheck!.lastReachable, "inbox tabs must all be reachable at 272px").toBe(true);
+
+      const detailEmphasisCards = await page.evaluate(() => {
+        const main = document.querySelector("main");
+        if (!main) return 0;
+        const cards = Array.from(main.querySelectorAll<HTMLElement>('[data-slot="card"], [data-slot="inline-callout"]'));
+        return cards.filter((card) => {
+          const parentCard = card.parentElement?.closest('[data-slot="card"], [data-slot="inline-callout"]');
+          if (parentCard) return false;
+          const rect = card.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) return false;
+          const cs = getComputedStyle(card);
+          return cs.borderStyle !== "none" && Number.parseFloat(cs.borderTopWidth) >= 1 && cs.backgroundColor !== "rgba(0, 0, 0, 0)";
+        }).length;
+      });
+      expect(detailEmphasisCards, "inbox detail top-level emphasis cards <= 1").toBeLessThanOrEqual(1);
+
+      // Web 390px narrow-viewport zero horizontal overflow spot-check
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const route of ["/daily", "/tasks", "/library", "/inbox", "/graph", "/settings/appearance"] as const) {
+        await page.goto(route);
+        await expect(page.locator("main").first()).toBeVisible();
+        await expectZeroHorizontalOverflow(page, `390x844 ${route}`);
+      }
+    } finally {
+      await hardDeleteDocumentViaTrash(request, docId).catch(() => undefined);
+      await hardDeleteDocumentViaTrash(request, clipId).catch(() => undefined);
     }
   });
 });

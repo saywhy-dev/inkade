@@ -33,6 +33,7 @@ import {
   resolveBacklinkSourceDocumentId,
   useBacklinkSourceNodeMap,
 } from "./BacklinksPanel.tsx";
+import { useWorkspaceTagColorResolver } from "./DocumentTagComboPicker.tsx";
 import { RelatedNotesInlineList, useRelatedNotesTitle } from "./related-notes.tsx";
 import { useLinkMentionMutation } from "./useLinkMentionMutation.ts";
 
@@ -280,6 +281,7 @@ export function EmbeddedDocumentBacklinks({
 }: EmbeddedDocumentBacklinksProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
+  const resolveTagColor = useWorkspaceTagColorResolver();
   const [expanded, setExpanded] = useState(false);
   const handleExpandedChange = (nextExpanded: boolean): void => {
     setExpanded(nextExpanded);
@@ -340,6 +342,7 @@ export function EmbeddedDocumentBacklinks({
               links={links}
               onLinkMention={isReadOnly ? undefined : handleLinkMention}
               onNavigate={handleBacklinkNavigate}
+              resolveTagColor={resolveTagColor}
               sourceDocuments={workspaceDocs}
               spaces={spaces}
               unlinkedMentions={mentions}

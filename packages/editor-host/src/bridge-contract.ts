@@ -62,6 +62,7 @@ export interface MobileCanvasDocumentState {
 export type MobileCanvasBridgeSink = MobileCanvasMessageSink;
 
 let activeBridgeSessionToken: string | null = null;
+let bridgeMountGenerationSeq = 0;
 
 declare global {
   interface Window {
@@ -277,6 +278,15 @@ export function registerMobileCanvasBridge(
 
   let active = true;
   let authMismatchEmitted = false;
+  bridgeMountGenerationSeq += 1;
+  const mountGeneration = bridgeMountGenerationSeq;
+  let sessionGeneration = 0;
+  const resolvedSink = (): MobileCanvasBridgeSink | null =>
+    resolveSinkForWindow(win, options?.sink);
+  const isCurrentGeneration = (expectedSessionGen: number): boolean =>
+    active &&
+    mountGeneration === bridgeMountGenerationSeq &&
+    sessionGeneration === expectedSessionGen;
   const emitAuthMismatchOnce = (reason: MobileBridgeAuthMismatchReason): void => {
     if (authMismatchEmitted) return;
     authMismatchEmitted = true;
@@ -286,7 +296,7 @@ export function registerMobileCanvasBridge(
         protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
         reason,
       },
-      resolveSinkForWindow(win, options?.sink),
+      resolvedSink(),
     );
   };
   const dispatchRaw = (
@@ -295,7 +305,7 @@ export function registerMobileCanvasBridge(
     fromTrustedMessageEvent = false,
   ): boolean => {
     // A stale mount (unmounted/reloaded WebView) must ignore late host messages and acks.
-    if (!active) return false;
+    if (!active || mountGeneration !== bridgeMountGenerationSeq) return false;
     const envelope = unwrapBridgeSessionEnvelope(raw);
     const shouldSignalAuthMismatch =
       fromTrustedMessageEvent &&
@@ -317,11 +327,12 @@ export function registerMobileCanvasBridge(
     }
     const parsed = parseMobileHostMessage(envelope.payload);
     if (!parsed) return false;
+    const preDispatchSessionGen = sessionGeneration;
     if (parsed.kind === "rotate_session_token") {
       try {
         onMessage(parsed);
       } catch (error) {
-        if (parsed.requestId) {
+        if (parsed.requestId && isCurrentGeneration(preDispatchSessionGen)) {
           postMobileCanvasMessage(
             {
               kind: "session_token_rotated",
@@ -330,11 +341,13 @@ export function registerMobileCanvasBridge(
               error: error instanceof Error ? error.message.slice(0, 2000) : "token rotation failed",
               protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
             },
-            options?.sink,
+            resolvedSink(),
           );
         }
         return false;
       }
+      if (!isCurrentGeneration(preDispatchSessionGen)) return false;
+      sessionGeneration += 1;
       activeSessionToken = parsed.sessionToken;
       activeBridgeSessionToken = parsed.sessionToken;
       if (parsed.requestId) {
@@ -345,7 +358,7 @@ export function registerMobileCanvasBridge(
             ok: true,
             protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
           },
-          options?.sink,
+          resolvedSink(),
         );
       }
       return true;
@@ -353,7 +366,7 @@ export function registerMobileCanvasBridge(
     try {
       onMessage(parsed);
     } catch (error) {
-      if (parsed.kind === "flush_now" && parsed.requestId) {
+      if (parsed.kind === "flush_now" && parsed.requestId && isCurrentGeneration(preDispatchSessionGen)) {
         postMobileCanvasMessage(
           {
             kind: "flush_ack",
@@ -362,12 +375,12 @@ export function registerMobileCanvasBridge(
             error: error instanceof Error ? error.message.slice(0, 2000) : "flush failed",
             protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
           },
-          options?.sink,
+          resolvedSink(),
         );
       }
       return false;
     }
-    if (parsed.kind === "flush_now" && parsed.requestId) {
+    if (parsed.kind === "flush_now" && parsed.requestId && isCurrentGeneration(preDispatchSessionGen)) {
       postMobileCanvasMessage(
         {
           kind: "flush_ack",
@@ -375,7 +388,7 @@ export function registerMobileCanvasBridge(
           ok: true,
           protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
         },
-        options?.sink,
+        resolvedSink(),
       );
     }
     return true;

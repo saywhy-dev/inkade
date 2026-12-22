@@ -637,4 +637,53 @@ describe("hardened EditorBridgeContract trust boundary", () => {
       parseSpy.mockRestore();
     }
   });
+
+  test("delivers flush_ack through window.ReactNativeWebView and suppresses stale acks after unmount", () => {
+    const token = "mount_gen_token_123456";
+    const origin = "https://appassets.androidplatform.net";
+    const posted: string[] = [];
+    const win = createFakeBridgeWindow({
+      origin,
+      protocol: "https:",
+      hostname: "appassets.androidplatform.net",
+      search: tokenSearch(token),
+      nativeHost: true,
+    });
+    Object.defineProperty(win, "ReactNativeWebView", {
+      configurable: true,
+      value: { postMessage: (raw: string) => posted.push(raw) },
+    });
+
+    let cleanupFirst: (() => void) | null = null;
+    cleanupFirst = registerMobileCanvasBridge(
+      (msg) => {
+        if (msg.kind === "flush_now" && msg.requestId === "stale_unmount") {
+          cleanupFirst?.();
+        }
+      },
+      { win, doc: null },
+    );
+
+    expect(
+      win.__INKADE_MOBILE_CANVAS_RECEIVE__?.(
+        { kind: "flush_now", requestId: "live_ack" },
+        token,
+      ),
+    ).toBe(true);
+    expect(posted).toHaveLength(1);
+    expect(JSON.parse(posted[0] ?? "{}")).toMatchObject({
+      kind: "flush_ack",
+      requestId: "live_ack",
+      ok: true,
+    });
+
+    // If unmounted synchronously while handling flush_now, no stale flush_ack is emitted.
+    expect(
+      win.__INKADE_MOBILE_CANVAS_RECEIVE__?.(
+        { kind: "flush_now", requestId: "stale_unmount" },
+        token,
+      ),
+    ).toBe(true);
+    expect(posted).toHaveLength(1);
+  });
 });

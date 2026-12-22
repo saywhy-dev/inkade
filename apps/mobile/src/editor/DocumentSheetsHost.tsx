@@ -82,6 +82,13 @@ export function DocumentSheetsHost({
             prev?.kind === "relations" ? { ...prev, tab: nextTab } : prev,
           );
         }}
+        onLocateComment={(comment) => {
+          const snippet = (comment.anchor?.quote ?? "").trim().slice(0, 48);
+          if (!snippet) return;
+          closeSheet();
+          ctrl.handleOpenFind();
+          ctrl.handleChangeFindQuery(snippet);
+        }}
         onToggleResolveComment={ctrl.handleToggleResolveComment}
         onDeleteComment={(commentId) => {
           setDeleteCommentError(null);
@@ -189,6 +196,9 @@ export function DocumentSheetsHost({
         }}
         onCreateShareLink={() => {
           void ctrl.handleCreateShareLink();
+        }}
+        onShareMarkdownText={() => {
+          void ctrl.handleShareMarkdownText();
         }}
         onExportMarkdown={() => {
           void ctrl.handleExportMarkdown();

@@ -2,6 +2,10 @@ import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
   Popover,
   PopoverPopup,
   PopoverTrigger,
@@ -10,6 +14,7 @@ import {
 import {
   FolderMoveIcon,
   LayersIcon,
+  MoreHorizontalIcon,
   PinIcon,
   PinOffIcon,
   SparklesIcon,
@@ -134,31 +139,10 @@ export function LibraryBulkActionBar({
   const { t } = useInkadeTranslation();
   if (selectedCount === 0) return null;
 
+  const hasMoreActions = Boolean(onBulkExportContextPack || onBulkSaveContextPack);
+
   return (
     <div className="flex flex-wrap items-center gap-1 md:flex-nowrap">
-      {onBulkExportContextPack && (
-        <Button
-          data-testid="library-bulk-export-context-pack-btn"
-          onClick={onBulkExportContextPack}
-          size="xs"
-          variant="outline"
-        >
-          <SparklesIcon className="size-3.5 text-primary" />
-          <span>{t("connect.packExportSelectionLabel", { count: selectedCount })}</span>
-        </Button>
-      )}
-      {onBulkSaveContextPack && (
-        <Button
-          data-testid="library-bulk-save-pack-btn"
-          loading={savePackPending}
-          onClick={onBulkSaveContextPack}
-          size="xs"
-          variant="ghost"
-        >
-          <LayersIcon className="size-3.5" />
-          <span>{t("library.bulkSaveAsContextPack")}</span>
-        </Button>
-      )}
       <BulkMoveSpaceMenu
         activeSpaces={activeSpaces}
         movePending={movePending}
@@ -176,9 +160,50 @@ export function LibraryBulkActionBar({
         {shouldPin ? <PinIcon className="size-3.5" /> : <PinOffIcon className="size-3.5" />}
         <span>{shouldPin ? t("library.bulkPin") : t("library.bulkUnpin")}</span>
       </Button>
-      <Button disabled={trashPending} onClick={onBulkTrash} size="xs" variant="ghost">
-        <TrashIcon className="size-3.5 text-destructive" />
-        <span className="text-destructive">{t("library.bulkTrash")}</span>
+      {hasMoreActions ? (
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button data-testid="library-bulk-more-btn" size="xs" type="button" variant="ghost">
+                <MoreHorizontalIcon className="size-3.5" />
+                <span>{t("library.bulkMoreActions")}</span>
+              </Button>
+            }
+          />
+          <MenuPopup align="end" side="top">
+            {onBulkExportContextPack ? (
+              <MenuItem
+                data-testid="library-bulk-export-context-pack-btn"
+                onClick={onBulkExportContextPack}
+              >
+                <SparklesIcon className="size-3.5 text-primary" />
+                <span>{t("connect.packExportSelectionLabel", { count: selectedCount })}</span>
+              </MenuItem>
+            ) : null}
+            {onBulkSaveContextPack ? (
+              <MenuItem
+                data-testid="library-bulk-save-pack-btn"
+                disabled={savePackPending}
+                onClick={onBulkSaveContextPack}
+              >
+                <LayersIcon className="size-3.5" />
+                <span>{t("library.bulkSaveAsContextPack")}</span>
+              </MenuItem>
+            ) : null}
+          </MenuPopup>
+        </Menu>
+      ) : null}
+      <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/80" />
+      <Button
+        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+        data-testid="library-bulk-trash-btn"
+        disabled={trashPending}
+        onClick={onBulkTrash}
+        size="xs"
+        variant="ghost"
+      >
+        <TrashIcon className="size-3.5" />
+        <span>{t("library.bulkTrash")}</span>
       </Button>
     </div>
   );

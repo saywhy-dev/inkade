@@ -2,7 +2,7 @@ import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
 import type { DocumentId, DocumentSummary, Space, SpaceId } from "@inkade/core";
 import { DocumentHoverPreviewCard } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, CommandFooter, Kbd } from "@inkade/ui";
+import { Badge, CommandFooter, Kbd, type SemanticHue } from "@inkade/ui";
 import { CommandIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import {
@@ -21,6 +21,7 @@ interface PreviewRenderContext {
   readonly docById: ReadonlyMap<DocumentId, DocPreviewPick>;
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly onSelectEntry: (entry: InternalCommandPaletteEntry) => void;
+  readonly resolveTagColor?: ((tag: string) => SemanticHue | (string & {}) | null | undefined) | undefined;
 }
 
 type PreviewRendererMap = {
@@ -31,15 +32,16 @@ type PreviewRendererMap = {
 };
 
 const PREVIEW_RENDERERS: PreviewRendererMap = {
-  document: (entry, { spaceById, onSelectEntry }) => (
+  document: (entry, { spaceById, onSelectEntry, resolveTagColor }) => (
     <DocumentHoverPreviewCard
       compact
       doc={entry.document}
       onOpenDocument={() => onSelectEntry(entry)}
+      resolveTagColor={resolveTagColor}
       space={entry.document.spaceId ? spaceById.get(entry.document.spaceId) : undefined}
     />
   ),
-  hit: (entry, { docById, spaceById, onSelectEntry }) => {
+  hit: (entry, { docById, spaceById, onSelectEntry, resolveTagColor }) => {
     const { hit } = entry;
     if (!hit.documentId) {
       const space = spaceById.get(hit.spaceId);
@@ -73,6 +75,7 @@ const PREVIEW_RENDERERS: PreviewRendererMap = {
           compact
           doc={previewDoc}
           onOpenDocument={() => onSelectEntry(entry)}
+          resolveTagColor={resolveTagColor}
           space={spaceById.get(hit.spaceId)}
         />
         {hit.snippet && (
@@ -135,6 +138,7 @@ export interface CommandPreviewPaneProps {
   readonly docById: ReadonlyMap<DocumentId, DocPreviewPick>;
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly onSelectEntry: (entry: InternalCommandPaletteEntry) => void;
+  readonly resolveTagColor?: ((tag: string) => SemanticHue | (string & {}) | null | undefined) | undefined;
 }
 
 export function CommandPreviewPane({
@@ -142,6 +146,7 @@ export function CommandPreviewPane({
   docById,
   spaceById,
   onSelectEntry,
+  resolveTagColor,
 }: CommandPreviewPaneProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const formatShortcut = useShortcutDisplayFormatter();
@@ -155,7 +160,7 @@ export function CommandPreviewPane({
       data-slot="command-preview-pane"
     >
       {activeEntry ? (
-        renderPreviewBody(activeEntry, { docById, spaceById, onSelectEntry })
+        renderPreviewBody(activeEntry, { docById, spaceById, onSelectEntry, resolveTagColor })
       ) : (
         <p className="text-xs text-muted-foreground">{t("command.previewEmptyHint")}</p>
       )}

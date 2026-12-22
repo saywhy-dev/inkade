@@ -107,17 +107,17 @@ export function useCrashDraftPersistence(
 
   const flushOnSuspend = useCallback(
     async (reason: "app_background" | "app_inactive"): Promise<void> => {
-      stageLatestSnapshotToController();
-      const summary = await controller.handlePlatformSuspend(reason);
-      if (summary.failed === 0) {
-        pendingRef.current = null;
-      }
       if (isDirtyRef.current && canvasRef.current) {
         try {
           await canvasRef.current.flushNow("crash_draft_background");
         } catch (error) {
           console.warn("[mobile-draft-safety] canvas flush on background failed", error);
         }
+      }
+      stageLatestSnapshotToController();
+      const summary = await controller.handlePlatformSuspend(reason);
+      if (summary.failed === 0) {
+        pendingRef.current = null;
       }
     },
     [canvasRef, controller, isDirtyRef, stageLatestSnapshotToController],

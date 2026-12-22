@@ -326,11 +326,10 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       await waitForCondition(() => (createdTasks.length === 1 ? true : null), { label: "task created" });
       await waitForCondition(
         () => {
-          const composer = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-composer"]');
           const active = harness!.document.activeElement;
-          return titleInput?.value === "" && Boolean(composer?.contains(active)) ? true : null;
+          return titleInput?.value === "" && active === titleInput ? true : null;
         },
-        { label: "composer body refocused after create-more" },
+        { label: "title input refocused after task create-more" },
       );
       expect(dialog.querySelector('[data-created="true"]')).not.toBeNull();
       expect(createdTasks).toHaveLength(1);

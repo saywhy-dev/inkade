@@ -1,6 +1,7 @@
 import type {
   DocumentId,
   DocumentRecord,
+  EntityCommentRecord,
   MobileCanvasBreadcrumbItem,
   MobileCanvasMode,
   MobileCanvasSelectionState,
@@ -10,6 +11,7 @@ import type {
   MobileCanvasTriggerKind,
   OutlineNode,
 } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
 import { useNavigation, useRouter } from "expo-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -81,10 +83,13 @@ export interface UseDocumentChromeStateParams {
   readonly document: DocumentRecord | undefined;
   readonly outlineNodes: readonly OutlineNode[] | undefined;
   readonly outlineLoading: boolean;
+  readonly comments?: readonly EntityCommentRecord[] | undefined;
+  readonly commentsLoaded?: boolean | undefined;
   readonly isDirty: boolean;
   readonly canvasRef: React.RefObject<EditorCanvasWebViewHandle | null>;
   readonly activeSheet?: ActiveDocumentSheet | undefined;
   readonly onActiveSheetChange?: React.Dispatch<React.SetStateAction<ActiveDocumentSheet>> | undefined;
+  readonly onFlushUnacked?: (() => void) | undefined;
 }
 
 function useBreadcrumbAndInitialNodeNav(args: {
@@ -93,12 +98,25 @@ function useBreadcrumbAndInitialNodeNav(args: {
   readonly initialNodeId?: string | undefined;
   readonly outlineNodes: readonly OutlineNode[] | undefined;
   readonly outlineLoading: boolean;
+  readonly tocHeadings: readonly MobileCanvasTocHeading[];
   readonly selectionState: MobileCanvasSelectionState | null;
   readonly canvasRef: React.RefObject<EditorCanvasWebViewHandle | null>;
 }) {
-  const { canvasReady, document, initialNodeId, outlineNodes, outlineLoading, selectionState, canvasRef } = args;
+  const {
+    canvasReady,
+    document,
+    initialNodeId,
+    outlineNodes,
+    outlineLoading,
+    tocHeadings,
+    selectionState,
+    canvasRef,
+  } = args;
+  const { t } = useInkadeTranslation();
+  const showToast = useAppStore((s) => s.showToast);
   const zoomResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const appliedInitialNodeKeyRef = useRef<string | null>(null);
+  const warnedMissingNodeKeyRef = useRef<string | null>(null);
 
   useEffect(
     () => () => {
@@ -116,11 +134,42 @@ function useBreadcrumbAndInitialNodeNav(args: {
 
     appliedInitialNodeKeyRef.current = key;
     if (document.kind === DOCUMENT_KINDS.byKey.Outline) {
+      if (outlineNodes !== undefined) {
+        const exists = outlineNodes.some(
+          (node) => node.id === cleanNodeId && node.deletedAt === null,
+        );
+        if (!exists) {
+          if (warnedMissingNodeKeyRef.current !== key) {
+            warnedMissingNodeKeyRef.current = key;
+            showToast({ message: t("mobile.doc.anchorNotFoundToast"), tone: "warning" });
+          }
+          return;
+        }
+      }
       canvasRef.current?.execCommand("zoomIn", { nodeId: cleanNodeId });
     } else {
       canvasRef.current?.scrollToHeading(cleanNodeId);
     }
-  }, [canvasReady, canvasRef, document, initialNodeId, outlineLoading, outlineNodes]);
+  }, [canvasReady, canvasRef, document, initialNodeId, outlineLoading, outlineNodes, showToast, t]);
+
+  useEffect(() => {
+    const cleanNodeId = initialNodeId?.trim();
+    if (
+      !canvasReady ||
+      !document ||
+      !cleanNodeId ||
+      document.kind === DOCUMENT_KINDS.byKey.Outline ||
+      tocHeadings.length === 0
+    ) {
+      return;
+    }
+    const key = `${document.id}:${cleanNodeId}`;
+    if (warnedMissingNodeKeyRef.current === key) return;
+    if (!tocHeadings.some((heading) => heading.id === cleanNodeId)) {
+      warnedMissingNodeKeyRef.current = key;
+      showToast({ message: t("mobile.doc.anchorNotFoundToast"), tone: "warning" });
+    }
+  }, [canvasReady, document, initialNodeId, showToast, t, tocHeadings]);
 
   const handleSelectBreadcrumb = useCallback(
     (item: MobileCanvasBreadcrumbItem): void => {
@@ -173,6 +222,7 @@ function useDocumentModeTransitions(args: {
   readonly setActiveSheet: React.Dispatch<React.SetStateAction<ActiveDocumentSheet>>;
   readonly setChrome: React.Dispatch<React.SetStateAction<ReaderChromeState>>;
   readonly clearReadSelection: () => void;
+  readonly onFlushUnacked?: (() => void) | undefined;
 }) {
   const router = useRouter();
   const navigation = useNavigation();
@@ -186,6 +236,7 @@ function useDocumentModeTransitions(args: {
     setActiveSheet,
     setChrome,
     clearReadSelection,
+    onFlushUnacked,
   } = args;
   const exitInFlightRef = useRef(false);
   const exitFallback = resolveDocumentExitFallback(documentSpaceId);
@@ -200,6 +251,9 @@ function useDocumentModeTransitions(args: {
     void exitDocumentWithFlush({
       canvas: canvasRef.current,
       isDirty,
+      onFlushed: (acked) => {
+        if (isDirty && !acked) onFlushUnacked?.();
+      },
       navigation: {
         canGoBack: () => navigation.canGoBack(),
         back: () => navigation.goBack(),
@@ -209,7 +263,7 @@ function useDocumentModeTransitions(args: {
     }).finally(() => {
       exitInFlightRef.current = false;
     });
-  }, [navigation, router, canvasRef, exitFallback, isDirty]);
+  }, [navigation, router, canvasRef, exitFallback, isDirty, onFlushUnacked]);
 
   const enterEditMode = useCallback((): void => {
     clearReadSelection();
@@ -227,7 +281,10 @@ function useDocumentModeTransitions(args: {
   const exitEditMode = useCallback((): void => {
     void (async () => {
       // Let the canvas flush the in-flight keystrokes before leaving edit mode.
-      await canvasRef.current?.flushNow("done_edit");
+      const acked = canvasRef.current ? await canvasRef.current.flushNow("done_edit") : !isDirty;
+      if (isDirty && !acked) {
+        onFlushUnacked?.();
+      }
       dismissEditorKeyboardAndMatrix(canvasRef.current, () => Keyboard.dismiss());
       setActiveSheet(null);
       clearReadSelection();
@@ -240,7 +297,7 @@ function useDocumentModeTransitions(args: {
         metaStripVisible: prev.readerScrollY <= 24,
       }));
     })();
-  }, [canvasRef, clearReadSelection, setActiveSheet, setChrome, setMode]);
+  }, [canvasRef, clearReadSelection, isDirty, onFlushUnacked, setActiveSheet, setChrome, setMode]);
 
   const handleScrollDirection = useCallback(
     (payload: { readonly direction: "up" | "down"; readonly scrollY: number }, findOpen: boolean) => {
@@ -289,17 +346,23 @@ export function useDocumentChromeState({
   document,
   outlineNodes,
   outlineLoading,
+  comments = [],
+  commentsLoaded = false,
   isDirty,
   canvasRef,
   activeSheet: controlledActiveSheet,
   onActiveSheetChange,
+  onFlushUnacked,
 }: UseDocumentChromeStateParams) {
+  const { t } = useInkadeTranslation();
+  const showToast = useAppStore((s) => s.showToast);
   const readerToolbarPinned = useAppStore((s) => s.readerToolbarPinned);
   const [mode, setMode] = useState<MobileCanvasMode>(initialMode);
   const [uncontrolledActiveSheet, setUncontrolledActiveSheet] = useState<ActiveDocumentSheet>(null);
   const activeSheet = controlledActiveSheet !== undefined ? controlledActiveSheet : uncontrolledActiveSheet;
   const setActiveSheet = onActiveSheetChange ?? setUncontrolledActiveSheet;
   const appliedInitialCommentKeyRef = useRef<string | null>(null);
+  const warnedMissingCommentKeyRef = useRef<string | null>(null);
   const appliedInitialReviewDiffKeyRef = useRef<string | null>(null);
   const [chrome, setChrome] = useState<ReaderChromeState>({
     chromeHidden: false,
@@ -353,6 +416,18 @@ export function useDocumentChromeState({
   }, [document, initialCommentId, setActiveSheet]);
 
   useEffect(() => {
+    const cleanCommentId = initialCommentId?.trim();
+    if (!cleanCommentId || !document || !commentsLoaded) return;
+    const key = `${document.id}:${cleanCommentId}`;
+    if (warnedMissingCommentKeyRef.current === key) return;
+    const exists = comments.some((comment) => comment.id === cleanCommentId && comment.deletedAt === null);
+    if (!exists) {
+      warnedMissingCommentKeyRef.current = key;
+      showToast({ message: t("mobile.doc.anchorNotFoundToast"), tone: "warning" });
+    }
+  }, [comments, commentsLoaded, document, initialCommentId, showToast, t]);
+
+  useEffect(() => {
     if (!initialReviewDiff || initialCommentId?.trim()) {
       appliedInitialReviewDiffKeyRef.current = null;
       return;
@@ -369,6 +444,7 @@ export function useDocumentChromeState({
     initialNodeId,
     outlineNodes,
     outlineLoading,
+    tocHeadings: meta.tocHeadings,
     selectionState: meta.selectionState,
     canvasRef,
   });
@@ -383,6 +459,7 @@ export function useDocumentChromeState({
     setActiveSheet,
     setChrome,
     clearReadSelection,
+    onFlushUnacked,
   });
 
   const setChromeHidden = useCallback(

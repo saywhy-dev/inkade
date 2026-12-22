@@ -32,8 +32,8 @@ export function useLibraryCsvExport({
   dynamicFields = [],
   kindLabels,
   spaceById,
-}: UseLibraryCsvExportOptions): () => void {
-  return useCallback(() => {
+}: UseLibraryCsvExportOptions): (docsOverride?: readonly DocumentSummary[]) => void {
+  return useCallback((docsOverride?: readonly DocumentSummary[]) => {
     const visibleCols = table
       .getVisibleLeafColumns()
       .filter(
@@ -48,7 +48,7 @@ export function useLibraryCsvExport({
       .getRowModel()
       .flatRows.filter((row) => !row.getIsGrouped())
       .map((row) => row.original);
-    const exportDocs = orderedRows.length > 0 ? orderedRows : filteredDocs;
+    const exportDocs = docsOverride ?? (orderedRows.length > 0 ? orderedRows : filteredDocs);
     const dataRows = exportDocs.map((doc) =>
       visibleCols.map((col) => {
         if (col.id === BUILTIN_COLUMN_IDS.title) return doc.title;

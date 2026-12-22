@@ -365,7 +365,11 @@ export function DocumentPropertiesGrid({
   const directRows = isComposerExpanded ? allRows : !isReadOnly ? missingRequiredRows : [];
   const collapsedRows = isComposerExpanded ? [] : populatedRows;
   const showInlineOverflowToggle = isReadOnly && collapsedRows.length > 0;
-  const hasVisibleChrome = directRows.length > 0 || showInlineOverflowToggle || isComposerExpanded;
+  const hasVisibleChrome =
+    directRows.length > 0 ||
+    showInlineOverflowToggle ||
+    isComposerExpanded ||
+    (expanded && collapsedRows.length > 0);
   const availablePresets = useMemo(
     () => getPropertyPresets(doc.kind).filter((p) => !(doc.properties && p.key in doc.properties) && !schemaPropKeys.has(p.key)),
     [doc.kind, doc.properties, schemaPropKeys],
@@ -432,12 +436,14 @@ export function DocumentPropertiesGrid({
           onCancel={() => onAddComposerOpenChange(false)}
           onSelectPreset={(key, suggested) => {
             onUpdateProps({ ...(doc.properties ?? {}), [key]: suggested });
+            setExpanded(true);
             setEditingKey(key);
             setEditingVal(suggested);
             onAddComposerOpenChange(false);
           }}
           onSubmitNewProp={(k, val) => {
             onUpdateProps({ ...(doc.properties ?? {}), [k]: val });
+            setExpanded(true);
             onAddComposerOpenChange(false);
           }}
         />

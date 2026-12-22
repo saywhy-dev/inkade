@@ -170,6 +170,7 @@ function makePdfStudyState(): DocumentPdfStudyState {
     zoomIn: () => {},
     zoomOut: () => {},
     distillingPage: null,
+    distillErrorPage: null,
     distillCurrentPage: () => Promise.resolve(null),
     creatingAnnotation: false,
     createHighlight: () => Promise.resolve(true),
