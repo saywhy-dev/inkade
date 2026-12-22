@@ -203,33 +203,42 @@ describe("Wave 4 Mobile Global Navigation & Parity", () => {
     expect(peekPendingDeepLink({ scopeKey: scopeAccountA })).toBeNull();
 
     // Verify cold-start deep link preserved across RootLayout mount -> connection ready -> IndexGateScreen
-    const coldStartScreen = await renderMobileScreen(
-      <>
-        <RootLayout />
-        <IndexGateScreen />
-      </>,
-      { connected: false },
+    // Disable local vault auto-start for this remote-boot test so RootLayout stays booting without credentials.
+    const { setMobileLocalVaultEnabledForTesting } = await import(
+      "../../src/shell/local-vault-flag.ts"
     );
-    activeScreen = coldStartScreen;
-    saveCachedWhoami(seed.whoami, { baseUrl: "https://inkade.test", authMode: "token" });
-    useAppStore.getState().setConnectionBooting();
-    expect(capturePendingDeepLink("/doc/doc_cold_keep?page=3")).toBe(true);
-    act(() => {
-      useAppStore.getState().setConnectionReady({
-        baseUrl: "https://inkade.test",
-        authMode: "token",
-        token: "tok_test",
-        whoami: seed.whoami,
+    setMobileLocalVaultEnabledForTesting(false);
+    try {
+      const coldStartScreen = await renderMobileScreen(
+        <>
+          <RootLayout />
+          <IndexGateScreen />
+        </>,
+        { connected: false },
+      );
+      activeScreen = coldStartScreen;
+      saveCachedWhoami(seed.whoami, { baseUrl: "https://inkade.test", authMode: "token" });
+      useAppStore.getState().setConnectionBooting();
+      expect(capturePendingDeepLink("/doc/doc_cold_keep?page=3")).toBe(true);
+      act(() => {
+        useAppStore.getState().setConnectionReady({
+          baseUrl: "https://inkade.test",
+          authMode: "token",
+          token: "tok_test",
+          whoami: seed.whoami,
+        });
       });
-    });
-    await coldStartScreen.waitFor(() =>
-      coldStartScreen.routerCalls.some(
-        (call) => call.method === "replace" && call.target === "/doc/doc_cold_keep?page=3",
-      ),
-    );
-    expect(consumePendingDeepLink({ scopeKey: scopeAccountA })).toBeNull();
-    await coldStartScreen.unmount();
-    activeScreen = null;
+      await coldStartScreen.waitFor(() =>
+        coldStartScreen.routerCalls.some(
+          (call) => call.method === "replace" && call.target === "/doc/doc_cold_keep?page=3",
+        ),
+      );
+      expect(consumePendingDeepLink({ scopeKey: scopeAccountA })).toBeNull();
+      await coldStartScreen.unmount();
+      activeScreen = null;
+    } finally {
+      setMobileLocalVaultEnabledForTesting(null);
+    }
   });
 
   test("4.2 navigateToTab uses dismissTo, navigateBackOrFallback respects canGoBack, and /task/[taskId] supports Space/Project drill-down", async () => {

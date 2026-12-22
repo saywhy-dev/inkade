@@ -346,7 +346,7 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
         path: "inkade://doc/doc_pdf_8?page=12",
         initial: false,
       }),
-    ).toBe("/connect");
+    ).toBe("/connect?mode=reauth");
     expect(peekPendingDeepLink()).toBe("/doc/doc_pdf_8?page=12");
 
     // Expired TTL entries are rejected and cleared on consume

@@ -537,8 +537,13 @@ export async function exportLocalVaultBackupZip(
     projects: projects.map((p) => p.data),
     tasks: tasks.map((t) => t.data),
   });
+  const documentPathBySourceId: Record<string, string> = {};
+  for (const [sourceId, docPath] of docPathById.entries()) {
+    documentPathBySourceId[sourceId] = docPath;
+  }
   collector.addJson("_inkade/relations.json", {
     version: 1,
+    documentPathBySourceId,
     links: links.map((l) => l.data),
   });
 

@@ -20,7 +20,11 @@ export default function NotFoundScreen(): React.ReactElement {
   const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const isConnected = useAppStore((s) => s.connection.status === "connected" && !s.sessionExpired);
+  const isConnected = useAppStore(
+    (s) =>
+      s.sessionMode === "local_only" ||
+      (s.connection.status === "connected" && !s.sessionExpired),
+  );
   const handleBack = useMobileBackAction(isConnected ? "/(tabs)/library" : "/connect");
 
   return (

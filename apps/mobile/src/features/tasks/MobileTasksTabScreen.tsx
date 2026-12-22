@@ -14,6 +14,9 @@ import {
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { buildMobileTaskRoutePath } from "../../shell/deep-link-mapper.ts";
+import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
+import { readLocalVaultTasks, useLocalVaultReplicaValue } from "../../shell/local-vault-queries.ts";
+import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useRequireMobileConnection } from "../../shell/useRequireMobileConnection.tsx";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -64,16 +67,35 @@ export function MobileTasksTabScreen(): React.ReactElement {
     setSelectedProjectId(paramProjectId);
   }, [paramProjectId]);
 
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
   const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
+  const localVaultSession = useOptionalLocalVaultSession();
   const unscheduledCountQuery = useInfiniteMobileTasks(
     {
       scheduledState: "unscheduled",
       includeCompleted: false,
       ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
     },
-    { enabled: isConnected, pageSize: 1 },
+    { enabled: !isLocalOnly && isConnected, pageSize: 1 },
   );
-  const unscheduledCount = unscheduledCountQuery.total;
+  const localUnscheduledReader = useCallback(
+    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
+      readLocalVaultTasks(replica, {
+        scheduledState: "unscheduled",
+        includeCompleted: false,
+        ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
+      }),
+    [selectedProjectId],
+  );
+  const localUnscheduled = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localUnscheduledReader,
+    [],
+    `unscheduled:${selectedProjectId ? selectedProjectId : "all"}`,
+  );
+  const unscheduledCount = isLocalOnly ? localUnscheduled.data.length : unscheduledCountQuery.total;
 
   useEffect(() => {
     if (!initialTaskId) {

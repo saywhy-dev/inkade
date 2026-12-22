@@ -28,7 +28,10 @@ export interface EntityLinksResource {
     relationKind?: EntityLinkRelationKind,
   ): Promise<readonly EntityLinkRecord[]>;
   listByEntity(entityType: OpenEntityType, entityId: string): Promise<readonly EntityLinkRecord[]>;
-  create(input: CreateEntityLinkInput): Promise<EntityLinkRecord>;
+  create(
+    input: CreateEntityLinkInput,
+    options?: { readonly idempotencyKey?: string | undefined },
+  ): Promise<EntityLinkRecord>;
   update(linkId: LinkId, input: UpdateEntityLinkInput): Promise<EntityLinkRecord>;
   delete(linkId: LinkId): Promise<void>;
 }
@@ -74,8 +77,14 @@ export function createEntityLinksResource(transport: InkadeHttpTransport): Entit
       return [...byId.values()];
     },
 
-    async create(input) {
-      const res = await transport.requestContract(CREATE_ENTITY_LINK_ENDPOINT, { body: input });
+    async create(input, options) {
+      const res = await transport.requestContract(
+        CREATE_ENTITY_LINK_ENDPOINT,
+        { body: input },
+        options?.idempotencyKey
+          ? { headers: { "Idempotency-Key": options.idempotencyKey } }
+          : undefined,
+      );
       return res.link;
     },
 

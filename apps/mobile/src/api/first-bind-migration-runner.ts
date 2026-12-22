@@ -9,19 +9,36 @@ import {
 import type { LocalVaultBlobStore } from "../storage/local-vault-blobs.ts";
 import { resolveLocalVaultPaths, type LocalVaultId } from "../storage/local-vault-id.ts";
 import {
-  readFirstBindMigrationCheckpoint,
   readLocalVaultRegistry,
   updateLocalVaultStatus,
   writeActiveSessionModeIntent,
-  writeFirstBindMigrationCheckpoint,
   type FirstBindMigrationBindingTuple,
   type FirstBindMigrationCheckpoint,
   type FirstBindMigrationPhase,
 } from "../storage/local-vault-registry.ts";
 import type { LocalVaultStoreHandle } from "../storage/local-vault-store.ts";
 import { exportLocalVaultBackupZip } from "../storage/local-vault-zip-export.ts";
+import {
+  abortDualSourceMigrationRuns,
+  countExpectedEntities,
+  errorCodeOf,
+  errorMessageOf,
+  evaluatePreflightDecision,
+  findCountMismatch,
+  hasAbortedRunInDualSources,
+  hasIrreversibleSwitchInDualSources,
+  hasPastPreflightProgress,
+  isAuthError,
+  isIrreversibleRunState,
+  mapEntityKey,
+  normalizeActiveStage,
+  persistMigrationPhase,
+  sortEntitiesTopologically,
+  type ActiveStage,
+  type MigrationEntityCounts,
+} from "./first-bind-migration-helpers.ts";
 
-export type { FirstBindMigrationPhase };
+export type { FirstBindMigrationPhase, MigrationEntityCounts };
 
 export type MigrationPreflightState =
   | "empty"
@@ -32,16 +49,6 @@ export interface MigrationPreflightResult {
   readonly state: MigrationPreflightState;
   readonly binding: FirstBindMigrationBindingTuple;
   readonly canWrite: boolean;
-}
-
-export interface MigrationEntityCounts {
-  readonly spaces: number;
-  readonly documents: number;
-  readonly outlineNodes: number;
-  readonly projects: number;
-  readonly tasks: number;
-  readonly links: number;
-  readonly blobs: number;
 }
 
 export interface FirstBindMigrationBackupStorage {
@@ -73,6 +80,12 @@ export interface FirstBindMigrationDeps {
     readonly mimeType: string;
     readonly bytes: Uint8Array;
   }) => Promise<{ readonly remoteBlobId: string }>;
+  readonly bindBlob?: ((input: {
+    readonly localBlobId: string;
+    readonly remoteBlobId: string;
+    readonly localDocumentId: string;
+    readonly remoteDocumentId: string;
+  }) => Promise<void>) | undefined;
   readonly commitEntity: (input: {
     readonly idempotencyKey: string;
     readonly entityType: string;
@@ -99,95 +112,7 @@ export interface FirstBindMigrationResult {
   readonly keptLocalOnly?: boolean | undefined;
 }
 
-type ActiveStage =
-  | "preflight"
-  | "local_backup"
-  | "upload_blobs"
-  | "commit_entities"
-  | "verify_readback"
-  | "atomic_switch";
-
-const TOPOLOGICAL_ORDER_RANK: Readonly<Record<string, number>> = {
-  [CORE_ENTITY_TYPES.byKey.Space]: 0,
-  [CORE_ENTITY_TYPES.byKey.Document]: 1,
-  [CORE_ENTITY_TYPES.byKey.OutlineNode]: 2,
-  [CORE_ENTITY_TYPES.byKey.Project]: 3,
-  [CORE_ENTITY_TYPES.byKey.Task]: 4,
-  [CORE_ENTITY_TYPES.byKey.EntityLink]: 6,
-};
-
-function getEntityTopoRank(entityType: string): number {
-  const rank = TOPOLOGICAL_ORDER_RANK[entityType];
-  if (rank !== undefined) return rank;
-  return entityType.startsWith("custom:") ? 5 : 7;
-}
-
-function isAuthError(err: unknown): boolean {
-  if (!err || typeof err !== "object") return false;
-  const status = "status" in err ? (err as { readonly status?: unknown }).status : undefined;
-  const code = "code" in err ? String((err as { readonly code?: unknown }).code) : "";
-  return status === 401 || status === 403 || code === "UNAUTHORIZED" || code === "FORBIDDEN";
-}
-
-function errorMessageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-function errorCodeOf(err: unknown, fallback: string): string {
-  if (err && typeof err === "object" && "code" in err) {
-    const raw = (err as { readonly code?: unknown }).code;
-    if (typeof raw === "string" && raw.trim().length > 0) return raw;
-  }
-  return fallback;
-}
-
-function mapEntityKey(entityType: string, localId: string): string {
-  return `${entityType}:${localId}`;
-}
-
-function countExpectedEntities(
-  entities: readonly StoredSyncEntity[],
-  blobCount: number,
-): MigrationEntityCounts {
-  let spaces = 0;
-  let documents = 0;
-  let outlineNodes = 0;
-  let projects = 0;
-  let tasks = 0;
-  let links = 0;
-  for (const e of entities) {
-    if (e.entityType === CORE_ENTITY_TYPES.byKey.Space) spaces += 1;
-    else if (e.entityType === CORE_ENTITY_TYPES.byKey.Document) documents += 1;
-    else if (e.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) outlineNodes += 1;
-    else if (e.entityType === CORE_ENTITY_TYPES.byKey.Project) projects += 1;
-    else if (e.entityType === CORE_ENTITY_TYPES.byKey.Task) tasks += 1;
-    else if (e.entityType === CORE_ENTITY_TYPES.byKey.EntityLink) links += 1;
-  }
-  return { spaces, documents, outlineNodes, projects, tasks, links, blobs: blobCount };
-}
-
-function findCountMismatch(
-  expected: MigrationEntityCounts,
-  actual: MigrationEntityCounts,
-): string | null {
-  const keys: readonly (keyof MigrationEntityCounts)[] = [
-    "spaces",
-    "documents",
-    "outlineNodes",
-    "projects",
-    "tasks",
-    "links",
-    "blobs",
-  ];
-  for (const key of keys) {
-    if (actual[key] < expected[key]) {
-      return `${key}: expected >= ${expected[key]}, read back ${actual[key]}`;
-    }
-  }
-  return null;
-}
-
-async function persistPhase(
+function persistPhase(
   deps: FirstBindMigrationDeps,
   state: {
     phase: FirstBindMigrationPhase;
@@ -200,88 +125,16 @@ async function persistPhase(
     errorMessage?: string | undefined;
   },
 ): Promise<void> {
-  const updatedAt = deps.nowIso ? deps.nowIso() : new Date().toISOString();
-  const bindingForRow = state.binding ?? deps.expectedBinding;
-  await deps.migrationStore.upsertRun({
+  return persistMigrationPhase({
     runId: deps.runId,
     sourceVaultId: deps.sourceVaultId,
-    binding: bindingForRow,
-    phase: state.phase,
-    resumeFromPhase: state.resumeFromPhase ?? null,
-    backupZipPath: state.backupZipPath ?? null,
-    backupSha256: state.backupSha256 ?? null,
-    nonEmptyDecision: state.nonEmptyDecision ?? null,
-    errorCode: state.errorCode ?? null,
-    errorMessage: state.errorMessage ?? null,
-    updatedAt,
+    migrationStore: deps.migrationStore,
+    expectedBinding: deps.expectedBinding,
+    readKey: deps.readKey,
+    writeKey: deps.writeKey,
+    nowIso: deps.nowIso,
+    ...state,
   });
-  writeFirstBindMigrationCheckpoint(
-    {
-      version: 1,
-      runId: deps.runId,
-      sourceVaultId: deps.sourceVaultId,
-      phase: state.phase,
-      ...(state.resumeFromPhase ? { resumeFromPhase: state.resumeFromPhase } : {}),
-      binding: state.binding,
-      ...(state.backupZipPath ? { backupZipPath: state.backupZipPath } : {}),
-      ...(state.backupSha256 ? { backupSha256: state.backupSha256 } : {}),
-      ...(state.nonEmptyDecision ? { nonEmptyDecision: state.nonEmptyDecision } : {}),
-      ...(state.errorCode ? { errorCode: state.errorCode } : {}),
-      ...(state.errorMessage ? { errorMessage: state.errorMessage } : {}),
-      updatedAt,
-    },
-    deps.writeKey,
-    deps.readKey,
-  );
-}
-
-function isIrreversibleRunState(
-  phase: FirstBindMigrationPhase | null | undefined,
-  resumeFromPhase?: string | null,
-): boolean {
-  return (
-    phase === "atomic_switch" ||
-    phase === "completed" ||
-    resumeFromPhase === "atomic_switch"
-  );
-}
-
-function hasPastPreflightProgress(
-  existingRun: MigrationRunRow | null,
-  blobMapCount: number,
-  entityMapCount: number,
-): boolean {
-  if (blobMapCount > 0 || entityMapCount > 0) return true;
-  if (!existingRun) return false;
-  const stage = existingRun.resumeFromPhase ?? existingRun.phase;
-  return (
-    stage === "local_backup" ||
-    stage === "upload_blobs" ||
-    stage === "commit_entities" ||
-    stage === "verify_readback" ||
-    stage === "atomic_switch"
-  );
-}
-
-async function hasIrreversibleSwitchInDualSources(
-  vaultId: LocalVaultId,
-  store: FirstBindMigrationStore | null,
-  readKey?: (key: string) => string | null,
-): Promise<boolean> {
-  const checkpoint = readFirstBindMigrationCheckpoint(readKey);
-  if (
-    checkpoint.status === "ok" &&
-    checkpoint.value.sourceVaultId === vaultId &&
-    isIrreversibleRunState(checkpoint.value.phase, checkpoint.value.resumeFromPhase)
-  ) {
-    return true;
-  }
-  if (!store) return false;
-  const runs = await store.listRuns();
-  return runs.some(
-    (row) =>
-      row.sourceVaultId === vaultId && isIrreversibleRunState(row.phase, row.resumeFromPhase),
-  );
 }
 
 async function executeAtomicSwitchForward(
@@ -379,8 +232,7 @@ async function runStageUploadBlobs(
   }
 
   for (const record of blobRecords) {
-    const alreadyMapped = blobIdMap.get(record.attachmentId);
-    if (alreadyMapped) continue;
+    if (blobIdMap.has(record.attachmentId)) continue;
 
     const dedupRemote = uploadedBySha.get(record.sha256);
     const nowIso = deps.nowIso ? deps.nowIso() : new Date().toISOString();
@@ -436,11 +288,7 @@ async function runStageCommitEntities(
   entities: readonly StoredSyncEntity[],
   blobIdMap: ReadonlyMap<string, string>,
 ): Promise<{ readonly entityIdMap: Map<string, string>; readonly committedCount: number }> {
-  const ordered = [...entities].sort((a, b) => {
-    const rankDiff = getEntityTopoRank(a.entityType) - getEntityTopoRank(b.entityType);
-    if (rankDiff !== 0) return rankDiff;
-    return a.entityId.localeCompare(b.entityId);
-  });
+  const ordered = sortEntitiesTopologically(entities);
 
   const entityIdMap = new Map<string, string>();
   for (const prev of await deps.migrationStore.listEntityMaps(deps.runId)) {
@@ -476,6 +324,33 @@ async function runStageCommitEntities(
   return { entityIdMap, committedCount: entityIdMap.size };
 }
 
+async function runStageBindBlobs(
+  deps: FirstBindMigrationDeps,
+  blobIdMap: ReadonlyMap<string, string>,
+  entityIdMap: ReadonlyMap<string, string>,
+): Promise<void> {
+  if (!deps.bindBlob) return;
+  const blobRecords = await deps.blobs.listBlobs();
+  const docType = CORE_ENTITY_TYPES.byKey.Document;
+  for (const record of blobRecords) {
+    if (!record.documentId) continue;
+    const remoteBlobId = blobIdMap.get(record.attachmentId);
+    if (!remoteBlobId) {
+      throw new Error(`Missing remote blob mapping for local blob "${record.attachmentId}"`);
+    }
+    const remoteDocumentId = entityIdMap.get(mapEntityKey(docType, record.documentId));
+    if (!remoteDocumentId) {
+      throw new Error(`Missing remote document mapping for local document "${record.documentId}"`);
+    }
+    await deps.bindBlob({
+      localBlobId: record.attachmentId,
+      remoteBlobId,
+      localDocumentId: record.documentId,
+      remoteDocumentId,
+    });
+  }
+}
+
 async function checkPriorRunsPrecondition(
   deps: FirstBindMigrationDeps,
   existingRun: MigrationRunRow | null,
@@ -483,8 +358,10 @@ async function checkPriorRunsPrecondition(
   migratedBlobs: number,
 ): Promise<FirstBindMigrationResult | null> {
   if (existingRun && !isSameMigrationBindingTuple(existingRun.binding, deps.expectedBinding)) {
+    const preservedResume = normalizeActiveStage(existingRun.resumeFromPhase);
     await persistPhase(deps, {
       phase: "blocked_auth",
+      resumeFromPhase: preservedResume,
       binding: existingRun.binding,
       backupZipPath: existingRun.backupZipPath ?? undefined,
       backupSha256: existingRun.backupSha256 ?? undefined,
@@ -496,6 +373,8 @@ async function checkPriorRunsPrecondition(
       sourceVaultId: deps.sourceVaultId,
       phase: "blocked_auth",
       binding: existingRun.binding,
+      backupZipPath: existingRun.backupZipPath ?? undefined,
+      backupSha256: existingRun.backupSha256 ?? undefined,
       errorCode: "BINDING_TUPLE_MISMATCH",
       errorMessage: "Target account/workspace does not match the previous migration run",
       migratedEntities,
@@ -532,6 +411,67 @@ async function checkPriorRunsPrecondition(
     }
   }
   return null;
+}
+
+async function runPreflightGate(
+  deps: FirstBindMigrationDeps,
+  existingRun: MigrationRunRow | null,
+  resumingCommittedRun: boolean,
+  backupZipPath: string | undefined,
+  backupSha256: string | undefined,
+  migratedEntities: number,
+  migratedBlobs: number,
+): Promise<
+  | { readonly blocked: true; readonly result: FirstBindMigrationResult }
+  | { readonly blocked: false; readonly preflight: MigrationPreflightResult }
+> {
+  if (!resumingCommittedRun) {
+    await persistPhase(deps, {
+      phase: "preflight",
+      resumeFromPhase: "preflight",
+      binding: deps.expectedBinding,
+      backupZipPath,
+      backupSha256,
+    });
+  }
+  const preflight = await deps.preflight();
+  const decision = evaluatePreflightDecision({
+    preflightState: preflight.state,
+    preflightBinding: preflight.binding,
+    expectedBinding: deps.expectedBinding,
+    canWrite: preflight.canWrite,
+    resumingCommittedRun,
+    existingResumeFromPhase: existingRun?.resumeFromPhase,
+    confirmPurgePristineSeeds: deps.confirmPurgePristineSeeds,
+  });
+  if ("phase" in decision) {
+    await persistPhase(deps, {
+      phase: decision.phase,
+      resumeFromPhase: decision.resumeFromPhase,
+      binding: preflight.binding,
+      backupZipPath,
+      backupSha256,
+      errorCode: decision.errorCode,
+      errorMessage: decision.errorMessage,
+    });
+    return {
+      blocked: true,
+      result: {
+        runId: deps.runId,
+        sourceVaultId: deps.sourceVaultId,
+        phase: decision.phase,
+        binding: preflight.binding,
+        errorCode: decision.errorCode,
+        errorMessage: decision.errorMessage,
+        migratedEntities,
+        migratedBlobs,
+      },
+    };
+  }
+  if (decision.shouldPurgePristineSeeds && deps.purgePristineSeeds) {
+    await deps.purgePristineSeeds();
+  }
+  return { blocked: false, preflight };
 }
 
 async function executeMigrationPipeline(
@@ -573,6 +513,21 @@ async function executeMigrationPipeline(
       migratedBlobs,
     };
   }
+  if (hasAbortedRunInDualSources(deps.runId, deps.sourceVaultId, existingRun, deps.readKey)) {
+    return {
+      runId: deps.runId,
+      sourceVaultId: deps.sourceVaultId,
+      phase: "aborted",
+      binding: existingRun?.binding ?? deps.expectedBinding,
+      backupZipPath: existingRun?.backupZipPath ?? undefined,
+      backupSha256: existingRun?.backupSha256 ?? undefined,
+      errorCode: "RUN_ABORTED_START_NEW_RUN",
+      errorMessage:
+        "Migration run was aborted; start a new run with a fresh runId to re-run preflight",
+      migratedEntities,
+      migratedBlobs,
+    };
+  }
 
   const resumingCommittedRun = hasPastPreflightProgress(
     existingRun,
@@ -584,91 +539,17 @@ async function executeMigrationPipeline(
   let backupSha256 = existingRun?.backupSha256 ?? undefined;
 
   try {
-    // Stage 1: preflight (resumed runs re-verify auth + binding tuple but skip has_user_content block)
-    currentStage = "preflight";
-    if (!resumingCommittedRun) {
-      await persistPhase(deps, {
-        phase: "preflight",
-        resumeFromPhase: "preflight",
-        binding: deps.expectedBinding,
-        backupZipPath,
-        backupSha256,
-      });
-    }
-    const preflight = await deps.preflight();
-    if (!preflight.canWrite) {
-      await persistPhase(deps, {
-        phase: "blocked_auth",
-        resumeFromPhase: resumingCommittedRun
-          ? ((existingRun?.resumeFromPhase as ActiveStage | null) ?? "commit_entities")
-          : "preflight",
-        binding: preflight.binding,
-        backupZipPath,
-        backupSha256,
-        errorCode: "FORBIDDEN",
-        errorMessage: "Target account lacks write permission",
-      });
-      return {
-        runId: deps.runId,
-        sourceVaultId: deps.sourceVaultId,
-        phase: "blocked_auth",
-        binding: preflight.binding,
-        errorCode: "FORBIDDEN",
-        errorMessage: "Target account lacks write permission",
-        migratedEntities,
-        migratedBlobs,
-      };
-    }
-    if (!isSameMigrationBindingTuple(preflight.binding, deps.expectedBinding)) {
-      await persistPhase(deps, {
-        phase: "blocked_auth",
-        resumeFromPhase: resumingCommittedRun
-          ? ((existingRun?.resumeFromPhase as ActiveStage | null) ?? "commit_entities")
-          : "preflight",
-        binding: preflight.binding,
-        backupZipPath,
-        backupSha256,
-        errorCode: "BINDING_TUPLE_MISMATCH",
-        errorMessage: "Preflight binding tuple does not match expected target account",
-      });
-      return {
-        runId: deps.runId,
-        sourceVaultId: deps.sourceVaultId,
-        phase: "blocked_auth",
-        binding: preflight.binding,
-        errorCode: "BINDING_TUPLE_MISMATCH",
-        errorMessage: "Preflight binding tuple does not match expected target account",
-        migratedEntities,
-        migratedBlobs,
-      };
-    }
-    if (!resumingCommittedRun && preflight.state === "has_user_content") {
-      await persistPhase(deps, {
-        phase: "blocked_non_empty",
-        resumeFromPhase: "preflight",
-        binding: preflight.binding,
-        errorCode: "TARGET_NON_EMPTY",
-        errorMessage: "Target workspace already contains user content; refusing automatic merge",
-      });
-      return {
-        runId: deps.runId,
-        sourceVaultId: deps.sourceVaultId,
-        phase: "blocked_non_empty",
-        binding: preflight.binding,
-        errorCode: "TARGET_NON_EMPTY",
-        errorMessage: "Target workspace already contains user content; refusing automatic merge",
-        migratedEntities,
-        migratedBlobs,
-      };
-    }
-    if (
-      !resumingCommittedRun &&
-      preflight.state === "pristine_seeded_only" &&
-      deps.confirmPurgePristineSeeds &&
-      deps.purgePristineSeeds
-    ) {
-      await deps.purgePristineSeeds();
-    }
+    const gate = await runPreflightGate(
+      deps,
+      existingRun,
+      resumingCommittedRun,
+      backupZipPath,
+      backupSha256,
+      migratedEntities,
+      migratedBlobs,
+    );
+    if (gate.blocked) return gate.result;
+    const { preflight } = gate;
 
     // Stage 2: local_backup
     currentStage = "local_backup";
@@ -695,7 +576,7 @@ async function executeMigrationPipeline(
     const blobResult = await runStageUploadBlobs(deps);
     migratedBlobs = blobResult.uploadedCount;
 
-    // Stage 4: commit_entities
+    // Stage 4: commit_entities (+ explicit document attachment bindings)
     currentStage = "commit_entities";
     await persistPhase(deps, {
       phase: "commit_entities",
@@ -707,8 +588,9 @@ async function executeMigrationPipeline(
     const allEntities = await deps.sourceHandle.stores.replicaStore.listAllEntities();
     const entityResult = await runStageCommitEntities(deps, allEntities, blobResult.blobIdMap);
     migratedEntities = entityResult.committedCount;
+    await runStageBindBlobs(deps, blobResult.blobIdMap, entityResult.entityIdMap);
 
-    // Stage 5: verify_readback (deduplicated remote blob count matches content-addressed uploads)
+    // Stage 5: verify_readback
     currentStage = "verify_readback";
     await persistPhase(deps, {
       phase: "verify_readback",
@@ -756,18 +638,23 @@ async function executeMigrationPipeline(
   } catch (err) {
     const authFailure = isAuthError(err);
     let nextPhase: FirstBindMigrationPhase = "paused_retryable";
-    if (currentStage === "atomic_switch") {
-      nextPhase = "atomic_switch";
-    } else if (authFailure) {
-      nextPhase = "blocked_auth";
-    }
+    if (currentStage === "atomic_switch") nextPhase = "atomic_switch";
+    else if (authFailure) nextPhase = "blocked_auth";
+
+    const existingResumeStage = normalizeActiveStage(existingRun?.resumeFromPhase);
+    const persistedResumeStage: ActiveStage =
+      currentStage === "preflight" &&
+      existingResumeStage !== undefined &&
+      existingResumeStage !== "preflight"
+        ? existingResumeStage
+        : currentStage;
     const errCode = authFailure
       ? errorCodeOf(err, "AUTH_BLOCKED")
       : errorCodeOf(err, "MIGRATION_STEP_FAILED");
     const errMsg = errorMessageOf(err);
     await persistPhase(deps, {
       phase: nextPhase,
-      resumeFromPhase: currentStage,
+      resumeFromPhase: persistedResumeStage,
       binding: deps.expectedBinding,
       backupZipPath,
       backupSha256,
@@ -850,33 +737,15 @@ export async function runFirstBindMigration(
       throw new Error("Cannot keep local only after atomic_switch has started");
     }
     deps.sourceHandle.setFrozen(false);
-    const nowIso = deps.nowIso ? deps.nowIso() : new Date().toISOString();
-    const runs = await deps.migrationStore.listRuns();
-    for (const row of runs) {
-      if (row.sourceVaultId === deps.sourceVaultId && row.phase !== "aborted" && row.phase !== "completed") {
-        await deps.migrationStore.upsertRun({
-          ...row,
-          phase: "aborted",
-          errorCode: "KEPT_LOCAL_ONLY",
-          errorMessage: "User chose to keep local vault without uploading",
-          updatedAt: nowIso,
-        });
-      }
-    }
-    const cp = readFirstBindMigrationCheckpoint(deps.readKey);
-    if (cp.status === "ok" && cp.value.sourceVaultId === deps.sourceVaultId) {
-      writeFirstBindMigrationCheckpoint(
-        {
-          ...cp.value,
-          phase: "aborted",
-          errorCode: "KEPT_LOCAL_ONLY",
-          errorMessage: "User chose to keep local vault without uploading",
-          updatedAt: nowIso,
-        },
-        deps.writeKey,
-        deps.readKey,
-      );
-    }
+    await abortDualSourceMigrationRuns({
+      vaultId: deps.sourceVaultId,
+      store: deps.migrationStore,
+      errorCode: "KEPT_LOCAL_ONLY",
+      errorMessage: "User chose to keep local vault without uploading",
+      readKey: deps.readKey,
+      writeKey: deps.writeKey,
+      nowIso: deps.nowIso,
+    });
     writeActiveSessionModeIntent("local_only", deps.writeKey);
     return {
       runId: deps.runId,
@@ -904,7 +773,7 @@ export async function resumeFirstBindMigration(
 /**
  * Cancels an in-progress first-bind migration before `atomic_switch` and unfreezes
  * the source local vault so the user can continue working locally.
- * Fail-closed against both the KV checkpoint AND the companion migration SQLite DB.
+ * Writes companion SQLite FIRST then KV checkpoint for dual-source fail-closed consistency.
  */
 export async function cancelFirstBindMigration(
   vaultId: LocalVaultId,
@@ -924,40 +793,15 @@ export async function cancelFirstBindMigration(
       throw new Error("Cannot cancel migration after atomic_switch has started");
     }
     options?.sourceHandle?.setFrozen(false);
-    const nowIso = options?.nowIso ? options.nowIso() : new Date().toISOString();
-    const checkpoint = readFirstBindMigrationCheckpoint(options?.readKey);
-    if (checkpoint.status === "ok" && checkpoint.value.sourceVaultId === vaultId) {
-      writeFirstBindMigrationCheckpoint(
-        {
-          ...checkpoint.value,
-          phase: "aborted",
-          errorCode: "USER_CANCELLED",
-          errorMessage: "Migration cancelled by user before atomic_switch",
-          updatedAt: nowIso,
-        },
-        options?.writeKey,
-        options?.readKey,
-      );
-    }
-    if (store) {
-      const runs = await store.listRuns();
-      for (const row of runs) {
-        if (
-          row.sourceVaultId === vaultId &&
-          row.phase !== "atomic_switch" &&
-          row.phase !== "completed" &&
-          row.phase !== "aborted"
-        ) {
-          await store.upsertRun({
-            ...row,
-            phase: "aborted",
-            errorCode: "USER_CANCELLED",
-            errorMessage: "Migration cancelled by user before atomic_switch",
-            updatedAt: nowIso,
-          });
-        }
-      }
-    }
+    await abortDualSourceMigrationRuns({
+      vaultId,
+      store,
+      errorCode: "USER_CANCELLED",
+      errorMessage: "Migration cancelled by user before atomic_switch",
+      readKey: options?.readKey,
+      writeKey: options?.writeKey,
+      nowIso: options?.nowIso,
+    });
   } finally {
     await ownedStore?.close();
   }

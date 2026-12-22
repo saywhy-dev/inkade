@@ -402,6 +402,16 @@ export class LocalVaultBlobStore {
     };
   }
 
+  async bindBlobToDocument(attachmentId: string, documentId: string): Promise<void> {
+    this.assertWritable();
+    await runInTx(this.executor, async (tx) => {
+      await tx.run(
+        "UPDATE local_pending_blobs SET document_id = ? WHERE attachment_id = ?",
+        [documentId, attachmentId],
+      );
+    });
+  }
+
   async getBlobRecord(attachmentId: string): Promise<LocalVaultBlobRecord | null> {
     const row = await this.executor.get<PendingBlobRow>(
       `SELECT attachment_id, document_id, filename, mime_type, byte_size, sha256,

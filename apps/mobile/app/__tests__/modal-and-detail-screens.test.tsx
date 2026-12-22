@@ -734,7 +734,10 @@ describe("Mobile native screens — Detail, Modals & Diagnostics (6/11)", () => 
     expect(screen.getByTestId("settings-appearance-row")).toBeTruthy();
     expect(screen.getByTestId("settings-reading-row")).toBeTruthy();
     expect(screen.getByTestId("settings-sync-health-row")).toBeTruthy();
-    expect(screen.getByTestId("settings-connection-telemetry-card")).toBeTruthy();
+    await screen.press(screen.getByTestId("settings-advanced-details-toggle"));
+    expect(
+      await screen.waitFor(() => screen.queryByTestId("settings-connection-telemetry-card")),
+    ).toBeTruthy();
     expect(screen.getByText(enUS.mobile.settings.switchServerBtn)).toBeTruthy();
 
     await screen.press(screen.getByTestId("settings-appearance-row"));

@@ -2,13 +2,16 @@ import type {
   AttachmentId,
   AuditBatchId,
   AuditTransport,
+  DocumentId,
   DocumentSummary,
   ImportCommitInput,
   ImportConflictPolicy,
   ImportFormat,
   ImportManifestDiagnostic,
+  ProjectId,
   Space,
   SpaceId,
+  TaskId,
 } from "@inkade/core";
 import type { CommandPipeline } from "../../../application/command-pipeline.ts";
 import type { ExecutionContext } from "../../../application/execution-context.ts";
@@ -61,6 +64,12 @@ export interface ImportCommitContext {
   readonly outlineNodeIdBySourceId: Map<string, string>;
   /** Original exported space id -> reused/remapped space id in this workspace. */
   readonly importedSpaceIdBySourceId: Map<string, SpaceId>;
+  /** Original exported document id -> newly created/matched document id in this workspace. */
+  readonly importedDocIdBySourceId: Map<string, DocumentId>;
+  /** Original exported project id -> newly created project id in this workspace. */
+  readonly importedProjectIdBySourceId: Map<string, ProjectId>;
+  /** Original exported task id -> newly created task id in this workspace. */
+  readonly importedTaskIdBySourceId: Map<string, TaskId>;
   /** Itemized diagnostics accumulated across parse, space tree, attachment binding, and object links. */
   readonly manifestDiagnostics: ImportManifestDiagnostic[];
   readonly warnings: string[];
@@ -110,6 +119,9 @@ export function createImportCommitContext(input: {
     ),
     outlineNodeIdBySourceId: new Map(),
     importedSpaceIdBySourceId: new Map(),
+    importedDocIdBySourceId: new Map(),
+    importedProjectIdBySourceId: new Map(),
+    importedTaskIdBySourceId: new Map(),
     manifestDiagnostics: [...(input.bundle.manifestDiagnostics ?? [])],
     warnings: [...input.bundle.warnings],
   };

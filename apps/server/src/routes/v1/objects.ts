@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { asObjectId, type ObjectRecord } from "@inkade/core";
 import {
   CREATE_OBJECT_ENDPOINT,
   CREATE_OBJECT_TYPE_ENDPOINT,
@@ -23,6 +24,8 @@ import {
   updateObjectInputSchema,
   updateObjectTypeInputSchema,
 } from "@inkade/core/validators";
+import { defineCommand } from "../../application/command-contract.ts";
+import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
@@ -32,6 +35,18 @@ import {
   validateContractParam,
   validateContractQuery,
 } from "../contract-route.ts";
+import { replayOrNull } from "./write-command.ts";
+
+interface ObjectCreateRestInput {
+  readonly input: unknown;
+  readonly idempotencyKey?: string | null | undefined;
+  readonly requestHash?: string | undefined;
+}
+
+interface ObjectCreateOutcome {
+  readonly object: ObjectRecord;
+  readonly replayed: boolean;
+}
 
 /** Generic open-object REST surface. Every write is a decentralized pipeline command. */
 export function registerObjectRoutes(
@@ -39,6 +54,44 @@ export function registerObjectRoutes(
   services: InkadeServices,
 ): void {
   const { commandPipeline, objectCommands, objectTypes, objects } = services;
+  const createObjectIdempotent = defineCommand<
+    ObjectCreateRestInput,
+    Awaited<ReturnType<InkadeServices["objects"]["prepareCreateObject"]>>,
+    ObjectCreateOutcome
+  >({
+    kind: "object.create",
+    mutatesSync: true,
+    auditAction: "create_object",
+    auditTarget: () => ({}),
+    prepare: ({ principal, input }) => objects.prepareCreateObject(principal, input.input),
+    idempotency: ({ principal, input }) => {
+      if (input.idempotencyKey === undefined || input.idempotencyKey === null) return undefined;
+      return {
+        key: input.idempotencyKey,
+        scope: "create_object",
+        ...(input.requestHash !== undefined ? { requestHash: input.requestHash } : {}),
+        resourceId: (outcome: ObjectCreateOutcome) => outcome.object.id,
+        serializeResponse: (outcome: ObjectCreateOutcome) => ({
+          resourceId: outcome.object.id,
+          version: outcome.object.version,
+        }),
+        replay: async (record: { readonly resourceId: string | null }) => {
+          const resourceId = record.resourceId;
+          if (resourceId === null) return null;
+          const existing = await replayOrNull(() =>
+            objects.getObject(principal, asObjectId(resourceId)),
+          );
+          return existing === null || existing.trashedAt !== null
+            ? null
+            : { object: existing, replayed: true };
+        },
+      };
+    },
+    commit: async ({ principal, prepared, execCtx }) => ({
+      object: await objects.commitCreateObject(principal, prepared, execCtx),
+      replayed: false,
+    }),
+  });
 
   router.get(v1Subpath(LIST_OBJECT_TYPES_ENDPOINT), async (c) =>
     contractJson(c, LIST_OBJECT_TYPES_ENDPOINT, {
@@ -124,13 +177,25 @@ export function registerObjectRoutes(
     v1Subpath(CREATE_OBJECT_ENDPOINT),
     validateContractJson(CREATE_OBJECT_ENDPOINT, createObjectInputSchema),
     async (c) => {
-      const object = await commandPipeline.run(
-        objectCommands.createObject,
+      const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
+      const input = c.req.valid("json");
+      const outcome = await commandPipeline.run(
+        createObjectIdempotent,
         c.get("principal"),
-        { input: c.req.valid("json") },
+        {
+          input,
+          ...(idempotencyKey !== null
+            ? { idempotencyKey, requestHash: computeRequestHash(input) }
+            : {}),
+        },
         c.get("execCtx"),
       );
-      return contractJson(c, CREATE_OBJECT_ENDPOINT, { object }, 201);
+      return contractJson(
+        c,
+        CREATE_OBJECT_ENDPOINT,
+        { object: outcome.object },
+        outcome.replayed ? 200 : 201,
+      );
     },
   );
 

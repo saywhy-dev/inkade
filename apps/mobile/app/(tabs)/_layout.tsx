@@ -23,6 +23,7 @@ import {
   shouldShowTabsFloatingFab,
   subscribeActiveLibraryView,
 } from "../../src/shell/tab-fab-visibility.ts";
+import { resolveMobileGateRedirect } from "../../src/shell/mobile-session-mode.ts";
 import { MOBILE_TAB_ROUTES } from "../../src/navigation/mobile-navigation.ts";
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
@@ -128,11 +129,22 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
 export default function MobileTabsLayout(): React.ReactElement {
   const { theme } = useMobileTheme();
   const connectionStatus = useAppStore((s) => s.connection.status);
+  const sessionMode = useAppStore((s) => s.sessionMode);
+  const sessionExpired = useAppStore((s) => s.sessionExpired);
 
-  if (connectionStatus === "unconfigured" || connectionStatus === "error") {
-    return <Redirect href="/connect" />;
+  const redirect = resolveMobileGateRedirect({
+    connectionStatus,
+    sessionMode,
+    sessionExpired,
+  });
+  if (redirect) {
+    return <Redirect href={redirect} />;
   }
-  if (connectionStatus === "booting" || connectionStatus === "connecting") {
+  if (
+    sessionMode !== "local_only" &&
+    sessionMode !== "protocol_blocked" &&
+    (connectionStatus === "booting" || connectionStatus === "connecting")
+  ) {
     return (
       <View
         testID="tabs-auth-loading"

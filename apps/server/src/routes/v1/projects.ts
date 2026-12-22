@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import {
+  asProjectId,
   createMilestoneInputSchema,
   createProjectInputSchema,
   listProjectsQuerySchema,
@@ -21,6 +22,8 @@ import {
   POST_PROJECT_ARCHIVE_ENDPOINT,
   POST_PROJECT_MILESTONES_ENDPOINT,
 } from "@inkade/core/contracts";
+import { defineCommand } from "../../application/command-contract.ts";
+import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -31,7 +34,18 @@ import {
   validateContractParam,
   validateContractQuery,
 } from "../contract-route.ts";
-import { restWriteCommand } from "./write-command.ts";
+import { replayOrNull, restWriteCommand } from "./write-command.ts";
+
+interface ProjectCreateRestInput {
+  readonly input: Parameters<InkadeServices["project"]["createProject"]>[1];
+  readonly idempotencyKey?: string | null | undefined;
+  readonly requestHash?: string | undefined;
+}
+
+interface ProjectCreateOutcome {
+  readonly project: Awaited<ReturnType<InkadeServices["project"]["createProject"]>>;
+  readonly replayed: boolean;
+}
 
 /**
  * Projects and milestones append `sync_changelog` rows, so every mutation asks the pipeline for
@@ -41,15 +55,37 @@ function createProjectRouteCommands(services: InkadeServices) {
   const { project } = services;
 
   return {
-    create: restWriteCommand<
-      Parameters<InkadeServices["project"]["createProject"]>[1],
-      { readonly project: Awaited<ReturnType<InkadeServices["project"]["createProject"]>> }
-    >({
+    create: defineCommand<ProjectCreateRestInput, undefined, ProjectCreateOutcome>({
       kind: "project.create",
       auditAction: "create_project",
       mutatesSync: true,
-      write: async (principal, input, execCtx) => ({
-        project: await project.createProject(principal, input, execCtx),
+      auditTarget: ({ input }) => ({ spaceId: input.input.spaceId }),
+      idempotency: ({ principal, input }) => {
+        if (input.idempotencyKey === undefined || input.idempotencyKey === null) return undefined;
+        return {
+          key: input.idempotencyKey,
+          scope: "create_project",
+          ...(input.requestHash !== undefined ? { requestHash: input.requestHash } : {}),
+          resourceId: (outcome: ProjectCreateOutcome) => outcome.project.id,
+          serializeResponse: (outcome: ProjectCreateOutcome) => ({
+            resourceId: outcome.project.id,
+            version: outcome.project.version,
+          }),
+          replay: async (record: { readonly resourceId: string | null }) => {
+            const resourceId = record.resourceId;
+            if (resourceId === null) return null;
+            const existing = await replayOrNull(() =>
+              project.getProject(principal, asProjectId(resourceId)),
+            );
+            if (existing === null) return null;
+            const { taskStats: _taskStats, ...projectRecord } = existing;
+            return { project: projectRecord, replayed: true };
+          },
+        };
+      },
+      commit: async ({ principal, input, execCtx }) => ({
+        project: await project.createProject(principal, input.input, execCtx),
+        replayed: false,
       }),
     }),
 
@@ -170,13 +206,25 @@ export function registerProjectRoutes(
     v1Subpath(POST_PROJECTS_ENDPOINT),
     validateContractJson(POST_PROJECTS_ENDPOINT, createProjectInputSchema),
     async (c) => {
-      const result = await commandPipeline.run(
+      const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
+      const input = c.req.valid("json");
+      const outcome = await commandPipeline.run(
         commands.create,
         c.get("principal"),
-        c.req.valid("json"),
+        {
+          input,
+          ...(idempotencyKey !== null
+            ? { idempotencyKey, requestHash: computeRequestHash(input) }
+            : {}),
+        },
         c.get("execCtx"),
       );
-      return contractJson(c, POST_PROJECTS_ENDPOINT, result, 201);
+      return contractJson(
+        c,
+        POST_PROJECTS_ENDPOINT,
+        { project: outcome.project },
+        outcome.replayed ? 200 : 201,
+      );
     },
   );
 

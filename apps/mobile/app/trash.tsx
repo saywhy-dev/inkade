@@ -6,6 +6,9 @@ import { MobileHeader, MobileScreen } from "../src/components/native/index.ts";
 import { LibraryTrashList } from "../src/features/library/LibraryTrashList.tsx";
 import { selectActiveSpaces } from "../src/lib/view-models.ts";
 import { useMobileBackAction } from "../src/navigation/mobile-navigation.ts";
+import { useOptionalLocalVaultSession } from "../src/providers/MobileSdkSyncProvider.tsx";
+import { readLocalVaultSpaces, useLocalVaultReplicaValue } from "../src/shell/local-vault-queries.ts";
+import { isMobileWorkspaceQueryEnabled } from "../src/shell/mobile-session-mode.ts";
 import { useRequireMobileConnection } from "../src/shell/useRequireMobileConnection.tsx";
 import { useAppStore } from "../src/store/app-store.ts";
 
@@ -16,14 +19,28 @@ import { useAppStore } from "../src/store/app-store.ts";
 export default function TrashRouteScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const connectionGate = useRequireMobileConnection();
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
   const isConnected = useAppStore((s) => s.connection.status === "connected");
-  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
+  const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
+  const localVaultSession = useOptionalLocalVaultSession();
+  const spacesQuery = useInkadeSpaces({ enabled: !isLocalOnly && isConnected });
+  const localSpaces = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    (replica) => readLocalVaultSpaces(replica, { includeArchived: false }),
+    [],
+    "trash-spaces",
+  );
   const handleBack = useMobileBackAction("/(tabs)/library");
 
   const spaceById = useMemo(() => {
-    const activeSpaces = spacesQuery.data ? selectActiveSpaces(spacesQuery.data) : [];
+    let source: readonly Space[] = localSpaces.data;
+    if (!isLocalOnly) {
+      source = spacesQuery.data ? spacesQuery.data : [];
+    }
+    const activeSpaces = selectActiveSpaces(source);
     return new Map<SpaceId, Space>(activeSpaces.map((sp) => [sp.id, sp]));
-  }, [spacesQuery.data]);
+  }, [isLocalOnly, localSpaces.data, spacesQuery.data]);
 
   if (connectionGate) return connectionGate;
 

@@ -3,10 +3,18 @@ import type {
   DocumentKind,
   DocumentRecord,
   DocumentStatus,
+  EntityLinkAnchor,
+  EntityLinkRelationKind,
   ImportManifestDiagnostic,
+  OpenEntityType,
   PdfAnnotation,
   PdfExtractedPage,
+  ProjectStatus,
   PropertyFieldDefinition,
+  TaskPriority,
+  TaskRecurrenceMode,
+  TaskRecurrenceRule,
+  TaskScheduleSlot,
   WorkspaceAttachmentManifest,
   WorkspaceAttachmentRestoreReport,
 } from "@inkade/core";
@@ -125,6 +133,69 @@ export interface ParsedDocumentAssetMetadata {
   readonly extractedPages: readonly PdfExtractedPage[];
 }
 
+export interface ParsedImportProjectCandidate {
+  readonly sourceId: string;
+  readonly sourceSpaceId: string | null;
+  readonly name: string;
+  readonly summary: string;
+  readonly status: ProjectStatus;
+  readonly archived: boolean;
+  readonly slug?: string | undefined;
+  readonly keyPrefix?: string | undefined;
+  readonly icon?: string | undefined;
+  readonly color?: string | undefined;
+  readonly startDate?: string | undefined;
+  readonly targetDate?: string | undefined;
+  readonly properties?: Record<string, unknown> | undefined;
+  readonly sortOrder: number;
+}
+
+export interface ParsedImportTaskCandidate {
+  readonly sourceId: string;
+  readonly sourceSpaceId: string | null;
+  readonly sourceProjectId: string | null;
+  readonly sourceParentTaskId: string | null;
+  readonly title: string;
+  readonly descriptionMarkdown: string;
+  readonly statusId: string | null;
+  readonly priority?: TaskPriority | undefined;
+  readonly orderKey?: string | undefined;
+  readonly estimate?: number | undefined;
+  readonly timezone?: string | undefined;
+  readonly scheduledDate?: string | undefined;
+  readonly scheduledEndDate?: string | undefined;
+  readonly scheduledSlot?: TaskScheduleSlot | undefined;
+  readonly scheduledStartMin?: number | undefined;
+  readonly durationMin?: number | undefined;
+  readonly dueDate?: string | undefined;
+  readonly dueTimeMin?: number | undefined;
+  readonly recurrenceRule?: TaskRecurrenceRule | undefined;
+  readonly recurrenceMode?: TaskRecurrenceMode | undefined;
+  readonly properties?: Record<string, unknown> | undefined;
+  readonly tags: readonly string[];
+  readonly completedAt: string | null;
+  readonly canceledAt: string | null;
+  readonly trashedAt: string | null;
+}
+
+export interface ParsedImportTasksBundle {
+  readonly projects: readonly ParsedImportProjectCandidate[];
+  readonly tasks: readonly ParsedImportTaskCandidate[];
+}
+
+export interface ParsedImportRelationCandidate {
+  readonly sourceId: string;
+  readonly srcType: OpenEntityType;
+  readonly srcId: string;
+  readonly srcSpaceId: string | null;
+  readonly dstType: OpenEntityType;
+  readonly dstId: string | null;
+  readonly dstSpaceId: string | null;
+  readonly dstUnresolvedKey: string | null;
+  readonly relationKind: EntityLinkRelationKind;
+  readonly anchor?: EntityLinkAnchor | undefined;
+}
+
 export interface ParsedImportBundle {
   readonly docs: readonly ParsedImportDocCandidate[];
   readonly attachments: readonly ParsedImportAttachmentCandidate[];
@@ -137,6 +208,12 @@ export interface ParsedImportBundle {
   readonly spaceManifest?: readonly InkadeWorkspaceSpaceManifestEntry[] | undefined;
   /** Optional PDF/audio DocumentAsset metadata sidecar. */
   readonly documentAssetMetadata?: readonly ParsedDocumentAssetMetadata[] | undefined;
+  /** Optional Inkade `_inkade/tasks.json` manifest emitted by local-vault backups. */
+  readonly tasksBundle?: ParsedImportTasksBundle | undefined;
+  /** Optional Inkade `_inkade/relations.json` manifest emitted by local-vault backups. */
+  readonly relationsBundle?: readonly ParsedImportRelationCandidate[] | undefined;
+  /** Optional `sourceDocumentId -> archivePath` mapping from `_inkade/relations.json`. */
+  readonly documentPathBySourceId?: Readonly<Record<string, string>> | undefined;
 }
 
 /** A created/updated document plus the candidate it came from, reused by the rebind pass. */

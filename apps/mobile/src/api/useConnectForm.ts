@@ -1,4 +1,6 @@
+import { type MigrationTargetPreflight } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useState } from "react";
 import { formatErrorMessage } from "../lib/errors.ts";
@@ -10,6 +12,7 @@ import {
   saveCredentials,
   type MobileAuthMode,
 } from "../storage/credentials.ts";
+import type { FirstBindMigrationBindingTuple } from "../storage/local-vault-registry.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
   createConfiguredInkadeClient,
@@ -18,9 +21,27 @@ import {
   purgeMobileLocalSessionData,
   resumeMobileSessionAfterRelogin,
 } from "./client.ts";
+import { probeFirstBindMigrationTarget } from "./first-bind-migration-adapter.ts";
 import { resetSharedMobileHttpTransport } from "./mobile-client-factory.ts";
 import { getMobileSessionLifecycleController } from "./mobile-session-lifecycle.ts";
 import { resolveReconnectDisposition } from "./reconnect-disposition.ts";
+
+export interface VerifiedFirstBindTarget {
+  readonly baseUrl: string;
+  readonly authMode: MobileAuthMode;
+  readonly token?: string | undefined;
+  readonly authHeaders: Readonly<Record<string, string>>;
+  readonly whoami: WhoAmIScopeResponse;
+  readonly binding: FirstBindMigrationBindingTuple;
+  readonly preflight: MigrationTargetPreflight;
+  readonly canWrite: boolean;
+}
+
+export interface UseConnectFormOptions {
+  readonly isReauth?: boolean | undefined;
+  readonly onLocalVaultFirstBindVerified?: ((target: VerifiedFirstBindTarget) => void | Promise<void>) | undefined;
+  readonly probeTarget?: typeof probeFirstBindMigrationTarget | undefined;
+}
 
 export const AUTH_MODE_OPTIONS: ReadonlyArray<{
   readonly mode: MobileAuthMode;
@@ -55,7 +76,8 @@ export interface ConnectFormState {
   readonly localError: string | null;
 }
 
-export function useConnectForm() {
+export function useConnectForm(options: UseConnectFormOptions = {}) {
+  const { isReauth = false, onLocalVaultFirstBindVerified, probeTarget = probeFirstBindMigrationTarget } = options;
   const { t } = useInkadeTranslation();
   const connectionError = useAppStore((s) =>
     s.connection.status === "error" ? s.connection.message : null,
@@ -139,6 +161,33 @@ export function useConnectForm() {
       const whoami = await client.auth.whoami();
 
       const appState = useAppStore.getState();
+      const isLocalVaultFirstBind =
+        appState.sessionMode === "local_only" &&
+        appState.activeLocalVaultId !== null &&
+        !appState.sessionExpired &&
+        !isReauth;
+      if (isLocalVaultFirstBind) {
+        const authHeaders: Readonly<Record<string, string>> =
+          form.authMode === "token" && tokenOpt
+            ? { Authorization: `Bearer ${tokenOpt}` }
+            : {};
+        const probe = await probeTarget({
+          baseUrl: normalized,
+          authHeaders,
+        });
+        await onLocalVaultFirstBindVerified?.({
+          baseUrl: normalized,
+          authMode: form.authMode,
+          ...(tokenOpt ? { token: tokenOpt } : {}),
+          authHeaders,
+          whoami: probe.whoami,
+          binding: probe.binding,
+          preflight: probe.preflight,
+          canWrite: probe.canWrite,
+        });
+        return;
+      }
+
       const lifecycleSnap = getMobileSessionLifecycleController().getSnapshot();
       let previousCreds: Awaited<ReturnType<typeof loadCredentials>>;
       try {

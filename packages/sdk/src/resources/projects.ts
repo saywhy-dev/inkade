@@ -31,7 +31,10 @@ export type ListProjectsParams = ProjectsListQuery;
 export interface ProjectsResource {
   list(params?: ListProjectsParams): Promise<readonly ProjectWithTaskStats[]>;
   get(projectId: ProjectId): Promise<ProjectWithTaskStats>;
-  create(input: CreateProjectInput): Promise<ProjectRecord>;
+  create(
+    input: CreateProjectInput,
+    options?: { readonly idempotencyKey?: string | undefined },
+  ): Promise<ProjectRecord>;
   update(projectId: ProjectId, input: UpdateProjectInput): Promise<ProjectRecord>;
   archive(projectId: ProjectId): Promise<ProjectRecord>;
   delete(projectId: ProjectId): Promise<{ readonly deleted: boolean; readonly id: ProjectId }>;
@@ -64,10 +67,14 @@ export function createProjectsResource(transport: InkadeHttpTransport): Projects
       return res.project;
     },
 
-    async create(input) {
-      const res = await transport.requestContract(POST_PROJECTS_ENDPOINT, {
-        body: input,
-      });
+    async create(input, options) {
+      const res = await transport.requestContract(
+        POST_PROJECTS_ENDPOINT,
+        { body: input },
+        options?.idempotencyKey
+          ? { headers: { "Idempotency-Key": options.idempotencyKey } }
+          : undefined,
+      );
       return res.project;
     },
 

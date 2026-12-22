@@ -22,6 +22,14 @@ import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { useWorkspaceDocumentPool } from "../../lib/useWorkspaceDocumentPool.ts";
+import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
+import { appendLocalVaultDailyNote } from "../../capture/local-vault-capture.ts";
+import {
+  readLocalVaultDailyOutline,
+  readLocalVaultDocuments,
+  useLocalVaultReplicaValue,
+} from "../../shell/local-vault-queries.ts";
+import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useTodayLocalIso } from "../tasks/useTodayLocalIso.ts";
 import {
@@ -55,7 +63,11 @@ export function useDailyTabState(
   const quickAppendEnabled = options.quickAppendEnabled ?? true;
   const { t, i18n } = useInkadeTranslation();
   const locale = i18n.language || "en-US";
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
   const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
+  const remoteEnabled = !isLocalOnly && isConnected;
+  const localVaultSession = useOptionalLocalVaultSession();
   const isOnline = useAppStore((s) => s.isOnline);
   const isSyncingQueue = useAppStore((s) => s.isSyncingQueue);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
@@ -90,31 +102,66 @@ export function useDailyTabState(
   const sdkCtx = useOptionalInkadeSdkContext();
   const queryClient = useQueryClient();
   const syncState = useSyncEngineState();
-  const dailyQuery = useInkadeDailyOutline(selectedDate);
-  const workspaceDocsQuery = useInfiniteInkadeDocuments({}, { enabled: isConnected });
-  const templatesQuery = useInkadeTemplates("outline", { enabled: isConnected });
+  const dailyQuery = useInkadeDailyOutline(selectedDate, { enabled: remoteEnabled });
+  const workspaceDocsQuery = useInfiniteInkadeDocuments({}, { enabled: remoteEnabled });
+  const templatesQuery = useInkadeTemplates("outline", { enabled: remoteEnabled });
   const dailyAppend = useLocalFirstDailyAppend();
 
-  const rawDailyDoc = dailyQuery.data?.document;
-  const isDailyDocCurrent = Boolean(
-    !dailyQuery.isPlaceholderData &&
-      rawDailyDoc &&
-      rawDailyDoc.dailyDate === selectedDate,
+  const localDailyReader = useCallback(
+    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
+      readLocalVaultDailyOutline(replica, selectedDate),
+    [selectedDate],
   );
+  const localDocsReader = useCallback(
+    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
+      readLocalVaultDocuments(replica, { trashedOnly: false }),
+    [],
+  );
+  const localDaily = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localDailyReader,
+    null,
+    selectedDate,
+  );
+  const localDocs = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localDocsReader,
+    [],
+    "daily-workspace-docs",
+  );
+
+  const rawDailyDoc = isLocalOnly ? localDaily.data?.document : dailyQuery.data?.document;
+  const isDailyDocCurrent = isLocalOnly
+    ? Boolean(rawDailyDoc && rawDailyDoc.dailyDate === selectedDate)
+    : Boolean(
+        !dailyQuery.isPlaceholderData &&
+          rawDailyDoc &&
+          rawDailyDoc.dailyDate === selectedDate,
+      );
   const dailyDoc = isDailyDocCurrent ? rawDailyDoc : undefined;
-  const dailyNodes = isDailyDocCurrent
-    ? (dailyQuery.data?.nodes ?? EMPTY_DAILY_NODES)
-    : EMPTY_DAILY_NODES;
-  const dailyLoading =
-    dailyQuery.isLoading ||
-    Boolean(dailyQuery.isPlaceholderData) ||
-    Boolean(rawDailyDoc && rawDailyDoc.dailyDate !== selectedDate);
+  let dailyNodes = EMPTY_DAILY_NODES;
+  if (isDailyDocCurrent) {
+    dailyNodes = isLocalOnly
+      ? (localDaily.data?.nodes ?? EMPTY_DAILY_NODES)
+      : (dailyQuery.data?.nodes ?? EMPTY_DAILY_NODES);
+  }
+  const dailyLoading = isLocalOnly
+    ? localDaily.isPending
+    : dailyQuery.isLoading ||
+      Boolean(dailyQuery.isPlaceholderData) ||
+      Boolean(rawDailyDoc && rawDailyDoc.dailyDate !== selectedDate);
   const writeAccess = useMobileWriteAccess({
     spaceId: dailyDoc?.spaceId,
     entityType: "document",
   });
-  const canQuickAppend = writeAccess.canAppend;
-  const canWriteOutline = writeAccess.canWrite;
+  const canQuickAppend = isLocalOnly
+    ? Boolean(localVaultSession?.principal.canWrite)
+    : writeAccess.canAppend;
+  const canWriteOutline = isLocalOnly
+    ? Boolean(localVaultSession?.principal.canWrite)
+    : writeAccess.canWrite;
 
   useEffect(() => {
     if (!quickAppendEnabled || !canQuickAppend) {
@@ -124,7 +171,9 @@ export function useDailyTabState(
     return subscribeDailyQuickAppendOpen(() => setQuickAppendOpen(true));
   }, [canQuickAppend, quickAppendEnabled]);
 
-  const workspaceDocs = useWorkspaceDocumentPool(workspaceDocsQuery.documents);
+  const workspaceDocs = useWorkspaceDocumentPool(
+    isLocalOnly ? localDocs.data : workspaceDocsQuery.documents,
+  );
 
   const formattedDateLabel = useMemo(
     () => formatDailyHeaderDate(selectedDate, locale),
@@ -136,7 +185,7 @@ export function useDailyTabState(
     [isViewingToday, selectedDate, workspaceDocs],
   );
   const prevNodesQuery = useInkadeOutlineNodes(prevOutlineDoc?.id, {
-    enabled: isConnected && isViewingToday && Boolean(prevOutlineDoc?.id),
+    enabled: remoteEnabled && isViewingToday && Boolean(prevOutlineDoc?.id),
   });
   const [dismissedRolloverDocIds, setDismissedRolloverDocIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -303,13 +352,13 @@ export function useDailyTabState(
   const handleRefresh = useCallback(async (): Promise<void> => {
     setRefreshing(true);
     try {
-      await dailyQuery.refetch();
+      await (isLocalOnly ? localDaily.refetch() : dailyQuery.refetch());
     } catch (error) {
       showToast({ message: formatErrorMessage(error, t), tone: "error" });
     } finally {
       setRefreshing(false);
     }
-  }, [dailyQuery, showToast, t]);
+  }, [dailyQuery, isLocalOnly, localDaily, showToast, t]);
 
   const handleQuickAppend = useCallback(async (): Promise<void> => {
     const clean = draftText.trim();
@@ -317,11 +366,21 @@ export function useDailyTabState(
     setDraftText("");
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     try {
-      await dailyAppend.mutateAsync({
-        date: selectedDate,
-        ...(isDailyDocCurrent && dailyDoc?.id ? { documentId: dailyDoc.id } : {}),
-        input: { contentMarkdown: clean, checked: null },
-      });
+      if (isLocalOnly) {
+        if (!localVaultSession) return;
+        await appendLocalVaultDailyNote({
+          session: localVaultSession,
+          date: selectedDate,
+          contentMarkdown: clean,
+          defaultSpaceName: t("mobile.localVault.defaultSpaceName"),
+        });
+      } else {
+        await dailyAppend.mutateAsync({
+          date: selectedDate,
+          ...(isDailyDocCurrent && dailyDoc?.id ? { documentId: dailyDoc.id } : {}),
+          input: { contentMarkdown: clean, checked: null },
+        });
+      }
       setQuickAppendOpen(false);
       Keyboard.dismiss();
     } catch (error) {
@@ -336,6 +395,8 @@ export function useDailyTabState(
     draftText,
     hapticsEnabled,
     isDailyDocCurrent,
+    isLocalOnly,
+    localVaultSession,
     selectedDate,
     showToast,
     t,

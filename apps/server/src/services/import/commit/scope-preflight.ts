@@ -32,6 +32,7 @@ import {
 import type { ValidatedStandaloneArchive } from "../standalone-object-zip.ts";
 import type { ImportCommitContext } from "./context.ts";
 import { assertStandaloneObjectTypesAuthorized } from "./standalone-objects.ts";
+import { assertImportTasksPreflightScope } from "./tasks-and-relations.ts";
 import {
   assertCanCreateChildSpace,
   assertCanCreateChildSpaceIn,
@@ -248,6 +249,7 @@ export async function assertImportCommitScope(
       outline,
     });
   }
+  assertImportTasksPreflightScope(ctx);
 }
 
 /**

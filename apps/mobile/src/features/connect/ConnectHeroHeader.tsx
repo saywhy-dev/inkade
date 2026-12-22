@@ -4,15 +4,20 @@ import { StyleSheet, Text, View } from "react-native";
 import { MobileBadge } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
-export function ConnectHeroHeader(): React.ReactElement {
+export function ConnectHeroHeader({
+  mode = "first_bind",
+}: {
+  readonly mode?: "first_bind" | "reauth" | undefined;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const { pageTitle, bodySecondary } = theme.typography;
+  const isReauth = mode === "reauth";
 
   return (
     <View style={styles.hero}>
       <MobileBadge
-        tone="accent"
+        tone={isReauth ? "warning" : "accent"}
         size="md"
         rounded="control"
         label={t("common.appName")}
@@ -29,7 +34,7 @@ export function ConnectHeroHeader(): React.ReactElement {
           },
         ]}
       >
-        {t("mobile.connect.title")}
+        {isReauth ? t("mobile.connect.reauthRequiredTitle") : t("mobile.connect.title")}
       </Text>
       <Text
         maxFontSizeMultiplier={bodySecondary.maxFontSizeMultiplier}
@@ -42,7 +47,7 @@ export function ConnectHeroHeader(): React.ReactElement {
           },
         ]}
       >
-        {t("mobile.connect.subtitle")}
+        {isReauth ? t("mobile.connect.reauthSubtitle") : t("mobile.connect.subtitle")}
       </Text>
     </View>
   );

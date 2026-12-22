@@ -2,6 +2,10 @@ import { asWorkspaceId, type WorkspaceId } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { create } from "zustand";
 import type { MobileFetchStatus } from "../api/mobile-http-transport.ts";
+import {
+  deriveMobileSessionMode,
+  type MobileSessionMode,
+} from "../shell/mobile-session-mode.ts";
 import type { MobileAuthMode } from "../storage/credentials.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import {
@@ -11,7 +15,10 @@ import {
   writeKvBoolean,
   writeKvString,
 } from "../storage/kv.ts";
+import type { LocalVaultId } from "../storage/local-vault-id.ts";
 import { clearCachedWhoami, saveCachedWhoami } from "./whoami-cache.ts";
+
+export { deriveMobileSessionMode, type MobileSessionMode };
 
 function readStoredActiveWorkspaceId(): WorkspaceId | null {
   const raw = readKvString(MOBILE_KV_KEYS.activeWorkspaceId);
@@ -78,6 +85,9 @@ function clearAllToastTimers(): void {
 
 export interface MobileAppState {
   readonly connection: ConnectionState;
+  readonly sessionMode: MobileSessionMode | null;
+  readonly activeLocalVaultId: LocalVaultId | null;
+  readonly protocolMismatchBlocked: boolean;
   readonly sessionExpired: boolean;
   readonly sessionExpiredMessage: string | null;
   readonly activeWorkspaceId: WorkspaceId | null;
@@ -97,6 +107,7 @@ export interface MobileAppState {
 
   setConnectionBooting: () => void;
   setConnectionUnconfigured: () => void;
+  setLocalVaultSession: (vaultId: LocalVaultId) => void;
   setConnectionConnecting: (baseUrl: string, authMode: MobileAuthMode, token?: string) => void;
   setConnectionReady: (input: {
     readonly baseUrl: string;
@@ -112,6 +123,7 @@ export interface MobileAppState {
   }) => void;
   setConnectionError: (message: string) => void;
   setSessionExpired: (expired: boolean, message?: string | null) => void;
+  setProtocolMismatchBlocked: (blocked: boolean) => void;
   setActiveWorkspaceId: (workspaceId: WorkspaceId | null) => void;
   clearConnection: () => void;
   setIsOnline: (online: boolean) => void;
@@ -131,6 +143,9 @@ export interface MobileAppState {
 
 export const useAppStore = create<MobileAppState>((set, get) => ({
   connection: { status: "booting" },
+  sessionMode: null,
+  activeLocalVaultId: null,
+  protocolMismatchBlocked: false,
   sessionExpired: false,
   sessionExpiredMessage: null,
   activeWorkspaceId: readStoredActiveWorkspaceId(),
@@ -151,6 +166,9 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
   setConnectionBooting: () =>
     set({
       connection: { status: "booting" },
+      sessionMode: null,
+      activeLocalVaultId: null,
+      protocolMismatchBlocked: false,
       sessionExpired: false,
       sessionExpiredMessage: null,
       needsBootstrapRecovery: false,
@@ -160,10 +178,38 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
     clearCachedWhoami();
     set({
       connection: { status: "unconfigured" },
+      sessionMode: null,
+      activeLocalVaultId: null,
+      protocolMismatchBlocked: false,
       sessionExpired: false,
       sessionExpiredMessage: null,
       needsBootstrapRecovery: false,
     });
+  },
+
+  setLocalVaultSession: (vaultId) => {
+    clearCachedWhoami();
+    set((prev) => ({
+      connection: { status: "unconfigured" },
+      sessionMode: deriveMobileSessionMode({
+        hasRemoteCredentials: false,
+        hasActiveLocalVault: true,
+        isOnline: false,
+        sessionExpired: false,
+        protocolMismatchBlocked: prev.protocolMismatchBlocked,
+        remoteBootSucceeded: false,
+        hasOfflineCachedWhoami: false,
+      }),
+      activeLocalVaultId: vaultId,
+      protocolMismatchBlocked: prev.protocolMismatchBlocked,
+      sessionExpired: false,
+      sessionExpiredMessage: null,
+      needsBootstrapRecovery: false,
+      pendingMutationCount: 0,
+      deadLetterMutationCount: 0,
+      isSyncingQueue: false,
+      fetchStatus: "idle",
+    }));
   },
 
   setConnectionConnecting: (baseUrl, authMode, token) =>
@@ -174,11 +220,13 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
         authMode,
         token: token ?? null,
       },
+      sessionMode: null,
+      activeLocalVaultId: null,
     }),
 
   setConnectionReady: (input) => {
     saveCachedWhoami(input.whoami, { baseUrl: input.baseUrl, authMode: input.authMode });
-    set({
+    set((prev) => ({
       connection: {
         status: "connected",
         baseUrl: input.baseUrl,
@@ -186,15 +234,25 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
         token: input.token ?? null,
         whoami: input.whoami,
       },
+      sessionMode: deriveMobileSessionMode({
+        hasRemoteCredentials: true,
+        hasActiveLocalVault: false,
+        isOnline: true,
+        sessionExpired: false,
+        protocolMismatchBlocked: prev.protocolMismatchBlocked,
+        remoteBootSucceeded: true,
+        hasOfflineCachedWhoami: true,
+      }),
+      activeLocalVaultId: null,
       sessionExpired: false,
       sessionExpiredMessage: null,
       needsBootstrapRecovery: false,
       fetchStatus: "idle",
-    });
+    }));
   },
 
   setConnectionOfflineReady: (input) =>
-    set({
+    set((prev) => ({
       connection: {
         status: "connected",
         baseUrl: input.baseUrl,
@@ -202,27 +260,78 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
         token: input.token ?? null,
         whoami: input.whoami,
       },
+      sessionMode: deriveMobileSessionMode({
+        hasRemoteCredentials: true,
+        hasActiveLocalVault: false,
+        isOnline: false,
+        sessionExpired: false,
+        protocolMismatchBlocked: prev.protocolMismatchBlocked,
+        remoteBootSucceeded: false,
+        hasOfflineCachedWhoami: true,
+      }),
+      activeLocalVaultId: null,
       sessionExpired: false,
       sessionExpiredMessage: null,
       isOnline: false,
       needsBootstrapRecovery: true,
-    }),
+    })),
 
   setConnectionError: (message) => {
     clearCachedWhoami();
-    set({
+    set((prev) => ({
       connection: {
         status: "error",
         message,
       },
+      sessionMode: prev.sessionExpired
+        ? deriveMobileSessionMode({
+            hasRemoteCredentials: true,
+            hasActiveLocalVault: false,
+            isOnline: prev.isOnline,
+            sessionExpired: true,
+            protocolMismatchBlocked: prev.protocolMismatchBlocked,
+            remoteBootSucceeded: false,
+            hasOfflineCachedWhoami: false,
+          })
+        : null,
+      activeLocalVaultId: null,
       needsBootstrapRecovery: false,
-    });
+    }));
   },
 
   setSessionExpired: (expired, message) =>
-    set({
+    set((prev) => ({
       sessionExpired: expired,
       sessionExpiredMessage: expired ? (message ?? null) : null,
+      sessionMode: deriveMobileSessionMode({
+        hasRemoteCredentials: expired || prev.connection.status === "connected",
+        hasActiveLocalVault: prev.activeLocalVaultId !== null,
+        isOnline: prev.isOnline,
+        sessionExpired: expired,
+        protocolMismatchBlocked: prev.protocolMismatchBlocked,
+        remoteBootSucceeded: prev.connection.status === "connected" && !prev.needsBootstrapRecovery,
+        hasOfflineCachedWhoami: prev.connection.status === "connected",
+      }),
+    })),
+
+  setProtocolMismatchBlocked: (blocked) =>
+    set((prev) => {
+      if (prev.sessionMode === "local_only" && blocked) {
+        return prev;
+      }
+      return {
+        protocolMismatchBlocked: blocked,
+        sessionMode: deriveMobileSessionMode({
+          hasRemoteCredentials: prev.connection.status === "connected" || prev.sessionExpired,
+          hasActiveLocalVault: prev.activeLocalVaultId !== null,
+          isOnline: prev.isOnline,
+          sessionExpired: prev.sessionExpired,
+          protocolMismatchBlocked: blocked,
+          remoteBootSucceeded:
+            prev.connection.status === "connected" && !prev.needsBootstrapRecovery,
+          hasOfflineCachedWhoami: prev.connection.status === "connected",
+        }),
+      };
     }),
 
   setActiveWorkspaceId: (workspaceId) => {
@@ -244,6 +353,9 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
     removeKvKey(MOBILE_KV_KEYS.activeWorkspaceId);
     set({
       connection: { status: "unconfigured" },
+      sessionMode: null,
+      activeLocalVaultId: null,
+      protocolMismatchBlocked: false,
       sessionExpired: false,
       sessionExpiredMessage: null,
       needsBootstrapRecovery: false,
@@ -256,7 +368,25 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
     });
   },
 
-  setIsOnline: (online) => set({ isOnline: online }),
+  setIsOnline: (online) =>
+    set((prev) => {
+      if (prev.sessionMode === "bound_online" || prev.sessionMode === "bound_offline") {
+        return {
+          isOnline: online,
+          sessionMode: deriveMobileSessionMode({
+            hasRemoteCredentials: true,
+            hasActiveLocalVault: false,
+            isOnline: online,
+            sessionExpired: prev.sessionExpired,
+            protocolMismatchBlocked: prev.protocolMismatchBlocked,
+            remoteBootSucceeded:
+              prev.connection.status === "connected" && !prev.needsBootstrapRecovery,
+            hasOfflineCachedWhoami: prev.connection.status === "connected",
+          }),
+        };
+      }
+      return { isOnline: online };
+    }),
 
   setFetchStatus: (fetchStatus) => set({ fetchStatus }),
 

@@ -14,6 +14,7 @@ import {
 } from "../../components/native/index.ts";
 import type { MobileAuthMode } from "../../storage/credentials.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { ConnectHelpSection } from "./ConnectHelpSection.tsx";
 import { ConnectHeroHeader } from "./ConnectHeroHeader.tsx";
 
 export { ConnectHeroHeader };
@@ -36,7 +37,7 @@ function ConnectServerUrlField({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const { bodySecondary, caption } = theme.typography;
+  const { bodySecondary } = theme.typography;
 
   return (
     <View style={styles.field}>
@@ -68,19 +69,6 @@ function ConnectServerUrlField({
         returnKeyType={authMode === "token" ? "next" : "go"}
         onSubmitEditing={onSubmitNext}
       />
-      <Text
-        maxFontSizeMultiplier={caption.maxFontSizeMultiplier}
-        style={[
-          styles.hint,
-          {
-            color: theme.colors.mutedForeground,
-            fontSize: caption.fontSize,
-            lineHeight: caption.lineHeight,
-          },
-        ]}
-      >
-        {t("mobile.connect.serverUrlHint")}
-      </Text>
     </View>
   );
 }
@@ -102,7 +90,7 @@ function ConnectTokenField({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const { bodySecondary, caption } = theme.typography;
+  const { bodySecondary } = theme.typography;
 
   return (
     <View style={styles.field}>
@@ -150,19 +138,6 @@ function ConnectTokenField({
           </Pressable>
         }
       />
-      <Text
-        maxFontSizeMultiplier={caption.maxFontSizeMultiplier}
-        style={[
-          styles.hint,
-          {
-            color: theme.colors.mutedForeground,
-            fontSize: caption.fontSize,
-            lineHeight: caption.lineHeight,
-          },
-        ]}
-      >
-        {t("mobile.connect.tokenHint")}
-      </Text>
     </View>
   );
 }
@@ -343,6 +318,8 @@ export function ConnectFormFields({
           onPress={onSubmit}
         />
       </View>
+
+      <ConnectHelpSection />
     </View>
   );
 }

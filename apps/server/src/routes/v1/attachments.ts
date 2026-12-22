@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import {
+  asAttachmentId,
   attachmentExtractTextBodySchema,
   attachmentIdParamSchema,
   bindEntityAttachmentInputSchema,
@@ -7,7 +8,9 @@ import {
   INKADE_ERROR_CODES,
   InkadeError,
   isInkadeError,
+  isPlainRecord,
   listAttachmentsQuerySchema,
+  sha256Hex,
   unbindEntityAttachmentInputSchema,
   type BindEntityAttachmentInput,
   type DocumentId,
@@ -51,7 +54,8 @@ import {
   validateContractParam,
   validateContractQuery,
 } from "../contract-route.ts";
-import { restWriteCommand } from "./write-command.ts";
+import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
+import { replayOrNull, restWriteCommand } from "./write-command.ts";
 
 const SAFE_INLINE_ATTACHMENT_MIMES = new Set([
   "image/png",
@@ -356,6 +360,82 @@ export function registerAttachmentRoutes(
             };
           })()
         : parseJsonAttachmentUpload(input.json, input.bytes);
+    const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
+    if (idempotencyKey !== null) {
+      const requestHash = computeRequestHash({
+        id: upload.id ?? null,
+        sha256: upload.sha256 ?? null,
+        bytesSha256: sha256Hex(upload.bytes),
+        byteSize: upload.bytes.byteLength,
+        filename: upload.filename,
+        mimeType: upload.mimeType,
+        bindTarget: upload.bindTarget ?? null,
+        extractedText: upload.extractedText ?? null,
+      });
+      const outcome = await services.idempotency.run({
+        principal,
+        scope: "upload_attachment",
+        key: idempotencyKey,
+        requestHash,
+        serializeResponse: (value) => ({
+          resourceId: value.attachment.id,
+          downloadUrl: value.downloadUrl,
+        }),
+        create: async () => {
+          const created = await services.attachment.uploadAttachment(
+            principal,
+            upload,
+            c.get("execCtx"),
+          );
+          return { value: created, resourceId: created.attachment.id };
+        },
+      });
+      if (outcome.replayed) {
+        const stored = isPlainRecord(outcome.replayResponse) ? outcome.replayResponse : null;
+        const resourceId =
+          stored && typeof stored["resourceId"] === "string" ? stored["resourceId"] : null;
+        const existing = resourceId
+          ? await replayOrNull(() =>
+              services.attachment.getAttachment(principal, asAttachmentId(resourceId)),
+            )
+          : null;
+        if (!existing || existing.deletedAt !== null) {
+          throw new InkadeError(
+            "CONFLICT",
+            "Idempotency request completed but its resource is no longer available",
+            { reason: "idempotency_resource_unavailable" },
+          );
+        }
+        const downloadUrl =
+          stored && typeof stored["downloadUrl"] === "string"
+            ? stored["downloadUrl"]
+            : `/api/v1/attachments/${existing.id}/download`;
+        return contractJson(
+          c,
+          POST_ATTACHMENTS_UPLOAD_ENDPOINT,
+          { attachment: existing, downloadUrl },
+          200,
+        );
+      }
+      const created = outcome.value;
+      if (!created) {
+        throw new InkadeError(
+          "CONFLICT",
+          "Idempotency request completed but its resource is no longer available",
+          { reason: "idempotency_resource_unavailable" },
+        );
+      }
+      return contractJson(
+        c,
+        POST_ATTACHMENTS_UPLOAD_ENDPOINT,
+        {
+          attachment: created.attachment,
+          downloadUrl: created.downloadUrl,
+          ...(created.binding ? { binding: created.binding } : {}),
+        },
+        201,
+      );
+    }
     const result = await services.attachment.uploadAttachment(principal, upload, c.get("execCtx"));
     return contractJson(
       c,

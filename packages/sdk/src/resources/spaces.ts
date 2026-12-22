@@ -20,7 +20,10 @@ export interface SpacesResource {
   list(options?: SpacesListQuery): Promise<readonly Space[]>;
   get(spaceId: SpaceId): Promise<Space>;
   getSummary(spaceId: SpaceId): Promise<SpaceSummaryResponse>;
-  create(input: CreateSpaceInput): Promise<Space>;
+  create(
+    input: CreateSpaceInput,
+    options?: { readonly idempotencyKey?: string | undefined },
+  ): Promise<Space>;
   update(spaceId: SpaceId, input: UpdateSpaceInput): Promise<Space>;
   archive(spaceId: SpaceId): Promise<Space>;
 }
@@ -47,10 +50,14 @@ export function createSpacesResource(transport: InkadeHttpTransport): SpacesReso
       });
     },
 
-    async create(input) {
-      const res = await transport.requestContract(POST_SPACES_ENDPOINT, {
-        body: { parentId: null, ...input },
-      });
+    async create(input, options) {
+      const res = await transport.requestContract(
+        POST_SPACES_ENDPOINT,
+        { body: { parentId: null, ...input } },
+        options?.idempotencyKey
+          ? { headers: { "Idempotency-Key": options.idempotencyKey } }
+          : undefined,
+      );
       return res.space;
     },
 

@@ -21,6 +21,7 @@ export function useMobileHighlightsFeed({
   anchorKind = null,
   enabled = true,
 }: UseMobileCommentsFeedOptions = {}) {
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const query = useInkadeEntityComments(
     {
@@ -29,7 +30,7 @@ export function useMobileHighlightsFeed({
       ...(anchorKind ? { anchorKind } : {}),
       limit: 120,
     },
-    { enabled: isConnected && enabled },
+    { enabled: !isLocalOnly && isConnected && enabled },
   );
 
   const items = useMemo(

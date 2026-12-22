@@ -38,8 +38,10 @@ import {
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { exportAndPersistLocalVaultZip } from "./local-vault-export-helper.ts";
 import { resolveSyncPhaseLabelKey } from "./settings-helpers.ts";
 import { SettingsTelemetryList, type SettingsTelemetryItem } from "./SettingsTelemetryList.tsx";
 
@@ -71,6 +73,118 @@ type ProtocolActionState =
   | { readonly kind: "discarding" }
   | { readonly kind: "clearing_cache" };
 
+function resolveSyncHeadline(input: {
+  readonly isLocalOnly: boolean;
+  readonly protocolMismatchBlocked: boolean;
+  readonly conflictCount: number;
+  readonly deadLetterCount: number;
+  readonly blockedMutationCount: number;
+  readonly isOnline: boolean;
+  readonly effectivePending: number;
+  readonly phase: string | undefined;
+  readonly unsyncedTotal: number;
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+  readonly theme: ReturnType<typeof useMobileTheme>["theme"];
+}): { readonly title: string; readonly desc: string; readonly color: string } {
+  const { t, theme } = input;
+  if (input.isLocalOnly) {
+    return {
+      title: t("mobile.settings.syncStateLocalOnlyTitle"),
+      desc: t("mobile.settings.syncStateLocalOnlyDesc"),
+      color: theme.colors.mutedForeground,
+    };
+  }
+  if (input.protocolMismatchBlocked) {
+    return {
+      title: t("mobile.settings.syncStateProtocolBlockedTitle"),
+      desc: t("mobile.settings.syncStateProtocolBlockedDesc"),
+      color: theme.colors.destructive,
+    };
+  }
+  if (input.conflictCount > 0) {
+    return {
+      title: t("mobile.settings.syncStateConflictsTitle"),
+      desc: t("mobile.settings.syncStateConflictsDesc", { count: input.conflictCount }),
+      color: theme.colors.warning,
+    };
+  }
+  if (input.deadLetterCount > 0 || input.blockedMutationCount > 0 || (!input.isOnline && input.effectivePending > 0)) {
+    return {
+      title: t("mobile.settings.syncStateNeedsRetryTitle"),
+      desc: t("mobile.settings.syncStateNeedsRetryDesc", { count: input.unsyncedTotal }),
+      color: theme.colors.destructive,
+    };
+  }
+  if (input.phase === "syncing") {
+    return {
+      title: t("mobile.settings.syncStateSyncingTitle"),
+      desc: t("mobile.settings.syncStateSyncingDesc"),
+      color: theme.colors.actionTint,
+    };
+  }
+  return {
+    title: t("mobile.settings.syncStateHealthyTitle"),
+    desc: t("mobile.settings.syncStateHealthyDesc"),
+    color: theme.colors.success,
+  };
+}
+
+function buildSyncTelemetryItems(input: {
+  readonly isOnline: boolean;
+  readonly syncPhaseLabel: string;
+  readonly lastSyncLabel: string;
+  readonly effectivePending: number;
+  readonly deadLetterCount: number;
+  readonly protocolMismatchBlocked: boolean;
+  readonly blockedReason: string | null | undefined;
+  readonly inactiveNamespaceDiagnostics: readonly {
+    readonly namespace: string;
+    readonly blockedReasons: readonly string[];
+  }[];
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+  readonly theme: ReturnType<typeof useMobileTheme>["theme"];
+}): readonly SettingsTelemetryItem[] {
+  const { t, theme } = input;
+  const items: SettingsTelemetryItem[] = [
+    {
+      label: t("mobile.settings.networkStatusLabel"),
+      value: input.isOnline ? t("mobile.settings.networkOnline") : t("mobile.settings.networkOffline"),
+      valueColor: input.isOnline ? theme.colors.success : theme.colors.warning,
+      statusDotColor: input.isOnline ? theme.colors.success : theme.colors.warning,
+    },
+    { label: t("sync.settingsPhaseLabel"), value: input.syncPhaseLabel },
+    { label: t("sync.metricLastSync"), value: input.lastSyncLabel },
+    {
+      label: t("mobile.settings.pendingMutationsLabel"),
+      value: t("mobile.settings.pendingCount", { count: input.effectivePending }),
+    },
+    {
+      label: t("mobile.offline.deadLetterSectionLabel"),
+      value: t("mobile.offline.deadLetterCount", { count: input.deadLetterCount }),
+      valueColor: input.deadLetterCount > 0 ? theme.colors.destructive : theme.colors.foreground,
+    },
+  ];
+  if (input.protocolMismatchBlocked) {
+    items.push({
+      testID: "mobile-protocol-mismatch-row",
+      label: t("sync.statusError"),
+      value: formatMobileProtocolBlockedReason(input.blockedReason, t),
+      valueColor: theme.colors.destructive,
+    });
+  } else if (input.inactiveNamespaceDiagnostics.length > 0) {
+    const first = input.inactiveNamespaceDiagnostics[0];
+    if (first) {
+      items.push({
+        testID: "mobile-inactive-namespace-diagnostics-row",
+        label: t("sync.protocolMismatchTitle"),
+        value: `${first.namespace} · ${formatMobileProtocolBlockedReason(first.blockedReasons[0], t)}`,
+        valueColor: theme.colors.warning,
+      });
+    }
+  }
+  return items;
+}
+
 /**
  * Stack sub-screen content for Sync Health telemetry, dead letters,
  * conflict escalation row, protocol mismatch recovery, and local cache purge.
@@ -81,10 +195,14 @@ export function SyncHealthContent(): React.ReactElement {
   const locale = i18n.language || "en-US";
   const { theme } = useMobileTheme();
   const isOnline = useAppStore((s) => s.isOnline);
+  const sessionMode = useAppStore((s) => s.sessionMode);
+  const isLocalOnly = sessionMode === "local_only";
+  const localVaultSession = useOptionalLocalVaultSession();
   const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
   const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
+  const [exportingRegularBackup, setExportingRegularBackup] = useState(false);
 
   const syncCtx = useOptionalSyncEngine();
   const queryClient = useQueryClient();
@@ -224,53 +342,104 @@ export function SyncHealthContent(): React.ReactElement {
     t,
   ]);
 
-  const telemetryItems: readonly SettingsTelemetryItem[] = [
-    {
-      label: t("mobile.settings.networkStatusLabel"),
-      value: isOnline ? t("mobile.settings.networkOnline") : t("mobile.settings.networkOffline"),
-      valueColor: isOnline ? theme.colors.success : theme.colors.warning,
-      statusDotColor: isOnline ? theme.colors.success : theme.colors.warning,
-    },
-    { label: t("sync.settingsPhaseLabel"), value: syncPhaseLabel },
-    { label: t("sync.metricLastSync"), value: lastSyncLabel },
-    {
-      label: t("mobile.settings.pendingMutationsLabel"),
-      value: t("mobile.settings.pendingCount", { count: effectivePending }),
-    },
-    {
-      label: t("mobile.offline.deadLetterSectionLabel"),
-      value: t("mobile.offline.deadLetterCount", { count: deadLetterCount }),
-      valueColor: deadLetterCount > 0 ? theme.colors.destructive : theme.colors.foreground,
-    },
-    ...(protocolMismatchBlocked
-      ? [
-          {
-            testID: "mobile-protocol-mismatch-row",
-            label: t("sync.statusError"),
-            value: formatMobileProtocolBlockedReason(mismatch.blockedReason, t),
-            valueColor: theme.colors.destructive,
-          },
-        ]
-      : []),
-    ...(!protocolMismatchBlocked && inactiveNamespaceDiagnostics.length > 0
-      ? [
-          {
-            testID: "mobile-inactive-namespace-diagnostics-row",
-            label: t("sync.protocolMismatchTitle"),
-            value: `${inactiveNamespaceDiagnostics[0]?.namespace ?? ""} · ${
-              formatMobileProtocolBlockedReason(
-                inactiveNamespaceDiagnostics[0]?.blockedReasons[0],
-                t,
-              )
-            }`,
-            valueColor: theme.colors.warning,
-          },
-        ]
-      : []),
-  ];
+  const telemetryItems = buildSyncTelemetryItems({
+    isOnline,
+    syncPhaseLabel,
+    lastSyncLabel,
+    effectivePending,
+    deadLetterCount,
+    protocolMismatchBlocked,
+    blockedReason: mismatch.blockedReason,
+    inactiveNamespaceDiagnostics,
+    t,
+    theme,
+  });
+
+  const handleExportRegularBackup = useCallback(async (): Promise<void> => {
+    if (!localVaultSession || exportingRegularBackup) return;
+    setExportingRegularBackup(true);
+    try {
+      const exported = await exportAndPersistLocalVaultZip(localVaultSession);
+      if (!exported.persisted) {
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        showToast({
+          message: t("mobile.settings.exportLocalBackupPersistFailed", {
+            error: exported.persistError ?? t("common.unknownError"),
+          }),
+          tone: "error",
+        });
+      } else {
+        void triggerOutcomeHaptic(
+          hapticsEnabled,
+          exported.completeness === "partial" ? "warning" : "success",
+        );
+        showToast({
+          message:
+            exported.completeness === "partial"
+              ? t("mobile.settings.exportLocalBackupPartial", {
+                  count: exported.missingBlobs.length,
+                })
+              : t("mobile.settings.exportLocalBackupSuccess", {
+                  completeness: exported.completeness,
+                }),
+          tone: exported.completeness === "partial" ? "warning" : "success",
+        });
+      }
+    } catch (err) {
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({ message: formatErrorMessage(err, t), tone: "error" });
+    } finally {
+      setExportingRegularBackup(false);
+    }
+  }, [exportingRegularBackup, hapticsEnabled, localVaultSession, showToast, t]);
+
+  const unsyncedTotal = effectivePending + conflictCount + deadLetterCount + blockedMutationCount;
+  const { title: statusTitle, desc: statusDesc, color: statusColor } = resolveSyncHeadline({
+    isLocalOnly,
+    protocolMismatchBlocked,
+    conflictCount,
+    deadLetterCount,
+    blockedMutationCount,
+    isOnline,
+    effectivePending,
+    phase: syncState?.phase,
+    unsyncedTotal,
+    t,
+    theme,
+  });
 
   return (
     <View testID="settings-sync-health-content" style={styles.body}>
+      <MobileCard testID="settings-sync-status-card" surface="elevated" padding={14} style={styles.cardBlock}>
+        <View style={styles.statusHeaderRow}>
+          <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+          <Text style={[styles.statusTitle, { color: theme.colors.foreground }]}>{statusTitle}</Text>
+        </View>
+        <Text style={[styles.sectionDescription, { color: theme.colors.mutedForeground }]}>
+          {statusDesc}
+        </Text>
+        {isLocalOnly ? (
+          <View style={styles.actionsColumn}>
+            <MobileButton
+              testID="settings-sync-connect-btn"
+              variant="primary"
+              size="lg"
+              label={t("mobile.settings.connectSyncBtn")}
+              onPress={() => router.push("/connect")}
+            />
+            <MobileButton
+              testID="settings-sync-export-regular-backup-btn"
+              size="lg"
+              loading={exportingRegularBackup}
+              disabled={exportingRegularBackup || !localVaultSession}
+              icon={<DownloadMinimalisticIcon size={16} color={theme.colors.actionTint} />}
+              label={t("mobile.settings.backupVsEscapeRegularTitle")}
+              onPress={() => void handleExportRegularBackup()}
+            />
+          </View>
+        ) : null}
+      </MobileCard>
+
       <View style={styles.section}>
         <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.syncTelemetrySection")} />
         <SettingsTelemetryList testID="settings-sync-telemetry-card" items={telemetryItems} />
@@ -369,13 +538,13 @@ export function SyncHealthContent(): React.ReactElement {
       ) : null}
 
       <View style={styles.section}>
-        <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.protocolRecoverySection")} />
+        <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.backupVsEscapeEmergencyTitle")} />
         <MobileCard surface="elevated" padding={14} style={styles.cardBlock}>
           <Text
             maxFontSizeMultiplier={1.25}
             style={[styles.sectionDescription, { color: theme.colors.mutedForeground }]}
           >
-            {t("mobile.settings.protocolRecoveryDesc")}
+            {t("mobile.settings.backupVsEscapeEmergencyDesc")}
           </Text>
           {protocolMismatchBlocked ? (
             <View style={styles.actionsColumn}>
@@ -419,40 +588,48 @@ export function SyncHealthContent(): React.ReactElement {
         </MobileCard>
       </View>
 
-      <View style={styles.section}>
-        <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.localCacheSection")} />
-        <MobileCard surface="elevated" padding={14} style={styles.cardBlock}>
-          <Text
-            maxFontSizeMultiplier={1.25}
-            style={[styles.sectionDescription, { color: theme.colors.mutedForeground }]}
-          >
-            {t("mobile.settings.clearLocalCacheDesc")}
-          </Text>
-          <View style={styles.actionsColumn}>
-            <MobileButton
-              testID="settings-sync-now-btn"
-              size="lg"
-              disabled={!isOnline || protocolMismatchBlocked}
-              icon={<RefreshIcon size={16} color={theme.colors.actionTint} />}
-              label={t("mobile.offline.syncNow")}
-              onPress={() =>
-                void flushOfflineQueueNow(false).catch((err) => {
-                  void triggerOutcomeHaptic(hapticsEnabled, "error");
-                  showToast({ message: formatErrorMessage(err, t), tone: "error" });
-                })
-              }
-            />
-            <View testID="settings-clear-cache-section">
-              <HoldConfirmButton
-                label={t("mobile.settings.holdClearCacheBtn")}
-                holdingLabel={t("mobile.common.keepHolding")}
-                icon={<TrashBinMinimalisticIcon size={16} color={theme.colors.destructive} />}
-                onConfirm={() => void handleClearCache()}
+      {!isLocalOnly ? (
+        <View style={styles.section}>
+          <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.localCacheSection")} />
+          <MobileCard surface="elevated" padding={14} style={styles.cardBlock}>
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[styles.sectionDescription, { color: theme.colors.mutedForeground }]}
+            >
+              {unsyncedTotal > 0
+                ? t("mobile.settings.clearCacheUnsyncedWarning", {
+                    pending: effectivePending,
+                    conflicts: conflictCount,
+                    deadLetters: deadLetterCount,
+                  })
+                : t("mobile.settings.clearLocalCacheDesc")}
+            </Text>
+            <View style={styles.actionsColumn}>
+              <MobileButton
+                testID="settings-sync-now-btn"
+                size="lg"
+                disabled={!isOnline || protocolMismatchBlocked}
+                icon={<RefreshIcon size={16} color={theme.colors.actionTint} />}
+                label={t("mobile.offline.syncNow")}
+                onPress={() =>
+                  void flushOfflineQueueNow(false).catch((err) => {
+                    void triggerOutcomeHaptic(hapticsEnabled, "error");
+                    showToast({ message: formatErrorMessage(err, t), tone: "error" });
+                  })
+                }
               />
+              <View testID="settings-clear-cache-section">
+                <HoldConfirmButton
+                  label={t("mobile.settings.holdClearCacheBtn")}
+                  holdingLabel={t("mobile.common.keepHolding")}
+                  icon={<TrashBinMinimalisticIcon size={16} color={theme.colors.destructive} />}
+                  onConfirm={() => void handleClearCache()}
+                />
+              </View>
             </View>
-          </View>
-        </MobileCard>
-      </View>
+          </MobileCard>
+        </View>
+      ) : null}
 
       <ConfirmActionSheet
         visible={confirmDiscardOpen}
@@ -485,6 +662,9 @@ const styles = StyleSheet.create({
   body: { gap: 20 },
   section: { gap: 8 },
   cardBlock: { gap: 12 },
+  statusHeaderRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  statusDot: { width: 9, height: 9, borderRadius: 4.5 },
+  statusTitle: { fontSize: 16, lineHeight: 22, fontWeight: "700" },
   conflictRowPad: { paddingHorizontal: 14 },
   conflictTrailing: { flexDirection: "row", alignItems: "center", gap: 6 },
   conflictCount: { fontSize: 14.5, lineHeight: 19, fontWeight: "700" },

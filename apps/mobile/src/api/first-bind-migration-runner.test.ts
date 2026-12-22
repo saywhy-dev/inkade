@@ -667,4 +667,388 @@ describe("first-bind 6-phase migration runner (S4.2 · K09)", () => {
       disk.close();
     }
   });
+
+  test("regression (S4.3a): aborted run refuses resume/restart with same runId and never skips has_user_content preflight", async () => {
+    const vaultId = createLocalVaultId();
+    const fs = createMemVaultFs();
+    const { disk, session } = await seedSampleVault(
+      vaultId,
+      join(tmpDir, resolveLocalVaultDbName(vaultId)),
+      fs,
+    );
+    const migDisk = openDiskExecutor(join(tmpDir, resolveLocalVaultMigrationDbName(vaultId)));
+    const migrationStore = await openFirstBindMigrationStore(vaultId, { executor: migDisk.executor });
+    const remote = createFakeRemote();
+    try {
+      let failOnce = true;
+      const paused = await runFirstBindMigration(
+        buildDeps("run_aborted_guard", vaultId, session, migrationStore, remote, {
+          commitEntity: ({ idempotencyKey, localId }) => {
+            if (failOnce && remote.commitCalls >= 1) {
+              failOnce = false;
+              return Promise.reject(new Error("transient network drop"));
+            }
+            remote.commitCalls += 1;
+            const remoteId = `rem_${localId}`;
+            remote.entitiesByKey.set(idempotencyKey, remoteId);
+            return Promise.resolve({ remoteId });
+          },
+        }),
+      );
+      expect(paused.phase).toBe("paused_retryable");
+      expect(remote.entitiesByKey.size).toBe(1);
+
+      await cancelFirstBindMigration(vaultId, {
+        sourceHandle: session.handle,
+        migrationStore,
+      });
+
+      const retryRemote = createFakeRemote();
+      const nonEmptyDeps = buildDeps(
+        "run_aborted_guard",
+        vaultId,
+        session,
+        migrationStore,
+        retryRemote,
+        {
+          preflight: () => {
+            retryRemote.preflightCalls += 1;
+            return Promise.resolve({
+              state: "has_user_content",
+              binding: DEFAULT_BINDING,
+              canWrite: true,
+            });
+          },
+        },
+      );
+
+      const resumed = await resumeFirstBindMigration(nonEmptyDeps);
+      expect(resumed.phase).toBe("aborted");
+      expect(resumed.errorCode).toBe("RUN_ABORTED_START_NEW_RUN");
+      expect(retryRemote.preflightCalls).toBe(0);
+      expect(retryRemote.uploadCalls).toBe(0);
+      expect(retryRemote.commitCalls).toBe(0);
+      expect(retryRemote.switched).toBe(false);
+
+      const restarted = await runFirstBindMigration(nonEmptyDeps);
+      expect(restarted.phase).toBe("aborted");
+      expect(restarted.errorCode).toBe("RUN_ABORTED_START_NEW_RUN");
+      expect(retryRemote.preflightCalls).toBe(0);
+
+      // A brand-new runId must re-run preflight and block on has_user_content.
+      const freshRun = await runFirstBindMigration({
+        ...nonEmptyDeps,
+        runId: "run_aborted_guard_fresh",
+      });
+      expect(freshRun.phase).toBe("blocked_non_empty");
+      expect(freshRun.errorCode).toBe("TARGET_NON_EMPTY");
+      expect(retryRemote.preflightCalls).toBe(1);
+    } finally {
+      await migrationStore.close();
+      migDisk.close();
+      await session.dispose();
+      disk.close();
+    }
+  });
+
+  test("regression (Seat2 P0-1): dual-source aborted check blocks resume when KV=aborted and SQLite=paused_retryable", async () => {
+    const vaultId = createLocalVaultId();
+    const fs = createMemVaultFs();
+    const { disk, session } = await seedSampleVault(
+      vaultId,
+      join(tmpDir, resolveLocalVaultDbName(vaultId)),
+      fs,
+    );
+    const migDisk = openDiskExecutor(join(tmpDir, resolveLocalVaultMigrationDbName(vaultId)));
+    const migrationStore = await openFirstBindMigrationStore(vaultId, { executor: migDisk.executor });
+    const remote = createFakeRemote();
+    try {
+      await migrationStore.upsertRun({
+        runId: "run_kv_aborted",
+        sourceVaultId: vaultId,
+        binding: DEFAULT_BINDING,
+        phase: "paused_retryable",
+        resumeFromPhase: "commit_entities",
+        backupZipPath: null,
+        backupSha256: null,
+        nonEmptyDecision: null,
+        errorCode: "NETWORK",
+        errorMessage: "transient",
+        updatedAt: "2026-12-23T01:00:00.000Z",
+      });
+      writeFirstBindMigrationCheckpoint({
+        version: 1,
+        runId: "run_kv_aborted",
+        sourceVaultId: vaultId,
+        phase: "aborted",
+        binding: DEFAULT_BINDING,
+        errorCode: "USER_CANCELLED",
+        updatedAt: "2026-12-23T01:01:00.000Z",
+      });
+
+      const res = await resumeFirstBindMigration(
+        buildDeps("run_kv_aborted", vaultId, session, migrationStore, remote),
+      );
+      expect(res.phase).toBe("aborted");
+      expect(res.errorCode).toBe("RUN_ABORTED_START_NEW_RUN");
+      expect(remote.preflightCalls).toBe(0);
+      expect(remote.uploadCalls).toBe(0);
+      expect(remote.commitCalls).toBe(0);
+    } finally {
+      await migrationStore.close();
+      migDisk.close();
+      await session.dispose();
+      disk.close();
+    }
+  });
+
+  test("regression (Seat2 P0-2): pristine_seeded_only requires confirmation and local_backup with zero uploads re-checks has_user_content", async () => {
+    const vaultId = createLocalVaultId();
+    const fs = createMemVaultFs();
+    const { disk, session } = await seedSampleVault(
+      vaultId,
+      join(tmpDir, resolveLocalVaultDbName(vaultId)),
+      fs,
+    );
+    const migDisk = openDiskExecutor(join(tmpDir, resolveLocalVaultMigrationDbName(vaultId)));
+    const migrationStore = await openFirstBindMigrationStore(vaultId, { executor: migDisk.executor });
+    const remote = createFakeRemote();
+    try {
+      let purgeCalls = 0;
+      const blocked = await runFirstBindMigration(
+        buildDeps("run_pristine_unconfirmed", vaultId, session, migrationStore, remote, {
+          confirmPurgePristineSeeds: false,
+          preflight: () =>
+            Promise.resolve({
+              state: "pristine_seeded_only",
+              binding: DEFAULT_BINDING,
+              canWrite: true,
+            }),
+          purgePristineSeeds: () => {
+            purgeCalls += 1;
+            return Promise.resolve();
+          },
+        }),
+      );
+      expect(blocked.phase).toBe("blocked_non_empty");
+      expect(blocked.errorCode).toBe("PRISTINE_SEEDS_CONFIRM_REQUIRED");
+      expect(purgeCalls).toBe(0);
+      expect(remote.uploadCalls).toBe(0);
+      expect(remote.commitCalls).toBe(0);
+
+      // local_backup with ZERO uploaded blobs/entities MUST re-run target emptiness check.
+      await migrationStore.upsertRun({
+        runId: "run_zero_upload_backup",
+        sourceVaultId: vaultId,
+        binding: DEFAULT_BINDING,
+        phase: "paused_retryable",
+        resumeFromPhase: "local_backup",
+        backupZipPath: null,
+        backupSha256: null,
+        nonEmptyDecision: null,
+        errorCode: "OFFLINE",
+        errorMessage: "backup interrupted",
+        updatedAt: "2026-12-23T01:00:00.000Z",
+      });
+      const zeroUploadRes = await resumeFirstBindMigration(
+        buildDeps("run_zero_upload_backup", vaultId, session, migrationStore, remote, {
+          preflight: () =>
+            Promise.resolve({
+              state: "has_user_content",
+              binding: DEFAULT_BINDING,
+              canWrite: true,
+            }),
+        }),
+      );
+      expect(zeroUploadRes.phase).toBe("blocked_non_empty");
+      expect(zeroUploadRes.errorCode).toBe("TARGET_NON_EMPTY");
+      expect(remote.uploadCalls).toBe(0);
+      expect(remote.commitCalls).toBe(0);
+    } finally {
+      await migrationStore.close();
+      migDisk.close();
+      await session.dispose();
+      disk.close();
+    }
+  });
+
+  test("regression (Seat2 P1-2): binding mismatch and preflight errors preserve resumeFromPhase", async () => {
+    const vaultId = createLocalVaultId();
+    const fs = createMemVaultFs();
+    const { disk, session } = await seedSampleVault(
+      vaultId,
+      join(tmpDir, resolveLocalVaultDbName(vaultId)),
+      fs,
+    );
+    const migDisk = openDiskExecutor(join(tmpDir, resolveLocalVaultMigrationDbName(vaultId)));
+    const migrationStore = await openFirstBindMigrationStore(vaultId, { executor: migDisk.executor });
+    const remote = createFakeRemote();
+    try {
+      await migrationStore.upsertRun({
+        runId: "run_preserve_resume",
+        sourceVaultId: vaultId,
+        binding: DEFAULT_BINDING,
+        phase: "paused_retryable",
+        resumeFromPhase: "commit_entities",
+        backupZipPath: null,
+        backupSha256: null,
+        nonEmptyDecision: null,
+        errorCode: "OFFLINE",
+        errorMessage: "drop",
+        updatedAt: "2026-12-23T01:00:00.000Z",
+      });
+
+      const mismatch = await resumeFirstBindMigration(
+        buildDeps("run_preserve_resume", vaultId, session, migrationStore, remote, {
+          expectedBinding: { ...DEFAULT_BINDING, principalKey: "user:usr_bob" },
+        }),
+      );
+      expect(mismatch.phase).toBe("blocked_auth");
+      expect(mismatch.errorCode).toBe("BINDING_TUPLE_MISMATCH");
+      expect((await migrationStore.getRun("run_preserve_resume"))?.resumeFromPhase).toBe("commit_entities");
+
+      const transientPreflightErr = await resumeFirstBindMigration(
+        buildDeps("run_preserve_resume", vaultId, session, migrationStore, remote, {
+          preflight: () => Promise.reject(Object.assign(new Error("Unauthorized"), { status: 401 })),
+        }),
+      );
+      expect(transientPreflightErr.phase).toBe("blocked_auth");
+      expect((await migrationStore.getRun("run_preserve_resume"))?.resumeFromPhase).toBe("commit_entities");
+    } finally {
+      await migrationStore.close();
+      migDisk.close();
+      await session.dispose();
+      disk.close();
+    }
+  });
+
+  test("regression (Seat1 P1-2): commit phase topologically sorts parent before child even when child ID < parent ID", async () => {
+    const vaultId = createLocalVaultId();
+    const fs = createMemVaultFs();
+    const disk = openDiskExecutor(join(tmpDir, resolveLocalVaultDbName(vaultId)));
+    const handle = await openLocalVaultStore(vaultId, { executor: disk.executor });
+    const session = await createLocalVaultSession({ vaultId, storeHandle: handle, blobFs: fs });
+    await session.writer.upsertSpace({ id: "spc_z_parent", slug: "z-parent", name: "Parent Space" });
+    await session.writer.upsertSpace({ id: "spc_a_child", parentId: "spc_z_parent", slug: "a-child", name: "Child Space" });
+    await session.writer.upsertDocument({ id: "doc_tree", spaceId: "spc_z_parent", kind: "outline", title: "Tree" });
+    await session.writer.patchOutlineNodes("doc_tree", [
+      { op: "upsert", node: { id: "nod_a_child", parentNodeId: "nod_z_parent", orderKey: "a1", contentMarkdown: "Child node" } },
+      { op: "upsert", node: { id: "nod_z_parent", orderKey: "a0", contentMarkdown: "Parent node" } },
+    ]);
+    await session.writer.upsertTask({ id: "tsk_a_child", spaceId: "spc_z_parent", title: "Child task" });
+    const childTaskRow = await session.handle.stores.replicaStore.getEntity("task", "tsk_a_child");
+    expect(childTaskRow).not.toBeNull();
+    await disk.executor.run(
+      "UPDATE local_replica_entities SET data_json = ? WHERE entity_type = 'task' AND entity_id = 'tsk_a_child'",
+      [JSON.stringify({ ...(childTaskRow!.data as Record<string, unknown>), parentTaskId: "tsk_z_parent" })],
+    );
+    await session.writer.upsertTask({ id: "tsk_z_parent", spaceId: "spc_z_parent", title: "Parent task" });
+
+    const migDisk = openDiskExecutor(join(tmpDir, resolveLocalVaultMigrationDbName(vaultId)));
+    const migrationStore = await openFirstBindMigrationStore(vaultId, { executor: migDisk.executor });
+    const remote = createFakeRemote();
+    const commitOrder: string[] = [];
+    try {
+      const res = await runFirstBindMigration(
+        buildDeps("run_topo_order", vaultId, session, migrationStore, remote, {
+          commitEntity: ({ idempotencyKey, entityType, localId }) => {
+            commitOrder.push(`${entityType}:${localId}`);
+            remote.commitCalls += 1;
+            const remoteId = `rem_${localId}`;
+            remote.entitiesByKey.set(idempotencyKey, remoteId);
+            return Promise.resolve({ remoteId });
+          },
+        }),
+      );
+      expect(res.phase).toBe("completed");
+      expect(commitOrder.indexOf("space:spc_z_parent")).toBeLessThan(commitOrder.indexOf("space:spc_a_child"));
+      expect(commitOrder.indexOf("outline_node:nod_z_parent")).toBeLessThan(commitOrder.indexOf("outline_node:nod_a_child"));
+      expect(commitOrder.indexOf("task:tsk_z_parent")).toBeLessThan(commitOrder.indexOf("task:tsk_a_child"));
+
+      // Cycle detection fails closed instead of hanging.
+      const { sortEntitiesTopologically } = await import("./first-bind-migration-helpers.ts");
+      expect(() =>
+        sortEntitiesTopologically([
+          {
+            key: "space:spc_cycle_a",
+            entityType: "space",
+            entityId: "spc_cycle_a",
+            scopeRootType: "space",
+            scopeRootId: "spc_cycle_a",
+            spaceId: null,
+            syncSeq: 1,
+            updatedAt: "2026-12-23T00:00:00.000Z",
+            version: 1,
+            data: { id: "spc_cycle_a", parentId: "spc_cycle_b" },
+          },
+          {
+            key: "space:spc_cycle_b",
+            entityType: "space",
+            entityId: "spc_cycle_b",
+            scopeRootType: "space",
+            scopeRootId: "spc_cycle_b",
+            spaceId: null,
+            syncSeq: 2,
+            updatedAt: "2026-12-23T00:00:00.000Z",
+            version: 1,
+            data: { id: "spc_cycle_b", parentId: "spc_cycle_a" },
+          },
+        ]),
+      ).toThrow(/Cyclic parent dependency/);
+    } finally {
+      await migrationStore.close();
+      migDisk.close();
+      await session.dispose();
+      disk.close();
+    }
+  });
+
+  test("regression (Seat1 P1-C): zero-map paused run at commit_entities MUST NOT bypass has_user_content gate", async () => {
+    const vaultId = createLocalVaultId();
+    const fs = createMemVaultFs();
+    const { disk, session } = await seedSampleVault(
+      vaultId,
+      join(tmpDir, resolveLocalVaultDbName(vaultId)),
+      fs,
+    );
+    const migDisk = openDiskExecutor(join(tmpDir, resolveLocalVaultMigrationDbName(vaultId)));
+    const migrationStore = await openFirstBindMigrationStore(vaultId, { executor: migDisk.executor });
+    const remote = createFakeRemote();
+    try {
+      await migrationStore.upsertRun({
+        runId: "run_zero_map_commit",
+        sourceVaultId: vaultId,
+        binding: DEFAULT_BINDING,
+        phase: "paused_retryable",
+        resumeFromPhase: "commit_entities",
+        backupZipPath: null,
+        backupSha256: null,
+        nonEmptyDecision: null,
+        errorCode: "NETWORK",
+        errorMessage: "dropped before any remote write",
+        updatedAt: "2026-12-23T02:00:00.000Z",
+      });
+      const res = await resumeFirstBindMigration(
+        buildDeps("run_zero_map_commit", vaultId, session, migrationStore, remote, {
+          preflight: () => {
+            remote.preflightCalls += 1;
+            return Promise.resolve({
+              state: "has_user_content",
+              binding: DEFAULT_BINDING,
+              canWrite: true,
+            });
+          },
+        }),
+      );
+      expect(res.phase).toBe("blocked_non_empty");
+      expect(res.errorCode).toBe("TARGET_NON_EMPTY");
+      expect(remote.uploadCalls).toBe(0);
+      expect(remote.commitCalls).toBe(0);
+    } finally {
+      await migrationStore.close();
+      migDisk.close();
+      await session.dispose();
+      disk.close();
+    }
+  });
 });

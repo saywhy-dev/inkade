@@ -95,12 +95,17 @@ export function redirectSystemPath({
   readonly path: string;
   readonly initial: boolean;
 }): string {
-  const { connection, sessionExpired } = useAppStore.getState();
+  const { connection, sessionMode, sessionExpired } = useAppStore.getState();
+  const isLocalOnly = sessionMode === "local_only";
+  const isAuthExpired =
+    !isLocalOnly &&
+    (sessionMode === "auth_expired" || (connection.status === "connected" && sessionExpired));
   const isUnauthenticated =
-    connection.status === "unconfigured" ||
-    connection.status === "error" ||
-    (connection.status === "connected" && sessionExpired);
-  const isConnected = connection.status === "connected" && !sessionExpired;
+    !isLocalOnly &&
+    (isAuthExpired ||
+      connection.status === "unconfigured" ||
+      connection.status === "error");
+  const isConnected = isLocalOnly || (connection.status === "connected" && !sessionExpired);
 
   const action = mapDeepLinkToShellAction(path);
   if (!action) {
@@ -114,7 +119,7 @@ export function redirectSystemPath({
   }
 
   if (action.kind === "connect") {
-    return "/connect";
+    return isAuthExpired ? "/connect?mode=reauth" : "/connect";
   }
 
   const targetPath = stripSensitiveQueryParams(
@@ -127,5 +132,6 @@ export function redirectSystemPath({
   }
 
   capturePendingDeepLink(targetPath);
+  if (isAuthExpired) return "/connect?mode=reauth";
   return isUnauthenticated ? "/connect" : "/";
 }

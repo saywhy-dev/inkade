@@ -27,6 +27,13 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle } from "react-native";
 import { MobileCard, MobileChip, MobileRow } from "../../components/native/index.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
+import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
+import {
+  readLocalVaultProjects,
+  readLocalVaultSpaces,
+  useLocalVaultReplicaValue,
+} from "../../shell/local-vault-queries.ts";
+import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
@@ -469,26 +476,46 @@ export function TaskDetailMetaSection({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
   const isConnected = useAppStore((s) => s.connection.status === "connected");
-  const spacesQuery = useInkadeSpaces({ enabled: isConnected && !spacesProp });
+  const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
+  const remoteEnabled = !isLocalOnly && isConnected;
+  const localVaultSession = useOptionalLocalVaultSession();
+  const spacesQuery = useInkadeSpaces({ enabled: remoteEnabled && !spacesProp });
   const projectsQuery = useInkadeProjects(
     { includeArchived: false },
-    { enabled: isConnected && !projectsProp },
+    { enabled: remoteEnabled && !projectsProp },
   );
   const milestonesQuery = useInkadeProjectMilestones(task.projectId ? task.projectId : undefined, {
-    enabled: isConnected && Boolean(task.projectId),
+    enabled: remoteEnabled && Boolean(task.projectId),
   });
+  const localSpaces = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled && !spacesProp,
+    (replica) => readLocalVaultSpaces(replica, { includeArchived: false }),
+    [],
+    "task-detail-spaces",
+  );
+  const localProjects = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled && !projectsProp,
+    (replica) => readLocalVaultProjects(replica),
+    [],
+    "task-detail-projects",
+  );
   const milestones = useMemo<readonly ProjectMilestoneRecord[]>(() => {
-    if (!task.projectId || !milestonesQuery.data) return [];
+    if (!task.projectId || isLocalOnly || !milestonesQuery.data) return [];
     return milestonesQuery.data;
-  }, [milestonesQuery.data, task.projectId]);
+  }, [isLocalOnly, milestonesQuery.data, task.projectId]);
   const spaces = useMemo(
-    () => spacesProp ?? selectActiveSpaces(spacesQuery.data ?? []),
-    [spacesProp, spacesQuery.data],
+    () => spacesProp ?? selectActiveSpaces(isLocalOnly ? localSpaces.data : (spacesQuery.data ?? [])),
+    [isLocalOnly, localSpaces.data, spacesProp, spacesQuery.data],
   );
   const projects = useMemo(
-    () => projectsProp ?? (projectsQuery.data ?? []).filter((p) => p.archivedAt === null),
-    [projectsProp, projectsQuery.data],
+    () =>
+      projectsProp ??
+      (isLocalOnly ? localProjects.data : (projectsQuery.data ?? []).filter((p) => p.archivedAt === null)),
+    [isLocalOnly, localProjects.data, projectsProp, projectsQuery.data],
   );
 
   const [datePickerTarget, setDatePickerTarget] = useState<"scheduledDate" | "dueDate" | null>(null);

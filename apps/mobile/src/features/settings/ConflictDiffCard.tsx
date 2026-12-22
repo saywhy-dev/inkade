@@ -152,6 +152,7 @@ export function ConflictDiffCard({
   theme,
   onResolve,
   onOpenInWeb,
+  onExportSnapshot,
 }: {
   readonly vm: ConflictDiffViewModel;
   readonly isBusy: boolean;
@@ -160,6 +161,7 @@ export function ConflictDiffCard({
   readonly theme: MobileTheme;
   readonly onResolve: (mutationId: string, strategy: "keep_local" | "use_remote") => void;
   readonly onOpenInWeb: (url: string) => void;
+  readonly onExportSnapshot?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
 
@@ -224,6 +226,15 @@ export function ConflictDiffCard({
         />
       ) : null}
 
+      <View style={styles.impactBox}>
+        <Text style={[styles.impactText, { color: theme.colors.mutedForeground }]}>
+          {t("mobile.settings.conflictImpactLocal")}
+        </Text>
+        <Text style={[styles.impactText, { color: theme.colors.mutedForeground }]}>
+          {t("mobile.settings.conflictImpactRemote")}
+        </Text>
+      </View>
+
       <ConflictActionButtons
         mutationId={vm.mutationId}
         isBusy={isBusy}
@@ -231,6 +242,25 @@ export function ConflictDiffCard({
         theme={theme}
         onResolve={onResolve}
       />
+
+      {onExportSnapshot ? (
+        <Pressable
+          testID="conflict-export-snapshot-btn"
+          accessibilityRole="button"
+          onPress={onExportSnapshot}
+          style={[
+            styles.exportBtn,
+            {
+              borderColor: theme.colors.hairline,
+              borderRadius: theme.radii.control,
+            },
+          ]}
+        >
+          <Text style={[styles.exportBtnText, { color: theme.colors.foreground }]}>
+            {t("mobile.settings.conflictExportLocalBtn")}
+          </Text>
+        </Pressable>
+      ) : null}
 
       <ConflictWebEscalation
         isOutline={vm.isOutline}
@@ -255,6 +285,15 @@ const styles = StyleSheet.create({
   diffStats: { fontSize: 13, lineHeight: 17, fontWeight: "600" },
   diffCode: { fontSize: 13, lineHeight: 19 },
   deletedText: { textDecorationLine: "line-through" },
+  impactBox: { gap: 2 },
+  impactText: { fontSize: 12, lineHeight: 16 },
+  exportBtn: {
+    minHeight: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  exportBtnText: { fontSize: 13, lineHeight: 17, fontWeight: "600" },
   actionsRow: { flexDirection: "row", gap: 10 },
   actionBtn: {
     flex: 1,

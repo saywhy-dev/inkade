@@ -5,14 +5,21 @@ import {
   useInkadeTranslation,
   type InkadeLocale,
 } from "@inkade/i18n";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import {
+  useInkadeClient,
+  useInkadePreferences,
   useInkadeStorageBuckets,
   useSyncConflicts,
   useSyncDeadLetters,
   useSyncEngineState,
 } from "@inkade/sdk/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
+import { AltArrowUpIcon } from "@solar-icons/react-native/linear/alt-arrow-up";
 import { BookIcon } from "@solar-icons/react-native/linear/book";
+import { DownloadMinimalisticIcon } from "@solar-icons/react-native/linear/download-minimalistic";
 import { GlobalIcon } from "@solar-icons/react-native/linear/global";
 import { LayersIcon } from "@solar-icons/react-native/linear/layers";
 import { PaletteIcon } from "@solar-icons/react-native/linear/palette";
@@ -22,6 +29,7 @@ import { Tuning2Icon } from "@solar-icons/react-native/linear/tuning-2";
 import { useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
 import {
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -35,6 +43,8 @@ import { HoldConfirmButton } from "../../components/HoldConfirmButton.tsx";
 import {
   ConfirmActionSheet,
   InsetGroup,
+  MobileBadge,
+  MobileButton,
   MobileCard,
   MobileChip,
   MobileRow,
@@ -43,10 +53,12 @@ import {
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { formatPrincipalDisplayName } from "../../lib/view-models.ts";
+import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
 import { MOBILE_KV_KEYS } from "../../storage/keys.ts";
 import { writeKvString } from "../../storage/kv.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { exportAndPersistLocalVaultZip } from "./local-vault-export-helper.ts";
 import {
   resolveAccentLabelKey,
   resolveFontSizeLabelKey,
@@ -98,22 +110,35 @@ function SettingsWorkspaceBannerCard({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const connection = useAppStore((s) => s.connection);
+  const sessionMode = useAppStore((s) => s.sessionMode);
   const storeActiveWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const isOnline = useAppStore((s) => s.isOnline);
 
-  const connected = connection.status === "connected" ? connection : null;
+  const isLocalOnly = sessionMode === "local_only";
+  const connected = !isLocalOnly && connection.status === "connected" ? connection : null;
   const whoami = connected?.whoami ?? null;
   const workspaces = whoami?.workspaces ?? [];
   const activeWorkspaceId = storeActiveWorkspaceId ?? whoami?.workspaceId ?? null;
   const activeWorkspace =
     workspaces.find((item) => item.workspaceId === activeWorkspaceId) ?? workspaces[0] ?? null;
-  const workspaceName = activeWorkspace?.name ?? t("nav.switchWorkspaceGroup");
+  const workspaceName = isLocalOnly
+    ? t("mobile.localVault.title")
+    : (activeWorkspace?.name ?? t("nav.switchWorkspaceGroup"));
   const roleLabel = activeWorkspace ? t(resolveWorkspaceRoleLabelKey(activeWorkspace.role)) : null;
-  const statusLabel = t(
-    isOnline ? "mobile.settings.networkOnline" : "mobile.settings.networkOffline",
-  );
-  const hostLabel = resolveServerHostLabel(connected?.baseUrl) || t("common.none");
-  const metaParts = [roleLabel, statusLabel, hostLabel].filter(Boolean).join(" · ");
+  const principalLabel = connected ? formatPrincipalDisplayName(connected.whoami) : null;
+  const statusLabel = isLocalOnly
+    ? t("mobile.localVault.subtitle")
+    : t(isOnline ? "mobile.settings.networkOnline" : "mobile.settings.networkOffline");
+  const hostLabel = connected ? resolveServerHostLabel(connected.baseUrl) : null;
+  const metaParts = isLocalOnly
+    ? statusLabel
+    : [principalLabel, roleLabel, statusLabel, hostLabel].filter(Boolean).join(" · ");
+  let statusDotColor = theme.colors.warning;
+  if (isLocalOnly) {
+    statusDotColor = theme.colors.mutedForeground;
+  } else if (isOnline) {
+    statusDotColor = theme.colors.success;
+  }
 
   return (
     <MobileCard
@@ -136,13 +161,20 @@ function SettingsWorkspaceBannerCard({
           <LayersIcon size={20} color={theme.colors.actionTint} />
         </View>
         <View style={styles.workspaceText}>
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.25}
-            style={[styles.workspaceEyebrow, { color: theme.colors.mutedForeground }]}
-          >
-            {t("mobile.settings.currentWorkspace")}
-          </Text>
+          <View style={styles.workspaceTitleRow}>
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.25}
+              style={[styles.workspaceEyebrow, { color: theme.colors.mutedForeground }]}
+            >
+              {isLocalOnly
+                ? t("mobile.localVault.badge")
+                : t("mobile.settings.currentWorkspace")}
+            </Text>
+            {isLocalOnly ? (
+              <MobileBadge tone="default" size="sm" label={t("mobile.localVault.badge")} />
+            ) : null}
+          </View>
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.3}
@@ -154,7 +186,7 @@ function SettingsWorkspaceBannerCard({
             <View
               style={[
                 styles.summaryDot,
-                { backgroundColor: isOnline ? theme.colors.success : theme.colors.warning },
+                { backgroundColor: statusDotColor },
               ]}
             />
             <Text
@@ -172,9 +204,106 @@ function SettingsWorkspaceBannerCard({
   );
 }
 
+function resolveSettingsSyncSummary(input: {
+  readonly isLocalOnly: boolean;
+  readonly protocolBlocked: boolean;
+  readonly conflictCount: number;
+  readonly deadLetterCount: number;
+  readonly effectivePending: number;
+  readonly isOnline: boolean;
+  readonly lastSyncAt: string | null | undefined;
+  readonly locale: InkadeLocale;
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+  readonly theme: ReturnType<typeof useMobileTheme>["theme"];
+}): { readonly summary: string; readonly dotColor: string } {
+  const { t, theme } = input;
+  if (input.isLocalOnly) {
+    return { summary: t("mobile.localVault.badge"), dotColor: theme.colors.mutedForeground };
+  }
+  if (input.protocolBlocked) {
+    return { summary: t("mobile.settings.protocolBlockedSummary"), dotColor: theme.colors.destructive };
+  }
+  if (input.conflictCount > 0) {
+    return {
+      summary: t("mobile.settings.conflictsSummary", { count: input.conflictCount }),
+      dotColor: theme.colors.destructive,
+    };
+  }
+  if (input.deadLetterCount > 0) {
+    return {
+      summary: t("mobile.settings.deadLettersSummary", { count: input.deadLetterCount }),
+      dotColor: theme.colors.destructive,
+    };
+  }
+  if (input.effectivePending > 0) {
+    return {
+      summary: t("mobile.settings.pendingSummary", { count: input.effectivePending }),
+      dotColor: theme.colors.warning,
+    };
+  }
+  if (!input.isOnline) {
+    return { summary: t("mobile.settings.networkOffline"), dotColor: theme.colors.warning };
+  }
+  if (input.lastSyncAt) {
+    return {
+      summary: t("mobile.settings.syncedAt", {
+        time: formatRelativeTime(input.lastSyncAt, { locale: input.locale }),
+      }),
+      dotColor: theme.colors.success,
+    };
+  }
+  return { summary: t("sync.neverSynced"), dotColor: theme.colors.mutedForeground };
+}
+
+function buildRuntimeTopologyItems(
+  runtimeTopology: NonNullable<ReturnType<typeof useInkadeStorageBuckets>["data"]>["runtimeTopology"],
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+  theme: ReturnType<typeof useMobileTheme>["theme"],
+): readonly SettingsTelemetryItem[] | null {
+  if (!runtimeTopology) return null;
+  let driverLabel = t("mobile.settings.runtimeTopologyDriverLocal");
+  if (runtimeTopology.blobDriver === "s3") {
+    driverLabel = runtimeTopology.blobBucket
+      ? t("mobile.settings.runtimeTopologyDriverS3WithBucket", { bucket: runtimeTopology.blobBucket })
+      : t("mobile.settings.runtimeTopologyDriverS3");
+  }
+  const workerLabel =
+    runtimeTopology.workerMode === "remote"
+      ? t("mobile.settings.runtimeTopologyWorkerRemote")
+      : t("mobile.settings.runtimeTopologyWorkerEmbedded");
+  const failedTotal = runtimeTopology.failedFtsJobs + runtimeTopology.failedWorkerJobs;
+  const hasFailed = failedTotal > 0;
+  return [
+    { label: t("mobile.settings.runtimeTopologyStorageDriver"), value: driverLabel, numberOfLines: 1 },
+    { label: t("mobile.settings.runtimeTopologyWorkerMode"), value: workerLabel },
+    {
+      label: t("mobile.settings.runtimeTopologyActiveQueues"),
+      value: t("mobile.settings.runtimeTopologyQueuesValue", {
+        count:
+          runtimeTopology.pendingFtsJobs +
+          runtimeTopology.pendingWorkerJobs +
+          runtimeTopology.leasedWorkerJobs,
+        fts: runtimeTopology.pendingFtsJobs,
+        worker: runtimeTopology.pendingWorkerJobs + runtimeTopology.leasedWorkerJobs,
+      }),
+    },
+    {
+      label: t("mobile.settings.runtimeTopologyFailedJobs"),
+      value: t("mobile.settings.runtimeTopologyFailedValue", {
+        count: failedTotal,
+        fts: runtimeTopology.failedFtsJobs,
+        worker: runtimeTopology.failedWorkerJobs,
+      }),
+      valueColor: hasFailed ? theme.colors.destructive : undefined,
+      statusDotColor: hasFailed ? theme.colors.destructive : theme.colors.success,
+    },
+  ];
+}
+
 /**
  * Grouped Settings Hub rendered inside `app/settings.tsx`.
- * Every sub-flow navigates via native expo-router Stack routes (`/settings/*`).
+ * Order: Workspace & identity -> Appearance & reading -> Sync & backup ->
+ * Preferences & shortcuts -> Connection / Sign out (with collapsible technical details).
  */
 export function SettingsHubContent({
   onScrolledChange,
@@ -186,9 +315,15 @@ export function SettingsHubContent({
   const { locale } = useInkadeLocale();
   const { theme, prefs } = useMobileTheme();
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const sdkClient = useInkadeClient();
+  const localVaultSession = useOptionalLocalVaultSession();
   const connection = useAppStore((s) => s.connection);
-  const connected = connection.status === "connected" ? connection : null;
+  const sessionMode = useAppStore((s) => s.sessionMode);
+  const isLocalOnly = sessionMode === "local_only";
+  const connected = !isLocalOnly && connection.status === "connected" ? connection : null;
   const bucketsQuery = useInkadeStorageBuckets({ enabled: connected !== null });
+  const preferencesQuery = useInkadePreferences({ enabled: connected !== null });
   const runtimeTopology = bucketsQuery.data?.runtimeTopology;
   const isOnline = useAppStore((s) => s.isOnline);
   const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
@@ -201,6 +336,9 @@ export function SettingsHubContent({
   const { conflicts } = useSyncConflicts();
   const { deadLetters } = useSyncDeadLetters();
   const [blockedUnsyncedOutcome, setBlockedUnsyncedOutcome] = useState<SignOutOutcome | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [exportingBackup, setExportingBackup] = useState(false);
+  const [aiUpdating, setAiUpdating] = useState(false);
 
   const effectivePending = syncState?.pendingCount ?? pendingMutationCount;
   const conflictCount = Math.max(conflicts.length, syncState?.conflictCount ?? 0);
@@ -209,31 +347,21 @@ export function SettingsHubContent({
     deadLetterMutationCount,
     syncState?.deadLetterCount ?? 0,
   );
-  const protocolBlocked = Boolean(syncState?.protocolMismatchBlocked);
+  const protocolBlocked = !isLocalOnly && Boolean(syncState?.protocolMismatchBlocked);
+  const showAiShortcuts = preferencesQuery.data?.preferences.layout.showAiShortcuts ?? true;
 
-  let syncSummary = t("sync.neverSynced");
-  let syncDotColor = theme.colors.mutedForeground;
-  if (protocolBlocked) {
-    syncSummary = t("mobile.settings.protocolBlockedSummary");
-    syncDotColor = theme.colors.destructive;
-  } else if (conflictCount > 0) {
-    syncSummary = t("mobile.settings.conflictsSummary", { count: conflictCount });
-    syncDotColor = theme.colors.destructive;
-  } else if (deadLetterCount > 0) {
-    syncSummary = t("mobile.settings.deadLettersSummary", { count: deadLetterCount });
-    syncDotColor = theme.colors.destructive;
-  } else if (effectivePending > 0) {
-    syncSummary = t("mobile.settings.pendingSummary", { count: effectivePending });
-    syncDotColor = theme.colors.warning;
-  } else if (!isOnline) {
-    syncSummary = t("mobile.settings.networkOffline");
-    syncDotColor = theme.colors.warning;
-  } else if (syncState?.lastSyncAt) {
-    syncSummary = t("mobile.settings.syncedAt", {
-      time: formatRelativeTime(syncState.lastSyncAt, { locale }),
-    });
-    syncDotColor = theme.colors.success;
-  }
+  const { summary: syncSummary, dotColor: syncDotColor } = resolveSettingsSyncSummary({
+    isLocalOnly,
+    protocolBlocked,
+    conflictCount,
+    deadLetterCount,
+    effectivePending,
+    isOnline,
+    lastSyncAt: syncState?.lastSyncAt,
+    locale,
+    t,
+    theme,
+  });
 
   const appearanceSummary = `${t(resolveSurfaceLabelKey(prefs.surface))} · ${t(
     resolveAccentLabelKey(prefs.accent),
@@ -253,6 +381,53 @@ export function SettingsHubContent({
     if (next === locale) return;
     writeKvString(MOBILE_KV_KEYS.locale, next);
     setInkadeLocale(next);
+  };
+
+  const handleToggleAiShortcuts = async (next: boolean): Promise<void> => {
+    if (!connected || aiUpdating) return;
+    setAiUpdating(true);
+    try {
+      const saved = await sdkClient.preferences.update({ layout: { showAiShortcuts: next } });
+      queryClient.setQueryData(inkadeQueryKeys.preferences(), saved);
+    } catch (error) {
+      showToast({ message: formatErrorMessage(error, t), tone: "error" });
+    } finally {
+      setAiUpdating(false);
+    }
+  };
+
+  const handleExportLocalBackup = async (): Promise<void> => {
+    if (!localVaultSession || exportingBackup) return;
+    setExportingBackup(true);
+    try {
+      const exported = await exportAndPersistLocalVaultZip(localVaultSession);
+      if (!exported.persisted) {
+        showToast({
+          message: t("mobile.settings.exportLocalBackupPersistFailed", {
+            error: exported.persistError ?? t("common.unknownError"),
+          }),
+          tone: "error",
+        });
+      } else if (exported.completeness === "partial") {
+        showToast({
+          message: t("mobile.settings.exportLocalBackupPartial", {
+            count: exported.missingBlobs.length,
+          }),
+          tone: "warning",
+        });
+      } else {
+        showToast({
+          message: t("mobile.settings.exportLocalBackupSuccess", {
+            completeness: exported.completeness,
+          }),
+          tone: "success",
+        });
+      }
+    } catch (error) {
+      showToast({ message: formatErrorMessage(error, t), tone: "error" });
+    } finally {
+      setExportingBackup(false);
+    }
   };
 
   const onSignedOut = () => router.replace("/connect");
@@ -288,66 +463,7 @@ export function SettingsHubContent({
     },
   ];
 
-  let runtimeStorageDriverLabel = "";
-  let runtimeWorkerModeLabel = "";
-  let runtimeQueuesValue = "";
-  let runtimeFailedValue = "";
-  let runtimeHasFailedJobs = false;
-  if (runtimeTopology) {
-    if (runtimeTopology.blobDriver === "s3") {
-      runtimeStorageDriverLabel = runtimeTopology.blobBucket
-        ? t("mobile.settings.runtimeTopologyDriverS3WithBucket", {
-            bucket: runtimeTopology.blobBucket,
-          })
-        : t("mobile.settings.runtimeTopologyDriverS3");
-    } else {
-      runtimeStorageDriverLabel = t("mobile.settings.runtimeTopologyDriverLocal");
-    }
-    runtimeWorkerModeLabel =
-      runtimeTopology.workerMode === "remote"
-        ? t("mobile.settings.runtimeTopologyWorkerRemote")
-        : t("mobile.settings.runtimeTopologyWorkerEmbedded");
-    runtimeQueuesValue = t("mobile.settings.runtimeTopologyQueuesValue", {
-      count:
-        runtimeTopology.pendingFtsJobs +
-        runtimeTopology.pendingWorkerJobs +
-        runtimeTopology.leasedWorkerJobs,
-      fts: runtimeTopology.pendingFtsJobs,
-      worker: runtimeTopology.pendingWorkerJobs + runtimeTopology.leasedWorkerJobs,
-    });
-    runtimeHasFailedJobs =
-      runtimeTopology.failedFtsJobs + runtimeTopology.failedWorkerJobs > 0;
-    runtimeFailedValue = t("mobile.settings.runtimeTopologyFailedValue", {
-      count: runtimeTopology.failedFtsJobs + runtimeTopology.failedWorkerJobs,
-      fts: runtimeTopology.failedFtsJobs,
-      worker: runtimeTopology.failedWorkerJobs,
-    });
-  }
-  const runtimeTopologyItems: readonly SettingsTelemetryItem[] | null = runtimeTopology
-    ? [
-        {
-          label: t("mobile.settings.runtimeTopologyStorageDriver"),
-          value: runtimeStorageDriverLabel,
-          numberOfLines: 1,
-        },
-        {
-          label: t("mobile.settings.runtimeTopologyWorkerMode"),
-          value: runtimeWorkerModeLabel,
-        },
-        {
-          label: t("mobile.settings.runtimeTopologyActiveQueues"),
-          value: runtimeQueuesValue,
-        },
-        {
-          label: t("mobile.settings.runtimeTopologyFailedJobs"),
-          value: runtimeFailedValue,
-          valueColor: runtimeHasFailedJobs ? theme.colors.destructive : undefined,
-          statusDotColor: runtimeHasFailedJobs
-            ? theme.colors.destructive
-            : theme.colors.success,
-        },
-      ]
-    : null;
+  const runtimeTopologyItems = buildRuntimeTopologyItems(runtimeTopology, t, theme);
 
   const unsynced = blockedUnsyncedOutcome?.unsynced;
 
@@ -362,7 +478,9 @@ export function SettingsHubContent({
           { paddingHorizontal: theme.spacing.screenX, paddingBottom: scrollPaddingBottom },
         ]}
       >
-        <SettingsWorkspaceBannerCard onPress={() => router.push("/settings/workspace")} />
+        <SettingsWorkspaceBannerCard
+          onPress={() => router.push(isLocalOnly ? "/connect" : "/settings/workspace")}
+        />
 
         <View style={styles.group}>
           <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.groupAppearanceReading")} />
@@ -396,6 +514,7 @@ export function SettingsHubContent({
               testID="settings-sync-health-row"
               surface="elevated"
               inset="none"
+              showDivider={isLocalOnly}
               leading={<RefreshIcon size={19} color={theme.colors.actionTint} />}
               title={t("mobile.settings.syncHealth")}
               trailing={
@@ -403,6 +522,18 @@ export function SettingsHubContent({
               }
               onPress={() => router.push("/settings/sync")}
             />
+            {isLocalOnly ? (
+              <MobileRow
+                testID="settings-export-local-backup-row"
+                surface="elevated"
+                inset="none"
+                leading={<DownloadMinimalisticIcon size={19} color={theme.colors.actionTint} />}
+                title={t("mobile.settings.exportLocalBackupBtn")}
+                subtitle={t("mobile.settings.exportLocalBackupDesc")}
+                disabled={exportingBackup || !localVaultSession}
+                onPress={() => void handleExportLocalBackup()}
+              />
+            ) : null}
           </InsetGroup>
         </View>
 
@@ -423,6 +554,28 @@ export function SettingsHubContent({
                   accessibilityLabel={t("mobile.settings.hapticsLabel")}
                   value={hapticsEnabled}
                   onValueChange={setHapticsEnabled}
+                />
+              }
+            />
+            <MobileRow
+              testID="settings-ai-shortcuts-row"
+              surface="elevated"
+              inset="none"
+              showDivider
+              leading={<Tuning2Icon size={19} color={theme.colors.actionTint} />}
+              title={t("mobile.settings.aiShortcutsLabel")}
+              subtitle={
+                isLocalOnly
+                  ? t("mobile.settings.aiShortcutsRequiresServer")
+                  : t("mobile.settings.aiShortcutsDesc")
+              }
+              trailing={
+                <MobileSwitch
+                  testID="settings-ai-shortcuts-switch"
+                  accessibilityLabel={t("mobile.settings.aiShortcutsLabel")}
+                  disabled={isLocalOnly || aiUpdating}
+                  value={showAiShortcuts}
+                  onValueChange={(next) => void handleToggleAiShortcuts(next)}
                 />
               }
             />
@@ -450,67 +603,121 @@ export function SettingsHubContent({
           </InsetGroup>
         </View>
 
-        <View style={styles.group} testID="settings-connection-card">
-          <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.groupConnectionDanger")} />
-          <Text
-            maxFontSizeMultiplier={1.25}
-            style={[styles.diagnosticsTitle, { color: theme.colors.mutedForeground }]}
-          >
-            {t("mobile.settings.connectionDiagnostics")}
-          </Text>
-          <SettingsTelemetryList
-            testID="settings-connection-telemetry-card"
-            surface="elevated"
-            items={connectionTelemetryItems}
+        <View style={styles.group}>
+          <MobileSectionHeader
+            tone="eyebrow"
+            title={isLocalOnly ? t("mobile.settings.connectSyncTitle") : t("mobile.settings.groupConnectionDanger")}
           />
-          <View style={styles.archBlock}>
-            <Text
-              maxFontSizeMultiplier={1.25}
-              style={[styles.archTitle, { color: theme.colors.foreground }]}
-            >
-              {t("mobile.settings.connectionArchTitle")}
-            </Text>
-            <Text
-              maxFontSizeMultiplier={1.25}
-              style={[styles.archDesc, { color: theme.colors.mutedForeground }]}
-            >
-              {t("mobile.settings.connectionArchDesc")}
-            </Text>
-          </View>
+          {isLocalOnly ? (
+            <MobileCard testID="settings-local-connect-card" surface="elevated" padding={14}>
+              <View style={styles.cardSection}>
+                <Text
+                  maxFontSizeMultiplier={1.25}
+                  style={[styles.dangerDesc, { color: theme.colors.mutedForeground }]}
+                >
+                  {t("mobile.settings.connectSyncDesc")}
+                </Text>
+                <MobileButton
+                  testID="settings-connect-server-btn"
+                  variant="primary"
+                  size="lg"
+                  label={t("mobile.settings.connectSyncBtn")}
+                  onPress={() => router.push("/connect")}
+                />
+              </View>
+            </MobileCard>
+          ) : (
+            <MobileCard testID="settings-danger-zone" surface="elevated" padding={14}>
+              <View style={styles.cardSection}>
+                <Text
+                  maxFontSizeMultiplier={1.25}
+                  style={[styles.dangerDesc, { color: theme.colors.mutedForeground }]}
+                >
+                  {t("mobile.settings.dangerZoneDesc")}
+                </Text>
+                <HoldConfirmButton
+                  icon={<ServerIcon size={16} color={theme.colors.destructive} />}
+                  label={t("mobile.settings.switchServerBtn")}
+                  holdingLabel={t("mobile.common.keepHolding")}
+                  onConfirm={() => void handleRequestSignOut()}
+                />
+              </View>
+            </MobileCard>
+          )}
         </View>
 
-        {runtimeTopologyItems ? (
-          <View style={styles.group} testID="settings-runtime-topology-card">
-            <MobileSectionHeader
-              tone="eyebrow"
-              title={t("mobile.settings.runtimeTopologyTitle")}
-            />
-            <SettingsTelemetryList
-              testID="settings-runtime-topology-list"
-              surface="elevated"
-              items={runtimeTopologyItems}
-            />
-          </View>
-        ) : null}
+        <View style={styles.group} testID="settings-connection-card">
+          <Pressable
+            testID="settings-advanced-details-toggle"
+            accessibilityRole="button"
+            accessibilityState={{ expanded: advancedOpen }}
+            onPress={() => setAdvancedOpen((prev) => !prev)}
+            style={[
+              styles.advancedHeader,
+              {
+                backgroundColor: theme.colors.elevatedSurface,
+                borderRadius: theme.radii.control,
+                borderColor: theme.colors.surfaceRim,
+              },
+            ]}
+          >
+            <View style={styles.workspaceText}>
+              <Text style={[styles.archTitle, { color: theme.colors.foreground }]}>
+                {t("mobile.settings.advancedDetailsToggle")}
+              </Text>
+              <Text style={[styles.archDesc, { color: theme.colors.mutedForeground }]}>
+                {t("mobile.settings.advancedDetailsSubtitle")}
+              </Text>
+            </View>
+            {advancedOpen ? (
+              <AltArrowUpIcon size={18} color={theme.colors.statusIconForeground} />
+            ) : (
+              <AltArrowDownIcon size={18} color={theme.colors.statusIconForeground} />
+            )}
+          </Pressable>
 
-        <View style={styles.group}>
-          <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.dangerZone")} />
-          <MobileCard testID="settings-danger-zone" surface="elevated" padding={14}>
-            <View style={styles.cardSection}>
+          {advancedOpen ? (
+            <View testID="settings-advanced-details-content" style={styles.group}>
               <Text
                 maxFontSizeMultiplier={1.25}
-                style={[styles.dangerDesc, { color: theme.colors.mutedForeground }]}
+                style={[styles.diagnosticsTitle, { color: theme.colors.mutedForeground }]}
               >
-                {t("mobile.settings.dangerZoneDesc")}
+                {t("mobile.settings.connectionDiagnostics")}
               </Text>
-              <HoldConfirmButton
-                icon={<ServerIcon size={16} color={theme.colors.destructive} />}
-                label={t("mobile.settings.switchServerBtn")}
-                holdingLabel={t("mobile.common.keepHolding")}
-                onConfirm={() => void handleRequestSignOut()}
+              <SettingsTelemetryList
+                testID="settings-connection-telemetry-card"
+                surface="elevated"
+                items={connectionTelemetryItems}
               />
+              <View style={styles.archBlock}>
+                <Text
+                  maxFontSizeMultiplier={1.25}
+                  style={[styles.archTitle, { color: theme.colors.foreground }]}
+                >
+                  {t("mobile.settings.connectionArchTitle")}
+                </Text>
+                <Text
+                  maxFontSizeMultiplier={1.25}
+                  style={[styles.archDesc, { color: theme.colors.mutedForeground }]}
+                >
+                  {t("mobile.settings.connectionArchDesc")}
+                </Text>
+              </View>
+              {runtimeTopologyItems ? (
+                <View style={styles.group} testID="settings-runtime-topology-card">
+                  <MobileSectionHeader
+                    tone="eyebrow"
+                    title={t("mobile.settings.runtimeTopologyTitle")}
+                  />
+                  <SettingsTelemetryList
+                    testID="settings-runtime-topology-list"
+                    surface="elevated"
+                    items={runtimeTopologyItems}
+                  />
+                </View>
+              ) : null}
             </View>
-          </MobileCard>
+          ) : null}
         </View>
       </ScrollView>
 
@@ -550,11 +757,20 @@ const styles = StyleSheet.create({
   workspaceBadge: { width: 42, height: 42, alignItems: "center", justifyContent: "center" },
   workspaceText: { flex: 1, gap: 2 },
   workspaceEyebrow: { fontSize: 12, lineHeight: 16, fontWeight: "500" },
+  workspaceTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   workspaceName: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
   workspaceMetaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   workspaceMeta: { fontSize: 12.5, lineHeight: 17, flexShrink: 1 },
   languageOptions: { flexDirection: "row", alignItems: "center", gap: 6 },
   cardSection: { gap: 12 },
+  advancedHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   diagnosticsTitle: { fontSize: 12.5, lineHeight: 17, fontWeight: "600", paddingHorizontal: 4 },
   archBlock: { gap: 3, paddingHorizontal: 4 },
   archTitle: { fontSize: 13.5, lineHeight: 18, fontWeight: "600" },

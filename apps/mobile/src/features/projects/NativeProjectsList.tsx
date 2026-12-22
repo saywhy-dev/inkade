@@ -24,7 +24,14 @@ import {
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
+import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
 import { buildMobileProjectRoutePath } from "../../shell/deep-link-mapper.ts";
+import {
+  readLocalVaultProjects,
+  readLocalVaultSpaces,
+  useLocalVaultReplicaValue,
+} from "../../shell/local-vault-queries.ts";
+import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
@@ -161,7 +168,11 @@ export function NativeProjectsList({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const resolvedBottomPadding = useTabDockBottomPadding(bottomPadding);
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
   const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
+  const remoteEnabled = !isLocalOnly && isConnected;
+  const localVaultSession = useOptionalLocalVaultSession();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const [refreshing, setRefreshing] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -174,23 +185,50 @@ export function NativeProjectsList({
 
   const projectsQuery = useInkadeProjects(
     { ...(spaceId ? { spaceId } : {}), includeArchived: false },
-    { enabled: isConnected },
+    { enabled: remoteEnabled },
   );
-  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
+  const spacesQuery = useInkadeSpaces({ enabled: remoteEnabled });
+  const localProjectsReader = useCallback(
+    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
+      readLocalVaultProjects(replica, { ...(spaceId ? { spaceId } : {}) }),
+    [spaceId],
+  );
+  const localSpacesReader = useCallback(
+    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
+      readLocalVaultSpaces(replica, { includeArchived: false }),
+    [],
+  );
+  const localProjects = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localProjectsReader,
+    [],
+    `projects-list:${spaceId ? spaceId : "all"}`,
+  );
+  const localSpaces = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localSpacesReader,
+    [],
+    "projects-spaces",
+  );
 
   const activeSpaces = useMemo(() => {
-    const fromQuery = selectActiveSpaces(spacesQuery.data ?? []);
+    const fromQuery = selectActiveSpaces(isLocalOnly ? localSpaces.data : (spacesQuery.data ?? []));
     if (fromQuery.length > 0) return fromQuery;
     return spaceById ? [...spaceById.values()] : [];
-  }, [spaceById, spacesQuery.data]);
+  }, [isLocalOnly, localSpaces.data, spaceById, spacesQuery.data]);
 
-  const canCreateProject = spaceId
-    ? writeAccess.canWriteInSpace(spaceId)
-    : activeSpaces.some((space) => writeAccess.canWriteInSpace(space.id));
+  let canCreateProject = false;
+  if (!isLocalOnly) {
+    canCreateProject = spaceId
+      ? writeAccess.canWriteInSpace(spaceId)
+      : activeSpaces.some((space) => writeAccess.canWriteInSpace(space.id));
+  }
 
   const models = useMemo(
-    () => buildProjectSummaryModels(projectsQuery.data ?? []),
-    [projectsQuery.data],
+    () => buildProjectSummaryModels(isLocalOnly ? localProjects.data : (projectsQuery.data ?? [])),
+    [isLocalOnly, localProjects.data, projectsQuery.data],
   );
 
   const handlePressProject = useCallback(
@@ -207,15 +245,18 @@ export function NativeProjectsList({
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    void projectsQuery.refetch().finally(() => {
+    const task = isLocalOnly ? localProjects.refetch() : projectsQuery.refetch();
+    void task.finally(() => {
       setRefreshing(false);
     });
-  }, [projectsQuery]);
+  }, [isLocalOnly, localProjects, projectsQuery]);
 
-  if (projectsQuery.isPending && models.length === 0) {
+  const effectivePending = isLocalOnly ? localProjects.isPending : projectsQuery.isPending;
+  const effectiveError = isLocalOnly ? false : projectsQuery.isError;
+  if (effectivePending && models.length === 0) {
     return <MobileEmptyState variant="loading" />;
   }
-  if (projectsQuery.isError && models.length === 0) {
+  if (effectiveError && models.length === 0) {
     return <MobileEmptyState variant="error" onAction={() => void projectsQuery.refetch()} />;
   }
 

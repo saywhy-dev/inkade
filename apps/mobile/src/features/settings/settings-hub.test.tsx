@@ -143,7 +143,10 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
       enUS.mobile.settings.syncHealth,
     );
 
-    const connectionCard = screen.getByTestId("settings-connection-telemetry-card");
+    await screen.press(screen.getByTestId("settings-advanced-details-toggle"));
+    const connectionCard = await screen.waitFor(() =>
+      screen.queryByTestId("settings-connection-telemetry-card"),
+    );
     expect(connectionCard.textContent).toContain("https://mock.inkade.test");
     expect(connectionCard.textContent).toContain("Alice Mobile");
     expect(connectionCard.textContent).toContain("ws_main");
@@ -229,6 +232,7 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
     });
     activeScreen = screen;
 
+    await screen.press(screen.getByTestId("settings-advanced-details-toggle"));
     const card = await screen.waitFor(() => screen.queryByTestId("settings-runtime-topology-card"));
     const text = card.textContent ?? "";
     expect(text).toContain(enUS.mobile.settings.runtimeTopologyTitle);
@@ -721,9 +725,12 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
     ).toBe(false);
 
     // MA7-09: telemetry card is not nested inside another bordered MobileCard.
-    const telemetryCard = screen.getByTestId("settings-connection-telemetry-card");
-    const connectionGroup = screen.getByTestId("settings-connection-card");
-    expect(telemetryCard.parentElement).toBe(connectionGroup);
+    await screen.press(screen.getByTestId("settings-advanced-details-toggle"));
+    const telemetryCard = await screen.waitFor(() =>
+      screen.queryByTestId("settings-connection-telemetry-card"),
+    );
+    const advancedContent = screen.getByTestId("settings-advanced-details-content");
+    expect(telemetryCard.parentElement).toBe(advancedContent);
   });
 
   test("clear cache routes via SyncEngine.rebuildReplicaOnly, surfaces protocol recheck errors, and handles failed workspace switch (MA2-10/12, MA6-18/23)", async () => {

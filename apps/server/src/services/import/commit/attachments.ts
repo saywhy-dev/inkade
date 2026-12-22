@@ -124,6 +124,9 @@ export async function restoreImportedAttachmentBindings(
         });
         continue;
       }
+      if (typeof binding.documentId === "string" && binding.documentId.trim().length > 0) {
+        ctx.importedDocIdBySourceId.set(binding.documentId.trim(), imported.doc.id);
+      }
 
       if (binding.source === "entity_attachment") {
         const role = isAttachmentRole(binding.role) ? binding.role : "inline";

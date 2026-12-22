@@ -23,6 +23,11 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import {
+  createLocalVaultSession,
+  type CreateLocalVaultSessionInput,
+  type LocalVaultSession,
+} from "../api/local-vault-session.ts";
+import {
   createActiveMobileSseFetch,
   setMobileProtocolMismatchBlocked,
 } from "../api/mobile-client-factory.ts";
@@ -39,6 +44,7 @@ import {
   type ActiveMobileSyncSession,
   type OfflineSyncController,
 } from "../api/offline-sync-controller.ts";
+import { hydrateQueryClientFromLocalVault } from "../shell/local-vault-queries.ts";
 import type { MobileAuthMode } from "../storage/credentials.ts";
 import { useAppStore, type ConnectionState } from "../store/app-store.ts";
 
@@ -100,6 +106,12 @@ const MobileObjectReplicaContext = createContext<ObjectReplicaController | null>
 
 export function useOptionalMobileObjectReplicaController(): ObjectReplicaController | null {
   return useContext(MobileObjectReplicaContext);
+}
+
+const MobileLocalVaultContext = createContext<LocalVaultSession | null>(null);
+
+export function useOptionalLocalVaultSession(): LocalVaultSession | null {
+  return useContext(MobileLocalVaultContext);
 }
 
 export type MobileAppStateValue = "active" | "background" | "inactive" | "unknown" | "extension";
@@ -349,11 +361,13 @@ function createMobileHydrationScheduler(
 
 function MobileProtocolMismatchGuardBridge(): null {
   const syncState = useSyncEngineState();
-  const blocked = Boolean(
-    syncState?.protocolMismatchBlocked || syncState?.protocolMismatch?.blocked,
-  );
+  const sessionMode = useAppStore((s) => s.sessionMode);
+  const blocked =
+    sessionMode !== "local_only" &&
+    Boolean(syncState?.protocolMismatchBlocked || syncState?.protocolMismatch?.blocked);
   useEffect(() => {
     setMobileProtocolMismatchBlocked(blocked);
+    useAppStore.getState().setProtocolMismatchBlocked(blocked);
   }, [blocked]);
   useEffect(
     () => () => {
@@ -370,6 +384,10 @@ export interface MobileSdkSyncProviderProps {
   readonly controller?: OfflineSyncController | undefined;
   readonly rebaseRegistry?: ActiveEditorRebaseRegistry | undefined;
   readonly createClient?: MobileClientFactory | undefined;
+  readonly createLocalSession?:
+    | ((input: CreateLocalVaultSessionInput) => Promise<LocalVaultSession>)
+    | undefined;
+  readonly localVaultSession?: LocalVaultSession | null | undefined;
   readonly realtimeFetch?: FetchLike | undefined;
   readonly appStateAdapter?: MobileAppStateAdapter | undefined;
   readonly interactionManager?: MobileInteractionManagerLike | undefined;
@@ -377,9 +395,8 @@ export interface MobileSdkSyncProviderProps {
 
 /**
  * Root mobile provider mounting `<InkadeSdkProvider>` and `<SyncEngineProvider>` over the EXACT
- * SINGLE `SyncEngine` instance managed by `offline-sync-controller.ts`, letting the inner
- * `<SyncEngineProvider>` own SQLite replica hydration in a single coalesced pass, and tearing down
- * cleanly on disconnect/switch.
+ * SINGLE `SyncEngine` instance managed by `offline-sync-controller.ts`, OR over a standalone
+ * `LocalVaultSession` (`engine={null}`, zero transport/SSE) when `sessionMode === "local_only"`.
  */
 export function MobileSdkSyncProvider({
   children,
@@ -387,6 +404,8 @@ export function MobileSdkSyncProvider({
   controller = mobileOfflineSyncController,
   rebaseRegistry = mobileEditorRebaseRegistry,
   createClient = createConfiguredInkadeClient,
+  createLocalSession = createLocalVaultSession,
+  localVaultSession: injectedLocalSession = null,
   realtimeFetch,
   appStateAdapter,
   interactionManager,
@@ -396,14 +415,17 @@ export function MobileSdkSyncProvider({
     [interactionManager],
   );
   const connection = useAppStore((s) => s.connection);
+  const sessionMode = useAppStore((s) => s.sessionMode);
+  const activeLocalVaultId = useAppStore((s) => s.activeLocalVaultId);
   const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const isOnline = useAppStore((s) => s.isOnline);
   const sessionExpired = useAppStore((s) => s.sessionExpired);
-  const connectionKey = getMobileConnectionSessionKey(connection);
+  const isLocalOnly = sessionMode === "local_only" && activeLocalVaultId !== null;
+  const connectionKey = isLocalOnly ? null : getMobileConnectionSessionKey(connection);
 
   const fallbackClient = useMemo(() => createDisconnectedInkadeClient(), []);
 
-  const connected = connection.status === "connected" ? connection : null;
+  const connected = !isLocalOnly && connection.status === "connected" ? connection : null;
   const baseUrl = connected?.baseUrl ?? null;
   const authMode = connected?.authMode ?? null;
   const token = connected?.token ?? null;
@@ -415,6 +437,71 @@ export function MobileSdkSyncProvider({
     }
     return createClient(baseUrl, authMode, token);
   }, [authMode, baseUrl, createClient, fallbackClient, token]);
+
+  const [localSessionState, setLocalSessionState] = useState<LocalVaultSession | null>(null);
+  let activeLocalSession: LocalVaultSession | null = null;
+  if (isLocalOnly && injectedLocalSession !== null && injectedLocalSession.vaultId === activeLocalVaultId) {
+    activeLocalSession = injectedLocalSession;
+  } else if (isLocalOnly && localSessionState !== null && localSessionState.vaultId === activeLocalVaultId) {
+    activeLocalSession = localSessionState;
+  }
+
+  useEffect(() => {
+    if (!isLocalOnly || !activeLocalVaultId || injectedLocalSession !== null) {
+      setLocalSessionState(null);
+      return;
+    }
+    let cancelled = false;
+    let mountedSession: LocalVaultSession | null = null;
+    void createLocalSession({
+      vaultId: activeLocalVaultId,
+      invalidationSink: queryClient,
+    })
+      .then((session) => {
+        if (cancelled) {
+          void session.dispose().catch((err) => {
+            console.warn("[mobile-sdk-sync] failed disposing cancelled local vault session", err);
+          });
+          return;
+        }
+        mountedSession = session;
+        setLocalSessionState(session);
+      })
+      .catch((err) => {
+        console.warn("[mobile-sdk-sync] failed opening local vault session", err);
+      });
+    return () => {
+      cancelled = true;
+      setLocalSessionState(null);
+      if (mountedSession) {
+        const toDispose = mountedSession;
+        mountedSession = null;
+        void toDispose.dispose().catch((err) => {
+          console.warn("[mobile-sdk-sync] failed disposing local vault session", err);
+        });
+      }
+    };
+  }, [activeLocalVaultId, createLocalSession, injectedLocalSession, isLocalOnly, queryClient]);
+
+  useEffect(() => {
+    if (!isLocalOnly || !activeLocalSession) {
+      return;
+    }
+    let cancelled = false;
+    const runHydrate = (): void => {
+      void hydrateQueryClientFromLocalVault(queryClient, activeLocalSession).catch((err) => {
+        if (!cancelled) {
+          console.warn("[mobile-sdk-sync] failed hydrating query cache from local vault", err);
+        }
+      });
+    };
+    runHydrate();
+    const unsub = activeLocalSession.replicaController.subscribe(runHydrate);
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [activeLocalSession, isLocalOnly, queryClient]);
 
   const subscribeSession = useCallback(
     (listener: () => void) => controller.subscribeSession(listener),
@@ -434,7 +521,10 @@ export function MobileSdkSyncProvider({
   // Immediately hide any stale session from a previous server/account on the very first render
   // frame after disconnect or switch, before the async stop/reopen effect completes.
   const activeSession =
-    rawSession !== null && connectionKey !== null && rawSession.connectionKey === connectionKey
+    !isLocalOnly &&
+    rawSession !== null &&
+    connectionKey !== null &&
+    rawSession.connectionKey === connectionKey
       ? rawSession
       : null;
 
@@ -466,14 +556,24 @@ export function MobileSdkSyncProvider({
     [controller],
   );
 
+  const effectiveOutboxStore = isLocalOnly
+    ? (activeLocalSession?.stores.outboxStore ?? null)
+    : (activeSession?.stores.outboxStore ?? null);
+  const effectiveReplicaStore = isLocalOnly
+    ? (activeLocalSession?.observedReplicaStore ?? null)
+    : (activeSession?.observedReplicaStore ?? null);
+  const effectiveReplicaController = isLocalOnly
+    ? (activeLocalSession?.replicaController ?? null)
+    : (activeSession?.replicaController ?? null);
+
   return (
     <InkadeSdkProvider client={client} queryClient={queryClient}>
       <SyncEngineProvider
-        engine={activeSession?.engine ?? null}
-        outboxStore={activeSession?.stores.outboxStore ?? null}
+        engine={isLocalOnly ? null : (activeSession?.engine ?? null)}
+        outboxStore={effectiveOutboxStore}
         queryClient={queryClient}
         rebaseRegistry={rebaseRegistry}
-        replicaStore={activeSession?.observedReplicaStore ?? null}
+        replicaStore={effectiveReplicaStore}
         scheduleHydration={scheduleHydration}
       >
         <MobileProtocolMismatchGuardBridge />
@@ -491,9 +591,11 @@ export function MobileSdkSyncProvider({
           token={token}
           workspaceId={workspaceId}
         />
-        <MobileObjectReplicaContext.Provider value={activeSession?.replicaController ?? null}>
-          {children}
-        </MobileObjectReplicaContext.Provider>
+        <MobileLocalVaultContext.Provider value={activeLocalSession}>
+          <MobileObjectReplicaContext.Provider value={effectiveReplicaController}>
+            {children}
+          </MobileObjectReplicaContext.Provider>
+        </MobileLocalVaultContext.Provider>
       </SyncEngineProvider>
     </InkadeSdkProvider>
   );

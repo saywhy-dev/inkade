@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import {
   applyDocumentTemplateInputSchema,
+  asSpaceId,
   createDocumentTemplateInputSchema,
   createPublicSiteInputSchema,
   createSavedViewInputSchema,
@@ -40,7 +41,9 @@ import {
   POST_TEMPLATE_APPLY_ENDPOINT,
   POST_VIEWS_QUERY_ENDPOINT,
 } from "@inkade/core/contracts";
+import { defineCommand } from "../../application/command-contract.ts";
 import { resolveForwardedBaseUrl, type ForwardedTrust } from "../../lib/forwarded-origin.ts";
+import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -52,7 +55,18 @@ import {
   validateContractQuery,
 } from "../contract-route.ts";
 import { buildDownloadHeaders } from "../http-io.ts";
-import { restWriteCommand } from "./write-command.ts";
+import { replayOrNull, restWriteCommand } from "./write-command.ts";
+
+interface SpaceCreateRestInput {
+  readonly input: Parameters<InkadeServices["space"]["createSpace"]>[1];
+  readonly idempotencyKey?: string | null | undefined;
+  readonly requestHash?: string | undefined;
+}
+
+interface SpaceCreateOutcome {
+  readonly space: Awaited<ReturnType<InkadeServices["space"]["createSpace"]>>;
+  readonly replayed: boolean;
+}
 
 /**
  * Mutating space / template / saved-view / public-site routes, each bound to the pipeline.
@@ -63,23 +77,41 @@ function createSpaceRouteCommands(services: InkadeServices) {
   const { space, template, savedView, publicSite } = services;
 
   return {
-    create: restWriteCommand<
-      Parameters<InkadeServices["space"]["createSpace"]>[1],
-      { readonly space: Awaited<ReturnType<InkadeServices["space"]["createSpace"]>> }
-    >({
+    create: defineCommand<SpaceCreateRestInput, undefined, SpaceCreateOutcome>({
       kind: "space.create",
       auditAction: "create_space",
       mutatesSync: true,
-      auditTarget: (input) => ({ spaceId: input.parentId ?? null }),
-      write: async (principal, input, execCtx) => {
-        const created = await space.createSpace(principal, input, execCtx);
+      auditTarget: ({ input }) => ({ spaceId: input.input.parentId ?? null }),
+      idempotency: ({ principal, input }) => {
+        if (input.idempotencyKey === undefined || input.idempotencyKey === null) return undefined;
+        return {
+          key: input.idempotencyKey,
+          scope: "create_space",
+          ...(input.requestHash !== undefined ? { requestHash: input.requestHash } : {}),
+          resourceId: (outcome: SpaceCreateOutcome) => outcome.space.id,
+          serializeResponse: (outcome: SpaceCreateOutcome) => ({
+            resourceId: outcome.space.id,
+            version: 1,
+          }),
+          replay: async (record: { readonly resourceId: string | null }) => {
+            const resourceId = record.resourceId;
+            if (resourceId === null) return null;
+            const existing = await replayOrNull(() =>
+              space.getSpace(principal, asSpaceId(resourceId)),
+            );
+            return existing === null ? null : { space: existing, replayed: true };
+          },
+        };
+      },
+      commit: async ({ principal, input, execCtx }) => {
+        const created = await space.createSpace(principal, input.input, execCtx);
         const sink = execCtx.auditSink;
         if (sink) {
           sink.spaceId = created.id;
           sink.resource = `space:${created.id}`;
           sink.summary = `Created space "${created.name}"`;
         }
-        return { space: created };
+        return { space: created, replayed: false };
       },
     }),
 
@@ -281,13 +313,25 @@ export function registerSpaceRoutes(
     v1Subpath(POST_SPACES_ENDPOINT),
     validateContractJson(POST_SPACES_ENDPOINT, createSpaceInputSchema),
     async (c) => {
-      const result = await commandPipeline.run(
+      const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
+      const input = c.req.valid("json");
+      const outcome = await commandPipeline.run(
         commands.create,
         c.get("principal"),
-        c.req.valid("json"),
+        {
+          input,
+          ...(idempotencyKey !== null
+            ? { idempotencyKey, requestHash: computeRequestHash(input) }
+            : {}),
+        },
         c.get("execCtx"),
       );
-      return contractJson(c, POST_SPACES_ENDPOINT, result, 201);
+      return contractJson(
+        c,
+        POST_SPACES_ENDPOINT,
+        { space: outcome.space },
+        outcome.replayed ? 200 : 201,
+      );
     },
   );
 

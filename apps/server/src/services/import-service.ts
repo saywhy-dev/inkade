@@ -45,6 +45,7 @@ import {
   commitStandaloneObjects,
   type StandaloneObjectCommitDeps,
 } from "./import/commit/standalone-objects.ts";
+import { commitImportedTasksAndRelations } from "./import/commit/tasks-and-relations.ts";
 import {
   validateStandaloneObjectArchive,
   type ValidatedStandaloneArchive,
@@ -332,6 +333,10 @@ export class ImportService {
           writtenStorageKeys,
         })
       : null;
+    await commitImportedTasksAndRelations(
+      commitCtx,
+      standalone ? new Map(Object.entries(standalone.objectIdMap)) : null,
+    );
     // One coalesced `import.committed` poke, published only after pass 2 made the rebinds durable.
     await commitCtx.postCommit.flush(flushDeps);
     return { spaceTree, attachmentIds, docs, wikilinksReboundCount, standalone };

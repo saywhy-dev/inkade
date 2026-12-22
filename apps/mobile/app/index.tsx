@@ -2,6 +2,10 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Redirect } from "expo-router";
 import React from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import {
+  isMobileWorkspaceReady,
+  resolveMobileGateRedirect,
+} from "../src/shell/mobile-session-mode.ts";
 import { useConnectedDeepLinkRedirect } from "../src/shell/useConnectedRedirect.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
@@ -10,18 +14,29 @@ export default function IndexGateScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const status = useAppStore((s) => s.connection.status);
+  const sessionMode = useAppStore((s) => s.sessionMode);
   const sessionExpired = useAppStore((s) => s.sessionExpired);
+  const isReady = isMobileWorkspaceReady({
+    connectionStatus: status,
+    sessionMode,
+    sessionExpired,
+  });
   useConnectedDeepLinkRedirect({
     fromIndex: true,
-    isReady: status === "connected" && !sessionExpired,
+    isReady,
   });
 
-  if (status === "connected" && !sessionExpired) {
+  if (isReady) {
     return <View style={[styles.container, { backgroundColor: theme.colors.canvas }]} />;
   }
 
-  if (status === "unconfigured" || status === "error" || (status === "connected" && sessionExpired)) {
-    return <Redirect href="/connect" />;
+  const redirect = resolveMobileGateRedirect({
+    connectionStatus: status,
+    sessionMode,
+    sessionExpired,
+  });
+  if (redirect) {
+    return <Redirect href={redirect} />;
   }
 
   return (

@@ -32,6 +32,13 @@ import {
 } from "../../components/native/index.ts";
 import { useMobileWriteAccess, type MobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
+import type { LocalVaultSession } from "../../api/local-vault-session.ts";
+import {
+  readLocalVaultProjects,
+  readLocalVaultSpaces,
+  readLocalVaultTasks,
+  useLocalVaultReplicaValue,
+} from "../../shell/local-vault-queries.ts";
 import type { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
@@ -118,38 +125,102 @@ export function TasksProjectFilterBar({
 
 export function useNativeTaskLookups(params: {
   readonly isConnected: boolean;
+  readonly isLocalOnly?: boolean | undefined;
+  readonly isQueryEnabled?: boolean | undefined;
+  readonly localVaultSession?: LocalVaultSession | null | undefined;
   readonly isOnline: boolean;
   readonly spaceId: SpaceId | null;
   readonly workspaceId: ReturnType<typeof useAppStore.getState>["activeWorkspaceId"];
   readonly selectedProjectId: ProjectId | null;
 }) {
-  const { isConnected, isOnline, spaceId, workspaceId, selectedProjectId } = params;
+  const {
+    isConnected,
+    isLocalOnly = false,
+    isQueryEnabled = isConnected,
+    localVaultSession = null,
+    isOnline,
+    spaceId,
+    workspaceId,
+    selectedProjectId,
+  } = params;
+  const remoteEnabled = !isLocalOnly && isConnected;
   const tasksQuery = useInfiniteMobileTasks(
     {
       includeCompleted: true,
       ...(spaceId ? { spaceId } : {}),
       ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
     },
-    { enabled: isConnected },
+    { enabled: remoteEnabled },
   );
-  const workflowQuery = useInkadeWorkflowStates({}, { enabled: isConnected });
+  const workflowQuery = useInkadeWorkflowStates({}, { enabled: remoteEnabled });
   const projectsQuery = useInkadeProjects(
     { ...(spaceId ? { spaceId } : {}), includeArchived: false },
-    { enabled: isConnected },
+    { enabled: remoteEnabled },
   );
-  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
-  const bindingsQuery = useInkadeThreadBindings({}, { enabled: isConnected });
+  const spacesQuery = useInkadeSpaces({ enabled: remoteEnabled });
+  const bindingsQuery = useInkadeThreadBindings({}, { enabled: remoteEnabled });
   const membersQuery = useInkadeWorkspaceMembers(workspaceId ?? undefined, {
-    enabled: isConnected && isOnline,
+    enabled: remoteEnabled && isOnline,
   });
 
-  const todayIso = useTodayLocalIso();
-  const activeSpaces = useMemo(() => selectActiveSpaces(spacesQuery.data ?? []), [spacesQuery.data]);
-  const workflowStates = useMemo(() => workflowQuery.data ?? [], [workflowQuery.data]);
-  const activeProjects = useMemo(
-    () => (projectsQuery.data ?? []).filter((p) => p.archivedAt === null),
-    [projectsQuery.data],
+  const localTasksReader = useCallback(
+    (replica: LocalVaultSession["observedReplicaStore"]) =>
+      readLocalVaultTasks(replica, {
+        includeCompleted: true,
+        ...(spaceId ? { spaceId } : {}),
+        ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
+      }),
+    [selectedProjectId, spaceId],
   );
+  const localProjectsReader = useCallback(
+    (replica: LocalVaultSession["observedReplicaStore"]) =>
+      readLocalVaultProjects(replica, { ...(spaceId ? { spaceId } : {}) }),
+    [spaceId],
+  );
+  const localSpacesReader = useCallback(
+    (replica: LocalVaultSession["observedReplicaStore"]) =>
+      readLocalVaultSpaces(replica, { includeArchived: false }),
+    [],
+  );
+  const localTasks = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localTasksReader,
+    [],
+    `tasks:${spaceId ? spaceId : "all"}:${selectedProjectId ? selectedProjectId : "all"}`,
+  );
+  const localProjects = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localProjectsReader,
+    [],
+    `projects:${spaceId ? spaceId : "all"}`,
+  );
+  const localSpaces = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localSpacesReader,
+    [],
+    "task-spaces",
+  );
+
+  const todayIso = useTodayLocalIso();
+  const activeSpaces = useMemo(
+    () => selectActiveSpaces(isLocalOnly ? localSpaces.data : (spacesQuery.data ?? [])),
+    [isLocalOnly, localSpaces.data, spacesQuery.data],
+  );
+  const workflowStates = useMemo(
+    () => (isLocalOnly ? [] : (workflowQuery.data ?? [])),
+    [isLocalOnly, workflowQuery.data],
+  );
+  const activeProjects = useMemo(
+    () =>
+      isLocalOnly
+        ? localProjects.data
+        : (projectsQuery.data ?? []).filter((p) => p.archivedAt === null),
+    [isLocalOnly, localProjects.data, projectsQuery.data],
+  );
+  const effectiveTasks = isLocalOnly ? localTasks.data : tasksQuery.tasks;
   const workflowStatesById = useMemo(
     () => new Map<WorkflowStateId, WorkflowStateRecord>(workflowStates.map((wf) => [wf.id, wf])),
     [workflowStates],
@@ -167,8 +238,8 @@ export function useNativeTaskLookups(params: {
     [membersQuery.data],
   );
   const projectedTasks = useMemo(
-    () => enrichTasksForProjection(tasksQuery.tasks, workflowStatesById),
-    [tasksQuery.tasks, workflowStatesById],
+    () => enrichTasksForProjection(effectiveTasks, workflowStatesById),
+    [effectiveTasks, workflowStatesById],
   );
   const rows = useMemo(
     () =>
@@ -183,13 +254,27 @@ export function useNativeTaskLookups(params: {
     [projectedTasks, selectedProjectId, spaceId, todayIso],
   );
   const refetchAll = useCallback(
-    () => Promise.all([tasksQuery.refetch(), projectsQuery.refetch(), workflowQuery.refetch()]),
-    [projectsQuery, tasksQuery, workflowQuery],
+    () =>
+      isLocalOnly
+        ? Promise.all([localTasks.refetch(), localProjects.refetch(), localSpaces.refetch()])
+        : Promise.all([tasksQuery.refetch(), projectsQuery.refetch(), workflowQuery.refetch()]),
+    [isLocalOnly, localProjects, localSpaces, localTasks, projectsQuery, tasksQuery, workflowQuery],
   );
 
   return {
     todayIso,
-    tasksQuery,
+    tasksQuery: isLocalOnly
+      ? {
+          ...tasksQuery,
+          tasks: localTasks.data,
+          total: localTasks.data.length,
+          isPending: localTasks.isPending,
+          isError: false,
+          hasNextPage: false,
+          isFetchingNextPage: false,
+          refetch: localTasks.refetch,
+        }
+      : tasksQuery,
     activeSpaces,
     workflowStates,
     activeProjects,

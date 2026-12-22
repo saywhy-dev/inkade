@@ -52,6 +52,22 @@ export async function writeImportedDocuments(
     { chunkSize: DEFAULT_BULK_CHUNK_SIZE },
   );
 
+  // Register every restored document's source ID even when it has zero attachments so
+  // `_inkade/relations.json` can resolve links involving plain/unattached documents.
+  const docPathBySourceId = ctx.bundle.documentPathBySourceId;
+  if (docPathBySourceId) {
+    const docIdByPath = new Map<string, DocumentId>();
+    for (const imported of state.importedDocMap.values()) {
+      docIdByPath.set(imported.candidate.sourcePath, imported.doc.id);
+    }
+    for (const [sourceId, archivePath] of Object.entries(docPathBySourceId)) {
+      const mappedId = docIdByPath.get(archivePath);
+      if (mappedId) {
+        ctx.importedDocIdBySourceId.set(sourceId, mappedId);
+      }
+    }
+  }
+
   return {
     createdDocumentIds: state.createdDocumentIds,
     updatedDocumentIds: state.updatedDocumentIds,

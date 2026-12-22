@@ -7,6 +7,7 @@ import {
 } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
 import type { StoredConnectionCredentials } from "../storage/credentials.ts";
+import type { LocalVaultId } from "../storage/local-vault-id.ts";
 
 export interface MobileBootstrapAuthDetails {
   readonly status: 401 | 403;
@@ -22,6 +23,9 @@ export interface MobileBootstrapDeps {
   readonly fetchSessionBoot: (creds: StoredConnectionCredentials) => Promise<SessionBootResponse>;
   readonly queryClient?: QueryClient | undefined;
   readonly onUnconfigured: () => void;
+  readonly isLocalVaultEnabled?: (() => boolean) | undefined;
+  readonly ensureLocalVault?: (() => LocalVaultId | Promise<LocalVaultId>) | undefined;
+  readonly onLocalVaultReady?: ((vaultId: LocalVaultId) => void) | undefined;
   readonly onConnecting: (creds: StoredConnectionCredentials) => void;
   readonly onConnected: (
     creds: StoredConnectionCredentials,
@@ -43,6 +47,7 @@ export interface MobileBootstrapDeps {
 export type MobileBootstrapOutcome =
   | { readonly kind: "cancelled" }
   | { readonly kind: "unconfigured" }
+  | { readonly kind: "local_only"; readonly vaultId: LocalVaultId }
   | { readonly kind: "connected"; readonly whoami: WhoAmIScopeResponse }
   | { readonly kind: "auth_error"; readonly status: 401 | 403; readonly message: string }
   | { readonly kind: "offline_fallback"; readonly cachedWhoami: WhoAmIScopeResponse | null };
@@ -196,6 +201,16 @@ export async function runMobileAppBootstrap(
   const creds = await deps.loadCredentials();
   if (deps.isActive && !deps.isActive()) return { kind: "cancelled" };
   if (!creds) {
+    if (
+      deps.isLocalVaultEnabled?.() &&
+      deps.ensureLocalVault &&
+      deps.onLocalVaultReady
+    ) {
+      const vaultId = await deps.ensureLocalVault();
+      if (deps.isActive && !deps.isActive()) return { kind: "cancelled" };
+      deps.onLocalVaultReady(vaultId);
+      return { kind: "local_only", vaultId };
+    }
     deps.onUnconfigured();
     return { kind: "unconfigured" };
   }

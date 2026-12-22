@@ -1,6 +1,7 @@
 import {
   asDocumentId,
   asEntityCommentId,
+  asTaskId,
   CORE_ENTITY_TYPES,
   getTaskActionsForSurface,
   isTaskOverdue,
@@ -49,10 +50,12 @@ import {
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { navigateToTab, useMobileBackAction } from "../../navigation/mobile-navigation.ts";
+import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
 import {
   buildMobileDocumentRoutePath,
   buildMobileProjectRoutePath,
 } from "../../shell/deep-link-mapper.ts";
+import { useLocalVaultTaskDetail } from "../../shell/local-vault-detail-queries.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
@@ -124,26 +127,51 @@ export function MobileTaskDetailScreen({
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const connection = useAppStore((s) => s.connection);
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const localVaultSession = useOptionalLocalVaultSession();
   const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const isOnline = useAppStore((s) => s.isOnline);
   const isConnected = connection.status === "connected";
+  const remoteEnabled = !isLocalOnly && isConnected;
   const workspaceId =
     activeWorkspaceId ?? (connection.status === "connected" ? connection.whoami.workspaceId : null);
 
-  const taskDetail = useMobileTaskDetail(taskId, {
-    enabled: isConnected,
+  const remoteTaskDetail = useMobileTaskDetail(taskId, {
+    enabled: remoteEnabled,
     isOnline,
   });
-  const workflowQuery = useInkadeWorkflowStates({}, { enabled: isConnected });
-  const projectsQuery = useInkadeProjects({ includeArchived: false }, { enabled: isConnected });
-  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
-  const bindingsQuery = useInkadeThreadBindings({}, { enabled: isConnected });
+  const localTaskDetail = useLocalVaultTaskDetail(
+    localVaultSession,
+    isLocalOnly,
+    taskId ? asTaskId(taskId) : undefined,
+  );
+  const taskDetail = useMemo(() => {
+    if (!isLocalOnly) return remoteTaskDetail;
+    let status: typeof remoteTaskDetail.status = "not_found";
+    if (localTaskDetail.isPending) {
+      status = "loading";
+    } else if (localTaskDetail.data.task) {
+      status = "ready";
+    }
+    return {
+      ...remoteTaskDetail,
+      task: localTaskDetail.data.task ?? undefined,
+      status,
+      refetch: () => {
+        void localTaskDetail.refetch();
+      },
+    };
+  }, [isLocalOnly, localTaskDetail, remoteTaskDetail]);
+  const workflowQuery = useInkadeWorkflowStates({}, { enabled: remoteEnabled });
+  const projectsQuery = useInkadeProjects({ includeArchived: false }, { enabled: remoteEnabled });
+  const spacesQuery = useInkadeSpaces({ enabled: remoteEnabled });
+  const bindingsQuery = useInkadeThreadBindings({}, { enabled: remoteEnabled });
   const membersQuery = useInkadeWorkspaceMembers(workspaceId ?? undefined, {
-    enabled: isConnected && isOnline,
+    enabled: remoteEnabled && isOnline,
   });
   const sourceLinksQuery = useInkadeEntityLinks(
     { srcType: "task", srcId: taskId ? taskId : "", dstType: "document" },
-    { enabled: isConnected && Boolean(taskId) },
+    { enabled: remoteEnabled && Boolean(taskId) },
   );
   const actions = useMobileTaskActions();
   const todayIso = useTodayLocalIso();
@@ -188,14 +216,20 @@ export function MobileTaskDetailScreen({
 
   const fallbackRoute = projectId ? buildMobileProjectRoutePath(projectId) : "/(tabs)/tasks";
 
-  const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
+  const projects = useMemo(
+    () => (isLocalOnly ? localTaskDetail.data.projects : (projectsQuery.data ?? [])),
+    [isLocalOnly, localTaskDetail.data.projects, projectsQuery.data],
+  );
   const workflowStates = useMemo(() => workflowQuery.data ?? [], [workflowQuery.data]);
-  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
+  const spaces = useMemo(
+    () => (isLocalOnly ? localTaskDetail.data.spaces : (spacesQuery.data ?? [])),
+    [isLocalOnly, localTaskDetail.data.spaces, spacesQuery.data],
+  );
   const bindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
   const sourceDocIds = useMemo<readonly DocumentId[]>(() => {
     const seen = new Set<DocumentId>();
     const list: DocumentId[] = [];
-    const rawLinks = sourceLinksQuery.data;
+    const rawLinks = isLocalOnly ? localTaskDetail.data.sourceLinks : sourceLinksQuery.data;
     if (!rawLinks) return list;
     for (const link of rawLinks) {
       if (link.dstType !== CORE_ENTITY_TYPES.byKey.Document || !link.dstId) continue;
@@ -205,7 +239,7 @@ export function MobileTaskDetailScreen({
       list.push(docId);
     }
     return list;
-  }, [sourceLinksQuery.data]);
+  }, [isLocalOnly, localTaskDetail.data.sourceLinks, sourceLinksQuery.data]);
 
   const projectsById = useMemo(
     () => new Map(projects.map((p) => [p.id, p])),

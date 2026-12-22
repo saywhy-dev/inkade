@@ -37,6 +37,10 @@ import type {
   ZipEntryFile,
 } from "../types.ts";
 import { folderSegmentsOf, isObsidianAttachment, normalizeFrontmatterTags } from "./common.ts";
+import {
+  readInkadeRelationsManifest,
+  readInkadeTasksManifest,
+} from "./tasks-relations.ts";
 
 const INKADE_SPACE_MANIFEST_PATH = "_inkade/spaces.json";
 const INKADE_DOCUMENT_SCHEMAS_PATH = "_inkade/document-schemas.json";
@@ -698,6 +702,8 @@ export function parseObsidianBundle(
     warnings,
     manifestDiagnostics,
   );
+  const tasksBundle = readInkadeTasksManifest(entries, warnings, manifestDiagnostics);
+  const relationsManifest = readInkadeRelationsManifest(entries, warnings, manifestDiagnostics);
   const attachmentManifest = readInkadeAttachmentManifest(entries, warnings, manifestDiagnostics);
   const declaredByEntryPath = new Map<string, WorkspaceAttachmentEntry>();
   for (const item of attachmentManifest?.attachments ?? []) {
@@ -783,6 +789,11 @@ export function parseObsidianBundle(
     attachmentRestore: buildAttachmentRestoreReport(attachmentManifest, integrityFailures),
     ...(manifest ? { spaceManifest: manifest.entries } : {}),
     ...(documentAssetMetadata.length > 0 ? { documentAssetMetadata } : {}),
+    ...(tasksBundle ? { tasksBundle } : {}),
+    ...(relationsManifest ? { relationsBundle: relationsManifest.links } : {}),
+    ...(relationsManifest && Object.keys(relationsManifest.documentPathBySourceId).length > 0
+      ? { documentPathBySourceId: relationsManifest.documentPathBySourceId }
+      : {}),
   };
 }
 

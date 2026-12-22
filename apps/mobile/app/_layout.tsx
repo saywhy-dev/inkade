@@ -5,7 +5,6 @@ import {
   useInkadeTranslation,
 } from "@inkade/i18n";
 import { QueryClientProvider } from "@tanstack/react-query";
-import * as Network from "expo-network";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect, useLayoutEffect, useRef } from "react";
@@ -17,36 +16,21 @@ import { Platform, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
-  createMobileSessionProbeClient,
-  getMobileLifecycleGeneration,
-  handleMobileBootstrapAuthError,
   mobileQueryClient,
-  reconcileMobileSessionFenceOnStartup,
-  setMobileSyncOnline,
   useOfflineSyncController,
 } from "../src/api/client.ts";
 import { ToastHost } from "../src/components/ToastHost.tsx";
 import { useOfflineVoiceQueueFlush } from "../src/capture/offline-voice-queue.ts";
 import { EditorCanvasSessionFenceProvider } from "../src/editor/index.ts";
 import { KeyboardHost, MobileSdkSyncProvider } from "../src/providers/index.ts";
-import {
-  readStoredLocale,
-  withBootstrapTimeout,
-} from "../src/shell/app-bootstrap-helpers.ts";
+import { readStoredLocale } from "../src/shell/app-bootstrap-helpers.ts";
 import { ActivitySurfaceContext, useActivitySurface } from "../src/shell/activity-recovery.ts";
-import { runMobileAppBootstrap } from "../src/shell/bootstrap-logic.ts";
-import { loadCredentials } from "../src/storage/credentials.ts";
-import {
-  createOfflineFallbackWhoami,
-  loadCachedWhoami,
-} from "../src/store/whoami-cache.ts";
+import { runRootMobileBootstrap } from "../src/shell/mobile-bootstrap-runner.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { InkadeMobileThemeProvider, useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 import { useMobilePreferencesSync } from "../src/theme/useMobilePreferencesSync.ts";
 
 void SplashScreen.preventAutoHideAsync().catch(() => { /* splash screen may already be hidden */ });
-
-const BOOTSTRAP_SESSION_TIMEOUT_MS = 6_000;
 
 function AppRuntimeBootstrap(): React.ReactElement | null {
   const { t } = useInkadeTranslation();
@@ -82,61 +66,19 @@ function AppRuntimeBootstrap(): React.ReactElement | null {
     let active = true;
     const bootstrap = async () => {
       try {
-        await reconcileMobileSessionFenceOnStartup();
-        const outcome = await runMobileAppBootstrap({
-          loadCredentials,
-          loadCachedWhoami: (creds) =>
-            loadCachedWhoami({ baseUrl: creds.baseUrl, authMode: creds.authMode }),
-          queryClient: mobileQueryClient,
-          fetchSessionBoot: async (creds) => {
-            const net = await Network.getNetworkStateAsync().catch(() => null);
-            if (net && net.isConnected === false) {
-              throw new TypeError("Device is offline");
-            }
-            return withBootstrapTimeout(
-              createMobileSessionProbeClient(
-                creds.baseUrl,
-                creds.authMode,
-                creds.token,
-                undefined,
-                BOOTSTRAP_SESSION_TIMEOUT_MS,
-              ).bootstrap.sessionBoot(),
-              BOOTSTRAP_SESSION_TIMEOUT_MS,
-            );
-          },
-          onUnconfigured: () => {
-            useAppStore.getState().setConnectionUnconfigured();
-          },
-          onConnecting: (creds) => {
-            useAppStore
-              .getState()
-              .setConnectionConnecting(creds.baseUrl, creds.authMode, creds.token);
-          },
-          onConnected: (creds, whoami) => {
-            const store = useAppStore.getState();
-            store.setConnectionReady({ baseUrl: creds.baseUrl, authMode: creds.authMode, token: creds.token, whoami });
-            store.setIsOnline(true);
-            setMobileSyncOnline(true);
-          },
-          onAuthError: async (message, details) => {
-            await handleMobileBootstrapAuthError(message, details);
-          },
-          getLifecycleGeneration: getMobileLifecycleGeneration,
-          onOfflineFallback: (cachedWhoami, creds) => {
-            const offlineWhoami =
-              cachedWhoami ??
-              createOfflineFallbackWhoami(creds.authMode, useAppStore.getState().activeWorkspaceId);
-            useAppStore.getState().setConnectionOfflineReady({
-              baseUrl: creds.baseUrl,
-              authMode: creds.authMode,
-              token: creds.token,
-              whoami: offlineWhoami,
-            });
-          },
+        const outcome = await runRootMobileBootstrap({
           fallbackErrorMessage: fallbackErrorRef.current,
           isActive: () => active && (!surface || surface.active),
         });
-        if (active && surface?.active) await surface.initialize(outcome.kind === "connected");
+        if (active && surface?.active) {
+          await surface.initialize(outcome.kind === "connected" || outcome.kind === "local_only");
+        }
+      } catch (err) {
+        if (active && (!surface || surface.active)) {
+          useAppStore
+            .getState()
+            .setConnectionError(err instanceof Error ? err.message : fallbackErrorRef.current);
+        }
       } finally {
         if (active && (!surface || surface.active)) {
           setReady(true);

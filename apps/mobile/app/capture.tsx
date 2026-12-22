@@ -80,6 +80,7 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const connection = useAppStore((s) => s.connection);
+  const sessionMode = useAppStore((s) => s.sessionMode);
   const sessionExpired = useAppStore((s) => s.sessionExpired);
   const isOnline = useAppStore((s) => s.isOnline);
   const keyboardHeight = useActiveKeyboardHeight();
@@ -93,10 +94,15 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
   }>();
 
   useEffect(() => {
+    if (sessionMode === "local_only") return;
+    if (sessionMode === "auth_expired") {
+      router.replace("/connect?mode=reauth");
+      return;
+    }
     if (connection.status === "unconfigured" || connection.status === "error") {
       router.replace("/connect");
     }
-  }, [router, connection.status]);
+  }, [router, connection.status, sessionMode]);
 
   const submission = useCaptureSubmission(
     {
@@ -117,12 +123,12 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
   });
 
   const clipUrlMode = isCaptureClipUrlMode(submission.form.mode, submission.form.target);
+  const isLocalOnly = sessionMode === "local_only";
   const canSave =
     !submission.submitting &&
-    connection.status === "connected" &&
-    !sessionExpired &&
+    (isLocalOnly || (connection.status === "connected" && !sessionExpired)) &&
     (clipUrlMode
-      ? submission.form.url.trim().length > 0
+      ? !isLocalOnly && submission.form.url.trim().length > 0
       : submission.form.content.trim().length > 0 ||
         submission.isVoiceRecording ||
         submission.hasQueuedVoice);

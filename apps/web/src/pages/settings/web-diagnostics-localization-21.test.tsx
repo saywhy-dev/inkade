@@ -153,17 +153,25 @@ async function flushUi(rounds = 6): Promise<void> {
 function assertDetailsCollapsedRedactedWithCopy(container: ParentNode, label: string): void {
   const detailsList = Array.from(container.querySelectorAll<HTMLDetailsElement>("details"));
   expect(detailsList.length).toBeGreaterThan(0);
+  let diagnosticDetailsCount = 0;
   for (const details of detailsList) {
     expect(details.open).toBe(false);
     const text = details.textContent ?? "";
     expect(text).not.toContain(SQLITE_CANARY);
     expect(text).not.toContain(TOKEN_CANARY);
     expect(text).not.toContain(PATH_CANARY);
+    // Non-diagnostic collapsible maintenance sections (e.g. OfflineSyncSettings advanced drawer)
+    // still obey collapsed + zero-canary guards above without carrying redacted error payloads.
+    if (details.getAttribute("data-testid") === "sync-advanced-maintenance") {
+      continue;
+    }
+    diagnosticDetailsCount += 1;
     expect(text).toContain("[REDACTED]");
     expect(text).toContain("[PATH]");
     expect(text).toContain("[SQL]");
     expect(details.querySelector('[data-slot="copy-button"]')).not.toBeNull();
   }
+  expect(diagnosticDetailsCount).toBeGreaterThan(0);
   const primaryText = stripDetailsText(container);
   expect(primaryText, label).not.toContain(SQLITE_CANARY);
   expect(primaryText, label).not.toContain(TOKEN_CANARY);

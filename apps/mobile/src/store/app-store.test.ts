@@ -3,6 +3,7 @@ import { asApiTokenId, asDocumentId, asSpaceId, asWorkspaceId } from "@inkade/co
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { MOBILE_KV_KEYS, MOBILE_THEME_PREF_KV_KEYS } from "../storage/keys.ts";
 import { readKvString, removeKvKey, writeKvString } from "../storage/kv.ts";
+import { createLocalVaultId } from "../storage/local-vault-id.ts";
 import { useAppStore } from "./app-store.ts";
 import { loadCachedWhoami, WHOAMI_CACHE_VERSION } from "./whoami-cache.ts";
 
@@ -263,5 +264,45 @@ describe("@inkade/mobile app-store state machine & whoami cache", () => {
     );
     expect(loadCachedWhoami()).toBeNull();
     expect(readKvString(MOBILE_KV_KEYS.whoamiCache)).toBeNull();
+  });
+
+  test("S4.3b: tracks first-class five-state sessionMode without faking connected status for local vaults", () => {
+    const fakeVaultId = createLocalVaultId();
+    useAppStore.getState().setLocalVaultSession(fakeVaultId);
+    expect(useAppStore.getState().sessionMode).toBe("local_only");
+    expect(useAppStore.getState().activeLocalVaultId).toBe(fakeVaultId);
+    expect(useAppStore.getState().connection.status).toBe("unconfigured");
+
+    // Online toggle or remote protocol block never overrides local_only.
+    useAppStore.getState().setIsOnline(true);
+    useAppStore.getState().setProtocolMismatchBlocked(true);
+    expect(useAppStore.getState().sessionMode).toBe("local_only");
+    expect(useAppStore.getState().protocolMismatchBlocked).toBe(false);
+
+    // Bound online <-> offline transitions.
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://inkade.app",
+      authMode: "token",
+      token: "tok_1",
+      whoami: SAMPLE_WHOAMI,
+    });
+    expect(useAppStore.getState().sessionMode).toBe("bound_online");
+    expect(useAppStore.getState().activeLocalVaultId).toBeNull();
+    useAppStore.getState().setIsOnline(false);
+    expect(useAppStore.getState().sessionMode).toBe("bound_offline");
+
+    // auth_expired survives setConnectionError so remote users are never silently moved to an empty local vault.
+    useAppStore.getState().setSessionExpired(true, "expired");
+    useAppStore.getState().setConnectionError("HTTP 401");
+    expect(useAppStore.getState().sessionMode).toBe("auth_expired");
+
+    // protocol_blocked takes precedence while on a remote session.
+    useAppStore.getState().setProtocolMismatchBlocked(true);
+    expect(useAppStore.getState().sessionMode).toBe("protocol_blocked");
+
+    // Switching into a local vault must NOT silently clear an active protocolMismatchBlocked guard.
+    useAppStore.getState().setLocalVaultSession(fakeVaultId);
+    expect(useAppStore.getState().protocolMismatchBlocked).toBe(true);
+    expect(useAppStore.getState().sessionMode).toBe("protocol_blocked");
   });
 });

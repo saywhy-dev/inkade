@@ -44,10 +44,12 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
 import { useMobileBackAction } from "../../navigation/mobile-navigation.ts";
+import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
 import {
   buildMobileSpaceRoutePath,
   buildMobileTaskRoutePath,
 } from "../../shell/deep-link-mapper.ts";
+import { useLocalVaultProjectDetail } from "../../shell/local-vault-detail-queries.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { resolveSpaceColor, type MobileTheme } from "../../theme/tokens.ts";
@@ -258,6 +260,9 @@ export function MobileProjectDetailScreen({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const localVaultSession = useOptionalLocalVaultSession();
+  const remoteEnabled = !isLocalOnly && isConnected;
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const todayIso = useTodayLocalIso();
 
@@ -271,12 +276,20 @@ export function MobileProjectDetailScreen({
     setCreateTaskOpen(false);
   }, [projectId]);
 
+  const localProjectDetail = useLocalVaultProjectDetail(
+    localVaultSession,
+    isLocalOnly,
+    projectId,
+  );
   const projectQuery = useInkadeProject(projectId, {
-    enabled: isConnected && Boolean(projectId),
+    enabled: remoteEnabled && Boolean(projectId),
   });
-  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
-  const workflowStatesQuery = useInkadeWorkflowStates({}, { enabled: isConnected });
-  const project = projectQuery.data;
+  const spacesQuery = useInkadeSpaces({ enabled: remoteEnabled });
+  const workflowStatesQuery = useInkadeWorkflowStates({}, { enabled: remoteEnabled });
+  const project = isLocalOnly ? (localProjectDetail.data.project ?? undefined) : projectQuery.data;
+  const projectNotFoundError = isLocalOnly
+    ? !localProjectDetail.isPending && !project
+    : projectQuery.isError && !project;
   const taskWriteAccess = useMobileWriteAccess({
     spaceId: project?.spaceId,
     entityType: "task",
@@ -289,11 +302,11 @@ export function MobileProjectDetailScreen({
       limit: 200,
       ...(project ? { projectId: project.id } : {}),
     },
-    { enabled: isConnected && Boolean(project) },
+    { enabled: remoteEnabled && Boolean(project) },
   );
   const docsQuery = useInkadeDocuments(
     { spaceId: project?.spaceId, kind: "article", limit: 100 },
-    { enabled: isConnected && Boolean(project?.spaceId) && activeTab === "overview" },
+    { enabled: remoteEnabled && Boolean(project?.spaceId) && activeTab === "overview" },
   );
 
   const workflowStateById = useMemo(() => {
@@ -308,17 +321,21 @@ export function MobileProjectDetailScreen({
   }, [workflowStatesQuery.data]);
 
   const activeSpaces = useMemo(
-    () => selectActiveSpaces(spacesQuery.data ?? []),
-    [spacesQuery.data],
+    () => selectActiveSpaces(isLocalOnly ? localProjectDetail.data.spaces : (spacesQuery.data ?? [])),
+    [isLocalOnly, localProjectDetail.data.spaces, spacesQuery.data],
   );
   const space = useMemo(
     () => activeSpaces.find((s) => s.id === project?.spaceId),
     [activeSpaces, project?.spaceId],
   );
   const tasks = useMemo(
-    () => (tasksQuery.data ?? []).filter((task) => task.trashedAt === null && task.canceledAt === null),
-    [tasksQuery.data],
+    () =>
+      (isLocalOnly ? localProjectDetail.data.tasks : (tasksQuery.data ?? [])).filter(
+        (task) => task.trashedAt === null && task.canceledAt === null,
+      ),
+    [isLocalOnly, localProjectDetail.data.tasks, tasksQuery.data],
   );
+  const overviewDocs = isLocalOnly ? localProjectDetail.data.docs : (docsQuery.data ?? []);
 
   const totalTasks = project ? Math.max(project.taskStats.totalTaskCount, tasks.length) : 0;
   const completedTasks = project
@@ -369,7 +386,7 @@ export function MobileProjectDetailScreen({
     void taskActions.toggleTaskDone(task, isCompleted);
   };
 
-  if (!projectId || (projectQuery.isError && !project)) {
+  if (!projectId || projectNotFoundError) {
     return (
       <MobileScreen surface="groupedCanvas" testID="project-detail-screen">
         <MobileHeader
@@ -540,7 +557,7 @@ export function MobileProjectDetailScreen({
           <ProjectOverviewTab
             project={project}
             tasks={tasks}
-            spaceArticles={docsQuery.data ?? []}
+            spaceArticles={overviewDocs}
           />
         )}
       </View>

@@ -598,7 +598,7 @@ export const IMPORT_DOCX_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/do
 
 export const EXPORT_WORKSPACE_ZIP_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/export/zip", Empty, Empty, undefined, Uint8Array, readonly [200]>({ method: "GET", path: "/api/v1/export/zip", statuses: [200] });
 
-export const CREATE_OUTLINE_NODE_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/outline-nodes", Empty, Empty, CreateOutlineNodeInput, OutlineNodeResponseWire, readonly [201]>({ method: "POST", path: "/api/v1/outline-nodes", statuses: [201] });
+export const CREATE_OUTLINE_NODE_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/outline-nodes", Empty, Empty, CreateOutlineNodeInput, OutlineNodeResponseWire, readonly [200, 201]>({ method: "POST", path: "/api/v1/outline-nodes", statuses: [200, 201] });
 
 export const BATCH_OUTLINE_NODES_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/outline-nodes/batch", Empty, Empty, BatchOutlineNodesRequestInput, BatchOutlineNodesResult, readonly [200]>({ method: "POST", path: "/api/v1/outline-nodes/batch", statuses: [200] });
 
@@ -630,7 +630,7 @@ export const LIST_OBJECTS_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/ob
 
 export const GET_OBJECT_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/objects/:id", P<"/api/v1/objects/:id">, Empty, undefined, ObjectResponseWire, readonly [200]>({ method: "GET", path: "/api/v1/objects/:id", statuses: [200] });
 
-export const CREATE_OBJECT_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/objects", Empty, Empty, CreateObjectInput, ObjectResponseWire, readonly [201]>({ method: "POST", path: "/api/v1/objects", statuses: [201] });
+export const CREATE_OBJECT_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/objects", Empty, Empty, CreateObjectInput, ObjectResponseWire, readonly [200, 201]>({ method: "POST", path: "/api/v1/objects", statuses: [200, 201] });
 
 export const UPDATE_OBJECT_ENDPOINT = defineEndpointDescriptor<"PATCH", "/api/v1/objects/:id", P<"/api/v1/objects/:id">, Empty, UpdateObjectInput, ObjectResponseWire, readonly [200]>({ method: "PATCH", path: "/api/v1/objects/:id", statuses: [200] });
 
@@ -666,7 +666,7 @@ export const RESOLVE_GUIDANCE_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v
 
 export const LIST_ENTITY_LINKS_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/entity-links", Empty, ListEntityLinksQueryInput, undefined, EntityLinkListResponseWire, readonly [200]>({ method: "GET", path: "/api/v1/entity-links", statuses: [200] });
 
-export const CREATE_ENTITY_LINK_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/entity-links", Empty, Empty, CreateEntityLinkInput, EntityLinkResponseWire, readonly [201]>({ method: "POST", path: "/api/v1/entity-links", statuses: [201] });
+export const CREATE_ENTITY_LINK_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/entity-links", Empty, Empty, CreateEntityLinkInput, EntityLinkResponseWire, readonly [200, 201]>({ method: "POST", path: "/api/v1/entity-links", statuses: [200, 201] });
 
 export const UPDATE_ENTITY_LINK_ENDPOINT = defineEndpointDescriptor<"PATCH", "/api/v1/entity-links/:id", P<"/api/v1/entity-links/:id">, Empty, UpdateEntityLinkInput, EntityLinkResponseWire, readonly [200]>({ method: "PATCH", path: "/api/v1/entity-links/:id", statuses: [200] });
 

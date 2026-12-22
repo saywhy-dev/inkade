@@ -45,7 +45,10 @@ export interface ObjectTypesResource {
 export interface ObjectsResource {
   list(query?: ObjectsListQuery): Promise<ListObjectsResponse>;
   get(objectId: string): Promise<ObjectRecord>;
-  create(input: CreateObjectInput): Promise<ObjectRecord>;
+  create(
+    input: CreateObjectInput,
+    options?: { readonly idempotencyKey?: string | undefined },
+  ): Promise<ObjectRecord>;
   update(objectId: string, input: UpdateObjectInput): Promise<ObjectRecord>;
   trash(objectId: string): Promise<ObjectRecord>;
   restore(objectId: string): Promise<ObjectRecord>;
@@ -96,8 +99,14 @@ export function createObjectsResource(transport: InkadeHttpTransport): ObjectsRe
       });
       return res.object;
     },
-    async create(input) {
-      const res = await transport.requestContract(CREATE_OBJECT_ENDPOINT, { body: input });
+    async create(input, options) {
+      const res = await transport.requestContract(
+        CREATE_OBJECT_ENDPOINT,
+        { body: input },
+        options?.idempotencyKey
+          ? { headers: { "Idempotency-Key": options.idempotencyKey } }
+          : undefined,
+      );
       return res.object;
     },
     async update(objectId, input) {

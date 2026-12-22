@@ -578,13 +578,13 @@ describe("local vault persistence layer (S4.2 · K08)", () => {
     }
   });
 
-  test("feature flag defaults false, capability guard blocks network-only features, and session mode derives all 5 states", () => {
-    expect(MOBILE_LOCAL_VAULT_ENABLED).toBe(false);
-    expect(isMobileLocalVaultEnabled()).toBe(false);
-    setMobileLocalVaultEnabledForTesting(true);
+  test("feature flag defaults true, capability guard blocks network-only features, and session mode derives all 5 states", () => {
+    expect(MOBILE_LOCAL_VAULT_ENABLED).toBe(true);
     expect(isMobileLocalVaultEnabled()).toBe(true);
-    setMobileLocalVaultEnabledForTesting(null);
+    setMobileLocalVaultEnabledForTesting(false);
     expect(isMobileLocalVaultEnabled()).toBe(false);
+    setMobileLocalVaultEnabledForTesting(null);
+    expect(isMobileLocalVaultEnabled()).toBe(true);
 
     expect(isLocalOnlyRestrictedCapability("cloud_transcription")).toBe(true);
     expect(isLocalOnlyRestrictedCapability("web_clip_ingest")).toBe(true);

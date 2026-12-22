@@ -36,7 +36,14 @@ import { ActivitySurfaceContext } from "../shell/activity-recovery.ts";
 import { buildMobileDocumentRoutePath } from "../shell/deep-link-mapper.ts";
 import { formatErrorMessage } from "../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
-import { resolveDefaultCaptureSpaceId, selectActiveSpaces } from "../lib/view-models.ts";
+import { resolveDefaultCaptureSpaceId } from "../lib/view-models.ts";
+import { useOptionalLocalVaultSession } from "../providers/MobileSdkSyncProvider.tsx";
+import { guardLocalOnlyCapability } from "../shell/local-only-capability-ui.ts";
+import {
+  handleLocalVaultCaptureSubmit,
+  pickLocalVaultMediaAttachment,
+  useLocalVaultCaptureBridge,
+} from "./local-vault-capture.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
   bindCaptureAttachments,
@@ -132,7 +139,9 @@ export function useCaptureSubmission(
   const client = useInkadeClient();
   const queryClient = useQueryClient();
   const syncCtx = useOptionalSyncEngine();
+  const localVaultSession = useOptionalLocalVaultSession();
   const connection = useAppStore((s) => s.connection);
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
   const isOnline = useAppStore((s) => s.isOnline);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
@@ -212,12 +221,13 @@ export function useCaptureSubmission(
   const whoami = connection.status === "connected" ? connection.whoami : null;
   const spacesQuery = useInkadeSpaces({
     includeArchived: false,
-    enabled: connection.status === "connected",
+    enabled: !isLocalOnly && connection.status === "connected",
   });
-  const visibleSpaces = useMemo(
-    () => selectActiveSpaces(spacesQuery.data ?? whoami?.visibleSpaces ?? []),
-    [spacesQuery.data, whoami?.visibleSpaces],
-  );
+  const { visibleSpaces } = useLocalVaultCaptureBridge({
+    localVaultSession,
+    isLocalOnly,
+    remoteSpaces: spacesQuery.data ?? whoami?.visibleSpaces ?? [],
+  });
   const defaultSpaceId = useMemo(
     () => resolveDefaultCaptureSpaceId(formState.selectedSpaceId, visibleSpaces),
     [formState.selectedSpaceId, visibleSpaces],
@@ -314,102 +324,54 @@ export function useCaptureSubmission(
     if (mediaBusyAction !== null || voiceSession !== null) return;
     setMediaBusyAction("photo");
     try {
-      const result = await pickAndUploadPhoto({
-        adapter: mediaAdapter.photo,
-        client,
-        isOnline,
-        showToast,
-        t,
-      });
+      const result = isLocalOnly && localVaultSession
+        ? await pickLocalVaultMediaAttachment({ kind: "photo", adapter: mediaAdapter.photo, session: localVaultSession, showToast, t })
+        : await pickAndUploadPhoto({ adapter: mediaAdapter.photo, client, isOnline, showToast, t });
       if (result.ok && result.markdown) {
         if (!isMountedRef.current) return;
         handleDismissFailedItem("photo");
         appendContent(result.markdown);
-        if (result.attachment) {
-          setPendingAttachments((prev) => [...prev, result.attachment as CaptureUploadedAttachment]);
-        }
+        if (result.attachment) setPendingAttachments((prev) => [...prev, result.attachment as CaptureUploadedAttachment]);
         void triggerOutcomeHaptic(hapticsEnabled, "success");
       } else if (!result.cancelled && isMountedRef.current) {
-        upsertFailedItem(
-          makeFailedMediaItem({
-            id: "photo",
-            kind: "photo",
-            isOnline,
-            retry: () => {
-              void handlePickPhoto();
-            },
-          }),
-        );
+        upsertFailedItem(makeFailedMediaItem({ id: "photo", kind: "photo", isOnline, retry: () => { void handlePickPhoto(); } }));
       }
     } finally {
       if (isMountedRef.current) setMediaBusyAction(null);
     }
-  }, [
-    appendContent,
-    client,
-    handleDismissFailedItem,
-    hapticsEnabled,
-    isOnline,
-    mediaAdapter.photo,
-    mediaBusyAction,
-    showToast,
-    t,
-    upsertFailedItem,
-    voiceSession,
-  ]);
+  }, [appendContent, client, handleDismissFailedItem, hapticsEnabled, isLocalOnly, isOnline, localVaultSession, mediaAdapter.photo, mediaBusyAction, showToast, t, upsertFailedItem, voiceSession]);
 
   const handlePickFile = useCallback(async (): Promise<void> => {
     if (mediaBusyAction !== null || voiceSession !== null) return;
     setMediaBusyAction("file");
     try {
-      const result = await pickAndImportFile({
-        adapter: mediaAdapter.file,
-        client,
-        isOnline,
-        spaceId: defaultSpaceId,
-        tags: parseTagListInput(formState.form.tagsRaw),
-        showToast,
-        t,
-      });
+      if (isLocalOnly && localVaultSession) {
+        const localRes = await pickLocalVaultMediaAttachment({ kind: "file", adapter: mediaAdapter.file, session: localVaultSession, showToast, t });
+        if (localRes.ok && localRes.markdown && isMountedRef.current) {
+          handleDismissFailedItem("file");
+          appendContent(localRes.markdown);
+          if (localRes.attachment) setPendingAttachments((prev) => [...prev, localRes.attachment as CaptureUploadedAttachment]);
+          void triggerOutcomeHaptic(hapticsEnabled, "success");
+        } else if (!localRes.cancelled && isMountedRef.current) {
+          upsertFailedItem(makeFailedMediaItem({ id: "file", kind: "file", isOnline, retry: () => { void handlePickFile(); } }));
+        }
+        return;
+      }
+      const result = await pickAndImportFile({ adapter: mediaAdapter.file, client, isOnline, spaceId: defaultSpaceId, tags: parseTagListInput(formState.form.tagsRaw), showToast, t });
       if (result.ok) {
         handleDismissFailedItem("file");
-        await Promise.all(inkadeInvalidations.documentChanged(queryClient)).catch(() => {
-          /* Best-effort cache invalidation after file import commit. */
-        });
+        await Promise.all(inkadeInvalidations.documentChanged(queryClient)).catch(() => { /* Best-effort cache invalidation after file import commit. */ });
         if (!isMountedRef.current) return;
         useAppStore.getState().bumpWebRefresh();
         showToast({ message: t("mobile.capture.savedInboxToast"), tone: "success" });
         void triggerOutcomeHaptic(hapticsEnabled, "success");
       } else if (!result.cancelled && isMountedRef.current) {
-        upsertFailedItem(
-          makeFailedMediaItem({
-            id: "file",
-            kind: "file",
-            isOnline,
-            retry: () => {
-              void handlePickFile();
-            },
-          }),
-        );
+        upsertFailedItem(makeFailedMediaItem({ id: "file", kind: "file", isOnline, retry: () => { void handlePickFile(); } }));
       }
     } finally {
       if (isMountedRef.current) setMediaBusyAction(null);
     }
-  }, [
-    client,
-    defaultSpaceId,
-    formState.form.tagsRaw,
-    handleDismissFailedItem,
-    hapticsEnabled,
-    isOnline,
-    mediaAdapter.file,
-    mediaBusyAction,
-    queryClient,
-    showToast,
-    t,
-    upsertFailedItem,
-    voiceSession,
-  ]);
+  }, [appendContent, client, defaultSpaceId, formState.form.tagsRaw, handleDismissFailedItem, hapticsEnabled, isLocalOnly, isOnline, localVaultSession, mediaAdapter.file, mediaBusyAction, queryClient, showToast, t, upsertFailedItem, voiceSession]);
 
   const runVoiceTranscription = useCallback(
     async (
@@ -648,6 +610,7 @@ export function useCaptureSubmission(
   }, [showToast, t]);
 
   const handleToggleVoice = useCallback(async (): Promise<void> => {
+    if (!guardLocalOnlyCapability("cloud_transcription", { t, onOpenConnect: () => router.push("/connect") })) return;
     if (mediaBusyAction !== null || mediaBusyRef.current !== null) return;
 
     if (voiceSession) {
@@ -685,6 +648,7 @@ export function useCaptureSubmission(
     hapticsEnabled,
     mediaAdapter.voice,
     mediaBusyAction,
+    router,
     runVoiceTranscription,
     showToast,
     stopActiveVoiceRecording,
@@ -782,7 +746,22 @@ export function useCaptureSubmission(
   );
 
   const handleSubmit = useCallback(async () => {
-    if (submitting || connection.status !== "connected") return;
+    if (submitting || (!isLocalOnly && connection.status !== "connected")) return;
+    if (isLocalOnly) {
+      setSubmitting(true);
+      try {
+        await handleLocalVaultCaptureSubmit({
+          session: localVaultSession, form: formState.form, tagsRaw: formState.form.tagsRaw,
+          selectedSpaceId: formState.selectedSpaceId ?? null, pendingAttachments,
+          clipUrlMode: isCaptureClipUrlMode(formState.form.mode, formState.form.target),
+          hapticsEnabled, showToast, t, onOpenConnect: () => router.push("/connect"),
+          onGuardClip: guardLocalOnlyCapability,
+          onDone: () => { if (isMountedRef.current) { setPendingAttachments([]); dismissCapture(); } },
+          formatError: (err) => formatErrorMessage(err, t),
+        });
+      } finally { if (isMountedRef.current) setSubmitting(false); }
+      return;
+    }
     const existingCommittedTarget = committedBindTargetRef.current;
     if (existingCommittedTarget) {
       if (pendingAttachments.length === 0) {
@@ -926,12 +905,16 @@ export function useCaptureSubmission(
     connection.status,
     defaultSpaceId,
     formState.form,
+    formState.selectedSpaceId,
     hapticsEnabled,
     isOnline,
+    isLocalOnly,
     isShareCapture,
+    localVaultSession,
     mutations,
     pendingAttachments,
     queuedVoice,
+    router,
     runVoiceTranscription,
     showToast,
     stopActiveVoiceRecording,
@@ -941,56 +924,25 @@ export function useCaptureSubmission(
 
   return useMemo(
     () => ({
-      form: formState.form,
-      setField,
-      selectMorphMode,
-      clipboardUrl: formState.clipboardUrl,
-      applyClipboardUrl,
-      visibleSpaces,
-      defaultSpaceId,
-      setSelectedSpaceId: formState.setSelectedSpaceId,
+      form: formState.form, setField, selectMorphMode,
+      clipboardUrl: formState.clipboardUrl, applyClipboardUrl,
+      visibleSpaces, defaultSpaceId, setSelectedSpaceId: formState.setSelectedSpaceId,
       submitting,
       hasIncomingUrl: Boolean(formState.parsedIncoming.url),
       hasIncomingText: Boolean(formState.parsedIncoming.content),
-      handleSubmit,
-      dismissCapture,
-      handleSelectTemplate,
-      handlePickPhoto,
-      handlePickFile,
-      handleToggleVoice,
-      handleDiscardQueuedVoice,
-      handleRetryFailedItem,
-      handleDismissFailedItem,
-      failedItems,
-      mediaBusyAction,
-      isVoiceRecording: voiceSession !== null,
-      hasQueuedVoice: queuedVoice !== null,
+      handleSubmit, dismissCapture, handleSelectTemplate,
+      handlePickPhoto, handlePickFile, handleToggleVoice, handleDiscardQueuedVoice,
+      handleRetryFailedItem, handleDismissFailedItem, failedItems, mediaBusyAction,
+      isVoiceRecording: voiceSession !== null, hasQueuedVoice: queuedVoice !== null,
     }),
     [
-      applyClipboardUrl,
-      dismissCapture,
-      defaultSpaceId,
-      failedItems,
-      formState.clipboardUrl,
-      formState.form,
-      formState.parsedIncoming.content,
-      formState.parsedIncoming.url,
-      formState.setSelectedSpaceId,
-      handleDiscardQueuedVoice,
-      handleDismissFailedItem,
-      handlePickFile,
-      handlePickPhoto,
-      handleRetryFailedItem,
-      handleSelectTemplate,
-      handleSubmit,
-      handleToggleVoice,
-      mediaBusyAction,
-      queuedVoice,
-      selectMorphMode,
-      setField,
-      submitting,
-      visibleSpaces,
-      voiceSession,
+      applyClipboardUrl, dismissCapture, defaultSpaceId, failedItems,
+      formState.clipboardUrl, formState.form, formState.parsedIncoming.content,
+      formState.parsedIncoming.url, formState.setSelectedSpaceId,
+      handleDiscardQueuedVoice, handleDismissFailedItem, handlePickFile, handlePickPhoto,
+      handleRetryFailedItem, handleSelectTemplate, handleSubmit, handleToggleVoice,
+      mediaBusyAction, queuedVoice, selectMorphMode, setField, submitting,
+      visibleSpaces, voiceSession,
     ],
   );
 }

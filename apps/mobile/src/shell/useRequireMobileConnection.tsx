@@ -1,19 +1,28 @@
 import { Redirect } from "expo-router";
 import type React from "react";
 import { useAppStore } from "../store/app-store.ts";
+import { resolveMobileGateRedirect } from "./mobile-session-mode.ts";
 
 /**
- * Guards a standalone (non-tab) screen that needs a live backend connection.
+ * Guards a standalone (non-tab) screen against unconfigured/expired sessions.
  *
- * Matches the tab layout and capture modal: once the store settles on `unconfigured` or `error`
- * the screen redirects to `/connect` instead of rendering a perpetual loading or failure state.
- * `booting` / `connecting` are transient, so they keep rendering the screen as before.
+ * - `local_only` and `protocol_blocked` stay inside the app so offline notes and
+ *   protocol escape exports remain reachable without redirecting to `/connect`.
+ * - `auth_expired` redirects to `/connect?mode=reauth` preserving remote storage.
+ * - `booting` / `connecting` are transient and keep rendering as before.
  */
 export function useRequireMobileConnection(): React.ReactElement | null {
   const connectionStatus = useAppStore((state) => state.connection.status);
+  const sessionMode = useAppStore((state) => state.sessionMode);
+  const sessionExpired = useAppStore((state) => state.sessionExpired);
 
-  if (connectionStatus === "unconfigured" || connectionStatus === "error") {
-    return <Redirect href="/connect" />;
+  const redirect = resolveMobileGateRedirect({
+    connectionStatus,
+    sessionMode,
+    sessionExpired,
+  });
+  if (redirect) {
+    return <Redirect href={redirect} />;
   }
   return null;
 }

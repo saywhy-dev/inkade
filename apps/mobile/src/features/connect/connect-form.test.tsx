@@ -235,4 +235,217 @@ describe("Connect clipboard URL banner and recovery guidance", () => {
       clearPendingDeepLink();
     }
   });
+
+  test("tucks technical help into collapsible drawer and supports keepLocalOnly in local_only mode", async () => {
+    const { createLocalVaultId } = await import("../../storage/local-vault-id.ts");
+    const screen = await renderMobileScreen(<ConnectScreen />, { connected: false });
+    activeScreen = screen;
+
+    expect(screen.queryByTestId("connect-help-section")).toBeTruthy();
+    expect(screen.queryByTestId("connect-help-content")).toBeNull();
+    await screen.press(screen.getByTestId("connect-help-toggle"));
+    await screen.waitFor(() => screen.queryByTestId("connect-help-content"));
+    expect(screen.getByTestId("connect-help-content").textContent).toContain(
+      enUS.mobile.connect.helpProtocolNote,
+    );
+
+    const vaultId = createLocalVaultId();
+    act(() => {
+      useAppStore.getState().setLocalVaultSession(vaultId);
+    });
+    const keepBtn = await screen.waitFor(() =>
+      screen.queryByTestId("connect-keep-local-only-btn"),
+    );
+    await screen.press(keepBtn);
+    await screen.waitFor(() =>
+      screen.routerCalls.some((call) => call.method === "replace" && call.target === "/(tabs)/daily"),
+    );
+    expect(useAppStore.getState().activeLocalVaultId).toBe(vaultId);
+    act(() => {
+      useAppStore.getState().clearConnection();
+    });
+  });
+
+  test("local_only login verifies target preflight without purging local vault, then starts migration via adapter", async () => {
+    const { Database } = await import("bun:sqlite");
+    const { createLocalVaultId } = await import("../../storage/local-vault-id.ts");
+    const { registerLocalVault } = await import("../../storage/local-vault-registry.ts");
+    const { openLocalVaultStore } = await import("../../storage/local-vault-store.ts");
+    const { createLocalVaultSession } = await import("../../api/local-vault-session.ts");
+    const { MobileSdkSyncProvider } = await import("../../providers/MobileSdkSyncProvider.tsx");
+    const { useConnectFirstBindController } = await import("./useConnectFirstBindController.ts");
+    const { useConnectForm } = await import("../../api/useConnectForm.ts");
+    const { ConnectFirstBindPanel } = await import("./ConnectFirstBindPanel.tsx");
+
+    const vaultId = createLocalVaultId();
+    const db = new Database(":memory:");
+    const exec = {
+      exec(sql: string) {
+        db.exec(sql);
+        return Promise.resolve();
+      },
+      run(sql: string, params?: readonly unknown[]) {
+        const stmt = db.prepare(sql);
+        const info = stmt.run(...((params ?? []) as Parameters<typeof stmt.run>));
+        return Promise.resolve({ changes: info.changes, lastInsertRowid: Number(info.lastInsertRowid) });
+      },
+      get<T>(sql: string, params?: readonly unknown[]) {
+        const stmt = db.prepare(sql);
+        return Promise.resolve((stmt.get(...((params ?? []) as Parameters<typeof stmt.get>)) as T | null) ?? null);
+      },
+      all<T>(sql: string, params?: readonly unknown[]) {
+        const stmt = db.prepare(sql);
+        return Promise.resolve(stmt.all(...((params ?? []) as Parameters<typeof stmt.all>)) as T[]);
+      },
+    };
+    const handle = await openLocalVaultStore(vaultId, { executor: exec });
+    const session = await createLocalVaultSession({ vaultId, storeHandle: handle });
+    const adapterCalls: string[] = [];
+    const executeAdapter: NonNullable<
+      Parameters<typeof useConnectFirstBindController>[0]["executeAdapter"]
+    > = async (mode, opts) => {
+      adapterCalls.push(mode);
+      await opts.onAtomicSwitch?.(opts.expectedBinding);
+      return {
+        phase: "completed",
+        runId: opts.runId,
+        sourceVaultId: opts.sourceVaultId,
+        binding: opts.expectedBinding,
+        migratedEntities: 0,
+        migratedBlobs: 0,
+      };
+    };
+    const whoami = createOfflineFallbackWhoami("local-auto");
+
+    function Harness() {
+      const ctrl = useConnectFirstBindController({
+        isReauth: false,
+        executeAdapter,
+      });
+      const form = useConnectForm({
+        isReauth: false,
+        onLocalVaultFirstBindVerified: ctrl.handleTargetVerified,
+        probeTarget: () => Promise.resolve({
+          whoami,
+          canWrite: true,
+          binding: {
+            targetOrigin: "https://mock.inkade.test",
+            serverInstanceId: "srv_1",
+            workspaceId: whoami.workspaceId,
+            principalKey: "token:tok_1",
+          },
+          preflight: {
+            state: "truly_empty",
+            workspaceId: whoami.workspaceId,
+            pristineSeedDocuments: [],
+            userDocumentCount: 0,
+            userTaskCount: 0,
+            userProjectCount: 0,
+          },
+        }),
+      });
+      return (
+        <>
+          <button data-testid="set-local-auto" onClick={() => form.setField("authMode", "local-auto")}>local-auto</button>
+          <button data-testid="trigger-verify" data-auth-mode={form.form.authMode} onClick={() => void form.handleConnect()}>verify</button>
+          {form.displayedError ? <div data-testid="verify-err">{form.displayedError}</div> : null}
+          <ConnectFirstBindPanel
+            isLocalVaultActive={ctrl.isLocalVaultActive}
+            isReauth={false}
+            pendingCheckpoint={ctrl.pendingCheckpoint}
+            readyEmptyTarget={ctrl.readyEmptyTarget}
+            nonEmptyPromptVisible={ctrl.nonEmptyPromptVisible}
+            pristineSeedCount={ctrl.pristineSeedCount}
+            pristineSeedDocs={ctrl.pristineSeedDocs}
+            migrationBusy={ctrl.migrationBusy}
+            onStartMigration={ctrl.handleStartMigration}
+            onKeepLocalOnly={ctrl.handleKeepLocalOnly}
+            onResumeMigration={ctrl.handleResumeMigration}
+            onAbandonMigration={() => void ctrl.handleAbandonMigration()}
+            onConfirmPurgePristineSeeds={ctrl.handleConfirmPurgePristineSeeds}
+            onNonEmptySwitchWorkspace={ctrl.handleNonEmptySwitchWorkspace}
+            onNonEmptyLoginWithoutUpload={() => void ctrl.handleNonEmptyLoginWithoutUpload()}
+            onNonEmptyCancel={ctrl.handleNonEmptyCancel}
+          />
+        </>
+      );
+    }
+
+    const screen = await renderMobileScreen(
+      <MobileSdkSyncProvider localVaultSession={session}>
+        <Harness />
+      </MobileSdkSyncProvider>,
+      { connected: false },
+    );
+    activeScreen = screen;
+    act(() => {
+      registerLocalVault(vaultId);
+      useAppStore.getState().setLocalVaultSession(vaultId);
+    });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      (input: RequestInfo | URL) => {
+        let url = "";
+        if (typeof input === "string") {
+          url = input;
+        } else if (input instanceof URL) {
+          url = input.href;
+        } else {
+          url = input.url;
+        }
+        if (url.includes("/health")) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, status: "ok" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }));
+        }
+        if (url.includes("/whoami")) {
+          return Promise.resolve(new Response(JSON.stringify(whoami), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }));
+        }
+        return Promise.resolve(new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }));
+      },
+      { preconnect: () => undefined },
+    );
+    try {
+      await screen.press(screen.getByTestId("set-local-auto"));
+      await screen.waitFor(() => screen.getByTestId("trigger-verify").getAttribute("data-auth-mode") === "local-auto");
+      await screen.press(screen.getByTestId("trigger-verify"));
+      const startBtn = await screen.waitFor(() => {
+        const errEl = screen.queryByTestId("verify-err");
+        if (errEl?.textContent) throw new Error(`handleConnect failed: ${errEl.textContent}`);
+        return screen.queryByTestId("connect-start-migration-btn");
+      });
+      expect(useAppStore.getState().activeLocalVaultId).toBe(vaultId);
+      expect(useAppStore.getState().sessionMode).toBe("local_only");
+      await screen.press(startBtn);
+      await screen.waitFor(() => {
+        if (!adapterCalls.includes("start")) {
+          const toasts = useAppStore.getState().toasts.map((x) => x.message).join(" | ");
+          throw new Error(`adapter not called yet; toasts=${toasts}`);
+        }
+        return true;
+      });
+      await screen.waitFor(() => {
+        if (useAppStore.getState().connection.status !== "connected") {
+          const toasts = useAppStore.getState().toasts.map((x) => x.message).join(" | ");
+          throw new Error(`not connected; status=${useAppStore.getState().connection.status}; toasts=${toasts}`);
+        }
+        return true;
+      });
+      expect(adapterCalls).toEqual(["start"]);
+    } finally {
+      globalThis.fetch = originalFetch;
+      await session.dispose();
+      db.close();
+      act(() => {
+        useAppStore.getState().clearConnection();
+      });
+    }
+  });
 });

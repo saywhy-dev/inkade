@@ -1,12 +1,15 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useConnectForm } from "../src/api/useConnectForm.ts";
+import { ConnectFirstBindPanel } from "../src/features/connect/ConnectFirstBindPanel.tsx";
 import {
   ConnectFormFields,
   ConnectHeroHeader,
 } from "../src/features/connect/ConnectFormFields.tsx";
+import { useConnectFirstBindController } from "../src/features/connect/useConnectFirstBindController.ts";
 import { useConnectedDeepLinkRedirect } from "../src/shell/useConnectedRedirect.ts";
 import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useAppStore } from "../src/store/app-store.ts";
@@ -17,19 +20,26 @@ export default function ConnectScreen(): React.ReactElement {
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
+  const params = useLocalSearchParams<{ readonly mode?: string | string[] }>();
+  const modeParam = Array.isArray(params.mode) ? params.mode[0] : params.mode;
   const connectionStatus = useAppStore((s) => s.connection.status);
+  const sessionExpired = useAppStore((s) => s.sessionExpired);
   const connectionErrorMessage = useAppStore((s) =>
     s.connection.status === "error" ? s.connection.message : null,
   );
+  const isReauth = sessionExpired || modeParam === "reauth";
+  const firstBind = useConnectFirstBindController({ isReauth });
   const {
     form,
     setField,
     clipboardServerUrl,
     applyClipboardServerUrl,
     displayedError,
-    sessionExpired,
     handleConnect,
-  } = useConnectForm();
+  } = useConnectForm({
+    isReauth,
+    onLocalVaultFirstBindVerified: firstBind.handleTargetVerified,
+  });
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   useConnectedDeepLinkRedirect({
     isReady: connectionStatus === "connected" && !sessionExpired,
@@ -68,8 +78,8 @@ export default function ConnectScreen(): React.ReactElement {
           },
         ]}
       >
-        <ConnectHeroHeader />
-        {sessionExpired ? (
+        <ConnectHeroHeader mode={isReauth ? "reauth" : "first_bind"} />
+        {isReauth ? (
           <View
             testID="connect-reauth-banner"
             accessibilityRole="alert"
@@ -109,7 +119,7 @@ export default function ConnectScreen(): React.ReactElement {
             </Text>
           </View>
         ) : null}
-        {!sessionExpired && connectionStatus === "error" && connectionErrorMessage ? (
+        {!isReauth && connectionStatus === "error" && connectionErrorMessage ? (
           <View
             testID="connect-error-banner"
             accessibilityRole="alert"
@@ -149,6 +159,24 @@ export default function ConnectScreen(): React.ReactElement {
             </Text>
           </View>
         ) : null}
+        <ConnectFirstBindPanel
+          isLocalVaultActive={firstBind.isLocalVaultActive}
+          isReauth={isReauth}
+          pendingCheckpoint={firstBind.pendingCheckpoint}
+          readyEmptyTarget={firstBind.readyEmptyTarget}
+          nonEmptyPromptVisible={firstBind.nonEmptyPromptVisible}
+          pristineSeedCount={firstBind.pristineSeedCount}
+          pristineSeedDocs={firstBind.pristineSeedDocs}
+          migrationBusy={firstBind.migrationBusy}
+          onStartMigration={firstBind.handleStartMigration}
+          onKeepLocalOnly={firstBind.handleKeepLocalOnly}
+          onResumeMigration={firstBind.handleResumeMigration}
+          onAbandonMigration={() => void firstBind.handleAbandonMigration()}
+          onConfirmPurgePristineSeeds={firstBind.handleConfirmPurgePristineSeeds}
+          onNonEmptySwitchWorkspace={firstBind.handleNonEmptySwitchWorkspace}
+          onNonEmptyLoginWithoutUpload={() => void firstBind.handleNonEmptyLoginWithoutUpload()}
+          onNonEmptyCancel={firstBind.handleNonEmptyCancel}
+        />
         <ConnectFormFields
           form={form}
           displayedError={displayedError}

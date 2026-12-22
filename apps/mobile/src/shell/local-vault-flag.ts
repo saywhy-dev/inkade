@@ -1,11 +1,11 @@
 /**
  * Feature flag & capability guard for mobile standalone local vault mode (Stage 4 · K08).
  *
- * Defaults to `false` in S4.2 so existing connected routing and cold-start behavior
- * remain 100% unchanged until S4.3 opens onboarding and first-bind UI.
+ * Enabled by default in S4.3b so fresh installs land straight into a standalone local vault
+ * while keeping `setMobileLocalVaultEnabledForTesting` for deterministic unit tests.
  */
 
-export const MOBILE_LOCAL_VAULT_ENABLED = false as const;
+export const MOBILE_LOCAL_VAULT_ENABLED = true as const;
 
 let testingFlagOverride: boolean | null = null;
 

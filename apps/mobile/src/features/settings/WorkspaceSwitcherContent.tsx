@@ -1,13 +1,19 @@
-import type { WorkspaceId, WorkspaceMembershipSummary } from "@inkade/core";
+import {
+  AUDIT_PRINCIPAL_KINDS,
+  ignoreExpectedError,
+  type WorkspaceId,
+  type WorkspaceMembershipSummary,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeWorkspaces } from "@inkade/sdk/react";
+import { useInkadeWorkspaces, useSyncEngineState } from "@inkade/sdk/react";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import { useRouter } from "expo-router";
 import React, { useMemo, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
-import { switchMobileWorkspace } from "../../api/client.ts";
+import { hasMobileUnsyncedLocalWork, switchMobileWorkspace } from "../../api/client.ts";
 import {
+  ConfirmActionSheet,
   InsetGroup,
   MobileButton,
   MobileEmptyState,
@@ -15,21 +21,30 @@ import {
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { formatPrincipalDisplayName } from "../../lib/view-models.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import { resolveWorkspaceRoleLabelKey } from "./settings-helpers.ts";
-import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
+import { guardLocalOnlyCapability } from "../../shell/local-only-capability-ui.ts";
+import { clearRecentSearches } from "../search/recent-searches.ts";
+import { resolveServerHostLabel, resolveWorkspaceRoleLabelKey } from "./settings-helpers.ts";
 
 function useWorkspaceSwitcherController() {
   const { t } = useInkadeTranslation();
   const connection = useAppStore((s) => s.connection);
+  const sessionMode = useAppStore((s) => s.sessionMode);
   const storeActiveWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const isOnline = useAppStore((s) => s.isOnline);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
+  const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
   const showToast = useAppStore((s) => s.showToast);
+  const syncState = useSyncEngineState();
 
-  const isConnected = connection.status === "connected";
+  const isLocalOnly = sessionMode === "local_only";
+  const isConnected = !isLocalOnly && connection.status === "connected";
   const whoami = isConnected ? connection.whoami : null;
+  const hostLabel = isConnected ? resolveServerHostLabel(connection.baseUrl) : "";
+  const principalName = whoami ? formatPrincipalDisplayName(whoami) : "";
   const activeWorkspaceId = storeActiveWorkspaceId ?? whoami?.workspaceId ?? null;
 
   const workspacesQuery = useInkadeWorkspaces({
@@ -43,15 +58,33 @@ function useWorkspaceSwitcherController() {
     return whoami?.workspaces ?? [];
   }, [whoami?.workspaces, workspacesQuery.data?.workspaces]);
 
-  const [switchingId, setSwitchingId] = useState<WorkspaceId | null>(null);
+  const duplicateNameSet = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const ws of workspaces) {
+      const key = ws.name.trim().toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const dups = new Set<string>();
+    for (const [name, count] of counts.entries()) {
+      if (count > 1) dups.add(name);
+    }
+    return dups;
+  }, [workspaces]);
 
-  const handleSwitchWorkspace = async (workspace: WorkspaceMembershipSummary): Promise<void> => {
-    if (workspace.workspaceId === activeWorkspaceId || switchingId !== null || !isOnline) return;
-    void triggerSelectionHaptic(hapticsEnabled);
+  const [switchingId, setSwitchingId] = useState<WorkspaceId | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<WorkspaceMembershipSummary | null>(null);
+
+  const effectivePending = Math.max(syncState?.pendingCount ?? 0, pendingMutationCount);
+  const effectiveConflicts = syncState?.conflictCount ?? 0;
+  const effectiveDeadLetters = Math.max(deadLetterMutationCount, syncState?.deadLetterCount ?? 0);
+
+  const performSwitch = async (workspace: WorkspaceMembershipSummary): Promise<void> => {
+    setConfirmTarget(null);
     setSwitchingId(workspace.workspaceId);
     try {
       const switched = await switchMobileWorkspace(workspace.workspaceId);
       if (switched) {
+        clearRecentSearches();
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         showToast({
           message: t("nav.workspaceSwitchedToast", { name: workspace.name }),
@@ -71,13 +104,47 @@ function useWorkspaceSwitcherController() {
     }
   };
 
+  const handleSwitchWorkspace = async (workspace: WorkspaceMembershipSummary): Promise<void> => {
+    if (!guardLocalOnlyCapability("workspace_switch", { t })) return;
+    if (workspace.workspaceId === activeWorkspaceId || switchingId !== null || !isOnline) return;
+    void triggerSelectionHaptic(hapticsEnabled);
+    const hasQuickUnsynced =
+      effectivePending > 0 || effectiveConflicts > 0 || effectiveDeadLetters > 0;
+    if (hasQuickUnsynced) {
+      setConfirmTarget(workspace);
+      return;
+    }
+    let hasStoredUnsynced = false;
+    try {
+      hasStoredUnsynced = await hasMobileUnsyncedLocalWork();
+    } catch (err) {
+      ignoreExpectedError(err, "storage_unavailable");
+      hasStoredUnsynced = true;
+    }
+    if (hasStoredUnsynced) {
+      setConfirmTarget(workspace);
+      return;
+    }
+    await performSwitch(workspace);
+  };
+
   return {
+    isLocalOnly,
     workspaces,
+    duplicateNameSet,
+    hostLabel,
+    principalName,
     activeWorkspaceId,
     switchingId,
     isLoading: workspacesQuery.isLoading,
     isOnline,
     canCreate: whoami?.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User,
+    confirmTarget,
+    effectivePending,
+    effectiveConflicts,
+    effectiveDeadLetters,
+    setConfirmTarget,
+    performSwitch,
     handleSwitchWorkspace,
   };
 }
@@ -90,14 +157,38 @@ export function WorkspaceSwitcherContent(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const {
+    isLocalOnly,
     workspaces,
+    duplicateNameSet,
+    hostLabel,
+    principalName,
     activeWorkspaceId,
     switchingId,
     isLoading,
     isOnline,
     canCreate,
+    confirmTarget,
+    effectivePending,
+    effectiveConflicts,
+    effectiveDeadLetters,
+    setConfirmTarget,
+    performSwitch,
     handleSwitchWorkspace,
   } = useWorkspaceSwitcherController();
+
+  if (isLocalOnly) {
+    return (
+      <View testID="settings-workspace-local-only" style={styles.body}>
+        <MobileEmptyState
+          compact
+          title={t("mobile.settings.workspaceLocalOnlyTitle")}
+          description={t("mobile.settings.workspaceLocalOnlyDesc")}
+          actionLabel={t("mobile.settings.connectSyncBtn")}
+          onAction={() => router.push("/connect")}
+        />
+      </View>
+    );
+  }
 
   let listContent: React.ReactNode;
   if (workspaces.length > 0) {
@@ -108,6 +199,15 @@ export function WorkspaceSwitcherContent(): React.ReactElement {
           const isSwitching = switchingId === workspace.workspaceId;
           const roleLabel = t(resolveWorkspaceRoleLabelKey(workspace.role));
           const memberLabel = t("nav.workspaceMemberCount", { count: workspace.memberCount });
+          const isDuplicateName = duplicateNameSet.has(workspace.name.trim().toLowerCase());
+          const contextParts = [
+            isActive ? t("mobile.settings.workspaceCurrentBadge") : null,
+            isActive && principalName ? principalName : null,
+            roleLabel,
+            memberLabel,
+            isDuplicateName ? workspace.slug : null,
+            isDuplicateName && hostLabel ? hostLabel : null,
+          ].filter(Boolean);
           let trailingIndicator: React.ReactNode = null;
           if (isSwitching) {
             trailingIndicator = <ActivityIndicator size="small" color={theme.colors.actionTint} />;
@@ -125,9 +225,13 @@ export function WorkspaceSwitcherContent(): React.ReactElement {
               showDivider={index < workspaces.length - 1}
               disabled={!isOnline || switchingId !== null}
               title={workspace.name}
-              subtitle={`${roleLabel} · ${memberLabel}`}
+              subtitle={contextParts.join(" · ")}
               trailing={trailingIndicator}
-              onPress={() => void handleSwitchWorkspace(workspace)}
+              onPress={() => {
+                void handleSwitchWorkspace(workspace).catch((err) => {
+                  useAppStore.getState().showToast({ message: formatErrorMessage(err, t), tone: "error" });
+                });
+              }}
             />
           );
         })}
@@ -153,6 +257,26 @@ export function WorkspaceSwitcherContent(): React.ReactElement {
           onPress={() => router.push("/settings/create-workspace")}
         />
       ) : null}
+
+      <ConfirmActionSheet
+        visible={confirmTarget !== null}
+        title={t("mobile.settings.workspaceUnsyncedSwitchTitle")}
+        description={t("mobile.settings.workspaceUnsyncedSwitchDesc", {
+          pending: effectivePending,
+          conflicts: effectiveConflicts,
+          deadLetters: effectiveDeadLetters,
+        })}
+        confirmLabel={t("mobile.settings.workspaceUnsyncedSwitchConfirm")}
+        cancelLabel={t("mobile.common.cancel")}
+        tone="destructive"
+        testID="settings-workspace-unsynced-confirm"
+        onConfirm={() => {
+          if (confirmTarget) {
+            void performSwitch(confirmTarget);
+          }
+        }}
+        onClose={() => setConfirmTarget(null)}
+      />
     </View>
   );
 }

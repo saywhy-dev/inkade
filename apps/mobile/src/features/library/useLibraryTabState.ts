@@ -27,6 +27,14 @@ import {
   readReadingProgressMap,
   subscribeReadingProgress,
 } from "../../storage/reading-progress.ts";
+import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
+import {
+  readLocalVaultDocuments,
+  readLocalVaultSavedViews,
+  readLocalVaultSpaces,
+  useLocalVaultReplicaValue,
+} from "../../shell/local-vault-queries.ts";
+import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import {
   filterAndSortLibraryDocuments,
@@ -106,7 +114,11 @@ export function useLibraryTabState(params: {
 }) {
   const router = useRouter();
   const { t } = useInkadeTranslation();
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
   const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
+  const remoteEnabled = !isLocalOnly && isConnected;
+  const localVaultSession = useOptionalLocalVaultSession();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -167,9 +179,9 @@ export function useLibraryTabState(params: {
     router.setParams({ view: next, spaceId: selectedSpaceIdRef.current ?? "" });
   }, [router]);
 
-  const docsEnabled = isConnected && viewMode === "documents";
-  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
-  const savedViewsQuery = useInkadeSavedViews({ enabled: isConnected });
+  const docsEnabled = remoteEnabled && viewMode === "documents";
+  const spacesQuery = useInkadeSpaces({ enabled: remoteEnabled });
+  const savedViewsQuery = useInkadeSavedViews({ enabled: remoteEnabled });
   const savedFilter = filterUi.savedViewFilter;
   const docsQuery = useInfiniteInkadeDocuments(
     {
@@ -184,17 +196,70 @@ export function useLibraryTabState(params: {
   );
   const relations = useLibraryRelationIds(docsEnabled);
 
+  const localSpacesReader = useCallback(
+    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
+      readLocalVaultSpaces(replica, { includeArchived: false }),
+    [],
+  );
+  const localSavedViewsReader = useCallback(
+    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
+      readLocalVaultSavedViews(replica),
+    [],
+  );
+  const localDocsReader = useCallback(
+    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
+      readLocalVaultDocuments(replica, {
+        trashedOnly: false,
+        ...(selectedSpaceId ? { spaceId: selectedSpaceId } : {}),
+        ...(filterUi.kindFilter !== "all" ? { kind: filterUi.kindFilter } : {}),
+        ...(savedFilter?.tag ? { tag: savedFilter.tag } : {}),
+        ...(savedFilter?.pinnedOnly ? { pinnedOnly: true } : {}),
+        ...(savedFilter?.unreadOnly ? { unreadOnly: true } : {}),
+        ...(savedFilter?.query ? { q: savedFilter.query } : {}),
+      }),
+    [
+      filterUi.kindFilter,
+      savedFilter?.pinnedOnly,
+      savedFilter?.query,
+      savedFilter?.tag,
+      savedFilter?.unreadOnly,
+      selectedSpaceId,
+    ],
+  );
+  const localSpaces = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localSpacesReader,
+    [],
+    "spaces",
+  );
+  const localSavedViews = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localSavedViewsReader,
+    [],
+    "savedViews",
+  );
+  const localDocs = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled && viewMode === "documents",
+    localDocsReader,
+    [],
+    [selectedSpaceId, filterUi.kindFilter, savedFilter?.tag, savedFilter?.query].join(":"),
+  );
+
   const activeSpaces = useMemo(
-    () => selectActiveSpaces(spacesQuery.data ?? []),
-    [spacesQuery.data],
+    () => selectActiveSpaces(isLocalOnly ? localSpaces.data : (spacesQuery.data ?? [])),
+    [isLocalOnly, localSpaces.data, spacesQuery.data],
   );
   const spaceById = useMemo(
     () => new Map<SpaceId, Space>(activeSpaces.map((sp) => [sp.id, sp])),
     [activeSpaces],
   );
+  const sourceDocuments = isLocalOnly ? localDocs.data : docsQuery.documents;
   const documents = useMemo(
     () =>
-      filterAndSortLibraryDocuments(docsQuery.documents, {
+      filterAndSortLibraryDocuments(sourceDocuments, {
         spaceId: selectedSpaceId,
         kind: filterUi.kindFilter,
         tag: savedFilter?.tag ?? null,
@@ -207,7 +272,6 @@ export function useLibraryTabState(params: {
         untitledFallback: t("document.untitledPlaceholder"),
       }),
     [
-      docsQuery.documents,
       filterUi.kindFilter,
       filterUi.sortMode,
       savedFilter?.pinnedOnly,
@@ -216,6 +280,7 @@ export function useLibraryTabState(params: {
       savedFilter?.tag,
       savedFilter?.unreadOnly,
       selectedSpaceId,
+      sourceDocuments,
       t,
     ],
   );
@@ -232,8 +297,9 @@ export function useLibraryTabState(params: {
 
   const handleRefreshDocs = useCallback(() => {
     setRefreshing(true);
-    void docsQuery.refetch().finally(() => setRefreshing(false));
-  }, [docsQuery]);
+    const task = isLocalOnly ? localDocs.refetch() : docsQuery.refetch();
+    void task.finally(() => setRefreshing(false));
+  }, [docsQuery, isLocalOnly, localDocs]);
 
   const handleApplySavedView = useCallback(
     (view: SavedView) => {
@@ -314,10 +380,20 @@ export function useLibraryTabState(params: {
     readingProgressMap,
     activeSpaces,
     spaceById,
-    savedViews: savedViewsQuery.data ?? [],
+    savedViews: isLocalOnly ? localSavedViews.data : (savedViewsQuery.data ?? []),
     documents,
     viewSegmentOptions,
-    docsQuery,
+    docsQuery: isLocalOnly
+      ? {
+          ...docsQuery,
+          documents: localDocs.data,
+          isPending: localDocs.isPending,
+          isError: false,
+          hasNextPage: false,
+          isFetchingNextPage: false,
+          refetch: localDocs.refetch,
+        }
+      : docsQuery,
     handleRefreshDocs,
     handleApplySavedView,
     ...relations,

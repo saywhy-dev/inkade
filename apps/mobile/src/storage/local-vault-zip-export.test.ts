@@ -194,9 +194,12 @@ describe("local vault ZIP backup export (S4.2 · K08/K09)", () => {
       expect(tasks.tasks).toHaveLength(1);
 
       const relations = readJsonEntry(unzipped, "_inkade/relations.json") as {
+        readonly documentPathBySourceId: Readonly<Record<string, string>>;
         readonly links: readonly unknown[];
       };
       expect(relations.links).toHaveLength(1);
+      expect(relations.documentPathBySourceId["doc_art"]).toBe("notes/architecture-guide.md");
+      expect(relations.documentPathBySourceId["doc_out"]).toBe("notes/roadmap.md");
     } finally {
       await session.dispose();
     }

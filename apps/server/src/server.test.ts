@@ -320,8 +320,12 @@ describe("Inkade Server & SDK Integration", () => {
       "_inkade/backup-manifest.json",
       "_inkade/objects.json",
       "_inkade/spaces.json",
+      "_inkade/warnings.json",
       `projects/alpha/alpha-specs/${publicDoc.slug}.md`,
     ]);
+    const warningsJson = new TextDecoder().decode(unzipped["_inkade/warnings.json"]);
+    expect(warningsJson).not.toContain(secretSpace.slug);
+    expect(warningsJson).not.toContain(secretSpace.name);
     const attachmentInventory = JSON.parse(
       new TextDecoder().decode(unzipped["_inkade/attachments.json"]),
     ) as { completeness: string; attachments: readonly unknown[] };

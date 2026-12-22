@@ -23,6 +23,9 @@ import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useWorkspaceDocumentPool } from "../lib/useWorkspaceDocumentPool.ts";
 import { useOptionalMobileObjectReplicaController } from "../providers/index.ts";
+import { useOptionalLocalVaultSession } from "../providers/MobileSdkSyncProvider.tsx";
+import { useLocalVaultDocumentDetail } from "../shell/local-vault-detail-queries.ts";
+import { useAppStore } from "../store/app-store.ts";
 import { createMobileEditorRebaseHandler, resolveMobileCrashDraftOwnerKey } from "./crash-drafts.ts";
 import { countDocumentChecklistTasks } from "./document-inspector-helpers.ts";
 import { extractDocumentQuickSummary } from "./editor-canvas-mappers.ts";
@@ -90,6 +93,9 @@ export function useDocumentQueriesAndSync({
   onRebaseApplied,
 }: UseDocumentQueriesAndSyncParams) {
   const queryClient = useQueryClient();
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const localVaultSession = useOptionalLocalVaultSession();
+  const remoteEnabled = !isLocalOnly && isConnected;
   const replicaController = useOptionalMobileObjectReplicaController();
   const subscribeReplica = useCallback(
     (listener: () => void) => (replicaController ? replicaController.subscribe(listener) : () => undefined),
@@ -112,11 +118,37 @@ export function useDocumentQueriesAndSync({
       : documentId;
   const resolvedDocumentId = mappedDocId ? asDocumentId(mappedDocId) : undefined;
 
-  const docQuery = useInkadeDocument(resolvedDocumentId, {
-    enabled: isConnected && Boolean(resolvedDocumentId),
+  const localDocDetail = useLocalVaultDocumentDetail(
+    localVaultSession,
+    isLocalOnly,
+    resolvedDocumentId,
+  );
+  const remoteDocQuery = useInkadeDocument(resolvedDocumentId, {
+    enabled: remoteEnabled && Boolean(resolvedDocumentId),
   });
+  const docQuery = useMemo(() => {
+    if (!isLocalOnly) {
+      return {
+        data: remoteDocQuery.data,
+        isLoading: remoteDocQuery.isLoading,
+        isPending: remoteDocQuery.isPending,
+        isError: remoteDocQuery.isError,
+        error: remoteDocQuery.error,
+        refetch: () => remoteDocQuery.refetch(),
+      };
+    }
+    return {
+      data: localDocDetail.data.document ?? undefined,
+      isLoading: localDocDetail.isPending,
+      isPending: localDocDetail.isPending,
+      isError: false,
+      error: null,
+      refetch: () => localDocDetail.refetch(),
+    };
+  }, [isLocalOnly, localDocDetail, remoteDocQuery]);
   const document = docQuery.data;
   const isAccessDeniedError =
+    !isLocalOnly &&
     !document &&
     isInkadeApiError(docQuery.error) &&
     (docQuery.error.status === 403 ||
@@ -126,7 +158,7 @@ export function useDocumentQueriesAndSync({
   const syncCtx = useOptionalSyncEngine();
   const pendingCreate = usePendingCreateEntity(resolvedDocumentId);
   const secondaryQueriesEnabled =
-    isConnected && Boolean(resolvedDocumentId) && !pendingCreate && !isAccessDeniedError;
+    remoteEnabled && Boolean(resolvedDocumentId) && !pendingCreate && !isAccessDeniedError;
 
   useEffect(() => {
     if (!pendingCreate || !resolvedDocumentId || document?.kind !== DOCUMENT_KINDS.byKey.Outline) return;
@@ -150,9 +182,21 @@ export function useDocumentQueriesAndSync({
     };
   }, [document?.kind, pendingCreate, queryClient, resolvedDocumentId, syncCtx?.replicaStore]);
 
-  const outlineQuery = useInkadeOutlineNodes(resolvedDocumentId, {
+  const remoteOutlineQuery = useInkadeOutlineNodes(resolvedDocumentId, {
     enabled: secondaryQueriesEnabled && document?.kind === DOCUMENT_KINDS.byKey.Outline,
   });
+  const outlineQuery = useMemo(
+    () =>
+      isLocalOnly
+        ? {
+            ...remoteOutlineQuery,
+            data: localDocDetail.data.outlineNodes,
+            isLoading: localDocDetail.isPending,
+            isPending: localDocDetail.isPending,
+          }
+        : remoteOutlineQuery,
+    [isLocalOnly, localDocDetail.data.outlineNodes, localDocDetail.isPending, remoteOutlineQuery],
+  );
   const commentsQuery = useInkadeEntityComments(
     resolvedDocumentId ? { targetType: "document", targetId: resolvedDocumentId } : {},
     { enabled: secondaryQueriesEnabled },
@@ -171,11 +215,11 @@ export function useDocumentQueriesAndSync({
   );
   const workspaceDocsQuery = useInfiniteInkadeDocuments(
     {},
-    { enabled: isConnected && workspaceDocsPoolEnabled },
+    { enabled: remoteEnabled && workspaceDocsPoolEnabled },
   );
-  const spacesQuery = useInkadeSpaces({ enabled: isConnected && !isAccessDeniedError });
+  const spacesQuery = useInkadeSpaces({ enabled: remoteEnabled && !isAccessDeniedError });
   const preferencesQuery = useInkadePreferences({
-    enabled: isConnected && !isAccessDeniedError,
+    enabled: remoteEnabled && !isAccessDeniedError,
   });
   const showAiShortcuts = preferencesQuery.data?.preferences.layout.showAiShortcuts ?? true;
   const syncState = useSyncEngineState();
@@ -188,10 +232,14 @@ export function useDocumentQueriesAndSync({
   );
   const outlineNodes = document?.kind === DOCUMENT_KINDS.byKey.Outline ? outlineQuery.data : undefined;
   const bindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
-  const workspaceDocs = useWorkspaceDocumentPool(workspaceDocsQuery.documents, {
-    enabled: isConnected && workspaceDocsPoolEnabled,
+  const remoteWorkspaceDocs = useWorkspaceDocumentPool(workspaceDocsQuery.documents, {
+    enabled: remoteEnabled && workspaceDocsPoolEnabled,
   });
-  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
+  const workspaceDocs = isLocalOnly ? localDocDetail.data.workspaceDocs : remoteWorkspaceDocs;
+  const spaces = useMemo(
+    () => (isLocalOnly ? localDocDetail.data.spaces : (spacesQuery.data ?? [])),
+    [isLocalOnly, localDocDetail.data.spaces, spacesQuery.data],
+  );
 
   const { taskCounts, displayTitle, quickSummary } = useDerivedDocumentMetadata(
     document,

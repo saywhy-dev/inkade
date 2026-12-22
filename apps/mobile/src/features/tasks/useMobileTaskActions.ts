@@ -11,8 +11,11 @@ import { inkadeInvalidations } from "@inkade/sdk";
 import { useLocalFirstTaskMutations, type UseLocalFirstTaskMutationsResult } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
+import type { LocalVaultSession } from "../../api/local-vault-session.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
+import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
+import { ensureLocalVaultDefaultSpace } from "../../shell/local-vault-queries.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import type { AgendaSchedulePatch } from "./agenda/agenda-geometry.ts";
 import { computeTomorrowIsoDate, normalizeTaskSchedulePatch } from "./task-helpers.ts";
@@ -23,6 +26,8 @@ type ShowToastFn = ReturnType<typeof useAppStore.getState>["showToast"];
 interface TaskActionRunnerContext {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly hapticsEnabled: boolean;
+  readonly isLocalOnly?: boolean | undefined;
+  readonly localVaultSession?: LocalVaultSession | null | undefined;
   readonly taskMutations: UseLocalFirstTaskMutationsResult;
   readonly invalidateTasks: (taskId?: TaskRecord["id"]) => Promise<void>;
   readonly showToast: ShowToastFn;
@@ -37,6 +42,17 @@ async function executeToggleTaskDone(
   const nextCompleted = !isCurrentlyCompleted;
   void triggerImpactHaptic(ctx.hapticsEnabled, "light");
   try {
+    if (ctx.isLocalOnly && ctx.localVaultSession) {
+      await ctx.localVaultSession.writer.toggleTaskCompleted(task.id, nextCompleted);
+      ctx.showToast({
+        message: nextCompleted
+          ? ctx.t("tasks.completedUndoToast", { title: task.title })
+          : ctx.t("tasks.batchReopen"),
+        tone: nextCompleted ? "success" : "default",
+        haptic: "none",
+      });
+      return true;
+    }
     const res = await ctx.taskMutations.complete.mutateAsync({
       taskId: task.id,
       completed: nextCompleted,
@@ -98,6 +114,22 @@ async function runTaskUpdateWithUndo(
   lockIds?.add(task.id);
   void triggerImpactHaptic(ctx.hapticsEnabled, spec.haptic ?? "light");
   try {
+    if (ctx.isLocalOnly && ctx.localVaultSession) {
+      await ctx.localVaultSession.writer.upsertTask({
+        id: task.id,
+        spaceId: spec.patch.spaceId ?? task.spaceId,
+        title: spec.patch.title ?? task.title,
+        statusId: spec.patch.statusId ?? task.statusId,
+        projectId: spec.patch.projectId !== undefined ? spec.patch.projectId : task.projectId,
+        dueDate: spec.patch.dueDate !== undefined ? spec.patch.dueDate : task.dueDate,
+        scheduledDate:
+          spec.patch.scheduledDate !== undefined ? spec.patch.scheduledDate : task.scheduledDate,
+        priority: spec.patch.priority ?? task.priority,
+        descriptionMarkdown: spec.patch.descriptionMarkdown ?? task.descriptionMarkdown,
+      });
+      ctx.showToast({ message: spec.successMessage, tone: spec.successTone ?? "success", haptic: "none" });
+      return true;
+    }
     const res = await ctx.taskMutations.update.mutateAsync({
       taskId: task.id,
       patch: spec.patch,
@@ -253,6 +285,12 @@ async function executeDeleteTask(
 ): Promise<boolean> {
   void triggerImpactHaptic(ctx.hapticsEnabled, "medium");
   try {
+    if (ctx.isLocalOnly && ctx.localVaultSession) {
+      await ctx.localVaultSession.writer.deleteTask(task.id);
+      void triggerOutcomeHaptic(ctx.hapticsEnabled, "success");
+      ctx.showToast({ message: ctx.t("tasks.deleteSuccessToast"), tone: "warning", haptic: "none" });
+      return true;
+    }
     await ctx.taskMutations.remove.mutateAsync({ taskId: task.id });
     void ctx.invalidateTasks(task.id);
     void triggerOutcomeHaptic(ctx.hapticsEnabled, "success");
@@ -272,6 +310,8 @@ async function executeDeleteTask(
 export function useMobileTaskActions() {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const localVaultSession = useOptionalLocalVaultSession();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
   const taskMutations = useLocalFirstTaskMutations();
@@ -283,175 +323,148 @@ export function useMobileTaskActions() {
     });
   }, [queryClient]);
 
+  const baseCtx = useMemo<TaskActionRunnerContext>(
+    () => ({
+      t,
+      hapticsEnabled,
+      isLocalOnly,
+      localVaultSession,
+      taskMutations,
+      invalidateTasks,
+      showToast,
+    }),
+    [hapticsEnabled, invalidateTasks, isLocalOnly, localVaultSession, showToast, t, taskMutations],
+  );
+
   const toggleTaskDone = useCallback(
     (task: TaskRecord, isCurrentlyCompleted: boolean) =>
-      executeToggleTaskDone(
-        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
-        task,
-        isCurrentlyCompleted,
-      ),
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+      executeToggleTaskDone(baseCtx, task, isCurrentlyCompleted),
+    [baseCtx],
   );
 
   const deferTaskToTomorrow = useCallback(
-    (task: TaskRecord) =>
-      executeDeferTaskToTomorrow(
-        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
-        task,
-      ),
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+    (task: TaskRecord) => executeDeferTaskToTomorrow(baseCtx, task),
+    [baseCtx],
   );
 
   const updateTaskPriority = useCallback(
     (task: TaskRecord, priority: TaskPriority) =>
-      executeUpdateTaskPriority(
-        {
-          t,
-          hapticsEnabled,
-          taskMutations,
-          invalidateTasks,
-          showToast,
-          priorityLockIds: priorityLockIdsRef.current,
-        },
-        task,
-        priority,
-      ),
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+      executeUpdateTaskPriority({ ...baseCtx, priorityLockIds: priorityLockIdsRef.current }, task, priority),
+    [baseCtx],
   );
 
   const updateTaskDetails = useCallback(
-    (
-      task: TaskRecord,
-      patch: { readonly title?: string; readonly descriptionMarkdown?: string },
-    ) =>
-      executeUpdateTaskDetails(
-        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
-        task,
-        patch,
-      ),
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+    (task: TaskRecord, patch: { readonly title?: string; readonly descriptionMarkdown?: string }) =>
+      executeUpdateTaskDetails(baseCtx, task, patch),
+    [baseCtx],
   );
 
   const updateTaskDueDate = useCallback(
-    (task: TaskRecord, dueDate: string | null) =>
-      executeUpdateTaskDueDate(
-        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
-        task,
-        dueDate,
-      ),
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+    (task: TaskRecord, dueDate: string | null) => executeUpdateTaskDueDate(baseCtx, task, dueDate),
+    [baseCtx],
   );
 
-  const deleteTask = useCallback(
-    (task: TaskRecord) =>
-      executeDeleteTask(
-        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
-        task,
-      ),
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
-  );
+  const deleteTask = useCallback((task: TaskRecord) => executeDeleteTask(baseCtx, task), [baseCtx]);
 
   const updateTaskStatus = useCallback(
     (task: TaskRecord, statusId: WorkflowStateId): Promise<boolean> =>
-      runTaskUpdateWithUndo(
-        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
-        {
-          task,
-          patch: { statusId },
-          previousPatch: { statusId: task.statusId },
-          successMessage: t("mobile.tasks.statusUpdatedToast"),
-          invalidateOnError: false,
-          errorHaptic: false,
-        },
-      ),
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+      runTaskUpdateWithUndo(baseCtx, {
+        task,
+        patch: { statusId },
+        previousPatch: { statusId: task.statusId },
+        successMessage: t("mobile.tasks.statusUpdatedToast"),
+        invalidateOnError: false,
+        errorHaptic: false,
+      }),
+    [baseCtx, t],
   );
 
   const createFirstClassTask = useCallback(
-    (input: MobileTaskCreateInput) =>
-      executeCreateFirstClassTask(
-        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
-        input,
-      ),
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+    async (input: MobileTaskCreateInput) => {
+      if (isLocalOnly && localVaultSession) {
+        const space = input.spaceId
+          ? { id: input.spaceId }
+          : await ensureLocalVaultDefaultSpace(localVaultSession, t("mobile.localVault.defaultSpaceName"));
+        await localVaultSession.writer.upsertTask({
+          id: `tsk_local_${Date.now().toString(36)}_${Math.floor(Math.random() * 0xffff).toString(16)}`,
+          spaceId: space.id,
+          title: input.title,
+          descriptionMarkdown: input.descriptionMarkdown ? input.descriptionMarkdown : "",
+          projectId: input.projectId ?? null,
+          priority: input.priority ?? "none",
+          dueDate: input.dueDate ?? null,
+          scheduledDate: input.scheduledDate ?? null,
+          tags: input.tags ? input.tags : [],
+          statusId: "todo",
+        });
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+        showToast({ message: t("mobile.capture.createdTaskToast"), tone: "success" });
+        return true;
+      }
+      return executeCreateFirstClassTask(baseCtx, input);
+    },
+    [baseCtx, hapticsEnabled, isLocalOnly, localVaultSession, showToast, t],
   );
 
   const rescheduleTask = useCallback(
-    (task: TaskRecord, patch: AgendaSchedulePatch) =>
-      executeRescheduleTask(
-        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
-        task,
-        patch,
-      ),
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+    (task: TaskRecord, patch: AgendaSchedulePatch) => executeRescheduleTask(baseCtx, task, patch),
+    [baseCtx],
   );
 
   const updateTaskScheduledDate = useCallback(
     async (task: TaskRecord, scheduledDate: string | null): Promise<void> => {
       const normalized = normalizeTaskSchedulePatch(task, { scheduledDate });
-      await runTaskUpdateWithUndo(
-        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
-        {
-          task,
-          patch: normalized.patch,
-          previousPatch: normalized.previousPatch,
-          successMessage: t("mobile.agenda.rescheduledToast"),
-        },
-      );
+      await runTaskUpdateWithUndo(baseCtx, {
+        task,
+        patch: normalized.patch,
+        previousPatch: normalized.previousPatch,
+        successMessage: t("mobile.agenda.rescheduledToast"),
+      });
     },
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+    [baseCtx, t],
   );
 
   const updateTaskProject = useCallback(
     async (task: TaskRecord, projectId: ProjectId | null): Promise<void> => {
       if (task.projectId === projectId) return;
-      await runTaskUpdateWithUndo(
-        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
-        {
-          task,
-          patch: { projectId, milestoneId: null },
-          previousPatch: { projectId: task.projectId, milestoneId: task.milestoneId },
-          successMessage: t("mobile.tasks.detailsSavedToast"),
-        },
-      );
+      await runTaskUpdateWithUndo(baseCtx, {
+        task,
+        patch: { projectId, milestoneId: null },
+        previousPatch: { projectId: task.projectId, milestoneId: task.milestoneId },
+        successMessage: t("mobile.tasks.detailsSavedToast"),
+      });
     },
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+    [baseCtx, t],
   );
 
   const updateTaskMilestone = useCallback(
     async (task: TaskRecord, milestoneId: ProjectMilestoneId | null): Promise<void> => {
       if (task.milestoneId === milestoneId) return;
-      await runTaskUpdateWithUndo(
-        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
-        {
-          task,
-          patch: { milestoneId },
-          previousPatch: { milestoneId: task.milestoneId },
-          successMessage: t("mobile.tasks.detailsSavedToast"),
-        },
-      );
+      await runTaskUpdateWithUndo(baseCtx, {
+        task,
+        patch: { milestoneId },
+        previousPatch: { milestoneId: task.milestoneId },
+        successMessage: t("mobile.tasks.detailsSavedToast"),
+      });
     },
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+    [baseCtx, t],
   );
 
   const updateTaskSpace = useCallback(
     async (task: TaskRecord, spaceId: SpaceId): Promise<void> => {
       if (task.spaceId === spaceId) return;
-      await runTaskUpdateWithUndo(
-        { t, hapticsEnabled, taskMutations, invalidateTasks, showToast },
-        {
-          task,
-          patch: { spaceId, projectId: null, milestoneId: null },
-          previousPatch: {
-            spaceId: task.spaceId,
-            projectId: task.projectId,
-            milestoneId: task.milestoneId,
-          },
-          successMessage: t("mobile.tasks.detailsSavedToast"),
+      await runTaskUpdateWithUndo(baseCtx, {
+        task,
+        patch: { spaceId, projectId: null, milestoneId: null },
+        previousPatch: {
+          spaceId: task.spaceId,
+          projectId: task.projectId,
+          milestoneId: task.milestoneId,
         },
-      );
+        successMessage: t("mobile.tasks.detailsSavedToast"),
+      });
     },
-    [hapticsEnabled, invalidateTasks, showToast, t, taskMutations],
+    [baseCtx, t],
   );
 
   const isMutating =

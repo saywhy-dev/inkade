@@ -356,7 +356,7 @@ export const GET_ATTACHMENTS_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1
 
 export const POST_ATTACHMENTS_CLEANUP_ORPHANS_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/attachments/cleanup-orphans", Empty, Empty, CleanupOrphansBody, CleanupOrphanAttachmentsResponse, Ok>({ method: "POST", path: "/api/v1/attachments/cleanup-orphans", statuses: [200] as const });
 
-export const POST_ATTACHMENTS_UPLOAD_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/attachments", Empty, Empty, AttachmentUploadJsonBody, UploadAttachmentResponse, Created>({ method: "POST", path: "/api/v1/attachments", statuses: [201] as const });
+export const POST_ATTACHMENTS_UPLOAD_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/attachments", Empty, Empty, AttachmentUploadJsonBody, UploadAttachmentResponse, OkOrCreated>({ method: "POST", path: "/api/v1/attachments", statuses: [200, 201] as const });
 
 export const GET_ATTACHMENT_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/attachments/:id", { readonly id: AttachmentId }, Empty, undefined, { readonly attachment: AttachmentRecord }, Ok>({ method: "GET", path: "/api/v1/attachments/:id", statuses: [200] as const });
 
@@ -503,7 +503,7 @@ export const GET_PROJECTS_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/pr
 
 export const GET_PROJECT_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/projects/:id", { readonly id: ProjectId }, Empty, undefined, { readonly project: ProjectWithTaskStats }, Ok>({ method: "GET", path: "/api/v1/projects/:id", statuses: [200] as const });
 
-export const POST_PROJECTS_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/projects", Empty, Empty, CreateProjectInput, { readonly project: ProjectRecord }, Created>({ method: "POST", path: "/api/v1/projects", statuses: [201] as const });
+export const POST_PROJECTS_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/projects", Empty, Empty, CreateProjectInput, { readonly project: ProjectRecord }, OkOrCreated>({ method: "POST", path: "/api/v1/projects", statuses: [200, 201] as const });
 
 export const PATCH_PROJECT_ENDPOINT = defineEndpointDescriptor<"PATCH", "/api/v1/projects/:id", { readonly id: ProjectId }, Empty, UpdateProjectInput, { readonly project: ProjectRecord }, Ok>({ method: "PATCH", path: "/api/v1/projects/:id", statuses: [200] as const });
 
@@ -545,7 +545,7 @@ export const POST_SEARCH_REINDEX_ENDPOINT = defineEndpointDescriptor<"POST", "/a
 // spaces.ts
 export const GET_SPACES_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/spaces", Empty, SpacesListQuery, undefined, { readonly spaces: readonly Space[] }, Ok>({ method: "GET", path: "/api/v1/spaces", statuses: [200] as const });
 
-export const POST_SPACES_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/spaces", Empty, Empty, CreateSpaceInput, { readonly space: Space }, Created>({ method: "POST", path: "/api/v1/spaces", statuses: [201] as const });
+export const POST_SPACES_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/spaces", Empty, Empty, CreateSpaceInput, { readonly space: Space }, OkOrCreated>({ method: "POST", path: "/api/v1/spaces", statuses: [200, 201] as const });
 
 export const GET_SPACE_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/spaces/:id", { readonly id: SpaceId }, Empty, undefined, { readonly space: Space }, Ok>({ method: "GET", path: "/api/v1/spaces/:id", statuses: [200] as const });
 
