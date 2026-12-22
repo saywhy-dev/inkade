@@ -289,7 +289,7 @@ describe("P0-05 workspace ZIP attachments", () => {
     expect(scopedManifest?.attachments.map((item) => item.attachmentId)).toEqual([
       publicAttachment.id,
     ]);
-    expect(scopedResponse.headers.get("X-Inkade-Export-Completeness")).toBe("complete");
+    expect(scopedResponse.headers.get("X-Inkade-Export-Completeness")).toBe("partial");
   });
 
   test("7. a fresh empty workspace restores bytes, SHA-256, and document bindings", async () => {

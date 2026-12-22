@@ -12,6 +12,7 @@ import {
   type MobileSegmentedOption,
 } from "../../components/native/index.ts";
 import { useAppStore } from "../../store/app-store.ts";
+import { useSystemReduceTransparency } from "../../theme/theme-native-effects.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
   FONT_SIZE_OPTIONS,
@@ -29,9 +30,14 @@ import {
 export function ReadingTypographySettingsContent(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme, prefs, setReaderFont, setFontSize, setPaperMode } = useMobileTheme();
+  const reduceTransparency = useSystemReduceTransparency();
   const readerToolbarPinned = useAppStore((s) => s.readerToolbarPinned);
   const setReaderToolbarPinned = useAppStore((s) => s.setReaderToolbarPinned);
   const proseMetrics = resolveReaderProseMetrics(theme, { platformOs: Platform.OS });
+  const specimenBorderColor = reduceTransparency
+    ? theme.colors.checkboxBorder
+    : theme.colors.paper.border;
+  const specimenBorderWidth = reduceTransparency ? 1 : StyleSheet.hairlineWidth;
 
   const readerFontOptions = useMemo<readonly MobileSegmentedOption<MobileReaderFont>[]>(
     () =>
@@ -69,15 +75,17 @@ export function ReadingTypographySettingsContent(): React.ReactElement {
           styles.specimenCard,
           {
             backgroundColor: theme.colors.paper.background,
-            borderColor: theme.colors.surfaceRim,
+            borderColor: specimenBorderColor,
+            borderWidth: specimenBorderWidth,
             borderRadius: theme.radii.control,
           },
         ]}
       >
         <View style={styles.specimenHeader}>
           <Text
+            testID="settings-font-specimen-label"
             maxFontSizeMultiplier={1.2}
-            style={[styles.specimenLabel, { color: theme.colors.mutedForeground }]}
+            style={[styles.specimenLabel, { color: theme.colors.paper.mutedForeground }]}
           >
             {t("mobile.settings.specimenPreviewTitle")}
           </Text>

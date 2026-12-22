@@ -22,6 +22,7 @@ import {
   verifySqliteDatabaseFilesRemoved,
 } from "../../modules/inkade-offline-shell/index.ts";
 import { MOBILE_KV_KEYS } from "./keys.ts";
+import { isLocalVaultDbName } from "./local-vault-id.ts";
 import { readKvString, removeKvKey, writeKvString } from "./kv.ts";
 import {
   assertMobileDbNotStaleForMigration,
@@ -379,7 +380,7 @@ function writeKnownNamespacesToKv(dbNames: readonly string[]): void {
 }
 
 export async function recordKnownMobileSyncDb(dbName: string): Promise<void> {
-  if (!dbName || dbName === MOBILE_SYNC_REGISTRY_DB_NAME) return;
+  if (!dbName || dbName === MOBILE_SYNC_REGISTRY_DB_NAME || isLocalVaultDbName(dbName)) return;
   const nowIso = new Date().toISOString();
   const known = new Set<string>(readKnownNamespacesFromKv());
   if (!known.has(dbName)) {
@@ -666,7 +667,10 @@ async function collectKnownMobileSyncDbNames(
   targetDbNames.add(DEFAULT_MOBILE_SYNC_DB_NAME);
   for (const dbName of persistedDbs) targetDbNames.add(dbName);
   for (const ns of extraNamespaces) targetDbNames.add(resolveMobileSyncDbName(ns));
-  return { all: [...targetDbNames], persisted: new Set(persistedDbs) };
+  return {
+    all: [...targetDbNames].filter((dbName) => !isLocalVaultDbName(dbName)),
+    persisted: new Set(persistedDbs.filter((dbName) => !isLocalVaultDbName(dbName))),
+  };
 }
 
 export async function listAccessibleMobileSyncDbNames(
@@ -896,6 +900,7 @@ export async function listPersistedMobileNamespaceSnapshots(
 
   const snapshots: PersistedNamespaceSnapshotSource[] = [];
   for (const dbName of candidates) {
+    if (isLocalVaultDbName(dbName)) continue;
     const opened = await inspectInactiveMobileDbExecutor(dbName);
     if (!opened) continue;
     const adapters = createSqliteSyncAdapters(opened.executor, dbName);

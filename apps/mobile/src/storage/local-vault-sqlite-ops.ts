@@ -1,0 +1,370 @@
+import {
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
+  ignoreExpectedError,
+  isPlainRecord,
+  stripTagPrefix,
+  type OpenEntityType,
+} from "@inkade/core";
+import { augmentTextForSqliteFts, type SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
+
+export const LOCAL_VAULT_COMMIT_SEQ_META_KEY = "local_vault_commit_seq";
+
+const UPSERT_LOCAL_ENTITY_SQL = `INSERT INTO local_replica_entities (
+  entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+  sync_seq, version, updated_at, data_json, oversize, content_sha256, byte_size,
+  trashed_at, status_id, project_id, due_date, scheduled_date, order_key, trust_tier, visibility,
+  parent_id, title, summary, created_at, kind, doc_status, pinned, unread_agent_update, daily_date,
+  milestone_id, parent_task_id, assignee_id, delegated_binding_id, priority,
+  scheduled_end_date, completed_at, canceled_at, source_kind, task_key, description_text
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(entity_key) DO UPDATE SET
+  entity_type = excluded.entity_type,
+  entity_id = excluded.entity_id,
+  space_id = excluded.space_id,
+  scope_root_type = excluded.scope_root_type,
+  scope_root_id = excluded.scope_root_id,
+  sync_seq = excluded.sync_seq,
+  version = excluded.version,
+  updated_at = excluded.updated_at,
+  data_json = excluded.data_json,
+  trashed_at = excluded.trashed_at,
+  status_id = excluded.status_id,
+  project_id = excluded.project_id,
+  due_date = excluded.due_date,
+  scheduled_date = excluded.scheduled_date,
+  order_key = excluded.order_key,
+  trust_tier = excluded.trust_tier,
+  visibility = excluded.visibility,
+  parent_id = excluded.parent_id,
+  title = excluded.title,
+  summary = excluded.summary,
+  created_at = excluded.created_at,
+  kind = excluded.kind,
+  doc_status = excluded.doc_status,
+  pinned = excluded.pinned,
+  unread_agent_update = excluded.unread_agent_update,
+  daily_date = excluded.daily_date,
+  milestone_id = excluded.milestone_id,
+  parent_task_id = excluded.parent_task_id,
+  assignee_id = excluded.assignee_id,
+  delegated_binding_id = excluded.delegated_binding_id,
+  priority = excluded.priority,
+  scheduled_end_date = excluded.scheduled_end_date,
+  completed_at = excluded.completed_at,
+  canceled_at = excluded.canceled_at,
+  source_kind = excluded.source_kind,
+  task_key = excluded.task_key,
+  description_text = excluded.description_text`;
+
+export function readStr(record: Record<string, unknown>, key: string): string | null {
+  const val = record[key];
+  return typeof val === "string" ? val : null;
+}
+
+export function readStrOrEmpty(record: Record<string, unknown>, key: string): string {
+  const val = record[key];
+  return typeof val === "string" ? val : "";
+}
+
+function readBoolInt(record: Record<string, unknown>, key: string): number {
+  return record[key] === true || record[key] === 1 ? 1 : 0;
+}
+
+function makeEntityKey(entityType: OpenEntityType, entityId: string): string {
+  return `${entityType}:${entityId}`;
+}
+
+export function readTagsFromData(data: Record<string, unknown>): string[] {
+  const raw = data["tags"];
+  if (!Array.isArray(raw)) return [];
+  const unique = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const cleaned = stripTagPrefix(item).trim().toLowerCase();
+    if (cleaned.length > 0) unique.add(cleaned);
+  }
+  return [...unique];
+}
+
+export async function runInLocalVaultTx<T>(
+  executor: SqliteExecutor,
+  fn: (tx: SqliteExecutor) => Promise<T>,
+): Promise<T> {
+  if (typeof executor.transaction === "function") {
+    return executor.transaction(fn);
+  }
+  await executor.exec("BEGIN IMMEDIATE");
+  try {
+    const result = await fn(executor);
+    await executor.exec("COMMIT");
+    return result;
+  } catch (err) {
+    await executor.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+async function nextLocalCommitSeqInTx(tx: SqliteExecutor): Promise<number> {
+  const row = await tx.get<{ readonly value_text?: string }>(
+    "SELECT value_text FROM local_outbox_meta WHERE key = ?",
+    [LOCAL_VAULT_COMMIT_SEQ_META_KEY],
+  );
+  const current = row?.value_text ? Number.parseInt(row.value_text, 10) : 0;
+  const next = Number.isFinite(current) && current >= 0 ? current + 1 : 1;
+  await tx.run(
+    "INSERT INTO local_outbox_meta (key, value_text) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_text = excluded.value_text",
+    [LOCAL_VAULT_COMMIT_SEQ_META_KEY, String(next)],
+  );
+  return next;
+}
+
+function extractPropsRecord(
+  entityType: OpenEntityType,
+  data: Record<string, unknown>,
+): Record<string, unknown> | null {
+  if (isPlainRecord(data["properties"])) {
+    return data["properties"];
+  }
+  if (entityType.startsWith("custom:") && isPlainRecord(data["data"])) {
+    return data["data"];
+  }
+  return null;
+}
+
+async function syncEntityTagsInTx(
+  tx: SqliteExecutor,
+  entityKey: string,
+  entityType: OpenEntityType,
+  entityId: string,
+  tags: readonly string[],
+): Promise<void> {
+  await tx.run("DELETE FROM local_replica_tags WHERE source_entity_key = ?", [entityKey]);
+  for (const tagKey of tags) {
+    await tx.run(
+      "INSERT OR REPLACE INTO local_replica_tags (entity_type, entity_id, tag_key, source_entity_key) VALUES (?, ?, ?, ?)",
+      [entityType, entityId, tagKey, entityKey],
+    );
+  }
+}
+
+async function syncEntityPropertyIndexInTx(
+  tx: SqliteExecutor,
+  entityKey: string,
+  entityType: OpenEntityType,
+  entityId: string,
+  spaceId: string | null,
+  updatedAt: string,
+  data: Record<string, unknown>,
+): Promise<void> {
+  await tx.run("DELETE FROM local_replica_property_index WHERE entity_key = ?", [entityKey]);
+  const propsRaw = extractPropsRecord(entityType, data);
+  if (!propsRaw) return;
+
+  for (const [fieldKey, value] of Object.entries(propsRaw)) {
+    const items: unknown[] = Array.isArray(value) ? (value as unknown[]) : [value];
+    for (let idx = 0; idx < items.length; idx += 1) {
+      const item: unknown = items[idx];
+      if (item === null || item === undefined) continue;
+      let valText: string | null = null;
+      let valNumInt: number | null = null;
+      let valDate: string | null = null;
+      let valBool: number | null = null;
+      if (typeof item === "boolean") {
+        valBool = item ? 1 : 0;
+      } else if (typeof item === "number" && Number.isFinite(item)) {
+        valNumInt = Math.trunc(item);
+        valText = String(item);
+      } else if (typeof item === "string") {
+        valText = item;
+        if (/^\d{4}-\d{2}-\d{2}/.test(item)) {
+          valDate = item;
+        }
+      } else {
+        valText = JSON.stringify(item);
+      }
+      await tx.run(
+        `INSERT INTO local_replica_property_index (
+          entity_key, entity_type, entity_id, space_id, field_key, value_index,
+          value_text, value_num_int, value_date, value_bool, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [entityKey, entityType, entityId, spaceId, fieldKey, idx, valText, valNumInt, valDate, valBool, updatedAt],
+      );
+    }
+  }
+}
+
+export async function upsertLocalEntityRowInTx(
+  tx: SqliteExecutor,
+  input: {
+    readonly entityType: OpenEntityType;
+    readonly entityId: string;
+    readonly spaceId: string | null;
+    readonly scopeRootType: OpenEntityType | null;
+    readonly scopeRootId: string | null;
+    readonly version: number;
+    readonly updatedAt: string;
+    readonly data: Record<string, unknown>;
+  },
+): Promise<number> {
+  const seq = await nextLocalCommitSeqInTx(tx);
+  const entityKey = makeEntityKey(input.entityType, input.entityId);
+  const d = input.data;
+  const title = readStr(d, "title") ?? readStrOrEmpty(d, "name");
+  const summary = readStr(d, "summary") ?? readStr(d, "excerpt");
+  const createdAt = readStr(d, "createdAt") ?? input.updatedAt;
+  const trustTier = readStr(d, "trustTier") ?? "owner_authored";
+  const visibility = readStr(d, "visibility") ?? DOCUMENT_VISIBILITIES.byKey.User;
+
+  await tx.run(UPSERT_LOCAL_ENTITY_SQL, [
+    entityKey,
+    input.entityType,
+    input.entityId,
+    input.spaceId,
+    input.scopeRootType,
+    input.scopeRootId,
+    seq,
+    input.version,
+    input.updatedAt,
+    JSON.stringify(d),
+    readStr(d, "trashedAt"),
+    readStr(d, "statusId"),
+    readStr(d, "projectId"),
+    readStr(d, "dueDate"),
+    readStr(d, "scheduledDate"),
+    readStr(d, "orderKey"),
+    trustTier,
+    visibility,
+    readStr(d, "parentId"),
+    title,
+    summary,
+    createdAt,
+    readStr(d, "kind"),
+    readStr(d, "docStatus"),
+    readBoolInt(d, "pinned"),
+    readBoolInt(d, "unreadAgentUpdate"),
+    readStr(d, "dailyDate"),
+    readStr(d, "milestoneId"),
+    readStr(d, "parentTaskId"),
+    readStr(d, "assigneeId"),
+    readStr(d, "delegatedBindingId"),
+    readStr(d, "priority"),
+    readStr(d, "scheduledEndDate"),
+    readStr(d, "completedAt"),
+    readStr(d, "canceledAt"),
+    readStr(d, "sourceKind"),
+    readStr(d, "taskKey"),
+    readStr(d, "descriptionText"),
+  ]);
+
+  await syncEntityTagsInTx(tx, entityKey, input.entityType, input.entityId, readTagsFromData(d));
+  await syncEntityPropertyIndexInTx(
+    tx,
+    entityKey,
+    input.entityType,
+    input.entityId,
+    input.spaceId,
+    input.updatedAt,
+    d,
+  );
+  return seq;
+}
+
+export async function deleteDocumentFtsInTx(tx: SqliteExecutor, docId: string): Promise<void> {
+  const mapped = await tx.get<{ readonly fts_rowid: number }>(
+    "SELECT fts_rowid FROM local_replica_fts_rowid_map WHERE doc_id = ?",
+    [docId],
+  );
+  if (mapped) {
+    await tx.run("DELETE FROM local_replica_fts WHERE rowid = ?", [mapped.fts_rowid]);
+    await tx.run("DELETE FROM local_replica_fts_rowid_map WHERE doc_id = ?", [docId]);
+  }
+}
+
+export async function upsertDocumentFtsInTx(
+  tx: SqliteExecutor,
+  doc: {
+    readonly id: string;
+    readonly spaceId: string;
+    readonly updatedAt: string;
+    readonly title: string;
+    readonly tags: readonly string[];
+    readonly body: string;
+    readonly trashedAt: string | null;
+    readonly visibility: string;
+  },
+): Promise<void> {
+  await deleteDocumentFtsInTx(tx, doc.id);
+  if (doc.trashedAt !== null || doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
+    return;
+  }
+  const titleAug = augmentTextForSqliteFts(doc.title);
+  const tagsAug = augmentTextForSqliteFts(doc.tags.join(" "));
+  const bodyAug = augmentTextForSqliteFts(doc.body);
+  const inserted = await tx.run(
+    "INSERT INTO local_replica_fts (doc_id, space_id, updated_at, title, tags, body) VALUES (?, ?, ?, ?, ?, ?)",
+    [doc.id, doc.spaceId, doc.updatedAt, titleAug, tagsAug, bodyAug],
+  );
+  await tx.run(
+    "INSERT OR REPLACE INTO local_replica_fts_rowid_map (doc_id, fts_rowid) VALUES (?, ?)",
+    [doc.id, inserted.lastInsertRowid],
+  );
+}
+
+export async function collectOutlineTextInTx(
+  tx: SqliteExecutor,
+  documentId: string,
+): Promise<string> {
+  const rows = await tx.all<{ readonly data_json: string }>(
+    "SELECT data_json FROM local_replica_entities WHERE entity_type = ? AND scope_root_id = ?",
+    [CORE_ENTITY_TYPES.byKey.OutlineNode, documentId],
+  );
+  const parts: string[] = [];
+  for (const row of rows) {
+    try {
+      const parsed = JSON.parse(row.data_json) as unknown;
+      if (!isPlainRecord(parsed)) continue;
+      if (parsed["deletedAt"] !== null && parsed["deletedAt"] !== undefined) continue;
+      const content = readStr(parsed, "contentMarkdown") ?? readStrOrEmpty(parsed, "contentText");
+      if (content.trim().length > 0) parts.push(content);
+      const note = readStrOrEmpty(parsed, "noteMarkdown");
+      if (note.trim().length > 0) parts.push(note);
+    } catch (err) {
+      ignoreExpectedError(err, "parse_invalid");
+    }
+  }
+  return parts.join("\n");
+}
+
+export async function readExistingVersionInTx(
+  tx: SqliteExecutor,
+  entityType: OpenEntityType,
+  entityId: string,
+): Promise<{ readonly version: number; readonly data: Record<string, unknown> } | null> {
+  const row = await tx.get<{ readonly version: number | null; readonly data_json: string }>(
+    "SELECT version, data_json FROM local_replica_entities WHERE entity_key = ?",
+    [makeEntityKey(entityType, entityId)],
+  );
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(row.data_json) as unknown;
+    return {
+      version: row.version !== null ? Number(row.version) : 0,
+      data: isPlainRecord(parsed) ? parsed : {},
+    };
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
+    return { version: row.version !== null ? Number(row.version) : 0, data: {} };
+  }
+}
+
+export async function deleteEntityRowsInTx(
+  tx: SqliteExecutor,
+  entityType: OpenEntityType,
+  entityId: string,
+): Promise<void> {
+  const key = makeEntityKey(entityType, entityId);
+  await tx.run("DELETE FROM local_replica_tags WHERE source_entity_key = ?", [key]);
+  await tx.run("DELETE FROM local_replica_property_index WHERE entity_key = ?", [key]);
+  await tx.run("DELETE FROM local_replica_entities WHERE entity_key = ?", [key]);
+}

@@ -57,72 +57,93 @@ export function StorageAndDataSettings(): React.ReactElement {
         title={t("settings.sectionStorageDataLabel")}
       />
 
-      <StorageOverviewSections />
+      <section className="flex flex-col gap-3" data-testid="storage-zone-usage">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {t("settings.storageZoneUsageTitle")}
+        </h2>
+        <StorageOverviewSections />
+      </section>
 
-      <SettingsGroup
-        description={t("settings.sectionBackupDesc")}
-        title={t("settings.sectionBackupLabel")}
-      >
-        {!canImportData ? (
-          <SettingsReadOnlyNotice
-            message={t("settings.panelAdminRequiredHint")}
-            testId="storage-import-readonly-hint"
-          />
-        ) : null}
-        <BackupExportRow />
-        <SettingsPanelStateShell
-          error={spacesQuery.error}
-          errorTestId="storage-import-error"
-          isError={spacesQuery.isError}
-          isPending={spacesQuery.isPending}
-          onRetry={() => {
-            void spacesQuery.refetch();
-          }}
-          skeleton={<SettingsGroupSkeleton rows={1} variant="account" />}
+      <section className="flex flex-col gap-3" data-testid="storage-zone-backup">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {t("settings.storageZoneBackupTitle")}
+        </h2>
+        <SettingsGroup
+          description={t("settings.sectionBackupDesc")}
+          title={t("settings.sectionBackupLabel")}
         >
-          <SettingRow
-            description={t("importHub.sectionDesc")}
-            title={t("importHub.sectionTitle")}
-          >
-            <Button
-              disabled={!canImportData}
-              onClick={() => setImportDialogOpen(true)}
-              size="sm"
-              variant="outline"
-            >
-              <FolderMoveIcon className="size-3.5" />
-              <span>{t("settings.openImportDialogBtn")}</span>
-            </Button>
-          </SettingRow>
-        </SettingsPanelStateShell>
-      </SettingsGroup>
-
-      <SettingsDisclosure
-        description={t("desktop.migrationSubtitle")}
-        onOpenChange={setMigrationOpen}
-        open={migrationOpen}
-        settingId="storage-migration"
-        title={t("settings.migrationDisclosureTitle")}
-      >
-        {canImportData ? (
-          <LocalToRemoteMigrationWizard
-            bare
-            initialRemoteUrl={/^https?:\/\//i.test(configuredRemoteUrl) ? configuredRemoteUrl : ""}
-            localClient={client}
-            onCompleted={() => {
-              inkadeNotifier.success(t("desktop.migrationCompleteTitle"));
-              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
-            }}
-          />
-        ) : (
-          <div className="px-4 py-3 sm:px-5">
+          {!canImportData ? (
             <SettingsReadOnlyNotice
               message={t("settings.panelAdminRequiredHint")}
-              testId="storage-migration-readonly-hint"
+              testId="storage-import-readonly-hint"
             />
-          </div>
-        )}
-      </SettingsDisclosure>
+          ) : null}
+          <BackupExportRow />
+        </SettingsGroup>
+      </section>
+
+      <section className="flex flex-col gap-3" data-testid="storage-zone-import">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {t("settings.storageZoneImportTitle")}
+        </h2>
+        <SettingsGroup
+          description={t("importHub.sectionDesc")}
+          title={t("importHub.sectionTitle")}
+        >
+          <SettingsPanelStateShell
+            error={spacesQuery.error}
+            errorTestId="storage-import-error"
+            isError={spacesQuery.isError}
+            isPending={spacesQuery.isPending}
+            onRetry={() => {
+              void spacesQuery.refetch();
+            }}
+            skeleton={<SettingsGroupSkeleton rows={1} variant="account" />}
+          >
+            <SettingRow
+              description={t("importHub.sectionDesc")}
+              title={t("importHub.sectionTitle")}
+            >
+              <Button
+                disabled={!canImportData}
+                onClick={() => setImportDialogOpen(true)}
+                size="sm"
+                variant="outline"
+              >
+                <FolderMoveIcon className="size-3.5" />
+                <span>{t("settings.openImportDialogBtn")}</span>
+              </Button>
+            </SettingRow>
+          </SettingsPanelStateShell>
+        </SettingsGroup>
+
+        <SettingsDisclosure
+          description={t("desktop.migrationSubtitle")}
+          onOpenChange={setMigrationOpen}
+          open={migrationOpen}
+          settingId="storage-migration"
+          title={t("settings.migrationDisclosureTitle")}
+        >
+          {canImportData ? (
+            <LocalToRemoteMigrationWizard
+              bare
+              initialRemoteUrl={/^https?:\/\//i.test(configuredRemoteUrl) ? configuredRemoteUrl : ""}
+              localClient={client}
+              onCompleted={() => {
+                inkadeNotifier.success(t("desktop.migrationCompleteTitle"));
+                void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
+              }}
+            />
+          ) : (
+            <div className="px-4 py-3 sm:px-5">
+              <SettingsReadOnlyNotice
+                message={t("settings.panelAdminRequiredHint")}
+                testId="storage-migration-readonly-hint"
+              />
+            </div>
+          )}
+        </SettingsDisclosure>
+      </section>
 
       <Dialog onOpenChange={setImportDialogOpen} open={importDialogOpen}>
         <DialogPopup className="max-w-2xl">

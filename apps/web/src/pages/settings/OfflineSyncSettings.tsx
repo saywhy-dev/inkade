@@ -8,7 +8,17 @@ import type {
   SyncEngineState,
 } from "@inkade/sync-engine";
 import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+  Button,
+  Checkbox,
   ConfirmActionDialog,
+  InlineCallout,
   redactTechnicalDetail,
   SettingsDisclosure,
   SettingsSectionHeader,
@@ -231,6 +241,7 @@ export function OfflineSyncSections({
   const isTauriRuntime = useMemo(() => detectTauriRuntime() !== null, []);
   const [verifyDone, setVerifyDone] = useState(false);
   const [confirmRebuildOpen, setConfirmRebuildOpen] = useState(false);
+  const [rebuildAcknowledged, setRebuildAcknowledged] = useState(false);
   const [confirmProtocolDiscardOpen, setConfirmProtocolDiscardOpen] = useState(false);
   const [techOpen, setTechOpen] = useState(highlightedSettingId === "sync-diagnostics");
   const expandTechDiagnostics = useCallback(() => setTechOpen(true), []);
@@ -244,13 +255,21 @@ export function OfflineSyncSections({
     useOfflineSyncActions(syncProps, setVerifyDone);
 
   const engineState = syncProps?.state ?? STANDBY_SYNC_STATE;
-  const showVerifyDone =
-    verifyDone && engineState.online && engineState.lastError === null &&
-    engineState.phase !== "paused_session_expired" && engineState.phase !== "revoked";
   const deadLetters = syncProps?.deadLetters ?? EMPTY_DEAD_LETTERS;
   const blockedMutations = syncProps?.blockedMutations
     ? syncProps.blockedMutations
     : EMPTY_BLOCKED_MUTATIONS;
+  const rebuildGuardCount =
+    engineState.pendingCount +
+    engineState.inFlightCount +
+    engineState.pendingBlobCount +
+    engineState.conflictCount +
+    engineState.deadLetterCount +
+    blockedMutations.length;
+  const hasRebuildGuardRisk = rebuildGuardCount > 0;
+  const showVerifyDone =
+    verifyDone && engineState.online && engineState.lastError === null &&
+    engineState.phase !== "paused_session_expired" && engineState.phase !== "revoked";
   const latestDiagnostics = useMemo(() => sliceLatestDiagnostics(syncProps?.diagnostics ?? EMPTY_DIAGNOSTICS), [syncProps?.diagnostics]);
   const diagnosticsPlainText = useMemo(() => formatDiagnosticsPlainText(latestDiagnostics), [latestDiagnostics]);
   const usagePercent = snapshot.quota > 0 ? Math.min(100, Math.max(0, Math.round((snapshot.usage / snapshot.quota) * 1000) / 10)) : 0;
@@ -278,7 +297,10 @@ export function OfflineSyncSections({
             ? () => setConfirmProtocolDiscardOpen(true)
             : undefined
         }
-        onRequestRebuild={() => setConfirmRebuildOpen(true)}
+        onRequestRebuild={() => {
+          setRebuildAcknowledged(false);
+          setConfirmRebuildOpen(true);
+        }}
         onVerify={() => verifyMutation.mutate(undefined)}
         persistPending={persistMutation.isPending}
         rebuildDisabled={Boolean(syncProps?.rebuildingReplica) || rebuildReplicaMutation.isPending}
@@ -317,17 +339,87 @@ export function OfflineSyncSections({
           }}
         />
       ) : null}
-      <ConfirmActionDialog
-        confirmLabel={t("settings.syncRebuildConfirmAction")}
-        description={t("settings.syncRebuildConfirmDesc")}
-        destructive
-        onConfirm={() => { rebuildReplicaMutation.mutate(undefined, { onSettled: () => setConfirmRebuildOpen(false) }); }}
-        onOpenChange={setConfirmRebuildOpen}
+      <AlertDialog
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setRebuildAcknowledged(false);
+          setConfirmRebuildOpen(nextOpen);
+        }}
         open={confirmRebuildOpen}
-        pending={rebuildReplicaMutation.isPending}
-        testId="sync-rebuild-confirm"
-        title={t("settings.syncRebuildConfirmTitle")}
-      />
+      >
+        <AlertDialogPopup data-testid="sync-rebuild-confirm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("settings.syncRebuildConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("settings.syncRebuildConfirmDesc")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          {hasRebuildGuardRisk ? (
+            <div className="flex flex-col gap-3">
+              <InlineCallout role="alert" tone="warning">
+                {t("settings.syncRebuildGuardWarning", {
+                  pending: engineState.pendingCount,
+                  blobs: engineState.pendingBlobCount,
+                  conflicts: engineState.conflictCount,
+                  deadLetters: engineState.deadLetterCount,
+                })}
+              </InlineCallout>
+              <div className="flex flex-wrap items-center gap-2">
+                {syncProps?.onSyncNow ? (
+                  <Button
+                    disabled={syncProps.syncing || !engineState.online}
+                    onClick={() => {
+                      void syncProps.onSyncNow?.();
+                    }}
+                    size="xs"
+                    variant="outline"
+                  >
+                    {t("settings.syncRebuildGuardSyncFirst")}
+                  </Button>
+                ) : null}
+                {syncProps?.onExportEscapeZip ? (
+                  <Button
+                    disabled={syncProps.exportingEscape}
+                    onClick={() => {
+                      void syncProps.onExportEscapeZip?.();
+                    }}
+                    size="xs"
+                    variant="outline"
+                  >
+                    {t("settings.syncRebuildGuardExportFirst")}
+                  </Button>
+                ) : null}
+              </div>
+              <label className="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs">
+                <Checkbox
+                  aria-label={t("settings.syncRebuildGuardAcknowledge")}
+                  checked={rebuildAcknowledged}
+                  data-testid="sync-rebuild-guard-ack"
+                  onCheckedChange={(checked) => setRebuildAcknowledged(Boolean(checked))}
+                />
+                <span>{t("settings.syncRebuildGuardAcknowledge")}</span>
+              </label>
+            </div>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button disabled={rebuildReplicaMutation.isPending} variant="outline" />}>
+              {t("common.cancel")}
+            </AlertDialogClose>
+            <Button
+              disabled={rebuildReplicaMutation.isPending || (hasRebuildGuardRisk && !rebuildAcknowledged)}
+              loading={rebuildReplicaMutation.isPending}
+              onClick={() => {
+                rebuildReplicaMutation.mutate(undefined, {
+                  onSettled: () => {
+                    setConfirmRebuildOpen(false);
+                    setRebuildAcknowledged(false);
+                  },
+                });
+              }}
+              variant="destructive"
+            >
+              {t("settings.syncRebuildConfirmAction")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
       <ConfirmActionDialog
         confirmLabel={t("settings.syncProtocolDiscardConfirmAction")}
         description={t("settings.syncProtocolDiscardConfirmDesc")}

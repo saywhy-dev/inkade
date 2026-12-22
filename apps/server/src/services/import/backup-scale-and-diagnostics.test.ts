@@ -51,7 +51,13 @@ interface ImportResponseBody {
   readonly objectImport?: {
     readonly deniedLinks?: readonly { readonly srcId: string; readonly dstId: string; readonly reason: string }[];
   };
-  readonly error?: { readonly code?: string; readonly message?: string };
+  readonly error?: {
+    readonly code?: string;
+    readonly message?: string;
+    readonly details?: {
+      readonly manifestDiagnostics?: readonly DiagnosticRecord[];
+    };
+  };
 }
 
 function sha256(bytes: Uint8Array): string {
@@ -804,7 +810,7 @@ describe("Backup/import scale closure (#6) and manifest diagnostics", () => {
     ).toBeNull();
   });
 
-  test("emits _inkade/backup-manifest.json on export and rejects future or malformed manifests as partial on import", async () => {
+  test("emits _inkade/backup-manifest.json on export and rejects future or malformed manifests without writing", async () => {
     const server = await startTestServer({ prefix: "inkade-backup-manifest-" });
     const spaceId = asSpaceId(DEFAULT_SPACE_IDS.research);
 
@@ -842,71 +848,113 @@ describe("Backup/import scale closure (#6) and manifest diagnostics", () => {
       (roundtrip.body.manifestDiagnostics ?? []).filter((d) => d.severity === "error"),
     ).toEqual([]);
 
+    const docCountBeforeBadCases = (
+      await server.instance.kernel.proseTree.listDocumentSummaries(DEFAULT_WORKSPACE_ID, {
+        includeTrashed: false,
+        includeSystem: false,
+        limit: null,
+      })
+    ).length;
+
     const badCases: ReadonlyArray<{
       readonly name: string;
       readonly content: string;
       readonly expectedCode: string;
+      readonly shouldRejectWrite: boolean;
     }> = [
       {
         name: "future-manifest-version",
         content: JSON.stringify({ ...manifest, manifestVersion: 99 }),
         expectedCode: "unsupported_version",
+        shouldRejectWrite: true,
       },
       {
         name: "future-sync-protocol",
         content: JSON.stringify({ ...manifest, syncProtocolVersion: 99 }),
         expectedCode: "unsupported_version",
+        shouldRejectWrite: true,
       },
       {
         name: "future-db-journal-idx",
         content: JSON.stringify({ ...manifest, dbSchemaJournalIdx: 99 }),
         expectedCode: "unsupported_version",
+        shouldRejectWrite: true,
       },
       {
         name: "zero-sync-protocol",
         content: JSON.stringify({ ...manifest, syncProtocolVersion: 0 }),
         expectedCode: "malformed_manifest",
+        shouldRejectWrite: true,
       },
       {
         name: "negative-sync-protocol",
         content: JSON.stringify({ ...manifest, syncProtocolVersion: -1 }),
         expectedCode: "malformed_manifest",
+        shouldRejectWrite: true,
       },
       {
         name: "negative-db-journal-idx",
         content: JSON.stringify({ ...manifest, dbSchemaJournalIdx: -1 }),
         expectedCode: "malformed_manifest",
+        shouldRejectWrite: true,
       },
       {
         name: "partial-export",
         content: JSON.stringify({ ...manifest, completeness: "partial" }),
         expectedCode: "export_partial",
+        shouldRejectWrite: false,
       },
       {
         name: "malformed-json",
         content: "{not-valid-json",
         expectedCode: "malformed_manifest",
+        shouldRejectWrite: true,
       },
     ];
 
+    let expectedDocCount = docCountBeforeBadCases;
     for (const tc of badCases) {
       const zip = zipSync({
-        "research/ok.md": encoder.encode("---\ntitle: Doc\nkind: article\n---\n\nbody\n"),
+        "research/ok.md": encoder.encode(`---\ntitle: Doc ${tc.name}\nkind: article\n---\n\nbody\n`),
         "_inkade/backup-manifest.json": encoder.encode(tc.content),
       });
       const res = await postImportZipJson(server.baseUrl, zip, `${tc.name}.zip`, spaceId);
-      expect(res.status, tc.name).toBe(201);
-      expect(res.body.completeness, tc.name).toBe("partial");
-      const diags = res.body.manifestDiagnostics ?? [];
-      expect(
-        diags.some(
-          (d) =>
-            d.manifestPath === "_inkade/backup-manifest.json" &&
-            d.code === tc.expectedCode &&
-            d.severity === "error",
-        ),
-        tc.name,
-      ).toBe(true);
+      if (tc.shouldRejectWrite) {
+        expect(res.status, tc.name).toBe(400);
+        expect(res.body.error?.code, tc.name).toBe("VALIDATION_ERROR");
+        const diags = res.body.error?.details?.manifestDiagnostics ?? [];
+        expect(
+          diags.some(
+            (d) =>
+              d.manifestPath === "_inkade/backup-manifest.json" &&
+              d.code === tc.expectedCode &&
+              d.severity === "error",
+          ),
+          tc.name,
+        ).toBe(true);
+      } else {
+        expectedDocCount += 1;
+        expect(res.status, tc.name).toBe(201);
+        expect(res.body.completeness, tc.name).toBe("partial");
+        const diags = res.body.manifestDiagnostics ?? [];
+        expect(
+          diags.some(
+            (d) =>
+              d.manifestPath === "_inkade/backup-manifest.json" &&
+              d.code === tc.expectedCode &&
+              d.severity === "error",
+          ),
+          tc.name,
+        ).toBe(true);
+      }
+      const docCountAfter = (
+        await server.instance.kernel.proseTree.listDocumentSummaries(DEFAULT_WORKSPACE_ID, {
+          includeTrashed: false,
+          includeSystem: false,
+          limit: null,
+        })
+      ).length;
+      expect(docCountAfter, tc.name).toBe(expectedDocCount);
     }
   });
 });

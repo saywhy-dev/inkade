@@ -8,7 +8,7 @@ import {
   useInkadeStorageBuckets,
   useSessionCapabilities,
 } from "@inkade/sdk/react";
-import { ConfirmActionDialog, CopyButton, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
+import { ConfirmActionDialog, CopyButton, SettingsDisclosure, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
@@ -146,6 +146,7 @@ function StorageOverviewView({
   const registry = useSettingsSearchRegistry();
   const [filterMode, setFilterMode] = useState<"all" | "orphans">("all");
   const [confirmCleanupOpen, setConfirmCleanupOpen] = useState(false);
+  const [topologyOpen, setTopologyOpen] = useState(false);
   const [attachmentsOpen, setAttachmentsOpen] = useState(
     highlightedSettingId === "cleanup-orphans" || highlightedSettingId === "storage-attachments",
   );
@@ -216,7 +217,16 @@ function StorageOverviewView({
       </SettingsGroup>
 
       {s.bucketsData?.runtimeTopology ? (
-        <StorageRuntimeTopologyCard topology={s.bucketsData.runtimeTopology} />
+        <SettingsDisclosure
+          description={t("settings.storageTopologyDisclosureDesc")}
+          onOpenChange={setTopologyOpen}
+          open={topologyOpen}
+          title={t("settings.storageTopologyDisclosureTitle")}
+        >
+          <div className="p-3 sm:p-4">
+            <StorageRuntimeTopologyCard topology={s.bucketsData.runtimeTopology} />
+          </div>
+        </SettingsDisclosure>
       ) : null}
 
       <StorageAttachmentsDisclosure
@@ -237,10 +247,10 @@ function StorageOverviewView({
 
       <ConfirmActionDialog
         confirmLabel={t("settings.cleanupOrphansTitle")}
-        description={t("settings.cleanupOrphansDesc", {
+        description={`${t("settings.cleanupOrphansDesc", {
           count: s.orphanAttachments.length,
           size: formatBytes(s.orphanBytes),
-        })}
+        })} ${t("settings.cleanupOrphansImpactNote")}`}
         destructive
         onConfirm={() => s.cleanupMutation.mutate(undefined)}
         onOpenChange={setConfirmCleanupOpen}

@@ -53,6 +53,7 @@ import type { DocumentService } from "./document-service.ts";
 import {
   buildEntityScopePushdown,
   getAllWorkspaceSpaces,
+  hasUnrestrictedEntityReadScope,
   isUnrestrictedAdmin,
   listAuthorizedSummaries,
 } from "./scope-guard.ts";
@@ -853,11 +854,18 @@ export class ExportService {
       principal,
       allSpaces,
     );
+    const isRestrictedScope = !hasUnrestrictedEntityReadScope(principal);
+    if (isRestrictedScope) {
+      exportWarnings.push(
+        "Workspace ZIP export was generated under a restricted permission scope and contains only authorized items.",
+      );
+    }
     if (exportWarnings.length > 0) {
       files[INKADE_WARNINGS_PATH] = encoder.encode(JSON.stringify(exportWarnings, null, 2));
     }
 
     const overallCompleteness =
+      isRestrictedScope ||
       attachmentManifest.completeness === "partial" ||
       standalone.manifest.completeness === "partial"
         ? "partial"

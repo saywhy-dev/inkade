@@ -232,6 +232,32 @@ function SyncStorageQuotaRow({
   );
 }
 
+function resolveFiveStateSyncBadge(
+  engineState: SyncEngineState,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): {
+  readonly stateKey: "local_only" | "pending_upload" | "conflict" | "failed_retry" | "protocol_blocked" | "synced";
+  readonly label: string;
+  readonly variant: "outline" | "warning" | "destructive" | "success";
+} {
+  if (engineState.protocolMismatchBlocked) {
+    return { stateKey: "protocol_blocked", label: t("settings.syncStateProtocolBlocked"), variant: "destructive" };
+  }
+  if (engineState.conflictCount > 0) {
+    return { stateKey: "conflict", label: t("settings.syncStateConflict"), variant: "warning" };
+  }
+  if (engineState.deadLetterCount > 0 || engineState.lastError !== null) {
+    return { stateKey: "failed_retry", label: t("settings.syncStateFailedRetry"), variant: "destructive" };
+  }
+  if (engineState.pendingCount > 0 || engineState.pendingBlobCount > 0) {
+    return { stateKey: "pending_upload", label: t("settings.syncStatePendingUpload"), variant: "warning" };
+  }
+  if (!engineState.online || !engineState.bootstrapComplete) {
+    return { stateKey: "local_only", label: t("settings.syncStateLocalOnly"), variant: "outline" };
+  }
+  return { stateKey: "synced", label: t("settings.syncStateSynced"), variant: "success" };
+}
+
 function SyncSummaryRow({
   syncProps,
   engineState,
@@ -248,6 +274,7 @@ function SyncSummaryRow({
   const { t } = useInkadeTranslation();
   const degraded = syncProps?.degraded;
   const isDegraded = Boolean(degraded?.degraded && degraded.kind);
+  const fiveState = resolveFiveStateSyncBadge(engineState, t);
   const { dotClass, summaryText, detailText, technicalDetail } = resolveSyncSummary(engineState, t, degraded);
   const degradedHint =
     degraded?.degraded && degraded.kind
@@ -276,7 +303,10 @@ function SyncSummaryRow({
   return (
     <SettingRow
       badge={
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge data-sync-five-state={fiveState.stateKey} size="sm" variant={fiveState.variant}>
+            {fiveState.label}
+          </Badge>
           {isDegraded ? (
             <Badge size="sm" variant="warning">
               {t("sync.degradedDirectOnlineBadge")}
@@ -420,6 +450,8 @@ export function SyncEngineStatusCard({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const registry = useSettingsSearchRegistry();
+  const advancedOpenByHighlight =
+    highlightedSettingId === "sync-quota" || highlightedSettingId === "sync-clear-cache";
 
   return (
     <SettingsGroup title={t("sync.settingsEngineTitle")}>
@@ -440,34 +472,46 @@ export function SyncEngineStatusCard({
         verifyPending={verifyPending}
       />
 
-      <SyncStorageQuotaRow
-        bucketMeterCapacity={bucketMeterCapacity}
-        highlightedSettingId={highlightedSettingId}
-        onRequestPersist={onRequestPersist}
-        persistPending={persistPending}
-        snapshot={snapshot}
-        snapshotPending={snapshotPending}
-        syncBucketSegments={syncBucketSegments}
-        usagePercent={usagePercent}
-      />
+      <details
+        className="border-t border-border/70"
+        data-testid="sync-advanced-maintenance"
+        open={advancedOpenByHighlight || undefined}
+      >
+        <summary className="flex cursor-pointer select-none items-center justify-between gap-2 px-4 py-3 text-xs font-medium text-muted-foreground hover:text-foreground sm:px-5">
+          <span>{t("settings.syncAdvancedMaintenanceTitle")}</span>
+          <span className="font-normal text-[11px]">{t("settings.syncAdvancedMaintenanceDesc")}</span>
+        </summary>
+        <div className="divide-y divide-border/70 border-t border-border/70">
+          <SyncStorageQuotaRow
+            bucketMeterCapacity={bucketMeterCapacity}
+            highlightedSettingId={highlightedSettingId}
+            onRequestPersist={onRequestPersist}
+            persistPending={persistPending}
+            snapshot={snapshot}
+            snapshotPending={snapshotPending}
+            syncBucketSegments={syncBucketSegments}
+            usagePercent={usagePercent}
+          />
 
-      <div ref={(el) => registry?.registerSettingAnchor("sync-clear-cache", el)}>
-        <SettingRow
-          description={t("sync.replicaRebuildDesc")}
-          highlighted={highlightedSettingId === "sync-clear-cache"}
-          settingId="sync-clear-cache"
-          title={t("sync.replicaRebuildTitle")}
-        >
-          <Button
-            disabled={rebuildDisabled}
-            onClick={onRequestRebuild}
-            size="sm"
-            variant="outline"
-          >
-            {t("settings.replicaRebuildAction")}
-          </Button>
-        </SettingRow>
-      </div>
+          <div ref={(el) => registry?.registerSettingAnchor("sync-clear-cache", el)}>
+            <SettingRow
+              description={t("sync.replicaRebuildDesc")}
+              highlighted={highlightedSettingId === "sync-clear-cache"}
+              settingId="sync-clear-cache"
+              title={t("sync.replicaRebuildTitle")}
+            >
+              <Button
+                disabled={rebuildDisabled}
+                onClick={onRequestRebuild}
+                size="sm"
+                variant="outline"
+              >
+                {t("settings.replicaRebuildAction")}
+              </Button>
+            </SettingRow>
+          </div>
+        </div>
+      </details>
     </SettingsGroup>
   );
 }

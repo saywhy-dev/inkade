@@ -920,6 +920,18 @@ describe("Wave 3C Sync UI Components", () => {
       label.includes("Rebuild replica"),
     );
     expect(confirmRebuildBtn).toBeDefined();
+    // S13 rebuild guard blocks destructive rebuild until pending data impact is acknowledged.
+    expect(confirmRebuildBtn!.disabled).toBe(true);
+    const guardAck = rebuildDialog!.querySelector<HTMLInputElement>(
+      '[data-testid="sync-rebuild-guard-ack"]',
+    );
+    expect(guardAck).not.toBeNull();
+    await act(async () => {
+      guardAck!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+    expect(confirmRebuildBtn!.disabled).toBe(false);
     await act(async () => {
       confirmRebuildBtn!.click();
       await Promise.resolve();

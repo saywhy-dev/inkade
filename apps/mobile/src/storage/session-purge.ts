@@ -126,8 +126,9 @@ function deletePersistedVoiceRecordingsDirectories(
  * searches, pending voice queue metadata + backup + persisted audio files, and unsaved crash
  * drafts) and resets in-memory ThemeProvider state while preserving device-level settings such
  * as locale and haptics, as well as physical storage coordination records (`syncKnownNamespaces`,
- * `storageMigrationV3ToV4`, and `sessionGenerationFence`) so an in-progress migration cannot
- * lose its commit marker during a user-scoped KV wipe.
+ * `storageMigrationV3ToV4`, and `sessionGenerationFence`) and standalone local vault state
+ * (`localVaultRegistry`, `activeSessionMode`, and `firstBindMigrationState`) so remote sign-out
+ * or token revocation never wipes the user's independent local vault.
  */
 export function purgeMobileUserKvData(): MobileSessionPurgeResult {
   const errors: string[] = [];

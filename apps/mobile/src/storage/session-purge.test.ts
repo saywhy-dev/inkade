@@ -218,4 +218,21 @@ describe("@inkade/mobile session purge", () => {
     expect(cleanResult).toEqual({ purged: true, failedReason: null, errors: [] });
     expect(new fsMod.File(uriOnly).exists).toBe(false);
   });
+
+  test("preserves standalone local vault registry, session mode intent, and first-bind migration state on purge", () => {
+    const registryJson = JSON.stringify({ version: 1, activeVaultId: null, vaults: [] });
+    const migrationJson = JSON.stringify({ version: 1, phase: "paused_retryable" });
+    writeKvString(MOBILE_KV_KEYS.localVaultRegistry, registryJson);
+    writeKvString(MOBILE_KV_KEYS.activeSessionMode, "local_only");
+    writeKvString(MOBILE_KV_KEYS.firstBindMigrationState, migrationJson);
+
+    purgeMobileUserKvData();
+
+    expect(readKvString(MOBILE_KV_KEYS.localVaultRegistry)).toBe(registryJson);
+    expect(readKvString(MOBILE_KV_KEYS.activeSessionMode)).toBe("local_only");
+    expect(readKvString(MOBILE_KV_KEYS.firstBindMigrationState)).toBe(migrationJson);
+    removeKvKey(MOBILE_KV_KEYS.localVaultRegistry);
+    removeKvKey(MOBILE_KV_KEYS.activeSessionMode);
+    removeKvKey(MOBILE_KV_KEYS.firstBindMigrationState);
+  });
 });

@@ -165,6 +165,9 @@ export function DeadLetterDiscardDialog({
                     {t("sync.settingsDeadLetterDiscardActionDetach")}
                   </SegmentedControlItem>
                 </SegmentedControl>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  {t("settings.syncDetachVsDropHint")}
+                </p>
               </div>
             ) : null}
           </div>

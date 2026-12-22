@@ -1,0 +1,480 @@
+import { ignoreExpectedError, sha256Hex } from "@inkade/core";
+import type { SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
+import {
+  formatLocalVaultBlobStorageRef,
+  parseLocalVaultBlobStorageRef,
+  resolveLocalVaultPaths,
+  type LocalVaultId,
+  type LocalVaultPaths,
+} from "./local-vault-id.ts";
+import { LocalVaultReadOnlyError, type LocalVaultStoreHandle } from "./local-vault-store.ts";
+
+const DEFAULT_LOCAL_VAULT_MAX_SINGLE_BLOB_BYTES = 32 * 1024 * 1024;
+const DEFAULT_LOCAL_VAULT_MAX_TOTAL_BLOB_BYTES = 256 * 1024 * 1024;
+
+export interface LocalVaultBlobRecord {
+  readonly attachmentId: string;
+  readonly documentId: string | null;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly byteSize: number;
+  readonly sha256: string;
+  readonly blobStorageRef: string;
+  readonly status: string;
+  readonly createdAt: string;
+}
+
+export type LocalVaultBlobFailureReason = "missing_file" | "hash_mismatch" | "read_error";
+
+export class LocalVaultBlobIntegrityError extends Error {
+  readonly code: "BLOB_INTEGRITY_FAILED" | "BLOB_BUDGET_EXCEEDED";
+  readonly reason: LocalVaultBlobFailureReason | "budget_exceeded";
+  readonly attachmentId: string;
+
+  constructor(
+    attachmentId: string,
+    reason: LocalVaultBlobFailureReason | "budget_exceeded",
+    message: string,
+  ) {
+    super(message);
+    this.name = "LocalVaultBlobIntegrityError";
+    this.attachmentId = attachmentId;
+    this.reason = reason;
+    this.code = reason === "budget_exceeded" ? "BLOB_BUDGET_EXCEEDED" : "BLOB_INTEGRITY_FAILED";
+  }
+}
+
+export interface LocalVaultFileSystem {
+  ensureDir(relativeDir: string): Promise<void>;
+  writeBytes(relativePath: string, bytes: Uint8Array): Promise<void>;
+  readBytes(relativePath: string): Promise<Uint8Array | null>;
+  getSize(relativePath: string): Promise<number | null>;
+  exists(relativePath: string): Promise<boolean>;
+  rename(fromRelativePath: string, toRelativePath: string): Promise<void>;
+  deleteFile(relativePath: string): Promise<void>;
+  listFiles(relativeDir: string): Promise<readonly string[]>;
+}
+
+interface ExpoFsLike {
+  readonly Paths: { readonly document: { readonly uri: string } };
+  readonly Directory: new (...parts: readonly (string | { readonly uri: string })[]) => {
+    readonly exists: boolean;
+    create(options?: { readonly intermediates?: boolean; readonly idempotent?: boolean }): void;
+    list(): readonly { readonly name: string }[];
+  };
+  readonly File: new (...parts: readonly (string | { readonly uri: string })[]) => {
+    readonly exists: boolean;
+    readonly size: number;
+    write(content: Uint8Array): void;
+    bytes(): Promise<Uint8Array>;
+    move(destination: unknown): void;
+    delete(): void;
+  };
+}
+
+function isExpoFsLike(value: unknown): value is ExpoFsLike {
+  if (!value || typeof value !== "object") return false;
+  return "Paths" in value && "Directory" in value && "File" in value;
+}
+
+function createExpoLocalVaultFileSystem(): LocalVaultFileSystem {
+  const loadFs = async (): Promise<ExpoFsLike> => {
+    const loaded: unknown = await import("expo-file-system");
+    if (!isExpoFsLike(loaded)) {
+      throw new Error("expo-file-system runtime unavailable");
+    }
+    return loaded;
+  };
+  const resolveParts = (relativePath: string): string[] =>
+    relativePath.split("/").filter((seg) => seg.length > 0 && seg !== "." && seg !== "..");
+
+  return {
+    async ensureDir(relativeDir: string): Promise<void> {
+      const fs = await loadFs();
+      const dir = new fs.Directory(fs.Paths.document, ...resolveParts(relativeDir));
+      if (!dir.exists) {
+        dir.create({ intermediates: true, idempotent: true });
+      }
+    },
+    async writeBytes(relativePath: string, bytes: Uint8Array): Promise<void> {
+      const fs = await loadFs();
+      const file = new fs.File(fs.Paths.document, ...resolveParts(relativePath));
+      file.write(bytes);
+    },
+    async readBytes(relativePath: string): Promise<Uint8Array | null> {
+      const fs = await loadFs();
+      const file = new fs.File(fs.Paths.document, ...resolveParts(relativePath));
+      if (!file.exists) return null;
+      return file.bytes();
+    },
+    async getSize(relativePath: string): Promise<number | null> {
+      const fs = await loadFs();
+      const file = new fs.File(fs.Paths.document, ...resolveParts(relativePath));
+      if (!file.exists) return null;
+      return file.size;
+    },
+    async exists(relativePath: string): Promise<boolean> {
+      const fs = await loadFs();
+      const file = new fs.File(fs.Paths.document, ...resolveParts(relativePath));
+      return file.exists;
+    },
+    async rename(fromRelativePath: string, toRelativePath: string): Promise<void> {
+      const fs = await loadFs();
+      const src = new fs.File(fs.Paths.document, ...resolveParts(fromRelativePath));
+      const dst = new fs.File(fs.Paths.document, ...resolveParts(toRelativePath));
+      src.move(dst);
+    },
+    async deleteFile(relativePath: string): Promise<void> {
+      const fs = await loadFs();
+      const file = new fs.File(fs.Paths.document, ...resolveParts(relativePath));
+      if (file.exists) {
+        file.delete();
+      }
+    },
+    async listFiles(relativeDir: string): Promise<readonly string[]> {
+      const fs = await loadFs();
+      const dir = new fs.Directory(fs.Paths.document, ...resolveParts(relativeDir));
+      if (!dir.exists) return [];
+      return dir.list().map((entry) => entry.name);
+    },
+  };
+}
+
+let tempPartCounter = 0;
+
+function nextTempPartName(): string {
+  tempPartCounter += 1;
+  const randomSuffix = Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, "0");
+  return `${Date.now().toString(16)}-${tempPartCounter}-${randomSuffix}.part`;
+}
+
+async function runInTx<T>(
+  executor: SqliteExecutor,
+  fn: (tx: SqliteExecutor) => Promise<T>,
+): Promise<T> {
+  if (typeof executor.transaction === "function") {
+    return executor.transaction(fn);
+  }
+  await executor.exec("BEGIN IMMEDIATE");
+  try {
+    const result = await fn(executor);
+    await executor.exec("COMMIT");
+    return result;
+  } catch (err) {
+    await executor.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+export interface LocalVaultBlobStoreOptions {
+  readonly handle: LocalVaultStoreHandle;
+  readonly fs?: LocalVaultFileSystem | undefined;
+  readonly maxSingleBlobBytes?: number | undefined;
+  readonly maxTotalBlobBytes?: number | undefined;
+}
+
+export interface PutLocalVaultBlobInput {
+  readonly attachmentId: string;
+  readonly documentId?: string | null | undefined;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly bytes: Uint8Array;
+  readonly createdAt?: string | undefined;
+}
+
+interface PendingBlobRow {
+  readonly attachment_id: string;
+  readonly document_id: string | null;
+  readonly filename: string;
+  readonly mime_type: string;
+  readonly byte_size: number;
+  readonly sha256: string;
+  readonly blob_storage_ref: string | null;
+  readonly status: string;
+  readonly created_at: string;
+}
+
+function mapBlobRow(row: PendingBlobRow): LocalVaultBlobRecord {
+  return {
+    attachmentId: row.attachment_id,
+    documentId: row.document_id,
+    filename: row.filename,
+    mimeType: row.mime_type,
+    byteSize: Number(row.byte_size),
+    sha256: row.sha256,
+    blobStorageRef: row.blob_storage_ref !== null ? row.blob_storage_ref : "",
+    status: row.status,
+    createdAt: row.created_at,
+  };
+}
+
+/**
+ * Sidecar content-addressed attachment store for standalone local vaults.
+ * Strictly enforces write-ahead ordering:
+ *   budget check + sha256 -> write tmp/<uuid>.part -> read back & verify
+ *   -> dedupe or atomic rename to attachments/<sha256>
+ *   -> single SQLite tx writing `local_pending_blobs` with `blob_storage_ref = "local-fs:..."`
+ */
+export class LocalVaultBlobStore {
+  readonly vaultId: LocalVaultId;
+  readonly paths: LocalVaultPaths;
+  private readonly handle: LocalVaultStoreHandle;
+  private readonly executor: SqliteExecutor;
+  private readonly fs: LocalVaultFileSystem;
+  private readonly maxSingleBlobBytes: number;
+  private readonly maxTotalBlobBytes: number;
+
+  constructor(options: LocalVaultBlobStoreOptions) {
+    this.handle = options.handle;
+    this.vaultId = options.handle.vaultId;
+    this.paths = resolveLocalVaultPaths(this.vaultId);
+    this.executor = options.handle.stores.executor;
+    this.fs = options.fs ?? createExpoLocalVaultFileSystem();
+    this.maxSingleBlobBytes =
+      options.maxSingleBlobBytes ?? DEFAULT_LOCAL_VAULT_MAX_SINGLE_BLOB_BYTES;
+    this.maxTotalBlobBytes = options.maxTotalBlobBytes ?? DEFAULT_LOCAL_VAULT_MAX_TOTAL_BLOB_BYTES;
+  }
+
+  private assertWritable(): void {
+    if (this.handle.readOnlyDueToSchemaMismatch) {
+      throw new LocalVaultReadOnlyError(
+        this.vaultId,
+        "SCHEMA_MISMATCH_READ_ONLY",
+        `Local vault "${this.vaultId}" is read-only due to schema mismatch`,
+      );
+    }
+    if (this.handle.isFrozen()) {
+      throw new LocalVaultReadOnlyError(
+        this.vaultId,
+        "VAULT_FROZEN",
+        `Local vault "${this.vaultId}" is frozen during migration`,
+      );
+    }
+  }
+
+  private async verifyFileAtPath(
+    relativePath: string,
+    expectedByteSize: number,
+    expectedSha256: string,
+    attachmentId: string,
+  ): Promise<Uint8Array> {
+    let bytes: Uint8Array | null;
+    try {
+      bytes = await this.fs.readBytes(relativePath);
+    } catch (err) {
+      throw new LocalVaultBlobIntegrityError(
+        attachmentId,
+        "read_error",
+        `Failed reading blob "${attachmentId}" at "${relativePath}": ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    if (bytes === null) {
+      throw new LocalVaultBlobIntegrityError(
+        attachmentId,
+        "missing_file",
+        `Sidecar blob file missing for "${attachmentId}" at "${relativePath}"`,
+      );
+    }
+    if (bytes.byteLength !== expectedByteSize) {
+      throw new LocalVaultBlobIntegrityError(
+        attachmentId,
+        "hash_mismatch",
+        `Blob byte size mismatch for "${attachmentId}": expected ${expectedByteSize}, got ${bytes.byteLength}`,
+      );
+    }
+    const actualSha = sha256Hex(bytes);
+    if (actualSha !== expectedSha256) {
+      throw new LocalVaultBlobIntegrityError(
+        attachmentId,
+        "hash_mismatch",
+        `Blob sha256 mismatch for "${attachmentId}": expected ${expectedSha256}, got ${actualSha}`,
+      );
+    }
+    return bytes;
+  }
+
+  async putBlob(input: PutLocalVaultBlobInput): Promise<LocalVaultBlobRecord> {
+    this.assertWritable();
+    const byteSize = input.bytes.byteLength;
+    if (byteSize > this.maxSingleBlobBytes) {
+      throw new LocalVaultBlobIntegrityError(
+        input.attachmentId,
+        "budget_exceeded",
+        `Blob "${input.attachmentId}" (${byteSize} bytes) exceeds single blob budget ${this.maxSingleBlobBytes}`,
+      );
+    }
+    const sha256 = sha256Hex(input.bytes);
+    const existingSameSha = await this.executor.get<{ readonly ok: number }>(
+      "SELECT 1 AS ok FROM local_pending_blobs WHERE sha256 = ? LIMIT 1",
+      [sha256],
+    );
+    if (!existingSameSha) {
+      const usedRow = await this.executor.get<{ readonly total: number | null }>(
+        "SELECT COALESCE(SUM(byte_size), 0) AS total FROM (SELECT DISTINCT sha256, byte_size FROM local_pending_blobs)",
+      );
+      const usedBytes = Number(usedRow?.total ?? 0);
+      if (usedBytes + byteSize > this.maxTotalBlobBytes) {
+        throw new LocalVaultBlobIntegrityError(
+          input.attachmentId,
+          "budget_exceeded",
+          `Adding blob "${input.attachmentId}" (${byteSize} bytes) exceeds vault blob budget ${this.maxTotalBlobBytes}`,
+        );
+      }
+    }
+
+    await this.fs.ensureDir(this.paths.tmpDir);
+    await this.fs.ensureDir(this.paths.attachmentsDir);
+
+    const tmpRelPath = `${this.paths.tmpDir}/${nextTempPartName()}`;
+    const finalRelPath = `${this.paths.attachmentsDir}/${sha256}`;
+
+    await this.fs.writeBytes(tmpRelPath, input.bytes);
+    try {
+      const stagedSize = await this.fs.getSize(tmpRelPath);
+      if (stagedSize !== byteSize) {
+        throw new LocalVaultBlobIntegrityError(
+          input.attachmentId,
+          "hash_mismatch",
+          `Staged blob size mismatch for "${input.attachmentId}": expected ${byteSize}, got ${String(stagedSize)}`,
+        );
+      }
+      await this.verifyFileAtPath(tmpRelPath, byteSize, sha256, input.attachmentId);
+
+      const finalExists = await this.fs.exists(finalRelPath);
+      if (finalExists) {
+        await this.verifyFileAtPath(finalRelPath, byteSize, sha256, input.attachmentId);
+        await this.fs.deleteFile(tmpRelPath);
+      } else {
+        await this.fs.rename(tmpRelPath, finalRelPath);
+      }
+    } catch (err) {
+      try {
+        await this.fs.deleteFile(tmpRelPath);
+      } catch (cleanupErr) {
+        ignoreExpectedError(cleanupErr, "cleanup_best_effort");
+      }
+      throw err;
+    }
+
+    const blobStorageRef = formatLocalVaultBlobStorageRef(this.vaultId, sha256);
+    const createdAt = input.createdAt ?? new Date().toISOString();
+    await runInTx(this.executor, async (tx) => {
+      await tx.run(
+        `INSERT INTO local_pending_blobs (
+          attachment_id, document_id, filename, mime_type, byte_size, sha256,
+          bytes_blob, status, created_at, orphaned_at, last_error, blob_storage_ref
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'local_ready', ?, NULL, NULL, ?)
+        ON CONFLICT(attachment_id) DO UPDATE SET
+          document_id = excluded.document_id,
+          filename = excluded.filename,
+          mime_type = excluded.mime_type,
+          byte_size = excluded.byte_size,
+          sha256 = excluded.sha256,
+          bytes_blob = excluded.bytes_blob,
+          status = 'local_ready',
+          orphaned_at = NULL,
+          last_error = NULL,
+          blob_storage_ref = excluded.blob_storage_ref`,
+        [
+          input.attachmentId,
+          input.documentId ?? null,
+          input.filename,
+          input.mimeType,
+          byteSize,
+          sha256,
+          new Uint8Array(0),
+          createdAt,
+          blobStorageRef,
+        ],
+      );
+    });
+
+    return {
+      attachmentId: input.attachmentId,
+      documentId: input.documentId ?? null,
+      filename: input.filename,
+      mimeType: input.mimeType,
+      byteSize,
+      sha256,
+      blobStorageRef,
+      status: "local_ready",
+      createdAt,
+    };
+  }
+
+  async getBlobRecord(attachmentId: string): Promise<LocalVaultBlobRecord | null> {
+    const row = await this.executor.get<PendingBlobRow>(
+      `SELECT attachment_id, document_id, filename, mime_type, byte_size, sha256,
+              blob_storage_ref, status, created_at
+       FROM local_pending_blobs WHERE attachment_id = ?`,
+      [attachmentId],
+    );
+    return row ? mapBlobRow(row) : null;
+  }
+
+  async listBlobs(): Promise<LocalVaultBlobRecord[]> {
+    const rows = await this.executor.all<PendingBlobRow>(
+      `SELECT attachment_id, document_id, filename, mime_type, byte_size, sha256,
+              blob_storage_ref, status, created_at
+       FROM local_pending_blobs ORDER BY created_at ASC, attachment_id ASC`,
+    );
+    return rows.map(mapBlobRow);
+  }
+
+  async readVerifiedBlob(attachmentId: string): Promise<{
+    readonly record: LocalVaultBlobRecord;
+    readonly bytes: Uint8Array;
+  }> {
+    const record = await this.getBlobRecord(attachmentId);
+    if (!record) {
+      throw new LocalVaultBlobIntegrityError(
+        attachmentId,
+        "missing_file",
+        `Blob record "${attachmentId}" not found`,
+      );
+    }
+    const parsedRef = parseLocalVaultBlobStorageRef(record.blobStorageRef);
+    if (!parsedRef || parsedRef.vaultId !== this.vaultId || parsedRef.sha256 !== record.sha256) {
+      throw new LocalVaultBlobIntegrityError(
+        attachmentId,
+        "read_error",
+        `Invalid sidecar storage ref "${record.blobStorageRef}" for blob "${attachmentId}"`,
+      );
+    }
+    const bytes = await this.verifyFileAtPath(
+      parsedRef.relativePath,
+      record.byteSize,
+      record.sha256,
+      attachmentId,
+    );
+    return { record, bytes };
+  }
+
+  async deleteBlob(attachmentId: string): Promise<void> {
+    this.assertWritable();
+    const record = await this.getBlobRecord(attachmentId);
+    if (!record) return;
+    const shouldRemoveFile = await runInTx(this.executor, async (tx) => {
+      await tx.run("DELETE FROM local_pending_blobs WHERE attachment_id = ?", [attachmentId]);
+      const otherRef = await tx.get<{ readonly ok: number }>(
+        "SELECT 1 AS ok FROM local_pending_blobs WHERE sha256 = ? LIMIT 1",
+        [record.sha256],
+      );
+      return !otherRef;
+    });
+    if (shouldRemoveFile) {
+      await this.fs.deleteFile(`${this.paths.attachmentsDir}/${record.sha256}`);
+    }
+  }
+
+  async cleanupOrphanTempParts(): Promise<number> {
+    const names = await this.fs.listFiles(this.paths.tmpDir);
+    let removed = 0;
+    for (const name of names) {
+      if (!name.endsWith(".part")) continue;
+      await this.fs.deleteFile(`${this.paths.tmpDir}/${name}`);
+      removed += 1;
+    }
+    return removed;
+  }
+}

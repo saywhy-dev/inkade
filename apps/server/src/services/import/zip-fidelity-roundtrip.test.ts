@@ -1,14 +1,17 @@
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, test } from "bun:test";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, unzipSync, zipSync } from "fflate";
 import { asApiTokenId, asSpaceId, type PdfAnnotation } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { DEFAULT_SPACE_IDS, INLINE_MIGRATION_JOURNAL } from "@inkade/db";
 import type { Principal } from "../../types.ts";
 import {
   buildMinimalPdfBytes,
   cleanupAllTestServers,
   createTestApp,
+  expectInkadeError,
   makeOwnerPrincipal,
   registerAutoCleanup,
+  TINY_PNG_BYTES,
 } from "../../test/harness.ts";
 
 afterEach(cleanupAllTestServers);
@@ -438,6 +441,7 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
       },
     };
     const spaceExport = await services.export.exportWorkspaceZip(spaceToken);
+    expect(spaceExport.completeness).toBe("partial");
     expect(spaceExport.warnings).toContain(
       "Workspace ZIP export does not include 2 built-in task(s); use the SQLite database backup for full disaster recovery.",
     );
@@ -449,7 +453,7 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
     );
     expect(spaceExport.warnings.some((w) => w.includes("saved view"))).toBe(false);
 
-    // Document-only token sees zero built-in warnings and omits _inkade/warnings.json
+    // Document-only token is still restricted scope (marked partial) and omits built-in warnings
     const docOnlyToken: Principal = {
       ...spaceToken,
       tokenId: asApiTokenId("tok_warn_doc"),
@@ -463,8 +467,13 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
       },
     };
     const docOnlyExport = await services.export.exportWorkspaceZip(docOnlyToken);
-    expect(docOnlyExport.warnings).toEqual([]);
-    expect(unzipSync(docOnlyExport.bytes)["_inkade/warnings.json"]).toBeUndefined();
+    expect(docOnlyExport.completeness).toBe("partial");
+    expect(docOnlyExport.warnings.some((w) => /task|project|comment|saved view/i.test(w))).toBe(false);
+    expect(docOnlyExport.warnings.some((w) => /restricted permission scope/i.test(w))).toBe(true);
+    const docOnlyManifest = JSON.parse(
+      strFromU8(unzipSync(docOnlyExport.bytes)["_inkade/backup-manifest.json"]!),
+    ) as { readonly completeness: string };
+    expect(docOnlyManifest.completeness).toBe("partial");
 
     // Tag-restricted token counts only matching tagged task/comment in research (not untagged task/comment)
     const tagToken: Principal = {
@@ -480,6 +489,7 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
       },
     };
     const tagExport = await services.export.exportWorkspaceZip(tagToken);
+    expect(tagExport.completeness).toBe("partial");
     expect(tagExport.warnings).toContain(
       "Workspace ZIP export does not include 1 built-in task(s); use the SQLite database backup for full disaster recovery.",
     );
@@ -487,5 +497,347 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
       "Workspace ZIP export does not include 1 built-in comment(s); use the SQLite database backup for full disaster recovery.",
     );
     expect(tagExport.warnings.some((w) => w.includes("saved view"))).toBe(false);
+  });
+
+  test("isolated empty SQLite restore round-trips space tree, article/clip, multi-level outline, entity links, blobs SHA-256, and warns on excluded tasks while rejecting invalid manifests", async () => {
+    const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+    const source = await createTestApp({
+      prefix: "inkade-s41-src-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const srcServices = source.instance.services;
+    const srcKernel = source.instance.kernel;
+
+    const parentSpace = await srcServices.space.createSpace(owner, {
+      parentId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      name: "Projects Tree",
+      slug: "projects-tree",
+    });
+    const childSpace = await srcServices.space.createSpace(owner, {
+      parentId: parentSpace.id,
+      name: "Deep Specs",
+      slug: "deep-specs",
+    });
+
+    const inlineImg = await srcServices.attachment.uploadAttachment(owner, {
+      filename: "diagram.png",
+      mimeType: "image/png",
+      bytes: TINY_PNG_BYTES,
+    });
+    const docBlobBytes = encoder.encode("s41-bound-document-blob-payload");
+    const docBlob = await srcServices.attachment.uploadAttachment(owner, {
+      filename: "spec-data.txt",
+      mimeType: "text/plain",
+      bytes: docBlobBytes,
+    });
+
+    const task = await srcServices.task.createTask(owner, {
+      spaceId: childSpace.id,
+      title: "Scheduled Release Task",
+      dueDate: "2026-12-31",
+      scheduledDate: "2026-12-24",
+    });
+    await srcServices.task.createTask(owner, {
+      spaceId: childSpace.id,
+      title: "Subtask Step 1",
+      parentTaskId: task.id,
+    });
+
+    const articleBody = [
+      "# Architecture Spec",
+      "",
+      "Cross-reference: [[Web Clip Reference]] and [[Nested Outline]].",
+      "",
+      "```inkade-task",
+      `id: ${task.id}`,
+      "```",
+      "",
+      `![Diagram](/api/v1/attachments/${inlineImg.attachment.id}/download)`,
+      "",
+    ].join("\n");
+    const article = await srcServices.document.createDocument(owner, {
+      spaceId: childSpace.id,
+      kind: "article",
+      title: "Architecture Spec",
+      slug: "architecture-spec",
+      contentMarkdown: articleBody,
+    });
+    await srcKernel.blob.bindEntityAttachment(owner.workspaceId, {
+      spaceId: childSpace.id,
+      entityType: "document",
+      entityId: article.id,
+      attachmentId: docBlob.attachment.id,
+      role: "inline",
+    });
+
+    await srcServices.document.createDocument(owner, {
+      spaceId: childSpace.id,
+      kind: "clip",
+      title: "Web Clip Reference",
+      slug: "web-clip-reference",
+      sourceUrl: "https://example.com/s41-spec",
+      contentMarkdown: "# Web Clip Reference\n\nBacklink: [[Architecture Spec]]\n",
+    });
+
+    const outlineDoc = await srcServices.document.createDocument(owner, {
+      spaceId: childSpace.id,
+      kind: "outline",
+      title: "Nested Outline",
+      slug: "nested-outline",
+      contentMarkdown: "",
+    });
+    const rootNode = await srcKernel.proseTree.createOutlineNode(
+      owner.workspaceId,
+      {
+        documentId: outlineDoc.id,
+        parentNodeId: null,
+        contentMarkdown: "Root section",
+        authorType: "human",
+      },
+      { actorType: "human", actorId: owner.actorId },
+    );
+    const childNode = await srcKernel.proseTree.createOutlineNode(
+      owner.workspaceId,
+      {
+        documentId: outlineDoc.id,
+        parentNodeId: rootNode.id,
+        contentMarkdown: "Nested detail referencing [[Architecture Spec]]",
+        authorType: "human",
+      },
+      { actorType: "human", actorId: owner.actorId },
+    );
+    const nodeBlobBytes = encoder.encode("s41-outline-node-blob");
+    const nodeBlob = await srcServices.attachment.uploadAttachment(owner, {
+      filename: "node-note.txt",
+      mimeType: "text/plain",
+      bytes: nodeBlobBytes,
+    });
+    await srcKernel.blob.bindEntityAttachment(owner.workspaceId, {
+      spaceId: childSpace.id,
+      entityType: "outline_node",
+      entityId: childNode.id,
+      attachmentId: nodeBlob.attachment.id,
+      role: "inline",
+    });
+
+    const relTypeId = "custom:s41_reference" as const;
+    await srcKernel.object.createObjectType(owner.workspaceId, {
+      typeId: relTypeId,
+      name: "Reference",
+      pluralName: "References",
+      allowAgentWrite: true,
+    });
+    const refA = await srcKernel.object.createObject(owner.workspaceId, {
+      typeId: relTypeId,
+      spaceId: childSpace.id,
+      title: "Ref A",
+      data: { rank: 1 },
+    });
+    const refB = await srcKernel.object.createObject(owner.workspaceId, {
+      typeId: relTypeId,
+      spaceId: childSpace.id,
+      title: "Ref B",
+      data: { rank: 2 },
+    });
+    await srcKernel.object.createLink(owner.workspaceId, {
+      srcType: relTypeId,
+      srcId: refA.id,
+      srcSpaceId: childSpace.id,
+      dstType: relTypeId,
+      dstId: refB.id,
+      dstSpaceId: childSpace.id,
+      relationKind: "relates_to",
+    });
+
+    const exported = await srcServices.export.exportWorkspaceZip(owner);
+    const zipEntries = unzipSync(exported.bytes);
+    const manifest = JSON.parse(
+      strFromU8(zipEntries["_inkade/backup-manifest.json"]!),
+    ) as {
+      readonly manifestVersion: number;
+      readonly syncProtocolVersion: number;
+      readonly dbSchemaJournalIdx: number;
+      readonly exportedAt: string;
+      readonly completeness: string;
+    };
+    expect(manifest.manifestVersion).toBe(1);
+    expect(manifest.syncProtocolVersion).toBe(4);
+    expect(manifest.dbSchemaJournalIdx).toBe(
+      INLINE_MIGRATION_JOURNAL.entries.at(-1)?.idx ?? -1,
+    );
+    expect(Number.isNaN(Date.parse(manifest.exportedAt))).toBe(false);
+    expect(manifest.completeness).toBe("complete");
+    expect(exported.warnings.some((w) => /2 built-in task\(s\)/i.test(w))).toBe(true);
+
+    // Restore into a completely isolated empty SQLite database via CommandPipeline.
+    const target = await createTestApp({
+      prefix: "inkade-s41-dst-",
+      inMemory: true,
+    });
+    const targetOwner = makeOwnerPrincipal();
+    let pipelineCalls = 0;
+    const origRunBulk = target.instance.services.commandPipeline.runBulkChunked.bind(
+      target.instance.services.commandPipeline,
+    );
+    target.instance.services.commandPipeline.runBulkChunked = (...args) => {
+      pipelineCalls += 1;
+      return origRunBulk(...args);
+    };
+
+    const imported = await target.instance.services.importHub.commitImport(targetOwner, {
+      format: "obsidian",
+      filename: "s41-full.zip",
+      payloadBase64: Buffer.from(exported.bytes).toString("base64"),
+      conflictPolicy: "rename",
+    });
+    expect(pipelineCalls).toBeGreaterThan(0);
+    expect(
+      (imported.manifestDiagnostics ?? []).filter((d) => d.severity === "error"),
+    ).toEqual([]);
+    expect(imported.completeness).toBe("complete");
+    expect(imported.warnings.some((w) => /2 built-in task\(s\)/i.test(w))).toBe(true);
+
+    const dstKernel = target.instance.kernel;
+    const dstServices = target.instance.services;
+    const dstSummaries = await dstKernel.proseTree.listDocumentSummaries(targetOwner.workspaceId, {
+      includeTrashed: false,
+      includeSystem: false,
+      limit: null,
+    });
+    const restoredArticle = await dstKernel.proseTree.getDocumentById(
+      targetOwner.workspaceId,
+      dstSummaries.find((d) => d.title === "Architecture Spec")!.id,
+    );
+    expect(restoredArticle?.contentMarkdown).toContain("[[Web Clip Reference]]");
+    expect(restoredArticle?.contentMarkdown).toContain("[[Nested Outline]]");
+    expect(restoredArticle?.contentMarkdown).toContain("```inkade-task");
+    expect(restoredArticle?.contentMarkdown).toContain(`id: ${task.id}`);
+
+    const imgMatch = /\/api\/v1\/attachments\/(att_[A-Za-z0-9_-]+)\/download/.exec(
+      restoredArticle!.contentMarkdown,
+    );
+    expect(imgMatch?.[1]).toBeTruthy();
+    const restoredImg = await dstServices.attachment.downloadAttachment(
+      targetOwner,
+      imgMatch![1]! as Parameters<typeof dstServices.attachment.downloadAttachment>[1],
+    );
+    expect(sha256(restoredImg.bytes)).toBe(sha256(TINY_PNG_BYTES));
+
+    const docBindings = await dstKernel.blob.listBindingsForEntity(targetOwner.workspaceId, {
+      entityType: "document",
+      entityId: restoredArticle!.id,
+    });
+    const docBindingHashes = await Promise.all(
+      docBindings.map(async (b) =>
+        sha256((await dstServices.attachment.downloadAttachment(targetOwner, b.attachmentId)).bytes),
+      ),
+    );
+    expect(docBindingHashes).toContain(sha256(docBlobBytes));
+
+    const restoredClip = await dstKernel.proseTree.getDocumentById(
+      targetOwner.workspaceId,
+      dstSummaries.find((d) => d.title === "Web Clip Reference")!.id,
+    );
+    expect(restoredClip?.kind).toBe("clip");
+    expect(restoredClip?.sourceUrl).toBe("https://example.com/s41-spec");
+    expect(restoredClip?.contentMarkdown).toContain("[[Architecture Spec]]");
+
+    const restoredOutline = dstSummaries.find((d) => d.title === "Nested Outline")!;
+    const restoredNodes = (await dstKernel.proseTree.listOutlineNodes(restoredOutline.id)).filter(
+      (n) => n.deletedAt === null,
+    );
+    expect(restoredNodes).toHaveLength(2);
+    const restoredRoot = restoredNodes.find((n) => n.parentNodeId === null);
+    const restoredChild = restoredNodes.find((n) => n.parentNodeId === restoredRoot?.id);
+    expect(restoredRoot?.contentMarkdown).toContain("Root section");
+    expect(restoredChild?.contentMarkdown).toContain("[[Architecture Spec]]");
+    const nodeBindings = await dstKernel.blob.listBindingsForEntity(targetOwner.workspaceId, {
+      entityType: "outline_node",
+      entityId: restoredChild!.id,
+    });
+    const restoredNodeBlob = await dstServices.attachment.downloadAttachment(
+      targetOwner,
+      nodeBindings[0]!.attachmentId,
+    );
+    expect(sha256(restoredNodeBlob.bytes)).toBe(sha256(nodeBlobBytes));
+
+    const restoredLinks = await dstKernel.object.listLinks(targetOwner.workspaceId, {
+      srcType: relTypeId,
+      srcId: refA.id,
+    });
+    expect(restoredLinks.some((l) => l.dstId === refB.id && l.relationKind === "relates_to")).toBe(
+      true,
+    );
+
+    // Negative controls: future manifest / malformed manifest reject writes with 0 docs created.
+    const emptyTarget = await createTestApp({
+      prefix: "inkade-s41-neg-",
+      inMemory: true,
+    });
+    const negOwner = makeOwnerPrincipal();
+    const beforeNeg = (
+      await emptyTarget.instance.kernel.proseTree.listDocumentSummaries(negOwner.workspaceId, {
+        includeTrashed: false,
+        includeSystem: false,
+        limit: null,
+      })
+    ).length;
+
+    const futureZip = zipSync({
+      "research/nope.md": encoder.encode("---\ntitle: Nope\nkind: article\n---\n\nnope\n"),
+      "_inkade/backup-manifest.json": encoder.encode(
+        JSON.stringify({ ...manifest, manifestVersion: 99 }),
+      ),
+    });
+    await expectInkadeError(
+      emptyTarget.instance.services.importHub.commitImport(negOwner, {
+        format: "obsidian",
+        filename: "future.zip",
+        payloadBase64: Buffer.from(futureZip).toString("base64"),
+      }),
+      { code: "VALIDATION_ERROR" },
+    );
+
+    const corruptZip = zipSync({
+      "research/nope2.md": encoder.encode("---\ntitle: Nope2\nkind: article\n---\n\nnope\n"),
+      "_inkade/backup-manifest.json": encoder.encode("{broken-json"),
+    });
+    await expectInkadeError(
+      emptyTarget.instance.services.importHub.commitImport(negOwner, {
+        format: "obsidian",
+        filename: "corrupt.zip",
+        payloadBase64: Buffer.from(corruptZip).toString("base64"),
+      }),
+      { code: "VALIDATION_ERROR" },
+    );
+    const afterNeg = (
+      await emptyTarget.instance.kernel.proseTree.listDocumentSummaries(negOwner.workspaceId, {
+        includeTrashed: false,
+        includeSystem: false,
+        limit: null,
+      })
+    ).length;
+    expect(afterNeg).toBe(beforeNeg);
+
+    // Missing attachment ZIP imports as partial with itemized diagnostic (never silent success).
+    const missingAttEntries = { ...zipEntries };
+    const firstAttPath = Object.keys(missingAttEntries).find((p) => p.startsWith("_attachments/"));
+    expect(firstAttPath).toBeDefined();
+    delete missingAttEntries[firstAttPath!];
+    const partialRes = await emptyTarget.instance.services.importHub.commitImport(negOwner, {
+      format: "obsidian",
+      filename: "missing-att.zip",
+      payloadBase64: Buffer.from(zipSync(missingAttEntries)).toString("base64"),
+    });
+    expect(partialRes.completeness).toBe("partial");
+    expect(
+      (partialRes.manifestDiagnostics ?? []).some(
+        (d) =>
+          d.manifestPath === "_inkade/attachments.json" &&
+          d.code === "missing_file" &&
+          d.severity === "error",
+      ),
+    ).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CopyButton, SettingsGroup, SettingsSectionHeader, cn, resolveUserFacingError } from "@inkade/ui";
+import { Badge, CopyButton, SettingsGroup, SettingsSectionHeader, cn, resolveUserFacingError } from "@inkade/ui";
 import type React from "react";
 import {
   MarkdownMirrorPanel,
@@ -81,7 +81,18 @@ export function SyncAndMirrorSettings(): React.ReactElement {
         description={t("settings.sectionSyncDesc")}
         title={t("settings.sectionSyncLabel")}
       />
-      <OfflineSyncSections afterPrimaryGroup={mirrorGroup} />
+      <section className="flex flex-col gap-4" data-testid="sync-panel-section">
+        <div className="flex items-center gap-2">
+          <Badge size="sm" variant="outline">{t("settings.syncPanelBadge")}</Badge>
+        </div>
+        <OfflineSyncSections />
+      </section>
+      <section className="flex flex-col gap-4 border-t border-border/70 pt-6" data-testid="mirror-panel-section">
+        <div className="flex items-center gap-2">
+          <Badge size="sm" variant="outline">{t("settings.mirrorPanelBadge")}</Badge>
+        </div>
+        {mirrorGroup}
+      </section>
     </div>
   );
 }

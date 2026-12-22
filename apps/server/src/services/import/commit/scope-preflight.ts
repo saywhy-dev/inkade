@@ -3,6 +3,8 @@ import {
   asSpaceId,
   DOCUMENT_KINDS,
   IMPORT_CONFLICT_POLICIES,
+  INKADE_WORKSPACE_BACKUP_MANIFEST_PATH,
+  InkadeError,
   PROPERTY_SCHEMA_SCOPE_TYPES,
   type ContentTrustTier,
   type Space,
@@ -59,6 +61,18 @@ export async function assertImportCommitScope(
     { entityType: "space", spaceId: ctx.rootSpace.id },
     ctx.allSpaces,
   );
+  const fatalBackupManifestDiagnostics = ctx.manifestDiagnostics.filter(
+    (diag) =>
+      diag.manifestPath === INKADE_WORKSPACE_BACKUP_MANIFEST_PATH &&
+      diag.severity === "error" &&
+      (diag.code === "malformed_manifest" || diag.code === "unsupported_version"),
+  );
+  if (fatalBackupManifestDiagnostics.length > 0) {
+    const first = fatalBackupManifestDiagnostics[0]!;
+    throw new InkadeError("VALIDATION_ERROR", first.message, {
+      manifestDiagnostics: fatalBackupManifestDiagnostics,
+    });
+  }
   if (validated) {
     await assertStandaloneObjectTypesAuthorized({
       deps: ctx.deps,

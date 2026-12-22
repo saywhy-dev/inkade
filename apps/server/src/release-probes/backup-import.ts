@@ -2,8 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { unzipSync, zipSync, type Zippable } from "fflate";
-import { asAttachmentId, asSpaceId, asUserId, asWorkspaceId } from "@inkade/core";
-import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import {
+  asAttachmentId,
+  asSpaceId,
+  asUserId,
+  asWorkspaceId,
+  workspaceBackupManifestSchema,
+} from "@inkade/core";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID, INLINE_MIGRATION_JOURNAL } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { createInkadeApp } from "../app.ts";
 
@@ -185,6 +191,25 @@ async function checkSmallRoundTrip(rootDir: string): Promise<boolean> {
 
   if (exported.completeness !== "complete" || exported.documentsCount < 2) {
     throw new Error("Small export control failed");
+  }
+  const exportedEntries = unzipSync(exported.bytes);
+  const rawBackupManifest = exportedEntries["_inkade/backup-manifest.json"];
+  if (!rawBackupManifest) {
+    throw new Error("Small export is missing _inkade/backup-manifest.json");
+  }
+  const parsedBackupManifest = workspaceBackupManifestSchema.safeParse(
+    JSON.parse(new TextDecoder().decode(rawBackupManifest)),
+  );
+  const expectedJournalIdx =
+    INLINE_MIGRATION_JOURNAL.entries[INLINE_MIGRATION_JOURNAL.entries.length - 1]?.idx ?? -1;
+  if (
+    !parsedBackupManifest.success ||
+    parsedBackupManifest.data.manifestVersion !== 1 ||
+    parsedBackupManifest.data.syncProtocolVersion !== 4 ||
+    parsedBackupManifest.data.dbSchemaJournalIdx !== expectedJournalIdx ||
+    parsedBackupManifest.data.completeness !== "complete"
+  ) {
+    throw new Error("Small export _inkade/backup-manifest.json failed validation");
   }
 
   return withIsolatedServer(rootDir, "backup-small-dst", async (dst) => {
@@ -392,6 +417,52 @@ async function checkDiagnosticsRejectPartial(rootDir: string): Promise<boolean> 
       }),
       "corrupt-objects.zip",
     );
+    const futureManifestRes = await importZipJson(
+      dst.baseUrl,
+      zipSync({
+        "research/blocked-future.md": encoder.encode(
+          "---\ntitle: Blocked Future\nkind: article\n---\n\nnope\n",
+        ),
+        "_inkade/backup-manifest.json": encoder.encode(
+          JSON.stringify({
+            manifestVersion: 99,
+            syncProtocolVersion: 4,
+            dbSchemaJournalIdx: 0,
+            exportedAt: new Date().toISOString(),
+            completeness: "complete",
+          }),
+        ),
+      }),
+      "future-manifest.zip",
+    );
+    const futureProtocolRes = await importZipJson(
+      dst.baseUrl,
+      zipSync({
+        "research/blocked-proto.md": encoder.encode(
+          "---\ntitle: Blocked Proto\nkind: article\n---\n\nnope\n",
+        ),
+        "_inkade/backup-manifest.json": encoder.encode(
+          JSON.stringify({
+            manifestVersion: 1,
+            syncProtocolVersion: 99,
+            dbSchemaJournalIdx: 0,
+            exportedAt: new Date().toISOString(),
+            completeness: "complete",
+          }),
+        ),
+      }),
+      "future-protocol.zip",
+    );
+    const corruptManifestRes = await importZipJson(
+      dst.baseUrl,
+      zipSync({
+        "research/blocked-manifest.md": encoder.encode(
+          "---\ntitle: Blocked Manifest\nkind: article\n---\n\nnope\n",
+        ),
+        "_inkade/backup-manifest.json": encoder.encode("{broken"),
+      }),
+      "corrupt-manifest.zip",
+    );
     const afterCount = (
       await dst.instance.kernel.proseTree.listDocumentSummaries(DEFAULT_WORKSPACE_ID, {
         includeTrashed: false,
@@ -399,7 +470,14 @@ async function checkDiagnosticsRejectPartial(rootDir: string): Promise<boolean> 
         limit: null,
       })
     ).length;
-    return partialFlagged && corruptObjRes.status === 400 && afterCount === beforeCount;
+    return (
+      partialFlagged &&
+      corruptObjRes.status === 400 &&
+      futureManifestRes.status === 400 &&
+      futureProtocolRes.status === 400 &&
+      corruptManifestRes.status === 400 &&
+      afterCount === beforeCount
+    );
   });
 }
 

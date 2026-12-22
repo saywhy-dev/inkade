@@ -17,6 +17,7 @@ import { createTestInkadeClient, WEB_TEST_ISO } from "../../../test-utils/factor
 import { renderWithApp } from "../../../test-utils/render-with-app.tsx";
 import { SyncBlockedMutationsCard } from "./SyncBlockedMutationsCard.tsx";
 import { SyncDeadLettersCard } from "./SyncDiagnosticsAndDeadLetters.tsx";
+import { OfflineSyncSections } from "../OfflineSyncSettings.tsx";
 
 const DOC_A = asDocumentId("doc_dl_web_a");
 const DOC_B = asDocumentId("doc_dl_web_b");
@@ -90,14 +91,23 @@ afterEach(() => {
 });
 
 function createMockClient() {
-  return createTestInkadeClient(() =>
-    Promise.resolve(
+  return createTestInkadeClient((input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/api/v1/workspace/storage-buckets")) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ buckets: [], quotaLimitBytes: 0, totalUsedBytes: 0 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }
+    return Promise.resolve(
       new Response(JSON.stringify({ ok: true }), {
         status: 200,
         headers: { "content-type": "application/json" },
       }),
-    ),
-  );
+    );
+  });
 }
 
 describe("Web SyncDeadLettersCard discard preview & confirmation", () => {
@@ -478,6 +488,97 @@ describe("Web SyncDeadLettersCard discard preview & confirmation", () => {
           expectedAffectedIds: ["blk_web_dep", "blk_web_child", "blk_web_leaf"],
         },
       });
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  test("S13 shows five-state sync badge and guards replica rebuild when pending items exist", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let rebuildCalls = 0;
+    let syncFirstCalls = 0;
+    let exportFirstCalls = 0;
+    const syncProps: OfflineSyncControlProps = {
+      state: {
+        phase: "idle",
+        online: true,
+        isLeader: true,
+        namespace: "ns_guard",
+        clientId: "cli_guard",
+        serverInstanceId: "srv_guard",
+        syncEpoch: "ep_1",
+        lastSeq: 12,
+        bootstrapComplete: true,
+        pendingCount: 3,
+        inFlightCount: 0,
+        conflictCount: 0,
+        deadLetterCount: 0,
+        pendingBlobCount: 1,
+        mergeReviewCount: 0,
+        lastSyncAt: WEB_TEST_ISO,
+        lastError: null,
+        quotaDegradedLevel: 0,
+        droppedLegacyMutationsCount: 0,
+        protocolMismatchBlocked: false,
+        blockedReason: null,
+        protocolMismatch: null,
+      },
+      onSyncNow: () => {
+        syncFirstCalls += 1;
+      },
+      onExportEscapeZip: () => {
+        exportFirstCalls += 1;
+      },
+      onRebuildReplicaOnly: () => {
+        rebuildCalls += 1;
+      },
+    };
+    const app = await renderWithApp(<OfflineSyncSections syncProps={syncProps} />, {
+      client: createMockClient(),
+      container: harness.container,
+    });
+    try {
+      const fiveStateBadge = harness.container.querySelector("[data-sync-five-state]");
+      expect(fiveStateBadge?.getAttribute("data-sync-five-state")).toBe("pending_upload");
+
+      const rebuildTrigger = Array.from(harness.container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Rebuild replica now"),
+      );
+      expect(rebuildTrigger).toBeDefined();
+      await clickEl(rebuildTrigger!);
+      await waitForDom(() =>
+        Boolean(harness!.document.querySelector('[data-testid="sync-rebuild-confirm"]')),
+      );
+      const dialog = harness.document.querySelector('[data-testid="sync-rebuild-confirm"]')!;
+      expect(dialog.textContent).toContain("3 pending changes");
+      expect(dialog.textContent).toContain("1 pending attachments");
+
+      const submitBtn = () =>
+        Array.from(dialog.querySelectorAll("button")).find((btn) =>
+          btn.textContent?.includes("Rebuild replica"),
+        );
+      expect(submitBtn()?.disabled).toBe(true);
+
+      const syncFirstBtn = Array.from(dialog.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Sync first"),
+      );
+      const exportFirstBtn = Array.from(dialog.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Export escape bundle first"),
+      );
+      expect(syncFirstBtn).toBeDefined();
+      expect(exportFirstBtn).toBeDefined();
+      await clickEl(syncFirstBtn!);
+      await clickEl(exportFirstBtn!);
+      expect(syncFirstCalls).toBe(1);
+      expect(exportFirstCalls).toBe(1);
+
+      const ack = dialog.querySelector<HTMLInputElement>('[data-testid="sync-rebuild-guard-ack"]');
+      expect(ack).not.toBeNull();
+      await clickEl(ack!);
+      await waitForDom(() => submitBtn()?.disabled === false);
+      await clickEl(submitBtn()!);
+      await waitForDom(() => rebuildCalls === 1);
+      expect(rebuildCalls).toBe(1);
     } finally {
       await app.unmount();
     }

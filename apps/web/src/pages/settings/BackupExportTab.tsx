@@ -35,11 +35,16 @@ export function BackupExportRow(): React.ReactElement {
           {t("settings.exportZip")}
         </Button>
       </SettingRow>
-      {lastReceipt?.completeness === "partial" ? (
+      {lastReceipt?.completeness === "partial" && lastReceipt.missingAttachmentsCount > 0 ? (
         <InlineCallout className="mt-2" role="alert" tone="warning">
           {t("settings.exportZipPartialBanner", {
             count: lastReceipt.missingAttachmentsCount,
           })}
+        </InlineCallout>
+      ) : null}
+      {lastReceipt?.completeness === "partial" && lastReceipt.missingAttachmentsCount === 0 ? (
+        <InlineCallout className="mt-2" role="alert" tone="warning">
+          {t("settings.exportZipRestrictedBanner")}
         </InlineCallout>
       ) : null}
       {lastReceipt?.completeness === "complete" ? (
@@ -50,6 +55,9 @@ export function BackupExportRow(): React.ReactElement {
           })}
         </p>
       ) : null}
+      <p className="mt-2 text-xs text-muted-foreground">
+        {t("settings.exportZipScopeDistinctionNote")}
+      </p>
     </div>
   );
 }

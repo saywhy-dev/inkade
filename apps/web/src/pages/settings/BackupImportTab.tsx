@@ -1,15 +1,17 @@
 import {
+  isInkadeError,
   type ImportCommitResult,
   type ImportConflictPolicy,
   type ImportFormat,
+  type ImportManifestDiagnostic,
   type ImportPreviewResult,
   type Space,
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations, type InvalidationSink } from "@inkade/sdk";
+import { inkadeInvalidations, isInkadeApiError, type InvalidationSink } from "@inkade/sdk";
 import { useInkadeMutation } from "@inkade/sdk/react";
-import { Badge } from "@inkade/ui";
+import { Badge, InlineCallout } from "@inkade/ui";
 import { FolderMoveIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
@@ -69,9 +71,53 @@ function buildImportPayload(fields: ImportFormFieldsState) {
 
 class EmptyImportPayloadError extends Error {}
 
+function extractManifestDiagnostics(err: unknown): readonly ImportManifestDiagnostic[] {
+  let details: Record<string, unknown> | undefined;
+  if (isInkadeApiError(err)) {
+    details = err.details;
+  } else if (isInkadeError(err)) {
+    details = err.details;
+  }
+  if (!details) return [];
+  const raw = details["manifestDiagnostics"];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (entry): entry is ImportManifestDiagnostic =>
+      typeof entry === "object" &&
+      entry !== null &&
+      typeof (entry as { message?: unknown }).message === "string" &&
+      typeof (entry as { manifestPath?: unknown }).manifestPath === "string",
+  );
+}
+
+function ImportDiagnosticsCallout({
+  diagnostics,
+  title,
+  tone,
+}: {
+  readonly diagnostics: readonly ImportManifestDiagnostic[];
+  readonly title: string;
+  readonly tone: "warning" | "danger";
+}): React.ReactElement | null {
+  if (diagnostics.length === 0) return null;
+  return (
+    <InlineCallout role="alert" title={title} tone={tone}>
+      <ul className="list-disc space-y-0.5 pl-4 text-xs">
+        {diagnostics.slice(0, 8).map((diag, idx) => (
+          <li key={`${diag.manifestPath}-${diag.code}-${diag.itemId ?? idx}`}>
+            <span className="font-mono text-[11px]">{diag.manifestPath}</span>
+            {` [${diag.code}]: ${diag.message}`}
+          </li>
+        ))}
+      </ul>
+    </InlineCallout>
+  );
+}
+
 function useBackupImportMutations(
   fields: ImportFormFieldsState,
   setWorkflow: React.Dispatch<React.SetStateAction<ImportWorkflowState>>,
+  setRejectedDiagnostics: React.Dispatch<React.SetStateAction<readonly ImportManifestDiagnostic[]>>,
 ) {
   const { t } = useInkadeTranslation();
 
@@ -85,12 +131,16 @@ function useBackupImportMutations(
       },
     },
     {
-      onSuccess: (preview) => setWorkflow({ step: "preview", preview }),
+      onSuccess: (preview) => {
+        setRejectedDiagnostics([]);
+        setWorkflow({ step: "preview", preview });
+      },
       onError: (err) => {
         if (err instanceof EmptyImportPayloadError) {
           inkadeNotifier.error(t("importHub.fileReadErrorToast"));
           return;
         }
+        setRejectedDiagnostics(extractManifestDiagnostics(err));
         inkadeNotifier.error(t("importHub.previewFailedToast"), err);
       },
     },
@@ -102,8 +152,14 @@ function useBackupImportMutations(
       onSuccessInvalidate: ({ queryClient }) => invalidateAfterImport(queryClient),
     },
     {
-      onSuccess: (commit) => setWorkflow({ step: "result", commit, rolledBack: false }),
-      onError: (err) => inkadeNotifier.error(t("importHub.commitFailedToast"), err),
+      onSuccess: (commit) => {
+        setRejectedDiagnostics([]);
+        setWorkflow({ step: "result", commit, rolledBack: false });
+      },
+      onError: (err) => {
+        setRejectedDiagnostics(extractManifestDiagnostics(err));
+        inkadeNotifier.error(t("importHub.commitFailedToast"), err);
+      },
     },
   );
 
@@ -164,6 +220,7 @@ function BackupImportWorkflow({
 }: BackupImportContentProps & { readonly showCardHeader: boolean }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [workflow, setWorkflow] = useState<ImportWorkflowState>({ step: "select" });
+  const [rejectedDiagnostics, setRejectedDiagnostics] = useState<readonly ImportManifestDiagnostic[]>([]);
   const [fields, setFields] = useState<ImportFormFieldsState>({
     importFormat: "obsidian",
     importSpaceId: null,
@@ -176,6 +233,7 @@ function BackupImportWorkflow({
   const { previewMutation, commitMutation, rollbackMutation } = useBackupImportMutations(
     fields,
     setWorkflow,
+    setRejectedDiagnostics,
   );
   const patchFields = (patch: Partial<ImportFormFieldsState>): void =>
     setFields((prev) => ({ ...prev, ...patch }));
@@ -205,6 +263,12 @@ function BackupImportWorkflow({
         stepBadges
       )}
 
+      <ImportDiagnosticsCallout
+        diagnostics={rejectedDiagnostics}
+        title={t("settings.importManifestRejectedTitle")}
+        tone="danger"
+      />
+
       {workflow.step === "select" ? (
         <ImportSourceForm
           activeSpaces={activeSpaces}
@@ -226,25 +290,47 @@ function BackupImportWorkflow({
       ) : null}
 
       {workflow.step === "preview" ? (
-        <BackupImportPreviewPanel
-          commitLoading={commitMutation.isPending}
-          onBack={() => setWorkflow({ step: "select" })}
-          onCommit={() => commitMutation.mutate(undefined)}
-          previewResult={workflow.preview}
-        />
+        <>
+          {workflow.preview.completeness === "partial" ? (
+            <ImportDiagnosticsCallout
+              diagnostics={workflow.preview.manifestDiagnostics ?? []}
+              title={t("settings.importPartialResultHint")}
+              tone="warning"
+            />
+          ) : null}
+          <BackupImportPreviewPanel
+            commitLoading={commitMutation.isPending}
+            onBack={() => {
+              setRejectedDiagnostics([]);
+              setWorkflow({ step: "select" });
+            }}
+            onCommit={() => commitMutation.mutate(undefined)}
+            previewResult={workflow.preview}
+          />
+        </>
       ) : null}
 
       {workflow.step === "result" ? (
-        <BackupImportResultPanel
-          commitResult={workflow.commit}
-          onReset={() => {
-            setWorkflow({ step: "select" });
-            patchFields({ selectedImportFile: null, textPayload: "" });
-          }}
-          onRollback={() => rollbackMutation.mutate(workflow.commit.batchId)}
-          rollbackLoading={rollbackMutation.isPending}
-          rolledBack={workflow.rolledBack}
-        />
+        <>
+          {workflow.commit.completeness === "partial" ? (
+            <ImportDiagnosticsCallout
+              diagnostics={workflow.commit.manifestDiagnostics ?? []}
+              title={t("settings.importPartialResultHint")}
+              tone="warning"
+            />
+          ) : null}
+          <BackupImportResultPanel
+            commitResult={workflow.commit}
+            onReset={() => {
+              setRejectedDiagnostics([]);
+              setWorkflow({ step: "select" });
+              patchFields({ selectedImportFile: null, textPayload: "" });
+            }}
+            onRollback={() => rollbackMutation.mutate(workflow.commit.batchId)}
+            rollbackLoading={rollbackMutation.isPending}
+            rolledBack={workflow.rolledBack}
+          />
+        </>
       ) : null}
     </section>
   );
