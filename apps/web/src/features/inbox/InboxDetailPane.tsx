@@ -1,7 +1,8 @@
-import { useInkadeTranslation } from "@inkade/i18n";
+import { formatRelativeTime } from "@inkade/core";
+import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
-import { InboxIcon } from "@inkade/ui/icons";
+import { Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
+import { ArrowLeftIcon, ChatIcon, ExternalLinkIcon, InboxIcon } from "@inkade/ui/icons";
 import React, { useCallback } from "react";
 import { openInboxDocument, openInboxEntityTarget } from "./inbox-binding-helpers.ts";
 import { isExceptionInboxItem } from "./inbox-kind-registry.ts";
@@ -144,6 +145,77 @@ function InboxDetailDocumentBridge({
   );
 }
 
+function InboxCommentReplyDetail({
+  item,
+  onBackToQueue,
+  onOpenTarget,
+}: {
+  readonly item: Extract<
+    NonNullable<ReturnType<typeof useInboxTriage>["selectedItem"]>,
+    { kind: "comment_reply" }
+  >;
+  readonly onBackToQueue: () => void;
+  readonly onOpenTarget: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { locale } = useInkadeLocale();
+  const { commentReply } = item;
+
+  return (
+    <div
+      className="flex h-full min-h-0 flex-col overflow-y-auto bg-background"
+      data-testid="inbox-comment-reply-detail"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <Button
+            className="md:hidden"
+            onClick={onBackToQueue}
+            size="xs"
+            type="button"
+            variant="ghost"
+          >
+            <ArrowLeftIcon className="size-3.5" />
+            <span>{t("inbox.backToQueue")}</span>
+          </Button>
+          <Badge size="sm" variant="secondary">
+            <ChatIcon className="size-3" />
+            <span>{t("inbox.kindCommentReply")}</span>
+          </Badge>
+          <span className="truncate text-xs font-medium text-foreground">
+            {commentReply.authorName}
+          </span>
+          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+            {formatRelativeTime(commentReply.updatedAt, { locale })}
+          </span>
+        </div>
+        <Button
+          data-testid="inbox-comment-reply-open-btn"
+          onClick={onOpenTarget}
+          size="xs"
+          type="button"
+        >
+          <ExternalLinkIcon className="size-3.5" />
+          <span>{t("inbox.openCommentTarget")}</span>
+        </Button>
+      </div>
+      <div className="flex flex-col gap-3 px-5 py-4">
+        <h2 className="text-base font-semibold tracking-tight text-foreground">
+          {commentReply.targetTitle}
+        </h2>
+        {commentReply.quote ? (
+          <blockquote className="border-l-2 border-border pl-3 text-xs leading-relaxed text-muted-foreground">
+            {commentReply.quote}
+          </blockquote>
+        ) : null}
+        <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+          {commentReply.bodyMarkdown}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { selectedItem } = triage;
@@ -263,6 +335,23 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
         steerPending={triage.steerBindingMutation.isPending}
         steeringDraftById={triage.steeringDraftById}
         steeringModeById={triage.steeringModeById}
+      />
+    );
+  }
+
+  if (selectedItem.kind === "comment_reply") {
+    const { commentReply } = selectedItem;
+    return (
+      <InboxCommentReplyDetail
+        item={selectedItem}
+        onBackToQueue={triage.backToQueueAndRestoreFocus}
+        onOpenTarget={() =>
+          openInboxEntityTarget(
+            triage.navigation,
+            { entityType: commentReply.targetType, entityId: commentReply.targetId },
+            { comment: commentReply.commentId },
+          )
+        }
       />
     );
   }

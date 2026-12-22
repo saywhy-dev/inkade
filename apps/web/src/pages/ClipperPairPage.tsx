@@ -1,8 +1,10 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  CORE_ENTITY_TYPES,
   DEFAULT_SERVER_URL,
   normalizeBaseUrl,
   todayLocalDateString,
+  type EntityType,
   type TokenScope,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -35,17 +37,54 @@ export interface ClipperPairPageProps {
 
 interface ExtensionAckResult {
   readonly ok: boolean;
+  readonly timedOut?: boolean | undefined;
   readonly error?: string | undefined;
   readonly tokenName?: string | undefined;
   readonly spacesCount?: number | undefined;
 }
 
+const CLIPPER_ALLOWED_ENTITY_TYPES: readonly EntityType[] = [
+  CORE_ENTITY_TYPES.byKey.Space,
+  CORE_ENTITY_TYPES.byKey.Document,
+  CORE_ENTITY_TYPES.byKey.OutlineNode,
+  CORE_ENTITY_TYPES.byKey.EntityComment,
+  CORE_ENTITY_TYPES.byKey.EntityTag,
+  CORE_ENTITY_TYPES.byKey.ObjectBlob,
+  CORE_ENTITY_TYPES.byKey.AttachmentMeta,
+];
+
+const CLIPPER_ALLOWED_ENTITY_TYPE_SET = new Set<string>(CLIPPER_ALLOWED_ENTITY_TYPES);
+
 const RECOMMENDED_CLIPPER_SCOPE: TokenScope = {
   permission: "write",
   spaceIds: "*",
   includeDescendants: true,
+  allowedEntityTypes: [...CLIPPER_ALLOWED_ENTITY_TYPES],
   denyHardDelete: true,
+  allowGovernanceMutation: false,
 };
+
+/**
+ * Enforces the clip-only security ceiling on both recommended and custom pairing scopes:
+ * write-only (never admin), hard-delete denied, governance mutation disabled, and entity types
+ * strictly bounded to the clipper allowlist.
+ */
+function clampClipperScope(scope: TokenScope): TokenScope {
+  const rawTypes = scope.allowedEntityTypes;
+  const boundedTypes =
+    rawTypes === undefined || rawTypes.includes("*") || rawTypes.includes("custom:*")
+      ? [...CLIPPER_ALLOWED_ENTITY_TYPES]
+      : rawTypes.filter((entry) => CLIPPER_ALLOWED_ENTITY_TYPE_SET.has(entry));
+  return {
+    ...scope,
+    permission: "write",
+    denyHardDelete: true,
+    allowGovernanceMutation: false,
+    allowedEntityTypes: boundedTypes,
+  };
+}
+
+type ClipperPairPhase = "form" | "verifying" | "paired" | "timeout" | "manual";
 
 function waitForExtensionAck(params: {
   readonly targetNonce: string;
@@ -72,7 +111,10 @@ function waitForExtensionAck(params: {
       if (pendingAckCleanupRef.current === cancelOnUnmount) pendingAckCleanupRef.current = null;
       resolve(res);
     };
-    const timer = window.setTimeout(() => finish({ ok: false, error: timeoutErrorMessage }), 3000);
+    const timer = window.setTimeout(
+      () => finish({ ok: false, timedOut: true, error: timeoutErrorMessage }),
+      4000,
+    );
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window) return;
       const data = event.data as Record<string, unknown> | null;
@@ -99,7 +141,7 @@ function useClipperPairMutation(params: {
   readonly nonce: string | undefined;
   readonly mountedRef: React.MutableRefObject<boolean>;
   readonly pendingAckCleanupRef: React.MutableRefObject<(() => void) | null>;
-  readonly setPairPhase: React.Dispatch<React.SetStateAction<"form" | "verifying" | "paired" | "manual">>;
+  readonly setPairPhase: React.Dispatch<React.SetStateAction<ClipperPairPhase>>;
   readonly setPairedResult: React.Dispatch<React.SetStateAction<PairedExtensionResult | null>>;
 }) {
   const { activeScope, nonce, mountedRef, pendingAckCleanupRef, setPairPhase, setPairedResult } = params;
@@ -160,6 +202,8 @@ function useClipperPairMutation(params: {
         if (ack.ok) {
           setPairPhase("paired");
           inkadeNotifier.success(t("clipper.webPairSuccessToast"), created.token.name);
+        } else if (ack.timedOut) {
+          setPairPhase("timeout");
         } else {
           setPairPhase("manual");
         }
@@ -182,7 +226,7 @@ function createClipperPairSchema(t: ReturnType<typeof useInkadeTranslation>["t"]
 }
 
 interface ClipperPairCardBodyProps {
-  readonly pairPhase: "form" | "verifying" | "paired" | "manual";
+  readonly pairPhase: ClipperPairPhase;
   readonly pairedResult: PairedExtensionResult | null;
   readonly spaces: ReturnType<typeof useInkadeSpaces>["data"];
   readonly availableTags: readonly string[];
@@ -193,6 +237,7 @@ interface ClipperPairCardBodyProps {
   readonly submitButtonLabel: string;
   readonly onBackToWorkspace: () => void;
   readonly onRegenerate: () => void;
+  readonly onRetryHandshake: () => void;
   readonly onChangeCustomScope: (scope: TokenScope) => void;
   readonly onSubmit: (values: ClipperPairFormValues) => void;
 }
@@ -209,9 +254,11 @@ function ClipperPairCardBody({
   submitButtonLabel,
   onBackToWorkspace,
   onRegenerate,
+  onRetryHandshake,
   onChangeCustomScope,
   onSubmit,
 }: ClipperPairCardBodyProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const resolvedSpaces = spaces ?? [];
   if (pairPhase === "paired" && pairedResult) {
     return (
@@ -222,17 +269,34 @@ function ClipperPairCardBody({
       />
     );
   }
-  if (pairPhase === "manual" && pairedResult) {
+  if ((pairPhase === "manual" || pairPhase === "timeout") && pairedResult) {
     return (
-      <ClipperManualPairCard
-        onBackToWorkspace={onBackToWorkspace}
-        onRegenerate={onRegenerate}
-        pairedResult={pairedResult}
-      />
+      <div className="flex flex-col gap-2">
+        {pairPhase === "timeout" ? (
+          <div className="mx-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <strong className="font-semibold text-foreground">
+                {t("clipper.webPairPhaseTimeout")}
+              </strong>
+              <span className="text-muted-foreground">{t("clipper.webPairPhaseTimeoutDesc")}</span>
+            </div>
+            <Button onClick={onRetryHandshake} size="sm" type="button" variant="outline">
+              <PlugIcon className="size-3.5" />
+              <span>{t("clipper.webPairRetryHandshakeBtn")}</span>
+            </Button>
+          </div>
+        ) : null}
+        <ClipperManualPairCard
+          onBackToWorkspace={onBackToWorkspace}
+          onRegenerate={onRegenerate}
+          pairedResult={pairedResult}
+        />
+      </div>
     );
   }
   return (
     <ClipperPairForm
+      allowedEntityTypes={CLIPPER_ALLOWED_ENTITY_TYPES}
       availableTags={availableTags}
       customScope={customScope}
       form={form}
@@ -245,6 +309,28 @@ function ClipperPairCardBody({
       submitButtonLabel={submitButtonLabel}
     />
   );
+}
+
+function resolvePairPhaseLabel(
+  pairPhase: ClipperPairPhase,
+  pairedResult: PairedExtensionResult | null,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (pairPhase === "verifying") return t("clipper.webPairPhaseCreatedVerifying");
+  if (pairPhase === "paired") return t("clipper.webPairPhasePaired");
+  if (pairPhase === "timeout") return t("clipper.webPairPhaseTimeout");
+  if (pairPhase === "manual" && pairedResult?.handshakeError) {
+    return t("clipper.webPairPhaseError");
+  }
+  return t("clipper.webPairPhaseForm");
+}
+
+function resolvePairPhaseVariant(
+  pairPhase: ClipperPairPhase,
+): "success" | "warning" | "secondary" {
+  if (pairPhase === "paired") return "success";
+  if (pairPhase === "timeout") return "warning";
+  return "secondary";
 }
 
 export function ClipperPairPage({
@@ -287,14 +373,20 @@ export function ClipperPairPage({
   });
 
   const scopeMode = useWatch({ control: form.control, name: "scopeMode" });
-  const denyHardDelete = useWatch({ control: form.control, name: "denyHardDelete" });
   const [customScope, setCustomScope] = useState<TokenScope>(RECOMMENDED_CLIPPER_SCOPE);
-  const [pairPhase, setPairPhase] = useState<"form" | "verifying" | "paired" | "manual">("form");
+  const [pairPhase, setPairPhase] = useState<ClipperPairPhase>("form");
   const [pairedResult, setPairedResult] = useState<PairedExtensionResult | null>(null);
 
+  const handleChangeCustomScope = (next: TokenScope): void => {
+    setCustomScope(clampClipperScope(next));
+  };
+
   const activeScope: TokenScope = useMemo(
-    () => (scopeMode === "recommended" ? { ...RECOMMENDED_CLIPPER_SCOPE, denyHardDelete } : customScope),
-    [scopeMode, denyHardDelete, customScope],
+    () =>
+      scopeMode === "recommended"
+        ? RECOMMENDED_CLIPPER_SCOPE
+        : clampClipperScope(customScope),
+    [scopeMode, customScope],
   );
 
   const pairMutation = useClipperPairMutation({
@@ -310,7 +402,47 @@ export function ClipperPairPage({
   if (pairPhase === "verifying") submitButtonLabel = t("clipper.webPairVerifyingBtn");
   else if (nonce) submitButtonLabel = t("clipper.webPairAuthorizeConnectBtn");
 
+  const phaseLabel = resolvePairPhaseLabel(pairPhase, pairedResult, t);
+
   const backToWorkspace = () => void navigate({ to: "/daily" });
+
+  const handleRetryHandshake = async (): Promise<void> => {
+    if (!nonce || !pairedResult) return;
+    setPairPhase("verifying");
+    try {
+      const ack = await waitForExtensionAck({
+        targetNonce: nonce,
+        payload: {
+          type: "INKADE_CLIPPER_PAIRING_RESPONSE",
+          nonce,
+          serverUrl: pairedResult.serverUrl,
+          webAppUrl: resolveWebAppBaseUrl(),
+          token: pairedResult.rawToken,
+          tokenName: pairedResult.tokenName,
+        },
+        timeoutErrorMessage: t("clipper.webPairAckTimeout"),
+        pendingAckCleanupRef,
+      });
+      if (!mountedRef.current) return;
+      setPairedResult({
+        ...pairedResult,
+        tokenName: ack.tokenName || pairedResult.tokenName,
+        spacesCount: ack.spacesCount ?? pairedResult.spacesCount,
+        handshakeError: ack.ok ? undefined : ack.error,
+      });
+      if (ack.ok) {
+        setPairPhase("paired");
+        inkadeNotifier.success(t("clipper.webPairSuccessToast"), pairedResult.tokenName);
+      } else if (ack.timedOut) {
+        setPairPhase("timeout");
+      } else {
+        setPairPhase("manual");
+      }
+    } catch (err) {
+      if (mountedRef.current) setPairPhase("timeout");
+      inkadeNotifier.error(t("clipper.webPairFailedToast"), err);
+    }
+  };
 
   const handleRegenerate = async (): Promise<void> => {
     if (pairedResult?.tokenId) {
@@ -351,6 +483,12 @@ export function ClipperPairPage({
               <CardDescription>{t("clipper.webPairSubtitle")}</CardDescription>
             </div>
           </div>
+          <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+            <Badge size="sm" variant={resolvePairPhaseVariant(pairPhase)}>
+              {phaseLabel}
+            </Badge>
+            <span className="text-[11px] text-muted-foreground">{t("clipper.webPairScopedNote")}</span>
+          </div>
         </CardHeader>
         <ClipperPairCardBody
           availableTags={availableTags}
@@ -358,8 +496,9 @@ export function ClipperPairPage({
           form={form}
           loading={pairMutation.isPending || pairPhase === "verifying"}
           onBackToWorkspace={backToWorkspace}
-          onChangeCustomScope={setCustomScope}
+          onChangeCustomScope={handleChangeCustomScope}
           onRegenerate={() => void handleRegenerate()}
+          onRetryHandshake={() => void handleRetryHandshake()}
           onSubmit={(values) => pairMutation.mutate(values)}
           pairPhase={pairPhase}
           pairedResult={pairedResult}

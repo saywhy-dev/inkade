@@ -131,13 +131,14 @@ describe("Mobile navigation noise reduction — unified [Search, Settings] heade
     await screen.press(screen.getByTestId("inbox-settings-btn"));
     expect(screen.routerCalls.some((c) => c.target === "/settings")).toBe(true);
 
-    await screen.press(screen.getByTestId("inbox-seg-sync"));
+    expect(screen.queryByTestId("inbox-seg-sync")).toBeNull();
+    await screen.press(screen.getByTestId("inbox-seg-snoozed"));
     await screen.waitFor(() => screen.queryByTestId("inbox-row-doc_clip_1") === null);
 
-    // Tapping active "sync" chip again returns to the pending fallback bucket.
-    await screen.press(screen.getByTestId("inbox-seg-sync"));
+    // Tapping active "snoozed" chip again returns to the clips fallback bucket.
+    await screen.press(screen.getByTestId("inbox-seg-snoozed"));
     await screen.waitFor(
-      () => screen.getByTestId("inbox-seg-pending").getAttribute("aria-selected") === "true",
+      () => screen.getByTestId("inbox-seg-clips").getAttribute("aria-selected") === "true",
     );
   });
 

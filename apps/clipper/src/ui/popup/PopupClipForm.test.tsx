@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { asSpaceId, asWorkspaceId } from "@inkade/core";
+import { asDocumentId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import { initInkadeI18n } from "@inkade/i18n";
 import { JSDOM } from "jsdom";
 import { act, useLayoutEffect } from "react";
@@ -271,5 +271,90 @@ describe("@inkade/clipper PopupClipForm 1-key default state", () => {
 
     expect(container.querySelector<HTMLButtonElement>("#clip-ai-enrich-btn")?.disabled).toBe(false);
     expect(container.querySelector('[data-testid="clip-ai-not-configured-hint"]')).toBeNull();
+  });
+
+  test("shows inline personal note on primary card, defaults existing URL to update-meta, and gates body overwrite behind diff compare", () => {
+    const actions: string[] = [];
+    env = installDomEnv();
+    root = createRoot(env.container);
+    usePopupStore.setState({
+      existingLookup: {
+        found: true,
+        normalizedUrl: SAMPLE_ARTICLE.url,
+        document: {
+          id: asDocumentId("doc_existing_1"),
+          workspaceId: asWorkspaceId("ws_popup"),
+          spaceId: SAMPLE_SPACE.id,
+          visibility: "user",
+          trustTier: "owner_authored",
+          ownerAttestedAt: null,
+          ownerAttestedBy: null,
+          ownerAttestedHash: null,
+          triage: null,
+          kind: "clip",
+          title: "Saved Article Title",
+          icon: null,
+          docStatus: null,
+          slug: "saved-article-title",
+          dailyDate: null,
+          contentMarkdown: "Old saved body",
+          contentText: "Old saved body",
+          excerpt: "Old saved body",
+          tags: ["saved"],
+          sourceUrl: SAMPLE_ARTICLE.url,
+          sourceMeta: {},
+          properties: null,
+          version: 1,
+          pinned: false,
+          unreadAgentUpdate: false,
+          lastEditedByType: "human",
+          trashedAt: null,
+          trashGeneration: null,
+          createdAt: "2026-12-09T09:00:00.000Z",
+          updatedAt: "2026-12-09T09:00:00.000Z",
+        },
+        comments: [],
+        threadBindings: [],
+      },
+    });
+    act(() => {
+      root?.render(
+        <PopupClipForm
+          isConfigured
+          draftRestored={false}
+          tagsInputRef={{ current: null }}
+          pendingReplaceKind="template"
+          onKeepEdits={() => actions.push("keep")}
+          onConfirmReplace={() => actions.push("replace")}
+          onMarkEdited={() => undefined}
+          onTriggerTabUi={() => undefined}
+          onSelectTemplate={() => undefined}
+          onRunAiEnrich={() => undefined}
+          onClipPage={(action) => actions.push(action)}
+        />,
+      );
+    });
+
+    // Quick personal note sits on the initial card before expanding details.
+    expect(env.container.querySelector("#clip-personal-note")).not.toBeNull();
+    // Conflict bar guards dirty edits when switching templates.
+    expect(env.container.querySelector('[data-testid="popup-replace-conflict-bar"]')).not.toBeNull();
+
+    // Default submit for existing URL is update-meta, NOT silent body overwrite.
+    const defaultBtn = env.container.querySelector<HTMLButtonElement>("#clip-update-meta-submit")!;
+    expect(defaultBtn).not.toBeNull();
+    act(() => defaultBtn.click());
+    expect(actions).toEqual(["update-meta"]);
+
+    // Overwriting body requires clicking Compare & Overwrite, then confirming.
+    const compareBtn = [...env.container.querySelectorAll("button")].find((btn) =>
+      btn.textContent?.includes("对比并覆盖正文"),
+    )!;
+    act(() => compareBtn.click());
+    expect(env.container.querySelector('[data-testid="popup-overwrite-compare"]')).not.toBeNull();
+
+    const confirmBtn = env.container.querySelector<HTMLButtonElement>("#clip-update-submit")!;
+    act(() => confirmBtn.click());
+    expect(actions).toEqual(["update-meta", "update-body"]);
   });
 });

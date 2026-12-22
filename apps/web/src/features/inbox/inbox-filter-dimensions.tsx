@@ -26,6 +26,7 @@ const CATEGORY_LABEL_KEYS = {
   completed: "inbox.kindCompleted",
   attention: "inbox.kindAttention",
   digest: "inbox.kindDigest",
+  comment_reply: "inbox.kindCommentReply",
   clip: "inbox.kindClip",
 } as const satisfies Record<(typeof INBOX_CATEGORY_VALUES)[number], string>;
 

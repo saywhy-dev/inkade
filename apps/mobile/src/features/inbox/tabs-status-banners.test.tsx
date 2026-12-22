@@ -134,4 +134,20 @@ describe("TabsStatusBanners MobileBanner Budget=1 arbitration", () => {
     expect(screen.queryByTestId("tabs-thread-alert-banner")).toBeNull();
     expect(enUS.mobile.common.synced.trim().length).toBeGreaterThan(0);
   });
+
+  test("ordinary waiting approvals (zero failures) do not stack a top alert banner", async () => {
+    const screen = await renderMobileScreen(
+      <TabsStatusBanners
+        topInset={0}
+        offlineBanner={null}
+        showConflictOnlyBanner={false}
+        conflictCount={0}
+        threadAttention={{ waiting: 2, failed: 0, total: 2 }}
+      />,
+    );
+    activeScreen = screen;
+
+    expect(screen.queryByTestId("tabs-thread-alert-banner")).toBeNull();
+    expect(screen.container.querySelectorAll('[role="alert"]')).toHaveLength(0);
+  });
 });

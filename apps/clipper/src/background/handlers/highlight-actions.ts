@@ -49,6 +49,7 @@ export async function handleSaveHighlightAction(
 ): Promise<void> {
   if (!tab?.id || isRestrictedTabUrl(tab.url)) {
     await setTransientBadge(tab?.id, "!", SEMANTIC_BADGE_ERROR);
+    await notifyTabToast(tab?.id, "error", t("clipper.clipRestrictedPageToast"));
     return;
   }
 
@@ -73,6 +74,7 @@ export async function handleSaveHighlightAction(
 
   if (!selection) {
     await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
+    await notifyTabToast(tab.id, "error", t("clipper.clipNoSelectionToast"));
     return;
   }
 
@@ -129,7 +131,11 @@ export async function handleClipSelectionOnlyAction(
   tab: WebExtTab | undefined,
   fallbackSelectionText?: string,
 ): Promise<void> {
-  if (!tab?.id || isRestrictedTabUrl(tab.url)) return;
+  if (!tab?.id || isRestrictedTabUrl(tab.url)) {
+    await setTransientBadge(tab?.id, "!", SEMANTIC_BADGE_ERROR);
+    await notifyTabToast(tab?.id, "error", t("clipper.clipRestrictedPageToast"));
+    return;
+  }
   const settings = await loadSettingsWithI18n();
   if (!settings.serverUrl || !settings.token) {
     await getWebExt()?.runtime?.openOptionsPage?.();
@@ -138,7 +144,11 @@ export async function handleClipSelectionOnlyAction(
 
   const bundle = await extractBundleFromTab(tab.id);
   const selectionMd = bundle?.selectionMarkdown?.trim() || fallbackSelectionText?.trim();
-  if (!selectionMd) return;
+  if (!selectionMd) {
+    await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
+    await notifyTabToast(tab.id, "error", t("clipper.clipNoSelectionToast"));
+    return;
+  }
 
   const title = bundle?.article.title ?? tab.title ?? tab.url ?? "Selection Clip";
   const url = tab.url ?? "";
@@ -157,6 +167,7 @@ export async function handleClipSelectionOnlyAction(
         saveHtmlSnapshot: false,
       },
     },
+    queuedMessage: t("clipper.selectionClipQueuedOffline", { title }),
     run: async () => {
       const client = createClipperSdkClient(settings);
       const doc = await syncSelectionClipToInkade(client, {
@@ -170,7 +181,7 @@ export async function handleClipSelectionOnlyAction(
       await notifyTabToast(
         tab.id,
         "success",
-        t("clipper.clipSuccess", { title: doc.title, images: 0 }),
+        t("clipper.selectionClipSuccess", { title: doc.title }),
         resolveWebAppDocUrl(settings, doc.id),
       );
       broadcastClipperStateChanged({

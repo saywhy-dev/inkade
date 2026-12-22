@@ -25,6 +25,7 @@ export type BuildClipPayloadInput =
       readonly spaceId?: SpaceId | string | undefined;
       readonly title?: string | undefined;
       readonly markdownOverride?: string | undefined;
+      readonly personalNote?: string | undefined;
       readonly tags?: readonly string[] | undefined;
       readonly properties?: Record<string, unknown> | null | undefined;
       readonly existingDocumentId?: DocumentId | undefined;
@@ -48,6 +49,7 @@ export interface BuiltPageClipPayload extends BgClipPageMessageFields {
   readonly extracted: ExtractedArticle;
   readonly spaceId?: SpaceId | undefined;
   readonly existingDocumentId?: DocumentId | undefined;
+  readonly ingestedDocumentId?: DocumentId | undefined;
   readonly title: string;
 }
 
@@ -88,6 +90,7 @@ export function buildClipPayload(
     spaceId: trimmedSpaceId ? asSpaceId(trimmedSpaceId) : undefined,
     title: trimOptionalText(input.title) || input.extracted.title,
     markdownOverride: input.markdownOverride,
+    personalNote: trimOptionalText(input.personalNote),
     tags: input.tags,
     properties: input.properties,
     existingDocumentId: input.existingDocumentId,

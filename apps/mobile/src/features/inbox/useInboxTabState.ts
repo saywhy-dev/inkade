@@ -11,7 +11,7 @@ import {
   useSyncConflicts,
   useSyncEngineState,
 } from "@inkade/sdk/react";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type {
   MobileHeaderSyncStatus,
   MobileSegmentedOption,
@@ -51,16 +51,9 @@ function buildInboxSegmentOptions(
     readonly pending: number;
     readonly clips: number;
     readonly snoozed: number;
-    readonly syncIssueCount: number;
   },
 ): readonly MobileSegmentedOption<MobileInboxSegment>[] {
   return [
-    {
-      value: "pending",
-      label: t("mobile.inbox.tabPending"),
-      count: counts.pending > 0 ? counts.pending : undefined,
-      testID: "inbox-seg-pending",
-    },
     {
       value: "clips",
       label: t("mobile.inbox.tabClips"),
@@ -68,16 +61,16 @@ function buildInboxSegmentOptions(
       testID: "inbox-seg-clips",
     },
     {
+      value: "pending",
+      label: t("mobile.inbox.tabPending"),
+      count: counts.pending > 0 ? counts.pending : undefined,
+      testID: "inbox-seg-pending",
+    },
+    {
       value: "snoozed",
       label: t("mobile.inbox.tabSnoozed"),
       count: counts.snoozed > 0 ? counts.snoozed : undefined,
       testID: "inbox-seg-snoozed",
-    },
-    {
-      value: "sync",
-      label: t("mobile.inbox.tabSync"),
-      count: counts.syncIssueCount > 0 ? counts.syncIssueCount : undefined,
-      testID: "inbox-seg-sync",
     },
   ];
 }
@@ -89,10 +82,13 @@ export interface UseInboxTabStateOptions {
 
 function resolveInitialInboxSegment(options?: UseInboxTabStateOptions): MobileInboxSegment {
   const rawTab = options?.initialTab?.trim();
-  if (rawTab === "pending" || rawTab === "clips" || rawTab === "snoozed" || rawTab === "sync") {
+  if (options?.initialThreadId?.trim() && rawTab !== "snoozed") {
+    return "pending";
+  }
+  if (rawTab === "pending" || rawTab === "clips" || rawTab === "snoozed") {
     return rawTab;
   }
-  return "pending";
+  return "clips";
 }
 
 export function useInboxTabState(options?: UseInboxTabStateOptions) {
@@ -120,17 +116,34 @@ export function useInboxTabState(options?: UseInboxTabStateOptions) {
     resolveInitialInboxSegment(options),
   );
   const focusedThreadId = options?.initialThreadId?.trim() || null;
+  const legacySyncRedirect = options?.initialTab?.trim() === "sync";
+  const lastRouteParamsRef = useRef<{
+    tab: string | undefined;
+    threadId: string | null;
+  }>({
+    tab: options?.initialTab ? options.initialTab.trim() : undefined,
+    threadId: focusedThreadId,
+  });
 
   useEffect(() => {
-    const rawTab = options?.initialTab?.trim();
-    if (rawTab === "pending" || rawTab === "clips" || rawTab === "snoozed" || rawTab === "sync") {
-      setSegment(rawTab);
-    } else if (focusedThreadId) {
+    const rawTab = options?.initialTab ? options.initialTab.trim() : undefined;
+    const nextThread = focusedThreadId;
+    if (
+      lastRouteParamsRef.current.tab === rawTab &&
+      lastRouteParamsRef.current.threadId === nextThread
+    ) {
+      return;
+    }
+    lastRouteParamsRef.current = { tab: rawTab, threadId: nextThread };
+    if (nextThread && rawTab !== "snoozed") {
       setSegment("pending");
+    } else if (rawTab === "pending" || rawTab === "clips" || rawTab === "snoozed") {
+      setSegment(rawTab);
     }
   }, [focusedThreadId, options?.initialTab]);
   const [activeClip, setActiveClip] = useState<DocumentSummary | null>(null);
   const [movingDoc, setMovingDoc] = useState<DocumentSummary | null>(null);
+  const [docActionsTarget, setDocActionsTarget] = useState<DocumentSummary | null>(null);
   const [archiveNoteTarget, setArchiveNoteTarget] = useState<DocumentSummary | null>(null);
   const [savingArchiveNote, setSavingArchiveNote] = useState(false);
   const [archiveNoteError, setArchiveNoteError] = useState<string | null>(null);
@@ -215,6 +228,7 @@ export function useInboxTabState(options?: UseInboxTabStateOptions) {
         auditBatches: auditBatchesQuery.data ?? [],
         recentApprovalIds,
         inboxSpaceId,
+        viewerUserId: whoami?.userId,
         nowMs: Date.now(),
       }),
     [
@@ -226,6 +240,7 @@ export function useInboxTabState(options?: UseInboxTabStateOptions) {
       inboxSpaceId,
       recentApprovalIds,
       threadsQuery.data,
+      whoami?.userId,
     ],
   );
   const allEntries = useMemo<readonly MobileInboxEntry[]>(
@@ -235,6 +250,18 @@ export function useInboxTabState(options?: UseInboxTabStateOptions) {
   const conflictCount = Math.max(conflicts.length, syncState?.conflictCount ?? 0);
   const syncIssueCount =
     conflictCount + Math.max(deadLetterMutationCount, syncState?.deadLetterCount ?? 0);
+  const didAutoFocusConflictRef = useRef(false);
+  useEffect(() => {
+    if (
+      !didAutoFocusConflictRef.current &&
+      conflictCount > 0 &&
+      !options?.initialTab?.trim() &&
+      !focusedThreadId
+    ) {
+      didAutoFocusConflictRef.current = true;
+      setSegment("pending");
+    }
+  }, [conflictCount, focusedThreadId, options?.initialTab]);
   const visibleItems = useMemo(
     () => filterInboxItemsBySegment(allEntries, segment),
     [allEntries, segment],
@@ -245,12 +272,22 @@ export function useInboxTabState(options?: UseInboxTabStateOptions) {
         pending: unifiedInbox.counts.pending,
         clips: unifiedInbox.counts.clips,
         snoozed: unifiedInbox.counts.snoozed,
-        syncIssueCount,
       }),
-    [syncIssueCount, t, unifiedInbox.counts.clips, unifiedInbox.counts.pending, unifiedInbox.counts.snoozed],
+    [t, unifiedInbox.counts.clips, unifiedInbox.counts.pending, unifiedInbox.counts.snoozed],
   );
   const totalItemsCount =
     unifiedInbox.counts.pending + unifiedInbox.counts.clips + unifiedInbox.counts.snoozed;
+  const firstNonEmptySegment = useMemo<MobileInboxSegment>(() => {
+    const candidates: readonly { readonly segment: MobileInboxSegment; readonly count: number }[] = [
+      { segment: "pending", count: unifiedInbox.counts.pending },
+      { segment: "snoozed", count: unifiedInbox.counts.snoozed },
+      { segment: "clips", count: unifiedInbox.counts.clips },
+    ];
+    const otherNonEmpty = candidates.find((c) => c.segment !== segment && c.count > 0);
+    if (otherNonEmpty) return otherNonEmpty.segment;
+    const anyNonEmpty = candidates.find((c) => c.count > 0);
+    return anyNonEmpty ? anyNonEmpty.segment : "clips";
+  }, [segment, unifiedInbox.counts.clips, unifiedInbox.counts.pending, unifiedInbox.counts.snoozed]);
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
@@ -295,12 +332,20 @@ export function useInboxTabState(options?: UseInboxTabStateOptions) {
   return {
     segment,
     setSegment,
+    firstNonEmptySegment,
+    legacySyncRedirect,
     focusedThreadId,
+    viewerUserId: whoami?.userId,
+    syncIssueCount,
+    conflictCount,
     isOperatorReadOnly,
     activeClip,
     setActiveClip,
     movingDoc,
     setMovingDoc,
+    docActionsTarget,
+    setDocActionsTarget,
+    handleOpenArchiveNote,
     archiveNoteTarget,
     setArchiveNoteTarget,
     savingArchiveNote,

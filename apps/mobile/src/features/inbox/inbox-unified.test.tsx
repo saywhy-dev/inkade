@@ -177,8 +177,10 @@ describe("Unified Inbox pending triage buckets", () => {
     });
     activeScreen = screen;
 
-    expect(screen.getByTestId("inbox-seg-pending").getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByTestId("inbox-seg-sync")).toBeNull();
+    // Active sync conflict auto-routes opening Inbox into Pending so the conflict is immediately visible.
     await screen.waitFor(() => screen.queryByTestId("inbox-approval-thr_inbox_approval"));
+    expect(screen.getByTestId("inbox-seg-pending").getAttribute("aria-selected")).toBe("true");
     expect(screen.getByTestId("inbox-failed-thr_inbox_failed")).toBeTruthy();
     const briefingRow = screen.getByTestId("inbox-briefing-failed-brf_fail_inbox_1");
     expect(briefingRow).toBeTruthy();
@@ -200,15 +202,20 @@ describe("Unified Inbox pending triage buckets", () => {
       '"paddingHorizontal":18',
     );
 
+    // Inline system issue chip routes straight to /settings/conflicts when only conflicts exist.
+    const systemChip = await screen.waitFor(() => screen.queryByTestId("inbox-system-issues-btn"));
+    await screen.press(systemChip);
+    expect(screen.routerCalls).toContainEqual({
+      method: "push",
+      target: "/settings/conflicts",
+    });
+
     await screen.press(screen.getByTestId("inbox-seg-clips"));
     const clipRow = await screen.waitFor(() => screen.queryByTestId("inbox-row-doc_clip_1"));
     expect(clipRow.getAttribute("data-style")).toContain('"paddingHorizontal":18');
+    // Explicit row action menu exists alongside swipe gestures.
+    expect(screen.getByTestId("inbox-row-more-doc_clip_1")).toBeTruthy();
 
-    await screen.press(screen.getByTestId("inbox-seg-sync"));
-    const syncConflictsRow = await screen.waitFor(() =>
-      screen.queryByTestId("inbox-sync-conflicts-row"),
-    );
-    expect(syncConflictsRow.getAttribute("data-style")).toContain('"paddingHorizontal":18');
     await screen.press(screen.getByTestId("inbox-seg-pending"));
     await screen.waitFor(() => screen.queryByTestId("inbox-comment-cmt_reply_inbox_1"));
 
@@ -402,6 +409,7 @@ describe("Unified Inbox comment reply target navigation", () => {
       targetTitle: "Mobile redesign",
     };
     const screen = await renderMobileScreen(<InboxTabScreen />, {
+      routeParams: { tab: "pending" },
       seedData: {
         documents: base.documents,
         threadBindings: [],
@@ -423,5 +431,50 @@ describe("Unified Inbox comment reply target navigation", () => {
       method: "push",
       target: "/project/prj_inbox_reply_1",
     });
+  });
+
+  test("legacy ?tab=sync deep link redirects to /settings/sync and self-authored comments stay out of inbox", async () => {
+    const base = createMobileSeedState();
+    const viewerId = base.whoami.userId ?? "usr_owner_1";
+    const selfReply: InboxFeedCommentReplyItem = {
+      ...makeCommentReply(),
+      id: "cmt_reply_self_1",
+      commentId: asEntityCommentId("cmt_self_1"),
+      authorId: viewerId,
+      authorName: "Owner Self",
+      bodyMarkdown: "My own note on this doc",
+    };
+    const otherReply: InboxFeedCommentReplyItem = {
+      ...makeCommentReply(),
+      id: "cmt_reply_other_1",
+      commentId: asEntityCommentId("cmt_other_1"),
+      authorId: "usr_collaborator_2",
+      authorName: "usr_collaborator_2",
+      bodyMarkdown: "Real teammate reply",
+    };
+    const screen = await renderMobileScreen(<InboxTabScreen />, {
+      routeParams: { tab: "pending" },
+      seedData: {
+        documents: base.documents,
+        threadBindings: [],
+        inboxFeedItems: [selfReply, otherReply],
+      },
+    });
+    activeScreen = screen;
+
+    const otherRow = await screen.waitFor(() => screen.queryByTestId("inbox-comment-cmt_reply_other_1"));
+    expect(screen.queryByTestId("inbox-comment-cmt_reply_self_1")).toBeNull();
+    // Internal user ID in authorName is replaced with localized label.
+    expect(otherRow.textContent).not.toContain("usr_collaborator_2");
+    await screen.unmount();
+    activeScreen = null;
+
+    const syncScreen = await renderMobileScreen(<InboxTabScreen />, {
+      routeParams: { tab: "sync" },
+    });
+    activeScreen = syncScreen;
+    await syncScreen.waitFor(() =>
+      syncScreen.routerCalls.some((c) => c.method === "replace" && c.target === "/settings/sync"),
+    );
   });
 });

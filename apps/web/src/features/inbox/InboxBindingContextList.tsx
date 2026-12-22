@@ -1,7 +1,6 @@
 import type { AdeThreadBinding, AdeThreadStatus } from "@inkade/core";
 import { formatAdeKindLabel } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Card } from "@inkade/ui";
 import type React from "react";
 import { formatTimestamp } from "../shell/dates.ts";
 import { getBindingAnchorNodeId, getBindingAnchorSelection } from "./inbox-binding-helpers.ts";
@@ -91,7 +90,7 @@ export function InboxBindingContextList({
   ];
 
   return (
-    <Card className="gap-0 bg-card/70 px-4 py-3 text-xs">
+    <div className="border-t border-[var(--inkade-divider)] pt-4 text-xs">
       <div className="mb-2 text-[11px] font-semibold text-muted-foreground">
         {t("threads.propertiesTitle")}
       </div>
@@ -116,6 +115,6 @@ export function InboxBindingContextList({
           </div>
         ))}
       </dl>
-    </Card>
+    </div>
   );
 }

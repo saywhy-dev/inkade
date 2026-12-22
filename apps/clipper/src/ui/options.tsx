@@ -395,7 +395,9 @@ function OptionsView() {
                   onCopyItemMarkdown={(item) => void controller.handleCopyQueueMarkdown(item)}
                   onFlushQueue={() => void controller.handleFlushQueue()}
                   onRemoveItem={(id) => void controller.handleRemoveQueueItem(id)}
-                  onRetryItem={(id) => void controller.handleRetryQueueItem(id)}
+                  onRetryItem={(id, confirmOutbound) =>
+                    controller.handleRetryQueueItem(id, confirmOutbound)
+                  }
                   quarantineBusyScopeKey={controller.quarantineBusyScopeKey}
                   quarantineCanRecover={controller.canRecoverQuarantine}
                   quarantineMaxSlots={controller.quarantineMaxSlots}

@@ -1,4 +1,5 @@
 import {
+  buildOutlineChildrenMap,
   getOutlineBreadcrumbs,
   type DocumentId,
   type OutlineNode,
@@ -41,20 +42,20 @@ const INDENT_STEP_PX = 16;
 
 function DailyOutlineNodeRow({
   row,
-  documentId,
+  isCollapsed,
   canToggleTodo,
   onToggleTodo,
-  onBulletPress,
-  onOpenFullEdit,
+  onToggleCollapse,
+  onZoomNode,
   onOpenWikilink,
   onClickTag,
 }: {
   readonly row: FlattenedDailyOutlineRow;
-  readonly documentId: DocumentId | undefined;
+  readonly isCollapsed: boolean;
   readonly canToggleTodo: boolean;
   readonly onToggleTodo: (node: OutlineNode) => void;
-  readonly onBulletPress: (row: FlattenedDailyOutlineRow) => void;
-  readonly onOpenFullEdit: (documentId: DocumentId) => void;
+  readonly onToggleCollapse: (row: FlattenedDailyOutlineRow) => void;
+  readonly onZoomNode: (row: FlattenedDailyOutlineRow) => void;
   readonly onOpenWikilink: (target: string) => void;
   readonly onClickTag: (tag: string) => void;
 }): React.ReactElement {
@@ -79,15 +80,19 @@ function DailyOutlineNodeRow({
         />
       ) : (
         <Pressable
+          testID={`daily-outline-bullet-${row.node.id}`}
           accessibilityRole="button"
           accessibilityLabel={
-            row.hasChildren ? t("outline.zoomIntoNode") : t("mobile.daily.fullEdit")
+            row.hasChildren ? t("outline.collapseGuideAria") : row.node.contentText || t("common.untitled")
           }
+          accessibilityState={row.hasChildren ? { expanded: !isCollapsed } : undefined}
+          disabled={!row.hasChildren}
           hitSlop={bulletHitSlop}
-          onPress={() => onBulletPress(row)}
+          onPress={() => onToggleCollapse(row)}
+          onLongPress={row.hasChildren ? () => onZoomNode(row) : undefined}
           style={({ pressed }) => [
             styles.bulletTouchTarget,
-            pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
+            pressed && row.hasChildren ? { backgroundColor: theme.colors.subtleSurface } : undefined,
           ]}
         >
           <View
@@ -103,6 +108,7 @@ function DailyOutlineNodeRow({
                   backgroundColor: row.hasChildren
                     ? theme.colors.actionTint
                     : theme.colors.statusIconForeground,
+                  opacity: isCollapsed ? 0.65 : 1,
                 },
               ]}
             />
@@ -110,11 +116,8 @@ function DailyOutlineNodeRow({
         </Pressable>
       )}
 
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => {
-          if (documentId) onOpenFullEdit(documentId);
-        }}
+      <View
+        testID={`daily-outline-content-${row.node.id}`}
         style={[styles.nodeContent, { minHeight: minTouch }]}
       >
         <NativeInlineMarkdown
@@ -133,7 +136,7 @@ function DailyOutlineNodeRow({
             color={theme.colors.mutedForeground}
           />
         ) : null}
-      </Pressable>
+      </View>
     </View>
   );
 }
@@ -164,6 +167,7 @@ function DailyOutlineHeader({
       </Text>
       {documentId ? (
         <Pressable
+          testID="daily-full-edit-btn"
           accessibilityRole="button"
           accessibilityLabel={t("mobile.daily.fullEdit")}
           hitSlop={fullEditHitSlop}
@@ -208,10 +212,14 @@ export function DailyOutlineStream({
   const showToast = useAppStore((s) => s.showToast);
 
   const [focusRootId, setFocusRootId] = useState<OutlineNodeId | null>(null);
+  const [collapsedOverrides, setCollapsedOverrides] = useState<ReadonlyMap<OutlineNodeId, boolean>>(
+    () => new Map(),
+  );
   const outlineBatch = useLocalFirstOutlineBatch();
 
   useEffect(() => {
     setFocusRootId(null);
+    setCollapsedOverrides(new Map());
   }, [selectedDate]);
 
   const dateMismatch = dailyDate !== undefined && dailyDate !== selectedDate;
@@ -221,6 +229,19 @@ export function DailyOutlineStream({
   );
   const canToggleTodo = canWrite && !isLoading && !dateMismatch && Boolean(documentId);
 
+  const effectiveNodes = useMemo(() => {
+    if (collapsedOverrides.size === 0) return safeNodes;
+    return safeNodes.map((n) => {
+      const override = collapsedOverrides.get(n.id);
+      return override === undefined || override === n.collapsed ? n : { ...n, collapsed: override };
+    });
+  }, [collapsedOverrides, safeNodes]);
+
+  const childrenByParent = useMemo(
+    () => buildOutlineChildrenMap(safeNodes),
+    [safeNodes],
+  );
+
   const activeFocusRootId = useMemo(() => {
     if (!focusRootId) return null;
     return safeNodes.some((n) => n.id === focusRootId && n.deletedAt === null)
@@ -229,8 +250,11 @@ export function DailyOutlineStream({
   }, [focusRootId, safeNodes]);
   const rows = useMemo(
     () =>
-      flattenDailyOutlineNodes(safeNodes, { focusRootId: activeFocusRootId, maxVisualDepth: 4 }),
-    [activeFocusRootId, safeNodes],
+      flattenDailyOutlineNodes(effectiveNodes, {
+        focusRootId: activeFocusRootId,
+        maxVisualDepth: 4,
+      }),
+    [activeFocusRootId, effectiveNodes],
   );
   const streamTitle = isViewingToday ? t("mobile.daily.todayStream") : t("mobile.daily.dayStream");
   const breadcrumbs = useMemo(
@@ -254,10 +278,23 @@ export function DailyOutlineStream({
       showToast({ message: formatErrorMessage(error, t), tone: "error" });
     }
   };
-  const handleBulletPress = (row: FlattenedDailyOutlineRow): void => {
+  const handleToggleCollapse = (row: FlattenedDailyOutlineRow): void => {
+    const kids = childrenByParent.get(row.node.id);
+    const hasKids = row.hasChildren || Boolean(kids && kids.length > 0);
+    if (!hasKids) return;
     void triggerSelectionHaptic(hapticsEnabled);
-    if (row.hasChildren) setFocusRootId(row.node.id);
-    else if (documentId) onOpenFullEdit(documentId);
+    setCollapsedOverrides((prev) => {
+      const next = new Map(prev);
+      const existing = prev.get(row.node.id);
+      const current = existing !== undefined ? existing : row.node.collapsed;
+      next.set(row.node.id, !current);
+      return next;
+    });
+  };
+  const handleZoomNode = (row: FlattenedDailyOutlineRow): void => {
+    if (!row.hasChildren) return;
+    void triggerSelectionHaptic(hapticsEnabled);
+    setFocusRootId(row.node.id);
   };
 
   const showLoadingState = isLoading && rows.length === 0;
@@ -308,19 +345,23 @@ export function DailyOutlineStream({
       ) : null}
       {!showLoadingState && !showEmptyState ? (
         <View style={styles.streamList}>
-          {rows.map((row) => (
-            <DailyOutlineNodeRow
-              key={row.node.id}
-              row={row}
-              documentId={documentId}
-              canToggleTodo={canToggleTodo}
-              onToggleTodo={(node) => void handleToggleNodeTodo(node)}
-              onBulletPress={handleBulletPress}
-              onOpenFullEdit={onOpenFullEdit}
-              onOpenWikilink={onOpenWikilink}
-              onClickTag={onClickTag}
-            />
-          ))}
+          {rows.map((row) => {
+            const override = collapsedOverrides.get(row.node.id);
+            const isCollapsed = override !== undefined ? override : row.node.collapsed;
+            return (
+              <DailyOutlineNodeRow
+                key={row.node.id}
+                row={row}
+                isCollapsed={isCollapsed}
+                canToggleTodo={canToggleTodo}
+                onToggleTodo={(node) => void handleToggleNodeTodo(node)}
+                onToggleCollapse={handleToggleCollapse}
+                onZoomNode={handleZoomNode}
+                onOpenWikilink={onOpenWikilink}
+                onClickTag={onClickTag}
+              />
+            );
+          })}
         </View>
       ) : null}
     </View>

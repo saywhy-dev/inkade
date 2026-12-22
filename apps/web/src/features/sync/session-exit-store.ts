@@ -45,7 +45,18 @@ const INITIAL_STATE: SessionExitGuardState = {
 
 let state: SessionExitGuardState = INITIAL_STATE;
 let queryClient: QueryClient | undefined;
+let openerElement: HTMLElement | null = null;
 const listeners = new Set<() => void>();
+
+function restoreOpenerFocus(): void {
+  const target = openerElement;
+  openerElement = null;
+  if (target && typeof target.focus === "function" && target.isConnected) {
+    window.requestAnimationFrame(() => {
+      if (target.isConnected) target.focus({ preventScroll: true });
+    });
+  }
+}
 
 function emit(next: SessionExitGuardState): void {
   state = next;
@@ -100,6 +111,9 @@ async function runGuardedExit(
  */
 export async function requestSessionExit(client: QueryClient): Promise<void> {
   if (state.phase === "checking" || state.phase === "exiting") return;
+  if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+    openerElement = document.activeElement;
+  }
   queryClient = client;
   emit({ ...INITIAL_STATE, phase: "checking" });
   try {
@@ -158,11 +172,13 @@ export function sessionExitCancel(): void {
   cancelSessionExitGuard();
   queryClient = undefined;
   emit(INITIAL_STATE);
+  restoreOpenerFocus();
 }
 
 /** Resets the shared dialog state when its host unmounts, without touching session data. */
 export function resetSessionExitGuardState(): void {
   cancelSessionExitGuard();
   queryClient = undefined;
+  openerElement = null;
   emit(INITIAL_STATE);
 }

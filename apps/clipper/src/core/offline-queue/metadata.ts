@@ -183,6 +183,7 @@ function buildClipPageMeta(
     mutationId,
     entityId,
     documentId,
+    ...(overrides?.ingestedDocumentId ? { ingestedDocumentId: overrides.ingestedDocumentId } : {}),
     ...(baseVersion !== undefined ? { baseVersion } : {}),
     ...(baseContentSha256 !== undefined ? { baseContentSha256 } : {}),
     ...(snapshotAttachmentId ? { snapshotAttachmentId } : {}),

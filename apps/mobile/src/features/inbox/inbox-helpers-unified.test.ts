@@ -231,7 +231,7 @@ describe("Unified inbox helper buckets", () => {
 
     expect(filterInboxItemsBySegment(result.pending, "pending")).toHaveLength(5);
     expect(filterInboxItemsBySegment(result.snoozed, "snoozed")).toHaveLength(1);
-    expect(filterInboxItemsBySegment(result.clips, "sync")).toHaveLength(0);
+    expect(filterInboxItemsBySegment(result.clips, "clips")).toHaveLength(2);
     expect(computeInboxBadgeCount(result.pending, 0, 2)).toBe(7);
   });
 

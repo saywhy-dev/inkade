@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  asDocumentId,
   asSpaceId,
   clipperTemplateSchema,
   ID_PREFIXES,
@@ -203,5 +204,169 @@ describe("@inkade/clipper unified clip pipeline & discovery helpers", () => {
       () => Promise.resolve(jsonResponse({ choices: [{ message: { content: "OK" } }] })),
     );
     expect(aiCheck.ok).toBe(true);
+  });
+
+  test("persists personalNote as an entity comment on both update-meta and server-ingest paths", async () => {
+    const createdComments: Array<Record<string, unknown>> = [];
+    const client = {
+      documents: {
+        update: (id: string, input: Record<string, unknown>) =>
+          Promise.resolve({
+            id,
+            title: input.title ?? "Existing Doc",
+            tags: input.tags ?? [],
+            version: 2,
+          }),
+      },
+      clips: {
+        ingestUrl: (input: Record<string, unknown>) =>
+          Promise.resolve({
+            document: {
+              id: "doc_ingested_note_1",
+              title: input.title ?? "Ingested Doc",
+              tags: input.tags ?? [],
+              version: 1,
+            },
+            mirroredImages: 0,
+          }),
+      },
+      comments: {
+        create: (input: Record<string, unknown>) => {
+          createdComments.push(input);
+          return Promise.resolve({ id: `cmt_${createdComments.length}` });
+        },
+      },
+    } as unknown as Parameters<typeof executeUnifiedClip>[0];
+
+    await executeUnifiedClip(client, {
+      extracted: SAMPLE_ARTICLE,
+      existingDocumentId: asDocumentId("doc_existing_meta_1"),
+      updateMetadataOnly: true,
+      personalNote: "Follow up on section 3",
+      tags: ["reading"],
+    });
+    await executeUnifiedClip(client, {
+      extracted: SAMPLE_ARTICLE,
+      mode: "server-ingest",
+      personalNote: "Verify source benchmarks",
+      tags: ["bench"],
+    });
+
+    expect(createdComments).toEqual([
+      {
+        targetType: "document",
+        targetId: "doc_existing_meta_1",
+        anchorKind: "entity",
+        bodyMarkdown: "Follow up on section 3",
+      },
+      {
+        targetType: "document",
+        targetId: "doc_ingested_note_1",
+        anchorKind: "entity",
+        bodyMarkdown: "Verify source benchmarks",
+      },
+    ]);
+  });
+
+  test("server-ingest updateMetadataOnly updates existing doc without re-ingesting and retries after note failure without duplicating", async () => {
+    let ingestCalls = 0;
+    let updateCalls = 0;
+    let commentAttempts = 0;
+    const client = {
+      documents: {
+        update: (id: string, input: Record<string, unknown>) => {
+          updateCalls += 1;
+          return Promise.resolve({
+            id,
+            title: input.title ?? "Existing",
+            tags: input.tags ?? [],
+            version: 3,
+          });
+        },
+        get: (id: string) =>
+          Promise.resolve({
+            id,
+            title: "Ingested Once",
+            tags: [],
+            version: 1,
+          }),
+      },
+      clips: {
+        ingestUrl: () => {
+          ingestCalls += 1;
+          return Promise.resolve({
+            document: {
+              id: asDocumentId("doc_ingested_once_1"),
+              title: "Ingested Once",
+              tags: [],
+              version: 1,
+            },
+            mirroredImages: 0,
+          });
+        },
+      },
+      comments: {
+        create: () => {
+          commentAttempts += 1;
+          if (commentAttempts === 2) {
+            return Promise.reject(new TypeError("network down during note"));
+          }
+          return Promise.resolve({ id: `cmt_${commentAttempts}` });
+        },
+      },
+    } as unknown as Parameters<typeof executeUnifiedClip>[0];
+
+    // 1. server-ingest + updateMetadataOnly updates existing doc, never calls ingestUrl
+    await executeUnifiedClip(client, {
+      extracted: SAMPLE_ARTICLE,
+      existingDocumentId: asDocumentId("doc_existing_srv_1"),
+      updateMetadataOnly: true,
+      mode: "server-ingest",
+      personalNote: "Meta update note",
+    });
+    expect(updateCalls).toBe(1);
+    expect(ingestCalls).toBe(0);
+
+    // 2. server-ingest creates doc, note write fails -> offline queue captures ingestedDocumentId -> retry does not re-ingest
+    const { withOfflineFallback } = await import("./offline-fallback.ts");
+    const {
+      retryOfflineQueueItem,
+    } = await import("./offline-queue.ts");
+    const { loadOfflineQueueItems } = await import("../shared/storage/offline-queue.ts");
+    const { saveClipperSettingsForTests } = await import("../test-helpers/seed-connection.ts");
+    await saveClipperSettingsForTests({ serverUrl: "http://127.0.0.1:3456", token: "ink_test" });
+
+    const payload = {
+      extracted: SAMPLE_ARTICLE,
+      mode: "server-ingest" as const,
+      personalNote: "Retryable note after ingest",
+      tags: [],
+    };
+    let queued = false;
+    await withOfflineFallback(
+      async () => {
+        await executeUnifiedClip(client, payload);
+      },
+      { kind: "clip-page", label: SAMPLE_ARTICLE.title, payload },
+      () => {
+        queued = true;
+      },
+      "queued",
+    );
+    expect(queued).toBe(true);
+    expect(ingestCalls).toBe(1);
+
+    const items = await loadOfflineQueueItems();
+    expect(items).toHaveLength(1);
+    const retryRes = await retryOfflineQueueItem(client, items[0]!.id, {
+      confirmOutbound: {
+        confirmedAt: "2026-12-22T12:00:00.000Z",
+        recipient: "Inkade server URL fetcher",
+        scopeSummary: "Retry personal note",
+      },
+    });
+    expect(retryRes.synced).toBe(true);
+    expect(ingestCalls).toBe(1);
+    expect(commentAttempts).toBe(3);
   });
 });

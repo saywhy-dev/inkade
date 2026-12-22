@@ -70,6 +70,7 @@ function useInboxDerivedQueue(params: {
         docs: params.sources.allDocs,
         bindings: params.sources.allBindings,
         briefingRuns: params.sources.briefingRunsQuery.data ?? [],
+        commentReplies: params.sources.commentReplies,
         inboxSpaceId: params.sources.inboxSpaceId,
         nowMs,
         recentApprovalIds: params.recentApprovalIds,
@@ -77,7 +78,7 @@ function useInboxDerivedQueue(params: {
         bindingUnreadMap: inboxLocalState.unreadMap,
         docLatestBatchMap: params.sources.docLatestBatchMap,
       }),
-    [inboxLocalState.snoozeMap, inboxLocalState.unreadMap, nowMs, params.recentApprovalIds, params.sources.allBindings, params.sources.allDocs, params.sources.briefingRunsQuery.data, params.sources.docLatestBatchMap, params.sources.inboxSpaceId],
+    [inboxLocalState.snoozeMap, inboxLocalState.unreadMap, nowMs, params.recentApprovalIds, params.sources.allBindings, params.sources.allDocs, params.sources.briefingRunsQuery.data, params.sources.commentReplies, params.sources.docLatestBatchMap, params.sources.inboxSpaceId],
   );
 
   const hasActiveQueueFilters =
@@ -87,14 +88,32 @@ function useInboxDerivedQueue(params: {
     [unifiedItems],
   );
   const unfilteredTabCounts = useMemo<UnifiedInboxCounts>(() => {
-    const humanExceptionCount = unifiedItems.filter(
-      (item) => isExceptionInboxItem(item) && !isSystemInboxItem(item),
-    ).length;
-    return adjustTabCountsWithServerDigest(
-      { ...rawTabCounts, exceptions: humanExceptionCount },
+    let humanDecisionCount = 0;
+    let completedCount = 0;
+    let docDigestCount = 0;
+    let commentReplyCount = 0;
+    for (const item of unifiedItems) {
+      if (item.kind === "completed") completedCount += 1;
+      else if (item.kind === "digest") docDigestCount += 1;
+      else if (item.kind === "comment_reply") commentReplyCount += 1;
+      else if (isExceptionInboxItem(item) && !isSystemInboxItem(item)) humanDecisionCount += 1;
+    }
+    const reconciledDocs = adjustTabCountsWithServerDigest(
+      {
+        ...rawTabCounts,
+        exceptions: humanDecisionCount,
+        digest: docDigestCount,
+        all: humanDecisionCount + docDigestCount + rawTabCounts.clips,
+      },
       snoozedItems,
       params.sources.summaryQuery.data?.unreadDigestDocsCount,
     );
+    const totalDigest = reconciledDocs.digest + completedCount + commentReplyCount;
+    return {
+      ...reconciledDocs,
+      digest: totalDigest,
+      all: humanDecisionCount + totalDigest + reconciledDocs.clips,
+    };
   }, [
     params.sources.summaryQuery.data?.unreadDigestDocsCount,
     rawTabCounts,

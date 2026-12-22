@@ -1,7 +1,8 @@
 import type { WorkspaceId, WorkspaceMembershipSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
-import { useInkadeWorkspaces } from "@inkade/sdk/react";
+import { useInkadeWorkspaces, useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Badge,
   Menu,
@@ -165,6 +166,8 @@ export function WorkspaceSwitcher({
   onCloseDrawers,
 }: WorkspaceSwitcherProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const queryClient = useQueryClient();
+  const syncCtx = useOptionalSyncEngine();
   const [localCreateOpen, setLocalCreateOpen] = useState(false);
 
   const isUserPrincipal = whoami?.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User;
@@ -191,9 +194,27 @@ export function WorkspaceSwitcher({
   const handleSelectWorkspace = (workspace: WorkspaceMembershipSummary): void => {
     onCloseDrawers?.();
     if (workspace.workspaceId === activeWorkspaceId) return;
-    setActiveWorkspaceId(workspace.workspaceId, { forceReset: true });
-    inkadeNotifier.success(t("nav.workspaceSwitchedToast", { name: workspace.name }));
-    onSwitchWorkspace?.(workspace);
+    const syncSnapshot = syncCtx?.engine?.getState();
+    if (
+      syncSnapshot &&
+      (syncSnapshot.pendingCount > 0 ||
+        syncSnapshot.conflictCount > 0 ||
+        syncSnapshot.deadLetterCount > 0)
+    ) {
+      inkadeNotifier.warning(
+        t("nav.workspaceSwitchBlockedTitle"),
+        t("nav.workspaceSwitchBlockedDesc"),
+      );
+      return;
+    }
+    try {
+      setActiveWorkspaceId(workspace.workspaceId, { forceReset: true });
+      queryClient.clear();
+      inkadeNotifier.success(t("nav.workspaceSwitchedToast", { name: workspace.name }));
+      onSwitchWorkspace?.(workspace);
+    } catch (error) {
+      inkadeNotifier.error(t("nav.workspaceSwitchFailed"), error);
+    }
   };
 
   const handleCreateClick = (): void => {

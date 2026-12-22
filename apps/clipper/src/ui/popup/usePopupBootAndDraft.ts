@@ -55,6 +55,7 @@ export function usePopupBootAndDraft() {
 
   const userEditedFormRef = useRef(false);
   const [draftRestored, setDraftRestored] = useState(false);
+  const [lookupFailed, setLookupFailed] = useState(false);
 
   const extractedUrl = store.extraction.status === "ready" ? store.extraction.article.url : undefined;
   const { discardDraft, resumeDraftSaving } = usePopupDraftPersistence({
@@ -171,14 +172,21 @@ export function usePopupBootAndDraft() {
           url: bundle.article.url,
           schemaTypes: bundle.article.meta.schemaTypes,
         });
-        if (matched.template) {
+        if (!userEditedFormRef.current) {
+          if (matched.template) {
+            patch({
+              selectedTemplateId: matched.template.id,
+              ...(matched.autoMatched ? { autoMatchedTemplateId: matched.template.id } : {}),
+            });
+            await applyTemplatePreview(matched.template, bundle.article, baseTags);
+          } else {
+            patch({ title: bundle.article.title, tagsList: [...baseTags] });
+          }
+        } else if (matched.template) {
           patch({
             selectedTemplateId: matched.template.id,
             ...(matched.autoMatched ? { autoMatchedTemplateId: matched.template.id } : {}),
           });
-          await applyTemplatePreview(matched.template, bundle.article, baseTags);
-        } else {
-          patch({ title: bundle.article.title, tagsList: [...baseTags] });
         }
 
         if (draft) {
@@ -240,13 +248,18 @@ export function usePopupBootAndDraft() {
         return;
       }
       patch({ activeTab: active });
+      if (active.title && !userEditedFormRef.current && !usePopupStore.getState().title) {
+        patch({ title: active.title });
+      }
 
       const lookupPromise =
         loaded.serverUrl && loaded.token && active.url
-          ? lookupClipState(createClipperSdkClient(loaded), active.url).catch((err) => {
-              console.warn("[Inkade Clipper] Failed to look up existing clip:", err);
-              return null;
-            })
+          ? lookupClipState(createClipperSdkClient(loaded), active.url)
+              .then((res) => ({ ok: true as const, value: res }))
+              .catch((err) => {
+                console.warn("[Inkade Clipper] Failed to look up existing clip:", err);
+                return { ok: false as const };
+              })
           : Promise.resolve(null);
 
       const [, , lookupRes] = await Promise.allSettled([
@@ -256,14 +269,19 @@ export function usePopupBootAndDraft() {
       ]);
 
       if (lookupRes.status === "fulfilled" && lookupRes.value) {
-        const lookupVal = lookupRes.value;
-        patch({ existingLookup: lookupVal });
-        if (lookupVal.found && lookupVal.document && !userEditedFormRef.current) {
-          const prevTags = usePopupStore.getState().tagsList;
-          patch({
-            spaceId: lookupVal.document.spaceId,
-            tagsList: [...new Set([...lookupVal.document.tags, ...prevTags])],
-          });
+        if (!lookupRes.value.ok) {
+          setLookupFailed(true);
+        } else {
+          setLookupFailed(false);
+          const lookupVal = lookupRes.value.value;
+          patch({ existingLookup: lookupVal });
+          if (lookupVal.found && lookupVal.document && !userEditedFormRef.current) {
+            const prevTags = usePopupStore.getState().tagsList;
+            patch({
+              spaceId: lookupVal.document.spaceId,
+              tagsList: [...new Set([...lookupVal.document.tags, ...prevTags])],
+            });
+          }
         }
       }
     })();
@@ -282,8 +300,31 @@ export function usePopupBootAndDraft() {
     resumeDraftSaving();
   }, [resumeDraftSaving]);
 
+  const retryLookup = useCallback(async () => {
+    const active = usePopupStore.getState().activeTab;
+    const loaded = useClipperSettingsStore.getState().settings;
+    if (!loaded.serverUrl || !loaded.token || !active?.url) return;
+    try {
+      const lookupVal = await lookupClipState(createClipperSdkClient(loaded), active.url);
+      setLookupFailed(false);
+      patch({ existingLookup: lookupVal });
+      if (lookupVal.found && lookupVal.document && !userEditedFormRef.current) {
+        const prevTags = usePopupStore.getState().tagsList;
+        patch({
+          spaceId: lookupVal.document.spaceId,
+          tagsList: [...new Set([...lookupVal.document.tags, ...prevTags])],
+        });
+      }
+    } catch (err) {
+      console.warn("[Inkade Clipper] Retry clip lookup failed:", err);
+      setLookupFailed(true);
+    }
+  }, [patch]);
+
   return {
     draftRestored,
+    lookupFailed,
+    retryLookup,
     userEditedFormRef,
     markUserEdited,
     discardDraft,

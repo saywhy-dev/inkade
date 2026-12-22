@@ -10,7 +10,7 @@ import {
 } from "@inkade/core";
 import { InlineTrackChangesViewer } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, Card, DocumentKindIcon, Kbd } from "@inkade/ui";
+import { Badge, Button, DocumentKindIcon, Kbd } from "@inkade/ui";
 import { ArchiveIcon, CheckIcon, GitDiffIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import type React from "react";
@@ -115,8 +115,8 @@ function InboxDigestProminentActionsBar(
         formatLocalizedBriefingSummary(props.item.batchSummary, "", t));
 
   return (
-    <Card
-      className="flex-row flex-wrap items-center justify-between gap-2 bg-card/60 px-4 py-2.5"
+    <div
+      className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-[var(--inkade-divider)] pb-3"
       data-slot="inbox-digest-actions-bar"
       data-testid="inbox-digest-actions-bar"
     >
@@ -159,7 +159,7 @@ function InboxDigestProminentActionsBar(
           </Button>
         ) : null}
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -190,7 +190,7 @@ function InboxDigestDiffBody(props: InboxDigestDetailViewProps): React.ReactElem
     );
   }
   return (
-    <Card className="gap-2 p-4 text-xs text-muted-foreground">
+    <div className="flex flex-col gap-2 border-b border-[var(--inkade-divider)] pb-3 text-xs text-muted-foreground">
       {(props.latestReviewRevision?.changeSummary || props.item.batchSummary) && (
         <p className="font-medium text-foreground">
           {props.latestReviewRevision?.changeSummary === "Initial version"
@@ -200,7 +200,7 @@ function InboxDigestDiffBody(props: InboxDigestDetailViewProps): React.ReactElem
         </p>
       )}
       <p>{t("reviewCenter.noDiffPreviewHint")}</p>
-    </Card>
+    </div>
   );
 }
 

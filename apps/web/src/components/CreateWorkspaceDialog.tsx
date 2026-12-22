@@ -21,7 +21,7 @@ import {
 } from "@inkade/ui";
 import { LayersIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
@@ -34,12 +34,24 @@ export interface CreateWorkspaceDialogProps {
   readonly onCreated?: ((workspace: WorkspaceMembershipSummary) => void) | undefined;
 }
 
+function suggestWorkspaceSlug(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 64);
+}
+
 export function CreateWorkspaceDialog({
   open,
   onOpenChange,
   onCreated,
 }: CreateWorkspaceDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const slugEditedRef = useRef(false);
 
   const schema = useMemo(
     () =>
@@ -58,6 +70,7 @@ export function CreateWorkspaceDialog({
 
   useEffect(() => {
     if (open) {
+      slugEditedRef.current = false;
       form.reset({ name: "", slug: "" });
     }
   }, [form, open]);
@@ -112,6 +125,14 @@ export function CreateWorkspaceDialog({
                         autoFocus
                         placeholder={t("dialogs.workspaceNamePlaceholder")}
                         {...field}
+                        onChange={(event) => {
+                          field.onChange(event);
+                          if (!slugEditedRef.current) {
+                            form.setValue("slug", suggestWorkspaceSlug(event.target.value), {
+                              shouldValidate: false,
+                            });
+                          }
+                        }}
                       />
                     </FormControl>
                     <FormMessage />
@@ -126,7 +147,14 @@ export function CreateWorkspaceDialog({
                   <FormItem>
                     <FormLabel>{t("dialogs.workspaceSlugLabel")}</FormLabel>
                     <FormControl>
-                      <Input placeholder={t("dialogs.workspaceSlugPlaceholder")} {...field} />
+                      <Input
+                        placeholder={t("dialogs.workspaceSlugPlaceholder")}
+                        {...field}
+                        onChange={(event) => {
+                          slugEditedRef.current = event.target.value.trim().length > 0;
+                          field.onChange(event);
+                        }}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

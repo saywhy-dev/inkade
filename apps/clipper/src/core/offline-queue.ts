@@ -23,10 +23,16 @@ import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 import type { EnqueueOfflineActionInput, OfflineEnqueueRequest } from "./offline-queue/types.ts";
 import { getWebExt } from "../shared/webext.ts";
 import type { InkadeClient } from "@inkade/sdk";
-import { buildInitialQueueError, type OfflineFlushResult } from "./offline-queue-policy.ts";
+import { buildInitialQueueError } from "./offline-queue-policy.ts";
 import { consumeAttemptedSyncMeta } from "./sync-protocol.ts";
 import { enqueueOfflineAction } from "./offline-queue/storage.ts";
-import { flushOfflineQueue } from "./offline-queue/flush-runner.ts";
+import {
+  flushOfflineQueue,
+  retryOfflineQueueItem,
+  type ExtendedOfflineFlushResult,
+  type ExtendedOfflineRetryItemResult,
+  type RetryOfflineQueueItemOptions,
+} from "./offline-queue/flush-runner.ts";
 import {
   type ClipperQueueSnapshot,
   parseClipperQueueSnapshot,
@@ -43,11 +49,23 @@ interface BackgroundFlushAck extends BackgroundQueueAck {
   readonly synced?: number | undefined;
   readonly remaining?: number | undefined;
   readonly deadLetterCount?: number | undefined;
+  readonly skippedUnconfirmedCount?: number | undefined;
   readonly lastError?: string | undefined;
 }
 
+interface BackgroundRetryAck extends BackgroundQueueAck {
+  readonly synced?: boolean | undefined;
+  readonly remaining?: number | undefined;
+  readonly deadLetterCount?: number | undefined;
+  readonly awaitingConfirmation?: boolean | undefined;
+}
+
 /** Flush result plus the authoritative post-flush queue snapshot the requesting surface projects. */
-export interface BackgroundFlushResult extends OfflineFlushResult {
+export interface BackgroundFlushResult extends ExtendedOfflineFlushResult {
+  readonly snapshot: ClipperQueueSnapshot | null;
+}
+
+export interface BackgroundRetryResult extends ExtendedOfflineRetryItemResult {
   readonly snapshot: ClipperQueueSnapshot | null;
 }
 
@@ -134,10 +152,46 @@ export async function flushOfflineQueueViaBackground(
       synced: ack.synced ?? 0,
       remaining: ack.remaining ?? 0,
       ...(ack.deadLetterCount === undefined ? {} : { deadLetterCount: ack.deadLetterCount }),
+      ...(ack.skippedUnconfirmedCount === undefined
+        ? {}
+        : { skippedUnconfirmedCount: ack.skippedUnconfirmedCount }),
       ...(ack.lastError === undefined ? {} : { lastError: ack.lastError }),
       snapshot: parseClipperQueueSnapshot(ack.snapshot),
     };
   }
   const result = await flushOfflineQueue(client);
+  return { ...result, snapshot: await readClipperQueueSnapshot() };
+}
+
+/**
+ * Retries a single offline queue entry (optionally with fresh outbound confirmation metadata)
+ * through the background single-writer worker so UI surfaces never race background flushes.
+ */
+export async function retryOfflineQueueItemViaBackground(
+  client: InkadeClient,
+  id: string,
+  options?: RetryOfflineQueueItemOptions,
+): Promise<BackgroundRetryResult> {
+  const ack = await sendBackgroundMessage<BackgroundRetryAck>({
+    type: CLIPPER_MESSAGES.retryOfflineQueueItem,
+    id,
+    ...(options?.confirmOutbound ? { confirmOutbound: options.confirmOutbound } : {}),
+  });
+  if (ack) {
+    return {
+      synced: Boolean(ack.ok && ack.synced),
+      remaining: ack.remaining ?? 0,
+      deadLetterCount: ack.deadLetterCount ?? 0,
+      ...(ack.awaitingConfirmation === undefined
+        ? {}
+        : { awaitingConfirmation: ack.awaitingConfirmation }),
+      ...(ack.error === undefined ? {} : { error: ack.error }),
+      snapshot: parseClipperQueueSnapshot(ack.snapshot),
+    };
+  }
+  const result = await retryOfflineQueueItem(client, id, {
+    resetDeadLetter: true,
+    ...options,
+  });
   return { ...result, snapshot: await readClipperQueueSnapshot() };
 }

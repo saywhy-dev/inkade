@@ -13,10 +13,12 @@ import {
   View,
 } from "react-native";
 import type { CaptureContentInputRef } from "../../capture/capture-editor-types.ts";
+import type { CaptureFailedItem } from "../../capture/capture-retry-state.ts";
 import type { CaptureMediaAction } from "../../capture/native-media-adapter.ts";
 import type { CaptureFormState } from "../../capture/useCaptureSubmission.ts";
 import {
   MobileCard,
+  MobileChip,
   MobileEmptyState,
   MobileInput,
   NativeRichText,
@@ -44,8 +46,10 @@ export interface CaptureComposerBodyProps {
   readonly mediaBusyAction: CaptureMediaAction | null;
   readonly isVoiceRecording: boolean;
   readonly hasQueuedVoice?: boolean | undefined;
+  readonly failedItems?: readonly CaptureFailedItem[] | undefined;
   readonly contentInputRef: CaptureContentInputRef;
   readonly onSetField: <K extends keyof CaptureFormState>(field: K, value: CaptureFormState[K]) => void;
+  readonly onSelectTarget?: ((target: CaptureTarget) => void) | undefined;
   readonly onToggleOptions: () => void;
   readonly onSelectSpace: (spaceId: SpaceId) => void;
   readonly onApplyClipboardUrl: () => void;
@@ -53,6 +57,8 @@ export interface CaptureComposerBodyProps {
   readonly onChangeSelection: (selection: CaptureSelection) => void;
   readonly onSelectTemplate: (templateId: CaptureTemplateId) => void;
   readonly onDiscardQueuedVoice?: (() => void) | undefined;
+  readonly onRetryFailedItem?: ((id: string) => void) | undefined;
+  readonly onDismissFailedItem?: ((id: string) => void) | undefined;
 }
 
 function mediaStatusLabel(
@@ -158,6 +164,121 @@ function CaptureQueuedVoiceBanner({
           </Text>
         </Pressable>
       ) : null}
+    </View>
+  );
+}
+
+function CaptureDestinationRow({
+  mode,
+  target,
+  onSelectTarget,
+}: {
+  readonly mode: CaptureFormState["mode"];
+  readonly target: CaptureTarget;
+  readonly onSelectTarget?: ((target: CaptureTarget) => void) | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  if (mode !== "note" || !onSelectTarget) return null;
+
+  const targets: readonly { readonly value: CaptureTarget; readonly label: string }[] = [
+    { value: "daily", label: t("mobile.capture.targetDailySegment") },
+    { value: "inbox", label: t("mobile.capture.targetInboxSegment") },
+    { value: "clip", label: t("mobile.capture.targetClipShort") },
+  ];
+
+  return (
+    <View testID="capture-destination-row" style={styles.destinationRow}>
+      <Text style={[styles.destinationLabel, { color: theme.colors.mutedForeground }]}>
+        {t("mobile.capture.destinationLabel")}
+      </Text>
+      <View style={styles.destinationChips}>
+        {targets.map((item) => (
+          <MobileChip
+            key={item.value}
+            testID={`capture-target-${item.value}`}
+            label={item.label}
+            selected={target === item.value}
+            onPress={() => onSelectTarget(item.value)}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function resolveFailedItemMessage(
+  item: CaptureFailedItem,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (item.reason === "offline") return t("mobile.capture.mediaOfflineLabel");
+  if (item.kind === "voice") return t("mobile.capture.voiceTranscribeFailedLabel");
+  if (item.kind === "photo") return t("mobile.capture.mediaPhotoRetryLabel");
+  if (item.kind === "bind") return t("mobile.capture.mediaBindRetryLabel");
+  return t("mobile.capture.mediaFileRetryLabel");
+}
+
+function CaptureFailedItemsList({
+  failedItems,
+  onRetryFailedItem,
+  onDismissFailedItem,
+}: {
+  readonly failedItems: readonly CaptureFailedItem[];
+  readonly onRetryFailedItem?: ((id: string) => void) | undefined;
+  readonly onDismissFailedItem?: ((id: string) => void) | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  if (failedItems.length === 0) return null;
+
+  return (
+    <View testID="capture-failed-items" style={styles.failedList}>
+      {failedItems.map((item) => (
+        <View
+          key={item.id}
+          testID={`capture-failed-item-${item.kind}`}
+          accessibilityRole="alert"
+          style={[
+            styles.noticeBanner,
+            {
+              backgroundColor: theme.colors.destructiveSubtle,
+              borderColor: theme.colors.surfaceRim,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderRadius: theme.radii.control,
+            },
+          ]}
+        >
+          <Text style={[styles.noticeText, { color: theme.colors.destructive }]}>
+            {resolveFailedItemMessage(item, t)}
+          </Text>
+          {onRetryFailedItem ? (
+            <Pressable
+              testID={`capture-retry-item-${item.kind}`}
+              accessibilityRole="button"
+              accessibilityLabel={t("mobile.capture.mediaRetry")}
+              onPress={() => onRetryFailedItem(item.id)}
+              style={({ pressed }) => [styles.discardQueuedBtn, { opacity: pressed ? 0.7 : 1 }]}
+            >
+              <Text style={[styles.discardQueuedText, { color: theme.colors.destructive }]}>
+                {t("mobile.capture.mediaRetry")}
+              </Text>
+            </Pressable>
+          ) : null}
+          {onDismissFailedItem ? (
+            <Pressable
+              testID={`capture-dismiss-item-${item.kind}`}
+              accessibilityRole="button"
+              accessibilityLabel={t("mobile.common.close")}
+              onPress={() => onDismissFailedItem(item.id)}
+              style={({ pressed }) => [styles.discardQueuedBtn, { opacity: pressed ? 0.7 : 1 }]}
+            >
+              <Text style={[styles.discardQueuedText, { color: theme.colors.mutedForeground }]}>
+                {t("mobile.common.close")}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ))}
     </View>
   );
 }
@@ -387,12 +508,22 @@ export function CaptureComposerBody(props: CaptureComposerBodyProps): React.Reac
           style={styles.composerCard}
           testID="capture-composer-card"
         >
+          <CaptureDestinationRow
+            mode={props.form.mode}
+            target={props.form.target}
+            onSelectTarget={props.onSelectTarget}
+          />
           <CaptureNotices
             isOnline={props.isOnline}
             target={props.form.target}
             mode={props.form.mode}
             clipboardUrl={props.clipboardUrl}
             onApplyClipboardUrl={props.onApplyClipboardUrl}
+          />
+          <CaptureFailedItemsList
+            failedItems={props.failedItems ? props.failedItems : []}
+            onRetryFailedItem={props.onRetryFailedItem}
+            onDismissFailedItem={props.onDismissFailedItem}
           />
           <CaptureMediaStatus
             mediaBusyAction={props.mediaBusyAction}
@@ -426,6 +557,10 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   scrollContent: { paddingTop: 6, flexGrow: 1, gap: 10 },
   composerCard: { gap: 12 },
+  destinationRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  destinationLabel: { fontSize: 12.5, lineHeight: 17, fontWeight: "600" },
+  destinationChips: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap", flex: 1 },
+  failedList: { gap: 6 },
   noticeBanner: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
   noticeText: { flex: 1, fontSize: 13.5, lineHeight: 19, fontWeight: "600" },
   discardQueuedBtn: { paddingHorizontal: 8, paddingVertical: 4 },

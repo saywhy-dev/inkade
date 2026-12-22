@@ -8,7 +8,6 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
 import {
   installWebDomHarness,
   waitForCondition,
@@ -29,13 +28,6 @@ function createCaptureRouter(ui: React.ReactElement) {
   });
 }
 
-function click(element: Element | null | undefined): void {
-  if (!element) throw new Error("expected clickable element");
-  act(() => {
-    element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-  });
-}
-
 describe("QuickCapture composer controls", () => {
   let harness: WebDomHarness | null = null;
 
@@ -44,7 +36,7 @@ describe("QuickCapture composer controls", () => {
     harness = null;
   });
 
-  it("folds Dispatch to External AI inside More properties and toggles its active state", async () => {
+  it("removes standalone External AI dispatch toggle and keeps high-frequency chips visible on the outer bar", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const origScrollTo = globalThis.scrollTo;
     globalThis.scrollTo = () => {};
@@ -62,28 +54,14 @@ describe("QuickCapture composer controls", () => {
       container: harness.container,
     });
     try {
-      expect(harness.document.body.querySelector('[data-testid="quick-capture-ade-toggle"]')).toBeNull();
-      const moreToggle = await waitForCondition(
-        () => harness!.document.body.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'),
-        { label: "quick capture more properties toggle" },
-      );
-      click(moreToggle);
-
-      const adeBtn = await waitForCondition(
-        () =>
-          harness!.document.body.querySelector<HTMLButtonElement>('[data-testid="quick-capture-ade-toggle"]'),
-        { label: "dispatch to External AI toggle" },
-      );
-      expect(adeBtn.getAttribute("aria-pressed")).toBe("false");
-      expect(adeBtn.getAttribute("data-state")).toBeNull();
-      expect(adeBtn.textContent).toContain("Send to External AI");
-
-      click(adeBtn);
       await waitForCondition(
-        () => (adeBtn.getAttribute("data-state") === "active" ? true : null),
-        { label: "ADE toggle active state" },
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-composer-body"]'),
+        { label: "quick capture composer body" },
       );
-      expect(adeBtn.getAttribute("aria-pressed")).toBe("true");
+      expect(harness.document.body.querySelector('[data-testid="quick-capture-ade-toggle"]')).toBeNull();
+      expect(harness.document.body.querySelector('[data-testid="quick-capture-more-props-toggle"]')).toBeNull();
+      expect(harness.document.body.textContent).toContain("Add tags");
+      expect(harness.document.body.textContent).toContain("Add URL");
     } finally {
       globalThis.scrollTo = origScrollTo;
       await handle.unmount();

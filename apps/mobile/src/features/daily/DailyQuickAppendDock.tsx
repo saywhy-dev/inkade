@@ -17,6 +17,7 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
 export interface DailyQuickAppendDockProps {
   readonly draftText: string;
+  readonly targetDate?: string | undefined;
   readonly isViewingToday: boolean;
   readonly isPending: boolean;
   readonly isDailyLoading?: boolean | undefined;
@@ -163,6 +164,7 @@ function DailyAppendCaptureButton({
 
 export function DailyQuickAppendDock({
   draftText,
+  targetDate,
   isViewingToday,
   isPending,
   isDailyLoading = false,
@@ -247,7 +249,7 @@ export function DailyQuickAppendDock({
       <DailyAppendTopFade canvasColor={theme.colors.paper.background} />
       <View
         style={[
-          styles.appendBar,
+          styles.appendBarWrap,
           {
             backgroundColor: theme.colors.paper.background,
             paddingHorizontal: theme.spacing.screenX,
@@ -255,25 +257,38 @@ export function DailyQuickAppendDock({
           },
         ]}
       >
-        <DailyAppendCaptureButton hapticsEnabled={hapticsEnabled} />
-        <MobileInput
-          testID="daily-quick-append-input"
-          value={draftText}
-          onChangeText={onChangeDraftText}
-          placeholder={
-            isViewingToday
-              ? t("mobile.daily.quickAppendPlaceholder")
-              : t("mobile.daily.quickAppendDayPlaceholder")
-          }
-          autoFocus
-          returnKeyType="send"
-          onSubmitEditing={() => {
-            if (canSubmit) onSubmit();
-          }}
-          trailing={dockTrailing}
-          style={styles.appendInputWrap}
-          inputStyle={styles.appendInput}
-        />
+        {!isViewingToday && targetDate ? (
+          <View testID="daily-quick-append-target-date" style={styles.targetDateRow}>
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.15}
+              style={[styles.targetDateLabel, { color: theme.colors.actionTint }]}
+            >
+              {t("mobile.daily.quickAppendTargetDate", { date: targetDate })}
+            </Text>
+          </View>
+        ) : null}
+        <View style={styles.appendBar}>
+          <DailyAppendCaptureButton hapticsEnabled={hapticsEnabled} />
+          <MobileInput
+            testID="daily-quick-append-input"
+            value={draftText}
+            onChangeText={onChangeDraftText}
+            placeholder={
+              isViewingToday
+                ? t("mobile.daily.quickAppendPlaceholder")
+                : t("mobile.daily.quickAppendDayPlaceholder")
+            }
+            autoFocus
+            returnKeyType="send"
+            onSubmitEditing={() => {
+              if (canSubmit) onSubmit();
+            }}
+            trailing={dockTrailing}
+            style={styles.appendInputWrap}
+            inputStyle={styles.appendInput}
+          />
+        </View>
       </View>
     </View>
   );
@@ -298,7 +313,10 @@ const styles = StyleSheet.create({
   jumpTodayPillText: { fontSize: 13, lineHeight: 17, fontWeight: "600" },
   appendOverlay: { position: "absolute", left: 0, right: 0, zIndex: 30 },
   appendTopFade: { width: "100%", height: 16 },
-  appendBar: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 6 },
+  appendBarWrap: { paddingTop: 4, gap: 2 },
+  targetDateRow: { paddingLeft: 52, paddingBottom: 2 },
+  targetDateLabel: { fontSize: 12, lineHeight: 16, fontWeight: "600" },
+  appendBar: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 2 },
   captureBtn: {
     width: 44,
     height: 44,

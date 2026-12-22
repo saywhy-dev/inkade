@@ -30,10 +30,10 @@ import {
   TabsPanel,
   TabsTab,
 } from "@inkade/ui";
-import { KeyIcon, LoginIcon, UserPlusIcon } from "@inkade/ui/icons";
+import { ChevronDownIcon, KeyIcon, LoginIcon, UserPlusIcon } from "@inkade/ui/icons";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import {
@@ -345,6 +345,7 @@ export function SignInView({
     defaultValues: { tab: "signin", name: "", email: "", password: "", token: getStoredBearerToken() ?? "" },
   });
   const tab = useWatch({ control: form.control, name: "tab" });
+  const [tokenPanelOpen, setTokenPanelOpen] = useState(false);
 
   const authMutation = useInkadeMutation(
     {
@@ -382,24 +383,49 @@ export function SignInView({
     token: t("auth.enterWithToken"),
   };
 
+  const selectTab = (next: SignInTab): void => {
+    form.setValue("tab", next);
+    form.clearErrors();
+    setTokenPanelOpen(next === "token");
+  };
+
   const tabsFormElement = (
     <Tabs
       className="gap-4"
       onValueChange={(next) => {
         if (!isSignInTab(next, allowSignup)) return;
-        form.setValue("tab", next);
-        form.clearErrors();
+        selectTab(next);
       }}
-      value={tab}
+      value={tab === "token" ? "signin" : tab}
     >
-      <TabsList className="w-full">
-        <TabsTab value="signin"><LoginIcon />{t("auth.tabSignIn")}</TabsTab>
-        {allowSignup && <TabsTab value="signup"><UserPlusIcon />{t("auth.tabSignUp")}</TabsTab>}
-        <TabsTab value="token"><KeyIcon />{t("auth.tabToken")}</TabsTab>
-      </TabsList>
+      {allowSignup ? (
+        <TabsList className="w-full">
+          <TabsTab value="signin"><LoginIcon />{t("auth.tabSignIn")}</TabsTab>
+          <TabsTab value="signup"><UserPlusIcon />{t("auth.tabSignUp")}</TabsTab>
+        </TabsList>
+      ) : null}
       <Form {...form}>
         <form className="flex flex-col gap-4" noValidate onSubmit={(e) => void handleSubmit(e)}>
-          <SignInTabPanels allowSignup={allowSignup} embedded={embedded} form={form} />
+          {tab === "token" ? (
+            <div className="flex flex-col gap-3" data-testid="auth-token-panel">
+              <p className="text-xs text-muted-foreground">{t("auth.tokenSignInDesc")}</p>
+              <FormField
+                control={form.control}
+                name="token"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t("auth.bearerToken")}</FormLabel>
+                    <FormControl>
+                      <Input autoComplete="new-password" autoFocus={!embedded} placeholder="ink_..." type="password" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+          ) : (
+            <SignInTabPanels allowSignup={allowSignup} embedded={embedded} form={form} />
+          )}
           {authMutation.error instanceof IdentitySwitchBlockedError ? (
             <InlineCallout
               actions={
@@ -458,6 +484,23 @@ export function SignInView({
             );
           })() : null}
           <Button loading={authMutation.isPending} type="submit">{submitLabels[tab]}</Button>
+          <div className="border-t border-[var(--inkade-divider)] pt-2.5">
+            <Button
+              aria-expanded={tokenPanelOpen || tab === "token"}
+              className="w-full justify-between text-xs text-muted-foreground hover:text-foreground"
+              data-testid="auth-other-methods-toggle"
+              onClick={() => selectTab(tab === "token" ? "signin" : "token")}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {tab === "token" ? <LoginIcon className="size-3.5" /> : <KeyIcon className="size-3.5" />}
+                <span>{tab === "token" ? t("auth.tabSignIn") : t("auth.otherSignInMethods")}</span>
+              </span>
+              <ChevronDownIcon className={tab === "token" ? "size-3.5 rotate-180" : "size-3.5"} />
+            </Button>
+          </div>
         </form>
       </Form>
     </Tabs>

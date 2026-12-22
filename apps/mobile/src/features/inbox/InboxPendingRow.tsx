@@ -37,6 +37,7 @@ import type {
   MobileInboxPendingEntry,
 } from "./inbox-helpers.ts";
 import {
+  formatInboxHumanLabel,
   formatInboxSnoozeWakeTime,
   formatMobileBriefingError,
 } from "./inbox-helpers.ts";
@@ -48,7 +49,9 @@ export interface InboxPendingRowProps {
   readonly locale: string;
   readonly hapticsEnabled: boolean;
   readonly spaces?: readonly Space[] | undefined;
+  readonly viewerUserId?: string | null | undefined;
   readonly isOperatorReadOnly?: boolean | undefined;
+  readonly isFocused?: boolean | undefined;
   readonly onPressIn?: (() => void) | undefined;
   readonly onApproveBinding?: ((binding: AdeThreadBinding, note?: string) => void) | undefined;
   readonly onAdjustBinding?: ((binding: AdeThreadBinding, note: string) => void) | undefined;
@@ -86,6 +89,7 @@ function ApprovalRow({
   locale,
   spaces,
   isOperatorReadOnly,
+  isFocused,
   onApproveBinding,
   onAdjustBinding,
   onRejectBinding,
@@ -97,7 +101,9 @@ function ApprovalRow({
   readonly entry: MobileInboxApprovalEntry;
   readonly locale: string;
   readonly spaces?: readonly Space[] | undefined;
+  readonly viewerUserId?: string | null | undefined;
   readonly isOperatorReadOnly?: boolean | undefined;
+  readonly isFocused?: boolean | undefined;
   readonly onApproveBinding?: ((binding: AdeThreadBinding, note?: string) => void) | undefined;
   readonly onAdjustBinding?: ((binding: AdeThreadBinding, note: string) => void) | undefined;
   readonly onRejectBinding?: ((binding: AdeThreadBinding) => void) | undefined;
@@ -121,6 +127,7 @@ function ApprovalRow({
       density="card"
       inset="screen"
       surface="canvas"
+      selected={isFocused}
       leading={<DangerTriangleIcon size={LEADING_ICON_SIZE} color={theme.colors.warning} />}
       alignLeadingToTop
       title={title}
@@ -160,6 +167,7 @@ function FailedBindingRow({
   locale,
   spaces,
   isOperatorReadOnly,
+  isFocused,
   onRetryBinding,
   onArchiveBinding,
   onCancelBinding,
@@ -169,7 +177,9 @@ function FailedBindingRow({
   readonly entry: MobileInboxFailedBindingEntry;
   readonly locale: string;
   readonly spaces?: readonly Space[] | undefined;
+  readonly viewerUserId?: string | null | undefined;
   readonly isOperatorReadOnly?: boolean | undefined;
+  readonly isFocused?: boolean | undefined;
   readonly onRetryBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onArchiveBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onCancelBinding?: ((binding: AdeThreadBinding) => void) | undefined;
@@ -187,6 +197,7 @@ function FailedBindingRow({
       density="card"
       inset="screen"
       surface="canvas"
+      selected={isFocused}
       leading={<CloseCircleIcon size={LEADING_ICON_SIZE} color={theme.colors.destructive} />}
       alignLeadingToTop
       title={entry.title}
@@ -381,17 +392,24 @@ function DigestRow({
 function CommentReplyRow({
   entry,
   locale,
+  viewerUserId,
   onOpenCommentReply,
   onPressIn,
 }: {
   readonly entry: MobileInboxCommentReplyEntry;
   readonly locale: string;
+  readonly viewerUserId?: string | null | undefined;
   readonly onOpenCommentReply?: ((entry: MobileInboxCommentReplyEntry) => void) | undefined;
   readonly onPressIn?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const open = onOpenCommentReply ? () => onOpenCommentReply(entry) : undefined;
+  const authorLabel =
+    viewerUserId && entry.reply.authorId === viewerUserId
+      ? t("mobile.inbox.meLabel")
+      : formatInboxHumanLabel(entry.reply.authorName, t("mobile.inbox.commentReplyTitle"));
+  const displayTitle = formatInboxHumanLabel(entry.title, authorLabel);
   return (
     <MobileRow
       testID={`inbox-comment-${entry.reply.id}`}
@@ -401,7 +419,7 @@ function CommentReplyRow({
       leading={<ChatRoundDotsIcon size={LEADING_ICON_SIZE} color={theme.colors.actionTint} />}
       alignLeadingToTop
       unreadDot={entry.unread}
-      title={entry.title}
+      title={displayTitle}
       subtitle={
         <View style={styles.stack}>
           <Text
@@ -427,7 +445,7 @@ function CommentReplyRow({
       }
       meta={[
         { key: "kind", label: t("mobile.inbox.commentReplyTitle"), tone: "accent" },
-        { key: "author", label: entry.reply.authorName, tone: "default" },
+        { key: "author", label: authorLabel, tone: "default" },
         { key: "time", label: formatRelativeTime(entry.sortAt, { locale }), tone: "default" },
       ]}
       onPressIn={onPressIn}
@@ -440,7 +458,9 @@ export function InboxPendingRow({
   entry,
   locale,
   spaces,
+  viewerUserId,
   isOperatorReadOnly,
+  isFocused,
   onPressIn,
   onApproveBinding,
   onAdjustBinding,
@@ -465,6 +485,7 @@ export function InboxPendingRow({
           locale={locale}
           spaces={spaces}
           isOperatorReadOnly={isOperatorReadOnly}
+          isFocused={isFocused}
           onPressIn={onPressIn}
           onApproveBinding={onApproveBinding}
           onAdjustBinding={onAdjustBinding}
@@ -481,6 +502,7 @@ export function InboxPendingRow({
           locale={locale}
           spaces={spaces}
           isOperatorReadOnly={isOperatorReadOnly}
+          isFocused={isFocused}
           onPressIn={onPressIn}
           onRetryBinding={onRetryBinding}
           onArchiveBinding={onArchiveBinding}
@@ -494,6 +516,7 @@ export function InboxPendingRow({
           entry={entry}
           locale={locale}
           isOperatorReadOnly={isOperatorReadOnly}
+          isFocused={isFocused}
           onPressIn={onPressIn}
           onOpenConflict={onOpenConflict}
           onCancelBinding={onCancelBinding}
@@ -521,6 +544,7 @@ export function InboxPendingRow({
         <CommentReplyRow
           entry={entry}
           locale={locale}
+          viewerUserId={viewerUserId}
           onPressIn={onPressIn}
           onOpenCommentReply={onOpenCommentReply}
         />

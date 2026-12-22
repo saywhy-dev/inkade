@@ -36,6 +36,7 @@ import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { TaskComposer } from "../tasks/composer/TaskComposer.tsx";
 import { TaskSchedulePopover } from "../tasks/TaskSchedulePopover.tsx";
 import { getDailyScheduleSlotLabelKey } from "./selectors.ts";
+import { useUserPreferences } from "../shell/preferences-store.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
 function DailyFocusTaskMetaRow({
@@ -129,6 +130,7 @@ function DailyFocusTaskRow({
     toggleFocusTaskMutation,
     updateTaskScheduleMutation,
   } = state;
+  const { preferences } = useUserPreferences();
   const completed = isTaskCompleted(task);
   const project = task.projectId ? projectsById?.get(task.projectId) : undefined;
   const handleOpenTask = (): void => {
@@ -138,7 +140,7 @@ function DailyFocusTaskRow({
 
   return (
     <div className="flex items-start gap-3 px-3.5 py-2.5 transition-colors hover:bg-muted/35" data-testid={`daily-focus-task-${task.id}`}>
-      <div className="flex h-5 shrink-0 items-center">
+      <div className="flex h-6 shrink-0 items-center">
         <Checkbox
           aria-label={t("daily.completeTaskAria", { title: task.title || t("common.untitled") })}
           checked={completed}
@@ -147,7 +149,7 @@ function DailyFocusTaskRow({
         />
       </div>
       <div className="min-w-0 flex-1">
-        <p className={cn("text-sm leading-snug", completed ? "text-muted-foreground line-through" : "font-medium text-foreground")}>
+        <p className={cn("flex min-h-6 items-center text-sm leading-snug", completed ? "text-muted-foreground line-through" : "font-medium text-foreground")}>
           <button
             className="inline cursor-pointer text-left hover:text-primary"
             data-testid={`daily-focus-task-title-${task.id}`}
@@ -206,7 +208,7 @@ function DailyFocusTaskRow({
             }}
           />
         )}
-        {!isReadOnly && (
+        {!isReadOnly && preferences.layout.showAiShortcuts && (
           <Button
             aria-label={t("daily.dispatchAde")}
             onClick={() =>

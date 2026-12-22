@@ -150,7 +150,6 @@ function DailyFocusTaskRow({
           style={isChecked ? styles.checkedTitle : undefined}
         />
       }
-      subtitle={item.taskKey ?? undefined}
       trailing={
         dateBadge ? (
           <View style={styles.dateBadgeRow}>

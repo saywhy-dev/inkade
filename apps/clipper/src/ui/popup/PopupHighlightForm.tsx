@@ -19,7 +19,18 @@ export function PopupHighlightForm({
 }: PopupHighlightFormProps) {
   const { t } = useInkadeTranslation();
   const { selection, highlightColor, highlightNote, submittingHighlight, setField } = usePopupStore();
-  if (!selection) return null;
+
+  if (!selection || selection.quote.trim().length < 2) {
+    return (
+      <Card className="gap-2 rounded-lg px-3 py-3">
+        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-muted-foreground">
+          <HighlighterIcon className="size-3" />
+          <span>{t("clipper.selectionHeading")}</span>
+        </span>
+        <p className="m-0 text-xs text-muted-foreground">{t("clipper.selectionEmptyHint")}</p>
+      </Card>
+    );
+  }
 
   return (
     <Card className="gap-2.5 rounded-lg px-3 py-3">
@@ -71,6 +82,10 @@ export function PopupHighlightForm({
           value={highlightNote}
         />
       </Field>
+
+      <p className="m-0 text-[10.5px] leading-snug text-muted-foreground">
+        {t("clipper.highlightModeHint")}
+      </p>
 
       <div className="flex items-center gap-2">
         <Button

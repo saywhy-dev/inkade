@@ -10,10 +10,10 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { LegendList } from "@legendapp/list/react-native";
+import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { InboxIcon } from "@solar-icons/react-native/linear/inbox";
 import { useRouter } from "expo-router";
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import {
   MobileButton,
@@ -68,6 +68,20 @@ function resolveInboxEntryPrefetchTarget(
   }
 }
 
+function matchesFocusedThread(
+  entry: MobileInboxEntry,
+  focusedThreadId: string | null | undefined,
+): boolean {
+  if (!focusedThreadId) return false;
+  if (entry.kind === "approval" || entry.kind === "failed_binding") {
+    return entry.binding.id === focusedThreadId;
+  }
+  if (entry.kind === "conflict" && entry.conflict) {
+    return entry.conflict.bindings.some((binding) => binding.id === focusedThreadId);
+  }
+  return false;
+}
+
 export interface InboxTriageListProps {
   readonly isPending: boolean;
   readonly isError: boolean;
@@ -76,15 +90,18 @@ export interface InboxTriageListProps {
   readonly spaceById: ReadonlyMap<SpaceId, Space>;
   readonly readingProgressMap: Readonly<Record<string, number>>;
   readonly hapticsEnabled: boolean;
+  readonly viewerUserId?: string | null | undefined;
   readonly isOperatorReadOnly?: boolean | undefined;
   readonly focusedThreadId?: string | null | undefined;
   readonly refreshing: boolean;
   readonly hasNextPage: boolean;
   readonly isFetchingNextPage: boolean;
   readonly onRefresh: () => void;
+  readonly onScrollOffsetChange?: ((offsetY: number) => void) | undefined;
   readonly onRetry: () => void;
   readonly onLoadMore: () => void;
   readonly onOpenClip: (doc: DocumentSummary) => void;
+  readonly onOpenDocActions?: ((doc: DocumentSummary) => void) | undefined;
   readonly onArchive: (doc: DocumentSummary) => void;
   readonly onMove: (doc: DocumentSummary) => void;
   readonly onTrash: (doc: DocumentSummary) => void;
@@ -119,15 +136,18 @@ export function InboxTriageList({
   spaceById,
   readingProgressMap,
   hapticsEnabled,
+  viewerUserId,
   isOperatorReadOnly,
   focusedThreadId,
   refreshing,
   hasNextPage,
   isFetchingNextPage,
   onRefresh,
+  onScrollOffsetChange,
   onRetry,
   onLoadMore,
   onOpenClip,
+  onOpenDocActions,
   onArchive,
   onMove,
   onTrash,
@@ -154,6 +174,16 @@ export function InboxTriageList({
   const { theme } = useMobileTheme();
   const prefetchDocument = usePrefetchMobileDocument();
   const resolvedBottomPadding = useTabDockBottomPadding();
+  const listRef = useRef<LegendListRef | null>(null);
+
+  useEffect(() => {
+    if (!focusedThreadId) return;
+    const targetIndex = visibleItems.findIndex((item) =>
+      matchesFocusedThread(item, focusedThreadId),
+    );
+    if (targetIndex < 0) return;
+    void listRef.current?.scrollToIndex?.({ index: targetIndex, animated: true });
+  }, [focusedThreadId, visibleItems]);
 
   const handleStartCapture = useCallback(() => {
     if (onStartCapture) onStartCapture();
@@ -192,8 +222,10 @@ export function InboxTriageList({
           spaces={spaces}
           kindLabel={doc ? kindLabels[doc.kind] : ""}
           locale={i18n.language}
+          viewerUserId={viewerUserId}
           hapticsEnabled={hapticsEnabled}
           isOperatorReadOnly={isOperatorReadOnly}
+          isFocused={matchesFocusedThread(item, focusedThreadId)}
           readingProgress={doc ? readingProgressMap[doc.id] : undefined}
           onPressIn={
             prefetchTarget
@@ -203,6 +235,7 @@ export function InboxTriageList({
               : undefined
           }
           onOpenClip={onOpenClip}
+          onOpenDocActions={onOpenDocActions}
           onArchive={onArchive}
           onMove={onMove}
           onTrash={onTrash}
@@ -225,6 +258,7 @@ export function InboxTriageList({
       );
     },
     [
+      focusedThreadId,
       hapticsEnabled,
       i18n.language,
       isOperatorReadOnly,
@@ -236,6 +270,7 @@ export function InboxTriageList({
       onCancelBinding,
       onMove,
       onOpenClip,
+      onOpenDocActions,
       onOpenCommentReply,
       onOpenConflict,
       onOpenDigest,
@@ -252,6 +287,7 @@ export function InboxTriageList({
       readingProgressMap,
       spaceById,
       spaces,
+      viewerUserId,
     ],
   );
 
@@ -264,6 +300,7 @@ export function InboxTriageList({
 
   return (
     <LegendList
+      ref={listRef}
       data={visibleItems}
       extraData={listExtraData}
       keyExtractor={(item) => item.id}
@@ -271,6 +308,10 @@ export function InboxTriageList({
       recycleItems
       refreshing={refreshing}
       onRefresh={onRefresh}
+      scrollEventThrottle={16}
+      {...(onScrollOffsetChange
+        ? { onScroll: (event) => onScrollOffsetChange(event.nativeEvent.contentOffset.y) }
+        : {})}
       onEndReachedThreshold={0.4}
       onEndReached={() => {
         if (hasNextPage && !isFetchingNextPage) {

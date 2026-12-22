@@ -80,6 +80,7 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const connection = useAppStore((s) => s.connection);
+  const sessionExpired = useAppStore((s) => s.sessionExpired);
   const isOnline = useAppStore((s) => s.isOnline);
   const keyboardHeight = useActiveKeyboardHeight();
 
@@ -119,6 +120,7 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
   const canSave =
     !submission.submitting &&
     connection.status === "connected" &&
+    !sessionExpired &&
     (clipUrlMode
       ? submission.form.url.trim().length > 0
       : submission.form.content.trim().length > 0 ||
@@ -170,8 +172,10 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
         mediaBusyAction={submission.mediaBusyAction}
         isVoiceRecording={submission.isVoiceRecording}
         hasQueuedVoice={submission.hasQueuedVoice}
+        failedItems={submission.failedItems}
         contentInputRef={editor.contentInputRef}
         onSetField={submission.setField}
+        onSelectTarget={(nextTarget) => submission.setField("target", nextTarget)}
         onToggleOptions={() => editor.setOptionsExpanded((prev) => !prev)}
         onSelectSpace={submission.setSelectedSpaceId}
         onApplyClipboardUrl={submission.applyClipboardUrl}
@@ -182,6 +186,8 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
         onChangeSelection={editor.setSelection}
         onSelectTemplate={submission.handleSelectTemplate}
         onDiscardQueuedVoice={() => void submission.handleDiscardQueuedVoice()}
+        onRetryFailedItem={submission.handleRetryFailedItem}
+        onDismissFailedItem={submission.handleDismissFailedItem}
       />
     </NativeGlassCanvasHost>
   );

@@ -40,6 +40,7 @@ export type UnifiedInboxKind =
   | "completed"
   | "attention"
   | "digest"
+  | "comment_reply"
   | "clip";
 
 export interface BindingCompletionEvidence {
@@ -124,6 +125,12 @@ export type UnifiedInboxEntry =
       readonly batchSummary?: string | null | undefined;
     })
   | (UnifiedInboxEntryBase & {
+      readonly kind: "comment_reply";
+      readonly bucket: "digest";
+      readonly priority: 3;
+      readonly commentReply: InboxCommentReplyEntry;
+    })
+  | (UnifiedInboxEntryBase & {
       readonly kind: "clip";
       readonly bucket: "clips";
       readonly priority: 4;
@@ -134,6 +141,7 @@ export interface BuildUnifiedInboxOptions {
   readonly docs: readonly DocumentSummary[];
   readonly bindings: readonly AdeThreadBinding[];
   readonly briefingRuns?: readonly AgentBriefingRunRecord[] | undefined;
+  readonly commentReplies?: readonly InboxCommentReplyEntry[] | undefined;
   readonly inboxSpaceId?: SpaceId | undefined;
   readonly nowMs?: number | undefined;
   readonly recentApprovalIds?: ReadonlySet<ThreadBindingId | string> | undefined;
@@ -173,6 +181,7 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
     docs,
     bindings,
     briefingRuns = [],
+    commentReplies = [],
     inboxSpaceId = asSpaceId("spc_inbox"),
     nowMs = Date.now(),
     recentApprovalIds,
@@ -204,6 +213,20 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
   collectBindingExceptions(bindings, collectorCtx);
   const succeededBriefingBatchByDoc = collectBriefingRuns(briefingRuns, collectorCtx);
   collectInboxDocumentEntries(visibleDocs, inboxSpaceId, succeededBriefingBatchByDoc, collectorCtx);
+  for (const reply of commentReplies) {
+    pushEntry({
+      id: reply.id,
+      kind: "comment_reply",
+      bucket: "digest",
+      priority: 3,
+      sortAt: reply.updatedAt,
+      title: reply.targetTitle,
+      subtitle: reply.bodyMarkdown || reply.quote,
+      unread: !reply.isRead,
+      snoozedUntil: null,
+      commentReply: reply,
+    });
+  }
 
   const digestedDocIds = new Set(
     active.filter((entry) => entry.kind === "digest").map((entry) => entry.doc.id),

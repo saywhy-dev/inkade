@@ -75,6 +75,7 @@ describe("settings Layer 2A homogeneous preference descriptors & item catalog", 
       "canvas-width",
       "shortcuts-motion",
       "hover-peek",
+      "show-ai-shortcuts",
     ]);
 
     const derived = deriveSettingsItemCatalog(

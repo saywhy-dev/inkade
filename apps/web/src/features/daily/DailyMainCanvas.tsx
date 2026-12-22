@@ -137,7 +137,7 @@ function DailyOutlineScrollCanvas({
               }
               readOnly={state.isReadOnly || state.dailyQuery.isPlaceholderData}
               rolloverDocDatesById={state.rolloverDocDatesById}
-              rolloverTodos={state.rolloverTodos}
+              rolloverTodos={state.showManualTemplateOffer ? [] : state.rolloverTodos}
               rootTitle={state.activeDate}
               sectionTitle={state.t("daily.todayNotesSectionTitle")}
               workspaceDocs={state.allDocsQuery.data ?? []}

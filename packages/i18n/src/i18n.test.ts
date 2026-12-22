@@ -74,7 +74,7 @@ describe("@inkade/i18n", () => {
     initInkadeI18n("zh-CN");
     expect(t("nav.inbox")).toBe("收件箱");
     expect(t("nav.dailyToday")).toBe("今日");
-    expect(t("nav.library")).toBe("知识库");
+    expect(t("nav.library")).toBe("资料库");
     expect(t("nav.projects")).toBe("项目");
     expect(t("nav.tasks")).toBe("待办");
     expect(t("nav.newSpace")).toBe("新建空间");
@@ -211,7 +211,7 @@ describe("@inkade/i18n", () => {
         "废纸篓中的内容会一直保留，直到你恢复或永久删除。",
         "Trash keeps everything until you restore an item or delete it permanently.",
       ],
-      "library.loadFailedTitle": ["无法加载知识库", "Unable to load library"],
+      "library.loadFailedTitle": ["无法加载资料库", "Unable to load library"],
       "library.loadFailedDesc": [
         "请检查访问范围或网络连接后重试。",
         "Check your access scope or network connection and try again.",
@@ -231,13 +231,13 @@ describe("@inkade/i18n", () => {
         "该空间可能已归档或删除，也可能超出你的访问范围。",
         "This Space may have been archived or deleted, or it is outside your access scope.",
       ],
-      "spaceHub.backToLibrary": ["返回知识库", "Back to Library"],
+      "spaceHub.backToLibrary": ["返回资料库", "Back to Library"],
       "document.notFoundTitle": ["未找到该文档", "Document not found"],
       "document.notFoundDesc": [
         "它可能已被删除、移入废纸篓，或已超出你的访问范围。",
         "It may have been deleted, moved to Trash, or moved outside your access scope.",
       ],
-      "document.backToLibrary": ["返回知识库", "Back to Library"],
+      "document.backToLibrary": ["返回资料库", "Back to Library"],
       "document.headerMenuViewGroup": ["查看", "View"],
       "document.headerMenuEditGroup": ["编辑", "Edit"],
       "document.headerMenuFileGroup": ["文件", "File"],

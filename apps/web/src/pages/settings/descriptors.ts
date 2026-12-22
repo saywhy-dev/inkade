@@ -153,6 +153,15 @@ export const PREFERENCE_SETTING_DESCRIPTORS: readonly PreferenceSettingDescripto
     descriptionKey: "settings.hoverPeekDesc",
     keywords: ["hover", "peek", "sidebar", "悬停", "侧栏"],
   },
+  {
+    id: "show-ai-shortcuts",
+    sectionId: "behavior",
+    descriptorGroup: "shortcuts-behavior",
+    control: "switch",
+    labelKey: "aiToggle.showAiShortcutsTitle",
+    descriptionKey: "aiToggle.showAiShortcutsDesc",
+    keywords: ["ai", "shortcuts", "agent", "dispatch", "ai 入口", "快捷"],
+  },
 ];
 
 export const NON_DESCRIPTOR_SETTING_ITEMS: readonly SettingsItemMeta[] = [

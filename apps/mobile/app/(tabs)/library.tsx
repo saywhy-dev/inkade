@@ -1,4 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useSyncEngineState } from "@inkade/sdk/react";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
 import { useRouter, useLocalSearchParams } from "expo-router";
@@ -9,6 +10,7 @@ import {
   MobileScreen,
   type MobileHeaderAction,
 } from "../../src/components/native/index.ts";
+import { resolveMobileSyncDotStatus } from "../../src/features/daily/daily-helpers.ts";
 import { LibraryDocumentsList } from "../../src/features/library/LibraryDocumentsList.tsx";
 import { LibraryFilterBar } from "../../src/features/library/LibraryFilterBar.tsx";
 import { LibraryHighlightsFeed } from "../../src/features/library/LibraryHighlightsFeed.tsx";
@@ -16,6 +18,7 @@ import { LibraryTrashList } from "../../src/features/library/LibraryTrashList.ts
 import { LibraryViewSheet } from "../../src/features/library/LibraryViewSheet.tsx";
 import { useLibraryTabState } from "../../src/features/library/useLibraryTabState.ts";
 import { NativeProjectsList } from "../../src/features/projects/NativeProjectsList.tsx";
+import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 
 export default function LibraryTabScreen(): React.ReactElement {
@@ -27,6 +30,15 @@ export default function LibraryTabScreen(): React.ReactElement {
     spaceId?: string | string[];
   }>();
   const state = useLibraryTabState(params);
+  const isOnline = useAppStore((s) => s.isOnline);
+  const isSyncingQueue = useAppStore((s) => s.isSyncingQueue);
+  const syncState = useSyncEngineState();
+  const syncStatus = resolveMobileSyncDotStatus({
+    isOnline,
+    syncPhase: syncState?.phase,
+    conflictCount: syncState ? syncState.conflictCount : 0,
+    isSyncingQueue,
+  });
 
   const headerActions = useMemo<readonly MobileHeaderAction[]>(
     () => [
@@ -53,6 +65,7 @@ export default function LibraryTabScreen(): React.ReactElement {
       <MobileHeader
         variant="root"
         title={t("mobile.tabs.library")}
+        syncStatus={syncStatus}
         actions={headerActions}
         testID="library-header"
       />
@@ -122,6 +135,11 @@ export default function LibraryTabScreen(): React.ReactElement {
         onSelectSortMode={state.setSortMode}
         kindFilter={state.kindFilter}
         onSelectKindFilter={state.setKindFilter}
+        activeSpaces={state.activeSpaces}
+        spaceById={state.spaceById}
+        savedViews={state.savedViews}
+        hapticsEnabled={state.hapticsEnabled}
+        onPressSavedView={state.handleApplySavedView}
       />
     </MobileScreen>
   );

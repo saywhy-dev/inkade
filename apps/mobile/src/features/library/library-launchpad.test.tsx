@@ -55,6 +55,13 @@ describe("Library Domain 3 Launchpad & navigation", () => {
     expect(screen.getByTestId("library-screen")).toBeTruthy();
     await screen.waitFor(() => screen.queryByTestId("library-jump-back-in"));
     expect(screen.getByTestId("library-jump-card-doc_article_1")).toBeTruthy();
+    // First screen keeps only the single horizontal recent/pinned strip above real documents —
+    // Saved Views and Spaces Directory live inside the reachable secondary filter sheet.
+    expect(screen.queryByTestId("library-saved-views-section")).toBeNull();
+    expect(screen.queryByTestId("library-spaces-directory-section")).toBeNull();
+    expect(screen.queryByTestId("library-doc-row-doc_article_1")).toBeTruthy();
+
+    await screen.press(screen.getByTestId("library-view-filter-btn"));
     await screen.waitFor(() => screen.queryByTestId("library-saved-views-group"));
     expect(screen.getByTestId("library-saved-view-viw_research_articles").textContent).toContain(
       "Research Articles",
@@ -70,7 +77,9 @@ describe("Library Domain 3 Launchpad & navigation", () => {
       ),
     ).toBe(true);
 
-    // Tapping a read-only Saved View filters documents by that view's space/kind.
+    // Re-open filter sheet and tap a read-only Saved View -> filters documents by that view's space/kind.
+    await screen.press(screen.getByTestId("library-view-filter-btn"));
+    await screen.waitFor(() => screen.queryByTestId("library-saved-view-viw_research_articles"));
     await screen.press(screen.getByTestId("library-saved-view-viw_research_articles"));
     await screen.waitFor(
       () =>
@@ -177,6 +186,7 @@ describe("Library Domain 3 Launchpad & navigation", () => {
     });
     activeScreen = screen;
 
+    await screen.press(screen.getByTestId("library-view-filter-btn"));
     await screen.waitFor(() => screen.queryByTestId("library-saved-view-viw_partial"));
     await screen.press(screen.getByTestId("library-saved-view-viw_partial"));
     await screen.waitFor(() => screen.queryByTestId("library-saved-view-banner"));

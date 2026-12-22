@@ -4,11 +4,17 @@ import {
 } from "@inkade/core/protocol-lite";
 import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import { generateNonce } from "../../shared/storage/pairing.ts";
-import { loadActiveClipperScopeKey } from "../../shared/storage/scope.ts";
+import {
+  CLIPPER_UNCONFIGURED_SCOPE_KEY,
+  computeClipperConnectionScopeKey,
+  loadActiveClipperScopeKey,
+} from "../../shared/storage/scope.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
-import { computeClipperConnectionScopeKey } from "../../shared/storage/scope.ts";
 import type { InkadeClient } from "@inkade/sdk";
-import { attachSyncMetaToPayload, readSyncMetaFromPayload } from "../offline-action-registry.ts";
+import {
+  attachSyncMetaToPayload,
+  readSyncMetaFromPayload,
+} from "../offline-action-registry.ts";
 import { assertSavedOfflineQueue, buildInitialQueueError, capClipperQueueItems } from "../offline-queue-policy.ts";
 import { commitClipperQueueItemsLocked } from "./snapshot.ts";
 import { buildQueuedSyncMeta, decorateQueuedSyncItem } from "./metadata.ts";
@@ -42,7 +48,10 @@ export function isForeignScopeQueueItem(
   item: ClipperOfflineQueueItem,
   activeScope: string | null,
 ): boolean {
-  return item.targetScope !== undefined && activeScope !== null && item.targetScope !== activeScope;
+  if (item.targetScope === undefined || item.targetScope === CLIPPER_UNCONFIGURED_SCOPE_KEY) {
+    return activeScope !== null;
+  }
+  return item.targetScope !== activeScope;
 }
 
 export async function enqueueOfflineAction(

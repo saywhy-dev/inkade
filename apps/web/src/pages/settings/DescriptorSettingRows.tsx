@@ -168,6 +168,10 @@ export function DescriptorSettingRows({
       value: hoverPeek,
       onChange: (checked) => setHoverPeek(Boolean(checked)),
     },
+    "show-ai-shortcuts": {
+      value: preferences.layout.showAiShortcuts,
+      onChange: (checked) => updatePreferences({ layout: { showAiShortcuts: Boolean(checked) } }),
+    },
   };
 
   const rows = PREFERENCE_SETTING_DESCRIPTORS.filter((item) => item.descriptorGroup === group);

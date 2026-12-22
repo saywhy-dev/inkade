@@ -9,7 +9,6 @@ import {
   Button,
   cn,
   ListTreeIcon,
-  StatusDot,
   Tooltip,
   TooltipContent,
   TooltipCreateHandle,
@@ -129,9 +128,7 @@ function TopHeaderTrailingActions({
   hasDocToc,
   activeRightRail,
   inspectorOpen,
-  activeAgentTools,
   recentToolFailures,
-  activeRunCount,
   headerTooltipHandle,
   onToggleRightRail,
   onOpenSyncSettings,
@@ -144,9 +141,7 @@ function TopHeaderTrailingActions({
   readonly hasDocToc: boolean;
   readonly activeRightRail?: WorkspaceRightRailKind | null | undefined;
   readonly inspectorOpen: boolean;
-  readonly activeAgentTools: readonly ActiveAgentToolCall[];
   readonly recentToolFailures: readonly RecentAgentToolFailure[];
-  readonly activeRunCount: number;
   readonly headerTooltipHandle: HeaderTooltipHandle;
   readonly onToggleRightRail?: ((kind: WorkspaceRightRailKind) => void) | undefined;
   readonly onOpenSyncSettings?: (() => void) | undefined;
@@ -159,12 +154,14 @@ function TopHeaderTrailingActions({
     return (
       <div className="flex shrink-0 items-center gap-1 [--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:2px]">
         <ConnectedSyncStatusPill onOpenSyncSettings={onOpenSyncSettings} />
-        <ActiveAgentActivityBadge
-          activeAgentTools={activeAgentTools}
-          activeRunCount={activeRunCount}
-          onDismissFailures={onDismissToolFailures}
-          recentToolFailures={recentToolFailures}
-        />
+        {recentToolFailures.length > 0 ? (
+          <ActiveAgentActivityBadge
+            activeAgentTools={[]}
+            activeRunCount={0}
+            onDismissFailures={onDismissToolFailures}
+            recentToolFailures={recentToolFailures}
+          />
+        ) : null}
         <Button
           className="max-w-[8.5rem] shrink-0 transition-[transform,color,background-color,border-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.985] sm:max-w-none"
           data-touch-expand="true"
@@ -196,12 +193,14 @@ function TopHeaderTrailingActions({
         />
       ) : null}
       <ConnectedSyncStatusPill onOpenSyncSettings={onOpenSyncSettings} />
-      <ActiveAgentActivityBadge
-        activeAgentTools={activeAgentTools}
-        activeRunCount={activeRunCount}
-        onDismissFailures={onDismissToolFailures}
-        recentToolFailures={recentToolFailures}
-      />
+      {recentToolFailures.length > 0 ? (
+        <ActiveAgentActivityBadge
+          activeAgentTools={[]}
+          activeRunCount={0}
+          onDismissFailures={onDismissToolFailures}
+          recentToolFailures={recentToolFailures}
+        />
+      ) : null}
       {!hideInspector ? (
         <TooltipTrigger
           handle={headerTooltipHandle}
@@ -325,7 +324,6 @@ export function TopHeaderBar({
 
   const realtimeIndicator = resolveRealtimeIndicator(realtimeState, reconnectAttempt, t);
   const resolvedScrollOpacity = scrollProgress !== undefined ? Math.min(1, Math.max(0, scrollProgress)) : undefined;
-  const activeRunCount = activeAgentTools.length + badges.runningThreadsCount;
   const isDailyRoute = pathname === "/daily" || pathname.startsWith("/daily/");
 
   return (
@@ -381,7 +379,6 @@ export function TopHeaderBar({
                 {mobileCurrentRoute.icon}
                 <span className="min-w-0 truncate">{mobileCurrentRoute.label}</span>
                 {mobileCurrentRoute.meta ? <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{mobileCurrentRoute.meta}</span> : null}
-                {activeAgentTools.length > 0 && <StatusDot size="xs" tone="success" />}
                 <ChevronsUpDownIcon className="size-3 shrink-0 opacity-60" />
               </button>
             ) : null}
@@ -393,13 +390,17 @@ export function TopHeaderBar({
           )}
         </div>
         <TopHeaderTrailingActions
-          activeAgentTools={activeAgentTools} activeRightRail={activeRightRail} activeRunCount={activeRunCount}
+          activeRightRail={activeRightRail}
           hasDocToc={hasDocToc}
-          headerTooltipHandle={headerTooltipHandle} hideInspector={hideInspector} inspectorOpen={inspectorOpen}
-          isSettingsRoute={isSettingsRoute} onBackToWorkspace={onBackToWorkspace}
+          headerTooltipHandle={headerTooltipHandle}
+          hideInspector={hideInspector}
+          inspectorOpen={inspectorOpen}
+          isSettingsRoute={isSettingsRoute}
+          onBackToWorkspace={onBackToWorkspace}
           onDismissToolFailures={onDismissToolFailures}
           onOpenSyncSettings={onOpenSyncSettings}
-          onToggleInspector={onToggleInspector} onToggleRightRail={onToggleRightRail}
+          onToggleInspector={onToggleInspector}
+          onToggleRightRail={onToggleRightRail}
           recentToolFailures={recentToolFailures}
         />
         <Tooltip handle={headerTooltipHandle}>

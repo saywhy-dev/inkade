@@ -29,21 +29,15 @@ export function mergeNoteWithAttachments(
 }
 
 export function refocusComposerAfterReset(
-  intent: QuickCaptureFormValues["intent"],
-  destination: QuickCaptureFormValues["destination"],
-  titleInputRef: React.RefObject<HTMLInputElement | null>,
+  _intent: QuickCaptureFormValues["intent"],
+  _destination: QuickCaptureFormValues["destination"],
+  _titleInputRef: React.RefObject<HTMLInputElement | null>,
   composerRef: React.RefObject<{ focus: () => void } | null>,
 ): void {
-  const isTitleMode = intent === "task" || destination === "space";
-  if (isTitleMode) titleInputRef.current?.focus();
-  else composerRef.current?.focus();
+  composerRef.current?.focus();
   if (typeof requestAnimationFrame === "function") {
     requestAnimationFrame(() => {
-      if (isTitleMode) {
-        if (titleInputRef.current?.isConnected) titleInputRef.current.focus();
-      } else {
-        composerRef.current?.focus();
-      }
+      composerRef.current?.focus();
     });
   }
 }

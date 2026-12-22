@@ -38,8 +38,13 @@ import { loadQuarantineRegistry } from "./scope-quarantine.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import { buildAntiHotlinkDnrRules } from "./dnr-rules.ts";
 import {
+  attachOutboundConfirmationToPayload,
+  describeOutboundConfirmation,
+  executeOfflineQueueItem,
   formatClipperQueueItemAsMarkdown,
   OFFLINE_ACTION_REGISTRY,
+  OutboundConfirmationRequiredError,
+  requiresOutboundConfirmation,
   VALID_QUEUE_KINDS,
 } from "./offline-action-registry.ts";
 import {
@@ -66,6 +71,14 @@ import {
 
 const FIXED_NOW_MS = 1_800_000_000_000;
 
+function withTestOutboundConfirm<T extends object>(payload: T, recipient = "Inkade server URL fetcher"): T {
+  return attachOutboundConfirmationToPayload(payload, {
+    confirmedAt: "2026-12-22T00:00:00.000Z",
+    recipient,
+    scopeSummary: "Explicitly confirmed in unit test",
+  });
+}
+
 describe("apps/clipper offline-queue classification, daily append & dead-letter", () => {
   let webExt: InstalledWebExtMock;
 
@@ -88,7 +101,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       await enqueueOfflineAction({
         kind: "ingest-url",
         label: `Clip ${i}`,
-        payload: { url: `https://example.com/${i}`, tags: [] },
+        payload: withTestOutboundConfirm({ url: `https://example.com/${i}`, tags: [] }),
       });
     }
 
@@ -126,7 +139,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     const item1 = await enqueueOfflineAction({
       kind: "ingest-url",
       label: "First offline URL",
-      payload: { url: "https://example.com/1", tags: [] },
+      payload: withTestOutboundConfirm({ url: "https://example.com/1", tags: [] }),
       error: new TypeError("Failed to fetch"),
     });
     const item2 = await enqueueOfflineAction({
@@ -205,16 +218,16 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     await enqueueOfflineAction({
       kind: "ingest-url",
       label: "Conflicting Clip",
-      payload: {
+      payload: withTestOutboundConfirm({
         url: "https://example.com/conflict",
         title: "Keep My Content",
         tags: ["important"],
-      },
+      }),
     });
     await enqueueOfflineAction({
       kind: "ingest-url",
       label: "Valid Clip",
-      payload: { url: "https://example.com/valid", tags: [] },
+      payload: withTestOutboundConfirm({ url: "https://example.com/valid", tags: [] }),
     });
 
     const client = {
@@ -341,13 +354,13 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
 
   test("backoff is respected by default so a throttled server is not hammered", async () => {
     await enqueueOfflineAction({
-      kind: "ingest-url",
+      kind: "append-daily",
       label: "Throttled",
-      payload: { url: "https://example.com/throttled" },
+      payload: { title: "Throttled", url: "https://example.com/throttled", date: "2026-12-07" },
     });
     const throttledClient = {
-      clips: {
-        ingestUrl: () => Promise.reject(new InkadeApiError(429, "RATE_LIMITED", "slow down")),
+      documents: {
+        getDaily: () => Promise.reject(new InkadeApiError(429, "RATE_LIMITED", "slow down")),
       },
     } as unknown as InkadeClient;
     const first = await flushOfflineQueue(throttledClient, { now: FIXED_NOW_MS });
@@ -356,10 +369,13 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
 
     let calls = 0;
     const countingClient = {
-      clips: {
-        ingestUrl: () => {
+      documents: {
+        getDaily: () => Promise.resolve({ document: { id: "doc_daily" } }),
+      },
+      outlineNodes: {
+        create: () => {
           calls += 1;
-          return Promise.resolve({ document: { id: "doc_ok" } });
+          return Promise.resolve({ id: "nod_ok" });
         },
       },
     } as unknown as InkadeClient;
@@ -383,7 +399,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       await enqueueOfflineAction({
         kind: "ingest-url",
         label: `Dead ${i}`,
-        payload: { url: `https://example.com/dead-${i}` },
+        payload: withTestOutboundConfirm({ url: `https://example.com/dead-${i}` }),
       });
       await flushOfflineQueue(deadLetterClient, { now: FIXED_NOW_MS + i * 1000 });
     }
@@ -396,7 +412,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     await enqueueOfflineAction({
       kind: "ingest-url",
       label: "Active",
-      payload: { url: "https://example.com/active" },
+      payload: withTestOutboundConfirm({ url: "https://example.com/active" }),
     });
     const throttledClient = {
       clips: {
@@ -436,7 +452,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     await enqueueOfflineAction({
       kind: "ingest-url",
       label: "First",
-      payload: { url: "https://example.com/first", tags: [] },
+      payload: withTestOutboundConfirm({ url: "https://example.com/first", tags: [] }),
     });
 
     let releaseFirstRequest: (() => void) | undefined;
@@ -626,7 +642,8 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       }
     }
 
-    // 4. retryOfflineQueueItem failure updates ONLY the targeted item, leaving siblings untouched
+    // 4. retryOfflineQueueItem failure updates ONLY the targeted item, leaving siblings untouched,
+    //    AND strips any outbound confirmation flag so reconnect flush never silently auto-sends.
     await clearOfflineQueue();
     const sibA = await enqueueOfflineAction({
       kind: "ingest-url",
@@ -636,16 +653,25 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     const sibB = await enqueueOfflineAction({
       kind: "ingest-url",
       label: "Sib B",
-      payload: { url: "https://example.com/b" },
+      payload: withTestOutboundConfirm({ url: "https://example.com/b" }),
     });
-    const retryRes = await retryOfflineQueueItem(fail429Client, sibA.id);
+    const retryRes = await retryOfflineQueueItem(fail429Client, sibA.id, {
+      confirmOutbound: {
+        confirmedAt: "2026-12-22T00:00:00.000Z",
+        recipient: "Inkade server URL fetcher",
+        scopeSummary: "Single-use confirmation",
+      },
+    });
     expect(retryRes.synced).toBe(false);
     const afterSibRetry = await loadOfflineQueueItems();
-    expect(afterSibRetry.find((x) => x.id === sibA.id)?.status).toBe("retry_wait");
+    const sibAAfter = afterSibRetry.find((x) => x.id === sibA.id);
+    expect(sibAAfter?.status).toBe("retry_wait");
+    expect(sibAAfter ? requiresOutboundConfirmation(sibAAfter) : false).toBe(true);
     expect(afterSibRetry.find((x) => x.id === sibB.id)?.status).toBe("pending");
     expect(afterSibRetry.find((x) => x.id === sibB.id)?.attempts).toBe(0);
 
-    // 5. flushOfflineQueue({ respectBackoff: false }) bypasses future nextRetryAt on retry_wait items
+    // 5. flushOfflineQueue({ respectBackoff: false }) bypasses future nextRetryAt on authorized
+    //    items while refusing to auto-replay the failed outbound item whose confirmation was stripped.
     const okClient = {
       clips: {
         ingestUrl: () => Promise.resolve({ document: { id: "doc_ok" } }),
@@ -655,8 +681,10 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       respectBackoff: false,
       now: FIXED_NOW_MS,
     });
-    expect(forced.synced).toBe(2);
-    expect(forced.remaining).toBe(0);
+    expect(forced.synced).toBe(1);
+    expect(forced.remaining).toBe(1);
+    expect(forced.skippedUnconfirmedCount).toBe(1);
+    expect((await loadOfflineQueueItems()).map((item) => item.id)).toEqual([sibA.id]);
 
     // 6. formatClipperQueueItemAsMarkdown edge cases (empty tags, missing errors, URL title fallback)
     const clipNoMetaMd = formatClipperQueueItemAsMarkdown({
@@ -826,6 +854,10 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
   });
 
   test("batches clip creations, clip updates, highlight creations, and daily appends through /api/v1/sync/push with deterministic IDs", async () => {
+    await saveClipperSettings({
+      serverUrl: "http://127.0.0.1:3456",
+      token: "ink_test",
+    });
     const sample = makeSampleArticle({
       url: "https://example.com/offline-batch",
       title: "Offline Batch Doc",
@@ -1130,17 +1162,17 @@ describe("apps/clipper offline-queue DEF-09 partition-scoped backoff (no head-of
     const poison = await enqueueOfflineAction({
       kind: "ingest-url",
       label: "Poison",
-      payload: { url: "https://example.com/poison", tags: [] },
+      payload: withTestOutboundConfirm({ url: "https://example.com/poison", tags: [] }),
     });
     const sameTarget = await enqueueOfflineAction({
       kind: "ingest-url",
       label: "Same target follow-up",
-      payload: { url: "https://example.com/poison", tags: [] },
+      payload: withTestOutboundConfirm({ url: "https://example.com/poison", tags: [] }),
     });
     const healthy = await enqueueOfflineAction({
       kind: "ingest-url",
       label: "Healthy",
-      payload: { url: "https://example.com/healthy", tags: [] },
+      payload: withTestOutboundConfirm({ url: "https://example.com/healthy", tags: [] }),
     });
 
     await saveOfflineQueueItems(
@@ -1181,12 +1213,12 @@ describe("apps/clipper offline-queue DEF-09 partition-scoped backoff (no head-of
     const head = await enqueueOfflineAction({
       kind: "ingest-url",
       label: "Head",
-      payload: { url: "https://example.com/a", tags: [] },
+      payload: withTestOutboundConfirm({ url: "https://example.com/a", tags: [] }),
     });
     await enqueueOfflineAction({
       kind: "ingest-url",
       label: "Follower",
-      payload: { url: "https://example.com/a", tags: [] },
+      payload: withTestOutboundConfirm({ url: "https://example.com/a", tags: [] }),
     });
     await saveOfflineQueueItems(
       (await loadOfflineQueueItems()).map((item) =>
@@ -1206,5 +1238,158 @@ describe("apps/clipper offline-queue DEF-09 partition-scoped backoff (no head-of
     expect(called).toEqual(["https://example.com/a", "https://example.com/a"]);
     expect(result.synced).toBe(2);
     expect(result.remaining).toBe(0);
+  });
+});
+
+describe("apps/clipper S1.5 outbound confirmation gate & legacy safety", () => {
+  let webExt: InstalledWebExtMock;
+
+  beforeEach(() => {
+    webExt = installWebExtMock();
+  });
+
+  afterEach(() => {
+    webExt.restore();
+  });
+
+  test("unconfirmed dispatch-ade and ingest-url never auto-send and never block authorized storage writes", async () => {
+    const legacyAde = await enqueueOfflineAction({
+      kind: "dispatch-ade",
+      label: "Legacy ADE Handoff",
+      payload: {
+        url: "https://example.com/spec",
+        title: "Spec",
+        adeKind: "cursor",
+        prompt: "Summarize architecture",
+      },
+    });
+    const unconfirmedIngest = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Unconfirmed URL Fetch",
+      payload: { url: "https://example.com/fetch-later", tags: [] },
+    });
+    const authorizedDaily = await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "Daily Note",
+      payload: { title: "Read Later", url: "https://example.com/read", date: "2026-12-22" },
+    });
+
+    expect(requiresOutboundConfirmation(legacyAde)).toBe(true);
+    expect(requiresOutboundConfirmation(unconfirmedIngest)).toBe(true);
+    expect(requiresOutboundConfirmation(authorizedDaily)).toBe(false);
+    expect(describeOutboundConfirmation(legacyAde)).toMatchObject({
+      category: "outbound-dispatch",
+      recipient: "cursor",
+      requiresConfirmation: true,
+      confirmed: false,
+    });
+
+    const called: string[] = [];
+    const client = {
+      clips: {
+        ingestUrl: (input: { url: string }) => {
+          called.push(`ingest:${input.url}`);
+          return Promise.resolve({ document: { id: "doc_ing" } });
+        },
+      },
+      documents: {
+        getDaily: () => Promise.resolve({ document: { id: "doc_daily" } }),
+      },
+      outlineNodes: {
+        create: (input: { contentMarkdown: string }) => {
+          called.push(`daily:${input.contentMarkdown}`);
+          return Promise.resolve({ id: "nod_1" });
+        },
+      },
+      threadBindings: {
+        upsert: () => {
+          called.push("ade:dispatch");
+          return Promise.resolve({ id: "bnd_1" });
+        },
+      },
+    } as unknown as InkadeClient;
+
+    // Direct execution must fail closed without confirmation.
+    let rejected: unknown = null;
+    try {
+      await executeOfflineQueueItem(client, legacyAde);
+    } catch (err) {
+      rejected = err;
+    }
+    expect(rejected).toBeInstanceOf(OutboundConfirmationRequiredError);
+
+    // Automatic flush skips unconfirmed outbound/fetch items while flushing authorized daily append.
+    const flushed = await flushOfflineQueue(client, { now: FIXED_NOW_MS });
+    expect(flushed.synced).toBe(1);
+    expect(flushed.remaining).toBe(2);
+    expect(flushed.skippedUnconfirmedCount).toBe(2);
+    expect(called.every((entry) => entry.startsWith("daily:"))).toBe(true);
+
+    // Single-item retry without confirmation stays awaiting confirmation.
+    const blockedRetry = await retryOfflineQueueItem(client, unconfirmedIngest.id);
+    expect(blockedRetry.synced).toBe(false);
+    expect(blockedRetry.awaitingConfirmation).toBe(true);
+    expect(called.some((entry) => entry.startsWith("ingest:"))).toBe(false);
+
+    // Single-item retry WITH explicit confirmation executes cleanly.
+    const confirmedRetry = await retryOfflineQueueItem(client, unconfirmedIngest.id, {
+      confirmOutbound: {
+        confirmedAt: "2026-12-22T12:00:00.000Z",
+        recipient: "Inkade server URL fetcher",
+        scopeSummary: "Public URL fetch",
+      },
+    });
+    expect(confirmedRetry.synced).toBe(true);
+    expect(confirmedRetry.remaining).toBe(1);
+    expect(called).toContain("ingest:https://example.com/fetch-later");
+    expect((await loadOfflineQueueItems()).map((item) => item.id)).toEqual([legacyAde.id]);
+  });
+
+  test("legacy unscoped queue items are fail-closed as foreign when an account is active and quarantined instead of replayed", async () => {
+    await saveClipperSettings({
+      serverUrl: "https://account-b.example.com",
+      token: "ink_account_b",
+    });
+    await saveOfflineQueueItems([
+      {
+        id: "oq_legacy_unscoped",
+        kind: "append-daily",
+        label: "Legacy unscoped daily item",
+        payload: { title: "Legacy", url: "https://example.com/legacy" },
+        createdAt: "2026-10-01T00:00:00.000Z",
+        attempts: 0,
+        status: "pending",
+        nextRetryAt: null,
+        lastError: null,
+      },
+    ]);
+
+    let apiCalls = 0;
+    const activeClient = createInkadeClient({
+      baseUrl: "https://account-b.example.com",
+      token: "ink_account_b",
+      fetch: () => {
+        apiCalls += 1;
+        return Promise.resolve(jsonResponse({}));
+      },
+    });
+    const flushRes = await flushOfflineQueue(activeClient, { now: FIXED_NOW_MS });
+    expect(flushRes.synced).toBe(0);
+    expect(apiCalls).toBe(0);
+
+    const { quarantineForeignScopeItems } = await import("./scope-quarantine.ts");
+    const activeScope = computeClipperConnectionScopeKey(
+      "https://account-b.example.com",
+      "ink_account_b",
+    );
+    const sealed = await quarantineForeignScopeItems(activeScope);
+    expect(sealed).toBe(1);
+    expect(await loadOfflineQueueItems()).toHaveLength(0);
+    const registry = await loadQuarantineRegistry();
+    expect(
+      Object.values(registry.slots).some((slot) =>
+        slot.queue.some((q) => q.id === "oq_legacy_unscoped"),
+      ),
+    ).toBe(true);
   });
 });

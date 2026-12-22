@@ -738,10 +738,17 @@ describe("@inkade/clipper highlight direct fallback & inkadeNotifier migration",
       expect(String(errorSpy.mock.calls[0]?.[0] ?? "")).not.toContain("sync pull offline");
 
       errorSpy.mockClear();
-      await act(async () => {
-        await controller.handleTestConnection();
-        await Promise.resolve();
-      });
+      const fetchSpy = spyOn(globalThis, "fetch").mockRejectedValue(
+        new TypeError("connect ECONNREFUSED"),
+      );
+      try {
+        await act(async () => {
+          await controller.handleTestConnection();
+          await Promise.resolve();
+        });
+      } finally {
+        fetchSpy.mockRestore();
+      }
       expect(errorSpy).toHaveBeenCalled();
       expect(String(errorSpy.mock.calls[0]?.[0] ?? "")).not.toContain("UNKNOWN");
       expect(String(errorSpy.mock.calls[0]?.[0] ?? "")).not.toContain("TIMEOUT");

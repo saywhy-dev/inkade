@@ -27,6 +27,7 @@ import {
 } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
+import { useState } from "react";
 import { SignInView } from "../components/auth/SignInView.tsx";
 import { formatTimestamp } from "../features/shell/dates.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
@@ -108,19 +109,22 @@ interface InvitePreviewCardProps {
   readonly preview: WorkspaceInvitationPreview;
   readonly checkingAuth: boolean;
   readonly isSignedIn: boolean;
+  readonly signedInLabel?: string | undefined;
   readonly accepting: boolean;
   readonly onAccept: () => void;
+  readonly onSwitchAccount: () => void;
   readonly onGoWorkspace: () => void;
 }
 
-function InvitePreviewAction({
-  preview,
-  checkingAuth,
-  isSignedIn,
-  accepting,
-  onAccept,
-  onGoWorkspace,
-}: InvitePreviewCardProps): React.ReactElement {
+function InvitePreviewAction(props: InvitePreviewCardProps): React.ReactElement {
+  const {
+    preview,
+    checkingAuth,
+    isSignedIn,
+    accepting,
+    onAccept,
+    onGoWorkspace,
+  } = props;
   const { t } = useInkadeTranslation();
   if (preview.status !== WORKSPACE_INVITATION_STATUSES.byKey.Pending) {
     return (
@@ -143,16 +147,28 @@ function InvitePreviewAction({
   if (checkingAuth) return <Skeleton className="h-9 w-full" />;
   if (isSignedIn) {
     return (
-      <Button
-        data-testid="invite-accept-submit"
-        disabled={accepting}
-        loading={accepting}
-        onClick={onAccept}
-        type="button"
-      >
-        <span>{accepting ? t("invite.acceptingAction") : t("invite.acceptAction")}</span>
-        <ArrowRightIcon className="size-4" />
-      </Button>
+      <div className="flex flex-col gap-2">
+        <Button
+          data-testid="invite-accept-submit"
+          disabled={accepting}
+          loading={accepting}
+          onClick={onAccept}
+          type="button"
+        >
+          <span>{accepting ? t("invite.acceptingAction") : t("invite.acceptAction")}</span>
+          <ArrowRightIcon className="size-4" />
+        </Button>
+        <Button
+          data-testid="invite-switch-account"
+          disabled={accepting}
+          onClick={props.onSwitchAccount}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          {t("invite.switchAccountAction")}
+        </Button>
+      </div>
     );
   }
   return (
@@ -208,6 +224,14 @@ function InvitePreviewCard(props: InvitePreviewCardProps): React.ReactElement {
               {formatTimestamp(preview.expiresAt, { variant: "short" })}
             </span>
           </div>
+          {props.isSignedIn && props.signedInLabel ? (
+            <div className="flex items-center justify-between gap-2 border-t border-[var(--inkade-divider)] pt-2">
+              <span className="text-muted-foreground">{t("invite.currentAccountLabel")}</span>
+              <span className="truncate font-medium text-foreground" data-testid="invite-current-account">
+                {props.signedInLabel}
+              </span>
+            </div>
+          ) : null}
         </div>
         <InvitePreviewAction {...props} />
       </CardPanel>
@@ -218,6 +242,7 @@ function InvitePreviewCard(props: InvitePreviewCardProps): React.ReactElement {
 export function InviteAcceptPage({ token }: InviteAcceptPageProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
+  const [switchingAccount, setSwitchingAccount] = useState(false);
 
   const previewQuery = useInkadeInvitationPreview(token);
   const bootstrapQuery = useInkadeBootstrap();
@@ -245,6 +270,7 @@ export function InviteAcceptPage({ token }: InviteAcceptPageProps): React.ReactE
   const isPending = preview.status === WORKSPACE_INVITATION_STATUSES.byKey.Pending;
   const isSignedIn = Boolean(whoamiQuery.data);
   const checkingAuth = whoamiQuery.isPending;
+  const signedInLabel = whoamiQuery.data?.tokenName || whoamiQuery.data?.userId || undefined;
 
   return (
     <div
@@ -257,16 +283,20 @@ export function InviteAcceptPage({ token }: InviteAcceptPageProps): React.ReactE
         isSignedIn={isSignedIn}
         onAccept={() => acceptMutation.mutate(token)}
         onGoWorkspace={goWorkspace}
+        onSwitchAccount={() => setSwitchingAccount(true)}
         preview={preview}
+        signedInLabel={signedInLabel}
       />
 
-      {isPending && !checkingAuth && !isSignedIn ? (
+      {isPending && !checkingAuth && (!isSignedIn || switchingAccount) ? (
         <SignInView
           allowSignup={bootstrapQuery.data?.allowSignup ?? true}
           embedded
           onAuthenticated={() => {
+            setSwitchingAccount(false);
             void whoamiQuery.refetch();
           }}
+          preserveSessionOnRelogin={isSignedIn}
         />
       ) : null}
     </div>

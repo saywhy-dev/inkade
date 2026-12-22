@@ -328,16 +328,16 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
         { label: "inbox clips & exceptions loaded" },
       );
 
-      // Total = System (1) + Clips (2) = 3; system noise is split into its own river
+      // Header counts only human actionable items (Clips 2); system noise stays in its secondary tab.
       const header = h.container.querySelector('[data-testid="inbox-header"]');
-      expect(header?.textContent).toContain("3");
+      expect(header?.textContent).toContain("2");
       expect(h.container.querySelector('[data-testid="inbox-pill-tab-exceptions"]')?.textContent).not.toContain("1");
       expect(h.container.querySelector('[data-testid="inbox-pill-tab-system"]')?.textContent).toContain("1");
       expect(h.container.querySelector('[data-testid="inbox-pill-tab-clips"]')?.textContent).toContain("2");
-      expect(h.container.textContent).toContain("1 system alerts");
-      expect(h.container.textContent).toContain("All 3 inbox items loaded");
+      expect(h.container.textContent).not.toContain("1 system alerts");
+      expect(h.container.textContent).toContain("All 2 inbox items loaded");
 
-      // Switch to Clips tab and verify header stays 3 and Snooze picker defaults blank (not today)
+      // Switch to Clips tab and verify header stays 2 and Snooze picker defaults blank (not today)
       const clipsTab = h.container.querySelector<HTMLButtonElement>('[data-testid="inbox-pill-tab-clips"]');
       expect(clipsTab).not.toBeNull();
       act(() => {
@@ -348,7 +348,7 @@ describe("Inbox & Briefings Wave 3.3 remediation", () => {
         () => Boolean(h.container.textContent?.includes("Clip One")),
         { label: "switched to Clips tab" },
       );
-      expect(header?.textContent).toContain("3");
+      expect(header?.textContent).toContain("2");
 
       const clipRowBtn = Array.from(h.container.querySelectorAll<HTMLButtonElement>("button")).find(
         (btn) => btn.getAttribute("data-inbox-kind") === "clip" && btn.textContent?.includes("Clip One"),

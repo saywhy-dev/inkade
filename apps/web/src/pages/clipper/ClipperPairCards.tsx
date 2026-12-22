@@ -1,6 +1,7 @@
-import type { ApiTokenId, Space, TokenScope } from "@inkade/core";
+import type { ApiTokenId, EntityType, Space, TokenScope } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  Badge,
   Button,
   CardContent,
   CardFooter,
@@ -16,7 +17,6 @@ import {
   SegmentedControl,
   SegmentedControlItem,
   Separator,
-  Switch,
 } from "@inkade/ui";
 import { CheckCircleIcon, KeyIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -145,6 +145,7 @@ export function ClipperPairForm({
   form,
   scopeMode,
   customScope,
+  allowedEntityTypes,
   onChangeCustomScope,
   spaces,
   availableTags,
@@ -156,6 +157,7 @@ export function ClipperPairForm({
   readonly form: UseFormReturn<ClipperPairFormValues>;
   readonly scopeMode: "recommended" | "custom";
   readonly customScope: TokenScope;
+  readonly allowedEntityTypes: readonly EntityType[];
   readonly onChangeCustomScope: (next: TokenScope) => void;
   readonly spaces: readonly Space[];
   readonly availableTags: readonly string[];
@@ -216,26 +218,20 @@ export function ClipperPairForm({
             {scopeMode === "recommended" ? (
               <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-muted/35 p-3">
                 <span className="text-xs text-muted-foreground">{t("clipper.webPairScopeRecommendedDesc")}</span>
-                <FormField
-                  control={form.control}
-                  name="denyHardDelete"
-                  render={({ field }) => (
-                    <div className="flex items-center justify-between gap-3 pt-1">
-                      <label className="cursor-pointer text-xs font-medium text-foreground" htmlFor="pair-deny-hard-delete">
-                        {t("scope.noHardDeleteBadge")}
-                      </label>
-                      <Switch
-                        checked={field.value}
-                        id="pair-deny-hard-delete"
-                        onCheckedChange={(checked) => field.onChange(Boolean(checked))}
-                      />
-                    </div>
-                  )}
-                />
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <span className="text-xs font-medium text-foreground">
+                    {t("scope.noHardDeleteBadge")}
+                  </span>
+                  <Badge size="sm" variant="outline">
+                    <ShieldCheckIcon />
+                    {t("scope.noHardDeleteBadge")}
+                  </Badge>
+                </div>
               </div>
             ) : (
               <ScopeTreePicker
                 availableTags={availableTags}
+                clipperRestricted={{ allowedEntityTypes }}
                 onChange={onChangeCustomScope}
                 spaces={spaces}
                 value={customScope}

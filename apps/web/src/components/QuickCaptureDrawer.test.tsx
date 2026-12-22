@@ -157,7 +157,8 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       expect(dialog.querySelector('[data-testid="quick-capture-destination-picker"]')).not.toBeNull();
       expect(dialog.querySelector('[data-testid="quick-capture-space-picker"]')).not.toBeNull();
       expect(dialog.querySelector('[data-testid="quick-capture-more-props-toggle"]')).not.toBeNull();
-      expect(findButton(dialog, "Add URL")).toBeUndefined();
+      expect(findButton(dialog, "Add URL")).toBeDefined();
+      expect(findButton(dialog, "Add tags")).toBeDefined();
 
       await selectDestinationOption(harness!.document, dialog, "daily");
       await waitForCondition(
@@ -223,24 +224,16 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     try {
       await selectDestinationOption(harness!.document, dialog, "inbox");
       expect(dialog.querySelector('[data-testid="quick-capture-destination-picker"]')?.textContent).toContain("Inbox");
-      // Inbox destination keeps Tags on the outer chip bar and URL progressive inside More properties.
+      // Inbox destination keeps both Tags and URL on the outer chip bar (no More toggle needed).
       expect(dialog.querySelector('input[placeholder="https://..."]')).toBeNull();
-      const moreRow = dialog.querySelector('[data-testid="quick-capture-more-props-row"]');
+      expect(dialog.querySelector('[data-testid="quick-capture-more-props-toggle"]')).toBeNull();
       const addTagsBtn = findButton(dialog, "Add tags");
       expect(addTagsBtn).toBeDefined();
-      expect(moreRow?.contains(addTagsBtn!) ?? false).toBe(false);
       click(addTagsBtn);
       expect(dialog.querySelector('input[placeholder*="idea"]')).not.toBeNull();
 
-      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
-      const addUrlBtn = await waitForCondition(
-        () => {
-          const row = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-more-props-row"]');
-          const btn = row ? findButton(row, "Add URL") : undefined;
-          return btn ?? null;
-        },
-        { label: "Add URL inside More properties" },
-      );
+      const addUrlBtn = findButton(dialog, "Add URL");
+      expect(addUrlBtn).toBeDefined();
       click(addUrlBtn);
       expect(dialog.querySelector('input[placeholder="https://..."]')).not.toBeNull();
       click(addUrlBtn);
@@ -307,7 +300,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       // URL banner keeps domain badge without repeating the raw URL text outside the input.
       expect(dialog.textContent).toContain("example.com");
       expect(dialog.textContent).not.toContain("https://example.com/craft/article");
-      expect(dialog.querySelector('[data-testid="quick-capture-more-props-toggle"]')).not.toBeNull();
+      expect(dialog.querySelector('[data-testid="quick-capture-more-props-toggle"]')).toBeNull();
       const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]');
       expect(submitBtn?.textContent).not.toContain("⌘⏎");
 
@@ -332,8 +325,12 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
 
       await waitForCondition(() => (createdTasks.length === 1 ? true : null), { label: "task created" });
       await waitForCondition(
-        () => (harness!.document.activeElement === titleInput && titleInput?.value === "" ? true : null),
-        { label: "title input refocused after create-more" },
+        () => {
+          const composer = dialog.querySelector<HTMLElement>('[data-testid="quick-capture-composer"]');
+          const active = harness!.document.activeElement;
+          return titleInput?.value === "" && Boolean(composer?.contains(active)) ? true : null;
+        },
+        { label: "composer body refocused after create-more" },
       );
       expect(dialog.querySelector('[data-created="true"]')).not.toBeNull();
       expect(createdTasks).toHaveLength(1);
@@ -887,8 +884,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         { label: "quick capture dialog" },
       );
 
-      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
-      await waitForCondition(() => (findButton(dialog, "Add tags") ? true : null), { label: "Add tags inside task More properties" });
+      await waitForCondition(() => (findButton(dialog, "Add tags") ? true : null), { label: "Add tags on task outer chip bar" });
       click(findButton(dialog, "Add tags"));
       const tagsInput = await waitForCondition(
         () => dialog.querySelector<HTMLInputElement>("#quick-capture-tags-input"),
@@ -982,8 +978,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
         { label: "quick capture dialog" },
       );
-      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
-      await waitForCondition(() => (findButton(dialog, "Add tags") ? true : null), { label: "Add tags inside task More properties" });
+      await waitForCondition(() => (findButton(dialog, "Add tags") ? true : null), { label: "Add tags on task outer chip bar" });
       click(findButton(dialog, "Add tags"));
       const tagsInput = await waitForCondition(
         () => dialog.querySelector<HTMLInputElement>("#quick-capture-tags-input"),
@@ -1244,8 +1239,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
           { label: "P1 priority option" },
         ),
       );
-      click(dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-more-props-toggle"]'));
-      await waitForCondition(() => (findButton(dialog, "Add tags") ? true : null), { label: "Add tags inside task More properties" });
+      await waitForCondition(() => (findButton(dialog, "Add tags") ? true : null), { label: "Add tags on task outer chip bar" });
       click(findButton(dialog, "Add tags"));
       const tagsInput = await waitForCondition(
         () => dialog.querySelector<HTMLInputElement>('input[placeholder*="idea"]'),

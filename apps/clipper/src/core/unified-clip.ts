@@ -96,9 +96,11 @@ export interface ExecuteUnifiedClipInput {
   readonly spaceId?: SpaceId | undefined;
   readonly title?: string | undefined;
   readonly markdownOverride?: string | undefined;
+  readonly personalNote?: string | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly properties?: Record<string, unknown> | null | undefined;
   readonly existingDocumentId?: DocumentId | undefined;
+  readonly ingestedDocumentId?: DocumentId | undefined;
   readonly updateMetadataOnly?: boolean | undefined;
   readonly dedupeByUrl?: boolean | undefined;
   readonly preserveExistingTags?: boolean | undefined;
@@ -392,9 +394,11 @@ export async function executeUnifiedClip(
     spaceId: options.targetSpaceId,
     title: options.finalTitle,
     markdownOverride: options.effectiveMarkdown,
+    personalNote: input.personalNote,
     tags: options.finalTags,
     properties: options.effectiveProperties,
     existingDocumentId: options.shouldUseExisting ? existing.existingDocId : undefined,
+    ...(input.ingestedDocumentId ? { ingestedDocumentId: input.ingestedDocumentId } : {}),
     ...(options.shouldUseExisting && existing.existingDocVersion !== undefined
       ? { baseVersion: existing.existingDocVersion }
       : {}),

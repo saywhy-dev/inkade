@@ -40,7 +40,7 @@ export function usePopupController() {
       if (store.activeMode === "highlight" && store.selection) {
         void actions.handleSyncHighlight();
       } else {
-        void actions.handleClipPage(store.existingLookup?.found ? "update-body" : "create-new");
+        void actions.handleClipPage(store.existingLookup?.found ? "update-meta" : "create-new");
       }
     }
   });
@@ -48,6 +48,8 @@ export function usePopupController() {
   return {
     isConfigured,
     draftRestored: boot.draftRestored,
+    lookupFailed: boot.lookupFailed,
+    retryLookup: boot.retryLookup,
     tagsInputRef,
     markUserEdited: boot.markUserEdited,
     connectToServer: boot.connectToServer,

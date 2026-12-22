@@ -40,8 +40,12 @@ export function filterInboxEntries(
   return baseList
     .filter((item) => {
       if (activeTab === "system") return isSystemInboxItem(item);
-      if (activeTab === "exceptions") return isExceptionInboxItem(item) && !isSystemInboxItem(item);
-      if (activeTab === "digest") return item.kind === "digest";
+      if (activeTab === "exceptions") {
+        return isExceptionInboxItem(item) && !isSystemInboxItem(item) && item.kind !== "completed";
+      }
+      if (activeTab === "digest") {
+        return item.kind === "digest" || item.kind === "completed" || item.kind === "comment_reply";
+      }
       if (activeTab === "clips") return item.kind === "clip";
       return true;
     })
@@ -50,6 +54,13 @@ export function filterInboxEntries(
       if (!q) return true;
       if (item.title.toLowerCase().includes(q) || getInboxItemSubtitle(item, t).toLowerCase().includes(q)) {
         return true;
+      }
+      if (item.kind === "comment_reply") {
+        return (
+          item.commentReply.quote.toLowerCase().includes(q) ||
+          item.commentReply.bodyMarkdown.toLowerCase().includes(q) ||
+          item.commentReply.authorName.toLowerCase().includes(q)
+        );
       }
       if (isDocBackedInboxItem(item)) {
         const domain = extractSourceDomain(item.doc.sourceUrl) ?? "";

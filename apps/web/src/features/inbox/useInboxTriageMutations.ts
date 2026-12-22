@@ -329,7 +329,7 @@ function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, help
           recordFollowUpMetaMutation(queryClient, item.doc.id, item.doc.version, res);
           return { nextUnread, docId: item.doc.id, syncedBinding: false };
         }
-        if (item.kind === "briefing_failed") {
+        if (item.kind === "briefing_failed" || item.kind === "comment_reply") {
           setBindingInboxUnread(item.id, nextUnread);
           return { nextUnread, docId: undefined, syncedBinding: false };
         }

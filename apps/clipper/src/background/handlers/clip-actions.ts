@@ -28,6 +28,7 @@ export async function handleClipPageAction(
 ): Promise<void> {
   if (!tab?.id || isRestrictedTabUrl(tab.url)) {
     await setTransientBadge(tab?.id, "!", SEMANTIC_BADGE_ERROR);
+    await notifyTabToast(tab?.id, "error", t("clipper.clipRestrictedPageToast"));
     return;
   }
 
@@ -40,6 +41,7 @@ export async function handleClipPageAction(
   const bundle = await extractBundleFromTab(tab.id, usePointerTarget);
   if (!bundle) {
     await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
+    await notifyTabToast(tab.id, "error", t("clipper.clipExtractFailedToast"));
     return;
   }
 
@@ -58,6 +60,10 @@ export async function handleClipPageAction(
   await runBackgroundSyncAction({
     delivery: { mode: "toast", tabId: tab.id, errorKey: "clipper.clipFailed" },
     offlineAction: { kind: "clip-page", label: bundle.article.title, payload: offlinePayload },
+    queuedMessage:
+      offlinePayload.mode === "server-ingest"
+        ? t("clipper.clipQueuedAwaitConfirm", { title: bundle.article.title })
+        : undefined,
     run: async () => {
       const client = createClipperSdkClient(settings);
       const res = await executeUnifiedClip(client, {
@@ -114,6 +120,7 @@ export async function handleClipLinkAction(
   await runBackgroundSyncAction({
     delivery: { mode: "toast", tabId: tab?.id, errorKey: "clipper.clipFailed" },
     offlineAction: { kind: "ingest-url", label: linkUrl, payload: ingestPayload },
+    queuedMessage: t("clipper.clipLinkQueuedOffline", { title: linkUrl }),
     run: async () => {
       const client = createClipperSdkClient(settings);
       const res = await client.clips.ingestUrl(ingestPayload);

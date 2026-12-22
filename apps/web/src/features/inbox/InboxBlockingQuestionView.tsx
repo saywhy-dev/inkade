@@ -7,7 +7,7 @@ import type {
 } from "@inkade/core";
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, Card } from "@inkade/ui";
+import { Badge, Button } from "@inkade/ui";
 import { ArrowLeftIcon, ExternalLinkIcon, StopIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ApprovalCard } from "../agents/ApprovalCard.tsx";
@@ -52,7 +52,7 @@ function InboxBlockingActionCard({
   const { t } = useInkadeTranslation();
   if (!canOpenTarget && !showStop && !showRelease) return null;
   return (
-    <Card className="flex-row flex-wrap items-center gap-2 bg-card/60 px-4 py-3">
+    <div className="flex flex-row flex-wrap items-center gap-2 border-t border-[var(--inkade-divider)] pt-3">
       {canOpenTarget ? (
         <Button onClick={onOpenTarget} size="xs" title={openTargetLabel} variant="outline">
           <ExternalLinkIcon />
@@ -83,7 +83,7 @@ function InboxBlockingActionCard({
           <span>{t("threads.releaseThread")}</span>
         </Button>
       ) : null}
-    </Card>
+    </div>
   );
 }
 
@@ -222,17 +222,17 @@ export function InboxBlockingQuestionView({
           title={binding.title}
         />
       ) : approval ? (
-        <Card className="gap-1.5 p-4 text-xs">
+        <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-card p-4 text-xs">
           <span className="font-medium text-foreground">{approval.question || approval.action}</span>
           {approval.context ? (
             <p className="text-muted-foreground">{approval.context}</p>
           ) : null}
-        </Card>
+        </div>
       ) : null}
       {binding.lastSummary && (
-        <Card className="gap-0 p-3.5 text-xs leading-relaxed text-muted-foreground">
+        <div className="border-t border-[var(--inkade-divider)] pt-3 text-xs leading-relaxed text-muted-foreground">
           <InkadeRichText compact markdown={binding.lastSummary} />
-        </Card>
+        </div>
       )}
       <InboxBlockingActionCard
         bindingId={binding.id}

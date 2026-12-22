@@ -124,5 +124,8 @@ export const enUSDesktop: DeepStringRecord<typeof zhCNDesktop> = {
     mirrorWebExportNever: "No snapshot exported yet",
     mirrorWebExportSummary: "Exported {{count}} documents with {{files}} archived files",
     mirrorWebExportNoChangeSummary: "Nothing changed since the last export; no empty package was created.",
+    copyDraftAction: "Copy draft",
+    draftCopiedToast: "Draft copied to clipboard",
+    invalidUrlHint: "Enter a valid http:// or https:// URL. Your draft is still editable.",
   },
 };

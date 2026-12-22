@@ -29,10 +29,13 @@ import {
   isRestrictedTabUrl,
   sendMessageEnsuringScript,
 } from "../../shared/webext.ts";
+import { SEMANTIC_BADGE_ERROR } from "../types.ts";
 import {
   broadcastClipperStateChanged,
   ensureScriptInjected,
   loadSettingsWithI18n,
+  notifyTabToast,
+  setTransientBadge,
   tryFlushOfflineQueue,
   updateTabClipBadge,
 } from "../utils.ts";
@@ -41,15 +44,21 @@ export async function dispatchUiTriggerToTab(
   tabId: number | undefined,
   messageType: TabUiTriggerMessageType,
 ): Promise<void> {
-  if (!tabId) return;
+  if (!tabId) {
+    await setTransientBadge(undefined, "!", SEMANTIC_BADGE_ERROR);
+    return;
+  }
   const ext = getWebExt();
   if (!ext?.tabs) return;
+  await loadSettingsWithI18n();
   await ensureScriptInjected(tabId, "content-extractor.js");
   await ensureScriptInjected(tabId, "content-page-ui.js");
   try {
     await ext.tabs.sendMessage(tabId, { type: messageType });
   } catch (err) {
     console.warn("[Inkade Clipper] failed to dispatch UI trigger to tab:", tabId, messageType, err);
+    await setTransientBadge(tabId, "!", SEMANTIC_BADGE_ERROR);
+    await notifyTabToast(tabId, "error", t("clipper.clipExtractFailedToast"));
   }
 }
 

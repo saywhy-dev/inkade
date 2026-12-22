@@ -41,6 +41,7 @@ export function handleBgClipPageMessage(
         (msg.spaceId ? asSpaceId(msg.spaceId) : undefined) ?? (settings.defaultSpaceId || undefined),
       title: msg.title,
       markdownOverride: msg.markdownOverride,
+      personalNote: msg.personalNote,
       tags: msg.tags ? [...msg.tags] : [...settings.defaultTags],
       properties: msg.properties,
       existingDocumentId: msg.existingDocumentId ? asDocumentId(msg.existingDocumentId) : undefined,
@@ -64,6 +65,9 @@ export function handleBgClipPageMessage(
         const client = createClipperSdkClient(settings);
         const res = await executeUnifiedClip(client, {
           ...offlinePayload,
+          ...(msg.ingestedDocumentId
+            ? { ingestedDocumentId: asDocumentId(msg.ingestedDocumentId) }
+            : {}),
           dedupeByUrl: msg.dedupeByUrl ?? false,
           preserveExistingTags: msg.preserveExistingTags ?? false,
           templates,

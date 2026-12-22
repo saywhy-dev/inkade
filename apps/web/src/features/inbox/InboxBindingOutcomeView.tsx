@@ -10,7 +10,7 @@ import {
 import { formatAdeKindLabel } from "@inkade/editor/core";
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, Card, cn, HostBrandIcon, InlineCallout } from "@inkade/ui";
+import { Badge, Button, cn, HostBrandIcon, InlineCallout } from "@inkade/ui";
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -315,8 +315,8 @@ function InboxBindingActionsBar({
     return null;
   }
   return (
-    <Card
-      className="flex-row flex-wrap items-center justify-between gap-2 bg-card/60 px-4 py-3"
+    <div
+      className="flex flex-row flex-wrap items-center justify-between gap-2 border-t border-[var(--inkade-divider)] pt-3"
       data-slot="inbox-binding-actions-bar"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -399,7 +399,7 @@ function InboxBindingActionsBar({
           </Button>
         </div>
       ) : null}
-    </Card>
+    </div>
   );
 }
 
@@ -459,7 +459,7 @@ export function InboxBindingOutcomeView(props: InboxBindingOutcomeViewProps): Re
     >
       <InboxBindingStatusCallout attentionText={attentionText} item={item} />
 
-      <Card className="gap-2.5 p-4" data-slot="inbox-binding-summary-card">
+      <div className="flex flex-col gap-2.5 border-t border-[var(--inkade-divider)] pt-4" data-slot="inbox-binding-summary-card">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
             <HostBrandIcon className="size-3.5 shrink-0" kind={binding.adeKind} variant="color" />
@@ -478,7 +478,7 @@ export function InboxBindingOutcomeView(props: InboxBindingOutcomeViewProps): Re
             </p>
           )}
         </div>
-      </Card>
+      </div>
 
       <InboxBindingActionsBar
         archivePending={props.archivePending}

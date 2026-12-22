@@ -27,10 +27,20 @@ export interface ClipperUiStatus {
   readonly kind: "success" | "error";
   readonly text: string;
   readonly docId?: DocumentId | undefined;
+  readonly queuedOffline?: boolean | undefined;
 }
 
-export function statusSuccess(text: string, docId?: DocumentId): ClipperUiStatus {
-  return docId ? { kind: "success", text, docId } : { kind: "success", text };
+export function statusSuccess(
+  text: string,
+  docId?: DocumentId,
+  options?: { readonly queuedOffline?: boolean | undefined },
+): ClipperUiStatus {
+  return {
+    kind: "success",
+    text,
+    ...(docId ? { docId } : {}),
+    ...(options?.queuedOffline ? { queuedOffline: true } : {}),
+  };
 }
 
 export function statusError(text: string): ClipperUiStatus {

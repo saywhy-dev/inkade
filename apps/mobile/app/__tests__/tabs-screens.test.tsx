@@ -160,42 +160,40 @@ describe("Mobile native screens — Connect & Primary Tabs (5/11)", () => {
     expect(screen.requests.some((r) => r.path === "/api/v1/sync/push" && JSON.stringify(r.body).includes("Unsaved thought"))).toBe(false);
   });
 
-  test("3. InboxTabScreen renders unified 4-segment triage (pending/clips/snoozed/sync) and archives via triage dock", async () => {
+  test("3. InboxTabScreen renders unified 3-segment triage (clips/pending/snoozed), defaults to Capture, and archives via triage dock", async () => {
     const screen = await renderMobileScreen(<InboxTabScreen />);
     activeScreen = screen;
 
     expect(screen.getByTestId("inbox-header")).toBeTruthy();
     expect(screen.getByTestId("inbox-segmented-control")).toBeTruthy();
-    expect(screen.getByTestId("inbox-seg-pending")).toBeTruthy();
     expect(screen.getByTestId("inbox-seg-clips")).toBeTruthy();
+    expect(screen.getByTestId("inbox-seg-pending")).toBeTruthy();
     expect(screen.getByTestId("inbox-seg-snoozed")).toBeTruthy();
-    expect(screen.getByTestId("inbox-seg-sync")).toBeTruthy();
+    expect(screen.queryByTestId("inbox-seg-sync")).toBeNull();
 
-    // Default "pending" segment surfaces seeded pending ADE approval item.
+    // Default "clips" (Capture) segment surfaces captured clip immediately on normal open.
+    const clipRow = await screen.waitFor(() => screen.queryByTestId("inbox-row-doc_clip_1"));
+    expect(clipRow.textContent).toContain("React Native Performance Deep Dive");
+
+    // Switch to "pending" -> surfaces seeded pending ADE approval item.
+    await screen.press(screen.getByTestId("inbox-seg-pending"));
     const approvalRow = await screen.waitFor(() =>
       screen.queryByTestId("inbox-approval-thr_approval_1"),
     );
     expect(approvalRow).toBeTruthy();
 
-    // Switch across snoozed -> sync -> clips.
+    // Switch across snoozed -> clips.
     await screen.press(screen.getByTestId("inbox-seg-snoozed"));
     await screen.waitFor(() => screen.queryByTestId("inbox-approval-thr_approval_1") === null);
 
     await screen.press(screen.getByTestId("inbox-seg-clips"));
-    const clipRow = await screen.waitFor(() => screen.queryByTestId("inbox-row-doc_clip_1"));
-    expect(clipRow.textContent).toContain("React Native Performance Deep Dive");
-
-    // Switch filter buckets: Sync panel -> Clips.
-    await screen.press(screen.getByTestId("inbox-seg-sync"));
-    await screen.waitFor(() => screen.queryByTestId("inbox-row-doc_clip_1") === null);
-
-    await screen.press(screen.getByTestId("inbox-seg-clips"));
     await screen.waitFor(() => screen.queryByTestId("inbox-row-doc_clip_1"));
 
-    // Open ClipReaderSheet and trigger Archive triage interaction.
+    // Open ClipReaderSheet and trigger Archive triage interaction (archive-note button also exposed).
     await screen.press(screen.getByTestId("inbox-row-doc_clip_1"));
     const archiveBtn = await screen.waitFor(() => screen.queryByTestId("clip-reader-archive-btn"));
     expect(screen.getByTestId("clip-reader-triage-dock")).toBeTruthy();
+    expect(screen.getByTestId("clip-reader-archive-note-btn")).toBeTruthy();
     await screen.press(archiveBtn);
 
     await screen.waitFor(() => screen.queryByText(enUS.mobile.inbox.archivedUndo));

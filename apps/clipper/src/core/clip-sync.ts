@@ -31,6 +31,7 @@ export interface SyncClipPageInput {
   readonly spaceId?: SpaceId | undefined;
   readonly title?: string | undefined;
   readonly markdownOverride?: string | undefined;
+  readonly personalNote?: string | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly properties?: Record<string, unknown> | null | undefined;
   readonly existingDocumentId?: DocumentId | undefined;
@@ -47,6 +48,7 @@ export interface SyncClipPageInput {
   readonly fetchFn?: FetchLike | typeof fetch | undefined;
   readonly onBackgroundTasks?: ((promise: Promise<void>) => void) | undefined;
   readonly entityId?: DocumentId | undefined;
+  readonly ingestedDocumentId?: DocumentId | undefined;
   readonly mutationId?: string | undefined;
   readonly clientId?: string | undefined;
   readonly clientSeq?: number | undefined;
@@ -268,6 +270,21 @@ async function upsertClipDocument(
   return resolveDocumentFromSyncResult(client, pushed.result, deterministicDocId);
 }
 
+async function persistPersonalNoteComment(
+  client: InkadeClient,
+  documentId: DocumentId,
+  personalNote: string | undefined,
+): Promise<void> {
+  const cleanNote = personalNote?.trim();
+  if (!cleanNote) return;
+  await client.comments.create({
+    targetType: "document",
+    targetId: documentId,
+    anchorKind: "entity",
+    bodyMarkdown: cleanNote,
+  });
+}
+
 async function ingestClipViaServer(
   client: InkadeClient,
   input: SyncClipPageInput,
@@ -276,6 +293,38 @@ async function ingestClipViaServer(
   mirrorImages: boolean,
   saveHtmlSnapshot: boolean,
 ): Promise<SyncClipPageResult> {
+  if (input.ingestedDocumentId) {
+    try {
+      await persistPersonalNoteComment(client, input.ingestedDocumentId, input.personalNote);
+      const dailyNode = input.appendToDaily
+        ? await appendClipToDaily(client, {
+            title: finalTitle,
+            url: input.extracted.url,
+            customMarkdown: input.dailyLineOverride,
+            nodeId: input.dailyNodeId,
+            mutationId: input.dailyMutationId,
+            clientId: input.clientId,
+          })
+        : undefined;
+      const existingDoc = await client.documents.get(input.ingestedDocumentId);
+      return {
+        document: existingDoc,
+        mirroredImages: 0,
+        mirrorPending: false,
+        conflictSkipped: false,
+        ...(dailyNode ? { dailyNode } : {}),
+        mode: "server-ingest",
+      };
+    } catch (err) {
+      recordAttemptedSyncMeta(err, {
+        entityId: input.ingestedDocumentId,
+        documentId: input.ingestedDocumentId,
+        ingestedDocumentId: input.ingestedDocumentId,
+      });
+      throw err;
+    }
+  }
+
   const ingested = await client.clips.ingestUrl({
     url: input.extracted.url,
     ...(input.spaceId ? { spaceId: input.spaceId } : {}),
@@ -284,16 +333,29 @@ async function ingestClipViaServer(
     mirrorImages,
     saveHtmlSnapshot,
   });
-  const dailyNode = input.appendToDaily
-    ? await appendClipToDaily(client, {
-        title: ingested.document.title,
-        url: input.extracted.url,
-        customMarkdown: input.dailyLineOverride,
-        nodeId: input.dailyNodeId,
-        mutationId: input.dailyMutationId,
-        clientId: input.clientId,
-      })
-    : undefined;
+  let dailyNode: OutlineNode | undefined;
+  try {
+    await persistPersonalNoteComment(client, ingested.document.id, input.personalNote);
+    dailyNode = input.appendToDaily
+      ? await appendClipToDaily(client, {
+          title: ingested.document.title,
+          url: input.extracted.url,
+          customMarkdown: input.dailyLineOverride,
+          nodeId: input.dailyNodeId,
+          mutationId: input.dailyMutationId,
+          clientId: input.clientId,
+        })
+      : undefined;
+  } catch (err) {
+    // Preserve the server-created document ID so retries only finish the note/daily step
+    // instead of re-calling ingestUrl and creating a duplicate clip.
+    recordAttemptedSyncMeta(err, {
+      entityId: ingested.document.id,
+      documentId: ingested.document.id,
+      ingestedDocumentId: ingested.document.id,
+    });
+    throw err;
+  }
   return {
     document: ingested.document,
     mirroredImages: ingested.mirroredImages,
@@ -320,15 +382,6 @@ export async function syncClipPage(
   const finalTitle = input.title?.trim() || input.extracted.title;
   const rawContentMarkdown = input.markdownOverride ?? input.extracted.markdown;
 
-  if (mode === "server-ingest") {
-    return ingestClipViaServer(client, input, finalTitle, tags, mirrorImages, saveHtmlSnapshot);
-  }
-
-  const baseSourceMeta: Record<string, unknown> = {
-    ...input.extracted.meta,
-    extractor: `extension-${input.extracted.extractor}`,
-  };
-
   if (input.existingDocumentId && input.updateMetadataOnly) {
     const doc = await client.documents.update(input.existingDocumentId, {
       ...(input.spaceId ? { spaceId: input.spaceId } : {}),
@@ -337,6 +390,7 @@ export async function syncClipPage(
       ...(input.properties !== undefined ? { properties: input.properties } : {}),
       changeSummary: t("clipper.changeSummaryClipMetadataUpdated"),
     });
+    await persistPersonalNoteComment(client, doc.id, input.personalNote);
     const dailyNode = input.appendToDaily
       ? await appendClipToDailySafely(client, {
           title: doc.title,
@@ -353,9 +407,18 @@ export async function syncClipPage(
       mirrorPending: false,
       conflictSkipped: false,
       ...(dailyNode ? { dailyNode } : {}),
-      mode: "client-dom",
+      mode,
     };
   }
+
+  if (mode === "server-ingest") {
+    return ingestClipViaServer(client, input, finalTitle, tags, mirrorImages, saveHtmlSnapshot);
+  }
+
+  const baseSourceMeta: Record<string, unknown> = {
+    ...input.extracted.meta,
+    extractor: `extension-${input.extracted.extractor}`,
+  };
 
   const isAsyncMirror = Boolean(input.asyncMirror && input.onBackgroundTasks);
   const deterministicDocId = input.existingDocumentId ?? input.entityId ?? createClipperDocumentId();

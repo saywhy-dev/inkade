@@ -7,13 +7,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  MobileHeader,
   MobileScreen,
   type MobileHeaderAction,
 } from "../../src/components/native/index.ts";
 import { useActiveKeyboardHeight } from "../../src/editor/useActiveKeyboardHeight.ts";
 import {
-  DailyControlsBar,
+  DailyRootHeader,
   type DailySectionFilter,
 } from "../../src/features/daily/DailyControlsBar.tsx";
 import { DailyDatePickerSheet } from "../../src/features/daily/DailyDatePickerSheet.tsx";
@@ -22,7 +21,6 @@ import {
   DailyJumpTodayPill,
   DailyQuickAppendDock,
 } from "../../src/features/daily/DailyQuickAppendDock.tsx";
-import { DailySevenDayStrip } from "../../src/features/daily/DailySevenDayStrip.tsx";
 import { DailyTabScrollContent } from "../../src/features/daily/DailyTabScrollContent.tsx";
 import { useDailyTabState } from "../../src/features/daily/useDailyTabState.ts";
 import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
@@ -72,7 +70,14 @@ export default function NativeDailyTabScreen(): React.ReactElement {
   const params = useLocalSearchParams<{ readonly date?: string | string[] }>();
   const state = useDailyTabState(params.date, { quickAppendEnabled: isFocused });
   const [sectionFilter, setSectionFilter] = useState<DailySectionFilter>("all");
+  const [headerBordered, setHeaderBordered] = useState(false);
   const openCalendar = useCallback(() => state.setPickerVisible(true), [state]);
+  const handleScrollOffsetChange = useCallback((offsetY: number) => {
+    setHeaderBordered((prev) => {
+      const next = offsetY > 4;
+      return prev === next ? prev : next;
+    });
+  }, []);
   const headerActions = useDailyHeaderActions(state.hapticsEnabled);
   const closeQuickAppend = state.closeQuickAppend;
   const wasKeyboardVisibleRef = useRef(false);
@@ -107,32 +112,27 @@ export default function NativeDailyTabScreen(): React.ReactElement {
 
   return (
     <MobileScreen surface="paper" testID="daily-screen">
-      <MobileHeader
-        variant="root"
-        bordered={false}
+      <DailyRootHeader
+        bordered={headerBordered}
         title={state.isViewingToday ? t("mobile.daily.today") : state.formattedDateLabel}
         subtitle={state.isViewingToday ? state.formattedDateLabel : state.selectedDate}
         syncStatus={state.syncStatus}
         actions={headerActions}
-        testID="daily-header"
-      />
-      <DailySevenDayStrip
-        stripDays={state.stripDays}
-        populatedDates={state.populatedDates}
-        locale={state.locale}
-        hapticsEnabled={state.hapticsEnabled}
-        onSelectDate={state.setSelectedDate}
-      />
-      <DailyControlsBar
-        sectionFilter={sectionFilter}
-        onSelectSectionFilter={setSectionFilter}
         onOpenCalendar={openCalendar}
+        testID="daily-header"
       />
       <View style={styles.scrollArea}>
         <DailyTabScrollContent
           scrollBottomPadding={scrollBottomPadding}
           refreshing={state.refreshing}
           onRefresh={() => void state.handleRefresh()}
+          onScrollOffsetChange={handleScrollOffsetChange}
+          stripDays={state.stripDays}
+          populatedDates={state.populatedDates}
+          locale={state.locale}
+          hapticsEnabled={state.hapticsEnabled}
+          onSelectDate={state.setSelectedDate}
+          onSelectSectionFilter={setSectionFilter}
           showTemplateBanner={state.showTemplateBanner}
           defaultDailyTemplate={state.defaultDailyTemplate}
           onApplyTemplate={state.handleApplyTemplate}
@@ -166,6 +166,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
       {state.quickAppendOpen && isFocused && state.canQuickAppend ? (
         <DailyQuickAppendDock
           draftText={state.draftText}
+          targetDate={state.selectedDate}
           isViewingToday={state.isViewingToday}
           isPending={state.dailyAppendPending}
           isDailyLoading={state.dailyLoading}

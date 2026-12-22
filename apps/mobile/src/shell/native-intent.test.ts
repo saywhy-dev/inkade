@@ -377,4 +377,32 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
     useAppStore.getState().clearConnection();
     clearPendingDeepLink();
   });
+
+  test("unrecognized inkade:// deep links route to /+not-found and strip secret query parameters", () => {
+    clearPendingDeepLink();
+    useAppStore.getState().clearConnection();
+    expect(redirectSystemPath({ path: "inkade://unknown-surface/xyz", initial: false })).toBe(
+      "/+not-found",
+    );
+    expect(
+      redirectSystemPath({
+        path: "inkade://doc/doc_safe_1?token=secret_tok&apiKey=sk_123&code=oauth_1&sig=deadbeef&mode=edit#access_token=hash_secret&page=3",
+        initial: false,
+      }),
+    ).toBe("/connect");
+    expect(consumePendingDeepLink()).toBe("/doc/doc_safe_1?mode=edit&page=3");
+    expect(
+      redirectSystemPath({
+        path: "/doc/doc_safe_2?auth=bad&mode=edit#access_token=hash_secret",
+        initial: false,
+      }),
+    ).toBe("/connect");
+    expect(consumePendingDeepLink()).toBe("/doc/doc_safe_2?mode=edit");
+    expect(
+      redirectSystemPath({
+        path: "/custom/view?auth=bad&tab=1#access_token=hash_secret&section=intro",
+        initial: false,
+      }),
+    ).toBe("/custom/view?tab=1#section=intro");
+  });
 });

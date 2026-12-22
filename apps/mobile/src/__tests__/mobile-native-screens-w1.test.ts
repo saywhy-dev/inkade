@@ -580,7 +580,7 @@ describe("Inbox helpers: eligibility, triage state, segments & tab badge math", 
       asDocumentId("doc_snoozed_expired"),
     ]);
     expect(unified.snoozed).toHaveLength(1);
-    expect(filterInboxItemsBySegment(unified.pending, "sync")).toHaveLength(0);
+    expect(filterInboxItemsBySegment(unified.pending, "snoozed")).toHaveLength(0);
 
     expect(computeInboxBadgeCount(unified.pending, 2, 1)).toBe(4);
     expect(formatTabBadge(0)).toBeUndefined();

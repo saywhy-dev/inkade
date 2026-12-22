@@ -106,6 +106,14 @@ export function InboxQueueSection({
           );
           return;
         }
+        if (item.kind === "comment_reply") {
+          openInboxEntityTarget(
+            triage.navigation,
+            { entityType: item.commentReply.targetType, entityId: item.commentReply.targetId },
+            { comment: item.commentReply.commentId },
+          );
+          return;
+        }
         if (item.kind === "conflict") {
           const docId = getConflictDocumentId(item.conflict);
           const conflictOptions = resolveConflictDocumentOpenOptions(item.conflict, {

@@ -1,3 +1,4 @@
+import { ignoreExpectedError } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   ArchiveIcon,
@@ -7,6 +8,26 @@ import {
 } from "@inkade/ui/icons";
 import { Badge, Button, Card, HoldConfirmButton } from "@inkade/ui/primitives";
 import type { ClipperQuarantineSlotSummary } from "../../core/scope-quarantine.ts";
+import { CLIPPER_UNCONFIGURED_SCOPE_KEY } from "../../shared/storage/scope.ts";
+
+function formatQuarantineDisplayName(
+  slot: ClipperQuarantineSlotSummary,
+  unconfiguredLabel: string,
+): string {
+  if (slot.serverUrl.trim().length > 0) {
+    try {
+      const parsed = new URL(slot.serverUrl);
+      return parsed.host || slot.serverUrl;
+    } catch (err) {
+      ignoreExpectedError(err, "parse_invalid");
+      return slot.serverUrl;
+    }
+  }
+  if (slot.scopeKey === CLIPPER_UNCONFIGURED_SCOPE_KEY) {
+    return unconfiguredLabel;
+  }
+  return unconfiguredLabel;
+}
 
 export interface OptionsQuarantineSectionProps {
   readonly slots: readonly ClipperQuarantineSlotSummary[];
@@ -53,15 +74,26 @@ export function OptionsQuarantineSection({
           {slots.map((slot) => {
             const busy = busyScopeKey === slot.scopeKey;
             const anyBusy = busyScopeKey !== null;
+            const displayName = formatQuarantineDisplayName(
+              slot,
+              t("clipper.quarantineUnconfiguredLabel"),
+            );
+            const recoverAllowed =
+              canRecover && (slot.matchesActiveScope || slot.hasVerifiedOwnerIdentity);
             return (
               <div
                 className="flex flex-col gap-2 rounded-md border border-[var(--inkade-divider)] px-3 py-2.5"
                 key={slot.scopeKey}
               >
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <code className="min-w-0 max-w-full truncate text-[11px] text-foreground">
-                    {slot.serverUrl || slot.scopeKey}
-                  </code>
+                  <strong className="min-w-0 max-w-full truncate text-xs font-medium text-foreground">
+                    {displayName}
+                  </strong>
+                  {slot.ownerWorkspaceId ? (
+                    <span className="text-[11px] text-muted-foreground">
+                      {t("clipper.quarantineWorkspaceLabel", { id: slot.ownerWorkspaceId })}
+                    </span>
+                  ) : null}
                   {slot.matchesActiveScope ? (
                     <Badge size="sm" variant="success">
                       {t("clipper.quarantineActiveBadge")}
@@ -79,6 +111,11 @@ export function OptionsQuarantineSection({
                     {t("clipper.quarantineArchivedAt", { time: slot.archivedAt })}
                   </span>
                 </div>
+                {!slot.hasVerifiedOwnerIdentity ? (
+                  <p className="m-0 text-[11px] text-muted-foreground">
+                    {t("clipper.quarantineUnknownOwnerHint")}
+                  </p>
+                ) : null}
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   {slot.counts.pending > 0 ? (
@@ -111,7 +148,7 @@ export function OptionsQuarantineSection({
                   </Button>
                   <Button
                     aria-label={t("clipper.quarantineRecoverBtn")}
-                    disabled={anyBusy || !canRecover}
+                    disabled={anyBusy || !recoverAllowed}
                     onClick={() => onRecover(slot.scopeKey)}
                     size="xs"
                     variant="outline"

@@ -85,7 +85,58 @@ export function OptionsConnectionSection({
         title={t("clipper.optionsSectionConnection")}
       />
 
+      <SettingsGroup className="flex flex-col gap-3 p-4 sm:p-5">
+        <p className="m-0 text-xs text-muted-foreground">
+          {t("clipper.connectionPrimaryPairHint")}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            onClick={() =>
+              void launchClipperPairingFlow({
+                serverUrl: watchedServerUrl,
+                webAppUrl: watchedWebAppUrl,
+                probeLocal: true,
+              })
+            }
+            size="sm"
+            type="button"
+          >
+            <PlugIcon className="size-3.5" />
+            <span>{t("clipper.oneClickPairBtn")}</span>
+          </Button>
+          <Button
+            disabled={probing}
+            onClick={onProbeLocalServer}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            <WifiIcon className="size-3.5" />
+            <span>{probing ? t("clipper.probingLocal") : t("clipper.probeLocalBtn")}</span>
+          </Button>
+          {connInfo ? (
+            <Badge
+              data-testid="connection-save-state-badge"
+              size="sm"
+              variant={form.formState.isDirty ? "warning" : "success"}
+            >
+              {form.formState.isDirty
+                ? t("clipper.connectionTestPassedUnsaved")
+                : t("clipper.connectionSavedAndConnected")}
+            </Badge>
+          ) : null}
+        </div>
+        {connInfo && form.formState.isDirty ? (
+          <p className="m-0 text-[11px] text-warning-text">
+            {t("clipper.connectionTestPassedUnsavedDesc")}
+          </p>
+        ) : null}
+      </SettingsGroup>
+
       <SettingsGroup className="p-4 sm:p-5">
+        <h3 className="m-0 mb-3 text-xs font-semibold text-muted-foreground">
+          {t("clipper.connectionManualAdvancedHeading")}
+        </h3>
         <form className="flex flex-col gap-3.5" noValidate onSubmit={onSubmit}>
           <Form {...form}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

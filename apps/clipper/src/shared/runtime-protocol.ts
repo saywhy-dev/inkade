@@ -1,4 +1,5 @@
 import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/extractor";
+import type { OutboundConfirmationMeta } from "../core/offline-action-registry.ts";
 import type { OfflineEnqueueRequest } from "../core/offline-queue/types.ts";
 import type { ClipperConnectionDisposition } from "../core/connection-gate.ts";
 import type { ClipperTemplateBehavior, CommentColor } from "@inkade/core/clipper-lite";
@@ -25,6 +26,7 @@ export const CLIPPER_MESSAGES = {
   bgClipSelection: "INKADE_BG_CLIP_SELECTION",
   uiDispatchAde: "INKADE_UI_DISPATCH_ADE",
   flushOfflineQueue: "INKADE_FLUSH_OFFLINE_QUEUE",
+  retryOfflineQueueItem: "INKADE_RETRY_OFFLINE_QUEUE_ITEM",
   enqueueOfflineAction: "INKADE_ENQUEUE_OFFLINE_ACTION",
   offlineQueueSnapshot: "INKADE_OFFLINE_QUEUE_SNAPSHOT",
   connectionChange: "INKADE_CHANGE_CONNECTION",
@@ -77,9 +79,11 @@ export interface BgClipPageMessageFields {
   readonly spaceId?: string | undefined;
   readonly title?: string | undefined;
   readonly markdownOverride?: string | undefined;
+  readonly personalNote?: string | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly properties?: Record<string, unknown> | null | undefined;
   readonly existingDocumentId?: string | undefined;
+  readonly ingestedDocumentId?: string | undefined;
   readonly updateMetadataOnly?: boolean | undefined;
   readonly dedupeByUrl?: boolean | undefined;
   readonly preserveExistingTags?: boolean | undefined;
@@ -160,6 +164,11 @@ export type ClipperBackgroundMessage =
       readonly prompt?: string | undefined;
     }
   | { readonly type: typeof CLIPPER_MESSAGES.flushOfflineQueue }
+  | {
+      readonly type: typeof CLIPPER_MESSAGES.retryOfflineQueueItem;
+      readonly id: string;
+      readonly confirmOutbound?: OutboundConfirmationMeta | undefined;
+    }
   | ({ readonly type: typeof CLIPPER_MESSAGES.enqueueOfflineAction } & OfflineEnqueueRequest)
   | { readonly type: typeof CLIPPER_MESSAGES.offlineQueueSnapshot }
   | {

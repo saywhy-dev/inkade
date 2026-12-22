@@ -73,7 +73,6 @@ function QuickCaptureTitleField({ showTitle }: { readonly showTitle: boolean }):
               <Input
                 {...field}
                 aria-label={titlePlaceholder}
-                autoFocus
                 className="w-full px-0.5 text-base font-semibold text-foreground placeholder:text-muted-foreground/70"
                 data-testid="quick-capture-title-input"
                 onChange={(event) => {
@@ -124,7 +123,7 @@ function resolveBodyPlaceholder(
   return t("dialogs.thoughtPlaceholder");
 }
 
-function QuickCaptureBodyField({ showTitle }: { readonly showTitle: boolean }): React.ReactElement {
+function QuickCaptureBodyField(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
   const attachments = useQuickCaptureAttachments();
@@ -150,7 +149,7 @@ function QuickCaptureBodyField({ showTitle }: { readonly showTitle: boolean }): 
             <FormControl>
               <RichMarkdownComposer
                 ariaLabel={t("dialogs.thoughtLabel")}
-                autoFocus={!showTitle}
+                autoFocus
                 className={cn(
                   draft.isDraggingFiles && "border-primary",
                   draft.expanded && "min-h-0 flex-1",
@@ -426,7 +425,7 @@ export function QuickCaptureFormFields({
       {sdkCtx?.client ? <QuickCaptureTagRegistryReader onTags={handleLoadedTags} /> : null}
       <QuickCaptureDestinationSummary selectedSpaceId={selectedSpaceId} />
       <QuickCaptureTitleField showTitle={showTitle} />
-      <QuickCaptureBodyField showTitle={showTitle} />
+      <QuickCaptureBodyField />
 
       <input
         className="hidden"

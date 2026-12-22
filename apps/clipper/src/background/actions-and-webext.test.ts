@@ -294,7 +294,7 @@ describe("@inkade/clipper background actions & webext helpers", () => {
     expect(await selMsgRes.promise).toMatchObject({
       ok: true,
       documentId: "doc_sel_1",
-      message: t("clipper.clipSuccess", { title: "Selection Title", images: 0 }),
+      message: t("clipper.selectionClipSuccess", { title: "Selection Title" }),
     });
 
     await handleClipSelectionOnlyAction(
@@ -302,6 +302,33 @@ describe("@inkade/clipper background actions & webext helpers", () => {
       "Fallback selection",
     );
     expect(webExt.badgeTexts).toContainEqual({ text: "✓", tabId: 9 });
+
+    // Empty selection must NOT silently fail or fall back to clipping the full page.
+    webExt.restore();
+    webExt = installWebExtMock({
+      tabsSendMessage: (_tabId, msg) => {
+        const typed = msg as { type?: string };
+        if (typed.type === "INKADE_EXTRACT_BUNDLE") {
+          return Promise.resolve({
+            article: SAMPLE_ARTICLE,
+            selection: null,
+            selectionMarkdown: "",
+          });
+        }
+        return Promise.resolve({ ok: true });
+      },
+    });
+    await saveClipperSettings({
+      serverUrl: "https://api.inkade.test",
+      token: "tok_hl",
+      defaultSpaceId: asSpaceId("spc_inbox"),
+    });
+    await handleClipSelectionOnlyAction({
+      id: 14,
+      url: "https://example.com/actions",
+      title: "Empty Selection Page",
+    });
+    expect(webExt.badgeTexts).toContainEqual({ text: "!", tabId: 14 });
   });
 
   test("sendMessageEnsuringScript skips injection when listener replies, and dynamically injects + retries on undefined or error", async () => {

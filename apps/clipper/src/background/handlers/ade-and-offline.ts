@@ -2,7 +2,10 @@ import { asDocumentId, formatHostDisplayName } from "@inkade/core/clipper-lite";
 import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { readClipperQueueSnapshot } from "../../core/connection-gate.ts";
-import { flushOfflineQueue } from "../../core/offline-queue.ts";
+import {
+  flushOfflineQueue,
+  retryOfflineQueueItem,
+} from "../../core/offline-queue.ts";
 import type { EnqueueOfflineActionInput } from "../../core/offline-queue/types.ts";
 import { enqueueOfflineAction } from "../../core/offline-queue/storage.ts";
 import { dispatchClipToAde } from "../../core/sync.ts";
@@ -49,6 +52,7 @@ export function handleUiDispatchAdeMessage(
     await runBackgroundSyncAction({
       delivery: { mode: "reply", sendResponse },
       offlineAction: { kind: "dispatch-ade", label: title, payload: adePayload },
+      queuedMessage: t("clipper.clipActionQueuedAwaitConfirmAde"),
       run: async () => {
         const client = createClipperSdkClient(settings);
         const res = await dispatchClipToAde(client, adePayload);
@@ -115,6 +119,36 @@ export function handleFlushOfflineQueueMessage(sendResponse: SendRuntimeResponse
       }
       const client = createClipperSdkClient(settings);
       const res = await flushOfflineQueue(client);
+      const snapshot = await readClipperQueueSnapshot();
+      broadcastClipperStateChanged({ reason: "offline-flushed" });
+      sendResponse({ ok: true, ...res, snapshot });
+    } catch (err) {
+      sendResponse({ ok: false, error: formatErrorMessage(err) });
+    }
+  })();
+  return true;
+}
+
+export function handleRetryOfflineQueueItemMessage(
+  msg: Extract<
+    ClipperBackgroundMessage,
+    { readonly type: typeof CLIPPER_MESSAGES.retryOfflineQueueItem }
+  >,
+  sendResponse: SendRuntimeResponse,
+): boolean {
+  if (!msg.id) return false;
+  void (async () => {
+    try {
+      const settings = await loadSettingsWithI18n();
+      if (!settings.serverUrl || !settings.token) {
+        sendResponse({ ok: false, error: t("clipper.setupPromptTitle") });
+        return;
+      }
+      const client = createClipperSdkClient(settings);
+      const res = await retryOfflineQueueItem(client, msg.id, {
+        resetDeadLetter: true,
+        ...(msg.confirmOutbound ? { confirmOutbound: msg.confirmOutbound } : {}),
+      });
       const snapshot = await readClipperQueueSnapshot();
       broadcastClipperStateChanged({ reason: "offline-flushed" });
       sendResponse({ ok: true, ...res, snapshot });

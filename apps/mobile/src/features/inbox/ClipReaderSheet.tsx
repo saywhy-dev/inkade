@@ -11,6 +11,7 @@ import { ArchiveDownIcon } from "@solar-icons/react-native/linear/archive-down";
 import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
 import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
 import { MoveToFolderIcon } from "@solar-icons/react-native/linear/move-to-folder";
+import { NotesIcon } from "@solar-icons/react-native/linear/notes";
 import { SquareArrowRightUpIcon } from "@solar-icons/react-native/linear/square-arrow-right-up";
 import React from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
@@ -28,6 +29,7 @@ export interface ClipReaderSheetProps {
   readonly visible: boolean;
   readonly onClose: () => void;
   readonly onArchive: (clip: DocumentSummary) => void;
+  readonly onArchiveNote?: ((clip: DocumentSummary) => void) | undefined;
   readonly onReadLater: (clip: DocumentSummary) => void;
   readonly onMoveSpace: (clip: DocumentSummary) => void;
   readonly onOpenFullDoc: (clip: DocumentSummary) => void;
@@ -46,6 +48,7 @@ function ClipReaderTriageDock({
   hapticsEnabled,
   onClose,
   onArchive,
+  onArchiveNote,
   onReadLater,
   onMoveSpace,
   onOpenFullDoc,
@@ -54,6 +57,7 @@ function ClipReaderTriageDock({
   readonly hapticsEnabled: boolean;
   readonly onClose: () => void;
   readonly onArchive: (clip: DocumentSummary) => void;
+  readonly onArchiveNote?: ((clip: DocumentSummary) => void) | undefined;
   readonly onReadLater: (clip: DocumentSummary) => void;
   readonly onMoveSpace: (clip: DocumentSummary) => void;
   readonly onOpenFullDoc: (clip: DocumentSummary) => void;
@@ -72,6 +76,20 @@ function ClipReaderTriageDock({
         onArchive(clip);
       },
     },
+    ...(onArchiveNote
+      ? [
+          {
+            testID: "clip-reader-archive-note-btn",
+            label: t("mobile.inbox.leaveArchiveNote"),
+            icon: <NotesIcon size={20} color={theme.colors.statusIconForeground} />,
+            onPress: () => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              onClose();
+              onArchiveNote(clip);
+            },
+          },
+        ]
+      : []),
     {
       testID: "clip-reader-later-btn",
       label: t("mobile.inbox.triageLater"),
@@ -149,6 +167,7 @@ export function ClipReaderSheet({
   visible,
   onClose,
   onArchive,
+  onArchiveNote,
   onReadLater,
   onMoveSpace,
   onOpenFullDoc,
@@ -196,6 +215,7 @@ export function ClipReaderSheet({
           hapticsEnabled={hapticsEnabled}
           onClose={onClose}
           onArchive={onArchive}
+          onArchiveNote={onArchiveNote}
           onReadLater={onReadLater}
           onMoveSpace={onMoveSpace}
           onOpenFullDoc={onOpenFullDoc}

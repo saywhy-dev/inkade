@@ -72,6 +72,8 @@ export function usePopupHighlightActions(options: {
             completePopupSuccess(successActions, {
               status: statusSuccess(
                 res.message || t("clipper.clipQueuedOffline", { title: payload.title }),
+                undefined,
+                { queuedOffline: true },
               ),
               queuedOffline: true,
               highlightNote: "",
@@ -173,6 +175,7 @@ export function usePopupHighlightActions(options: {
             status: statusSuccess(
               res.message || t("clipper.clipSuccess", { title: targetTitle, images: 0 }),
               res.documentId ? asDocumentId(res.documentId) : undefined,
+              res.queued ? { queuedOffline: true } : undefined,
             ),
             queuedOffline: Boolean(res.queued),
           });

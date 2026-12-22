@@ -187,6 +187,7 @@ export interface ScopeTreePickerProps {
   readonly availableTags?: readonly string[] | undefined;
   readonly variant?: "card" | "embedded" | undefined;
   readonly className?: string | undefined;
+  readonly clipperRestricted?: { readonly allowedEntityTypes: readonly EntityType[] } | undefined;
 }
 
 export function ScopeTreePicker({
@@ -196,6 +197,7 @@ export function ScopeTreePicker({
   availableTags = [],
   variant = "card",
   className,
+  clipperRestricted,
 }: ScopeTreePickerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [tagDraft, setTagDraft] = useState("");
@@ -249,12 +251,16 @@ export function ScopeTreePicker({
         className,
       )}
     >
-      <ScopePermissionSection
-        onChangePermission={(permission) => onChange({ ...value, permission })}
-        summaryPermission={summary.permission}
-        value={value}
-      />
-      <Separator />
+      {!clipperRestricted ? (
+        <>
+          <ScopePermissionSection
+            onChangePermission={(permission) => onChange({ ...value, permission })}
+            summaryPermission={summary.permission}
+            value={value}
+          />
+          <Separator />
+        </>
+      ) : null}
       <ScopeSpaceTreeSection
         collapsedIds={collapsedIds}
         effectiveCountLabel={effectiveCountLabel}
@@ -268,7 +274,10 @@ export function ScopeTreePicker({
       <Separator />
       <ScopeEntityTypesTagsSection
         availableTags={availableTags}
-        entityTypeOptions={SCOPE_SELECTABLE_ENTITY_TYPES}
+        entityTypeOptions={
+          clipperRestricted ? clipperRestricted.allowedEntityTypes : SCOPE_SELECTABLE_ENTITY_TYPES
+        }
+        lockDenyHardDelete={Boolean(clipperRestricted)}
         onAddTag={addTag}
         onClearEntityTypeRestrictions={() => onChange(clearScopeEntityTypeRestrictions(value))}
         onDenyAllEntityTypes={() => onChange(setScopeDenyAllEntityTypes(value))}
@@ -276,6 +285,7 @@ export function ScopeTreePicker({
         onTagDraftChange={setTagDraft}
         onToggleDenyHardDelete={(checked) => onChange({ ...value, denyHardDelete: checked })}
         onToggleEntityTypePattern={(pattern) => onChange(toggleScopeEntityTypePattern(value, pattern))}
+        restrictToAllowedEntityTypes={Boolean(clipperRestricted)}
         tagDraft={tagDraft}
         value={value}
       />

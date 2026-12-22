@@ -7,7 +7,7 @@ import {
   type DocumentSummary,
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, Card, InlineCallout } from "@inkade/ui";
+import { Badge, Button, InlineCallout } from "@inkade/ui";
 import {
   AlertTriangleIcon,
   ArchiveIcon,
@@ -159,7 +159,7 @@ export function InboxBriefingFailedView(props: InboxBriefingFailedViewProps): Re
       </InlineCallout>
 
       {!props.isReadOnly && (props.onRetryBriefing || props.onDismissBriefing) ? (
-        <Card className="gap-3 bg-card/60 p-4">
+        <div className="flex flex-col gap-3 border-t border-[var(--inkade-divider)] pt-4">
           <div className="flex flex-col gap-1">
             <span className="text-xs font-semibold text-foreground">{t("inbox.briefingFailureGuidanceTitle")}</span>
             <p className="text-xs leading-relaxed text-muted-foreground">{t("inbox.briefingFailureGuidanceDesc")}</p>
@@ -190,7 +190,7 @@ export function InboxBriefingFailedView(props: InboxBriefingFailedViewProps): Re
               </Button>
             ) : null}
           </div>
-        </Card>
+        </div>
       ) : null}
     </InboxDetailShell>
   );

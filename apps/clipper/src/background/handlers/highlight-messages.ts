@@ -249,6 +249,7 @@ export function handleClipSelectionMessage(
           saveHtmlSnapshot: false,
         },
       },
+      queuedMessage: t("clipper.selectionClipQueuedOffline", { title }),
       run: async () => {
         const client = createClipperSdkClient(settings);
         const doc = await syncSelectionClipToInkade(client, {
@@ -267,7 +268,7 @@ export function handleClipSelectionMessage(
         sendResponse({
           ok: true,
           documentId: doc.id,
-          message: t("clipper.clipSuccess", { title: doc.title, images: 0 }),
+          message: t("clipper.selectionClipSuccess", { title: doc.title }),
           openUrl: resolveWebAppDocUrl(settings, doc.id),
         });
       },

@@ -16,6 +16,7 @@ import {
   Badge,
   Button,
   cn,
+  CopyButton,
   InlineCallout,
   Input,
   resolveUserFacingError,
@@ -178,6 +179,13 @@ function useQuickCapturePageSubmit(
     try {
       let successText: string;
       if (composer.mode === "clip-url") {
+        if (!isCaptureHttpUrl(rawContent)) {
+          setComposer((prev) => ({
+            ...prev,
+            status: { kind: "error", text: t("desktop.invalidUrlHint") },
+          }));
+          return;
+        }
         const res = await clipUrlMutation.mutateAsync({
           url: rawContent,
           ...(session.connState.spaceId ? { spaceId: session.connState.spaceId } : {}),
@@ -371,6 +379,18 @@ export function QuickCapturePageContent({
         </form>
         {composer.status ? (
           <InlineCallout
+            actions={
+              composer.status.kind === "error" && composer.content.trim() ? (
+                <CopyButton
+                  copiedLabel={t("desktop.draftCopiedToast")}
+                  label={t("desktop.copyDraftAction")}
+                  showLabel
+                  size="xs"
+                  value={[composer.title.trim(), composer.content.trim()].filter(Boolean).join("\n\n")}
+                  variant="outline"
+                />
+              ) : undefined
+            }
             className="px-2.5 py-1.5"
             role="status"
             testId="quick-capture-status"

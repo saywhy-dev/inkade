@@ -4,8 +4,6 @@ import {
   parseTagListInput,
   type DocumentId,
   type IngestClipUrlInput,
-  type SpaceId,
-  type TaskId,
   type WorkspaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -30,7 +28,6 @@ import {
 } from "../features/capture/capture-templates.ts";
 import {
   isCaptureClipUrlMode,
-  resolveCaptureDocumentKind,
   type CaptureIncomingParams,
   type CaptureMorphMode,
   type CaptureTarget,
@@ -39,7 +36,6 @@ import { ActivitySurfaceContext } from "../shell/activity-recovery.ts";
 import { buildMobileDocumentRoutePath } from "../shell/deep-link-mapper.ts";
 import { formatErrorMessage } from "../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
-import { isStrictHttpUrl } from "../lib/url.ts";
 import { resolveDefaultCaptureSpaceId, selectActiveSpaces } from "../lib/view-models.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
@@ -68,13 +64,7 @@ import {
   type QueuedVoiceCaptureRecord,
   type QueuedVoiceCaptureSnapshot,
 } from "./offline-voice-queue.ts";
-import {
-  executeClipCapture,
-  executeDailyCapture,
-  executeInboxCapture,
-  executeDocumentCapture,
-  executeTaskCapture,
-} from "./capture-submit-executors.ts";
+import { runCaptureSubmit } from "./capture-submit-runner.ts";
 import {
   isExternalShareCaptureParams,
   resolveMobileCaptureClient,
@@ -88,19 +78,17 @@ import {
   type NativeVoiceRecording,
 } from "./native-media-adapter.ts";
 
+import {
+  buildCaptureBindRetryItem,
+  makeFailedMediaItem,
+  useCaptureFailedItems,
+} from "./capture-retry-state.ts";
 import { useCaptureFormState, type CaptureFormState } from "./useCaptureFormState.ts";
 
 export type { CaptureFormState };
 
 export interface UseCaptureSubmissionOptions {
   readonly mediaAdapter?: Partial<CaptureMediaAdapter> | undefined;
-}
-
-interface CaptureSubmitOutcome {
-  readonly done: boolean;
-  readonly documentId?: DocumentId | undefined;
-  readonly bindDocumentId?: DocumentId | undefined;
-  readonly taskId?: TaskId | undefined;
 }
 
 function useCaptureMutations() {
@@ -120,143 +108,6 @@ function useCaptureMutations() {
     () => ({ createDoc, outlineBatch, dailyAppend, taskMutations, ingestClip }),
     [createDoc, dailyAppend, ingestClip, outlineBatch, taskMutations],
   );
-}
-
-async function runCaptureSubmit(params: {
-  readonly form: CaptureFormState;
-  readonly cleanContent: string;
-  readonly tags: readonly string[];
-  readonly isShareCapture: boolean;
-  readonly hasPhotoAttachments: boolean;
-  readonly defaultSpaceId: SpaceId | undefined;
-  readonly client: ReturnType<typeof useInkadeClient>;
-  readonly isOnline: boolean;
-  readonly hapticsEnabled: boolean;
-  readonly showToast: ReturnType<typeof useAppStore.getState>["showToast"];
-  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
-  readonly mutations: ReturnType<typeof useCaptureMutations>;
-}): Promise<CaptureSubmitOutcome> {
-  const {
-    form,
-    cleanContent,
-    tags,
-    isShareCapture,
-    hasPhotoAttachments,
-    defaultSpaceId,
-    client,
-    isOnline,
-    hapticsEnabled,
-    showToast,
-    t,
-    mutations,
-  } = params;
-
-  if (form.mode === "task") {
-    const outcome = await executeTaskCapture({
-      cleanContent,
-      rawTitle: form.title,
-      tags,
-      defaultSpaceId,
-      client,
-      isOnline,
-      showToast,
-      t,
-      createTask: (vars) => mutations.taskMutations.create.mutateAsync(vars),
-    });
-    if (outcome.ok) void triggerOutcomeHaptic(hapticsEnabled, "success");
-    return {
-      done: outcome.ok,
-      ...(outcome.taskId ? { taskId: outcome.taskId } : {}),
-    };
-  }
-
-  if (form.mode === "article" || form.mode === "outline") {
-    const toastKey =
-      form.mode === "article"
-        ? ("mobile.capture.createdArticleToast" as const)
-        : ("mobile.capture.createdOutlineToast" as const);
-    const trimmedUrl = form.url.trim();
-    const safeUrl = isStrictHttpUrl(trimmedUrl) ? trimmedUrl : "";
-    const outcome = await executeDocumentCapture({
-      kind: resolveCaptureDocumentKind(form.mode),
-      toastKey,
-      cleanContent,
-      rawTitle: form.title,
-      tags,
-      ...(safeUrl ? { sourceUrl: safeUrl } : {}),
-      isShareCapture,
-      hasPhotoAttachments,
-      defaultSpaceId,
-      client,
-      isOnline,
-      showToast,
-      t,
-      createDocument: (vars) => mutations.createDoc.mutateAsync(vars),
-      createOutlineBatch:
-        form.mode === "outline" ? (vars) => mutations.outlineBatch.mutateAsync(vars) : undefined,
-    });
-    if (outcome.ok) void triggerOutcomeHaptic(hapticsEnabled, "success");
-    return {
-      done: outcome.ok,
-      ...(outcome.documentId ? { documentId: outcome.documentId } : {}),
-    };
-  }
-
-  if (form.target === MOBILE_CAPTURE_TARGETS.byKey.Clip) {
-    return {
-      done: await executeClipCapture({
-        cleanUrl: form.url.trim(),
-        rawTitle: form.title,
-        tags,
-        spaceId: defaultSpaceId,
-        isShareCapture,
-        client,
-        isOnline,
-        hapticsEnabled,
-        showToast,
-        t,
-        ingestUrl: (input) => mutations.ingestClip.mutateAsync(input),
-      }),
-    };
-  }
-
-  if (form.target === MOBILE_CAPTURE_TARGETS.byKey.Daily) {
-    await executeDailyCapture({
-      cleanContent,
-      tags,
-      isOnline,
-      showToast,
-      t,
-      dailyAppend: (vars) => mutations.dailyAppend.mutateAsync(vars),
-    });
-    void triggerOutcomeHaptic(hapticsEnabled, "success");
-    return { done: true };
-  }
-
-  let createdDocumentId: DocumentId | undefined;
-  const ok = await executeInboxCapture({
-    cleanContent,
-    cleanUrl: form.url.trim(),
-    rawTitle: form.title,
-    tags,
-    isShareCapture,
-    hasPhotoAttachments,
-    defaultSpaceId,
-    client,
-    isOnline,
-    showToast,
-    t,
-    createDocument: async (vars) => {
-      const res = await mutations.createDoc.mutateAsync(vars);
-      createdDocumentId = res.document.id;
-      return res;
-    },
-  });
-  if (ok) void triggerOutcomeHaptic(hapticsEnabled, "success");
-  return {
-    done: ok,
-    ...(createdDocumentId ? { bindDocumentId: createdDocumentId } : {}),
-  };
 }
 
 function readQueuedVoiceCaptureSafely(): ReturnType<typeof getQueuedVoiceCaptureForCurrentSession> {
@@ -308,7 +159,14 @@ export function useCaptureSubmission(
   const focused = useIsFocused();
   // Query the screen-scoped navigation handle rather than Expo's module-global router ref,
   // which can detach across Android Activity configuration recreations.
+  const committedBindTargetRef = useRef<{
+    readonly entityType: "document" | "task";
+    readonly entityId: string;
+    readonly openDocumentId?: DocumentId | undefined;
+  } | null>(null);
+
   const dismissCapture = useCallback(() => {
+    committedBindTargetRef.current = null;
     const targetFallback =
       params.target === "inbox" || params.target === "clip" ? "/(tabs)/inbox" : "/(tabs)/daily";
     const fallback = surface?.hasCommittedRoute ? surface.returnRoute : targetFallback;
@@ -331,6 +189,8 @@ export function useCaptureSubmission(
   const isMountedRef = useRef(true);
   const [pendingAttachments, setPendingAttachments] = useState<readonly CaptureUploadedAttachment[]>([]);
   const pendingAttachmentsRef = useRef(pendingAttachments);
+  const { failedItems, upsertFailedItem, handleDismissFailedItem, handleRetryFailedItem } =
+    useCaptureFailedItems();
   const mutations = useCaptureMutations();
 
   useEffect(() => {
@@ -463,11 +323,23 @@ export function useCaptureSubmission(
       });
       if (result.ok && result.markdown) {
         if (!isMountedRef.current) return;
+        handleDismissFailedItem("photo");
         appendContent(result.markdown);
         if (result.attachment) {
           setPendingAttachments((prev) => [...prev, result.attachment as CaptureUploadedAttachment]);
         }
         void triggerOutcomeHaptic(hapticsEnabled, "success");
+      } else if (!result.cancelled && isMountedRef.current) {
+        upsertFailedItem(
+          makeFailedMediaItem({
+            id: "photo",
+            kind: "photo",
+            isOnline,
+            retry: () => {
+              void handlePickPhoto();
+            },
+          }),
+        );
       }
     } finally {
       if (isMountedRef.current) setMediaBusyAction(null);
@@ -475,12 +347,14 @@ export function useCaptureSubmission(
   }, [
     appendContent,
     client,
+    handleDismissFailedItem,
     hapticsEnabled,
     isOnline,
     mediaAdapter.photo,
     mediaBusyAction,
     showToast,
     t,
+    upsertFailedItem,
     voiceSession,
   ]);
 
@@ -498,6 +372,7 @@ export function useCaptureSubmission(
         t,
       });
       if (result.ok) {
+        handleDismissFailedItem("file");
         await Promise.all(inkadeInvalidations.documentChanged(queryClient)).catch(() => {
           /* Best-effort cache invalidation after file import commit. */
         });
@@ -505,6 +380,17 @@ export function useCaptureSubmission(
         useAppStore.getState().bumpWebRefresh();
         showToast({ message: t("mobile.capture.savedInboxToast"), tone: "success" });
         void triggerOutcomeHaptic(hapticsEnabled, "success");
+      } else if (!result.cancelled && isMountedRef.current) {
+        upsertFailedItem(
+          makeFailedMediaItem({
+            id: "file",
+            kind: "file",
+            isOnline,
+            retry: () => {
+              void handlePickFile();
+            },
+          }),
+        );
       }
     } finally {
       if (isMountedRef.current) setMediaBusyAction(null);
@@ -513,6 +399,7 @@ export function useCaptureSubmission(
     client,
     defaultSpaceId,
     formState.form.tagsRaw,
+    handleDismissFailedItem,
     hapticsEnabled,
     isOnline,
     mediaAdapter.file,
@@ -520,6 +407,7 @@ export function useCaptureSubmission(
     queryClient,
     showToast,
     t,
+    upsertFailedItem,
     voiceSession,
   ]);
 
@@ -676,6 +564,19 @@ export function useCaptureSubmission(
           if (isMountedRef.current) setQueuedVoice(saved);
           return { ok: false, queuedOffline: true };
         }
+        const failedVoiceAsset = result.persistedAsset;
+        if (failedVoiceAsset && isMountedRef.current) {
+          upsertFailedItem(
+            makeFailedMediaItem({
+              id: "voice",
+              kind: "voice",
+              isOnline: true,
+              retry: () => {
+                void runVoiceTranscription(failedVoiceAsset, existingQueued);
+              },
+            }),
+          );
+        }
         return { ok: false, queuedOffline: false };
       } finally {
         uploadAbort.release();
@@ -683,7 +584,7 @@ export function useCaptureSubmission(
         if (isMountedRef.current) setMediaBusyAction(null);
       }
     },
-    [router, dismissCapture, defaultSpaceId, queryClient, queuedVoice, showToast, syncCtx?.engine, syncCtx?.replicaStore, t],
+    [router, dismissCapture, defaultSpaceId, queryClient, queuedVoice, showToast, syncCtx?.engine, syncCtx?.replicaStore, t, upsertFailedItem],
   );
 
   useEffect(() => {
@@ -791,8 +692,115 @@ export function useCaptureSubmission(
     voiceSession,
   ]);
 
+  const finishCommittedCapture = useCallback(
+    (openDocumentId?: DocumentId) => {
+      committedBindTargetRef.current = null;
+      handleDismissFailedItem("bind");
+      if (!isMountedRef.current) return;
+      setPendingAttachments([]);
+      if (openDocumentId) {
+        surface?.clear();
+        router.replace(buildMobileDocumentRoutePath(openDocumentId, { mode: "edit" }));
+        return;
+      }
+      dismissCapture();
+    },
+    [dismissCapture, handleDismissFailedItem, router, surface],
+  );
+
+  const attemptCommittedBind = useCallback(
+    async (
+      target: {
+        readonly entityType: "document" | "task";
+        readonly entityId: string;
+        readonly openDocumentId?: DocumentId | undefined;
+      },
+      attachments: readonly CaptureUploadedAttachment[],
+    ): Promise<boolean> => {
+      const workspaceId = queryClient.getQueryData<{ readonly workspaceId?: WorkspaceId }>(
+        inkadeQueryKeys.whoami(),
+      )?.workspaceId;
+      const bindOutcome = await bindCaptureAttachments({
+        client,
+        isOnline: useAppStore.getState().isOnline,
+        target: { entityType: target.entityType, entityId: target.entityId },
+        attachments,
+        showToast,
+        t,
+        syncEngine: syncCtx?.engine,
+        replicaStore: syncCtx?.replicaStore,
+        spaceId: defaultSpaceId,
+        workspaceId,
+      });
+      if (bindOutcome.failureCount === 0) {
+        finishCommittedCapture(target.openDocumentId);
+        return true;
+      }
+      if (isMountedRef.current) {
+        committedBindTargetRef.current = target;
+        const scheduleBindRetry = (retryAttachments: readonly CaptureUploadedAttachment[]) => {
+          if (!isMountedRef.current) return;
+          upsertFailedItem(
+            buildCaptureBindRetryItem({
+              isOnline: useAppStore.getState().isOnline,
+              attachments: retryAttachments,
+              retryBind: async (currentAttachments) => {
+                const res = await bindCaptureAttachments({
+                  client,
+                  isOnline: useAppStore.getState().isOnline,
+                  target: { entityType: target.entityType, entityId: target.entityId },
+                  attachments: currentAttachments,
+                  showToast,
+                  t,
+                  syncEngine: syncCtx?.engine,
+                  replicaStore: syncCtx?.replicaStore,
+                  spaceId: defaultSpaceId,
+                  workspaceId,
+                });
+                return res.failureCount === 0;
+              },
+              onSucceeded: () => finishCommittedCapture(target.openDocumentId),
+              onFailed: (failedAttachments) => scheduleBindRetry(failedAttachments),
+            }),
+          );
+        };
+        scheduleBindRetry(attachments);
+      }
+      return false;
+    },
+    [
+      client,
+      defaultSpaceId,
+      finishCommittedCapture,
+      queryClient,
+      showToast,
+      syncCtx?.engine,
+      syncCtx?.replicaStore,
+      t,
+      upsertFailedItem,
+    ],
+  );
+
   const handleSubmit = useCallback(async () => {
     if (submitting || connection.status !== "connected") return;
+    const existingCommittedTarget = committedBindTargetRef.current;
+    if (existingCommittedTarget) {
+      if (pendingAttachments.length === 0) {
+        finishCommittedCapture(existingCommittedTarget.openDocumentId);
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await attemptCommittedBind(existingCommittedTarget, pendingAttachments);
+      } catch (error) {
+        if (isMountedRef.current) {
+          showToast({ message: formatErrorMessage(error, t), tone: "error" });
+        }
+      } finally {
+        if (isMountedRef.current) setSubmitting(false);
+      }
+      return;
+    }
     const clipUrlMode = isCaptureClipUrlMode(formState.form.mode, formState.form.target);
     const cleanContent = formState.form.content.trim();
 
@@ -876,38 +884,30 @@ export function useCaptureSubmission(
       });
 
       if (outcome.done && pendingAttachments.length > 0) {
-        let bindTarget: { readonly entityType: "document" | "task"; readonly entityId: string } | null =
-          null;
+        let bindTarget: {
+          readonly entityType: "document" | "task";
+          readonly entityId: string;
+          readonly openDocumentId?: DocumentId | undefined;
+        } | null = null;
         const documentIdToBind = outcome.documentId ?? outcome.bindDocumentId;
         if (documentIdToBind) {
-          bindTarget = { entityType: "document", entityId: documentIdToBind };
+          bindTarget = {
+            entityType: "document",
+            entityId: documentIdToBind,
+            openDocumentId: outcome.documentId,
+          };
         } else if (outcome.taskId) {
           bindTarget = { entityType: "task", entityId: outcome.taskId };
         }
         if (bindTarget) {
-          const workspaceId = queryClient.getQueryData<{ readonly workspaceId?: WorkspaceId }>(
-            inkadeQueryKeys.whoami(),
-          )?.workspaceId;
-          await bindCaptureAttachments({
-            client,
-            isOnline,
-            target: bindTarget,
-            attachments: pendingAttachments,
-            showToast,
-            t,
-            syncEngine: syncCtx?.engine,
-            replicaStore: syncCtx?.replicaStore,
-            spaceId: defaultSpaceId,
-            workspaceId,
-          });
-          if (isMountedRef.current) setPendingAttachments([]);
+          await attemptCommittedBind(bindTarget, pendingAttachments);
+          return;
         }
       }
 
       if (!isMountedRef.current) return;
       if (outcome.documentId) {
-        surface?.clear();
-        router.replace(buildMobileDocumentRoutePath(outcome.documentId, { mode: "edit" }));
+        finishCommittedCapture(outcome.documentId);
         return;
       }
       if (outcome.done) dismissCapture();
@@ -919,9 +919,9 @@ export function useCaptureSubmission(
       if (isMountedRef.current) setSubmitting(false);
     }
   }, [
-    router,
+    attemptCommittedBind,
     dismissCapture,
-    surface,
+    finishCommittedCapture,
     client,
     connection.status,
     defaultSpaceId,
@@ -931,14 +931,11 @@ export function useCaptureSubmission(
     isShareCapture,
     mutations,
     pendingAttachments,
-    queryClient,
     queuedVoice,
     runVoiceTranscription,
     showToast,
     stopActiveVoiceRecording,
     submitting,
-    syncCtx?.engine,
-    syncCtx?.replicaStore,
     t,
   ]);
 
@@ -962,6 +959,9 @@ export function useCaptureSubmission(
       handlePickFile,
       handleToggleVoice,
       handleDiscardQueuedVoice,
+      handleRetryFailedItem,
+      handleDismissFailedItem,
+      failedItems,
       mediaBusyAction,
       isVoiceRecording: voiceSession !== null,
       hasQueuedVoice: queuedVoice !== null,
@@ -970,14 +970,17 @@ export function useCaptureSubmission(
       applyClipboardUrl,
       dismissCapture,
       defaultSpaceId,
+      failedItems,
       formState.clipboardUrl,
       formState.form,
       formState.parsedIncoming.content,
       formState.parsedIncoming.url,
       formState.setSelectedSpaceId,
       handleDiscardQueuedVoice,
+      handleDismissFailedItem,
       handlePickFile,
       handlePickPhoto,
+      handleRetryFailedItem,
       handleSelectTemplate,
       handleSubmit,
       handleToggleVoice,

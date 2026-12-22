@@ -16,7 +16,7 @@ import {
 import { openClipperSidePanel } from "../shared/webext.ts";
 import { PopupClipForm } from "./popup/PopupClipForm.tsx";
 import { PopupHighlightForm } from "./popup/PopupHighlightForm.tsx";
-import { PopupNoticeCards } from "./popup/PopupNoticeCards.tsx";
+import { PopupNoticeCards, type PopupReceiptState } from "./popup/PopupNoticeCards.tsx";
 import { usePopupController } from "./popup/usePopupController.ts";
 import { ClipperShellHeader } from "./shared/ClipperShellHeader.tsx";
 import { OfflineDeadLetterCard } from "./shared/OfflineDeadLetterCard.tsx";
@@ -28,12 +28,59 @@ import {
 import { usePopupStore } from "./stores/popup-store.ts";
 import { ClipperPageFrame, mountClipperPage, useClipperCaptureShell } from "./shared/clipper-page-bootstrap.tsx";
 
+function resolvePopupReceipt(params: {
+  readonly status:
+    | {
+        readonly kind: "success" | "error";
+        readonly text: string;
+        readonly docId?: import("@inkade/core").DocumentId | undefined;
+        readonly queuedOffline?: boolean | undefined;
+      }
+    | null;
+  readonly draftRestored: boolean;
+  readonly extractionReady: boolean;
+  readonly activeSpaceName: string | undefined;
+  readonly draftRestoredMessage: string;
+}): PopupReceiptState | null {
+  const { status, draftRestored, extractionReady, activeSpaceName, draftRestoredMessage } = params;
+  if (status) {
+    if (status.kind === "error") {
+      return { kind: "attention", message: status.text };
+    }
+    if (status.queuedOffline) {
+      return { kind: "queued", message: status.text };
+    }
+    if (!status.docId) {
+      return null;
+    }
+    return {
+      kind: "saved",
+      message: status.text,
+      docId: status.docId,
+      spaceName: activeSpaceName,
+    };
+  }
+  if (draftRestored && extractionReady) {
+    return { kind: "draft", message: draftRestoredMessage };
+  }
+  return null;
+}
+
 function PopupView() {
   const { t } = useInkadeTranslation();
   const store = usePopupStore();
   const controller = usePopupController();
   const { settings, settingsLoaded, offlineCount, deadLetterItems, deadLetterActions, toastActive } =
     useClipperCaptureShell(store, controller.isConfigured);
+
+  const activeSpaceName = store.spaces.find((s) => s.id === store.spaceId)?.name;
+  const receipt = resolvePopupReceipt({
+    status: store.status,
+    draftRestored: controller.draftRestored,
+    extractionReady: store.extraction.status === "ready",
+    activeSpaceName,
+    draftRestoredMessage: t("clipper.draftRestoredBadge"),
+  });
 
   return (
     <ClipperPageFrame
@@ -111,6 +158,7 @@ function PopupView() {
         />
 
         <PopupNoticeCards
+          activeTabTitle={store.activeTab?.title}
           activeTabUrl={store.activeTab?.url}
           connection={store.connection}
           existingDocId={store.existingLookup?.found ? store.existingLookup.document?.id : undefined}
@@ -121,6 +169,7 @@ function PopupView() {
           extraction={store.extraction}
           hasActiveTab={Boolean(store.activeTab)}
           isConfigured={controller.isConfigured}
+          lookupFailed={controller.lookupFailed}
           missingHostPermission={store.missingHostPermission}
           onGrantHostPerm={() => void controller.handleGrantOriginPermission()}
           onOneClickPair={() =>
@@ -138,6 +187,8 @@ function PopupView() {
               void controller.extractFromTab(store.activeTab, store.templates, settings.defaultTags);
             }
           }}
+          onRetryLookup={() => void controller.retryLookup()}
+          receipt={receipt}
           settingsLoaded={settingsLoaded}
         />
 
@@ -169,10 +220,14 @@ function PopupView() {
                 draftRestored={controller.draftRestored}
                 isConfigured={controller.isConfigured}
                 onClipPage={(action) => void controller.handleClipPage(action)}
+                onConfirmReplace={controller.handleConfirmReplace}
+                onKeepEdits={controller.handleKeepEdits}
                 onMarkEdited={controller.markUserEdited}
+                onRequestReextract={controller.handleRequestReextract}
                 onRunAiEnrich={() => void controller.handleRunAiEnrich()}
                 onSelectTemplate={controller.handleSelectTemplate}
                 onTriggerTabUi={(msgType) => void controller.handleTriggerTabUi(msgType)}
+                pendingReplaceKind={controller.pendingReplaceKind}
                 tagsInputRef={controller.tagsInputRef}
               />
             ) : (

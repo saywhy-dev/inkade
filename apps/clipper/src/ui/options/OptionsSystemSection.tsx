@@ -1,12 +1,45 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, HoldConfirmButton, Separator } from "@inkade/ui/primitives";
-import { CopyIcon, DatabaseIcon, EraserIcon, RefreshIcon, TrashIcon } from "@inkade/ui/icons";
+import {
+  CopyIcon,
+  DatabaseIcon,
+  EraserIcon,
+  RefreshIcon,
+  SendIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
+import { useState } from "react";
+import {
+  describeOutboundConfirmation,
+  requiresOutboundConfirmation,
+  type ClipperOfflineActionKind,
+  type OutboundConfirmationMeta,
+} from "../../core/offline-action-registry.ts";
 import { countClipperQueueBuckets } from "../../core/offline-queue-policy.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import type { ClipperQuarantineSlotSummary } from "../../core/scope-quarantine.ts";
+import {
+  OutboundConfirmDialog,
+  type OutboundConfirmPayload,
+} from "../popup/OutboundConfirmDialog.tsx";
 import { presentQueueItem } from "../shared/clipper-ui-helpers.ts";
 import { OptionsQuarantineSection } from "./OptionsQuarantineSection.tsx";
 import { ShortcutsPanel } from "../ShortcutsPanel.tsx";
+
+function queueKindLabelKey(kind: ClipperOfflineActionKind) {
+  switch (kind) {
+    case "clip-page":
+      return "clipper.offlineKindClipPage" as const;
+    case "save-highlight":
+      return "clipper.offlineKindSaveHighlight" as const;
+    case "append-daily":
+      return "clipper.offlineKindAppendDaily" as const;
+    case "dispatch-ade":
+      return "clipper.offlineKindDispatchAde" as const;
+    case "ingest-url":
+      return "clipper.offlineKindIngestUrl" as const;
+  }
+}
 
 export interface OptionsSystemSectionProps {
   readonly quarantineBusyScopeKey: string | null;
@@ -23,7 +56,10 @@ export interface OptionsSystemSectionProps {
   readonly hasValidCredentials: boolean;
   readonly onFlushQueue: () => void;
   readonly onClearQueue: () => void;
-  readonly onRetryItem: (id: string) => void;
+  readonly onRetryItem: (
+    id: string,
+    confirmOutbound?: OutboundConfirmationMeta,
+  ) => void | Promise<void>;
   readonly onCopyItemMarkdown: (item: ClipperOfflineQueueItem) => void;
   readonly onRemoveItem: (id: string) => void;
   readonly onClearTagCache: () => void;
@@ -53,18 +89,60 @@ export function OptionsSystemSection({
 }: OptionsSystemSectionProps) {
   const { t } = useInkadeTranslation();
   const { deadLetterCount } = countClipperQueueBuckets(offlineQueue);
+  const awaitingConfirmCount = offlineQueue.filter((item) =>
+    requiresOutboundConfirmation(item),
+  ).length;
+  const [confirmItem, setConfirmItem] = useState<ClipperOfflineQueueItem | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  const confirmPayload: OutboundConfirmPayload | null = confirmItem
+    ? (() => {
+        const preview = describeOutboundConfirmation(confirmItem);
+        return {
+          actionLabel: t(queueKindLabelKey(confirmItem.kind)),
+          recipient: preview.recipient,
+          targetUrl: preview.targetUrl,
+          scopeSummary: preview.scopeSummary,
+          warningText: t("clipper.offlineCategoryOutboundWarning"),
+        };
+      })()
+    : null;
+
+  const handleConfirmOutbound = async () => {
+    if (!confirmItem || !confirmPayload) return;
+    setConfirming(true);
+    try {
+      const id = confirmItem.id;
+      const confirmMeta: OutboundConfirmationMeta = {
+        confirmedAt: new Date().toISOString(),
+        recipient: confirmPayload.recipient,
+        scopeSummary: confirmPayload.scopeSummary,
+      };
+      setConfirmItem(null);
+      await onRetryItem(id, confirmMeta);
+    } catch (err) {
+      console.error("[Inkade Clipper] Failed to retry confirmed outbound action:", err);
+    } finally {
+      setConfirming(false);
+    }
+  };
 
   return (
     <>
       <Card className="gap-3 rounded-lg px-4 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="m-0 text-[13px] font-semibold text-foreground tabular-nums">
               {t("clipper.offlineQueueTitle", { count: offlineQueue.length })}
             </h2>
             {deadLetterCount > 0 ? (
               <Badge className="tabular-nums" size="sm" variant="destructive">
                 {t("clipper.offlineDeadLetterBadge", { count: deadLetterCount })}
+              </Badge>
+            ) : null}
+            {awaitingConfirmCount > 0 ? (
+              <Badge className="tabular-nums" size="sm" variant="warning">
+                {t("clipper.offlineQueueSkippedConfirmHint", { count: awaitingConfirmCount })}
               </Badge>
             ) : null}
           </div>
@@ -84,23 +162,34 @@ export function OptionsSystemSection({
             </HoldConfirmButton>
           </div>
         </div>
+        {offlineQueue.length > 0 ? (
+          <p className="m-0 text-[11px] text-muted-foreground">
+            {t("clipper.offlineQueueClearImpactHint", { count: offlineQueue.length })}
+          </p>
+        ) : null}
         {deadLetterCount > 0 ? (
           <p className="m-0 text-xs text-muted-foreground">{t("clipper.offlineDeadLetterDesc")}</p>
+        ) : null}
+        {awaitingConfirmCount > 0 ? (
+          <p className="m-0 text-xs text-muted-foreground">
+            {t("clipper.offlineCategoryOutboundWarning")}
+          </p>
         ) : null}
         {offlineQueue.length > 0 ? (
           offlineQueue.map((item, index) => {
             const { isDead, badgeVariant, statusLabel, errorText } = presentQueueItem(item, t);
+            const needsConfirm = requiresOutboundConfirmation(item);
             return (
               <div className="flex flex-col gap-1.5" key={item.id}>
                 {index > 0 ? <Separator /> : null}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <strong className="truncate text-xs font-medium text-foreground">
                         {item.label}
                       </strong>
-                      <Badge size="sm" variant={badgeVariant}>
-                        {statusLabel}
+                      <Badge size="sm" variant={needsConfirm ? "warning" : badgeVariant}>
+                        {needsConfirm ? t("clipper.offlineStatusAwaitConfirm") : statusLabel}
                       </Badge>
                     </div>
                     {errorText ? (
@@ -109,7 +198,7 @@ export function OptionsSystemSection({
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <Badge size="sm" variant="secondary">
-                      {item.kind}
+                      {t(queueKindLabelKey(item.kind))}
                     </Badge>
                     <Button
                       aria-label={t("clipper.offlineDeadLetterCopyMd")}
@@ -124,16 +213,30 @@ export function OptionsSystemSection({
                     >
                       <CopyIcon className="size-3" />
                     </Button>
-                    <Button
-                      aria-label={t("common.retry")}
-                      disabled={busyQueueId === item.id || !hasValidCredentials}
-                      onClick={() => onRetryItem(item.id)}
-                      size="icon-xs"
-                      title={t("common.retry")}
-                      variant="outline"
-                    >
-                      <RefreshIcon className="size-3" />
-                    </Button>
+                    {needsConfirm ? (
+                      <Button
+                        disabled={busyQueueId === item.id || !hasValidCredentials}
+                        onClick={() => setConfirmItem(item)}
+                        size="xs"
+                        variant="outline"
+                      >
+                        <SendIcon className="size-3" />
+                        <span>{t("clipper.offlineConfirmSendBtn")}</span>
+                      </Button>
+                    ) : (
+                      <Button
+                        aria-label={t("common.retry")}
+                        disabled={busyQueueId === item.id || !hasValidCredentials}
+                        onClick={() => {
+                          void onRetryItem(item.id);
+                        }}
+                        size="icon-xs"
+                        title={t("common.retry")}
+                        variant="outline"
+                      >
+                        <RefreshIcon className="size-3" />
+                      </Button>
+                    )}
                     {isDead ? (
                       <HoldConfirmButton
                         disabled={busyQueueId === item.id}
@@ -162,7 +265,10 @@ export function OptionsSystemSection({
             );
           })
         ) : (
-          <span className="text-xs text-muted-foreground">{t("clipper.offlineQueueEmpty")}</span>
+          <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+            <span>{t("clipper.offlineQueueEmpty")}</span>
+            <span className="text-[11px]">{t("clipper.offlineQueueEmptyAccountHint")}</span>
+          </div>
         )}
       </Card>
 
@@ -183,6 +289,9 @@ export function OptionsSystemSection({
             {t("clipper.optionsDiagnosticsTitle")}
           </h2>
         </div>
+        <p className="m-0 text-[11px] text-muted-foreground">
+          {t("clipper.offlineCacheIsolationHint")}
+        </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={onClearTagCache} size="xs" type="button" variant="outline">
             <EraserIcon className="size-3" />
@@ -196,6 +305,16 @@ export function OptionsSystemSection({
       </Card>
 
       <ShortcutsPanel />
+
+      <OutboundConfirmDialog
+        busy={confirming}
+        onCancel={() => {
+          if (!confirming) setConfirmItem(null);
+        }}
+        onConfirm={() => void handleConfirmOutbound()}
+        open={confirmItem !== null}
+        payload={confirmPayload}
+      />
     </>
   );
 }

@@ -25,6 +25,7 @@ export interface InboxConflictCardProps {
   readonly entry: MobileInboxConflictEntry;
   readonly locale: string;
   readonly isOperatorReadOnly?: boolean | undefined;
+  readonly isFocused?: boolean | undefined;
   readonly onPressIn?: (() => void) | undefined;
   readonly onOpenConflict?: ((entry: MobileInboxConflictEntry) => void) | undefined;
   readonly onCancelBinding?: ((binding: AdeThreadBinding) => void) | undefined;
@@ -43,6 +44,7 @@ export function InboxConflictCard({
   entry,
   locale,
   isOperatorReadOnly = false,
+  isFocused,
   onPressIn,
   onOpenConflict,
   onCancelBinding,
@@ -70,6 +72,7 @@ export function InboxConflictCard({
         density="card"
         inset="screen"
         surface="canvas"
+        selected={isFocused}
         leading={<DangerTriangleIcon size={LEADING_ICON_SIZE} color={theme.colors.warning} />}
         alignLeadingToTop
         title={entry.title}
@@ -99,6 +102,7 @@ export function InboxConflictCard({
       density="card"
       inset="screen"
       surface="canvas"
+      selected={isFocused}
       leading={<DangerTriangleIcon size={LEADING_ICON_SIZE} color={theme.colors.warning} />}
       alignLeadingToTop
       title={entry.title}

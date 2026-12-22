@@ -119,7 +119,6 @@ export function useCaptureEditorState({
   const handleSelectCaptureMorph = useCallback(
     (nextMode: CaptureMorphMode): void => {
       setIsPreview(false);
-      if (nextMode === "note") setOptionsExpanded(false);
       selectMorphMode(nextMode);
     },
     [selectMorphMode],

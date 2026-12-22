@@ -4,7 +4,65 @@ import { capturePendingDeepLink, clearPendingDeepLink } from "../src/shell/pendi
 import { mapDeepLinkToShellAction } from "../src/shell/web-shell-bridge.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 
-const DEFAULT_NATIVE_FALLBACK_ROUTE = "/(tabs)/daily";
+const SENSITIVE_QUERY_KEYS = new Set([
+  "token",
+  "apikey",
+  "api_key",
+  "access_token",
+  "refresh_token",
+  "password",
+  "secret",
+  "privatekey",
+  "private_key",
+  "code",
+  "signature",
+  "sig",
+  "x-amz-signature",
+  "auth",
+  "session",
+]);
+
+function stripSensitiveParamString(raw: string): { readonly cleaned: string; readonly mutated: boolean } {
+  const params = new URLSearchParams(raw);
+  let mutated = false;
+  for (const key of [...params.keys()]) {
+    if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) {
+      params.delete(key);
+      mutated = true;
+    }
+  }
+  return { cleaned: params.toString(), mutated };
+}
+
+function stripSensitiveQueryParams(rawPath: string): string {
+  const hashIndex = rawPath.indexOf("#");
+  const withoutHash = hashIndex === -1 ? rawPath : rawPath.slice(0, hashIndex);
+  const rawHash = hashIndex === -1 ? "" : rawPath.slice(hashIndex + 1);
+  const qIndex = withoutHash.indexOf("?");
+  let nextBaseAndQuery = withoutHash;
+  let mutated = false;
+
+  if (qIndex !== -1) {
+    const base = withoutHash.slice(0, qIndex);
+    const query = withoutHash.slice(qIndex + 1);
+    const res = stripSensitiveParamString(query);
+    if (res.mutated) {
+      mutated = true;
+      nextBaseAndQuery = res.cleaned ? `${base}?${res.cleaned}` : base;
+    }
+  }
+
+  let nextHash = hashIndex === -1 ? "" : `#${rawHash}`;
+  if (rawHash.includes("=")) {
+    const res = stripSensitiveParamString(rawHash);
+    if (res.mutated) {
+      mutated = true;
+      nextHash = res.cleaned ? `#${res.cleaned}` : "";
+    }
+  }
+
+  return mutated ? `${nextBaseAndQuery}${nextHash}` : rawPath;
+}
 
 function isBareLauncherOrSchemeUrl(rawPath: string): boolean {
   const trimmed = rawPath.trim();
@@ -50,17 +108,18 @@ export function redirectSystemPath({
       return "/";
     }
     if (path.trim().toLowerCase().startsWith("inkade://")) {
-      return isUnauthenticated ? "/connect" : DEFAULT_NATIVE_FALLBACK_ROUTE;
+      return "/+not-found";
     }
-    return path;
+    return stripSensitiveQueryParams(path);
   }
 
   if (action.kind === "connect") {
     return "/connect";
   }
 
-  const targetPath =
-    action.kind === "capture" ? formatCaptureRoutePath(action.params) : action.path;
+  const targetPath = stripSensitiveQueryParams(
+    action.kind === "capture" ? formatCaptureRoutePath(action.params) : action.path,
+  );
 
   if (isConnected) {
     clearPendingDeepLink();

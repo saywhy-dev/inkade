@@ -1,10 +1,13 @@
+import type { DocumentKind, SavedView, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckCircleIcon } from "@solar-icons/react-native/bold/check-circle";
+import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
-import React from "react";
+import { useRouter } from "expo-router";
+import React, { useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   InsetGroup,
@@ -12,8 +15,16 @@ import {
   MobileChip,
   MobileRow,
 } from "../../components/native/index.ts";
+import { triggerSelectionHaptic } from "../../lib/haptics.ts";
+import { buildMobileSpaceRoutePath } from "../../shell/deep-link-mapper.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import type { LibraryKindFilter, LibrarySortMode, LibraryViewMode } from "./library-helpers.ts";
+import { resolveSpaceColor } from "../../theme/tokens.ts";
+import {
+  formatSavedViewSummary,
+  type LibraryKindFilter,
+  type LibrarySortMode,
+  type LibraryViewMode,
+} from "./library-helpers.ts";
 
 export interface LibraryViewSheetProps {
   readonly visible: boolean;
@@ -24,6 +35,11 @@ export interface LibraryViewSheetProps {
   readonly onSelectSortMode: (next: LibrarySortMode) => void;
   readonly kindFilter: LibraryKindFilter;
   readonly onSelectKindFilter: (next: LibraryKindFilter) => void;
+  readonly activeSpaces?: readonly Space[] | undefined;
+  readonly spaceById?: ReadonlyMap<SpaceId, Space> | undefined;
+  readonly savedViews?: readonly SavedView[] | undefined;
+  readonly hapticsEnabled?: boolean | undefined;
+  readonly onPressSavedView?: ((view: SavedView) => void) | undefined;
 }
 
 const SORT_OPTIONS: readonly {
@@ -128,9 +144,36 @@ export function LibraryViewSheet({
   onSelectSortMode,
   kindFilter,
   onSelectKindFilter,
+  activeSpaces = [],
+  spaceById,
+  savedViews = [],
+  hapticsEnabled = true,
+  onPressSavedView,
 }: LibraryViewSheetProps): React.ReactElement {
+  const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const rowSurface = theme.isDark ? "elevated" : "canvas";
+  const resolvedSpaceById = useMemo(() => {
+    if (spaceById) return spaceById;
+    return new Map<SpaceId, Space>(activeSpaces.map((sp) => [sp.id, sp]));
+  }, [activeSpaces, spaceById]);
+  const kindLabels = useMemo<Readonly<Record<DocumentKind, string>>>(
+    () => ({
+      article: t("mobile.library.kindArticle"),
+      outline: t("mobile.library.kindOutline"),
+      clip: t("mobile.library.kindClip"),
+    }),
+    [t],
+  );
+  const labelStyle = [
+    styles.sectionLabel,
+    {
+      fontSize: theme.typography.caption.fontSize,
+      lineHeight: theme.typography.caption.lineHeight,
+      color: theme.colors.mutedForeground,
+    },
+  ];
 
   const viewModes: readonly {
     readonly value: LibraryViewMode;
@@ -200,6 +243,81 @@ export function LibraryViewSheet({
             onSelectKindFilter={onSelectKindFilter}
           />
         ) : null}
+        {savedViews.length > 0 && onPressSavedView ? (
+          <View style={styles.section} testID="library-saved-views-section">
+            <Text
+              maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+              style={labelStyle}
+            >
+              {t("nav.savedViews")}
+            </Text>
+            <InsetGroup surface={rowSurface} padding={16} testID="library-saved-views-group">
+              {savedViews.map((view, idx) => (
+                <MobileRow
+                  key={view.id}
+                  testID={`library-saved-view-${view.id}`}
+                  inset="none"
+                  surface={rowSurface}
+                  title={view.name}
+                  subtitle={formatSavedViewSummary(view, {
+                    spaceById: resolvedSpaceById,
+                    allSpacesLabel: t("mobile.library.allSpaces"),
+                    documentsLabel: t("mobile.library.viewDocuments"),
+                    tasksLabel: t("mobile.library.viewTasks"),
+                    projectsLabel: t("mobile.projects.title"),
+                    kindLabels,
+                  })}
+                  showDivider={idx < savedViews.length - 1}
+                  trailing={
+                    <AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />
+                  }
+                  onPress={() => {
+                    onPressSavedView(view);
+                    onClose();
+                  }}
+                />
+              ))}
+            </InsetGroup>
+          </View>
+        ) : null}
+        {activeSpaces.length > 0 ? (
+          <View style={styles.section} testID="library-spaces-directory-section">
+            <Text
+              maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+              style={labelStyle}
+            >
+              {t("nav.spaces")}
+            </Text>
+            <InsetGroup surface={rowSurface} padding={16} testID="library-spaces-directory">
+              {activeSpaces.map((space, idx) => (
+                <MobileRow
+                  key={space.id}
+                  testID={`library-space-dir-${space.id}`}
+                  inset="none"
+                  surface={rowSurface}
+                  title={space.name}
+                  leading={
+                    <View
+                      style={[
+                        styles.spaceDotWell,
+                        { backgroundColor: resolveSpaceColor(space.color) },
+                      ]}
+                    />
+                  }
+                  showDivider={idx < activeSpaces.length - 1}
+                  trailing={
+                    <AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />
+                  }
+                  onPress={() => {
+                    void triggerSelectionHaptic(hapticsEnabled);
+                    onClose();
+                    router.push(buildMobileSpaceRoutePath(space.id));
+                  }}
+                />
+              ))}
+            </InsetGroup>
+          </View>
+        ) : null}
       </View>
     </MobileBottomSheet>
   );
@@ -210,4 +328,5 @@ const styles = StyleSheet.create({
   section: { gap: 10 },
   sectionLabel: { fontWeight: "700" },
   chipsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  spaceDotWell: { width: 10, height: 10, borderRadius: 5 },
 });

@@ -63,6 +63,7 @@ export interface ClipPageOfflinePayload {
   readonly spaceId?: SpaceId | undefined;
   readonly title?: string | undefined;
   readonly markdownOverride?: string | undefined;
+  readonly personalNote?: string | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly properties?: Record<string, unknown> | null | undefined;
   readonly existingDocumentId?: DocumentId | undefined;

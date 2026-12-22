@@ -7,6 +7,7 @@ import {
 import {
   handleEnqueueOfflineActionMessage,
   handleFlushOfflineQueueMessage,
+  handleRetryOfflineQueueItemMessage,
   handleUiDispatchAdeMessage,
 } from "./handlers/ade-and-offline.ts";
 import {
@@ -87,6 +88,8 @@ export const BACKGROUND_MESSAGE_ROUTES: {
     handleUiDispatchAdeMessage(msg, sender.tabId, sendResponse),
   [CLIPPER_MESSAGES.flushOfflineQueue]: (_msg, _sender, sendResponse) =>
     handleFlushOfflineQueueMessage(sendResponse),
+  [CLIPPER_MESSAGES.retryOfflineQueueItem]: (msg, _sender, sendResponse) =>
+    handleRetryOfflineQueueItemMessage(msg, sendResponse),
   [CLIPPER_MESSAGES.enqueueOfflineAction]: (msg, _sender, sendResponse) =>
     handleEnqueueOfflineActionMessage(msg, sendResponse),
   [CLIPPER_MESSAGES.offlineQueueSnapshot]: (_msg, _sender, sendResponse) =>

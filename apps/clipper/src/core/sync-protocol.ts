@@ -41,6 +41,7 @@ export interface ClipperQueuedSyncMeta {
   readonly mutationId: string;
   readonly entityId: string;
   readonly documentId?: DocumentId | undefined;
+  readonly ingestedDocumentId?: DocumentId | undefined;
   readonly nodeId?: OutlineNodeId | undefined;
   readonly snapshotAttachmentId?: AttachmentId | undefined;
   readonly partitionKey: string;

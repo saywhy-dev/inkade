@@ -27,7 +27,10 @@ import {
 import type { CachedWorkspaceTags, ClipperOfflineQueueItem } from "../shared/storage/types.ts";
 import { assertSavedOfflineQueue, capClipperQueueItems } from "./offline-queue-policy.ts";
 import { commitClipperQueueItemsLocked } from "./offline-queue/snapshot.ts";
-import { withOfflineQueueLock } from "./offline-queue/storage.ts";
+import {
+  isForeignScopeQueueItem,
+  withOfflineQueueLock,
+} from "./offline-queue/storage.ts";
 
 const QUARANTINE_VERSION = 1;
 
@@ -534,16 +537,12 @@ export async function quarantineForeignScopeItems(
   nowIso: string = new Date().toISOString(),
 ): Promise<number> {
   const items = await loadOfflineQueueItems();
-  const foreign = items.filter((item) => {
-    if (item.targetScope === undefined) return false;
-    if (item.targetScope === CLIPPER_UNCONFIGURED_SCOPE_KEY) return activeScopeKey !== null;
-    return item.targetScope !== activeScopeKey;
-  });
+  const foreign = items.filter((item) => isForeignScopeQueueItem(item, activeScopeKey));
   if (foreign.length === 0) return 0;
 
   const groups = new Map<string, ClipperOfflineQueueItem[]>();
   for (const item of foreign) {
-    const scopeKey = item.targetScope as string;
+    const scopeKey = item.targetScope ?? CLIPPER_UNCONFIGURED_SCOPE_KEY;
     const group = groups.get(scopeKey) ?? [];
     group.push(item);
     groups.set(scopeKey, group);

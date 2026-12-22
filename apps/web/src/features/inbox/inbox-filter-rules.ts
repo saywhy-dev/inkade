@@ -40,6 +40,7 @@ export const INBOX_CATEGORY_VALUES = [
   "completed",
   "attention",
   "digest",
+  "comment_reply",
   "clip",
 ] as const;
 
@@ -52,6 +53,14 @@ function resolveEntryDocMeta(
   readonly staleState: string | null;
   readonly captureOriginGroup: CaptureOriginGroup | null;
 } {
+  if (item.kind === "comment_reply") {
+    return {
+      spaceId: item.commentReply.spaceId,
+      kind: null,
+      staleState: null,
+      captureOriginGroup: null,
+    };
+  }
   if (item.kind !== "digest" && item.kind !== "clip") {
     return { spaceId: null, kind: null, staleState: null, captureOriginGroup: null };
   }

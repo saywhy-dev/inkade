@@ -8,7 +8,7 @@ import type {
 } from "./inbox-engine.ts";
 import { DOCUMENT_KINDS, HUMAN_DECISION_URGENCIES } from "@inkade/core";
 
-export type InboxItemCategory = "binding" | "conflict" | "briefing" | "doc";
+export type InboxItemCategory = "binding" | "conflict" | "briefing" | "doc" | "comment_reply";
 
 export interface InboxKindDescriptor {
   readonly bucket: UnifiedInboxActiveBucket;
@@ -68,6 +68,13 @@ export const INBOX_KIND_META: Readonly<Record<UnifiedInboxKind, InboxKindDescrip
   digest: {
     bucket: "digest",
     category: "doc",
+    isException: false,
+    canArchiveBinding: false,
+    defaultDotClassName: "bg-primary",
+  },
+  comment_reply: {
+    bucket: "digest",
+    category: "comment_reply",
     isException: false,
     canArchiveBinding: false,
     defaultDotClassName: "bg-primary",
@@ -135,6 +142,7 @@ export function getInboxQueueDotClassName(item: UnifiedInboxEntry): string {
         ? "bg-destructive"
         : INBOX_KIND_META.blocking_question.defaultDotClassName;
     case "digest":
+    case "comment_reply":
       return item.unread ? "bg-primary" : "bg-primary/50";
     case "clip":
       return item.unread ? "bg-blue-500" : "bg-muted-foreground/45";
@@ -169,6 +177,7 @@ const STATIC_INBOX_KIND_LABEL_KEYS: Readonly<
       | "inbox.kindCompleted"
       | "inbox.kindAttention"
       | "inbox.kindDigest"
+      | "inbox.kindCommentReply"
     >
   >
 > = {
@@ -179,6 +188,7 @@ const STATIC_INBOX_KIND_LABEL_KEYS: Readonly<
   completed: "inbox.kindCompleted",
   attention: "inbox.kindAttention",
   digest: "inbox.kindDigest",
+  comment_reply: "inbox.kindCommentReply",
 };
 
 export function getInboxItemKindLabel(

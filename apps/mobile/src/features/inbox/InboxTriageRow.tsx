@@ -18,14 +18,17 @@ import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
 import { ListIcon } from "@solar-icons/react-native/linear/list";
+import { MenuDotsIcon } from "@solar-icons/react-native/linear/menu-dots";
 import { MoveToFolderIcon } from "@solar-icons/react-native/linear/move-to-folder";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import { useRouter } from "expo-router";
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import {
   MobileButton,
   MobileRow,
+  resolveCompactHitSlop,
+  resolveMobileTouchTarget,
   type MobileRowMetaItem,
   type MobileSwipeAction,
 } from "../../components/native/index.ts";
@@ -66,11 +69,14 @@ export interface InboxTriageRowProps {
   readonly spaces?: readonly Space[] | undefined;
   readonly kindLabel: string;
   readonly locale: string;
+  readonly viewerUserId?: string | null | undefined;
   readonly hapticsEnabled: boolean;
   readonly isOperatorReadOnly?: boolean | undefined;
+  readonly isFocused?: boolean | undefined;
   readonly readingProgress?: number | undefined;
   readonly onPressIn?: (() => void) | undefined;
   readonly onOpenClip: (doc: DocumentSummary) => void;
+  readonly onOpenDocActions?: ((doc: DocumentSummary) => void) | undefined;
   readonly onArchive: (doc: DocumentSummary) => void;
   readonly onMove: (doc: DocumentSummary) => void;
   readonly onTrash: (doc: DocumentSummary) => void;
@@ -184,6 +190,7 @@ function InboxDocumentRow({
   isOperatorReadOnly,
   readingProgress,
   onOpenClip,
+  onOpenDocActions,
   onPressIn,
   onArchive,
   onMove,
@@ -200,6 +207,7 @@ function InboxDocumentRow({
   readonly readingProgress: number | undefined;
   readonly onPressIn?: (() => void) | undefined;
   readonly onOpenClip: (doc: DocumentSummary) => void;
+  readonly onOpenDocActions?: ((doc: DocumentSummary) => void) | undefined;
   readonly onArchive: (doc: DocumentSummary) => void;
   readonly onMove: (doc: DocumentSummary) => void;
   readonly onTrash: (doc: DocumentSummary) => void;
@@ -243,6 +251,37 @@ function InboxDocumentRow({
         mapInboxSwipeSpec(spec, doc, t, theme, onArchive, onMove, onTrash),
       );
 
+  let trailing: React.ReactNode;
+  if (snoozedUntil !== null && onUnsnooze) {
+    trailing = (
+      <MobileButton
+        testID={`inbox-unsnooze-${doc.id}`}
+        size="sm"
+        compact
+        variant="tonal"
+        disabled={Boolean(isOperatorReadOnly)}
+        label={t("mobile.inbox.unsnoozeAction")}
+        onPress={() => onUnsnooze(doc)}
+      />
+    );
+  } else if (onOpenDocActions && !isOperatorReadOnly) {
+    trailing = (
+      <Pressable
+        testID={`inbox-row-more-${doc.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={t("mobile.common.moreActions")}
+        hitSlop={resolveCompactHitSlop(32, resolveMobileTouchTarget(theme), 6)}
+        onPress={() => {
+          void triggerSelectionHaptic(hapticsEnabled);
+          onOpenDocActions(doc);
+        }}
+        style={({ pressed }) => [styles.moreBtn, { opacity: pressed ? 0.6 : 0.8 }]}
+      >
+        <MenuDotsIcon size={18} color={theme.colors.statusIconForeground} />
+      </Pressable>
+    );
+  }
+
   return (
     <MobileRow
       testID={`inbox-row-${doc.id}`}
@@ -256,19 +295,7 @@ function InboxDocumentRow({
       meta={meta}
       readingProgress={readingProgress}
       unreadDot={item.isUnread}
-      trailing={
-        snoozedUntil !== null && onUnsnooze ? (
-          <MobileButton
-            testID={`inbox-unsnooze-${doc.id}`}
-            size="sm"
-            compact
-            variant="tonal"
-            disabled={Boolean(isOperatorReadOnly)}
-            label={t("mobile.inbox.unsnoozeAction")}
-            onPress={() => onUnsnooze(doc)}
-          />
-        ) : undefined
-      }
+      trailing={trailing}
       onPressIn={onPressIn}
       onPress={() => {
         if (DEFAULT_ROW_GESTURE_CONTRACT.tap !== "open_detail") return;
@@ -291,11 +318,14 @@ export function InboxTriageRow({
   spaces,
   kindLabel,
   locale,
+  viewerUserId,
   hapticsEnabled,
   isOperatorReadOnly,
+  isFocused,
   readingProgress,
   onPressIn,
   onOpenClip,
+  onOpenDocActions,
   onArchive,
   onMove,
   onTrash,
@@ -327,6 +357,7 @@ export function InboxTriageRow({
         readingProgress={readingProgress}
         onPressIn={onPressIn}
         onOpenClip={onOpenClip}
+        onOpenDocActions={onOpenDocActions}
         onArchive={onArchive}
         onMove={onMove}
         onTrash={onTrash}
@@ -340,9 +371,11 @@ export function InboxTriageRow({
     <InboxPendingRow
       entry={entry}
       locale={locale}
+      viewerUserId={viewerUserId}
       hapticsEnabled={hapticsEnabled}
       spaces={spaces}
       isOperatorReadOnly={isOperatorReadOnly}
+      isFocused={isFocused}
       onPressIn={onPressIn}
       onApproveBinding={onApproveBinding}
       onAdjustBinding={onAdjustBinding}
@@ -367,5 +400,11 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
+  },
+  moreBtn: {
+    width: 32,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

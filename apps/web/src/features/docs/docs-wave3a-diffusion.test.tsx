@@ -163,7 +163,7 @@ describe("Wave 3A docs menu alignment and zero-width hover actions", () => {
     let nextProps: Record<string, unknown> | null | undefined;
     rendered = await renderWithApp(
       <DocumentPropertiesGrid
-        addComposerOpen={false}
+        addComposerOpen={true}
         doc={doc}
         isReadOnly={false}
         onAddComposerOpenChange={() => undefined}

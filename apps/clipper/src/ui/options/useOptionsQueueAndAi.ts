@@ -5,13 +5,15 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { testAiProviderConnection } from "../../core/interpreter.ts";
-import { formatClipperQueueItemAsMarkdown } from "../../core/offline-action-registry.ts";
+import {
+  formatClipperQueueItemAsMarkdown,
+  type OutboundConfirmationMeta,
+} from "../../core/offline-action-registry.ts";
 import {
   clearOfflineQueue,
-  flushOfflineQueue,
+  flushOfflineQueueViaBackground,
   removeOfflineQueueItem,
-  retryClipperDeadLetterItem,
-  retryOfflineQueueItem,
+  retryOfflineQueueItemViaBackground,
 } from "../../core/offline-queue.ts";
 import { AI_PROVIDER_REGISTRY } from "../../shared/clipper-catalog.ts";
 import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
@@ -154,12 +156,17 @@ export function useOptionsQueueAndAi(options: {
   const handleFlushQueue = useCallback(async () => {
     setFlushingQueue(true);
     try {
-      const res = await flushOfflineQueue(buildClient());
+      const res = await flushOfflineQueueViaBackground(buildClient());
       await refreshQueueItems();
-      const text = t("clipper.offlineQueueFlushed", {
+      const baseText = t("clipper.offlineQueueFlushed", {
         synced: res.synced,
         remaining: res.remaining,
       });
+      const skipped = res.skippedUnconfirmedCount ?? 0;
+      const text =
+        skipped > 0
+          ? `${baseText} · ${t("clipper.offlineQueueSkippedConfirmHint", { count: skipped })}`
+          : baseText;
       onStatus(res.remaining > 0 && res.lastError ? statusError(text) : statusSuccess(text));
     } finally {
       setFlushingQueue(false);
@@ -167,11 +174,14 @@ export function useOptionsQueueAndAi(options: {
   }, [buildClient, onStatus, refreshQueueItems, t]);
 
   const handleRetryQueueItem = useCallback(
-    async (id: string) => {
+    async (id: string, confirmOutbound?: OutboundConfirmationMeta) => {
       setBusyQueueId(id);
       try {
-        await retryClipperDeadLetterItem(id);
-        const res = await retryOfflineQueueItem(buildClient(), id);
+        const res = await retryOfflineQueueItemViaBackground(
+          buildClient(),
+          id,
+          confirmOutbound ? { confirmOutbound } : undefined,
+        );
         await refreshQueueItems();
         const text = res.synced
           ? t("clipper.offlineQueueFlushed", { synced: 1, remaining: res.remaining })

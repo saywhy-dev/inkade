@@ -2,7 +2,16 @@ import { type InkadeClient } from "@inkade/sdk";
 import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import type { ClipperOfflineQueueItem, ClipperOfflineQueueItemStatus } from "../../shared/storage/types.ts";
 import { formatErrorMessage } from "../../shared/webext.ts";
-import { executeOfflineQueueItem } from "../offline-action-registry.ts";
+import {
+  attachOutboundConfirmationToPayload,
+  attachSyncMetaToPayload,
+  executeOfflineQueueItem,
+  readSyncMetaFromPayload,
+  requiresOutboundConfirmation,
+  stripOutboundConfirmationFromPayload,
+  validateOfflineReplayTarget,
+  type OutboundConfirmationMeta,
+} from "../offline-action-registry.ts";
 import {
   buildFailedQueueItemPatch,
   capClipperQueueItems,
@@ -15,7 +24,7 @@ import {
   type OfflineFlushResult,
   type OfflineRetryItemResult,
 } from "../offline-queue-policy.ts";
-import { hasSyncPushSupport } from "../sync-protocol.ts";
+import { consumeAttemptedSyncMeta, hasSyncPushSupport } from "../sync-protocol.ts";
 import { clipperQueueItemPartitionKey, isSyncPushBatchEligible } from "./replay-shared.ts";
 import {
   CLIPPER_OFFLINE_QUEUE_REVISION_KEY,
@@ -43,10 +52,43 @@ async function readQueueRevisionForFence(): Promise<number | null> {
   return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 ? raw : 0;
 }
 
+export interface RetryOfflineQueueItemOptions {
+  readonly confirmOutbound?: OutboundConfirmationMeta | undefined;
+  readonly resetDeadLetter?: boolean | undefined;
+}
+
+function mergeFailedAttemptSyncMeta(
+  item: ClipperOfflineQueueItem,
+  err: unknown,
+): ClipperOfflineQueueItem {
+  const attempted = consumeAttemptedSyncMeta(err);
+  const existing = readSyncMetaFromPayload(item.payload);
+  const strippedPayload = stripOutboundConfirmationFromPayload(item.payload);
+  if (!attempted || !existing) {
+    return {
+      ...item,
+      payload: strippedPayload,
+    } as ClipperOfflineQueueItem;
+  }
+  return {
+    ...item,
+    payload: attachSyncMetaToPayload(strippedPayload, { ...existing, ...attempted }),
+  } as ClipperOfflineQueueItem;
+}
+
+export interface ExtendedOfflineRetryItemResult extends OfflineRetryItemResult {
+  readonly awaitingConfirmation?: boolean | undefined;
+}
+
+export interface ExtendedOfflineFlushResult extends OfflineFlushResult {
+  readonly skippedUnconfirmedCount?: number | undefined;
+}
+
 export async function retryOfflineQueueItem(
   client: InkadeClient,
   id: string,
-): Promise<OfflineRetryItemResult> {
+  options?: RetryOfflineQueueItemOptions,
+): Promise<ExtendedOfflineRetryItemResult> {
   await ensureClipperStorageMigrated();
   return withOfflineQueueLock(async () => {
     const items = await loadOfflineQueueItems();
@@ -62,23 +104,64 @@ export async function retryOfflineQueueItem(
       };
     }
     const expectedRevision = await readQueueRevisionForFence();
-    const target = items.find((item) => item.id === id);
-    if (!target) {
+    const rawTarget = items.find((item) => item.id === id);
+    if (!rawTarget) {
       const counts = countClipperQueueBuckets(items);
       return { synced: false, remaining: counts.activeCount, deadLetterCount: counts.deadLetterCount };
     }
 
     const activeScope = await resolveClientFlushScopeKey(client);
-    if (isForeignScopeQueueItem(target, activeScope)) {
+    if (isForeignScopeQueueItem(rawTarget, activeScope)) {
       const counts = countClipperQueueBuckets(items);
       return {
         synced: false,
         remaining: counts.activeCount,
         deadLetterCount: counts.deadLetterCount,
-        status: target.status,
+        status: rawTarget.status,
         error: "Queued item belongs to a different Inkade server or account",
       };
     }
+
+    const targetIssue = validateOfflineReplayTarget(rawTarget);
+    if (targetIssue) {
+      const counts = countClipperQueueBuckets(items);
+      return {
+        synced: false,
+        remaining: counts.activeCount,
+        deadLetterCount: counts.deadLetterCount,
+        status: rawTarget.status,
+        error: targetIssue,
+      };
+    }
+
+    if (requiresOutboundConfirmation(rawTarget) && !options?.confirmOutbound) {
+      const counts = countClipperQueueBuckets(items);
+      return {
+        synced: false,
+        remaining: counts.activeCount,
+        deadLetterCount: counts.deadLetterCount,
+        status: rawTarget.status,
+        awaitingConfirmation: true,
+        error: "Outbound action requires explicit confirmation before sending",
+      };
+    }
+
+    const baseTarget: ClipperOfflineQueueItem = options?.resetDeadLetter
+      ? {
+          ...rawTarget,
+          status: "pending",
+          attempts: 0,
+          nextRetryAt: null,
+          lastError: null,
+        }
+      : rawTarget;
+
+    const target: ClipperOfflineQueueItem = options?.confirmOutbound
+      ? ({
+          ...baseTarget,
+          payload: attachOutboundConfirmationToPayload(baseTarget.payload, options.confirmOutbound),
+        } as ClipperOfflineQueueItem)
+      : baseTarget;
 
     let next: ClipperOfflineQueueItem[];
     let synced = false;
@@ -92,7 +175,11 @@ export async function retryOfflineQueueItem(
         next = items.filter((item) => item.id !== id);
         synced = true;
       } else {
-        const patched = res.remaining[0] ?? target;
+        const rawPatched = res.remaining[0] ?? target;
+        const patched: ClipperOfflineQueueItem = {
+          ...rawPatched,
+          payload: stripOutboundConfirmationFromPayload(rawPatched.payload),
+        } as ClipperOfflineQueueItem;
         next = capClipperQueueItems(items.map((item) => (item.id === id ? patched : item)));
         status = patched.status;
         errMsg = patched.lastError?.message ?? res.lastError;
@@ -103,7 +190,10 @@ export async function retryOfflineQueueItem(
         next = items.filter((item) => item.id !== id);
         synced = true;
       } catch (err) {
-        const updated = buildFailedQueueItemPatch(target, err, Date.now());
+        const failed = buildFailedQueueItemPatch(target, err, Date.now());
+        // Never leave a persisted outbound confirmation flag after a failed retry, and preserve
+        // any attempted sync metadata (e.g. already-ingested documentId) so retries never duplicate.
+        const updated = mergeFailedAttemptSyncMeta(failed, err);
         next = capClipperQueueItems(items.map((item) => (item.id === id ? updated : item)));
         status = updated.status;
         errMsg = updated.lastError?.message ?? formatErrorMessage(err);
@@ -139,6 +229,7 @@ function collectSyncEligibleRun(
   while (j < items.length) {
     const nextItem = items[j]!;
     if (isForeignScopeQueueItem(nextItem, activeScope)) break;
+    if (requiresOutboundConfirmation(nextItem)) break;
     if (nextItem.status === "dead_letter" || nextItem.status === "evicted") break;
     if (blockedPartitions.has(clipperQueueItemPartitionKey(nextItem))) break;
     if (respectBackoff && nextItem.status === "retry_wait" && nextItem.nextRetryAt) {
@@ -165,7 +256,7 @@ function shouldDeferToBackoff(
 export async function flushOfflineQueue(
   client: InkadeClient,
   options?: OfflineFlushOptions,
-): Promise<OfflineFlushResult> {
+): Promise<ExtendedOfflineFlushResult> {
   await ensureClipperStorageMigrated();
   return withOfflineQueueLock(async () => {
     const items = await loadOfflineQueueItems();
@@ -192,6 +283,7 @@ export async function flushOfflineQueue(
     const maxDeadLetterItems = requestedDeadCap > 0 ? requestedDeadCap : MAX_DEAD_LETTER_ITEMS;
     const activeScope = await resolveClientFlushScopeKey(client);
     let synced = 0;
+    let skippedUnconfirmedCount = 0;
     let lastError: string | undefined;
     const remaining: ClipperOfflineQueueItem[] = [];
     const useSyncPushBatch = hasSyncPushSupport(client);
@@ -208,6 +300,12 @@ export async function flushOfflineQueue(
         item.status === "dead_letter" ||
         item.status === "evicted"
       ) {
+        remaining.push(item);
+        i += 1;
+        continue;
+      }
+      if (requiresOutboundConfirmation(item)) {
+        skippedUnconfirmedCount += 1;
         remaining.push(item);
         i += 1;
         continue;
@@ -253,7 +351,8 @@ export async function flushOfflineQueue(
         await executeOfflineQueueItem(client, item);
         synced += 1;
       } catch (err) {
-        const updated = buildFailedQueueItemPatch(item, err, nowMs);
+        const failed = buildFailedQueueItemPatch(item, err, nowMs);
+        const updated = mergeFailedAttemptSyncMeta(failed, err);
         lastError = updated.lastError?.message;
         remaining.push(updated);
         if (updated.status !== "dead_letter") {
@@ -275,6 +374,7 @@ export async function flushOfflineQueue(
       synced,
       remaining: summary.remaining,
       ...(summary.deadLetterCount > 0 ? { deadLetterCount: summary.deadLetterCount } : {}),
+      ...(skippedUnconfirmedCount > 0 ? { skippedUnconfirmedCount } : {}),
       ...(combinedErr ? { lastError: combinedErr } : {}),
     };
   });

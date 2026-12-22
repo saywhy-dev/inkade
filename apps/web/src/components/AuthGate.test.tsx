@@ -303,17 +303,15 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     );
 
     try {
-      // Wait for sign-in tabs to render and switch to the Token tab
-      const tokenTab = await waitForCondition(
+      // Wait for the secondary token sign-in toggle and expand the token panel
+      const tokenToggle = await waitForCondition(
         () =>
-          Array.from(harness!.container.querySelectorAll<HTMLElement>('[role="tab"]')).find((el) =>
-            /token/i.test(el.textContent ?? ""),
-          ),
-        { label: "token sign-in tab" },
+          harness!.container.querySelector<HTMLElement>('[data-testid="auth-other-methods-toggle"]'),
+        { label: "token sign-in toggle" },
       );
 
       await act(async () => {
-        tokenTab.click();
+        tokenToggle.click();
         await Promise.resolve();
       });
 

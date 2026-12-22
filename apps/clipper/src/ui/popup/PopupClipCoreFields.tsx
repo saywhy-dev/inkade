@@ -14,7 +14,7 @@ export function PopupClipCoreFields({
   readonly onMarkEdited: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { title, spaceId, spaces, setField } = usePopupStore();
+  const { title, spaceId, spaces, personalNote, setField } = usePopupStore();
 
   return (
     <>
@@ -46,6 +46,19 @@ export function PopupClipCoreFields({
           value={spaceId}
         />
       </Field>
+
+      <Textarea
+        aria-label={t("clipper.popupNoteTab")}
+        className="max-h-16 min-h-0 resize-none rounded-md border border-border/80 bg-muted/25 px-2.5 py-1.5 text-xs leading-snug text-foreground placeholder:text-muted-foreground"
+        id="clip-personal-note"
+        onChange={(e) => {
+          onMarkEdited();
+          setField("personalNote", e.target.value);
+        }}
+        placeholder={t("clipper.popupPersonalNoteInlinePlaceholder")}
+        rows={1}
+        value={personalNote}
+      />
     </>
   );
 }

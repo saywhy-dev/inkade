@@ -22,5 +22,8 @@ export function toMutableTokenScope(scope: TokenScope) {
     ...(scope.allowedTrustTiers !== undefined
       ? { allowedTrustTiers: [...scope.allowedTrustTiers] }
       : {}),
+    ...(scope.allowGovernanceMutation !== undefined
+      ? { allowGovernanceMutation: scope.allowGovernanceMutation }
+      : {}),
   };
 }

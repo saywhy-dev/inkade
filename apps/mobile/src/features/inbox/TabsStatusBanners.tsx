@@ -40,6 +40,10 @@ const BANNER_PRIORITY = {
 
 export function useTabsStatusModel() {
   const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const viewerUserId = useAppStore((s) => {
+    if (s.connection.status !== "connected") return null;
+    return s.connection.whoami.userId ? s.connection.whoami.userId : null;
+  });
   const isOnline = useAppStore((s) => s.isOnline);
   const isSyncingQueue = useAppStore((s) => s.isSyncingQueue);
   const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
@@ -71,6 +75,7 @@ export function useTabsStatusModel() {
         briefingRuns: briefingRunsQuery.data ?? [],
         commentReplies: feedExtracted.commentReplies,
         syncConflicts: conflicts,
+        viewerUserId,
       }),
     [
       allDocs,
@@ -78,6 +83,7 @@ export function useTabsStatusModel() {
       conflicts,
       feedExtracted.commentReplies,
       threadsQuery.data,
+      viewerUserId,
     ],
   );
   const conflictCount = Math.max(conflicts.length, syncState?.conflictCount ?? 0);
@@ -101,7 +107,9 @@ export function useTabsStatusModel() {
         deadLetterMutationCount: effectiveDeadLetterCount,
       });
   const showConflictOnlyBanner = !protocolMismatchBlocked && !offlineBanner && conflictCount > 0;
-  const showThreadAlertBanner = !protocolMismatchBlocked && threadAttention.total > 0;
+  // Ordinary pending confirmations stay as a single Inbox tab badge (no stacked top banner);
+  // only real execution failures escalate to the top alert banner.
+  const showThreadAlertBanner = !protocolMismatchBlocked && threadAttention.failed > 0;
 
   return {
     inboxBadge: formatTabBadge(inboxBadgeCount),
@@ -219,7 +227,7 @@ export function TabsStatusBanners({
         testID: "tabs-conflict-banner",
       });
     }
-    if (!protocolMismatchBlocked && threadAttention.total > 0) {
+    if (!protocolMismatchBlocked && threadAttention.failed > 0) {
       candidates.push({
         key: "thread-alert",
         message: buildThreadAlertMessage(threadAttention, t),

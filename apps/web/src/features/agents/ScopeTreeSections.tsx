@@ -285,6 +285,8 @@ export function ScopeEntityTypesTagsSection({
   entityTypeOptions,
   tagDraft,
   availableTags,
+  restrictToAllowedEntityTypes = false,
+  lockDenyHardDelete = false,
   onClearEntityTypeRestrictions,
   onDenyAllEntityTypes,
   onToggleEntityTypePattern,
@@ -297,6 +299,8 @@ export function ScopeEntityTypesTagsSection({
   readonly entityTypeOptions: readonly EntityType[];
   readonly tagDraft: string;
   readonly availableTags: readonly string[];
+  readonly restrictToAllowedEntityTypes?: boolean | undefined;
+  readonly lockDenyHardDelete?: boolean | undefined;
   readonly onClearEntityTypeRestrictions: () => void;
   readonly onDenyAllEntityTypes: () => void;
   readonly onToggleEntityTypePattern: (pattern: EntityTypePattern) => void;
@@ -318,14 +322,16 @@ export function ScopeEntityTypesTagsSection({
           {t("scope.allowedEntityTypes")}
         </span>
         <div className="flex flex-wrap gap-1.5">
-          <Button
-            data-testid="scope-entity-all-btn"
-            onClick={onClearEntityTypeRestrictions}
-            size="xs"
-            variant={isAllUnrestricted ? "default" : "outline"}
-          >
-            {t("scope.allEntityTypes")}
-          </Button>
+          {!restrictToAllowedEntityTypes ? (
+            <Button
+              data-testid="scope-entity-all-btn"
+              onClick={onClearEntityTypeRestrictions}
+              size="xs"
+              variant={isAllUnrestricted ? "default" : "outline"}
+            >
+              {t("scope.allEntityTypes")}
+            </Button>
+          ) : null}
           <Button
             data-testid="scope-entity-deny-all-btn"
             onClick={onDenyAllEntityTypes}
@@ -334,14 +340,16 @@ export function ScopeEntityTypesTagsSection({
           >
             {t("scope.denyAllEntityTypes")}
           </Button>
-          <Button
-            data-testid="scope-entity-custom-wildcard-btn"
-            onClick={() => onToggleEntityTypePattern("custom:*")}
-            size="xs"
-            variant={isCustomWildcard ? "default" : "outline"}
-          >
-            {t("scope.customWildcardEntityType")}
-          </Button>
+          {!restrictToAllowedEntityTypes ? (
+            <Button
+              data-testid="scope-entity-custom-wildcard-btn"
+              onClick={() => onToggleEntityTypePattern("custom:*")}
+              size="xs"
+              variant={isCustomWildcard ? "default" : "outline"}
+            >
+              {t("scope.customWildcardEntityType")}
+            </Button>
+          ) : null}
           {entityTypeOptions.map((entityType) => {
             const active = Array.isArray(patterns) && patterns.includes(entityType);
             return (
@@ -368,13 +376,29 @@ export function ScopeEntityTypesTagsSection({
         tagDraft={tagDraft}
       />
 
-      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md bg-muted/30 px-3 py-2">
-        <div className="flex flex-col">
-          <span className="text-sm font-medium">{t("scope.denyHardDelete")}</span>
-          <span className="text-xs text-muted-foreground">{t("scope.denyHardDeleteDesc")}</span>
+      {lockDenyHardDelete ? (
+        <div
+          className="flex items-center justify-between gap-3 rounded-md bg-muted/30 px-3 py-2"
+          data-testid="scope-deny-hard-delete-locked"
+        >
+          <div className="flex flex-col">
+            <span className="text-sm font-medium">{t("scope.denyHardDelete")}</span>
+            <span className="text-xs text-muted-foreground">{t("scope.denyHardDeleteDesc")}</span>
+          </div>
+          <Badge size="sm" variant="outline">
+            <ShieldCheckIcon />
+            {t("scope.noHardDeleteBadge")}
+          </Badge>
         </div>
-        <Switch checked={value.denyHardDelete} onCheckedChange={onToggleDenyHardDelete} />
-      </label>
+      ) : (
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md bg-muted/30 px-3 py-2">
+          <div className="flex flex-col">
+            <span className="text-sm font-medium">{t("scope.denyHardDelete")}</span>
+            <span className="text-xs text-muted-foreground">{t("scope.denyHardDeleteDesc")}</span>
+          </div>
+          <Switch checked={value.denyHardDelete} onCheckedChange={onToggleDenyHardDelete} />
+        </label>
+      )}
     </div>
   );
 }

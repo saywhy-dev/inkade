@@ -235,9 +235,10 @@ export type BackgroundSyncDelivery =
 export async function runBackgroundSyncAction(options: {
   readonly delivery: BackgroundSyncDelivery;
   readonly offlineAction?: EnqueueOfflineActionInput | undefined;
+  readonly queuedMessage?: string | undefined;
   readonly run: () => Promise<void>;
 }): Promise<void> {
-  const { delivery, offlineAction, run } = options;
+  const { delivery, offlineAction, queuedMessage, run } = options;
   try {
     if (offlineAction) {
       await withOfflineFallback(
@@ -255,7 +256,7 @@ export async function runBackgroundSyncAction(options: {
           });
           return;
         },
-        t("clipper.clipQueuedOffline", { title: offlineAction.label }),
+        queuedMessage ?? t("clipper.clipQueuedOffline", { title: offlineAction.label }),
       );
       return;
     }

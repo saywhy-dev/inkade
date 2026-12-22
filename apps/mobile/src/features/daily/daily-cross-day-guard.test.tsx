@@ -292,8 +292,15 @@ describe("3A.1 Daily cross-day guard, state reset, midnight refresh & write acce
     activeScreen = screen;
 
     await screen.waitFor(() => screen.queryByText("Parent section"));
-    // Zoom into Parent section -> sets focusRootId.
-    await screen.press(screen.getByAriaLabel(enUS.outline.zoomIntoNode));
+    // Default read-only: tapping a parent bullet toggles collapse instead of opening full edit.
+    const parentBullet = screen.getByTestId(`daily-outline-bullet-${parentNode.id}`);
+    await screen.press(parentBullet);
+    await screen.waitFor(() => screen.queryByText("Child task") === null);
+    await screen.press(parentBullet);
+    await screen.waitFor(() => screen.queryByText("Child task"));
+
+    // Long-pressing a parent bullet zooms into its subtree -> sets focusRootId.
+    await screen.longPress(parentBullet);
     await screen.waitFor(() =>
       screen.container.querySelector(`[aria-label="${enUS.mobile.common.back}"]`),
     );

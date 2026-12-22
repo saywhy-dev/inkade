@@ -27,7 +27,7 @@ export const zhCNDesktop = {
     sidecarStoppedUnexpectedly: "本地服务在启动过程中意外停止。",
 
     migrationTitle: "本地到远程迁移向导",
-    migrationSubtitle: "将桌面端本地单机知识库无损迁移或合并到自部署 Inkade 服务器。",
+    migrationSubtitle: "将桌面端本地单机资料库无损迁移或合并到自部署 Inkade 服务器。",
     migrationModeLabel: "迁移策略",
     modeBlankRemote: "迁移到空白远程工作区",
     modeBlankRemoteHint: "要求目标远程工作区暂无用户文档，原样保留空间、文档与附件关系。",
@@ -103,5 +103,8 @@ export const zhCNDesktop = {
     mirrorWebExportNever: "尚未导出快照",
     mirrorWebExportSummary: "已导出 {{count}} 篇文档，包内 {{files}} 个文件",
     mirrorWebExportNoChangeSummary: "自上次导出以来没有变更，未生成空包。",
+    copyDraftAction: "复制草稿",
+    draftCopiedToast: "草稿已复制到剪贴板",
+    invalidUrlHint: "请输入有效的 http:// 或 https:// 链接，内容已保留可继续编辑。",
   },
 } as const;

@@ -1,7 +1,7 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/utils";
 import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
 import { setInkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { generateAiSummaryAndTags, isAiInterpreterReady } from "../../core/interpreter.ts";
 import type { TabUiTriggerMessageType } from "../../shared/runtime-protocol.ts";
 import { formatLocalizedClipperError } from "../../shared/error-format.ts";
@@ -104,12 +104,22 @@ function useTriggerTabUiAction(): (messageType: TabUiTriggerMessageType) => Prom
   }, []);
 }
 
-/** Selects a template and applies its preview when an extraction is ready. */
-function useSelectTemplateAction(deps: PopupActionDeps): (templateId: string) => void {
+/** Selects a template and guards dirty edits before overwriting form content. */
+function useSelectTemplateAction(deps: PopupActionDeps): {
+  readonly handleSelectTemplate: (templateId: string) => void;
+  readonly pendingReplaceKind: "template" | "reextract" | null;
+  readonly handleRequestReextract: () => void;
+  readonly handleKeepEdits: () => void;
+  readonly handleConfirmReplace: () => void;
+} {
   const patch = usePopupStore((s) => s.patch);
   const defaultTags = useClipperSettingsStore((s) => s.settings.defaultTags);
+  const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(null);
+  const [pendingReplaceKind, setPendingReplaceKind] = useState<"template" | "reextract" | null>(
+    null,
+  );
 
-  return useCallback(
+  const applyTemplateNow = useCallback(
     (templateId: string) => {
       const state = usePopupStore.getState();
       patch({ selectedTemplateId: templateId });
@@ -121,11 +131,60 @@ function useSelectTemplateAction(deps: PopupActionDeps): (templateId: string) =>
           defaultTags,
           state.existingLookup?.comments,
         );
-        deps.markUserEdited();
       }
     },
     [deps, patch, defaultTags],
   );
+
+  const handleSelectTemplate = useCallback(
+    (templateId: string) => {
+      const state = usePopupStore.getState();
+      if (state.selectedTemplateId === templateId) return;
+      if (deps.userEditedFormRef.current || state.bodyEditedManually) {
+        setPendingTemplateId(templateId);
+        setPendingReplaceKind("template");
+        return;
+      }
+      applyTemplateNow(templateId);
+    },
+    [applyTemplateNow, deps],
+  );
+
+  const handleRequestReextract = useCallback(() => {
+    const state = usePopupStore.getState();
+    if (!state.activeTab) return;
+    if (deps.userEditedFormRef.current || state.bodyEditedManually) {
+      setPendingReplaceKind("reextract");
+      return;
+    }
+    void deps.extractFromTab(state.activeTab, state.templates, defaultTags);
+  }, [defaultTags, deps]);
+
+  const handleKeepEdits = useCallback(() => {
+    setPendingTemplateId(null);
+    setPendingReplaceKind(null);
+  }, []);
+
+  const handleConfirmReplace = useCallback(() => {
+    const state = usePopupStore.getState();
+    if (pendingReplaceKind === "template" && pendingTemplateId) {
+      deps.userEditedFormRef.current = false;
+      applyTemplateNow(pendingTemplateId);
+    } else if (pendingReplaceKind === "reextract" && state.activeTab) {
+      deps.userEditedFormRef.current = false;
+      void deps.extractFromTab(state.activeTab, state.templates, defaultTags);
+    }
+    setPendingTemplateId(null);
+    setPendingReplaceKind(null);
+  }, [applyTemplateNow, defaultTags, deps, pendingReplaceKind, pendingTemplateId]);
+
+  return {
+    handleSelectTemplate,
+    pendingReplaceKind,
+    handleRequestReextract,
+    handleKeepEdits,
+    handleConfirmReplace,
+  };
 }
 
 /** Runs the AI summary/tag enrichment against the current extraction. */
@@ -178,7 +237,7 @@ export function usePopupActions(deps: PopupActionDeps) {
   const handleToggleLocale = useLocaleToggleAction();
   const handleGrantOriginPermission = useGrantOriginPermissionAction(deps);
   const handleTriggerTabUi = useTriggerTabUiAction();
-  const handleSelectTemplate = useSelectTemplateAction(deps);
+  const templateReplace = useSelectTemplateAction(deps);
   const handleRunAiEnrich = useRunAiEnrichAction(deps);
 
   const handleClipPage = usePopupClipActions({
@@ -195,7 +254,7 @@ export function usePopupActions(deps: PopupActionDeps) {
     handleToggleLocale,
     handleGrantOriginPermission,
     handleTriggerTabUi,
-    handleSelectTemplate,
+    ...templateReplace,
     handleRunAiEnrich,
     handleClipPage,
     ...highlightActions,

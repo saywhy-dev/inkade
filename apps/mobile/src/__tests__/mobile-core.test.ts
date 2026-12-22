@@ -425,7 +425,7 @@ describe("apps/mobile thin-shell core logic", () => {
     ).toBe("/settings/sync");
     expect(redirectSystemPath({ path: "inkade://connect", initial: false })).toBe("/connect");
     expect(redirectSystemPath({ path: "inkade://unknown-route", initial: false })).toBe(
-      "/(tabs)/daily",
+      "/+not-found",
     );
     expect(redirectSystemPath({ path: "/custom-local", initial: false })).toBe("/custom-local");
   });

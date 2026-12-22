@@ -440,14 +440,14 @@ export function QuickCaptureSurface({
             <DrawerTitle>{t("dialogs.quickCaptureTitle")}</DrawerTitle>
             <DrawerDescription>{t("dialogs.quickCaptureDesc")}</DrawerDescription>
           </DrawerHeader>
-          <form className="relative flex min-h-0 flex-1 flex-col overflow-hidden" {...formProps}>
+          <form className="relative flex min-h-0 flex-1 flex-col gap-0 overflow-hidden" {...formProps}>
             <DropFilesHintOverlay visible={draft.isDraggingFiles} />
             <Form {...draft.form}>
-              <div className="flex items-center justify-between gap-2 px-3.5 pt-1 pb-2">
+              <div className="flex items-center justify-between gap-2 px-3.5 pt-2 pb-2">
                 <QuickCaptureIntentTabs />
                 <QuickCaptureTopBarActions guard={guard} showExpand={false} />
               </div>
-              <DrawerPanel className="flex flex-col">
+              <DrawerPanel className="flex flex-col pt-1 pb-3">
                 <div className="flex flex-col gap-2.5" data-testid="quick-capture-composer-body">
                   {fields}
                 </div>
@@ -482,14 +482,14 @@ export function QuickCaptureSurface({
       >
         <DialogTitle className="sr-only">{t("dialogs.quickCaptureTitle")}</DialogTitle>
         <DialogDescription className="sr-only">{t("dialogs.quickCaptureDesc")}</DialogDescription>
-        <form className="relative flex min-h-0 flex-1 flex-col" {...formProps}>
+        <form className="relative flex min-h-0 flex-1 flex-col gap-0" {...formProps}>
           <DropFilesHintOverlay visible={draft.isDraggingFiles} />
           <Form {...draft.form}>
-            <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1.5">
+            <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-2">
               <QuickCaptureIntentTabs />
               <QuickCaptureTopBarActions guard={guard} showExpand />
             </div>
-            <DialogPanel className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
+            <DialogPanel className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-1 pb-3">
               <div
                 className={cn("flex flex-col gap-2.5", expanded && "min-h-0 flex-1")}
                 data-testid="quick-capture-composer-body"

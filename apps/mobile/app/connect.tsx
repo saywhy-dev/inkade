@@ -18,6 +18,9 @@ export default function ConnectScreen(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
   const connectionStatus = useAppStore((s) => s.connection.status);
+  const connectionErrorMessage = useAppStore((s) =>
+    s.connection.status === "error" ? s.connection.message : null,
+  );
   const {
     form,
     setField,
@@ -103,6 +106,46 @@ export default function ConnectScreen(): React.ReactElement {
               ]}
             >
               {t("mobile.connect.reauthRequiredBanner")}
+            </Text>
+          </View>
+        ) : null}
+        {!sessionExpired && connectionStatus === "error" && connectionErrorMessage ? (
+          <View
+            testID="connect-error-banner"
+            accessibilityRole="alert"
+            style={[
+              styles.reauthBanner,
+              {
+                backgroundColor: theme.colors.destructiveSubtle,
+                borderRadius: theme.radii.control,
+              },
+            ]}
+          >
+            <Text
+              maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+              style={[
+                styles.reauthTitle,
+                {
+                  color: theme.colors.destructive,
+                  fontSize: theme.typography.bodySecondary.fontSize,
+                  lineHeight: theme.typography.bodySecondary.lineHeight,
+                },
+              ]}
+            >
+              {t("mobile.connect.errorTitle")}
+            </Text>
+            <Text
+              maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+              style={[
+                styles.reauthBody,
+                {
+                  color: theme.colors.foreground,
+                  fontSize: theme.typography.caption.fontSize,
+                  lineHeight: theme.typography.caption.lineHeight,
+                },
+              ]}
+            >
+              {connectionErrorMessage}
             </Text>
           </View>
         ) : null}

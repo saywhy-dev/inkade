@@ -8,7 +8,9 @@ export type SettingsCatalogTextKey =
   | "tabs.enableLabel"
   | "tabs.enableDesc"
   | "scope.permissionLevel"
-  | "scope.tagAllowlistOptional";
+  | "scope.tagAllowlistOptional"
+  | "aiToggle.showAiShortcutsTitle"
+  | "aiToggle.showAiShortcutsDesc";
 
 export type SettingsTrack = "personal" | "workspace";
 

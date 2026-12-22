@@ -1,10 +1,6 @@
 import {
-  COMMENT_ANCHOR_KINDS,
-  COMMENT_AUTHOR_TYPES,
-  COMMENT_STATUSES,
   formatRelativeTime,
   type AgentPendingApproval,
-  type InboxFeedCommentReplyItem,
   type Space,
   type SpaceId,
 } from "@inkade/core";
@@ -23,7 +19,7 @@ import {
   StatusDot,
   TagList,
 } from "@inkade/ui";
-import { ArrowUpRightIcon, ChatIcon, ClockIcon, HighlighterIcon, InboxIcon } from "@inkade/ui/icons";
+import { ClockIcon, InboxIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ClipFavicon } from "../shared/clip-media.tsx";
 import { InboxCaptureSourceBadge } from "./InboxCaptureSourceBadge.tsx";
@@ -240,9 +236,12 @@ function createInboxRowContextEntries(
 ) {
   const { item } = props;
   const isDocBacked = isDocBackedInboxItem(item);
-  const isUnarchivableException = item.kind === "conflict" || item.kind === "blocking_question";
+  const isCommentReply = item.kind === "comment_reply";
+  const isUnarchivableException =
+    item.kind === "conflict" || item.kind === "blocking_question" || isCommentReply;
   const hasTargetDocument =
     isDocBacked ||
+    isCommentReply ||
     (item.kind === "conflict"
       ? Boolean(getConflictDocumentId(item.conflict))
       : "binding" in item && Boolean(getBindingDocumentId(item.binding)));
@@ -251,10 +250,16 @@ function createInboxRowContextEntries(
     {
       isSnoozed: Boolean(item.snoozedUntil),
       targetSpaces: isDocBacked ? props.targetSpaces : undefined,
-      onToggleUnread: props.onToggleUnread ? () => props.onToggleUnread?.(item) : undefined,
-      onSnooze: props.onSnooze ? (preset) => props.onSnooze?.(item, preset) : undefined,
-      onCustomSnooze: props.onCustomSnooze ? () => props.onCustomSnooze?.(item) : undefined,
-      onWakeUp: item.snoozedUntil && props.onWakeUp ? () => props.onWakeUp?.(item) : undefined,
+      onToggleUnread:
+        !isCommentReply && props.onToggleUnread ? () => props.onToggleUnread?.(item) : undefined,
+      onSnooze:
+        !isCommentReply && props.onSnooze ? (preset) => props.onSnooze?.(item, preset) : undefined,
+      onCustomSnooze:
+        !isCommentReply && props.onCustomSnooze ? () => props.onCustomSnooze?.(item) : undefined,
+      onWakeUp:
+        !isCommentReply && item.snoozedUntil && props.onWakeUp
+          ? () => props.onWakeUp?.(item)
+          : undefined,
       onMoveToSpace:
         isDocBacked && props.onMoveToSpace
           ? (spaceId) => props.onMoveToSpace?.(item, spaceId)
@@ -266,7 +271,8 @@ function createInboxRowContextEntries(
       onOpenDocument: canOpenDocument ? () => props.onOpenDocument?.(item) : undefined,
       onDismiss:
         !isUnarchivableException && props.onDismiss ? () => props.onDismiss?.(item) : undefined,
-      onDispatchAde: props.onDispatchAde ? () => props.onDispatchAde?.(item) : undefined,
+      onDispatchAde:
+        !isCommentReply && props.onDispatchAde ? () => props.onDispatchAde?.(item) : undefined,
       onTrash: isDocBacked && props.onTrash ? () => props.onTrash?.(item) : undefined,
     },
     t,
@@ -366,65 +372,5 @@ export function InboxQueueRowItem(props: InboxQueueRowItemProps): React.ReactEle
         </div>
       </MasterListRow>
     </EntityContextMenu>
-  );
-}
-
-/** Compact row card for unified `comment_reply` feed events (quote + reply snippet + direct jump). */
-export function InboxCommentReplyRowItem({
-  reply,
-  onOpenComment,
-}: {
-  readonly reply: InboxFeedCommentReplyItem;
-  readonly onOpenComment: (reply: InboxFeedCommentReplyItem) => void;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const { locale } = useInkadeLocale();
-  const authorLabel =
-    reply.authorName.trim() ||
-    (reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Agent
-      ? t("reader.authorAgent")
-      : reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Collaborator
-        ? t("reader.authorCollaborator")
-        : t("reader.authorOwner"));
-  const quoteLabel = reply.quote.trim() || t("document.discussionsTitle");
-
-  return (
-    <MasterListRow
-      as="button"
-      className="rounded-lg border border-border/60 bg-background/90 hover:bg-muted/50"
-      data-inbox-kind="comment_reply"
-      data-testid={`inbox-comment-reply-${reply.id}`}
-      density="comfortable"
-      onClick={() => onOpenComment(reply)}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <StatusDot
-            className={reply.isRead ? "bg-muted-foreground/35" : "bg-primary"}
-            size="xs"
-          />
-          {reply.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote ? (
-            <HighlighterIcon className="size-3.5 shrink-0 text-amber-500" />
-          ) : (
-            <ChatIcon className="size-3.5 shrink-0 text-primary" />
-          )}
-          <span className={cn("truncate text-xs text-foreground", reply.isRead ? "font-medium" : "font-semibold")}>
-            {reply.targetTitle || t("common.untitled")}
-          </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {reply.commentStatus === COMMENT_STATUSES.byKey.Resolved && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
-          <span className="text-[11px] text-muted-foreground tabular-nums">{formatRelativeTime(reply.updatedAt, { locale })}</span>
-          <ArrowUpRightIcon className="size-3.5 text-muted-foreground" />
-        </div>
-      </div>
-      {reply.quote.trim() ? (
-        <p className="line-clamp-1 border-l-2 border-amber-500/50 pl-2 text-[11px] italic text-muted-foreground">{quoteLabel}</p>
-      ) : null}
-      <p className="line-clamp-1 pl-3.5 text-xs text-foreground/85">
-        <span className="font-medium text-foreground">{authorLabel}: </span>
-        <span>{reply.bodyMarkdown}</span>
-      </p>
-    </MasterListRow>
   );
 }

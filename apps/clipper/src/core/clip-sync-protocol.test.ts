@@ -46,6 +46,7 @@ import {
 } from "../shared/storage/offline-queue.ts";
 import { jsonResponse, makeSampleArticle } from "../test-helpers/fixtures.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
+import { saveClipperSettingsForTests } from "../test-helpers/seed-connection.ts";
 import { syncClipPage } from "./clip-sync.ts";
 import { allocateClipperSyncIdentity } from "./sync-protocol.ts";
 import { appendClipToDaily } from "./connection.ts";
@@ -426,8 +427,12 @@ function createStatefulSyncSimulator(options?: {
 describe("@inkade/clipper Wave 4C deterministic sync protocol & idempotent replay", () => {
   let webExt: InstalledWebExtMock;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     webExt = installWebExtMock();
+    await saveClipperSettingsForTests({
+      serverUrl: "http://127.0.0.1:3456",
+      token: "ink_test",
+    });
   });
 
   afterEach(() => {

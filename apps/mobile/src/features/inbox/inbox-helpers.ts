@@ -11,6 +11,7 @@ import {
   isDocumentInboxUnread,
   isInboxEligibleDocument,
   isInboxSnoozeActive,
+  isSelfAuthoredInboxComment,
   isSystemInternalDocument,
   projectInboxDocuments,
   resolveInboxSpaceId,
@@ -41,8 +42,29 @@ export {
   resolveInboxSpaceId,
 };
 
-export type MobileInboxSegment = "pending" | "clips" | "snoozed" | "sync";
-export type MobileInboxBucket = Exclude<MobileInboxSegment, "sync">;
+export type MobileInboxSegment = "clips" | "pending" | "snoozed";
+export type MobileInboxBucket = MobileInboxSegment;
+
+const INTERNAL_ID_PATTERN =
+  /^(?:doc|tsk|prj|spc|thr|usr|tok|mut|cmt|bat|apr|brf|nod|ws|bjob|viw|obj|blb|ent)_[A-Za-z0-9_-]{3,}$/i;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isLikelyInternalInboxId(value: string | null | undefined): boolean {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  return INTERNAL_ID_PATTERN.test(trimmed) || UUID_PATTERN.test(trimmed);
+}
+
+export function formatInboxHumanLabel(
+  raw: string | null | undefined,
+  fallback: string,
+): string {
+  if (typeof raw !== "string") return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed || isLikelyInternalInboxId(trimmed)) return fallback;
+  return trimmed;
+}
 export type MobileInboxItem = InboxDocumentProjectionItem<DocumentSummary>;
 export type BuildMobileInboxOptions = FilterEligibleInboxDocumentsOptions;
 
@@ -147,6 +169,7 @@ export interface BuildMobileUnifiedInboxOptions {
   readonly auditBatches?: readonly AuditBatchDigestSummary[] | undefined;
   readonly recentApprovalIds?: ReadonlySet<string> | undefined;
   readonly inboxSpaceId?: SpaceId | undefined;
+  readonly viewerUserId?: string | null | undefined;
   readonly nowMs?: number | undefined;
 }
 
@@ -280,8 +303,8 @@ function collectFailedBindingEntry(
     unread: true,
     snoozedUntil: null,
     binding,
-    title: binding.title || targetTitle || binding.externalThreadId,
-    subtitle: binding.lastSummary || targetTitle || binding.adeKind,
+    title: formatInboxHumanLabel(binding.title || targetTitle, binding.adeKind),
+    subtitle: formatInboxHumanLabel(binding.lastSummary || targetTitle, binding.adeKind),
   };
 }
 
@@ -307,7 +330,7 @@ function collectThreadConflictEntry(
     origin: "thread",
     conflict,
     mutation: null,
-    title: targetDoc?.title || bindingTitle?.trim() || conflict.target.entityId,
+    title: formatInboxHumanLabel(targetDoc?.title || bindingTitle?.trim(), conflict.reason),
     subtitle: conflict.reason,
   };
 }
@@ -318,6 +341,9 @@ function collectSyncConflictEntry(
 ): MobileInboxConflictEntry {
   const detail = mutation.conflictDetail;
   const targetDoc = detail?.entityId ? docsById.get(detail.entityId) : undefined;
+  let fallbackReason = "";
+  if (detail?.reason) fallbackReason = detail.reason;
+  else if (mutation.lastErrorMessage) fallbackReason = mutation.lastErrorMessage;
   return {
     id: `sync:${mutation.mutationId}`,
     kind: "conflict",
@@ -329,8 +355,8 @@ function collectSyncConflictEntry(
     origin: "sync",
     conflict: null,
     mutation,
-    title: targetDoc?.title || detail?.entityId || mutation.partitionKey || mutation.mutationId,
-    subtitle: detail?.reason ?? mutation.lastErrorMessage ?? "",
+    title: formatInboxHumanLabel(targetDoc?.title, fallbackReason),
+    subtitle: fallbackReason,
   };
 }
 
@@ -509,6 +535,7 @@ export function buildMobileUnifiedInbox(
   pending.push(...documentEntries.pending);
 
   for (const reply of options.commentReplies ?? []) {
+    if (isSelfAuthoredInboxComment(reply, options.viewerUserId)) continue;
     pending.push({
       id: `cmt:${reply.id}`,
       kind: "comment_reply",
@@ -518,7 +545,7 @@ export function buildMobileUnifiedInbox(
       unread: !reply.isRead,
       snoozedUntil: null,
       reply,
-      title: reply.targetTitle || reply.authorName,
+      title: formatInboxHumanLabel(reply.targetTitle, formatInboxHumanLabel(reply.authorName, "")),
       subtitle: reply.bodyMarkdown.trim() || reply.quote,
     });
   }
@@ -594,7 +621,11 @@ export function countMobileInboxPending(
     }
   }
 
-  count += options.commentReplies?.length ?? 0;
+  for (const reply of options.commentReplies ?? []) {
+    if (!isSelfAuthoredInboxComment(reply, options.viewerUserId)) {
+      count += 1;
+    }
+  }
   return count;
 }
 
@@ -619,7 +650,6 @@ export function filterInboxItemsBySegment(
   entries: readonly MobileInboxEntry[],
   segment: MobileInboxSegment,
 ): readonly MobileInboxEntry[] {
-  if (segment === "sync") return [];
   return entries.filter((entry) => entry.bucket === segment);
 }
 

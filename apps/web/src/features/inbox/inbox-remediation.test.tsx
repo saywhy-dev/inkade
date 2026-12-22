@@ -278,16 +278,20 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
       );
 
       const filterTabs = harness.container.querySelector<HTMLElement>('[data-testid="inbox-filter-tabs"]');
-      expect(filterTabs?.className).toContain("justify-start");
-      expect(filterTabs?.className).not.toContain("justify-center");
+      expect(filterTabs?.className).toContain("inkade-scroll-fade-x");
+      expect(filterTabs?.className).toContain("overflow-x-auto");
+      const primaryGroup = filterTabs?.querySelector<HTMLElement>("[data-slot='segmented-control']");
+      expect(primaryGroup?.className).toContain("justify-start");
       const filterTabItems = Array.from(filterTabs?.querySelectorAll<HTMLElement>("[data-slot='segmented-control-item']") ?? []);
-      expect(filterTabItems).toHaveLength(5);
+      expect(filterTabItems).toHaveLength(3);
       for (const item of filterTabItems) {
         const tokens = item.className.split(/\s+/);
-        expect(tokens).toContain("flex-1");
-        expect(tokens).toContain("shrink");
-        expect(tokens).not.toContain("shrink-0");
+        expect(tokens).toContain("shrink-0");
+        expect(tokens).not.toContain("flex-1");
+        expect(tokens).not.toContain("min-w-fit");
       }
+      expect(filterTabs?.querySelector('[data-testid="inbox-pill-tab-snoozed"]')).not.toBeNull();
+      expect(filterTabs?.querySelector('[data-testid="inbox-pill-tab-system"]')).not.toBeNull();
 
       // Controls live inside left/middle queue pane header, NOT view top bar
       const listPane = harness.container.querySelector('[data-testid="inbox-list-pane"]');
@@ -386,16 +390,44 @@ describe("Inbox D8 remediation (dynamic tabCounts, header consolidation & rich c
     });
 
     try {
-      const replyCard = await waitForCondition(
-        () => harness!.container.querySelector('[data-testid="inbox-comment-reply-cmr_1"]'),
-        { label: "comment_reply card rendered" },
+      await waitForCondition(
+        () => latestTriage.filteredCommentReplies.length === 1,
+        { label: "comment_reply loaded from single feed" },
       );
-      expect(replyCard.textContent).toContain("Sync Spec");
-      expect(replyCard.textContent).toContain("Must validate cursor monotonicity");
-      expect(replyCard.textContent).toContain("Auditor Bot");
-      expect(replyCard.textContent).toContain("Confirmed edge case handled");
+      expect(harness.container.querySelector('[data-testid="inbox-comment-replies"]')).toBeNull();
+      expect(latestTriage.tabCounts.digest).toBeGreaterThanOrEqual(1);
+      expect(latestTriage.unifiedItems.some((item) => item.kind === "comment_reply")).toBe(true);
       expect(requestedUrls.some((u) => u.includes("/api/v1/inbox/feed"))).toBe(true);
       expect(requestedUrls.filter((u) => u.includes("/api/v1/documents"))).toHaveLength(0);
+
+      // Switching to the digest (Activity) tab renders the comment_reply row and its detail pane.
+      const digestTab = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="inbox-pill-tab-digest"]',
+      );
+      expect(digestTab).not.toBeNull();
+      act(() => {
+        digestTab?.click();
+      });
+      await waitForCondition(
+        () => harness?.container.querySelector('[data-inbox-kind="comment_reply"]') !== null,
+        { label: "comment_reply row rendered in digest queue" },
+      );
+      const commentRow = harness.container.querySelector<HTMLButtonElement>(
+        '[data-inbox-kind="comment_reply"]',
+      );
+      act(() => {
+        commentRow?.click();
+      });
+      await waitForCondition(
+        () => harness?.container.querySelector('[data-testid="inbox-comment-reply-open-btn"]') !== null,
+        { label: "comment_reply detail pane rendered" },
+      );
+      const clipsTab = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="inbox-pill-tab-clips"]',
+      );
+      act(() => {
+        clipsTab?.click();
+      });
 
       act(() => {
         latestTriage.setFilterRules([{ dimensionId: "space", operator: "is", values: [inboxSpace.id] }]);

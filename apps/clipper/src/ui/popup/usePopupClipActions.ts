@@ -113,6 +113,21 @@ export function usePopupClipActions(options: {
             ? state.bodyOverride
             : resolved.plan?.contentMarkdown;
 
+      const effectiveBodyText = (finalMarkdown ?? article.markdown ?? "").trim();
+      if (
+        !updateMetadataOnly &&
+        state.clipMode === "client-dom" &&
+        effectiveBodyText.length === 0 &&
+        notePrefix.length === 0 &&
+        article.imageUrls.length === 0
+      ) {
+        patch({
+          status: statusError(t("clipper.clipEmptyBodyError")),
+          submittingClip: false,
+        });
+        return;
+      }
+
       const clipPayload = buildClipPayload({
         kind: "page",
         extracted: article,
@@ -120,6 +135,7 @@ export function usePopupClipActions(options: {
         spaceId: state.spaceId,
         title: state.title || resolved.plan?.title,
         markdownOverride: finalMarkdown,
+        personalNote: notePrefix || undefined,
         tags: effectiveTags,
         properties: resolved.plan?.properties,
         existingDocumentId: updateExisting ? state.existingLookup?.document?.id : undefined,
@@ -154,10 +170,14 @@ export function usePopupClipActions(options: {
       };
       const finishQueuedClip = (message: string) => {
         completePopupSuccess(successActions, {
-          status: statusSuccess(message),
+          status: statusSuccess(message, undefined, { queuedOffline: true }),
           queuedOffline: true,
         });
       };
+      const offlineQueuedMessage =
+        state.clipMode === "server-ingest"
+          ? t("clipper.clipQueuedAwaitConfirm", { title: clipPayload.title })
+          : t("clipper.clipQueuedOffline", { title: clipPayload.title });
 
       try {
         await submitClipWithFeedback<
@@ -182,7 +202,7 @@ export function usePopupClipActions(options: {
                 applyOfflineQueueSnapshotAck(snapshot);
                 finishQueuedClip(message);
               },
-              t("clipper.clipQueuedOffline", { title: clipPayload.title }),
+              offlineQueuedMessage,
               // Single writer: the queue lives behind the background worker, so a concurrent
               // background flush can no longer overwrite this freshly queued clip.
               enqueueOfflineActionViaBackground,
@@ -190,9 +210,7 @@ export function usePopupClipActions(options: {
           onBgSuccess: (res) => {
             if (res.queued) {
               applyOfflineQueueSnapshotAck(res.snapshot);
-              finishQueuedClip(
-                res.message || t("clipper.clipQueuedOffline", { title: clipPayload.title }),
-              );
+              finishQueuedClip(res.message || offlineQueuedMessage);
             } else {
               finishClip(res.document, res.mirroredImages ?? 0, res.message);
             }

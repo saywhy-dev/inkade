@@ -8,20 +8,29 @@ import type {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useRouter } from "expo-router";
 import React from "react";
-import { RefreshControl, ScrollView, StyleSheet } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { InsetGroup, MobileBanner } from "../../components/native/index.ts";
 import { navigateToTab } from "../../navigation/mobile-navigation.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import type { DailySectionFilter } from "./DailyControlsBar.tsx";
+import { DailyControlsBar, type DailySectionFilter } from "./DailyControlsBar.tsx";
 import { DailyFocusTasksCard } from "./DailyFocusTasksCard.tsx";
 import { DailyOutlineStream } from "./DailyOutlineStream.tsx";
 import { DailyResurfacingStrip } from "./DailyResurfacingStrip.tsx";
 import { DailyRolloverSection } from "./DailyRolloverSection.tsx";
+import { DailySevenDayStrip } from "./DailySevenDayStrip.tsx";
+import type { DailyStripDay } from "./daily-helpers.ts";
 
 export interface DailyTabScrollContentProps {
   readonly scrollBottomPadding: number;
   readonly refreshing: boolean;
   readonly onRefresh: () => void;
+  readonly onScrollOffsetChange?: ((offsetY: number) => void) | undefined;
+  readonly stripDays: readonly DailyStripDay[];
+  readonly populatedDates: ReadonlySet<string>;
+  readonly locale: string;
+  readonly hapticsEnabled: boolean;
+  readonly onSelectDate: (isoDate: string) => void;
+  readonly onSelectSectionFilter: (next: DailySectionFilter) => void;
   readonly showTemplateBanner: boolean;
   readonly defaultDailyTemplate: DocumentTemplate | null;
   readonly onApplyTemplate: () => void;
@@ -53,6 +62,13 @@ export function DailyTabScrollContent({
   scrollBottomPadding,
   refreshing,
   onRefresh,
+  onScrollOffsetChange,
+  stripDays,
+  populatedDates,
+  locale,
+  hapticsEnabled,
+  onSelectDate,
+  onSelectSectionFilter,
   showTemplateBanner,
   defaultDailyTemplate,
   onApplyTemplate,
@@ -86,12 +102,17 @@ export function DailyTabScrollContent({
     <ScrollView
       style={styles.scroll}
       keyboardShouldPersistTaps="handled"
+      scrollEventThrottle={16}
+      onScroll={
+        onScrollOffsetChange
+          ? (event) => onScrollOffsetChange(event.nativeEvent.contentOffset.y)
+          : undefined
+      }
       contentContainerStyle={[
         styles.scrollContent,
         {
-          paddingHorizontal: theme.spacing.screenX,
           paddingBottom: scrollBottomPadding,
-          gap: 20,
+          gap: 16,
         },
       ]}
       refreshControl={
@@ -102,6 +123,18 @@ export function DailyTabScrollContent({
         />
       }
     >
+      <DailySevenDayStrip
+        stripDays={stripDays}
+        populatedDates={populatedDates}
+        locale={locale}
+        hapticsEnabled={hapticsEnabled}
+        onSelectDate={onSelectDate}
+      />
+      <DailyControlsBar
+        sectionFilter={sectionFilter}
+        onSelectSectionFilter={onSelectSectionFilter}
+      />
+      <View style={[styles.bodySection, { paddingHorizontal: theme.spacing.screenX }]}>
       {showTemplateBanner && defaultDailyTemplate ? (
         <MobileBanner
           testID="daily-template-banner"
@@ -160,11 +193,13 @@ export function DailyTabScrollContent({
           onOpenDocument={onOpenDocument}
         />
       ) : null}
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  scrollContent: { paddingTop: 10, paddingBottom: 24 },
+  scrollContent: { paddingTop: 2, paddingBottom: 24 },
+  bodySection: { gap: 20 },
 });

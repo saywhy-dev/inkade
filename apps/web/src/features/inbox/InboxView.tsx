@@ -1,4 +1,4 @@
-import { asDocumentId, asProjectId, asTaskId, CORE_ENTITY_TYPES, type DocumentSummary, type InboxFeedCommentReplyItem } from "@inkade/core";
+import { type DocumentSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { getDocumentKindLabels } from "../shell/document-kind-ui-registry.ts";
 import {
@@ -9,12 +9,10 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  InlineCallout,
   Kbd,
 } from "@inkade/ui";
 import {
   CalendarIcon,
-  ChatIcon,
   CheckCircleIcon,
   ClockIcon,
   PlusIcon,
@@ -53,7 +51,6 @@ import {
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import { InboxDetailPane } from "./InboxDetailPane.tsx";
 import { InboxFeedPaginationContext } from "./InboxQueuePane.tsx";
-import { InboxCommentReplyRowItem } from "./InboxQueueRowItem.tsx";
 import { InboxQueueSection } from "./InboxQueueSection.tsx";
 import type { InboxFilterTab, InboxViewProps, InboxViewUrlState, ShareTargetParams, UnifiedInboxItem } from "./types.ts";
 import { useInboxTriage } from "./useInboxTriage.ts";
@@ -153,39 +150,17 @@ function InboxHeaderActions({
   );
 }
 
-function InboxSystemAlertStrip({
-  count,
-  onOpenSystem,
-}: {
-  readonly count: number;
-  readonly onOpenSystem: () => void;
-}): React.ReactElement | null {
-  const { t } = useInkadeTranslation();
-  if (count === 0) return null;
-  return (
-    <InlineCallout className="w-full shrink-0 rounded-none border-x-0 border-t-0 px-3 py-1.5" tone="warning">
-      <Button
-        className="h-auto w-full justify-between rounded-none border-0 bg-transparent px-0 py-0 text-[11px] font-normal text-inherit hover:bg-transparent"
-        onClick={onOpenSystem}
-        type="button"
-        variant="ghost"
-      >
-        <span>{t("inbox.systemAlertStrip", { count })}</span>
-        <span className="shrink-0 font-medium underline">{t("inbox.tabSystem")}</span>
-      </Button>
-    </InlineCallout>
-  );
-}
-
 function InboxClipSweepBar({
   isStale14dActive,
   filteredDocCount,
+  hasMoreFeed,
   pending,
   onToggleStale14d,
   onPreviewBatchArchive,
 }: {
   readonly isStale14dActive: boolean;
   readonly filteredDocCount: number;
+  readonly hasMoreFeed: boolean;
   readonly pending: boolean;
   readonly onToggleStale14d: () => void;
   readonly onPreviewBatchArchive: () => void;
@@ -193,7 +168,14 @@ function InboxClipSweepBar({
   const { t } = useInkadeTranslation();
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-3 py-1.5 text-[11px] text-muted-foreground">
-      <span>{t("inbox.archiveStaleClipsDesc")}</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span>{t("inbox.archiveStaleClipsDesc")}</span>
+        {hasMoreFeed ? (
+          <span className="text-warning-text" data-testid="inbox-sweep-has-more-hint">
+            {t("inbox.batchPreviewHasMoreWarning")}
+          </span>
+        ) : null}
+      </div>
       <div className="flex items-center gap-1.5">
         <Button
           aria-pressed={isStale14dActive}
@@ -219,46 +201,15 @@ function InboxClipSweepBar({
   );
 }
 
-function InboxCommentRepliesStrip({
-  replies,
-  title,
-  onOpenComment,
-}: {
-  readonly replies: readonly InboxFeedCommentReplyItem[];
-  readonly title: string;
-  readonly onOpenComment: (reply: InboxFeedCommentReplyItem) => void;
-}): React.ReactElement | null {
-  if (replies.length === 0) return null;
-  return (
-    <div
-      className="flex max-h-48 shrink-0 flex-col gap-1.5 overflow-y-auto border-b border-border/60 bg-muted/20 px-3 py-2"
-      data-testid="inbox-comment-replies"
-    >
-      <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-        <ChatIcon className="size-3.5 text-primary" />
-        <span>{title}</span>
-        <span className="font-mono tabular-nums">{replies.length}</span>
-      </div>
-      <div className="grid grid-cols-1 gap-1.5 lg:grid-cols-2">
-        {replies.map((reply) => (
-          <InboxCommentReplyRowItem key={reply.id} onOpenComment={onOpenComment} reply={reply} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function InboxQueueAndDetailSplit({
   triage,
   filterDimensions,
-  visibleCommentReplies,
   hasFilteredOutItems,
   scrollToIndexRef,
   onCustomSnoozeItem,
 }: {
   readonly triage: ReturnType<typeof useInboxTriage>;
   readonly filterDimensions: ReturnType<typeof useInboxFilterDimensions>;
-  readonly visibleCommentReplies: readonly InboxFeedCommentReplyItem[];
   readonly hasFilteredOutItems: boolean;
   readonly scrollToIndexRef: React.RefObject<((index: number) => void) | null>;
   readonly onCustomSnoozeItem: ((item: UnifiedInboxItem) => void) | undefined;
@@ -276,24 +227,6 @@ function InboxQueueAndDetailSplit({
   }, [triage]);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {visibleCommentReplies.length > 0 && (
-        <InboxCommentRepliesStrip
-          onOpenComment={(reply) => {
-            if (reply.targetType === CORE_ENTITY_TYPES.byKey.Document) {
-              triage.navigation.openDocument(asDocumentId(reply.targetId), { comment: reply.commentId });
-            } else if (reply.targetType === CORE_ENTITY_TYPES.byKey.Project) {
-              triage.navigation.openProject(asProjectId(reply.targetId));
-            } else {
-              triage.navigation.openTasks({
-                taskId: asTaskId(reply.targetId),
-                commentId: reply.commentId,
-              });
-            }
-          }}
-          replies={visibleCommentReplies}
-          title={t("reader.marginaliaTitle")}
-        />
-      )}
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <InboxQueueSection
           filterSlot={
@@ -358,8 +291,7 @@ function InboxViewInner(props: InboxViewProps = {}): React.ReactElement {
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
   const filterDimensions = useInboxFilterDimensions(triage.spaces, getDocumentKindLabels(t));
 
-  const visibleCommentReplies = triage.activeTab === "snoozed" ? [] : triage.filteredCommentReplies;
-  const isEmptyInboxZero = triage.isEmptyInboxZero && triage.filteredCommentReplies.length === 0 && !triage.hasMoreFeed;
+  const isEmptyInboxZero = triage.isEmptyInboxZero && triage.systemCount === 0 && !triage.hasMoreFeed;
   const feedPagination = useMemo(
     () => ({ hasMoreFeed, loadingMoreFeed, onLoadMoreFeed: () => { void loadMoreFeed(); } }),
     [hasMoreFeed, loadMoreFeed, loadingMoreFeed],
@@ -478,7 +410,7 @@ function InboxViewInner(props: InboxViewProps = {}): React.ReactElement {
             <div className="flex min-w-0 items-center gap-2">
               <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">{t("inbox.title")}</h1>
               <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-                {isEmptyInboxZero ? 0 : triage.tabCounts.all + visibleCommentReplies.length}
+                {isEmptyInboxZero ? 0 : triage.tabCounts.all}
               </span>
             </div>
           }
@@ -489,7 +421,6 @@ function InboxViewInner(props: InboxViewProps = {}): React.ReactElement {
     >
       <div className="flex h-full min-h-0 flex-col">
         <UnifiedFilterChipsBar dimensions={filterDimensions} onChangeRules={triage.setFilterRules} onClearAll={() => triage.clearFilterRules()} rules={triage.filterRules} testId="inbox-active-filter-chips" />
-        <InboxSystemAlertStrip count={triage.systemCount} onOpenSystem={() => triage.setActiveTab("system")} />
         {isEmptyInboxZero || hasEmptyQueueError ? (
           <InboxEmptyOrErrorState hasEmptyQueueError={hasEmptyQueueError} openQuickCapture={openQuickCapture} triage={triage} />
         ) : (
@@ -497,6 +428,7 @@ function InboxViewInner(props: InboxViewProps = {}): React.ReactElement {
             {triage.activeTab === "clips" && !triage.isReadOnly ? (
               <InboxClipSweepBar
                 filteredDocCount={filteredDocs.length}
+                hasMoreFeed={hasMoreFeed}
                 isStale14dActive={isStale14dActive}
                 onPreviewBatchArchive={() => openBatchPreview("archive_filtered")}
                 onToggleStale14d={toggleStale14dFilter}
@@ -512,7 +444,6 @@ function InboxViewInner(props: InboxViewProps = {}): React.ReactElement {
               onCustomSnoozeItem={triage.isReadOnly ? undefined : setCustomSnoozeItem}
               scrollToIndexRef={scrollToIndexRef}
               triage={triage}
-              visibleCommentReplies={visibleCommentReplies}
             />
           </InboxFeedPaginationContext.Provider>
         )}

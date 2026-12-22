@@ -5,6 +5,7 @@ import { SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
+import { useOverflowFadeX } from "../../lib/use-overflow-fade-x.ts";
 import type { InboxSnoozePreset } from "../shell/EntityContextMenus.tsx";
 import { MasterListBody, MasterListPane } from "../shell/MasterListPane.tsx";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
@@ -79,11 +80,11 @@ function buildInboxFilterTabs(
   systemCount: number,
 ): readonly InboxFilterTabDescriptor[] {
   return [
+    { id: "clips", label: t("inbox.tabClipsShort"), fullLabel: t("inbox.tabClips"), count: tabCounts.clips },
     { id: "exceptions", label: t("inbox.tabExceptionsShort"), fullLabel: t("inbox.tabExceptions"), count: tabCounts.exceptions },
     { id: "digest", label: t("inbox.tabDigestShort"), fullLabel: t("inbox.tabDigest"), count: tabCounts.digest },
-    { id: "clips", label: t("inbox.tabClipsShort"), fullLabel: t("inbox.tabClips"), count: tabCounts.clips },
-    { id: "system", label: t("inbox.tabSystemShort"), fullLabel: t("inbox.tabSystem"), count: systemCount },
     { id: "snoozed", label: t("inbox.tabSnoozedShort"), fullLabel: t("inbox.tabSnoozed"), count: tabCounts.snoozed },
+    { id: "system", label: t("inbox.tabSystemShort"), fullLabel: t("inbox.tabSystem"), count: systemCount },
   ];
 }
 
@@ -97,35 +98,80 @@ function InboxQueuePillTabs({
   readonly onChangeTab: (tab: InboxFilterTab) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  useOverflowFadeX(rowRef);
+  const primaryTabs = filterTabs.filter(
+    (tab) => tab.id === "clips" || tab.id === "exceptions" || tab.id === "digest",
+  );
+  const secondaryTabs = filterTabs.filter(
+    (tab) => tab.id === "snoozed" || tab.id === "system",
+  );
+  const primaryActive = primaryTabs.some((tab) => tab.id === activeTab);
+
   return (
-    <SegmentedControl
-      aria-label={t("inbox.filterTabsAria")}
-      className="w-full min-w-0 justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    <div
+      className="inkade-scroll-fade-x flex w-full min-w-0 items-center justify-between gap-1.5 overflow-x-auto scroll-px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       data-testid="inbox-filter-tabs"
-      size="sm"
+      ref={rowRef}
     >
-      {filterTabs.map((tab) => {
-        const active = activeTab === tab.id;
-        return (
-          <SegmentedControlItem
-            aria-label={tab.fullLabel}
-            className="min-w-fit flex-1 shrink basis-0 gap-1 px-2 text-[11px] sm:h-6"
-            data-testid={`inbox-pill-tab-${tab.id}`}
-            key={tab.id}
-            onClick={() => onChangeTab(tab.id)}
-            pressed={active}
-            title={tab.fullLabel}
-          >
-            <span>{tab.label}</span>
-            {tab.count > 0 ? (
-              <span aria-hidden="true" className="text-[11px] tabular-nums opacity-70">
-                {tab.count}
-              </span>
-            ) : null}
-          </SegmentedControlItem>
-        );
-      })}
-    </SegmentedControl>
+      <SegmentedControl
+        aria-label={t("inbox.filterTabsAria")}
+        className="shrink-0 justify-start"
+        size="sm"
+      >
+        {primaryTabs.map((tab) => {
+          const active = primaryActive && activeTab === tab.id;
+          return (
+            <SegmentedControlItem
+              aria-label={tab.fullLabel}
+              className="shrink-0 gap-1 whitespace-nowrap px-2 text-[11px] sm:h-6"
+              data-testid={`inbox-pill-tab-${tab.id}`}
+              key={tab.id}
+              onClick={() => onChangeTab(tab.id)}
+              pressed={active}
+              title={tab.fullLabel}
+            >
+              <span>{tab.label}</span>
+              {tab.count > 0 ? (
+                <span aria-hidden="true" className="text-[11px] tabular-nums opacity-70">
+                  {tab.count}
+                </span>
+              ) : null}
+            </SegmentedControlItem>
+          );
+        })}
+      </SegmentedControl>
+      <div className="flex shrink-0 items-center gap-0.5 border-l border-[var(--inkade-divider)] pl-1.5">
+        {secondaryTabs.map((tab) => {
+          const active = activeTab === tab.id;
+          const isSystemAlert = tab.id === "system" && tab.count > 0;
+          return (
+            <Button
+              aria-label={tab.fullLabel}
+              aria-pressed={active}
+              className={cn(
+                "shrink-0 gap-1 whitespace-nowrap px-1.5 text-[11px]",
+                isSystemAlert && !active && "text-warning-text",
+              )}
+              data-testid={`inbox-pill-tab-${tab.id}`}
+              key={tab.id}
+              onClick={() => onChangeTab(tab.id)}
+              size="xs"
+              title={tab.fullLabel}
+              type="button"
+              variant={active ? "secondary" : "ghost"}
+            >
+              <span>{tab.label}</span>
+              {tab.count > 0 ? (
+                <span aria-hidden="true" className="text-[11px] tabular-nums opacity-75">
+                  {tab.count}
+                </span>
+              ) : null}
+            </Button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

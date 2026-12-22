@@ -108,7 +108,7 @@ function SidebarFooterBar({
   const showRealtimeWarning = realtimeState === "reconnecting" || realtimeState === "fatal";
   return (
     <div
-      className="flex h-9 shrink-0 items-center gap-2 border-t border-sidebar-border/60 px-2.5"
+      className="flex h-11 shrink-0 items-center gap-2 border-t border-sidebar-border/60 px-2"
       data-testid="sidebar-footer-bar"
     >
       <div className="flex shrink-0 items-center gap-0.5" data-testid="sidebar-footer-actions">

@@ -143,6 +143,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
     });
 
     const screen = await renderMobileScreen(<InboxTabScreen />, {
+      routeParams: { tab: "pending" },
       seedData: {
         threadBindings: [optionsBinding, adjustBinding, expiredBinding],
         documents: base.documents,
@@ -229,6 +230,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
     };
 
     const screen = await renderMobileScreen(<InboxTabScreen />, {
+      routeParams: { tab: "pending" },
       seedData: {
         threadBindings: [activeA, activeB],
         documents: [digestDoc, ...base.documents],
@@ -319,6 +321,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
     });
 
     const screen = await renderMobileScreen(<InboxTabScreen />, {
+      routeParams: { tab: "pending" },
       seedData: {
         threadBindings: [projectBinding, spaceBinding, taskBinding],
       },
@@ -406,6 +409,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
       },
     });
     const screen1 = await renderMobileScreen(<InboxTabScreen />, {
+      routeParams: { tab: "pending" },
       seedData: { whoami: ownerWhoami, threadBindings: [roBinding] },
     });
     activeScreen = screen1;
@@ -431,6 +435,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
       },
     });
     const screen2 = await renderMobileScreen(<InboxTabScreen />, {
+      routeParams: { tab: "pending" },
       seedData: { whoami: ownerWhoami, threadBindings: [nullBinding] },
     });
     activeScreen = screen2;
@@ -504,6 +509,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
       });
 
       const screen = await renderMobileScreen(<InboxTabScreen />, {
+        routeParams: { tab: "pending" },
         seedData: { whoami, threadBindings: [pendingBinding, failedBinding] },
       });
       activeScreen = screen;
@@ -593,7 +599,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
         }
         onMutationPath={(path) => pendingPaths.push(path)}
       />,
-      { seedData: pendingSeed, isOnline: true },
+      { routeParams: { tab: "pending" }, seedData: pendingSeed, isOnline: true },
     );
     activeScreen = screenPending;
 
@@ -672,7 +678,7 @@ describe("Inbox decision center — approvals (options[] & adjusted), conflicts,
           }}
           onMutationPath={(path) => errPaths.push(path)}
         />,
-        { seedData: errSeed, isOnline: true },
+        { routeParams: { tab: "pending" }, seedData: errSeed, isOnline: true },
       );
       activeScreen = screenErr;
 

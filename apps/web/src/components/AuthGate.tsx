@@ -48,21 +48,34 @@ import {
 function WhoamiErrorCard({
   error,
   onRetry,
+  onSwitchAccount,
 }: {
   readonly error: unknown;
   readonly onRetry: () => void;
+  readonly onSwitchAccount?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const isForbidden = error instanceof InkadeApiError && error.status === 403;
   const message = resolveUserFacingError(error).description;
   return (
     <div className="flex min-h-svh items-center justify-center bg-background p-4">
-      <Card className="w-full max-w-md">
+      <Card
+        className="w-full max-w-md"
+        data-testid={isForbidden ? "auth-forbidden-card" : "auth-verify-error-card"}
+      >
         <CardHeader>
-          <CardTitle>{t("auth.sessionVerifyFailed")}</CardTitle>
-          <CardDescription>{message}</CardDescription>
+          <CardTitle>{isForbidden ? t("auth.forbiddenTitle") : t("auth.sessionVerifyFailed")}</CardTitle>
+          <CardDescription>{isForbidden ? t("auth.forbiddenDesc") : message}</CardDescription>
         </CardHeader>
-        <CardPanel>
-          <Button onClick={onRetry}>{t("common.retry")}</Button>
+        <CardPanel className="flex flex-wrap gap-2">
+          <Button onClick={onRetry} size="sm" variant={isForbidden ? "outline" : "default"}>
+            {t("common.retry")}
+          </Button>
+          {isForbidden && onSwitchAccount ? (
+            <Button onClick={onSwitchAccount} size="sm">
+              {t("invite.switchAccountAction")}
+            </Button>
+          ) : null}
         </CardPanel>
       </Card>
     </div>
@@ -86,8 +99,19 @@ function AuthWhoamiFailureView({
   readonly onAuthenticated: () => void;
   readonly onRetry: () => void;
 }): React.ReactElement {
+  const [forceSignIn, setForceSignIn] = useState(false);
+  const isForbidden = error instanceof InkadeApiError && error.status === 403;
   const isUnauthorized = error instanceof InkadeApiError && error.status === 401;
-  if (isUnauthorized || authMode === "better-auth") {
+  if (isForbidden && !forceSignIn) {
+    return (
+      <WhoamiErrorCard
+        error={error}
+        onRetry={onRetry}
+        onSwitchAccount={() => setForceSignIn(true)}
+      />
+    );
+  }
+  if (forceSignIn || isUnauthorized || authMode === "better-auth") {
     return (
       <Suspense fallback={<AuthLoadingSkeleton />}>
         <LazySignInView
@@ -95,6 +119,7 @@ function AuthWhoamiFailureView({
           compact={embed}
           initialError={ticketError}
           onAuthenticated={onAuthenticated}
+          preserveSessionOnRelogin={forceSignIn}
         />
       </Suspense>
     );
