@@ -77,18 +77,10 @@ export function resolveOrCreateServerInstanceId(dataDir: string): string {
     writeFileSync(tmpPath, `${candidate}\n`, { encoding: "utf8", mode: 0o600 });
     try {
       linkSync(tmpPath, targetPath);
-    } catch (linkErr) {
-      const code =
-        linkErr instanceof Error && "code" in linkErr
-          ? (linkErr as { readonly code?: unknown }).code
-          : undefined;
-      if (code === "EEXIST") {
-        const winner = readPersistedId(targetPath);
-        if (winner) {
-          return winner;
-        }
-        renameSync(tmpPath, targetPath);
-        return candidate;
+    } catch {
+      const winner = readPersistedId(targetPath);
+      if (winner) {
+        return winner;
       }
       renameSync(tmpPath, targetPath);
       return candidate;

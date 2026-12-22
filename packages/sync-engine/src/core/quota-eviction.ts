@@ -44,9 +44,7 @@ function compareColdDocsOldestFirst(a: StoredSyncEntity, b: StoredSyncEntity): n
   if (a.syncSeq !== b.syncSeq) {
     return a.syncSeq - b.syncSeq;
   }
-  if (a.entityId < b.entityId) return -1;
-  if (a.entityId > b.entityId) return 1;
-  return 0;
+  return a.entityId.localeCompare(b.entityId);
 }
 
 /**

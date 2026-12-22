@@ -4,6 +4,9 @@ import {
   asSpaceId,
   createWorkflowStateInputSchema,
   deleteWorkflowStateInputSchema,
+  ID_PREFIXES,
+  InkadeError,
+  isPrefixedId,
   listWorkflowStatesQuerySchema,
   updateWorkflowStateInputSchema,
   WORKFLOW_SCOPE_TYPES,
@@ -99,16 +102,23 @@ export function registerWorkflowRoutes(
     validateContractQuery(WORKFLOW_STATES_LIST_ENDPOINT, listWorkflowStatesQuerySchema),
     async (c) => {
       const query = c.req.valid("query");
+      const isSpace = query.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space;
+      const prefix = isSpace ? ID_PREFIXES.space : ID_PREFIXES.project;
+      if (query.scopeId !== undefined && !isPrefixedId(prefix, query.scopeId)) {
+        throw new InkadeError(
+          "VALIDATION_ERROR",
+          isSpace ? "Invalid space scopeId" : "Invalid project scopeId",
+        );
+      }
+      const scopeId =
+        query.scopeId === undefined
+          ? undefined
+          : isSpace
+            ? asSpaceId(query.scopeId)
+            : asProjectId(query.scopeId);
       const states = await services.workflowState.listStates(c.get("principal"), {
-        ...(query.scopeType !== undefined ? { scopeType: query.scopeType } : {}),
-        ...(query.scopeId !== undefined
-          ? {
-              scopeId:
-                query.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space
-                  ? asSpaceId(query.scopeId)
-                  : asProjectId(query.scopeId),
-            }
-          : {}),
+        scopeType: query.scopeType,
+        scopeId,
       });
       return contractJson(c, WORKFLOW_STATES_LIST_ENDPOINT, { states });
     },

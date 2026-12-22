@@ -10,6 +10,12 @@ import {
   registerAutoCleanup,
   startTestServer,
 } from "../../test/harness.ts";
+import {
+  createWorkspaceImageOcrExtractor,
+  isWorkspaceImageOcrConfigured,
+  scheduleAttachmentImageOcrIfConfigured,
+  type AttachmentImageOcrSchedulerTarget,
+} from "./image-ocr.ts";
 import { DefaultBlobProcessorRegistry } from "./processor-registry.ts";
 import { createImageProcessor } from "./processor-types.ts";
 
@@ -791,5 +797,205 @@ describe("G6 async image OCR extraction, FTS projection, and isolation", () => {
     }
     expect(capError).toBeInstanceOf(Error);
     expect((capError as Error).message).toContain("EXTRACTION_LIMIT_EXCEEDED");
+  });
+
+  test("covers OCR config guards, timeout/abort classification, custom hooks, and scheduler deferral edge cases", async () => {
+    const harness = await createTestApp({ prefix: "inkade-ocr-edges-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const bytes = pngBytes(40, 40);
+
+    // isWorkspaceImageOcrConfigured: missing baseUrl or missing model independently fail closed.
+    expect(isWorkspaceImageOcrConfigured({ enabled: false, provider: "openai", baseUrl: "https://x", model: "m", apiKey: "k" })).toBe(false);
+    expect(isWorkspaceImageOcrConfigured({ enabled: true, provider: "openai", baseUrl: "   ", model: "m", apiKey: "k" })).toBe(false);
+    expect(isWorkspaceImageOcrConfigured({ enabled: true, provider: "openai", baseUrl: "https://x", model: "   ", apiKey: "k" })).toBe(false);
+    expect(isWorkspaceImageOcrConfigured({ enabled: true, provider: "openai", baseUrl: "https://x", model: "m", apiKey: "   " })).toBe(false);
+    expect(isWorkspaceImageOcrConfigured({ enabled: true, provider: "ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen", apiKey: "" })).toBe(true);
+
+    // Custom hook: TimeoutError, non-abort error with aborted signal, and plain unexpected error.
+    const makeHookExtractor = (hook: () => Promise<string | null>) =>
+      createWorkspaceImageOcrExtractor({
+        kernel,
+        transport: {
+          allowLocalForTest: false,
+          resolveDns: () => Promise.resolve(["93.184.216.34"]),
+          fetchFn: () => Promise.reject(new Error("unused")),
+        },
+        hook,
+      });
+
+    const baseCtx = {
+      workspaceId: String(owner.workspaceId),
+      blobId: "att_ocr_edge",
+      mimeType: "image/png",
+      bytes,
+    };
+    const dims = { format: "png" as const, width: 40, height: 40 };
+
+    const expectOcrError = async (
+      result: Promise<string | null | undefined> | string | null | undefined,
+      code: string,
+    ): Promise<void> => {
+      let caught: unknown;
+      try {
+        await Promise.resolve(result);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).toContain(code);
+    };
+
+    await expectOcrError(
+      makeHookExtractor(() => Promise.reject(new DOMException("Timed out", "TimeoutError")))(baseCtx, dims),
+      "EXTRACTION_TIMEOUT",
+    );
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expectOcrError(
+      makeHookExtractor(() => Promise.reject(new Error("post-abort")))({ ...baseCtx, signal: aborted.signal }, dims),
+      "EXTRACTION_TIMEOUT",
+    );
+
+    await expectOcrError(
+      makeHookExtractor(() => Promise.reject(new Error("hook boom")))(baseCtx, dims),
+      "EXTRACTION_FAILED",
+    );
+
+    // Vision call: generic error while signal is already aborted maps to EXTRACTION_TIMEOUT.
+    const lateAbort = new AbortController();
+    const visionExtractor = createWorkspaceImageOcrExtractor({
+      kernel,
+      transport: {
+        allowLocalForTest: true,
+        resolveDns: () => Promise.resolve(["93.184.216.34"]),
+        fetchFn: () => {
+          lateAbort.abort();
+          return Promise.reject(new Error("socket closed after abort"));
+        },
+      },
+    });
+    await expectOcrError(
+      visionExtractor(
+        {
+          ...baseCtx,
+          signal: lateAbort.signal,
+          imageOcrSettings: {
+            enabled: true,
+            provider: "openai",
+            baseUrl: "https://vision.example.com/v1",
+            model: "gpt-4o-mini",
+            apiKey: "sk-edge",
+          },
+        },
+        dims,
+      ),
+      "EXTRACTION_TIMEOUT",
+    );
+
+    // scheduleAttachmentImageOcrIfConfigured guards & loadBytes live/deleted/missing checks.
+    const doc = await services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Scheduler Edges",
+      contentMarkdown: "body",
+    });
+    const uploaded = await services.attachment.uploadAttachment(owner, {
+      bindTarget: { entityType: "document", entityId: doc.id, role: "inline" },
+      filename: "edge.png",
+      mimeType: "image/png",
+      bytes,
+    });
+
+    const scheduled: Array<Parameters<AttachmentImageOcrSchedulerTarget["scheduleImageOcr"]>[0]> = [];
+    const customTarget: AttachmentImageOcrSchedulerTarget = {
+      hasCustomImageOcrHook: () => true,
+      scheduleImageOcr: (input) => scheduled.push(input),
+    };
+    const resolveSafeBlobPath = (storageKey: string) =>
+      `${harness.dataDir}/attachments/${storageKey}`;
+
+    // No blobProcessors target -> no-op.
+    await scheduleAttachmentImageOcrIfConfigured({
+      kernel,
+      blobProcessors: undefined,
+      resolveSafeBlobPath,
+      principal: owner,
+      attachment: uploaded.attachment,
+    });
+    // Non-image MIME -> no-op.
+    await scheduleAttachmentImageOcrIfConfigured({
+      kernel,
+      blobProcessors: customTarget,
+      resolveSafeBlobPath,
+      principal: owner,
+      attachment: { ...uploaded.attachment, mimeType: "application/pdf" },
+    });
+    // Ready with non-empty text -> skipped.
+    await scheduleAttachmentImageOcrIfConfigured({
+      kernel,
+      blobProcessors: customTarget,
+      resolveSafeBlobPath,
+      principal: owner,
+      attachment: {
+        ...uploaded.attachment,
+        extractionStatus: "ready",
+        extractedText: JSON.stringify("already extracted"),
+      },
+    });
+    expect(scheduled).toHaveLength(0);
+
+    // Ready with blank text -> still scheduled; None with text -> still scheduled; custom hook omits imageOcrSettings.
+    await scheduleAttachmentImageOcrIfConfigured({
+      kernel,
+      blobProcessors: customTarget,
+      resolveSafeBlobPath,
+      principal: owner,
+      attachment: {
+        ...uploaded.attachment,
+        extractionStatus: "ready",
+        extractedText: JSON.stringify("   "),
+      },
+    });
+    await scheduleAttachmentImageOcrIfConfigured({
+      kernel,
+      blobProcessors: customTarget,
+      resolveSafeBlobPath,
+      principal: owner,
+      attachment: {
+        ...uploaded.attachment,
+        extractionStatus: "none",
+        extractedText: JSON.stringify("stale"),
+      },
+    });
+    expect(scheduled).toHaveLength(2);
+    expect("imageOcrSettings" in scheduled[0]!).toBe(false);
+
+    // loadBytes returns null once the attachment is deleted.
+    await services.attachment.deleteAttachment(owner, uploaded.attachment.id);
+    expect(await scheduled[0]!.loadBytes()).toBeNull();
+
+    // Without custom hook and configured settings, passes imageOcrSettings into scheduleImageOcr.
+    await kernel.workspaceAuth.upsertAiSettings(DEFAULT_WORKSPACE_ID, {
+      enabled: true,
+      provider: "ollama",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      model: "qwen2.5vl",
+      clearApiKey: true,
+    });
+    const configuredTarget: AttachmentImageOcrSchedulerTarget = {
+      hasCustomImageOcrHook: () => false,
+      scheduleImageOcr: (input) => scheduled.push(input),
+    };
+    await scheduleAttachmentImageOcrIfConfigured({
+      kernel,
+      blobProcessors: configuredTarget,
+      resolveSafeBlobPath,
+      principal: owner,
+      attachment: { ...uploaded.attachment, extractionStatus: "none", extractedText: null },
+    });
+    expect(scheduled).toHaveLength(3);
+    expect(scheduled[2]!.imageOcrSettings?.provider).toBe("ollama");
   });
 });

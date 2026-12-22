@@ -570,6 +570,10 @@ describe("Narrow SQLite Repositories", () => {
       expect(freshAi.hasApiKey).toBe(false);
       expect(freshAi.hasEmbeddingApiKey).toBe(false);
 
+      const missingPrefs = await kernel.workspaceAuth.getUserPreferences(workspace.id, "user:usr_never_set");
+      expect(missingPrefs.updatedAt).toBeNull();
+      expect(missingPrefs.preferences.tasks.viewMode).toBe("list");
+
       const prefs1 = await kernel.workspaceAuth.upsertUserPreferences(workspace.id, "user:usr_1", {
         tasks: { viewMode: "board", boardGroupBy: "priority" },
         layout: { workspaceCanvasWidth: "centered" },

@@ -199,8 +199,10 @@ describe("Wave 1C · M1 Sync Infra, Attachments Half-State, Import Yield & Auth/
 
     const mem1 = resolveOrCreateServerInstanceId(":memory:");
     const mem2 = resolveOrCreateServerInstanceId(":memory:");
+    const emptyId = resolveOrCreateServerInstanceId("   ");
     expect(mem1.startsWith("srv_")).toBe(true);
     expect(mem1).toBe(mem2);
+    expect(emptyId).toBe(mem1);
 
     const readOnlyDir = makeTempDir("inkade-srv-ro-");
     chmodSync(readOnlyDir, 0o555);

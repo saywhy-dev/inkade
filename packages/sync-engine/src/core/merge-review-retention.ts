@@ -11,11 +11,7 @@ export const MAX_MERGE_REVIEWS_PER_DOCUMENT = 5;
 export const DISMISSED_MERGE_REVIEW_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 function compareNewestFirst(a: AutoMergeReviewSummary, b: AutoMergeReviewSummary): number {
-  if (a.mergedAt !== b.mergedAt) {
-    return a.mergedAt < b.mergedAt ? 1 : -1;
-  }
-  if (a.id === b.id) return 0;
-  return a.id < b.id ? 1 : -1;
+  return b.mergedAt.localeCompare(a.mergedAt) || b.id.localeCompare(a.id);
 }
 
 /**

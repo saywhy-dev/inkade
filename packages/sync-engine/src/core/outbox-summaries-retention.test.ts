@@ -365,4 +365,32 @@ describe("bounded merge-review retention (S02-P2-5)", () => {
     const remaining = await outbox.listMergeReviews();
     expect(remaining.map((r) => r.id)).toEqual(["mrev_0001"]);
   });
+
+  test("tie-breaks identical mergedAt by id and keeps dismissed reviews exactly at retention cutoff", () => {
+    const nowMs = Date.UTC(2026, 2, 1);
+    const exactCutoff = new Date(nowMs - DISMISSED_MERGE_REVIEW_RETENTION_MS).toISOString();
+    const justBeforeCutoff = new Date(nowMs - DISMISSED_MERGE_REVIEW_RETENTION_MS - 1).toISOString();
+    const sameTime = "2026-02-28T00:00:00.000Z";
+    const tied = [
+      makeReview(1, { id: "mrev_a", mergedAt: sameTime }),
+      makeReview(2, { id: "mrev_c", mergedAt: sameTime }),
+      makeReview(3, { id: "mrev_b", mergedAt: sameTime }),
+      makeReview(4, { id: "mrev_f", mergedAt: sameTime }),
+      makeReview(5, { id: "mrev_e", mergedAt: sameTime }),
+      makeReview(6, { id: "mrev_d", mergedAt: sameTime }),
+    ];
+    expect(
+      selectMergeReviewsToPrune(tied, { documentId: "doc_summary_1", nowMs }),
+    ).toEqual(["mrev_a"]);
+
+    const boundary = [
+      makeReview(10, { id: "mrev_exact", dismissed: true, mergedAt: exactCutoff }),
+      makeReview(11, { id: "mrev_expired", dismissed: true, mergedAt: justBeforeCutoff }),
+      makeReview(12, { id: "mrev_active_old", dismissed: false, mergedAt: justBeforeCutoff }),
+      makeReview(13, { id: "mrev_invalid_ts", dismissed: true, mergedAt: "not-a-date" }),
+    ];
+    expect(
+      selectMergeReviewsToPrune(boundary, { documentId: "doc_other", nowMs }),
+    ).toEqual(["mrev_expired"]);
+  });
 });

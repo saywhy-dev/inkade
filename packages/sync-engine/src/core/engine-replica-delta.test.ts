@@ -26,6 +26,7 @@ import {
   type SyncReplicaDeltaEvent,
   type SyncTransport,
 } from "../index.ts";
+import { evictColdReplicaDocuments } from "./quota-eviction.ts";
 import { SqliteReplicaStore, type SqliteExecutor } from "../sqlite-adapter.ts";
 
 const NOW_ISO = "2026-12-10T00:00:00.000Z";
@@ -790,5 +791,57 @@ describe("Task 2.2 SyncEngine.subscribeReplicaDelta single-point observation pro
     } finally {
       await engine.stop();
     }
+  });
+});
+
+describe("evictColdReplicaDocuments boundary rules", () => {
+  test("skips pinned docs, honors exact maxWarmDocs, falls back across timestamps/syncSeq/entityId, and ignores non-object data", async () => {
+    const replica = new MemoryReplicaStore("ns_evict_unit");
+    const makeRaw = (
+      id: string,
+      syncSeq: number,
+      updatedAt: string,
+      data: Record<string, unknown> | null,
+    ): StoredSyncEntity => ({
+      key: `document:${id}`,
+      entityType: "document",
+      entityId: id,
+      spaceId: SPC_A,
+      scopeRootType: "document",
+      scopeRootId: id,
+      syncSeq,
+      version: 1,
+      updatedAt,
+      data,
+    });
+
+    await replica.applyEntriesMonotonic([
+      makeDocStored("doc_pin", 1, 1, { pinned: true, updatedAt: "2020-01-01T00:00:00.000Z" }),
+      makeRaw("doc_null", 2, "invalid", null),
+      makeRaw("doc_data_date", 3, "invalid", { id: "doc_data_date", updatedAt: "2026-01-01T00:00:00.000Z" }),
+      makeRaw("doc_seq_tie_b", 5, "invalid", { id: "doc_seq_tie_b", updatedAt: "also-invalid" }),
+      makeRaw("doc_seq_tie_a", 5, "invalid", { id: "doc_seq_tie_a", updatedAt: 123 }),
+      makeRaw("doc_seq_high", 10, "invalid", { id: "doc_seq_high", pinned: false }),
+      makeDocStored("doc_newest", 20, 1, { updatedAt: "2026-12-01T00:00:00.000Z" }),
+    ]);
+
+    // 6 unpinned docs, maxWarmDocs = 6 -> no eviction
+    expect(await evictColdReplicaDocuments({ replicaStore: replica, maxWarmDocs: 6 })).toEqual({
+      evictedDocumentIds: [],
+    });
+
+    // Evict oldest 4 unpinned docs in exact tie-break order:
+    // syncSeq 2 -> 5 (a before b) -> 10 -> data.updatedAt (2026-01-01) -> newest (2026-12-01)
+    const evicted = await evictColdReplicaDocuments({ replicaStore: replica, maxWarmDocs: 2 });
+    expect(evicted.evictedDocumentIds).toEqual([
+      "doc_null",
+      "doc_seq_tie_a",
+      "doc_seq_tie_b",
+      "doc_seq_high",
+    ]);
+
+    // Pinned doc must still exist along with the 2 warmest docs.
+    const remainingIds = (await replica.listEntities("document")).map((d) => d.entityId).sort();
+    expect(remainingIds).toEqual(["doc_data_date", "doc_newest", "doc_pin"]);
   });
 });

@@ -87,13 +87,15 @@ function expectIds(actual: Set<ReturnType<typeof att>>, expected: readonly Retur
 }
 
 describe("attachment-refs", () => {
-  test("extractReferencedAttachmentIds handles empty, absent, duplicated, and multiple URLs", () => {
+  test("extractReferencedAttachmentIds handles empty, absent, duplicated, overlong, and multiple URLs", () => {
     expect(extractReferencedAttachmentIds("")).toEqual([]);
     expect(extractReferencedAttachmentIds("plain markdown without links")).toEqual([]);
+    const overlong = `/api/v1/attachments/att_${"a".repeat(200)}/download`;
+    expect(extractReferencedAttachmentIds(overlong)).toEqual([]);
     const one = att("alpha");
     const two = att("beta");
     expect(
-      new Set(extractReferencedAttachmentIds(`${attUrl(one)} ${attUrl(two)} ${attUrl(one)}`)),
+      new Set(extractReferencedAttachmentIds(`${attUrl(one)} ${attUrl(two)} ${attUrl(one)} ${overlong}`)),
     ).toEqual(new Set([one, two]));
   });
 

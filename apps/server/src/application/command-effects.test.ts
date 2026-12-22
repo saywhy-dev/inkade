@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { asAuditBatchId, asDocumentId, asSpaceId, type PublishableInkadeEvent } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import {
   createTestApp,
@@ -8,7 +9,7 @@ import {
 } from "../test/harness.ts";
 import { rejectionOf } from "../test/command-pipeline-fixture.ts";
 import { defineCommand } from "./command-contract.ts";
-import { createExecutionContext } from "./execution-context.ts";
+import { createExecutionContext, toCommandTransport, withSuppressedAudit } from "./execution-context.ts";
 import { createPostCommitQueue, type PostCommitFlushDeps } from "./post-commit.ts";
 
 registerAutoCleanup();
@@ -428,4 +429,115 @@ describe("Command effect isolation", () => {
       }
     });
   }
+
+  test("execution-context helpers preserve optional fields and map transports accurately", () => {
+    expect(toCommandTransport("rest")).toBe("rest");
+    expect(toCommandTransport("mcp")).toBe("mcp");
+    expect(toCommandTransport("system")).toBe("system");
+
+    const queue = createPostCommitQueue();
+    const sink: { recorded?: boolean } = {};
+    const batchId = asAuditBatchId("bat_exec_ctx_1");
+    const bridgeContext = { host: "codex" as const, sessionId: "sess_1", workspacePath: "/repo" };
+    const full = createExecutionContext({
+      transport: "rest",
+      batchId,
+      executionMode: "autonomous",
+      suppressAudit: false,
+      suppressSse: true,
+      auditSink: sink,
+      bridgeContext,
+      commandTransport: "sync",
+      postCommit: queue,
+    });
+    expect(full).toEqual({
+      transport: "rest",
+      batchId,
+      executionMode: "autonomous",
+      suppressAudit: false,
+      suppressSse: true,
+      auditSink: sink,
+      bridgeContext,
+      commandTransport: "sync",
+      postCommit: queue,
+    });
+
+    const minimal = createExecutionContext({ transport: "system" });
+    expect("batchId" in minimal).toBe(false);
+    expect("executionMode" in minimal).toBe(false);
+    expect("commandTransport" in minimal).toBe(false);
+    expect("postCommit" in minimal).toBe(false);
+
+    expect(withSuppressedAudit()).toEqual({ transport: "system", suppressAudit: true });
+    expect(withSuppressedAudit(full)).toEqual({
+      transport: "rest",
+      batchId,
+      executionMode: "autonomous",
+      bridgeContext,
+      commandTransport: "sync",
+      postCommit: queue,
+      suppressAudit: true,
+      suppressSse: true,
+    });
+    expect(withSuppressedAudit(full, { suppressSse: false }).suppressSse).toBe(false);
+    expect("suppressSse" in withSuppressedAudit(minimal)).toBe(false);
+  });
+
+  test("PostCommitQueue tracks emptiness per bucket and merges sync poke metadata without losing space IDs", async () => {
+    const { instance } = await createTestApp({ inMemory: true });
+    const owner = makeOwnerPrincipal();
+    const docId = asDocumentId("doc_post_commit_1");
+    const spcA = asSpaceId(DEFAULT_SPACE_IDS.research);
+    const spcB = asSpaceId(DEFAULT_SPACE_IDS.inbox);
+
+    const pokeOnly = createPostCommitQueue();
+    pokeOnly.enqueueSyncPoke({
+      workspaceId: owner.workspaceId,
+      reason: "sync_push",
+      actorType: "human",
+      spaceId: spcA,
+    });
+    // Coalescing a poke with affectedSpaceIds onto one without must adopt the new array.
+    pokeOnly.enqueueSyncPoke({
+      workspaceId: owner.workspaceId,
+      reason: "sync_push",
+      affectedSpaceIds: [spcA],
+    });
+    // Coalescing a poke without affectedSpaceIds must retain existing affectedSpaceIds.
+    pokeOnly.enqueueSyncPoke({
+      workspaceId: owner.workspaceId,
+      reason: "sync_push",
+    });
+    // Coalescing a third poke unions space IDs without duplicates.
+    pokeOnly.enqueueSyncPoke({
+      workspaceId: owner.workspaceId,
+      reason: "sync_push",
+      affectedSpaceIds: [spcA, spcB],
+    });
+    expect(pokeOnly.isEmpty()).toBe(false);
+
+    const published: PublishableInkadeEvent[] = [];
+    await pokeOnly.flush(flushDeps(instance.kernel.syncAudit, (evt) => published.push(evt)));
+    expect(pokeOnly.isEmpty()).toBe(true);
+    expect(published).toHaveLength(1);
+    expect(published[0]).toMatchObject({
+      type: "sync.poke",
+      spaceId: spcA,
+      actorType: "human",
+      payload: { reason: "sync_push", affectedSpaceIds: [spcA, spcB] },
+    });
+
+    const sseOnly = createPostCommitQueue();
+    sseOnly.enqueueSse(() => undefined);
+    expect(sseOnly.isEmpty()).toBe(false);
+    const docOnly = createPostCommitQueue();
+    docOnly.enqueueDocumentIndex(owner.workspaceId, docId);
+    expect(docOnly.isEmpty()).toBe(false);
+    const wakeOnly = createPostCommitQueue();
+    wakeOnly.enqueueWake(() => undefined);
+    expect(wakeOnly.isEmpty()).toBe(false);
+    const cleanupOnly = createPostCommitQueue();
+    cleanupOnly.enqueueCleanup("c", () => undefined);
+    expect(cleanupOnly.isEmpty()).toBe(false);
+  });
 });
