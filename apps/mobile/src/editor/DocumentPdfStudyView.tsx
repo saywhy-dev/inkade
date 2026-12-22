@@ -32,6 +32,7 @@ export interface PdfPageRendererInput {
   readonly zoomScale: number;
   readonly pageText: string;
   readonly annotations: readonly PdfAnnotation[];
+  readonly extracting?: boolean | undefined;
   readonly onSelectExcerpt: (quote: string) => void;
 }
 
@@ -48,12 +49,19 @@ function DefaultSdkPdfPageSurface({
   zoomScale,
   pageText,
   annotations,
+  extracting = false,
   onSelectExcerpt,
 }: PdfPageRendererInput): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const baseFontSize = Math.round(15 * zoomScale);
   const lineHeight = Math.round(baseFontSize * 1.55);
+  const emptyStateTitle = extracting
+    ? t("mobile.pdf.extractingEmptyState")
+    : t("mobile.pdf.pageIndicator", {
+        page,
+        total: Math.max(1, asset.pageCount),
+      });
 
   return (
     <View
@@ -105,13 +113,7 @@ function DefaultSdkPdfPageSurface({
           </Text>
         </Pressable>
       ) : (
-        <MobileEmptyState
-          compact
-          title={t("mobile.pdf.pageIndicator", {
-            page,
-            total: Math.max(1, asset.pageCount),
-          })}
-        />
+        <MobileEmptyState compact title={emptyStateTitle} />
       )}
 
       {annotations.length > 0 ? (
@@ -221,6 +223,7 @@ export function DocumentPdfStudyView({
   }
 
   const asset = study.asset;
+  const isExtracting = asset.pageCount === 0 && (asset.extractedPages?.length ?? 0) === 0;
   const pageSurface = renderPageSurface ? (
     renderPageSurface({
       asset,
@@ -228,6 +231,7 @@ export function DocumentPdfStudyView({
       zoomScale: study.zoomScale,
       pageText: study.currentPageText,
       annotations: study.pageAnnotations,
+      extracting: isExtracting,
       onSelectExcerpt: (quote) => {
         setHighlightQuote(quote);
         setHighlightPopoverOpen(true);
@@ -240,6 +244,7 @@ export function DocumentPdfStudyView({
       zoomScale={study.zoomScale}
       pageText={study.currentPageText}
       annotations={study.pageAnnotations}
+      extracting={isExtracting}
       onSelectExcerpt={(quote) => {
         setHighlightQuote(quote);
         setHighlightPopoverOpen(true);
@@ -260,6 +265,28 @@ export function DocumentPdfStudyView({
 
   return (
     <View testID="doc-pdf-study-view" style={styles.container}>
+      {isExtracting ? (
+        <View
+          testID="doc-pdf-extracting-banner"
+          style={[
+            styles.extractingBanner,
+            {
+              backgroundColor: theme.colors.actionTintSubtle,
+              borderLeftColor: theme.colors.actionTint,
+              borderRadius: theme.radii.control,
+              marginLeft: Math.max(insets.left, theme.spacing.screenX),
+              marginRight: Math.max(insets.right, theme.spacing.screenX),
+            },
+          ]}
+        >
+          <Text
+            maxFontSizeMultiplier={1.25}
+            style={[styles.extractingBannerText, { color: theme.colors.foreground }]}
+          >
+            {t("mobile.pdf.extractingBanner")}
+          </Text>
+        </View>
+      ) : null}
       <View
         style={[
           styles.toolbar,
@@ -290,14 +317,35 @@ export function DocumentPdfStudyView({
             <AltArrowLeftIcon size={18} color={theme.colors.foreground} />
           </Pressable>
 
-          <Text
-            testID="doc-pdf-page-indicator"
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-            style={[styles.pageLabel, theme.typography.tabularNums, { color: theme.colors.foreground }]}
-          >
-            {t("mobile.pdf.pageIndicator", { page: study.currentPage, total: study.pageCount })}
-          </Text>
+          {isExtracting ? (
+            <View
+              testID="doc-pdf-extracting-chip"
+              style={[
+                styles.extractingChip,
+                {
+                  backgroundColor: theme.colors.actionTintSubtle,
+                  borderRadius: theme.radii.control,
+                },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[styles.pageLabel, { color: theme.colors.actionTint }]}
+              >
+                {t("mobile.pdf.extractingChip")}
+              </Text>
+            </View>
+          ) : (
+            <Text
+              testID="doc-pdf-page-indicator"
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[styles.pageLabel, theme.typography.tabularNums, { color: theme.colors.foreground }]}
+            >
+              {t("mobile.pdf.pageIndicator", { page: study.currentPage, total: study.pageCount })}
+            </Text>
+          )}
 
           <Pressable
             testID="doc-pdf-next-page-btn"
@@ -497,6 +545,16 @@ export function DocumentPdfStudyView({
           },
         ]}
       >
+        {isExtracting ? (
+          <Text
+            testID="doc-pdf-extracting-status"
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            style={[styles.extractingStatusText, { color: theme.colors.actionTint }]}
+          >
+            {t("mobile.pdf.extractingChip")}
+          </Text>
+        ) : null}
         <MobileButton
           testID="doc-pdf-highlight-trigger-btn"
           variant="secondary"
@@ -509,7 +567,9 @@ export function DocumentPdfStudyView({
           testID="doc-pdf-distill-btn"
           variant="primary"
           size="md"
+          disabled={isExtracting}
           loading={isDistilling}
+          accessibilityHint={isExtracting ? t("mobile.pdf.extractingBanner") : undefined}
           label={isDistilling ? t("mobile.pdf.distilling") : t("mobile.pdf.distillPage")}
           icon={<StarsMinimalisticIcon size={17} color={theme.colors.actionTintOnSolid} />}
           onPress={() => void study.distillCurrentPage()}
@@ -522,6 +582,15 @@ export function DocumentPdfStudyView({
 const styles = StyleSheet.create({
   toggleBar: { paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth },
   container: { flex: 1 },
+  extractingBanner: {
+    marginTop: 8,
+    borderLeftWidth: 3,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  extractingBannerText: { fontSize: 13, lineHeight: 18, fontWeight: "500" },
+  extractingChip: { paddingHorizontal: 8, paddingVertical: 3 },
+  extractingStatusText: { fontSize: 12.5, lineHeight: 17, fontWeight: "600" },
   toolbar: {
     flexDirection: "row",
     alignItems: "center",

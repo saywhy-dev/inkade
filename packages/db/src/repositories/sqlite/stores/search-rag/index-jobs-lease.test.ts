@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { tokenizeForFtsIndex } from "@inkade/core";
+import { asWorkspaceId, tokenizeForFtsIndex } from "@inkade/core";
 import {
   ASYNC_FTS_THRESHOLD_CHARS,
   createInkadeDbKernel,
@@ -499,6 +499,44 @@ describe("pending_index_jobs lease state machine", () => {
     const reclaimed = await claim(kernel, { nowIso: iso(1_000), leaseUntilIso: iso(31_000) });
     expect(reclaimed.map((job) => job.entityKey)).toEqual([claimed.entityKey]);
     expect(reclaimed[0]?.attempts).toBe(1);
+  });
+
+  test("getPendingIndexJobStatusCounts counts pending and failed jobs per workspace", async () => {
+    const kernel = createTestKernel();
+    await seedDefaultWorkspace(kernel, { mode: "structure_only" });
+    await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Count Doc A",
+      contentMarkdown: buildLargeBody("COUNT_DOC_A"),
+    });
+    await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Count Doc B",
+      contentMarkdown: buildLargeBody("COUNT_DOC_B"),
+    });
+
+    expect(
+      await kernel.searchRag.getPendingIndexJobStatusCounts(DEFAULT_WORKSPACE_ID),
+    ).toEqual({ pending: 2, failed: 0 });
+
+    const claimed = await claim(kernel, { maxAttempts: 1, limit: 1 });
+    expect(claimed).toHaveLength(1);
+    const outcome = await kernel.searchRag.failPendingIndexJobLease({
+      ...leaseOf(claimed[0]!),
+      nowIso: iso(1_000),
+      errorMessage: "count-boom",
+      nextRetryAt: iso(2_000),
+      maxAttempts: 1,
+    });
+    expect(outcome).toBe("failed");
+    expect(
+      await kernel.searchRag.getPendingIndexJobStatusCounts(DEFAULT_WORKSPACE_ID),
+    ).toEqual({ pending: 1, failed: 1 });
+    expect(
+      await kernel.searchRag.getPendingIndexJobStatusCounts(asWorkspaceId("ws_missing_counts")),
+    ).toEqual({ pending: 0, failed: 0 });
   });
 
   test("complete distinguishes stale_doc_removed, stale_version, and lease_expired with zero writes", async () => {

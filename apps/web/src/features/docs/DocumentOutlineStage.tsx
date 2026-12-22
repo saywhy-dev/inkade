@@ -1,4 +1,4 @@
-import type { DocumentRecord, DocumentSummary, OutlineNodeId, SelectionAnchor } from "@inkade/core";
+import type { DocumentRecord, DocumentSummary, OutlineNodeId, PdfExtractedPage, SelectionAnchor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ProseMirrorOutlineEditor, type ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import { InlineCallout } from "@inkade/ui";
@@ -25,7 +25,12 @@ export interface DocumentOutlineStageProps {
   readonly onFindOpenChange: (open: boolean) => void;
   readonly isReadOnly: boolean;
   readonly workspaceDocs: readonly DocumentSummary[];
-  readonly pdfAsset: { readonly id: PdfViewerProps["assetId"]; readonly annotations: PdfViewerProps["annotations"] } | null;
+  readonly pdfAsset: {
+    readonly id: PdfViewerProps["assetId"];
+    readonly annotations: PdfViewerProps["annotations"];
+    readonly pageCount: number;
+    readonly extractedPages?: readonly PdfExtractedPage[] | undefined;
+  } | null;
   readonly distillingPdfPage: number | null;
   readonly activePdfAnnotationId: string | null;
   readonly activePdfPage: number | null;
@@ -79,6 +84,7 @@ export function DocumentOutlineStage(props: DocumentOutlineStageProps): React.Re
   );
 
   if (!props.pdfAsset) return outlineEditor;
+  const extracting = props.pdfAsset.pageCount === 0 && (props.pdfAsset.extractedPages?.length ?? 0) === 0;
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2" data-slot="pdf-study-split">
@@ -94,6 +100,7 @@ export function DocumentOutlineStage(props: DocumentOutlineStageProps): React.Re
             annotations={props.pdfAsset.annotations}
             assetId={props.pdfAsset.id}
             distillingPage={props.distillingPdfPage}
+            extracting={extracting}
             fetchPdfBytes={props.fetchPdfBytes}
             focusAnnotationId={props.activePdfAnnotationId}
             focusPage={props.activePdfPage}

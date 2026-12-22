@@ -73,7 +73,11 @@ export function useUploadLibraryPdfMutation(onOpened: (docId: DocumentId) => voi
     },
     {
       onSuccess: (res) => {
-        inkadeNotifier.success(t("pdfStudy.uploadPdfSuccessToast", { pages: res.asset.pageCount }));
+        if (res.asset.pageCount === 0) {
+          inkadeNotifier.success(t("pdfStudy.uploadPdfProcessingToast"));
+        } else {
+          inkadeNotifier.success(t("pdfStudy.uploadPdfSuccessToast", { pages: res.asset.pageCount }));
+        }
         onOpened(res.document.id);
       },
       onError: (err) => inkadeNotifier.error(t("pdfStudy.uploadPdfFailedToast"), err),

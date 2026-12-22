@@ -6,6 +6,7 @@ import {
   type InkadeLocale,
 } from "@inkade/i18n";
 import {
+  useInkadeStorageBuckets,
   useSyncConflicts,
   useSyncDeadLetters,
   useSyncEngineState,
@@ -186,6 +187,9 @@ export function SettingsHubContent({
   const { theme, prefs } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const connection = useAppStore((s) => s.connection);
+  const connected = connection.status === "connected" ? connection : null;
+  const bucketsQuery = useInkadeStorageBuckets({ enabled: connected !== null });
+  const runtimeTopology = bucketsQuery.data?.runtimeTopology;
   const isOnline = useAppStore((s) => s.isOnline);
   const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
   const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
@@ -238,7 +242,6 @@ export function SettingsHubContent({
     resolveFontSizeLabelKey(prefs.fontSize),
   )}`;
 
-  const connected = connection.status === "connected" ? connection : null;
   const scrollPaddingBottom = insets.bottom > 0 ? insets.bottom + 28 + 16 : 48;
   const handleScroll = useCallback(
     (evt: NativeSyntheticEvent<NativeScrollEvent>): void => {
@@ -284,6 +287,67 @@ export function SettingsHubContent({
       value: String(connected?.whoami.visibleSpaces.length ?? 0),
     },
   ];
+
+  let runtimeStorageDriverLabel = "";
+  let runtimeWorkerModeLabel = "";
+  let runtimeQueuesValue = "";
+  let runtimeFailedValue = "";
+  let runtimeHasFailedJobs = false;
+  if (runtimeTopology) {
+    if (runtimeTopology.blobDriver === "s3") {
+      runtimeStorageDriverLabel = runtimeTopology.blobBucket
+        ? t("mobile.settings.runtimeTopologyDriverS3WithBucket", {
+            bucket: runtimeTopology.blobBucket,
+          })
+        : t("mobile.settings.runtimeTopologyDriverS3");
+    } else {
+      runtimeStorageDriverLabel = t("mobile.settings.runtimeTopologyDriverLocal");
+    }
+    runtimeWorkerModeLabel =
+      runtimeTopology.workerMode === "remote"
+        ? t("mobile.settings.runtimeTopologyWorkerRemote")
+        : t("mobile.settings.runtimeTopologyWorkerEmbedded");
+    runtimeQueuesValue = t("mobile.settings.runtimeTopologyQueuesValue", {
+      count:
+        runtimeTopology.pendingFtsJobs +
+        runtimeTopology.pendingWorkerJobs +
+        runtimeTopology.leasedWorkerJobs,
+      fts: runtimeTopology.pendingFtsJobs,
+      worker: runtimeTopology.pendingWorkerJobs + runtimeTopology.leasedWorkerJobs,
+    });
+    runtimeHasFailedJobs =
+      runtimeTopology.failedFtsJobs + runtimeTopology.failedWorkerJobs > 0;
+    runtimeFailedValue = t("mobile.settings.runtimeTopologyFailedValue", {
+      count: runtimeTopology.failedFtsJobs + runtimeTopology.failedWorkerJobs,
+      fts: runtimeTopology.failedFtsJobs,
+      worker: runtimeTopology.failedWorkerJobs,
+    });
+  }
+  const runtimeTopologyItems: readonly SettingsTelemetryItem[] | null = runtimeTopology
+    ? [
+        {
+          label: t("mobile.settings.runtimeTopologyStorageDriver"),
+          value: runtimeStorageDriverLabel,
+          numberOfLines: 1,
+        },
+        {
+          label: t("mobile.settings.runtimeTopologyWorkerMode"),
+          value: runtimeWorkerModeLabel,
+        },
+        {
+          label: t("mobile.settings.runtimeTopologyActiveQueues"),
+          value: runtimeQueuesValue,
+        },
+        {
+          label: t("mobile.settings.runtimeTopologyFailedJobs"),
+          value: runtimeFailedValue,
+          valueColor: runtimeHasFailedJobs ? theme.colors.destructive : undefined,
+          statusDotColor: runtimeHasFailedJobs
+            ? theme.colors.destructive
+            : theme.colors.success,
+        },
+      ]
+    : null;
 
   const unsynced = blockedUnsyncedOutcome?.unsynced;
 
@@ -414,6 +478,20 @@ export function SettingsHubContent({
             </Text>
           </View>
         </View>
+
+        {runtimeTopologyItems ? (
+          <View style={styles.group} testID="settings-runtime-topology-card">
+            <MobileSectionHeader
+              tone="eyebrow"
+              title={t("mobile.settings.runtimeTopologyTitle")}
+            />
+            <SettingsTelemetryList
+              testID="settings-runtime-topology-list"
+              surface="elevated"
+              items={runtimeTopologyItems}
+            />
+          </View>
+        ) : null}
 
         <View style={styles.group}>
           <MobileSectionHeader tone="eyebrow" title={t("mobile.settings.dangerZone")} />

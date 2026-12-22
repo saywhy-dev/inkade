@@ -1,6 +1,7 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { asAttachmentId, asDocumentId, asDocumentAssetId, asEntityAttachmentId, asSpaceId, asTaskId, asWorkspaceId } from "@inkade/core";
+import { enUS } from "@inkade/i18n";
 import { InkadeApiError } from "@inkade/sdk";
 import { toastManager } from "@inkade/ui";
 import {
@@ -741,6 +742,101 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       await waitForCondition(() => (pdfUploads.length === 1 ? true : null), { label: "pdf.upload called" });
       expect(pdfUploads).toEqual(["paper.pdf"]);
     } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("shows the background extraction toast instead of 0 pages when single-PDF import returns pageCount 0", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const toastTitles: string[] = [];
+    const originalAdd = toastManager.add.bind(toastManager);
+    toastManager.add = ((options: Parameters<typeof toastManager.add>[0]) => {
+      if (typeof options.title === "string") toastTitles.push(options.title);
+      return originalAdd(options);
+    }) as typeof toastManager.add;
+    const client = createTestInkadeClient();
+    client.templates.list = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([]);
+    client.attachments.upload = (input) =>
+      Promise.resolve({
+        attachment: {
+          id: asAttachmentId("att_pdf_processing_1"),
+          workspaceId: makeTestSpace().workspaceId,
+          mimeType: "application/pdf",
+          byteSize: 2048,
+          sha256: "sha_pdf_processing",
+          storageKey: "attachments/processing.pdf",
+          filename: input.filename,
+          createdAt: new Date().toISOString(),
+          extractedText: null,
+          extractionStatus: "none",
+          uploadedByActorKey: null,
+          draftLeaseExpiresAt: null,
+          deletedAt: null,
+        },
+        downloadUrl: "/api/v1/attachments/att_pdf_processing_1/download",
+      });
+    client.pdf.upload = () =>
+      Promise.resolve({
+        asset: {
+          id: asDocumentAssetId("ast_pdf_processing_1"),
+          workspaceId: makeTestSpace().workspaceId,
+          attachmentId: asAttachmentId("att_pdf_processing_1"),
+          companionDocumentId: asDocumentId("doc_pdf_processing_1"),
+          assetKind: "pdf",
+          pageCount: 0,
+          annotations: [],
+          extractedPages: [],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          filename: null,
+          mimeType: null,
+          byteSize: null,
+        },
+        document: makeTestDoc({ id: asDocumentId("doc_pdf_processing_1"), title: "Processing" }),
+        nodes: [],
+        downloadUrl: "/api/v1/pdf-assets/ast_pdf_processing_1/file",
+      });
+
+    const router = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{ intent: "note", destination: "space" }}
+        spaces={[makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })]}
+      />,
+    );
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "quick capture dialog" },
+      );
+      const form = dialog.querySelector("form")!;
+      const pdfFile = new File(["%PDF-1.4"], "processing.pdf", { type: "application/pdf" });
+      act(() => {
+        const dropEvent = new Event("drop", { bubbles: true, cancelable: true }) as unknown as DragEvent;
+        Object.defineProperty(dropEvent, "dataTransfer", {
+          value: { types: ["Files"], files: [pdfFile] },
+        });
+        form.dispatchEvent(dropEvent);
+      });
+      const cta = await waitForCondition(
+        () => dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-import-pdf-cta"]'),
+        { label: "single-PDF study CTA" },
+      );
+      click(cta);
+      await waitForCondition(
+        () => (toastTitles.includes(enUS.pdfStudy.uploadPdfProcessingToast) ? true : null),
+        { label: "background extraction toast" },
+      );
+      expect(toastTitles).toContain(enUS.pdfStudy.uploadPdfProcessingToast);
+      expect(toastTitles.join(" ")).not.toContain("0 pages");
+    } finally {
+      toastManager.add = originalAdd;
       await handle.unmount();
     }
   });

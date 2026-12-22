@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { asDocumentId } from "@inkade/core";
+import { asDocumentId, type StorageBucketsResponse } from "@inkade/core";
 import { enUS, getInkadeLocale, zhCN } from "@inkade/i18n";
 import { SyncEngine, type DeadLetterRecord, type OutboxMutationRecord } from "@inkade/sync-engine";
 import React, { act } from "react";
@@ -180,6 +180,66 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
       "/settings/reading",
       "/settings/sync",
     ]);
+  });
+
+  test("renders the read-only runtime topology diagnostics only when the server exposes admin topology", async () => {
+    const emptyBuckets: StorageBucketsResponse = {
+      articleCount: 0,
+      outlineCount: 0,
+      clipCount: 0,
+      totalDocumentCount: 0,
+      trashedDocumentCount: 0,
+      indexedCount: 0,
+      attachmentCount: 0,
+      attachmentBytes: 0,
+      contentBytes: 0,
+      totalUsedBytes: 0,
+      quotaLimitBytes: 1024 * 1024 * 1024,
+      usedRatio: 0,
+      remainingPercent: 100,
+      buckets: [],
+    };
+
+    const hiddenScreen = await renderMobileScreen(<NativeSettingsScreen />, { locale: "en-US" });
+    activeScreen = hiddenScreen;
+    await hiddenScreen.waitFor(() =>
+      hiddenScreen.requests.some((request) => request.path === "/api/v1/workspace/storage-buckets"),
+    );
+    expect(hiddenScreen.queryByTestId("settings-runtime-topology-card")).toBeNull();
+    await hiddenScreen.unmount();
+    activeScreen = null;
+
+    const screen = await renderMobileScreen(<NativeSettingsScreen />, {
+      locale: "en-US",
+      seedData: {
+        storageBuckets: {
+          ...emptyBuckets,
+          runtimeTopology: {
+            blobDriver: "s3",
+            blobBucket: "inkade-mobile-bucket",
+            workerMode: "remote",
+            pendingFtsJobs: 2,
+            failedFtsJobs: 1,
+            pendingWorkerJobs: 3,
+            leasedWorkerJobs: 1,
+            failedWorkerJobs: 2,
+          },
+        },
+      },
+    });
+    activeScreen = screen;
+
+    const card = await screen.waitFor(() => screen.queryByTestId("settings-runtime-topology-card"));
+    const text = card.textContent ?? "";
+    expect(text).toContain(enUS.mobile.settings.runtimeTopologyTitle);
+    expect(text).toContain(enUS.mobile.settings.runtimeTopologyStorageDriver);
+    expect(text).toContain("S3 / R2 · inkade-mobile-bucket");
+    expect(text).toContain(enUS.mobile.settings.runtimeTopologyWorkerMode);
+    expect(text).toContain(enUS.mobile.settings.runtimeTopologyWorkerRemote);
+    expect(text).toContain(enUS.mobile.settings.runtimeTopologyActiveQueues);
+    expect(text).toContain("6 · FTS 2 · Worker 4");
+    expect(text).toContain(enUS.mobile.settings.runtimeTopologyFailedJobs);
+    expect(text).toContain("3 · FTS 1 · Worker 2");
   });
 
   test("dark mono haptics switch keeps its off knob and track distinguishable", async () => {

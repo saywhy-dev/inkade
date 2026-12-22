@@ -1253,7 +1253,11 @@ export const zhCNWorkspace = {
   pdfStudy: {
     uploadPdfBtn: "导入 PDF 精读",
     uploadPdfSuccessToast: "已创建 PDF 精读工作区（共 {{pages}} 页）",
+    uploadPdfProcessingToast: "PDF 已上传，正在后台提取页数与全文索引",
     uploadPdfFailedToast: "PDF 上传解析失败",
+    extractingBannerTitle: "PDF 已可预览",
+    extractingBannerDesc: "页数统计与全文搜索索引正在后台提取，完成后会自动同步。",
+    distillDisabledExtractingHint: "后台提取完成前暂不可用",
     loadingPdf: "正在加载原生 PDF 渲染引擎…",
     loadPdfError: "无法加载 PDF 文件字节流",
     pageIndicator: "第 {{page}} / {{total}} 页",

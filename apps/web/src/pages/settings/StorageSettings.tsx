@@ -20,7 +20,11 @@ import {
 import { SettingsPanelStateShell } from "./SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { buildStorageMetricsSummary } from "./storage-metrics.ts";
-import { StorageAttachmentsDisclosure, StorageQuotaGroup } from "./storage/StorageCards.tsx";
+import {
+  StorageAttachmentsDisclosure,
+  StorageQuotaGroup,
+  StorageRuntimeTopologyCard,
+} from "./storage/StorageCards.tsx";
 import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
 
 function useStorageSettingsData(onCleanupSuccess: () => void) {
@@ -94,6 +98,7 @@ function useStorageSettingsData(onCleanupSuccess: () => void) {
           totalAttachments: metrics.totalCount,
           orphanAttachments: orphanAttachments.length,
           attachmentBytes: metrics.totalBytes,
+          runtimeTopology: bucketsQuery.data?.runtimeTopology ?? null,
           buckets: bucketsQuery.data ?? null,
         },
         null,
@@ -209,6 +214,10 @@ function StorageOverviewView({
           />
         </SettingsPanelStateShell>
       </SettingsGroup>
+
+      {s.bucketsData?.runtimeTopology ? (
+        <StorageRuntimeTopologyCard topology={s.bucketsData.runtimeTopology} />
+      ) : null}
 
       <StorageAttachmentsDisclosure
         allCount={s.allAttachments.length}

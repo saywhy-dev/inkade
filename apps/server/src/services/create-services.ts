@@ -302,7 +302,7 @@ function createContentServices(deps: CreateInkadeServicesDeps, core: CoreService
     template: new TemplateService(kernel, sseHub, document, outline, audit),
     share: new ShareService(kernel, sseHub),
     savedView: new SavedViewService({ kernel, sseHub, auditService: audit }),
-    workspaceStats: new WorkspaceStatsService(kernel),
+    workspaceStats: new WorkspaceStatsService(kernel, deps.runtimeInfo),
     graph: new GraphService({ kernel, semanticSearch }),
     publicSite: new PublicSiteService(kernel),
     clipper: new ClipperService({

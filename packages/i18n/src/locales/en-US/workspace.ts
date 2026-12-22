@@ -1262,7 +1262,11 @@ export const enUSWorkspace = {
   pdfStudy: {
     uploadPdfBtn: "Import PDF Study",
     uploadPdfSuccessToast: "Created PDF study workspace ({{pages}} pages)",
+    uploadPdfProcessingToast: "PDF uploaded — extracting pages and full-text index in the background",
     uploadPdfFailedToast: "Failed to upload PDF",
+    extractingBannerTitle: "PDF preview ready",
+    extractingBannerDesc: "Page count and full-text search index are being extracted in the background and will sync automatically when ready.",
+    distillDisabledExtractingHint: "Unavailable until background extraction finishes",
     loadingPdf: "Loading native PDF renderer…",
     loadPdfError: "Failed to load PDF byte stream",
     pageIndicator: "Page {{page}} / {{total}}",

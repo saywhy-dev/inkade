@@ -76,6 +76,8 @@ import {
   DEFAULT_CALENDAR_REFRESH_INTERVAL_MS,
 } from "./services/calendar-refresh-scheduler.ts";
 import type { CreateInkadeAppOptions, InkadeAppEnv } from "./types.ts";
+import type { WorkspaceRuntimeInfo } from "./services/workspace-stats-service.ts";
+import type { WorkerMode } from "./services/worker/worker-mode.ts";
 
 export interface InkadeAppFetch {
   (req: Request): Promise<Response>;
@@ -167,6 +169,19 @@ function resolveAppBlobStore(
   };
 }
 
+/** Read-only topology for unrestricted admins: only the validated bucket name crosses the wire. */
+function resolveAppRuntimeInfo(
+  blobStoreConfig: BlobStoreConfig | undefined,
+  blobStore: BlobObjectStore,
+  workerMode: WorkerMode,
+): WorkspaceRuntimeInfo {
+  const blobDriver = blobStoreConfig?.driver ?? blobStore.driver;
+  if (blobDriver === "s3" && blobStoreConfig?.driver === "s3") {
+    return { blobDriver, blobBucket: blobStoreConfig.s3.bucket, workerMode };
+  }
+  return { blobDriver, workerMode };
+}
+
 export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeAppInstance {
   const dbPath = options.dbPath ?? process.env.INKADE_DB_PATH ?? "./data/inkade.db";
   const dataDir = resolve(options.dataDir ?? process.env.INKADE_DATA_DIR ?? "./data");
@@ -252,6 +267,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     dbPath,
     isMemoryDb,
   );
+  const runtimeInfo = resolveAppRuntimeInfo(blobStoreConfig, blobStore, workerRuntime.mode);
   const bundle =
     options.dbBundle ??
     createSqliteDatabase(dbPath, {
@@ -283,6 +299,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     syncStagingDir: options.syncStagingDir,
     blobStoreConfig,
     blobStore,
+    runtimeInfo,
     defaultWorkspaceId,
     localAutoAuth,
     allowSignup,

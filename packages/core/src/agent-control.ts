@@ -88,6 +88,18 @@ export interface StorageBucketStats {
   readonly bytes: number;
 }
 
+export interface WorkspaceRuntimeTopology {
+  readonly blobDriver: "local" | "s3";
+  /** Non-secret bucket label ONLY when blobDriver === "s3". Never includes endpoint/credentials. */
+  readonly blobBucket?: string | undefined;
+  readonly workerMode: "embedded" | "remote";
+  readonly pendingFtsJobs: number;
+  readonly failedFtsJobs: number;
+  readonly pendingWorkerJobs: number;
+  readonly leasedWorkerJobs: number;
+  readonly failedWorkerJobs: number;
+}
+
 export interface StorageBucketsResponse {
   readonly articleCount: number;
   readonly outlineCount: number;
@@ -103,6 +115,7 @@ export interface StorageBucketsResponse {
   readonly usedRatio: number;
   readonly remainingPercent: number;
   readonly buckets: readonly StorageBucketStats[];
+  readonly runtimeTopology?: WorkspaceRuntimeTopology | undefined;
 }
 
 export interface ComputeEntityCascadeOptions {

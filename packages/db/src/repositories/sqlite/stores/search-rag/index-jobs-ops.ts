@@ -753,6 +753,28 @@ export function createIndexJobsOps(ctx: SqliteRepoContext) {
       });
     },
 
+    /** Workspace-scoped pending/failed FTS job counts for read-only runtime topology. */
+    getPendingIndexJobStatusCounts(workspaceId: WorkspaceId): Promise<{
+      readonly pending: number;
+      readonly failed: number;
+    }> {
+      return syncToPromise(() => {
+        const row = ctx.sqlite
+          .query<{ pending: number | null; failed: number | null }, [string]>(
+            `SELECT
+               SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+               SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed
+             FROM pending_index_jobs
+             WHERE workspace_id = ?`,
+          )
+          .get(workspaceId);
+        return {
+          pending: Number(row?.pending ?? 0),
+          failed: Number(row?.failed ?? 0),
+        };
+      });
+    },
+
     listPendingIndexDocumentKeysForScope(
       workspaceId: WorkspaceId,
       options: SearchFtsOptions = {},

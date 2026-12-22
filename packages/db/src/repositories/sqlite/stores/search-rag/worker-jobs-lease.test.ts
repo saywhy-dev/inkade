@@ -579,6 +579,45 @@ describe("worker_jobs lease state machine", () => {
     expect(await check()).toBe(false);
   });
 
+  test("getWorkerJobStatusCounts counts pending, leased, and failed jobs per workspace", async () => {
+    const kernel = createTestKernel();
+    await enqueue(kernel, { dedupeKey: "leased", priority: 20 });
+    await enqueue(kernel, { dedupeKey: "failed", priority: 10, maxAttempts: 1 });
+    await enqueue(kernel, { dedupeKey: "pending-a", priority: 0 });
+    await enqueue(kernel, { dedupeKey: "pending-b", priority: 0 });
+    await enqueue(kernel, {
+      workspaceId: OTHER_WS,
+      blobId: OTHER_BLOB,
+      dedupeKey: "other-pending",
+      priority: 0,
+    });
+
+    const leased = await claim(kernel, { limit: 1 });
+    expect(leased.map((job) => job.dedupeKey)).toEqual(["leased"]);
+    const failing = await claim(kernel, { limit: 1 });
+    expect(failing.map((job) => job.dedupeKey)).toEqual(["failed"]);
+    expect(
+      await kernel.workerJobs.failWorkerJobLease({
+        jobId: failing[0]!.id,
+        leaseToken: failing[0]!.leaseToken ?? "",
+        nowIso: iso(1_000),
+        errorMessage: "count-boom",
+        nextRetryAt: iso(2_000),
+      }),
+    ).toBe("failed");
+
+    expect(await kernel.workerJobs.getWorkerJobStatusCounts(PROBE_WS)).toEqual({
+      pending: 2,
+      leased: 1,
+      failed: 1,
+    });
+    expect(await kernel.workerJobs.getWorkerJobStatusCounts(OTHER_WS)).toEqual({
+      pending: 1,
+      leased: 0,
+      failed: 0,
+    });
+  });
+
   test("pruneCompletedWorkerJobs deletes only stale completed rows in one portable subquery", async () => {
     const kernel = createTestKernel();
     await enqueue(kernel, { dedupeKey: "old-completed", entityType: "document", entityId: PROBE_DOC });

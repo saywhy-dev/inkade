@@ -22,6 +22,7 @@ import {
   type SavedView,
   type SearchHit,
   type Space,
+  type StorageBucketsResponse,
   type TaskRecord,
   type WorkflowStateRecord,
   type WorkspaceMembershipSummary,
@@ -56,6 +57,7 @@ export interface MobileScreenSeedData {
   readonly briefingRuns?: readonly AgentBriefingRunRecord[] | undefined;
   readonly auditBatches?: readonly AuditBatchDigestSummary[] | undefined;
   readonly searchHits?: readonly SearchHit[] | undefined;
+  readonly storageBuckets?: StorageBucketsResponse | undefined;
   readonly documentPageSize?: number | undefined;
   readonly deniedTaskIds?: readonly string[] | undefined;
   readonly taskDetailDelayMs?: number | undefined;
@@ -82,6 +84,7 @@ export interface MutableMobileSeedState {
   briefingRuns: AgentBriefingRunRecord[];
   auditBatches: AuditBatchDigestSummary[];
   searchHits: SearchHit[];
+  storageBuckets: StorageBucketsResponse | undefined;
   documentPageSize: number;
   deniedTaskIds: string[];
   taskDetailDelayMs: number;
@@ -387,6 +390,7 @@ export function createMobileSeedState(overrides?: MobileScreenSeedData): Mutable
     briefingRuns: [...(overrides?.briefingRuns ?? [])],
     auditBatches: [...(overrides?.auditBatches ?? [])],
     searchHits: [...(overrides?.searchHits ?? searchHits)],
+    storageBuckets: overrides?.storageBuckets,
     documentPageSize: overrides?.documentPageSize ?? 50,
     deniedTaskIds: [...(overrides?.deniedTaskIds ?? [])],
     taskDetailDelayMs: overrides?.taskDetailDelayMs ?? 0,

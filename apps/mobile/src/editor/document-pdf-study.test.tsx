@@ -1,4 +1,5 @@
 import { asDocumentId, type DocumentAsset } from "@inkade/core";
+import { enUS } from "@inkade/i18n";
 import { InkadeClient, inkadeQueryKeys } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
@@ -437,5 +438,84 @@ describe("Wave 3.4 Single-Screen PDF Study", () => {
     expect(await inflight).toBeNull();
     expect(useAppStore.getState().toasts).toHaveLength(0);
     expect(readStudy()?.distillingPage).toBeNull();
+  });
+
+  test("shows background extraction state for pageCount 0 assets, replaces the empty page placeholder, and disables distill", async () => {
+    const extractingAsset: DocumentAsset = {
+      id: "ast_pdf_extracting_mobile" as DocumentAsset["id"],
+      workspaceId: "wks_1" as DocumentAsset["workspaceId"],
+      attachmentId: "att_pdf_extracting" as DocumentAsset["attachmentId"],
+      companionDocumentId: asDocumentId("doc_article_1"),
+      assetKind: "pdf",
+      filename: "extracting.pdf",
+      pageCount: 0,
+      annotations: [],
+      extractedPages: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      mimeType: null,
+      byteSize: null,
+    };
+    const baseFetch = createMockInkadeFetch(createMobileSeedState());
+    const customFetch = async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const path = new URL(url, "http://127.0.0.1:3456").pathname;
+      if (path === "/api/v1/documents/doc_article_1/pdf-asset") {
+        return new Response(JSON.stringify({ asset: extractingAsset }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return baseFetch(input, init);
+    };
+    const customClient = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: customFetch,
+    });
+    let probeCtrl: Controller | null = null;
+    const readCtrl = () => probeCtrl;
+
+    function ExtractProbe(): React.ReactElement {
+      const ctrl = useDocumentDetailControllerHook(asDocumentId("doc_article_1"), "read");
+      probeCtrl = ctrl;
+      return (
+        <div>
+          <DocumentTopChrome ctrl={ctrl} isCollapsedReadChrome={false} />
+          {ctrl.pdfStudy.hasAsset && ctrl.pdfStudy.activeView === "pdf" ? (
+            <DocumentPdfStudyView study={ctrl.pdfStudy} />
+          ) : null}
+        </div>
+      );
+    }
+
+    const screen = await renderMobileScreen(
+      <InkadeSdkProvider client={customClient}>
+        <ExtractProbe />
+      </InkadeSdkProvider>,
+      { locale: "en-US" },
+    );
+    activeScreen = screen;
+
+    await screen.waitFor(() => screen.queryByTestId("doc-pdf-study-toggle"));
+    await screen.press(screen.getByText("PDF"));
+    await screen.waitFor(() => screen.queryByTestId("doc-pdf-study-view"));
+
+    expect(screen.getByTestId("doc-pdf-extracting-banner").textContent).toContain(
+      enUS.mobile.pdf.extractingBanner,
+    );
+    expect(screen.queryByText("Page 1 of 1")).toBeNull();
+    expect(screen.getByText(enUS.mobile.pdf.extractingEmptyState)).toBeTruthy();
+    expect(screen.getByTestId("doc-pdf-extracting-chip").textContent).toContain(
+      enUS.mobile.pdf.extractingChip,
+    );
+    expect(screen.getByTestId("doc-pdf-extracting-status").textContent).toContain(
+      enUS.mobile.pdf.extractingChip,
+    );
+    expect(screen.getByTestId("doc-pdf-distill-btn").getAttribute("aria-disabled")).toBe("true");
+    expect(readCtrl()?.pdfStudy.asset?.pageCount).toBe(0);
   });
 });

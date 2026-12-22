@@ -208,7 +208,7 @@ export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
     group: "dataSecurity",
     labelKey: "settings.sectionStorageDataLabel",
     descriptionKey: "settings.sectionStorageDataDesc",
-    keywords: ["storage", "attachments", "orphan", "cleanup", "backup", "export", "import", "zip", "migration", "存储", "附件", "导入", "导出", "备份"],
+    keywords: ["storage", "attachments", "orphan", "cleanup", "backup", "export", "import", "zip", "migration", "runtime", "topology", "worker", "queue", "存储", "附件", "导入", "导出", "备份", "运行拓扑", "队列"],
     Icon: ArchiveRestoreIcon,
     render: () => createElement(LazyStorageAndDataSettings),
   },

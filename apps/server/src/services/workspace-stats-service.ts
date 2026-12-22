@@ -26,6 +26,18 @@ type WorkspaceSummaryDocRow = Awaited<
   ReturnType<InkadeDbKernel["syncAudit"]["getWorkspaceSummaryDocuments"]>
 >[number];
 
+/** Non-secret runtime topology inputs injected by the app composition root. */
+export interface WorkspaceRuntimeInfo {
+  readonly blobDriver: "local" | "s3";
+  readonly blobBucket?: string | undefined;
+  readonly workerMode: "embedded" | "remote";
+}
+
+const DEFAULT_RUNTIME_INFO: WorkspaceRuntimeInfo = {
+  blobDriver: "local",
+  workerMode: "embedded",
+};
+
 export function buildRecentDateKeys(
   days = 90,
   now: Date = new Date(),
@@ -56,7 +68,10 @@ export function buildRecentDateKeys(
 }
 
 export class WorkspaceStatsService {
-  constructor(private readonly kernel: InkadeDbKernel) {}
+  constructor(
+    private readonly kernel: InkadeDbKernel,
+    private readonly runtimeInfo: WorkspaceRuntimeInfo = DEFAULT_RUNTIME_INFO,
+  ) {}
 
   async getSummary(
     principal: Principal,
@@ -254,10 +269,28 @@ export class WorkspaceStatsService {
     const isUnrestrictedAdmin = checkUnrestrictedAdmin(principal);
 
     if (isUnrestrictedAdmin) {
-      return this.kernel.syncAudit.getStorageBuckets(principal.workspaceId, {
-        visibleDocumentIds: "*",
-        quotaLimitBytes,
-      });
+      const [buckets, ftsCounts, workerCounts] = await Promise.all([
+        this.kernel.syncAudit.getStorageBuckets(principal.workspaceId, {
+          visibleDocumentIds: "*",
+          quotaLimitBytes,
+        }),
+        this.kernel.searchRag.getPendingIndexJobStatusCounts(principal.workspaceId),
+        this.kernel.workerJobs.getWorkerJobStatusCounts(principal.workspaceId),
+      ]);
+      const { blobDriver, blobBucket, workerMode } = this.runtimeInfo;
+      return {
+        ...buckets,
+        runtimeTopology: {
+          blobDriver,
+          ...(blobDriver === "s3" && blobBucket !== undefined ? { blobBucket } : {}),
+          workerMode,
+          pendingFtsJobs: ftsCounts.pending,
+          failedFtsJobs: ftsCounts.failed,
+          pendingWorkerJobs: workerCounts.pending,
+          leasedWorkerJobs: workerCounts.leased,
+          failedWorkerJobs: workerCounts.failed,
+        },
+      };
     }
 
     const allSpaces = await getAllWorkspaceSpaces(this.kernel, principal.workspaceId);

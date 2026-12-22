@@ -76,7 +76,7 @@ import type { WakeService } from "./wake-service.ts";
 import type { WorkflowStateService } from "./workflow-state-service.ts";
 import type { WorkspaceHealthService } from "./workspace-health-service.ts";
 import type { WorkspaceSaasService } from "./workspace-saas-service.ts";
-import type { WorkspaceStatsService } from "./workspace-stats-service.ts";
+import type { WorkspaceRuntimeInfo, WorkspaceStatsService } from "./workspace-stats-service.ts";
 
 /**
  * Every long-lived server service, all of them sharing one `InkadeDbKernel` handle/transaction
@@ -175,6 +175,8 @@ export interface CreateInkadeServicesDeps {
   readonly blobStoreConfig?: BlobStoreConfig | undefined;
   /** Single composition-root blob object store; defaults to the validated config's local/S3 store. */
   readonly blobStore?: BlobObjectStore | undefined;
+  /** Read-only non-secret runtime topology exposed to unrestricted admins only. */
+  readonly runtimeInfo?: WorkspaceRuntimeInfo | undefined;
   readonly defaultWorkspaceId: WorkspaceId;
   readonly localAutoAuth: boolean;
   readonly seedMode?: SeedMode | undefined;

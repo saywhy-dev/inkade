@@ -53,6 +53,7 @@ export interface PdfStudyViewerProps {
   readonly onDeleteAnnotation?: ((annotationId: string) => Promise<void> | void) | undefined;
   readonly onDistillPage?: ((page: number) => Promise<void> | void) | undefined;
   readonly distillingPage?: number | null | undefined;
+  readonly extracting?: boolean | undefined;
   readonly readOnly?: boolean | undefined;
   readonly className?: string | undefined;
 }
@@ -63,6 +64,7 @@ function PdfStudyToolbar({
   scale,
   readOnly,
   distillingPage,
+  extracting,
   onScrollToPage,
   onAdjustScale,
   onDistillPage,
@@ -72,6 +74,7 @@ function PdfStudyToolbar({
   readonly scale: number;
   readonly readOnly: boolean;
   readonly distillingPage?: number | null | undefined;
+  readonly extracting: boolean;
   readonly onScrollToPage: (page: number) => void;
   readonly onAdjustScale: (delta: number) => void;
   readonly onDistillPage?: ((page: number) => Promise<void> | void) | undefined;
@@ -102,7 +105,15 @@ function PdfStudyToolbar({
           <PlusIcon className="size-4" />
         </Button>
         {!readOnly && onDistillPage && numPages > 0 && (
-          <Button disabled={distillingPage === currentPage} loading={distillingPage === currentPage} onClick={() => void onDistillPage(currentPage)} size="xs" type="button" variant="secondary">
+          <Button
+            disabled={extracting || distillingPage === currentPage}
+            loading={distillingPage === currentPage}
+            onClick={() => void onDistillPage(currentPage)}
+            size="xs"
+            title={extracting ? t("pdfStudy.distillDisabledExtractingHint") : undefined}
+            type="button"
+            variant="secondary"
+          >
             <SparklesIcon className="size-3.5" />
             <span>{distillingPage === currentPage ? t("pdfStudy.distillingPageBtn") : t("pdfStudy.distillPageBtn")}</span>
           </Button>
@@ -260,6 +271,7 @@ export function PdfStudyViewer({
   onDeleteAnnotation,
   onDistillPage,
   distillingPage,
+  extracting = false,
   readOnly = false,
   className,
 }: PdfStudyViewerProps): React.ReactElement {
@@ -310,7 +322,14 @@ export function PdfStudyViewer({
 
   return (
     <div className={cn("relative flex h-full min-h-0 flex-col bg-muted/25", className)} data-slot="pdf-study-viewer">
-      <PdfStudyToolbar currentPage={currentPage} distillingPage={distillingPage} numPages={numPages} onAdjustScale={adjustScale} onDistillPage={onDistillPage} onScrollToPage={scrollToPage} readOnly={readOnly} scale={scale} />
+      <PdfStudyToolbar currentPage={currentPage} distillingPage={distillingPage} extracting={extracting} numPages={numPages} onAdjustScale={adjustScale} onDistillPage={onDistillPage} onScrollToPage={scrollToPage} readOnly={readOnly} scale={scale} />
+      {extracting ? (
+        <div className="shrink-0 px-3 pt-2">
+          <InlineCallout testId="pdf-extracting-banner" title={t("pdfStudy.extractingBannerTitle")} tone="info">
+            {t("pdfStudy.extractingBannerDesc")}
+          </InlineCallout>
+        </div>
+      ) : null}
       <PdfStudyScrollBody
         activeFlashAnnotationId={activeFlashAnnotationId} annotations={annotations} annotationsByPage={annotationsByPage}
         assetId={assetId} errorMsg={errorMsg} loading={loading} numPages={numPages} onDeleteAnnotation={onDeleteAnnotation}

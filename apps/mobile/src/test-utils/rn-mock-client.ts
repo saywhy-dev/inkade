@@ -17,6 +17,7 @@ import {
   type DocumentTriageState,
   type EntityCommentListItem,
   type OutlineNode,
+  type StorageBucketsResponse,
   type TaskPriority,
 } from "@inkade/core";
 import type { FetchLike } from "@inkade/sdk";
@@ -41,6 +42,23 @@ export {
   type MutableMobileSeedState,
   type RecordedMockRequest,
 } from "./rn-mock-fixtures.ts";
+
+const EMPTY_STORAGE_BUCKETS: StorageBucketsResponse = {
+  articleCount: 0,
+  outlineCount: 0,
+  clipCount: 0,
+  totalDocumentCount: 0,
+  trashedDocumentCount: 0,
+  indexedCount: 0,
+  attachmentCount: 0,
+  attachmentBytes: 0,
+  contentBytes: 0,
+  totalUsedBytes: 0,
+  quotaLimitBytes: 1024 * 1024 * 1024,
+  usedRatio: 0,
+  remainingPercent: 100,
+  buckets: [],
+};
 
 function jsonResp(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -755,6 +773,9 @@ function handleMockBootRoutes(
       },
       serverInstanceId: state.whoami.serverInstanceId ?? "srv_mobile_test",
     });
+  }
+  if (path === "/api/v1/workspace/storage-buckets") {
+    return jsonResp(state.storageBuckets ?? EMPTY_STORAGE_BUCKETS);
   }
   if (path !== "/api/v1/session/boot") return null;
   const wsHeader = headers.get("x-inkade-workspace");

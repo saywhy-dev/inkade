@@ -295,3 +295,4 @@ export {
   reconstructMarkdownFromSuggestions,
 } from "./track-changes/diff-model.ts";
 export * from "./mobile-bridge-pure.ts";
+export type { StorageBucketsResponse, WorkspaceRuntimeTopology } from "./agent-control.ts";

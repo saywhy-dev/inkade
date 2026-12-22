@@ -602,6 +602,34 @@ export function createWorkerJobsOps(ctx: SqliteRepoContext) {
       });
     },
 
+    /** Workspace-scoped pending/leased/failed generic job counts for read-only runtime topology. */
+    getWorkerJobStatusCounts(workspaceId: WorkspaceId): Promise<{
+      readonly pending: number;
+      readonly leased: number;
+      readonly failed: number;
+    }> {
+      return syncToPromise(() => {
+        const row = ctx.sqlite
+          .query<
+            { pending: number | null; leased: number | null; failed: number | null },
+            [string]
+          >(
+            `SELECT
+               SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+               SUM(CASE WHEN status = 'leased' THEN 1 ELSE 0 END) AS leased,
+               SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed
+             FROM worker_jobs
+             WHERE workspace_id = ?`,
+          )
+          .get(workspaceId);
+        return {
+          pending: Number(row?.pending ?? 0),
+          leased: Number(row?.leased ?? 0),
+          failed: Number(row?.failed ?? 0),
+        };
+      });
+    },
+
     /** Portable batched prune (`DELETE ... WHERE id IN (SELECT ... LIMIT ?)`); never `DELETE ... LIMIT`. */
     pruneCompletedWorkerJobs(
       cutoffIso: string,

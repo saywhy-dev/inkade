@@ -207,7 +207,11 @@ function useSinglePdfStudyImport(params: {
       ]);
       clearQuickCaptureDraft();
       clearAttachments();
-      inkadeNotifier.success(t("pdfStudy.uploadPdfSuccessToast", { pages: res.asset.pageCount }));
+      if (res.asset.pageCount === 0) {
+        inkadeNotifier.success(t("pdfStudy.uploadPdfProcessingToast"));
+      } else {
+        inkadeNotifier.success(t("pdfStudy.uploadPdfSuccessToast", { pages: res.asset.pageCount }));
+      }
       expandInFlightRef.current = true;
       onClose();
       navigation.openDocument(res.document.id);

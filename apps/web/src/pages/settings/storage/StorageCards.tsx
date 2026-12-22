@@ -1,4 +1,9 @@
-import type { AttachmentId, AttachmentRecord, EntityAttachmentRecord } from "@inkade/core";
+import type {
+  AttachmentId,
+  AttachmentRecord,
+  EntityAttachmentRecord,
+  WorkspaceRuntimeTopology,
+} from "@inkade/core";
 import { formatBytes } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { useInkadeStorageBuckets } from "@inkade/sdk/react";
@@ -54,6 +59,93 @@ function StorageCompactStatsStrip({
           </span>
         </div>
       </div>
+    </div>
+  );
+}
+
+export function StorageRuntimeTopologyCard({
+  topology,
+}: {
+  readonly topology: WorkspaceRuntimeTopology;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const activeQueues =
+    topology.pendingFtsJobs + topology.pendingWorkerJobs + topology.leasedWorkerJobs;
+  const activeWorkerJobs = topology.pendingWorkerJobs + topology.leasedWorkerJobs;
+  const failedJobs = topology.failedFtsJobs + topology.failedWorkerJobs;
+  const isS3 = topology.blobDriver === "s3";
+  const isRemote = topology.workerMode === "remote";
+  return (
+    <div data-testid="storage-runtime-topology-card">
+      <SettingsGroup
+        description={t("settings.runtimeTopologyCardDesc")}
+        title={t("settings.runtimeTopologyCardTitle")}
+      >
+        <div className="grid grid-cols-2 divide-x divide-y divide-border/60 sm:grid-cols-4 sm:divide-y-0">
+          <div className="px-3 py-2">
+            <div className="text-[11px] text-muted-foreground">
+              {t("settings.runtimeTopologyStorageDriverLabel")}
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+              <Badge size="sm" variant={isS3 ? "info" : "secondary"}>
+                {isS3 ? t("settings.runtimeTopologyDriverS3") : t("settings.runtimeTopologyDriverLocal")}
+              </Badge>
+              {isS3 && topology.blobBucket ? (
+                <Badge size="sm" variant="outline">
+                  {t("settings.runtimeTopologyBucketBadge", { bucket: topology.blobBucket })}
+                </Badge>
+              ) : null}
+            </div>
+          </div>
+          <div className="px-3 py-2">
+            <div className="text-[11px] text-muted-foreground">
+              {t("settings.runtimeTopologyWorkerModeLabel")}
+            </div>
+            <div className="mt-0.5">
+              <Badge size="sm" variant={isRemote ? "info" : "secondary"}>
+                {isRemote
+                  ? t("settings.runtimeTopologyWorkerRemote")
+                  : t("settings.runtimeTopologyWorkerEmbedded")}
+              </Badge>
+            </div>
+          </div>
+          <div className="px-3 py-2">
+            <div className="text-[11px] text-muted-foreground">
+              {t("settings.runtimeTopologyQueuesLabel")}
+            </div>
+            <div className="font-heading text-base font-semibold tabular-nums text-foreground">
+              {activeQueues}
+            </div>
+            <div className="text-[11px] text-muted-foreground">
+              {t("settings.runtimeTopologyBreakdown", {
+                fts: topology.pendingFtsJobs,
+                worker: activeWorkerJobs,
+              })}
+            </div>
+          </div>
+          <div className="px-3 py-2">
+            <div className="text-[11px] text-muted-foreground">
+              {t("settings.runtimeTopologyFailedLabel")}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="font-heading text-base font-semibold tabular-nums text-foreground">
+                {failedJobs}
+              </span>
+              <Badge size="sm" variant={failedJobs > 0 ? "warning" : "secondary"}>
+                {failedJobs > 0
+                  ? t("settings.runtimeTopologyStatusAttention")
+                  : t("settings.runtimeTopologyStatusHealthy")}
+              </Badge>
+            </div>
+            <div className="text-[11px] text-muted-foreground">
+              {t("settings.runtimeTopologyBreakdown", {
+                fts: topology.failedFtsJobs,
+                worker: topology.failedWorkerJobs,
+              })}
+            </div>
+          </div>
+        </div>
+      </SettingsGroup>
     </div>
   );
 }
