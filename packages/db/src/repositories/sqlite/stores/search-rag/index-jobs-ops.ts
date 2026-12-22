@@ -9,10 +9,11 @@ import {
   type OpenEntityType,
   type SpaceId,
   type WorkspaceId,
+  InkadeError,
 } from "@inkade/core";
+import { randomUUID } from "node:crypto";
 import {
   deleteEntitySearchIndexSync,
-  deletePendingIndexJobSync,
   syncToPromise,
   upsertFtsRowSync,
   upsertSearchIndexOnlySync,
@@ -36,6 +37,9 @@ export interface PendingIndexJobRow {
   readonly lastError: string | null;
   readonly enqueuedAt: string;
   readonly nextRetryAt: string;
+  readonly leaseOwner: string | null;
+  readonly leaseToken: string | null;
+  readonly leaseUntil: string | null;
 }
 
 export interface PendingIndexJobDocumentPayload {
@@ -53,13 +57,27 @@ export interface PendingIndexJobDocumentPayload {
   readonly body: string;
 }
 
-export type CompletePendingIndexJobOutcome = "completed" | "stale_removed" | "not_found";
+export type CompletePendingIndexJobOutcome =
+  | "completed"
+  | "stale_doc_removed"
+  | "lease_expired"
+  | "stale_version";
 
 export type MarkPendingIndexJobFailedOutcome = "retried" | "failed" | "stale";
 
-export interface CompletePendingIndexJobInput {
+export interface ClaimDuePendingIndexJobsInput {
+  readonly leaseOwner: string;
+  readonly nowIso: string;
+  readonly leaseUntilIso: string;
+  readonly limit: number;
+  readonly maxAttempts: number;
+}
+
+export interface CompletePendingIndexJobLeaseInput {
   readonly entityKey: string;
   readonly targetVersion: number;
+  readonly leaseToken: string;
+  readonly nowIso: string;
   readonly ftsInput?:
     | {
         readonly workspaceId: WorkspaceId;
@@ -76,6 +94,24 @@ export interface CompletePendingIndexJobInput {
       }
     | undefined;
   readonly precomputedTokens?: string | undefined;
+}
+
+export interface FailPendingIndexJobLeaseInput {
+  readonly entityKey: string;
+  readonly targetVersion: number;
+  readonly leaseToken: string;
+  readonly nowIso: string;
+  readonly errorMessage: string;
+  readonly nextRetryAt: string;
+  readonly maxAttempts: number;
+}
+
+/** Returns a claimed-but-never-started lease without spending its `attempts`. */
+export interface ReleaseUnstartedFtsJobLeaseInput {
+  readonly entityKey: string;
+  readonly targetVersion: number;
+  readonly leaseToken: string;
+  readonly nowIso: string;
 }
 
 export interface PendingRyowDocumentRow {
@@ -106,6 +142,9 @@ interface RawPendingIndexJobRow {
   readonly last_error: string | null;
   readonly enqueued_at: string;
   readonly next_retry_at: string;
+  readonly lease_owner: string | null;
+  readonly lease_token: string | null;
+  readonly lease_until: string | null;
 }
 
 interface RawLiveDocumentForJobRow {
@@ -141,6 +180,9 @@ function mapPendingIndexJobRow(raw: RawPendingIndexJobRow): PendingIndexJobRow {
     lastError: raw.last_error,
     enqueuedAt: raw.enqueued_at,
     nextRetryAt: raw.next_retry_at,
+    leaseOwner: raw.lease_owner,
+    leaseToken: raw.lease_token,
+    leaseUntil: raw.lease_until,
   };
 }
 
@@ -276,23 +318,52 @@ export function listPendingIndexDocsForScopeSync(
     }));
 }
 
+const PENDING_JOB_COLUMNS = `entity_key, workspace_id, entity_type, entity_id, scope_root_id, space_id,
+       target_version, trashed_at, updated_at, status, attempts, last_error, enqueued_at,
+       next_retry_at, lease_owner, lease_token, lease_until`;
+
+function assertSingleRowChange(changes: number, label: string): void {
+  if (changes !== 1) {
+    throw new InkadeError("INTERNAL_ERROR", `${label} expected exactly 1 row change, got ${changes}`);
+  }
+}
+
 export function createIndexJobsOps(ctx: SqliteRepoContext) {
+  const readJob = (entityKey: string): RawPendingIndexJobRow | null =>
+    ctx.sqlite
+      .query<RawPendingIndexJobRow, [string]>(
+        `SELECT ${PENDING_JOB_COLUMNS} FROM pending_index_jobs WHERE entity_key = ?`,
+      )
+      .get(entityKey);
+
+  const readLiveDocument = (
+    workspaceId: string,
+    entityId: string,
+  ): RawLiveDocumentForJobRow | null =>
+    ctx.sqlite
+      .query<RawLiveDocumentForJobRow, [string, string]>(
+        `SELECT id, workspace_id, space_id, kind, visibility, trust_tier, title,
+                content_text, version, trashed_at, updated_at
+         FROM documents
+         WHERE workspace_id = ? AND id = ?`,
+      )
+      .get(workspaceId, entityId);
+
   return {
     listDuePendingIndexJobs(nowIsoStr: string, limit = 16): Promise<readonly PendingIndexJobRow[]> {
       return syncToPromise(() => {
         const capped = Math.min(Math.max(limit, 1), 100);
         return ctx.sqlite
-          .query<RawPendingIndexJobRow, [string, number]>(
-            `SELECT
-               entity_key, workspace_id, entity_type, entity_id, scope_root_id, space_id,
-               target_version, trashed_at, updated_at, status, attempts, last_error,
-               enqueued_at, next_retry_at
+          .query<RawPendingIndexJobRow, [string, string, number]>(
+            `SELECT ${PENDING_JOB_COLUMNS}
              FROM pending_index_jobs
-             WHERE status = 'pending' AND next_retry_at <= ?
+             WHERE status = 'pending'
+               AND next_retry_at <= ?
+               AND (lease_until IS NULL OR lease_until <= ?)
              ORDER BY next_retry_at ASC, enqueued_at ASC
              LIMIT ?`,
           )
-          .all(nowIsoStr, capped)
+          .all(nowIsoStr, nowIsoStr, capped)
           .map(mapPendingIndexJobRow);
       });
     },
@@ -302,14 +373,7 @@ export function createIndexJobsOps(ctx: SqliteRepoContext) {
     ): Promise<PendingIndexJobDocumentPayload | null> {
       return syncToPromise(() => {
         if (job.entityType !== CORE_ENTITY_TYPES.byKey.Document) return null;
-        const doc = ctx.sqlite
-          .query<RawLiveDocumentForJobRow, [string, string]>(
-            `SELECT id, workspace_id, space_id, kind, visibility, trust_tier, title,
-                    content_text, version, trashed_at, updated_at
-             FROM documents
-             WHERE workspace_id = ? AND id = ?`,
-          )
-          .get(job.workspaceId, job.entityId);
+        const doc = readLiveDocument(job.workspaceId, job.entityId);
         if (
           !doc ||
           doc.trashed_at !== null ||
@@ -335,35 +399,135 @@ export function createIndexJobsOps(ctx: SqliteRepoContext) {
       });
     },
 
-    completePendingIndexJobIfVersionMatches(
-      input: CompletePendingIndexJobInput,
+    /**
+     * Claims due FTS jobs atomically: poison jobs that exhausted `attempts` without a lease become
+     * terminal `failed` first, then expired leases are reclaimed (`status = 'pending'` only, so an
+     * already failed row can never be revived), then each due row is leased with a fresh token
+     * while `attempts` is incremented exactly once here.
+     *
+     * `lease_until <= now` matches the JS/`heartbeat` definition of an active lease
+     * (`lease_until > now`) with no 1ms dead zone at the exact boundary.
+     */
+    claimDuePendingIndexJobs(
+      input: ClaimDuePendingIndexJobsInput,
+    ): Promise<readonly PendingIndexJobRow[]> {
+      return ctx.tx.runAtomic(() => {
+        // Rows that burned every attempt and were released without a lease would otherwise stay
+        // `pending` forever, permanently suppressing the idle FTS merge and forcing RYOW reads.
+        ctx.sqlite
+          .query<unknown, [number]>(
+            `UPDATE pending_index_jobs
+             SET status = 'failed', last_error = 'MAX_ATTEMPTS_EXCEEDED'
+             WHERE status = 'pending' AND attempts >= ? AND lease_until IS NULL`,
+          )
+          .run(input.maxAttempts);
+
+        ctx.sqlite
+          .query<unknown, [number, number, string]>(
+            `UPDATE pending_index_jobs
+             SET status = CASE WHEN attempts >= ? THEN 'failed' ELSE 'pending' END,
+                 last_error = CASE
+                   WHEN attempts >= ? THEN 'LEASE_EXPIRED_MAX_ATTEMPTS'
+                   ELSE last_error
+                 END,
+                 lease_owner = NULL,
+                 lease_token = NULL,
+                 lease_until = NULL
+             WHERE status = 'pending' AND lease_until IS NOT NULL AND lease_until <= ?`,
+          )
+          .run(input.maxAttempts, input.maxAttempts, input.nowIso);
+
+        const capped = Math.min(Math.max(input.limit, 1), 100);
+        const due = ctx.sqlite
+          .query<{ entity_key: string }, [string, string, number, number]>(
+            `SELECT entity_key
+             FROM pending_index_jobs
+             WHERE status = 'pending'
+               AND next_retry_at <= ?
+               AND (lease_until IS NULL OR lease_until <= ?)
+               AND attempts < ?
+             ORDER BY next_retry_at ASC, enqueued_at ASC
+             LIMIT ?`,
+          )
+          .all(input.nowIso, input.nowIso, input.maxAttempts, capped);
+
+        const claim = ctx.sqlite.query<unknown, [string, string, string, string, string]>(
+          `UPDATE pending_index_jobs
+           SET attempts = attempts + 1,
+               lease_owner = ?,
+               lease_token = ?,
+               lease_until = ?
+           WHERE entity_key = ?
+             AND status = 'pending'
+             AND (lease_until IS NULL OR lease_until <= ?)`,
+        );
+
+        const claimed: PendingIndexJobRow[] = [];
+        for (const row of due) {
+          const leaseToken = randomUUID();
+          const result = claim.run(
+            input.leaseOwner,
+            leaseToken,
+            input.leaseUntilIso,
+            row.entity_key,
+            input.nowIso,
+          );
+          if (result.changes !== 1) continue;
+          const job = readJob(row.entity_key);
+          if (job) claimed.push(mapPendingIndexJobRow(job));
+        }
+        return claimed;
+      });
+    },
+
+    /** Renews an active lease for the same `target_version`; zero writes when the claim drifted. */
+    heartbeatPendingIndexJobLease(input: {
+      readonly entityKey: string;
+      readonly leaseToken: string;
+      readonly targetVersion: number;
+      readonly nowIso: string;
+      readonly leaseUntilIso: string;
+    }): Promise<boolean> {
+      return syncToPromise(() => {
+        const result = ctx.sqlite
+          .query<unknown, [string, string, string, string, number]>(
+            `UPDATE pending_index_jobs
+             SET lease_until = ?
+             WHERE entity_key = ?
+               AND status = 'pending'
+               AND lease_token = ?
+               AND lease_until > ?
+               AND target_version = ?`,
+          )
+          .run(
+            input.leaseUntilIso,
+            input.entityKey,
+            input.leaseToken,
+            input.nowIso,
+            input.targetVersion,
+          );
+        return result.changes === 1;
+      });
+    },
+
+    completePendingIndexJobIfLeaseMatches(
+      input: CompletePendingIndexJobLeaseInput,
     ): Promise<CompletePendingIndexJobOutcome> {
       return ctx.tx.runAtomic(() => {
-        const job = ctx.sqlite
-          .query<RawPendingIndexJobRow, [string]>(
-            `SELECT
-               entity_key, workspace_id, entity_type, entity_id, scope_root_id, space_id,
-               target_version, trashed_at, updated_at, status, attempts, last_error,
-               enqueued_at, next_retry_at
-             FROM pending_index_jobs
-             WHERE entity_key = ?`,
-          )
-          .get(input.entityKey);
-        if (!job) return "not_found";
-        if (job.target_version !== input.targetVersion) {
-          return "stale_removed";
+        const job = readJob(input.entityKey);
+        if (!job) return "lease_expired";
+        if (job.target_version !== input.targetVersion) return "stale_version";
+        if (
+          job.lease_token !== input.leaseToken ||
+          job.lease_until === null ||
+          job.lease_until <= input.nowIso
+        ) {
+          return "lease_expired";
         }
 
         const doc =
           job.entity_type === CORE_ENTITY_TYPES.byKey.Document
-            ? ctx.sqlite
-                .query<RawLiveDocumentForJobRow, [string, string]>(
-                  `SELECT id, workspace_id, space_id, kind, visibility, trust_tier, title,
-                          content_text, version, trashed_at, updated_at
-                   FROM documents
-                   WHERE workspace_id = ? AND id = ?`,
-                )
-                .get(job.workspace_id, job.entity_id)
+            ? readLiveDocument(job.workspace_id, job.entity_id)
             : null;
 
         const isInvalidDocument =
@@ -374,13 +538,22 @@ export function createIndexJobsOps(ctx: SqliteRepoContext) {
             doc.version !== input.targetVersion);
 
         if (isInvalidDocument || !input.ftsInput) {
-          ctx.sqlite
-            .query("DELETE FROM pending_index_jobs WHERE entity_key = ? AND target_version = ?")
-            .run(input.entityKey, input.targetVersion);
-          if (doc && (doc.trashed_at !== null || doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden)) {
+          const deleted = ctx.sqlite
+            .query<unknown, [string, number, string, string]>(
+              `DELETE FROM pending_index_jobs
+               WHERE entity_key = ? AND target_version = ? AND lease_token = ?
+                 AND status = 'pending' AND lease_until > ?`,
+            )
+            .run(input.entityKey, input.targetVersion, input.leaseToken, input.nowIso);
+          assertSingleRowChange(deleted.changes, "completePendingIndexJobIfLeaseMatches delete");
+          if (
+            doc &&
+            (doc.trashed_at !== null ||
+              doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden)
+          ) {
             deleteEntitySearchIndexSync(ctx.sqlite, job.entity_type, job.entity_id);
           }
-          return "stale_removed";
+          return "stale_doc_removed";
         }
 
         const normalizedParams = {
@@ -400,54 +573,83 @@ export function createIndexJobsOps(ctx: SqliteRepoContext) {
         };
         upsertSearchIndexOnlySync(ctx.sqlite, normalizedParams);
         upsertFtsRowSync(ctx.sqlite, normalizedParams, input.precomputedTokens);
-        deletePendingIndexJobSync(ctx.sqlite, input.entityKey);
+        const deleted = ctx.sqlite
+          .query<unknown, [string, number, string, string]>(
+            `DELETE FROM pending_index_jobs
+             WHERE entity_key = ? AND target_version = ? AND lease_token = ?
+               AND status = 'pending' AND lease_until > ?`,
+          )
+          .run(input.entityKey, input.targetVersion, input.leaseToken, input.nowIso);
+        assertSingleRowChange(deleted.changes, "completePendingIndexJobIfLeaseMatches delete");
         return "completed";
       });
     },
 
-    deleteStalePendingIndexJob(entityKey: string, targetVersion: number): Promise<boolean> {
+    /**
+     * Records a failed attempt without ever incrementing `attempts` (claim already did): the lease
+     * is either released back to `pending` with a backoff, or the job becomes terminal `failed`.
+     */
+    failPendingIndexJobLease(
+      input: FailPendingIndexJobLeaseInput,
+    ): Promise<MarkPendingIndexJobFailedOutcome> {
       return ctx.tx.runAtomic(() => {
-        const res = ctx.sqlite
-          .query("DELETE FROM pending_index_jobs WHERE entity_key = ? AND target_version = ?")
-          .run(entityKey, targetVersion);
-        return res.changes > 0;
+        const job = readJob(input.entityKey);
+        if (!job) return "stale";
+        if (job.target_version !== input.targetVersion) return "stale";
+        if (
+          job.lease_token !== input.leaseToken ||
+          job.lease_until === null ||
+          job.lease_until <= input.nowIso
+        ) {
+          return "stale";
+        }
+        const isTerminalFailure = job.attempts >= input.maxAttempts;
+        const result = ctx.sqlite
+          .query<unknown, [string, string, string, string, number, string, string]>(
+            `UPDATE pending_index_jobs
+             SET status = ?,
+                 last_error = ?,
+                 next_retry_at = ?,
+                 lease_owner = NULL,
+                 lease_token = NULL,
+                 lease_until = NULL
+             WHERE entity_key = ? AND target_version = ? AND lease_token = ?
+               AND status = 'pending' AND lease_until > ?`,
+          )
+          .run(
+            isTerminalFailure ? "failed" : "pending",
+            input.errorMessage.slice(0, MAX_LAST_ERROR_CHARS),
+            input.nextRetryAt,
+            input.entityKey,
+            input.targetVersion,
+            input.leaseToken,
+            input.nowIso,
+          );
+        assertSingleRowChange(result.changes, "failPendingIndexJobLease");
+        return isTerminalFailure ? "failed" : "retried";
       });
     },
 
-    markPendingIndexJobAttemptFailed(
-      entityKey: string,
-      targetVersion: number,
-      errorMessage: string,
-      nextRetryAt: string,
-      maxAttempts: number,
-    ): Promise<MarkPendingIndexJobFailedOutcome> {
+    /**
+     * Returns a claimed-but-never-started lease to `pending` without spending its `attempts` and
+     * without writing `last_error`/backoff: a `pause()`/`stop()` must never punish a document a
+     * worker never actually touched, and an immediate `resume()` must be able to re-claim it.
+     */
+    releaseUnstartedFtsJobLease(
+      input: ReleaseUnstartedFtsJobLeaseInput,
+    ): Promise<boolean> {
       return ctx.tx.runAtomic(() => {
-        const row = ctx.sqlite
-          .query<{ target_version: number; attempts: number }, [string]>(
-            "SELECT target_version, attempts FROM pending_index_jobs WHERE entity_key = ?",
-          )
-          .get(entityKey);
-        if (!row || row.target_version !== targetVersion) {
-          return "stale";
-        }
-        const nextAttempts = row.attempts + 1;
-        const isTerminalFailure = nextAttempts >= maxAttempts;
-        const nextStatus = isTerminalFailure ? "failed" : "pending";
-        ctx.sqlite
-          .query(
+        const result = ctx.sqlite
+          .query<unknown, [string, string, number]>(
             `UPDATE pending_index_jobs
-             SET attempts = ?, status = ?, last_error = ?, next_retry_at = ?
-             WHERE entity_key = ? AND target_version = ?`,
+             SET lease_owner = NULL,
+                 lease_token = NULL,
+                 lease_until = NULL,
+                 attempts = MAX(0, attempts - 1)
+             WHERE entity_key = ? AND status = 'pending' AND lease_token = ? AND target_version = ?`,
           )
-          .run(
-            nextAttempts,
-            nextStatus,
-            errorMessage.slice(0, MAX_LAST_ERROR_CHARS),
-            nextRetryAt,
-            entityKey,
-            targetVersion,
-          );
-        return isTerminalFailure ? "failed" : "retried";
+          .run(input.entityKey, input.leaseToken, input.targetVersion);
+        return result.changes === 1;
       });
     },
 

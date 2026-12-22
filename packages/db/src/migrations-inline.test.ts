@@ -108,6 +108,7 @@ const V32_EXPECTED_BASE_TABLES = [
   "user_preferences",
   "users",
   "verifications",
+  "worker_jobs",
   "workflow_states",
   "workspace_invitations",
   "workspace_members",
@@ -187,11 +188,12 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
     };
 
     expect(INLINE_MIGRATION_JOURNAL).toEqual(diskJournal);
-    expect(INLINE_MIGRATIONS).toHaveLength(3);
+    expect(INLINE_MIGRATIONS).toHaveLength(4);
     expect(INLINE_MIGRATIONS.map((m) => m.tag)).toEqual([
       "0000_enterprise_kernel",
       "0001_fts5",
       "0002_index_jobs",
+      "0003_worker_jobs_and_fts_leases",
     ]);
 
     for (const [idx, entry] of diskJournal.entries.entries()) {
@@ -207,7 +209,7 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
     }
   });
 
-  test("migrations create all 65 base tables + search_fts identically to Drizzle migrate() with zero legacy tables", () => {
+  test("migrations create all 66 base tables + search_fts identically to Drizzle migrate() with zero legacy tables", () => {
     const dir = mkdtempSync(join(tmpdir(), "inkade-inline-v2-"));
     try {
       const inlineDbPath = join(dir, "inline.db");
@@ -231,7 +233,7 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
       expect(inlineTables).toEqual(drizzleTables);
       expect(inlineTables).toContain("search_fts");
       expect(inlineTables).toContain("sync_workspace_state");
-      expect(inlineTables.filter((t) => t !== "search_fts")).toHaveLength(65);
+      expect(inlineTables.filter((t) => t !== "search_fts")).toHaveLength(66);
 
       expect(inlineTables.filter((t) => t !== "search_fts")).toEqual([...V32_EXPECTED_BASE_TABLES]);
       for (const added of V32_NEW_TABLES) {
@@ -249,12 +251,12 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
         )
         .all();
       expect(inlineMigs).toEqual(drizzleMigs);
-      expect(inlineMigs).toHaveLength(3);
+      expect(inlineMigs).toHaveLength(4);
 
       expect(hasPendingInlineMigrations(drizzleBundle.sqlite)).toBe(false);
       expect(applyInlineSqliteMigrations(drizzleBundle.sqlite)).toEqual({
         appliedTags: [],
-        totalTags: 3,
+        totalTags: 4,
       });
 
       migrate(inlineBundle.db, { migrationsFolder: resolveSqliteMigrationsFolder() });
@@ -297,6 +299,66 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
         "client_entity_id",
         "canonical_entity_id",
         "created_at",
+      ]);
+
+      const pendingJobCols = inlineBundle.sqlite
+        .query<{ name: string }, []>(`PRAGMA table_info("pending_index_jobs");`)
+        .all()
+        .map((col) => col.name);
+      expect(pendingJobCols).toContain("lease_owner");
+      expect(pendingJobCols).toContain("lease_token");
+      expect(pendingJobCols).toContain("lease_until");
+      expect(pendingJobCols).toHaveLength(17);
+
+      const workerJobCols = inlineBundle.sqlite
+        .query<{ name: string }, []>(`PRAGMA table_info("worker_jobs");`)
+        .all()
+        .map((col) => col.name);
+      expect(workerJobCols).toEqual([
+        "id",
+        "workspace_id",
+        "job_type",
+        "dedupe_key",
+        "priority",
+        "blob_id",
+        "entity_type",
+        "entity_id",
+        "target_version",
+        "status",
+        "attempts",
+        "max_attempts",
+        "lease_owner",
+        "lease_token",
+        "lease_until",
+        "next_retry_at",
+        "payload_json",
+        "progress_json",
+        "last_error",
+        "created_at",
+        "updated_at",
+      ]);
+
+      const stage2Indexes = inlineBundle.sqlite
+        .query<{ name: string }, []>(
+          `SELECT name FROM sqlite_master
+           WHERE type = 'index'
+             AND name IN (
+               'idx_pending_index_jobs_lease',
+               'ux_worker_jobs_ws_type_dedupe',
+               'idx_worker_jobs_claim',
+               'idx_worker_jobs_lease',
+               'idx_worker_jobs_ws_type'
+             )
+           ORDER BY name ASC`,
+        )
+        .all()
+        .map((row) => row.name);
+      expect(stage2Indexes).toEqual([
+        "idx_pending_index_jobs_lease",
+        "idx_worker_jobs_claim",
+        "idx_worker_jobs_lease",
+        "idx_worker_jobs_ws_type",
+        "ux_worker_jobs_ws_type_dedupe",
       ]);
 
       inlineBundle.sqlite.close();
@@ -855,27 +917,44 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
       freshInline.sqlite.close();
       expect(existsSync(join(inlineDir, "backups"))).toBe(false);
 
-      // Simulate a pending migration on an existing database: drop the latest applied row.
+      // Simulate a pending migration on an existing database: materialize the pre-0003 baseline
+      // (all-but-latest migrations plus their bookkeeping rows), then let startup apply 0003.
       const existingPath = join(dir, "existing.db");
-      const existing = createSqliteDatabase(existingPath, { backupBeforeMigration: true });
-      existing.sqlite
-        .query(
-          `DELETE FROM "__drizzle_migrations" WHERE created_at = (SELECT MAX(created_at) FROM "__drizzle_migrations")`,
-        )
-        .run();
-      existing.sqlite.close();
+      const legacy = new Database(existingPath);
+      legacy.exec(
+        `CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (
+          id SERIAL PRIMARY KEY,
+          hash text NOT NULL,
+          created_at numeric
+        );`,
+      );
+      const insertLegacy = legacy.prepare(
+        `INSERT INTO "__drizzle_migrations" ("hash", "created_at") VALUES (?, ?)`,
+      );
+      for (const migration of INLINE_MIGRATIONS.slice(0, -1)) {
+        for (const stmt of migration.sql.split("--> statement-breakpoint")) {
+          if (stmt.trim().length > 0) legacy.exec(stmt);
+        }
+        insertLegacy.run(migration.hash, migration.when);
+      }
+      insertLegacy.finalize();
+      legacy.close();
 
       const upgraded = createSqliteDatabase(existingPath, { backupBeforeMigration: true });
       const backups = readdirSync(join(dir, "backups")).filter((f) =>
-        f.startsWith("pre-migrate-v2-"),
+        f.startsWith("pre-migrate-v3-"),
       );
       expect(backups).toHaveLength(1);
       const backupDb = new Database(join(dir, "backups", backups[0]!), { readonly: true });
       const backedUpMigrations = backupDb
         .query<{ cnt: number }, []>(`SELECT COUNT(*) AS cnt FROM "__drizzle_migrations"`)
         .get();
-      expect(backedUpMigrations?.cnt).toBe(2);
+      expect(backedUpMigrations?.cnt).toBe(3);
       backupDb.close();
+      const upgradedMigrations = upgraded.sqlite
+        .query<{ cnt: number }, []>(`SELECT COUNT(*) AS cnt FROM "__drizzle_migrations"`)
+        .get();
+      expect(upgradedMigrations?.cnt).toBe(4);
       upgraded.sqlite.close();
 
       // A zero-byte existing file is treated like a fresh database and produces no empty backup.

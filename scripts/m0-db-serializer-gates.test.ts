@@ -92,6 +92,8 @@ CREATE TABLE \`ade_thread_bindings\` (\`id\` text PRIMARY KEY NOT NULL, \`worksp
 CREATE TABLE \`thread_wake_events\` (\`id\` text PRIMARY KEY NOT NULL, \`workspace_id\` text NOT NULL, \`target_type\` text NOT NULL, \`target_id\` text NOT NULL, \`target_title\` text NOT NULL, \`created_at\` text NOT NULL, FOREIGN KEY (\`target_type\`, \`target_id\`) REFERENCES \`objects\`(\`type_id\`, \`id\`) ON DELETE CASCADE);
 --> statement-breakpoint
 CREATE TABLE \`search_index\` (\`entity_key\` text PRIMARY KEY NOT NULL, \`entity_type\` text NOT NULL, \`entity_id\` text NOT NULL, \`updated_at\` text NOT NULL, FOREIGN KEY (\`entity_type\`, \`entity_id\`) REFERENCES \`objects\`(\`type_id\`, \`id\`) ON DELETE CASCADE);
+--> statement-breakpoint
+CREATE TABLE \`worker_jobs\` (\`id\` text PRIMARY KEY NOT NULL, \`workspace_id\` text NOT NULL REFERENCES \`workspaces\`(\`id\`) ON DELETE CASCADE, \`job_type\` text NOT NULL, \`dedupe_key\` text NOT NULL, \`blob_id\` text REFERENCES \`blobs\`(\`id\`) ON DELETE CASCADE, \`entity_type\` text, \`entity_id\` text, \`status\` text DEFAULT 'pending' NOT NULL, \`next_retry_at\` text NOT NULL, \`payload_json\` text NOT NULL, \`created_at\` text NOT NULL, \`updated_at\` text NOT NULL, FOREIGN KEY (\`entity_type\`, \`entity_id\`) REFERENCES \`objects\`(\`type_id\`, \`id\`) ON DELETE CASCADE);
 `;
   const sql1 = "CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(entity_key UNINDEXED, title, body, tokenize='unicode61');\n";
   writeRepoFile(root, "packages/db/drizzle/0000_enterprise_kernel.sql", sql0);
@@ -106,12 +108,12 @@ afterEach(() => {
 });
 
 describe("M0 structural gates (orphans + FTS5)", () => {
-  it("passes the live V2 baseline with 9 cascading polymorphic tables and a 10-column FTS5 index", () => {
+  it("passes the live V2 baseline with 10 cascading polymorphic tables and a 10-column FTS5 index", () => {
     const orphans = auditOrphans(REPO_ROOT);
     expect(orphans.passed).toBe(true);
     expect(orphans.phase).toBe("v2");
     expect(orphans.appliedMigrations).toBe(INLINE_MIGRATION_JOURNAL.entries.length);
-    expect(orphans.probedTables).toHaveLength(9);
+    expect(orphans.probedTables).toHaveLength(10);
     const fts = auditFtsSchema(REPO_ROOT);
     expect(fts.passed).toBe(true);
     expect(fts.schema.allColumns).toHaveLength(10);

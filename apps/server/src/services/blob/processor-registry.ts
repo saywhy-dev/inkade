@@ -15,6 +15,7 @@ import {
   type SafeFetchTestTransport,
   type SafeFetchTransport,
 } from "../../lib/ssrf-fetch.ts";
+import { createConcurrencyGate, type ConcurrencyGate } from "../../lib/concurrency-gate.ts";
 import { redactErrorForLogging } from "../../lib/redact-secrets.ts";
 import type { ServerLogger } from "../../logger.ts";
 import type { Principal } from "../../types.ts";
@@ -178,20 +179,17 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
   private readonly pendingJobs = new Map<string, Promise<void>>();
   private readonly dirtyDocumentSyncs = new Set<string>();
   private readonly activeControllers = new Set<AbortController>();
-  private readonly imageOcrWaiters: Array<() => void> = [];
-  private readonly maxConcurrentImageOcr: number;
-  private activeImageOcrJobs = 0;
+  private readonly imageOcrGate: ConcurrencyGate;
   private disposing = false;
 
   constructor(private readonly deps: BlobProcessorRegistryDeps) {
     this.imageOcrTransport = createSafeFetchTransport(deps.imageOcrTransport);
     const configuredConcurrency = deps.imageOcrConcurrency;
-    this.maxConcurrentImageOcr =
-      typeof configuredConcurrency === "number" &&
-      Number.isFinite(configuredConcurrency) &&
-      configuredConcurrency >= 1
-        ? Math.floor(configuredConcurrency)
-        : DEFAULT_IMAGE_OCR_CONCURRENCY;
+    this.imageOcrGate = createConcurrencyGate(
+      typeof configuredConcurrency === "number"
+        ? configuredConcurrency
+        : DEFAULT_IMAGE_OCR_CONCURRENCY,
+    );
     const ocrExtract = createWorkspaceImageOcrExtractor({
       kernel: deps.kernel,
       transport: this.imageOcrTransport,
@@ -301,26 +299,10 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
 
   private async runWithImageOcrSlot(work: () => Promise<void>): Promise<void> {
     if (this.disposing) return;
-    while (this.activeImageOcrJobs >= this.maxConcurrentImageOcr) {
-      await new Promise<void>((resolve) => {
-        this.imageOcrWaiters.push(resolve);
-      });
+    await this.imageOcrGate.run(async () => {
       if (this.disposing) return;
-    }
-    this.activeImageOcrJobs += 1;
-    try {
       await work();
-    } finally {
-      this.activeImageOcrJobs -= 1;
-      if (!this.disposing) {
-        this.imageOcrWaiters.shift()?.();
-      }
-    }
-  }
-
-  private wakeAllImageOcrWaiters(): void {
-    const waiters = this.imageOcrWaiters.splice(0);
-    for (const resolve of waiters) resolve();
+    });
   }
 
   private async runScheduledImageOcr(input: ScheduleImageOcrInput): Promise<void> {
@@ -411,12 +393,12 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
 
   beginShutdown(): void {
     this.disposing = true;
-    this.wakeAllImageOcrWaiters();
+    this.imageOcrGate.dispose();
   }
 
   dispose(): void {
     this.disposing = true;
-    this.wakeAllImageOcrWaiters();
+    this.imageOcrGate.dispose();
     for (const controller of this.activeControllers) {
       controller.abort();
     }

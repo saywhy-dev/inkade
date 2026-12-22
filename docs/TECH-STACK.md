@@ -38,7 +38,7 @@
 | `packages/core` | `ProjectScopeRule` 路径匹配 | `picomatch` | MIT | 高性能标准 glob 语义，兼容 Windows/POSIX 路径风格 |
 | `packages/core` | Notion 数据库 / CSV 列推断与结构化导入 | `papaparse` + `zod` | MIT | 严格 RFC 4180 CSV 解析与零运行期异常字段映射；自动推导 Space 属性 Schema（`number` / `date` / `checkbox` / `url` / `select` / `text`）并绑定文档 Frontmatter 属性 |
 | `packages/core` | Obsidian `[[WikiLink]]` AST 识别与双向链接重写 | `micromark-extension-wiki-link` + `mdast-util-wiki-link` + `unified` + `remark-frontmatter` | MIT | 基于真实 Markdown AST 提取与重连 `[[target#anchor\|alias]]` 与 `![[asset]]` 嵌入，彻底隔离行内代码与围栏代码块，避免正则误伤代码片段 |
-| `packages/db` | ORM 与 SQLite 迁移工具链 | `drizzle-orm` + `drizzle-kit` + `bun:sqlite` | Apache-2.0 / MIT | 强类型 SQL 构建 + 冻结 GA 基线 `drizzle/` 迁移（`0000_enterprise_kernel.sql` 64 表 + `0001_fts5.sql` `search_fts` + 增量 `0002_index_jobs.sql`），`InkadeDbKernel` + 7 领域 Stores + WAL/FTS5 混合查询 |
+| `packages/db` | ORM 与 SQLite 迁移工具链 | `drizzle-orm` + `drizzle-kit` + `bun:sqlite` | Apache-2.0 / MIT | 强类型 SQL 构建 + 冻结 GA 基线 `drizzle/` 迁移（`0000_enterprise_kernel.sql` 64 表 + `0001_fts5.sql` `search_fts` + 冻结增量 `0002_index_jobs.sql`，仅允许追加 `idx >= 3` 增量迁移），`InkadeDbKernel` + 7 领域 Stores + WAL/FTS5 混合查询 |
 | `apps/server` | HTTP 路由与参数校验 | `hono` + `@hono/zod-validator` | MIT | Web Standard Request/Response、SSE 流原生支持、按域拆分路由 |
 | `apps/server` | 定时 Agent 简报调度 | `croner` | MIT | 标准 5/6 字段 Cron 解析、IANA 时区支持、防重入保护（`protect: true`）与可控停机清理（`stop()`），零 GPL 风险 |
 | `apps/server` | 原生 PDF 页文本提取与精读索引 | `unpdf` | MIT | 零原生二进制依赖的服务端 PDF 逐页文本解析引擎，直连 FTS5 与 `@orama/orama` 分块向量检索，兼容 `DocumentAsset` 与伴生大纲 |

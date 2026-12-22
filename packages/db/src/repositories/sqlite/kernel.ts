@@ -8,6 +8,7 @@ import type {
   ProseTreeStore,
   SearchRagStore,
   SyncAuditStore,
+  WorkerJobsStore,
   WorkStore,
   WorkspaceAuthStore,
 } from "./stores/index.ts";
@@ -17,6 +18,7 @@ import {
   createProseTreeStore,
   createSearchRagStore,
   createSyncAuditStore,
+  createWorkerJobsStore,
   createWorkStore,
   createWorkspaceAuthStore,
 } from "./stores/index.ts";
@@ -53,6 +55,7 @@ export interface InkadeDbKernel {
   readonly proseTree: ProseTreeStore;
   readonly blob: BlobStore;
   readonly searchRag: SearchRagStore;
+  readonly workerJobs: WorkerJobsStore;
   readonly syncAudit: SyncAuditStore;
   readonly workspaceAuth: WorkspaceAuthStore;
 }
@@ -120,6 +123,7 @@ export function createInkadeDbKernel(
     proseTree: createProseTreeStore(ctx),
     blob: createBlobStore(ctx),
     searchRag: createSearchRagStore(ctx),
+    workerJobs: createWorkerJobsStore(ctx),
     syncAudit: createSyncAuditStore(ctx),
     workspaceAuth,
   };

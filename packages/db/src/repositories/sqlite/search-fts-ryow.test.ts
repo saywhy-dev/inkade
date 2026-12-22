@@ -44,6 +44,23 @@ function getFtsCounts(kernel: InkadeDbKernel): { fts: number; map: number; pendi
   return { fts, map, pending };
 }
 
+const CLAIM_NOW_ISO = "2999-01-01T00:00:00.000Z";
+const CLAIM_UNTIL_ISO = "2999-01-01T00:01:00.000Z";
+
+function claimFtsJobs(kernel: InkadeDbKernel, limit = 10) {
+  return kernel.searchRag.claimDuePendingIndexJobs({
+    leaseOwner: "test-owner",
+    nowIso: CLAIM_NOW_ISO,
+    leaseUntilIso: CLAIM_UNTIL_ISO,
+    limit,
+    maxAttempts: 5,
+  });
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
 function buildLargeBody(marker: string, minChars = ASYNC_FTS_THRESHOLD_CHARS + 4_096): string {
   const filler = "alpha beta gamma delta epsilon zeta eta theta ".repeat(
     Math.ceil(minChars / 46),
@@ -89,13 +106,15 @@ describe("Async FTS5 pending_index_jobs and bounded RYOW search (I5)", () => {
     expect(ryowHits[0]?.snippet).toContain("TAIL_MARKER_CREATETAIL99");
 
     // Draining atomically populates search_fts + rowid map and removes pending job
-    const jobs = await kernel.searchRag.listDuePendingIndexJobs("2999-01-01T00:00:00.000Z", 10);
+    const jobs = await claimFtsJobs(kernel);
     expect(jobs).toHaveLength(1);
     const payload = await kernel.searchRag.loadPendingIndexJobDocumentPayload(jobs[0]!);
     expect(payload).not.toBeNull();
-    const outcome = await kernel.searchRag.completePendingIndexJobIfVersionMatches({
+    const outcome = await kernel.searchRag.completePendingIndexJobIfLeaseMatches({
       entityKey: payload!.entityKey,
       targetVersion: payload!.version,
+      leaseToken: jobs[0]!.leaseToken ?? "",
+      nowIso: nowIso(),
       ftsInput: {
         workspaceId: payload!.workspaceId,
         entityType: payload!.entityType,
@@ -136,11 +155,13 @@ describe("Async FTS5 pending_index_jobs and bounded RYOW search (I5)", () => {
     });
 
     // Drain version 1 into search_fts
-    const v1Job = (await kernel.searchRag.listDuePendingIndexJobs("2999-01-01T00:00:00.000Z", 10))[0]!;
+    const v1Job = (await claimFtsJobs(kernel))[0]!;
     const v1Payload = (await kernel.searchRag.loadPendingIndexJobDocumentPayload(v1Job))!;
-    await kernel.searchRag.completePendingIndexJobIfVersionMatches({
+    await kernel.searchRag.completePendingIndexJobIfLeaseMatches({
       entityKey: v1Payload.entityKey,
       targetVersion: v1Payload.version,
+      leaseToken: v1Job.leaseToken ?? "",
+      nowIso: nowIso(),
       ftsInput: v1Payload,
       precomputedTokens: tokenizeForFtsIndex(`${v1Payload.title} ${v1Payload.body}`),
     });
@@ -166,14 +187,18 @@ describe("Async FTS5 pending_index_jobs and bounded RYOW search (I5)", () => {
     expect(newHits).toHaveLength(1);
     expect(newHits[0]?.entityId).toBe(doc.id);
 
-    // Even if job is marked 'failed', stale FTS row must stay suppressed
-    await kernel.searchRag.markPendingIndexJobAttemptFailed(
-      `doc:${doc.id}`,
-      2,
-      "synthetic error",
-      "2026-01-01T00:00:00.000Z",
-      1,
-    );
+    // Even if job is marked 'failed' through a lease, stale FTS row must stay suppressed
+    const failureJob = (await claimFtsJobs(kernel))[0]!;
+    const failureOutcome = await kernel.searchRag.failPendingIndexJobLease({
+      entityKey: failureJob.entityKey,
+      targetVersion: failureJob.targetVersion,
+      leaseToken: failureJob.leaseToken ?? "",
+      nowIso: nowIso(),
+      errorMessage: "synthetic error",
+      nextRetryAt: "2026-01-01T00:00:00.000Z",
+      maxAttempts: 1,
+    });
+    expect(failureOutcome).toBe("failed");
     expect(
       await kernel.searchRag.searchFts(DEFAULT_WORKSPACE_ID, "TAIL_MARKER_OLDTOKENXYZ"),
     ).toHaveLength(0);
@@ -192,7 +217,7 @@ describe("Async FTS5 pending_index_jobs and bounded RYOW search (I5)", () => {
       title: "Monotonic Doc",
       contentMarkdown: buildLargeBody("VERSIONONE"),
     });
-    const v1Job = (await kernel.searchRag.listDuePendingIndexJobs("2999-01-01T00:00:00.000Z", 10))[0]!;
+    const v1Job = (await claimFtsJobs(kernel))[0]!;
     const v1Payload = (await kernel.searchRag.loadPendingIndexJobDocumentPayload(v1Job))!;
 
     // Update to version 2 (still large)
@@ -201,12 +226,14 @@ describe("Async FTS5 pending_index_jobs and bounded RYOW search (I5)", () => {
     });
 
     // Delayed v1 job MUST NOT overwrite v2 or delete v2's pending job
-    const staleResult = await kernel.searchRag.completePendingIndexJobIfVersionMatches({
+    const staleResult = await kernel.searchRag.completePendingIndexJobIfLeaseMatches({
       entityKey: v1Payload.entityKey,
       targetVersion: v1Payload.version,
+      leaseToken: v1Job.leaseToken ?? "",
+      nowIso: nowIso(),
       ftsInput: v1Payload,
     });
-    expect(staleResult).toBe("stale_removed");
+    expect(staleResult).toBe("stale_version");
     expect(await kernel.searchRag.countPendingIndexJobs(DEFAULT_WORKSPACE_ID)).toBe(1);
     expect(
       await kernel.searchRag.searchFts(DEFAULT_WORKSPACE_ID, "TAIL_MARKER_VERSIONONE"),
@@ -350,12 +377,14 @@ describe("Async FTS5 pending_index_jobs and bounded RYOW search (I5)", () => {
     );
     expect(scopedKeys).toEqual([]);
 
-    // Non-existent doc id lookup returns null cleanly
-    const missing = await kernel.searchRag.deleteStalePendingIndexJob(
-      `doc:${asDocumentId("doc_missing")}`,
-      1,
-    );
-    expect(missing).toBe(false);
+    // Non-existent job lookup reports an expired lease with zero writes
+    const missing = await kernel.searchRag.completePendingIndexJobIfLeaseMatches({
+      entityKey: `doc:${asDocumentId("doc_missing")}`,
+      targetVersion: 1,
+      leaseToken: "missing-lease-token",
+      nowIso: nowIso(),
+    });
+    expect(missing).toBe("lease_expired");
   });
 
   test("[RC-4] extracts 2 MiB tail-only and cross-64KiB-boundary snippets in O(N) time for both RYOW and FTS paths", async () => {
@@ -408,13 +437,15 @@ describe("Async FTS5 pending_index_jobs and bounded RYOW search (I5)", () => {
     expect(ryowBoundaryHits[0]?.snippet.toLowerCase()).toContain("cross_boundary_needle_q7");
 
     // Drain both jobs into search_fts and verify FTS snippet path is also O(N) (< 25ms).
-    const jobs = await kernel.searchRag.listDuePendingIndexJobs("2999-01-01T00:00:00.000Z", 10);
+    const jobs = await claimFtsJobs(kernel);
     expect(jobs).toHaveLength(2);
     for (const job of jobs) {
       const payload = (await kernel.searchRag.loadPendingIndexJobDocumentPayload(job))!;
-      await kernel.searchRag.completePendingIndexJobIfVersionMatches({
+      await kernel.searchRag.completePendingIndexJobIfLeaseMatches({
         entityKey: payload.entityKey,
         targetVersion: payload.version,
+        leaseToken: job.leaseToken ?? "",
+        nowIso: nowIso(),
         ftsInput: payload,
         precomputedTokens: tokenizeForFtsIndex(`${payload.title} ${payload.body}`),
       });

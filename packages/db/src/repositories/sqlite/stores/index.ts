@@ -13,6 +13,7 @@ export { createProseTreeStore, type ProseTreeStore } from "./prose-tree.store.ts
 export { createBlobStore, type BlobStore } from "./blob.store.ts";
 export { createSearchRagStore, type SearchRagStore } from "./search-rag.store.ts";
 export { createSyncAuditStore, type SyncAuditStore } from "./sync-audit.store.ts";
+export { createWorkerJobsStore, type WorkerJobsStore } from "./worker-jobs.store.ts";
 export {
   createWorkspaceAuthStore,
   type CreateWorkspaceAuthStoreOptions,
@@ -96,15 +97,18 @@ export {
 } from "./prose-tree/types.ts";
 
 export type {
-  CompletePendingIndexJobInput,
+  ClaimDuePendingIndexJobsInput,
+  CompletePendingIndexJobLeaseInput,
   CompletePendingIndexJobOutcome,
   EntityChunkVectorRow,
+  FailPendingIndexJobLeaseInput,
   ListEntityChunkVectorsFilter,
   ListEntityChunksOptions,
   MarkPendingIndexJobFailedOutcome,
   PendingIndexJobDocumentPayload,
   PendingIndexJobRow,
   PendingRyowDocumentRow,
+  ReleaseUnstartedFtsJobLeaseInput,
   SearchFtsOptions,
   SearchFtsPageResult,
   UpsertSearchIndexFtsInput,
@@ -150,6 +154,18 @@ export type {
   TaskSequenceAllocation,
   UpdateTaskRepoOptions,
 } from "./work.store.ts";
+
+export type {
+  ClaimDueWorkerJobsInput,
+  CompleteWorkerJobOutcome,
+  EnqueueWorkerJobInput,
+  EnqueueWorkerJobResult,
+  FailWorkerJobLeaseInput,
+  FailWorkerJobOutcome,
+  WorkerJobLeaseRef,
+  WorkerJobRow,
+  WorkerJobStatus,
+} from "./worker-jobs.store.ts";
 
 export type {
   AiSettingsSecretRecord,

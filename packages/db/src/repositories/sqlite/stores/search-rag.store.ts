@@ -14,12 +14,15 @@ import { createRagIndexOps } from "./search-rag/rag-index-ops.ts";
 import { createSearchFtsOps } from "./search-rag/search-fts-ops.ts";
 
 export type {
-  CompletePendingIndexJobInput,
+  ClaimDuePendingIndexJobsInput,
+  CompletePendingIndexJobLeaseInput,
   CompletePendingIndexJobOutcome,
+  FailPendingIndexJobLeaseInput,
   MarkPendingIndexJobFailedOutcome,
   PendingIndexJobDocumentPayload,
   PendingIndexJobRow,
   PendingRyowDocumentRow,
+  ReleaseUnstartedFtsJobLeaseInput,
 } from "./search-rag/index-jobs-ops.ts";
 
 /**

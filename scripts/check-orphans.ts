@@ -21,7 +21,7 @@ const STATEMENT_BREAKPOINT = "--> statement-breakpoint";
 const V32_POLYMORPHIC_TABLES = [
   "entity_tags", "entity_links", "entity_comments", "object_blobs",
   "entity_property_index", "entity_chunks", "ade_thread_bindings",
-  "thread_wake_events", "search_index",
+  "thread_wake_events", "search_index", "worker_jobs",
 ] as const;
 
 interface ForeignKeyRow {

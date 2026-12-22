@@ -234,6 +234,51 @@ describe("FtsIndexJobRunner", () => {
     expect(afterAttempt2?.attempts).toBe(2);
   });
 
+  test("heartbeats the lease while tokenizing so a job slower than leaseMs still commits", async () => {
+    const dbPath = createTempDbPath();
+    const bundle = createSqliteDatabase(dbPath, { useInlineMigrations: true });
+    const kernel = createInkadeDbKernel(bundle.sqlite, bundle.db);
+    await seedDefaultWorkspace(kernel, { mode: "structure_only" });
+
+    let tokenizeCalls = 0;
+    const runner = new FtsIndexJobRunner({
+      kernel,
+      largeDocWorker: {
+        tokenizeForFts: async (text) => {
+          tokenizeCalls += 1;
+          // 2.5x the lease: without a periodic renewal this claim would always expire.
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          return tokenizeForFtsIndex(text);
+        },
+      },
+      batchSize: 4,
+      maxAttempts: 3,
+      leaseMs: 80,
+      pollIntervalMs: 0,
+      enableIdleMerge: false,
+    });
+    cleanups.push(async () => {
+      await runner.stop();
+      bundle.sqlite.close();
+    });
+
+    const doc = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Slow Tokenize Doc",
+      contentMarkdown: makeLargeBody("SLOWLEASE"),
+    });
+
+    await runner.drain();
+
+    expect(tokenizeCalls).toBe(1);
+    expect(runner.getStats()).toMatchObject({ completed: 1, retried: 0, failed: 0, leaseExpired: 0 });
+    expect(await kernel.searchRag.countPendingIndexJobs(DEFAULT_WORKSPACE_ID)).toBe(0);
+    const hits = await kernel.searchRag.searchFts(DEFAULT_WORKSPACE_ID, "MARKER_SLOWLEASE");
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.entityId).toBe(doc.id);
+  });
+
   test("skips idle merge when paused, stopped, inside a transaction, or queue is non-empty", async () => {
     const dbPath = createTempDbPath();
     const bundle = createSqliteDatabase(dbPath, { useInlineMigrations: true });
@@ -476,7 +521,7 @@ describe("FtsIndexJobRunner", () => {
 
     // Calling start() on a stopped runner is a no-op and never polls or installs a timer
     await runner.stop();
-    const listSpy = spyOn(kernel.searchRag, "listDuePendingIndexJobs");
+    const claimSpy = spyOn(kernel.searchRag, "claimDuePendingIndexJobs");
     const intervalSpy = spyOn(globalThis, "setInterval");
     const stoppedRunner = new FtsIndexJobRunner({
       kernel,
@@ -500,7 +545,7 @@ describe("FtsIndexJobRunner", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 25));
     expect(stoppedRunner.isStopped()).toBe(true);
-    listSpy.mockRestore();
+    claimSpy.mockRestore();
   });
 
   test("pause/stop mid-job aborts commit, skips follow-up jobs, and serializes concurrent pumps", async () => {
@@ -577,7 +622,8 @@ describe("FtsIndexJobRunner", () => {
     await new Promise((resolve) => setTimeout(resolve, 35));
     expect(runner.getStats().mergesExecuted).toBe(0);
 
-    // Pause during loadPendingIndexJobDocumentPayload must leave both jobs untouched
+    // Pause during loadPendingIndexJobDocumentPayload returns the claim untouched: the row stays
+    // pending with zero spent attempts and no lease, so an immediate resume re-claims it.
     const origLoad = kernel.searchRag.loadPendingIndexJobDocumentPayload.bind(kernel.searchRag);
     let loadCalls = 0;
     const loadSpy = spyOn(kernel.searchRag, "loadPendingIndexJobDocumentPayload").mockImplementation(
@@ -592,12 +638,29 @@ describe("FtsIndexJobRunner", () => {
     runner.resume();
     await new Promise((resolve) => setTimeout(resolve, 30));
     loadSpy.mockRestore();
+    expect(loadCalls).toBe(1);
     expect(await kernel.searchRag.countPendingIndexJobs(DEFAULT_WORKSPACE_ID)).toBe(2);
     expect(runner.getStats().staleRemoved).toBe(0);
     expect(runner.getStats().completed).toBe(0);
+    expect(
+      bundle.sqlite
+        .query<{ status: string; attempts: number; lease_token: string | null }, []>(
+          "SELECT status, attempts, lease_token FROM pending_index_jobs",
+        )
+        .all(),
+    ).toEqual([
+      { status: "pending", attempts: 0, lease_token: null },
+      { status: "pending", attempts: 0, lease_token: null },
+    ]);
+
+    // An immediate resume must re-claim and finish both jobs without any backoff or attempt burn.
+    runner.resume();
+    await runner.drain();
+    expect(runner.getStats().completed).toBe(2);
+    expect(await kernel.searchRag.countPendingIndexJobs(DEFAULT_WORKSPACE_ID)).toBe(0);
   });
 
-  test("stale_removed from concurrent version bump increments staleRemoved and not completed", async () => {
+  test("concurrent version bump reports stale_version with zero writes and the newer version still completes", async () => {
     const dbPath = createTempDbPath();
     const bundle = createSqliteDatabase(dbPath, { useInlineMigrations: true });
     const kernel = createInkadeDbKernel(bundle.sqlite, bundle.db);
@@ -634,7 +697,9 @@ describe("FtsIndexJobRunner", () => {
     });
 
     await runner.drain();
-    expect(runner.getStats().staleRemoved).toBe(1);
+    // The v1 completion is fenced as `stale_version` (zero writes, v2 job preserved), never
+    // conflated with `stale_doc_removed`; the reclaimed v2 job then completes normally.
+    expect(runner.getStats().staleRemoved).toBe(0);
     expect(runner.getStats().completed).toBe(1);
     expect(await kernel.searchRag.countPendingIndexJobs(DEFAULT_WORKSPACE_ID)).toBe(0);
     expect(await kernel.searchRag.searchFts(DEFAULT_WORKSPACE_ID, "MARKER_RACEV1")).toHaveLength(0);

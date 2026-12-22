@@ -236,7 +236,11 @@ export function enqueuePendingIndexJobSync(
         attempts = 0,
         last_error = NULL,
         enqueued_at = excluded.enqueued_at,
-        next_retry_at = excluded.next_retry_at`,
+        next_retry_at = excluded.next_retry_at,
+        lease_owner = NULL,
+        lease_token = NULL,
+        lease_until = NULL
+      WHERE excluded.target_version >= pending_index_jobs.target_version`,
     )
     .run(
       params.entityKey,

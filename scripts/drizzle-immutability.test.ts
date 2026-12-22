@@ -37,6 +37,10 @@ function createTempGitRepo(): string {
     join(dir, "packages/db/drizzle/0001_fts5.sql"),
   );
   cpSync(
+    join(REPO_ROOT, "packages/db/drizzle/0002_index_jobs.sql"),
+    join(dir, "packages/db/drizzle/0002_index_jobs.sql"),
+  );
+  cpSync(
     join(REPO_ROOT, "packages/db/drizzle/meta/0000_snapshot.json"),
     join(dir, "packages/db/drizzle/meta/0000_snapshot.json"),
   );
@@ -63,7 +67,7 @@ function createTempGitRepo(): string {
       /export const INLINE_MIGRATION_JOURNAL: InlineMigrationJournal = \{[\s\S]*?\} as const;/,
       `export const INLINE_MIGRATION_JOURNAL: InlineMigrationJournal = ${frozenJournalBlock} as const;`,
     )
-    .replace(/\n  "0002_index_jobs": [^\n]+,/, "");
+    .replace(/\n  "0003_worker_jobs_and_fts_leases": [^\n]+,/, "");
   writeFileSync(join(dir, "packages/db/src/migrations-inline.ts"), frozenInline, "utf8");
 
   git(["add", "."]);
@@ -85,7 +89,7 @@ function writeAndCommit(dir: string, relPath: string, content: string, message: 
   git(["commit", "-m", message]);
 }
 
-function appendIdx2Migration(dir: string, sqlContent: string): void {
+function appendIdx3Migration(dir: string, sqlContent: string): void {
   const journalPath = join(dir, "packages/db/drizzle/meta/_journal.json");
   const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
     version: string;
@@ -99,17 +103,17 @@ function appendIdx2Migration(dir: string, sqlContent: string): void {
     }>;
   };
   const nextEntry = {
-    idx: 2,
+    idx: 3,
     version: "6",
-    when: 1796317625251,
-    tag: "0002_add_idx_probe",
+    when: 1797836400000,
+    tag: "0003_add_idx_probe",
     breakpoints: true,
   };
   journal.entries.push(nextEntry);
   writeFileSync(journalPath, `${JSON.stringify(journal, null, 2)}\n`, "utf8");
-  writeFileSync(join(dir, "packages/db/drizzle/0002_add_idx_probe.sql"), sqlContent, "utf8");
+  writeFileSync(join(dir, "packages/db/drizzle/0003_add_idx_probe.sql"), sqlContent, "utf8");
   const snapshot = readFileSync(join(dir, "packages/db/drizzle/meta/0000_snapshot.json"), "utf8");
-  writeFileSync(join(dir, "packages/db/drizzle/meta/0002_snapshot.json"), snapshot, "utf8");
+  writeFileSync(join(dir, "packages/db/drizzle/meta/0003_snapshot.json"), snapshot, "utf8");
 
   const inlinePath = join(dir, "packages/db/src/migrations-inline.ts");
   const inlineSource = readFileSync(inlinePath, "utf8");
@@ -123,7 +127,7 @@ function appendIdx2Migration(dir: string, sqlContent: string): void {
   );
   const replacedSql = replacedJournal.replace(
     /const SQL_BY_TAG: Readonly<Record<string, string>> = \{/,
-    `const SQL_BY_TAG: Readonly<Record<string, string>> = {\n  "0002_add_idx_probe": ${JSON.stringify(sqlContent)},`,
+    `const SQL_BY_TAG: Readonly<Record<string, string>> = {\n  "0003_add_idx_probe": ${JSON.stringify(sqlContent)},`,
   );
   writeFileSync(inlinePath, replacedSql, "utf8");
 }
@@ -140,13 +144,14 @@ describe("Drizzle baseline immutability gate & incremental upgrade probe", () =>
     expect(Object.keys(FROZEN_DRIZZLE_BASELINE_HASHES).sort()).toEqual([
       "packages/db/drizzle/0000_enterprise_kernel.sql",
       "packages/db/drizzle/0001_fts5.sql",
+      "packages/db/drizzle/0002_index_jobs.sql",
       "packages/db/drizzle/meta/0000_snapshot.json",
     ]);
-    expect(FROZEN_JOURNAL_ENTRIES).toHaveLength(2);
+    expect(FROZEN_JOURNAL_ENTRIES).toHaveLength(3);
     const result = auditDrizzleImmutability(REPO_ROOT, { verifyUpgrade: true });
     expect(result.errors).toEqual([]);
     expect(result.upgradeVerified).toBe(true);
-    expect(result.latestJournalIdx).toBe(2);
+    expect(result.latestJournalIdx).toBe(3);
   });
 
   test("rejects in-place edit of frozen 0000_enterprise_kernel.sql", () => {
@@ -157,7 +162,7 @@ describe("Drizzle baseline immutability gate & incremental upgrade probe", () =>
     expect(result.errors.some((e) => e.includes("0000_enterprise_kernel.sql"))).toBe(true);
   });
 
-  test("rejects tampering with frozen _journal.json idx 0 or idx 1", () => {
+  test("rejects tampering with frozen _journal.json idx 0, idx 1, or idx 2", () => {
     const dir = createTempGitRepo();
     const journalPath = join(dir, "packages/db/drizzle/meta/_journal.json");
     const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
@@ -169,43 +174,43 @@ describe("Drizzle baseline immutability gate & incremental upgrade probe", () =>
     expect(result.errors.some((e) => e.includes("idx 0") || e.includes("_journal.json"))).toBe(true);
   });
 
-  test("rejects modifying or deleting a committed idx >= 2 migration relative to base-ref", () => {
+  test("rejects modifying or deleting a committed idx >= 3 migration relative to base-ref", () => {
     const dir = createTempGitRepo();
     const sqlV1 = "CREATE INDEX `idx_documents_probe_b9e` ON `documents` (`slug`);\n";
-    appendIdx2Migration(dir, sqlV1);
+    appendIdx3Migration(dir, sqlV1);
     const git = (args: string[]) => {
       const res = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
       if (res.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${res.stderr}`);
     };
     git(["add", "."]);
-    git(["commit", "-m", "add-idx-2"]);
+    git(["commit", "-m", "add-idx-3"]);
 
-    // Modify committed idx 2 SQL in place
+    // Modify committed idx 3 SQL in place
     writeAndCommit(
       dir,
-      "packages/db/drizzle/0002_add_idx_probe.sql",
+      "packages/db/drizzle/0003_add_idx_probe.sql",
       `${sqlV1}-- mutated\n`,
-      "mutate-idx-2",
+      "mutate-idx-3",
     );
     const modified = auditDrizzleImmutability(dir, { baseRef: "HEAD~1" });
-    expect(modified.errors.some((e) => e.includes("0002_add_idx_probe.sql"))).toBe(true);
+    expect(modified.errors.some((e) => e.includes("0003_add_idx_probe.sql"))).toBe(true);
 
-    // Delete committed idx 2 SQL
-    rmSync(join(dir, "packages/db/drizzle/0002_add_idx_probe.sql"));
+    // Delete committed idx 3 SQL
+    rmSync(join(dir, "packages/db/drizzle/0003_add_idx_probe.sql"));
     const deleted = auditDrizzleImmutability(dir, { baseRef: "HEAD~1" });
-    expect(deleted.errors.some((e) => e.includes("0002_add_idx_probe.sql"))).toBe(true);
+    expect(deleted.errors.some((e) => e.includes("0003_add_idx_probe.sql"))).toBe(true);
   });
 
-  test("accepts a valid appended idx 2 incremental migration and preserves seeded baseline rows", () => {
+  test("accepts a valid appended idx 3 incremental migration and preserves seeded baseline rows", () => {
     const dir = createTempGitRepo();
-    appendIdx2Migration(
+    appendIdx3Migration(
       dir,
       "CREATE INDEX `idx_documents_probe_b9e` ON `documents` (`slug`);\n",
     );
     const result = auditDrizzleImmutability(dir, { baseRef: "HEAD", verifyUpgrade: true });
     expect(result.errors).toEqual([]);
     expect(result.upgradeVerified).toBe(true);
-    expect(result.latestJournalIdx).toBe(2);
+    expect(result.latestJournalIdx).toBe(3);
 
     const directProbe = verifyDrizzleIncrementalUpgrade(dir);
     expect(directProbe.errors).toEqual([]);
@@ -216,7 +221,7 @@ describe("Drizzle baseline immutability gate & incremental upgrade probe", () =>
     expect(directProbe.preservedRows.object_blobs).toBeGreaterThanOrEqual(1);
   });
 
-  test("rejects tampered SQL_BY_TAG, missing idx 2 SQL_BY_TAG, and orphan inline tags", () => {
+  test("rejects tampered SQL_BY_TAG, missing idx 3 SQL_BY_TAG, and orphan inline tags", () => {
     // (a) Tampered baseline SQL_BY_TAG entry
     const tamperedDir = createTempGitRepo();
     const inlinePath = join(tamperedDir, "packages/db/src/migrations-inline.ts");
@@ -229,20 +234,20 @@ describe("Drizzle baseline immutability gate & incremental upgrade probe", () =>
     const tamperedRes = auditDrizzleImmutability(tamperedDir);
     expect(tamperedRes.errors.some((e) => e.includes("SQL_BY_TAG") && e.includes("0000_enterprise_kernel"))).toBe(true);
 
-    // (b) Appended idx 2 journal entry present in INLINE_MIGRATION_JOURNAL but missing from SQL_BY_TAG
+    // (b) Appended idx 3 journal entry present in INLINE_MIGRATION_JOURNAL but missing from SQL_BY_TAG
     const missingSqlDir = createTempGitRepo();
-    appendIdx2Migration(
+    appendIdx3Migration(
       missingSqlDir,
       "CREATE INDEX `idx_documents_probe_b9e` ON `documents` (`slug`);\n",
     );
     const missingInlinePath = join(missingSqlDir, "packages/db/src/migrations-inline.ts");
     const missingInline = readFileSync(missingInlinePath, "utf8").replace(
-      /\n\s*"0002_add_idx_probe": [^\n]+,/,
+      /\n\s*"0003_add_idx_probe": [^\n]+,/,
       "",
     );
     writeFileSync(missingInlinePath, missingInline, "utf8");
     const missingRes = auditDrizzleImmutability(missingSqlDir);
-    expect(missingRes.errors.some((e) => e.includes("SQL_BY_TAG") && e.includes("0002_add_idx_probe"))).toBe(true);
+    expect(missingRes.errors.some((e) => e.includes("SQL_BY_TAG") && e.includes("0003_add_idx_probe"))).toBe(true);
 
     // (c) Orphan extra entry in SQL_BY_TAG not in journal
     const orphanDir = createTempGitRepo();

@@ -19,6 +19,8 @@ export const FROZEN_DRIZZLE_BASELINE_HASHES: Readonly<Record<string, string>> = 
     "10e80cb4db86725fbe6d41c7d2e5552b21683b71e657edc3c903a8641b804f4d",
   "packages/db/drizzle/0001_fts5.sql":
     "90f8f82bf80017c14b69c95e5eebaeed9431089600cbdebfb5d5e77f0be33919",
+  "packages/db/drizzle/0002_index_jobs.sql":
+    "59063890d74e013c2a2010b247f4869acd9a47f31795c5329d9d9922a0b689cb",
   "packages/db/drizzle/meta/0000_snapshot.json":
     "46010c3df3c5b154846acb79277529cf657b195fce7b0a72f4a401c17f9fef93",
 };
@@ -44,6 +46,13 @@ export const FROZEN_JOURNAL_ENTRIES: readonly DrizzleJournalEntry[] = [
     version: "6",
     when: 1796317624251,
     tag: "0001_fts5",
+    breakpoints: true,
+  },
+  {
+    idx: 2,
+    version: "6",
+    when: 1797835800000,
+    tag: "0002_index_jobs",
     breakpoints: true,
   },
 ];

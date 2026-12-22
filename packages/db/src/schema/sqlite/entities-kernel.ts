@@ -18,7 +18,7 @@ import {
   type OpenEntityType,
 } from "@inkade/core";
 import { workspaces } from "./workspace-auth.ts";
-import { objects, spaces } from "./documents.ts";
+import { blobs, objects, spaces } from "./documents.ts";
 
 export const entityTags = sqliteTable(
   "entity_tags",
@@ -290,6 +290,9 @@ export const pendingIndexJobs = sqliteTable(
     lastError: text("last_error"),
     enqueuedAt: text("enqueued_at").notNull(),
     nextRetryAt: text("next_retry_at").notNull(),
+    leaseOwner: text("lease_owner"),
+    leaseToken: text("lease_token"),
+    leaseUntil: text("lease_until"),
   },
   (table) => [
     foreignKey({
@@ -304,5 +307,89 @@ export const pendingIndexJobs = sqliteTable(
       table.entityType,
       table.entityId,
     ),
+    index("idx_pending_index_jobs_lease").on(table.status, table.leaseUntil),
+  ],
+);
+
+/**
+ * Durable queue for every non-FTS background job (`fts_tokenize` is rejected at the store layer so
+ * it can never be double-scheduled alongside `pending_index_jobs`).
+ *
+ * `lease_*` columns are only populated for `status = 'leased'`; the DB-level
+ * `chk_worker_jobs_lease_cols` check makes an inconsistent lease unrepresentable. `attempts` is
+ * incremented exclusively by `claim`, so a failed attempt never double-counts retries.
+ */
+export const workerJobs = sqliteTable(
+  "worker_jobs",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    jobType: text("job_type").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    priority: integer("priority").notNull().default(0),
+    blobId: text("blob_id").references(() => blobs.id, { onDelete: "cascade" }),
+    entityType: text("entity_type").$type<OpenEntityType>(),
+    entityId: text("entity_id"),
+    targetVersion: integer("target_version"),
+    status: text("status", { enum: ["pending", "leased", "completed", "failed"] })
+      .notNull()
+      .default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(3),
+    leaseOwner: text("lease_owner"),
+    leaseToken: text("lease_token"),
+    leaseUntil: text("lease_until"),
+    nextRetryAt: text("next_retry_at").notNull(),
+    payloadJson: text("payload_json").notNull(),
+    progressJson: text("progress_json"),
+    lastError: text("last_error"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "fk_worker_jobs_root",
+      columns: [table.entityType, table.entityId],
+      foreignColumns: [objects.typeId, objects.id],
+    }).onDelete("cascade"),
+    check("chk_worker_jobs_type_nonempty", sql`length(job_type) > 0`),
+    check(
+      "chk_worker_jobs_status",
+      sql`status IN ('pending', 'leased', 'completed', 'failed')`,
+    ),
+    check("chk_worker_jobs_attempts", sql`attempts >= 0 AND max_attempts >= 1`),
+    check(
+      "chk_worker_jobs_entity_pair",
+      sql`(entity_type IS NULL) = (entity_id IS NULL)`,
+    ),
+    check(
+      "chk_worker_jobs_blob_prefix",
+      sql`lower(substr(job_type, 1, 5)) != 'blob_' OR blob_id IS NOT NULL`,
+    ),
+    check("chk_worker_jobs_no_fts", sql`job_type != 'fts_tokenize'`),
+    check("chk_worker_jobs_payload_size", sql`length(payload_json) <= 16384`),
+    check(
+      "chk_worker_jobs_progress_size",
+      sql`progress_json IS NULL OR length(progress_json) <= 4096`,
+    ),
+    check("chk_worker_jobs_error_size", sql`last_error IS NULL OR length(last_error) <= 2000`),
+    check(
+      "chk_worker_jobs_lease_cols",
+      sql`(status = 'leased' AND lease_owner IS NOT NULL AND lease_token IS NOT NULL AND lease_until IS NOT NULL) OR (status != 'leased' AND lease_owner IS NULL AND lease_token IS NULL AND lease_until IS NULL)`,
+    ),
+    uniqueIndex("ux_worker_jobs_ws_type_dedupe").on(
+      table.workspaceId,
+      table.jobType,
+      table.dedupeKey,
+    ),
+    index("idx_worker_jobs_claim").on(
+      table.status,
+      sql`${table.priority} DESC`,
+      table.nextRetryAt,
+    ),
+    index("idx_worker_jobs_lease").on(table.status, table.leaseUntil),
+    index("idx_worker_jobs_ws_type").on(table.workspaceId, table.jobType, table.status),
   ],
 );
