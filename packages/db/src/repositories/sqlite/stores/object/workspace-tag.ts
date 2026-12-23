@@ -7,9 +7,12 @@ import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/com
 import { buildTagScopePushdown, TAG_COUNT_FROM_SQL, TAG_USER_VISIBILITY_SQL } from "../../helpers/tag-sql.ts";
 import { lowerTagKeyExpr, lowerTagKeySql } from "../../helpers/query-index-expressions.ts";
 import { mapWorkspaceTagRow } from "../../mappers/entities.ts";
-import type { EntityScopePushdownFilter } from "../../scope-pushdown.ts";
+import { buildSqlEntityScopePushdown, type EntityScopePushdownFilter } from "../../scope-pushdown.ts";
 import { recordSyncChangeSync } from "../../sync-tracker.ts";
-import { rewriteAllTagReferenceSitesSync } from "./tag-doc-mutation.ts";
+import {
+  listMatchingCustomObjectTagIdsSync,
+  rewriteAllTagReferenceSitesSync,
+} from "./tag-doc-mutation.ts";
 
 function tagAllowedByAllowlist(tagKey: string, allowlist?: readonly string[]): boolean {
   if (allowlist === undefined) return true;
@@ -41,6 +44,53 @@ function resolveMergedTagRow(
     createdAt: existingTarget?.createdAt ?? existingSource?.createdAt ?? ts,
     updatedAt: ts,
   };
+}
+
+function countOutOfScopeCustomObjectsSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  normalizedKey: string,
+  entityTypes: readonly EntityTypePattern[],
+  filter: EntityScopePushdownFilter,
+): number {
+  const customIds = listMatchingCustomObjectTagIdsSync(ctx, workspaceId, normalizedKey);
+  if (customIds.length === 0) return 0;
+
+  let allowedCustomCount = 0;
+  for (let offset = 0; offset < customIds.length; offset += 400) {
+    const chunk = customIds.slice(offset, offset + 400);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const customWhere = [
+      "er.workspace_id = ?",
+      "er.deleted_at IS NULL",
+      "er.visibility = 'user'",
+      `er.id IN (${placeholders})`,
+    ];
+    const customParams: Array<string | number> = [workspaceId, ...chunk];
+    const customScopeOk = buildSqlEntityScopePushdown(
+      customWhere,
+      customParams,
+      entityTypes,
+      { ...filter, includeTrashed: true },
+      {
+        workspaceIdExpr: "er.workspace_id",
+        entityIdExpr: "er.id",
+        spaceIdCol: "er.space_id",
+        entityTypeCol: "er.type_id",
+        trustTierCol: "er.trust_tier",
+      },
+    );
+    if (!customScopeOk) {
+      return customIds.length;
+    }
+    const row = ctx.sqlite
+      .query<{ cnt: number }, (string | number)[]>(
+        `SELECT COUNT(*) AS cnt FROM objects er WHERE ${customWhere.join(" AND ")}`,
+      )
+      .get(...customParams);
+    allowedCustomCount += Number(row?.cnt ?? 0);
+  }
+  return Math.max(0, customIds.length - allowedCustomCount);
 }
 
 export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
@@ -172,17 +222,27 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
           TAG_USER_VISIBILITY_SQL,
         ];
         const totalCount = countTagEntitiesWhere(ctx, baseConds.join(" AND "), [workspaceId, normalizedKey]);
-        if (totalCount === 0) return 0;
+        let outOfScopeEntityTags = 0;
+        if (totalCount > 0) {
+          const whereClauses = [...baseConds];
+          const params: Array<string | number> = [workspaceId, normalizedKey];
+          const scopeOk = buildTagScopePushdown(whereClauses, params, entityTypes, {
+            ...filter,
+            includeTrashed: true,
+          });
+          outOfScopeEntityTags = scopeOk
+            ? Math.max(0, totalCount - countTagEntitiesWhere(ctx, whereClauses.join(" AND "), params))
+            : totalCount;
+        }
 
-        const whereClauses = [...baseConds];
-        const params: Array<string | number> = [workspaceId, normalizedKey];
-        const scopeOk = buildTagScopePushdown(whereClauses, params, entityTypes, {
-          ...filter,
-          includeTrashed: true,
-        });
-        if (!scopeOk) return totalCount;
-        const allowedCount = countTagEntitiesWhere(ctx, whereClauses.join(" AND "), params);
-        return Math.max(0, totalCount - allowedCount);
+        const outOfScopeCustomObjects = countOutOfScopeCustomObjectsSync(
+          ctx,
+          workspaceId,
+          normalizedKey,
+          entityTypes,
+          filter,
+        );
+        return outOfScopeEntityTags + outOfScopeCustomObjects;
       });
     },
 

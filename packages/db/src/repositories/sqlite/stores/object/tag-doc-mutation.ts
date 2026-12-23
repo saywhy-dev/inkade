@@ -329,12 +329,30 @@ function rewriteTaggedTasksAndProjectsSync(
   }
 }
 
+const CUSTOM_TAG_LIST_SPLIT_RE = /[,，]/;
+
+function customTagFieldContainsKey(raw: unknown, sourceKey: string): boolean {
+  if (typeof raw === "string") {
+    if (CUSTOM_TAG_LIST_SPLIT_RE.test(raw)) {
+      return raw.split(CUSTOM_TAG_LIST_SPLIT_RE).some((part) => normalizeTagKey(part.trim()) === sourceKey);
+    }
+    return normalizeTagKey(raw) === sourceKey;
+  }
+  if (Array.isArray(raw) && raw.every((item): item is string => typeof item === "string")) {
+    return raw.some((item) => normalizeTagKey(item.trim()) === sourceKey);
+  }
+  return false;
+}
+
 function rewriteTagStringList(
   items: readonly string[],
   sourceKey: string,
   targetTag: string | null,
   targetKey: string | null,
 ): { readonly changed: boolean; readonly nextItems: string[] } {
+  if (!items.some((item) => normalizeTagKey(item.trim()) === sourceKey)) {
+    return { changed: false, nextItems: [...items] };
+  }
   let changed = false;
   const seenKeys = new Set<string>();
   const nextItems: string[] = [];
@@ -375,9 +393,12 @@ function rewriteCustomTagFieldValue(
   targetTag: string | null,
   targetKey: string | null,
 ): { readonly changed: boolean; readonly remove: boolean; readonly nextValue: unknown } {
+  if (!customTagFieldContainsKey(raw, sourceKey)) {
+    return { changed: false, remove: false, nextValue: raw };
+  }
   if (typeof raw === "string") {
-    if (raw.includes(",")) {
-      const res = rewriteTagStringList(raw.split(","), sourceKey, targetTag, targetKey);
+    if (CUSTOM_TAG_LIST_SPLIT_RE.test(raw)) {
+      const res = rewriteTagStringList(raw.split(CUSTOM_TAG_LIST_SPLIT_RE), sourceKey, targetTag, targetKey);
       if (!res.changed) return { changed: false, remove: false, nextValue: raw };
       return { changed: true, remove: res.nextItems.length === 0, nextValue: res.nextItems.join(", ") };
     }
@@ -391,6 +412,80 @@ function rewriteCustomTagFieldValue(
     return { changed: true, remove: res.nextItems.length === 0, nextValue: res.nextItems };
   }
   return { changed: false, remove: false, nextValue: raw };
+}
+
+function collectCustomTagCandidateFieldsByObjectId(
+  epiRows: readonly { readonly entityType: string; readonly entityId: string; readonly fieldKey: string }[],
+): Map<string, Set<string>> {
+  const fieldsByObjectId = new Map<string, Set<string>>();
+  for (const row of epiRows) {
+    if (!isCustomEntityType(row.entityType)) continue;
+    const fields = fieldsByObjectId.get(row.entityId) ?? new Set<string>();
+    fields.add(row.fieldKey);
+    fieldsByObjectId.set(row.entityId, fields);
+  }
+  return fieldsByObjectId;
+}
+
+/**
+ * Lists IDs of user-visible `custom:*` objects whose `data_json` tag fields match `sourceKey`.
+ * Shared between `countOutOfScopeTaggedEntities` and `rewriteCustomObjectTagValuesSync` so scope
+ * authorization and mutation target the exact same custom object set (fail-closed).
+ */
+export function listMatchingCustomObjectTagIdsSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  sourceKey: string,
+): string[] {
+  if (!sourceKey) return [];
+  const epiRows = ctx.db
+    .select({
+      entityType: entityPropertyIndex.entityType,
+      entityId: entityPropertyIndex.entityId,
+      fieldKey: entityPropertyIndex.fieldKey,
+    })
+    .from(entityPropertyIndex)
+    .where(
+      and(
+        eq(entityPropertyIndex.workspaceId, workspaceId),
+        sql`${entityPropertyIndex.entityType} >= ${CUSTOM_TYPE_RANGE_LOWER} AND ${entityPropertyIndex.entityType} < ${CUSTOM_TYPE_RANGE_UPPER}`,
+        sql`${lowerValueTextSql()} = ${sourceKey}`,
+      ),
+    )
+    .all();
+  const fieldsByObjectId = collectCustomTagCandidateFieldsByObjectId(epiRows);
+  const customRows = ctx.db
+    .select({
+      id: objects.id,
+      typeId: objects.typeId,
+      dataJson: objects.dataJson,
+    })
+    .from(objects)
+    .where(
+      and(
+        eq(objects.workspaceId, workspaceId),
+        isNull(objects.deletedAt),
+        eq(objects.visibility, DOCUMENT_VISIBILITIES.byKey.User),
+        sql`${objects.typeId} >= ${CUSTOM_TYPE_RANGE_LOWER} AND ${objects.typeId} < ${CUSTOM_TYPE_RANGE_UPPER}`,
+      ),
+    )
+    .all();
+
+  const matchedIds: string[] = [];
+  for (const obj of customRows) {
+    if (!isCustomEntityType(obj.typeId) || !obj.dataJson.toLowerCase().includes(sourceKey)) continue;
+    const data = parseJsonWithSchema(obj.dataJson, jsonRecordSchema, null);
+    if (!data) continue;
+    const candidateKeys = new Set<string>(fieldsByObjectId.get(obj.id));
+    if (Object.prototype.hasOwnProperty.call(data, "tags")) candidateKeys.add("tags");
+    for (const key of candidateKeys) {
+      if (Object.prototype.hasOwnProperty.call(data, key) && customTagFieldContainsKey(data[key], sourceKey)) {
+        matchedIds.push(obj.id);
+        break;
+      }
+    }
+  }
+  return matchedIds;
 }
 
 function rewriteCustomObjectTagValuesSync(
@@ -407,13 +502,7 @@ function rewriteCustomObjectTagValuesSync(
   if (!sourceKey) return;
   const targetKey = targetTag === null ? null : normalizeTagKey(targetTag);
 
-  const fieldsByObjectId = new Map<string, Set<string>>();
-  for (const row of epiRows) {
-    if (!isCustomEntityType(row.entityType)) continue;
-    const fields = fieldsByObjectId.get(row.entityId) ?? new Set<string>();
-    fields.add(row.fieldKey);
-    fieldsByObjectId.set(row.entityId, fields);
-  }
+  const fieldsByObjectId = collectCustomTagCandidateFieldsByObjectId(epiRows);
 
   const customRows = ctx.db
     .select()
@@ -422,6 +511,7 @@ function rewriteCustomObjectTagValuesSync(
       and(
         eq(objects.workspaceId, workspaceId),
         isNull(objects.deletedAt),
+        eq(objects.visibility, DOCUMENT_VISIBILITIES.byKey.User),
         sql`${objects.typeId} >= ${CUSTOM_TYPE_RANGE_LOWER} AND ${objects.typeId} < ${CUSTOM_TYPE_RANGE_UPPER}`,
       ),
     )

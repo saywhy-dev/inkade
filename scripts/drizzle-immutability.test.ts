@@ -67,7 +67,8 @@ function createTempGitRepo(): string {
       /export const INLINE_MIGRATION_JOURNAL: InlineMigrationJournal = \{[\s\S]*?\} as const;/,
       `export const INLINE_MIGRATION_JOURNAL: InlineMigrationJournal = ${frozenJournalBlock} as const;`,
     )
-    .replace(/\n  "0003_worker_jobs_and_fts_leases": [^\n]+,/, "");
+    .replace(/\n  "0003_worker_jobs_and_fts_leases": [^\n]+,/, "")
+    .replace(/\n  "0004_query_indexes": [^\n]+,/, "");
   writeFileSync(join(dir, "packages/db/src/migrations-inline.ts"), frozenInline, "utf8");
 
   git(["add", "."]);
@@ -151,7 +152,7 @@ describe("Drizzle baseline immutability gate & incremental upgrade probe", () =>
     const result = auditDrizzleImmutability(REPO_ROOT, { verifyUpgrade: true });
     expect(result.errors).toEqual([]);
     expect(result.upgradeVerified).toBe(true);
-    expect(result.latestJournalIdx).toBe(3);
+    expect(result.latestJournalIdx).toBe(4);
   });
 
   test("rejects in-place edit of frozen 0000_enterprise_kernel.sql", () => {

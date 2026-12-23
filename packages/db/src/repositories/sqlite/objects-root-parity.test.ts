@@ -662,6 +662,79 @@ describe("objects root parity (Slice 1.1a)", () => {
     );
   });
 
+  test("countOutOfScopeTaggedEntities fails closed on custom:* data_json tags and rewrite ignores unrelated fields", async () => {
+    await withTestDb(
+      async (ctx) => {
+        const wsId = ctx.workspace.id;
+        const researchSpace = asSpaceId(DEFAULT_SPACE_IDS.research);
+        const projectsSpace = asSpaceId(DEFAULT_SPACE_IDS.projects);
+        await ctx.kernel.object.createObjectType(wsId, {
+          typeId: "custom:book",
+          name: "Book",
+          pluralName: "Books",
+          capabilities: ["customProperties", "search"],
+        });
+
+        // Object with tag ONLY in data_json.tags (no entity_tags row) in projectsSpace.
+        await ctx.kernel.object.createObject(wsId, {
+          typeId: "custom:book",
+          spaceId: projectsSpace,
+          title: "Restricted Book",
+          data: {
+            tags: ["secret-tag"],
+          },
+        });
+        // Object whose unrelated note mentions secret-tag while tags does NOT match (P2-1).
+        const unrelated = await ctx.kernel.object.createObject(wsId, {
+          typeId: "custom:book",
+          spaceId: researchSpace,
+          title: "Unrelated Book",
+          data: {
+            notes: "mentions secret-tag in prose",
+            tags: ", ",
+          },
+        });
+
+        // Scoped caller restricted to researchSpace MUST see out-of-scope count >= 1 (fail-closed).
+        const outOfScopeBySpace = await ctx.kernel.object.countOutOfScopeTaggedEntities(
+          wsId,
+          "secret-tag",
+          ["*"],
+          { spaceIds: [researchSpace] },
+        );
+        expect(outOfScopeBySpace).toBe(1);
+
+        // Scoped caller excluding custom:book MUST also see out-of-scope count >= 1.
+        const outOfScopeByType = await ctx.kernel.object.countOutOfScopeTaggedEntities(
+          wsId,
+          "secret-tag",
+          ["document"],
+          {},
+        );
+        expect(outOfScopeByType).toBe(1);
+
+        // Full-scope owner sees 0 out-of-scope entities.
+        const fullScopeCount = await ctx.kernel.object.countOutOfScopeTaggedEntities(
+          wsId,
+          "secret-tag",
+          ["*"],
+          {},
+        );
+        expect(fullScopeCount).toBe(0);
+
+        // Rename does NOT mutate or delete the unrelated object's non-matching `tags` field.
+        await ctx.kernel.object.renameOrMergeTag(wsId, "secret-tag", "public-tag");
+        const unrelatedAfter = ctx.db.select().from(objects).where(eq(objects.id, unrelated.id)).get()!;
+        expect(unrelatedAfter.version).toBe(unrelated.version);
+        expect(JSON.parse(unrelatedAfter.dataJson)).toEqual({
+          notes: "mentions secret-tag in prose",
+          tags: ", ",
+        });
+      },
+      { seedMode: "structure_only" },
+    );
+  });
+
   test("runSyncAtomic emits onMetrics and onSlowTx for committed and rolled-back top-level calls", async () => {
     await withTestDb(
       (ctx) => {
