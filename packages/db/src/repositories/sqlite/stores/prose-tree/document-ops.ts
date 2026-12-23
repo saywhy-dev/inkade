@@ -30,8 +30,8 @@ import {
   buildDocumentListOrder,
   DOCUMENT_SUMMARY_COLUMNS,
   resolveDocumentCursorPredicate,
-  unbindGuidanceRefsForDocumentSync,
 } from "./document-helpers.ts";
+import { unbindGuidanceRefsForDocumentSync } from "../../helpers/guidance-unbind.ts";
 import { createDocumentSync, getOrCreateDailyOutlineSync } from "./document-create.ts";
 import {
   listDocumentSeedIdentitiesSync,

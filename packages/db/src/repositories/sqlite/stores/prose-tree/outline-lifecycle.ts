@@ -122,7 +122,15 @@ export function softDeleteOutlineNodeSync(
   }
   for (const id of subtreeIds) {
     deleteEntitySearchIndexSync(ctx.sqlite, "outline_node", id);
-    syncObjectRootTrashStateSync(ctx.db, asWorkspaceId(workspaceId), "outline_node", id, ts);
+    syncObjectRootTrashStateSync(
+      ctx.db,
+      asWorkspaceId(workspaceId),
+      "outline_node",
+      id,
+      ts,
+      undefined,
+      { updatedAt: ts },
+    );
     ctx.db
       .delete(entityLinks)
       .where(

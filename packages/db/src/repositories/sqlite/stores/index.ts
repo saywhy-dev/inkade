@@ -1,5 +1,5 @@
 /**
- * The seven cohesive domain stores that make up `InkadeDbKernel`, plus the concrete option/record
+ * The eight cohesive domain stores that make up `InkadeDbKernel`, plus the concrete option/record
  * shapes they accept and return.
  *
  * V3.1 physically deleted the legacy `repositories/ports/**` mirror layer, so these store types are

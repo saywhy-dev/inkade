@@ -1,8 +1,9 @@
 import { and, eq } from "drizzle-orm";
-import { asSpaceId } from "@inkade/core";
-import { projects, spaces } from "../../../../schema/sqlite.ts";
-import type { SqliteRepoContext } from "../../helpers/common.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
+import { asSpaceId, asWorkspaceId, CORE_ENTITY_TYPES } from "@inkade/core";
+import { projects, spaces } from "../../../schema/sqlite.ts";
+import { recordSyncChangeSync } from "../sync-tracker.ts";
+import type { SqliteRepoContext } from "./common.ts";
+import { syncObjectRootTitleTrustSync } from "./objects-root.ts";
 
 /** Unbinds any Space/Project `guidanceDocId` pointing at `documentId` and records sync changes. */
 export function unbindGuidanceRefsForDocumentSync(
@@ -42,12 +43,22 @@ export function unbindGuidanceRefsForDocumentSync(
     .where(and(eq(projects.workspaceId, workspaceId), eq(projects.guidanceDocId, documentId)))
     .all();
   if (affectedProjects.length > 0) {
+    const wsId = asWorkspaceId(workspaceId);
     for (const p of affectedProjects) {
+      const nextVersion = p.version + 1;
       ctx.db
         .update(projects)
-        .set({ guidanceDocId: null, version: p.version + 1, updatedAt: ts })
+        .set({ guidanceDocId: null, version: nextVersion, updatedAt: ts })
         .where(and(eq(projects.workspaceId, workspaceId), eq(projects.id, p.id)))
         .run();
+      syncObjectRootTitleTrustSync(
+        ctx.db,
+        wsId,
+        CORE_ENTITY_TYPES.byKey.Project,
+        p.id,
+        { version: nextVersion },
+        ts,
+      );
     }
     recordSyncChangeSync(
       ctx.sqlite,

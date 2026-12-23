@@ -5,12 +5,16 @@ import { documents, entityLinks, objects, outlineNodes } from "../../../../schem
 import {
   requireDocumentSync,
   restoreActiveOutlineNodesFtsSync,
-  unbindGuidanceRefsForDocumentSync,
   upsertDocumentSearchIndexSync,
 } from "./document-helpers.ts";
 import { findActiveDailyRowSync } from "./document-create.ts";
 import { hydrateDocumentRowSync } from "./document-hydrate.ts";
-import { deleteObjectRootSync, syncObjectRootTrashStateSync } from "../../helpers/objects-root.ts";
+import { unbindGuidanceRefsForDocumentSync } from "../../helpers/guidance-unbind.ts";
+import {
+  deleteObjectRootSync,
+  syncObjectRootTitleTrustSync,
+  syncObjectRootTrashStateSync,
+} from "../../helpers/objects-root.ts";
 import {
   addEntityTagsSync,
   assertDocumentSlugAvailableSync,
@@ -38,14 +42,48 @@ function setTrashedAtSync(
     .set({ trashedAt, trashGeneration, updatedAt })
     .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
     .run();
-  syncObjectRootTrashStateSync(ctx.db, asWorkspaceId(workspaceId), "document", documentId, trashedAt);
+  syncObjectRootTrashStateSync(
+    ctx.db,
+    asWorkspaceId(workspaceId),
+    "document",
+    documentId,
+    trashedAt,
+    undefined,
+    { updatedAt },
+  );
+  if (trashedAt !== null) {
+    // Sync post-trigger attestation columns cleared by `trg_documents_invalidate_guidance_on_trust_drop`.
+    const postDoc = ctx.db
+      .select({
+        ownerAttestedAt: documents.ownerAttestedAt,
+        ownerAttestedBy: documents.ownerAttestedBy,
+        ownerAttestedHash: documents.ownerAttestedHash,
+      })
+      .from(documents)
+      .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
+      .get();
+    if (postDoc) {
+      syncObjectRootTitleTrustSync(
+        ctx.db,
+        asWorkspaceId(workspaceId),
+        CORE_ENTITY_TYPES.byKey.Document,
+        documentId,
+        {
+          ownerAttestedAt: postDoc.ownerAttestedAt,
+          ownerAttestedBy: postDoc.ownerAttestedBy,
+          ownerAttestedHash: postDoc.ownerAttestedHash,
+        },
+        updatedAt,
+      );
+    }
+  }
   ctx.sqlite
     .query(
-      `UPDATE objects SET trashed_at = ?
+      `UPDATE objects SET trashed_at = ?, updated_at = ?
        WHERE workspace_id = ? AND type_id = 'outline_node'
          AND id IN (SELECT id FROM outline_nodes WHERE document_id = ? AND deleted_at IS NULL)`,
     )
-    .run(trashedAt, workspaceId, documentId);
+    .run(trashedAt, updatedAt, workspaceId, documentId);
 }
 
 /** Trashes a document, dropping it and its outline nodes from search index and FTS. */
@@ -182,6 +220,20 @@ export function attestDocumentOwnerSync(
     })
     .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
     .run();
+  syncObjectRootTitleTrustSync(
+    ctx.db,
+    asWorkspaceId(workspaceId),
+    CORE_ENTITY_TYPES.byKey.Document,
+    documentId,
+    {
+      trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
+      ownerAttestedAt: attestedAt,
+      ownerAttestedBy: input.attestedBy,
+      ownerAttestedHash: canonicalHash,
+      version: nextVersion,
+    },
+    ts,
+  );
 
   const updatedRow: typeof documents.$inferSelect = {
     ...current,

@@ -359,7 +359,7 @@ export function createSpaceOps(ctx: SqliteRepoContext, authOptions?: CreateWorks
       const ts = nowIso();
       ctx.db.update(spaces).set({ archivedAt: ts, updatedAt: ts })
         .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId))).run();
-      syncObjectRootTrashStateSync(ctx.db, workspaceId, "space", spaceId, ts);
+      syncObjectRootTrashStateSync(ctx.db, workspaceId, "space", spaceId, ts, undefined, { updatedAt: ts });
       emitSpaceSync(ctx, workspaceId, spaceId, "put", ts);
       authOptions?.onSpacesMutated?.(workspaceId);
       return mapSpaceRow({ ...current, archivedAt: ts, updatedAt: ts });

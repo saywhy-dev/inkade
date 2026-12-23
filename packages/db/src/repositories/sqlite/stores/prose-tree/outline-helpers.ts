@@ -22,7 +22,7 @@ import {
   SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import { documents, outlineNodes } from "../../../../schema/sqlite.ts";
-import { upsertObjectRootSync } from "../../helpers/objects-root.ts";
+import { syncObjectRootTitleTrustSync, upsertObjectRootSync } from "../../helpers/objects-root.ts";
 import {
   addEntityTagsSync,
   nowIso,
@@ -387,6 +387,14 @@ export function recordOutlineOrTouchDocSync(
     });
   } else {
     ctx.db.update(documents).set({ updatedAt: ts }).where(eq(documents.id, doc.id)).run();
+    syncObjectRootTitleTrustSync(
+      ctx.db,
+      asWorkspaceId(doc.workspaceId),
+      CORE_ENTITY_TYPES.byKey.Document,
+      doc.id,
+      {},
+      ts,
+    );
   }
   recordSyncChangeSync(ctx.sqlite, doc.workspaceId, [
     {

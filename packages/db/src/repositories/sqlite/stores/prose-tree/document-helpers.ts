@@ -28,7 +28,7 @@ import {
   SORT_DIRECTIONS,
   SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
-import { documentRevisions, documents, projects, spaces } from "../../../../schema/sqlite.ts";
+import { documentRevisions, documents, spaces } from "../../../../schema/sqlite.ts";
 import type { ListDocumentsOptions } from "./types.ts";
 import { upsertObjectRootSync } from "../../helpers/objects-root.ts";
 import {
@@ -419,6 +419,17 @@ export function finalizeCreatedDocumentSync(
     entityId: row.id,
     spaceId: asSpaceId(row.spaceId),
     trashedAt: row.trashedAt,
+    title: row.title,
+    summary: row.excerpt,
+    icon: row.icon,
+    trustTier: row.trustTier,
+    visibility: row.visibility,
+    ownerAttestedAt: row.ownerAttestedAt,
+    ownerAttestedBy: row.ownerAttestedBy,
+    ownerAttestedHash: row.ownerAttestedHash,
+    version: row.version,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   });
   ctx.db
     .insert(documentRevisions)
@@ -509,67 +520,6 @@ export function assertValidGuidanceDocumentSync(
     throw new InkadeError(
       "VALIDATION_ERROR",
       `Guidance document "${guidanceDocId}" must be an active, owner_authored, owner-attested article`,
-    );
-  }
-}
-
-/** Unbinds any Space/Project `guidanceDocId` pointing at `documentId` and records sync changes. */
-export function unbindGuidanceRefsForDocumentSync(
-  ctx: SqliteRepoContext,
-  workspaceId: string,
-  documentId: string,
-  ts: string,
-): void {
-  const affectedSpaces = ctx.db
-    .select({ id: spaces.id })
-    .from(spaces)
-    .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.guidanceDocId, documentId)))
-    .all();
-  if (affectedSpaces.length > 0) {
-    ctx.db
-      .update(spaces)
-      .set({ guidanceDocId: null, updatedAt: ts })
-      .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.guidanceDocId, documentId)))
-      .run();
-    recordSyncChangeSync(
-      ctx.sqlite,
-      workspaceId,
-      affectedSpaces.map((s) => ({
-        entityType: "space" as const,
-        entityId: s.id,
-        op: "put" as const,
-        scopeRootType: "space" as const,
-        scopeRootId: s.id,
-        spaceId: asSpaceId(s.id),
-        occurredAt: ts,
-      })),
-    );
-  }
-  const affectedProjects = ctx.db
-    .select({ id: projects.id, spaceId: projects.spaceId, version: projects.version })
-    .from(projects)
-    .where(and(eq(projects.workspaceId, workspaceId), eq(projects.guidanceDocId, documentId)))
-    .all();
-  if (affectedProjects.length > 0) {
-    for (const p of affectedProjects) {
-      ctx.db
-        .update(projects)
-        .set({ guidanceDocId: null, version: p.version + 1, updatedAt: ts })
-        .where(and(eq(projects.workspaceId, workspaceId), eq(projects.id, p.id)))
-        .run();
-    }
-    recordSyncChangeSync(
-      ctx.sqlite,
-      workspaceId,
-      affectedProjects.map((p) => ({
-        entityType: "project" as const,
-        entityId: p.id,
-        op: "put" as const,
-        scopeRootType: "project" as const,
-        scopeRootId: p.id,
-        spaceId: asSpaceId(p.spaceId),
-        occurredAt: ts,
-      })),
     );
   }
 }

@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import {
   ACTOR_TYPES,
+  asWorkspaceId,
   computeGuidanceContentHash,
   CONTENT_TRUST_TIERS,
   DOCUMENT_KINDS,
@@ -23,6 +24,7 @@ import {
   requireSpaceSync,
 } from "./document-helpers.ts";
 import { hydrateDocumentRowSync } from "./document-hydrate.ts";
+import { syncObjectRootTitleTrustSync } from "../../helpers/objects-root.ts";
 import {
   addEntityTagsSync,
   assertDocumentSlugAvailableSync,
@@ -336,6 +338,34 @@ export function persistDocumentUpdateSync(
     })
     .where(eq(documents.id, documentId))
     .run();
+  // Read post-update attestation columns so triggers like `trg_documents_invalidate_guidance_on_trust_drop`
+  // stay in lockstep with `objects`.
+  const postDoc = ctx.db
+    .select({
+      ownerAttestedAt: documents.ownerAttestedAt,
+      ownerAttestedBy: documents.ownerAttestedBy,
+      ownerAttestedHash: documents.ownerAttestedHash,
+    })
+    .from(documents)
+    .where(eq(documents.id, documentId))
+    .get();
+  syncObjectRootTitleTrustSync(
+    ctx.db,
+    asWorkspaceId(workspaceId),
+    CORE_ENTITY_TYPES.byKey.Document,
+    documentId,
+    {
+      title: plan.nextTitle,
+      summary: plan.nextExcerpt,
+      icon: plan.nextIcon,
+      trustTier: options?.trustTier ?? plan.current.trustTier,
+      ownerAttestedAt: postDoc ? postDoc.ownerAttestedAt : plan.nextAttestedAt,
+      ownerAttestedBy: postDoc ? postDoc.ownerAttestedBy : plan.nextAttestedBy,
+      ownerAttestedHash: postDoc ? postDoc.ownerAttestedHash : plan.nextAttestedHash,
+      version: plan.nextVersion,
+    },
+    plan.ts,
+  );
   if (!plan.triage) return;
   const values = { ...plan.triage, documentId, workspaceId, updatedAt: plan.ts };
   ctx.db

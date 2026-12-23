@@ -1,5 +1,7 @@
 import { and, asc, desc, eq, isNull, lte, sql } from "drizzle-orm";
 import {
+  asWorkspaceId,
+  CORE_ENTITY_TYPES,
   createId,
   ID_PREFIXES,
   InkadeError,
@@ -11,6 +13,7 @@ import {
 } from "@inkade/core";
 import type { InkadeSqliteDb } from "../../../../client.ts";
 import { documentRevisions, documents, outlineNodes } from "../../../../schema/sqlite.ts";
+import { syncObjectRootTitleTrustSync } from "../../helpers/objects-root.ts";
 import {
   MAX_CONFIGURABLE_RETAINED_REVISIONS,
   MAX_RETAINED_REVISIONS_PER_DOCUMENT,
@@ -159,13 +162,22 @@ export function recordOutlinePostMutationRevisionSync(
       ...(params.updateLastEditedBy !== false ? { lastEditedByType: params.actorType } : {}),
     })
     .where(eq(documents.id, params.documentId))
-    .returning({ version: documents.version })
+    .returning({ version: documents.version, workspaceId: documents.workspaceId })
     .all();
 
-  const nextVersion = updatedDocRows[0]?.version;
-  if (nextVersion === undefined) {
+  const updatedDoc = updatedDocRows[0];
+  const nextVersion = updatedDoc?.version;
+  if (nextVersion === undefined || updatedDoc === undefined) {
     throw new InkadeError("NOT_FOUND", `Document "${params.documentId}" not found`);
   }
+  syncObjectRootTitleTrustSync(
+    db,
+    asWorkspaceId(updatedDoc.workspaceId),
+    CORE_ENTITY_TYPES.byKey.Document,
+    params.documentId,
+    { version: nextVersion },
+    params.ts,
+  );
 
   const revId = createId(ID_PREFIXES.revision);
   const row: typeof documentRevisions.$inferInsert = {

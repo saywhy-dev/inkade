@@ -390,6 +390,7 @@ export class SqliteTransactionRunner {
       );
     }
     const frame = this.createHookFrame();
+    const txStart = performance.now();
     try {
       const result = this.txDepthStorage.run(1, () =>
         this.txHookStorage.run(frame, () =>
@@ -401,9 +402,23 @@ export class SqliteTransactionRunner {
         ),
       );
       runIsolatedHooks(frame.afterCommit);
+      this.emitMetrics({
+        kind: "runAtomic",
+        depth: 0,
+        queuedMs: 0,
+        txDurationMs: Number((performance.now() - txStart).toFixed(3)),
+        outcome: "committed",
+      });
       return result;
     } catch (err) {
       runIsolatedHooks(frame.afterRollback);
+      this.emitMetrics({
+        kind: "runAtomic",
+        depth: 0,
+        queuedMs: 0,
+        txDurationMs: Number((performance.now() - txStart).toFixed(3)),
+        outcome: "rolled_back",
+      });
       throw err;
     }
   }

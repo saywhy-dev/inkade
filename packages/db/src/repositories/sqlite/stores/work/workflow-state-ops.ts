@@ -15,10 +15,12 @@ import {
   type WorkflowStateId,
   type WorkflowStateRecord,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
   WORKFLOW_STATE_CATEGORIES,
 } from "@inkade/core";
 import { projects, spaces, tasks, workflowStates } from "../../../../schema/sqlite.ts";
 import type { ListWorkflowStatesOptions } from "../work.store.ts";
+import { syncObjectRootTitleTrustSync } from "../../helpers/objects-root.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
 import { mapWorkflowStateRow } from "../../mappers/work-items.ts";
 import { recordSyncChangeSync } from "../../sync-tracker.ts";
@@ -325,8 +327,20 @@ export class WorkflowStateOps {
         .from(tasks).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.statusId, stateId))).all();
 
       if (affected.length > 0) {
-        this.ctx.db.update(tasks).set({ statusId: fallbackStateId, version: sql`${tasks.version} + 1`, updatedAt: ts })
-          .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.statusId, stateId))).run();
+        const updatedTasks = this.ctx.db.update(tasks).set({ statusId: fallbackStateId, version: sql`${tasks.version} + 1`, updatedAt: ts })
+          .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.statusId, stateId)))
+          .returning({ id: tasks.id, version: tasks.version })
+          .all();
+        for (const task of updatedTasks) {
+          syncObjectRootTitleTrustSync(
+            this.ctx.db,
+            workspaceId,
+            CORE_ENTITY_TYPES.byKey.Task,
+            task.id,
+            { version: task.version },
+            ts,
+          );
+        }
         const taskChanges = affected.filter((t) => t.trashedAt === null).map((t) => ({
           entityType: "task" as const, entityId: t.id, op: "put" as const,
           scopeRootType: "task" as const, scopeRootId: t.id,

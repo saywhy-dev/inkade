@@ -21,7 +21,7 @@ import {
 import { projectMilestones, projects, spaces, tasks, workflowStates } from "../../schema/sqlite.ts";
 import { orphanIncomingEntityLinksSync } from "./stores/prose-tree/document-lifecycle.ts";
 import {
-  deleteObjectRootSync, syncObjectRootTrashStateSync, upsertObjectRootSync,
+  deleteObjectRootSync, syncObjectRootTitleTrustSync, syncObjectRootTrashStateSync, upsertObjectRootSync,
 } from "./helpers/objects-root.ts";
 import {
   chunkIdsForInArray, deleteEntitySearchIndexSync, loadTagsForEntitiesSync,
@@ -165,10 +165,23 @@ export function assertTaskParentCycleSync(
 export function syncDescendantDepthsSync(
   ctx: SqliteRepoContext, workspaceId: string, rootTaskId: string, rootDepth: number, ts: string,
 ): void {
+  const wsId = asWorkspaceId(workspaceId);
   for (const row of collectTaskSubtreeRowsSync(ctx, workspaceId, rootTaskId)) {
     if (row.id === rootTaskId) continue;
-    ctx.db.update(tasks).set({ treeDepth: rootDepth + row.depth, version: sql`${tasks.version} + 1`, updatedAt: ts })
-      .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, row.id))).run();
+    const updated = ctx.db.update(tasks).set({ treeDepth: rootDepth + row.depth, version: sql`${tasks.version} + 1`, updatedAt: ts })
+      .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, row.id)))
+      .returning({ version: tasks.version })
+      .get();
+    if (updated) {
+      syncObjectRootTitleTrustSync(
+        ctx.db,
+        wsId,
+        CORE_ENTITY_TYPES.byKey.Task,
+        row.id,
+        { version: updated.version },
+        ts,
+      );
+    }
   }
 }
 
@@ -212,7 +225,9 @@ export function syncTaskIndexAndChangeSync(
   const spaceId = asSpaceId(input.spaceId);
   if (input.ensureRoot) {
     upsertObjectRootSync(ctx.db, {
-      workspaceId: asWorkspaceId(input.workspaceId), entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: input.taskId, spaceId, trashedAt: input.trashedAt,
+      workspaceId: asWorkspaceId(input.workspaceId), entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: input.taskId,
+      spaceId, trashedAt: input.trashedAt, title: input.title, summary: input.descriptionText,
+      trustTier: input.trustTier, updatedAt: input.occurredAt,
     });
   }
   if (input.trashedAt !== null) {
@@ -242,12 +257,19 @@ export function trashTaskTreeSync(
   const subtree = collectTaskSubtreeRowsSync(ctx, workspaceId, rootTaskId);
   if (subtree.length === 0) throw new InkadeError("NOT_FOUND", `Task "${rootTaskId}" not found`);
   const activeIds = subtree.map((row) => row.id);
+  const updatedVersions = new Map<string, number>();
   for (const chunk of chunkIdsForInArray(activeIds)) {
-    ctx.db.update(tasks).set({ trashedAt: ts, version: sql`${tasks.version} + 1`, updatedAt: ts })
-      .where(and(eq(tasks.workspaceId, workspaceId), inArray(tasks.id, chunk))).run();
+    const updatedRows = ctx.db.update(tasks).set({ trashedAt: ts, version: sql`${tasks.version} + 1`, updatedAt: ts })
+      .where(and(eq(tasks.workspaceId, workspaceId), inArray(tasks.id, chunk)))
+      .returning({ id: tasks.id, version: tasks.version })
+      .all();
+    for (const updated of updatedRows) updatedVersions.set(updated.id, updated.version);
   }
   const entries = subtree.map((row) => {
-    syncObjectRootTrashStateSync(ctx.db, workspaceId, "task", row.id, ts);
+    syncObjectRootTrashStateSync(ctx.db, workspaceId, "task", row.id, ts, undefined, {
+      updatedAt: ts,
+      version: updatedVersions.get(row.id),
+    });
     deleteEntitySearchIndexSync(ctx.sqlite, "task", row.id);
     return {
       entityType: "task" as const, entityId: row.id, op: "del" as const,
@@ -271,9 +293,14 @@ export function restoreTaskSync(
       throw new InkadeError("VALIDATION_ERROR", "Cannot restore subtask while parent task is trashed");
     }
   }
-  ctx.db.update(tasks).set({ trashedAt: null, version: sql`${tasks.version} + 1`, updatedAt: ts })
-    .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, taskId))).run();
-  syncObjectRootTrashStateSync(ctx.db, workspaceId, "task", taskId, null);
+  const updated = ctx.db.update(tasks).set({ trashedAt: null, version: sql`${tasks.version} + 1`, updatedAt: ts })
+    .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, taskId)))
+    .returning({ version: tasks.version })
+    .get();
+  syncObjectRootTrashStateSync(ctx.db, workspaceId, "task", taskId, null, undefined, {
+    updatedAt: ts,
+    version: updated?.version,
+  });
   const tagsMap = loadTagsForEntitiesSync(ctx.db, workspaceId, "task", [taskId]);
   syncTaskIndexAndChangeSync(ctx, {
     workspaceId, taskId, spaceId: row.spaceId, projectId: row.projectId, sourceKind: row.sourceKind,
@@ -330,9 +357,22 @@ export function moveSpaceForProjectTasksSync(
   if (affected.length === 0) return 0;
 
   const ts = nowIso();
+  const wsId = asWorkspaceId(workspaceId);
   const tagsMap = loadTagsForEntitiesSync(ctx.db, workspaceId, "task", affected.map((r) => r.id));
-  ctx.db.update(tasks).set({ spaceId, version: sql`${tasks.version} + 1`, updatedAt: ts })
-    .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.projectId, projectId))).run();
+  const updatedTasks = ctx.db.update(tasks).set({ spaceId, version: sql`${tasks.version} + 1`, updatedAt: ts })
+    .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.projectId, projectId)))
+    .returning({ id: tasks.id, version: tasks.version })
+    .all();
+  for (const task of updatedTasks) {
+    syncObjectRootTitleTrustSync(
+      ctx.db,
+      wsId,
+      CORE_ENTITY_TYPES.byKey.Task,
+      task.id,
+      { version: task.version },
+      ts,
+    );
+  }
 
   migrateEntitySpaceSync(
     ctx,

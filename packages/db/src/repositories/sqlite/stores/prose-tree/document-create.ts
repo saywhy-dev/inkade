@@ -180,8 +180,10 @@ export function getOrCreateDailyOutlineSync(
   });
   upsertObjectRootSync(ctx.db, {
     workspaceId: asWorkspaceId(workspaceId), entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: docId,
-    spaceId: asSpaceId(dailySpaceId), trashedAt: null, title: row.title,
-    trustTier: row.trustTier, visibility: row.visibility, createdAt: ts, updatedAt: ts,
+    spaceId: asSpaceId(dailySpaceId), trashedAt: null, title: row.title, summary: row.excerpt, icon: row.icon,
+    trustTier: row.trustTier, visibility: row.visibility,
+    ownerAttestedAt: row.ownerAttestedAt, ownerAttestedBy: row.ownerAttestedBy, ownerAttestedHash: row.ownerAttestedHash,
+    version: row.version, createdAt: ts, updatedAt: ts,
   });
   ctx.db.insert(documents).values(row).run();
   const document = finalizeCreatedDocumentSync(ctx, {
@@ -270,8 +272,14 @@ export function createDocumentSync(
     spaceId: asSpaceId(input.spaceId),
     trashedAt: null,
     title: row.title,
+    summary: row.excerpt,
+    icon: row.icon,
     trustTier: row.trustTier,
     visibility: row.visibility,
+    ownerAttestedAt: row.ownerAttestedAt,
+    ownerAttestedBy: row.ownerAttestedBy,
+    ownerAttestedHash: row.ownerAttestedHash,
+    version: row.version,
     createdAt: ts,
     updatedAt: ts,
   });

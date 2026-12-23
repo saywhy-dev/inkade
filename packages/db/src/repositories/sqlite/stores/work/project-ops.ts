@@ -22,7 +22,7 @@ import { documents, projectMilestones, projects, spaces, tasks, workflowStates }
 import type { ListProjectsOptions } from "../work.store.ts";
 import { assertValidGuidanceDocumentSync } from "../prose-tree/document-helpers.ts";
 import {
-  deleteObjectRootSync, syncObjectRootTrashStateSync, upsertObjectRootSync,
+  deleteObjectRootSync, syncObjectRootTitleTrustSync, syncObjectRootTrashStateSync, upsertObjectRootSync,
 } from "../../helpers/objects-root.ts";
 import {
   deleteEntitySearchIndexSync, migrateEntitySpaceSync, migrateProjectScopedMetadataSpaceSync,
@@ -189,7 +189,8 @@ export class ProjectOps {
       };
       upsertObjectRootSync(this.ctx.db, {
         entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: row.id, workspaceId, spaceId: asSpaceId(row.spaceId),
-        trashedAt: null, title: row.name, createdAt: ts, updatedAt: ts,
+        trashedAt: null, title: row.name, summary: row.summary, icon: row.icon, version: row.version,
+        createdAt: ts, updatedAt: ts,
       });
       this.ctx.db.insert(projects).values(row).run();
       syncProjectIndexAndChangeSync(this.ctx, row, "put", ts);
@@ -244,6 +245,19 @@ export class ProjectOps {
         propertiesJson: nextRow.propertiesJson, sortOrder: nextRow.sortOrder,
         archivedAt: nextRow.archivedAt, version: nextRow.version, updatedAt: ts,
       }).where(eq(projects.id, projectId)).run();
+      syncObjectRootTitleTrustSync(
+        this.ctx.db,
+        workspaceId,
+        CORE_ENTITY_TYPES.byKey.Project,
+        projectId,
+        {
+          title: nextRow.name,
+          summary: nextRow.summary,
+          icon: nextRow.icon,
+          version: nextRow.version,
+        },
+        ts,
+      );
 
       if (nextSpaceId !== current.spaceId) {
         const targetSpaceId = asSpaceId(nextSpaceId);
@@ -258,7 +272,17 @@ export class ProjectOps {
           ts,
         );
       }
-      if (nextArchivedAt !== current.archivedAt) syncObjectRootTrashStateSync(this.ctx.db, workspaceId, "project", projectId, nextArchivedAt);
+      if (nextArchivedAt !== current.archivedAt) {
+        syncObjectRootTrashStateSync(
+          this.ctx.db,
+          workspaceId,
+          "project",
+          projectId,
+          nextArchivedAt,
+          undefined,
+          { updatedAt: ts, version: nextRow.version },
+        );
+      }
       syncProjectIndexAndChangeSync(this.ctx, nextRow, "put", ts);
       return mapProjectRow(nextRow);
     });

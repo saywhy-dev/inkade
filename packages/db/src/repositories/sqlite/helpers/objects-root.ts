@@ -41,6 +41,10 @@ export interface RegisterObjectRootInput {
   readonly icon?: string | null | undefined;
   readonly trustTier?: ContentTrustTier | null | undefined;
   readonly visibility?: DocumentVisibility | null | undefined;
+  readonly ownerAttestedAt?: string | null | undefined;
+  readonly ownerAttestedBy?: string | null | undefined;
+  readonly ownerAttestedHash?: string | null | undefined;
+  readonly version?: number | undefined;
   readonly createdAt?: string | undefined;
   readonly updatedAt?: string | undefined;
 }
@@ -51,9 +55,18 @@ export interface ObjectRootHeaderPatch {
   readonly icon?: string | null | undefined;
   readonly trustTier?: ContentTrustTier | null | undefined;
   readonly visibility?: DocumentVisibility | null | undefined;
+  readonly ownerAttestedAt?: string | null | undefined;
+  readonly ownerAttestedBy?: string | null | undefined;
+  readonly ownerAttestedHash?: string | null | undefined;
   readonly coverBlobId?: AttachmentId | null | undefined;
   readonly dataJson?: string | undefined;
+  readonly version?: number | undefined;
   readonly versionIncrement?: boolean | undefined;
+}
+
+export interface SyncObjectRootTrashOptions {
+  readonly updatedAt?: string | undefined;
+  readonly version?: number | undefined;
 }
 
 /** Backwards-compatible input name used by every former entity-root caller. */
@@ -94,6 +107,10 @@ export function upsertObjectRootSync(db: InkadeSqliteDb, input: RegisterObjectRo
     icon: input.icon ?? null,
     trustTier: input.trustTier ?? "owner_authored",
     visibility: input.visibility ?? "user",
+    ownerAttestedAt: input.ownerAttestedAt ?? null,
+    ownerAttestedBy: input.ownerAttestedBy ?? null,
+    ownerAttestedHash: input.ownerAttestedHash ?? null,
+    ...(input.version !== undefined ? { version: input.version } : {}),
     trashedAt: input.trashedAt ?? null,
     createdAt: input.createdAt ?? existing?.createdAt ?? ts,
     updatedAt: ts,
@@ -109,6 +126,10 @@ export function upsertObjectRootSync(db: InkadeSqliteDb, input: RegisterObjectRo
         ...(input.icon !== undefined ? { icon: input.icon } : {}),
         ...(input.trustTier !== undefined ? { trustTier: input.trustTier ?? "owner_authored" } : {}),
         ...(input.visibility !== undefined ? { visibility: input.visibility ?? "user" } : {}),
+        ...(input.ownerAttestedAt !== undefined ? { ownerAttestedAt: input.ownerAttestedAt } : {}),
+        ...(input.ownerAttestedBy !== undefined ? { ownerAttestedBy: input.ownerAttestedBy } : {}),
+        ...(input.ownerAttestedHash !== undefined ? { ownerAttestedHash: input.ownerAttestedHash } : {}),
+        ...(input.version !== undefined ? { version: input.version } : {}),
         updatedAt: ts,
       })
       .where(rootWhere(db, input.workspaceId, input.entityType, input.entityId))
@@ -143,13 +164,20 @@ export function syncObjectRootTrashStateSync(
   entityId: string,
   trashedAt: string | null,
   deletedAt?: string | null,
+  options?: SyncObjectRootTrashOptions,
 ): void {
+  let nextVersion: number | undefined;
+  if (options?.version !== undefined) {
+    nextVersion = options.version;
+  } else if (deletedAt !== undefined && deletedAt !== null) {
+    nextVersion = 1;
+  }
   db.update(objects)
     .set({
       trashedAt,
       ...(deletedAt !== undefined ? { deletedAt } : {}),
-      updatedAt: nowIso(),
-      ...(deletedAt !== undefined && deletedAt !== null ? { version: 1 } : {}),
+      updatedAt: options?.updatedAt ?? nowIso(),
+      ...(nextVersion !== undefined ? { version: nextVersion } : {}),
     })
     .where(rootWhere(db, workspaceId, entityType, entityId))
     .run();
@@ -166,10 +194,23 @@ export function syncObjectRootTitleTrustSync(
 ): void {
   const ts = occurredAt ?? nowIso();
   const changes: Record<string, unknown> = { updatedAt: ts };
-  for (const key of ["title", "summary", "icon", "trustTier", "visibility", "coverBlobId", "dataJson"] as const) {
+  for (const key of [
+    "title",
+    "summary",
+    "icon",
+    "trustTier",
+    "visibility",
+    "ownerAttestedAt",
+    "ownerAttestedBy",
+    "ownerAttestedHash",
+    "coverBlobId",
+    "dataJson",
+  ] as const) {
     if (patch[key] !== undefined) changes[key] = patch[key];
   }
-  if (patch.versionIncrement) {
+  if (patch.version !== undefined) {
+    changes.version = patch.version;
+  } else if (patch.versionIncrement) {
     const row = db.select({ version: objects.version }).from(objects).where(rootWhere(db, workspaceId, entityType, entityId)).get();
     changes.version = (row?.version ?? 1) + 1;
   }

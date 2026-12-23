@@ -29,7 +29,7 @@ import {
   DOCUMENT_VISIBILITIES,
 } from "@inkade/core";
 import { adeThreadBindings, tasks } from "../../../../schema/sqlite.ts";
-import { upsertObjectRootSync } from "../../helpers/objects-root.ts";
+import { syncObjectRootTitleTrustSync, upsertObjectRootSync } from "../../helpers/objects-root.ts";
 import type {
   CreateTaskRepoOptions,
   ListTasksOptions,
@@ -162,6 +162,14 @@ function applySingleTaskUpdateSync(
     version: nextVersion, completedAt: timing.completedAt, canceledAt: timing.canceledAt,
     trashedAt: existing.trashedAt, updatedAt: ts,
   }).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, existing.id))).run();
+  syncObjectRootTitleTrustSync(
+    ctx.db,
+    workspaceId,
+    CORE_ENTITY_TYPES.byKey.Task,
+    existing.id,
+    { title, summary: descText, trustTier, version: nextVersion },
+    ts,
+  );
 
   if (treeDepth !== existing.treeDepth) syncDescendantDepthsSync(ctx, workspaceId, existing.id, treeDepth, ts);
   if (spaceId !== existing.spaceId) {
@@ -242,7 +250,8 @@ export class TaskOps {
 
       upsertObjectRootSync(this.ctx.db, {
         entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: id, workspaceId, spaceId: asSpaceId(parsed.spaceId),
-        trashedAt: null, title: resolved.title, trustTier, visibility: DOCUMENT_VISIBILITIES.byKey.User, createdAt: ts, updatedAt: ts,
+        trashedAt: null, title: resolved.title, summary: descText, trustTier,
+        visibility: DOCUMENT_VISIBILITIES.byKey.User, version: 1, createdAt: ts, updatedAt: ts,
       });
       this.ctx.db.insert(tasks).values({
         id, workspaceId, spaceId: parsed.spaceId, projectId, milestoneId, parentTaskId, treeDepth,
@@ -362,11 +371,20 @@ export class TaskOps {
         ? assertTaskStatusInScopeSync(this.ctx, workspaceId, input.nextStatusId, existing.spaceId, existing.projectId).id
         : existing.statusId;
       const ts = nowIso();
+      const nextVersion = existing.version + 1;
       this.ctx.db.update(tasks).set({
         delegatedBindingId: input.bindingId, statusId: nextStatusId,
         cancelRevertStatusId: input.cancelRevertStatusId !== undefined ? input.cancelRevertStatusId : existing.cancelRevertStatusId,
-        version: existing.version + 1, updatedAt: ts,
+        version: nextVersion, updatedAt: ts,
       }).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, taskId))).run();
+      syncObjectRootTitleTrustSync(
+        this.ctx.db,
+        workspaceId,
+        CORE_ENTITY_TYPES.byKey.Task,
+        taskId,
+        { version: nextVersion },
+        ts,
+      );
       const updated = getTaskByIdSync(this.ctx, workspaceId, taskId);
       if (!updated) throw new InkadeError("NOT_FOUND", `Task "${taskId}" not found`);
       syncTaskIndexAndChangeSync(this.ctx, ctxSyncInput(workspaceId, updated, ts));

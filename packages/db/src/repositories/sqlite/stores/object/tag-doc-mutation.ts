@@ -1,21 +1,28 @@
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import {
   asSpaceId,
+  asWorkspaceId,
   CORE_ENTITY_TYPES,
+  CUSTOM_TYPE_RANGE_LOWER,
+  CUSTOM_TYPE_RANGE_UPPER,
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
+  isCustomEntityType,
+  jsonRecordSchema,
   markdownToPlainText,
   normalizeTagKey,
   parseDocumentOnceCached,
+  parseJsonWithSchema,
   type EntityRef,
   type OpenEntityType,
   type SavedViewId,
   type SyncChangelogOp,
   SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
-import { documents, entityPropertyIndex, entityTags, outlineNodes, projects, tasks } from "../../../../schema/sqlite.ts";
+import { documents, entityPropertyIndex, entityTags, objects, outlineNodes, projects, tasks } from "../../../../schema/sqlite.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
-import { unbindGuidanceRefsForDocumentSync } from "./document-guidance.ts";
+import { unbindGuidanceRefsForDocumentSync } from "../../helpers/guidance-unbind.ts";
+import { syncObjectRootTitleTrustSync } from "../../helpers/objects-root.ts";
 import {
   deletePendingIndexJobSync,
   upsertDocumentSearchIndexEntrySync,
@@ -200,6 +207,29 @@ function rewriteTaggedDocumentBodiesSync(
         .set({ contentMarkdown: nextMd, contentText: nextText, excerpt: nextExcerpt, version: doc.version + 1, updatedAt: ts })
         .where(eq(documents.id, doc.id))
         .run();
+      const postDoc = ctx.db
+        .select({
+          ownerAttestedAt: documents.ownerAttestedAt,
+          ownerAttestedBy: documents.ownerAttestedBy,
+          ownerAttestedHash: documents.ownerAttestedHash,
+        })
+        .from(documents)
+        .where(eq(documents.id, doc.id))
+        .get();
+      syncObjectRootTitleTrustSync(
+        ctx.db,
+        asWorkspaceId(workspaceId),
+        CORE_ENTITY_TYPES.byKey.Document,
+        doc.id,
+        {
+          summary: nextExcerpt,
+          version: doc.version + 1,
+          ownerAttestedAt: postDoc ? postDoc.ownerAttestedAt : doc.ownerAttestedAt,
+          ownerAttestedBy: postDoc ? postDoc.ownerAttestedBy : doc.ownerAttestedBy,
+          ownerAttestedHash: postDoc ? postDoc.ownerAttestedHash : doc.ownerAttestedHash,
+        },
+        ts,
+      );
     }
     if (doc.trashedAt !== null) continue;
     if (nextMd !== doc.contentMarkdown && doc.visibility !== DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
@@ -255,6 +285,14 @@ function rewriteTaggedTasksAndProjectsSync(
         .set({ descriptionMarkdown: nextMd, descriptionText: nextText, version: task.version + 1, updatedAt: ts })
         .where(eq(tasks.id, task.id))
         .run();
+      syncObjectRootTitleTrustSync(
+        ctx.db,
+        asWorkspaceId(workspaceId),
+        CORE_ENTITY_TYPES.byKey.Task,
+        task.id,
+        { summary: nextText, version: task.version + 1 },
+        ts,
+      );
       if (task.trashedAt === null) {
         upsertSearchIndexAndFtsSync(ctx.sqlite, {
           entityKey: `tsk:${task.id}`,
@@ -290,12 +328,185 @@ function rewriteTaggedTasksAndProjectsSync(
   }
 }
 
+function rewriteTagStringList(
+  items: readonly string[],
+  sourceKey: string,
+  targetTag: string | null,
+  targetKey: string | null,
+): { readonly changed: boolean; readonly nextItems: string[] } {
+  let changed = false;
+  const seenKeys = new Set<string>();
+  const nextItems: string[] = [];
+  for (const item of items) {
+    const trimmed = item.trim();
+    if (!trimmed) {
+      changed = true;
+      continue;
+    }
+    const itemKey = normalizeTagKey(trimmed);
+    if (itemKey === sourceKey) {
+      if (targetTag !== null && targetKey !== null) {
+        if (trimmed !== targetTag) changed = true;
+        if (!seenKeys.has(targetKey)) {
+          seenKeys.add(targetKey);
+          nextItems.push(targetTag);
+        } else {
+          changed = true;
+        }
+      } else {
+        changed = true;
+      }
+      continue;
+    }
+    if (itemKey && !seenKeys.has(itemKey)) {
+      seenKeys.add(itemKey);
+      nextItems.push(trimmed);
+    } else if (itemKey) {
+      changed = true;
+    }
+  }
+  return { changed, nextItems };
+}
+
+function rewriteCustomTagFieldValue(
+  raw: unknown,
+  sourceKey: string,
+  targetTag: string | null,
+  targetKey: string | null,
+): { readonly changed: boolean; readonly remove: boolean; readonly nextValue: unknown } {
+  if (typeof raw === "string") {
+    if (raw.includes(",")) {
+      const res = rewriteTagStringList(raw.split(","), sourceKey, targetTag, targetKey);
+      if (!res.changed) return { changed: false, remove: false, nextValue: raw };
+      return { changed: true, remove: res.nextItems.length === 0, nextValue: res.nextItems.join(", ") };
+    }
+    if (normalizeTagKey(raw) !== sourceKey) return { changed: false, remove: false, nextValue: raw };
+    if (targetTag === null) return { changed: true, remove: true, nextValue: undefined };
+    return { changed: raw !== targetTag, remove: false, nextValue: targetTag };
+  }
+  if (Array.isArray(raw) && raw.every((item): item is string => typeof item === "string")) {
+    const res = rewriteTagStringList(raw, sourceKey, targetTag, targetKey);
+    if (!res.changed) return { changed: false, remove: false, nextValue: raw };
+    return { changed: true, remove: res.nextItems.length === 0, nextValue: res.nextItems };
+  }
+  return { changed: false, remove: false, nextValue: raw };
+}
+
+function rewriteCustomObjectTagValuesSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  sourceTag: string,
+  targetTag: string | null,
+  epiRows: readonly (typeof entityPropertyIndex.$inferSelect)[],
+  ts: string,
+  affectedEntities: EntityRef[],
+  syncEntries: SyncChangeRecordInput[],
+): void {
+  const sourceKey = normalizeTagKey(sourceTag);
+  if (!sourceKey) return;
+  const targetKey = targetTag === null ? null : normalizeTagKey(targetTag);
+
+  const fieldsByObjectId = new Map<string, Set<string>>();
+  for (const row of epiRows) {
+    if (!isCustomEntityType(row.entityType)) continue;
+    const fields = fieldsByObjectId.get(row.entityId) ?? new Set<string>();
+    fields.add(row.fieldKey);
+    fieldsByObjectId.set(row.entityId, fields);
+  }
+
+  const customRows = ctx.db
+    .select()
+    .from(objects)
+    .where(
+      and(
+        eq(objects.workspaceId, workspaceId),
+        isNull(objects.deletedAt),
+        sql`${objects.typeId} >= ${CUSTOM_TYPE_RANGE_LOWER} AND ${objects.typeId} < ${CUSTOM_TYPE_RANGE_UPPER}`,
+      ),
+    )
+    .all();
+
+  const seenAffected = new Set(affectedEntities.map((e) => `${e.entityType}:${e.entityId}`));
+  for (const obj of customRows) {
+    if (!isCustomEntityType(obj.typeId) || !obj.dataJson.toLowerCase().includes(sourceKey)) continue;
+    const data = parseJsonWithSchema(obj.dataJson, jsonRecordSchema, null);
+    if (!data) continue;
+    const candidateKeys = new Set<string>(fieldsByObjectId.get(obj.id) ?? []);
+    if (Object.prototype.hasOwnProperty.call(data, "tags")) candidateKeys.add("tags");
+    if (candidateKeys.size === 0) continue;
+
+    let changed = false;
+    for (const key of candidateKeys) {
+      if (!Object.prototype.hasOwnProperty.call(data, key)) continue;
+      const rewritten = rewriteCustomTagFieldValue(data[key], sourceKey, targetTag, targetKey);
+      if (!rewritten.changed) continue;
+      changed = true;
+      if (rewritten.remove) delete data[key];
+      else data[key] = rewritten.nextValue;
+    }
+    if (!changed) continue;
+
+    const nextDataJson = JSON.stringify(data);
+    ctx.db
+      .update(objects)
+      .set({
+        dataJson: nextDataJson,
+        ownerAttestedAt: null,
+        ownerAttestedBy: null,
+        ownerAttestedHash: null,
+        version: obj.version + 1,
+        updatedAt: ts,
+      })
+      .where(and(eq(objects.workspaceId, workspaceId), eq(objects.typeId, obj.typeId), eq(objects.id, obj.id)))
+      .run();
+
+    const refKey = `${obj.typeId}:${obj.id}`;
+    if (!seenAffected.has(refKey)) {
+      seenAffected.add(refKey);
+      affectedEntities.push({ entityType: obj.typeId, entityId: obj.id });
+    }
+    if (obj.trashedAt === null && obj.visibility === DOCUMENT_VISIBILITIES.byKey.User) {
+      const hasSearchEntry = ctx.sqlite
+        .query("SELECT 1 FROM search_index WHERE workspace_id = ? AND entity_type = ? AND entity_id = ?")
+        .get(workspaceId, obj.typeId, obj.id);
+      if (hasSearchEntry && obj.spaceId !== null) {
+        upsertSearchIndexAndFtsSync(ctx.sqlite, {
+          entityKey: `obj:${obj.id}`,
+          workspaceId,
+          entityType: obj.typeId,
+          entitySubtype: obj.typeId,
+          entityId: obj.id,
+          scopeRootId: obj.id,
+          spaceId: obj.spaceId,
+          trustTier: obj.trustTier,
+          trashedAt: null,
+          updatedAt: ts,
+          title: obj.title,
+          body: `${obj.summary}\n${nextDataJson}`,
+        });
+      }
+      syncEntries.push({
+        entityType: obj.typeId,
+        entityId: obj.id,
+        op: SYNC_CHANGELOG_OPS.byKey.Put,
+        scopeRootType: obj.typeId,
+        scopeRootId: obj.id,
+        spaceId: obj.spaceId ? asSpaceId(obj.spaceId) : null,
+        visibility: obj.visibility,
+        occurredAt: ts,
+      });
+    }
+  }
+}
+
 function rewriteEntityPropertyTagValuesSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
   sourceTag: string,
   targetTag: string | null,
   ts: string,
+  affectedEntities: EntityRef[],
+  syncEntries: SyncChangeRecordInput[],
 ): void {
   const sourceKey = normalizeTagKey(sourceTag);
   if (!sourceKey) return;
@@ -317,6 +528,16 @@ function rewriteEntityPropertyTagValuesSync(
       const bExact = b.valueText === targetTag ? 0 : 1;
       return aExact - bExact;
     });
+  rewriteCustomObjectTagValuesSync(
+    ctx,
+    workspaceId,
+    sourceTag,
+    targetTag,
+    epiRows,
+    ts,
+    affectedEntities,
+    syncEntries,
+  );
   const keptFieldEntities = new Set<string>();
   for (const row of epiRows) {
     const fieldEntityKey = `${row.entityType}:${row.entityId}:${row.fieldKey}`;
@@ -371,7 +592,7 @@ export function rewriteAllTagReferenceSitesSync(
   const affectedEntities = rewriteEntityTagRowsSync(ctx, workspaceId, sourceTag, targetTag, ts, syncEntries);
   rewriteTaggedDocumentBodiesSync(ctx, workspaceId, affectedEntities, sourceTag, targetTag, ts, syncEntries);
   rewriteTaggedTasksAndProjectsSync(ctx, workspaceId, affectedEntities, sourceTag, targetTag, ts, syncEntries);
-  rewriteEntityPropertyTagValuesSync(ctx, workspaceId, sourceTag, targetTag, ts);
+  rewriteEntityPropertyTagValuesSync(ctx, workspaceId, sourceTag, targetTag, ts, affectedEntities, syncEntries);
   const updatedSavedViewIds = rewriteWorkspaceTagConfigSitesSync(ctx, workspaceId, sourceTag, targetTag, ts, syncEntries);
   return { affectedEntities, updatedSavedViewIds };
 }
