@@ -59,10 +59,7 @@ async function waitBoundedByDeadline(task: Promise<unknown>, deadline: number): 
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
-      task.then(
-        () => undefined,
-        () => undefined,
-      ),
+      Promise.allSettled([task]),
       new Promise<void>((resolveTimer) => {
         timer = setTimeout(resolveTimer, remaining);
       }),
@@ -248,7 +245,7 @@ export function createAppLifecycle(deps: AppLifecycleDeps): AppLifecycleControll
     const deadline = Date.now() + graceMs;
     shutdownPromise = (async () => {
       try {
-        await waitBoundedByDeadline(ready.catch(() => undefined), deadline);
+        await waitBoundedByDeadline(ready, deadline);
         const pipelineDrain = (
           services.commandPipeline as Partial<DrainableCommandPipeline>
         ).drainPendingFlushes?.();

@@ -15,7 +15,7 @@
 3. **强制 Scope**：REST、`/mcp`、`/events`、Sync V4、FTS5、`RagIndexRepo` 与 `compileObjectQueryToSql` 全走 fail-closed SQL Scope Pushdown（空允许集 → `0 = 1`）。system prompt 不是安全边界。
 4. **写入口分层**：`apps/server/src/{routes,mcp}/**` 禁导 `drizzle-orm`/原始 schema 或直调 `kernel.*` 写方法；写操作收敛至 `CommandPipeline`（无锁 `prepare` + 短事务 `commit` + `PostCommitQueue`）。列表默认 `DocumentSummary`。
 5. **双引擎**：`outline` 走稳定 `nodeId` 增量操作（禁覆写丢 `AdeThreadBinding`）；`article`/`clip` 走干净 Markdown + revision + ```` ```inkade-task ````（`TaskRecord`）；共用 `ARTICLE_MARKDOWN_EXTENSIONS`。
-6. **ADE 无关**：领域、传输、UI 与 embed 协议保持宿主中立；宿主经 `/mcp`、`inkade.embed.v1` 或 `@inkade/ade-kit`+`@inkade/sdk/react` 接入。
+6. **ADE 无关**：领域、传输、UI 与 embed 协议保持宿主中立；宿主经 `/mcp`、`inkade.embed.v1` 或 `@inkade/ade-kit`+`@inkade/sdk`（纯 HTTP）/ `@inkade/client-runtime`（含离线 Sync V4 运行时）接入。
 7. **强制 i18n**：全部用户可见文案走 `@inkade/i18n`（`zh-CN`/`en-US` 100% 对称，禁硬编码或双语旁路字段）。
 8. **结构健康**：逻辑文件 `<=1000L`（硬顶 `HARD_CAP_LOGIC_FILE_LINES`），`apps/mobile/app/**` `<=220L`，CC `<=35`（硬顶 `HARD_CAP_CC`）；用 `ignoreExpectedError` 禁静默 catch；`asNeverEscapes` 只降；`SIZE_EXEMPT_FILES` 为空。
 9. **内核结构**：禁 legacy DDL；多态表经 `objects(type_id,id)` 复合 FK 级联；标签重命名原子覆盖 `entity_tags`/saved view/`tagAllowlist`；单 SQL 零正文孤儿 GC；`BlobProcessorRegistry` 锁外执行。
@@ -24,7 +24,7 @@
 
 ## 包依赖方向
 
-`core` / `i18n` → `db` | `sync-engine` → `sdk` | `ade-kit` | `cli` / `ui` → `editor` → `editor-host` → `apps/*`（`clipper-core` 供 `clipper`/`server`）。`packages/*` 禁 import `apps/*`。
+`core` / `i18n` → `db` | `sync-engine` | `sdk`（零 `sync-engine`） → `client-runtime`（L2.5，合流 `core`+`sync-engine`+`sdk`） | `ade-kit` | `cli` / `ui` → `editor` → `editor-host` → `apps/*`（`clipper-core` 供 `clipper`/`server`）。`packages/*` 禁 import `apps/*`。
 
 ## UI、节奏与验证
 

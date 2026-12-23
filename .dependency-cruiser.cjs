@@ -623,6 +623,21 @@ module.exports = {
       },
     },
     {
+      name: "sdk-no-sync-engine",
+      severity: "error",
+      comment:
+        "V5 DAG (Slice 3.1b): @inkade/sdk (L2) is pure HTTP/embed/thin-provider and must never depend on @inkade/sync-engine; offline sync/replica/coordinator runtime lives in @inkade/client-runtime (L2.5).",
+      from: {
+        path: "^packages/sdk/",
+      },
+      to: {
+        path: [
+          "^packages/sync-engine/",
+          "^@inkade/sync-engine(?:/|$)",
+        ],
+      },
+    },
+    {
       name: "migration-core-only-core",
       severity: "error",
       comment:

@@ -8,7 +8,7 @@ Inkade is **ADE-agnostic by design**. The core server, SDK, UI components, and W
 | :--- | :--- | :--- | :--- |
 | **Mode A · Pure MCP + SSE + Sync V4** | Cursor, Claude Code, Codex, Windsurf, OpenCode, Pi, Zed, custom agents | `POST /mcp`, `GET /api/v1/events`, `/api/v1/sync/*` (`protocolVersion: 4`), `INKADE_TOOL_DEFINITIONS`, `@inkade/cli` | Enforced across 6 SQL pushdown mouths via `TokenScope` (`spaceIds`, `tagAllowlist`, `allowedEntityTypes`, `allowedTrustTiers`, `permission`, `denyHardDelete`) + `ProjectScopeRule` |
 | **Mode B · Web Embed (`iframe` / WebView)** | Desktop / Web ADEs embedding `apps/web` panels | `?embed=1&chrome=...`, `INKADE_BASE_PATH` / `X-Forwarded-Prefix`, `embedTicket`, `inkade.embed.v1` | Scoped short-lived embed session (`ink_emb_*`) + `PrincipalResolver` + CSP `INKADE_FRAME_ANCESTORS` |
-| **Mode C · Zero-DOM Headless SDK & Adapter Kit** | React Native, terminal TUI, CLI bridges, custom UI hosts | `@inkade/sdk` (`.`, `./embed`, `./react`; DOM-free `controllers/*`), `@inkade/sync-engine` (`.`, `./sqlite-adapter`, `./browser`), `@inkade/ade-kit`, `@inkade/core` | Verified DOM-free via `packages/sdk/tsconfig.react-headless.json` + `.dependency-cruiser.cjs` (`sdk-controllers-zero-dom-and-native`) |
+| **Mode C · Zero-DOM Headless SDK, Client Runtime & Adapter Kit** | React Native, terminal TUI, CLI bridges, custom UI hosts | **Tier 1 (HTTP-only)**: `@inkade/sdk` (`.`, `./embed`, thin `./react`, `DraftSafetyController`; zero `sync-engine`), `@inkade/ade-kit`, `@inkade/core`; **Tier 2 (Offline Local-First)**: `@inkade/client-runtime` (`.`, `./controllers`), `@inkade/sync-engine` (`.`, `./sqlite-adapter`, `./browser`) | Verified DOM-free via `packages/client-runtime/tsconfig.react-headless.json` + `.dependency-cruiser.cjs` (`sdk-no-sync-engine`, `client-runtime-controllers-zero-dom-and-native`) |
 
 ### Open Host Model (`AdeKind`)
 
@@ -219,14 +219,21 @@ host.destroy();
 
 ---
 
-## Mode C · Zero-DOM Headless SDK, Sync V4 Engine & Adapter Kit
+## Mode C · Zero-DOM Headless SDK, Client Runtime, Sync V4 Engine & Adapter Kit
 
-`@inkade/sdk` exposes **3 strict dependency-isolated subpaths** (zero DOM, zero React Native, zero Yjs, zero Zod runtime — powered by zero-Zod `@inkade/core/pure` and enforced by `.dependency-cruiser.cjs`):
+Mode C is split into **two strict dependency tiers** (zero DOM, zero React Native, zero Yjs, zero Zod runtime — powered by zero-Zod `@inkade/core/pure` and enforced by `.dependency-cruiser.cjs`):
 
-- `@inkade/sdk` (`.`): pure HTTP `InkadeClient` composed from domain resources (`bootstrap`, `auth`, `spaces`, `documents`, `outlineNodes`, `projects`, `workflows`, `tasks`, `entityComments`, `entityLinks`, `entities`, `threadBindings`, `search`, `tokens`, `scopeRules`, `attachments`, `workspace`, `clips`, `templates`, `shareLinks`, `savedViews`, `auditLogs`, `ai`, `preferences`, `objects`, etc.), `InkadeApiError`, `isRetryableOfflineStatus`, `subscribeInkadeEvents`, `inkadeQueryKeys`, and DOM-free lifecycle controllers (`SessionLifecycleController`, `DraftSafetyController`, `ObjectReplicaController` under `src/controllers/`).
+### Mode C · Tier 1 — Pure HTTP SDK (`@inkade/sdk`, L2, zero `@inkade/sync-engine`)
+
+- `@inkade/sdk` (`.`): pure HTTP `InkadeClient` composed from domain resources (`bootstrap`, `auth`, `spaces`, `documents`, `outlineNodes`, `projects`, `workflows`, `tasks`, `entityComments`, `entityLinks`, `entities`, `threadBindings`, `search`, `tokens`, `scopeRules`, `attachments`, `workspace`, `clips`, `templates`, `shareLinks`, `savedViews`, `auditLogs`, `ai`, `preferences`, `objects`, etc.), `InkadeApiError`, `isRetryableOfflineStatus`, `subscribeInkadeEvents`, `inkadeQueryKeys`, `inkadeInvalidations`, `derivePropertyIndex`, and pure zero-sync `DraftSafetyController`.
 - `@inkade/sdk/embed`: `createInkadeEmbedHost` iframe protocol host helper (`inkade.embed.v1`).
-- `@inkade/sdk/react`: headless TanStack Query v5 `inkadeQueries`, typed Local-First Sync V4 hooks (`useLocalFirstTaskMutations`, `useLocalFirstProjectMutations`, `useLocalFirstWorkflowMutations`, `useLocalFirstEntityCommentMutations`, `useLocalFirstEntityLinkMutations`, `useLocalFirstOutlineBatch`, `useLocalFirstSaveDocumentContent`, etc.), `InkadeSdkProvider`, and `useInkadeRealtimeSync`. Verified DOM-free alongside `src/controllers/*` via `tsc -p packages/sdk/tsconfig.react-headless.json --noEmit` and `.dependency-cruiser.cjs`.
-- **Retired**: `@inkade/sdk/offline` is physically removed; use the zero-DOM controllers + `@inkade/sync-engine` Sync V4 stores instead.
+- `@inkade/sdk/react`: thin pure-HTTP React provider (`InkadeSdkProvider`, `useInkadeClient`, `useOptionalInkadeSdkContext`) and `installBoundedDocumentDetailCache`. Verified zero-`sync-engine` via `.dependency-cruiser.cjs` (`sdk-no-sync-engine`).
+
+### Mode C · Tier 2 — Local-First Client Runtime (`@inkade/client-runtime`, L2.5) + `@inkade/sync-engine`
+
+- `@inkade/client-runtime` (`.`): headless TanStack Query v5 `inkadeQueries`, typed Local-First Sync V4 hooks (`useLocalFirstTaskMutations`, `useLocalFirstProjectMutations`, `useLocalFirstWorkflowMutations`, `useLocalFirstEntityCommentMutations`, `useLocalFirstEntityLinkMutations`, `useLocalFirstOutlineBatch`, `useLocalFirstSaveDocumentContent`, etc.), `SyncEngineProvider`, replica readers/hydrators, `useSessionCapabilities`, `usePreferencesBidirectionalSync`, and `useInkadeRealtimeSync` (re-exporting `InkadeSdkProvider`/`useInkadeClient` from `@inkade/sdk/react` so apps share one React Context instance).
+- `@inkade/client-runtime/controllers`: DOM-free Sync V4 lifecycle controllers (`SyncRuntimeCoordinator`, `SessionLifecycleController`, `ObjectReplicaController`). Verified DOM-free alongside `@inkade/client-runtime` via `tsc -p packages/client-runtime/tsconfig.react-headless.json --noEmit` and `.dependency-cruiser.cjs`.
+- **Retired**: `@inkade/sdk/offline` is physically removed; use `@inkade/client-runtime` + `@inkade/sync-engine` Sync V4 stores instead.
 
 `@inkade/sync-engine` exports **3 subpaths**: `.`, `./sqlite-adapter`, and `./browser` (`@journeyapps/wa-sqlite@2.0.11` with `OPFSCoopSyncVFS` + `IDBBatchAtomicVFS`, lazy privacy-mode wasm, external blob sidecar overflow, and SW attachment cache). The legacy Dexie IDB and worker entrypoints are retired and physically removed. It implements Sync V4 wire (`protocolVersion = 4`, `SYNC_SCHEMA_VERSION = 4`, `LOCAL_SYNC_STORAGE_VERSION = 4` since `B9e` cutover; `LEGACY_LOCAL_SYNC_STORAGE_VERSION = 3` and `LEGACY_WIRE_PROTOCOL_VERSION = 3` retained solely for one-way GA+1 v3→v4 migrators) with dual-zone SQLite storage (Outbox `local_outbox_*` / `local_rpc_dedup`; Replica `local_replica_*` + `local_replica_fts`), `entityTypeManifestHash`, `workspaceSchemaVersion`, Mode C `cvrRoots.roots[]`, atomic operation-family groups, and `assignedFields` server key/sequence write-back.
 
@@ -251,4 +258,4 @@ Standalone ADE and editor adapters remain intentionally detached from the main I
 - Use open lowercase host slugs (`hostId`) and consume `@inkade/core` (`INKADE_TOOL_DEFINITIONS`, `ENTITY_REGISTRY`, `@inkade/core/protocol-lite` for lightweight contexts) + `@inkade/ade-kit` (workspace source or vendored copy; not a public npm package).
 - For CLI/editor agents, connect directly via Streamable HTTP `POST /mcp` + Scoped API Token (Mode A), or use the distributed `inkade-cli.mjs` / prebuilt `dist/ade-plugins/inkade-ade-plugins.zip` bundle via `bun run build:plugins`.
 - For Web/Desktop hosts embedding panels, use `embedTicket` + `/proxy/inkade` iframe + `createInkadeEmbedHost` (`@inkade/sdk/embed`) (Mode B).
-- For React Native, TUI, or daemon hosts, compose `@inkade/sdk` (`.`, `./embed`, `./react` + zero-DOM controllers), `@inkade/sync-engine`, and `@inkade/ade-kit` (Mode C).
+- For React Native, TUI, or daemon hosts, compose `@inkade/sdk` (Tier 1 HTTP-only `.`, `./embed`, `./react`) + `@inkade/ade-kit`, adding `@inkade/client-runtime` (`.` / `./controllers`) + `@inkade/sync-engine` when offline Sync V4 local-first state is required (Mode C).

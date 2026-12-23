@@ -89,13 +89,6 @@
       ],
       "project": ["src/**/*.{ts,tsx,css}"]
     },
-    "packages/sdk": {
-      "entry": [
-        "src/**/*.test.{ts,tsx}"
-      ],
-      "project": ["src/**/*.{ts,tsx}"],
-      "ignoreDependencies": ["@inkade/sync-engine"]
-    },
     "packages/*": {
       "entry": [
         "src/**/*.test.{ts,tsx}"
