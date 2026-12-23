@@ -2,14 +2,19 @@ import { describe, expect, test } from "bun:test";
 import {
   asAttachmentId,
   asDocumentId,
+  asObjectId,
   asOutlineNodeId,
   asPdfAnnotationId,
   asSpaceId,
   asUserId,
   asWorkspaceId,
   ENTITY_TYPE_MANIFEST_HASH,
+  sha256Hex,
   SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_OVERSIZE_ENTITY_BYTES,
   type DocumentRecord,
+  type ObjectRecord,
+  type ObjectTypeRecord,
   type OutlineNode,
   type Space,
   type SyncMutationEnvelope,
@@ -22,6 +27,7 @@ import { buildSyncMigrationMutationId } from "@inkade/core/pure";
 import { MigrationParentCycleError } from "@inkade/migration-core";
 import { migrateLocalToRemote } from "../migration-engine.ts";
 import { rewriteMarkdownReferences } from "./attachments.ts";
+import { InMemoryMigrationCheckpointStore } from "./checkpoint.ts";
 import { flushDeferredAssetAnnotations, pushDocumentAssetTier } from "./tiers-class-b.ts";
 import { LocalToRemoteMigrationError, type MigrationClientLike, type MigrationContext } from "./types.ts";
 
@@ -708,5 +714,360 @@ describe("Desktop migration delegation to @inkade/migration-core & @inkade/core/
     expect(batchEnvs).toHaveLength(2);
     expect(result.migratedEntitiesByType.outlineNodes).toBe(101);
     expect(result.reconciliation.verified).toBe(true);
+  });
+
+  test("Review #12-R2 R2-1 & R2-4: uploads rewritten oversize blob before prose.patch and skips redundant sourceMeta:null patch", async () => {
+    const spcId = "spc_ovr_01abcdefghijklmnop";
+    const bigDocId = asDocumentId("doc_ovr_a_01abcdefghijklmn");
+    const targetDocId = asDocumentId("doc_ovr_z_01abcdefghijklmn");
+    const canonicalTargetId = asDocumentId("doc_ovr_canon_z_01abcdefgh");
+    const filler = "x".repeat(SYNC_OVERSIZE_ENTITY_BYTES + 2048);
+    const initialBody = `${filler}\nSee [[${targetDocId}]]`;
+    const initialSha = sha256Hex(new TextEncoder().encode(initialBody));
+    const expectedRewrittenBody = `${filler}\nSee [[${canonicalTargetId}]]`;
+    const expectedRewrittenSha = sha256Hex(new TextEncoder().encode(expectedRewrittenBody));
+
+    const makeDoc = (id: ReturnType<typeof asDocumentId>, title: string, contentMarkdown: string): DocumentRecord => ({
+      id,
+      workspaceId: asWorkspaceId("ws_ovr_local"),
+      spaceId: asSpaceId(spcId),
+      kind: "article",
+      visibility: "user",
+      title,
+      slug: title.toLowerCase(),
+      dailyDate: null,
+      excerpt: "",
+      tags: [],
+      contentMarkdown,
+      contentText: contentMarkdown,
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
+    });
+
+    const local = makeClient({
+      wsId: "ws_ovr_local",
+      spaces: [makeSpace("ws_ovr_local", spcId, null, "notes")],
+      docs: [
+        makeDoc(bigDocId, "OversizeA", initialBody),
+        makeDoc(targetDocId, "TargetZ", "Daily body"),
+      ],
+    });
+    const remoteDocs: DocumentRecord[] = [];
+    const captured: SyncMutationEnvelope[] = [];
+    const eventLog: string[] = [];
+    const blobChunksBySha = new Map<string, Map<number, Uint8Array>>();
+    const remoteBase = makeClient({
+      wsId: "ws_ovr_remote",
+      spaces: [],
+      docs: remoteDocs,
+      capturedEnvelopes: captured,
+    });
+    const remote: MigrationClientLike = {
+      ...remoteBase,
+      sync: {
+        ...remoteBase.sync,
+        uploadBlobChunk: (sha, chunkIndex, totalChunks, bytes) => {
+          let chunks = blobChunksBySha.get(sha);
+          if (!chunks) {
+            chunks = new Map<number, Uint8Array>();
+            blobChunksBySha.set(sha, chunks);
+          }
+          chunks.set(chunkIndex, bytes.slice());
+          if (chunks.size === totalChunks) eventLog.push(`upload:${sha}`);
+          return Promise.resolve({
+            sha256: sha,
+            chunkIndex,
+            totalChunks,
+            complete: chunks.size === totalChunks,
+            receivedChunks: chunks.size,
+            byteSize: bytes.byteLength,
+          });
+        },
+        push: async (req) => {
+          for (const env of req.mutations) {
+            if (env.op.op === "object.upsert" && env.op.entityType === "document" && env.op.payload.contentBlobSha256) {
+              eventLog.push(`upsert:${env.op.payload.contentBlobSha256}`);
+              expect(blobChunksBySha.has(env.op.payload.contentBlobSha256)).toBe(true);
+            } else if (env.op.op === "prose.patch" && env.op.contentBlobSha256) {
+              eventLog.push(`prose_patch:${env.op.contentBlobSha256}`);
+              expect(blobChunksBySha.has(env.op.contentBlobSha256)).toBe(true);
+            }
+          }
+          const baseRes = await remoteBase.sync.push(req);
+          return {
+            ...baseRes,
+            results: req.mutations.map((m) => {
+              if (m.op.op === "object.upsert" && m.op.entityType === "document" && m.op.entityId === targetDocId) {
+                const inserted = remoteDocs.find((d) => d.id === targetDocId);
+                if (inserted) {
+                  remoteDocs.splice(remoteDocs.indexOf(inserted), 1, { ...inserted, id: canonicalTargetId });
+                }
+                return { mutationId: m.mutationId, status: "redirected", canonicalEntityId: canonicalTargetId };
+              }
+              return { mutationId: m.mutationId, status: "applied", newVersion: 1 };
+            }),
+          };
+        },
+      },
+    };
+
+    const result = await migrateLocalToRemote({
+      mode: "blank_remote",
+      checkpointKey: "run_desktop_r21_oversize_redirect",
+      localClient: local,
+      remoteClient: remote,
+    });
+
+    expect(result.reconciliation.verified).toBe(true);
+    expect(eventLog.indexOf(`upload:${initialSha}`)).toBeGreaterThanOrEqual(0);
+    expect(eventLog.indexOf(`upload:${initialSha}`)).toBeLessThan(eventLog.indexOf(`upsert:${initialSha}`));
+    expect(eventLog.indexOf(`upload:${expectedRewrittenSha}`)).toBeGreaterThanOrEqual(0);
+    expect(eventLog.indexOf(`upload:${expectedRewrittenSha}`)).toBeLessThan(eventLog.indexOf(`prose_patch:${expectedRewrittenSha}`));
+
+    const rewrittenChunks = blobChunksBySha.get(expectedRewrittenSha);
+    expect(rewrittenChunks).toBeDefined();
+    const sortedBytes = [...rewrittenChunks!.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]);
+    const totalLen = sortedBytes.reduce((sum, b) => sum + b.byteLength, 0);
+    const merged = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const part of sortedBytes) { merged.set(part, offset); offset += part.byteLength; }
+    const decoded = new TextDecoder().decode(merged);
+    expect(decoded).toContain(`[[${canonicalTargetId}]]`);
+    expect(decoded).not.toContain(targetDocId);
+
+    const prosePatches = captured.filter((m) => m.op.op === "prose.patch" && m.op.documentId === bigDocId);
+    expect(prosePatches).toHaveLength(1);
+    if (prosePatches[0]?.op.op === "prose.patch") {
+      expect(prosePatches[0].op.contentBlobSha256).toBe(expectedRewrittenSha);
+    }
+    // R2-4 supplemental: doc with sourceMeta: null and unchanged spaceId/properties must not emit a redundant object.patch.
+    const metaPatches = captured.filter((m) => m.op.op === "object.patch" && m.op.entityType === "document" && m.op.entityId === bigDocId);
+    expect(metaPatches).toHaveLength(0);
+  });
+
+  test("Review #12-R2 R2-4: custom object referencing redirected Daily ID is detected and rewritten on crash-resume", async () => {
+    const spcId = asSpaceId("spc_cus_01abcdefghijklmnop");
+    const dailyId = asDocumentId("doc_cus_daily_01abcdefghij");
+    const canonicalDailyId = asDocumentId("doc_cus_canon_01abcdefghij");
+    const customObjId = asObjectId("obj_cus_ref_01abcdefghijkl");
+    const customType = "custom:meeting_note" as const;
+    const objectTypeDef: ObjectTypeRecord = {
+      typeId: customType,
+      workspaceId: asWorkspaceId("ws_cus_local"),
+      name: "Meeting Note",
+      pluralName: "Meeting Notes",
+      icon: null,
+      description: "",
+      capabilities: [],
+      defaultLayout: "table",
+      builtIn: false,
+      allowAgentWrite: false,
+      version: 1,
+      createdAt: NOW,
+      updatedAt: NOW,
+      deletedAt: null,
+    };
+    const customObj: ObjectRecord = {
+      id: customObjId,
+      typeId: customType,
+      workspaceId: asWorkspaceId("ws_cus_local"),
+      spaceId: spcId,
+      parentId: null,
+      title: "Standup",
+      summary: `Recap of [[${dailyId}]]`,
+      icon: null,
+      coverBlobId: null,
+      trustTier: "owner_authored",
+      visibility: "user",
+      data: { dailyRef: dailyId },
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      version: 1,
+      syncSeq: 1,
+      trashedAt: null,
+      deletedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    const dailyDoc: DocumentRecord = {
+      id: dailyId,
+      workspaceId: asWorkspaceId("ws_cus_local"),
+      spaceId: spcId,
+      kind: "article",
+      visibility: "user",
+      title: "2026-04-20",
+      slug: "2026-04-20",
+      dailyDate: "2026-04-20",
+      excerpt: "",
+      tags: [],
+      contentMarkdown: "Daily body",
+      contentText: "Daily body",
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
+    };
+
+    const makeCustomClient = (
+      wsId: string,
+      spaces: Space[],
+      objectTypes: ObjectTypeRecord[],
+      docs: DocumentRecord[],
+      customObjects: ObjectRecord[],
+      captured?: SyncMutationEnvelope[],
+      hooks?: {
+        readonly failOnRewrite?: () => boolean;
+        readonly redirectDaily?: boolean;
+      },
+    ): MigrationClientLike => {
+      const base = makeClient({
+        wsId,
+        spaces,
+        docs,
+        ...(captured ? { capturedEnvelopes: captured } : {}),
+      });
+      const ws: Workspace = { id: asWorkspaceId(wsId), slug: wsId, name: wsId, ownerUserId: asUserId("usr_test"), createdAt: NOW, updatedAt: NOW };
+      return {
+        ...base,
+        sync: {
+          ...base.sync,
+          pull: async (req) => {
+            const pulled = await base.sync.pull(req);
+            const extra: SyncPullEntityRecord[] = [
+              ...objectTypes.map((ot, i) => ({
+                entityType: "object_type" as const, entityId: ot.typeId, op: "put" as const,
+                syncSeq: 100 + i, scopeRootType: "workspace" as const, scopeRootId: ws.id, data: ot, spaceId: null,
+              })),
+              ...customObjects.map((o, i) => ({
+                entityType: o.typeId, entityId: o.id, op: "put" as const,
+                syncSeq: 200 + i, scopeRootType: o.typeId, scopeRootId: o.id, data: o, spaceId: o.spaceId,
+              })),
+            ];
+            return { ...pulled, entries: [...pulled.entries, ...extra], serverCurrentSeq: pulled.entries.length + extra.length };
+          },
+          push: async (req) => {
+            if (
+              req.mutations.some(
+                (m) =>
+                  m.op.op === "object.upsert" &&
+                  m.op.entityType === customType &&
+                  JSON.stringify(m.op.payload).includes(canonicalDailyId),
+              ) &&
+              hooks?.failOnRewrite?.()
+            ) {
+              throw new Error("simulated crash before redirect_rewrite");
+            }
+            const res = await base.sync.push(req);
+            for (const env of req.mutations) {
+              const op = env.op;
+              if (op.op === "object.upsert" && op.entityType === "object_type") {
+                const typeId = op.entityId;
+                objectTypes.splice(0, objectTypes.length, ...objectTypes.filter((t) => t.typeId !== typeId), {
+                  ...objectTypeDef, workspaceId: ws.id, typeId,
+                });
+              } else if (op.op === "object.upsert" && op.entityType === customType) {
+                const objId = op.entityId;
+                const nextObj: ObjectRecord = {
+                  ...customObj, workspaceId: ws.id, id: objId,
+                  summary: op.payload.summary ?? "",
+                  data: op.payload.data ?? {},
+                };
+                const existingIdx = customObjects.findIndex((o) => o.id === objId);
+                if (existingIdx >= 0) customObjects[existingIdx] = nextObj;
+                else customObjects.push(nextObj);
+              }
+            }
+            return {
+              ...res,
+              results: req.mutations.map((m) => {
+                if (hooks?.redirectDaily && m.op.op === "object.upsert" && m.op.entityType === "document" && m.op.entityId === dailyId) {
+                  const idx = docs.findIndex((d) => d.id === dailyId);
+                  if (idx >= 0) docs[idx] = { ...docs[idx]!, id: canonicalDailyId };
+                  return { mutationId: m.mutationId, status: "redirected", canonicalEntityId: canonicalDailyId };
+                }
+                return { mutationId: m.mutationId, status: "applied", newVersion: 1 };
+              }),
+            };
+          },
+        },
+      };
+    };
+
+    const local = makeCustomClient("ws_cus_local", [makeSpace("ws_cus_local", spcId, null, "notes")], [objectTypeDef], [dailyDoc], [customObj]);
+    const remoteSpaces: Space[] = [];
+    const remoteTypes: ObjectTypeRecord[] = [];
+    const remoteDocs: DocumentRecord[] = [];
+    const remoteCustomObjects: ObjectRecord[] = [];
+    const captured: SyncMutationEnvelope[] = [];
+    let shouldFailRewrite = true;
+    const remote = makeCustomClient("ws_cus_remote", remoteSpaces, remoteTypes, remoteDocs, remoteCustomObjects, captured, {
+      failOnRewrite: () => {
+        if (shouldFailRewrite) { shouldFailRewrite = false; return true; }
+        return false;
+      },
+      redirectDaily: true,
+    });
+    const checkpointStore = new InMemoryMigrationCheckpointStore();
+
+    const firstErr = await migrateLocalToRemote({
+      mode: "blank_remote",
+      checkpointKey: "run_desktop_r24_custom_resume",
+      checkpointStore,
+      localClient: local,
+      remoteClient: remote,
+    }).catch((err: unknown) => err);
+    expect(firstErr).toBeInstanceOf(LocalToRemoteMigrationError);
+    // Before resume, remote custom object still had stale Daily ID.
+    expect(remoteCustomObjects[0]?.data).toEqual({ dailyRef: dailyId });
+
+    const resumed = await migrateLocalToRemote({
+      mode: "blank_remote",
+      checkpointKey: "run_desktop_r24_custom_resume",
+      checkpointStore,
+      localClient: local,
+      remoteClient: remote,
+    });
+    expect(resumed.reconciliation.verified).toBe(true);
+    expect(remoteCustomObjects[0]?.data).toEqual({ dailyRef: canonicalDailyId });
+    expect(remoteCustomObjects[0]?.summary).toBe(`Recap of [[${canonicalDailyId}]]`);
+    const rewriteOps = captured.filter(
+      (m) =>
+        m.op.op === "object.upsert" &&
+        m.op.entityType === customType &&
+        m.op.entityId === customObjId &&
+        JSON.stringify(m.op.payload).includes(canonicalDailyId),
+    );
+    expect(rewriteOps).toHaveLength(1);
   });
 });

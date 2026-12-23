@@ -708,4 +708,72 @@ describe("migration-core orchestrator", () => {
     expect(resumeRewrite?.contentSha256).toBe(sha256Hex("See [[doc_z]]"));
     expect(docBodies.get("doc_a")).toBe("See [[doc_canonical_z]]");
   });
+
+  test("Review #12-R2 R2-3: skips redirect_rewrite on mutually referencing redirected Daily docs without overwriting canonical bodies and emits explicit warnings", async () => {
+    const prosePatches: string[] = [];
+    const docUpserts: string[] = [];
+    const target = makeFakeTarget({
+      preflight: { targetSpaceIds: ["spc_inbox"] },
+      redirectEntityIds: new Map([
+        ["doc_daily_a", "doc_canon_a"],
+        ["doc_daily_b", "doc_canon_b"],
+      ]),
+      onPush: (req) => {
+        for (const env of req.mutations) {
+          if (env.op.op === "prose.patch") prosePatches.push(env.op.documentId);
+          if (env.op.op === "object.upsert" && env.op.entityType === "document") docUpserts.push(env.op.entityId);
+        }
+      },
+    });
+    const source: MigrationSourceAdapter = {
+      listEntities: () =>
+        Promise.resolve([
+          { entityType: "space", id: "spc_inbox", slug: "inbox" },
+          { entityType: "document", id: "doc_daily_a", data: { spaceId: "spc_inbox" }, markdown: "See [[doc_daily_b]]" },
+          { entityType: "document", id: "doc_daily_b", data: { spaceId: "spc_inbox" }, markdown: "Back to [[doc_daily_a]]" },
+        ]),
+      buildMutationOps(record, ctx) {
+        if (record.entityType === "space") {
+          return { op: "object.upsert", entityType: "space", entityId: asSpaceId(ctx.mappedEntityId), payload: { name: "Inbox", slug: "inbox" } };
+        }
+        if (record.entityType === "document") {
+          if (ctx.isRedirectRewrite) {
+            prosePatches.push(`unexpected:${record.id}`);
+            return {
+              op: "prose.patch",
+              documentId: asDocumentId(ctx.mappedEntityId),
+              baseVersion: 1,
+              baseContentSha256: sha256Hex(""),
+              contentSha256: sha256Hex(ctx.rewrittenMarkdown ?? ""),
+              contentMarkdown: ctx.rewrittenMarkdown ?? "",
+              referencedAttachmentIds: [],
+            };
+          }
+          return {
+            op: "object.upsert",
+            entityType: "document",
+            entityId: asDocumentId(ctx.mappedEntityId),
+            payload: { spaceId: asSpaceId("spc_inbox"), kind: "article", title: record.id, contentMarkdown: ctx.rewrittenMarkdown ?? "" },
+          };
+        }
+        return null;
+      },
+    };
+
+    const result = await runMigrationOrchestrator({
+      mode: "blank_remote",
+      runId: "run_r23_mutual_daily_redirects",
+      source,
+      target: target.adapter,
+      nowIso: () => "2026-12-24T00:00:00.000Z",
+    });
+
+    expect(result.reconciliation.verified).toBe(true);
+    expect(prosePatches).toEqual([]);
+    expect(docUpserts).toEqual(["doc_daily_a", "doc_daily_b"]);
+    const skipWarnings = result.warnings.filter((w) => w.includes("Skipped redirect_rewrite"));
+    expect(skipWarnings).toHaveLength(2);
+    expect(skipWarnings.some((w) => w.includes("doc_daily_a -> doc_canon_a") && w.includes("doc_daily_b -> doc_canon_b"))).toBe(true);
+    expect(skipWarnings.some((w) => w.includes("doc_daily_b -> doc_canon_b") && w.includes("doc_daily_a -> doc_canon_a"))).toBe(true);
+  });
 });

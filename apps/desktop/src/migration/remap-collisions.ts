@@ -40,6 +40,25 @@ function optParents(...ids: readonly (string | null | undefined)[]): string[] {
   return out;
 }
 
+function appendExtraRegistryNodes(
+  bundle: PulledWorkspaceBundle,
+  nodes: MigrationEntityRecord[],
+): void {
+  for (const entityType of EXTRA_REGISTRY_TYPES) {
+    const meta = getEntitySyncMetadata(entityType);
+    if (!meta || meta.idPrefix === null) continue;
+    const ids = bundle.idsByType.get(entityType);
+    if (!ids) continue;
+    for (const id of ids) nodes.push({ entityType, id });
+  }
+}
+
+function buildCustomObjectNodeData(
+  obj: PulledWorkspaceBundle["customObjects"][number],
+): Record<string, unknown> {
+  return obj.summary ? { ...obj.data, summary: obj.summary } : { ...obj.data };
+}
+
 /** Projects a pulled workspace bundle into `@inkade/migration-core` topological entity nodes. */
 export function bundleToTopologicalNodes(
   bundle: PulledWorkspaceBundle,
@@ -124,15 +143,10 @@ export function bundleToTopologicalNodes(
       entityType: obj.typeId,
       id: obj.id,
       parentIds: optParents(obj.parentId),
+      data: buildCustomObjectNodeData(obj),
     });
   }
-  for (const entityType of EXTRA_REGISTRY_TYPES) {
-    const meta = getEntitySyncMetadata(entityType);
-    if (!meta || meta.idPrefix === null) continue;
-    const ids = bundle.idsByType.get(entityType);
-    if (!ids) continue;
-    for (const id of ids) nodes.push({ entityType, id });
-  }
+  appendExtraRegistryNodes(bundle, nodes);
   return nodes;
 }
 

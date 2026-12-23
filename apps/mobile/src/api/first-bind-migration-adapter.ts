@@ -59,6 +59,26 @@ export type { MigrationHttpError } from "./first-bind-migration-payloads.ts";
 
 const READBACK_CONCURRENCY_LIMIT = 6;
 const MAX_PULL_PAGES = 200;
+const SERVER_DERIVED_WIKILINK_PREFIX = `${ID_PREFIXES.link}_w_`;
+
+function isServerDerivedWikilinkEntity(
+  record: MigrationEntityRecord,
+  localEntityLinkIds: ReadonlySet<string>,
+): boolean {
+  return (
+    record.entityType === CORE_ENTITY_TYPES.byKey.EntityLink &&
+    record.id.startsWith(SERVER_DERIVED_WIKILINK_PREFIX) &&
+    !localEntityLinkIds.has(record.id)
+  );
+}
+
+function collectEntityLinkIds(entities: readonly StoredSyncEntity[]): Set<string> {
+  return new Set(
+    entities
+      .filter((e) => e.entityType === CORE_ENTITY_TYPES.byKey.EntityLink)
+      .map((e) => e.entityId),
+  );
+}
 const SERVER_MANAGED_IGNORE_TYPES: readonly string[] = [
   CORE_ENTITY_TYPES.byKey.Workspace, CORE_ENTITY_TYPES.byKey.ObjectType, CORE_ENTITY_TYPES.byKey.WorkflowState,
   CORE_ENTITY_TYPES.byKey.AttachmentMeta, CORE_ENTITY_TYPES.byKey.ObjectBlob, CORE_ENTITY_TYPES.byKey.EntityTag,
@@ -212,7 +232,11 @@ function parseWorkflowStateEntries(rawItems: readonly unknown[]): MigrationWorkf
   });
 }
 
-async function pullAllRemoteEntities(requestJson: RequestJsonFn, clientId: string): Promise<MigrationEntityRecord[]> {
+async function pullAllRemoteEntities(
+  requestJson: RequestJsonFn,
+  clientId: string,
+  localEntityLinkIds: ReadonlySet<string>,
+): Promise<MigrationEntityRecord[]> {
   const records: MigrationEntityRecord[] = [];
   let cursor: string | null = null;
   const seen = new Set<string>();
@@ -223,7 +247,9 @@ async function pullAllRemoteEntities(requestJson: RequestJsonFn, clientId: strin
     for (const raw of requireArrayItems(json, "entries", "/api/v1/sync/pull")) {
       if (!isPlainRecord(raw) || raw["op"] !== SYNC_CHANGELOG_OPS.byKey.Put || typeof raw["entityType"] !== "string" || typeof raw["entityId"] !== "string") continue;
       const data = isPlainRecord(raw["data"]) ? raw["data"] : undefined;
-      records.push({ entityType: raw["entityType"], id: raw["entityId"], data, ...(typeof data?.["slug"] === "string" ? { slug: data["slug"] } : {}) });
+      const record: MigrationEntityRecord = { entityType: raw["entityType"], id: raw["entityId"], data, ...(typeof data?.["slug"] === "string" ? { slug: data["slug"] } : {}) };
+      if (isServerDerivedWikilinkEntity(record, localEntityLinkIds)) continue;
+      records.push(record);
     }
     if (!isPlainRecord(json) || json["hasMore"] !== true) return records;
     const nextCursor = json["nextCursor"];
@@ -508,6 +534,7 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
         }
         const sourceTypes = new Set<string>(effectiveEntities.map((e) => e.entityType));
         const ignoreEntityTypes = new Set(SERVER_MANAGED_IGNORE_TYPES.filter((t) => !sourceTypes.has(t)));
+        const localEntityLinkIds = collectEntityLinkIds(effectiveEntities);
         let result;
         try {
           result = await runMigrationOrchestrator({
@@ -522,7 +549,7 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
             },
             target: {
               getPreflightInfo: () => Promise.resolve({ targetWorkspaceId: options.expectedBinding.workspaceId, protocolVersion: SYNC_MAX_PROTOCOL_VERSION, entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH, canWrite: true, userDocumentCount: 0, userTaskCount: 0, userProjectCount: 0 }),
-              listEntities: () => pullAllRemoteEntities(requestJson, clientId),
+              listEntities: () => pullAllRemoteEntities(requestJson, clientId, localEntityLinkIds),
               pushBatch: async (request, ctx) => {
                 const rawRes = await sendSyncPushBatch(requestJson, request, ctx.idempotencyKey);
                 const normRes = normalizePushResponse(request, rawRes);
@@ -606,7 +633,10 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
         const entityIdMap = new Map(mappings.filter(isSucceededEntityMapRow).map((r) => [mapEntityKey(r.entityType, r.localId), r.remoteId]));
         const blobIdMap = new Map(blobMaps.flatMap((r) => (isSucceededBlobMapRow(r) && r.remoteBlobId ? [[r.localBlobId, r.remoteBlobId] as const] : [])));
         const blobCount = await countVerifiedRemoteBlobs(requestJson, attachments, localBlobs, blobIdMap, entityIdMap, readDeferredLifecycleProgress(options.runId, options.readKey));
-        return countsFromState(lastReconciliation ? [] : await pullAllRemoteEntities(requestJson, clientId), blobCount, lastReconciliation);
+        const remoteEntities = lastReconciliation
+          ? []
+          : await pullAllRemoteEntities(requestJson, clientId, collectEntityLinkIds(await ensureLocalEntities()));
+        return countsFromState(remoteEntities, blobCount, lastReconciliation);
       },
     };
     return mode === "resume" ? await resumeFirstBindMigration(deps) : await runFirstBindMigration(deps);

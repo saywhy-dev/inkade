@@ -145,11 +145,12 @@ function buildRedirectRewriteDocumentOps(params: {
     }
   }
   const hasProps = remappedProps !== undefined && Object.keys(remappedProps).length > 0;
-  const shouldPatchSpace = hasProps || remappedSourceMeta !== undefined || mappedSpaceId !== doc.spaceId;
+  const hasSourceMeta = remappedSourceMeta !== undefined && remappedSourceMeta !== null;
+  const shouldPatchSpace = hasProps || hasSourceMeta || mappedSpaceId !== doc.spaceId;
   const metaPatch = {
     ...(shouldPatchSpace ? { spaceId: mappedSpaceId } : {}),
     ...(hasProps ? { propertiesPatch: remappedProps } : {}),
-    ...(remappedSourceMeta !== undefined ? { sourceMeta: remappedSourceMeta } : {}),
+    ...(hasSourceMeta ? { sourceMeta: remappedSourceMeta } : {}),
   };
   if (Object.keys(metaPatch).length > 0) {
     ops.push({

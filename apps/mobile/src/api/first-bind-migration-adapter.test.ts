@@ -572,4 +572,60 @@ describe("first-bind-migration-adapter", () => {
       rmSync(tmpDir2, { recursive: true, force: true });
     }
   });
+
+  test("Review #12-R2 R2-2: ignores server-derived lnk_w_* wikilinks while failing closed on explicit/non-link/local lnk_w_* mismatches", async () => {
+    const scenarios = [
+      { name: "derived_ok", extras: [], redirectLocalLink: false, expectedPhase: "completed", expectedError: undefined },
+      { name: "extra_explicit", extras: [{ entityType: "entity_link", entityId: "lnk_stray_explicit", data: {} }], redirectLocalLink: false, expectedPhase: "paused_retryable", expectedError: "READBACK_MISMATCH" },
+      { name: "nonlink_prefix", extras: [{ entityType: "document", entityId: "lnk_w_not_a_link", data: {} }], redirectLocalLink: false, expectedPhase: "paused_retryable", expectedError: "READBACK_MISMATCH" },
+      { name: "local_prefix", extras: [{ entityType: "entity_link", entityId: "lnk_w_explicit_local", data: {} }], redirectLocalLink: true, expectedPhase: "paused_retryable", expectedError: "READBACK_MISMATCH" },
+    ] as const;
+
+    for (const sc of scenarios) {
+      const tmpDir = mkdtempSync(join(tmpdir(), `inkade-r22-${sc.name}-`));
+      const fx = await openTempVaultFixture(tmpDir);
+      const migStore = await migStoreModule.openFirstBindMigrationStore(fx.vaultId, { executor: fx.makeExecutor(fx.migDb) });
+      const sp = spyOn(migStoreModule, "openFirstBindMigrationStore").mockResolvedValueOnce(migStore);
+      try {
+        await fx.writer.upsertSpace({ id: "spc_wl", slug: "wl", name: "WL" });
+        await fx.writer.upsertDocument({ id: "doc_wl", spaceId: "spc_wl", kind: "article", title: "Wiki", contentMarkdown: "See [[Some Note]]" });
+        await fx.writer.upsertEntityLink({
+          id: "lnk_w_explicit_local", srcType: CORE_ENTITY_TYPES.byKey.Document, srcId: "doc_wl", srcSpaceId: "spc_wl",
+          dstType: CORE_ENTITY_TYPES.byKey.Document, dstId: "doc_wl", dstSpaceId: "spc_wl", relationKind: "relates_to",
+        });
+        const { fetchImpl } = createSyncV4MockFetch({
+          onPushMutation: (env, st) => {
+            if (env.op.op === "object.upsert" && env.op.entityType === "document") {
+              st.entities.set(`document:${env.op.entityId}`, { entityType: "document", entityId: env.op.entityId, data: env.op.payload });
+              st.entities.set("entity_link:lnk_w_derived_0123456789abcdef", {
+                entityType: "entity_link", entityId: "lnk_w_derived_0123456789abcdef", data: { relationKind: "wikilink" },
+              });
+              for (const extra of sc.extras) {
+                st.entities.set(`${extra.entityType}:${extra.entityId}`, extra);
+              }
+              return { mutationId: env.mutationId, status: "applied", canonicalEntityId: env.op.entityId };
+            }
+            if (sc.redirectLocalLink && env.op.op === "relation.mutate" && env.op.relation === "entity_link" && env.op.action === "create") {
+              st.entities.set("entity_link:lnk_rem_canon_1", { entityType: "entity_link", entityId: "lnk_rem_canon_1", data: env.op.input });
+              return { mutationId: env.mutationId, status: "redirected", canonicalEntityId: "lnk_rem_canon_1" };
+            }
+            return null;
+          },
+        });
+        const res = await executeFirstBindMigrationAdapter("start", {
+          runId: `run_r22_${sc.name}`, baseUrl: "https://inkade.example.com", authHeaders: {},
+          expectedBinding: buildMigrationBindingTuple("https://inkade.example.com", SAMPLE_WHOAMI),
+          sourceVaultId: fx.vaultId, sourceHandle: fx.handle, blobs: fx.blobs, fetchImpl,
+          backupStorage: NOOP_BACKUP, readKey: fx.readKey, writeKey: fx.writeKey,
+        });
+        expect({ name: sc.name, phase: res.phase, errorCode: res.errorCode }).toEqual({
+          name: sc.name, phase: sc.expectedPhase, errorCode: sc.expectedError,
+        });
+      } finally {
+        sp.mockRestore();
+        await fx.close();
+        rmSync(tmpDir, { recursive: true, force: true });
+      }
+    }
+  });
 });

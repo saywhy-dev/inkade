@@ -19,6 +19,7 @@ import {
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_OP_NAMES,
+  type SyncPushRequest,
   type WorkspaceId,
 } from "@inkade/core";
 import {
@@ -27,7 +28,12 @@ import {
   type MigrationAttachmentRecord,
   type MigrationTargetPreflightInfo,
 } from "@inkade/migration-core";
-import { prepareDocumentPayloads, uploadOversizeBlobs } from "./migration/attachments.ts";
+import {
+  prepareDocumentPayloads,
+  uploadOversizeBlobs,
+  type DocumentPayloadPlan,
+  type OversizeDocPayload,
+} from "./migration/attachments.ts";
 import {
   CORE_TO_DESKTOP_PHASE,
   createCoreCheckpointStoreAdapter,
@@ -75,6 +81,33 @@ import {
 } from "./migration/types.ts";
 
 const SAFE_PUSH_BATCH_BYTES = Math.min(SYNC_MAX_BATCH_BYTES, 440 * 1024);
+
+function collectDynamicOversizeBlobs(
+  request: SyncPushRequest,
+  docPlan: DocumentPayloadPlan,
+  completedBlobSha256s: ReadonlySet<string>,
+): OversizeDocPayload[] {
+  const dynamicBlobs: OversizeDocPayload[] = [];
+  const seenShas = new Set<string>();
+  for (const env of request.mutations) {
+    let sha: string | undefined;
+    if (
+      env.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert &&
+      env.op.entityType === CORE_ENTITY_TYPES.byKey.Document &&
+      "contentBlobSha256" in env.op.payload
+    ) {
+      sha = env.op.payload.contentBlobSha256;
+    } else if (env.op.op === SYNC_OP_NAMES.byKey.ProsePatch && env.op.contentBlobSha256) {
+      sha = env.op.contentBlobSha256;
+    }
+    if (!sha || seenShas.has(sha) || completedBlobSha256s.has(sha)) continue;
+    const entry = docPlan.oversizeDocBySha256.get(sha);
+    if (!entry) continue;
+    seenShas.add(sha);
+    dynamicBlobs.push(entry);
+  }
+  return dynamicBlobs;
+}
 
 function buildRemapPlan(
   input: MigrateLocalToRemoteInput,
@@ -383,20 +416,11 @@ async function executeDesktopMigration(params: {
       pushBatch: async (request, pushCtx) => {
         if (!oversizeUploaded && docPlan.oversizeDocs.length > 0 && pushCtx.tier >= 4) { oversizeUploaded = true; await uploadOversizeBlobs(ctx, docPlan.oversizeDocs); }
         // Upload any freshly rewritten oversize document blobs produced after live idMap redirects.
-        const dynamicBlobs = [];
-        for (const env of request.mutations) {
-          if (
-            env.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert &&
-            env.op.entityType === CORE_ENTITY_TYPES.byKey.Document &&
-            "contentBlobSha256" in env.op.payload
-          ) {
-            const sha = env.op.payload.contentBlobSha256;
-            if (sha && !ctx.state.completedBlobSha256s.has(sha)) {
-              const entry = docPlan.oversizeDocBySha256.get(sha);
-              if (entry) dynamicBlobs.push(entry);
-            }
-          }
-        }
+        const dynamicBlobs = collectDynamicOversizeBlobs(
+          request,
+          docPlan,
+          ctx.state.completedBlobSha256s,
+        );
         if (dynamicBlobs.length > 0) await uploadOversizeBlobs(ctx, dynamicBlobs);
         if (!tier5ClassBUploaded && pushCtx.tier >= 6) {
           tier5ClassBUploaded = true;

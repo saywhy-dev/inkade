@@ -446,6 +446,28 @@ async function flushTierPending(
   return observedRedirects;
 }
 
+function warnSkippedRedirectCrossRefs(
+  unit: readonly MigrationEntityRecord[],
+  knownRedirects: ReadonlyMap<string, string>,
+  warnedPairs: Set<string>,
+  warnings: string[],
+): void {
+  for (const record of unit) {
+    const selfCanonicalId = knownRedirects.get(record.id);
+    if (selfCanonicalId === undefined) continue;
+    for (const [oldId, targetCanonicalId] of knownRedirects) {
+      if (oldId === record.id) continue;
+      const pairKey = `${record.id}\0${oldId}`;
+      if (warnedPairs.has(pairKey)) continue;
+      if (!unitReferencesId([record], "", oldId)) continue;
+      warnedPairs.add(pairKey);
+      warnings.push(
+        `Skipped redirect_rewrite for redirected ${record.entityType} ${record.id} -> ${selfCanonicalId}: references redirected ID ${oldId} -> ${targetCanonicalId}.`,
+      );
+    }
+  }
+}
+
 interface PushedTierUnitRecord {
   readonly unit: readonly MigrationEntityRecord[];
   readonly serializedOps: string;
@@ -553,6 +575,7 @@ async function pushAllTiers(
 
   if (knownRedirects.size === 0) return;
   const pushedByKey = new Map(pushedUnits.map((entry) => [unitKeyOf(entry.unit), entry]));
+  const warnedRedirectPairs = new Set<string>();
   for (let pass = 0; pass < 2; pass += 1) {
     let newlyObservedRedirects = 0;
     for (const tier of sortedTiers) {
@@ -562,7 +585,12 @@ async function pushAllTiers(
       for (const unit of groupTierEntityUnits(tierEntities)) {
         const key = unitKeyOf(unit);
         const pushed = pushedByKey.get(key);
-        // Never rewrite an entity whose own ID redirected onto an existing remote canonical entity.
+        // Never rewrite an entity whose own ID redirected onto an existing remote canonical entity:
+        // for Daily redirects, the server has already merged/appended the local body into the remote
+        // canonical document via `preserveOfflineDailyPayloadOnRedirect`, and `SyncPushMutationResult`
+        // does not return the merged body. Sending `prose.patch` with the local body would either fail
+        // with `base_content_sha256_mismatch` or overwrite existing remote content.
+        warnSkippedRedirectCrossRefs(unit, knownRedirects, warnedRedirectPairs, rt.warnings);
         const candidateRecords = unit.filter((r) => !knownRedirects.has(r.id));
         if (candidateRecords.length === 0) continue;
         const serializedOps = pushed && candidateRecords.length === unit.length ? pushed.serializedOps : "";

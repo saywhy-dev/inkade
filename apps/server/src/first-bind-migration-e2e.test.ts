@@ -412,4 +412,126 @@ describe("Slice 4.2c-3 real server Sync V4 Push first-bind migration E2E", () =>
       migDb.close();
     }
   });
+
+  test("Review #12-R2 R2-2 real server E2E: wikilinks derive lnk_w_* entity_links without triggering READBACK_MISMATCH and rewrite [[doc_daily_local]]", async () => {
+    const [adapterMod, blobsMod, migStoreMod, vaultIdMod, registryMod, storeMod] = await Promise.all([
+      loadMobile<{
+        probeFirstBindMigrationTarget: (o: { baseUrl: string; authHeaders: Record<string, string>; fetchImpl: typeof globalThis.fetch }) => Promise<{ binding: unknown }>;
+        executeFirstBindMigrationAdapter: (m: "start" | "resume", o: Record<string, unknown>) => Promise<{ phase: string; errorCode?: string; errorMessage?: string }>;
+      }>("api/first-bind-migration-adapter.ts"),
+      loadMobile<{ LocalVaultBlobStore: new (o: { handle: unknown; fs: Record<string, unknown> }) => { putBlob(i: Record<string, unknown>): Promise<unknown> } }>("storage/local-vault-blobs.ts"),
+      loadMobile<{ openFirstBindMigrationStore: (id: string, o: { executor: unknown }) => Promise<{ close(): Promise<void> }> }>("storage/first-bind-migration-store.ts"),
+      loadMobile<{ createLocalVaultId: () => string }>("storage/local-vault-id.ts"),
+      loadMobile<{ registerLocalVault: (id: string, o: { readKey: (k: string) => string | null; writeKey: (k: string, v: string) => void }) => void }>("storage/local-vault-registry.ts"),
+      loadMobile<{
+        LocalVaultWriter: new (o: { handle: unknown }) => {
+          upsertSpace(i: Record<string, unknown>): Promise<void>;
+          upsertDocument(i: Record<string, unknown>): Promise<void>;
+        };
+        openLocalVaultStore: (id: string, o: { executor: unknown }) => Promise<{ close(): Promise<void> }>;
+        resetLocalVaultHandleCacheForTesting: () => void;
+      }>("storage/local-vault-store.ts"),
+    ]);
+    resetCache = storeMod.resetLocalVaultHandleCacheForTesting;
+    resetCache();
+
+    const server = await startTestServer({ prefix: "inkade-r22-wikilink-", inMemory: true });
+    let remoteDailyDocId = "";
+    let createdRemoteDaily = false;
+    const fetchImpl: typeof globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const parsed = new URL(url);
+        if ((init?.method ?? "GET") === "POST" && parsed.pathname === "/api/v1/sync/pull" && !createdRemoteDaily) {
+          createdRemoteDaily = true;
+          const createRes = await server.instance.app.request(`${server.baseUrl}/api/v1/documents`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              spaceId: "spc_daily",
+              kind: "article",
+              title: "2026-04-20",
+              dailyDate: "2026-04-20",
+              contentMarkdown: "Remote daily body",
+            }),
+          });
+          expect(createRes.status).toBe(201);
+          const createdJson = (await createRes.json()) as { document: { id: string } };
+          remoteDailyDocId = createdJson.document.id;
+        }
+        return server.instance.app.request(url, init);
+      },
+      { preconnect: () => undefined },
+    );
+
+    const vaultId = vaultIdMod.createLocalVaultId();
+    const vaultDb = new Database(join(tmpDir, "r22-vault.db"));
+    const migDb = new Database(join(tmpDir, "r22-mig.db"));
+    const kv = new Map<string, string>();
+    const readKey = (k: string) => kv.get(k) ?? null;
+    const writeKey = (k: string, v: string) => { kv.set(k, v); };
+    registryMod.registerLocalVault(vaultId, { readKey, writeKey });
+    const handle = await storeMod.openLocalVaultStore(vaultId, { executor: makeExecutor(vaultDb) });
+    const writer = new storeMod.LocalVaultWriter({ handle });
+    const blobs = new blobsMod.LocalVaultBlobStore({ handle, fs: createMemoryFs() });
+    const migStore = await migStoreMod.openFirstBindMigrationStore(vaultId, { executor: makeExecutor(migDb) });
+    const openSpy = spyOn(migStoreMod, "openFirstBindMigrationStore").mockResolvedValue(migStore);
+
+    try {
+      await writer.upsertSpace({ id: "spc_r22_wiki", slug: "r22-wiki", name: "R22 Wiki" });
+      await writer.upsertDocument({
+        id: "doc_article_wiki",
+        spaceId: "spc_r22_wiki",
+        kind: "article",
+        title: "Article With Wikilinks",
+        contentMarkdown: "Links to [[doc_daily_local]] and [[Some Note]].",
+      });
+      await writer.upsertDocument({
+        id: "doc_daily_local",
+        spaceId: "spc_r22_wiki",
+        kind: "article",
+        title: "2026-04-20",
+        dailyDate: "2026-04-20",
+        contentMarkdown: "Local daily body",
+      });
+
+      const probed = await adapterMod.probeFirstBindMigrationTarget({ baseUrl: server.baseUrl, authHeaders: {}, fetchImpl });
+      const result = await adapterMod.executeFirstBindMigrationAdapter("start", {
+        runId: "run_r22_wikilink_e2e", baseUrl: server.baseUrl, authHeaders: {}, expectedBinding: probed.binding,
+        sourceVaultId: vaultId, sourceHandle: handle, blobs, fetchImpl, confirmPurgePristineSeeds: true,
+        backupStorage: { writeBackup: () => Promise.resolve(), readBackupSha256: () => Promise.resolve(null) },
+        readKey, writeKey,
+      });
+
+      expect({ phase: result.phase, errorCode: result.errorCode, errorMessage: result.errorMessage }).toEqual({
+        phase: "completed", errorCode: undefined, errorMessage: undefined,
+      });
+      expect(remoteDailyDocId).not.toBe("");
+
+      const docs = (await (await server.instance.app.request(`${server.baseUrl}/api/v1/documents?limit=50`)).json()) as {
+        documents: Array<{ id: string; title: string }>;
+      };
+      const articleMeta = docs.documents.find((d) => d.title === "Article With Wikilinks");
+      expect(articleMeta).toBeDefined();
+      const articleFull = (await (await server.instance.app.request(`${server.baseUrl}/api/v1/documents/${articleMeta!.id}`)).json()) as {
+        document: { contentMarkdown: string };
+      };
+      expect(articleFull.document.contentMarkdown).toContain(`[[${remoteDailyDocId}]]`);
+      expect(articleFull.document.contentMarkdown).toContain("[[Some Note]]");
+      expect(articleFull.document.contentMarkdown).not.toContain("doc_daily_local");
+
+      const derivedLinks = await server.instance.kernel.object.listLinks(DEFAULT_WORKSPACE_ID, {
+        srcType: "document",
+        srcId: articleMeta!.id,
+      });
+      expect(derivedLinks.length).toBeGreaterThanOrEqual(2);
+      expect(derivedLinks.every((l) => l.id.startsWith("lnk_w_"))).toBe(true);
+    } finally {
+      openSpy.mockRestore();
+      await migStore.close();
+      await handle.close();
+      vaultDb.close();
+      migDb.close();
+    }
+  });
 });
