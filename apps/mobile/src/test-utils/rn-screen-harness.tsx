@@ -20,6 +20,10 @@ import {
   mobileQueryClient,
 } from "../api/mobile-sync-runtime.ts";
 import { resetSharedMobileHttpTransport } from "../api/mobile-client-factory.ts";
+import {
+  createMobileConnectedAdapter,
+  MobileWorkspaceDataAdapterContext,
+} from "../providers/workspace-data-adapter-context.ts";
 import { setActiveLibraryView } from "../shell/tab-fab-visibility.ts";
 import { removeKvKeysByPrefix, writeKvString } from "../storage/kv.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
@@ -318,6 +322,13 @@ export async function renderMobileScreen(
       return result;
     };
 
+    const workspaceDataAdapter = createMobileConnectedAdapter({
+      client: options.connected === false ? null : mockClient,
+      engine,
+      replicaStore,
+      workspaceId: seedState.whoami.workspaceId,
+    });
+
     const root = createRoot(domSession.container);
     act(() => {
       root.render(
@@ -331,8 +342,10 @@ export async function renderMobileScreen(
                   replicaStore={replicaStore}
                   queryClient={queryClient}
                 >
-                  {element}
-                  <ToastHost />
+                  <MobileWorkspaceDataAdapterContext.Provider value={workspaceDataAdapter}>
+                    {element}
+                    <ToastHost />
+                  </MobileWorkspaceDataAdapterContext.Provider>
                 </SyncEngineProvider>
               </InkadeSdkProvider>
             </QueryClientProvider>

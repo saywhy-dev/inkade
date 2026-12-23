@@ -6,7 +6,7 @@ import type {
   WorkspaceId,
 } from "@inkade/core";
 import {
-  asDocumentId, asWorkspaceId, CORE_ENTITY_TYPES, createClientDeterministicId, deduplicateTags,
+  asDocumentId, asSpaceId, asWorkspaceId, CORE_ENTITY_TYPES, createClientDeterministicId, deduplicateTags,
   DOCUMENT_KINDS, EMPTY_PROJECT_TASK_STATS, ID_PREFIXES, InkadeError, isPlainRecord,
   normalizeTagKey, sha256Hex, stripTagPrefix, SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core/pure";
@@ -42,6 +42,7 @@ export interface ConnectedWriteContext {
 const E = CORE_ENTITY_TYPES.byKey;
 const T = SYNC_LIFECYCLE_TRANSITIONS.byKey;
 const FALLBACK_WS: WorkspaceId = asWorkspaceId("ws_default");
+const FALLBACK_DAILY_SPACE: SpaceId = asSpaceId("spc_daily");
 
 const needClient = (ctx: ConnectedWriteContext): InkadeClient => {
   if (!ctx.client) throw new Error("ConnectedSyncAdapter requires a SyncEngine or InkadeClient for writes");
@@ -69,8 +70,10 @@ async function findDefaultSpaceId(ctx: ConnectedWriteContext): Promise<SpaceId |
 
 async function dailySpaceOf(ctx: ConnectedWriteContext): Promise<SpaceId> {
   const spaceId = await findDefaultSpaceId(ctx);
+  // Server-side `daily.append` resolves the workspace inbox/daily space authoritatively; before
+  // initial replica bootstrap finishes, use the same placeholder space ID as `local-first-daily.ts`.
   if (spaceId) return spaceId;
-  throw new Error("ConnectedSyncAdapter cannot create a daily document without a default space");
+  return FALLBACK_DAILY_SPACE;
 }
 
 const putRec = (entityType: StoredSyncEntity["entityType"], entityId: string, data: unknown, spaceId: SpaceId | null, rootType: StoredSyncEntity["entityType"] | null, rootId: string | null, updatedAt: string, existing?: StoredSyncEntity | null, version?: number | null): StoredSyncEntity =>

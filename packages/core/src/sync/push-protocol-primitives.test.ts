@@ -157,7 +157,7 @@ describe("push-protocol-primitives (core single source)", () => {
     ).toEqual({ ok: true, workspaceSchemaVersion: 4 });
     expect(
       validateSyncPushResponseCompatibility({
-        protocolVersion: 3,
+        protocolVersion: SYNC_MAX_PROTOCOL_VERSION - 1,
         entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
         workspaceSchemaVersion: 4,
       }),

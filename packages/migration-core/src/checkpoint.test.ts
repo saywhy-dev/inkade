@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { LOCAL_SYNC_STORAGE_VERSION, SYNC_MAX_PROTOCOL_VERSION } from "@inkade/core/pure";
 import {
   advanceCheckpointPhase,
   checkpointToAttachmentMap,
@@ -62,11 +63,11 @@ describe("migration-core checkpoint", () => {
     expect(isCheckpointResumable(completed)).toBe(false);
 
     // Reject incompatible versions fail-closed.
-    expect(validateMigrationCheckpoint({ ...initial, storageVersion: 3 })).toMatchObject({
+    expect(validateMigrationCheckpoint({ ...initial, storageVersion: LOCAL_SYNC_STORAGE_VERSION - 1 })).toMatchObject({
       ok: false,
       code: "STORAGE_MIGRATION_REQUIRED",
     });
-    expect(validateMigrationCheckpoint({ ...initial, protocolVersion: 3 })).toMatchObject({
+    expect(validateMigrationCheckpoint({ ...initial, protocolVersion: SYNC_MAX_PROTOCOL_VERSION - 1 })).toMatchObject({
       ok: false,
       code: "PROTOCOL_MISMATCH",
     });

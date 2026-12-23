@@ -99,7 +99,7 @@ function useCaptureMutations(adapter: WorkspaceDataAdapter | null): CaptureSubmi
           const active = requireCaptureAdapter(adapter);
           const doc = await active.documents.create(vars);
           if (active.mode === "connected") {
-            void Promise.all(
+            void Promise.allSettled(
               inkadeInvalidations.documentChanged(queryClient, {
                 documentId: doc.id,
                 kind: doc.kind,
@@ -118,7 +118,7 @@ function useCaptureMutations(adapter: WorkspaceDataAdapter | null): CaptureSubmi
             vars.dailyDate ? { dailyDate: vars.dailyDate } : undefined,
           );
           if (active.mode === "connected") {
-            void Promise.all(inkadeInvalidations.outlineChanged(queryClient, vars.documentId));
+            void Promise.allSettled(inkadeInvalidations.outlineChanged(queryClient, vars.documentId));
           }
           return {
             documentId: res.documentId,
@@ -133,7 +133,7 @@ function useCaptureMutations(adapter: WorkspaceDataAdapter | null): CaptureSubmi
           const active = requireCaptureAdapter(adapter);
           const res = await active.daily.append(vars.date, vars.input);
           if (active.mode === "connected") {
-            void Promise.all(inkadeInvalidations.outlineChanged(queryClient, res.document.id));
+            void Promise.allSettled(inkadeInvalidations.outlineChanged(queryClient, res.document.id));
           }
           return res;
         },
@@ -144,7 +144,7 @@ function useCaptureMutations(adapter: WorkspaceDataAdapter | null): CaptureSubmi
             const active = requireCaptureAdapter(adapter);
             const task = await active.tasks.create(vars.input);
             if (active.mode === "connected") {
-              void Promise.all(inkadeInvalidations.taskChanged(queryClient, task.id));
+              void Promise.allSettled(inkadeInvalidations.taskChanged(queryClient, task.id));
             }
             return { task };
           },
