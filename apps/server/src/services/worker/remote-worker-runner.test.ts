@@ -189,7 +189,10 @@ describe("remote worker runner over a real HTTP API", () => {
       const entityKey = `doc:${created.document.id}`;
 
       const body = await waitForCondition(
-        () => ftsBody(harness.instance.kernel, entityKey),
+        () => {
+          const text = ftsBody(harness.instance.kernel, entityKey);
+          return text && runner.getStats().completed >= 1 ? text : null;
+        },
         { timeoutMs: 10_000, label: "remote fts_tokenize commit" },
       );
       expect(body).toContain(marker);
@@ -290,7 +293,9 @@ describe("remote worker runner over a real HTTP API", () => {
       const takenOver = await waitForCondition(
         async () => {
           const row = await kernel.workerJobs.getWorkerJobById(jobId);
-          return row?.status === "completed" ? row : null;
+          return row?.status === "completed" && takeoverRunner.getStats().completed >= 1
+            ? row
+            : null;
         },
         { timeoutMs: 10_000, label: "takeover completion" },
       );

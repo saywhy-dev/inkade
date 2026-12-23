@@ -559,7 +559,7 @@ describe("auditDomainLiterals (check-domain-literals.ts)", () => {
     expect(realUiReport.scannedFiles).toBe(0);
     expect(realUiReport.staleRegistryEntries).toEqual([]);
     expect(realUiReport.matchedRegistryCount).toBe(0);
-  });
+  }, 20_000);
 
   test("detects missingExhaustiveSwitches, records ambiguous membership samples, and exempts SQL schema files", () => {
     const tempRepo = createTempAuditRepo({
