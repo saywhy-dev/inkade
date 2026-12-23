@@ -38,11 +38,14 @@ describe("DatePicker & TimePicker contracts", () => {
           <DatePicker onChange={() => {}} size="xs" testId="dp-xs" value="" />
           <DatePicker onChange={() => {}} size="sm" testId="dp-sm" value="" />
           <DatePicker onChange={() => {}} size="default" testId="dp-default" value="" />
+          <DatePicker onChange={() => {}} size="lg" testId="dp-lg" value="" />
         </div>
       </InkadeI18nProvider>,
     );
     expect(sizesHtml).toContain("h-7 px-2 text-xs gap-1.5 sm:h-6");
-    expect(sizesHtml).toContain("h-8 px-2.5 text-xs gap-1.5 sm:h-7");
-    expect(sizesHtml).toContain("h-9 px-3 text-sm gap-2 sm:h-8");
+    expect(sizesHtml).toContain("h-8 px-2.5 text-sm gap-1.5 sm:h-7");
+    expect(sizesHtml).toContain("h-9 px-3 text-base sm:text-sm gap-2 sm:h-8");
+    expect(sizesHtml).toContain("h-10 px-3.5 text-base sm:text-sm gap-2 sm:h-9");
+    expect(sizesHtml).toContain("focus-visible:outline-[var(--border-focus)]");
   });
 });

@@ -26,6 +26,7 @@ import {
   SettingsGroup,
   SettingsSectionHeader,
   SidebarHoverPeek,
+  StepperNumberInput,
   TagChipsInput,
 } from "./index.ts";
 
@@ -47,6 +48,9 @@ describe("TagChipsInput", () => {
     expect(html).toContain("移除标签 alpha");
     expect(html).toContain('data-slot="tag-pill"');
     expect(html).toContain('data-slot="tag-pill-remove"');
+    expect(html).toContain('aria-haspopup="listbox"');
+    expect(html).toContain("min-h-9");
+    expect(html).toContain("sm:min-h-8");
     expect(html).toContain('type="text"');
 
     const customHtml = renderToStaticMarkup(
@@ -178,13 +182,31 @@ describe("EmptyState family", () => {
 describe("CopyableField & MonoPreviewBlock", () => {
   it("renders read-only mono values with copy affordances", () => {
     const fieldHtml = renderToStaticMarkup(
-      <CopyableField description="Keep it secret" label="Token" value="ink_secret" />,
+      <CopyableField description="Keep it secret" label="Token" testId="tok-field" value="ink_secret" />,
     );
     expect(fieldHtml).toContain("ink_secret");
     expect(fieldHtml).toContain("readOnly");
-    expect(fieldHtml).toContain("Token");
+    expect(fieldHtml).toContain('<label class="text-xs font-medium text-muted-foreground" for="tok-field-input">Token</label>');
+    expect(fieldHtml).toContain('id="tok-field-input"');
+    expect(fieldHtml).toContain('data-inkade-size="default"');
+    expect(fieldHtml).toContain('data-inkade-size="icon"');
     expect(fieldHtml).toContain("Keep it secret");
     expect(fieldHtml).toContain("复制");
+
+    const smFieldHtml = renderToStaticMarkup(
+      <CopyableField label="API" size="sm" value="ink_sm" />,
+    );
+    expect(smFieldHtml).toContain('data-inkade-size="sm"');
+    expect(smFieldHtml).toContain('data-inkade-size="icon-sm"');
+
+    const stepperHtml = renderToStaticMarkup(
+      <StepperNumberInput min={1} max={10} onChange={() => {}} size="default" unit="px" value={4} />,
+    );
+    expect(stepperHtml).toContain('aria-label="减少"');
+    expect(stepperHtml).toContain('aria-label="增加"');
+    expect(stepperHtml).toContain("h-9 sm:h-8");
+    expect(stepperHtml).toContain('data-touch-expand="true"');
+    expect(stepperHtml).toContain("shrink-0");
 
     const previewHtml = renderToStaticMarkup(
       <MonoPreviewBlock content='{"a":1}' title="Config" />,
@@ -277,10 +299,25 @@ describe("KbdChordGroup", () => {
     const chordHtml = renderToStaticMarkup(<KbdChordGroup chord="⌘+⇧+K" />);
     expect(chordHtml.match(/data-control-ui="kbd"/g)?.length).toBe(3);
 
-    const compactMacHtml = renderToStaticMarkup(<KbdChordGroup chord="⇧⌘K" size="sm" />);
+    const compactMacHtml = renderToStaticMarkup(<KbdChordGroup chord="⇧⌘K" platform="mac" size="sm" />);
     expect(compactMacHtml.match(/data-control-ui="kbd"/g)?.length).toBe(3);
+    expect(compactMacHtml).toContain("⌘");
     expect(compactMacHtml).not.toContain(">+<");
     expect(compactMacHtml).not.toContain("font-mono");
+
+    const windowsHtml = renderToStaticMarkup(<KbdChordGroup chord="⇧⌘K" platform="windows" size="sm" />);
+    expect(windowsHtml).not.toContain("⌘");
+    expect(windowsHtml).not.toContain("⇧");
+    expect(windowsHtml).toContain("Shift");
+    expect(windowsHtml).toContain("Ctrl");
+    expect(windowsHtml).toContain(">+<");
+
+    const linuxHtml = renderToStaticMarkup(<KbdChordGroup keys={["⌘", "⌥", "K"]} platform="linux" />);
+    expect(linuxHtml).not.toContain("⌘");
+    expect(linuxHtml).not.toContain("⌥");
+    expect(linuxHtml).toContain("Ctrl");
+    expect(linuxHtml).toContain("Alt");
+    expect(linuxHtml).toContain(">+<");
   });
 });
 
@@ -402,6 +439,7 @@ describe("EmptyState dashed surface & SelectPopoverList", () => {
       />,
     );
     expect(listHtml).toContain('role="listbox"');
+    expect(listHtml).toContain('data-scrollbar-gutter="stable"');
     expect(listHtml).toContain('aria-multiselectable="true"');
     expect(listHtml).toContain('aria-selected="true"');
     expect(listHtml).toContain("Alpha");

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon } from "../icons/index.ts";
+import { useInkadeTranslation } from "@inkade/i18n";
 import type { KubaiIconComponent } from "kubai-icons-react";
 import ArchiveLayered from "kubai-icons-react/icons/archive";
 import BookOpenLayered from "kubai-icons-react/icons/book-open";
@@ -59,6 +59,7 @@ import {
   SEMANTIC_PALETTE,
   type SemanticHue,
 } from "../theme/semantic-palette.ts";
+import { ColorSwatchPicker } from "./color-swatch-picker.tsx";
 
 export type SpaceIconComponent = KubaiIconComponent;
 
@@ -298,6 +299,46 @@ export function SpaceColorBadge({
   );
 }
 
+const SPACE_COLOR_LABEL_KEYS = {
+  indigo: "common.spaceColorIndigo",
+  blue: "common.spaceColorBlue",
+  teal: "common.spaceColorTeal",
+  emerald: "common.spaceColorEmerald",
+  amber: "common.spaceColorAmber",
+  orange: "common.spaceColorOrange",
+  rose: "common.spaceColorRose",
+  pink: "common.spaceColorPink",
+  violet: "common.spaceColorViolet",
+  slate: "common.spaceColorSlate",
+} as const satisfies Record<SpaceColorName, string>;
+
+const SPACE_ICON_LABEL_KEYS = {
+  CalendarDays: "common.spaceIconCalendarDays",
+  Inbox: "common.spaceIconInbox",
+  BookOpen: "common.spaceIconBookOpen",
+  FolderKanban: "common.spaceIconFolderKanban",
+  Folder: "common.spaceIconFolder",
+  Rocket: "common.spaceIconRocket",
+  Cpu: "common.spaceIconCpu",
+  Sparkles: "common.spaceIconSparkles",
+  FlaskConical: "common.spaceIconFlaskConical",
+  Code2: "common.spaceIconCode2",
+  FileText: "common.spaceIconFileText",
+  Compass: "common.spaceIconCompass",
+  Layers: "common.spaceIconLayers",
+  Lightbulb: "common.spaceIconLightbulb",
+  Shield: "common.spaceIconShield",
+  Bookmark: "common.spaceIconBookmark",
+  Briefcase: "common.spaceIconBriefcase",
+  Globe: "common.spaceIconGlobe",
+  Archive: "common.spaceIconArchive",
+  Heart: "common.spaceIconHeart",
+  Star: "common.spaceIconStar",
+  Terminal: "common.spaceIconTerminal",
+  Database: "common.spaceIconDatabase",
+  Tag: "common.spaceIconTag",
+} as const satisfies Record<SpaceIconName, string>;
+
 export interface SpaceIconPickerProps {
   readonly icon?: string | null | undefined;
   readonly color?: string | null | undefined;
@@ -306,12 +347,13 @@ export interface SpaceIconPickerProps {
   readonly iconLabel?: React.ReactNode | undefined;
   readonly colorLabel?: React.ReactNode | undefined;
   readonly colorLabels?: Partial<Record<SpaceColorName, string>> | undefined;
+  readonly iconLabels?: Partial<Record<SpaceIconName, string>> | undefined;
   readonly className?: string | undefined;
 }
 
 /**
  * Interactive Space color swatch row + 24-icon grid selector.
- * All human-facing labels are supplied via props to satisfy @inkade/i18n enforcement.
+ * Falls back to @inkade/i18n labels when explicit label overrides are omitted.
  */
 export function SpaceIconPicker({
   icon,
@@ -321,8 +363,10 @@ export function SpaceIconPicker({
   iconLabel,
   colorLabel,
   colorLabels,
+  iconLabels,
   className,
 }: SpaceIconPickerProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const reducedMotion = useReducedMotion();
   const activeColor = getSpaceColorToken(color);
   const activeIconName: string = icon && Object.hasOwn(SPACE_ICON_REGISTRY, icon) ? icon : "Folder";
@@ -333,31 +377,17 @@ export function SpaceIconPicker({
         {colorLabel ? (
           <div className="text-xs font-medium text-muted-foreground">{colorLabel}</div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-1.5" role="group">
-          {SPACE_COLOR_NAMES.map((colorName) => {
-            const swatch = SPACE_COLOR_PALETTE[colorName];
-            const selected = activeColor.id === colorName;
-            const accessibleName = colorLabels?.[colorName] ?? colorName;
-            return (
-              <button
-                aria-label={accessibleName}
-                aria-pressed={selected}
-                className={cn(
-                  "relative inline-flex size-6 cursor-pointer items-center justify-center rounded-full border border-transparent transition-transform duration-[var(--duration-quick)] hover:scale-108 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
-                  swatch.dotBg,
-                  selected && "ring-2 ring-foreground/70 ring-offset-2 ring-offset-background",
-                )}
-                data-color={colorName}
-                key={colorName}
-                onClick={() => onColorChange(colorName)}
-                title={accessibleName}
-                type="button"
-              >
-                {selected ? <CheckIcon className="size-3 text-white drop-shadow-xs" /> : null}
-              </button>
-            );
-          })}
-        </div>
+        <ColorSwatchPicker
+          ariaLabel={typeof colorLabel === "string" ? colorLabel : t("dialogs.spaceColorLabel")}
+          onChange={onColorChange}
+          options={SPACE_COLOR_NAMES.map((colorName) => ({
+            value: colorName,
+            label: colorLabels?.[colorName] ?? t(SPACE_COLOR_LABEL_KEYS[colorName]),
+            swatchClassName: SPACE_COLOR_PALETTE[colorName].dotBg,
+            dataColor: colorName,
+          }))}
+          value={activeColor.id}
+        />
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -368,12 +398,13 @@ export function SpaceIconPicker({
           {SPACE_ICON_NAMES.map((iconName) => {
             const IconItem = SPACE_ICON_REGISTRY[iconName];
             const selected = activeIconName === iconName;
+            const accessibleIconLabel = iconLabels?.[iconName] ?? t(SPACE_ICON_LABEL_KEYS[iconName]);
             return (
               <button
-                aria-label={iconName}
+                aria-label={accessibleIconLabel}
                 aria-pressed={selected}
                 className={cn(
-                  "inline-flex size-8 cursor-pointer items-center justify-center rounded-md border transition-colors duration-[var(--duration-quick)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "inline-flex size-8 cursor-pointer items-center justify-center rounded-md border transition-colors duration-[var(--duration-quick)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]",
                   selected
                     ? cn(activeColor.chipBg, activeColor.chipBorder, activeColor.iconText)
                     : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -382,7 +413,7 @@ export function SpaceIconPicker({
                 data-kubai-trigger=""
                 key={iconName}
                 onClick={() => onIconChange(iconName)}
-                title={iconName}
+                title={accessibleIconLabel}
                 type="button"
               >
                 <IconItem

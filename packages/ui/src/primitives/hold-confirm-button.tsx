@@ -9,7 +9,7 @@ export const DEFAULT_HOLD_DURATION_MS = 1500;
 export const ALMOST_READY_THRESHOLD = 0.85;
 const DRAIN_SPEED_MULTIPLIER = 2.6;
 
-export type HoldConfirmSize = "sm" | "default" | "lg";
+export type HoldConfirmSize = "xs" | "sm" | "default" | "lg";
 
 export interface HoldConfirmButtonProps
   extends Omit<React.ComponentPropsWithoutRef<"button">, "onProgress"> {
@@ -40,6 +40,7 @@ export function advanceHoldProgress(
 }
 
 const SIZE_CLASSES: Readonly<Record<HoldConfirmSize, string>> = {
+  xs: "h-7 sm:h-6 px-2 text-xs rounded-[var(--radius-control)]",
   sm: "h-8 sm:h-7 px-2.5 text-xs rounded-[var(--radius-control)]",
   default: "h-9 sm:h-8 px-3 text-sm rounded-[var(--radius-control)]",
   lg: "h-10 sm:h-9 px-3.5 text-sm rounded-[var(--radius-control)]",
@@ -195,7 +196,7 @@ export function HoldConfirmButton({
     <button
       aria-label={resolvedAriaLabel}
       className={cn(
-        "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 overflow-hidden border border-destructive-border bg-background font-medium text-destructive-text shadow-[var(--shadow-control)] outline-none transition-[border-color,background-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-destructive/55 hover:bg-destructive/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive/60 disabled:pointer-events-none disabled:opacity-55 dark:bg-card dark:hover:bg-destructive/10",
+        "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 overflow-hidden border border-destructive-border bg-card font-medium text-destructive-text shadow-[var(--shadow-control)] outline-none transition-[border-color,background-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-destructive/55 hover:bg-destructive/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)] disabled:pointer-events-none disabled:opacity-55",
         almostReady && "animate-[inkade-hold-shake_120ms_ease-in-out_infinite]",
         SIZE_CLASSES[size],
         className,
@@ -256,7 +257,7 @@ export function HoldConfirmButton({
         className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-destructive/12"
       >
         <span
-          aria-label={resolvedAriaLabel}
+          aria-hidden="true"
           aria-valuemax={100}
           aria-valuemin={0}
           aria-valuenow={Math.round(progress * 100)}

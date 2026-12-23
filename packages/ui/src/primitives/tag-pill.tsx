@@ -83,6 +83,20 @@ function renderTagLabel(cleanLabel: string): React.ReactNode {
   });
 }
 
+export type TagPillSize = "xs" | "sm" | "md";
+
+const TAG_PILL_SIZE_CLASSES: Readonly<Record<TagPillSize, string>> = {
+  xs: "h-[var(--inkade-pill-h-compact)] px-1.5 text-[length:var(--inkade-pill-text)]",
+  sm: "h-5 px-2 text-[11px]",
+  md: "h-6 px-2.5 text-xs",
+};
+
+const TAG_PILL_REMOVABLE_SIZE_CLASSES: Readonly<Record<TagPillSize, string>> = {
+  xs: "h-[var(--inkade-pill-h-compact)] pl-1.5 pr-1 text-[length:var(--inkade-pill-text)]",
+  sm: "h-5 pl-2 pr-1 text-[11px]",
+  md: "h-6 pl-2.5 pr-1.5 text-xs",
+};
+
 export interface TagPillProps {
   readonly tag: string;
   readonly count?: number | undefined;
@@ -93,7 +107,8 @@ export interface TagPillProps {
   readonly onRemove?: (() => void) | undefined;
   readonly removeLabel?: string | undefined;
   readonly disabled?: boolean | undefined;
-  readonly size?: "sm" | "md" | undefined;
+  /** Unified micro-pill tiers: `xs` (18px dense/hover), `sm` (20px default metadata), `md` (24px hero). */
+  readonly size?: TagPillSize | undefined;
   readonly className?: string | undefined;
 }
 
@@ -122,13 +137,7 @@ export function TagPill({
 
   const classes = cn(
     "inline-flex max-w-full shrink-0 items-center gap-1 rounded-[var(--nest-radius,var(--pill-radius))] border font-medium tracking-[0.01em] transition-[transform,background-color,color,border-color] duration-[var(--duration-micro)] ease-[var(--ease-out-strong)]",
-    onRemove
-      ? size === "sm"
-        ? "h-5 pl-2 pr-1 text-[11px]"
-        : "h-6 pl-2.5 pr-1.5 text-xs"
-      : size === "sm"
-        ? "h-5 px-2 text-[11px]"
-        : "h-6 px-2.5 text-xs",
+    onRemove ? TAG_PILL_REMOVABLE_SIZE_CLASSES[size] : TAG_PILL_SIZE_CLASSES[size],
     tone === "tinted"
       ? cn(
           token.chipBorder,
@@ -137,10 +146,10 @@ export function TagPill({
           clickable && "cursor-pointer active:scale-[0.96]",
           active
             ? cn(
-                "border-current/25! brightness-95 dark:brightness-115",
-                clickable && "hover:brightness-90 dark:hover:brightness-125",
+                "border-current/35! bg-[color-mix(in_srgb,var(--tag-base)_20%,var(--background))]",
+                clickable && "hover:bg-[color-mix(in_srgb,var(--tag-base)_26%,var(--background))]",
               )
-            : clickable && "hover:brightness-95 dark:hover:brightness-115",
+            : clickable && "hover:bg-[color-mix(in_srgb,var(--tag-base)_14%,var(--background))]",
         )
       : cn(
           clickable && "cursor-pointer active:scale-[0.96]",
@@ -208,7 +217,7 @@ export function TagPill({
         )}
         <button
           aria-label={removeLabel ?? t("composites.removeTagAria", { tag: cleanLabel })}
-          className="relative inline-flex size-3.5 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-70 transition-[opacity,background-color] duration-[var(--duration-micro)] after:absolute after:-inset-1 after:content-[''] hover:bg-black/10 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:cursor-default dark:hover:bg-white/15 [&_svg]:size-2.5"
+          className="relative inline-flex size-3.5 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-70 transition-[opacity,background-color] duration-[var(--duration-micro)] after:absolute after:-inset-1 after:content-[''] hover:bg-foreground/12 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:cursor-default [&_svg]:size-2.5"
           data-slot="tag-pill-remove"
           disabled={disabled}
           onClick={(event) => {

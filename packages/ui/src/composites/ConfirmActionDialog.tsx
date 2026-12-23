@@ -1,13 +1,14 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import {
   AlertDialog,
   AlertDialogClose,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogPanel,
   AlertDialogPopup,
   AlertDialogTitle,
 } from "../control-ui/adapters/inkade-alert-dialog.tsx";
@@ -51,6 +52,8 @@ export function ConfirmActionDialog({
   testId,
 }: ConfirmActionDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const generatedId = useId();
+  const confirmInputId = testId ? `${testId}-confirm-text` : `${generatedId}-confirm-text`;
   const [typedConfirmText, setTypedConfirmText] = useState("");
 
   useEffect(() => {
@@ -77,23 +80,23 @@ export function ConfirmActionDialog({
           ) : null}
         </AlertDialogHeader>
         {requiresTypedText ? (
-          <div className="flex flex-col gap-1.5">
+          <AlertDialogPanel className="flex flex-col gap-1.5">
             <label
               className="text-xs font-medium text-muted-foreground"
-              htmlFor={testId ? `${testId}-confirm-text` : undefined}
+              htmlFor={confirmInputId}
             >
               {t("common.confirmTextLabel", { name: normalizedConfirmTextMatch })}
             </label>
             <Input
               autoComplete="off"
               data-testid={testId ? `${testId}-confirm-text` : undefined}
-              id={testId ? `${testId}-confirm-text` : undefined}
+              id={confirmInputId}
               onChange={(event) => setTypedConfirmText(event.target.value)}
               placeholder={t("common.confirmTextPlaceholder")}
               spellCheck={false}
               value={typedConfirmText}
             />
-          </div>
+          </AlertDialogPanel>
         ) : null}
         <AlertDialogFooter>
           <AlertDialogClose render={<Button disabled={pending} variant="outline" />}>

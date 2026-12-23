@@ -1,9 +1,11 @@
+import { InkadeI18nProvider } from "@inkade/i18n";
 import { describe, expect, it } from "bun:test";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Card } from "../control-ui/adapters/inkade-card.tsx";
+import { CommandDialog } from "../control-ui/adapters/inkade-command.tsx";
 import {
   Dialog,
   DialogFooter,
@@ -25,12 +27,14 @@ import {
 } from "../control-ui/adapters/inkade-select.tsx";
 import { Spinner } from "../control-ui/adapters/inkade-spinner.tsx";
 import { Tabs, TabsList, TabsTab } from "../control-ui/adapters/inkade-tabs.tsx";
+import { Autocomplete, AutocompleteInput } from "./autocomplete.tsx";
 import {
   Badge,
   Button,
   Checkbox,
   ContextMenu,
   ContextMenuItem,
+  CopyButton,
   DialogHeader,
   DialogPanel,
   DropIndicator,
@@ -170,6 +174,32 @@ describe("controls semantic & ARIA contracts", () => {
     expect(roleAwareHtml).toContain('aria-pressed="true"');
     expect(roleAwareHtml).toContain('role="tab"');
     expect(roleAwareHtml).not.toContain('role="tab" aria-pressed');
+    expect(roleAwareHtml).not.toContain("dark:border-white/");
+    expect(roleAwareHtml).not.toContain("dark:bg-black/");
+    expect(roleAwareHtml).toContain("h-7");
+    expect(roleAwareHtml).toContain("sm:h-6");
+
+    const xsSegmentedHtml = renderToStaticMarkup(
+      React.createElement(
+        SegmentedControl,
+        { size: "xs" },
+        React.createElement(SegmentedControlItem, { pressed: true }, "Xs"),
+      ),
+    );
+    expect(xsSegmentedHtml).toContain('data-size="xs"');
+    expect(xsSegmentedHtml).toContain("h-6");
+    expect(xsSegmentedHtml).toContain("sm:h-5");
+
+    const mdSegmentedHtml = renderToStaticMarkup(
+      React.createElement(
+        SegmentedControl,
+        { size: "md" },
+        React.createElement(SegmentedControlItem, { pressed: true }, "Md"),
+      ),
+    );
+    expect(mdSegmentedHtml).toContain('data-size="md"');
+    expect(mdSegmentedHtml).toContain("h-8");
+    expect(mdSegmentedHtml).toContain("sm:h-7");
   });
 
   it("exposes ARIA roles and Control UI data contracts on Tabs, Switch, Checkbox, Badge, Select, Field, and Popups", () => {
@@ -209,6 +239,41 @@ describe("controls semantic & ARIA contracts", () => {
     expect(badgeHtml).toContain('data-control-ui="badge"');
     expect(badgeHtml).toContain('data-color="yellow"');
     expect(badgeHtml).toContain('data-size="sm"');
+
+    const xsBadgeHtml = renderToStaticMarkup(
+      React.createElement(Badge, { size: "xs", variant: "outline" }, "Dense"),
+    );
+    expect(xsBadgeHtml).toContain('data-inkade-size="sm"');
+    const mdBadgeHtml = renderToStaticMarkup(
+      React.createElement(Badge, { size: "md", variant: "outline" }, "Hero"),
+    );
+    expect(mdBadgeHtml).toContain('data-inkade-size="lg"');
+
+    const xsSelectHtml = renderToStaticMarkup(
+      React.createElement(
+        Select,
+        { defaultValue: "article" },
+        React.createElement(
+          SelectTrigger,
+          { size: "xs" },
+          React.createElement(SelectValue, { placeholder: "Kind" }),
+        ),
+      ),
+    );
+    expect(xsSelectHtml).toContain("h-7 text-xs sm:h-6");
+
+    const autoClearHtml = renderToStaticMarkup(
+      React.createElement(
+        Autocomplete,
+        { defaultValue: "hello" },
+        React.createElement(AutocompleteInput, { showClear: true, showTrigger: true, size: "sm" }),
+      ),
+    );
+    expect(autoClearHtml).toContain("size-7 sm:size-6");
+    expect(autoClearHtml).toContain("focus-visible:outline-[var(--border-focus)]");
+    const clearMatch = autoClearHtml.match(/<button[^>]*data-slot="autocomplete-clear"[^>]*>/);
+    expect(clearMatch?.[0]).toBeDefined();
+    expect(clearMatch?.[0] ?? "").not.toContain("has-[+[data-slot=autocomplete-clear]]:hidden");
 
     const selectHtml = renderToStaticMarkup(
       React.createElement(
@@ -447,8 +512,24 @@ describe("controls semantic & ARIA contracts", () => {
     expect(dotHtml).toContain('data-slot="status-dot"');
     expect(dotHtml).toContain('data-size="xs"');
     expect(dotHtml).toContain('data-tone="info"');
-    expect(dotHtml).toContain("bg-blue-500");
+    expect(dotHtml).toContain("bg-info");
+    expect(dotHtml).not.toContain("bg-blue-500");
     expect(dotHtml).toContain('data-motion-essential="pulse"');
+
+    const successDotHtml = renderToStaticMarkup(
+      React.createElement(StatusDot, { size: "sm", tone: "success" }),
+    );
+    expect(successDotHtml).toContain("bg-success");
+    expect(successDotHtml).not.toContain("bg-emerald-500");
+
+    const copyHtml = renderToStaticMarkup(
+      React.createElement(InkadeI18nProvider, {
+        locale: "zh-CN",
+        children: React.createElement(CopyButton, { value: "abc" }),
+      }),
+    );
+    expect(copyHtml).toContain("text-success-text");
+    expect(copyHtml).not.toContain("text-emerald-");
 
     const chipHtml = renderToStaticMarkup(
       React.createElement(FilterChip, {
@@ -583,6 +664,24 @@ describe("controls semantic & ARIA contracts", () => {
                 React.createElement(DialogPanel, { padding: "none", id: "dialog-panel-none" }, "Body"),
               ),
             ),
+            React.createElement(InkadeI18nProvider, {
+              locale: "zh-CN",
+              children: React.createElement(
+                CommandDialog,
+                { open: true },
+                React.createElement("div", { id: "cmd-body" }, "Items"),
+              ),
+            }),
+            React.createElement(
+              Select,
+              { open: true, defaultValue: "a" },
+              React.createElement(SelectTrigger, null, React.createElement(SelectValue, null)),
+              React.createElement(
+                SelectPopup,
+                { id: "select-popup-gutter" },
+                React.createElement(SelectItem, { value: "a" }, "Alpha"),
+              ),
+            ),
           ),
         );
         await Promise.resolve();
@@ -614,6 +713,13 @@ describe("controls semantic & ARIA contracts", () => {
       expect(dialogCompact?.getAttribute("padding")).toBeNull();
       expect(dialogNone?.getAttribute("data-padding")).toBe("none");
       expect(dialogNone?.getAttribute("padding")).toBeNull();
+      const cmdRoot = doc.querySelector('[data-control-ui="command"][data-slot="dialog-root"]');
+      expect(cmdRoot).not.toBeNull();
+      expect(doc.body.textContent).toContain("命令面板");
+      expect(doc.body.textContent).toContain("搜索要执行的命令…");
+      expect(doc.body.textContent).not.toContain("Command palette");
+      const selectScroll = doc.querySelector('#select-popup-gutter [data-scrollbar-gutter]');
+      expect(selectScroll?.getAttribute("data-scrollbar-gutter")).toBe("stable");
     } finally {
       for (const id of pendingRafTimers) {
         dom.window.clearTimeout(id);

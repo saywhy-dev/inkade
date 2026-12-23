@@ -109,7 +109,7 @@ function SelectPopoverOptionRow<T extends string>({
     <button
       aria-selected={selected}
       className={cn(
-        "flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item,0.375rem)] px-2 py-1.5 text-left text-xs transition-colors duration-[var(--duration-micro)]",
+        "flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item,0.375rem)] px-2 py-1.5 text-left text-xs transition-colors duration-[var(--duration-micro)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--border-focus)]",
         highlighted ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-accent/70",
         option.disabled && "pointer-events-none opacity-50",
       )}
@@ -282,7 +282,7 @@ export function SelectPopoverList<T extends string = string>({
       {createOption ? (
         <button
           aria-selected={false}
-          className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item,0.375rem)] px-2 py-1.5 text-left text-xs font-medium text-primary transition-colors duration-[var(--duration-micro)] hover:bg-accent"
+          className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item,0.375rem)] px-2 py-1.5 text-left text-xs font-medium text-primary transition-colors duration-[var(--duration-micro)] hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--border-focus)]"
           data-testid={createOption.testId}
           onClick={createOption.onSelect}
           onMouseDown={onOptionMouseDown}
@@ -302,7 +302,7 @@ export function SelectPopoverList<T extends string = string>({
         <ScrollArea
           className={maxHeightClassName}
           lockAxis="x"
-          scrollbarGutter="auto"
+          scrollbarGutter="stable"
           scrollFade
           viewportClassName={maxHeightClassName}
         >

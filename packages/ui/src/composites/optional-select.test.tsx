@@ -105,7 +105,7 @@ describe("OptionalSelect & FilterSelect", () => {
     expect(html).toContain("All spaces");
   });
 
-  it("supports the xs size with an explicit 24px height and 11px text", () => {
+  it("supports the xs size aligned with the Button/Input xs height and text-xs ramp", () => {
     const html = renderToStaticMarkup(
       <FilterSelect<SpaceKey>
         allLabel="All spaces"
@@ -115,8 +115,9 @@ describe("OptionalSelect & FilterSelect", () => {
         value={null}
       />,
     );
-    expect(html).toContain("h-6");
-    expect(html).toContain("text-[11px]");
+    expect(html).toContain("h-7");
+    expect(html).toContain("sm:h-6");
+    expect(html).toContain("text-xs");
     expect(html).not.toContain("sm:h-7");
   });
 

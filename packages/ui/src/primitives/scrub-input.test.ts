@@ -31,6 +31,10 @@ describe("scrub-input", () => {
     expect(html).toContain('data-inkade-field="surface"');
     expect(html).toContain('data-modified="true"');
     expect(html).toContain('role="slider"');
+    expect(html).toContain("h-8 sm:h-7");
+    expect(html.startsWith("<div ")).toBe(true);
+    expect((html.match(/aria-label="Sidebar width"/g) ?? []).length).toBe(1);
+    expect(html).toContain("aria-labelledby=");
 
     const idleHtml = renderToStaticMarkup(
       React.createElement(ScrubInput, {
@@ -43,6 +47,7 @@ describe("scrub-input", () => {
     );
     expect(idleHtml).toContain('data-inkade-field="surface"');
     expect(idleHtml).toContain('data-modified="false"');
+    expect(idleHtml).toContain("border-transparent");
     expect(html).toContain('aria-label="Sidebar width"');
     expect(html).toContain('aria-valuemin="220"');
     expect(html).toContain('aria-valuemax="380"');

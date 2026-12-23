@@ -53,6 +53,12 @@ export {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@ctrl-ui/react/ui/collapsible";
+export {
+  ColorSwatchPicker,
+  type ColorSwatchOption,
+  type ColorSwatchPickerProps,
+  type ColorSwatchSize,
+} from "./color-swatch-picker.tsx";
 export { CopyButton, type CopyButtonProps } from "./copy-button.tsx";
 export {
   DropIndicator,

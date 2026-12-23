@@ -306,7 +306,7 @@ export function TagChipsInput({
     <div className={cn("relative flex w-full flex-col gap-1", className)}>
       {/* Single-box chip flow container */}
       <div
-        className="flex min-h-8 w-full flex-wrap items-center gap-1 px-2 py-1 text-xs"
+        className="flex min-h-9 w-full flex-wrap items-center gap-1 px-2 py-1 text-xs sm:min-h-8"
         data-disabled={disabled ? "true" : undefined}
         data-inkade-field="surface"
         onClick={() => {
@@ -327,6 +327,7 @@ export function TagChipsInput({
           aria-autocomplete="list"
           aria-controls={showSuggestions ? listboxId : undefined}
           aria-expanded={showSuggestions}
+          aria-haspopup="listbox"
           className="h-5 min-w-20 flex-1 bg-transparent px-0.5 text-xs text-foreground placeholder:text-muted-foreground"
           disabled={disabled}
           id={id}
@@ -476,7 +477,7 @@ export function TagChipsInput({
             onSelect={(opt) => addSingleTag(opt.value)}
             options={visibleSuggestions.map((item) => ({
               value: item.tag,
-              label: `#${item.tag}`,
+              label: `#${stripTagPrefix(item.tag)}`,
               trailing:
                 typeof item.count === "number" && item.count > 0 ? (
                   <span className="text-[11px] tabular-nums text-muted-foreground">{item.count}</span>

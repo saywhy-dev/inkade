@@ -9,6 +9,7 @@ export const TAG_OVERFLOW_PILL_BASE_CLASS =
   "inline-flex shrink-0 items-center rounded-[var(--nest-radius,var(--pill-radius))] border border-border/55 bg-muted/75 font-medium tracking-[0.01em] text-muted-foreground tabular-nums";
 
 export const TAG_OVERFLOW_PILL_SIZE_CLASS: Readonly<Record<NonNullable<TagPillProps["size"]>, string>> = {
+  xs: "h-[var(--inkade-pill-h-compact)] px-1.5 text-[length:var(--inkade-pill-text)]",
   sm: "h-5 px-1.5 text-[11px]",
   md: "h-6 px-2 text-xs",
 };

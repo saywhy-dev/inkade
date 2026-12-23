@@ -1,0 +1,160 @@
+import { afterEach, describe, expect, it } from "bun:test";
+import { JSDOM } from "jsdom";
+import * as React from "react";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ColorSwatchPicker, type ColorSwatchOption } from "./color-swatch-picker.tsx";
+
+const OPTIONS: readonly ColorSwatchOption[] = [
+  { value: "indigo", label: "Indigo", swatchClassName: "bg-indigo-500" },
+  { value: "emerald", label: "Emerald", swatchClassName: "bg-emerald-500" },
+  { value: "rose", label: "Rose", swatchClassName: "bg-rose-500" },
+];
+
+describe("ColorSwatchPicker", () => {
+  let activeDom: JSDOM | null = null;
+  let activeRoot: Root | null = null;
+  const prevGlobals = new Map<string, PropertyDescriptor | undefined>();
+
+  afterEach(async () => {
+    if (activeRoot) {
+      await act(async () => {
+        activeRoot?.unmount();
+        await Promise.resolve();
+      });
+      activeRoot = null;
+    }
+    activeDom?.window.close();
+    activeDom = null;
+    for (const [key, desc] of prevGlobals.entries()) {
+      if (desc) Object.defineProperty(globalThis, key, desc);
+      else delete (globalThis as Record<string, unknown>)[key];
+    }
+    prevGlobals.clear();
+  });
+
+  it("uses radiogroup/radio ARIA semantics and omits expanding ring-offset selection halos", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ColorSwatchPicker, {
+        ariaLabel: "Project color",
+        onChange: () => {},
+        options: OPTIONS,
+        size: "md",
+        testId: "swatch-picker",
+        value: "emerald",
+      }),
+    );
+
+    expect(html).toContain('role="radiogroup"');
+    expect(html).toContain('aria-label="Project color"');
+    expect(html).toContain('data-testid="swatch-picker"');
+    expect(html).toContain('data-size="md"');
+    expect(html).toContain('role="radio"');
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toContain('data-selected="true"');
+    expect(html).toContain('title="Emerald"');
+    expect(html).not.toContain("ring-2");
+    expect(html).not.toContain("ring-offset-2");
+    expect(html).not.toContain("outline-offset-2");
+    expect(html).toContain("focus-visible:outline-[var(--border-focus)]");
+    // Only the selected swatch renders a centered CheckIcon SVG
+    expect((html.match(/<svg\b/g) ?? []).length).toBe(1);
+    expect(html).toContain('tabindex="0"');
+  });
+
+  it("supports sm size, disabled state, and roving fallback when value is unknown", () => {
+    const smHtml = renderToStaticMarkup(
+      React.createElement(ColorSwatchPicker, {
+        disabled: true,
+        onChange: () => {},
+        options: OPTIONS,
+        size: "sm",
+        value: "unknown",
+      }),
+    );
+
+    expect(smHtml).toContain('data-size="sm"');
+    expect(smHtml).toContain("size-4");
+    expect(smHtml).toContain("gap-1.5");
+    expect(smHtml).toContain('aria-disabled="true"');
+    expect((smHtml.match(/<svg\b/g) ?? []).length).toBe(0);
+
+    const fallbackHtml = renderToStaticMarkup(
+      React.createElement(ColorSwatchPicker, {
+        onChange: () => {},
+        options: OPTIONS,
+        value: "unknown",
+      }),
+    );
+    expect(fallbackHtml).toContain('tabindex="0"');
+  });
+
+  it("navigates and selects options via Arrow keys, Home, and End", () => {
+    const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>");
+    activeDom = dom;
+    const entries: Record<string, unknown> = {
+      window: dom.window,
+      document: dom.window.document,
+      HTMLElement: dom.window.HTMLElement,
+      KeyboardEvent: dom.window.KeyboardEvent,
+      Event: dom.window.Event,
+      IS_REACT_ACT_ENVIRONMENT: true,
+    };
+    for (const [k, v] of Object.entries(entries)) {
+      prevGlobals.set(k, Object.getOwnPropertyDescriptor(globalThis, k));
+      Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+    }
+
+    const root = createRoot(dom.window.document.getElementById("root")!);
+    activeRoot = root;
+    const changes: string[] = [];
+
+    function Harness() {
+      const [val, setVal] = React.useState("indigo");
+      return React.createElement(ColorSwatchPicker, {
+        ariaLabel: "Color",
+        onChange: (next: string) => {
+          changes.push(next);
+          setVal(next);
+        },
+        options: OPTIONS,
+        value: val,
+      });
+    }
+
+    act(() => {
+      root.render(React.createElement(Harness));
+    });
+
+    const getRadios = () =>
+      Array.from(dom.window.document.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+
+    act(() => {
+      getRadios()[0]?.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    expect(changes.at(-1)).toBe("emerald");
+    expect(dom.window.document.activeElement).toBe(getRadios()[1] ?? null);
+
+    act(() => {
+      getRadios()[1]?.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    });
+    expect(changes.at(-1)).toBe("rose");
+    expect(dom.window.document.activeElement).toBe(getRadios()[2] ?? null);
+
+    act(() => {
+      getRadios()[2]?.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    expect(changes.at(-1)).toBe("indigo");
+    expect(dom.window.document.activeElement).toBe(getRadios()[0] ?? null);
+
+    act(() => {
+      getRadios()[0]?.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    });
+    expect(changes.at(-1)).toBe("rose");
+    act(() => {
+      getRadios()[2]?.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    });
+    expect(changes.at(-1)).toBe("indigo");
+  });
+});

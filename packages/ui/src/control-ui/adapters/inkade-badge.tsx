@@ -21,7 +21,13 @@ export type BadgeVariant =
   | "destructive"
   | "ghost";
 
-export type BadgeSize = "default" | "sm" | "lg";
+/**
+ * Unified micro-pill tiers live in `control-ui-base.css` via `data-inkade-size`:
+ * - `xs` (and legacy `sm`) -> `18px` (`--inkade-pill-h-compact`)
+ * - `default` -> `20px` (`--inkade-pill-h`)
+ * - `md` (and legacy `lg`) -> `24px` (`--inkade-pill-h-chip`)
+ */
+export type BadgeSize = "xs" | "sm" | "md" | "default" | "lg";
 
 type ColorMapping = { readonly variant: CuBadgeVariant; readonly color: CuBadgeColor };
 
@@ -37,11 +43,15 @@ const VARIANT_MAP: Readonly<Record<BadgeVariant, ColorMapping>> = {
   ghost: { variant: "ghost", color: "neutral" },
 };
 
+type InkadeBadgeDataSize = "sm" | "default" | "lg";
+
 /** Maps Inkade badge sizes onto Control UI sizes; heights and font sizes live in control-ui-base.css via data-inkade-size. */
-const SIZE_MAP: Readonly<Record<BadgeSize, CuBadgeSize>> = {
-  default: "md",
-  sm: "sm",
-  lg: "md",
+const SIZE_MAP: Readonly<Record<BadgeSize, { readonly cuSize: CuBadgeSize; readonly dataSize: InkadeBadgeDataSize }>> = {
+  xs: { cuSize: "sm", dataSize: "sm" },
+  default: { cuSize: "md", dataSize: "default" },
+  sm: { cuSize: "sm", dataSize: "sm" },
+  md: { cuSize: "md", dataSize: "lg" },
+  lg: { cuSize: "md", dataSize: "lg" },
 };
 
 export type BadgeProps = Omit<CuBadgeProps, "variant" | "size" | "color"> & {
@@ -59,14 +69,15 @@ export function Badge({
 }: BadgeProps): React.ReactElement {
   const resolvedSize = size ?? "default";
   const mapping = VARIANT_MAP[variant ?? "default"];
+  const sizeSpec = SIZE_MAP[resolvedSize];
 
   return (
     <CuBadge
       {...props}
       className={cn("gap-1", className)}
       color={color ?? mapping.color}
-      data-inkade-size={resolvedSize}
-      size={SIZE_MAP[resolvedSize]}
+      data-inkade-size={sizeSpec.dataSize}
+      size={sizeSpec.cuSize}
       variant={mapping.variant}
     />
   );

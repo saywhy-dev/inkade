@@ -10,6 +10,7 @@ import {
   CommandSeparator as CuCommandSeparator,
   CommandShortcut as CuCommandShortcut,
 } from "@ctrl-ui/react/ui/command";
+import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
 import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "./inkade-dialog.tsx";
@@ -24,21 +25,25 @@ export type CommandDialogProps = React.ComponentProps<typeof Dialog> & {
 };
 
 export function CommandDialog({
-  title = "Command palette",
-  description = "Search for a command to run…",
+  title,
+  description,
   children,
   className,
   commandProps,
   ...props
 }: CommandDialogProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const resolvedTitle = title ?? t("common.commandPaletteTitle");
+  const resolvedDescription = description ?? t("common.commandPaletteDescription");
+
   return (
     <Dialog {...props}>
       <DialogPopup className={cn("p-0", className)} showCloseButton={false}>
-        <DialogTitle className="sr-only">{title}</DialogTitle>
-        <DialogDescription className="sr-only">{description}</DialogDescription>
+        <DialogTitle className="sr-only">{resolvedTitle}</DialogTitle>
+        <DialogDescription className="sr-only">{resolvedDescription}</DialogDescription>
         <CuCommand
           chrome="embedded"
-          label={title}
+          label={resolvedTitle}
           {...commandProps}
           className={cn("grid grid-rows-[auto_1fr]", commandProps?.className)}
           data-control-family="popup"

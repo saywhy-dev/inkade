@@ -47,13 +47,20 @@ describe("hold-confirm-button", () => {
 
     expect(html).toContain('data-slot="hold-confirm-button"');
     expect(html).toContain('data-slot="hold-confirm-progress"');
-    expect(html).toContain('aria-label="Delete token permanently"');
+    expect((html.match(/aria-label="Delete token permanently"/g) ?? []).length).toBe(1);
     expect(html).toContain('aria-valuenow="0"');
     expect(html).toContain('aria-valuemin="0"');
     expect(html).toContain('aria-valuemax="100"');
     expect(html).toContain("h-[2px]");
     expect(html).toContain("border-destructive-border");
+    expect(html).toContain("bg-card");
+    expect(html).toContain("focus-visible:outline-[var(--border-focus)]");
     expect(html).toContain("Delete permanently");
     expect(html).not.toContain('data-almost-ready="true"');
+
+    const xsHtml = renderToStaticMarkup(
+      React.createElement(HoldConfirmButton, { onConfirm: () => {}, size: "xs" }, "Reset"),
+    );
+    expect(xsHtml).toContain("h-7 sm:h-6");
   });
 });

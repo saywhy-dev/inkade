@@ -14,8 +14,8 @@ const SIZE_CLASSES: Readonly<Record<StatusDotSize, string>> = {
 const TONE_CLASSES: Readonly<Record<StatusDotTone, string>> = {
   neutral: "bg-muted-foreground/50",
   primary: "bg-primary",
-  info: "bg-blue-500",
-  success: "bg-emerald-500",
+  info: "bg-info",
+  success: "bg-success",
   warning: "bg-warning",
   danger: "bg-destructive",
 };

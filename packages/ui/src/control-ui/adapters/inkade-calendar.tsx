@@ -62,16 +62,17 @@ export interface DatePickerProps {
   readonly ariaLabel?: string | undefined;
   readonly disabled?: boolean | undefined;
   readonly clearable?: boolean | undefined;
-  readonly size?: "xs" | "sm" | "default" | undefined;
+  readonly size?: "xs" | "sm" | "default" | "lg" | undefined;
   readonly align?: "start" | "center" | "end" | undefined;
   readonly className?: string | undefined;
   readonly testId?: string | undefined;
 }
 
-const TRIGGER_SIZE_CLASSES: Readonly<Record<"xs" | "sm" | "default", string>> = {
+const TRIGGER_SIZE_CLASSES: Readonly<Record<"xs" | "sm" | "default" | "lg", string>> = {
   xs: "h-7 px-2 text-xs gap-1.5 sm:h-6",
-  sm: "h-8 px-2.5 text-xs gap-1.5 sm:h-7",
-  default: "h-9 px-3 text-sm gap-2 sm:h-8",
+  sm: "h-8 px-2.5 text-sm gap-1.5 sm:h-7",
+  default: "h-9 px-3 text-base sm:text-sm gap-2 sm:h-8",
+  lg: "h-10 px-3.5 text-base sm:text-sm gap-2 sm:h-9",
 };
 
 interface PickerTriggerButtonProps {
@@ -80,7 +81,7 @@ interface PickerTriggerButtonProps {
   readonly placeholder: string;
   readonly ariaLabel: string;
   readonly clearLabel: string;
-  readonly size: "xs" | "sm" | "default";
+  readonly size: "xs" | "sm" | "default" | "lg";
   readonly disabled: boolean;
   readonly clearable: boolean;
   readonly onClear: () => void;
@@ -113,7 +114,7 @@ function PickerTriggerButton({
           <button
             aria-label={ariaLabel}
             className={cn(
-              "inline-flex w-full min-w-0 cursor-pointer items-center justify-between text-left font-normal text-foreground focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50",
+              "inline-flex w-full min-w-0 cursor-pointer items-center justify-between text-left font-normal text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:pointer-events-none disabled:opacity-50",
               TRIGGER_SIZE_CLASSES[size],
               showClear && "pr-7",
               triggerClassName,
@@ -276,7 +277,7 @@ export interface TimePickerProps {
   readonly disabled?: boolean | undefined;
   readonly clearable?: boolean | undefined;
   readonly stepMinutes?: 15 | 30 | undefined;
-  readonly size?: "xs" | "sm" | "default" | undefined;
+  readonly size?: "xs" | "sm" | "default" | "lg" | undefined;
   readonly align?: "start" | "center" | "end" | undefined;
   readonly className?: string | undefined;
   readonly testId?: string | undefined;
@@ -284,7 +285,7 @@ export interface TimePickerProps {
 
 function buildTimeSlots(stepMinutes: 15 | 30): readonly string[] {
   const slots: string[] = [];
-  for (let mins = 6 * 60; mins <= 23 * 60 + 45; mins += stepMinutes) {
+  for (let mins = 0; mins <= 23 * 60 + 45; mins += stepMinutes) {
     if (mins >= 24 * 60) break;
     const hh = String(Math.floor(mins / 60)).padStart(2, "0");
     const mm = String(mins % 60).padStart(2, "0");
@@ -401,8 +402,8 @@ export function TimePicker({
             className="max-h-48"
             lockAxis="x"
             overscrollContain
-            scrollbarGutter="auto"
-            viewportClassName="max-h-48 pr-2"
+            scrollbarGutter="stable"
+            viewportClassName="max-h-48"
           >
             <div className="grid grid-cols-3 gap-1">
               {slots.map((slot) => {
@@ -411,7 +412,7 @@ export function TimePicker({
                 return (
                   <button
                     className={cn(
-                      "cursor-pointer rounded-[var(--radius-menu-item)] px-2 py-1 text-center font-mono text-xs tabular-nums transition-colors",
+                      "cursor-pointer rounded-[var(--radius-menu-item)] px-2 py-1 text-center font-mono text-xs tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--border-focus)]",
                       isSelected
                         ? "bg-primary text-primary-foreground font-medium"
                         : "text-foreground/85 hover:bg-accent hover:text-accent-foreground",

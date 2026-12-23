@@ -13,6 +13,7 @@ import { useLocalFirstProjectMutations } from "@inkade/sdk/react";
 import {
   Button,
   cn,
+  ColorSwatchPicker,
   DatePicker,
   Dialog,
   DialogDescription,
@@ -33,10 +34,11 @@ import {
   type SpaceColorName,
   Textarea,
 } from "@inkade/ui";
-import { CheckIcon, ChevronDownIcon, SlidersHorizontalIcon } from "@inkade/ui/icons";
+import { ChevronDownIcon, SlidersHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DraftDiscardCallout, useDraftCloseGuard } from "../../components/quick-capture/quick-capture-surface.tsx";
+import { getSpaceColorLabels } from "../../components/shell/domain-labels.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 import { SpacePicker } from "../shell/pickers/SpacePicker.tsx";
@@ -109,6 +111,7 @@ function AdvancedProjectSettings({
   readonly onPatch: (patch: Partial<CreateProjectDraft>) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const colorLabels = useMemo(() => getSpaceColorLabels(t), [t]);
   if (!open) return <div hidden data-testid="create-project-advanced" />;
   return (
     <div className="flex flex-col gap-3" data-testid="create-project-advanced">
@@ -153,28 +156,18 @@ function AdvancedProjectSettings({
       </div>
       <div className="flex flex-col gap-1">
         <span className="text-xs font-medium text-foreground">{t("projects.colorLabel")}</span>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {SPACE_COLOR_NAMES.map((c) => {
-            const swatch = SPACE_COLOR_PALETTE[c];
-            const selected = draft.color === c;
-            return (
-              <button
-                aria-label={c}
-                aria-pressed={selected}
-                className={cn(
-                  "relative inline-flex size-6 cursor-pointer items-center justify-center rounded-full border border-transparent transition-transform duration-[var(--duration-quick)] hover:scale-108 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                  swatch.dotBg,
-                  selected && "ring-2 ring-foreground/70 ring-offset-2 ring-offset-background",
-                )}
-                key={c}
-                onClick={() => onPatch({ color: c })}
-                type="button"
-              >
-                {selected ? <CheckIcon className="size-3 text-white drop-shadow-xs" /> : null}
-              </button>
-            );
-          })}
-        </div>
+        <ColorSwatchPicker
+          ariaLabel={t("projects.colorLabel")}
+          onChange={(color) => onPatch({ color })}
+          options={SPACE_COLOR_NAMES.map((c) => ({
+            value: c,
+            label: colorLabels[c],
+            swatchClassName: SPACE_COLOR_PALETTE[c].dotBg,
+            dataColor: c,
+          }))}
+          testId="create-project-color-picker"
+          value={draft.color}
+        />
       </div>
       <label className="flex flex-col gap-1">
         <span className="text-xs font-medium text-foreground">{t("projects.summaryLabel")}</span>

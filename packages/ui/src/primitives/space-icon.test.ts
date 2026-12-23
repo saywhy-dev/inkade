@@ -1,3 +1,4 @@
+import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
 import { describe, expect, it } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -99,18 +100,52 @@ describe("space-icon", () => {
     expect(badgeHtml).toContain("data-color=\"amber\"");
     expect(badgeHtml).toContain("bg-amber-500");
 
+    initInkadeI18n("zh-CN");
     const pickerHtml = renderToStaticMarkup(
-      React.createElement(SpaceIconPicker, {
-        icon: "Rocket",
-        color: "rose",
-        onIconChange: () => {},
-        onColorChange: () => {},
-        iconLabel: "Icon",
-        colorLabel: "Color",
+      React.createElement(InkadeI18nProvider, {
+        locale: "zh-CN",
+        children: React.createElement(SpaceIconPicker, {
+          icon: "Rocket",
+          color: "rose",
+          onIconChange: () => {},
+          onColorChange: () => {},
+          iconLabel: "Icon",
+          colorLabel: "Color",
+        }),
       }),
     );
-    expect(pickerHtml).toContain("data-color=\"rose\"");
-    expect(pickerHtml).toContain("data-icon=\"Rocket\"");
-    expect(pickerHtml).toContain("aria-pressed=\"true\"");
+    expect(pickerHtml).toContain('role="radiogroup"');
+    expect(pickerHtml).toContain('role="radio"');
+    expect(pickerHtml).toContain('aria-checked="true"');
+    expect(pickerHtml).toContain('data-color="rose"');
+    expect(pickerHtml).toContain('data-icon="Rocket"');
+    expect(pickerHtml).toContain('aria-pressed="true"');
+    expect(pickerHtml).not.toContain("ring-offset-2");
+    expect(pickerHtml).toContain('aria-label="日历"');
+    expect(pickerHtml).toContain('aria-label="烧瓶"');
+    expect(pickerHtml).toContain('aria-label="看板"');
+    expect(pickerHtml).not.toContain('aria-label="CalendarDays"');
+    expect(pickerHtml).not.toContain('aria-label="FlaskConical"');
+    expect(pickerHtml).not.toContain('aria-label="FolderKanban"');
+
+    initInkadeI18n("en-US");
+    try {
+      const enPickerHtml = renderToStaticMarkup(
+        React.createElement(InkadeI18nProvider, {
+          locale: "en-US",
+          children: React.createElement(SpaceIconPicker, {
+            icon: "CalendarDays",
+            color: "indigo",
+            onIconChange: () => {},
+            onColorChange: () => {},
+          }),
+        }),
+      );
+      expect(enPickerHtml).toContain('aria-label="Calendar"');
+      expect(enPickerHtml).toContain('aria-label="Flask"');
+      expect(enPickerHtml).not.toContain('aria-label="CalendarDays"');
+    } finally {
+      initInkadeI18n("zh-CN");
+    }
   });
 });

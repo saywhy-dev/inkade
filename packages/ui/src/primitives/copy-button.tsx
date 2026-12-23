@@ -21,7 +21,7 @@ export interface CopyButtonProps
 }
 
 /**
- * Reusable clipboard button with CopyIcon -> emerald CheckIcon transition.
+ * Reusable clipboard button with CopyIcon -> success CheckIcon transition.
  */
 export function CopyButton({
   value,
@@ -102,7 +102,7 @@ export function CopyButton({
         <CheckIcon
           aria-hidden="true"
           className={cn(
-            "absolute inset-0 mx-0! size-full text-emerald-600 transition-[transform,opacity,filter] duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)] dark:text-emerald-400",
+            "absolute inset-0 mx-0! size-full text-success-text transition-[transform,opacity,filter] duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]",
             copied
               ? "scale-100 opacity-100 blur-none"
               : "pointer-events-none scale-[0.7] opacity-0 blur-[2px]",

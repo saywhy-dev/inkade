@@ -31,7 +31,7 @@ type SelectSize = "xs" | "sm" | "default" | "lg";
 const SIZE_MAP: Readonly<
   Record<SelectSize, { readonly size: "sm" | "md" | "lg"; readonly className: string }>
 > = {
-  xs: { size: "sm", className: "h-6 text-[11px]" },
+  xs: { size: "sm", className: "h-7 text-xs sm:h-6" },
   sm: { size: "sm", className: "h-8 sm:h-7" },
   default: { size: "md", className: "h-9 sm:h-8" },
   lg: { size: "lg", className: "h-10 sm:h-9" },
@@ -186,7 +186,7 @@ export function SelectPopup({
         >
           <ScrollArea
             lockAxis="x"
-            scrollbarGutter="auto"
+            scrollbarGutter="stable"
             viewportProps={{ render: renderListAsScrollViewport }}
           >
             {children}

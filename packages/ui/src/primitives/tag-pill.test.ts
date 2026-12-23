@@ -67,6 +67,11 @@ describe("tag-pill", () => {
     expect(staticHtml).toContain("research");
     expect(staticHtml).toContain("7");
 
+    const xsHtml = renderToStaticMarkup(
+      React.createElement(TagPill, { tag: "#research", size: "xs" }),
+    );
+    expect(xsHtml).toContain("h-[var(--inkade-pill-h-compact)] px-1.5 text-[length:var(--inkade-pill-text)]");
+
     const mediumHtml = renderToStaticMarkup(
       React.createElement(TagPill, { tag: "#research", size: "md" }),
     );
@@ -113,8 +118,11 @@ describe("tag-pill", () => {
     expect(btnHtml.startsWith("<button")).toBe(true);
     expect(btnHtml).toContain('data-tone="tinted"');
     expect(btnHtml).toContain('data-active="true"');
-    expect(btnHtml).toContain("border-current/25!");
-    expect(btnHtml).toContain("hover:brightness-90 dark:hover:brightness-125");
+    expect(btnHtml).toContain("border-current/35!");
+    expect(btnHtml).toContain("bg-[color-mix(in_srgb,var(--tag-base)_20%,var(--background))]");
+    expect(btnHtml).toContain("hover:bg-[color-mix(in_srgb,var(--tag-base)_26%,var(--background))]");
+    expect(btnHtml).not.toContain("brightness-95");
+    expect(btnHtml).not.toContain("brightness-90");
     expect(btnHtml).toContain("aria-pressed=\"true\"");
     expect(btnHtml).toContain("size-2.5 shrink-0");
 
@@ -141,6 +149,8 @@ describe("tag-pill", () => {
     expect(removableHtml).toContain('data-removable="true"');
     expect(removableHtml).toContain('data-slot="tag-pill-remove"');
     expect(removableHtml).toContain('aria-label="Remove tag ux"');
+    expect(removableHtml).toContain("hover:bg-foreground/12");
+    expect(removableHtml).not.toContain("hover:bg-black/10");
 
     // Interactive + removable TagPill never nests <button> inside <button>
     const bothHtml = renderToStaticMarkup(

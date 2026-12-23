@@ -1,10 +1,18 @@
 "use client";
 
+import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { useEffect, useState } from "react";
-import { Input } from "../control-ui/adapters/inkade-input.tsx";
+import { Input, type InputSize } from "../control-ui/adapters/inkade-input.tsx";
 import { MinusIcon, PlusIcon } from "../icons/index.ts";
 import { cn } from "../lib/utils.ts";
+
+const STEPPER_SIZE_CLASSES: Readonly<Record<InputSize, string>> = {
+  xs: "h-7 sm:h-6",
+  sm: "h-8 sm:h-7",
+  default: "h-9 sm:h-8",
+  lg: "h-10 sm:h-9",
+};
 
 export interface StepperNumberInputProps {
   readonly id?: string | undefined;
@@ -13,6 +21,7 @@ export interface StepperNumberInputProps {
   readonly min?: number | undefined;
   readonly max?: number | undefined;
   readonly step?: number | undefined;
+  readonly size?: InputSize | undefined;
   readonly unit?: string | undefined;
   readonly disabled?: boolean | undefined;
   readonly className?: string | undefined;
@@ -40,6 +49,7 @@ export function StepperNumberInput({
   min,
   max,
   step = 1,
+  size = "sm",
   unit,
   disabled = false,
   className,
@@ -47,6 +57,7 @@ export function StepperNumberInput({
   decrementLabel,
   incrementLabel,
 }: StepperNumberInputProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const [draft, setDraft] = useState<string>(() => String(value));
   const [focused, setFocused] = useState(false);
 
@@ -84,21 +95,25 @@ export function StepperNumberInput({
     }
   };
 
-  const atMin = typeof min === "number" && value <= min;
-  const atMax = typeof max === "number" && value >= max;
+  const numericDraft =
+    draft.trim() !== "" && Number.isFinite(Number(draft.trim())) ? Number(draft.trim()) : value;
+  const atMin = typeof min === "number" && numericDraft <= min;
+  const atMax = typeof max === "number" && numericDraft >= max;
 
   return (
     <div
       className={cn(
-        "inline-flex h-8 sm:h-7 items-center overflow-hidden bg-background",
+        "inline-flex items-center overflow-hidden bg-background",
+        STEPPER_SIZE_CLASSES[size],
         className,
       )}
       data-disabled={disabled ? "true" : undefined}
       data-inkade-field="surface"
     >
       <button
-        aria-label={decrementLabel ?? "-"}
-        className="inline-flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-r border-border/60 text-muted-foreground transition-colors duration-[var(--duration-micro)] hover:bg-muted/70 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+        aria-label={decrementLabel ?? t("common.decrease")}
+        className="inline-flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-r border-border/60 text-muted-foreground transition-colors duration-[var(--duration-micro)] hover:bg-muted/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--border-focus)] disabled:cursor-not-allowed disabled:opacity-40"
+        data-touch-expand="true"
         disabled={disabled || atMin}
         onClick={() => applyDelta(-step)}
         onMouseDown={(e) => e.preventDefault()}
@@ -152,15 +167,16 @@ export function StepperNumberInput({
           value={draft}
         />
         {unit ? (
-          <span className="pointer-events-none select-none pr-0.5 text-[11px] text-muted-foreground">
+          <span className="pointer-events-none shrink-0 select-none pr-0.5 text-[11px] text-muted-foreground">
             {unit}
           </span>
         ) : null}
       </div>
 
       <button
-        aria-label={incrementLabel ?? "+"}
-        className="inline-flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-l border-border/60 text-muted-foreground transition-colors duration-[var(--duration-micro)] hover:bg-muted/70 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+        aria-label={incrementLabel ?? t("common.increase")}
+        className="inline-flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-l border-border/60 text-muted-foreground transition-colors duration-[var(--duration-micro)] hover:bg-muted/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--border-focus)] disabled:cursor-not-allowed disabled:opacity-40"
+        data-touch-expand="true"
         disabled={disabled || atMax}
         onClick={() => applyDelta(step)}
         onMouseDown={(e) => e.preventDefault()}

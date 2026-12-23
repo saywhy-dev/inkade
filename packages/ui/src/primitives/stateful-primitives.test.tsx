@@ -401,14 +401,61 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
     expect(values.at(-1)).toBe(72);
 
     act(() => {
+      setNativeInputValue(input, "2");
+    });
+    expect(input.value).toBe("2");
+    act(() => {
+      setNativeInputValue(input, "20");
+    });
+    expect(input.value).toBe("20");
+    act(() => {
+      input.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+    });
+    expect(values.at(-1)).toBe(20);
+
+    act(() => {
+      input.focus();
       setNativeInputValue(input, "999");
+      input.blur();
     });
     expect(values.at(-1)).toBe(100);
 
     act(() => {
       setNativeInputValue(input, "-5");
+      input.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
     });
     expect(values.at(-1)).toBe(10);
+
+    // Negative values type cleanly when min allows negatives
+    function NegativeWrapper() {
+      const [val, setVal] = useState(0);
+      return (
+        <ScrubInput
+          label="X"
+          max={20}
+          min={-20}
+          onChange={(next) => {
+            values.push(next);
+            setVal(next);
+          }}
+          step={1}
+          value={val}
+        />
+      );
+    }
+    act(() => {
+      root.render(<NegativeWrapper />);
+    });
+    const negInput = document.querySelector<HTMLInputElement>("input")!;
+    act(() => {
+      setNativeInputValue(negInput, "-");
+    });
+    expect(negInput.value).toBe("-");
+    act(() => {
+      setNativeInputValue(negInput, "-5");
+      negInput.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+    });
+    expect(values.at(-1)).toBe(-5);
   });
 
   it("TagChipsInput commits on Enter/comma, deduplicates case-insensitively, and pops last tag on Backspace", async () => {
@@ -582,6 +629,9 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
     const typedInput = dialog.querySelector<HTMLInputElement>(
       '[data-testid="typed-confirm-confirm-text"]',
     )!;
+    expect(typedInput.closest('[data-slot="body"]')).not.toBeNull();
+    const typedLabel = dialog.querySelector<HTMLLabelElement>("label");
+    expect(typedLabel?.getAttribute("for")).toBe(typedInput.id);
 
     expect(dialog.textContent).toContain("Type Studio A to confirm");
     expect(getConfirmButton().disabled).toBe(true);
@@ -603,6 +653,27 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
       getConfirmButton().click();
     });
     expect(confirms).toBe(1);
+
+    // Even without testId, label htmlFor matches input id via useId()
+    act(() => {
+      root.render(
+        <InkadeI18nProvider locale="en-US">
+          <ConfirmActionDialog
+            confirmLabel="Delete workspace"
+            confirmTextMatch="Studio B"
+            destructive
+            onConfirm={() => {}}
+            onOpenChange={() => {}}
+            open={true}
+            title="Delete workspace?"
+          />
+        </InkadeI18nProvider>,
+      );
+    });
+    const autoLabel = document.querySelector<HTMLLabelElement>('[data-slot="body"] label');
+    const autoInput = document.querySelector<HTMLInputElement>('[data-slot="body"] input');
+    expect(autoLabel?.htmlFor.length).toBeGreaterThan(0);
+    expect(autoLabel?.htmlFor).toBe(autoInput?.id);
   });
 
   it("ConfirmActionDialog trims leading/trailing whitespace in confirmTextMatch", async () => {
@@ -769,7 +840,7 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
             }}
             ref={handleRef}
             suggestions={[
-              { tag: "research", count: 12 },
+              { tag: "#research", count: 12 },
               { tag: "reading", count: 4 },
             ]}
             tags={tags}
@@ -807,6 +878,8 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
     });
 
     expect(input.getAttribute("aria-expanded")).toBe("true");
+    expect(document.body.textContent).not.toContain("##research");
+    expect(document.body.textContent).toContain("#research");
     // Keyboard suggestion pick: ArrowDown highlights first suggestion, Enter selects "research"
     const downEvent = new window.KeyboardEvent("keydown", {
       bubbles: true,
@@ -985,5 +1058,50 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
     });
     expect(committed).toBe(24);
     expect(input.value).toBe("24");
+  });
+
+  it("TimePicker includes early-morning 00:00-05:45 slots and uses stable scrollbar gutter", async () => {
+    const { TimePicker } = await import("../control-ui/adapters/inkade-calendar.tsx");
+    const root = getCreateRoot()(document.getElementById("root")!);
+    activeRoot = root;
+
+    let selected = "";
+    act(() => {
+      root.render(
+        <InkadeI18nProvider locale="en-US">
+          <TimePicker
+            onChange={(next) => {
+              selected = next;
+            }}
+            stepMinutes={15}
+            testId="tp-early"
+            value=""
+          />
+        </InkadeI18nProvider>,
+      );
+    });
+
+    const trigger = document.querySelector<HTMLButtonElement>('[data-testid="tp-early"]')!;
+    act(() => {
+      trigger.click();
+    });
+
+    const popup = document.body.querySelector('[data-slot="inkade-time-picker-popup"]')!;
+    expect(popup).not.toBeNull();
+    const slotTexts = Array.from(popup.querySelectorAll("button")).map((b) => b.textContent);
+    expect(slotTexts).toContain("00:00");
+    expect(slotTexts).toContain("00:15");
+    expect(slotTexts).toContain("05:45");
+    expect(slotTexts).toContain("06:00");
+    expect(slotTexts).toContain("23:45");
+    expect(popup.querySelector('[data-scrollbar-gutter="stable"]')).not.toBeNull();
+
+    const earlyBtn = Array.from(popup.querySelectorAll("button")).find(
+      (b) => b.textContent === "02:30",
+    )!;
+    act(() => {
+      earlyBtn.click();
+    });
+    expect(selected).toBe("02:30");
   });
 });
