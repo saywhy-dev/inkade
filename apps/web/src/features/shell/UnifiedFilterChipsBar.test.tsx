@@ -1,12 +1,13 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { InkadeI18nProvider } from "@inkade/i18n";
-import { act } from "react";
+import { act, useState } from "react";
 import {
   createRoot,
   installWebDomHarness,
   type WebDomHarness,
 } from "../../test-utils/dom-harness.ts";
+import { UnifiedFilterChipsBar } from "./UnifiedFilterBuilder.tsx";
 import {
   type ActiveFilterRule,
   type FilterDimensionDefinition,
@@ -17,7 +18,12 @@ const DIMENSIONS: readonly FilterDimensionDefinition[] = [
   {
     id: "status",
     label: "Status",
-    options: [{ value: "open", label: "Open" }],
+    multiple: true,
+    allowExclude: true,
+    options: [
+      { value: "open", label: "Open" },
+      { value: "done", label: "Done" },
+    ],
   },
 ];
 
@@ -43,6 +49,7 @@ describe("UnifiedFilterChipsBarView", () => {
         <InkadeI18nProvider>
           <UnifiedFilterChipsBarView
             dimensions={DIMENSIONS}
+            lockedDimensionIds={["project", "space"]}
             onChangeRules={() => undefined}
             rules={LOCKED_RULES}
           />
@@ -57,6 +64,7 @@ describe("UnifiedFilterChipsBarView", () => {
         <InkadeI18nProvider>
           <UnifiedFilterChipsBarView
             dimensions={DIMENSIONS}
+            lockedDimensionIds={["project", "space"]}
             onChangeRules={() => undefined}
             rules={[
               { dimensionId: "status", operator: "is_any_of", values: ["open"] },
@@ -71,6 +79,114 @@ describe("UnifiedFilterChipsBarView", () => {
     expect(harness.container.querySelector('[data-filter-chip="status"]')).not.toBeNull();
     expect(harness.container.querySelector('[data-filter-chip="project"]')).toBeNull();
     expect(harness.container.querySelector('[data-filter-chip="space"]')).toBeNull();
+
+    act(() => root.unmount());
+  });
+
+  it("renders removable fallback chips for unknown/obsolete dimensions and clears them on click", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const root = createRoot(harness.container);
+    let currentRules: readonly ActiveFilterRule[] = [
+      { dimensionId: "legacy_field", operator: "is", values: ["old_val"] },
+      { dimensionId: "space", operator: "is", values: ["spc_locked"] },
+    ];
+
+    const renderBar = () => {
+      act(() => {
+        root.render(
+          <InkadeI18nProvider>
+            <UnifiedFilterChipsBarView
+              dimensions={DIMENSIONS}
+              lockedDimensionIds={["space"]}
+              onChangeRules={(next) => {
+                currentRules = next;
+                renderBar();
+              }}
+              rules={currentRules}
+            />
+          </InkadeI18nProvider>,
+        );
+      });
+    };
+
+    renderBar();
+
+    const bar = harness.container.querySelector('[data-testid="unified-filter-chips-bar"]');
+    expect(bar).not.toBeNull();
+
+    const unknownChip = harness.container.querySelector('[data-filter-chip="legacy_field"]');
+    expect(unknownChip).not.toBeNull();
+    expect(unknownChip?.getAttribute("data-filter-chip-unknown")).toBe("true");
+    expect(unknownChip?.textContent).toContain("legacy_field");
+    expect(unknownChip?.textContent).toContain("old_val");
+    expect(harness.container.querySelector('[data-filter-chip="space"]')).toBeNull();
+
+    const removeBtn = harness.container.querySelector<HTMLButtonElement>(
+      '[data-filter-chip-remove="legacy_field"]',
+    );
+    expect(removeBtn).not.toBeNull();
+    act(() => {
+      removeBtn?.click();
+    });
+
+    expect(currentRules).toEqual([{ dimensionId: "space", operator: "is", values: ["spc_locked"] }]);
+    expect(harness.container.querySelector('[data-testid="unified-filter-chips-bar"]')).toBeNull();
+
+    act(() => root.unmount());
+  });
+
+  it("opens an inline editor popover when clicking a chip value region to edit values in place", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const root = createRoot(harness.container);
+    let latestRules: readonly ActiveFilterRule[] = [];
+
+    function Harness() {
+      const [rules, setRules] = useState<readonly ActiveFilterRule[]>([
+        { dimensionId: "status", operator: "is", values: ["open"] },
+      ]);
+      latestRules = rules;
+      return (
+        <InkadeI18nProvider>
+          <UnifiedFilterChipsBar
+            dimensions={DIMENSIONS}
+            onChangeRules={setRules}
+            rules={rules}
+          />
+        </InkadeI18nProvider>
+      );
+    }
+
+    act(() => {
+      root.render(<Harness />);
+    });
+
+    const valueBtn = harness.container.querySelector<HTMLButtonElement>(
+      '[data-filter-chip-value="status"]',
+    );
+    expect(valueBtn).not.toBeNull();
+    expect(valueBtn?.textContent).toContain("Open");
+
+    act(() => {
+      valueBtn?.click();
+    });
+
+    const inlineEditor = harness.document.body.querySelector(
+      '[data-testid="unified-filter-inline-editor-status"]',
+    );
+    expect(inlineEditor).not.toBeNull();
+
+    const doneOption = inlineEditor?.querySelector<HTMLButtonElement>('[data-filter-value="done"]');
+    expect(doneOption?.getAttribute("role")).toBe("checkbox");
+    expect(doneOption?.getAttribute("aria-checked")).toBe("false");
+
+    act(() => {
+      doneOption?.click();
+    });
+
+    expect(latestRules).toEqual([
+      { dimensionId: "status", operator: "is_any_of", values: ["open", "done"] },
+    ]);
+    expect(valueBtn?.textContent).toContain("Open, Done");
 
     act(() => root.unmount());
   });

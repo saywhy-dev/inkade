@@ -1,10 +1,6 @@
+import { FILTER_RULE_OPERATORS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  Button,
-  Popover,
-  PopoverPopup,
-  PopoverTrigger,
-} from "@inkade/ui";
+import { Button, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
 import { BookmarkCheckIcon, CloseIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
@@ -14,11 +10,11 @@ import {
   formatRuleValuesSummary,
   toggleFilterRuleOperator,
 } from "./unified-filter-logic.ts";
-import { FILTER_RULE_OPERATORS } from "@inkade/core";
 
 export interface UnifiedFilterChipsBarProps {
   readonly dimensions: readonly FilterDimensionDefinition[];
   readonly rules: readonly ActiveFilterRule[];
+  readonly lockedDimensionIds?: readonly string[] | undefined;
   readonly onChangeRules: (next: readonly ActiveFilterRule[]) => void;
   readonly onClearAll?: (() => void) | undefined;
   readonly onSaveView?: (() => void) | undefined;
@@ -26,6 +22,60 @@ export interface UnifiedFilterChipsBarProps {
   readonly saveViewPending?: boolean | undefined;
   readonly testId?: string | undefined;
   readonly renderAddPopoverContent?: ((onClose: () => void) => React.ReactElement) | undefined;
+  readonly renderDimensionPopoverContent?:
+    | ((dimension: FilterDimensionDefinition, onClose: () => void) => React.ReactElement)
+    | undefined;
+}
+
+function getOperatorLabel(
+  operator: ActiveFilterRule["operator"],
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (operator === FILTER_RULE_OPERATORS.byKey.IsNot) return t("common.filterOperatorIsNot");
+  if (operator === FILTER_RULE_OPERATORS.byKey.IsAnyOf) return t("common.filterOperatorIsAnyOf");
+  return t("common.filterOperatorIs");
+}
+
+function formatRawValuesSummary(values: readonly string[]): string {
+  if (values.length <= 2) return values.join(", ");
+  return `${values[0]} +${values.length - 1}`;
+}
+
+function UnknownFilterChipItem({
+  rule,
+  onRemove,
+}: {
+  readonly rule: ActiveFilterRule;
+  readonly onRemove: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const opLabel = getOperatorLabel(rule.operator, t);
+
+  return (
+    <div
+      className="inline-flex h-6 items-center overflow-hidden rounded-md border border-border/80 bg-muted/50 text-xs text-muted-foreground"
+      data-filter-chip={rule.dimensionId}
+      data-filter-chip-unknown="true"
+      title={t("common.filterUnknownDimension")}
+    >
+      <span className="inline-flex items-center gap-1 px-2 font-medium">
+        <span>{rule.dimensionId}</span>
+      </span>
+      <span className="border-x border-border/60 px-1.5 text-[11px]">{opLabel}</span>
+      <span className="max-w-44 truncate px-2">{formatRawValuesSummary(rule.values)}</span>
+      <Button
+        aria-label={t("common.filterRemoveRuleAria", { label: rule.dimensionId })}
+        className="h-full rounded-none border-l border-border/60 px-1.5 text-muted-foreground"
+        data-filter-chip-remove={rule.dimensionId}
+        onClick={onRemove}
+        size="icon-xs"
+        type="button"
+        variant="ghost"
+      >
+        <CloseIcon />
+      </Button>
+    </div>
+  );
 }
 
 function ActiveFilterChipItem({
@@ -33,16 +83,20 @@ function ActiveFilterChipItem({
   dimension,
   onToggleOperator,
   onRemove,
+  renderDimensionPopoverContent,
 }: {
   readonly rule: ActiveFilterRule;
   readonly dimension: FilterDimensionDefinition;
   readonly onToggleOperator: () => void;
   readonly onRemove: () => void;
+  readonly renderDimensionPopoverContent?:
+    | ((dimension: FilterDimensionDefinition, onClose: () => void) => React.ReactElement)
+    | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  let opLabel = t("common.filterOperatorIs");
-  if (rule.operator === FILTER_RULE_OPERATORS.byKey.IsNot) opLabel = t("common.filterOperatorIsNot");
-  else if (rule.operator === FILTER_RULE_OPERATORS.byKey.IsAnyOf) opLabel = t("common.filterOperatorIsAnyOf");
+  const [editOpen, setEditOpen] = useState(false);
+  const opLabel = getOperatorLabel(rule.operator, t);
+  const valuesSummary = formatRuleValuesSummary(dimension, rule.values);
 
   return (
     <div
@@ -74,9 +128,34 @@ function ActiveFilterChipItem({
           {opLabel}
         </span>
       )}
-      <span className="max-w-44 truncate px-2 font-medium text-foreground">
-        {formatRuleValuesSummary(dimension, rule.values)}
-      </span>
+      {renderDimensionPopoverContent ? (
+        <Popover onOpenChange={setEditOpen} open={editOpen}>
+          <PopoverTrigger
+            render={
+              <button
+                aria-expanded={editOpen}
+                aria-label={t("common.filterEditValueAria", { label: dimension.label })}
+                className="h-full max-w-44 cursor-pointer truncate px-2 font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--border-focus)]"
+                data-filter-chip-value={rule.dimensionId}
+                title={t("common.filterEditValueAria", { label: dimension.label })}
+                type="button"
+              />
+            }
+          >
+            {valuesSummary}
+          </PopoverTrigger>
+          <PopoverPopup align="start" className="w-64 p-1.5" density="flush" sideOffset={4}>
+            {editOpen ? renderDimensionPopoverContent(dimension, () => setEditOpen(false)) : null}
+          </PopoverPopup>
+        </Popover>
+      ) : (
+        <span
+          className="max-w-44 truncate px-2 font-medium text-foreground"
+          data-filter-chip-value={rule.dimensionId}
+        >
+          {valuesSummary}
+        </span>
+      )}
       <Button
         aria-label={t("common.filterRemoveRuleAria", { label: dimension.label })}
         className="h-full rounded-none border-l border-border/60 px-1.5 text-muted-foreground"
@@ -95,6 +174,7 @@ function ActiveFilterChipItem({
 export function UnifiedFilterChipsBarView({
   dimensions,
   rules,
+  lockedDimensionIds,
   onChangeRules,
   onClearAll,
   onSaveView,
@@ -102,12 +182,14 @@ export function UnifiedFilterChipsBarView({
   saveViewPending = false,
   testId = "unified-filter-chips-bar",
   renderAddPopoverContent,
+  renderDimensionPopoverContent,
 }: UnifiedFilterChipsBarProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const [addOpen, setAddOpen] = useState(false);
 
   const dimById = new Map(dimensions.map((d) => [d.id, d]));
-  const visibleRules = rules.filter((rule) => dimById.has(rule.dimensionId));
+  const lockedSet = new Set(lockedDimensionIds ?? []);
+  const visibleRules = rules.filter((rule) => !lockedSet.has(rule.dimensionId));
   if (visibleRules.length === 0) return null;
 
   return (
@@ -118,13 +200,24 @@ export function UnifiedFilterChipsBarView({
       <div className="flex flex-wrap items-center gap-1.5">
         {visibleRules.map((rule) => {
           const dim = dimById.get(rule.dimensionId);
-          if (!dim) return null;
+          const removeRule = (): void =>
+            onChangeRules(rules.filter((r) => r.dimensionId !== rule.dimensionId));
+          if (!dim) {
+            return (
+              <UnknownFilterChipItem
+                key={rule.dimensionId}
+                onRemove={removeRule}
+                rule={rule}
+              />
+            );
+          }
           return (
             <ActiveFilterChipItem
               dimension={dim}
               key={rule.dimensionId}
-              onRemove={() => onChangeRules(rules.filter((r) => r.dimensionId !== rule.dimensionId))}
+              onRemove={removeRule}
               onToggleOperator={() => onChangeRules(toggleFilterRuleOperator(rules, rule.dimensionId))}
+              renderDimensionPopoverContent={renderDimensionPopoverContent}
               rule={rule}
             />
           );
@@ -132,11 +225,23 @@ export function UnifiedFilterChipsBarView({
         {renderAddPopoverContent ? (
           <Popover onOpenChange={setAddOpen} open={addOpen}>
             <PopoverTrigger
-              render={<Button aria-label={t("common.filterAddAria")} size="icon-xs" title={t("common.filterAddAria")} variant="ghost" />}
+              render={
+                <Button
+                  aria-label={t("common.filterAddAria")}
+                  size="icon-xs"
+                  title={t("common.filterAddAria")}
+                  variant="ghost"
+                />
+              }
             >
               <PlusIcon className="size-3.5" />
             </PopoverTrigger>
-            <PopoverPopup align="start" className="w-64 p-1.5" density="flush" sideOffset={4}>
+            <PopoverPopup
+              align="start"
+              className="w-[min(420px,calc(100vw-24px))] p-2"
+              density="flush"
+              sideOffset={4}
+            >
               {addOpen ? renderAddPopoverContent(() => setAddOpen(false)) : null}
             </PopoverPopup>
           </Popover>

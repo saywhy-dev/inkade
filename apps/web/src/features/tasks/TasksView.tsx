@@ -28,6 +28,7 @@ import type {
   TasksWorkspaceMode,
 } from "./types.ts";
 import { useTasksUnifiedFilterModel } from "./hooks/useTasksUnifiedFilterModel.tsx";
+import { TASK_RULE_PROJECT, TASK_RULE_SPACE } from "./tasks-filter-rules.ts";
 import { useTaskFocusRequest } from "./useTaskReminderPoller.ts";
 import { useTasksWorkspace, type TasksWorkspaceState } from "./useTasksWorkspace.ts";
 
@@ -259,10 +260,14 @@ function TasksWorkspaceBody({
 }): React.ReactElement {
   const { state, filterModel, saveViewOpen, scrollToTaskIdRef, listScrollRef, boardTrackRef, setSaveViewOpen } = model;
   const { t } = state;
+  const lockedDimensionIds: string[] = [];
+  if (state.lockedProjectId) lockedDimensionIds.push(TASK_RULE_PROJECT);
+  if (state.lockedSpaceId) lockedDimensionIds.push(TASK_RULE_SPACE);
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
       <UnifiedFilterChipsBar
         dimensions={filterModel.dimensions}
+        lockedDimensionIds={lockedDimensionIds.length > 0 ? lockedDimensionIds : undefined}
         onChangeRules={filterModel.onChangeRules}
         onClearAll={state.clearAllTaskFilters}
         onSaveView={state.isReadOnly || state.embedded ? undefined : () => setSaveViewOpen(true)}
@@ -330,12 +335,14 @@ function TasksViewInner(props: TasksViewProps = {}): React.ReactElement {
       savedViewUpdatePending={state.updateTaskSavedViewMutation.isPending}
       filterSlot={
         <UnifiedFilterTrigger
+          align="end"
           compact
           dimensions={filterModel.dimensions}
           onChangeRules={filterModel.onChangeRules}
           onOpenChange={state.setFilterPopoverOpen}
           open={state.filterPopoverOpen}
           rules={filterModel.rules}
+          size="sm"
           testId="tasks-filter-trigger"
         />
       }

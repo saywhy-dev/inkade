@@ -232,10 +232,12 @@ function InboxQueueAndDetailSplit({
           filterSlot={
             <div className="flex items-center gap-1">
               <UnifiedFilterTrigger
+                align="start"
                 compact
                 dimensions={filterDimensions}
                 onChangeRules={triage.setFilterRules}
                 rules={triage.filterRules}
+                size="xs"
                 testId="inbox-filter-trigger"
               />
               <Button

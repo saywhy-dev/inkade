@@ -37,6 +37,7 @@ import {
 } from "./hooks/useLibraryExtrasMutations.ts";
 import { LibraryBulkActionBar } from "./LibraryBulkActionBar.tsx";
 import { useLibraryFilterDimensions } from "./library-filter-dimensions.tsx";
+import { LIBRARY_RULE_SPACE } from "./library-filter-rules.ts";
 import { LibraryHealthAuditDrawer } from "./LibraryHealthAuditDrawer.tsx";
 import { LibraryHighlightsMode } from "./LibraryHighlightsMode.tsx";
 import { LibraryListMode } from "./LibraryListMode.tsx";
@@ -372,10 +373,12 @@ function DocumentListViewInner(props: DocumentListViewProps = {}): React.ReactEl
           filterSlot={
             surfaceTab === "documents" ? (
               <UnifiedFilterTrigger
+                align="end"
                 compact
                 dimensions={filterDimensions}
                 onChangeRules={handleFilterRulesChange}
                 rules={filterRules}
+                size="sm"
                 testId="library-filter-trigger"
               />
             ) : undefined
@@ -409,6 +412,7 @@ function DocumentListViewInner(props: DocumentListViewProps = {}): React.ReactEl
         {surfaceTab === "documents" ? (
           <UnifiedFilterChipsBar
             dimensions={filterDimensions}
+            lockedDimensionIds={state.isSpaceScopeLocked ? [LIBRARY_RULE_SPACE] : undefined}
             onChangeRules={handleFilterRulesChange}
             onClearAll={state.handleResetFilters}
             onSaveView={
