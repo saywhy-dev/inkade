@@ -68,6 +68,9 @@ export interface ShellQuickCapturePrefill {
   readonly destination?: QuickCaptureDestination | undefined;
   readonly spaceId?: SpaceId | undefined;
   readonly projectId?: ProjectId | undefined;
+  readonly linkedDocumentId?: DocumentId | undefined;
+  readonly dailyTaskMode?: boolean | undefined;
+  readonly unscheduled?: boolean | undefined;
   readonly scheduledDate?: string | undefined;
   readonly scheduledSlot?: TaskScheduleSlot | undefined;
   readonly priority?: TaskPriority | undefined;

@@ -1,4 +1,5 @@
 import { TASKS_QUICK_ADD_PRESETS, type TaskCreateContextDefaults } from "@inkade/core";
+import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -6,10 +7,10 @@ import {
   cn,
   Input,
   isInsideInkadeOverlay,
-  Textarea,
 } from "@inkade/ui";
-import { CalendarIcon, FilePlusIcon, PlusIcon } from "@inkade/ui/icons";
+import { ArrowUpRightIcon, CalendarIcon, FilePlusIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
 import { SchedulePresetPicker } from "../../shell/pickers/SchedulePresetPicker.tsx";
 import {
   resolveSharedSchedulePreset,
@@ -19,6 +20,7 @@ import { formatTaskComposerTimeRange } from "./task-composer-intent.ts";
 import {
   TASK_COMPOSER_CONTROL_SIZES,
   useTaskComposerState,
+  type TaskComposerExpandPayload,
   type TaskComposerSize,
   type TaskComposerSubmitPayload,
 } from "./useTaskComposerState.ts";
@@ -48,12 +50,15 @@ export interface TaskComposerProps {
   readonly showCancel?: boolean | undefined;
   readonly showNotesToggle?: boolean | undefined;
   readonly showDatePill?: boolean | undefined;
+  readonly showExpandButton?: boolean | undefined;
   readonly inputRef?: React.RefObject<HTMLInputElement | null> | undefined;
   readonly inputTestId?: string | undefined;
   readonly formTestId?: string | undefined;
   readonly submitTestId?: string | undefined;
+  readonly expandTestId?: string | undefined;
   readonly className?: string | undefined;
   readonly onSubmit: (payload: TaskComposerSubmitPayload) => void | Promise<void>;
+  readonly onExpandToQuickCapture?: ((payload: TaskComposerExpandPayload) => void) | undefined;
   readonly onCancel?: (() => void) | undefined;
   readonly onEmptyOutsideBlur?: (() => void) | undefined;
 }
@@ -120,6 +125,39 @@ function LockedTimePill({ label }: { readonly label: string }): React.ReactEleme
   );
 }
 
+function TaskComposerNotesField({
+  variant,
+  placeholder,
+  disabled,
+  composer,
+}: {
+  readonly variant: TaskComposerVariant;
+  readonly placeholder: string;
+  readonly disabled: boolean;
+  readonly composer: ReturnType<typeof useTaskComposerState>;
+}): React.ReactElement {
+  return (
+    <div className="border-t border-border/40 pt-1.5">
+      <RichMarkdownComposer
+        ariaLabel={placeholder}
+        autoFocus
+        maxHeightClassName={variant === "inline" ? "max-h-36" : "max-h-48"}
+        minRows={2}
+        onCancel={composer.handleNotesCancel}
+        onChange={composer.setDescription}
+        onSubmit={({ markdown }) => composer.handleSubmit(undefined, markdown)}
+        placeholder={placeholder}
+        preset="composer"
+        readOnly={disabled}
+        ref={composer.notesComposerRef}
+        testId="task-composer-notes"
+        value={composer.description}
+        variant="borderless"
+      />
+    </div>
+  );
+}
+
 /**
  * One shared task composer grammar across three form factors:
  *
@@ -153,12 +191,15 @@ export function TaskComposer(props: TaskComposerProps): React.ReactElement {
     showCancel = variant !== "inline",
     showNotesToggle = variant !== "popover",
     showDatePill = variant !== "modal",
+    showExpandButton = variant !== "modal",
     inputRef,
     inputTestId,
     formTestId,
     submitTestId,
+    expandTestId = "task-composer-expand-btn",
     className,
     onSubmit,
+    onExpandToQuickCapture,
     onCancel,
     onEmptyOutsideBlur,
   } = props;
@@ -232,8 +273,37 @@ export function TaskComposer(props: TaskComposerProps): React.ReactElement {
     </Button>
   );
 
+  const handleExpandClick = (): void => {
+    const expandPayload = composer.buildExpandPayload();
+    if (onExpandToQuickCapture) {
+      onExpandToQuickCapture(expandPayload);
+      composer.reset();
+      return;
+    }
+    if (variant === "popover") onCancel?.();
+    useWorkspaceShellStore.getState().openQuickCapture(expandPayload.prefill);
+    composer.reset();
+  };
+
+  const expandButton = showExpandButton ? (
+    <Button
+      aria-label={t("desktop.expandToQuickCapture")}
+      className="shrink-0 text-muted-foreground hover:text-foreground"
+      data-testid={expandTestId}
+      disabled={disabled}
+      onClick={handleExpandClick}
+      size={controls.iconButton}
+      title={t("desktop.expandToQuickCapture")}
+      type="button"
+      variant="ghost"
+    >
+      <ArrowUpRightIcon className="size-3.5" />
+    </Button>
+  ) : null;
+
   const actions = (
     <div className={cn("flex shrink-0 items-center gap-1.5", variant !== "inline" && "justify-end")}>
+      {expandButton}
       {cancelButton}
       {submitButton}
     </div>
@@ -255,15 +325,11 @@ export function TaskComposer(props: TaskComposerProps): React.ReactElement {
   ) : null;
 
   const notesField = notesSlot ?? (
-    <Textarea
-      aria-label={notesPlaceholder ?? t("tasks.quickAddNotePlaceholder")}
-      className={cn("resize-none text-xs", variant === "inline" ? "min-h-12" : "min-h-16")}
-      onChange={(event) => composer.setDescription(event.target.value)}
-      onKeyDown={composer.handleDescriptionKeyDown}
+    <TaskComposerNotesField
+      composer={composer}
+      disabled={disabled}
       placeholder={notesPlaceholder ?? t("tasks.quickAddNotePlaceholder")}
-      rows={variant === "inline" ? 2 : 3}
-      size="sm"
-      value={composer.description}
+      variant={variant}
     />
   );
 

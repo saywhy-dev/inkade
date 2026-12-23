@@ -502,4 +502,57 @@ describe("DocumentTasksPopover (V2 TaskRecord + EntityLinkRecord)", () => {
     );
     expect(popover.textContent).toContain("Cross-space follow-up");
   });
+
+  it("closes the popover and opens QuickCapture with linkedDocumentId when clicking expand", async () => {
+    const { useWorkspaceShellStore } = await import("../shell/workspace-shell-store.ts");
+    useWorkspaceShellStore.getState().setQuickCaptureOpen(false);
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc = makeTestDoc({
+      id: asDocumentId("doc_expand_source"),
+      spaceId: asSpaceId("spc_expand"),
+    });
+    const client = createTestInkadeClient();
+    client.tasks.list = () => Promise.resolve([]);
+    client.links.list = () => Promise.resolve([]);
+    client.workflows.listStates = () => Promise.resolve([]);
+
+    rendered = await renderWithApp(<DocumentTasksPopover doc={doc} isReadOnly={false} />, {
+      container: harness.container,
+      client,
+    });
+    const pill = await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="doc-meta-tasks-pill"]'),
+      { label: "doc tasks trigger" },
+    );
+    clickElement(pill);
+    const popover = await waitForCondition(
+      () => harness!.document.body.querySelector<HTMLElement>('[data-testid="doc-tasks-popover"]'),
+      { label: "doc tasks popover open" },
+    );
+    const inputEl = popover.querySelector<HTMLInputElement>('[data-testid="doc-tasks-quick-add-input"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(harness!.window.HTMLInputElement.prototype, "value")?.set?.call(
+        inputEl,
+        "Expand me !p1",
+      );
+      inputEl.dispatchEvent(new harness!.window.Event("input", { bubbles: true }));
+    });
+    clickElement(popover.querySelector('[data-testid="task-composer-expand-btn"]'));
+
+    await waitForCondition(
+      () => harness!.document.body.querySelector('[data-testid="doc-tasks-popover"]') === null,
+      { label: "doc tasks popover closed before opening QuickCapture" },
+    );
+    const shell = useWorkspaceShellStore.getState();
+    expect(shell.quickCaptureOpen).toBe(true);
+    expect(shell.quickCapturePrefill).toMatchObject({
+      intent: "task",
+      destination: "space",
+      spaceId: doc.spaceId,
+      linkedDocumentId: doc.id,
+      priority: "p1",
+      title: "Expand me !p1",
+    });
+    shell.setQuickCaptureOpen(false);
+  });
 });

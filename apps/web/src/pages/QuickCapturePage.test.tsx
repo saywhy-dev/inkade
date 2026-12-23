@@ -765,3 +765,154 @@ describe("QuickCapturePage theme sync and cold-start light flash guard (W1-06)",
     expect(document.documentElement.dataset.surface).toBe("light-dimmed");
   });
 });
+
+describe("QuickCapturePage desktop chromeless polish (M2g, D4)", () => {
+  const originalFetch = globalThis.fetch;
+  let harness: WebDomHarness | null = null;
+  let root: Root | null = null;
+
+  beforeEach(() => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    window.localStorage.setItem(DESKTOP_SERVER_URL_KEY, "http://localhost:3456");
+    window.localStorage.setItem(DESKTOP_TOKEN_STORAGE_KEY, "ink_qc_desktop_token");
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "token",
+            tokenId: "tok_qc",
+            workspaceId: "ws_default",
+            scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+            visibleSpaces: [makeTestSpace({ id: asSpaceId("spc_desk"), name: "Desktop", slug: "desktop" })],
+          }),
+        );
+      }
+      if (url.includes("/api/v1/sync/pull")) return Promise.resolve(jsonResponse(buildSyncPullResponse()));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root!.unmount();
+        await Promise.resolve();
+      });
+      root = null;
+    }
+    globalThis.fetch = originalFetch;
+    delete (globalThis as Record<string, unknown>)["__TAURI_INTERNALS__"];
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("renders a non-overlapping drag region, rounded shell, scroll container, and refocuses editor on window focus", async () => {
+    root = createRoot(harness!.container);
+    await act(async () => {
+      root!.render(
+        <InkadeI18nProvider locale="en-US">
+          <QuickCapturePage chromeless />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+    await flushUi(6);
+
+    const shell = harness!.container.querySelector<HTMLElement>('[data-slot="quick-capture-shell"]');
+    expect(shell?.getAttribute("data-chromeless")).toBe("true");
+    expect(shell?.className).toContain("rounded-xl");
+    expect(shell?.className).toContain("overflow-hidden");
+
+    const dragRegion = harness!.container.querySelector<HTMLElement>("[data-tauri-drag-region]");
+    expect(dragRegion).not.toBeNull();
+    expect(dragRegion?.querySelector("button")).toBeNull();
+
+    const scrollBody = harness!.container.querySelector<HTMLElement>('[data-testid="quick-capture-scroll-body"]');
+    expect(scrollBody?.className).toContain("overflow-y-auto");
+    expect(scrollBody?.contains(dragRegion)).toBe(false);
+
+    const pm = await waitForProseMirror(harness!.container);
+    const submitBtn = harness!.container.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
+    act(() => {
+      submitBtn.focus();
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(document.activeElement).toBe(pm);
+
+    // Preserve focus when the user was actively typing inside the title input.
+    const titleInput = harness!.container.querySelector<HTMLInputElement>('form input[type="text"]')!;
+    act(() => {
+      titleInput.focus();
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(document.activeElement).toBe(titleInput);
+  });
+
+  it("retries cold-start sidecar probing until running and hydrates spaces without manual token entry", async () => {
+    window.localStorage.setItem("inkade:desktop:mode", "local");
+    window.localStorage.setItem(DESKTOP_SERVER_URL_KEY, "http://127.0.0.1:4601");
+    window.localStorage.removeItem(DESKTOP_TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem("inkade:auth-token");
+
+    let statusCalls = 0;
+    const SIDECAR_SECRET = "sidecar_retry_secret_99";
+    (globalThis as Record<string, unknown>)["__TAURI_INTERNALS__"] = {
+      invoke: (command: string): Promise<unknown> => {
+        if (command === "get_sidecar_status") {
+          statusCalls += 1;
+          if (statusCalls === 1) {
+            return Promise.resolve({ running: false, url: null, port: null, pid: null, secret: null });
+          }
+          return Promise.resolve({
+            running: true,
+            url: "http://127.0.0.1:4601",
+            port: 4601,
+            pid: 5151,
+            secret: SIDECAR_SECRET,
+            dataDir: "/tmp/inkade-retry",
+            serverInstanceId: "srv_retry",
+            cloudSyncWarning: null,
+          });
+        }
+        return Promise.resolve(null);
+      },
+      transformCallback: () => 1,
+    };
+
+    let sawSecret = false;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (new Headers(init?.headers).get("x-inkade-sidecar-secret") === SIDECAR_SECRET) {
+        sawSecret = true;
+      }
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonResponse({
+            principalKind: "token",
+            tokenId: "tok_retry",
+            workspaceId: "ws_default",
+            scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+            visibleSpaces: [makeTestSpace({ id: asSpaceId("spc_cold"), name: "Cold Start Space", slug: "cold" })],
+          }),
+        );
+      }
+      if (url.includes("/api/v1/sync/pull")) return Promise.resolve(jsonResponse(buildSyncPullResponse()));
+      return Promise.resolve(jsonResponse({ ok: true }));
+    }) as unknown as typeof fetch;
+
+    root = createRoot(harness!.container);
+    await act(async () => {
+      root!.render(
+        <InkadeI18nProvider locale="en-US">
+          <QuickCapturePage chromeless />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+    await waitForCondition(() => statusCalls >= 2 && sawSecret, 2000);
+    expect(statusCalls).toBeGreaterThanOrEqual(2);
+    expect(sawSecret).toBe(true);
+    expect(harness!.container.querySelector('input[type="password"]')).toBeNull();
+  });
+});

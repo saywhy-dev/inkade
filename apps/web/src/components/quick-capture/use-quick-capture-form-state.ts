@@ -47,6 +47,9 @@ function hasPrefillContent(prefill: QuickCapturePrefill | null): boolean {
       prefill?.intent ||
       prefill?.destination ||
       prefill?.projectId ||
+      prefill?.linkedDocumentId ||
+      prefill?.dailyTaskMode ||
+      prefill?.unscheduled ||
       prefill?.priority ||
       prefill?.statusId ||
       prefill?.scheduledDate ||
@@ -61,6 +64,9 @@ function getPrefillSignature(prefill: QuickCapturePrefill | null): string {
     prefill.destination ?? "",
     prefill.spaceId ?? "",
     prefill.projectId ?? "",
+    prefill.linkedDocumentId !== undefined ? prefill.linkedDocumentId : "",
+    prefill.dailyTaskMode ? "1" : "0",
+    prefill.unscheduled ? "1" : "0",
     prefill.title ?? "",
     prefill.text ?? "",
     prefill.sourceUrl ?? "",
@@ -77,6 +83,9 @@ function buildQuickCaptureSchema(t: ReturnType<typeof useInkadeTranslation>["t"]
     destination: z.enum(QUICK_CAPTURE_DESTINATIONS.values),
     spaceId: z.string(),
     projectId: z.string(),
+    linkedDocumentId: z.string(),
+    dailyTaskMode: z.boolean(),
+    unscheduled: z.boolean(),
     title: z.string(),
     text: z.string(),
     sourceUrl: z.string().refine((val) => !val.trim() || z.url().safeParse(val.trim()).success, { message: t("validation.urlInvalid") }),
@@ -114,7 +123,8 @@ export function useQuickCaptureFormState({
       intent: routePreset.intent,
       destination: routePreset.destination,
       spaceId: routePreset.spaceId ?? "",
-      projectId: "", title: "", text: "", sourceUrl: "", tagsText: "",
+      projectId: "", linkedDocumentId: "", dailyTaskMode: false, unscheduled: false,
+      title: "", text: "", sourceUrl: "", tagsText: "",
       captureAsTodo: false, markForAde: false, priority: TASK_PRIORITIES.byKey.None, statusId: "", scheduledDate: "", scheduledSlot: "",
       docKind: "article", templateId: "",
     },
@@ -125,6 +135,9 @@ export function useQuickCaptureFormState({
   const watchedDestination = watched.destination ?? "inbox";
   const watchedSpaceId = watched.spaceId ?? "";
   const watchedProjectId = watched.projectId ?? "";
+  const watchedLinkedDocumentId = watched.linkedDocumentId || "";
+  const watchedDailyTaskMode = watched.dailyTaskMode === true;
+  const watchedUnscheduled = watched.unscheduled === true;
   const watchedTitle = watched.title ?? "";
   const watchedText = watched.text ?? "";
   const watchedSourceUrl = watched.sourceUrl ?? "";
@@ -144,6 +157,9 @@ export function useQuickCaptureFormState({
       destination: watchedDestination,
       spaceId: watchedSpaceId,
       projectId: watchedProjectId,
+      linkedDocumentId: watchedLinkedDocumentId,
+      dailyTaskMode: watchedDailyTaskMode,
+      unscheduled: watchedUnscheduled,
       title: watchedTitle,
       text: watchedText,
       sourceUrl: watchedSourceUrl,
@@ -158,9 +174,11 @@ export function useQuickCaptureFormState({
       templateId: watchedTemplateId,
     }),
     [
-      watchedCaptureAsTodo, watchedDestination, watchedDocKind, watchedIntent, watchedMarkForAde,
-      watchedPriority, watchedProjectId, watchedScheduledDate, watchedScheduledSlot, watchedSourceUrl,
-      watchedSpaceId, watchedStatusId, watchedTagsText, watchedTemplateId, watchedText, watchedTitle,
+      watchedCaptureAsTodo, watchedDailyTaskMode, watchedDestination, watchedDocKind, watchedIntent,
+      watchedLinkedDocumentId, watchedMarkForAde, watchedPriority, watchedProjectId,
+      watchedScheduledDate, watchedScheduledSlot, watchedSourceUrl, watchedSpaceId,
+      watchedStatusId, watchedTagsText, watchedTemplateId, watchedText, watchedTitle,
+      watchedUnscheduled,
     ],
   );
 

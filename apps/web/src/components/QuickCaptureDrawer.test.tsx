@@ -2476,4 +2476,193 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       await attachRaceApp.unmount();
     }
   });
+
+  it("consumes linkedDocumentId, dailyTaskMode, and unscheduled prefill fields end-to-end on task submit (D4)", async () => {
+    const { asLinkId } = await import("@inkade/core");
+    const { inkadeQueryKeys } = await import("@inkade/sdk");
+    const { createTestQueryClient } = await import("../test-utils/render-with-app.tsx");
+    const { getTodayDailyDate } = await import("../features/shell/dates.ts");
+
+    harness = installWebDomHarness({ locale: "en-US" });
+    const createdTasks: Array<Parameters<typeof client.tasks.create>[0]> = [];
+    const createdLinks: Array<Parameters<typeof client.links.create>[0]> = [];
+    const client = createTestInkadeClient();
+    client.templates.list = () => Promise.resolve([]);
+    client.documents.list = () => Promise.resolve([]);
+    client.tasks.create = (input) => {
+      createdTasks.push(input);
+      return Promise.resolve(
+        makeTestTask({
+          id: asTaskId(`tsk_d4_${createdTasks.length}`),
+          spaceId: input.spaceId,
+          title: input.title,
+          scheduledDate: input.scheduledDate ?? null,
+          scheduledSlot: input.scheduledSlot ?? null,
+        }),
+      );
+    };
+    client.links.create = (input) => {
+      createdLinks.push(input);
+      return Promise.resolve({
+        id: asLinkId("lnk_d4_1"),
+        workspaceId: asWorkspaceId("ws_default"),
+        srcType: input.srcType,
+        srcId: input.srcId,
+        srcSpaceId: asSpaceId("spc_work"),
+        dstType: input.dstType ?? null,
+        dstId: input.dstId ?? null,
+        dstSpaceId: asSpaceId("spc_work"),
+        dstUnresolvedKey: null,
+        relationKind: input.relationKind ?? "derived_from",
+        anchor: null,
+        reanchorStatus: "anchored",
+        version: 1,
+        createdAt: "2026-12-24T00:00:00.000Z",
+        updatedAt: "2026-12-24T00:00:00.000Z",
+      });
+    };
+
+    const spaces = [makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" })];
+    const linkedDocId = asDocumentId("doc_d4_source");
+    const today = getTodayDailyDate();
+
+    // 1. linkedDocumentId: splits title & rich markdown body and creates derived_from link.
+    const linkedRouter = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{
+          intent: "task",
+          destination: "space",
+          spaceId: asSpaceId("spc_work"),
+          linkedDocumentId: linkedDocId,
+          title: "Follow up RFC !p1",
+          text: "- Check edge case",
+        }}
+        spaces={spaces}
+      />,
+    );
+    const linkedApp = await renderWithApp(<RouterProvider router={linkedRouter} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "linked task dialog" },
+      );
+      const titleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
+      expect(titleInput?.value).toBe("Follow up RFC !p1");
+      await waitForCondition(
+        () => (dialog.textContent?.includes("Check edge case") ? true : null),
+        { label: "prefilled task body hydrated" },
+      );
+      click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]'));
+      await waitForCondition(() => createdTasks.length === 1 && createdLinks.length === 1, {
+        label: "linked task and entity link created",
+      });
+      expect(createdTasks[0]).toMatchObject({
+        title: "Follow up RFC",
+        priority: "p1",
+        spaceId: asSpaceId("spc_work"),
+      });
+      expect(String(createdTasks[0]?.descriptionMarkdown ?? "")).toContain("Check edge case");
+      expect(createdLinks[0]).toMatchObject({
+        srcType: "task",
+        dstType: "document",
+        dstId: linkedDocId,
+        relationKind: "derived_from",
+      });
+    } finally {
+      await linkedApp.unmount();
+    }
+
+    // 2. dailyTaskMode: defaults scheduledDate to today and invalidates daily query cache.
+    const queryClient = createTestQueryClient();
+    const dailyKey = inkadeQueryKeys.dailyOutline(today);
+    queryClient.setQueryDefaults(dailyKey, { gcTime: 60_000 });
+    queryClient.setQueryData(dailyKey, { document: makeTestDoc({ id: asDocumentId("doc_daily_d4") }), nodes: [] });
+    const invalidateSpy = spyOn(queryClient, "invalidateQueries");
+    const dailyRouter = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{
+          intent: "task",
+          destination: "space",
+          spaceId: asSpaceId("spc_work"),
+          dailyTaskMode: true,
+          title: "Focus check-in",
+        }}
+        spaces={spaces}
+      />,
+      ["/daily"],
+    );
+    const dailyApp = await renderWithApp(<RouterProvider router={dailyRouter} />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "daily task dialog" },
+      );
+      click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]'));
+      await waitForCondition(
+        () =>
+          createdTasks.length === 2 &&
+          invalidateSpy.mock.calls.some(
+            (call) =>
+              JSON.stringify(call[0]?.queryKey) === JSON.stringify(inkadeQueryKeys.dailyPrefix()),
+          ),
+        { label: "daily task created and daily cache invalidated" },
+      );
+      expect(createdTasks[1]).toMatchObject({
+        title: "Focus check-in",
+        scheduledDate: today,
+      });
+      expect(queryClient.getQueryState(dailyKey)?.isInvalidated).toBe(true);
+    } finally {
+      invalidateSpy.mockRestore();
+      await dailyApp.unmount();
+    }
+
+    // 3. unscheduled: never fills today even when opened with daily route context.
+    const unscheduledRouter = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{
+          intent: "task",
+          destination: "space",
+          spaceId: asSpaceId("spc_work"),
+          unscheduled: true,
+          dailyTaskMode: true,
+          title: "Archive someday item",
+        }}
+        spaces={spaces}
+      />,
+      ["/daily"],
+    );
+    const unscheduledApp = await renderWithApp(<RouterProvider router={unscheduledRouter} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "unscheduled task dialog" },
+      );
+      click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]'));
+      await waitForCondition(() => createdTasks.length === 3, { label: "unscheduled task created" });
+      expect(createdTasks[2]).toMatchObject({
+        title: "Archive someday item",
+        scheduledDate: null,
+        scheduledSlot: null,
+      });
+    } finally {
+      await unscheduledApp.unmount();
+    }
+  });
 });

@@ -29,8 +29,11 @@ import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import { getTaskPriorityLabelKey, getTaskPriorityStyle } from "../shared/task-presenters.ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import type { QuickCapturePrefill } from "../../components/quick-capture/quick-capture-types.ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { resolveTaskComposerIntent } from "../tasks/composer/task-composer-intent.ts";
 import { TaskComposer } from "../tasks/composer/TaskComposer.tsx";
+import type { TaskComposerExpandPayload } from "../tasks/composer/useTaskComposerState.ts";
 
 const EMPTY_TASKS: readonly TaskRecord[] = [];
 const EMPTY_LINKS: readonly EntityLinkRecord[] = [];
@@ -117,6 +120,7 @@ function LinkedTaskRow({
 }
 
 interface DocumentTasksPopoverPanelProps {
+  readonly docSpaceId: DocumentRecord["spaceId"];
   readonly tasks: readonly TaskRecord[];
   readonly stateById: ReadonlyMap<string, WorkflowStateRecord>;
   readonly doneCount: number;
@@ -133,6 +137,7 @@ interface DocumentTasksPopoverPanelProps {
     readonly dismissedTokenIds: readonly string[];
     readonly descriptionMarkdown: string;
   }) => void;
+  readonly onExpandToQuickCapture: (payload: TaskComposerExpandPayload) => void;
   readonly onToggleTask: (task: TaskRecord, nextChecked: boolean) => void;
   readonly onOpenTasksView: () => void;
 }
@@ -170,9 +175,11 @@ function DocumentTasksPopoverPanel(p: DocumentTasksPopoverPanelProps): React.Rea
         <div className="flex flex-col gap-1.5 border-t border-border/50 pt-2">
           <TaskComposer
             className="[&_[data-control-family=field][data-control=true]]:rounded-md"
+            contextDefaults={{ spaceId: p.docSpaceId }}
             disabled={p.quickAddPending || p.offlineQuickAddBlocked}
             inputTestId="doc-tasks-quick-add-input"
             isPending={p.quickAddPending}
+            onExpandToQuickCapture={p.onExpandToQuickCapture}
             onSubmit={(payload) => p.onQuickAddSubmit(payload)}
             placeholder={t("document.linkedTaskPlaceholder")}
             referenceDate={p.referenceDate}
@@ -310,6 +317,16 @@ function ConnectedDocumentTasksPopover({ doc, isReadOnly, onTasksPresenceChange 
     quickAddMutation.mutate(draft);
   };
 
+  const handleExpandToQuickCapture = (payload: TaskComposerExpandPayload): void => {
+    setOpen(false);
+    const prefill: QuickCapturePrefill = {
+      ...payload.prefill,
+      spaceId: doc.spaceId,
+      linkedDocumentId: doc.id,
+    };
+    useWorkspaceShellStore.getState().openQuickCapture(prefill);
+  };
+
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger render={<Button aria-label={triggerAriaLabel} className={cn("rounded-[var(--nest-radius,var(--pill-radius))] px-2 text-xs", isEmpty ? "text-muted-foreground hover:text-foreground" : "text-foreground/85")} data-testid="doc-meta-tasks-pill" size="xs" title={t("document.linkedTasksTitle")} type="button" variant={isEmpty ? "ghost" : "secondary"} />}>
@@ -322,9 +339,11 @@ function ConnectedDocumentTasksPopover({ doc, isReadOnly, onTasksPresenceChange 
       </PopoverTrigger>
       <DocumentTasksPopoverPanel
         canMutate={canMutate}
+        docSpaceId={doc.spaceId}
         doneCount={doneCount}
         hasRouter={Boolean(router)}
         offlineQuickAddBlocked={offlineQuickAddBlocked}
+        onExpandToQuickCapture={handleExpandToQuickCapture}
         onOpenTasksView={() => { setOpen(false); if (router) void router.navigate({ to: "/tasks", search: { space: doc.spaceId } }); }}
         onQuickAddSubmit={handleQuickAddSubmit}
         onToggleTask={(task, nextChecked) => toggleMutation.mutate({ task: { ...task, id: asTaskId(task.id) }, nextChecked })}

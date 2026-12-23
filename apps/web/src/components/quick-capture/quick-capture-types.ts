@@ -95,6 +95,9 @@ export interface QuickCapturePrefill {
   readonly destination?: QuickCaptureDestination | undefined;
   readonly spaceId?: SpaceId | undefined;
   readonly projectId?: ProjectId | undefined;
+  readonly linkedDocumentId?: DocumentId | undefined;
+  readonly dailyTaskMode?: boolean | undefined;
+  readonly unscheduled?: boolean | undefined;
   readonly scheduledDate?: string | undefined;
   readonly scheduledSlot?: TaskScheduleSlot | undefined;
   readonly priority?: TaskPriority | undefined;
@@ -109,6 +112,9 @@ export interface QuickCaptureFormValues {
   destination: QuickCaptureDestination;
   spaceId: string;
   projectId: string;
+  linkedDocumentId: string;
+  dailyTaskMode: boolean;
+  unscheduled: boolean;
   title: string;
   text: string;
   sourceUrl: string;
@@ -308,13 +314,51 @@ interface InitialDraft {
   readonly hasTags: boolean;
 }
 
+function resolveInitialScheduleFields(
+  prefill: QuickCapturePrefill | null,
+  resolvedUnscheduled: boolean,
+  resolvedDailyTaskMode: boolean,
+): { readonly scheduledDate: string; readonly scheduledSlot: TaskScheduleSlot | "" } {
+  if (resolvedUnscheduled) {
+    return { scheduledDate: "", scheduledSlot: "" };
+  }
+  const scheduledSlot = prefill?.scheduledSlot !== undefined ? prefill.scheduledSlot : "";
+  if (prefill?.scheduledDate !== undefined) {
+    return { scheduledDate: prefill.scheduledDate, scheduledSlot };
+  }
+  return {
+    scheduledDate: resolvedDailyTaskMode ? getTodayDailyDate() : "",
+    scheduledSlot,
+  };
+}
+
+function resolveInitialDraftBody(params: {
+  readonly isTaskIntent: boolean;
+  readonly prefillTitle: string;
+  readonly prefillText: string;
+  readonly prefillParts: readonly string[];
+  readonly restoredTitle: string;
+  readonly restoredText: string;
+}): { readonly title: string; readonly text: string } {
+  const { isTaskIntent, prefillTitle, prefillText, prefillParts, restoredTitle, restoredText } = params;
+  if (isTaskIntent && prefillTitle) {
+    return { title: prefillTitle, text: prefillText };
+  }
+  return {
+    title: restoredTitle,
+    text: prefillParts.length > 0 ? prefillParts.join("\n\n") : restoredText,
+  };
+}
+
 export function resolveInitialQuickCaptureDraft(
   prefill: QuickCapturePrefill | null,
   defaultWritableSpaceId: SpaceId,
   routePreset: RouteCapturePreset,
   restored: StoredQuickCaptureDraft | null,
 ): InitialDraft {
-  const prefillParts = [prefill?.title?.trim(), prefill?.text?.trim()].filter(Boolean);
+  const prefillParts = [prefill?.title?.trim(), prefill?.text?.trim()].filter(
+    (part): part is string => Boolean(part),
+  );
   const nextUrl = prefill?.sourceUrl?.trim() ?? restored?.sourceUrl?.trim() ?? "";
   let nextIntent: QuickCaptureIntent = routePreset.intent;
   let nextDestination: QuickCaptureDestination = normalizeCaptureDestination(
@@ -338,6 +382,24 @@ export function resolveInitialQuickCaptureDraft(
     nextDestination = normalizeCaptureDestination(restored.intent, restored.destination ?? "inbox");
   }
   const explicitSpaceId = prefill?.spaceId ?? (restored?.spaceId || undefined) ?? routePreset.spaceId;
+  const isTaskIntent = nextIntent === CORE_QUICK_CAPTURE_INTENTS.byKey.Task;
+  const prefillTitle = prefill?.title ? prefill.title.trim() : "";
+  const prefillText = prefill?.text ? prefill.text.trim() : "";
+  const resolvedUnscheduled = Boolean(prefill?.unscheduled);
+  const resolvedDailyTaskMode = Boolean(prefill?.dailyTaskMode);
+  const schedule = resolveInitialScheduleFields(prefill, resolvedUnscheduled, resolvedDailyTaskMode);
+  const resolvedLinkedDocumentId =
+    prefill?.linkedDocumentId !== undefined ? prefill.linkedDocumentId : "";
+  const restoredTitle = restored?.title !== undefined ? restored.title : "";
+  const restoredText = restored?.text !== undefined ? restored.text : "";
+  const body = resolveInitialDraftBody({
+    isTaskIntent,
+    prefillTitle,
+    prefillText,
+    prefillParts,
+    restoredTitle,
+    restoredText,
+  });
   return {
     nextUrl,
     hasTags: Boolean(restored?.tagsText?.trim()),
@@ -346,16 +408,19 @@ export function resolveInitialQuickCaptureDraft(
       destination: nextDestination,
       spaceId: explicitSpaceId ?? defaultWritableSpaceId,
       projectId: prefill?.projectId ?? "",
-      title: restored?.title ?? "",
-      text: prefillParts.length > 0 ? prefillParts.join("\n\n") : (restored?.text ?? ""),
+      linkedDocumentId: resolvedLinkedDocumentId,
+      dailyTaskMode: resolvedDailyTaskMode,
+      unscheduled: resolvedUnscheduled,
+      title: body.title,
+      text: body.text,
       sourceUrl: nextUrl,
       tagsText: restored?.tagsText ?? "",
       captureAsTodo: restored?.captureAsTodo ?? false,
       markForAde: restored?.markForAde ?? false,
       priority: prefill?.priority ?? "none",
       statusId: prefill?.statusId ?? "",
-      scheduledDate: prefill?.scheduledDate ?? "",
-      scheduledSlot: prefill?.scheduledSlot ?? "",
+      scheduledDate: schedule.scheduledDate,
+      scheduledSlot: schedule.scheduledSlot,
       docKind: restored?.docKind ?? "article",
       templateId: "",
     },

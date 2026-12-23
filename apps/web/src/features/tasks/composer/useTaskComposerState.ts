@@ -1,12 +1,17 @@
 import {
   parseQuickTaskSyntax,
+  QUICK_CAPTURE_DESTINATIONS,
+  QUICK_CAPTURE_INTENTS,
+  TASK_PRIORITIES,
   type ResolvedTaskCreateIntent,
   type TaskCreateContextDefaults,
   type TaskCreateIntentFields,
 } from "@inkade/core";
+import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import type { ButtonSize, InputSize } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
+import type { QuickCapturePrefill } from "../../../components/quick-capture/quick-capture-types.ts";
 import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 import { resolveTaskComposerIntent } from "./task-composer-intent.ts";
 
@@ -27,6 +32,10 @@ export interface TaskComposerSubmitPayload {
   readonly fields: TaskCreateIntentFields;
   readonly descriptionMarkdown: string;
   readonly dismissedTokenIds: readonly string[];
+}
+
+export interface TaskComposerExpandPayload extends TaskComposerSubmitPayload {
+  readonly prefill: QuickCapturePrefill;
 }
 
 export interface UseTaskComposerStateOptions {
@@ -58,9 +67,14 @@ export interface TaskComposerState {
   readonly canSubmit: boolean;
   readonly isSubmitting: boolean;
   readonly inputRef: React.RefObject<HTMLInputElement | null>;
+  readonly notesComposerRef: React.RefObject<RichMarkdownComposerHandle | null>;
   readonly handleTitleKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => void;
-  readonly handleDescriptionKeyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
-  readonly handleSubmit: (event?: { preventDefault: () => void }) => void;
+  readonly handleNotesCancel: () => void;
+  readonly handleSubmit: (
+    event?: { preventDefault: () => void },
+    descriptionOverride?: string,
+  ) => void;
+  readonly buildExpandPayload: () => TaskComposerExpandPayload;
   readonly cancel: () => void;
   readonly reset: () => void;
 }
@@ -94,6 +108,7 @@ export function useTaskComposerState(options: UseTaskComposerStateOptions): Task
   const [isSubmitting, setIsSubmitting] = useState(false);
   const fallbackInputRef = useRef<HTMLInputElement | null>(null);
   const inputRef = externalInputRef ?? fallbackInputRef;
+  const notesComposerRef = useRef<RichMarkdownComposerHandle | null>(null);
 
   const intent = useMemo(
     () =>
@@ -142,19 +157,61 @@ export function useTaskComposerState(options: UseTaskComposerStateOptions): Task
   const reset = useCallback(() => {
     setRawTextState("");
     setDescriptionState("");
+    notesComposerRef.current?.clear();
     setNotesOpen(initialNotesOpen);
     setExplicitOverrides({});
     setDismissedTokenIds([]);
   }, [initialNotesOpen]);
 
+  const readLiveDescription = useCallback(
+    (override?: string): string => {
+      if (override !== undefined) return override.trim();
+      const flushed = notesComposerRef.current?.flushMarkdown();
+      return flushed !== undefined ? flushed.trim() : description.trim();
+    },
+    [description],
+  );
+
+  const buildExpandPayload = useCallback((): TaskComposerExpandPayload => {
+    const trimmedRaw = rawText.trim();
+    const liveDescription = readLiveDescription();
+    const resolvedDate = intent.fields.scheduledDate;
+    const isUnscheduled =
+      resolvedDate === null &&
+      (explicitOverrides.scheduledDate === null || contextDefaults?.scheduledDate === null);
+    const prefill: QuickCapturePrefill = {
+      intent: QUICK_CAPTURE_INTENTS.byKey.Task,
+      destination: QUICK_CAPTURE_DESTINATIONS.byKey.Space,
+      ...(contextDefaults?.spaceId ? { spaceId: contextDefaults.spaceId } : {}),
+      ...(intent.fields.projectId ? { projectId: intent.fields.projectId } : {}),
+      ...(resolvedDate ? { scheduledDate: resolvedDate } : {}),
+      ...(isUnscheduled ? { unscheduled: true } : {}),
+      ...(intent.fields.scheduledSlot ? { scheduledSlot: intent.fields.scheduledSlot } : {}),
+      ...(intent.fields.priority !== TASK_PRIORITIES.byKey.None
+        ? { priority: intent.fields.priority }
+        : {}),
+      ...(trimmedRaw ? { title: trimmedRaw } : {}),
+      ...(liveDescription ? { text: liveDescription } : {}),
+    };
+    return {
+      rawText: trimmedRaw,
+      intent,
+      fields: intent.fields,
+      descriptionMarkdown: liveDescription,
+      dismissedTokenIds,
+      prefill,
+    };
+  }, [contextDefaults, dismissedTokenIds, explicitOverrides, intent, rawText, readLiveDescription]);
+
   const canSubmit =
     rawText.trim().length > 0 && !disabled && !isPending && !isSubmitting;
 
   const handleSubmit = useCallback(
-    (event?: { preventDefault: () => void }) => {
+    (event?: { preventDefault: () => void }, descriptionOverride?: string) => {
       event?.preventDefault();
       const trimmed = rawText.trim();
       if (!trimmed || disabled || isPending || isSubmitting) return;
+      const descriptionMarkdown = readLiveDescription(descriptionOverride);
       setIsSubmitting(true);
       void (async () => {
         try {
@@ -162,7 +219,7 @@ export function useTaskComposerState(options: UseTaskComposerStateOptions): Task
             rawText: trimmed,
             intent,
             fields: intent.fields,
-            descriptionMarkdown: description.trim(),
+            descriptionMarkdown,
             dismissedTokenIds,
           });
           reset();
@@ -176,7 +233,6 @@ export function useTaskComposerState(options: UseTaskComposerStateOptions): Task
       })();
     },
     [
-      description,
       disabled,
       dismissedTokenIds,
       inputRef,
@@ -185,6 +241,7 @@ export function useTaskComposerState(options: UseTaskComposerStateOptions): Task
       isSubmitting,
       onSubmit,
       rawText,
+      readLiveDescription,
       reset,
     ],
   );
@@ -196,6 +253,11 @@ export function useTaskComposerState(options: UseTaskComposerStateOptions): Task
     }
     onCancel?.();
   }, [notesOpen, onCancel]);
+
+  const handleNotesCancel = useCallback(() => {
+    setNotesOpen(false);
+    inputRef.current?.focus();
+  }, [inputRef]);
 
   const handleTitleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -220,18 +282,6 @@ export function useTaskComposerState(options: UseTaskComposerStateOptions): Task
     [cancel, handleSubmit, toggleNotes],
   );
 
-  const handleDescriptionKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (isImeReactKeyEvent(event)) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        setNotesOpen(false);
-      }
-    },
-    [],
-  );
-
   return {
     rawText,
     setRawText,
@@ -248,9 +298,11 @@ export function useTaskComposerState(options: UseTaskComposerStateOptions): Task
     canSubmit,
     isSubmitting,
     inputRef,
+    notesComposerRef,
     handleTitleKeyDown,
-    handleDescriptionKeyDown,
+    handleNotesCancel,
     handleSubmit,
+    buildExpandPayload,
     cancel,
     reset,
   };

@@ -1,24 +1,32 @@
 import {
+  asDocumentId,
   asProjectId,
   asSpaceId,
   asWorkflowStateId,
+  CORE_ENTITY_TYPES,
+  ENTITY_LINK_RELATION_KINDS,
   QUICK_CAPTURE_DESTINATIONS,
   QUICK_CAPTURE_INTENTS,
   type CreateTaskInput,
+  type DocumentId,
+  type DocumentRecord,
   type EntityRef,
   type ProjectRecord,
   type Space,
   type SpaceId,
-  CORE_ENTITY_TYPES,
+  type TaskId,
+  type TaskRecord,
 } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeClient,
   useLocalFirstTaskMutations,
   type useLocalFirstCreateDocument,
 } from "@inkade/sdk/react";
 import { presentUserFacingError } from "@inkade/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useRef } from "react";
 import {
@@ -97,12 +105,64 @@ function notifyCaptureReceipt(receipt: ReturnType<typeof buildQuickCaptureReceip
   });
 }
 
+function resolveQuickCaptureTaskSchedule(
+  values: QuickCaptureFormValues,
+  targetDailyDate: string,
+): {
+  readonly effectiveScheduledDate: string;
+  readonly effectiveScheduledSlot: QuickCaptureFormValues["scheduledSlot"];
+  readonly referenceDate: string;
+} {
+  const explicitScheduledDate = values.scheduledDate.trim();
+  if (explicitScheduledDate) {
+    return {
+      effectiveScheduledDate: explicitScheduledDate,
+      effectiveScheduledSlot: values.scheduledSlot,
+      referenceDate: explicitScheduledDate,
+    };
+  }
+  if (values.unscheduled) {
+    return {
+      effectiveScheduledDate: "",
+      effectiveScheduledSlot: "",
+      referenceDate: getTodayDailyDate(),
+    };
+  }
+  const effectiveScheduledDate = values.dailyTaskMode ? targetDailyDate : "";
+  const referenceDate = effectiveScheduledDate.length > 0 ? effectiveScheduledDate : getTodayDailyDate();
+  return {
+    effectiveScheduledDate,
+    effectiveScheduledSlot: values.scheduledSlot,
+    referenceDate,
+  };
+}
+
+function finalizeTaskCreationCaches(params: {
+  readonly queryClient: ReturnType<typeof useQueryClient>;
+  readonly values: QuickCaptureFormValues;
+  readonly linkedDocId: DocumentId | null;
+  readonly queuedOfflineMutation: boolean;
+  readonly taskId: TaskId | undefined;
+}): void {
+  const { queryClient, values, linkedDocId, queuedOfflineMutation, taskId } = params;
+  if (values.dailyTaskMode) {
+    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyPrefix() });
+    if (!queuedOfflineMutation) {
+      void inkadeInvalidations.taskChanged(queryClient, taskId);
+    }
+  }
+  if (linkedDocId && !queuedOfflineMutation) {
+    void inkadeInvalidations.entityLinkChanged(queryClient, linkedDocId);
+  }
+}
+
 function useQuickCaptureTaskCreation(params: Pick<
   UseQuickCaptureCommitParams,
   | "getValues"
   | "defaultWritableSpaceId"
   | "spaces"
   | "activeProjects"
+  | "targetDailyDate"
   | "isOffline"
   | "getReadyAttachments"
   | "bindReadyAttachments"
@@ -114,8 +174,9 @@ function useQuickCaptureTaskCreation(params: Pick<
   | "getDismissedTaskTokenIds"
 > & { readonly readLiveMarkdown: () => string; readonly confirmEmptyDraft: () => void }) {
   const { t } = useInkadeTranslation();
+  const queryClient = useQueryClient();
   const {
-    getValues, readLiveMarkdown, defaultWritableSpaceId, spaces, activeProjects, isOffline,
+    getValues, readLiveMarkdown, defaultWritableSpaceId, spaces, activeProjects, targetDailyDate, isOffline,
     confirmEmptyDraft, getReadyAttachments, bindReadyAttachments, clearAttachments,
     expandInFlightRef, navigation, openDispatchAdeDialog, onClose, getDismissedTaskTokenIds,
   } = params;
@@ -131,17 +192,19 @@ function useQuickCaptureTaskCreation(params: Pick<
     const rawTitle = values.title.trim() || inferCaptureTitle(liveMarkdown, undefined, fallbackTitle, 120);
     if (!rawTitle.trim() && !descriptionMarkdown.trim()) { confirmEmptyDraft(); return; }
     const targetSpaceId = values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
+    const { effectiveScheduledDate, effectiveScheduledSlot, referenceDate } =
+      resolveQuickCaptureTaskSchedule(values, targetDailyDate);
     // One shared pipeline with the inline composer: the saved title is already clean and every
     // structured field is explicit, so `parseQuickSyntax` is off and the server can never diverge.
     const payload = buildQuickCaptureTaskPayload({
       values: {
         title: rawTitle,
         priority: values.priority,
-        scheduledDate: values.scheduledDate,
-        scheduledSlot: values.scheduledSlot,
+        scheduledDate: effectiveScheduledDate,
+        scheduledSlot: effectiveScheduledSlot,
         tagsText: values.tagsText,
       },
-      referenceDate: getTodayDailyDate(),
+      referenceDate,
       ...(values.projectId.trim() ? { projectId: asProjectId(values.projectId.trim()) } : {}),
       dismissedTokenIds: getDismissedTaskTokenIds(),
       fallbackTitle,
@@ -154,14 +217,42 @@ function useQuickCaptureTaskCreation(params: Pick<
       ...(values.statusId.trim() ? { statusId: asWorkflowStateId(values.statusId.trim()) } : {}),
       ...payload.input,
     };
+    const linkedDocId = values.linkedDocumentId.trim()
+      ? asDocumentId(values.linkedDocumentId.trim())
+      : null;
+    const cachedLinkedDoc = linkedDocId
+      ? queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(linkedDocId))
+      : undefined;
     try {
-      const res = await localFirstTasks.create.mutateAsync({ input });
+      let createdTask: TaskRecord | null = null;
+      let queuedOfflineMutation = false;
+      if (linkedDocId) {
+        const promoted = await localFirstTasks.promoteChecklistWithLink.mutateAsync({
+          sourceDocumentId: linkedDocId,
+          sourceSpaceId: cachedLinkedDoc ? cachedLinkedDoc.spaceId : targetSpaceId,
+          relationKind: ENTITY_LINK_RELATION_KINDS.byKey.DerivedFrom,
+          input,
+        });
+        createdTask = promoted.task;
+        queuedOfflineMutation = promoted.mutationIds.length > 0;
+      } else {
+        const created = await localFirstTasks.create.mutateAsync({ input });
+        createdTask = created.task;
+        queuedOfflineMutation = created.mutationId !== null;
+      }
+      finalizeTaskCreationCaches({
+        queryClient,
+        values,
+        linkedDocId,
+        queuedOfflineMutation,
+        taskId: createdTask?.id,
+      });
       let bindOutcome: AttachmentBindOutcome | null = null;
-      if (res.task && readyAttachments.length > 0) {
+      if (createdTask && readyAttachments.length > 0) {
         bindOutcome = await bindReadyAttachments(
-          { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: res.task.id },
+          { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: createdTask.id },
           readyAttachments,
-          res.task.spaceId,
+          createdTask.spaceId,
         );
       }
       const projectName = input.projectId
@@ -169,16 +260,16 @@ function useQuickCaptureTaskCreation(params: Pick<
         : undefined;
       const receipt = buildQuickCaptureReceipt({
         targetKind: "task",
-        spaceId: res.task?.spaceId ?? targetSpaceId,
+        spaceId: createdTask?.spaceId ?? targetSpaceId,
         spaces,
         projectName,
         isOffline,
         attachmentFailureCount: bindOutcome?.failures.length ?? 0,
-        documentTitle: res.task?.title || input.title,
+        documentTitle: createdTask?.title || input.title,
         t,
       });
       const openTarget = (): void =>
-        navigation.openTasks(res.task ? { taskId: res.task.id } : undefined);
+        navigation.openTasks(createdTask ? { taskId: createdTask.id } : undefined);
       if (receipt.partial) {
         notifyCaptureReceipt(receipt, openTarget);
         return;
@@ -190,12 +281,12 @@ function useQuickCaptureTaskCreation(params: Pick<
         expandInFlightRef.current = true;
         onClose();
         openTarget();
-        if (intent === "dispatch" && res.task) {
+        if (intent === "dispatch" && createdTask) {
           openDispatchAdeDialog({
-            target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: res.task.id },
-            spaceId: res.task.spaceId,
-            title: res.task.title,
-            excerpt: descriptionMarkdown.slice(0, 240) || res.task.title,
+            target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: createdTask.id },
+            spaceId: createdTask.spaceId,
+            title: createdTask.title,
+            excerpt: descriptionMarkdown.slice(0, 240) || createdTask.title,
           });
         }
         return;
@@ -204,9 +295,13 @@ function useQuickCaptureTaskCreation(params: Pick<
     } catch (err) {
       inkadeNotifier.error(t("composer.taskCreateFailed"), err);
     }
-  }, [activeProjects, bindReadyAttachments, clearAttachments, confirmEmptyDraft, defaultWritableSpaceId, expandInFlightRef, getDismissedTaskTokenIds, getReadyAttachments, getValues, isOffline, localFirstTasks.create, navigation, onClose, openDispatchAdeDialog, readLiveMarkdown, spaces, t]);
+  }, [activeProjects, bindReadyAttachments, clearAttachments, confirmEmptyDraft, defaultWritableSpaceId, expandInFlightRef, getDismissedTaskTokenIds, getReadyAttachments, getValues, isOffline, localFirstTasks.create, localFirstTasks.promoteChecklistWithLink, navigation, onClose, openDispatchAdeDialog, queryClient, readLiveMarkdown, spaces, targetDailyDate, t]);
 
-  return { taskPending: localFirstTasks.create.isPending, runTaskCreate };
+  return {
+    taskPending:
+      localFirstTasks.create.isPending || localFirstTasks.promoteChecklistWithLink.isPending,
+    runTaskCreate,
+  };
 }
 
 function useQuickCaptureDocumentCreation(params: Pick<

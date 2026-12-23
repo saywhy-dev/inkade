@@ -16,9 +16,12 @@ import {
   getTaskPriorityStyle,
   getWorkflowStateCategoryStyle,
 } from "../shared/task-presenters.ts";
+import type { QuickCapturePrefill } from "../../components/quick-capture/quick-capture-types.ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { TaskComposer } from "../tasks/composer/TaskComposer.tsx";
+import type { TaskComposerExpandPayload } from "../tasks/composer/useTaskComposerState.ts";
 import { resolveProjectQuickTaskInput } from "./project-task-intent.ts";
 import { TASK_PRIORITIES } from "@inkade/core";
 
@@ -160,6 +163,15 @@ export function ProjectTasksSection({
           contextDefaults={{ spaceId: project.spaceId, projectId: project.id }}
           inputTestId="project-task-quick-add"
           isPending={taskMutations.create.isPending}
+          onExpandToQuickCapture={(payload: TaskComposerExpandPayload) => {
+            const prefill: QuickCapturePrefill = {
+              ...payload.prefill,
+              spaceId: project.spaceId,
+              projectId: project.id,
+              ...(payload.prefill.scheduledDate ? {} : { unscheduled: true }),
+            };
+            useWorkspaceShellStore.getState().openQuickCapture(prefill);
+          }}
           onSubmit={(payload) => handleQuickAdd(payload)}
           placeholder={t("projects.tasksQuickAddPlaceholder")}
           referenceDate={getTodayDailyDate()}

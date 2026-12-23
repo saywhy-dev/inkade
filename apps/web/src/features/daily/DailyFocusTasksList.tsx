@@ -33,8 +33,11 @@ import {
   getTaskPriorityStyle,
   getTaskRecurrenceLabelKey,
 } from "../shared/task-presenters.ts";
+import type { QuickCapturePrefill } from "../../components/quick-capture/quick-capture-types.ts";
 import { resolveWidthContainerClass } from "../shell/geometry.ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { TaskComposer } from "../tasks/composer/TaskComposer.tsx";
+import type { TaskComposerExpandPayload } from "../tasks/composer/useTaskComposerState.ts";
 import { TaskSchedulePopover } from "../tasks/TaskSchedulePopover.tsx";
 import { getDailyScheduleSlotLabelKey } from "./selectors.ts";
 import { useUserPreferences } from "../shell/preferences-store.ts";
@@ -258,6 +261,17 @@ export function DailyFocusTasksList({
           contextDefaults={{ scheduledDate: activeDate }}
           inputTestId="daily-tasks-quick-add"
           isPending={quickCreateDailyTaskMutation.isPending}
+          onExpandToQuickCapture={(payload: TaskComposerExpandPayload) => {
+            const prefill: QuickCapturePrefill = {
+              ...payload.prefill,
+              dailyTaskMode: true,
+              ...(state.dailyDoc?.spaceId ? { spaceId: state.dailyDoc.spaceId } : {}),
+              ...(payload.prefill.unscheduled
+                ? { unscheduled: true }
+                : { scheduledDate: payload.prefill.scheduledDate ?? activeDate }),
+            };
+            useWorkspaceShellStore.getState().openQuickCapture(prefill);
+          }}
           onSubmit={(payload) =>
             quickCreateDailyTaskMutation
               .mutateAsync({

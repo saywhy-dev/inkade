@@ -106,5 +106,7 @@ export const zhCNDesktop = {
     copyDraftAction: "复制草稿",
     draftCopiedToast: "草稿已复制到剪贴板",
     invalidUrlHint: "请输入有效的 http:// 或 https:// 链接，内容已保留可继续编辑。",
+    expandToQuickCapture: "展开完整捕获",
+    quickCaptureDragRegion: "拖动窗口",
   },
 } as const;

@@ -157,11 +157,29 @@ describe("TaskComposer", () => {
         notesToggle.click();
         await Promise.resolve();
       });
-      const textarea = harness.container.querySelector<HTMLTextAreaElement>("textarea");
-      expect(textarea).not.toBeNull();
+      expect(harness.container.querySelector("textarea")).toBeNull();
+      const notesComposer = harness.container.querySelector<HTMLElement>(
+        '[data-testid="task-composer-notes"]',
+      );
+      expect(notesComposer).not.toBeNull();
+      expect(notesComposer?.getAttribute("data-composer-preset")).toBe("composer");
+      const notesSurface = notesComposer?.querySelector<HTMLElement>(
+        '[data-slot="inkade-rich-composer-surface"]',
+      );
+      expect(notesSurface?.getAttribute("data-composer-variant")).toBe("borderless");
+
+      let pm: HTMLElement | null = null;
+      for (let i = 0; i < 30; i += 1) {
+        pm = notesComposer?.querySelector<HTMLElement>(".ProseMirror") ?? null;
+        if (pm) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      }
+      expect(pm).not.toBeNull();
 
       await act(async () => {
-        dispatchKeydown(textarea!, { key: "Enter", keyCode: 13 });
+        dispatchKeydown(pm!, { key: "Enter", keyCode: 13 });
         await Promise.resolve();
       });
       expect(submitted).toHaveLength(2);
@@ -172,7 +190,7 @@ describe("TaskComposer", () => {
       });
       // First `Esc` collapses the open notes row; the second cancels the composer.
       expect(cancelled).toBe(0);
-      expect(harness.container.querySelector("textarea")).toBeNull();
+      expect(harness.container.querySelector('[data-testid="task-composer-notes"]')).toBeNull();
       await act(async () => {
         dispatchKeydown(input, { key: "Escape" });
         await Promise.resolve();
@@ -214,7 +232,10 @@ describe("TaskComposer", () => {
         const notesToggle = form.querySelector<HTMLButtonElement>(
           'button[aria-label="Add note (Shift+Enter)"]',
         );
-        if (!inputGroup || !submit || !schedulePill || !notesToggle) {
+        const expandBtn = form.querySelector<HTMLButtonElement>(
+          '[data-testid="task-composer-expand-btn"]',
+        );
+        if (!inputGroup || !submit || !schedulePill || !notesToggle || !expandBtn) {
           throw new Error(`Expected all ${tier} controls`);
         }
         const expectedIconSize = tier === "sm" ? "icon-sm" : "icon-xs";
@@ -223,6 +244,8 @@ describe("TaskComposer", () => {
         }
         expect(notesToggle.getAttribute("data-inkade-size")).toBe(expectedIconSize);
         expect(notesToggle.getAttribute("data-icon-only")).toBe("true");
+        expect(expandBtn.getAttribute("data-inkade-size")).toBe(expectedIconSize);
+        expect(expandBtn.getAttribute("data-icon-only")).toBe("true");
       }
     } finally {
       await handle.unmount();
@@ -259,7 +282,127 @@ describe("TaskComposer", () => {
       expect(harness.container.querySelector('[data-testid="composer-extra-field"]')).not.toBeNull();
       // Popover exposes cancel; inline stays a single-line quick-add row.
       expect(forms[2]!.querySelectorAll('button[type="button"]').length).toBeGreaterThan(0);
+      expect(forms[0]!.querySelector('[data-testid="task-composer-expand-btn"]')).not.toBeNull();
+      expect(forms[1]!.querySelector('[data-testid="task-composer-expand-btn"]')).not.toBeNull();
+      expect(forms[2]!.querySelector('[data-testid="task-composer-expand-btn"]')).toBeNull();
     } finally {
+      await handle.unmount();
+    }
+  });
+
+  test("expand button forwards title, rich markdown notes, parsed fields, and context to QuickCapture", async () => {
+    const { asProjectId, asSpaceId } = await import("@inkade/core");
+    const { useWorkspaceShellStore } = await import("../../shell/workspace-shell-store.ts");
+    useWorkspaceShellStore.getState().setQuickCaptureOpen(false);
+    harness = installWebDomHarness({ locale: "en-US" });
+    const expanded: Array<{
+      readonly rawText: string;
+      readonly descriptionMarkdown: string;
+      readonly prefill: import("../../../components/quick-capture/quick-capture-types.ts").QuickCapturePrefill;
+    }> = [];
+    const spaceId = asSpaceId("spc_exp_1");
+    const projectId = asProjectId("prj_exp_1");
+
+    const handle = await renderWithApp(
+      <div>
+        <TaskComposer
+          contextDefaults={{ spaceId, projectId, scheduledDate: null }}
+          expandTestId="expand-custom"
+          onExpandToQuickCapture={(payload) => {
+            expanded.push({
+              rawText: payload.rawText,
+              descriptionMarkdown: payload.descriptionMarkdown,
+              prefill: payload.prefill,
+            });
+          }}
+          onSubmit={() => undefined}
+          referenceDate="2026-12-12"
+          variant="inline"
+        />
+        <TaskComposer
+          contextDefaults={{ spaceId, scheduledDate: null }}
+          expandTestId="expand-default"
+          onSubmit={() => undefined}
+          referenceDate="2026-12-12"
+          variant="inline"
+        />
+      </div>,
+      { container: harness.container },
+    );
+    try {
+      const inputs = harness.container.querySelectorAll<HTMLInputElement>("input");
+      await typeInto(inputs[0]!, "Draft spec !p1 #docs");
+
+      const notesToggle = harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Add note (Shift+Enter)"]',
+      )!;
+      await act(async () => {
+        notesToggle.click();
+        await Promise.resolve();
+      });
+      let pm: HTMLElement | null = null;
+      for (let i = 0; i < 30; i += 1) {
+        pm = harness.container.querySelector<HTMLElement>('[data-testid="task-composer-notes"] .ProseMirror');
+        if (pm) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      }
+      expect(pm).not.toBeNull();
+      await act(async () => {
+        const pasteEvent = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+        Object.defineProperty(pasteEvent, "clipboardData", {
+          configurable: true,
+          value: {
+            files: [],
+            getData: (type: string) => (type === "text/plain" ? "- Rich bullet note" : ""),
+          },
+        });
+        pm!.dispatchEvent(pasteEvent);
+        await Promise.resolve();
+      });
+
+      const customExpandBtn = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="expand-custom"]',
+      )!;
+      await act(async () => {
+        customExpandBtn.click();
+        await Promise.resolve();
+      });
+      expect(expanded).toHaveLength(1);
+      expect(expanded[0]?.rawText).toBe("Draft spec !p1 #docs");
+      expect(expanded[0]?.descriptionMarkdown).toContain("Rich bullet note");
+      expect(expanded[0]?.prefill).toMatchObject({
+        intent: "task",
+        destination: "space",
+        spaceId,
+        projectId,
+        priority: "p1",
+        unscheduled: true,
+        title: "Draft spec !p1 #docs",
+      });
+      expect(expanded[0]?.prefill.text).toContain("Rich bullet note");
+      expect(inputs[0]!.value).toBe("");
+
+      // Fallback handler opens global QuickCapture directly when no custom callback is passed.
+      await typeInto(inputs[1]!, "Backlog item !p2");
+      await act(async () => {
+        harness!.container.querySelector<HTMLButtonElement>('[data-testid="expand-default"]')!.click();
+        await Promise.resolve();
+      });
+      const shell = useWorkspaceShellStore.getState();
+      expect(shell.quickCaptureOpen).toBe(true);
+      expect(shell.quickCapturePrefill).toMatchObject({
+        intent: "task",
+        destination: "space",
+        spaceId,
+        priority: "p2",
+        unscheduled: true,
+        title: "Backlog item !p2",
+      });
+      shell.setQuickCaptureOpen(false);
+    } finally {
+      useWorkspaceShellStore.getState().setQuickCaptureOpen(false);
       await handle.unmount();
     }
   });

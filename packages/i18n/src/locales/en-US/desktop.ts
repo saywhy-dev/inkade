@@ -127,5 +127,7 @@ export const enUSDesktop: DeepStringRecord<typeof zhCNDesktop> = {
     copyDraftAction: "Copy draft",
     draftCopiedToast: "Draft copied to clipboard",
     invalidUrlHint: "Enter a valid http:// or https:// URL. Your draft is still editable.",
+    expandToQuickCapture: "Expand to Quick Capture",
+    quickCaptureDragRegion: "Drag window",
   },
 };
