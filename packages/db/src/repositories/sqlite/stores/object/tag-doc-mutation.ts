@@ -431,7 +431,8 @@ function rewriteCustomObjectTagValuesSync(
     if (!isCustomEntityType(obj.typeId) || !obj.dataJson.toLowerCase().includes(sourceKey)) continue;
     const data = parseJsonWithSchema(obj.dataJson, jsonRecordSchema, null);
     if (!data) continue;
-    const candidateKeys = new Set<string>(fieldsByObjectId.get(obj.id) ?? []);
+    const indexedFields = fieldsByObjectId.get(obj.id);
+    const candidateKeys = new Set<string>(indexedFields);
     if (Object.prototype.hasOwnProperty.call(data, "tags")) candidateKeys.add("tags");
     if (candidateKeys.size === 0) continue;
 

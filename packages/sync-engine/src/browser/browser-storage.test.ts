@@ -416,6 +416,7 @@ function createInMemoryIdbFactory(options?: {
   readonly failOpenFor?: ReadonlySet<string>;
   readonly txAbortAfterSuccess?: () => DOMException | null;
   readonly txErrorAfterSuccess?: () => DOMException | null;
+  readonly putRequestError?: () => DOMException | null;
   readonly onDbClose?: () => void;
   readonly onTxComplete?: () => void;
 }): {
@@ -496,6 +497,14 @@ function createInMemoryIdbFactory(options?: {
             return {
               put: (value: unknown, key?: IDBValidKey) =>
                 createRequest<IDBValidKey>((req) => {
+                  const reqErr = options?.putRequestError?.() ?? null;
+                  if (reqErr) {
+                    (req as unknown as { error: DOMException | null }).error = reqErr;
+                    req.onerror?.(new Event("error"));
+                    // Simulate synchronous DOM error bubbling while tx.error is still null.
+                    tx.onerror?.(new Event("error"));
+                    return;
+                  }
                   const strKey = key === undefined ? "undefined" : keyText(key);
                   const storedVal =
                     value instanceof Uint8Array ? new Uint8Array(value) : value;
@@ -4637,15 +4646,25 @@ describe("Task 2.1 Web Worker double-layer batch, rollback, 100-doc RPC budget &
     const events: string[] = [];
     let abortErr: DOMException | null = null;
     let txErr: DOMException | null = null;
+    let putReqErr: DOMException | null = null;
     const { idbFactory } = createInMemoryIdbFactory({
       txAbortAfterSuccess: () => abortErr,
       txErrorAfterSuccess: () => txErr,
+      putRequestError: () => putReqErr,
       onTxComplete: () => events.push("tx:complete"),
       onDbClose: () => events.push("db:close"),
     });
     const idb = createIdbExternalBlobStorage({ idbFactory });
     const ref = await idb.put("ns_tx_dur", asAttachmentId("att_tx_1"), new Uint8Array([1, 2, 3]));
     expect(events).toEqual(["tx:complete", "db:close"]);
+
+    putReqErr = new DOMException("Storage quota exceeded on request", "QuotaExceededError");
+    const putReqFailure = await expectRejectedError(
+      idb.put("ns_tx_dur", asAttachmentId("att_tx_req_err"), new Uint8Array([9, 9])),
+    );
+    expect(putReqFailure).toBeInstanceOf(DOMException);
+    expect((putReqFailure as DOMException).name).toBe("QuotaExceededError");
+    putReqErr = null;
 
     abortErr = new DOMException("Disk full on commit", "QuotaExceededError");
     const putAbort = await expectRejectedError(

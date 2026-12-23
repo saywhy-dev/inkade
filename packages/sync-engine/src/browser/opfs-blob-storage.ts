@@ -283,13 +283,14 @@ export function runIdbRequest<T>(request: IDBRequest<T>, label: string): Promise
   });
 }
 
-export function awaitIdbTransaction<T>(
+function awaitIdbTransaction<T>(
   tx: IDBTransaction,
   requestPromise: Promise<T>,
   label: string,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let settled = false;
+    let requestSettled = false;
     let requestResolved = false;
     let txCompleted = false;
     let requestValue!: T;
@@ -317,6 +318,10 @@ export function awaitIdbTransaction<T>(
       succeedIfReady();
     };
     tx.onerror = () => {
+      // Request errors bubble synchronously to tx.onerror before requestPromise's microtask
+      // rejection runs, often while tx.error is still null. Defer to requestPromise so callers
+      // keep the original DOMException (e.g. QuotaExceededError).
+      if (!requestSettled && tx.error === null) return;
       fail(tx.error ?? new Error(`IDB transaction failed: ${label}`));
     };
     tx.onabort = () => {
@@ -325,11 +330,13 @@ export function awaitIdbTransaction<T>(
 
     void requestPromise.then(
       (value) => {
+        requestSettled = true;
         requestValue = value;
         requestResolved = true;
         succeedIfReady();
       },
       (err: unknown) => {
+        requestSettled = true;
         fail(err);
       },
     );

@@ -233,6 +233,16 @@ async function syncEntityPropertyIndexInTx(
   await insertEntityPropertyIndexInTx(tx, entityKey, entityType, entityId, spaceId, updatedAt, data);
 }
 
+function parsePlainRecordJson(rawJson: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(rawJson) as unknown;
+    return isPlainRecord(parsed) ? parsed : null;
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
+    return null;
+  }
+}
+
 /**
  * Rebuilds `local_replica_property_index` once in a single transaction using an orthogonal
  * version marker in `local_outbox_meta` (never touching `MOBILE_SYNC_SCHEMA_CONTRACT_KEY`).
@@ -262,14 +272,8 @@ export async function rebuildLocalVaultPropertyIndexIfNeeded(
     );
     for (const row of entityRows) {
       if (!isOpenEntityType(row.entity_type)) continue;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(row.data_json) as unknown;
-      } catch (err) {
-        ignoreExpectedError(err, "parse_invalid");
-        continue;
-      }
-      if (!isPlainRecord(parsed)) continue;
+      const parsed = parsePlainRecordJson(row.data_json);
+      if (!parsed) continue;
       await insertEntityPropertyIndexInTx(
         tx,
         row.entity_key,
@@ -415,17 +419,13 @@ async function collectOutlineTextInTx(
   );
   const parts: string[] = [];
   for (const row of rows) {
-    try {
-      const parsed = JSON.parse(row.data_json) as unknown;
-      if (!isPlainRecord(parsed)) continue;
-      if (parsed["deletedAt"] !== null && parsed["deletedAt"] !== undefined) continue;
-      const content = readStr(parsed, "contentMarkdown") ?? readStrOrEmpty(parsed, "contentText");
-      if (content.trim().length > 0) parts.push(content);
-      const note = readStrOrEmpty(parsed, "noteMarkdown");
-      if (note.trim().length > 0) parts.push(note);
-    } catch (err) {
-      ignoreExpectedError(err, "parse_invalid");
-    }
+    const parsed = parsePlainRecordJson(row.data_json);
+    if (!parsed) continue;
+    if (parsed["deletedAt"] !== null && parsed["deletedAt"] !== undefined) continue;
+    const content = readStr(parsed, "contentMarkdown") ?? readStrOrEmpty(parsed, "contentText");
+    if (content.trim().length > 0) parts.push(content);
+    const note = readStrOrEmpty(parsed, "noteMarkdown");
+    if (note.trim().length > 0) parts.push(note);
   }
   return parts.join("\n");
 }

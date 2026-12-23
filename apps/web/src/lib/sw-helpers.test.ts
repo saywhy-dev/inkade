@@ -606,6 +606,50 @@ describe("Web V3.4b Service Worker CacheStorage attachment & WASM lazy-asset bou
       }, urlAba);
       expect(abaResp.status).toBe(200);
       expect(await (await memoryCaches.open(getNamespaceAttachmentCacheName("ns_epoch_a"))).match(urlAba)).toBeUndefined();
+
+      // 4. Cold-start concurrent readPersistedNamespace must not overwrite a newer persistActiveNamespace.
+      const metaCache = await memoryCaches.open("inkade-sw-meta");
+      await metaCache.put(
+        "https://app.inkade.test/__inkade_sw_meta/active-namespace",
+        new Response(JSON.stringify({ namespace: "ns_cold_a" }), {
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      let releaseColdMatch!: () => void;
+      let coldMatchPaused!: () => void;
+      const coldPausedPromise = new Promise<void>((resolve) => {
+        coldMatchPaused = resolve;
+      });
+      const coldGate = new Promise<void>((resolve) => {
+        releaseColdMatch = resolve;
+      });
+      let interceptFirstMetaRead = true;
+      const gatedCaches: SwGlobalScope["caches"] = {
+        open: async (name: string) => {
+          const inner = await memoryCaches.open(name);
+          if (name !== "inkade-sw-meta" || !interceptFirstMetaRead) return inner;
+          interceptFirstMetaRead = false;
+          return {
+            match: async (req) => {
+              coldMatchPaused();
+              await coldGate;
+              return inner.match(req);
+            },
+            put: (req, res) => inner.put(req, res),
+            delete: (req) => inner.delete(req),
+          };
+        },
+        delete: (name: string) => memoryCaches.delete(name),
+        keys: () => memoryCaches.keys(),
+      };
+      const coldScope = makeSwScope(gatedCaches).swSelf;
+      const coldCtrl = createSwNamespaceController(coldScope);
+      const pendingRead = coldCtrl.readPersistedNamespace();
+      await coldPausedPromise;
+      await coldCtrl.persistActiveNamespace("ns_cold_b");
+      releaseColdMatch();
+      expect(await pendingRead).toBe("ns_cold_b");
+      expect(await coldCtrl.readPersistedNamespace()).toBe("ns_cold_b");
     } finally {
       globalThis.fetch = prevFetch;
     }

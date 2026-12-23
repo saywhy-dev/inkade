@@ -7,7 +7,6 @@ import {
   ID_PREFIXES,
   InkadeError,
   SYNC_CHANGELOG_OPS,
-  SYNC_MAX_PROTOCOL_VERSION,
   SYNC_PULL_MODES,
   type OpenEntityType,
   type SyncPullCvrRoots,
@@ -269,14 +268,11 @@ async function resolveCvrPlan(
     cursor.snapshotSeq,
     req.cvrRoots,
   );
-  // Protocol-gated legacy cursor handling: preserve bare offset semantics on cache miss for
-  // current V4 clients unless the caller explicitly advertises a newer protocol version.
-  let startOffset = cursor.offset;
-  if (resumeAnchor !== null) {
-    startOffset = findCvrKeysetResumeIndex(rebuiltItems, resumeAnchor);
-  } else if (req.maxProtocolVersion > SYNC_MAX_PROTOCOL_VERSION) {
-    startOffset = 0;
-  }
+  // Mirror bootstrap.ts: a pre-keyset (offset-only) or partial-anchor cursor on cache miss
+  // must restart from 0 because rebuiltItems uses the deterministic compareEntityKey order;
+  // slicing with a bare offset could silently skip entities, whereas re-delivering del/put is idempotent.
+  const startOffset =
+    resumeAnchor !== null ? findCvrKeysetResumeIndex(rebuiltItems, resumeAnchor) : 0;
   return {
     planId: cursor.planId,
     planCacheKey,

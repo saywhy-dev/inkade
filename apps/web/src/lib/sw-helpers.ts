@@ -61,17 +61,27 @@ export function createSwNamespaceController(swSelf: SwGlobalScope) {
 
   const readPersistedNamespace = async (): Promise<string | null> => {
     if (inMemoryNamespace !== undefined) return inMemoryNamespace;
+    const epochBeforeRead = namespaceEpoch;
     try {
       const cache = await swSelf.caches.open(SW_META_CACHE);
       const hit = await cache.match(getMetaRequestUrl());
+      if (namespaceEpoch !== epochBeforeRead) {
+        return inMemoryNamespace ?? null;
+      }
       if (!hit) {
         inMemoryNamespace = null;
         return null;
       }
       const parsed = (await hit.json()) as { readonly namespace?: unknown } | null;
+      if (namespaceEpoch !== epochBeforeRead) {
+        return inMemoryNamespace ?? null;
+      }
       inMemoryNamespace = parsed && isValidNamespace(parsed.namespace) ? parsed.namespace : null;
       return inMemoryNamespace;
     } catch {
+      if (namespaceEpoch !== epochBeforeRead) {
+        return inMemoryNamespace ?? null;
+      }
       inMemoryNamespace = null;
       return null;
     }
@@ -124,15 +134,19 @@ export async function handleSwAttachmentDownload(
   getNamespaceEpoch?: () => number,
 ): Promise<Response> {
   const readEpoch = getNamespaceEpoch ?? namespaceEpochByReader.get(readPersistedNamespace);
-  const epochBefore = readEpoch ? readEpoch() : undefined;
   const namespace = await readPersistedNamespace();
+  const epochBefore = readEpoch ? readEpoch() : undefined;
   let cacheUnavailable = false;
 
   if (namespace !== null) {
     try {
       const attCache = await swSelf.caches.open(getAttachmentCacheName(namespace));
       const cached = await attCache.match(request.url);
-      if (cached) return withSandboxAttachmentHeaders(cached);
+      if (cached) {
+        if (epochBefore === undefined || !readEpoch || readEpoch() === epochBefore) {
+          return withSandboxAttachmentHeaders(cached);
+        }
+      }
     } catch (err) {
       cacheUnavailable = true;
       console.warn("[sw-helpers] attachment CacheStorage match failed", err);

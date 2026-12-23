@@ -45,7 +45,7 @@ async function readSseFramesUntil(
       });
     }
   }
-  await reader.cancel().catch(() => undefined);
+  await reader.cancel();
   return frames;
 }
 
@@ -111,7 +111,11 @@ describe("SSE replay cleanup", () => {
         headers: { "Last-Event-ID": "0" },
         signal: controller.signal,
       });
-      await response.arrayBuffer().catch(() => undefined);
+      try {
+        await response.arrayBuffer();
+      } catch (err) {
+        expect(err).toBeInstanceOf(Error);
+      }
     } finally {
       clearTimeout(abortTimer);
       controller.abort();

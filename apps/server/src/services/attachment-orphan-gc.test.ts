@@ -138,6 +138,7 @@ describe("services/attachment-orphan-gc unit boundaries", () => {
     const nowIso = "2026-12-23T12:00:00.000Z";
     const expiredLease = "2026-12-23T11:00:00.000Z";
     const initialBundle = createSqliteDatabase(dbPath);
+    let initialClosed = false;
     let reopenedBundle: ReturnType<typeof createSqliteDatabase> | null = null;
     try {
       const kernel = createInkadeDbKernel(initialBundle.sqlite, initialBundle.db);
@@ -217,6 +218,7 @@ describe("services/attachment-orphan-gc unit boundaries", () => {
       // Crash before `postCommit.flush()`: file still exists on disk.
       expect(existsSync(orphanAbsPath)).toBe(true);
       initialBundle.sqlite.close();
+      initialClosed = true;
 
       // Reopen fresh handle to simulate restart recovery.
       reopenedBundle = createSqliteDatabase(dbPath);
@@ -261,10 +263,8 @@ describe("services/attachment-orphan-gc unit boundaries", () => {
       ).toBeUndefined();
     } finally {
       reopenedBundle?.sqlite.close();
-      try {
+      if (!initialClosed) {
         initialBundle.sqlite.close();
-      } catch {
-        // Already closed to simulate crash before reopening.
       }
       rmSync(tempDir, { recursive: true, force: true });
     }

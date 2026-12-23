@@ -368,10 +368,10 @@ describe("sync pull keyset types and helpers", () => {
       `put:document:${docZ}`,
     ]);
 
-    // 4. Legacy offset-only cursor gate on cache miss:
-    //    - V4 client (maxProtocolVersion === SYNC_MAX_PROTOCOL_VERSION) keeps bare cursor.offset
-    //    - Forward-negotiating client (maxProtocolVersion > SYNC_MAX_PROTOCOL_VERSION) rescans from 0
-    //    - Partial anchor (missing afterTier) falls back to legacy gate
+    // 4. Legacy offset-only / partial-anchor cursor handling:
+    //    - On cache miss, safely rescan from 0 (idempotent, avoids skipping entities across sort changes
+    //      without emitting rebootstrapRequired to legacy V4 clients).
+    //    - On cache hit (same plan array), legacy offset-only cursor still resumes at cursor.offset.
     const legacyCursor = encodeCursor({
       kind: "cvr",
       planId: "evt_legacy",
@@ -379,7 +379,7 @@ describe("sync pull keyset types and helpers", () => {
       snapshotSeq: state.currentSeq,
       offset: 5,
     });
-    const legacyV4Page = await pullCvrReconcileCore(deps, makeCaches(), owner, {
+    const legacyV4MissPage = await pullCvrReconcileCore(deps, makeCaches(), owner, {
       clientId: "cli_legacy_v4",
       minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
       maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
@@ -388,22 +388,8 @@ describe("sync pull keyset types and helpers", () => {
       cursor: legacyCursor,
       cvrRoots,
     }, { ...ctx, maxBytes: 64 * 1024 });
-    expect(legacyV4Page.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`)).toEqual([
-      `put:document:${docA}`,
-      `put:document:${docB}`,
-      `put:document:${docZ}`,
-    ]);
-
-    const gatedNewClientPage = await pullCvrReconcileCore(deps, makeCaches(), owner, {
-      clientId: "cli_next_proto",
-      minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-      maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION + 1,
-      mode: "cvr_reconcile",
-      lastSyncSeq: 10,
-      cursor: legacyCursor,
-      cvrRoots,
-    }, { ...ctx, maxBytes: 64 * 1024 });
-    expect(gatedNewClientPage.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`)).toEqual([
+    expect(legacyV4MissPage.rebootstrapRequired).toBe(false);
+    expect(legacyV4MissPage.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`)).toEqual([
       "del:space:spc_rev_a",
       "del:space:spc_rev_z",
       "del:document:doc_rev_a",
@@ -413,6 +399,42 @@ describe("sync pull keyset types and helpers", () => {
       `put:document:${docB}`,
       `put:document:${docZ}`,
     ]);
+
+    const hitCaches = makeCaches();
+    const firstPageForHit = await pullCvrReconcileCore(deps, hitCaches, owner, {
+      clientId: "cli_legacy_hit",
+      minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      mode: "cvr_reconcile",
+      lastSyncSeq: 10,
+      cvrRoots,
+    }, { ...ctx, maxBytes: 400 });
+    expect(firstPageForHit.nextCursor).toBeTruthy();
+    const decodedHitCursor = decodeCursor(firstPageForHit.nextCursor!);
+    expect(decodedHitCursor.kind).toBe("cvr");
+    if (decodedHitCursor.kind === "cvr") {
+      const bareHitCursor = encodeCursor({
+        kind: "cvr",
+        planId: decodedHitCursor.planId,
+        syncEpoch: decodedHitCursor.syncEpoch,
+        snapshotSeq: decodedHitCursor.snapshotSeq,
+        offset: 5,
+      });
+      const legacyV4HitPage = await pullCvrReconcileCore(deps, hitCaches, owner, {
+        clientId: "cli_legacy_hit",
+        minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 10,
+        cursor: bareHitCursor,
+        cvrRoots,
+      }, { ...ctx, maxBytes: 64 * 1024 });
+      expect(legacyV4HitPage.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`)).toEqual([
+        `put:document:${docA}`,
+        `put:document:${docB}`,
+        `put:document:${docZ}`,
+      ]);
+    }
 
     const partialAnchorCursor = encodeCursor({
       kind: "cvr",
@@ -434,6 +456,12 @@ describe("sync pull keyset types and helpers", () => {
       cvrRoots,
     }, { ...ctx, maxBytes: 64 * 1024 });
     expect(partialV4Page.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`)).toEqual([
+      "del:space:spc_rev_a",
+      "del:space:spc_rev_z",
+      "del:document:doc_rev_a",
+      "del:document:doc_rev_b",
+      `put:space:${spc1}`,
+      `put:document:${docA}`,
       `put:document:${docB}`,
       `put:document:${docZ}`,
     ]);

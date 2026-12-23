@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { asWorkspaceId, ignoreExpectedError, type Workspace } from "@inkade/core";
+import { asWorkspaceId, type Workspace } from "@inkade/core";
 import {
   createInkadeDbKernel,
   createSqliteDatabase,
@@ -18,7 +18,7 @@ import {
 /** SQLite file-control opcode that preserves `-wal`/`-shm` sidecars after closing the last handle. */
 const SQLITE_FCNTL_PERSIST_WAL = 10;
 
-export const BUILT_IN_PARITY_ENTITY_TYPES = ["document", "task", "project"] as const;
+const BUILT_IN_PARITY_ENTITY_TYPES = ["document", "task", "project"] as const;
 
 export type BuiltInParityEntityType = (typeof BUILT_IN_PARITY_ENTITY_TYPES)[number];
 
@@ -195,6 +195,10 @@ function collectSpecParityDiffs(
     }
   }
 
+  const reverseJoin =
+    workspaceId === undefined
+      ? `LEFT JOIN ${spec.tableName} s ON s.id = o.id`
+      : `LEFT JOIN ${spec.tableName} s ON s.id = o.id AND s.workspace_id = o.workspace_id`;
   const reverseWhere =
     workspaceId === undefined
       ? "WHERE o.type_id = ? AND s.id IS NULL"
@@ -202,7 +206,7 @@ function collectSpecParityDiffs(
   const reverseSql = [
     `SELECT o.id AS entity_id, o.workspace_id AS entity_workspace_id`,
     `FROM objects o`,
-    `LEFT JOIN ${spec.tableName} s ON s.id = o.id`,
+    reverseJoin,
     reverseWhere,
     `ORDER BY o.id`,
   ].join(" ");
@@ -341,18 +345,10 @@ export interface ReopenedSqliteContext {
 }
 
 function closeSqliteHandle(sqlite: Database, options?: CloseRecoveryHandleOptions): void {
-  if (options?.persistWal) {
-    try {
-      sqlite.fileControl(SQLITE_FCNTL_PERSIST_WAL, 1);
-    } catch (ctrlErr) {
-      ignoreExpectedError(ctrlErr, "unsupported_platform");
-    }
+  if (options?.persistWal && typeof sqlite.fileControl === "function") {
+    sqlite.fileControl(SQLITE_FCNTL_PERSIST_WAL, 1);
   }
-  try {
-    sqlite.close();
-  } catch (closeErr) {
-    ignoreExpectedError(closeErr, "cleanup_best_effort");
-  }
+  sqlite.close();
 }
 
 function assertQuickCheckOk(sqlite: Database, dbPath: string): "ok" {
@@ -663,7 +659,8 @@ function isFullTableScanOf(detail: string, tableName: string): boolean {
   if (/\bUSING (?:COVERING )?INDEX\b/i.test(trimmed)) return false;
   const match = FULL_TABLE_SCAN_RE.exec(trimmed);
   if (!match) return false;
-  const scannedTarget = match[1] ?? match[2] ?? match[3] ?? match[4] ?? "";
+  const scannedTarget = match[1] ?? match[2] ?? match[3] ?? match[4];
+  if (!scannedTarget) return false;
   return scannedTarget.toLowerCase() === tableName.toLowerCase();
 }
 
@@ -714,33 +711,41 @@ export function assertQueryPlan(
   const plan = explainQueryPlan(sqlite, sql, params);
   const violations: string[] = [];
 
-  for (const pattern of expectations.mustMatch ?? []) {
-    if (!plan.some((row) => matchesPattern(row.detail, pattern))) {
-      violations.push(`mustMatch failed: no plan row matched ${formatPattern(pattern)}`);
+  if (expectations.mustMatch) {
+    for (const pattern of expectations.mustMatch) {
+      if (!plan.some((row) => matchesPattern(row.detail, pattern))) {
+        violations.push(`mustMatch failed: no plan row matched ${formatPattern(pattern)}`);
+      }
     }
   }
 
-  for (const pattern of expectations.mustNotMatch ?? []) {
-    const matched = plan.find((row) => matchesPattern(row.detail, pattern));
-    if (matched) {
-      violations.push(
-        `mustNotMatch failed: ${formatPattern(pattern)} matched "${matched.detail}"`,
-      );
+  if (expectations.mustNotMatch) {
+    for (const pattern of expectations.mustNotMatch) {
+      const matched = plan.find((row) => matchesPattern(row.detail, pattern));
+      if (matched) {
+        violations.push(
+          `mustNotMatch failed: ${formatPattern(pattern)} matched "${matched.detail}"`,
+        );
+      }
     }
   }
 
-  for (const indexName of expectations.mustUseIndex ?? []) {
-    if (!plan.some((row) => usesNamedIndex(row.detail, indexName))) {
-      violations.push(`mustUseIndex failed: index "${indexName}" was not used`);
+  if (expectations.mustUseIndex) {
+    for (const indexName of expectations.mustUseIndex) {
+      if (!plan.some((row) => usesNamedIndex(row.detail, indexName))) {
+        violations.push(`mustUseIndex failed: index "${indexName}" was not used`);
+      }
     }
   }
 
-  for (const tableName of expectations.mustNotFullScanTables ?? []) {
-    const scanned = plan.find((row) => isFullTableScanOf(row.detail, tableName));
-    if (scanned) {
-      violations.push(
-        `mustNotFullScanTables failed: full scan on "${tableName}" via "${scanned.detail}"`,
-      );
+  if (expectations.mustNotFullScanTables) {
+    for (const tableName of expectations.mustNotFullScanTables) {
+      const scanned = plan.find((row) => isFullTableScanOf(row.detail, tableName));
+      if (scanned) {
+        violations.push(
+          `mustNotFullScanTables failed: full scan on "${tableName}" via "${scanned.detail}"`,
+        );
+      }
     }
   }
 

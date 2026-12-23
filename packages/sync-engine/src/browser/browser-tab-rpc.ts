@@ -499,38 +499,62 @@ export class BrowserTabRpcHost {
     });
   }
 
-  private async executeMutationRequest(raw: TabMutationRpcRequest): Promise<void> {
+  private async dispatchValidatedRequest(
+    raw: TabMutationRpcRequest | TabQueryIdsRpcRequest | TabHydrateEntitiesRpcRequest,
+  ): Promise<void> {
     try {
-      const outcome = await runWithRpcDedup(this.executor, {
-        requestId: raw.requestId,
-        sessionGeneration: raw.sessionGeneration,
-        sentAtMs: raw.sentAtMs,
-        activeSessionGeneration: this.activeGeneration,
-        retentionMs: this.dedupRetentionMs,
-        nowMs: this.now(),
-        execute: (tx) => this.handleMutation(tx, raw),
-      });
-      if (!outcome.replayed && this.onMutationCommitted) {
-        try {
-          this.onMutationCommitted({
-            request: raw,
-            result: outcome.result,
-            replayed: outcome.replayed,
-          });
-        } catch (err) {
-          this.onError?.(err);
+      if (raw.kind === "rpc_mutation_request") {
+        const outcome = await runWithRpcDedup(this.executor, {
+          requestId: raw.requestId,
+          sessionGeneration: raw.sessionGeneration,
+          sentAtMs: raw.sentAtMs,
+          activeSessionGeneration: this.activeGeneration,
+          retentionMs: this.dedupRetentionMs,
+          nowMs: this.now(),
+          execute: (tx) => this.handleMutation(tx, raw),
+        });
+        if (!outcome.replayed && this.onMutationCommitted) {
+          try {
+            this.onMutationCommitted({
+              request: raw,
+              result: outcome.result,
+              replayed: outcome.replayed,
+            });
+          } catch (err) {
+            this.onError?.(err);
+          }
         }
+        this.postReply({
+          kind: "rpc_mutation_response",
+          requestId: raw.requestId,
+          ok: true,
+          replayed: outcome.replayed,
+          result: outcome.result,
+        });
+        if (!outcome.replayed) {
+          this.scheduleExpiredDedupPrune(false);
+        }
+        return;
       }
+
+      if (raw.kind === "rpc_query_ids_request") {
+        const page = await this.replicaStore.queryEntityIdsByAst(raw.ast, raw.scopeFilter);
+        this.postReply({
+          kind: "rpc_query_ids_response",
+          requestId: raw.requestId,
+          ok: true,
+          page,
+        });
+        return;
+      }
+
+      const entities = await this.replicaStore.getEntitiesByKeys(raw.entityKeys);
       this.postReply({
-        kind: "rpc_mutation_response",
+        kind: "rpc_hydrate_entities_response",
         requestId: raw.requestId,
         ok: true,
-        replayed: outcome.replayed,
-        result: outcome.result,
+        entities,
       });
-      if (!outcome.replayed) {
-        this.scheduleExpiredDedupPrune(false);
-      }
     } catch (err) {
       this.replyError(raw.requestId, err);
     }
@@ -566,39 +590,18 @@ export class BrowserTabRpcHost {
       return;
     }
 
-    try {
-      if (raw.kind === "rpc_mutation_request") {
-        const mutationTask = this.executeMutationRequest(raw);
-        this.activeMutationPromises.add(mutationTask);
-        try {
-          await mutationTask;
-        } finally {
-          this.activeMutationPromises.delete(mutationTask);
-        }
-        return;
+    if (raw.kind === "rpc_mutation_request") {
+      const mutationTask = this.dispatchValidatedRequest(raw);
+      this.activeMutationPromises.add(mutationTask);
+      try {
+        await mutationTask;
+      } finally {
+        this.activeMutationPromises.delete(mutationTask);
       }
-
-      if (raw.kind === "rpc_query_ids_request") {
-        const page = await this.replicaStore.queryEntityIdsByAst(raw.ast, raw.scopeFilter);
-        this.postReply({
-          kind: "rpc_query_ids_response",
-          requestId: raw.requestId,
-          ok: true,
-          page,
-        });
-        return;
-      }
-
-      const entities = await this.replicaStore.getEntitiesByKeys(raw.entityKeys);
-      this.postReply({
-        kind: "rpc_hydrate_entities_response",
-        requestId: raw.requestId,
-        ok: true,
-        entities,
-      });
-    } catch (err) {
-      this.replyError(raw.requestId, err);
+      return;
     }
+
+    await this.dispatchValidatedRequest(raw);
   }
 }
 
