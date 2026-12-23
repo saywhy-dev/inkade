@@ -17,6 +17,7 @@ import {
   peekPendingDeepLink,
   PENDING_DEEP_LINK_TTL_MS,
 } from "./pending-deep-link.ts";
+import { createLocalVaultId } from "../storage/local-vault-id.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { createOfflineFallbackWhoami } from "../store/whoami-cache.ts";
 import {
@@ -404,5 +405,127 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
         initial: false,
       }),
     ).toBe("/custom/view?tab=1#section=intro");
+  });
+
+  test("S6.1: staged shareHandle routes safely, rejects traversal/consumed handles, and preserves legacy links", async () => {
+    const {
+      consumeStagedShareIntentOnce,
+      purgeStagedShareIntentsOnSessionChange,
+    } = await import("../lib/staged-share-intent.ts");
+    const { formatCaptureRoutePath } = await import("../lib/capture-intent.ts");
+    const validHandle = "shr_0123456789abcdef0123456789abcdef";
+
+    await purgeStagedShareIntentsOnSessionChange(null);
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://notes.example.com",
+      authMode: "token",
+      token: "tok_share_s61",
+      whoami: createOfflineFallbackWhoami("token"),
+    });
+    try {
+      // Valid staged handle strips any redundant text/url query parameters.
+      expect(
+        redirectSystemPath({
+          path: `inkade://capture?shareHandle=${validHandle}&text=leaked&token=secret`,
+          initial: true,
+        }),
+      ).toBe(`/capture?shareHandle=${validHandle}`);
+      expect(
+        formatCaptureRoutePath({ shareHandle: validHandle, text: "should_not_appear", url: "https://evil.example" }),
+      ).toBe(`/capture?shareHandle=${validHandle}`);
+
+      // Traversal handle is rejected fail-closed.
+      expect(
+        redirectSystemPath({
+          path: "inkade://capture?shareHandle=../../etc/passwd",
+          initial: false,
+        }),
+      ).toBe("/+not-found");
+
+      // Once consumed, warm/cold replay of the same handle redirects away from /capture.
+      expect(await consumeStagedShareIntentOnce(validHandle, { nativeModuleOverride: null })).toBe(true);
+      expect(
+        redirectSystemPath({
+          path: `inkade://capture?shareHandle=${validHandle}`,
+          initial: false,
+        }),
+      ).toBe("/(tabs)/daily");
+
+      // Legacy share deep link remains compatible.
+      expect(
+        redirectSystemPath({
+          path: "inkade://capture?text=LegacyNote&url=https%3A%2F%2Finkade.app&token=stripme",
+          initial: false,
+        }),
+      ).toBe("/capture?url=https%3A%2F%2Finkade.app&text=LegacyNote");
+    } finally {
+      await purgeStagedShareIntentsOnSessionChange(null);
+      useAppStore.getState().clearConnection();
+      clearPendingDeepLink();
+    }
+  });
+
+  test("S6.1: widget-action deep links reject cross-workspace mutations fail-closed", () => {
+    const whoami = createOfflineFallbackWhoami("token");
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://notes.example.com",
+      authMode: "token",
+      token: "tok_widget_s61",
+      whoami,
+    });
+    useAppStore.getState().setActiveWorkspaceId(whoami.workspaceId);
+    try {
+      // Matching workspace routes to tasks tab with idempotent expectedCompleted.
+      expect(
+        redirectSystemPath({
+          path: `inkade://widget-action?action=toggle-task&taskId=tsk_1&expectedCompleted=true&workspaceId=${whoami.workspaceId}`,
+          initial: false,
+        }),
+      ).toBe(
+        `/(tabs)/tasks?taskId=tsk_1&widgetAction=toggle-task&expectedCompleted=true&workspaceId=${whoami.workspaceId}`,
+      );
+
+      // Mismatched workspace fails closed and never forwards task mutation params.
+      expect(
+        redirectSystemPath({
+          path: "inkade://widget-action?action=toggle-task&taskId=tsk_1&expectedCompleted=true&workspaceId=ws_other",
+          initial: false,
+        }),
+      ).toBe("/(tabs)/tasks?widgetError=workspace_mismatch");
+
+      // Unauthenticated widget action queues for /connect replay.
+      useAppStore.getState().clearConnection();
+      expect(
+        redirectSystemPath({
+          path: `inkade://widget-action?action=toggle-task&taskId=tsk_2&expectedCompleted=false&workspaceId=${whoami.workspaceId}`,
+          initial: true,
+        }),
+      ).toBe("/connect");
+      expect(consumePendingDeepLink()).toBe(
+        `/(tabs)/tasks?taskId=tsk_2&widgetAction=toggle-task&expectedCompleted=false&workspaceId=${whoami.workspaceId}`,
+      );
+
+      // local_only vault mode aligns connectedWsId with activeLocalVaultId so local widget toggle works.
+      const localVaultId = createLocalVaultId();
+      useAppStore.getState().setLocalVaultSession(localVaultId);
+      expect(
+        redirectSystemPath({
+          path: `inkade://widget-action?action=toggle-task&taskId=tsk_local_1&expectedCompleted=true&workspaceId=${localVaultId}`,
+          initial: false,
+        }),
+      ).toBe(
+        `/(tabs)/tasks?taskId=tsk_local_1&widgetAction=toggle-task&expectedCompleted=true&workspaceId=${localVaultId}`,
+      );
+      expect(
+        redirectSystemPath({
+          path: "inkade://widget-action?action=toggle-task&taskId=tsk_local_1&expectedCompleted=true&workspaceId=lv_other",
+          initial: false,
+        }),
+      ).toBe("/(tabs)/tasks?widgetError=workspace_mismatch");
+    } finally {
+      useAppStore.getState().clearConnection();
+      useAppStore.getState().setActiveWorkspaceId(null);
+      clearPendingDeepLink();
+    }
   });
 });

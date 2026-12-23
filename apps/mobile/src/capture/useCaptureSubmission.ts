@@ -32,6 +32,8 @@ import {
   type CaptureMorphMode,
   type CaptureTarget,
 } from "../lib/capture-intent.ts";
+import { consumeStagedShareIntentOnce } from "../lib/staged-share-intent.ts";
+import { applyStagedShareAttachmentToForm } from "./staged-share-attachment.ts";
 import { ActivitySurfaceContext } from "../shell/activity-recovery.ts";
 import { buildMobileDocumentRoutePath } from "../shell/deep-link-mapper.ts";
 import { formatErrorMessage } from "../lib/errors.ts";
@@ -147,14 +149,16 @@ export function useCaptureSubmission(
   const showToast = useAppStore((s) => s.showToast);
 
   const mediaAdapter = resolveCaptureMediaAdapter(options.mediaAdapter);
+  const activeShareHandle = params.shareHandle?.trim() || undefined;
   const isShareCapture = useMemo(
     () =>
       isExternalShareCaptureParams({
         url: params.url,
         text: params.text,
         title: params.title,
+        shareHandle: activeShareHandle,
       }),
-    [params.text, params.title, params.url],
+    [activeShareHandle, params.text, params.title, params.url],
   );
   const [submitting, setSubmitting] = useState(false);
   const [mediaBusyAction, setMediaBusyAction] = useState<CaptureMediaAction | null>(null);
@@ -192,8 +196,28 @@ export function useCaptureSubmission(
     });
     return () => sub.remove();
   }, [dismissCapture, focused]);
-  const localInput = !isShareCapture && !queuedVoice && !params.spaceId && !params.target;
+  const localInput = !isShareCapture && !activeShareHandle && !queuedVoice && !params.spaceId && !params.target;
   const formState = useCaptureFormState(params, localInput ? surface?.initialInput ?? null : null);
+  useEffect(() => {
+    if (!activeShareHandle) return;
+    const status = formState.stagedShareStatus;
+    if (status === "loading") {
+      showToast({ message: t("mobile.capture.shareStagingLoading"), tone: "default" });
+    } else if (status === "ready" && formState.stagedShareAttachmentName) {
+      showToast({
+        message: t("mobile.capture.shareAttachmentNotice", {
+          name: formState.stagedShareAttachmentName,
+        }),
+        tone: "default",
+      });
+    } else if (status === "already_consumed") {
+      showToast({ message: t("mobile.capture.shareAlreadyConsumed"), tone: "warning" });
+    } else if (status === "expired") {
+      showToast({ message: t("mobile.capture.shareExpired"), tone: "warning" });
+    } else if (status === "invalid" || status === "not_found") {
+      showToast({ message: t("mobile.capture.shareInvalid"), tone: "warning" });
+    }
+  }, [activeShareHandle, formState.stagedShareAttachmentName, formState.stagedShareStatus, showToast, t]);
   const autoAttemptedQueueIdsRef = useRef<Set<string>>(new Set());
   const isMountedRef = useRef(true);
   const [pendingAttachments, setPendingAttachments] = useState<readonly CaptureUploadedAttachment[]>([]);
@@ -660,6 +684,9 @@ export function useCaptureSubmission(
     (openDocumentId?: DocumentId) => {
       committedBindTargetRef.current = null;
       handleDismissFailedItem("bind");
+      if (activeShareHandle) {
+        void consumeStagedShareIntentOnce(activeShareHandle);
+      }
       if (!isMountedRef.current) return;
       setPendingAttachments([]);
       if (openDocumentId) {
@@ -669,7 +696,7 @@ export function useCaptureSubmission(
       }
       dismissCapture();
     },
-    [dismissCapture, handleDismissFailedItem, router, surface],
+    [activeShareHandle, dismissCapture, handleDismissFailedItem, router, surface],
   );
 
   const attemptCommittedBind = useCallback(
@@ -747,16 +774,33 @@ export function useCaptureSubmission(
 
   const handleSubmit = useCallback(async () => {
     if (submitting || (!isLocalOnly && connection.status !== "connected")) return;
+    if (activeShareHandle && formState.stagedShareStatus === "already_consumed") {
+      showToast({ message: t("mobile.capture.shareAlreadyConsumed"), tone: "warning" });
+      return;
+    }
     if (isLocalOnly) {
       setSubmitting(true);
       try {
+        const prepared = await applyStagedShareAttachmentToForm({
+          activeShareHandle, stagedShareAttachment: formState.stagedShareAttachment,
+          form: formState.form, pendingAttachments, isLocalOnly: true,
+          localVaultSession, client, isOnline, showToast, t,
+          onAttachmentsUpdated: setPendingAttachments,
+          onContentUpdated: (nextContent) => formState.setForm((prev) => ({ ...prev, content: nextContent })),
+          onClearStagedAttachment: () => formState.setStagedShareAttachment(null),
+        });
+        if (!prepared.ok) return;
+        const localForm = { ...formState.form, content: prepared.content };
         await handleLocalVaultCaptureSubmit({
-          session: localVaultSession, form: formState.form, tagsRaw: formState.form.tagsRaw,
-          selectedSpaceId: formState.selectedSpaceId ?? null, pendingAttachments,
-          clipUrlMode: isCaptureClipUrlMode(formState.form.mode, formState.form.target),
+          session: localVaultSession, form: localForm, tagsRaw: localForm.tagsRaw,
+          selectedSpaceId: formState.selectedSpaceId ?? null, pendingAttachments: prepared.attachments,
+          clipUrlMode: isCaptureClipUrlMode(localForm.mode, localForm.target),
           hapticsEnabled, showToast, t, onOpenConnect: () => router.push("/connect"),
           onGuardClip: guardLocalOnlyCapability,
-          onDone: () => { if (isMountedRef.current) { setPendingAttachments([]); dismissCapture(); } },
+          onDone: async () => {
+            if (activeShareHandle) await consumeStagedShareIntentOnce(activeShareHandle);
+            if (isMountedRef.current) { setPendingAttachments([]); dismissCapture(); }
+          },
           formatError: (err) => formatErrorMessage(err, t),
         });
       } finally { if (isMountedRef.current) setSubmitting(false); }
@@ -840,49 +884,49 @@ export function useCaptureSubmission(
       }
     }
 
-    if (!clipUrlMode && !cleanContent) {
+    if (!clipUrlMode && !cleanContent && !formState.stagedShareAttachment) {
       showToast({ message: t("mobile.capture.emptyError"), tone: "warning" });
       return;
     }
 
     setSubmitting(true);
     try {
+      const prepared = await applyStagedShareAttachmentToForm({
+        activeShareHandle, stagedShareAttachment: formState.stagedShareAttachment,
+        form: formState.form, pendingAttachments, isLocalOnly: false,
+        localVaultSession, client, isOnline, showToast, t,
+        onAttachmentsUpdated: setPendingAttachments,
+        onContentUpdated: (nextContent) => formState.setForm((prev) => ({ ...prev, content: nextContent })),
+        onClearStagedAttachment: () => formState.setStagedShareAttachment(null),
+      });
+      if (!prepared.ok) return;
+      const submitForm = { ...formState.form, content: prepared.content };
+      const submitAttachments = prepared.attachments;
       const outcome = await runCaptureSubmit({
-        form: formState.form,
-        cleanContent,
-        tags: parseTagListInput(formState.form.tagsRaw),
-        isShareCapture,
-        hasPhotoAttachments: pendingAttachments.length > 0,
-        defaultSpaceId,
-        client,
-        isOnline,
-        hapticsEnabled,
-        showToast,
-        t,
-        mutations,
+        form: submitForm, cleanContent: prepared.content, tags: parseTagListInput(submitForm.tagsRaw),
+        isShareCapture, hasPhotoAttachments: submitAttachments.length > 0,
+        defaultSpaceId, client, isOnline, hapticsEnabled, showToast, t, mutations,
       });
 
-      if (outcome.done && pendingAttachments.length > 0) {
+      if (outcome.done && submitAttachments.length > 0) {
+        const docId = outcome.documentId ?? outcome.bindDocumentId;
         let bindTarget: {
           readonly entityType: "document" | "task";
           readonly entityId: string;
           readonly openDocumentId?: DocumentId | undefined;
         } | null = null;
-        const documentIdToBind = outcome.documentId ?? outcome.bindDocumentId;
-        if (documentIdToBind) {
-          bindTarget = {
-            entityType: "document",
-            entityId: documentIdToBind,
-            openDocumentId: outcome.documentId,
-          };
+        if (docId) {
+          bindTarget = { entityType: "document", entityId: docId, openDocumentId: outcome.documentId };
         } else if (outcome.taskId) {
           bindTarget = { entityType: "task", entityId: outcome.taskId };
         }
         if (bindTarget) {
-          await attemptCommittedBind(bindTarget, pendingAttachments);
+          const bound = await attemptCommittedBind(bindTarget, submitAttachments);
+          if (bound && activeShareHandle) await consumeStagedShareIntentOnce(activeShareHandle);
           return;
         }
       }
+      if (outcome.done && activeShareHandle) await consumeStagedShareIntentOnce(activeShareHandle);
 
       if (!isMountedRef.current) return;
       if (outcome.documentId) {
@@ -898,14 +942,14 @@ export function useCaptureSubmission(
       if (isMountedRef.current) setSubmitting(false);
     }
   }, [
+    activeShareHandle,
     attemptCommittedBind,
     dismissCapture,
     finishCommittedCapture,
     client,
     connection.status,
     defaultSpaceId,
-    formState.form,
-    formState.selectedSpaceId,
+    formState,
     hapticsEnabled,
     isOnline,
     isLocalOnly,
@@ -930,6 +974,7 @@ export function useCaptureSubmission(
       submitting,
       hasIncomingUrl: Boolean(formState.parsedIncoming.url),
       hasIncomingText: Boolean(formState.parsedIncoming.content),
+      hasStagedShareAttachment: Boolean(formState.stagedShareAttachment),
       handleSubmit, dismissCapture, handleSelectTemplate,
       handlePickPhoto, handlePickFile, handleToggleVoice, handleDiscardQueuedVoice,
       handleRetryFailedItem, handleDismissFailedItem, failedItems, mediaBusyAction,
@@ -938,7 +983,7 @@ export function useCaptureSubmission(
     [
       applyClipboardUrl, dismissCapture, defaultSpaceId, failedItems,
       formState.clipboardUrl, formState.form, formState.parsedIncoming.content,
-      formState.parsedIncoming.url, formState.setSelectedSpaceId,
+      formState.parsedIncoming.url, formState.setSelectedSpaceId, formState.stagedShareAttachment,
       handleDiscardQueuedVoice, handleDismissFailedItem, handlePickFile, handlePickPhoto,
       handleRetryFailedItem, handleSelectTemplate, handleSubmit, handleToggleVoice,
       mediaBusyAction, queuedVoice, selectMorphMode, setField, submitting,

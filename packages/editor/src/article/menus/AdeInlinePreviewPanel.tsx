@@ -1,11 +1,11 @@
 "use client";
 
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
+import { ignoreExpectedError } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, InlineCallout, ScrollArea, StreamText } from "@inkade/ui";
-import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
-import { CheckIcon, RotateCwIcon, SettingsIcon } from "@inkade/ui/icons";
+import { CheckIcon, CopyIcon, RotateCwIcon, SettingsIcon, UndoIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
@@ -13,6 +13,11 @@ import {
   resolveEditorError,
   TechnicalErrorDetails,
 } from "../../core/UserFacingErrorNotice.tsx";
+import {
+  applyInlineRewriteSingleTransaction,
+  type InlineRewriteContextSnapshot,
+  type InlineRewriteValidationFailureReason,
+} from "./inline-rewrite-transaction.ts";
 
 export type IntentId = "polish" | "concise" | "expand" | "translate" | "summarize" | "custom";
 
@@ -149,12 +154,50 @@ export function useAdeRewriteRunner({
   );
 
   const resetRequestState = useCallback(() => setRequestState(IDLE_AI_REQUEST_STATE), []);
+  const markApplied = useCallback(
+    (payload: {
+      readonly action: IntentId;
+      readonly instruction: string;
+      readonly originalText: string;
+      readonly replacementText: string;
+    }) => {
+      setRequestState({ phase: "applied", ...payload });
+    },
+    [],
+  );
+  const markConflict = useCallback(
+    (payload: {
+      readonly action: IntentId;
+      readonly instruction: string;
+      readonly candidateText: string;
+      readonly reason: InlineRewriteValidationFailureReason;
+    }) => {
+      setRequestState({ phase: "conflict", ...payload });
+    },
+    [],
+  );
 
   // Stable identity: the action menu keeps `runner` in `useCallback` deps (close / dispatch), so a
   // fresh object per render made every streamed delta rebuild the menu handlers.
   return useMemo(
-    () => ({ requestState, abortActiveStream, stopToPreview, runAction, resetRequestState }),
-    [requestState, abortActiveStream, stopToPreview, runAction, resetRequestState],
+    () => ({
+      requestState,
+      abortActiveStream,
+      stopToPreview,
+      runAction,
+      resetRequestState,
+      markApplied,
+      markConflict,
+    }),
+    [
+      requestState,
+      abortActiveStream,
+      stopToPreview,
+      runAction,
+      resetRequestState,
+      markApplied,
+      markConflict,
+    ],
   );
 }
 
@@ -171,6 +214,20 @@ export type AiActionRequestState =
       readonly action: IntentId;
       readonly instruction: string;
       readonly preview: string;
+    }
+  | {
+      readonly phase: "applied";
+      readonly action: IntentId;
+      readonly instruction: string;
+      readonly originalText: string;
+      readonly replacementText: string;
+    }
+  | {
+      readonly phase: "conflict";
+      readonly action: IntentId;
+      readonly instruction: string;
+      readonly candidateText: string;
+      readonly reason: InlineRewriteValidationFailureReason;
     }
   | {
       readonly phase: "error";
@@ -253,20 +310,177 @@ export function useFloatingSelectionMenuCoords(
   return coords;
 }
 
+function resolveConflictMessage(
+  reason: InlineRewriteValidationFailureReason,
+  t: InkadeTranslate,
+): string {
+  switch (reason) {
+    case "VERSION_MISMATCH":
+      return t("editor.aiConflictVersionMismatch");
+    case "WORKSPACE_MISMATCH":
+    case "DOCUMENT_MISMATCH":
+      return t("editor.aiConflictDocumentMismatch");
+    case "RANGE_INVALID":
+      return t("editor.aiConflictRangeInvalid");
+    case "TEXT_CHANGED":
+      return t("editor.aiConflictDesc");
+    case "EMPTY_REPLACEMENT":
+      return t("editor.aiConflictEmptyReplacement");
+  }
+}
+
+function copyTextBestEffort(text: string, onCopied: () => void): void {
+  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
+  void navigator.clipboard.writeText(text).then(onCopied).catch((err: unknown) => {
+    ignoreExpectedError(err, "unsupported_platform");
+  });
+}
+
+function AppliedRewriteNotice({
+  originalText,
+  replacementText,
+  onUndo,
+  onRetry,
+  onClose,
+}: {
+  readonly originalText: string;
+  readonly replacementText: string;
+  readonly onUndo: () => void;
+  readonly onRetry: () => void;
+  readonly onClose: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/40 p-2.5"
+      data-testid="ai-rewrite-applied-bar"
+    >
+      <span className="text-[11px] font-semibold text-foreground">
+        {t("editor.aiAppliedTitle")}
+      </span>
+      <div className="grid grid-cols-1 gap-1.5 text-[11px]">
+        <div className="rounded bg-destructive/10 px-2 py-1 text-muted-foreground line-through">
+          <span className="mr-1 font-semibold no-underline">{t("editor.aiCompareOriginalLabel")}:</span>
+          {originalText}
+        </div>
+        <div className="rounded bg-primary/10 px-2 py-1 text-foreground">
+          <span className="mr-1 font-semibold">{t("editor.aiCompareNewLabel")}:</span>
+          {replacementText}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <Button data-testid="ai-rewrite-undo-btn" onClick={onUndo} size="xs" type="button" variant="outline">
+          <UndoIcon className="size-3" />
+          <span>{t("editor.aiUndoReplace")}</span>
+        </Button>
+        <Button data-testid="ai-rewrite-retry-btn" onClick={onRetry} size="xs" type="button" variant="ghost">
+          <RotateCwIcon className="size-3" />
+          <span>{t("editor.aiRegenerate")}</span>
+        </Button>
+        <Button onClick={onClose} size="xs" type="button" variant="default">
+          <CheckIcon />
+          <span>{t("editor.aiDone")}</span>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ConflictRewriteNotice({
+  candidateText,
+  reason,
+  onRetry,
+  onDiscard,
+}: {
+  readonly candidateText: string;
+  readonly reason: InlineRewriteValidationFailureReason;
+  readonly onRetry: () => void;
+  readonly onDiscard: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [copied, setCopied] = useState(false);
+
+  return (
+    <InlineCallout
+      className="flex flex-col items-stretch gap-2 px-2.5 py-2"
+      role="alert"
+      testId="ai-rewrite-conflict-callout"
+      tone="warning"
+    >
+      <div className="flex flex-col gap-1">
+        <p className="text-xs font-semibold">{t("editor.aiConflictTitle")}</p>
+        <p className="text-[11px] leading-relaxed">{resolveConflictMessage(reason, t)}</p>
+      </div>
+      <ScrollArea
+        className="max-h-32 rounded border border-border/60 bg-background/70 px-2 py-1.5"
+        contentClassName="whitespace-pre-wrap font-sans text-xs text-foreground"
+        lockAxis="x"
+        scrollbarGutter="auto"
+        viewportClassName="max-h-32"
+      >
+        {candidateText}
+      </ScrollArea>
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <Button
+          data-testid="ai-rewrite-copy-candidate-btn"
+          onClick={() => copyTextBestEffort(candidateText, () => setCopied(true))}
+          size="xs"
+          type="button"
+          variant="outline"
+        >
+          {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+          <span>{copied ? t("editor.aiCandidateCopied") : t("editor.aiCopyCandidate")}</span>
+        </Button>
+        <Button onClick={onRetry} size="xs" type="button" variant="ghost">
+          <RotateCwIcon className="size-3" />
+          <span>{t("editor.aiRegenerate")}</span>
+        </Button>
+        <Button onClick={onDiscard} size="xs" type="button" variant="ghost">
+          {t("editor.aiDiscard")}
+        </Button>
+      </div>
+    </InlineCallout>
+  );
+}
+
 export function AdeInlineResultBody({
   editor,
   selectionRange,
+  initialContext,
+  currentContext,
   requestState,
   onOpenAiSettings,
   onRegenerate,
+  onApplied,
+  onConflict,
+  onUndoApplied,
   onDiscard,
   onClose,
 }: {
   readonly editor: Editor;
-  readonly selectionRange: { readonly from: number; readonly to: number };
+  readonly selectionRange: {
+    readonly from: number;
+    readonly to: number;
+    readonly text?: string | undefined;
+  };
+  readonly initialContext?: InlineRewriteContextSnapshot | undefined;
+  readonly currentContext?: InlineRewriteContextSnapshot | undefined;
   readonly requestState: AiActionRequestState;
   readonly onOpenAiSettings?: (() => void) | undefined;
   readonly onRegenerate: (action: IntentId, instruction: string) => void;
+  readonly onApplied?: ((payload: {
+    readonly action: IntentId;
+    readonly instruction: string;
+    readonly originalText: string;
+    readonly replacementText: string;
+  }) => void) | undefined;
+  readonly onConflict?: ((payload: {
+    readonly action: IntentId;
+    readonly instruction: string;
+    readonly candidateText: string;
+    readonly reason: InlineRewriteValidationFailureReason;
+  }) => void) | undefined;
+  readonly onUndoApplied?: (() => void) | undefined;
   readonly onDiscard: () => void;
   readonly onClose: () => void;
 }): React.ReactElement | null {
@@ -301,6 +515,36 @@ export function AdeInlineResultBody({
     );
   }
 
+  if (requestState.phase === "applied") {
+    return (
+      <AppliedRewriteNotice
+        onClose={onClose}
+        onRetry={() => onRegenerate(requestState.action, requestState.instruction)}
+        onUndo={() => {
+          if (onUndoApplied) {
+            onUndoApplied();
+          } else {
+            editor.commands.undo();
+            onClose();
+          }
+        }}
+        originalText={requestState.originalText}
+        replacementText={requestState.replacementText}
+      />
+    );
+  }
+
+  if (requestState.phase === "conflict") {
+    return (
+      <ConflictRewriteNotice
+        candidateText={requestState.candidateText}
+        onDiscard={onDiscard}
+        onRetry={() => onRegenerate(requestState.action, requestState.instruction)}
+        reason={requestState.reason}
+      />
+    );
+  }
+
   if (
     (requestState.phase !== "running" && requestState.phase !== "preview") ||
     (requestState.preview.length === 0 && requestState.phase !== "running")
@@ -330,14 +574,37 @@ export function AdeInlineResultBody({
   };
 
   const acceptReplacePreview = (): void => {
-    const { state } = editor;
-    const maxPos = state.doc.content.size;
-    const clampedFrom = Math.min(Math.max(0, selectionRange.from), maxPos);
-    const clampedTo = Math.min(Math.max(clampedFrom, selectionRange.to), maxPos);
-    editor.view.dispatch(
-      state.tr.setSelection(TextSelection.create(state.doc, clampedFrom, clampedTo)),
+    const safeInitialContext = initialContext !== undefined ? initialContext : {};
+    const safeCurrentContext = currentContext !== undefined ? currentContext : safeInitialContext;
+    const result = applyInlineRewriteSingleTransaction(
+      editor,
+      {
+        from: selectionRange.from,
+        to: selectionRange.to,
+        ...(selectionRange.text !== undefined ? { originalText: selectionRange.text } : {}),
+      },
+      previewText,
+      safeInitialContext,
+      safeCurrentContext,
     );
-    editor.chain().focus().insertContent(previewText, { contentType: "markdown" }).run();
+    if (!result.applied) {
+      onConflict?.({
+        action: requestState.action,
+        instruction: requestState.instruction,
+        candidateText: previewText,
+        reason: result.reason,
+      });
+      return;
+    }
+    if (onApplied) {
+      onApplied({
+        action: requestState.action,
+        instruction: requestState.instruction,
+        originalText: result.originalText,
+        replacementText: result.replacementText,
+      });
+      return;
+    }
     onClose();
   };
 

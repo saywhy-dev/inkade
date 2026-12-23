@@ -45,6 +45,7 @@ export interface ArticleFormattingToolbarProps {
   readonly onOpenTemplatePicker: () => void;
   readonly onOpenChipPicker: () => void;
   readonly onOpenAiMenu: () => void;
+  readonly showAiShortcuts?: boolean | undefined;
 }
 
 const HEADING_BLOCK_SPECS = ARTICLE_BLOCK_TYPES.filter((spec) => spec.toolbarGroup === "heading");
@@ -66,6 +67,7 @@ export function ArticleFormattingToolbar({
   onOpenTemplatePicker,
   onOpenChipPicker,
   onOpenAiMenu,
+  showAiShortcuts = true,
 }: ArticleFormattingToolbarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const activeState = useEditorState({
@@ -256,10 +258,12 @@ export function ArticleFormattingToolbar({
         </Button>
       )}
 
-      <Button onClick={onOpenAiMenu} size="xs" type="button" variant="ghost">
-        <WandIcon />
-        <span>{t("editor.bubbleAiRewrite")}</span>
-      </Button>
+      {showAiShortcuts && (
+        <Button onClick={onOpenAiMenu} size="xs" type="button" variant="ghost">
+          <WandIcon />
+          <span>{t("editor.bubbleAiRewrite")}</span>
+        </Button>
+      )}
     </Toolbar>
   );
 }

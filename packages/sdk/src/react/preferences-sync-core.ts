@@ -52,6 +52,7 @@ export function mergePreferencesPatches(
   const reader = mergeOptionalSection(existing.reader, incoming.reader);
   const sidebar = mergeOptionalSection(existing.sidebar, incoming.sidebar);
   const appearance = mergeOptionalSection(existing.appearance, incoming.appearance);
+  const personalPrompts = mergeOptionalSection(existing.personalPrompts, incoming.personalPrompts);
 
   const displayOptions = mergeOptionalSection(
     existing.library?.displayOptions,
@@ -76,6 +77,7 @@ export function mergePreferencesPatches(
     ...(reader ? { reader } : {}),
     ...(sidebar ? { sidebar } : {}),
     ...(appearance ? { appearance } : {}),
+    ...(personalPrompts ? { personalPrompts } : {}),
   };
 }
 

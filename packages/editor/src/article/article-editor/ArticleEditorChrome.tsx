@@ -41,6 +41,7 @@ export interface ArticleEditorTopChromeProps {
   readonly editor: Editor | null;
   readonly readOnly: boolean;
   readonly showToolbar: boolean;
+  readonly showAiShortcuts?: boolean | undefined;
   readonly saving: boolean;
   readonly hasSaveHandler: boolean;
   readonly onResolveConflict?: (() => void) | undefined;
@@ -62,6 +63,7 @@ export function ArticleEditorTopChrome({
   editor,
   readOnly,
   showToolbar,
+  showAiShortcuts = true,
   saving,
   hasSaveHandler,
   onResolveConflict,
@@ -153,10 +155,12 @@ export function ArticleEditorTopChrome({
                     {t("editor.formatToolbarBadge")}
                   </span>
                 </Button>
-                <Button onClick={onOpenAiMenu} size="xs" type="button" variant="ghost">
-                  <WandIcon />
-                  <span>{t("editor.bubbleAiRewrite")}</span>
-                </Button>
+                {showAiShortcuts && (
+                  <Button onClick={onOpenAiMenu} size="xs" type="button" variant="ghost">
+                    <WandIcon />
+                    <span>{t("editor.bubbleAiRewrite")}</span>
+                  </Button>
+                )}
               </>
             )}
             {onExitEdit && (

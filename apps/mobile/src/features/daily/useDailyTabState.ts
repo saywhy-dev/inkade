@@ -1,7 +1,13 @@
 import {
+  buildScheduleTaskForTodayPatch,
+  ignoreExpectedError,
   isValidDailyDate,
+  projectYesterdayRolloverTasks,
   type DocumentId,
   type OutlineNode,
+  type ProjectedYesterdayRolloverItem,
+  type TaskId,
+  type TaskRecord,
   type TemplateId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -12,6 +18,7 @@ import {
   useInkadeOutlineNodes,
   useInkadeTemplates,
   useLocalFirstDailyAppend,
+  useLocalFirstTaskMutations,
   useOptionalInkadeSdkContext,
   useSyncEngineState,
 } from "@inkade/sdk/react";
@@ -27,12 +34,15 @@ import { appendLocalVaultDailyNote } from "../../capture/local-vault-capture.ts"
 import {
   readLocalVaultDailyOutline,
   readLocalVaultDocuments,
+  readLocalVaultTasks,
   useLocalVaultReplicaValue,
 } from "../../shell/local-vault-queries.ts";
 import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
+import { useInfiniteMobileTasks } from "../tasks/useInfiniteMobileTasks.ts";
 import { useTodayLocalIso } from "../tasks/useTodayLocalIso.ts";
 import {
+  appendDailyOriginBacklink,
   buildSevenDayStrip,
   collectPopulatedDailyDates,
   findPreviousDailyOutlineDoc,
@@ -43,6 +53,168 @@ import {
 import { subscribeDailyQuickAppendOpen } from "./daily-quick-append-signal.ts";
 
 const EMPTY_DAILY_NODES: readonly OutlineNode[] = [];
+const EMPTY_ROLLOVER_TASKS: readonly ProjectedYesterdayRolloverItem<TaskRecord>[] = [];
+
+interface UseDailyRolloverTasksOptions {
+  readonly selectedDate: string;
+  readonly todayIso: string;
+  readonly isViewingToday: boolean;
+  readonly isLocalOnly: boolean;
+  readonly isQueryEnabled: boolean;
+  readonly remoteEnabled: boolean;
+  readonly localVaultSession: ReturnType<typeof useOptionalLocalVaultSession>;
+  readonly hapticsEnabled: boolean;
+  readonly showToast: ReturnType<typeof useAppStore.getState>["showToast"];
+}
+
+function useDailyRolloverTasks(opts: UseDailyRolloverTasksOptions) {
+  const {
+    selectedDate,
+    todayIso,
+    isViewingToday,
+    isLocalOnly,
+    isQueryEnabled,
+    remoteEnabled,
+    localVaultSession,
+    hapticsEnabled,
+    showToast,
+  } = opts;
+  const { t } = useInkadeTranslation();
+  const queryClient = useQueryClient();
+  const taskMutations = useLocalFirstTaskMutations();
+  const openTasksQuery = useInfiniteMobileTasks(
+    { includeCompleted: false },
+    { enabled: remoteEnabled && isViewingToday },
+  );
+  const localTasksReader = useCallback(
+    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
+      readLocalVaultTasks(replica, { includeCompleted: false }),
+    [],
+  );
+  const localOpenTasks = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled && isViewingToday,
+    localTasksReader,
+    [],
+    "daily-rollover-open-tasks",
+  );
+  const [schedulingTaskId, setSchedulingTaskId] = useState<TaskId | null>(null);
+  const [completingTaskId, setCompletingTaskId] = useState<TaskId | null>(null);
+  const taskWriteAccess = useMobileWriteAccess({ entityType: "task" });
+  const canWrite = isLocalOnly
+    ? Boolean(localVaultSession?.principal.canWrite)
+    : taskWriteAccess.canWrite;
+
+  const items = useMemo<readonly ProjectedYesterdayRolloverItem<TaskRecord>[]>(() => {
+    if (!isViewingToday) return EMPTY_ROLLOVER_TASKS;
+    const candidates = isLocalOnly ? localOpenTasks.data : openTasksQuery.tasks;
+    if (candidates.length === 0) return EMPTY_ROLLOVER_TASKS;
+    return projectYesterdayRolloverTasks({
+      activeDate: selectedDate,
+      candidates,
+    });
+  }, [isLocalOnly, isViewingToday, localOpenTasks.data, openTasksQuery.tasks, selectedDate]);
+
+  const handleScheduleTaskForToday = useCallback(
+    async (task: TaskRecord): Promise<void> => {
+      if (!canWrite || schedulingTaskId !== null) return;
+      const patch = buildScheduleTaskForTodayPatch(task, todayIso);
+      setSchedulingTaskId(task.id);
+      try {
+        if (isLocalOnly) {
+          if (!localVaultSession) return;
+          await localVaultSession.writer.upsertTask({
+            id: task.id,
+            spaceId: task.spaceId,
+            title: task.title,
+            statusId: task.statusId,
+            projectId: task.projectId,
+            dueDate: task.dueDate,
+            scheduledDate: patch.scheduledDate,
+            priority: task.priority,
+            descriptionMarkdown: task.descriptionMarkdown,
+          });
+        } else {
+          await taskMutations.update.mutateAsync({
+            taskId: task.id,
+            patch,
+            baseVersion: task.version,
+          });
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+        }
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+        showToast({ message: t("daily.yesterdayRolloverScheduledTodayToast"), tone: "success" });
+      } catch (error) {
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        showToast({ message: formatErrorMessage(error, t), tone: "error" });
+      } finally {
+        setSchedulingTaskId(null);
+      }
+    },
+    [
+      canWrite,
+      hapticsEnabled,
+      isLocalOnly,
+      localVaultSession,
+      queryClient,
+      schedulingTaskId,
+      showToast,
+      t,
+      taskMutations.update,
+      todayIso,
+    ],
+  );
+
+  const handleCompleteRolloverTask = useCallback(
+    async (task: TaskRecord): Promise<void> => {
+      if (!canWrite || completingTaskId !== null) return;
+      setCompletingTaskId(task.id);
+      try {
+        if (isLocalOnly) {
+          if (!localVaultSession) return;
+          await localVaultSession.writer.toggleTaskCompleted(task.id, true);
+        } else {
+          await taskMutations.complete.mutateAsync({
+            taskId: task.id,
+            completed: true,
+            baseVersion: task.version,
+          });
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+        }
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+      } catch (error) {
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        showToast({ message: formatErrorMessage(error, t), tone: "error" });
+      } finally {
+        setCompletingTaskId(null);
+      }
+    },
+    [
+      canWrite,
+      completingTaskId,
+      hapticsEnabled,
+      isLocalOnly,
+      localVaultSession,
+      queryClient,
+      showToast,
+      t,
+      taskMutations.complete,
+    ],
+  );
+
+  return {
+    items,
+    canWrite,
+    schedulingTaskId,
+    completingTaskId,
+    onScheduleToday: (task: TaskRecord) => {
+      void handleScheduleTaskForToday(task);
+    },
+    onCompleteTask: (task: TaskRecord) => {
+      void handleCompleteRolloverTask(task);
+    },
+  };
+}
 
 function firstParam(raw: string | string[] | undefined): string | undefined {
   return Array.isArray(raw) ? raw[0] : raw;
@@ -106,6 +278,18 @@ export function useDailyTabState(
   const workspaceDocsQuery = useInfiniteInkadeDocuments({}, { enabled: remoteEnabled });
   const templatesQuery = useInkadeTemplates("outline", { enabled: remoteEnabled });
   const dailyAppend = useLocalFirstDailyAppend();
+  const isViewingToday = selectedDate === todayIso;
+  const rolloverTasksState = useDailyRolloverTasks({
+    selectedDate,
+    todayIso,
+    isViewingToday,
+    isLocalOnly,
+    isQueryEnabled,
+    remoteEnabled,
+    localVaultSession,
+    hapticsEnabled,
+    showToast,
+  });
 
   const localDailyReader = useCallback(
     (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
@@ -179,7 +363,6 @@ export function useDailyTabState(
     () => formatDailyHeaderDate(selectedDate, locale),
     [locale, selectedDate],
   );
-  const isViewingToday = selectedDate === todayIso;
   const prevOutlineDoc = useMemo(
     () => (isViewingToday ? findPreviousDailyOutlineDoc(workspaceDocs, selectedDate) : null),
     [isViewingToday, selectedDate, workspaceDocs],
@@ -225,11 +408,34 @@ export function useDailyTabState(
   );
 
   const rolloverMutation = useMutation({
-    mutationFn: async (vars: { readonly prevDocId: DocumentId; readonly dailyDocId: DocumentId }) => {
+    mutationFn: async (vars: {
+      readonly prevDocId: DocumentId;
+      readonly prevDate: string;
+      readonly dailyDocId: DocumentId;
+    }) => {
       if (!sdkCtx?.client) {
         throw new Error("Inkade client is not connected");
       }
-      return sdkCtx.client.outlineNodes.rollover(vars.prevDocId, vars.dailyDocId);
+      const rolled = await sdkCtx.client.outlineNodes.rollover(vars.prevDocId, vars.dailyDocId);
+      const rolledIds = new Set(rolled.map((node) => node.id));
+      const backlinkOps = rolled
+        .filter((node) => node.parentNodeId === null || !rolledIds.has(node.parentNodeId))
+        .flatMap((node) => {
+          const nextMarkdown = appendDailyOriginBacklink(node.contentMarkdown, vars.prevDate);
+          if (nextMarkdown === node.contentMarkdown) return [];
+          return [{ op: "update" as const, nodeId: node.id, contentMarkdown: nextMarkdown }];
+        });
+      if (backlinkOps.length > 0) {
+        try {
+          await sdkCtx.client.outlineNodes.batch({
+            documentId: vars.dailyDocId,
+            operations: backlinkOps,
+          });
+        } catch (err) {
+          ignoreExpectedError(err, "optimistic_secondary");
+        }
+      }
+      return rolled;
     },
     onSuccess: (rolled, vars) => {
       setDismissedRolloverDocIds((prev) => new Set(prev).add(vars.dailyDocId));
@@ -288,7 +494,11 @@ export function useDailyTabState(
     ) {
       return;
     }
-    rolloverMutation.mutate({ prevDocId: prevOutlineDoc.id, dailyDocId: dailyDoc.id });
+    rolloverMutation.mutate({
+      prevDocId: prevOutlineDoc.id,
+      prevDate: prevOutlineDoc.dailyDate,
+      dailyDocId: dailyDoc.id,
+    });
   }, [
     canWriteOutline,
     dailyDoc,
@@ -429,9 +639,11 @@ export function useDailyTabState(
     populatedDates,
     syncStatus,
     rolloverTodos,
+    rolloverSourceDate: prevOutlineDoc?.dailyDate ?? null,
     rolloverPending: rolloverMutation.isPending,
     handleRollover,
     dismissRollover,
+    rolloverTasksState,
     defaultDailyTemplate,
     showTemplateBanner,
     applyTemplatePending: applyTemplateMutation.isPending,

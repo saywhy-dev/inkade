@@ -7,6 +7,7 @@ import {
   executeArticleEditorCommand,
   insertTextAtArticleEditorTrigger,
 } from "./article-commands.ts";
+import { applyExactTextRewriteSingleTx } from "../menus/inline-rewrite-transaction.ts";
 import {
   clearArticleEditorFind,
   detectArticleEditorTrigger,
@@ -108,6 +109,8 @@ export function buildArticleEditorHandle({
         )
         .run();
     },
+    replaceExactTextSingleTx: (params) =>
+      applyExactTextRewriteSingleTx(getLiveRichEditor(mode, editor), params),
     executeCommand: (command, payload, options) => {
       const liveEditor = getLiveRichEditor(mode, editor);
       if (!liveEditor) {

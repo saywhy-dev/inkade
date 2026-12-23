@@ -147,6 +147,8 @@ export default function NativeDailyTabScreen(): React.ReactElement {
           canWriteOutline={state.canWriteOutline}
           workspaceDocs={state.workspaceDocs}
           rolloverTodos={state.rolloverTodos}
+          rolloverSourceDate={state.rolloverSourceDate}
+          rolloverTasksState={state.rolloverTasksState}
           rolloverPending={state.rolloverPending}
           onRollover={state.handleRollover}
           onDismissRollover={state.dismissRollover}

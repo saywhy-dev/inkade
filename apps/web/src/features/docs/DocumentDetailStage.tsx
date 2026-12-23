@@ -17,6 +17,7 @@ import { useResolveDomAttachmentImages } from "../../lib/attachment-resolver.ts"
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { useUserPreferences } from "../shell/preferences-store.ts";
 import { useWebSyncActions } from "../sync/index.ts";
 import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
 import { DocumentOutlineStage } from "./DocumentOutlineStage.tsx";
@@ -148,6 +149,26 @@ function buildArticleEditBridgeActions({
 
   return {
     onAddComment: ctx.commentActions.onAddComment,
+    onAiLookupStream: async ({ selectedText, prompt, fullMarkdown, onDelta, signal }) => {
+      const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: "article" });
+      if (!resolvedDoc) throw new Error(t("document.createDocFailed"));
+      const contextMarkdown = buildOutboundRewriteContext(
+        fullMarkdown,
+        selectedText,
+        includeAiContext,
+      );
+      return client.ai.rewriteStream(
+        {
+          documentId: resolvedDoc.id,
+          docTitle: resolvedDoc.title,
+          action: "custom",
+          prompt,
+          selectedText,
+          ...(contextMarkdown ? { contextMarkdown } : {}),
+        },
+        { onDelta, signal },
+      );
+    },
     onAiRewriteStream: async ({ action, prompt, selectedText, fullMarkdown, onDelta, signal }) => {
       const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: "article" });
       if (!resolvedDoc) throw new Error(t("document.createDocFailed"));
@@ -257,6 +278,7 @@ function DocumentArticleEditBridge(
 ): React.ReactElement {
   const { state, doc } = props;
   const { draft, stage, review, t } = state;
+  const { preferences } = useUserPreferences();
   const [includeAiContext, setIncludeAiContext] = useState(false);
   const annotationUi = useOptionalDocumentAnnotationUi();
   const ctx = buildSharedCommentContext(state, doc, annotationUi);
@@ -301,7 +323,9 @@ function DocumentArticleEditBridge(
           typographyPrefs: stage.typographyPrefs,
         }}
         workspace={{
+          personalPrompts: preferences.personalPrompts.templates,
           resolveTagColor: props.resolveTagColor,
+          showAiShortcuts: preferences.layout.showAiShortcuts,
           spaces: state.spaces,
           templates: state.dialogs.templatesQuery.data ?? [],
           workspaceDocs: state.workspaceDocs,

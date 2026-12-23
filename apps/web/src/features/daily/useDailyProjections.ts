@@ -4,6 +4,7 @@ import {
   CORE_ENTITY_TYPES,
   isPlainRecord,
   isTaskCompleted,
+  projectYesterdayRolloverTasks,
   type AdeThreadBinding,
   type DocumentId,
   type DocumentRecord,
@@ -11,6 +12,7 @@ import {
   type DocumentTemplate,
   type OutlineNode,
   type OutlineNodeId,
+  type ProjectedYesterdayRolloverItem,
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
@@ -120,6 +122,8 @@ export interface DailyProjectionsInput {
   readonly docBindings: readonly AdeThreadBinding[];
   readonly allBindings: readonly AdeThreadBinding[];
   readonly scheduledTasks: readonly TaskRecord[];
+  readonly openTasksCandidates?: readonly TaskRecord[] | undefined;
+  readonly isToday?: boolean | undefined;
   readonly extraRolloverDatesById: Map<DocumentId, string>;
   readonly dismissedRolloverDocIds: Set<DocumentId>;
   readonly dismissedTemplateDocIds: Set<DocumentId>;
@@ -162,6 +166,10 @@ function useDailyRolloverAndTemplate(params: DailyProjectionsInput, activeNodes:
     () => findPrevRolloverDocId(outlineDocs, activeDate),
     [outlineDocs, activeDate],
   );
+  const prevOutlineDate = useMemo(() => {
+    if (!prevOutlineDocId) return null;
+    return rolloverDocDatesById.get(prevOutlineDocId) ?? null;
+  }, [prevOutlineDocId, rolloverDocDatesById]);
   const rolloverDismissed = useMemo(() => {
     if (!dailyDoc || dismissedRolloverDocIds.has(dailyDoc.id)) return true;
     return isRolloverDismissedForDoc(dailyDoc.id);
@@ -176,6 +184,7 @@ function useDailyRolloverAndTemplate(params: DailyProjectionsInput, activeNodes:
     defaultDailyTemplate,
     showManualTemplateOffer,
     prevOutlineDocId,
+    prevOutlineDate,
     rolloverTodos,
   };
 }
@@ -199,6 +208,16 @@ export function useDailyProjections(params: DailyProjectionsInput) {
     () => buildFocusAndScheduleData({ scheduledTasks, allBindings }),
     [allBindings, scheduledTasks],
   );
+  const yesterdayRolloverTasks = useMemo<readonly ProjectedYesterdayRolloverItem<TaskRecord>[]>(() => {
+    if (!params.isToday || !params.openTasksCandidates || params.openTasksCandidates.length === 0) {
+      return [];
+    }
+    return projectYesterdayRolloverTasks({
+      activeDate,
+      candidates: params.openTasksCandidates,
+      todayScheduledTasks: scheduledTasks,
+    });
+  }, [activeDate, params.isToday, params.openTasksCandidates, scheduledTasks]);
   const createdTodayDocs = useMemo(
     () => filterDocumentsCreatedOnDate(allDocs, activeDate, dailyDoc?.id),
     [allDocs, activeDate, dailyDoc?.id],
@@ -249,6 +268,7 @@ export function useDailyProjections(params: DailyProjectionsInput) {
     docsById,
     createdTodayDocs,
     serendipityPicks,
+    yesterdayRolloverTasks,
     ...rolloverAndTemplate,
     ...focusAndSchedule,
     ...bindingIndex,

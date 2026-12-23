@@ -379,7 +379,7 @@ export async function handleLocalVaultCaptureSubmit(params: {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly onOpenConnect: () => void;
   readonly onGuardClip: (capability: string, opts: { readonly t: ReturnType<typeof useInkadeTranslation>["t"]; readonly onOpenConnect: () => void }) => boolean;
-  readonly onDone: () => void;
+  readonly onDone: () => void | Promise<void>;
   readonly formatError: (error: unknown) => string;
 }): Promise<void> {
   if (params.clipUrlMode) {
@@ -403,7 +403,7 @@ export async function handleLocalVaultCaptureSubmit(params: {
       showToast: params.showToast,
       t: params.t,
     });
-    if (outcome.done) params.onDone();
+    if (outcome.done) await params.onDone();
   } catch (error) {
     params.showToast({ message: params.formatError(error), tone: "error" });
   }

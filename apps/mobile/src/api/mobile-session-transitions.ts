@@ -9,7 +9,9 @@ import {
   type WorkspaceSwitchResult,
 } from "@inkade/sdk";
 import type { SyncAuthAction } from "@inkade/sync-engine";
+import { purgeStagedShareIntentsOnSessionChange } from "../lib/staged-share-intent.ts";
 import { clearPendingDeepLink } from "../shell/pending-deep-link.ts";
+import { clearAllWidgetSnapshots } from "../shell/widget-snapshot.ts";
 import type { MobileBootstrapAuthDetails } from "../shell/bootstrap-logic.ts";
 import { quiesceMobileDraftSafetyController } from "../storage/draft-safety-store.ts";
 import {
@@ -174,6 +176,8 @@ export async function handleMobileOfflineRecoveryAuthError(
         outcome.action === "token_revoked_cleanup_failed"
       ) {
         clearPendingDeepLink();
+        await clearAllWidgetSnapshots();
+        await purgeStagedShareIntentsOnSessionChange();
         useAppStore.getState().clearConnection();
         useAppStore.getState().setConnectionError(message);
       } else if (outcome.action === "resource_denied") {
@@ -209,6 +213,8 @@ export async function handleMobileBootstrapAuthError(
         outcome.action === "token_revoked_cleanup_failed"
       ) {
         clearPendingDeepLink();
+        await clearAllWidgetSnapshots();
+        await purgeStagedShareIntentsOnSessionChange();
         useAppStore.getState().setSessionExpired(false, null);
       }
       useAppStore.getState().setConnectionError(message);
@@ -268,6 +274,8 @@ export async function handleMobileAuthLifecycleEvent(
       ) {
         resetSharedMobileHttpTransport();
         clearPendingDeepLink();
+        await clearAllWidgetSnapshots();
+        await purgeStagedShareIntentsOnSessionChange();
         useAppStore.getState().clearConnection();
         useAppStore
           .getState()
@@ -335,6 +343,8 @@ export async function switchMobileWorkspaceWithLifecycle(
         if (!nextWhoami) return;
         const activeSyncController = options?.controller ?? mobileRuntimeHooks.getSyncController();
         await activeSyncController.disposeSession();
+        await clearAllWidgetSnapshots();
+        await purgeStagedShareIntentsOnSessionChange();
         prevTransportSnapshot.transport?.resetFetchStatus("idle");
         resetSharedMobileHttpTransport();
         mobileQueryClient.clear();
@@ -455,6 +465,8 @@ export async function executeSignOutWithLifecycle(
 
   try {
     clearPendingDeepLink();
+    await clearAllWidgetSnapshots();
+    await purgeStagedShareIntentsOnSessionChange();
     useAppStore.getState().clearConnection();
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);

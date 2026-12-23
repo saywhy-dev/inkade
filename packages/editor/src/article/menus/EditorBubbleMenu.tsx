@@ -54,6 +54,8 @@ export interface EditorBubbleMenuProps {
     readonly replaceRange?: { readonly from: number; readonly to: number } | undefined;
   }) => void) | undefined;
   readonly onOpenAiMenu: () => void;
+  readonly onOpenLookup?: (() => void) | undefined;
+  readonly showAiShortcuts?: boolean | undefined;
 }
 
 /**
@@ -70,6 +72,8 @@ export function EditorBubbleMenu({
   onPromoteChecklistToTask,
   onExtractBlockToDocument,
   onOpenAiMenu,
+  onOpenLookup,
+  showAiShortcuts = true,
 }: EditorBubbleMenuProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const scrollTarget = useEditorScrollTarget(editor);
@@ -171,8 +175,10 @@ export function EditorBubbleMenu({
             onAskAgent={onAskAgent}
             onExtractBlockToDocument={onExtractBlockToDocument}
             onOpenAiMenu={onOpenAiMenu}
+            onOpenLookup={onOpenLookup}
             onPromoteChecklistToTask={onPromoteChecklistToTask}
             setDrawer={setDrawer}
+            showAiShortcuts={showAiShortcuts}
           />
         </SelectionActionBar>
       </div>

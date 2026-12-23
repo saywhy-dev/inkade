@@ -12,6 +12,7 @@ import type {
   MobileCanvasSelectionState,
   MobileCanvasTrigger,
   MobileEditorCommand,
+  PersonalPromptTemplate,
   ReaderFontFamilyPref,
   ReaderMeasurePref,
   ReaderPaperModePref,
@@ -98,6 +99,17 @@ export interface ArticleEditorHandle {
     range: { readonly from: number; readonly to: number },
     target: string,
   ) => void;
+  readonly replaceExactTextSingleTx?: ((params: {
+    readonly originalText: string;
+    readonly rewrittenText: string;
+    readonly prefixContext?: string | undefined;
+    readonly suffixContext?: string | undefined;
+  }) =>
+    | { readonly applied: true }
+    | {
+        readonly applied: false;
+        readonly error: "MATCH_NOT_FOUND" | "AMBIGUOUS_MATCH" | "EMPTY_REPLACEMENT";
+      }) | undefined;
   readonly executeCommand: (
     command: MobileEditorCommand,
     payload?: Readonly<Record<string, unknown>>,
@@ -195,6 +207,16 @@ export interface ArticleEditorProps {
     readonly selectedText: string;
     readonly fullMarkdown: string;
   }) => Promise<string>) | undefined;
+  readonly onAiLookupStream?: ((payload: {
+    readonly selectedText: string;
+    readonly prompt: string;
+    readonly fullMarkdown: string;
+    readonly onDelta: (chunk: string, accumulated: string) => void;
+    readonly signal: AbortSignal;
+  }) => Promise<string>) | undefined;
+  readonly personalPrompts?: readonly PersonalPromptTemplate[] | undefined;
+  readonly workspaceId?: string | undefined;
+  readonly showAiShortcuts?: boolean | undefined;
   readonly onExitEdit?: (() => void) | undefined;
   /** Called when user presses ArrowUp or Backspace at position 0 to return focus to inline title. */
   readonly onFocusTitle?: (() => void) | undefined;

@@ -1,12 +1,17 @@
 import type { DocumentRecord } from "@inkade/core";
 import type React from "react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
 
 const REWRITE_ACK_TIMEOUT_MS = 5000;
 
+export interface ApplyAiRewriteResult {
+  readonly applied: boolean;
+  readonly error?: string | undefined;
+}
+
 interface PendingRewriteResolver {
-  readonly resolve: (applied: boolean) => void;
+  readonly resolve: (result: ApplyAiRewriteResult) => void;
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
@@ -16,13 +21,14 @@ export function useDocumentAiRewriteCoordinator(
 ) {
   const pendingRewritesRef = useRef<Map<string, PendingRewriteResolver>>(new Map());
   const rewriteSeqRef = useRef(0);
+  const [lastRewriteError, setLastRewriteError] = useState<string | null>(null);
 
   useEffect(() => {
     const pending = pendingRewritesRef.current;
     return () => {
       for (const entry of pending.values()) {
         clearTimeout(entry.timer);
-        entry.resolve(false);
+        entry.resolve({ applied: false, error: "ABORTED" });
       }
       pending.clear();
     };
@@ -43,7 +49,10 @@ export function useDocumentAiRewriteCoordinator(
       if (!entry) return;
       pending.delete(key);
       clearTimeout(entry.timer);
-      entry.resolve(Boolean(payload.applied));
+      const applied = Boolean(payload.applied);
+      const error = applied ? undefined : (payload.error ?? "MATCH_NOT_FOUND");
+      setLastRewriteError(error ?? null);
+      entry.resolve(applied ? { applied: true } : { applied: false, error });
     },
     [],
   );
@@ -53,21 +62,30 @@ export function useDocumentAiRewriteCoordinator(
       readonly documentId: string;
       readonly originalText: string;
       readonly rewrittenText: string;
+      readonly expectedVersion?: number | undefined;
       readonly prefixContext?: string | undefined;
       readonly suffixContext?: string | undefined;
-    }): Promise<boolean> => {
+    }): Promise<ApplyAiRewriteResult> => {
       const canvas = canvasRef?.current;
       if (!document || input.documentId !== document.id || !canvas) {
-        return Promise.resolve(false);
+        setLastRewriteError("DOCUMENT_MISMATCH");
+        return Promise.resolve({ applied: false, error: "DOCUMENT_MISMATCH" });
       }
+      if (input.expectedVersion !== undefined && document.version !== input.expectedVersion) {
+        setLastRewriteError("VERSION_MISMATCH");
+        return Promise.resolve({ applied: false, error: "VERSION_MISMATCH" });
+      }
+      setLastRewriteError(null);
       rewriteSeqRef.current += 1;
-      const requestId = `rw_${Date.now()}_${rewriteSeqRef.current}`;
-      return new Promise<boolean>((resolve) => {
+      const targetVersion = input.expectedVersion ?? document.version;
+      const requestId = `rw_v${targetVersion}_${Date.now()}_${rewriteSeqRef.current}`;
+      return new Promise<ApplyAiRewriteResult>((resolve) => {
         const timer = setTimeout(() => {
           const entry = pendingRewritesRef.current.get(requestId);
           if (!entry) return;
           pendingRewritesRef.current.delete(requestId);
-          entry.resolve(false);
+          setLastRewriteError("DELIVERY_FAILED");
+          entry.resolve({ applied: false, error: "DELIVERY_FAILED" });
         }, REWRITE_ACK_TIMEOUT_MS);
         pendingRewritesRef.current.set(requestId, { resolve, timer });
         canvas.applyRewrite({
@@ -83,5 +101,14 @@ export function useDocumentAiRewriteCoordinator(
     [canvasRef, document],
   );
 
-  return { handleApplyAiRewrite, handleRewriteApplied };
+  const handleUndoAiRewrite = useCallback((): void => {
+    canvasRef?.current?.execCommand("undo");
+  }, [canvasRef]);
+
+  return {
+    handleApplyAiRewrite,
+    handleRewriteApplied,
+    handleUndoAiRewrite,
+    lastRewriteError,
+  };
 }

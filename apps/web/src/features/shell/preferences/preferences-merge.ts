@@ -119,6 +119,7 @@ export function mergePreferencesPatches(
     ...mergeSection(current, next, "reader"),
     ...mergeSection(current, next, "sidebar"),
     ...mergeSection(current, next, "appearance"),
+    ...mergeSection(current, next, "personalPrompts"),
     ...(current.library || next.library
       ? {
           library: {

@@ -1,4 +1,4 @@
-import { asSpaceId, type SpaceId } from "@inkade/core";
+import { asSpaceId, ignoreExpectedError, type SpaceId } from "@inkade/core";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -7,6 +7,11 @@ import {
   type CaptureMorphMode,
   type CaptureTarget,
 } from "../lib/capture-intent.ts";
+import {
+  readStagedShareIntentForHandle,
+  type ReadStagedShareResult,
+  type StagedShareAttachment,
+} from "../lib/staged-share-intent.ts";
 import { isStrictHttpUrl } from "../lib/url.ts";
 
 export interface CaptureFormState {
@@ -24,7 +29,9 @@ export interface CaptureInput {
 }
 
 export function useCaptureFormState(params: CaptureIncomingParams, initial: CaptureInput | null) {
-  const paramsKey = `${params.target ?? ""}\0${params.url ?? ""}\0${params.text ?? ""}\0${params.title ?? ""}\0${params.spaceId ?? ""}`;
+  const shareHandle = typeof params.shareHandle === "string" ? params.shareHandle.trim() : "";
+  const hasShareHandle = shareHandle.length > 0;
+  const paramsKey = `${params.target ?? ""}\0${params.url ?? ""}\0${params.text ?? ""}\0${params.title ?? ""}\0${params.spaceId ?? ""}\0${shareHandle}`;
   const parsedIncoming = useMemo(
     () => parseCaptureIncomingParams(params),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -43,6 +50,14 @@ export function useCaptureFormState(params: CaptureIncomingParams, initial: Capt
   const [selectedSpaceId, setSelectedSpaceId] = useState<SpaceId | undefined>(() =>
     initial?.selectedSpaceId ?? (parsedIncoming.spaceId ? asSpaceId(parsedIncoming.spaceId) : undefined),
   );
+  const [stagedShareStatus, setStagedShareStatus] = useState<
+    ReadStagedShareResult["status"] | "idle" | "loading"
+  >(() => (hasShareHandle ? "loading" : "idle"));
+  const [stagedShareAttachment, setStagedShareAttachment] = useState<StagedShareAttachment | null>(
+    null,
+  );
+  const stagedShareAttachmentName =
+    stagedShareAttachment && stagedShareAttachment.name ? stagedShareAttachment.name : null;
   const lastParamsKeyRef = useRef(paramsKey);
 
   useEffect(() => {
@@ -61,7 +76,50 @@ export function useCaptureFormState(params: CaptureIncomingParams, initial: Capt
   }, [paramsKey, parsedIncoming]);
 
   useEffect(() => {
-    if (parsedIncoming.detectedUrl) return;
+    if (!hasShareHandle) {
+      setStagedShareStatus("idle");
+      setStagedShareAttachment(null);
+      return;
+    }
+    let active = true;
+    setStagedShareStatus("loading");
+    void readStagedShareIntentForHandle(shareHandle)
+      .then((res) => {
+        if (!active) return;
+        setStagedShareStatus(res.status);
+        if (res.status !== "ready") {
+          setStagedShareAttachment(null);
+          return;
+        }
+        setStagedShareAttachment(res.payload.attachment ?? null);
+        const hydrated = parseCaptureIncomingParams({
+          target: params.target,
+          text: res.payload.text.length > 0 ? res.payload.text : undefined,
+          url: res.payload.url.length > 0 ? res.payload.url : undefined,
+          title: res.payload.title.length > 0 ? res.payload.title : undefined,
+          spaceId: params.spaceId,
+        });
+        setForm((prev) => ({
+          ...prev,
+          mode: "note",
+          target: hydrated.target,
+          content: hydrated.content,
+          url: hydrated.url,
+          title: hydrated.title,
+        }));
+        if (hydrated.detectedUrl) setClipboardUrl(hydrated.detectedUrl);
+      })
+      .catch((err) => {
+        ignoreExpectedError(err, "storage_unavailable");
+        if (active) setStagedShareStatus("invalid");
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasShareHandle, params.spaceId, params.target, shareHandle]);
+
+  useEffect(() => {
+    if (parsedIncoming.detectedUrl || hasShareHandle) return;
     let active = true;
     void Clipboard.getStringAsync()
       .then((raw) => {
@@ -75,10 +133,29 @@ export function useCaptureFormState(params: CaptureIncomingParams, initial: Capt
     return () => {
       active = false;
     };
-  }, [parsedIncoming.detectedUrl]);
+  }, [hasShareHandle, parsedIncoming.detectedUrl]);
 
   return useMemo(
-    () => ({ parsedIncoming, form, setForm, clipboardUrl, selectedSpaceId, setSelectedSpaceId }),
-    [clipboardUrl, form, parsedIncoming, selectedSpaceId],
+    () => ({
+      parsedIncoming,
+      form,
+      setForm,
+      clipboardUrl,
+      selectedSpaceId,
+      setSelectedSpaceId,
+      stagedShareStatus,
+      stagedShareAttachment,
+      setStagedShareAttachment,
+      stagedShareAttachmentName,
+    }),
+    [
+      clipboardUrl,
+      form,
+      parsedIncoming,
+      selectedSpaceId,
+      stagedShareAttachment,
+      stagedShareAttachmentName,
+      stagedShareStatus,
+    ],
   );
 }

@@ -23,6 +23,7 @@ export interface UseDailyMutationsOptions {
   readonly dailyDoc: DocumentRecord | null;
   readonly spaces: readonly Space[];
   readonly prevOutlineDocId: DocumentId | null;
+  readonly prevOutlineDate?: string | null | undefined;
   readonly rolloverTodos: readonly OutlineNode[];
   readonly dismissRollover: () => void;
   readonly quotingDocId: DocumentId | null;
@@ -43,6 +44,7 @@ export function useDailyMutations({
   dailyDoc,
   spaces,
   prevOutlineDocId,
+  prevOutlineDate,
   rolloverTodos,
   dismissRollover,
   quotingDocId,
@@ -78,6 +80,7 @@ export function useDailyMutations({
     activeDate,
     dailyDoc,
     prevOutlineDocId,
+    prevOutlineDate,
     rolloverTodos,
     dismissRollover,
     setExtraRolloverDatesById,

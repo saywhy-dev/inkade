@@ -1,4 +1,4 @@
-import type { DocumentId, DocumentRecord, OutlineNode, OutlineNodeId } from "@inkade/core";
+import { ignoreExpectedError, type DocumentId, type DocumentRecord, type OutlineNode, type OutlineNodeId } from "@inkade/core";
 import type { OutlineDeferTarget } from "@inkade/editor";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys, OutlineBatchChunkError } from "@inkade/sdk";
@@ -14,11 +14,13 @@ import { buildClonedSubtreesBatchOps, computeDeferTargetDate } from "../shell/da
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useBoundMutation } from "../shell/useBoundMutation.ts";
 import { markRolloverDismissedForDoc } from "./daily-storage.ts";
+import { appendRolloverOriginBacklink } from "./daily-outline-helpers.ts";
 
 type RolloverBoundState = {
   readonly activeDate: string;
   readonly dailyDocId: DocumentId | null;
   readonly prevOutlineDocId: DocumentId | null;
+  readonly prevOutlineDate: string | null;
   readonly rolloverTodos: readonly OutlineNode[];
 };
 
@@ -59,7 +61,29 @@ function useDailyRolloverMutations(params: {
     bound,
     mutationFn: async (_input, currentBound) => {
       if (!currentBound.prevOutlineDocId || !currentBound.dailyDocId) return [];
-      return client.outlineNodes.rollover(currentBound.prevOutlineDocId, currentBound.dailyDocId);
+      const rolled = await client.outlineNodes.rollover(currentBound.prevOutlineDocId, currentBound.dailyDocId);
+      if (currentBound.prevOutlineDate && rolled.length > 0) {
+        const rolledIds = new Set(rolled.map((node) => node.id));
+        const backlinkOps = rolled
+          .filter((node) => node.parentNodeId === null || !rolledIds.has(node.parentNodeId))
+          .flatMap((node) => {
+            const nextMarkdown = appendRolloverOriginBacklink(node.contentMarkdown, currentBound.prevOutlineDate);
+            if (nextMarkdown === node.contentMarkdown) return [];
+            return [{ op: "update" as const, nodeId: node.id, contentMarkdown: nextMarkdown }];
+          });
+        if (backlinkOps.length > 0) {
+          try {
+            if (syncCtx?.engine) {
+              await localOutlineBatch.mutateAsync({ documentId: currentBound.dailyDocId, operations: backlinkOps });
+            } else {
+              await client.outlineNodes.batch({ documentId: currentBound.dailyDocId, operations: backlinkOps });
+            }
+          } catch (err) {
+            ignoreExpectedError(err, "optimistic_secondary");
+          }
+        }
+      }
+      return rolled;
     },
     successTitle: (rolled) => t("daily.rolledOverCount", { count: rolled.length }),
     errorTitle: () => t("daily.rolloverFailed"),
@@ -80,8 +104,19 @@ function useDailyRolloverMutations(params: {
       if (!targetDocId || nodeIds.length === 0) return;
 
       const sourceNodes = collectSourceNodesForRollover(queryClient, sourceDocId, currentBound.rolloverTodos);
-      const { operations, clonedSourceNodeIds } = buildClonedSubtreesBatchOps(sourceNodes, nodeIds, {
-        tempIdPrefix: "rollover",
+      const { operations: rawOperations, clonedSourceNodeIds } = buildClonedSubtreesBatchOps(
+        sourceNodes,
+        nodeIds,
+        { tempIdPrefix: "rollover" },
+      );
+      const operations = rawOperations.map((op) => {
+        if (op.op === "create" && op.parentNodeId === null) {
+          return {
+            ...op,
+            contentMarkdown: appendRolloverOriginBacklink(op.contentMarkdown, currentBound.prevOutlineDate),
+          };
+        }
+        return op;
       });
       if (operations.length === 0) return;
 
@@ -222,6 +257,7 @@ export function useDailyRolloverAndDefer({
   activeDate,
   dailyDoc,
   prevOutlineDocId,
+  prevOutlineDate = null,
   rolloverTodos,
   dismissRollover,
   setExtraRolloverDatesById,
@@ -230,6 +266,7 @@ export function useDailyRolloverAndDefer({
   readonly activeDate: string;
   readonly dailyDoc: DocumentRecord | null;
   readonly prevOutlineDocId: DocumentId | null;
+  readonly prevOutlineDate?: string | null | undefined;
   readonly rolloverTodos: readonly OutlineNode[];
   readonly dismissRollover: () => void;
   readonly setExtraRolloverDatesById: React.Dispatch<React.SetStateAction<Map<DocumentId, string>>>;
@@ -238,6 +275,7 @@ export function useDailyRolloverAndDefer({
     activeDate,
     dailyDocId: dailyDoc?.id ?? null,
     prevOutlineDocId,
+    prevOutlineDate,
     rolloverTodos,
   };
   const dismissRolloverForTarget = useCallback(

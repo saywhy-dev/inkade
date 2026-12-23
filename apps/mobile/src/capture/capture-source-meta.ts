@@ -40,7 +40,12 @@ function resolveSafeCaptureOriginUrl(
 }
 
 export function isExternalShareCaptureParams(params: CaptureIncomingParams): boolean {
-  return Boolean(params.url?.trim() || params.text?.trim() || params.title?.trim());
+  return Boolean(
+    params.url?.trim() ||
+      params.text?.trim() ||
+      params.title?.trim() ||
+      params.shareHandle?.trim(),
+  );
 }
 
 export function resolveMobileCaptureClient(platformOs: string = Platform.OS): string {

@@ -93,9 +93,7 @@ const FakeCanvas = React.forwardRef<EditorCanvasWebViewHandle, EditorCanvasWebVi
   function FakeCanvas(props, ref) {
     latestCanvasProps = props;
     const [handle] = React.useState(createStubCanvas);
-    React.useImperativeHandle(ref, () => (nullCanvasApplyMode ? null : handle) as EditorCanvasWebViewHandle, [
-      handle,
-    ]);
+    React.useImperativeHandle(ref, () => (nullCanvasApplyMode ? null : handle) as EditorCanvasWebViewHandle);
     return React.createElement("div", { "data-testid": "fake-ai-canvas" });
   },
 );
@@ -594,12 +592,12 @@ describe("Wave 3.3 Calibrated Inline AI, ADE Dispatch, Public Share & Markdown E
     });
     await screen.press(screen.getByTestId("doc-ai-rewrite-submit-btn"));
     await screen.waitFor(() => screen.queryByTestId("doc-ai-apply-btn"));
-    const ok = await readRejectProbe().handleApplyAiRewrite({
+    const result = await readRejectProbe().handleApplyAiRewrite({
       documentId: "doc_article_1",
       originalText: "Formatted **selection** quote",
       rewrittenText: "Rewritten quote.",
     });
-    expect(ok).toBe(false);
+    expect(result).toEqual({ applied: false, error: "DOCUMENT_MISMATCH" });
     expect(screen.queryByText(enUS.mobile.doc.aiRewriteApplied)).toBeNull();
   });
 });

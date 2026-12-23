@@ -56,6 +56,7 @@ export interface CaptureIncomingParams {
   readonly text?: string | undefined;
   readonly title?: string | undefined;
   readonly spaceId?: string | undefined;
+  readonly shareHandle?: string | undefined;
 }
 
 export interface ParsedCaptureParams {
@@ -82,8 +83,15 @@ export function formatCaptureRoutePath(params: {
   readonly text?: string | undefined;
   readonly title?: string | undefined;
   readonly spaceId?: string | undefined;
+  readonly shareHandle?: string | undefined;
 }): string {
   const sp = new URLSearchParams();
+  if (params.shareHandle) {
+    sp.set("shareHandle", params.shareHandle);
+    if (params.target) sp.set("target", params.target);
+    if (params.spaceId) sp.set("spaceId", params.spaceId);
+    return `/capture?${sp.toString()}`;
+  }
   if (params.target) sp.set("target", params.target);
   if (params.url) sp.set("url", params.url);
   if (params.text) sp.set("text", params.text);

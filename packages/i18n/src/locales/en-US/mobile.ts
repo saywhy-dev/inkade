@@ -4,6 +4,11 @@ export const mobileEnUS = {
     offlineSearchNoSyncedDocs: "No synced documents indexed yet; connect to build local index",
     offlineSearchError: "Local search failed: {{error}}",
     clearSearchAria: "Clear search query",
+    widgetLockscreenHidden: "{{count}} tasks today (unlock to view)",
+    widgetWorkspaceMismatch: "This widget action belongs to another workspace and was blocked.",
+    widgetTaskUpdated: "Updated task status from widget.",
+    widgetActionFailed: "Could not apply this widget action. Please retry in the app.",
+    widgetEmpty: "No tasks for today.",
   },
   tabs: {
     daily: "Today",
@@ -740,6 +745,11 @@ export const mobileEnUS = {
     voiceMergedToast: "Voice recording merged with your notes",
     voiceDiscardQueued: "Discard",
     voiceTooLarge: "Recording exceeds the 10 MB limit — keep clips shorter.",
+    shareStagingLoading: "Loading shared content…",
+    shareAlreadyConsumed: "This shared item was already saved and was not duplicated.",
+    shareExpired: "This shared item has expired. Please share it again.",
+    shareInvalid: "Could not read shared content. Please retry or share again.",
+    shareAttachmentNotice: "Attached “{{name}}”",
   },
   settings: {
     serverUrlLabel: "Server URL",

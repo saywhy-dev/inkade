@@ -69,6 +69,8 @@ export function useArticleEditorController(
   });
 
   const [aiSelectionRange, setAiSelectionRange] = useState<AdeInlineActionSelection | null>(null);
+  const [lookupSelectionRange, setLookupSelectionRange] =
+    useState<AdeInlineActionSelection | null>(null);
   const editorSurfaceRef = useRef<HTMLDivElement | null>(null);
   const sourceTextareaRef = useRef<HTMLTextAreaElement>(null);
   const lastEmittedMarkdownRef = useRef<string>(incomingMarkdown);
@@ -221,12 +223,25 @@ export function useArticleEditorController(
     onQuickCreateTask: props.onQuickCreateTask,
   });
 
+  const openLookupAtSelection = (activeEditor: Editor): void => {
+    const { from, to, empty, $from } = activeEditor.state.selection;
+    const rangeFrom = empty ? $from.start() : from;
+    const rangeTo = empty ? $from.end() : to;
+    const text = activeEditor.state.doc.textBetween(rangeFrom, rangeTo, "\n");
+    if (!text.trim()) return;
+    setAiSelectionRange(null);
+    setLookupSelectionRange({ from: rangeFrom, to: rangeTo, text });
+  };
+
   return {
     doc,
     editor,
     ...ui,
     aiSelectionRange,
     setAiSelectionRange,
+    lookupSelectionRange,
+    setLookupSelectionRange,
+    openLookupAtSelection,
     editorSurfaceRef,
     sourceTextareaRef,
     latestPropsRef,

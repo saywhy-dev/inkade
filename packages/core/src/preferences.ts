@@ -6,6 +6,11 @@ import {
   makeEnumGuard,
   mergeUserPreferences,
   MOTION_PROFILES,
+  normalizePersonalPromptTemplates,
+  PERSONAL_PROMPT_BUILT_IN_KEYS,
+  PERSONAL_PROMPT_TEMPLATE_MAX_COUNT,
+  PERSONAL_PROMPT_TEMPLATE_MAX_PROMPT_LENGTH,
+  PERSONAL_PROMPT_TEMPLATE_MAX_TITLE_LENGTH,
   PRIMARY_NAV_ITEM_IDS,
   READER_FONT_FAMILIES,
   READER_FONT_SIZES,
@@ -412,6 +417,22 @@ export const sidebarPreferencesSchema = z.object({
 const appearanceBaseShape = {};
 export const appearanceSectionSchema = z.object({});
 
+export const personalPromptTemplateSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  title: z.string().trim().min(1).max(PERSONAL_PROMPT_TEMPLATE_MAX_TITLE_LENGTH),
+  prompt: z.string().trim().min(1).max(PERSONAL_PROMPT_TEMPLATE_MAX_PROMPT_LENGTH),
+  builtInKey: z.enum(PERSONAL_PROMPT_BUILT_IN_KEYS).optional(),
+});
+
+const personalPromptsBaseShape = {
+  templates: z.array(personalPromptTemplateSchema).max(PERSONAL_PROMPT_TEMPLATE_MAX_COUNT),
+};
+export const personalPromptsPreferencesSchema = z.object({
+  templates: personalPromptsBaseShape.templates.default(() =>
+    cloneDefaultUserPreferences().personalPrompts.templates,
+  ),
+});
+
 export const userPreferencesSchema = z.object({
   tasks: tasksPreferencesSchema.default(() => tasksPreferencesSchema.parse({})),
   daily: dailyPreferencesSchema.default(() => dailyPreferencesSchema.parse({})),
@@ -423,6 +444,9 @@ export const userPreferencesSchema = z.object({
   reader: readerPreferencesSchema.default(() => readerPreferencesSchema.parse({})),
   sidebar: sidebarPreferencesSchema.default(() => sidebarPreferencesSchema.parse({})),
   appearance: appearanceSectionSchema.default(() => appearanceSectionSchema.parse({})),
+  personalPrompts: personalPromptsPreferencesSchema.default(() =>
+    personalPromptsPreferencesSchema.parse({}),
+  ),
 });
 
 export type UserPreferences = z.infer<typeof userPreferencesSchema>;
@@ -445,6 +469,7 @@ export const userPreferencesPatchSchema = z.object({
   reader: z.object(readerBaseShape).partial().optional(),
   sidebar: z.object(sidebarBaseShape).partial().optional(),
   appearance: z.object(appearanceBaseShape).partial().optional(),
+  personalPrompts: z.object(personalPromptsBaseShape).partial().optional(),
 });
 
 export type UserPreferencesPatch = z.infer<typeof userPreferencesPatchSchema>;
@@ -478,6 +503,7 @@ const SECTION_VALIDATORS: Readonly<Record<keyof UserPreferences, Record<string, 
   reader: readerBaseShape,
   sidebar: sidebarBaseShape,
   appearance: appearanceBaseShape,
+  personalPrompts: personalPromptsBaseShape,
 };
 
 function stripInvalidFields(
@@ -515,6 +541,9 @@ export function parseUserPreferences(raw: unknown): UserPreferences {
         rawSection.displayOptions,
         libraryDisplayOptionsBaseShape,
       );
+    }
+    if (section === "personalPrompts" && "templates" in rawSection) {
+      stripped.templates = normalizePersonalPromptTemplates(rawSection.templates);
     }
     candidate[section] = stripped;
   }

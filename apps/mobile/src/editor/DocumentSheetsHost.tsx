@@ -158,7 +158,9 @@ export function DocumentSheetsHost({
         document={document}
         displayTitle={ctrl.displayTitle}
         selection={aiAdeSheet?.selection ?? null}
+        lastRewriteError={ctrl.lastRewriteError}
         onApplyRewrite={ctrl.handleApplyAiRewrite}
+        onUndoRewrite={ctrl.handleUndoAiRewrite}
         onClearSelection={ctrl.handleClearSelection}
         onClose={() => ctrl.setActiveSheet(null)}
       />

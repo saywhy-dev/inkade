@@ -202,6 +202,27 @@ export function selectRolloverTodoNodes(nodes: readonly OutlineNode[]): readonly
   );
 }
 
+const DAILY_ISO_DATE_PREFIX_RE = /^(\d{4}-\d{2}-\d{2})/;
+
+/**
+ * Appends a single `[[YYYY-MM-DD]]` origin backlink when manually carrying an outline todo
+ * forward to Today, without duplicating an existing marker.
+ */
+export function appendDailyOriginBacklink(
+  markdown: string,
+  sourceDate: string | null | undefined,
+): string {
+  if (typeof sourceDate !== "string") return markdown;
+  const match = DAILY_ISO_DATE_PREFIX_RE.exec(sourceDate.trim());
+  const isoDate = match?.[1];
+  if (!isoDate) return markdown;
+  const token = `[[${isoDate}]]`;
+  if (markdown.includes(token)) return markdown;
+  const trimmed = markdown.trimEnd();
+  if (!trimmed) return token;
+  return `${trimmed} (${token})`;
+}
+
 /** Computes completed-vs-total progress for today's focus tasks ring. */
 export function computeDailyFocusProgress(
   tasks: readonly TaskProjectionItem[],

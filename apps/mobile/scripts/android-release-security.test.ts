@@ -9,6 +9,7 @@ import {
   NETWORK_SECURITY_CONFIG_REF,
   normalizeCleartextDomains,
 } from "../plugins/with-android-offline-webview.js";
+import { applyAndroidWidgetManifest } from "../plugins/with-android-app-widget.js";
 import {
   applyReleaseSigningGradle,
   DEBUG_RELEASE_SIGNING_OPT_IN,
@@ -358,5 +359,71 @@ describe("verify-android-release-security post-prebuild gate", () => {
     expect(exportedErrors).toContain(".LeakyService");
     expect(exportedErrors).toContain(".LeakyProvider");
     expect(exportedErrors).toContain(".ImplicitReceiver");
+  });
+
+  test("allows only .InkadeTodayWidgetProvider with APPWIDGET_UPDATE and blocks malicious exported receivers", () => {
+    const manifestObj = applyAndroidWidgetManifest({
+      manifest: {
+        $: { "xmlns:android": "http://schemas.android.com/apk/res/android" },
+        application: [{ $: { "android:name": ".MainApplication" } }],
+      },
+    });
+    const receivers = manifestObj.manifest?.application?.[0]?.receiver ?? [];
+    const receiverXml = receivers
+      .map((receiver) => {
+        const attrs = Object.entries(receiver.$ ?? {})
+          .map(([k, v]) => `${k}="${v}"`)
+          .join(" ");
+        const filters = (receiver["intent-filter"] ?? [])
+          .map((f) => {
+            const filterObj = f as { readonly action?: ReadonlyArray<{ readonly $?: Readonly<Record<string, string>> }> };
+            const actions = (filterObj.action ?? [])
+              .map((a) => `<action android:name="${a.$?.["android:name"] ?? ""}" />`)
+              .join("");
+            return `<intent-filter>${actions}</intent-filter>`;
+          })
+          .join("");
+        return `<receiver ${attrs}>${filters}</receiver>`;
+      })
+      .join("\n        ");
+
+    const widgetOkRoot = createGeneratedAndroidProject("widget-ok", {
+      manifest: `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:name=".MainApplication" android:allowBackup="false" android:networkSecurityConfig="@xml/network_security_config">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /></intent-filter>
+        </activity>
+        ${receiverXml}
+    </application>
+</manifest>
+`,
+    });
+    expect(auditAndroidReleaseSecurity(widgetOkRoot).errors).toEqual([]);
+
+    const maliciousRoot = createGeneratedAndroidProject("widget-evil", {
+      manifest: `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:name=".MainApplication" android:allowBackup="false" android:networkSecurityConfig="@xml/network_security_config">
+        <receiver android:name=".InkadeTodayWidgetProvider" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".InkadeWidgetActionReceiver" android:exported="true" />
+        <receiver android:name=".EvilReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
+`,
+    });
+    const maliciousErrors = auditAndroidReleaseSecurity(maliciousRoot).errors.join("\n");
+    expect(maliciousErrors).toContain(".InkadeTodayWidgetProvider");
+    expect(maliciousErrors).toContain(".InkadeWidgetActionReceiver");
+    expect(maliciousErrors).toContain(".EvilReceiver");
   });
 });

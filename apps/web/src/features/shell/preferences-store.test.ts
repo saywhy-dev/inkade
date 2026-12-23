@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { DEFAULT_APPEARANCE_PREFERENCES, DEFAULT_USER_PREFERENCES } from "@inkade/core";
+import { mergePreferencesPatches } from "./preferences/preferences-merge.ts";
 import {
   syncAppearanceToDocument,
   usePreferencesStore,
@@ -319,5 +320,25 @@ describe("apps/web unified Zustand preferences store", () => {
 
     usePreferencesStore.getState().resetCustomHotkeys();
     expect(usePreferencesStore.getState().customHotkeys).toEqual({});
+  });
+
+  test("mergePreferencesPatches preserves personalPrompts bidirectionally with layout patches", () => {
+    const promptsPatch = {
+      personalPrompts: {
+        templates: [{ id: "ppt_1", title: "Tighten", prompt: "Make concise." }],
+      },
+    };
+    const layoutPatch = {
+      layout: { showAiShortcuts: false },
+    };
+
+    expect(mergePreferencesPatches(layoutPatch, promptsPatch)).toEqual({
+      layout: { showAiShortcuts: false },
+      personalPrompts: promptsPatch.personalPrompts,
+    });
+    expect(mergePreferencesPatches(promptsPatch, layoutPatch)).toEqual({
+      layout: { showAiShortcuts: false },
+      personalPrompts: promptsPatch.personalPrompts,
+    });
   });
 });

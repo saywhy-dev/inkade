@@ -40,7 +40,11 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
       onHighlightSelection,
       onAiRewrite,
       onAiRewriteStream,
+      onAiLookupStream,
       onOpenAiSettings,
+      personalPrompts,
+      workspaceId,
+      showAiShortcuts = true,
       onExitEdit,
       hideTopChrome = false,
       borderless = false,
@@ -86,6 +90,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
           }}
           readOnly={readOnly}
           saving={saving}
+          showAiShortcuts={showAiShortcuts}
           showToolbar={ctrl.showToolbar}
           uploading={ctrl.sync.uploading}
         />
@@ -103,6 +108,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
             onOpenTemplatePicker={() => ctrl.setTemplatePickerOpen(true)}
             onWikilinkFilterChange={ctrl.setWikilinkFilter}
             onWikilinkOpenChange={ctrl.setWikilinkOpen}
+            showAiShortcuts={showAiShortcuts}
             templatesCount={templates.length}
             wikilinkFilter={ctrl.wikilinkFilter}
             wikilinkOpen={ctrl.wikilinkOpen}
@@ -135,14 +141,19 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                     contextMenuState={ctrl.surfaceEvents.contextMenuState}
                     creatingMentionDoc={ctrl.triggers.creatingMentionDoc}
                     docTitle={doc.title}
+                    documentId={doc.id}
                     editor={ctrl.editor}
                     editorSurfaceRef={ctrl.editorSurfaceRef}
+                    expectedVersion={doc.version}
                     isMarqueeDragging={ctrl.surfaceEvents.isMarqueeDragging}
+                    lookupSelectionRange={ctrl.lookupSelectionRange}
+                    onAiLookupStream={onAiLookupStream}
                     onAiRewrite={onAiRewrite}
                     onAiRewriteStream={onAiRewriteStream}
                     onAskAgent={onAskAgent}
                     onCloseAiMenu={() => ctrl.setAiSelectionRange(null)}
                     onCloseContextMenu={() => ctrl.surfaceEvents.setContextMenuState(null)}
+                    onCloseLookup={() => ctrl.setLookupSelectionRange(null)}
                     onCreateComment={onCreateComment}
                     onDispatchAde={onDispatchAde}
                     onDraggingChange={ctrl.surfaceEvents.handleMarqueeDraggingChange}
@@ -152,11 +163,15 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                     onOpenAiMenu={() => ctrl.editor && ctrl.openAiMenuAtSelection(ctrl.editor)}
                     onOpenAiSettings={onOpenAiSettings}
                     onOpenDocument={onOpenDocument}
+                    onOpenLookup={() => ctrl.editor && ctrl.openLookupAtSelection(ctrl.editor)}
                     onOpenWikilink={onOpenWikilink}
                     onPromoteChecklistToTask={onPromoteChecklistToTask}
                     onSelectTriggerIndex={ctrl.triggers.handleSelectTriggerItem}
+                    personalPrompts={personalPrompts}
+                    showAiShortcuts={showAiShortcuts}
                     triggerMatch={ctrl.navigation.triggerMatch}
                     triggerSelectedIdx={ctrl.navigation.triggerSelectedIdx}
+                    workspaceId={workspaceId}
                   />
                 )}
 

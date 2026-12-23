@@ -1,4 +1,6 @@
+import { shiftIsoCalendarDate } from "./dates.ts";
 import { InkadeError } from "./errors.ts";
+import { isTaskCompleted } from "./task-timing-pure.ts";
 import type { TaskScheduleSlot } from "./types/task.ts";
 
 export interface TaskScheduleSpan {
@@ -239,4 +241,186 @@ export function resolveSafeTaskSourceExcerpt(
     sourceRef,
     reason: targetBroader ? "broader_target_redacted" : "cross_space_redacted",
   };
+}
+
+export type YesterdayRolloverOrigin = "yesterday" | "overdue";
+
+export interface RolloverCandidateTask {
+  readonly id: string;
+  readonly scheduledDate?: string | null | undefined;
+  readonly scheduledEndDate?: string | null | undefined;
+  readonly dueDate?: string | null | undefined;
+  readonly dueTimeMin?: number | null | undefined;
+  readonly completedAt?: string | null | undefined;
+  readonly canceledAt?: string | null | undefined;
+  readonly trashedAt?: string | null | undefined;
+  readonly instanceDate?: string | null | undefined;
+}
+
+export interface ProjectedYesterdayRolloverItem<
+  T extends RolloverCandidateTask = RolloverCandidateTask,
+> {
+  readonly task: T;
+  readonly instanceKey: string;
+  readonly origin: YesterdayRolloverOrigin;
+  readonly sourceDate: string;
+  readonly originalScheduledDate: string | null;
+  readonly originalDueDate: string | null;
+  readonly originalDueTimeMin: number | null;
+}
+
+export interface ProjectYesterdayRolloverTasksInput<
+  T extends RolloverCandidateTask = RolloverCandidateTask,
+> {
+  readonly activeDate: string;
+  readonly candidates: readonly T[];
+  readonly todayScheduledTasks?: readonly RolloverCandidateTask[] | undefined;
+  /** Return `true` when `candidate` should replace an already-recorded `existing` item. */
+  readonly prefer?: ((candidate: T, existing: T) => boolean) | undefined;
+}
+
+function extractIsoDatePrefix(value: string | null | undefined): string | null {
+  const trimmed = trimToNonEmpty(value);
+  if (!trimmed) return null;
+  const match = TASK_INSTANCE_DATE_PREFIX_RE.exec(trimmed);
+  return match?.[1] ?? null;
+}
+
+function resolveRolloverSourceDate(task: RolloverCandidateTask): string | null {
+  return (
+    extractIsoDatePrefix(task.instanceDate) ??
+    extractIsoDatePrefix(task.scheduledDate) ??
+    extractIsoDatePrefix(task.dueDate)
+  );
+}
+
+function isTaskSpanCoveringDate(
+  task: RolloverCandidateTask,
+  activeDateIso: string,
+): boolean {
+  const schedIso = extractIsoDatePrefix(task.scheduledDate);
+  const endIso = extractIsoDatePrefix(task.scheduledEndDate);
+  return (
+    schedIso !== null &&
+    endIso !== null &&
+    schedIso <= activeDateIso &&
+    endIso >= activeDateIso
+  );
+}
+
+function collectTodayPresence(
+  activeDateIso: string,
+  candidates: readonly RolloverCandidateTask[],
+  todayScheduledTasks: readonly RolloverCandidateTask[] | undefined,
+): {
+  readonly todayTaskIds: ReadonlySet<string>;
+  readonly todayInstanceKeys: ReadonlySet<string>;
+} {
+  const todayTaskIds = new Set<string>();
+  const todayInstanceKeys = new Set<string>();
+
+  const recordTask = (task: RolloverCandidateTask): void => {
+    if (task.trashedAt != null) return;
+    const schedIso = extractIsoDatePrefix(task.scheduledDate);
+    const instIso = extractIsoDatePrefix(task.instanceDate);
+    if (instIso === activeDateIso) {
+      todayInstanceKeys.add(resolveTaskInstanceKey(task.id, activeDateIso));
+      return;
+    }
+    if (schedIso === activeDateIso || isTaskSpanCoveringDate(task, activeDateIso)) {
+      todayTaskIds.add(task.id.trim());
+      todayInstanceKeys.add(resolveTaskInstanceKey(task.id, activeDateIso));
+    }
+  };
+
+  if (todayScheduledTasks) {
+    for (const task of todayScheduledTasks) recordTask(task);
+  }
+  for (const task of candidates) recordTask(task);
+  return { todayTaskIds, todayInstanceKeys };
+}
+
+/**
+ * Pure projection of unfinished tasks and recurring instances carried over from yesterday
+ * or earlier overdue dates without cloning records or mutating `scheduledDate`/`dueDate`.
+ *
+ * Invariants:
+ * - Deduplicates by `(taskId, instanceDate)` using `dedupeTaskInstances`.
+ * - Excludes any task/instance already scheduled on `activeDate`.
+ * - Excludes trashed (`trashedAt !== null`) and completed/canceled (`isTaskCompleted`) tasks;
+ *   reopened tasks (`completedAt === null && canceledAt === null`) re-enter automatically.
+ * - Preserves original `scheduledDate`, `dueDate`, and `dueTimeMin` verbatim.
+ */
+export function projectYesterdayRolloverTasks<T extends RolloverCandidateTask>(
+  input: ProjectYesterdayRolloverTasksInput<T>,
+): ProjectedYesterdayRolloverItem<T>[] {
+  const activeDateIso = extractIsoDatePrefix(input.activeDate);
+  if (!activeDateIso) return [];
+  const yesterdayIso = shiftIsoCalendarDate(activeDateIso, -1);
+  if (!yesterdayIso) return [];
+
+  const { todayTaskIds, todayInstanceKeys } = collectTodayPresence(
+    activeDateIso,
+    input.candidates,
+    input.todayScheduledTasks,
+  );
+
+  const deduped = dedupeTaskInstances(
+    input.candidates,
+    (task) => ({
+      taskId: task.id,
+      instanceDate: resolveRolloverSourceDate(task),
+    }),
+    input.prefer ? { prefer: input.prefer } : undefined,
+  );
+
+  const projected: ProjectedYesterdayRolloverItem<T>[] = [];
+  for (const task of deduped) {
+    if (task.trashedAt != null || isTaskCompleted(task)) continue;
+    if (isTaskSpanCoveringDate(task, activeDateIso)) continue;
+    const sourceDate = resolveRolloverSourceDate(task);
+    if (!sourceDate || sourceDate >= activeDateIso) continue;
+
+    const hasExplicitInstanceDate = extractIsoDatePrefix(task.instanceDate) !== null;
+    const instanceKey = resolveTaskInstanceKey(task.id, sourceDate);
+    if (todayInstanceKeys.has(instanceKey)) continue;
+    if (!hasExplicitInstanceDate && todayTaskIds.has(task.id.trim())) continue;
+
+    projected.push({
+      task,
+      instanceKey,
+      origin: sourceDate === yesterdayIso ? "yesterday" : "overdue",
+      sourceDate,
+      originalScheduledDate: extractIsoDatePrefix(task.scheduledDate),
+      originalDueDate: extractIsoDatePrefix(task.dueDate),
+      originalDueTimeMin: typeof task.dueTimeMin === "number" ? task.dueTimeMin : null,
+    });
+  }
+
+  projected.sort((a, b) => {
+    if (a.sourceDate !== b.sourceDate) {
+      return a.sourceDate > b.sourceDate ? -1 : 1;
+    }
+    return a.task.id.localeCompare(b.task.id);
+  });
+
+  return projected;
+}
+
+/**
+ * Builds the safe, explicit user-action patch to schedule an existing task onto `todayDate`.
+ * - Only updates `scheduledDate` (and clears an inverted `scheduledEndDate < todayDate`).
+ * - Strictly never emits or mutates `dueDate` or `dueTimeMin`.
+ */
+export function buildScheduleTaskForTodayPatch(
+  task: TaskScheduleFields,
+  todayDate: string,
+): TaskScheduleFields {
+  const normalizedToday = extractIsoDatePrefix(todayDate) ?? todayDate.trim();
+  const existingEnd = extractIsoDatePrefix(task.scheduledEndDate);
+  const shouldClearInvertedEnd = existingEnd !== null && existingEnd < normalizedToday;
+  return normalizeTaskScheduleUpdate(task, {
+    scheduledDate: normalizedToday,
+    ...(shouldClearInvertedEnd ? { scheduledEndDate: null } : {}),
+  });
 }

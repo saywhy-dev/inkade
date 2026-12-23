@@ -1,6 +1,6 @@
 "use client";
 
-import type { SelectionAnchor } from "@inkade/core";
+import type { PersonalPromptTemplate, SelectionAnchor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, EditorPopoverSurface, Input, isImeReactKeyEvent, ThinkingIndicator } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
@@ -16,6 +16,7 @@ import {
   useFloatingSelectionMenuCoords,
 } from "./AdeInlinePreviewPanel.tsx";
 import { resolveEditorDomAnchor } from "./floating-menu-helpers.ts";
+import type { InlineRewriteContextSnapshot } from "./inline-rewrite-transaction.ts";
 
 export interface AdeInlineActionSelection {
   readonly from: number;
@@ -27,6 +28,10 @@ export interface AdeInlineActionMenuProps {
   readonly editor: Editor;
   readonly docTitle: string;
   readonly selectionRange: AdeInlineActionSelection;
+  readonly workspaceId?: string | undefined;
+  readonly documentId?: string | undefined;
+  readonly expectedVersion?: number | undefined;
+  readonly personalPrompts?: readonly PersonalPromptTemplate[] | undefined;
   readonly onAiRewrite?: ((payload: {
     readonly action: string;
     readonly prompt: string;
@@ -53,6 +58,10 @@ export function AdeInlineActionMenu({
   editor,
   docTitle,
   selectionRange,
+  workspaceId,
+  documentId,
+  expectedVersion,
+  personalPrompts,
   onAiRewrite,
   onAiRewriteStream,
   onOpenAiSettings,
@@ -62,6 +71,16 @@ export function AdeInlineActionMenu({
   const { t } = useInkadeTranslation();
   const floatingRef = useRef<HTMLDivElement>(null);
   const [prompt, setPrompt] = useState("");
+  const initialContextRef = useRef<InlineRewriteContextSnapshot>({
+    ...(workspaceId !== undefined ? { workspaceId } : {}),
+    ...(documentId !== undefined ? { documentId } : {}),
+    ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+  });
+  const currentContext: InlineRewriteContextSnapshot = {
+    ...(workspaceId !== undefined ? { workspaceId } : {}),
+    ...(documentId !== undefined ? { documentId } : {}),
+    ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+  };
   const hasAiHandler = Boolean(onAiRewriteStream || onAiRewrite);
 
   const runner = useAdeRewriteRunner({
@@ -100,6 +119,12 @@ export function AdeInlineActionMenu({
       return;
     }
     void runner.runAction(action, label);
+  };
+
+  const handleUndoApplied = (): void => {
+    editor.commands.undo();
+    runner.resetRequestState();
+    handleClose();
   };
 
   const content = (
@@ -180,6 +205,30 @@ export function AdeInlineActionMenu({
         })}
       </div>
 
+      {personalPrompts && personalPrompts.length > 0 && (
+        <div className="flex flex-col gap-1" data-testid="ai-personal-prompts-group">
+          <span className="text-[10px] font-medium text-muted-foreground">
+            {t("editor.aiPersonalPromptsLabel")}
+          </span>
+          <div className="flex flex-wrap gap-1">
+            {personalPrompts.map((tpl) => (
+              <Button
+                data-testid={`ai-personal-prompt-chip-${tpl.id}`}
+                disabled={isRunning}
+                key={tpl.id}
+                onClick={() => triggerAction("custom", tpl.prompt)}
+                size="xs"
+                title={tpl.prompt}
+                type="button"
+                variant="secondary"
+              >
+                {tpl.title}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {isRunning && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <ThinkingIndicator size="sm" />
@@ -188,14 +237,19 @@ export function AdeInlineActionMenu({
       )}
 
       <AdeInlineResultBody
+        currentContext={currentContext}
         editor={editor}
+        initialContext={initialContextRef.current}
+        onApplied={runner.markApplied}
         onClose={handleClose}
+        onConflict={runner.markConflict}
         onDiscard={() => {
           runner.resetRequestState();
           handleClose();
         }}
         onOpenAiSettings={onOpenAiSettings}
         onRegenerate={triggerAction}
+        onUndoApplied={handleUndoApplied}
         requestState={runner.requestState}
         selectionRange={selectionRange}
       />

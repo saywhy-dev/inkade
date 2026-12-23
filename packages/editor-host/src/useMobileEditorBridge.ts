@@ -75,6 +75,7 @@ export interface MobileEditorBridgeController {
   readonly handleArticleSave: (markdown: string, expectedVersion: number) => boolean;
   readonly handleOutlineBatchMutate: (
     operations: readonly OutlineBatchOperation[],
+    options?: { readonly expectedVersion?: number | undefined },
   ) => Promise<BatchOutlineNodesResult | void>;
   /** Re-publishes WebView history availability so the native chrome's single undo/redo pair is exact. */
   readonly handleOutlineHistoryChange: () => void;

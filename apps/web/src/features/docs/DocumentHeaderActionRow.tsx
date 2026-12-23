@@ -10,7 +10,9 @@ import {
   ShareIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { useState } from "react";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
+import { DocumentCardSplitDialog } from "./DocumentCardSplitDialog.tsx";
 import { DocumentHeaderMenu, type DocumentHeaderMenuProps } from "./DocumentHeaderMenu.tsx";
 import type { DocumentHeaderBarProps } from "./DocumentHeaderBar.tsx";
 
@@ -32,11 +34,14 @@ function buildHeaderMenuProps({
   view,
   save,
   onOpenTypography,
+  onOpenCardSplit,
   docActions,
 }: Pick<
   DocumentHeaderActionRowProps,
   "doc" | "space" | "view" | "save" | "onOpenTypography" | "docActions"
->): DocumentHeaderMenuProps {
+> & {
+  readonly onOpenCardSplit?: (() => void) | undefined;
+}): DocumentHeaderMenuProps {
   return {
     doc,
     isReadOnly: view.isReadOnly,
@@ -58,6 +63,7 @@ function buildHeaderMenuProps({
     onToggleEditorMode: () => docActions.onSetEditorMode(view.editorMode === "rich" ? "source" : "rich"),
     onToggleReadLock: view.editing ? docActions.onLockReadMode : docActions.onEnterEditMode,
     onOpenDispatch: docActions.onOpenDispatch,
+    onOpenCardSplit,
     onToggleSyncBacklinks: docActions.onToggleSyncBacklinks,
     onToggleSplitPane: docActions.onToggleSplitPane,
     onTogglePin: docActions.onTogglePin,
@@ -79,10 +85,20 @@ function buildHeaderMenuProps({
 export function DocumentHeaderActionRow(props: DocumentHeaderActionRowProps): React.ReactElement {
   const { doc, space, draftIsUnmaterialized, view, save, onOpenTypography, navActions, docActions, anchorRef } = props;
   const { t } = useInkadeTranslation();
+  const [cardSplitOpen, setCardSplitOpen] = useState(false);
   const supportsDirectMarkdown = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit;
   const isClip = !DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsYjs && supportsDirectMarkdown;
   const annotationsCount = view.annotationsCount ?? 0;
-  const menuProps = buildHeaderMenuProps({ doc, space, view, save, onOpenTypography, docActions });
+  const canSplitCards = !view.isReadOnly && supportsDirectMarkdown && !draftIsUnmaterialized;
+  const menuProps = buildHeaderMenuProps({
+    doc,
+    space,
+    view,
+    save,
+    onOpenTypography,
+    onOpenCardSplit: canSplitCards ? () => setCardSplitOpen(true) : undefined,
+    docActions,
+  });
 
   return (
     <div
@@ -124,6 +140,14 @@ export function DocumentHeaderActionRow(props: DocumentHeaderActionRowProps): Re
         </Button>
       ) : null}
       {!draftIsUnmaterialized ? <DocumentHeaderMenu {...menuProps} /> : null}
+      {canSplitCards ? (
+        <DocumentCardSplitDialog
+          onOpenChange={setCardSplitOpen}
+          open={cardSplitOpen}
+          sourceDoc={doc}
+          spaces={space.activeSpaces}
+        />
+      ) : null}
     </div>
   );
 }

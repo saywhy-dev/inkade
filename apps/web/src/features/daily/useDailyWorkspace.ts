@@ -38,7 +38,11 @@ import { useDailyPreferencesAndUi } from "./useDailyPreferencesAndUi.ts";
 import { useDailyProjections } from "./useDailyProjections.ts";
 import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
 
-function useDailyWorkspaceQueries(activeDate: string, focusCommentId?: EntityCommentId) {
+function useDailyWorkspaceQueries(
+  activeDate: string,
+  isToday: boolean,
+  focusCommentId?: EntityCommentId,
+) {
   const dailyQuery = useInkadeDailyOutline(activeDate);
   const spacesQuery = useInkadeSpaces();
   const summaryQuery = useInkadeWorkspaceSummary();
@@ -72,6 +76,10 @@ function useDailyWorkspaceQueries(activeDate: string, focusCommentId?: EntityCom
     includeCompleted: true,
     limit: 100,
   });
+  const openTasksForRolloverQuery = useInkadeTasks(
+    { includeCompleted: false, limit: 200 },
+    { enabled: isToday },
+  );
   const projectsQuery = useInkadeProjects();
   const workflowStatesQuery = useInkadeWorkflowStates();
 
@@ -86,6 +94,7 @@ function useDailyWorkspaceQueries(activeDate: string, focusCommentId?: EntityCom
     prevNodesQuery,
     bindingsQuery,
     scheduledForDayQuery,
+    openTasksForRolloverQuery,
     projectsQuery,
     workflowStatesQuery,
     dailyDoc,
@@ -110,8 +119,10 @@ export function useDailyWorkspace({
   const environment = useShellEnvironment();
   const isReadOnly = useReadOnlyMode(readonlyProp);
   const activeDate = date ?? getTodayDailyDate();
+  const todayStr = getTodayDailyDate();
+  const isToday = activeDate === todayStr;
 
-  const queries = useDailyWorkspaceQueries(activeDate, focusCommentId);
+  const queries = useDailyWorkspaceQueries(activeDate, isToday, focusCommentId);
   const normalizedHeading = focusHeading?.trim().toLowerCase() ?? "";
   const headingFocusNodeId = !focusNodeId && !queries.commentFocusNodeId && normalizedHeading
     ? queries.nodes.find((node) =>
@@ -147,6 +158,8 @@ export function useDailyWorkspace({
     docBindings: queries.bindingsQuery.data ?? [],
     allBindings: queries.bindingsQuery.data ?? [],
     scheduledTasks: queries.scheduledForDayQuery.data ?? [],
+    openTasksCandidates: queries.openTasksForRolloverQuery.data,
+    isToday,
     extraRolloverDatesById: interactions.extraRolloverDatesById,
     dismissedRolloverDocIds: interactions.dismissedRolloverDocIds,
     dismissedTemplateDocIds: interactions.dismissedTemplateDocIds,
@@ -172,6 +185,7 @@ export function useDailyWorkspace({
     dailyDoc: queries.dailyDoc,
     spaces,
     prevOutlineDocId: projections.prevOutlineDocId,
+    prevOutlineDate: projections.prevOutlineDate,
     rolloverTodos: projections.rolloverTodos,
     dismissRollover,
     quotingDocId: interactions.quotingDocId,
@@ -214,9 +228,14 @@ export function useDailyWorkspace({
   }, []);
 
   const inDayDetailTask = useMemo(() => {
+    if (!detailTaskId) return null;
     const scheduledTasks = queries.scheduledForDayQuery.data ?? [];
-    return detailTaskId ? scheduledTasks.find((item) => item.id === detailTaskId) ?? null : null;
-  }, [detailTaskId, queries.scheduledForDayQuery.data]);
+    const matchedScheduled = scheduledTasks.find((item) => item.id === detailTaskId);
+    if (matchedScheduled) return matchedScheduled;
+    return (
+      projections.yesterdayRolloverTasks.find((item) => item.task.id === detailTaskId)?.task ?? null
+    );
+  }, [detailTaskId, projections.yesterdayRolloverTasks, queries.scheduledForDayQuery.data]);
   const fetchedDetailTaskQuery = useInkadeTask(
     detailTaskId && !inDayDetailTask ? detailTaskId : undefined,
     { enabled: Boolean(detailTaskId && !inDayDetailTask) },
@@ -260,14 +279,13 @@ export function useDailyWorkspace({
     navigation,
   });
 
-  const todayStr = getTodayDailyDate();
   return {
     t, locale, navigation, isReadOnly, isCompact: compact || environment.density === "compact",
     activeDate,
     todayStr,
     relBadge: getRelativeDailyBadge(activeDate, todayStr),
     hasExplicitFocusTarget: Boolean(effectiveFocusNodeId || focusCommentId || focusHeading),
-    isToday: activeDate === todayStr, reviewedAt: getDailyReviewedAt(queries.dailyDoc),
+    isToday, reviewedAt: getDailyReviewedAt(queries.dailyDoc),
     ...ui, ...interactions, serendipitySectionRef,
     dailyQuery: queries.dailyQuery, summaryQuery: queries.summaryQuery, whoamiQuery: queries.whoamiQuery,
     allDocsQuery: queries.allDocsQuery, bindingsQuery: queries.bindingsQuery,

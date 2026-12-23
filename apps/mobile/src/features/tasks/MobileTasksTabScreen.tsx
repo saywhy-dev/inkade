@@ -27,6 +27,7 @@ import {
 } from "./MobileTasksViewSwitch.tsx";
 import { NativeTasksList } from "./NativeTasksList.tsx";
 import { useInfiniteMobileTasks } from "./useInfiniteMobileTasks.ts";
+import { useTasksWidgetIntegration } from "./useTasksWidgetIntegration.ts";
 
 function firstParam(raw: string | string[] | undefined): string | undefined {
   return Array.isArray(raw) ? raw[0] : raw;
@@ -46,7 +47,20 @@ export function MobileTasksTabScreen(): React.ReactElement {
     readonly projectId?: string | string[];
     readonly taskId?: string | string[];
     readonly commentId?: string | string[];
+    readonly widgetAction?: string | string[];
+    readonly expectedCompleted?: string | string[];
+    readonly workspaceId?: string | string[];
+    readonly widgetError?: string | string[];
   }>();
+  const paramWidgetAction = firstParam(params.widgetAction)?.trim();
+  const paramWidgetError = firstParam(params.widgetError)?.trim();
+  useTasksWidgetIntegration({
+    taskId: firstParam(params.taskId)?.trim(),
+    widgetAction: paramWidgetAction,
+    expectedCompleted: firstParam(params.expectedCompleted)?.trim(),
+    workspaceId: firstParam(params.workspaceId)?.trim(),
+    widgetError: paramWidgetError,
+  });
   const [viewMode, setViewMode] = useState<MobileTasksViewMode>("list");
   const paramProjectId = useMemo(() => {
     const raw = firstParam(params.projectId)?.trim();
@@ -98,6 +112,9 @@ export function MobileTasksTabScreen(): React.ReactElement {
   const unscheduledCount = isLocalOnly ? localUnscheduled.data.length : unscheduledCountQuery.total;
 
   useEffect(() => {
+    if (paramWidgetAction || paramWidgetError) {
+      return;
+    }
     if (!initialTaskId) {
       handledDeepLinkRef.current = null;
       return;
@@ -114,7 +131,7 @@ export function MobileTasksTabScreen(): React.ReactElement {
         commentId: initialCommentId ?? undefined,
       }),
     );
-  }, [initialCommentId, initialTaskId, paramProjectId, router]);
+  }, [initialCommentId, initialTaskId, paramProjectId, paramWidgetAction, paramWidgetError, router]);
 
   const handleOpenAgendaTask = useCallback(
     (taskId: TaskId) => {

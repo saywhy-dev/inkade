@@ -91,6 +91,7 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
     text?: string;
     title?: string;
     spaceId?: string;
+    shareHandle?: string;
   }>();
 
   useEffect(() => {
@@ -111,6 +112,7 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
       text: typeof params.text === "string" ? params.text : undefined,
       title: typeof params.title === "string" ? params.title : undefined,
       spaceId: typeof params.spaceId === "string" ? params.spaceId : undefined,
+      shareHandle: typeof params.shareHandle === "string" ? params.shareHandle : undefined,
     },
     { mediaAdapter },
   );
@@ -130,6 +132,7 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
     (clipUrlMode
       ? !isLocalOnly && submission.form.url.trim().length > 0
       : submission.form.content.trim().length > 0 ||
+        submission.hasStagedShareAttachment ||
         submission.isVoiceRecording ||
         submission.hasQueuedVoice);
   const selectedSpace = useMemo(

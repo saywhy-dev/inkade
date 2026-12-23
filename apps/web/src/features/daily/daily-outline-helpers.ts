@@ -101,3 +101,24 @@ export function omitLeadingGhostEmptyRootNodes(
   if (leadingGhostIds.size === 0 || leadingGhostIds.size >= roots.length) return nodes;
   return nodes.filter((node) => !leadingGhostIds.has(node.id));
 }
+
+const ISO_DATE_PREFIX_RE = /^(\d{4}-\d{2}-\d{2})/;
+
+/**
+ * Appends a single `[[YYYY-MM-DD]]` origin backlink to a manually rolled-over outline node
+ * without duplicating it if the marker is already present.
+ */
+export function appendRolloverOriginBacklink(
+  markdown: string,
+  sourceDate: string | null | undefined,
+): string {
+  if (typeof sourceDate !== "string") return markdown;
+  const match = ISO_DATE_PREFIX_RE.exec(sourceDate.trim());
+  const isoDate = match?.[1];
+  if (!isoDate) return markdown;
+  const token = `[[${isoDate}]]`;
+  if (markdown.includes(token)) return markdown;
+  const trimmed = markdown.trimEnd();
+  if (!trimmed) return token;
+  return `${trimmed} (${token})`;
+}

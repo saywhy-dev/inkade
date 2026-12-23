@@ -70,6 +70,77 @@ export type SidebarSectionId = (typeof SIDEBAR_SECTION_IDS)[number];
 export const SIDEBAR_BADGE_STYLES = ["count", "dot", "hidden"] as const;
 export type SidebarBadgeStyle = (typeof SIDEBAR_BADGE_STYLES)[number];
 
+export const PERSONAL_PROMPT_BUILT_IN_KEYS = ["proofread", "outline", "quiz"] as const;
+export type PersonalPromptBuiltInKey = (typeof PERSONAL_PROMPT_BUILT_IN_KEYS)[number];
+
+export const PERSONAL_PROMPT_TEMPLATE_MAX_COUNT = 20;
+export const PERSONAL_PROMPT_TEMPLATE_MAX_TITLE_LENGTH = 48;
+export const PERSONAL_PROMPT_TEMPLATE_MAX_PROMPT_LENGTH = 1000;
+
+export interface PersonalPromptTemplate {
+  readonly id: string;
+  readonly title: string;
+  readonly prompt: string;
+  readonly builtInKey?: PersonalPromptBuiltInKey | undefined;
+}
+
+export const DEFAULT_PERSONAL_PROMPT_TEMPLATES: readonly PersonalPromptTemplate[] = [
+  {
+    id: "ppt_proofread",
+    builtInKey: "proofread",
+    title: "Proofread",
+    prompt: "Check spelling, punctuation, and grammar while preserving original meaning and Markdown formatting.",
+  },
+  {
+    id: "ppt_outline",
+    builtInKey: "outline",
+    title: "Outline",
+    prompt: "Distill the selected text into a clear, hierarchical Markdown outline.",
+  },
+  {
+    id: "ppt_quiz",
+    builtInKey: "quiz",
+    title: "Quiz",
+    prompt: "Generate 3 concise self-check questions from the selected text with brief answer hints.",
+  },
+];
+
+export function cloneDefaultPersonalPromptTemplates(): PersonalPromptTemplate[] {
+  return DEFAULT_PERSONAL_PROMPT_TEMPLATES.map((tpl) => ({ ...tpl }));
+}
+
+function isBuiltInPromptKey(value: unknown): value is PersonalPromptBuiltInKey {
+  return isEnumValue(PERSONAL_PROMPT_BUILT_IN_KEYS, value);
+}
+
+/**
+ * Fault-tolerant normalizer for persisted personal prompt templates. Drops malformed entries,
+ * deduplicates IDs, enforces length/count caps, and falls back to defaults if input is invalid.
+ */
+export function normalizePersonalPromptTemplates(raw: unknown): PersonalPromptTemplate[] {
+  if (!Array.isArray(raw)) return cloneDefaultPersonalPromptTemplates();
+  const seen = new Set<string>();
+  const out: PersonalPromptTemplate[] = [];
+  for (const item of raw) {
+    if (out.length >= PERSONAL_PROMPT_TEMPLATE_MAX_COUNT) break;
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    const rawId = typeof record.id === "string" ? record.id.trim() : "";
+    const rawTitle = typeof record.title === "string" ? record.title.trim() : "";
+    const rawPrompt = typeof record.prompt === "string" ? record.prompt.trim() : "";
+    if (!rawId || !rawTitle || !rawPrompt || seen.has(rawId)) continue;
+    seen.add(rawId);
+    const entry: PersonalPromptTemplate = {
+      id: rawId.slice(0, 64),
+      title: rawTitle.slice(0, PERSONAL_PROMPT_TEMPLATE_MAX_TITLE_LENGTH),
+      prompt: rawPrompt.slice(0, PERSONAL_PROMPT_TEMPLATE_MAX_PROMPT_LENGTH),
+      ...(isBuiltInPromptKey(record.builtInKey) ? { builtInKey: record.builtInKey } : {}),
+    };
+    out.push(entry);
+  }
+  return out;
+}
+
 export interface PureUserPreferences {
   readonly tasks: {
     readonly viewMode: "list" | "board" | "agenda";
@@ -146,6 +217,9 @@ export interface PureUserPreferences {
     readonly badgeStyle: SidebarBadgeStyle;
   };
   readonly appearance: Record<string, never>;
+  readonly personalPrompts: {
+    readonly templates: PersonalPromptTemplate[];
+  };
 }
 
 type PartialExact<T> = {
@@ -252,6 +326,9 @@ export function cloneDefaultUserPreferences(): PureUserPreferences {
       badgeStyle: "count",
     },
     appearance: {},
+    personalPrompts: {
+      templates: cloneDefaultPersonalPromptTemplates(),
+    },
   };
 }
 
@@ -297,5 +374,11 @@ export function mergeUserPreferences(
       badgeStyle: patch.sidebar?.badgeStyle ?? base.sidebar.badgeStyle,
     },
     appearance: mergeDefined(base.appearance, patch.appearance),
+    personalPrompts: {
+      templates:
+        patch.personalPrompts?.templates !== undefined
+          ? normalizePersonalPromptTemplates(patch.personalPrompts.templates)
+          : base.personalPrompts.templates.map((tpl) => ({ ...tpl })),
+    },
   };
 }

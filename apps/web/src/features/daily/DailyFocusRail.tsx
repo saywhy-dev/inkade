@@ -4,6 +4,7 @@ import type React from "react";
 import { DailyCreatedTodaySection } from "./DailyCreatedTodaySection.tsx";
 import { DailyFocusTasksSection } from "./DailyFocusTasksSection.tsx";
 import { DailyReviewCard } from "./DailyReviewCard.tsx";
+import { DailyYesterdayRolloverSection } from "./DailyYesterdayRolloverSection.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
 export function DailyFocusRail({
@@ -15,6 +16,7 @@ export function DailyFocusRail({
     t,
     navigation,
     isReadOnly,
+    todayStr,
     focusRailOpen,
     allDocsQuery,
     unreadAgentDocsCount,
@@ -22,9 +24,18 @@ export function DailyFocusRail({
     serendipitySectionRef,
     quotingDocId,
     handleQuoteToToday,
+    openTaskDetail,
+    yesterdayRolloverTasks,
+    scheduleTaskForTodayMutation,
+    toggleFocusTaskMutation,
   } = state;
 
   if (!focusRailOpen) return null;
+
+  const safeRolloverTasks = Array.isArray(yesterdayRolloverTasks) ? yesterdayRolloverTasks : [];
+  const schedulingTaskId = scheduleTaskForTodayMutation?.isPending
+    ? (scheduleTaskForTodayMutation.variables?.taskId ?? null)
+    : null;
 
   return (
     <aside
@@ -35,6 +46,20 @@ export function DailyFocusRail({
       <ScrollArea className="min-h-0 flex-1" lockAxis="x" scrollFade>
         <div className="flex flex-col divide-y divide-border/60 p-3.5">
           <DailyFocusTasksSection state={state} />
+          <DailyYesterdayRolloverSection
+            isReadOnly={isReadOnly}
+            items={safeRolloverTasks}
+            onOpenTask={(taskId) =>
+              openTaskDetail ? openTaskDetail(taskId) : navigation.openTasks({ taskId })
+            }
+            onScheduleToday={(task) =>
+              scheduleTaskForTodayMutation.mutate({ task, todayDate: todayStr })
+            }
+            onToggleComplete={(task, nextCompleted) =>
+              toggleFocusTaskMutation.mutate({ task, nextCompleted })
+            }
+            schedulingTaskId={schedulingTaskId}
+          />
           {unreadAgentDocsCount > 0 && (
             <section className="flex flex-col gap-2 py-3.5">
               <div className="flex items-center justify-between gap-2">

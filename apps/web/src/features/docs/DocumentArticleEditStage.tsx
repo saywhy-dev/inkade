@@ -78,10 +78,13 @@ export interface DocumentArticleWorkspaceProps {
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly templates: React.ComponentProps<typeof ArticleEditor>["templates"];
   readonly resolveTagColor?: React.ComponentProps<typeof ArticleEditor>["resolveTagColor"];
+  readonly personalPrompts?: React.ComponentProps<typeof ArticleEditor>["personalPrompts"];
+  readonly showAiShortcuts?: boolean | undefined;
 }
 
 export interface DocumentArticleEditActions {
   readonly onAiRewriteStream: NonNullable<React.ComponentProps<typeof ArticleEditor>["onAiRewriteStream"]>;
+  readonly onAiLookupStream?: React.ComponentProps<typeof ArticleEditor>["onAiLookupStream"];
   readonly onAskAgent: (anchor: SelectionAnchor) => void;
   readonly onAskFromComment: (comment: EntityCommentRecord) => void;
   readonly onBindAdeThread: (query: string) => void;
@@ -238,7 +241,7 @@ function EditArticleEditorSurface({
       editorSessionKey={session.editorSessionKey} findOpen={session.findOpen}
       fontSize={session.typographyPrefs.fontSize} hasVersionConflict={session.hasConflict}
       hideTopChrome isDirty={session.isDirty} mentionDocuments={workspace.workspaceDocs}
-      mode={session.editorMode} onAiRewriteStream={actions.onAiRewriteStream} onAskAgent={actions.onAskAgent}
+      mode={session.editorMode} onAiLookupStream={actions.onAiLookupStream} onAiRewriteStream={actions.onAiRewriteStream} onAskAgent={actions.onAskAgent}
       onBindAdeThread={actions.onBindAdeThread} onChangeMarkdown={actions.onChangeMarkdown}
       onCreateComment={actions.onCreateComment} onCreateLinkedDocument={actions.onCreateLinkedDocument}
       onCreateMissingDoc={actions.onCreateMissingDoc} onDirtyChange={actions.onDirtyChange}
@@ -254,13 +257,13 @@ function EditArticleEditorSurface({
       onSelectComment={actions.onSelectComment} onShowToolbarChange={actions.onShowToolbarChange}
       onSubmitArtifactComment={actions.onSubmitArtifactComment} onToggleTaskComplete={actions.onToggleTaskComplete}
       onUploadError={actions.onUploadError} onUploadFile={actions.onUploadFile}
-      paperMode={session.typographyPrefs.paper} readerFont={session.typographyPrefs.fontFamily}
+      paperMode={session.typographyPrefs.paper} personalPrompts={workspace.personalPrompts} readerFont={session.typographyPrefs.fontFamily}
       readerMeasure={session.typographyPrefs.measure} ref={session.editorRef}
       resolveTagColor={workspace.resolveTagColor}
       resolveTask={actions.resolveTask} saving={session.saving}
-      serverSyncToken={doc.updatedAt} showToolbar={session.showFormatBar} spaces={workspace.spaces}
+      serverSyncToken={doc.updatedAt} showAiShortcuts={workspace.showAiShortcuts} showToolbar={session.showFormatBar} spaces={workspace.spaces}
       stripDuplicateTitle suppressInnerSepiaBox templates={workspace.templates}
-      theme={session.effectiveTheme} workspaceDocs={workspace.workspaceDocs}
+      theme={session.effectiveTheme} workspaceDocs={workspace.workspaceDocs} workspaceId={doc.workspaceId}
     />
   );
 }

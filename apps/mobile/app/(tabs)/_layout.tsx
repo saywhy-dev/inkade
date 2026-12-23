@@ -13,6 +13,7 @@ import {
   TabsStatusBanners,
   useTabsStatusModel,
 } from "../../src/features/inbox/TabsStatusBanners.tsx";
+import { useMobileWidgetSnapshotSync } from "../../src/features/tasks/useTasksWidgetIntegration.ts";
 import {
   FloatingCapsuleTabBar,
   resolveActiveMobileTab,
@@ -56,6 +57,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
   }, []);
 
   const status = useTabsStatusModel();
+  useMobileWidgetSnapshotSync();
   const activeTab = resolveActiveMobileTab(segments, pathname);
   const showFloatingFab = shouldShowTabsFloatingFab({
     segments,

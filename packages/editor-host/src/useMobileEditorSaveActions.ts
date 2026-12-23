@@ -85,6 +85,7 @@ function flushDirtyArticleDraft(params: UseMobileEditorSaveActionsParams): boole
 function mutateOutlineBatchLocally(
   params: UseMobileEditorSaveActionsParams,
   operations: readonly OutlineBatchOperation[],
+  options?: { readonly expectedVersion?: number | undefined },
 ): Promise<BatchOutlineNodesResult | void> {
   const { state: current } = params.latestRef.current;
   if (
@@ -92,6 +93,9 @@ function mutateOutlineBatchLocally(
     !current.hasReceivedDocument ||
     isPreloadDocId(current.documentId)
   ) {
+    return Promise.resolve();
+  }
+  if (options?.expectedVersion !== undefined && current.version !== options.expectedVersion) {
     return Promise.resolve();
   }
   const docId: DocumentId = asDocumentId(current.documentId);
@@ -134,7 +138,10 @@ function useMobileOutlineSaveActions(params: UseMobileEditorSaveActionsParams) {
   } = params;
 
   const handleOutlineBatchMutate = useCallback(
-    (operations: readonly OutlineBatchOperation[]): Promise<BatchOutlineNodesResult | void> =>
+    (
+      operations: readonly OutlineBatchOperation[],
+      options?: { readonly expectedVersion?: number | undefined },
+    ): Promise<BatchOutlineNodesResult | void> =>
       mutateOutlineBatchLocally(
         {
           latestRef,
@@ -150,6 +157,7 @@ function useMobileOutlineSaveActions(params: UseMobileEditorSaveActionsParams) {
           reportSaveDelivery,
         },
         operations,
+        options,
       ),
     [
       articleEditorRef,

@@ -1,7 +1,9 @@
 import "../src/storage/runtime-polyfills.ts";
 import { formatCaptureRoutePath } from "../src/lib/capture-intent.ts";
+import { isShareHandleConsumed } from "../src/lib/staged-share-intent.ts";
 import { capturePendingDeepLink, clearPendingDeepLink } from "../src/shell/pending-deep-link.ts";
 import { mapDeepLinkToShellAction } from "../src/shell/web-shell-bridge.ts";
+import { formatWidgetTaskActionRoutePath } from "../src/shell/widget-snapshot.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 
 const SENSITIVE_QUERY_KEYS = new Set([
@@ -95,7 +97,8 @@ export function redirectSystemPath({
   readonly path: string;
   readonly initial: boolean;
 }): string {
-  const { connection, sessionMode, sessionExpired } = useAppStore.getState();
+  const { connection, sessionMode, sessionExpired, activeWorkspaceId, activeLocalVaultId } =
+    useAppStore.getState();
   const isLocalOnly = sessionMode === "local_only";
   const isAuthExpired =
     !isLocalOnly &&
@@ -120,6 +123,33 @@ export function redirectSystemPath({
 
   if (action.kind === "connect") {
     return isAuthExpired ? "/connect?mode=reauth" : "/connect";
+  }
+
+  if (action.kind === "widget_action") {
+    if (!isConnected) {
+      capturePendingDeepLink(formatWidgetTaskActionRoutePath(action.action));
+      if (isAuthExpired) return "/connect?mode=reauth";
+      return isUnauthenticated ? "/connect" : "/";
+    }
+    let connectedWsId: string | null = null;
+    if (isLocalOnly) {
+      connectedWsId = activeLocalVaultId ? activeLocalVaultId : "local_vault";
+    } else if (activeWorkspaceId) {
+      connectedWsId = activeWorkspaceId;
+    } else if (connection.status === "connected") {
+      connectedWsId = connection.whoami.workspaceId;
+    }
+    if (!connectedWsId || connectedWsId !== action.action.workspaceId) {
+      return "/(tabs)/tasks?widgetError=workspace_mismatch";
+    }
+    clearPendingDeepLink();
+    return formatWidgetTaskActionRoutePath(action.action);
+  }
+
+  if (action.kind === "capture" && "shareHandle" in action.params && action.params.shareHandle) {
+    if (isShareHandleConsumed(action.params.shareHandle)) {
+      return isConnected ? "/(tabs)/daily" : "/";
+    }
   }
 
   const targetPath = stripSensitiveQueryParams(

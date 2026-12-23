@@ -1,6 +1,7 @@
 import {
   AI_PROVIDER_DEFAULTS,
   AI_PROVIDER_PRESETS,
+  AI_REWRITE_ACTIONS,
   EMBEDDING_PROVIDER_DEFAULTS,
   EMBEDDING_PROVIDER_PRESETS,
   InkadeError,
@@ -41,6 +42,7 @@ import {
 const DEFAULT_AI_REWRITE_RATE_LIMIT_MAX_PER_MIN = 30;
 const DEFAULT_AI_REWRITE_RATE_LIMIT_WINDOW_MS = 60_000;
 const MAX_REWRITE_CONTEXT_CHARS = 1200;
+const READ_ONLY_LOOKUP_PROMPT_PREFIX = "[INKADE_LOOKUP_READ_ONLY]";
 
 export interface AiRewritePreparedContext {
   readonly provider: AiProviderPreset;
@@ -78,11 +80,27 @@ function buildRewritePrompts(input: AiRewriteStreamInput): {
   readonly systemPrompt: string;
   readonly userPrompt: string;
 } {
-  const systemLines = [
-    "You are an embedded writing and editing assistant inside Inkade.",
-    "Return ONLY the rewritten Markdown text without preambles, wrappers, or meta commentary.",
-    ACTION_INSTRUCTIONS[input.action ?? "polish"],
-  ];
+  const rawPrompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
+  const resolvedAction =
+    input.action === undefined ? AI_REWRITE_ACTIONS.byKey.Polish : input.action;
+  const isReadOnlyLookup =
+    resolvedAction === AI_REWRITE_ACTIONS.byKey.Custom &&
+    rawPrompt.startsWith(READ_ONLY_LOOKUP_PROMPT_PREFIX);
+  const effectivePrompt = isReadOnlyLookup
+    ? rawPrompt.slice(READ_ONLY_LOOKUP_PROMPT_PREFIX.length).trim()
+    : rawPrompt;
+
+  const systemLines = isReadOnlyLookup
+    ? [
+        "You are a read-only inline lookup and glossary assistant inside Inkade.",
+        "Explain the selected word, term, or short phrase concisely with: meaning/definition, brief context or background, and 1-2 short examples if helpful.",
+        "Strictly read-only explanation: do NOT rewrite the document or pretend to edit it.",
+      ]
+    : [
+        "You are an embedded writing and editing assistant inside Inkade.",
+        "Return ONLY the rewritten Markdown text without preambles, wrappers, or meta commentary.",
+        ACTION_INSTRUCTIONS[resolvedAction],
+      ];
   if (input.targetLanguage === SUPPORTED_LOCALES.byKey.ZhCn) {
     systemLines.push("Output language: Simplified Chinese (zh-CN).");
   } else if (input.targetLanguage === SUPPORTED_LOCALES.byKey.EnUs) {
@@ -93,15 +111,19 @@ function buildRewritePrompts(input: AiRewriteStreamInput): {
   if (input.docTitle?.trim()) {
     userParts.push(`Document title: ${input.docTitle.trim()}`);
   }
-  if (input.prompt?.trim()) {
-    userParts.push(`Instruction: ${input.prompt.trim()}`);
+  if (effectivePrompt) {
+    userParts.push(`Instruction: ${effectivePrompt}`);
   }
   const rawContext = input.contextMarkdown?.trim();
   if (rawContext && rawContext !== input.selectedText.trim()) {
     const excerpt = rawContext.slice(0, MAX_REWRITE_CONTEXT_CHARS);
     userParts.push(`Surrounding document context (for reference only):\n${excerpt}`);
   }
-  userParts.push(`Selected text to transform:\n${input.selectedText}`);
+  userParts.push(
+    isReadOnlyLookup
+      ? `Selected term or phrase to explain (read-only):\n${input.selectedText}`
+      : `Selected text to transform:\n${input.selectedText}`,
+  );
 
   return {
     systemPrompt: systemLines.join("\n"),

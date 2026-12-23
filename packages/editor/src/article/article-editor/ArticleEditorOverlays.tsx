@@ -5,6 +5,7 @@ import type {
   CommentColor,
   DocumentId,
   HighlightColor,
+  PersonalPromptTemplate,
   SelectionAnchor,
   ThreadBindingId,
 } from "@inkade/core";
@@ -20,6 +21,10 @@ import {
 import { EditorBubbleMenu } from "../menus/EditorBubbleMenu.tsx";
 import { EditorContextMenu, type EditorContextMenuState } from "../menus/EditorContextMenu.tsx";
 import { EditorDragHandle } from "../menus/EditorDragHandle.tsx";
+import {
+  InlineLookupPopover,
+  type InlineLookupPopoverProps,
+} from "../menus/InlineLookupPopover.tsx";
 import { LinkBubblePopover } from "../menus/LinkBubblePopover.tsx";
 import { TableEdgeHandles } from "../menus/TableEdgeHandles.tsx";
 import { TriggerCommandMenu } from "../menus/TriggerCommandMenu.tsx";
@@ -28,6 +33,11 @@ import type { TriggerCandidate, TriggerMatch } from "../types.ts";
 export interface ArticleEditorOverlaysProps {
   readonly editor: Editor;
   readonly docTitle: string;
+  readonly workspaceId?: string | undefined;
+  readonly documentId?: string | undefined;
+  readonly expectedVersion?: number | undefined;
+  readonly personalPrompts?: readonly PersonalPromptTemplate[] | undefined;
+  readonly showAiShortcuts?: boolean | undefined;
   readonly editorSurfaceRef: React.RefObject<HTMLDivElement | null>;
   readonly isMarqueeDragging: boolean;
   readonly creatingMentionDoc: boolean;
@@ -35,10 +45,13 @@ export interface ArticleEditorOverlaysProps {
   readonly activeTriggerItems: readonly TriggerCandidate[];
   readonly triggerSelectedIdx: number;
   readonly aiSelectionRange: AdeInlineActionSelection | null;
+  readonly lookupSelectionRange: AdeInlineActionSelection | null;
   readonly contextMenuState: EditorContextMenuState | null;
   readonly onDraggingChange: (dragging: boolean) => void;
   readonly onOpenAiMenu: () => void;
   readonly onCloseAiMenu: () => void;
+  readonly onOpenLookup: () => void;
+  readonly onCloseLookup: () => void;
   readonly onCloseContextMenu: () => void;
   readonly onHoverTriggerIndex: (index: number) => void;
   readonly onSelectTriggerIndex: (index: number) => void;
@@ -68,6 +81,7 @@ export interface ArticleEditorOverlaysProps {
   }) => void) | undefined;
   readonly onAiRewrite?: AdeInlineActionMenuProps["onAiRewrite"] | undefined;
   readonly onAiRewriteStream?: AdeInlineActionMenuProps["onAiRewriteStream"] | undefined;
+  readonly onAiLookupStream?: InlineLookupPopoverProps["onLookupStream"] | undefined;
   readonly onOpenAiSettings?: (() => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
   readonly onOpenWikilink?: ((target: string, event?: MouseEvent | React.MouseEvent) => void) | undefined;
@@ -76,6 +90,11 @@ export interface ArticleEditorOverlaysProps {
 export function ArticleEditorOverlays({
   editor,
   docTitle,
+  workspaceId,
+  documentId,
+  expectedVersion,
+  personalPrompts,
+  showAiShortcuts = true,
   editorSurfaceRef,
   isMarqueeDragging,
   creatingMentionDoc,
@@ -83,10 +102,13 @@ export function ArticleEditorOverlays({
   activeTriggerItems,
   triggerSelectedIdx,
   aiSelectionRange,
+  lookupSelectionRange,
   contextMenuState,
   onDraggingChange,
   onOpenAiMenu,
   onCloseAiMenu,
+  onOpenLookup,
+  onCloseLookup,
   onCloseContextMenu,
   onHoverTriggerIndex,
   onSelectTriggerIndex,
@@ -99,6 +121,7 @@ export function ArticleEditorOverlays({
   onDispatchAde,
   onAiRewrite,
   onAiRewriteStream,
+  onAiLookupStream,
   onOpenAiSettings,
   onOpenDocument,
   onOpenWikilink,
@@ -117,16 +140,18 @@ export function ArticleEditorOverlays({
       />
       <EditorBubbleMenu
         bindings={bindings}
-        disabled={aiSelectionRange !== null || isMarqueeDragging}
+        disabled={aiSelectionRange !== null || lookupSelectionRange !== null || isMarqueeDragging}
         editor={editor}
         onAskAgent={onAskAgent}
         onCreateComment={onCreateComment}
         onExtractBlockToDocument={onExtractBlockToDocument}
         onHighlightSelection={onHighlightSelection}
         onOpenAiMenu={onOpenAiMenu}
+        onOpenLookup={onAiLookupStream ? onOpenLookup : undefined}
         onPromoteChecklistToTask={onPromoteChecklistToTask}
+        showAiShortcuts={showAiShortcuts}
       />
-      <LinkBubblePopover disabled={aiSelectionRange !== null} editor={editor} />
+      <LinkBubblePopover disabled={aiSelectionRange !== null || lookupSelectionRange !== null} editor={editor} />
       <TableEdgeHandles
         editor={editor}
         onExtractBlockToDocument={onExtractBlockToDocument}
@@ -149,13 +174,26 @@ export function ArticleEditorOverlays({
       {aiSelectionRange && (
         <AdeInlineActionMenu
           docTitle={docTitle}
+          documentId={documentId}
           editor={editor}
+          expectedVersion={expectedVersion}
           onAiRewrite={onAiRewrite}
           onAiRewriteStream={onAiRewriteStream}
           onClose={onCloseAiMenu}
           onDispatchAde={onDispatchAde}
           onOpenAiSettings={onOpenAiSettings}
+          personalPrompts={personalPrompts}
           selectionRange={aiSelectionRange}
+          workspaceId={workspaceId}
+        />
+      )}
+
+      {lookupSelectionRange && onAiLookupStream && (
+        <InlineLookupPopover
+          editor={editor}
+          onClose={onCloseLookup}
+          onLookupStream={onAiLookupStream}
+          selectionRange={lookupSelectionRange}
         />
       )}
 

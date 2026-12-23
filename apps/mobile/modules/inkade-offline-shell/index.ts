@@ -1,4 +1,4 @@
-import { safeDecodeUriComponent } from "@inkade/core";
+import { ignoreExpectedError, safeDecodeUriComponent } from "@inkade/core";
 import { toByteArray } from "base64-js";
 
 export const OFFLINE_SHELL_IOS_ORIGIN = "inkade-app://localhost" as const;
@@ -52,6 +52,13 @@ export interface InkadeOfflineShellNativeModule {
   verifyDatabaseFilesRemoved?(dbNameOrPath: string): Promise<readonly string[]>;
   clearWebViewStorage?(): Promise<boolean | void>;
   performHttpRequest?(input: NativeHttpRequestInput): Promise<NativeHttpResponseResult>;
+  readStagedShareIntent?(handle: string): Promise<string | null>;
+  readStagedShareAttachmentBase64?(handle: string, name: string): Promise<string | null>;
+  consumeStagedShareIntent?(handle: string): Promise<boolean>;
+  purgeStagedShareIntents?(): Promise<number>;
+  writeWidgetSnapshot?(snapshotJson: string): Promise<boolean>;
+  clearWidgetSnapshot?(): Promise<boolean>;
+  reloadWidgets?(): Promise<boolean>;
 }
 
 let cachedNativeModule: InkadeOfflineShellNativeModule | null | undefined;
@@ -332,4 +339,141 @@ export async function performNativeHttpRequest(
     return null;
   }
   return nativeMod.performHttpRequest(input);
+}
+
+const SAFE_SHARE_HANDLE_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+export async function readStagedShareIntentNative(
+  handle: string,
+  nativeModuleOverride?: InkadeOfflineShellNativeModule | null,
+): Promise<string | null> {
+  if (!SAFE_SHARE_HANDLE_RE.test(handle)) {
+    return null;
+  }
+  const nativeMod =
+    nativeModuleOverride !== undefined ? nativeModuleOverride : await resolveNativeModule();
+  if (!nativeMod || typeof nativeMod.readStagedShareIntent !== "function") {
+    return null;
+  }
+  try {
+    const raw = await nativeMod.readStagedShareIntent(handle);
+    return typeof raw === "string" && raw.length > 0 ? raw : null;
+  } catch (err) {
+    ignoreExpectedError(err, "storage_unavailable");
+    return null;
+  }
+}
+
+const SAFE_ATTACHMENT_BASENAME_RE = /^[A-Za-z0-9._-]{1,255}$/;
+
+export async function readStagedShareAttachmentBase64Native(
+  handle: string,
+  name: string,
+  nativeModuleOverride?: InkadeOfflineShellNativeModule | null,
+): Promise<string | null> {
+  if (
+    !SAFE_SHARE_HANDLE_RE.test(handle) ||
+    !SAFE_ATTACHMENT_BASENAME_RE.test(name) ||
+    name.includes("..")
+  ) {
+    return null;
+  }
+  const nativeMod =
+    nativeModuleOverride !== undefined ? nativeModuleOverride : await resolveNativeModule();
+  if (!nativeMod || typeof nativeMod.readStagedShareAttachmentBase64 !== "function") {
+    return null;
+  }
+  try {
+    const raw = await nativeMod.readStagedShareAttachmentBase64(handle, name);
+    return typeof raw === "string" && raw.length > 0 ? raw : null;
+  } catch (err) {
+    ignoreExpectedError(err, "storage_unavailable");
+    return null;
+  }
+}
+
+export async function consumeStagedShareIntentNative(
+  handle: string,
+  nativeModuleOverride?: InkadeOfflineShellNativeModule | null,
+): Promise<boolean | null> {
+  if (!SAFE_SHARE_HANDLE_RE.test(handle)) {
+    return false;
+  }
+  const nativeMod =
+    nativeModuleOverride !== undefined ? nativeModuleOverride : await resolveNativeModule();
+  if (!nativeMod || typeof nativeMod.consumeStagedShareIntent !== "function") {
+    return null;
+  }
+  try {
+    return (await nativeMod.consumeStagedShareIntent(handle)) === true;
+  } catch (err) {
+    ignoreExpectedError(err, "storage_unavailable");
+    return false;
+  }
+}
+
+export async function clearStagedShareIntentsNative(
+  nativeModuleOverride?: InkadeOfflineShellNativeModule | null,
+): Promise<number> {
+  const nativeMod =
+    nativeModuleOverride !== undefined ? nativeModuleOverride : await resolveNativeModule();
+  if (!nativeMod || typeof nativeMod.purgeStagedShareIntents !== "function") {
+    return 0;
+  }
+  try {
+    const count = await nativeMod.purgeStagedShareIntents();
+    return typeof count === "number" && Number.isFinite(count) ? count : 0;
+  } catch (err) {
+    ignoreExpectedError(err, "storage_unavailable");
+    return 0;
+  }
+}
+
+export async function writeWidgetSnapshotNative(
+  snapshotJson: string,
+  nativeModuleOverride?: InkadeOfflineShellNativeModule | null,
+): Promise<boolean> {
+  const nativeMod =
+    nativeModuleOverride !== undefined ? nativeModuleOverride : await resolveNativeModule();
+  if (!nativeMod || typeof nativeMod.writeWidgetSnapshot !== "function") {
+    return false;
+  }
+  try {
+    return (await nativeMod.writeWidgetSnapshot(snapshotJson)) === true;
+  } catch (err) {
+    ignoreExpectedError(err, "storage_unavailable");
+    return false;
+  }
+}
+
+export async function clearWidgetSnapshotNative(
+  nativeModuleOverride?: InkadeOfflineShellNativeModule | null,
+): Promise<boolean> {
+  const nativeMod =
+    nativeModuleOverride !== undefined ? nativeModuleOverride : await resolveNativeModule();
+  if (!nativeMod || typeof nativeMod.clearWidgetSnapshot !== "function") {
+    return false;
+  }
+  try {
+    return (await nativeMod.clearWidgetSnapshot()) === true;
+  } catch (err) {
+    ignoreExpectedError(err, "storage_unavailable");
+    return false;
+  }
+}
+
+export async function reloadWidgetsNative(
+  nativeModuleOverride?: InkadeOfflineShellNativeModule | null,
+): Promise<boolean> {
+  const nativeMod =
+    nativeModuleOverride !== undefined ? nativeModuleOverride : await resolveNativeModule();
+  if (!nativeMod || typeof nativeMod.reloadWidgets !== "function") {
+    return false;
+  }
+  try {
+    return (await nativeMod.reloadWidgets()) === true;
+  } catch (err) {
+    ignoreExpectedError(err, "unsupported_platform");
+    return false;
+  }
 }

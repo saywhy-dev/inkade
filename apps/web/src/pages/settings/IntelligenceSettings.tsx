@@ -15,6 +15,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useUnsavedChangesBlocker } from "../../features/shell/navigation.ts";
 import { AiGatewaySection } from "./AiGatewaySection.tsx";
 import { EmbeddingConfigSection } from "./EmbeddingConfigSection.tsx";
+import { PersonalPromptTemplatesSection } from "./PersonalPromptTemplatesSection.tsx";
 import { RagDiagnosticsRows, RagIndexHealthGroup } from "./RagIndexStatusSection.tsx";
 import { useSettingsDisclosureAutoExpand } from "./settings-search-context.tsx";
 import { useIntelligenceSettings } from "./useIntelligenceSettings.ts";
@@ -117,6 +118,8 @@ export function IntelligenceSettings(): React.ReactElement {
           />
         </form>
       </Form>
+
+      <PersonalPromptTemplatesSection />
 
       <RagIndexHealthGroup
         bucketSegments={s.bucketSegments}

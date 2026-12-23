@@ -16,7 +16,7 @@ import { DailyControlsBar, type DailySectionFilter } from "./DailyControlsBar.ts
 import { DailyFocusTasksCard } from "./DailyFocusTasksCard.tsx";
 import { DailyOutlineStream } from "./DailyOutlineStream.tsx";
 import { DailyResurfacingStrip } from "./DailyResurfacingStrip.tsx";
-import { DailyRolloverSection } from "./DailyRolloverSection.tsx";
+import { DailyRolloverSection, type DailyRolloverTasksState } from "./DailyRolloverSection.tsx";
 import { DailySevenDayStrip } from "./DailySevenDayStrip.tsx";
 import type { DailyStripDay } from "./daily-helpers.ts";
 
@@ -45,6 +45,8 @@ export interface DailyTabScrollContentProps {
   readonly canWriteOutline?: boolean | undefined;
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly rolloverTodos: readonly OutlineNode[];
+  readonly rolloverSourceDate?: string | null | undefined;
+  readonly rolloverTasksState?: DailyRolloverTasksState | undefined;
   readonly rolloverPending: boolean;
   readonly onRollover: () => void;
   readonly onDismissRollover: () => void;
@@ -83,6 +85,8 @@ export function DailyTabScrollContent({
   canWriteOutline = true,
   workspaceDocs,
   rolloverTodos,
+  rolloverSourceDate,
+  rolloverTasksState,
   rolloverPending,
   onRollover,
   onDismissRollover,
@@ -162,9 +166,12 @@ export function DailyTabScrollContent({
           />
           <DailyRolloverSection
             rolloverTodos={rolloverTodos}
+            rolloverSourceDate={rolloverSourceDate}
+            rolloverTasksState={rolloverTasksState}
             isPending={rolloverPending}
             onRollover={onRollover}
             onDismiss={onDismissRollover}
+            onOpenTask={onOpenTask}
           />
         </InsetGroup>
       ) : null}

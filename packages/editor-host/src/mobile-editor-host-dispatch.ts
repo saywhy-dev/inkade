@@ -36,6 +36,7 @@ import {
 import {
   applyRewriteToMarkdown,
   applyRewriteToOutlineNodes,
+  validateRewriteExpectedVersions,
 } from "./mobile-editor-rewrite.ts";
 import { captureScrollAnchor } from "./mobile-editor-scroll-anchor.ts";
 
@@ -63,6 +64,7 @@ export interface HostMessageDispatchContext {
   readonly handleArticleSave: (markdown: string, expectedVersion: number) => boolean;
   readonly handleOutlineBatchMutate: (
     operations: readonly OutlineBatchOperation[],
+    options?: { readonly expectedVersion?: number | undefined },
   ) => Promise<BatchOutlineNodesResult | void>;
   readonly scheduleScrollAnchorRestore: (
     targetMode: MobileCanvasMode,
@@ -344,6 +346,20 @@ async function handleApplyRewriteMessage(
     return;
   }
 
+  const rawExpectedVersion =
+    "expectedVersion" in msg && typeof msg.expectedVersion === "number"
+      ? msg.expectedVersion
+      : undefined;
+  const versionCheck = validateRewriteExpectedVersions(
+    ctx.state.version,
+    rawExpectedVersion,
+    msg.requestId,
+  );
+  if (!versionCheck.ok) {
+    postRewriteApplied(msg, { applied: false, error: versionCheck.error });
+    return;
+  }
+
   if (ctx.state.documentKind === DOCUMENT_KINDS.byKey.Outline) {
     const result = applyRewriteToOutlineNodes({
       documentId: asDocumentId(ctx.state.documentId),
@@ -357,13 +373,42 @@ async function handleApplyRewriteMessage(
       postRewriteApplied(msg, { applied: false, error: result.error ?? "MATCH_NOT_FOUND" });
       return;
     }
-    const batchResult = await ctx.handleOutlineBatchMutate(result.operations);
+    const batchResult = await ctx.handleOutlineBatchMutate(result.operations, {
+      expectedVersion: versionCheck.expectedVersion,
+    });
     if (!batchResult) {
       postRewriteApplied(msg, { applied: false, error: "DELIVERY_FAILED" });
       return;
     }
     postRewriteApplied(msg, { applied: true });
     return;
+  }
+
+  // In edit mode, prefer a single ProseMirror transaction so one `exec_command: "undo"`
+  // atomically reverts the entire rewrite with zero partial history writes.
+  if (ctx.state.mode === MOBILE_CANVAS_MODES.byKey.Edit && ctx.articleHandle?.replaceExactTextSingleTx) {
+    const txResult = ctx.articleHandle.replaceExactTextSingleTx({
+      originalText: msg.originalText,
+      rewrittenText: msg.rewrittenText,
+      prefixContext: msg.prefixContext,
+      suffixContext: msg.suffixContext,
+    });
+    if (txResult.applied) {
+      const nextMarkdown = ctx.articleHandle.flushMarkdown();
+      const delivered = ctx.handleArticleSave(nextMarkdown, versionCheck.expectedVersion);
+      if (!delivered) {
+        ctx.articleHandle.executeCommand("undo");
+        postRewriteApplied(msg, { applied: false, error: "DELIVERY_FAILED" });
+        return;
+      }
+      ctx.setState((prev) => ({ ...prev, markdown: nextMarkdown }));
+      postRewriteApplied(msg, { applied: true, markdown: nextMarkdown });
+      return;
+    }
+    if (txResult.error === "AMBIGUOUS_MATCH" || txResult.error === "EMPTY_REPLACEMENT") {
+      postRewriteApplied(msg, { applied: false, error: txResult.error });
+      return;
+    }
   }
 
   const currentMarkdown =
@@ -382,7 +427,7 @@ async function handleApplyRewriteMessage(
     return;
   }
 
-  const delivered = ctx.handleArticleSave(result.nextMarkdown, ctx.state.version);
+  const delivered = ctx.handleArticleSave(result.nextMarkdown, versionCheck.expectedVersion);
   if (!delivered) {
     postRewriteApplied(msg, { applied: false, error: "DELIVERY_FAILED" });
     return;

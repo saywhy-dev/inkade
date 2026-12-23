@@ -28,6 +28,13 @@ export interface BatchSendResult {
   readonly deliveryTarget: "bound_session" | "unowned";
 }
 
+function isBatchRevisionConflictError(err: unknown): boolean {
+  if (typeof err === "object" && err !== null && "status" in err) {
+    return Reflect.get(err, "status") === 409;
+  }
+  return err instanceof Error && /409|conflict|version/i.test(err.message);
+}
+
 export function useCommentBatchSendMutation(
   t: ReturnType<typeof useInkadeTranslation>["t"],
   setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>> | undefined,
@@ -120,7 +127,13 @@ export function useCommentBatchSendMutation(
             : t("document.batchSentToAgentBoundToast", { count: result.matchedCommentIds.length }),
         );
       },
-      onError: (err) => inkadeNotifier.error(t("document.batchSendFailedToast"), err),
+      onError: (err) => {
+        if (isBatchRevisionConflictError(err)) {
+          inkadeNotifier.error(t("editor.batchReviseVersionConflict"), err);
+          return;
+        }
+        inkadeNotifier.error(t("document.batchSendFailedToast"), err);
+      },
     },
   );
 }

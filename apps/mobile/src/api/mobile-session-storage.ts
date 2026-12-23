@@ -12,6 +12,8 @@ import {
   type SessionIdentity,
 } from "@inkade/sdk";
 import { clearOfflineShellWebViewStorage } from "../../modules/inkade-offline-shell/index.ts";
+import { purgeStagedShareIntentsOnSessionChange } from "../lib/staged-share-intent.ts";
+import { clearAllWidgetSnapshots } from "../shell/widget-snapshot.ts";
 import { clearCredentials } from "../storage/credentials.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { readKvString, writeKvStringStrict } from "../storage/kv.ts";
@@ -147,6 +149,18 @@ export async function cleanupCredentialsKvWebViewAndQueries(options?: {
       label: "clearActiveWorkspace",
       run: () => {
         useAppStore.getState().setActiveWorkspaceId(null);
+      },
+    },
+    {
+      label: "clearWidgetSnapshot",
+      run: async () => {
+        await clearAllWidgetSnapshots();
+      },
+    },
+    {
+      label: "purgeStagedShareIntents",
+      run: async () => {
+        await purgeStagedShareIntentsOnSessionChange();
       },
     },
     {

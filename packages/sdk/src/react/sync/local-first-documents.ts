@@ -43,6 +43,7 @@ import { clearPendingCreate, markPendingCreate } from "./pending-create.ts";
 export interface LocalFirstCreateDocumentInput extends CreateDocumentInput {
   readonly id?: DocumentId | undefined;
   readonly requestId?: string | undefined;
+  readonly idempotencyKey?: string | undefined;
   readonly referencedAttachmentIds?: readonly AttachmentId[] | undefined;
 }
 
@@ -254,9 +255,15 @@ export function useLocalFirstCreateDocument(
       if (!syncCtx?.engine) {
         return options?.onMutate?.(vars, mutCtx);
       }
-      const { id: explicitId, requestId: explicitRequestId, referencedAttachmentIds: _ignoredRefs, ...docInput } = vars;
+      const {
+        id: explicitId,
+        requestId: explicitRequestId,
+        idempotencyKey: explicitIdempotencyKey,
+        referencedAttachmentIds: _ignoredRefs,
+        ...docInput
+      } = vars;
       const docId = explicitId ?? createClientDeterministicId(ID_PREFIXES.document);
-      const requestId = explicitRequestId ?? `req_${docId}`;
+      const requestId = explicitIdempotencyKey ?? explicitRequestId ?? `req_${docId}`;
       const nowIso = new Date().toISOString();
       const workspaceId = resolveWorkspaceIdSync(queryClient);
       const optimisticDoc = buildOptimisticDocumentRecord({
@@ -291,9 +298,16 @@ export function useLocalFirstCreateDocument(
     },
     mutationFn: async (vars): Promise<LocalFirstCreateDocumentResult> => {
       const shared = shiftQueuedState(createDocumentSharedMap, vars) ?? createDocumentRetryMap.get(vars);
-      const { id: explicitId, requestId: explicitRequestId, referencedAttachmentIds: explicitRefs, ...docInput } = vars;
+      const {
+        id: explicitId,
+        requestId: explicitRequestId,
+        idempotencyKey: explicitIdempotencyKey,
+        referencedAttachmentIds: explicitRefs,
+        ...docInput
+      } = vars;
       const docId = shared?.docId ?? explicitId ?? createClientDeterministicId(ID_PREFIXES.document);
-      const requestId = shared?.requestId ?? explicitRequestId ?? `req_${docId}`;
+      const requestId =
+        shared?.requestId ?? explicitIdempotencyKey ?? explicitRequestId ?? `req_${docId}`;
 
       if (!syncCtx?.engine) {
         if (!shared) {

@@ -41,9 +41,53 @@ function readXmlAttr(attrs: string, attrName: string): string | null {
   return match?.[1] ?? null;
 }
 
+const WIDGET_PROVIDER_RECEIVER_NAME = ".InkadeTodayWidgetProvider";
+const APPWIDGET_UPDATE_ACTION = "android.appwidget.action.APPWIDGET_UPDATE";
+
 function isMainLauncherActivity(componentName: string | null): boolean {
   if (!componentName) return false;
   return componentName === ".MainActivity" || componentName.endsWith(".MainActivity");
+}
+
+function isAllowedWidgetProviderReceiver(
+  tag: string,
+  componentName: string | null,
+  body: string,
+): boolean {
+  if (tag !== "receiver" || componentName !== WIDGET_PROVIDER_RECEIVER_NAME) {
+    return false;
+  }
+  const filters = [...body.matchAll(/<intent-filter\b[^>]*>([\s\S]*?)<\/intent-filter>/g)];
+  if (filters.length === 0) {
+    return false;
+  }
+  let actionCount = 0;
+  for (const filterMatch of filters) {
+    const filterBody = filterMatch[1];
+    if (!filterBody) {
+      return false;
+    }
+    const actions = [...filterBody.matchAll(/<action\b([^>]*?)(?:\/>|>[\s\S]*?<\/action>)/g)];
+    if (actions.length === 0) {
+      return false;
+    }
+    for (const actionMatch of actions) {
+      const actionAttrs = actionMatch[1];
+      if (!actionAttrs) {
+        return false;
+      }
+      const actionName = readXmlAttr(actionAttrs, "android:name");
+      if (actionName !== APPWIDGET_UPDATE_ACTION) {
+        return false;
+      }
+      actionCount += 1;
+    }
+    const stripped = filterBody.replace(/<action\b[^>]*?(?:\/>|>[\s\S]*?<\/action>)/g, "").trim();
+    if (stripped.length > 0) {
+      return false;
+    }
+  }
+  return actionCount > 0;
 }
 
 function auditAndroidManifestSecurity(manifest: string, errors: string[]): void {
@@ -70,7 +114,8 @@ function auditAndroidManifestSecurity(manifest: string, errors: string[]): void 
   const componentPattern =
     /<(activity|activity-alias|service|receiver|provider)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1>)/g;
   for (const match of manifest.matchAll(componentPattern)) {
-    const tag = match[1]!;
+    const tag = match[1];
+    if (!tag) continue;
     const attrs = match[2] ?? "";
     const body = match[3] ?? "";
     const name = readXmlAttr(attrs, "android:name");
@@ -85,7 +130,8 @@ function auditAndroidManifestSecurity(manifest: string, errors: string[]): void 
 
     if (exported === "true") {
       const isAllowedExport =
-        (tag === "activity" || tag === "activity-alias") && isMainLauncherActivity(name);
+        ((tag === "activity" || tag === "activity-alias") && isMainLauncherActivity(name)) ||
+        isAllowedWidgetProviderReceiver(tag, name, body);
       if (!isAllowedExport) {
         errors.push(
           `AndroidManifest.xml exports non-launcher <${tag}${name ? ` android:name="${name}"` : ""}> with android:exported="true".`,

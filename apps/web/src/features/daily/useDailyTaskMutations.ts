@@ -1,9 +1,10 @@
-import type {
-  Space,
-  SpaceId,
-  TaskId,
-  TaskRecord,
-  UpdateTaskInput,
+import {
+  buildScheduleTaskForTodayPatch,
+  type Space,
+  type SpaceId,
+  type TaskId,
+  type TaskRecord,
+  type UpdateTaskInput,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -148,8 +149,34 @@ export function useDailyTaskMutations({
     },
   };
 
+  const scheduleTaskForTodayMutation = {
+    isPending: localTaskMutations.update.isPending,
+    variables: localTaskMutations.update.variables
+      ? { taskId: localTaskMutations.update.variables.taskId }
+      : undefined,
+    mutate: (vars: { readonly task: TaskRecord; readonly todayDate: string }): void => {
+      const patch: UpdateTaskInput = buildScheduleTaskForTodayPatch(vars.task, vars.todayDate);
+      void localTaskMutations.update
+        .mutateAsync({
+          taskId: vars.task.id,
+          patch,
+          baseVersion: vars.task.version,
+        })
+        .then((res) => {
+          inkadeNotifier.success(t("daily.yesterdayRolloverScheduledTodayToast"));
+          if (!res.mutationId) {
+            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+          }
+        })
+        .catch((err: unknown) => {
+          inkadeNotifier.error(t("daily.yesterdayRolloverScheduleFailed"), err);
+        });
+    },
+  };
+
   return {
     updateTaskScheduleMutation,
+    scheduleTaskForTodayMutation,
     toggleFocusTaskMutation,
     quickCreateDailyTaskMutation,
     saveTaskDetailMutation,

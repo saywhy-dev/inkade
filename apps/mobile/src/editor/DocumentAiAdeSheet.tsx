@@ -1,6 +1,7 @@
 import { type DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
+import * as Clipboard from "expo-clipboard";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
@@ -28,9 +29,12 @@ export interface DocumentAiAdeSheetProps {
     readonly documentId: string;
     readonly originalText: string;
     readonly rewrittenText: string;
+    readonly expectedVersion?: number | undefined;
     readonly prefixContext?: string | undefined;
     readonly suffixContext?: string | undefined;
-  }) => Promise<boolean>;
+  }) => Promise<{ readonly applied: boolean; readonly error?: string | undefined }>;
+  readonly lastRewriteError?: string | null | undefined;
+  readonly onUndoRewrite?: (() => void) | undefined;
   readonly onClearSelection: () => void;
   readonly onRestoreSelection?: (() => void) | undefined;
   readonly onClose: () => void;
@@ -41,6 +45,25 @@ type AiAdeTaskState =
   | { readonly kind: "streaming" }
   | { readonly kind: "applying" }
   | { readonly kind: "error"; readonly message: string };
+
+function resolveRewriteErrorDetail(
+  code: string | null | undefined,
+  t: (
+    key:
+      | "editor.aiConflictVersionMismatch"
+      | "editor.aiConflictDocumentMismatch"
+      | "editor.aiConflictTitle",
+  ) => string,
+): string | null {
+  if (code === "VERSION_MISMATCH") return t("editor.aiConflictVersionMismatch");
+  if (code === "DOCUMENT_MISMATCH" || code === "WORKSPACE_MISMATCH") {
+    return t("editor.aiConflictDocumentMismatch");
+  }
+  if (code === "MATCH_NOT_FOUND" || code === "AMBIGUOUS_MATCH") {
+    return t("editor.aiConflictTitle");
+  }
+  return null;
+}
 
 function resolveAiAdeTitle(
   tab: DocumentAiAdeTab,
@@ -75,6 +98,8 @@ export function DocumentAiAdeSheet({
   displayTitle,
   selection,
   onApplyRewrite,
+  lastRewriteError,
+  onUndoRewrite,
   onClearSelection,
   onRestoreSelection,
   onClose,
@@ -97,20 +122,36 @@ export function DocumentAiAdeSheet({
   const errorMessage = taskState.kind === "error" ? taskState.message : null;
 
   const abortRef = useRef<AbortController | null>(null);
+  const expectedVersionRef = useRef<number>(document.version);
+  const sessionKeyRef = useRef<string>("");
+  const [candidateCopied, setCandidateCopied] = useState(false);
+
+  const sessionDocId = selection ? selection.documentId : "";
+  const sessionQuote = selection ? selection.quote : "";
+  const sessionKey = visible ? `${initialTab}:${sessionDocId}:${sessionQuote}` : "closed";
 
   useEffect(() => {
+    if (sessionKeyRef.current === sessionKey) {
+      return;
+    }
+    sessionKeyRef.current = sessionKey;
+    expectedVersionRef.current = document.version;
     setTab(initialTab);
     setRewritePrompt("");
     setRewrittenText("");
     setIncludeDocContext(false);
     setAskPrompt("");
     setAskAnswer("");
+    setCandidateCopied(false);
     setTaskState({ kind: "idle" });
+  }, [document.version, initialTab, sessionKey]);
+
+  useEffect(() => {
     return () => {
       abortRef.current?.abort();
       abortRef.current = null;
     };
-  }, [initialTab, selection?.documentId, selection?.quote, visible]);
+  }, [sessionKey]);
 
   const quote = selection?.quote?.trim() ?? "";
 
@@ -208,25 +249,74 @@ export function DocumentAiAdeSheet({
     });
   };
 
+  const handleCopyCandidate = (): void => {
+    const candidate = rewrittenText.trim();
+    if (!candidate) return;
+    void Clipboard.setStringAsync(candidate)
+      .then(() => {
+        setCandidateCopied(true);
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+      })
+      .catch(() => {
+        showToast({ message: t("document.actionFailed"), tone: "error" });
+      });
+  };
+
   const handleApplyRewrite = async (): Promise<void> => {
     if (!selection || !rewrittenText.trim() || taskState.kind === "applying" || taskState.kind === "streaming") return;
+    if (selection.documentId !== document.id) {
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      const detail = t("editor.aiConflictDocumentMismatch");
+      setTaskState({
+        kind: "error",
+        message: `${t("mobile.doc.aiRewriteApplyFailed")} (${detail})`,
+      });
+      return;
+    }
+    if (document.version !== expectedVersionRef.current) {
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      const detail = t("editor.aiConflictVersionMismatch");
+      setTaskState({
+        kind: "error",
+        message: `${t("mobile.doc.aiRewriteApplyFailed")} (${detail})`,
+      });
+      return;
+    }
     setTaskState({ kind: "applying" });
     try {
-      const ok = await onApplyRewrite({
+      const result = await onApplyRewrite({
         documentId: document.id,
         originalText: selection.quote,
         rewrittenText: rewrittenText.trim(),
+        expectedVersion: expectedVersionRef.current,
         prefixContext: selection.prefixContext,
         suffixContext: selection.suffixContext,
       });
-      if (!ok) {
+      if (!result.applied) {
         void triggerOutcomeHaptic(hapticsEnabled, "error");
-        setTaskState({ kind: "error", message: t("mobile.doc.aiRewriteApplyFailed") });
+        const detail = resolveRewriteErrorDetail(result.error ?? lastRewriteError, t);
+        const message = detail
+          ? `${t("mobile.doc.aiRewriteApplyFailed")} (${detail})`
+          : t("mobile.doc.aiRewriteApplyFailed");
+        setTaskState({ kind: "error", message });
         return;
       }
       setTaskState({ kind: "idle" });
       void triggerOutcomeHaptic(hapticsEnabled, "success");
-      showToast({ message: t("mobile.doc.aiRewriteApplied"), tone: "success" });
+      showToast(
+        {
+          message: t("mobile.doc.aiRewriteApplied"),
+          tone: "success",
+          ...(onUndoRewrite
+            ? {
+                onUndo: () => {
+                  onUndoRewrite();
+                },
+              }
+            : {}),
+        },
+        5000,
+      );
       onClearSelection();
       onClose();
     } catch {
@@ -393,15 +483,23 @@ export function DocumentAiAdeSheet({
                   title={t("mobile.doc.aiRewriteDiffTitle")}
                 />
                 {!streaming ? (
-                  <MobileButton
-                    testID="doc-ai-apply-btn"
-                    variant="primary"
-                    size="lg"
-                    fullWidth
-                    loading={applying}
-                    label={t("mobile.doc.aiRewriteApply")}
-                    onPress={() => void handleApplyRewrite()}
-                  />
+                  <View style={styles.rowActions}>
+                    <MobileButton
+                      testID="doc-ai-copy-candidate-btn"
+                      variant="secondary"
+                      size="md"
+                      label={candidateCopied ? t("editor.aiCandidateCopied") : t("editor.aiCopyCandidate")}
+                      onPress={handleCopyCandidate}
+                    />
+                    <MobileButton
+                      testID="doc-ai-apply-btn"
+                      variant="primary"
+                      size="md"
+                      loading={applying}
+                      label={t("mobile.doc.aiRewriteApply")}
+                      onPress={() => void handleApplyRewrite()}
+                    />
+                  </View>
                 ) : null}
               </View>
             ) : null}

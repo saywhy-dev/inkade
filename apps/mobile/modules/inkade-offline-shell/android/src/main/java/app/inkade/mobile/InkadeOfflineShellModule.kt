@@ -1,6 +1,9 @@
 package app.inkade.mobile
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Handler
@@ -25,6 +28,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -36,6 +40,12 @@ import java.util.concurrent.TimeUnit
 
 private const val OFFLINE_SHELL_ANDROID_HOST = "appassets.androidplatform.net"
 private const val MAX_NATIVE_HTTP_RESPONSE_BYTES = 16 * 1024 * 1024
+private const val SHARE_STAGING_DIR_NAME = "inkade-share-staging"
+private const val SHARE_STAGING_TTL_MS = 24L * 60L * 60L * 1000L
+private const val WIDGET_PREFS_NAME = "inkade_widget_snapshot"
+private const val WIDGET_SNAPSHOT_KEY = "snapshot_json"
+private val SHARE_HANDLE_REGEX = Regex("^[A-Za-z0-9_-]{8,64}$")
+private val SHARE_ATTACHMENT_BASENAME_REGEX = Regex("^[A-Za-z0-9._-]{1,255}$")
 private val ATTACHMENT_DOWNLOAD_REGEX = Regex("^/api/v1/attachments/([A-Za-z0-9_-]+)/download$")
 
 private fun mimeTypeForPath(path: String): String {
@@ -336,10 +346,42 @@ class InkadeActivityLineage : ViewModel() {
 class InkadeOfflineShellModule : Module() {
   private val sharedHttpClient: OkHttpClient by lazy { OkHttpClient() }
   private val secureRandom: SecureRandom by lazy { SecureRandom() }
+  private val shareStagingLock = Any()
+
+  private fun getAppContext(): Context {
+    return (appContext.reactContext ?: throw IllegalStateException("React context unavailable")).applicationContext
+  }
+
+  private fun resolveStagedShareFile(ctx: Context, handle: String): File? {
+    if (!SHARE_HANDLE_REGEX.matches(handle)) {
+      return null
+    }
+    val root = File(ctx.cacheDir.canonicalFile, SHARE_STAGING_DIR_NAME).canonicalFile
+    val rootPrefix = if (root.path.endsWith(File.separator)) root.path else root.path + File.separator
+    val target = File(root, "$handle.json").canonicalFile
+    if (!target.path.startsWith(rootPrefix)) {
+      throw SecurityException("Share handle path escapes staging directory")
+    }
+    return target
+  }
+
+  private fun broadcastWidgetReload(ctx: Context): Boolean {
+    return runCatching {
+      val providerClass = Class.forName("${ctx.packageName}.InkadeTodayWidgetProvider")
+      val manager = AppWidgetManager.getInstance(ctx)
+      val component = ComponentName(ctx, providerClass)
+      val ids = manager.getAppWidgetIds(component)
+      val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
+        this.component = component
+        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+      }
+      ctx.sendBroadcast(intent)
+      true
+    }.getOrDefault(false)
+  }
 
   private fun getOrCreateHandler(): InkadeOfflineAssetHandler {
-    val ctx = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
-    return InkadeOfflineAssetHandler.getInstance(ctx.applicationContext)
+    return InkadeOfflineAssetHandler.getInstance(getAppContext())
   }
 
   override fun definition() = ModuleDefinition {
@@ -376,6 +418,105 @@ class InkadeOfflineShellModule : Module() {
 
     AsyncFunction("verifyDatabaseFilesRemoved") { dbNameOrPath: String ->
       getOrCreateHandler().verifyDatabaseFilesRemoved(dbNameOrPath)
+    }
+
+    AsyncFunction("readStagedShareIntent") { handle: String ->
+      val ctx = getAppContext()
+      synchronized(shareStagingLock) {
+        val file = resolveStagedShareFile(ctx, handle) ?: return@synchronized null
+        if (!file.isFile) return@synchronized null
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - file.lastModified() > SHARE_STAGING_TTL_MS) {
+          runCatching { file.delete() }
+          return@synchronized null
+        }
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return@synchronized null
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@synchronized null
+        if (obj.optBoolean("consumed", false)) return@synchronized null
+        val createdAt = obj.optLong("createdAt", 0L)
+        if (createdAt <= 0L || nowMs - createdAt > SHARE_STAGING_TTL_MS) {
+          runCatching { file.delete() }
+          return@synchronized null
+        }
+        raw
+      }
+    }
+
+    AsyncFunction("readStagedShareAttachmentBase64") { handle: String, name: String ->
+      val ctx = getAppContext()
+      synchronized(shareStagingLock) {
+        if (!SHARE_HANDLE_REGEX.matches(handle) || name.contains("..") || !SHARE_ATTACHMENT_BASENAME_REGEX.matches(name)) {
+          return@synchronized null
+        }
+        val jsonFile = resolveStagedShareFile(ctx, handle) ?: return@synchronized null
+        if (!jsonFile.isFile) return@synchronized null
+        val root = File(ctx.cacheDir.canonicalFile, SHARE_STAGING_DIR_NAME).canonicalFile
+        val rootPrefix = if (root.path.endsWith(File.separator)) root.path else root.path + File.separator
+        val file = File(root, name).canonicalFile
+        if (!file.path.startsWith(rootPrefix) || !file.isFile || file.length() > 10L * 1024L * 1024L) {
+          return@synchronized null
+        }
+        runCatching { Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) }.getOrNull()
+      }
+    }
+
+    AsyncFunction("consumeStagedShareIntent") { handle: String ->
+      val ctx = getAppContext()
+      synchronized(shareStagingLock) {
+        val file = resolveStagedShareFile(ctx, handle) ?: return@synchronized false
+        if (!file.isFile) return@synchronized false
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return@synchronized false
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return@synchronized false
+        if (obj.optBoolean("consumed", false)) return@synchronized false
+        obj.put("consumed", true)
+        obj.put("consumedAt", System.currentTimeMillis())
+        val tempFile = File(file.parentFile, "$handle.tmp")
+        val updated = obj.toString()
+        val ok = runCatching {
+          tempFile.writeText(updated, Charsets.UTF_8)
+          if (!tempFile.renameTo(file)) {
+            file.writeText(updated, Charsets.UTF_8)
+            runCatching { tempFile.delete() }
+          }
+          true
+        }.getOrDefault(false)
+        ok
+      }
+    }
+
+    AsyncFunction("purgeStagedShareIntents") {
+      val ctx = getAppContext()
+      synchronized(shareStagingLock) {
+        val root = File(ctx.cacheDir.canonicalFile, SHARE_STAGING_DIR_NAME).canonicalFile
+        if (!root.exists()) return@synchronized 0
+        var deleted = 0
+        root.listFiles()?.forEach { child ->
+          if (child.isFile && runCatching { child.delete() }.getOrDefault(false)) {
+            deleted += 1
+          }
+        }
+        deleted
+      }
+    }
+
+    AsyncFunction("writeWidgetSnapshot") { snapshotJson: String ->
+      val ctx = getAppContext()
+      val prefs = ctx.getSharedPreferences(WIDGET_PREFS_NAME, Context.MODE_PRIVATE)
+      val saved = prefs.edit().putString(WIDGET_SNAPSHOT_KEY, snapshotJson).commit()
+      if (saved) broadcastWidgetReload(ctx)
+      saved
+    }
+
+    AsyncFunction("clearWidgetSnapshot") {
+      val ctx = getAppContext()
+      val prefs = ctx.getSharedPreferences(WIDGET_PREFS_NAME, Context.MODE_PRIVATE)
+      val cleared = prefs.edit().remove(WIDGET_SNAPSHOT_KEY).commit()
+      broadcastWidgetReload(ctx)
+      cleared
+    }
+
+    AsyncFunction("reloadWidgets") {
+      broadcastWidgetReload(getAppContext())
     }
 
     AsyncFunction("clearWebViewStorage") { promise: Promise ->

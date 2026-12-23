@@ -13,6 +13,7 @@ import {
   SigmaIcon,
 } from "@inkade/ui";
 import {
+  BookOpenIcon,
   ChevronDownIcon,
   ExportIcon,
   HighlighterIcon,
@@ -61,6 +62,8 @@ export interface BubbleMenuControlsProps {
   readonly setDrawer: React.Dispatch<React.SetStateAction<BubbleDrawerState>>;
   readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
   readonly onOpenAiMenu: () => void;
+  readonly onOpenLookup?: (() => void) | undefined;
+  readonly showAiShortcuts?: boolean | undefined;
   readonly onPromoteChecklistToTask?: PromoteChecklistToTaskHandler | undefined;
   readonly onExtractBlockToDocument?: ((payload: {
     readonly markdown: string;
@@ -203,6 +206,8 @@ export function BubbleMenuControls({
   setDrawer,
   onAskAgent,
   onOpenAiMenu,
+  onOpenLookup,
+  showAiShortcuts = true,
   onPromoteChecklistToTask,
   onExtractBlockToDocument,
 }: BubbleMenuControlsProps): React.ReactElement {
@@ -300,11 +305,29 @@ export function BubbleMenuControls({
         </Button>
       ) : null}
 
-      <BubbleMenuAiSection
-        editor={editor}
-        onAskAgent={onAskAgent}
-        onOpenAiMenu={onOpenAiMenu}
-      />
+      {showAiShortcuts && onOpenLookup ? (
+        <Button
+          aria-label={t("editor.inlineLookupAction")}
+          className="gap-1 px-1.5 text-xs font-medium"
+          data-testid="bubble-inline-lookup-btn"
+          onClick={onOpenLookup}
+          size="xs"
+          title={t("editor.inlineLookupTitle")}
+          type="button"
+          variant="ghost"
+        >
+          <BookOpenIcon className="size-3.5 text-muted-foreground" />
+          <span>{t("editor.inlineLookupAction")}</span>
+        </Button>
+      ) : null}
+
+      {showAiShortcuts ? (
+        <BubbleMenuAiSection
+          editor={editor}
+          onAskAgent={onAskAgent}
+          onOpenAiMenu={onOpenAiMenu}
+        />
+      ) : null}
       <BubbleMenuOverflowSection
         editor={editor}
         onExtractBlockToDocument={onExtractBlockToDocument}

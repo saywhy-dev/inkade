@@ -4,6 +4,11 @@ export const mobileZhCN = {
     offlineSearchNoSyncedDocs: "本地尚无已同步文档，联网后将自动建立索引",
     offlineSearchError: "本地检索失败：{{error}}",
     clearSearchAria: "清空搜索关键词",
+    widgetLockscreenHidden: "今日有 {{count}} 项待办（解锁查看详情）",
+    widgetWorkspaceMismatch: "该小组件操作属于其他工作区，已拒绝修改",
+    widgetTaskUpdated: "已更新小组件任务状态",
+    widgetActionFailed: "无法执行该小组件操作，请在应用内重试",
+    widgetEmpty: "今日暂无待办",
   },
   tabs: {
     daily: "今日",
@@ -735,6 +740,11 @@ export const mobileZhCN = {
     voiceMergedToast: "已将语音与笔记骨架融合保存",
     voiceDiscardQueued: "丢弃",
     voiceTooLarge: "录音文件超过 10 MB 上限，请缩短单次录制时长。",
+    shareStagingLoading: "正在读取分享内容…",
+    shareAlreadyConsumed: "该分享内容已处理，未重复创建",
+    shareExpired: "分享暂存已过期，请重新分享",
+    shareInvalid: "无法读取分享内容，请重试或重新分享",
+    shareAttachmentNotice: "已携带附件「{{name}}」",
   },
   settings: {
     serverUrlLabel: "服务地址",

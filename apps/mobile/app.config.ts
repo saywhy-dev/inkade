@@ -44,7 +44,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
       {
         action: "SEND",
-        data: [{ mimeType: "text/plain" }],
+        data: [
+          { mimeType: "text/plain" },
+          { mimeType: "image/*" },
+          { mimeType: "application/pdf" },
+        ],
         category: ["DEFAULT"],
       },
     ],
@@ -72,6 +76,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     "./plugins/with-android-share-intent.js",
+    "./plugins/with-android-app-widget.js",
+    "./plugins/with-ios-share-and-widgets.js",
     // Plain HTTP is HTTPS-only by default; only loopback/emulator aliases (and any explicit
     // `INKADE_ANDROID_CLEARTEXT_DOMAINS` / `cleartextDomains` self-hosted LAN hosts) stay cleartext.
     ["./plugins/with-android-offline-webview.js", { cleartextDomains: [] }],

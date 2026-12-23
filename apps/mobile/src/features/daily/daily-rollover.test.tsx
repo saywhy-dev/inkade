@@ -3,7 +3,9 @@ import {
   asDocumentId,
   asOutlineNodeId,
   asSpaceId,
+  asTaskId,
   asTemplateId,
+  asWorkflowStateId,
   asWorkspaceId,
   formatLocalIsoDate,
   parseIsoToLocalCalendarDate,
@@ -12,6 +14,7 @@ import {
   type DocumentRecord,
   type DocumentTemplate,
   type OutlineNode,
+  type TaskRecord,
 } from "@inkade/core";
 import React from "react";
 import { ensureRnModuleMocks } from "../../test-utils/rn-module-mocks.ts";
@@ -19,7 +22,8 @@ import {
   renderMobileScreen,
   type RenderedMobileScreen,
 } from "../../test-utils/rn-screen-harness.tsx";
-import { resolveMobileSyncDotStatus } from "./daily-helpers.ts";
+import { createMobileSeedState } from "../../test-utils/rn-mock-fixtures.ts";
+import { appendDailyOriginBacklink, resolveMobileSyncDotStatus } from "./daily-helpers.ts";
 
 let DailyScreen: React.ComponentType;
 let activeScreen: RenderedMobileScreen | null = null;
@@ -201,5 +205,198 @@ describe("2A.1 Daily rollover, template banner, and helper contracts", () => {
         ? true
         : null,
     );
+  });
+
+  test("appendDailyOriginBacklink appends [[YYYY-MM-DD]] once without duplication", () => {
+    expect(appendDailyOriginBacklink("Buy milk", "2026-12-22")).toBe("Buy milk ([[2026-12-22]])");
+    expect(appendDailyOriginBacklink("Buy milk ([[2026-12-22]])", "2026-12-22")).toBe(
+      "Buy milk ([[2026-12-22]])",
+    );
+    expect(appendDailyOriginBacklink("Buy milk", null)).toBe("Buy milk");
+  });
+
+  test("renders yesterday unfinished original tasks separately from outline todos and schedules today without mutating dueDate", async () => {
+    const todayIso = todayLocalDateString();
+    const yesterdayIso = formatLocalIsoDate(
+      shiftLocalCalendarDate(parseIsoToLocalCalendarDate(todayIso), -1),
+    );
+    const dueIso = formatLocalIsoDate(
+      shiftLocalCalendarDate(parseIsoToLocalCalendarDate(todayIso), 5),
+    );
+    const docToday = makeDailyDoc("doc_daily_today", todayIso);
+    const docYesterday = makeDailyDoc("doc_daily_yesterday", yesterdayIso);
+    const yOpenNode = makeTodoNode("nod_y_open", docYesterday.id, "Yesterday outline todo", false);
+    const yesterdayTask: TaskRecord = {
+      id: asTaskId("tsk_mobile_yest"),
+      workspaceId: WS,
+      spaceId: SPC,
+      projectId: null,
+      milestoneId: null,
+      parentTaskId: null,
+      treeDepth: 0,
+      sequenceNumber: 1,
+      taskKey: "IN-1",
+      title: "Submit expense report",
+      descriptionMarkdown: "",
+      descriptionText: "",
+      statusId: asWorkflowStateId("todo"),
+      cancelRevertStatusId: null,
+      priority: "p2",
+      orderKey: "a0",
+      dueDate: dueIso,
+      dueTimeMin: 1020,
+      scheduledDate: yesterdayIso,
+      scheduledEndDate: null,
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
+      timezone: "UTC",
+      recurrenceRule: null,
+      recurrenceMode: "completion",
+      spawnedNextTaskId: null,
+      sourceKind: "native",
+      trustTier: "owner_authored",
+      assigneeId: null,
+      delegatedBindingId: null,
+      reporterId: null,
+      estimate: null,
+      completedAt: null,
+      canceledAt: null,
+      trashedAt: null,
+      properties: null,
+      tags: [],
+      version: 2,
+      createdAt: FIXED_ISO,
+      updatedAt: FIXED_ISO,
+    };
+
+    const screen = await renderMobileScreen(<DailyScreen />, {
+      seedData: {
+        documents: [docToday, docYesterday],
+        dailyNodesByDate: {
+          [yesterdayIso]: [yOpenNode],
+          [todayIso]: [],
+        },
+        tasks: [yesterdayTask],
+      },
+    });
+    activeScreen = screen;
+
+    const tasksBlock = await screen.waitFor(() => screen.queryByTestId("daily-rollover-tasks-block"));
+    const outlineBlock = await screen.waitFor(() => screen.queryByTestId("daily-rollover-outline-block"));
+    expect(tasksBlock.textContent).toContain("Submit expense report");
+    expect(tasksBlock.textContent).toContain(yesterdayIso);
+    expect(tasksBlock.textContent).toContain(dueIso);
+    expect(outlineBlock.textContent).toContain("1");
+    expect(outlineBlock.textContent).toContain(yesterdayIso);
+
+    // No auto-clone or auto-reschedule before explicit user action
+    const initialTaskCount = screen.seedState.tasks.length;
+    const beforeTask = screen.seedState.tasks.find((item) => item.id === yesterdayTask.id);
+    expect(beforeTask?.scheduledDate).toBe(yesterdayIso);
+    expect(beforeTask?.dueDate).toBe(dueIso);
+    expect(beforeTask?.dueTimeMin).toBe(1020);
+    expect(
+      screen.requests.filter((req) => req.path.startsWith("/api/v1/tasks") && req.method !== "GET"),
+    ).toHaveLength(0);
+
+    await screen.press(screen.getByTestId(`daily-rollover-task-schedule-${yesterdayTask.id}`));
+    await screen.waitFor(() => {
+      const updated = screen.seedState.tasks.find((item) => item.id === yesterdayTask.id);
+      return updated?.scheduledDate === todayIso ? updated : null;
+    });
+
+    const afterTask = screen.seedState.tasks.find((item) => item.id === yesterdayTask.id);
+    expect(afterTask?.scheduledDate).toBe(todayIso);
+    expect(afterTask?.dueDate).toBe(dueIso);
+    expect(afterTask?.dueTimeMin).toBe(1020);
+    expect(screen.seedState.tasks).toHaveLength(initialTaskCount);
+    expect(
+      screen.requests.filter((req) => req.path === "/api/v1/tasks" && req.method === "POST"),
+    ).toHaveLength(0);
+    await screen.waitFor(() =>
+      screen.queryByTestId("daily-rollover-tasks-block") === null ? true : null,
+    );
+  });
+
+  test("keeps yesterday unfinished tasks visible for read-only users while disabling checkbox and schedule button", async () => {
+    const todayIso = todayLocalDateString();
+    const yesterdayIso = formatLocalIsoDate(
+      shiftLocalCalendarDate(parseIsoToLocalCalendarDate(todayIso), -1),
+    );
+    const docToday = makeDailyDoc("doc_daily_today", todayIso);
+    const readonlyTask: TaskRecord = {
+      id: asTaskId("tsk_ro_yest"),
+      workspaceId: WS,
+      spaceId: SPC,
+      projectId: null,
+      milestoneId: null,
+      parentTaskId: null,
+      treeDepth: 0,
+      sequenceNumber: 1,
+      taskKey: "IN-9",
+      title: "Read-only rollover check",
+      descriptionMarkdown: "",
+      descriptionText: "",
+      statusId: asWorkflowStateId("todo"),
+      cancelRevertStatusId: null,
+      priority: "none",
+      orderKey: "a0",
+      dueDate: null,
+      dueTimeMin: null,
+      scheduledDate: yesterdayIso,
+      scheduledEndDate: null,
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
+      timezone: "UTC",
+      recurrenceRule: null,
+      recurrenceMode: "completion",
+      spawnedNextTaskId: null,
+      sourceKind: "native",
+      trustTier: "owner_authored",
+      assigneeId: null,
+      delegatedBindingId: null,
+      reporterId: null,
+      estimate: null,
+      completedAt: null,
+      canceledAt: null,
+      trashedAt: null,
+      properties: null,
+      tags: [],
+      version: 1,
+      createdAt: FIXED_ISO,
+      updatedAt: FIXED_ISO,
+    };
+
+    const baseWhoami = createMobileSeedState().whoami;
+    const screen = await renderMobileScreen(<DailyScreen />, {
+      seedData: {
+        whoami: {
+          ...baseWhoami,
+          principalKind: "token",
+          scope: {
+            ...baseWhoami.scope,
+            permission: "read",
+            denyHardDelete: true,
+          },
+          effectiveSummary: {
+            ...baseWhoami.effectiveSummary,
+            permission: "read",
+            denyHardDelete: true,
+          },
+        },
+        documents: [docToday],
+        dailyNodesByDate: { [todayIso]: [] },
+        tasks: [readonlyTask],
+      },
+    });
+    activeScreen = screen;
+
+    const tasksBlock = await screen.waitFor(() => screen.queryByTestId("daily-rollover-tasks-block"));
+    expect(tasksBlock.textContent).toContain("Read-only rollover check");
+
+    const scheduleBtn = screen.getByTestId(`daily-rollover-task-schedule-${readonlyTask.id}`);
+    expect(scheduleBtn.getAttribute("aria-disabled")).toBe("true");
   });
 });

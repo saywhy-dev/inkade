@@ -3,10 +3,25 @@ import Foundation
 import Security
 import SQLite3
 import WebKit
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 private let inkadeOfflineScheme = "inkade-app"
 private let inkadeOfflineHost = "localhost"
+private let inkadeAppGroupId = "group.app.inkade.mobile"
+private let inkadeShareStagingDirName = "inkade-share-staging"
+private let inkadeShareStagingTtlMs: Double = 24 * 60 * 60 * 1000
+private let inkadeWidgetSnapshotKey = "inkade_widget_snapshot_v1"
 private let maxNativeHttpResponseBytes = 16 * 1024 * 1024
+private let shareHandleRegex = try? NSRegularExpression(
+  pattern: "^[A-Za-z0-9_-]{8,64}$",
+  options: []
+)
+private let shareAttachmentBasenameRegex = try? NSRegularExpression(
+  pattern: "^[A-Za-z0-9._-]{1,255}$",
+  options: []
+)
 private let attachmentDownloadRegex = try? NSRegularExpression(
   pattern: "^/api/v1/attachments/([A-Za-z0-9_-]+)/download$",
   options: []
@@ -412,6 +427,51 @@ public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
 }
 
 public class InkadeOfflineShellModule: Module {
+  private let shareStagingLock = NSLock()
+
+  private func isValidShareHandle(_ handle: String) -> Bool {
+    guard let regex = shareHandleRegex else { return false }
+    let range = NSRange(location: 0, length: handle.utf16.count)
+    return regex.firstMatch(in: handle, options: [], range: range) != nil
+  }
+
+  private func shareStagingDirectory() -> URL? {
+    if let groupUrl = FileManager.default.containerURL(
+      forSecurityApplicationGroupIdentifier: inkadeAppGroupId
+    ) {
+      return groupUrl.appendingPathComponent(inkadeShareStagingDirName, isDirectory: true)
+    }
+    return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+      .appendingPathComponent(inkadeShareStagingDirName, isDirectory: true)
+  }
+
+  private func resolveStagedShareURL(handle: String) -> URL? {
+    guard isValidShareHandle(handle), let root = shareStagingDirectory() else {
+      return nil
+    }
+    let canonicalRoot = root.resolvingSymlinksInPath().standardizedFileURL.path
+    let prefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
+    let candidate = root.appendingPathComponent("\(handle).json").resolvingSymlinksInPath().standardizedFileURL
+    guard candidate.path.hasPrefix(prefix) else {
+      return nil
+    }
+    return candidate
+  }
+
+  private func widgetUserDefaults() -> UserDefaults {
+    return UserDefaults(suiteName: inkadeAppGroupId) ?? UserDefaults.standard
+  }
+
+  private func reloadAllWidgetTimelines() -> Bool {
+    #if canImport(WidgetKit)
+    if #available(iOS 14.0, *) {
+      WidgetCenter.shared.reloadAllTimelines()
+      return true
+    }
+    #endif
+    return false
+  }
+
   public func definition() -> ModuleDefinition {
     Name("InkadeOfflineShellModule")
 
@@ -458,6 +518,115 @@ public class InkadeOfflineShellModule: Module {
         dbNameOrPath: dbNameOrPath,
         defaultDir: defaultDir
       )
+    }
+
+    AsyncFunction("readStagedShareIntent") { (handle: String) -> String? in
+      self.shareStagingLock.lock()
+      defer { self.shareStagingLock.unlock() }
+      guard let fileURL = self.resolveStagedShareURL(handle: handle),
+            FileManager.default.fileExists(atPath: fileURL.path),
+            let data = try? Data(contentsOf: fileURL),
+            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        return nil
+      }
+      if (obj["consumed"] as? Bool) == true {
+        return nil
+      }
+      let nowMs = Date().timeIntervalSince1970 * 1000
+      let createdAt = (obj["createdAt"] as? NSNumber)?.doubleValue ?? 0
+      if createdAt <= 0 || nowMs - createdAt > inkadeShareStagingTtlMs {
+        try? FileManager.default.removeItem(at: fileURL)
+        return nil
+      }
+      return String(data: data, encoding: .utf8)
+    }
+
+    AsyncFunction("readStagedShareAttachmentBase64") { (handle: String, name: String) -> String? in
+      self.shareStagingLock.lock()
+      defer { self.shareStagingLock.unlock() }
+      guard self.isValidShareHandle(handle),
+            !name.contains(".."),
+            let nameRegex = shareAttachmentBasenameRegex,
+            nameRegex.firstMatch(in: name, options: [], range: NSRange(location: 0, length: name.utf16.count)) != nil,
+            let dir = self.shareStagingDirectory(),
+            let jsonURL = self.resolveStagedShareURL(handle: handle),
+            FileManager.default.fileExists(atPath: jsonURL.path) else {
+        return nil
+      }
+      let canonicalRoot = dir.resolvingSymlinksInPath().standardizedFileURL.path
+      let prefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
+      let fileURL = dir.appendingPathComponent(name).resolvingSymlinksInPath().standardizedFileURL
+      guard fileURL.path.hasPrefix(prefix),
+            FileManager.default.fileExists(atPath: fileURL.path),
+            let data = try? Data(contentsOf: fileURL),
+            data.count <= 10 * 1024 * 1024 else {
+        return nil
+      }
+      return data.base64EncodedString()
+    }
+
+    AsyncFunction("consumeStagedShareIntent") { (handle: String) -> Bool in
+      self.shareStagingLock.lock()
+      defer { self.shareStagingLock.unlock() }
+      guard let fileURL = self.resolveStagedShareURL(handle: handle),
+            FileManager.default.fileExists(atPath: fileURL.path),
+            let data = try? Data(contentsOf: fileURL),
+            var obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        return false
+      }
+      if (obj["consumed"] as? Bool) == true {
+        return false
+      }
+      obj["consumed"] = true
+      obj["consumedAt"] = Int64(Date().timeIntervalSince1970 * 1000)
+      guard let updated = try? JSONSerialization.data(withJSONObject: obj, options: []) else {
+        return false
+      }
+      do {
+        try updated.write(to: fileURL, options: .atomic)
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    AsyncFunction("purgeStagedShareIntents") { () -> Int in
+      self.shareStagingLock.lock()
+      defer { self.shareStagingLock.unlock() }
+      guard let dir = self.shareStagingDirectory(),
+            let items = try? FileManager.default.contentsOfDirectory(
+              at: dir,
+              includingPropertiesForKeys: nil
+            ) else {
+        return 0
+      }
+      var removed = 0
+      for item in items {
+        if (try? FileManager.default.removeItem(at: item)) != nil {
+          removed += 1
+        }
+      }
+      return removed
+    }
+
+    AsyncFunction("writeWidgetSnapshot") { (snapshotJson: String) -> Bool in
+      let defaults = self.widgetUserDefaults()
+      defaults.set(snapshotJson, forKey: inkadeWidgetSnapshotKey)
+      defaults.synchronize()
+      _ = self.reloadAllWidgetTimelines()
+      return true
+    }
+
+    AsyncFunction("clearWidgetSnapshot") { () -> Bool in
+      let defaults = self.widgetUserDefaults()
+      defaults.removeObject(forKey: inkadeWidgetSnapshotKey)
+      defaults.synchronize()
+      _ = self.reloadAllWidgetTimelines()
+      return true
+    }
+
+    AsyncFunction("reloadWidgets") { () -> Bool in
+      return self.reloadAllWidgetTimelines()
     }
 
     AsyncFunction("clearWebViewStorage") { (promise: Promise) in

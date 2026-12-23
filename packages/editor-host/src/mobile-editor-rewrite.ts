@@ -8,7 +8,58 @@ export interface ApplyRewriteMarkdownInput {
   readonly suffixContext?: string | undefined;
 }
 
-export type RewriteMatchError = "MATCH_NOT_FOUND" | "AMBIGUOUS_MATCH";
+export type RewriteMatchError =
+  | "MATCH_NOT_FOUND"
+  | "AMBIGUOUS_MATCH"
+  | "VERSION_MISMATCH"
+  | "EMPTY_REPLACEMENT";
+
+const REWRITE_REQUEST_VERSION_RE = /^rw_v(\d+)_/;
+
+/**
+ * Extracts an optional expected document version encoded in a Bridge v2 `apply_rewrite`
+ * `requestId` (`rw_v<version>_...`), preserving strict Bridge wire schema compatibility.
+ */
+export function parseRewriteRequestExpectedVersion(requestId: string | undefined): number | null {
+  if (!requestId) return null;
+  const match = REWRITE_REQUEST_VERSION_RE.exec(requestId);
+  if (!match?.[1]) return null;
+  const parsed = Number.parseInt(match[1], 10);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/**
+ * Returns `"VERSION_MISMATCH"` when an explicit `expectedVersion` does not match the live
+ * canvas document version; otherwise `null`.
+ */
+export function checkRewriteExpectedVersion(
+  currentVersion: number,
+  expectedVersion: number | null | undefined,
+): "VERSION_MISMATCH" | null {
+  if (expectedVersion === null || expectedVersion === undefined) return null;
+  if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) return "VERSION_MISMATCH";
+  return currentVersion === expectedVersion ? null : "VERSION_MISMATCH";
+}
+
+/**
+ * Validates both explicit `expectedVersion` and `rw_v<N>_` prefix encoded in `requestId`
+ * against the live canvas document version.
+ */
+export function validateRewriteExpectedVersions(
+  currentVersion: number,
+  explicitExpectedVersion: number | undefined,
+  requestId: string | undefined,
+): { readonly ok: true; readonly expectedVersion: number } | { readonly ok: false; readonly error: "VERSION_MISMATCH" } {
+  const explicitError = checkRewriteExpectedVersion(currentVersion, explicitExpectedVersion);
+  if (explicitError) return { ok: false, error: explicitError };
+  const requestExpectedVersion = parseRewriteRequestExpectedVersion(requestId);
+  const requestError = checkRewriteExpectedVersion(currentVersion, requestExpectedVersion);
+  if (requestError) return { ok: false, error: requestError };
+  return {
+    ok: true,
+    expectedVersion: explicitExpectedVersion ?? requestExpectedVersion ?? currentVersion,
+  };
+}
 
 export interface ApplyRewriteMarkdownResult {
   readonly applied: boolean;
@@ -97,6 +148,9 @@ function findUniqueMatchRange(
 export function applyRewriteToMarkdown(
   input: ApplyRewriteMarkdownInput,
 ): ApplyRewriteMarkdownResult {
+  if (input.rewrittenText.trim().length === 0) {
+    return { applied: false, nextMarkdown: input.markdown, error: "EMPTY_REPLACEMENT" };
+  }
   const lookup = findUniqueMatchRange(
     input.markdown,
     input.originalText,
@@ -124,6 +178,9 @@ export function applyRewriteToOutlineNodes(input: {
   readonly operations: readonly OutlineBatchOperation[];
   readonly error?: RewriteMatchError | undefined;
 } {
+  if (input.rewrittenText.trim().length === 0) {
+    return { applied: false, operations: [], error: "EMPTY_REPLACEMENT" };
+  }
   const matches: Array<{ readonly nodeId: OutlineNode["id"]; readonly nextMarkdown: string }> = [];
   for (const node of input.nodes) {
     if (node.deletedAt !== null) continue;

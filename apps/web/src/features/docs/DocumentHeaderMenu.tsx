@@ -49,6 +49,7 @@ export interface DocumentHeaderMenuProps {
   readonly onToggleEditorMode: () => void;
   readonly onToggleReadLock?: (() => void) | undefined;
   readonly onOpenDispatch?: (() => void) | undefined;
+  readonly onOpenCardSplit?: (() => void) | undefined;
   readonly docTitle?: string | undefined;
   readonly onToggleSyncBacklinks: () => void;
   readonly onToggleSplitPane: () => void;
@@ -167,6 +168,16 @@ function buildFileGroupItems(
       label: t("document.dispatchAde"),
       icon: <SendIcon className="size-3.5" />,
       onSelect: props.onOpenDispatch,
+    });
+  }
+  if (!isReadOnly && props.onOpenCardSplit) {
+    aiItems.push({
+      kind: "item",
+      id: "split-into-cards",
+      testId: "document-split-cards-item",
+      label: t("editor.cardSplitMenuAction"),
+      icon: <Columns2Icon className="size-3.5" />,
+      onSelect: props.onOpenCardSplit,
     });
   }
   aiItems.push({
