@@ -3118,18 +3118,23 @@ describe("D3 ratchet retirement fail-closed controls (V3.5 Wave 2)", () => {
     }
   });
 
-  test("run-static-checks --skip-ratchet-lock drops only ratchet-lock while preserving the other 19 gates", () => {
+  test("run-static-checks --skip-ratchet-lock drops only ratchet-lock while preserving the other 20 gates", () => {
     const full = buildStaticCheckSteps(false).map((s) => s.label);
     const skipped = buildStaticCheckSteps(true).map((s) => s.label);
-    expect(full).toHaveLength(20);
+    expect(full).toHaveLength(21);
     expect(full).toContain("check:ratchet-lock");
     expect(full).toContain("check:drizzle-immutability");
     expect(full).toContain("check:domain-literals");
     expect(full).toContain("check:protected-paths");
     expect(full).toContain("check:diff-budget");
-    expect(skipped).toHaveLength(19);
+    expect(full).toContain("verify:native-plugins");
+    expect(skipped).toHaveLength(20);
     expect(skipped).not.toContain("check:ratchet-lock");
     expect(skipped).toEqual(full.filter((label) => label !== "check:ratchet-lock"));
+
+    const ciWorkflow = readFileSync(join(import.meta.dir, "../.github/workflows/ci.yml"), "utf8");
+    expect(ciWorkflow).toContain("Run 20 static governance gates");
+    expect(ciWorkflow).toContain("verify:native-plugins");
   });
 
   test("check-artifacts --require-fresh enforces only named artifact IDs and rejects unknown or empty IDs", async () => {

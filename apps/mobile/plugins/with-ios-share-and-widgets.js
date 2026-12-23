@@ -818,7 +818,10 @@ function removeDuplicateExtensionCopyPhases(
  */
 function applyIosExtensionTargetsToXcodeProject(project, options = {}) {
   if (!project || !project.hash || !project.hash.project || !project.hash.project.objects) {
-    return project;
+    throw new Error("[with-ios-share-and-widgets] Invalid Xcode project structure: missing hash.project.objects.");
+  }
+  if (typeof project.pbxNativeTargetSection !== "function") {
+    throw new Error("[with-ios-share-and-widgets] Invalid Xcode project structure: missing pbxNativeTargetSection().");
   }
   const objects = project.hash.project.objects;
   objects.XCBuildConfiguration = objects.XCBuildConfiguration || {};
@@ -832,13 +835,9 @@ function applyIosExtensionTargetsToXcodeProject(project, options = {}) {
 
   const mainEntry = findMainAppTarget(project);
   if (!mainEntry) {
-    return project;
+    throw new Error("[with-ios-share-and-widgets] Missing main iOS application target (com.apple.product-type.application) in Xcode project.");
   }
-  const appBundleId = resolveMainBundleIdentifier(
-    project,
-    mainEntry.target,
-    options.bundleIdentifier,
-  );
+  const appBundleId = resolveMainBundleIdentifier(project, mainEntry.target, options.bundleIdentifier);
   const specs = [
     {
       name: IOS_SHARE_EXTENSION_NAME,
@@ -859,6 +858,9 @@ function applyIosExtensionTargetsToXcodeProject(project, options = {}) {
   ];
 
   const embedPhase = ensureEmbedExtensionsCopyPhase(project, mainEntry.uuid, mainEntry.target);
+  if (!embedPhase) {
+    throw new Error(`[with-ios-share-and-widgets] Failed to locate or create "${IOS_EMBED_EXTENSIONS_PHASE_NAME}" copy-files build phase.`);
+  }
   const registeredTargets = [];
   const pluginOwnedPhaseIds = new Set();
   const copyPhasesSection = () => objects.PBXCopyFilesBuildPhase || {};
@@ -939,32 +941,14 @@ function withIosShareAndWidgets(config, options = {}) {
     (mod) => {
       const iosRoot = mod.modRequest.platformProjectRoot;
       const shareDir = path.join(iosRoot, IOS_SHARE_EXTENSION_NAME);
-      writeFileIdempotent(
-        path.join(shareDir, "ShareViewController.swift"),
-        buildIosShareExtensionSwift(appGroupId),
-      );
-      writeFileIdempotent(
-        path.join(shareDir, "Info.plist"),
-        buildIosShareExtensionInfoPlist(),
-      );
-      writeFileIdempotent(
-        path.join(shareDir, `${IOS_SHARE_EXTENSION_NAME}.entitlements`),
-        buildExtensionEntitlementsPlist(appGroupId),
-      );
+      writeFileIdempotent(path.join(shareDir, "ShareViewController.swift"), buildIosShareExtensionSwift(appGroupId));
+      writeFileIdempotent(path.join(shareDir, "Info.plist"), buildIosShareExtensionInfoPlist());
+      writeFileIdempotent(path.join(shareDir, `${IOS_SHARE_EXTENSION_NAME}.entitlements`), buildExtensionEntitlementsPlist(appGroupId));
 
       const widgetDir = path.join(iosRoot, IOS_WIDGET_EXTENSION_NAME);
-      writeFileIdempotent(
-        path.join(widgetDir, "InkadeTodayWidget.swift"),
-        buildIosWidgetSwift(appGroupId),
-      );
-      writeFileIdempotent(
-        path.join(widgetDir, "Info.plist"),
-        buildIosWidgetInfoPlist(),
-      );
-      writeFileIdempotent(
-        path.join(widgetDir, `${IOS_WIDGET_EXTENSION_NAME}.entitlements`),
-        buildExtensionEntitlementsPlist(appGroupId),
-      );
+      writeFileIdempotent(path.join(widgetDir, "InkadeTodayWidget.swift"), buildIosWidgetSwift(appGroupId));
+      writeFileIdempotent(path.join(widgetDir, "Info.plist"), buildIosWidgetInfoPlist());
+      writeFileIdempotent(path.join(widgetDir, `${IOS_WIDGET_EXTENSION_NAME}.entitlements`), buildExtensionEntitlementsPlist(appGroupId));
       return mod;
     },
   ]);

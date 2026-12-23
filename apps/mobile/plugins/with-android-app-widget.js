@@ -276,11 +276,15 @@ class InkadeWidgetActionReceiver : BroadcastReceiver() {
 
 function applyAndroidWidgetManifest(androidManifest) {
   if (!androidManifest || !androidManifest.manifest) {
-    return androidManifest;
+    throw new Error(
+      "[with-android-app-widget] Missing required AndroidManifest.xml root <manifest> node.",
+    );
   }
   const applications = androidManifest.manifest.application;
-  if (!Array.isArray(applications) || applications.length === 0) {
-    return androidManifest;
+  if (!Array.isArray(applications) || applications.length === 0 || !applications[0]) {
+    throw new Error(
+      "[with-android-app-widget] Missing required AndroidManifest.xml <application> node.",
+    );
   }
   const app = applications[0];
   if (!Array.isArray(app.receiver)) {

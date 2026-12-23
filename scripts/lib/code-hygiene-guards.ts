@@ -56,7 +56,7 @@ function stripLineComment(line: string): string {
   return idx >= 0 ? line.slice(0, idx) : line;
 }
 
-function auditNativeFileText(relPath: string, text: string): HygieneFinding[] {
+export function auditNativeFileText(relPath: string, text: string): HygieneFinding[] {
   const findings: HygieneFinding[] = [];
   const isSwiftOrPlugin = relPath.endsWith(".swift") || relPath.endsWith(".js");
   const isKotlinOrPlugin = relPath.endsWith(".kt") || relPath.endsWith(".js");

@@ -43,6 +43,7 @@ export function buildStaticCheckSteps(
     { label: "check:fts-schema", cmd: ["bun", "run", "check:fts-schema"] },
     { label: "check:drizzle-immutability", cmd: drizzleImmutabilityCmd },
     { label: "check:domain-literals", cmd: ["bun", "run", "check:domain-literals", "--", "--strict"] },
+    { label: "verify:native-plugins", cmd: ["bun", "run", "verify:native-plugins"] },
   ];
   if (!skipRatchetLock) {
     steps.push({ label: "check:ratchet-lock", cmd: ratchetLockCmd });

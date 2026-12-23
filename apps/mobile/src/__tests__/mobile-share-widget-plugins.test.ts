@@ -30,6 +30,11 @@ import {
   IOS_SHARE_EXTENSION_NAME,
   IOS_WIDGET_EXTENSION_NAME,
 } from "../../plugins/with-ios-share-and-widgets.js";
+import {
+  auditNativePluginArtifacts,
+  NATIVE_TRY_OPTIONAL_ALLOWLIST,
+  renderNativePluginArtifacts,
+} from "../../scripts/verify-native-plugins.ts";
 
 const requireFromHere = createRequire(import.meta.url);
 const expoConfigPluginsPath = requireFromHere.resolve("expo/config-plugins", {
@@ -514,5 +519,123 @@ describe("mobile share & widget config plugins (S6.1)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("with-android-app-widget fails closed when manifest or application anchors are missing", () => {
+    expect(() => {
+      Reflect.apply(applyAndroidWidgetManifest, undefined, [null]);
+    }).toThrow(/Missing required.*<manifest>/);
+    expect(() => applyAndroidWidgetManifest({})).toThrow(/Missing required.*<manifest>/);
+    expect(() => applyAndroidWidgetManifest({ manifest: {} })).toThrow(
+      /Missing required.*<application>/,
+    );
+    expect(() => applyAndroidWidgetManifest({ manifest: { application: [] } })).toThrow(
+      /Missing required.*<application>/,
+    );
+  });
+
+  test("with-ios-share-and-widgets fails closed when Xcode project structure or main target is missing", () => {
+    expect(() => applyIosExtensionTargetsToXcodeProject(null)).toThrow(
+      /Invalid Xcode project structure/,
+    );
+    expect(() => applyIosExtensionTargetsToXcodeProject({})).toThrow(
+      /Invalid Xcode project structure/,
+    );
+    expect(() =>
+      applyIosExtensionTargetsToXcodeProject({ hash: { project: { objects: {} } } }),
+    ).toThrow(/pbxNativeTargetSection/);
+    expect(() =>
+      applyIosExtensionTargetsToXcodeProject({
+        hash: { project: { objects: {} } },
+        pbxNativeTargetSection: () => ({}),
+      }),
+    ).toThrow(/Missing main iOS application target/);
+  });
+
+  test("verify-native-plugins passes on rendered plugin outputs and catches every negative mutation", () => {
+    const baseline = renderNativePluginArtifacts();
+    const ok = auditNativePluginArtifacts(baseline);
+    expect(ok.passed).toBe(true);
+    expect(ok.errors).toEqual([]);
+    expect(ok.swiftTryOptionalCount).toBe(
+      Object.values(NATIVE_TRY_OPTIONAL_ALLOWLIST).reduce(
+        (sum, table) => sum + Object.values(table).reduce((s, c) => s + c, 0),
+        0,
+      ),
+    );
+
+    const missingPlistKey = auditNativePluginArtifacts({
+      ...baseline,
+      iosShareInfoPlist: baseline.iosShareInfoPlist.replace(
+        /\s*<key>CFBundleExecutable<\/key>\s*<string>[^<]*<\/string>/,
+        "",
+      ),
+    });
+    expect(missingPlistKey.passed).toBe(false);
+    expect(missingPlistKey.errors.some((e) => e.includes("CFBundleExecutable"))).toBe(true);
+
+    const missingNsExtension = auditNativePluginArtifacts({
+      ...baseline,
+      iosWidgetInfoPlist: baseline.iosWidgetInfoPlist.replace(
+        /\s*<key>NSExtension<\/key>\s*<dict>[\s\S]*?<\/dict>/,
+        "",
+      ),
+    });
+    expect(missingNsExtension.passed).toBe(false);
+    expect(missingNsExtension.errors.some((e) => e.includes("NSExtension"))).toBe(true);
+
+    const missingManifestReceiver = auditNativePluginArtifacts({
+      ...baseline,
+      androidManifest: {
+        manifest: {
+          $: { "xmlns:android": "http://schemas.android.com/apk/res/android" },
+          application: [{ $: { "android:name": ".MainApplication" }, receiver: [] }],
+        },
+      },
+    });
+    expect(missingManifestReceiver.passed).toBe(false);
+    expect(missingManifestReceiver.errors.some((e) => e.includes(WIDGET_PROVIDER_NAME))).toBe(true);
+    expect(missingManifestReceiver.errors.some((e) => e.includes(WIDGET_ACTION_RECEIVER_NAME))).toBe(
+      true,
+    );
+
+    const unexpandedToken = auditNativePluginArtifacts({
+      ...baseline,
+      iosWidgetInfoPlist: `${baseline.iosWidgetInfoPlist}\n<!-- \${FOO} -->`,
+    });
+    expect(unexpandedToken.passed).toBe(false);
+    expect(unexpandedToken.errors.some((e) => e.includes("${FOO}"))).toBe(true);
+
+    const undefinedToken = auditNativePluginArtifacts({
+      ...baseline,
+      androidWidgetProviderKt: `${baseline.androidWidgetProviderKt}\nval broken = "undefined"`,
+    });
+    expect(undefinedToken.passed).toBe(false);
+    expect(undefinedToken.errors.some((e) => e.includes("undefined"))).toBe(true);
+
+    const sqliteStatic = auditNativePluginArtifacts({
+      ...baseline,
+      iosShareSwift: `${baseline.iosShareSwift}\nlet bad = SQLITE_STATIC`,
+    });
+    expect(sqliteStatic.passed).toBe(false);
+    expect(sqliteStatic.errors.some((e) => e.includes("native-sqlite-static"))).toBe(true);
+
+    const unregisteredTryOptional = auditNativePluginArtifacts({
+      ...baseline,
+      iosWidgetSwift: `${baseline.iosWidgetSwift}\nlet extra = try? Data(contentsOf: url)`,
+    });
+    expect(unregisteredTryOptional.passed).toBe(false);
+    expect(unregisteredTryOptional.errors.some((e) => e.includes("unregistered bare try?"))).toBe(
+      true,
+    );
+
+    const duplicateTryOptional = auditNativePluginArtifacts({
+      ...baseline,
+      iosWidgetSwift: `${baseline.iosWidgetSwift}\n  return try? JSONDecoder().decode(InkadeWidgetSnapshot.self, from: data)`,
+    });
+    expect(duplicateTryOptional.passed).toBe(false);
+    expect(duplicateTryOptional.errors.some((e) => e.includes("exceeds allowlist count"))).toBe(
+      true,
+    );
   });
 });

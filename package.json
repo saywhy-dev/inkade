@@ -32,6 +32,8 @@
     "build:mobile-editor": "bun run --filter @inkade/editor-host build",
     "prepare:mobile-editor": "bun run build:mobile-editor && bun run --cwd apps/mobile sync:web-dist && bun run verify:mobile-editor",
     "verify:mobile-editor": "bun run apps/mobile/scripts/verify-mobile-editor-bundle.ts",
+    "verify:native-plugins": "bun run apps/mobile/scripts/verify-native-plugins.ts",
+    "report:entropy-gc": "bun run scripts/report-entropy-gc.ts",
     "capture:showcase": "bun run scripts/capture-showcase.ts",
     "lint": "bun run scripts/run-lint.ts",
     "lint:fast": "bun run scripts/run-lint.ts --fast",
