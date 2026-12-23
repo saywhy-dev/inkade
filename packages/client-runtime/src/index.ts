@@ -101,3 +101,4 @@ export * from "./queries/index.ts";
 export * from "./mutations/index.ts";
 export * from "./session-capabilities.ts";
 export * from "./realtime.ts";
+export * from "./adapters/index.ts";
