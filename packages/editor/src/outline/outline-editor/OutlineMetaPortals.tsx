@@ -76,7 +76,7 @@ export function OutlineMetaPortals({
             )}
             {vm.mirrorOfNodeId && (
               <Badge
-                className="max-w-xs cursor-pointer gap-1 border-dashed border-teal-500/55 text-teal-700 dark:text-teal-300"
+                className="max-w-xs cursor-pointer gap-1 border-dashed border-info-border text-info-text"
                 onClick={() => {
                   if (vm.mirroredNode) {
                     onFocusNode(vm.mirroredNode.id);
@@ -88,7 +88,7 @@ export function OutlineMetaPortals({
                 title={t("mirrorNode.mirrorBadgeTooltip")}
                 variant="outline"
               >
-                <RepeatIcon className="size-3 text-teal-600 dark:text-teal-400" />
+                <RepeatIcon className="size-3 text-info-text" />
                 <span>{t("mirrorNode.mirrorBadgeLabel")}</span>
                 <span aria-hidden="true" className="opacity-50">
                   ·
@@ -110,13 +110,13 @@ export function OutlineMetaPortals({
                 title={t("outline.mirrorCountTitle", { count: vm.mirrorCount })}
                 variant="outline"
               >
-                <RepeatIcon className="size-3 text-teal-600 dark:text-teal-400" />
+                <RepeatIcon className="size-3 text-info-text" />
                 <span>{t("outline.mirrorCountBadge", { count: vm.mirrorCount })}</span>
               </Badge>
             )}
             {vm.rolledOverToDocId && (
               <button
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 transition-colors hover:bg-amber-500/18 dark:text-amber-300"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-warning-border bg-warning-subtle px-2 py-0.5 text-[11px] font-medium text-warning-text transition-colors hover:bg-warning/18"
                 onClick={() => {
                   if (vm.rolloverDate && onOpenDate) {
                     onOpenDate(vm.rolloverDate);

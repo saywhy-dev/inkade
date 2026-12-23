@@ -61,7 +61,7 @@ function BlockRefHoverBody({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-        <RepeatIcon className="size-3 text-teal-600 dark:text-teal-400" />
+        <RepeatIcon className="size-3 text-info-text" />
         <span className="font-mono">{refNode.id}</span>
       </div>
       <p className="text-xs leading-relaxed text-foreground">

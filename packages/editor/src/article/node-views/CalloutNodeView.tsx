@@ -20,7 +20,7 @@ import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 const CALLOUT_ICONS: Readonly<Record<CalloutIconId, React.ReactElement>> = {
   info: <InfoCircleIcon className="size-3.5 text-info-text" />,
   lightbulb: <LightbulbIcon className="size-3.5 text-success-text" />,
-  "danger-circle": <AlertCircleIcon className="size-3.5 text-violet-600 dark:text-violet-400" />,
+  "danger-circle": <AlertCircleIcon className="size-3.5 text-brand-subtle-foreground" />,
   "danger-triangle": <AlertTriangleIcon className="size-3.5 text-warning-text" />,
   "shield-warning": <ShieldWarningIcon className="size-3.5 text-destructive-text" />,
 };
@@ -34,6 +34,7 @@ export function CalloutNodeView({
   const [pickerOpen, setPickerOpen] = useState(false);
   const kind = normalizeCalloutKind(node.attrs?.kind);
   const spec = GFM_CALLOUT_SPEC_MAP[kind];
+  const titleClass = kind === "important" ? "text-brand-subtle-foreground" : spec.titleClass;
   const customTitle = String(node.attrs?.title ?? "").trim();
   const headingText = customTitle || t(spec.i18nKey);
 
@@ -41,7 +42,7 @@ export function CalloutNodeView({
     <NodeViewWrapper className="inkade-callout my-3" data-callout={kind} data-type="inkade-callout">
       <div className="mb-1.5 flex items-center justify-between gap-2" contentEditable={false}>
         {readOnly ? (
-          <div className={cn("inline-flex items-center gap-1.5 text-xs font-semibold", spec.titleClass)}>
+          <div className={cn("inline-flex items-center gap-1.5 text-xs font-semibold", titleClass)}>
             {CALLOUT_ICONS[spec.iconId]}
             <span>{headingText}</span>
           </div>
@@ -52,7 +53,7 @@ export function CalloutNodeView({
                 <button
                   className={cn(
                     "group/callout-kind inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 -ml-1.5 text-xs font-semibold transition-colors hover:bg-background/70",
-                    spec.titleClass,
+                    titleClass,
                   )}
                   type="button"
                 />

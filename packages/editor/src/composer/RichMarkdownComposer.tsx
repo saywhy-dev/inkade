@@ -1,6 +1,7 @@
 "use client";
 
 import type { DocumentId, Space } from "@inkade/core";
+import { READER_PAPER_MODES } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, useResolvedTheme } from "@inkade/ui";
 import { EditorContent } from "@tiptap/react";
@@ -9,6 +10,7 @@ import {
   EditorSurfaceContext,
   type EditorWorkspaceDocSummary,
   type TagColorResolver,
+  useEditorSurface,
 } from "../core/editor-surface-context.tsx";
 import { registerMarginaliaSlots } from "../core/marginalia-slots.tsx";
 import { ComposerBareUrlBar } from "./ComposerBareUrlBar.tsx";
@@ -202,6 +204,8 @@ export const RichMarkdownComposer = forwardRef<
 
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const resolvedTheme = useResolvedTheme();
+  const parentSurface = useEditorSurface();
+  const inheritedPaperMode = parentSurface.paperMode ?? READER_PAPER_MODES.byKey.Default;
 
   const {
     editor,
@@ -226,7 +230,7 @@ export const RichMarkdownComposer = forwardRef<
   const stableSurfaceContext = useMemo(
     () => ({
       theme: resolvedTheme,
-      paperMode: "default" as const,
+      paperMode: inheritedPaperMode,
       readOnly,
       workspaceDocs,
       spaces,
@@ -236,7 +240,7 @@ export const RichMarkdownComposer = forwardRef<
       onOpenWikilink: (target: string, event?: MouseEvent | React.MouseEvent) =>
         callbacksRef.current.onOpenWikilink?.(target, event),
     }),
-    [callbacksRef, hasOpenDocumentHandler, readOnly, resolvedTheme, spaces, workspaceDocs],
+    [callbacksRef, hasOpenDocumentHandler, inheritedPaperMode, readOnly, resolvedTheme, spaces, workspaceDocs],
   );
 
   const showSelectionToolbar = Boolean(
@@ -250,6 +254,7 @@ export const RichMarkdownComposer = forwardRef<
     <div
       className={cn("relative flex w-full min-w-0 flex-col gap-1.5", className)}
       data-composer-preset={preset}
+      data-paper={inheritedPaperMode === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined}
       data-slot="inkade-rich-composer"
       data-testid={testId}
       ref={surfaceRef}

@@ -319,7 +319,7 @@ export class OutlineItemNodeView implements NodeView {
     this.bulletBtn.classList.toggle("bg-brand-subtle", attrs.collapsed && hasChildren);
     this.bulletBtn.classList.toggle("border", isMirrored);
     this.bulletBtn.classList.toggle("border-dashed", isMirrored);
-    this.bulletBtn.classList.toggle("border-teal-500/75", isMirrored);
+    this.bulletBtn.classList.toggle("border-info/75", isMirrored);
     let dotToneClass = "bg-foreground/65";
     if (attrs.authorType === HUMAN_AGENT_ACTOR_TYPES.byKey.Agent) {
       dotToneClass = "bg-info";
@@ -328,7 +328,7 @@ export class OutlineItemNodeView implements NodeView {
     }
     this.bulletDot.className = cn(
       "transition-colors",
-      isMirrored ? "size-1.5 rotate-45 rounded-[1px] bg-teal-500" : cn("size-1.5 rounded-full", dotToneClass),
+      isMirrored ? "size-1.5 rotate-45 rounded-[1px] bg-info" : cn("size-1.5 rounded-full", dotToneClass),
     );
 
     const showCollapsedPill = attrs.collapsed && hiddenCount > 0;

@@ -169,7 +169,7 @@ const OUTLINE_SLASH_COMMAND_DEFS = [
     descriptionKey: "mirrorNode.slashMirrorDesc",
     keywords: "mirror 镜像 同步 副本 jx tb fb",
     requiresMirrorHandler: true,
-    renderIcon: () => <RepeatIcon className="size-3.5 text-teal-600 dark:text-teal-400" />,
+    renderIcon: () => <RepeatIcon className="size-3.5 text-info-text" />,
   },
 ] as const;
 

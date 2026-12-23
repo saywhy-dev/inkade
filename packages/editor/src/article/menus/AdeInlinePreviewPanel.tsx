@@ -456,7 +456,7 @@ function ConflictRewriteNotice({
           variant="outline"
         >
           {copyState === "copied" ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
-          <span className={copyState === "failed" ? "text-destructive" : undefined}>
+          <span className={copyState === "failed" ? "text-destructive-text" : undefined}>
             {copyLabel}
           </span>
         </Button>

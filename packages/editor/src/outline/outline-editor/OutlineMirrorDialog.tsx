@@ -226,7 +226,7 @@ function OutlineMirrorDialogBody({
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <RepeatIcon className="size-4 text-teal-600 dark:text-teal-400" />
+            <RepeatIcon className="size-4 text-info-text" />
             <span>{t("mirrorNode.mirrorPickerTitle")}</span>
           </DialogTitle>
         </DialogHeader>

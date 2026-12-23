@@ -146,7 +146,7 @@ function ReaderSourceFavicon({
   return (
     <GlobeIcon
       aria-hidden="true"
-      className="size-3.5 shrink-0 text-teal-600 dark:text-teal-400"
+      className="size-3.5 shrink-0 text-info-text"
       data-slot="reader-source-favicon-globe"
     />
   );

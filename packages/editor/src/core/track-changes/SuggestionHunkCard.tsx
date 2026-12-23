@@ -89,7 +89,7 @@ function DeletionCapsule({
   return (
     <button
       aria-expanded={expanded}
-      className="my-1 flex w-full max-w-full cursor-pointer items-start gap-1.5 rounded-md border border-destructive/25 bg-rose-500/6 px-2 py-1 text-left text-xs text-destructive-text transition-colors hover:bg-rose-500/12"
+      className="my-1 flex w-full max-w-full cursor-pointer items-start gap-1.5 rounded-md border border-destructive/25 bg-destructive/6 px-2 py-1 text-left text-xs text-destructive-text transition-colors hover:bg-destructive/12"
       data-hunk-deleted={expanded ? "expanded" : "collapsed"}
       onClick={(e) => {
         e.stopPropagation();
@@ -202,8 +202,8 @@ export function SuggestionHunkCard({
     <div
       className={cn(
         "group relative my-3 overflow-hidden rounded-lg border border-border/75 px-3.5 py-3 transition-colors duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
-        decision === "accepted" && "border-success/30 bg-emerald-500/8",
-        decision === "rejected" && "border-destructive/25 bg-rose-500/7 opacity-80",
+        decision === "accepted" && "border-success/30 bg-success/8",
+        decision === "rejected" && "border-destructive/25 bg-destructive/7 opacity-80",
         decision === "pending" && "bg-muted/35",
         isActive && "ring-1 ring-primary/45",
       )}

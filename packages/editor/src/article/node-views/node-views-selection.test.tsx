@@ -232,4 +232,42 @@ describe("W2-11 ArticleEditor direct-child selector, SpeakerNote not-typeset, an
     expect(mentions[0]!.querySelector("button")).not.toBeNull();
     expect(mentions[1]!.querySelector("span")).not.toBeNull();
   });
+
+  it("uses semantic brand token instead of raw violet palette on important callouts", async () => {
+    const editor = new Editor({
+      extensions: [StarterKit, InkadeCalloutExtension],
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "inkadeCallout",
+            attrs: { kind: "important", title: "Critical" },
+            content: [{ type: "paragraph", content: [{ type: "text", text: "Body" }] }],
+          },
+        ],
+      },
+    });
+    activeEditor = editor;
+
+    activeRoot = createRoot(domEnv!.container);
+    await act(async () => {
+      activeRoot!.render(
+        <InkadeI18nProvider locale="en-US">
+          <EditorSurfaceContext.Provider
+            value={{ theme: "light", readOnly: true, workspaceDocs: [], spaces: [] }}
+          >
+            <EditorContent editor={editor} />
+          </EditorSurfaceContext.Provider>
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const callout = domEnv!.container.querySelector<HTMLElement>(
+      '[data-type="inkade-callout"][data-callout="important"]',
+    );
+    expect(callout).not.toBeNull();
+    expect(callout!.innerHTML).not.toContain("violet-");
+    expect(callout!.innerHTML).toContain("text-brand-subtle-foreground");
+  });
 });

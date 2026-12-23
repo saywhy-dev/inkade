@@ -48,14 +48,14 @@ function resolveLinkRuleAttrs(url: string): Record<string, string> {
   if (url.startsWith("inkade://pdf/")) {
     return {
       class:
-        "inline [box-decoration-break:clone] rounded-sm border border-amber-500/35 bg-amber-500/12 px-1 py-[1px] text-amber-800 underline decoration-amber-500/45 underline-offset-2 cursor-pointer dark:text-amber-300",
+        "inline [box-decoration-break:clone] rounded-sm border border-warning-border bg-warning-subtle px-1 py-[1px] text-warning-text underline decoration-warning/45 underline-offset-2 cursor-pointer",
       "data-inkade-pdf-citation": url,
     };
   }
   if (url.startsWith("inkade://doc/")) {
     return {
       class:
-        "inline [box-decoration-break:clone] rounded-sm border border-teal-500/35 bg-teal-500/12 px-1 py-[1px] text-teal-800 underline decoration-teal-500/45 underline-offset-2 cursor-pointer dark:text-teal-300",
+        "inline [box-decoration-break:clone] rounded-sm border border-info-border bg-info-subtle px-1 py-[1px] text-info-text underline decoration-info/45 underline-offset-2 cursor-pointer",
       "data-inkade-doc-block": url,
     };
   }
@@ -146,7 +146,7 @@ export const INLINE_PREVIEW_RULES: readonly InlinePreviewRule[] = [
       to: m.index + m[0].length,
       attrs: {
         class:
-          "rounded border border-teal-500/25 bg-teal-500/10 px-1 py-[1px] font-mono text-[0.85em] text-teal-700 dark:text-teal-300 cursor-pointer",
+          "rounded border border-info-border bg-info-subtle px-1 py-[1px] font-mono text-[0.85em] text-info-text cursor-pointer",
         "data-block-ref": (m[1] ?? "").trim(),
       },
     }),

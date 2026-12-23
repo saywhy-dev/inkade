@@ -59,7 +59,7 @@ export function EntityCommentReplyThread({
               reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Agent
                 ? "bg-primary/[0.04] text-foreground"
                 : reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Collaborator
-                  ? "bg-amber-500/[0.06] text-foreground"
+                  ? "bg-warning/[0.06] text-foreground"
                   : "bg-muted/25 text-foreground",
             )}
             key={reply.id}
@@ -69,7 +69,7 @@ export function EntityCommentReplyThread({
                 {reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Agent ? (
                   <BotIcon className="size-3 text-primary" />
                 ) : reply.authorType === COMMENT_AUTHOR_TYPES.byKey.Collaborator ? (
-                  <UsersIcon className="size-3 text-amber-600 dark:text-amber-400" />
+                  <UsersIcon className="size-3 text-warning-text" />
                 ) : (
                   <UserIcon className="size-3" />
                 )}

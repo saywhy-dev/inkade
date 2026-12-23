@@ -108,7 +108,7 @@ const CALLOUT_META: Readonly<
 > = {
   note: { icon: InfoCircleIcon, titleClass: "text-info-text" },
   tip: { icon: LightbulbIcon, titleClass: "text-success-text" },
-  important: { icon: AlertCircleIcon, titleClass: "text-violet-600 dark:text-violet-400" },
+  important: { icon: AlertCircleIcon, titleClass: "text-brand-subtle-foreground" },
   warning: { icon: AlertTriangleIcon, titleClass: "text-warning-text" },
   caution: { icon: ShieldWarningIcon, titleClass: "text-destructive-text" },
 };

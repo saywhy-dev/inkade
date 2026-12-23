@@ -8,6 +8,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InkadeI18nProvider } from "@inkade/i18n";
+import { EditorSurfaceContext } from "../core/editor-surface-context.tsx";
 import { InkadeHighlightMark } from "../core/extensions/highlight.ts";
 import { InkadeWikilinkExtension } from "../core/extensions/wikilink.ts";
 import {
@@ -506,5 +507,44 @@ describe("@inkade/editor/composer", () => {
     expect(md).not.toContain("\\[architecture-spec.pdf");
     const pdfLink = pm.querySelector<HTMLAnchorElement>('a[href="/api/v1/attachments/att_comp_1/download"]');
     expect(pdfLink?.textContent).toBe("architecture-spec.pdf");
+  });
+
+  it("inherits enclosing EditorSurfaceContext paperMode (sepia) onto data-paper without leaking into default mode", () => {
+    const sepiaHtml = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <EditorSurfaceContext.Provider
+          value={{
+            theme: "light",
+            paperMode: "sepia",
+            readOnly: false,
+            workspaceDocs: [],
+            spaces: [],
+          }}
+        >
+          <RichMarkdownComposer
+            onChange={() => {}}
+            preset="composer"
+            value="Sepia note"
+            variant="borderless"
+          />
+        </EditorSurfaceContext.Provider>
+      </InkadeI18nProvider>,
+    );
+
+    const composerTag =
+      sepiaHtml.match(/<div[^>]*data-slot="inkade-rich-composer"[^>]*>/)?.[0] ?? "";
+    expect(composerTag).toContain('data-paper="sepia"');
+
+    const defaultHtml = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <RichMarkdownComposer
+          onChange={() => {}}
+          preset="composer"
+          value="Default note"
+          variant="borderless"
+        />
+      </InkadeI18nProvider>,
+    );
+    expect(defaultHtml).not.toContain('data-paper="sepia"');
   });
 });

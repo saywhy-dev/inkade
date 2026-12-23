@@ -647,39 +647,210 @@ html[data-mobile-editor="true"] :is([data-wikilink], [data-type="inkade-wikilink
   text-underline-offset: 2px;
 }
 
-/* Dual-end dark mode editorial underline-anchored highlights (Web Desktop & Mobile Editor; >= 7:1 WCAG AAA contrast) */
-html.dark .inkade-prose mark,
-html.dark .inkade-highlight {
-  background: rgba(251, 191, 36, 0.14);
-  border-bottom: 2px solid rgba(251, 191, 36, 0.82);
-  border-radius: 0.1875rem 0.1875rem 0.0625rem 0.0625rem;
-  color: var(--foreground);
+/* Shared four-color editorial highlight tokens (Light, Sepia, Dark, Dimmed — Web Desktop & Mobile Editor).
+   No heavy bottom borders or bold overrides; dimmed state lowers background alpha only (text stays opacity: 1). */
+:root {
+  --inkade-highlight-amber-bg: rgba(245, 158, 11, 0.18);
+  --inkade-highlight-amber-bg-active: rgba(245, 158, 11, 0.3);
+  --inkade-highlight-amber-bg-dimmed: rgba(245, 158, 11, 0.07);
+  --inkade-highlight-amber-dot: #d97706;
+
+  --inkade-highlight-emerald-bg: rgba(16, 185, 129, 0.17);
+  --inkade-highlight-emerald-bg-active: rgba(16, 185, 129, 0.28);
+  --inkade-highlight-emerald-bg-dimmed: rgba(16, 185, 129, 0.06);
+  --inkade-highlight-emerald-dot: #059669;
+
+  --inkade-highlight-blue-bg: rgba(59, 130, 246, 0.16);
+  --inkade-highlight-blue-bg-active: rgba(59, 130, 246, 0.27);
+  --inkade-highlight-blue-bg-dimmed: rgba(59, 130, 246, 0.06);
+  --inkade-highlight-blue-dot: #2563eb;
+
+  --inkade-highlight-rose-bg: rgba(244, 63, 94, 0.16);
+  --inkade-highlight-rose-bg-active: rgba(244, 63, 94, 0.26);
+  --inkade-highlight-rose-bg-dimmed: rgba(244, 63, 94, 0.06);
+  --inkade-highlight-rose-dot: #e11d48;
 }
 
-html.dark .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id]) {
-  padding: 0.05rem 0.1875rem 0.075rem;
-  border-radius: 0.1875rem 0.1875rem 0.0625rem 0.0625rem;
-  color: var(--foreground);
+.inkade-paper-sepia,
+[data-paper="sepia"] {
+  --inkade-highlight-amber-bg: rgba(217, 119, 6, 0.16);
+  --inkade-highlight-amber-bg-active: rgba(217, 119, 6, 0.28);
+  --inkade-highlight-amber-bg-dimmed: rgba(217, 119, 6, 0.06);
+
+  --inkade-highlight-emerald-bg: rgba(5, 150, 105, 0.15);
+  --inkade-highlight-emerald-bg-active: rgba(5, 150, 105, 0.26);
+  --inkade-highlight-emerald-bg-dimmed: rgba(5, 150, 105, 0.05);
+
+  --inkade-highlight-blue-bg: rgba(37, 99, 235, 0.14);
+  --inkade-highlight-blue-bg-active: rgba(37, 99, 235, 0.24);
+  --inkade-highlight-blue-bg-dimmed: rgba(37, 99, 235, 0.05);
+
+  --inkade-highlight-rose-bg: rgba(225, 29, 72, 0.14);
+  --inkade-highlight-rose-bg-active: rgba(225, 29, 72, 0.24);
+  --inkade-highlight-rose-bg-dimmed: rgba(225, 29, 72, 0.05);
 }
 
-html.dark .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="amber"] {
-  background: rgba(251, 191, 36, 0.14);
-  border-bottom: 2px solid rgba(251, 191, 36, 0.85);
+html.dark {
+  --inkade-highlight-amber-bg: rgba(251, 191, 36, 0.18);
+  --inkade-highlight-amber-bg-active: rgba(251, 191, 36, 0.3);
+  --inkade-highlight-amber-bg-dimmed: rgba(251, 191, 36, 0.08);
+  --inkade-highlight-amber-dot: #fbbf24;
+
+  --inkade-highlight-emerald-bg: rgba(52, 211, 153, 0.18);
+  --inkade-highlight-emerald-bg-active: rgba(52, 211, 153, 0.29);
+  --inkade-highlight-emerald-bg-dimmed: rgba(52, 211, 153, 0.07);
+  --inkade-highlight-emerald-dot: #34d399;
+
+  --inkade-highlight-blue-bg: rgba(96, 165, 250, 0.2);
+  --inkade-highlight-blue-bg-active: rgba(96, 165, 250, 0.32);
+  --inkade-highlight-blue-bg-dimmed: rgba(96, 165, 250, 0.08);
+  --inkade-highlight-blue-dot: #60a5fa;
+
+  --inkade-highlight-rose-bg: rgba(251, 113, 133, 0.2);
+  --inkade-highlight-rose-bg-active: rgba(251, 113, 133, 0.31);
+  --inkade-highlight-rose-bg-dimmed: rgba(251, 113, 133, 0.08);
+  --inkade-highlight-rose-dot: #fb7185;
 }
 
-html.dark .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="emerald"] {
-  background: rgba(52, 211, 153, 0.14);
-  border-bottom: 2px solid rgba(52, 211, 153, 0.82);
+html.dark .inkade-paper-sepia,
+html.dark[data-paper="sepia"],
+html.dark [data-paper="sepia"] {
+  --inkade-highlight-amber-bg: rgba(251, 191, 36, 0.2);
+  --inkade-highlight-amber-bg-active: rgba(251, 191, 36, 0.32);
+  --inkade-highlight-amber-bg-dimmed: rgba(251, 191, 36, 0.08);
+
+  --inkade-highlight-emerald-bg: rgba(52, 211, 153, 0.18);
+  --inkade-highlight-emerald-bg-active: rgba(52, 211, 153, 0.3);
+  --inkade-highlight-emerald-bg-dimmed: rgba(52, 211, 153, 0.07);
+
+  --inkade-highlight-blue-bg: rgba(96, 165, 250, 0.2);
+  --inkade-highlight-blue-bg-active: rgba(96, 165, 250, 0.32);
+  --inkade-highlight-blue-bg-dimmed: rgba(96, 165, 250, 0.08);
+
+  --inkade-highlight-rose-bg: rgba(251, 113, 133, 0.2);
+  --inkade-highlight-rose-bg-active: rgba(251, 113, 133, 0.32);
+  --inkade-highlight-rose-bg-dimmed: rgba(251, 113, 133, 0.08);
 }
 
-html.dark .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="blue"] {
-  background: rgba(96, 165, 250, 0.15);
-  border-bottom: 2px solid rgba(96, 165, 250, 0.85);
+/* Unified borderless highlights across Web Desktop & Mobile Editor */
+.inkade-prose mark:not(.inkade-search-match, .inkade-search-match-active),
+.inkade-highlight,
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id]):not(.inkade-search-match, .inkade-search-match-active) {
+  padding-inline: 0.25em;
+  padding-block: 0.06em;
+  border: none;
+  border-bottom: none;
+  border-radius: 3px;
+  font-weight: inherit;
+  color: inherit;
+  background-color: var(--inkade-highlight-amber-bg);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-color var(--duration-quick) var(--ease-out-strong);
 }
 
-html.dark .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="rose"] {
-  background: rgba(251, 113, 133, 0.15);
-  border-bottom: 2px solid rgba(251, 113, 133, 0.85);
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="amber"]:not(.inkade-search-match, .inkade-search-match-active) {
+  background-color: var(--inkade-highlight-amber-bg);
+  border-bottom: none;
+}
+
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="emerald"]:not(.inkade-search-match, .inkade-search-match-active) {
+  background-color: var(--inkade-highlight-emerald-bg);
+  border-bottom: none;
+}
+
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="blue"]:not(.inkade-search-match, .inkade-search-match-active) {
+  background-color: var(--inkade-highlight-blue-bg);
+  border-bottom: none;
+}
+
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="rose"]:not(.inkade-search-match, .inkade-search-match-active) {
+  background-color: var(--inkade-highlight-rose-bg);
+  border-bottom: none;
+}
+
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-active="true"]:not(.inkade-search-match, .inkade-search-match-active),
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="amber"][data-active="true"]:not(.inkade-search-match, .inkade-search-match-active) {
+  background-color: var(--inkade-highlight-amber-bg-active);
+  border-bottom: none;
+}
+
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="emerald"][data-active="true"]:not(.inkade-search-match, .inkade-search-match-active) {
+  background-color: var(--inkade-highlight-emerald-bg-active);
+  border-bottom: none;
+}
+
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="blue"][data-active="true"]:not(.inkade-search-match, .inkade-search-match-active) {
+  background-color: var(--inkade-highlight-blue-bg-active);
+  border-bottom: none;
+}
+
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="rose"][data-active="true"]:not(.inkade-search-match, .inkade-search-match-active) {
+  background-color: var(--inkade-highlight-rose-bg-active);
+  border-bottom: none;
+}
+
+/* Dimmed highlights reduce ONLY background tint opacity so body text stays crisp and readable */
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-dimmed="true"]:not(.inkade-search-match, .inkade-search-match-active),
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="amber"][data-dimmed="true"]:not(.inkade-search-match, .inkade-search-match-active) {
+  opacity: 1;
+  color: inherit;
+  background-color: var(--inkade-highlight-amber-bg-dimmed);
+  border-bottom: none;
+}
+
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="emerald"][data-dimmed="true"]:not(.inkade-search-match, .inkade-search-match-active) {
+  opacity: 1;
+  color: inherit;
+  background-color: var(--inkade-highlight-emerald-bg-dimmed);
+  border-bottom: none;
+}
+
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="blue"][data-dimmed="true"]:not(.inkade-search-match, .inkade-search-match-active) {
+  opacity: 1;
+  color: inherit;
+  background-color: var(--inkade-highlight-blue-bg-dimmed);
+  border-bottom: none;
+}
+
+.inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="rose"][data-dimmed="true"]:not(.inkade-search-match, .inkade-search-match-active) {
+  opacity: 1;
+  color: inherit;
+  background-color: var(--inkade-highlight-rose-bg-dimmed);
+  border-bottom: none;
+}
+
+/* Search matches always take precedence over generic prose mark styles (light & dark) */
+.inkade-prose mark.inkade-search-match,
+.inkade-prose .inkade-search-match,
+html.dark .inkade-prose mark.inkade-search-match,
+html.dark .inkade-prose .inkade-search-match {
+  padding-inline: 0.1em;
+  padding-block: 0;
+  border: none;
+  border-bottom: none;
+  border-radius: 2px;
+  font-weight: inherit;
+  color: inherit;
+  opacity: 1;
+  background-color: color-mix(in srgb, #facc15 40%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, #eab308 45%, transparent);
+}
+
+.inkade-prose mark.inkade-search-match-active,
+.inkade-prose .inkade-search-match-active,
+html.dark .inkade-prose mark.inkade-search-match-active,
+html.dark .inkade-prose .inkade-search-match-active {
+  padding-inline: 0.1em;
+  padding-block: 0;
+  border: none;
+  border-bottom: none;
+  border-radius: 2px;
+  font-weight: inherit;
+  color: inherit;
+  opacity: 1;
+  background-color: color-mix(in srgb, #f97316 44%, transparent);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, #ea580c 85%, transparent);
 }
 
 /* Reset nested inline code inside highlights to prevent double-bordered box collisions */
@@ -698,35 +869,7 @@ html.dark .inkade-prose mark :not(pre, .not-typeset, .not-typeset *) > code:not(
   background: color-mix(in srgb, var(--foreground) 10%, transparent);
 }
 
-/* Mobile Reader & Editor highlights: borderless translucent fill across multi-line & inline-code fragments */
-html[data-mobile-editor="true"] .inkade-prose mark[data-highlight-id],
-html[data-mobile-editor="true"].dark .inkade-prose mark[data-highlight-id],
-html[data-mobile-editor="true"] .inkade-prose mark[data-highlight-id][data-color],
-html[data-mobile-editor="true"].dark .inkade-prose mark[data-highlight-id][data-color] {
-  border: none;
-  border-bottom: none;
-  border-radius: 0.25rem;
-  padding: 0.05rem 0.15rem;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}
-
-html[data-mobile-editor="true"].dark .inkade-prose mark[data-highlight-id][data-color="amber"] {
-  background: rgba(251, 191, 36, 0.2);
-}
-
-html[data-mobile-editor="true"].dark .inkade-prose mark[data-highlight-id][data-color="emerald"] {
-  background: rgba(52, 211, 153, 0.2);
-}
-
-html[data-mobile-editor="true"].dark .inkade-prose mark[data-highlight-id][data-color="blue"] {
-  background: rgba(96, 165, 250, 0.22);
-}
-
-html[data-mobile-editor="true"].dark .inkade-prose mark[data-highlight-id][data-color="rose"] {
-  background: rgba(251, 113, 133, 0.22);
-}
-
+/* Mobile inline-code fragment highlight compaction */
 html[data-mobile-editor="true"] .inkade-prose :not(pre) > code:has(> mark[data-highlight-id]) {
   border: none;
   box-shadow: none;
@@ -756,39 +899,23 @@ html[data-mobile-editor="true"] .inkade-prose :not(pre) > code > mark[data-highl
 }
 
 .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="amber"][data-has-note="true"]::after {
-  background: #d97706;
+  background: var(--inkade-highlight-amber-dot);
   opacity: 0.92;
 }
 
 .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="emerald"][data-has-note="true"]::after {
-  background: #059669;
+  background: var(--inkade-highlight-emerald-dot);
   opacity: 0.92;
 }
 
 .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="blue"][data-has-note="true"]::after {
-  background: #2563eb;
+  background: var(--inkade-highlight-blue-dot);
   opacity: 0.92;
 }
 
 .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="rose"][data-has-note="true"]::after {
-  background: #e11d48;
+  background: var(--inkade-highlight-rose-dot);
   opacity: 0.92;
-}
-
-html.dark .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="amber"][data-has-note="true"]::after {
-  background: #fbbf24;
-}
-
-html.dark .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="emerald"][data-has-note="true"]::after {
-  background: #34d399;
-}
-
-html.dark .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="blue"][data-has-note="true"]::after {
-  background: #60a5fa;
-}
-
-html.dark .inkade-prose :is(mark[data-inkade-mark], mark[data-inkade-highlight="true"], mark[data-highlight-id])[data-color="rose"][data-has-note="true"]::after {
-  background: #fb7185;
 }
 
 /* In-Note Find custom highlights (CSS Custom Highlight API + Outline row emphasis) */

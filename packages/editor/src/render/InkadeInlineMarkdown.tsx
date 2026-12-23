@@ -182,7 +182,7 @@ function renderTokenList(
         if (!interactive) {
           return (
             <span
-              className="inline rounded border border-teal-500/25 bg-teal-500/10 px-1 py-[1px] font-mono text-[0.85em] text-teal-700 dark:text-teal-300"
+              className="inline rounded border border-info-border bg-info-subtle px-1 py-[1px] font-mono text-[0.85em] text-info-text"
               data-block-ref={token.refId}
               key={idx}
             >
@@ -192,7 +192,7 @@ function renderTokenList(
         }
         return (
           <button
-            className="inline cursor-pointer rounded border border-teal-500/25 bg-teal-500/10 px-1 py-[1px] font-mono text-[0.85em] text-teal-700 transition-colors hover:bg-teal-500/15 dark:text-teal-300"
+            className="inline cursor-pointer rounded border border-info-border bg-info-subtle px-1 py-[1px] font-mono text-[0.85em] text-info-text transition-colors hover:bg-info/15"
             data-block-ref={token.refId}
             key={idx}
             onClick={(e) => {
