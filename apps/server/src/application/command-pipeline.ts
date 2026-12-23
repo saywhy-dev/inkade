@@ -550,6 +550,7 @@ class CommandPipelineImpl implements CommandPipeline {
         );
         return result;
       };
+      if (command.idempotency !== undefined) await this.purgeExpiredIdempotencyKeys();
       return openTx
         ? await this.kernel.withTx(() => runInPhase(true))
         : await runInPhase(this.kernel.tx.isInTransaction());
@@ -637,7 +638,6 @@ class CommandPipelineImpl implements CommandPipeline {
     };
     const requestHash = spec.requestHash ?? "";
 
-    await this.purgeExpiredIdempotencyKeys();
     const existing = await syncAudit.find(ledgerScope);
     const replayed = await this.replayCompleted(spec, existing, spec.requestHash);
     if (replayed !== null) return { output: replayed, replayed: true };
@@ -725,6 +725,7 @@ class CommandPipelineImpl implements CommandPipeline {
   }
 
   private async purgeExpiredIdempotencyKeys(): Promise<void> {
+    if (this.kernel.tx.isInTransaction()) return;
     const nowMs = this.now().getTime();
     if (nowMs - this.lastIdempotencyPurgeAt < IDEMPOTENCY_PURGE_INTERVAL_MS) return;
     this.lastIdempotencyPurgeAt = nowMs;

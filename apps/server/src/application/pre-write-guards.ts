@@ -4,6 +4,7 @@ import {
   parseDocumentOnceCached,
   resolveTaskCreateIntent,
   type ContentTrustTier,
+  type DocumentId,
   type DocumentKind,
   type DocumentRecord,
   type ParsedMarkdownDocument,
@@ -18,7 +19,9 @@ import type { InkadeDbKernel } from "@inkade/db";
 import { deriveDocumentTrustTier } from "../lib/trust.ts";
 import type { Principal } from "../types.ts";
 import {
+  assertExplicitTagsAllowed,
   assertNewInlineTagsAllowed,
+  normalizeControlledDocumentSourceMeta,
   validateAndNormalizeDocumentProperties,
 } from "../services/document/write-validation.ts";
 import { resolveUpdatedTrustTier } from "../services/document/trust-and-props.ts";
@@ -39,12 +42,43 @@ export interface PreparedDocumentWrite {
   readonly effectiveTags: readonly string[];
 }
 
+const PREPARED_DOCUMENT_UPDATE_BRAND: unique symbol = Symbol("PreparedDocumentUpdate");
+
+export interface VerifiedParsedDocument {
+  readonly markdown: string;
+  readonly parsed: ParsedMarkdownDocument;
+}
+
 export interface PreparedDocumentUpdate {
+  readonly [PREPARED_DOCUMENT_UPDATE_BRAND]: true;
+  readonly documentId: DocumentId;
+  readonly expectedVersion: number;
   readonly properties: Record<string, unknown> | null | undefined;
+  readonly sourceMeta: Record<string, unknown> | null | undefined;
   readonly trustTier: ContentTrustTier;
   readonly targetSpaceId: SpaceId;
+  readonly contentMarkdown?: string | undefined;
+  readonly tags?: readonly string[] | undefined;
   /** Present only when the body changes; the store then skips its own parse entirely. */
   readonly parsedDocument?: ParsedMarkdownDocument | undefined;
+}
+
+/** Verifies at runtime that a guard token was minted by `prepareDocumentUpdateWrite`. */
+export function assertPreparedDocumentUpdateBrand(
+  prepared: PreparedDocumentUpdate,
+): asserts prepared is PreparedDocumentUpdate {
+  if (
+    typeof prepared !== "object" ||
+    prepared === null ||
+    (prepared as { readonly [PREPARED_DOCUMENT_UPDATE_BRAND]?: unknown })[
+      PREPARED_DOCUMENT_UPDATE_BRAND
+    ] !== true
+  ) {
+    throw new InkadeError(
+      "INTERNAL_ERROR",
+      "PreparedDocumentUpdate must be produced by prepareDocumentUpdateWrite",
+    );
+  }
 }
 
 export interface DocumentCreateWriteGuardInput {
@@ -75,6 +109,7 @@ export interface DocumentUpdateWriteGuardInput {
   readonly properties?: Record<string, unknown> | null | undefined;
   readonly sourceUrl?: string | null | undefined;
   readonly sourceMeta?: Record<string, unknown> | null | undefined;
+  readonly parsedMarkdown?: VerifiedParsedDocument | undefined;
 }
 
 type DocumentWriteGuardKernel = Pick<InkadeDbKernel, "object" | "getCachedWorkspaceSpaces">;
@@ -150,8 +185,11 @@ export async function prepareDocumentCreateWrite(
 
 /**
  * Single pre-write contract for document updates: optimistic state checks, 6-mouth scope on the
- * current and target space, inline `#tag` allowlist against the body being persisted, property
- * schema validation, trust-tier non-widening and `allowedTrustTiers`.
+ * current and target space (including `currentDoc.trustTier`), explicit tag and inline `#tag`
+ * allowlists, missing/archived target space checks, property schema validation, and monotonic
+ * trust-tier non-widening. Note: post-edit `allowedTrustTiers` is intentionally NOT enforced here
+ * because an `owner_authored`-scoped API token (`actorType: "agent"`) must still be able to edit
+ * an existing `owner_authored` document while monotonically downgrading it to `agent_authored`.
  */
 export async function prepareDocumentUpdateWrite(
   kernel: DocumentWriteGuardKernel,
@@ -160,13 +198,23 @@ export async function prepareDocumentUpdateWrite(
   input: DocumentUpdateWriteGuardInput,
   allSpaces: readonly Space[],
 ): Promise<PreparedDocumentUpdate> {
+  const nextMarkdown = input.contentMarkdown;
+  if (
+    nextMarkdown !== undefined &&
+    input.parsedMarkdown !== undefined &&
+    input.parsedMarkdown.markdown !== nextMarkdown
+  ) {
+    throw new InkadeError(
+      "INTERNAL_ERROR",
+      "Prepared parsedDocument does not match input.contentMarkdown",
+    );
+  }
   if (currentDoc.trashedAt !== null) {
     throw new InkadeError(
       "CONFLICT",
       `Document "${currentDoc.id}" is in trash and must be restored before updating`,
     );
   }
-  const nextMarkdown = input.contentMarkdown;
   if (
     currentDoc.kind === DOCUMENT_KINDS.byKey.Outline &&
     nextMarkdown !== undefined &&
@@ -180,7 +228,16 @@ export async function prepareDocumentUpdateWrite(
 
   // A document hidden by scope must be indistinguishable from an absent one.
   const documentNotFound = `Document "${currentDoc.id}" not found`;
+  const movedTargetSpaceId =
+    input.spaceId !== undefined && input.spaceId !== currentDoc.spaceId
+      ? input.spaceId
+      : undefined;
   const targetSpaceId = input.spaceId ?? currentDoc.spaceId;
+  const targetSpace =
+    movedTargetSpaceId !== undefined
+      ? allSpaces.find((space) => space.id === movedTargetSpaceId)
+      : undefined;
+  let parsedNext: ParsedMarkdownDocument | undefined;
   try {
     assertScope(
       principal.scope,
@@ -193,13 +250,13 @@ export async function prepareDocumentUpdateWrite(
       },
       allSpaces,
     );
-    if (input.spaceId !== undefined && input.spaceId !== currentDoc.spaceId) {
+    if (movedTargetSpaceId !== undefined) {
       assertScope(
         principal.scope,
         "write",
         {
           entityType: CORE_ENTITY_TYPES.byKey.Document,
-          spaceId: input.spaceId,
+          spaceId: movedTargetSpaceId,
           tags: input.tags ?? currentDoc.tags,
           trustTier: currentDoc.trustTier,
         },
@@ -207,6 +264,13 @@ export async function prepareDocumentUpdateWrite(
       );
     }
     if (input.tags !== undefined) {
+      assertExplicitTagsAllowed(
+        principal,
+        targetSpaceId,
+        input.tags,
+        allSpaces,
+        { trustTier: currentDoc.trustTier },
+      );
       assertScope(
         principal.scope,
         "write",
@@ -220,17 +284,28 @@ export async function prepareDocumentUpdateWrite(
       );
     }
     if (nextMarkdown !== undefined) {
+      parsedNext = input.parsedMarkdown?.parsed ?? parseDocumentOnceCached(nextMarkdown);
       assertNewInlineTagsAllowed(
         principal,
         targetSpaceId,
         currentDoc.tags,
         nextMarkdown,
         allSpaces,
-        { trustTier: currentDoc.trustTier },
+        { trustTier: currentDoc.trustTier, parsedInlineTags: parsedNext.inlineTags },
       );
     }
   } catch (error) {
     rethrowAsResourceNotFound(error, documentNotFound);
+  }
+  // Missing target space is a genuine "Space not found" (not the document-hidden mask, which
+  // assertScope already raised inside the try above when the target is outside token scope).
+  if (movedTargetSpaceId !== undefined) {
+    if (!targetSpace) {
+      throw new InkadeError("NOT_FOUND", `Space "${movedTargetSpaceId}" not found`);
+    }
+    if (targetSpace.archivedAt !== null) {
+      throw new InkadeError("CONFLICT", `Target space "${movedTargetSpaceId}" is archived`);
+    }
   }
 
   const properties = await validateAndNormalizeDocumentProperties(
@@ -239,21 +314,25 @@ export async function prepareDocumentUpdateWrite(
     targetSpaceId,
     input.properties,
   );
+  const sourceMeta = normalizeControlledDocumentSourceMeta(input.sourceMeta);
   const trustTier = resolveUpdatedTrustTier(currentDoc, principal.actorType, {
     sourceUrl: input.sourceUrl,
-    sourceMeta: input.sourceMeta,
+    sourceMeta,
     properties,
     isWorkspaceOwner: isWorkspaceOwnerPrincipal(principal),
   });
-  assertTrustTierAllowedForWrite(principal.scope, "document", trustTier);
 
   return {
+    [PREPARED_DOCUMENT_UPDATE_BRAND]: true,
+    documentId: currentDoc.id,
+    expectedVersion: currentDoc.version,
     properties,
+    sourceMeta,
     trustTier,
     targetSpaceId,
-    ...(nextMarkdown !== undefined
-      ? { parsedDocument: parseDocumentOnceCached(nextMarkdown) }
-      : {}),
+    ...(nextMarkdown !== undefined ? { contentMarkdown: nextMarkdown } : {}),
+    ...(input.tags !== undefined ? { tags: [...input.tags] } : {}),
+    ...(parsedNext !== undefined ? { parsedDocument: parsedNext } : {}),
   };
 }
 

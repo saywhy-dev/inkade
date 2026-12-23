@@ -18,16 +18,23 @@ import {
   type ProjectRecord,
   type Space,
   type SpaceId,
+  type UpdateDocumentInput,
   CORE_ENTITY_TYPES,
   ENTITY_LINK_RELATION_KINDS,
 } from "@inkade/core";
 import { handoffDocumentBodySchema } from "@inkade/core/validators";
 import type { ExecutionContext } from "../../application/execution-context.ts";
+import {
+  prepareDocumentUpdateWrite,
+  type PreparedDocumentUpdate,
+} from "../../application/pre-write-guards.ts";
 import type { Principal } from "../../types.ts";
+import { prepareInlineBlobRefs, type PreparedInlineBlobRefs } from "../inline-blob-refs.ts";
 import {
   assertScope,
   hasScopeAccess,
   loadAuthorizedActiveDocument,
+  loadAuthorizedDocument,
   loadAuthorizedProject,
 } from "../scope-guard.ts";
 import { createDocumentInternalOp } from "./create.ts";
@@ -181,35 +188,92 @@ async function resolveTargetProject(params: {
   return project;
 }
 
+interface PreparedHandoffSourceUpdate {
+  readonly patch: UpdateDocumentInput;
+  readonly guard: PreparedDocumentUpdate;
+  readonly inlineBlobs: PreparedInlineBlobRefs;
+}
+
+function buildHandoffSourceUpdatePatch(
+  sourceDoc: DocumentRecord,
+  input: HandoffDocumentInput,
+): UpdateDocumentInput | undefined {
+  if (input.action === DOCUMENT_HANDOFF_ACTIONS.byKey.MoveToTarget) {
+    const nextTags =
+      input.tags !== undefined ? [...new Set([...sourceDoc.tags, ...input.tags])] : undefined;
+    const needsSpaceMove =
+      input.targetSpaceId !== undefined && input.targetSpaceId !== sourceDoc.spaceId;
+    const needsArchive = input.markArchived !== false && !sourceDoc.triage?.archived;
+    if (!needsSpaceMove && !needsArchive && nextTags === undefined) return undefined;
+    return {
+      ...(needsSpaceMove ? { spaceId: input.targetSpaceId } : {}),
+      ...(needsArchive ? { triage: { archived: true } } : {}),
+      ...(nextTags !== undefined ? { tags: nextTags } : {}),
+      changeSummary: "Handed off captured document",
+    };
+  }
+  if (input.action === DOCUMENT_HANDOFF_ACTIONS.byKey.ConvertToArticle) {
+    if (input.trashSource === false && input.markArchived !== false && !sourceDoc.triage?.archived) {
+      return {
+        triage: { archived: true },
+        changeSummary: "Archived captured item after conversion",
+      };
+    }
+    return undefined;
+  }
+  const nextTags =
+    input.tags !== undefined ? [...new Set([...sourceDoc.tags, ...input.tags])] : undefined;
+  const needsArchive = input.markArchived !== false && !sourceDoc.triage?.archived;
+  if (!needsArchive && nextTags === undefined) return undefined;
+  return {
+    ...(needsArchive ? { triage: { archived: true } } : {}),
+    ...(nextTags !== undefined ? { tags: nextTags } : {}),
+    changeSummary: "Archived captured item after outline handoff",
+  };
+}
+
+async function reverifyHandoffSourceInTx(
+  deps: DocumentServiceDeps,
+  principal: Principal,
+  documentId: DocumentId,
+  expectedVersion: number,
+): Promise<{ readonly doc: DocumentRecord; readonly allSpaces: readonly Space[] }> {
+  const { doc, allSpaces } = await loadAuthorizedDocument(
+    deps.kernel,
+    principal,
+    documentId,
+    "write",
+    { allowTrashed: true, excludeSystemInternal: true },
+  );
+  if (doc.trashedAt !== null || doc.version !== expectedVersion) {
+    throw new InkadeError(
+      "CONFLICT",
+      `Document "${documentId}" changed concurrently during handoff (expected v${expectedVersion}, actual v${doc.version})`,
+      { expectedVersion, currentVersion: doc.version },
+    );
+  }
+  return { doc, allSpaces };
+}
+
 async function handoffMoveToTarget(params: {
   readonly deps: DocumentServiceDeps;
   readonly principal: Principal;
   readonly sourceDoc: DocumentRecord;
-  readonly input: HandoffDocumentInput;
+  readonly preparedUpdate?: PreparedHandoffSourceUpdate | undefined;
   readonly allSpaces: readonly Space[];
   readonly project: ProjectRecord | null;
   readonly ctx?: ExecutionContext | undefined;
 }): Promise<HandoffDocumentResponse> {
-  const { deps, principal, sourceDoc, input, allSpaces, project, ctx } = params;
-  const nextTags =
-    input.tags !== undefined ? [...new Set([...sourceDoc.tags, ...input.tags])] : undefined;
-  const needsSpaceMove =
-    input.targetSpaceId !== undefined && input.targetSpaceId !== sourceDoc.spaceId;
-  const needsArchive = input.markArchived !== false && !sourceDoc.triage?.archived;
-  const needsUpdate = needsSpaceMove || needsArchive || nextTags !== undefined;
-
-  const updatedSource = needsUpdate
+  const { deps, principal, sourceDoc, preparedUpdate, allSpaces, project, ctx } = params;
+  const updatedSource = preparedUpdate
     ? await updateDocumentOp(
         deps,
         principal,
         sourceDoc.id,
-        {
-          ...(needsSpaceMove ? { spaceId: input.targetSpaceId } : {}),
-          ...(needsArchive ? { triage: { archived: true } } : {}),
-          ...(nextTags !== undefined ? { tags: nextTags } : {}),
-          changeSummary: "Handed off captured document",
-        },
+        preparedUpdate.patch,
+        preparedUpdate.guard,
         ctx,
+        preparedUpdate.inlineBlobs,
       )
     : sourceDoc;
 
@@ -243,11 +307,12 @@ async function handoffConvertToArticle(params: {
   readonly principal: Principal;
   readonly sourceDoc: DocumentRecord;
   readonly input: HandoffDocumentInput;
+  readonly preparedUpdate?: PreparedHandoffSourceUpdate | undefined;
   readonly allSpaces: readonly Space[];
   readonly project: ProjectRecord | null;
   readonly ctx?: ExecutionContext | undefined;
 }): Promise<HandoffDocumentResponse> {
-  const { deps, principal, sourceDoc, input, allSpaces, project, ctx } = params;
+  const { deps, principal, sourceDoc, input, preparedUpdate, allSpaces, project, ctx } = params;
   const targetSpaceId = input.targetSpaceId ?? sourceDoc.spaceId;
   let articleBody = sourceDoc.contentMarkdown;
   if (sourceDoc.kind === DOCUMENT_KINDS.byKey.Outline && articleBody.trim().length === 0) {
@@ -313,13 +378,15 @@ async function handoffConvertToArticle(params: {
   let finalSource = sourceDoc;
   if (input.trashSource !== false) {
     finalSource = await trashDocumentOp(deps, principal, sourceDoc.id, ctx);
-  } else if (input.markArchived !== false && !sourceDoc.triage?.archived) {
+  } else if (preparedUpdate) {
     finalSource = await updateDocumentOp(
       deps,
       principal,
       sourceDoc.id,
-      { triage: { archived: true }, changeSummary: "Archived captured item after conversion" },
+      preparedUpdate.patch,
+      preparedUpdate.guard,
       ctx,
+      preparedUpdate.inlineBlobs,
     );
   }
 
@@ -338,11 +405,12 @@ async function handoffAppendToOutline(params: {
   readonly principal: Principal;
   readonly sourceDoc: DocumentRecord;
   readonly input: HandoffDocumentInput;
+  readonly preparedUpdate?: PreparedHandoffSourceUpdate | undefined;
   readonly allSpaces: readonly Space[];
   readonly project: ProjectRecord | null;
   readonly ctx?: ExecutionContext | undefined;
 }): Promise<HandoffDocumentResponse> {
-  const { deps, principal, sourceDoc, input, allSpaces, project, ctx } = params;
+  const { deps, principal, sourceDoc, input, preparedUpdate, allSpaces, project, ctx } = params;
   const targetOutlineId = input.targetOutlineDocumentId;
   if (!targetOutlineId) {
     throw new InkadeError("VALIDATION_ERROR", "targetOutlineDocumentId is required");
@@ -411,23 +479,17 @@ async function handoffAppendToOutline(params: {
     ctx,
   );
 
-  const nextTags =
-    input.tags !== undefined ? [...new Set([...sourceDoc.tags, ...input.tags])] : undefined;
-  const needsArchive = input.markArchived !== false && !sourceDoc.triage?.archived;
-  const finalSource =
-    needsArchive || nextTags !== undefined
-      ? await updateDocumentOp(
-          deps,
-          principal,
-          sourceDoc.id,
-          {
-            ...(needsArchive ? { triage: { archived: true } } : {}),
-            ...(nextTags !== undefined ? { tags: nextTags } : {}),
-            changeSummary: "Archived captured item after outline handoff",
-          },
-          ctx,
-        )
-      : sourceDoc;
+  const finalSource = preparedUpdate
+    ? await updateDocumentOp(
+        deps,
+        principal,
+        sourceDoc.id,
+        preparedUpdate.patch,
+        preparedUpdate.guard,
+        ctx,
+        preparedUpdate.inlineBlobs,
+      )
+    : sourceDoc;
 
   const canLinkNode = hasScopeAccess(
     principal.scope,
@@ -491,23 +553,58 @@ export async function handoffDocumentOp(
   ctx?: ExecutionContext,
 ): Promise<HandoffDocumentResponse> {
   const input = handoffDocumentBodySchema.parse(rawInput);
+  // Lock-free prepare phase (R2-A §3.2): authorize, validate target space, mint the branded
+  // PreparedDocumentUpdate guard, and prepare inline blob refs outside the write lock.
+  const { doc: initialSourceDoc, allSpaces: initialSpaces } = await loadAuthorizedActiveDocument(
+    deps.kernel,
+    principal,
+    documentId,
+    "write",
+    { excludeSystemInternal: true },
+  );
+  if (input.expectedVersion !== undefined && initialSourceDoc.version !== input.expectedVersion) {
+    throw new InkadeError(
+      "CONFLICT",
+      `Document "${documentId}" version mismatch (expected ${input.expectedVersion}, actual ${initialSourceDoc.version})`,
+      { expectedVersion: input.expectedVersion, currentVersion: initialSourceDoc.version },
+    );
+  }
+  if (input.targetSpaceId !== undefined) {
+    assertTargetSpaceForHandoff(principal, input.targetSpaceId, initialSpaces);
+  }
+  const sourceUpdatePatch = buildHandoffSourceUpdatePatch(initialSourceDoc, input);
+  let preparedSourceUpdate: PreparedHandoffSourceUpdate | undefined;
+  if (sourceUpdatePatch !== undefined) {
+    const [guard, inlineBlobs] = await Promise.all([
+      prepareDocumentUpdateWrite(
+        deps.kernel,
+        principal,
+        initialSourceDoc,
+        sourceUpdatePatch,
+        initialSpaces,
+      ),
+      prepareInlineBlobRefs(
+        deps.kernel,
+        principal,
+        [sourceUpdatePatch.contentMarkdown ?? initialSourceDoc.contentMarkdown],
+        initialSpaces,
+        [],
+        [initialSourceDoc.contentMarkdown],
+      ),
+    ]);
+    preparedSourceUpdate = { patch: sourceUpdatePatch, guard, inlineBlobs };
+  }
+  const expectedSourceVersion = preparedSourceUpdate?.guard.expectedVersion ?? initialSourceDoc.version;
+
   return deps.kernel.tx.runInTx(async () => {
-    const { doc: sourceDoc, allSpaces } = await loadAuthorizedActiveDocument(
-      deps.kernel,
+    // Re-verify version, trash state, and scope inside the transaction to prevent TOCTOU races
+    // between lock-free prepare and create+update+links mutations.
+    const { doc: sourceDoc, allSpaces } = await reverifyHandoffSourceInTx(
+      deps,
       principal,
       documentId,
-      "write",
-      { excludeSystemInternal: true },
+      expectedSourceVersion,
     );
-
-    if (input.expectedVersion !== undefined && sourceDoc.version !== input.expectedVersion) {
-      throw new InkadeError(
-        "CONFLICT",
-        `Document "${documentId}" version mismatch (expected ${input.expectedVersion}, actual ${sourceDoc.version})`,
-        { expectedVersion: input.expectedVersion, currentVersion: sourceDoc.version },
-      );
-    }
-
     if (input.targetSpaceId !== undefined) {
       assertTargetSpaceForHandoff(principal, input.targetSpaceId, allSpaces);
     }
@@ -531,7 +628,7 @@ export async function handoffDocumentOp(
         deps,
         principal,
         sourceDoc,
-        input,
+        preparedUpdate: preparedSourceUpdate,
         allSpaces,
         project,
         ctx,
@@ -543,6 +640,7 @@ export async function handoffDocumentOp(
         principal,
         sourceDoc,
         input,
+        preparedUpdate: preparedSourceUpdate,
         allSpaces,
         project,
         ctx,
@@ -553,6 +651,7 @@ export async function handoffDocumentOp(
       principal,
       sourceDoc,
       input,
+      preparedUpdate: preparedSourceUpdate,
       allSpaces,
       project,
       ctx,

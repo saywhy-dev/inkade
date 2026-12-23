@@ -338,12 +338,24 @@ export async function executeUpsertDocument(
     : undefined;
 
   if (args.documentId) {
+    const patch = buildUpsertUpdatePatch(args, {
+      includeSpaceId: true,
+      includeSlug: true,
+      spaceId: resolvedSpaceId,
+    });
+    const preparedUpdate = await services.document.prepareUpdateDocument(
+      principal,
+      args.documentId,
+      patch,
+      preparedMarkdown,
+    );
     const document = await services.document.updateDocument(
       principal,
       args.documentId,
-      buildUpsertUpdatePatch(args, { includeSpaceId: true, includeSlug: true, spaceId: resolvedSpaceId }),
+      patch,
       ctx,
       preparedMarkdown,
+      preparedUpdate,
     );
     return { action: "updated", document };
   }
@@ -355,14 +367,23 @@ export async function executeUpsertDocument(
     );
   }
 
-  const updateMatchedDocument = async (documentId: DocumentId) =>
-    services.document.updateDocument(
+  const updateMatchedDocument = async (documentId: DocumentId) => {
+    const patch = buildUpsertUpdatePatch(args, { includeSpaceId: false, includeSlug: false });
+    const preparedUpdate = await services.document.prepareUpdateDocument(
       principal,
       documentId,
-      buildUpsertUpdatePatch(args, { includeSpaceId: false, includeSlug: false }),
-      ctx,
+      patch,
       preparedMarkdown,
     );
+    return services.document.updateDocument(
+      principal,
+      documentId,
+      patch,
+      ctx,
+      preparedMarkdown,
+      preparedUpdate,
+    );
+  };
 
   let normalizedSlug: string | undefined;
   if (args.slug !== undefined) {

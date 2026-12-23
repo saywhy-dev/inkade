@@ -132,7 +132,8 @@ export async function syncRenamedDocumentBacklinks(
       continue;
     }
 
-    let srcModified = false;
+    let updatedDoc: DocumentRecord | null = null;
+    let outlineChanged = false;
     let latestVersion = srcDoc.version;
     const changeSummary = `Synced wikilink title "${current.title}" -> "${newTitle}"`;
 
@@ -144,7 +145,7 @@ export async function syncRenamedDocumentBacklinks(
         newTitle,
       );
       if (rewriteRes.changed && rewriteRes.markdown !== srcDoc.contentMarkdown) {
-        const updatedSrc = await deps.kernel.proseTree.updateDocument(
+        updatedDoc = await deps.kernel.proseTree.updateDocument(
           principal.workspaceId,
           srcDoc.id,
           {
@@ -154,13 +155,12 @@ export async function syncRenamedDocumentBacklinks(
           },
           { actorType: principal.actorType, actorId: principal.actorId },
         );
-        latestVersion = updatedSrc.version;
-        srcModified = true;
+        latestVersion = updatedDoc.version;
       }
     }
 
     if (srcDoc.kind === DOCUMENT_KINDS.byKey.Outline) {
-      const outlineChanged = await syncOutlineBacklinkNodes(
+      outlineChanged = await syncOutlineBacklinkNodes(
         deps,
         principal,
         srcDoc,
@@ -171,15 +171,16 @@ export async function syncRenamedDocumentBacklinks(
         changeSummary,
         now,
       );
-      if (outlineChanged) srcModified = true;
     }
 
-    if (srcModified) {
+    if (outlineChanged) {
       const refreshedSrc = await deps.kernel.proseTree.getDocumentById(
         principal.workspaceId,
         srcDoc.id,
       );
       if (refreshedSrc) touchedSources.push(refreshedSrc);
+    } else if (updatedDoc !== null) {
+      touchedSources.push(updatedDoc);
     }
   }
   return touchedSources;

@@ -11,7 +11,6 @@ import {
   type CommandPipeline,
 } from "../application/command-pipeline.ts";
 import type { ExecutionContext } from "../application/execution-context.ts";
-import { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import {
   createRollbackBatchCommand,
@@ -42,7 +41,7 @@ export class AuditRollbackService {
       deps.commandPipeline ??
       createCommandPipeline({
         kernel: deps.kernel,
-        sseHub: deps.sseHub ?? new SseHub({ spaces: deps.kernel }),
+        sseHub: deps.sseHub,
         auditService: deps.auditService,
         ...(deps.onDocumentChanged !== undefined
           ? { onDocumentChanged: deps.onDocumentChanged }

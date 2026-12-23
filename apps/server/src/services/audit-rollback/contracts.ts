@@ -36,7 +36,7 @@ export interface AuditRollbackServiceDeps {
   readonly auditService: AuditService;
   readonly documentService: DocumentService;
   readonly outlineService: OutlineService;
-  readonly sseHub?: SseHub | undefined;
+  readonly sseHub: SseHub;
   readonly onDocumentChanged?: ((workspaceId: WorkspaceId, documentId: DocumentId) => void) | undefined;
   /** Shared transactional command pipeline; a local one over `kernel` is built when omitted. */
   readonly commandPipeline?: CommandPipeline | undefined;

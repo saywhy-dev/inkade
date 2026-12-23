@@ -1,3 +1,4 @@
+import { InkadeError } from "@inkade/core";
 import type {
   BatchTriageDocumentsInput,
   BatchTriageDocumentsResponse,
@@ -22,6 +23,10 @@ import type {
 } from "@inkade/core";
 import type { ListDocumentsOptions, ListRevisionsOptions } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
+import {
+  prepareDocumentUpdateWrite,
+  type PreparedDocumentUpdate,
+} from "../application/pre-write-guards.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
@@ -83,6 +88,7 @@ export type {
   AttestOwnerDocumentInput,
   DocumentServiceKernel,
   PreparedBatchTriageDocuments,
+  PreparedDocumentUpdate,
   PreparedPatchSection,
   PreparedRestoreRevision,
   PromoteOutlineSubtreeInput,
@@ -174,14 +180,68 @@ export class DocumentService {
     return scaffoldDocumentOp(this.deps, principal, rawInput, ctx);
   }
 
-  updateDocument(
+  async prepareUpdateDocument(
+    principal: Principal,
+    documentId: DocumentId,
+    input: UpdateDocumentInput,
+    preparedMarkdown?: VerifiedParsedDocument,
+  ): Promise<PreparedDocumentUpdate> {
+    if (
+      input.contentMarkdown !== undefined &&
+      preparedMarkdown !== undefined &&
+      preparedMarkdown.markdown !== input.contentMarkdown
+    ) {
+      throw new InkadeError(
+        "INTERNAL_ERROR",
+        "Prepared parsedDocument does not match input.contentMarkdown",
+      );
+    }
+    const current = await this.deps.kernel.proseTree.getDocumentById(
+      principal.workspaceId,
+      documentId,
+    );
+    if (!current) {
+      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
+    }
+    const allSpaces = await getAllWorkspaceSpaces(this.deps.kernel, principal.workspaceId);
+    return prepareDocumentUpdateWrite(
+      this.deps.kernel,
+      principal,
+      current,
+      {
+        ...(input.spaceId !== undefined ? { spaceId: input.spaceId } : {}),
+        ...(input.tags !== undefined ? { tags: input.tags } : {}),
+        ...(input.contentMarkdown !== undefined
+          ? { contentMarkdown: input.contentMarkdown }
+          : {}),
+        ...(input.properties !== undefined ? { properties: input.properties } : {}),
+        ...(input.sourceUrl !== undefined ? { sourceUrl: input.sourceUrl } : {}),
+        ...(input.sourceMeta !== undefined ? { sourceMeta: input.sourceMeta } : {}),
+        ...(preparedMarkdown !== undefined ? { parsedMarkdown: preparedMarkdown } : {}),
+      },
+      allSpaces,
+    );
+  }
+
+  async updateDocument(
     principal: Principal,
     documentId: DocumentId,
     input: UpdateDocumentInput,
     ctx?: ExecutionContext,
     preparedMarkdown?: VerifiedParsedDocument,
+    preparedUpdate?: PreparedDocumentUpdate,
   ): Promise<DocumentRecord> {
-    return updateDocumentOp(this.deps, principal, documentId, input, ctx, preparedMarkdown);
+    const resolvedPrepared =
+      preparedUpdate ??
+      (await this.prepareUpdateDocument(principal, documentId, input, preparedMarkdown));
+    return updateDocumentOp(
+      this.deps,
+      principal,
+      documentId,
+      input,
+      resolvedPrepared,
+      ctx,
+    );
   }
 
   prepareBatchTriageDocuments(principal: Principal, input: BatchTriageDocumentsInput): Promise<PreparedBatchTriageDocuments> {

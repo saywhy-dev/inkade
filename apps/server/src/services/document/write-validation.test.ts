@@ -10,6 +10,8 @@ import {
   type SyncMutationOp,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { prepareDocumentUpdateWrite } from "../../application/pre-write-guards.ts";
+import { updateDocumentOp } from "./update.ts";
 import { assertNewInlineTagsAllowed } from "./write-validation.ts";
 import {
   createTestApp,
@@ -741,5 +743,77 @@ describe("trust-tier write scope on documents and comments", () => {
         { parsedInlineTags: ["work"] },
       ),
     ).toThrow(/forbidden|tag|allow/i);
+  });
+
+  test("updateDocumentOp rejects tag mismatches between prepared guard and update input", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-update-guard-tags-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const allSpaces = await instance.kernel.getCachedWorkspaceSpaces(owner.workspaceId);
+    const doc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Tag Guard Match",
+      contentMarkdown: "body",
+      tags: ["one"],
+    });
+
+    const guardNoTags = await prepareDocumentUpdateWrite(
+      instance.kernel,
+      owner,
+      doc,
+      { title: "Renamed" },
+      allSpaces,
+    );
+    await expectInkadeError(
+      updateDocumentOp(
+        { kernel: instance.kernel, sseHub: instance.sseHub },
+        owner,
+        doc.id,
+        { title: "Renamed", tags: ["injected"] },
+        guardNoTags,
+      ),
+      { code: "INTERNAL_ERROR" },
+    );
+
+    const guardWithTags = await prepareDocumentUpdateWrite(
+      instance.kernel,
+      owner,
+      doc,
+      { title: "Renamed", tags: ["one"] },
+      allSpaces,
+    );
+    await expectInkadeError(
+      updateDocumentOp(
+        { kernel: instance.kernel, sseHub: instance.sseHub },
+        owner,
+        doc.id,
+        { title: "Renamed" },
+        guardWithTags,
+      ),
+      { code: "INTERNAL_ERROR" },
+    );
+    await expectInkadeError(
+      updateDocumentOp(
+        { kernel: instance.kernel, sseHub: instance.sseHub },
+        owner,
+        doc.id,
+        { title: "Renamed", tags: ["one", "two"] },
+        guardWithTags,
+      ),
+      { code: "INTERNAL_ERROR" },
+    );
+    await expectInkadeError(
+      updateDocumentOp(
+        { kernel: instance.kernel, sseHub: instance.sseHub },
+        owner,
+        doc.id,
+        { title: "Renamed", tags: ["other"] },
+        guardWithTags,
+      ),
+      { code: "INTERNAL_ERROR" },
+    );
   });
 });

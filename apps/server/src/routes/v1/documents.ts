@@ -59,6 +59,7 @@ import { buildUntrustedDataNotice, deriveDocumentTrustTier } from "../../lib/tru
 import { computeRequestHash, readIdempotencyKey } from "../../services/idempotency-service.ts";
 import type {
   PreparedBatchTriageDocuments,
+  PreparedDocumentUpdate,
   PreparedPatchSection,
   PreparedRestoreRevision,
   VerifiedParsedDocument,
@@ -222,14 +223,18 @@ function createDocumentRouteCommands(services: InkadeServices) {
       { readonly documentId: DocumentRecord["id"] } & Parameters<
         InkadeServices["document"]["updateDocument"]
       >[2],
-      VerifiedParsedDocument | undefined,
+      PreparedDocumentUpdate,
       DocumentCreateResponse
     >({
       kind: "document.update",
       auditAction: "update_document",
       mutatesSync: true,
       auditTarget: ({ input }) => ({ documentId: input.documentId }),
-      prepare: async ({ input }) => prepareDocumentBody(services, input.contentMarkdown),
+      prepare: async ({ principal, input }) => {
+        const { documentId, ...patch } = input;
+        const preparedMarkdown = await prepareDocumentBody(services, patch.contentMarkdown);
+        return document.prepareUpdateDocument(principal, documentId, patch, preparedMarkdown);
+      },
       commit: async ({ principal, input, prepared, execCtx }) => {
         const { documentId, ...patch } = input;
         const updated = await document.updateDocument(
@@ -237,6 +242,7 @@ function createDocumentRouteCommands(services: InkadeServices) {
           documentId,
           patch,
           execCtx,
+          undefined,
           prepared,
         );
         return summarizeDocumentWrite(services, principal, updated);

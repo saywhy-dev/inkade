@@ -129,13 +129,23 @@ function createCoreServices(deps: ResolvedServicesDeps) {
     oramaIndex,
     largeDocWorker,
   });
+  const documentChangedListeners: Array<
+    (workspaceId: WorkspaceId, documentId: DocumentId) => void
+  > = [
+    () => {
+      ftsIndexJobRunner.notifyJobsEnqueued();
+      // Wakes a parked `/internal/worker/claim` long poll; deferred to after-commit when enqueued
+      // inside a transaction so a worker cannot claim a row `COMMIT` has not made visible yet.
+      jobNotifier.notifyJobAvailable("fts_tokenize");
+    },
+    (workspaceId, documentId) => {
+      semanticSearch.scheduleIndexDocument(workspaceId, documentId);
+    },
+  ];
   const notifyDocumentChanged = (workspaceId: WorkspaceId, documentId: DocumentId): void => {
-    ftsIndexJobRunner.notifyJobsEnqueued();
-    // Wakes a parked `/internal/worker/claim` long poll; deferred to after-commit when enqueued
-    // inside a transaction so a worker cannot claim a row `COMMIT` has not made visible yet.
-    jobNotifier.notifyJobAvailable("fts_tokenize");
-    semanticSearch.scheduleIndexDocument(workspaceId, documentId);
-    blobProcessors.scheduleSyncDocumentAttachmentFts(workspaceId, documentId);
+    for (const listener of documentChangedListeners) {
+      listener(workspaceId, documentId);
+    }
     deps.onDocumentChanged?.(workspaceId, documentId);
   };
   const clock = deps.now;
@@ -167,6 +177,9 @@ function createCoreServices(deps: ResolvedServicesDeps) {
     ...(deps.imageOcrTransport !== undefined
       ? { imageOcrTransport: deps.imageOcrTransport }
       : {}),
+  });
+  documentChangedListeners.push((workspaceId, documentId) => {
+    blobProcessors.scheduleSyncDocumentAttachmentFts(workspaceId, documentId);
   });
   // `embedded` mode consumes `worker_jobs` in-process; the remote dispatcher (S2-3) reuses the
   // same specs/executors/committers through `inkade-worker` + `JobQueuePort`.
@@ -259,11 +272,10 @@ function createEntityServices(
   core: CoreServices,
 ) {
   const { kernel, sseHub } = deps;
-  const { audit, wake, commandPipeline } = core;
+  const { audit, wake } = core;
   const objectTypes = new ObjectTypeService({ kernel });
   const objects = new ObjectService({ kernel });
   const objectCommands = createObjectCommands(objectTypes, objects);
-  void commandPipeline;
   return {
     project: new ProjectService({ kernel, sseHub, auditService: audit }),
     workflowState: new WorkflowStateService({ kernel }),

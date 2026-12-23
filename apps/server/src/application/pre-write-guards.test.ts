@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asSpaceId, type DocumentRecord } from "@inkade/core";
+import { asSpaceId, parseDocumentOnce, type DocumentRecord } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import {
   createTestApp,
@@ -8,11 +8,14 @@ import {
   makeScopedPrincipal,
   registerAutoCleanup,
 } from "../test/harness.ts";
+import { updateDocumentOp } from "../services/document/update.ts";
 import {
   assertOutlineInlineTagsForWrite,
+  assertPreparedDocumentUpdateBrand,
   prepareDocumentCreateWrite,
   prepareDocumentUpdateWrite,
   prepareTaskCreateIntent,
+  type PreparedDocumentUpdate,
 } from "./pre-write-guards.ts";
 
 registerAutoCleanup();
@@ -30,7 +33,7 @@ describe("application/pre-write-guards", () => {
       denyHardDelete: true,
     });
 
-    await expectInkadeError(
+    const createTrustErr = await expectInkadeError(
       prepareDocumentCreateWrite(kernel, limitedToken, {
         spaceId: DEFAULT_SPACE_IDS.research,
         kind: "article",
@@ -39,16 +42,22 @@ describe("application/pre-write-guards", () => {
       }),
       { status: 403, code: "FORBIDDEN" },
     );
+    expect(createTrustErr.message).toContain("trust tier");
 
-    const allowed = await prepareDocumentCreateWrite(kernel, limitedToken, {
-      spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "article",
-      sourceUrl: null,
-      contentMarkdown: "hello #ok",
-      allSpaces,
-      skipTrustTierWriteCheck: true,
-    }).catch((err: unknown) => err);
-    expect(allowed).toBeInstanceOf(Error);
+    // Skipping the post-derive write check stops at assertScope's message rather than the write-check message.
+    const skippedErr = await expectInkadeError(
+      prepareDocumentCreateWrite(kernel, limitedToken, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        sourceUrl: null,
+        contentMarkdown: "hello #ok",
+        allSpaces,
+        skipTrustTierWriteCheck: true,
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+    expect(skippedErr.message).toContain("is not permitted by token");
+    expect(skippedErr.message).not.toContain('for "document" by token scope');
 
     const ownerPrepared = await prepareDocumentCreateWrite(kernel, makeOwnerPrincipal(), {
       spaceId: DEFAULT_SPACE_IDS.research,
@@ -129,6 +138,7 @@ describe("application/pre-write-guards", () => {
       allSpaces,
     );
     expect(updated.targetSpaceId).toBe(DEFAULT_SPACE_IDS.research);
+    expect(updated.contentMarkdown).toBe("updated body");
     expect(updated.parsedDocument).toBeDefined();
 
     // Disallowed tag on update is hidden as NOT_FOUND.
@@ -163,6 +173,7 @@ describe("application/pre-write-guards", () => {
       allSpaces,
     );
     expect(metadataOnly.parsedDocument).toBeUndefined();
+    expect("contentMarkdown" in metadataOnly).toBe(false);
 
     // Invalid target space id with non-matching token scope is hidden as NOT_FOUND.
     await expectInkadeError(
@@ -174,6 +185,164 @@ describe("application/pre-write-guards", () => {
         allSpaces,
       ),
       { status: 404, code: "NOT_FOUND" },
+    );
+  });
+
+  test("prepareDocumentUpdateWrite enforces explicit tag allowlist, missing/archived targetSpace, parsedMarkdown match, and runtime brand", async () => {
+    const harness = await createTestApp({ prefix: "inkade-prewrite-brand-", inMemory: true });
+    const kernel = harness.instance.kernel;
+    const owner = makeOwnerPrincipal();
+    const archivedSpace = await kernel.workspaceAuth.createSpace(owner.workspaceId, {
+      name: "Archived Target",
+      slug: "archived-target",
+    });
+    await kernel.workspaceAuth.archiveSpace(owner.workspaceId, archivedSpace.id);
+    const allSpaces = await kernel.getCachedWorkspaceSpaces(owner.workspaceId);
+
+    const article = await harness.instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Brand Subject",
+      contentMarkdown: "initial body",
+      tags: ["allowed"],
+    });
+    const otherArticle = await harness.instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Other Subject",
+      contentMarkdown: "other body",
+      tags: ["allowed"],
+    });
+
+    // Mixed explicit tags must reject when any tag is outside tagAllowlist (not just all).
+    const tagLimitedToken = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      includeDescendants: true,
+      tagAllowlist: ["allowed"],
+      denyHardDelete: true,
+    });
+    await expectInkadeError(
+      prepareDocumentUpdateWrite(
+        kernel,
+        tagLimitedToken,
+        article,
+        { tags: ["allowed", "forbidden"] },
+        allSpaces,
+      ),
+      { status: 403, code: "FORBIDDEN" },
+    );
+
+    // Authorized principal moving to missing space -> 404 Space not found.
+    const missingSpaceId = asSpaceId("spc_definitely_missing");
+    const missingErr = await expectInkadeError(
+      prepareDocumentUpdateWrite(kernel, owner, article, { spaceId: missingSpaceId }, allSpaces),
+      { status: 404, code: "NOT_FOUND" },
+    );
+    expect(missingErr.message).toContain(`Space "${missingSpaceId}" not found`);
+
+    // Authorized principal moving to archived space -> 409 CONFLICT.
+    const archivedErr = await expectInkadeError(
+      prepareDocumentUpdateWrite(kernel, owner, article, { spaceId: archivedSpace.id }, allSpaces),
+      { status: 409, code: "CONFLICT" },
+    );
+    expect(archivedErr.message).toContain("archived");
+
+    // Mismatched VerifiedParsedDocument fails closed with INTERNAL_ERROR.
+    await expectInkadeError(
+      prepareDocumentUpdateWrite(
+        kernel,
+        owner,
+        article,
+        {
+          contentMarkdown: "intended markdown",
+          parsedMarkdown: {
+            markdown: "stale markdown",
+            parsed: parseDocumentOnce("stale markdown"),
+          },
+        },
+        allSpaces,
+      ),
+      { code: "INTERNAL_ERROR" },
+    );
+
+    // Forged object without private symbol brand is rejected at runtime.
+    const forgedGuard = {
+      documentId: article.id,
+      expectedVersion: article.version,
+      properties: undefined,
+      sourceMeta: undefined,
+      trustTier: article.trustTier,
+      targetSpaceId: article.spaceId,
+      contentMarkdown: "tampered",
+      parsedDocument: parseDocumentOnce("tampered"),
+    } as unknown as PreparedDocumentUpdate;
+    expect(() => assertPreparedDocumentUpdateBrand(forgedGuard)).toThrow();
+    expect(() =>
+      assertPreparedDocumentUpdateBrand(null as unknown as PreparedDocumentUpdate),
+    ).toThrow();
+    expect(() =>
+      assertPreparedDocumentUpdateBrand("forged" as unknown as PreparedDocumentUpdate),
+    ).toThrow();
+    await expectInkadeError(
+      updateDocumentOp(
+        { kernel, sseHub: harness.instance.sseHub },
+        owner,
+        article.id,
+        { contentMarkdown: "tampered" },
+        forgedGuard,
+      ),
+      { code: "INTERNAL_ERROR" },
+    );
+
+    // Valid branded guard passes runtime brand assertion and cannot be replayed against another document, body, tags, or space.
+    const validGuard = await prepareDocumentUpdateWrite(
+      kernel,
+      owner,
+      article,
+      { contentMarkdown: "safe body", tags: ["allowed"] },
+      allSpaces,
+    );
+    expect(() => assertPreparedDocumentUpdateBrand(validGuard)).not.toThrow();
+    await expectInkadeError(
+      updateDocumentOp(
+        { kernel, sseHub: harness.instance.sseHub },
+        owner,
+        otherArticle.id,
+        { contentMarkdown: "safe body", tags: ["allowed"] },
+        validGuard,
+      ),
+      { code: "INTERNAL_ERROR" },
+    );
+    await expectInkadeError(
+      updateDocumentOp(
+        { kernel, sseHub: harness.instance.sseHub },
+        owner,
+        article.id,
+        { contentMarkdown: "swapped body", tags: ["allowed"] },
+        validGuard,
+      ),
+      { code: "INTERNAL_ERROR" },
+    );
+    await expectInkadeError(
+      updateDocumentOp(
+        { kernel, sseHub: harness.instance.sseHub },
+        owner,
+        article.id,
+        { contentMarkdown: "safe body", tags: ["allowed", "extra"] },
+        validGuard,
+      ),
+      { code: "INTERNAL_ERROR" },
+    );
+    await expectInkadeError(
+      updateDocumentOp(
+        { kernel, sseHub: harness.instance.sseHub },
+        owner,
+        article.id,
+        { contentMarkdown: "safe body", tags: ["allowed"], spaceId: DEFAULT_SPACE_IDS.inbox },
+        validGuard,
+      ),
+      { code: "INTERNAL_ERROR" },
     );
   });
 

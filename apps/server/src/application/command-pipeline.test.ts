@@ -1822,4 +1822,90 @@ describe("CommandPipeline (h) transport-vs-kernel audit and poke fidelity", () =
       ),
     ).toBe(true);
   });
+
+  test("purgeExpiredIdempotencyKeys executes strictly outside kernel.withTx and skips inside an active outer tx", async () => {
+    const f = await fixture();
+    const origPurge = f.kernel.syncAudit.purgeExpired.bind(f.kernel.syncAudit);
+    const txStates: boolean[] = [];
+    const wrappedKernel = {
+      ...f.kernel,
+      syncAudit: {
+        ...f.kernel.syncAudit,
+        purgeExpired: (cutoffIso: string) => {
+          txStates.push(f.kernel.tx.isInTransaction());
+          return origPurge(cutoffIso);
+        },
+      },
+    };
+    const pipeline = createCommandPipeline({
+      kernel: wrappedKernel,
+      sseHub: f.sseHub,
+    });
+
+    // When invoked inside an already-open outer transaction, opportunistic purge must skip.
+    await wrappedKernel.tx.runInTx(async () => {
+      await pipeline.run(
+        f.commands.createDocument,
+        f.principal,
+        documentInput(DEFAULT_SPACE_IDS.research, {
+          title: "idem-outer-tx",
+          idempotencyKey: "idem-outer-tx-0001",
+          requestHash: "hash-outer-1",
+        }),
+        restCtx(),
+      );
+    });
+    expect(txStates).toEqual([]);
+
+    // Next normal run executes purgeExpired strictly before acquiring the write lock.
+    await pipeline.run(
+      f.commands.createDocument,
+      f.principal,
+      documentInput(DEFAULT_SPACE_IDS.research, {
+        title: "idem-outside-tx",
+        idempotencyKey: "idem-outside-tx-0001",
+        requestHash: "hash-outside-1",
+      }),
+      restCtx(),
+    );
+    expect(txStates).toEqual([false]);
+  });
+
+  test("idempotent replay decodes stored responseJson, and group member lacking commit falls back to run()", async () => {
+    const f = await fixture();
+    const scope = "test.idem_parse_response";
+    const key = "idem-parse-response-0001";
+    let replayedResponse: unknown;
+    const command = defineCommand<{ readonly key: string }, undefined, { readonly resourceId: string; readonly ok: boolean }>({
+      kind: "test.idem_parse_response",
+      idempotency: ({ input }) => ({
+        key: input.key,
+        scope,
+        requestHash: "hash-parse-1",
+        resourceId: (output) => output.resourceId,
+        serializeResponse: (output) => output,
+        replay: (record) => {
+          replayedResponse = record.response;
+          return { resourceId: record.resourceId ?? "missing", ok: true };
+        },
+      }),
+      commit: () => ({ resourceId: "res-1", ok: true }),
+    });
+    await f.pipeline.run(command, f.principal, { key }, restCtx());
+    await f.pipeline.run(command, f.principal, { key }, restCtx());
+    expect(replayedResponse).toEqual({ resourceId: "res-1", ok: true });
+
+    let runCalled = false;
+    const partialMember = {
+      kind: "test.partial_group_member",
+      prepare: () => Promise.resolve(undefined),
+      run: () => {
+        runCalled = true;
+        return Promise.resolve("ran-fallback");
+      },
+    };
+    const results = await f.pipeline.runGroup([partialMember], f.principal, restCtx());
+    expect(runCalled).toBe(true);
+    expect(results).toEqual(["ran-fallback"]);
+  });
 });

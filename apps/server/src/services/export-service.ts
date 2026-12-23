@@ -665,9 +665,17 @@ export class ExportService {
             mimeType: attachment.mimeType,
             filename: attachment.filename,
           });
-        } catch {
-          // intentional-fallback: referenced media outside the caller's scope or already deleted
-          // is omitted from the export; emitting the document body still succeeds fail-closed.
+        } catch (err) {
+          if (
+            err instanceof InkadeError &&
+            (err.code === INKADE_ERROR_CODES.byKey.NotFound ||
+              err.code === INKADE_ERROR_CODES.byKey.Forbidden)
+          ) {
+            // intentional-fallback: referenced media outside the caller's scope or already deleted
+            // is omitted from the export; emitting the document body still succeeds fail-closed.
+            continue;
+          }
+          throw err;
         }
       }
     }

@@ -14,6 +14,7 @@ import {
   type OutlineNodeId,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
+import { prepareDocumentUpdateWrite } from "../../application/pre-write-guards.ts";
 import { deriveDocumentTrustTier } from "../../lib/trust.ts";
 import type { Principal } from "../../types.ts";
 import { buildSubtreeMarkdown } from "../document-promote.ts";
@@ -316,15 +317,24 @@ export async function linkDocumentTargetOp(
 
   const trimmed = sourceDoc.contentMarkdown.trimEnd();
   const nextMarkdown = trimmed.length > 0 ? `${trimmed}\n\n${wikilink}\n` : `${wikilink}\n`;
+  const patch = {
+    contentMarkdown: nextMarkdown,
+    expectedVersion: sourceDoc.version,
+    changeSummary: `Link ${wikilink}`,
+  };
+  const preparedUpdate = await prepareDocumentUpdateWrite(
+    deps.kernel,
+    principal,
+    sourceDoc,
+    patch,
+    allSpaces,
+  );
   const updated = await updateDocumentOp(
     deps,
     principal,
     sourceDoc.id,
-    {
-      contentMarkdown: nextMarkdown,
-      expectedVersion: sourceDoc.version,
-      changeSummary: `Link ${wikilink}`,
-    },
+    patch,
+    preparedUpdate,
     ctx,
   );
 
