@@ -1,8 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { asSpaceId, type Space, type WorkspaceSummary } from "@inkade/core";
+import { Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { asSpaceId, InkadeError, isInkadeError, type Space, type WorkspaceSummary } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { cleanupAllTestServers, createCookieFetch, startTestServer } from "../../test/harness.ts";
+import type { InkadeAppEnv } from "../../types.ts";
+import { EmbedTicketManager } from "../../auth/embed-ticket.ts";
+import {
+  registerAuthenticatedWorkspaceRoutes,
+  registerPublicBootstrapRoutes,
+  servePublicSiteFeedResponse,
+} from "./bootstrap.ts";
+import {
+  cleanupAllTestServers,
+  createCookieFetch,
+  createTestApp,
+  makeOwnerPrincipal,
+  startTestServer,
+} from "../../test/harness.ts";
 
 afterEach(cleanupAllTestServers);
 
@@ -477,5 +492,174 @@ describe("GET /api/v1/session/boot (single-RTT 6-state contract)", () => {
     expect(listRes.status).toBe(200);
     const listBody = (await listRes.json()) as { readonly documents: readonly unknown[] };
     expect(listBody.documents).toEqual([]);
+  });
+
+  test("covers session hint cookie Secure/header gating, Vary merging, unconfigured/non-auth errors, ETag matching, feed format, and embed-ticket exchange rejection", async () => {
+    const harness = await createTestApp({ prefix: "inkade-bootstrap-branches-", inMemory: true });
+    try {
+      const { instance } = harness;
+      const owner = makeOwnerPrincipal();
+      const doc = await instance.services.document.createDocument(owner, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Public Site Doc",
+        slug: "pub-doc",
+        contentMarkdown: "# Public",
+      });
+      const site = await instance.services.publicSite.createPublicSite(owner, {
+        sourceType: "space",
+        sourceId: DEFAULT_SPACE_IDS.research,
+        slug: "boot-pub-site",
+        title: "Boot Site",
+        enableRss: true,
+      });
+      expect(site.slug).toBe("boot-pub-site");
+      expect(doc.slug).toBe("pub-doc");
+
+      // Public site ETag: 200 on missing/whitespace/mismatched; 304 on *, weak W/<etag>, and comma list.
+      const siteRes = await instance.app.request("/api/v1/public/sites/boot-pub-site");
+      expect(siteRes.status).toBe(200);
+      const etag = siteRes.headers.get("etag") ?? "";
+      expect(etag.length).toBeGreaterThan(0);
+
+      expect(
+        (await instance.app.request("/api/v1/public/sites/boot-pub-site", { headers: { "if-none-match": "   " } })).status,
+      ).toBe(200);
+      expect(
+        (await instance.app.request("/api/v1/public/sites/boot-pub-site", { headers: { "if-none-match": '"mismatch"' } })).status,
+      ).toBe(200);
+      expect(
+        (await instance.app.request("/api/v1/public/sites/boot-pub-site", { headers: { "if-none-match": "*" } })).status,
+      ).toBe(304);
+      expect(
+        (await instance.app.request("/api/v1/public/sites/boot-pub-site", { headers: { "if-none-match": `W/${etag}` } })).status,
+      ).toBe(304);
+      expect(
+        (await instance.app.request("/api/v1/public/sites/boot-pub-site", { headers: { "if-none-match": `"other", ${etag}` } })).status,
+      ).toBe(304);
+
+      // RSS vs Atom feed content types.
+      const rssRes = await servePublicSiteFeedResponse(
+        instance.services,
+        "boot-pub-site",
+        new Request("http://localhost/feed.xml"),
+      );
+      expect(rssRes.status).toBe(200);
+      expect(rssRes.headers.get("content-type")).toBe("application/rss+xml; charset=utf-8");
+      const atomRes = await servePublicSiteFeedResponse(
+        instance.services,
+        "boot-pub-site",
+        new Request("http://localhost/feed.xml?format=atom"),
+      );
+      expect(atomRes.status).toBe(200);
+      expect(atomRes.headers.get("content-type")).toBe("application/atom+xml; charset=utf-8");
+
+      // Invalid embed ticket exchange fails with 401; valid ticket succeeds with 200.
+      const badExchange = await instance.app.request("/api/v1/auth/embed-ticket/exchange", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ticket: "invalid_ticket_value" }),
+      });
+      expect(badExchange.status).toBe(401);
+      const issuedRes = await instance.app.request("/api/v1/auth/embed-ticket", {
+        method: "POST",
+      });
+      expect(issuedRes.status).toBe(201);
+      const issuedTicket = (await issuedRes.json()) as { ticket: string };
+      const okExchange = await instance.app.request("/api/v1/auth/embed-ticket/exchange", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ticket: issuedTicket.ticket }),
+      });
+      expect(okExchange.status).toBe(200);
+
+      // Unconfigured resolvePrincipal throws 500; non-Inkade / non-auth Inkade errors rethrow as 500.
+      const embedTickets = new EmbedTicketManager();
+      const makeRouter = (
+        resolvePrincipal?: () => Promise<never>,
+        trustProxy?: boolean,
+      ) => {
+        const router = new Hono<InkadeAppEnv>();
+        router.onError((err, c) => {
+          if (isInkadeError(err)) {
+            return c.json({ error: { code: err.code } }, err.httpStatus as ContentfulStatusCode);
+          }
+          return c.json({ error: { code: "UNEXPECTED" } }, 500);
+        });
+        router.use("*", async (c, next) => {
+          c.set("principal", owner);
+          const seedVary = c.req.header("x-seed-vary");
+          if (seedVary) c.header("Vary", seedVary);
+          await next();
+        });
+        registerPublicBootstrapRoutes(router, {
+          services: instance.services,
+          embedTickets,
+          ...(resolvePrincipal ? { resolvePrincipal } : {}),
+          trustProxy,
+        });
+        registerAuthenticatedWorkspaceRoutes(router, {
+          services: instance.services,
+          embedTickets,
+          trustProxy,
+        });
+        return router;
+      };
+
+      expect((await makeRouter().request("http://localhost/session/boot")).status).toBe(500);
+      expect(
+        (await makeRouter(() => Promise.reject(new Error("db exploded"))).request("http://localhost/session/boot")).status,
+      ).toBe(500);
+      expect(
+        (await makeRouter(() => Promise.reject(new InkadeError("INTERNAL_ERROR", "boom"))).request("http://localhost/session/boot")).status,
+      ).toBe(500);
+
+      // Existing Vary header merges without dropping Origin or duplicating Authorization.
+      const unauthRouter = makeRouter(() => Promise.reject(new InkadeError("UNAUTHORIZED", "nope")));
+      const varyRes = await unauthRouter.request("http://localhost/session/boot", {
+        headers: { "x-seed-vary": "Origin, Authorization" },
+      });
+      expect(varyRes.status).toBe(200);
+      const varyVal = varyRes.headers.get("vary") ?? "";
+      expect(varyVal).toContain("Origin");
+      expect(varyVal).toContain("Cookie");
+      expect(varyVal).toContain("X-Inkade-Workspace");
+      expect(varyVal.toLowerCase().split("authorization").length - 1).toBe(1);
+
+      // Session hint cookie gating: Authorization suppresses cookie, missing session cookie suppresses cookie,
+      // trustProxy:false ignores x-forwarded-proto:https, and http:// without https omits Secure.
+      const untrusted = makeRouter(undefined, false);
+      const noCookieRes = await untrusted.request("http://localhost/whoami");
+      expect(parseSetCookieHeaders(noCookieRes)).toEqual([]);
+      const withAuthRes = await untrusted.request("http://localhost/whoami", {
+        headers: {
+          authorization: "Bearer something",
+          cookie: "better-auth.session_token=tok123",
+        },
+      });
+      expect(parseSetCookieHeaders(withAuthRes)).toEqual([]);
+      const untrustedHttpsHeader = await untrusted.request("http://localhost/whoami", {
+        headers: {
+          cookie: "better-auth.session_token=tok123",
+          "x-forwarded-proto": "https",
+        },
+      });
+      const untrustedCookie = parseSetCookieHeaders(untrustedHttpsHeader)[0] ?? "";
+      expect(untrustedCookie).toContain("inkade_session_hint=");
+      expect(untrustedCookie).not.toContain("; Secure");
+
+      const trusted = makeRouter(undefined, true);
+      const trustedHttpRes = await trusted.request("http://localhost/whoami", {
+        headers: {
+          cookie: "better-auth.session_token=tok123",
+          "x-forwarded-proto": "http",
+        },
+      });
+      const trustedHttpCookie = parseSetCookieHeaders(trustedHttpRes)[0] ?? "";
+      expect(trustedHttpCookie).toContain("inkade_session_hint=");
+      expect(trustedHttpCookie).not.toContain("; Secure");
+    } finally {
+      await harness.cleanup();
+    }
   });
 });

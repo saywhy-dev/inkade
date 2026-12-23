@@ -2,15 +2,21 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { Hono } from "hono";
 import { zipSync } from "fflate";
-import { createClientDeterministicId, ID_PREFIXES } from "@inkade/core";
+import { asAttachmentId, createClientDeterministicId, ID_PREFIXES, InkadeError, isInkadeError } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { createExecutionContext } from "../../application/execution-context.ts";
+import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
+import type { InkadeAppEnv, Principal } from "../../types.ts";
 import {
   buildMinimalPdfBytes,
   createTestApp,
   makeOwnerPrincipal,
+  makeScopedPrincipal,
   registerAutoCleanup,
 } from "../../test/harness.ts";
+import { buildAttachmentStreamResponse, registerAttachmentRoutes } from "./attachments.ts";
 
 registerAutoCleanup();
 
@@ -375,6 +381,19 @@ describe("strict RFC 4648 Base64 validation across all REST write entrypoints", 
     });
     expect(unpairedJsonRes.status).toBe(400);
 
+    // JSON upload with mismatched explicit sha256 rejects with 400 (proves sha256 is forwarded).
+    const badJsonShaRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        filename: "bad-json-sha.bin",
+        mimeType: "application/octet-stream",
+        contentBase64: payload.toString("base64"),
+        sha256: "0".repeat(64),
+      }),
+    });
+    expect(badJsonShaRes.status).toBe(400);
+
     // JSON documentId-only binding works without entityType/entityId
     const docOnlyRes = await instance.app.request("/api/v1/attachments", {
       method: "POST",
@@ -391,5 +410,309 @@ describe("strict RFC 4648 Base64 validation across all REST write entrypoints", 
       binding?: { entityType: string; entityId: string; role: string };
     };
     expect(docOnlyJson.binding).toMatchObject({ entityType: "document", entityId: doc.id, role: "inline" });
+  });
+
+  test("covers attachment streaming disposition/range/missing-blob, idempotent replay binding fallback/409, uploading 404 header, and scoped 403->404 masking", async () => {
+    const { instance } = await createTestApp({
+      prefix: "inkade-att-stream-idem-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const projectsDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.projects,
+      kind: "article",
+      title: "Projects Attachment Doc",
+      contentMarkdown: "secret",
+    });
+
+    // Multipart upload with explicit id, sha256, extractedText, and Idempotency-Key.
+    const rawBytes = new TextEncoder().encode("idempotent-stream-payload");
+    const explicitId = createClientDeterministicId(ID_PREFIXES.attachment);
+    const explicitSha = createHash("sha256").update(rawBytes).digest("hex");
+    const makeMultipart = () => {
+      const fd = new FormData();
+      fd.append("file", new File([rawBytes], "clip.mp3", { type: "audio/mpeg" }));
+      fd.append("id", explicitId);
+      fd.append("sha256", explicitSha);
+      fd.append("extractedText", "audio transcript");
+      fd.append("entityType", "document");
+      fd.append("entityId", projectsDoc.id);
+      fd.append("role", "inline");
+      return fd;
+    };
+
+    const first = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: { "Idempotency-Key": "att-idem-key-1" },
+      body: makeMultipart(),
+    });
+    expect(first.status).toBe(201);
+    const firstJson = (await first.json()) as {
+      attachment: { id: string; sha256: string; extractedText: string | null };
+      binding?: {
+        id: string;
+        workspaceId: string;
+        spaceId: string;
+        attachmentId: string;
+        entityType: string;
+        entityId: string;
+        role: string;
+        createdAt: string;
+        deletedAt: string | null;
+      };
+      downloadUrl: string;
+    };
+    expect(firstJson.attachment.id).toBe(explicitId);
+    expect(firstJson.attachment.sha256).toBe(explicitSha);
+    expect(firstJson.attachment.extractedText).toBe("audio transcript");
+    expect(firstJson.binding).toMatchObject({
+      entityType: "document",
+      entityId: projectsDoc.id,
+      role: "inline",
+    });
+
+    // Replay returns 200 with exact stored binding and downloadUrl.
+    const replay = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: { "Idempotency-Key": "att-idem-key-1" },
+      body: makeMultipart(),
+    });
+    expect(replay.status).toBe(200);
+    const replayJson = (await replay.json()) as {
+      attachment: { id: string };
+      binding?: { id: string; entityType: string; entityId: string; role: string };
+      downloadUrl: string;
+    };
+    expect(replayJson.attachment.id).toBe(explicitId);
+    expect(replayJson.downloadUrl).toBe(firstJson.downloadUrl);
+    expect(replayJson.binding?.id).toBe(firstJson.binding?.id);
+
+    // Strip stored binding/downloadUrl in idempotency row and bind a second role to verify fallback find picks exact entityType/entityId/role.
+    const researchDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Other Bound Doc",
+      contentMarkdown: "other",
+    });
+    await instance.services.attachment.bindToEntity(owner, asAttachmentId(firstJson.attachment.id), {
+      entityType: "document",
+      entityId: researchDoc.id,
+      role: "inline",
+    });
+    // Also make researchDoc binding earlier in order so matching by role alone would pick the wrong doc.
+    const thirdDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Attachment Role Target",
+      contentMarkdown: "att role",
+    });
+    await instance.services.attachment.bindToEntity(owner, asAttachmentId(firstJson.attachment.id), {
+      entityType: "document",
+      entityId: thirdDoc.id,
+      role: "attachment",
+    });
+    // Confirm unbound idempotent replay with null binding never throws or calls listEntityAttachments.
+    const unboundBytes = Buffer.from("unbound-idem-bytes");
+    const unboundFirst = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": "att-unbound-idem-1" },
+      body: JSON.stringify({
+        filename: "unbound.bin",
+        mimeType: "application/octet-stream",
+        contentBase64: unboundBytes.toString("base64"),
+      }),
+    });
+    expect(unboundFirst.status).toBe(201);
+    const unboundReplay = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": "att-unbound-idem-1" },
+      body: JSON.stringify({
+        filename: "unbound.bin",
+        mimeType: "application/octet-stream",
+        contentBase64: unboundBytes.toString("base64"),
+      }),
+    });
+    expect(unboundReplay.status).toBe(200);
+    const unboundReplayJson = (await unboundReplay.json()) as { binding?: unknown };
+    expect(unboundReplayJson.binding).toBeUndefined();
+    const validStoredBinding = firstJson.binding!;
+    const corruptedBindings: readonly unknown[] = [
+      "not-an-object",
+      { ...validStoredBinding, entityType: "invalid_type" },
+      { ...validStoredBinding, id: 123 },
+      { ...validStoredBinding, workspaceId: 123 },
+      { ...validStoredBinding, spaceId: 123 },
+      { ...validStoredBinding, attachmentId: 123 },
+      { ...validStoredBinding, createdAt: 123 },
+      { ...validStoredBinding, deletedAt: 123 },
+    ];
+    for (const corrupted of corruptedBindings) {
+      instance.sqlite.run(
+        "UPDATE idempotency_keys SET response_json = ? WHERE key = ?",
+        [JSON.stringify({ resourceId: explicitId, binding: corrupted }), "att-idem-key-1"],
+      );
+      const fallbackReplay = await instance.app.request("/api/v1/attachments", {
+        method: "POST",
+        headers: { "Idempotency-Key": "att-idem-key-1" },
+        body: makeMultipart(),
+      });
+      expect(fallbackReplay.status).toBe(200);
+      const fallbackJson = (await fallbackReplay.json()) as {
+        binding?: { id: string; workspaceId: string; spaceId: string; attachmentId: string; entityType: string; entityId: string; role: string; createdAt: string; deletedAt: string | null };
+        downloadUrl: string;
+      };
+      expect(fallbackJson.downloadUrl).toBe(`/api/v1/attachments/${explicitId}/download`);
+      expect(fallbackJson.binding).toEqual(validStoredBinding);
+    }
+
+    // audio/mpeg streams inline; unsatisfiable range returns 416 with content-range.
+    const inlineDl = await instance.app.request(`/api/v1/attachments/${explicitId}/download`);
+    expect(inlineDl.status).toBe(200);
+    expect(inlineDl.headers.get("content-disposition")).toContain("inline");
+    const unsatDl = await instance.app.request(`/api/v1/attachments/${explicitId}/download`, {
+      headers: { range: "bytes=9999-10000" },
+    });
+    expect(unsatDl.status).toBe(416);
+    expect(unsatDl.headers.get("content-range")).toBe(`bytes */${rawBytes.byteLength}`);
+
+    // text/plain streams as attachment disposition.
+    const txtRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        filename: "plain.txt",
+        mimeType: "text/plain",
+        contentBase64: Buffer.from("plain").toString("base64"),
+      }),
+    });
+    const txtId = ((await txtRes.json()) as { attachment: { id: string } }).attachment.id;
+    const txtDl = await instance.app.request(`/api/v1/attachments/${txtId}/download`);
+    expect(txtDl.headers.get("content-disposition")).toContain("attachment");
+
+    // Missing blob stream handle throws NOT_FOUND.
+    const resolved = await instance.services.attachment.resolveDownloadBlob(owner, asAttachmentId(txtId));
+    let missingBlobErr: unknown;
+    try {
+      await buildAttachmentStreamResponse(undefined, {
+        ...resolved,
+        store: {
+          ...resolved.store,
+          openReadStream: () => Promise.resolve(null),
+        },
+      });
+    } catch (err) {
+      missingBlobErr = err;
+    }
+    expect(missingBlobErr).toBeInstanceOf(Error);
+    expect((missingBlobErr as Error).message).toMatch(/missing on disk/);
+
+    // Scoped token restricted to research receives 404 (not 403) on projects-only attachment metadata and download.
+    const projectsOnlyBytes = new TextEncoder().encode("projects-only-secret");
+    const projectsOnlyRes = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        filename: "proj-only.txt",
+        mimeType: "text/plain",
+        contentBase64: Buffer.from(projectsOnlyBytes).toString("base64"),
+        documentId: projectsDoc.id,
+      }),
+    });
+    const projectsOnlyId = ((await projectsOnlyRes.json()) as { attachment: { id: string } }).attachment.id;
+    const scopedTok = await instance.services.token.createToken(owner, {
+      name: "research-only-att",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const scopedMeta = await instance.app.request(`/api/v1/attachments/${projectsOnlyId}`, {
+      headers: { authorization: `Bearer ${scopedTok.rawToken}` },
+    });
+    expect(scopedMeta.status).toBe(404);
+    const scopedDl = await instance.app.request(`/api/v1/attachments/${projectsOnlyId}/download`, {
+      headers: { authorization: `Bearer ${scopedTok.rawToken}` },
+    });
+    expect(scopedDl.status).toBe(404);
+
+    // Uploading-status attachment returns 404 with x-inkade-attachment-status: uploading header.
+    const pendingAttId = createClientDeterministicId(ID_PREFIXES.attachment);
+    await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Pending Upload Ref Doc",
+      contentMarkdown: `![pending](/api/v1/attachments/${pendingAttId}/download)`,
+    });
+    const uploadingDl = await instance.app.request(`/api/v1/attachments/${pendingAttId}/download`);
+    expect(uploadingDl.status).toBe(404);
+    expect(uploadingDl.headers.get("x-inkade-attachment-status")).toBe("uploading");
+    expect(uploadingDl.headers.get("cache-control")).toBe("no-store");
+
+    // Replaying idempotency key after deleting the attachment returns 409 CONFLICT.
+    instance.sqlite.run("UPDATE blobs SET deleted_at = ? WHERE id = ?", [
+      new Date().toISOString(),
+      explicitId,
+    ]);
+    const deletedReplay = await instance.app.request("/api/v1/attachments", {
+      method: "POST",
+      headers: { "Idempotency-Key": "att-idem-key-1" },
+      body: makeMultipart(),
+    });
+    expect(deletedReplay.status).toBe(409);
+
+    // Direct route error-mapping checks: Forbidden masks to 404 only for restricted principals;
+    // unrestricted admin preserves 403; non-Forbidden errors are not masked to uploading 404 or 404.
+    let activePrincipal: Principal = makeScopedPrincipal(
+      {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+      { tokenId: "tok_att_mask", tokenName: "att-mask" },
+    );
+    let getErr: InkadeError = new InkadeError("FORBIDDEN", "denied");
+    let dlErr: InkadeError = new InkadeError("FORBIDDEN", "denied");
+    const mockAttachment = Object.create(instance.services.attachment) as typeof instance.services.attachment;
+    Object.defineProperty(mockAttachment, "getAttachment", { value: () => Promise.reject(getErr) });
+    Object.defineProperty(mockAttachment, "resolveDownloadBlob", { value: () => Promise.reject(dlErr) });
+    const mockServices: typeof instance.services = {
+      ...instance.services,
+      attachment: mockAttachment,
+    };
+    const router = new Hono<InkadeAppEnv>();
+    router.onError((err, c) => {
+      if (isInkadeError(err)) {
+        return c.json({ error: { code: err.code } }, err.httpStatus as 403);
+      }
+      return c.json({ error: { code: "INTERNAL_ERROR" } }, 500);
+    });
+    router.use("*", async (c, next) => {
+      c.set("principal", activePrincipal);
+      c.set("execCtx", createExecutionContext({ transport: "rest" }));
+      await next();
+    });
+    registerAttachmentRoutes(router, mockServices);
+
+    const probeId = explicitId;
+    expect((await router.request(`/attachments/${probeId}`)).status).toBe(404);
+    expect((await router.request(`/attachments/${probeId}/download`)).status).toBe(404);
+
+    // Unrestricted admin keeps 403 FORBIDDEN (never masked to 404).
+    activePrincipal = owner;
+    expect((await router.request(`/attachments/${probeId}`)).status).toBe(403);
+    expect((await router.request(`/attachments/${probeId}/download`)).status).toBe(403);
+
+    // Non-Forbidden errors keep their original status (e.g. 409 CONFLICT).
+    getErr = new InkadeError("CONFLICT", "conflict");
+    dlErr = new InkadeError("FORBIDDEN", "not-uploading", { attachmentStatus: "uploading" });
+    expect((await router.request(`/attachments/${probeId}`)).status).toBe(409);
+    const notUploadingRes = await router.request(`/attachments/${probeId}/download`);
+    expect(notUploadingRes.status).toBe(403);
+    expect(notUploadingRes.headers.get("x-inkade-attachment-status")).toBeNull();
+    // Ensure rethrowAsResourceNotFound wasn't accidentally bypassed.
+    expect(() => rethrowAsResourceNotFound(new InkadeError("CONFLICT", "c"), "x")).toThrow();
   });
 });

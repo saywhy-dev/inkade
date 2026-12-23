@@ -3,6 +3,7 @@ import {
   asId,
   computeBoundCursorScopeHash,
   ID_PREFIXES,
+  InkadeError,
   manageCommentStrictSchema,
   manageEntityLinkStrictSchema,
   manageObjectStrictSchema,
@@ -27,6 +28,12 @@ import {
   type TestAppHarness,
 } from "../test/harness.ts";
 import { createMcpToolHandlers, type McpToolHandlerMap } from "./handlers.ts";
+import {
+  executeEnsureSpacePath,
+  executeUpsertDocument,
+  resolveDocumentRefForMcp,
+  resolveSpaceRefForMcp,
+} from "./resolvers.ts";
 
 let harness: TestAppHarness;
 let handlers: McpToolHandlerMap;
@@ -1464,5 +1471,545 @@ describe("manage_object handlers", () => {
       mcpCtx().ctx,
     );
     expect(deletedType.deleted).toBe(true);
+  });
+});
+
+describe("core-spaces handlers", () => {
+  test("ensure_space_path stamps created vs resolved audit summaries and update_space updates/preserves/clears every field", async () => {
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const parentName = `CoreParent-${suffix}`;
+    const childName = `CoreChild-${suffix}`;
+    const altParentName = `CoreAltParent-${suffix}`;
+    const guidanceDoc = await createDoc(`Guidance-${suffix}`);
+    await harness.instance.services.document.attestOwnerDocument(principal, guidanceDoc.id);
+
+    const ensureCreated = mcpCtx();
+    const first = await handlers.ensure_space_path(
+      principal,
+      { path: [parentName, childName] },
+      ensureCreated.ctx,
+    );
+    const firstLeafId = requireId(ID_PREFIXES.space, first.leafSpace.id, "first leafSpace id");
+    expect(first.createdCount).toBe(2);
+    expect(ensureCreated.sink.spaceId).toBe(firstLeafId);
+    expect(ensureCreated.sink.resource).toBe(`space:${firstLeafId}`);
+    expect(ensureCreated.sink.summary).toBe(
+      `Ensured space path "${parentName}/${childName}" (created 2)`,
+    );
+
+    const ensureExisting = mcpCtx();
+    const second = await handlers.ensure_space_path(
+      principal,
+      { path: [parentName, childName] },
+      ensureExisting.ctx,
+    );
+    expect(second.createdCount).toBe(0);
+    expect(second.leafSpace.id).toBe(first.leafSpace.id);
+    expect(ensureExisting.sink.summary).toBe(
+      `Resolved existing space path "${parentName}/${childName}"`,
+    );
+
+    const altParent = await harness.instance.services.space.createSpace(principal, {
+      name: altParentName,
+      slug: `core-alt-${suffix}`,
+    });
+
+    const newSlug = `core-updated-${suffix}`;
+    const updateAll = mcpCtx();
+    const updatedAll = await handlers.update_space(
+      principal,
+      {
+        spaceId: String(first.leafSpace.id),
+        parentId: altParent.slug,
+        name: `Renamed-${suffix}`,
+        slug: newSlug,
+        icon: "compass",
+        color: "#123456",
+        defaultKind: "outline",
+        guidanceDocId: guidanceDoc.id,
+        sortOrder: 77,
+      },
+      updateAll.ctx,
+    );
+    expect(updateAll.sink.spaceId).toBe(firstLeafId);
+    expect(updateAll.sink.resource).toBe(`space:${firstLeafId}`);
+    expect(updateAll.sink.summary).toBe(`Updated space "Renamed-${suffix}"`);
+    expect(updatedAll.space).toMatchObject({
+      id: first.leafSpace.id,
+      parentId: altParent.id,
+      name: `Renamed-${suffix}`,
+      slug: newSlug,
+      icon: "compass",
+      color: "#123456",
+      defaultKind: "outline",
+      guidanceDocId: guidanceDoc.id,
+      sortOrder: 77,
+    });
+
+    // Updating only name leaves every omitted field untouched (parentId/slug/icon/color/defaultKind/guidanceDocId/sortOrder).
+    const updatedNameOnly = await handlers.update_space(
+      principal,
+      { spaceId: newSlug, name: `RenamedAgain-${suffix}` },
+      mcpCtx().ctx,
+    );
+    expect(updatedNameOnly.space).toMatchObject({
+      id: first.leafSpace.id,
+      parentId: altParent.id,
+      name: `RenamedAgain-${suffix}`,
+      slug: newSlug,
+      icon: "compass",
+      color: "#123456",
+      defaultKind: "outline",
+      guidanceDocId: guidanceDoc.id,
+      sortOrder: 77,
+    });
+
+    // Explicit null clears parentId and guidanceDocId back to root / unset.
+    const cleared = await handlers.update_space(
+      principal,
+      { spaceId: newSlug, parentId: null, guidanceDocId: null },
+      mcpCtx().ctx,
+    );
+    expect(cleared.space.parentId).toBeNull();
+    expect(cleared.space.guidanceDocId ?? null).toBeNull();
+    expect(
+      (await harness.instance.services.space.getSpace(principal, firstLeafId)).guidanceDocId,
+    ).toBeNull();
+    expect(cleared.space.slug).toBe(newSlug);
+    expect(cleared.space.icon).toBe("compass");
+    expect(cleared.space.color).toBe("#123456");
+    expect(cleared.space.defaultKind).toBe("outline");
+    expect(cleared.space.sortOrder).toBe(77);
+  });
+});
+
+describe("mcp resolvers", () => {
+  test("resolveSpaceRefForMcp and resolveDocumentRefForMcp handle empty, paths, slugs, names, and ambiguity", async () => {
+    const suffix = crypto.randomUUID().slice(0, 8);
+    await expectInkadeError(resolveSpaceRefForMcp(harness.instance.services, principal, "   "), {
+      code: "VALIDATION_ERROR",
+    });
+    await expectInkadeError(resolveDocumentRefForMcp(harness.instance.services, principal, "   "), {
+      code: "VALIDATION_ERROR",
+    });
+
+    const p1 = await harness.instance.services.space.createSpace(principal, {
+      name: `DisplayParent-${suffix}`,
+      slug: `dp-slug-${suffix}`,
+    });
+    const p2 = await harness.instance.services.space.createSpace(principal, {
+      name: `OtherParent-${suffix}`,
+      slug: `op-slug-${suffix}`,
+    });
+    const c1 = await harness.instance.services.space.createSpace(principal, {
+      parentId: p1.id,
+      name: `SharedChild-${suffix}`,
+      slug: `unique-child-slug-${suffix}`,
+    });
+    const c2 = await harness.instance.services.space.createSpace(principal, {
+      parentId: p2.id,
+      name: `SharedChild-${suffix}`,
+      slug: `other-child-slug-${suffix}`,
+    });
+
+    // Display-name slash path resolves unambiguously via namePathOf.
+    expect(
+      await resolveSpaceRefForMcp(
+        harness.instance.services,
+        principal,
+        `DisplayParent-${suffix}/SharedChild-${suffix}`,
+      ),
+    ).toBe(c1.id);
+    // Exact slug match (case-insensitive) resolves.
+    expect(
+      await resolveSpaceRefForMcp(
+        harness.instance.services,
+        principal,
+        `UNIQUE-CHILD-SLUG-${suffix}`.toUpperCase(),
+      ),
+    ).toBe(c1.id);
+    // Unique display name resolves.
+    expect(
+      await resolveSpaceRefForMcp(harness.instance.services, principal, `DisplayParent-${suffix}`),
+    ).toBe(p1.id);
+    // Ambiguous display name throws CONFLICT.
+    await expectInkadeError(
+      resolveSpaceRefForMcp(harness.instance.services, principal, `SharedChild-${suffix}`),
+      { code: "CONFLICT" },
+    );
+    // Missing space throws NOT_FOUND.
+    await expectInkadeError(
+      resolveSpaceRefForMcp(harness.instance.services, principal, `no-such-space-${suffix}`),
+      { code: "NOT_FOUND" },
+    );
+
+    // Ambiguous document slug across two spaces throws CONFLICT; space-qualified path resolves.
+    const dupSlug = `dup-doc-${suffix}`;
+    const doc1 = await harness.instance.services.document.createDocument(principal, {
+      spaceId: c1.id,
+      kind: "article",
+      title: `Dup 1 ${suffix}`,
+      slug: dupSlug,
+      contentMarkdown: "one",
+    });
+    await harness.instance.services.document.createDocument(principal, {
+      spaceId: c2.id,
+      kind: "article",
+      title: `Dup 2 ${suffix}`,
+      slug: dupSlug,
+      contentMarkdown: "two",
+    });
+    await expectInkadeError(resolveDocumentRefForMcp(harness.instance.services, principal, dupSlug), {
+      code: "CONFLICT",
+    });
+    expect(
+      await resolveDocumentRefForMcp(
+        harness.instance.services,
+        principal,
+        `unique-child-slug-${suffix}/${dupSlug}`,
+      ),
+    ).toBe(doc1.id);
+    expect(
+      await resolveDocumentRefForMcp(harness.instance.services, principal, String(doc1.id)),
+    ).toBe(doc1.id);
+  });
+
+  test("executeEnsureSpacePath respects parentId, leaf-only options, slug fallback matching, and scoping by parent", async () => {
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const guidanceDoc = await createDoc(`EnsureGuidance-${suffix}`);
+    await harness.instance.services.document.attestOwnerDocument(principal, guidanceDoc.id);
+    const parentA = await harness.instance.services.space.createSpace(principal, {
+      name: `EnsureA-${suffix}`,
+      slug: `ensure-a-${suffix}`,
+    });
+    const parentB = await harness.instance.services.space.createSpace(principal, {
+      name: `EnsureB-${suffix}`,
+      slug: `ensure-b-${suffix}`,
+    });
+    const childUnderB = await harness.instance.services.space.createSpace(principal, {
+      parentId: parentB.id,
+      name: `Branch-${suffix}`,
+      slug: `branch-b-${suffix}`,
+    });
+
+    // Multi-level creation under parentA must NOT reuse childUnderB and must apply leaf-only fields only to leaf.
+    const created = await executeEnsureSpacePath(
+      harness.instance.services,
+      principal,
+      {
+        parentId: parentA.slug,
+        path: [`Branch-${suffix}`, `Leaf-${suffix}`],
+        slug: `leaf-custom-${suffix}`,
+        icon: "layers",
+        color: "#00aa88",
+        guidanceDocId: guidanceDoc.id,
+        sortOrder: 42,
+      },
+      mcpCtx().ctx,
+    );
+    expect(created.createdCount).toBe(2);
+    const mid = created.spaces[0]!;
+    const leaf = created.leafSpace;
+    expect(mid.id).not.toBe(childUnderB.id);
+    expect(mid.parentId).toBe(parentA.id);
+    expect(mid.slug).not.toBe(`leaf-custom-${suffix}`);
+    expect(mid.icon).toBeNull();
+    expect(mid.guidanceDocId).toBeNull();
+    expect(mid.sortOrder).toBe(0);
+    expect(leaf.parentId).toBe(mid.id);
+    expect(leaf.slug).toBe(`leaf-custom-${suffix}`);
+    expect(leaf.icon).toBe("layers");
+    expect(leaf.guidanceDocId).toBe(guidanceDoc.id);
+    expect(leaf.sortOrder).toBe(42);
+
+    // Matches existing space by name alone when slug differs completely.
+    const nameOnlySpace = await harness.instance.services.space.createSpace(principal, {
+      name: `NameOnlyMatch-${suffix}`,
+      slug: `totally-unrelated-${suffix}`,
+    });
+    const matchedByName = await executeEnsureSpacePath(
+      harness.instance.services,
+      principal,
+      { path: [`NameOnlyMatch-${suffix}`] },
+      mcpCtx().ctx,
+    );
+    expect(matchedByName.createdCount).toBe(0);
+    expect(matchedByName.leafSpace.id).toBe(nameOnlySpace.id);
+
+    // Passing parentId: null creates at root.
+    const rootRes = await executeEnsureSpacePath(
+      harness.instance.services,
+      principal,
+      { parentId: null, path: [`RootSeg-${suffix}`] },
+      mcpCtx().ctx,
+    );
+    expect(rootRes.leafSpace.parentId).toBeNull();
+
+    // Matches existing space by slug === segmentLower even when name and args.slug both differ.
+    const customNamed = await harness.instance.services.space.createSpace(principal, {
+      name: `Totally Different ${suffix}`,
+      slug: `literal-slug-${suffix}`,
+    });
+    const matchedBySlug = await executeEnsureSpacePath(
+      harness.instance.services,
+      principal,
+      {
+        path: [`literal-slug-${suffix}`],
+        slug: `override-leaf-${suffix}`,
+      },
+      mcpCtx().ctx,
+    );
+    expect(matchedBySlug.createdCount).toBe(0);
+    expect(matchedBySlug.leafSpace.id).toBe(customNamed.id);
+
+    // Empty path throws VALIDATION_ERROR.
+    await expectInkadeError(
+      executeEnsureSpacePath(harness.instance.services, principal, { path: [] }, mcpCtx().ctx),
+      { code: "VALIDATION_ERROR" },
+    );
+  });
+
+  test("executeUpsertDocument validates inputs, creates with icon/docStatus, updates all patch fields, preserves omitted fields, and retries slug races", async () => {
+    const suffix = crypto.randomUUID().slice(0, 8);
+    // Missing both documentId and spaceId -> VALIDATION_ERROR.
+    await expectInkadeError(
+      executeUpsertDocument(
+        harness.instance.services,
+        principal,
+        { title: "Orphan upsert" },
+        mcpCtx().ctx,
+      ),
+      { code: "VALIDATION_ERROR" },
+    );
+
+    const slug = `upsert-slug-${suffix}`;
+    const created = await executeUpsertDocument(
+      harness.instance.services,
+      principal,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: `Upsert v1 ${suffix}`,
+        slug,
+        icon: "sparkles",
+        docStatus: "draft",
+        contentMarkdown: "Initial body",
+      },
+      mcpCtx().ctx,
+    );
+    expect(created.action).toBe("created");
+    expect(created.document.icon).toBe("sparkles");
+    expect(created.document.docStatus).toBe("draft");
+
+    // Upsert by slug updates every field including docStatus, sourceUrl, pinned, contentMarkdown, and changeSummary.
+    const updated = await executeUpsertDocument(
+      harness.instance.services,
+      principal,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        slug,
+        title: `Upsert v2 ${suffix}`,
+        docStatus: "evergreen",
+        contentMarkdown: "Updated body v2",
+        sourceUrl: "https://example.com/upsert-v2",
+        pinned: true,
+        changeSummary: "Promoted to evergreen",
+      },
+      mcpCtx().ctx,
+    );
+    expect(updated.action).toBe("updated");
+    expect(updated.document.id).toBe(created.document.id);
+    expect(updated.document.title).toBe(`Upsert v2 ${suffix}`);
+    expect(updated.document.docStatus).toBe("evergreen");
+    expect(updated.document.contentMarkdown).toBe("Updated body v2");
+    expect(updated.document.sourceUrl).toBe("https://example.com/upsert-v2");
+    expect(updated.document.pinned).toBe(true);
+    const revs = await harness.instance.services.document.listRevisionsPage(
+      principal,
+      created.document.id,
+      {},
+    );
+    expect(revs.revisions.some((r) => r.changeSummary === "Promoted to evergreen")).toBe(true);
+
+    // Upsert by slug with only title preserves omitted fields.
+    const partial = await executeUpsertDocument(
+      harness.instance.services,
+      principal,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        slug,
+        title: `Upsert v3 ${suffix}`,
+      },
+      mcpCtx().ctx,
+    );
+    expect(partial.action).toBe("updated");
+    expect(partial.document.title).toBe(`Upsert v3 ${suffix}`);
+    expect(partial.document.docStatus).toBe("evergreen");
+    expect(partial.document.contentMarkdown).toBe("Updated body v2");
+    expect(partial.document.sourceUrl).toBe("https://example.com/upsert-v2");
+    expect(partial.document.pinned).toBe(true);
+
+    // Upsert by slug with stale expectedVersion rejects with VERSION_CONFLICT.
+    await expectInkadeError(
+      executeUpsertDocument(
+        harness.instance.services,
+        principal,
+        { spaceId: DEFAULT_SPACE_IDS.research, slug, title: "Stale", expectedVersion: 99 },
+        mcpCtx().ctx,
+      ),
+      { code: "VERSION_CONFLICT" },
+    );
+
+    // Upsert renaming with syncBacklinks: true updates wikilinks in referencing document.
+    const backlinkRefDoc = await harness.instance.services.document.createDocument(principal, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: `RefDoc-${suffix}`,
+      contentMarkdown: `See [[Upsert v3 ${suffix}]] for details.`,
+    });
+    await executeUpsertDocument(
+      harness.instance.services,
+      principal,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        slug,
+        title: `Upsert v4 ${suffix}`,
+        syncBacklinks: true,
+      },
+      mcpCtx().ctx,
+    );
+    const refreshedRef = await harness.instance.services.document.getDocument(principal, backlinkRefDoc.id);
+    expect(refreshedRef.contentMarkdown).toContain(`[[Upsert v4 ${suffix}]]`);
+
+    // Create with dailyDate passes dailyDate through to createDocument.
+    const dailyCreated = await executeUpsertDocument(
+      harness.instance.services,
+      principal,
+      {
+        spaceId: DEFAULT_SPACE_IDS.daily,
+        kind: "outline",
+        title: `Daily ${suffix}`,
+        dailyDate: "2026-08-15",
+      },
+      mcpCtx().ctx,
+    );
+    expect(dailyCreated.action).toBe("created");
+    expect(dailyCreated.document.dailyDate).toBe("2026-08-15");
+
+    // Direct upsert without slug creates a separate document (never matches by slug).
+    const noSlugCreated = await executeUpsertDocument(
+      harness.instance.services,
+      principal,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: `No slug ${suffix}`,
+        contentMarkdown: "No slug body",
+      },
+      mcpCtx().ctx,
+    );
+    expect(noSlugCreated.action).toBe("created");
+    expect(noSlugCreated.document.id).not.toBe(created.document.id);
+
+    // Concurrent slug CONFLICT triggers single bounded retry and resolves to updated.
+    const raceSlug = `upsert-race-${suffix}`;
+    let createAttempts = 0;
+    const raceDoc = Object.create(harness.instance.services.document) as typeof harness.instance.services.document;
+    Object.defineProperty(raceDoc, "createDocument", {
+      value: async (
+        p: typeof principal,
+        input: Parameters<typeof harness.instance.services.document.createDocument>[1],
+        ctx: ExecutionContext | undefined,
+        parsed?: Parameters<typeof harness.instance.services.document.createDocument>[3],
+      ) => {
+        createAttempts += 1;
+        if (createAttempts === 1) {
+          await harness.instance.services.document.createDocument(p, {
+            ...input,
+            title: `Race Winner ${suffix}`,
+          });
+          throw new InkadeError("CONFLICT", "Document slug already exists");
+        }
+        return harness.instance.services.document.createDocument(p, input, ctx, parsed);
+      },
+    });
+    const raceServices: typeof harness.instance.services = {
+      ...harness.instance.services,
+      document: raceDoc,
+    };
+    const raced = await executeUpsertDocument(
+      raceServices,
+      principal,
+      {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        slug: raceSlug,
+        title: `Race Retry ${suffix}`,
+        contentMarkdown: "Retried body",
+      },
+      mcpCtx().ctx,
+    );
+    expect(createAttempts).toBe(1);
+    expect(raced.action).toBe("updated");
+    expect(raced.document.title).toBe(`Race Retry ${suffix}`);
+
+    // Without slug, CONFLICT must NOT retry and must bubble up directly.
+    const nonRetryDoc = Object.create(harness.instance.services.document) as typeof harness.instance.services.document;
+    Object.defineProperty(nonRetryDoc, "createDocument", {
+      value: () => Promise.reject(new InkadeError("CONFLICT", "Non-slug conflict")),
+    });
+    const nonRetryServices: typeof harness.instance.services = {
+      ...harness.instance.services,
+      document: nonRetryDoc,
+    };
+    await expectInkadeError(
+      executeUpsertDocument(
+        nonRetryServices,
+        principal,
+        { spaceId: DEFAULT_SPACE_IDS.research, title: `No Retry ${suffix}` },
+        mcpCtx().ctx,
+      ),
+      { code: "CONFLICT" },
+    );
+
+    // Non-Inkade errors (even with code: "CONFLICT"), non-CONFLICT InkadeErrors, and daily outline conflicts are never retried.
+    const plainErrorDoc = Object.create(harness.instance.services.document) as typeof harness.instance.services.document;
+    Object.defineProperty(plainErrorDoc, "createDocument", {
+      value: () => Promise.reject(Object.assign(new Error("boom"), { code: "CONFLICT" })),
+    });
+    const plainErrorServices: typeof harness.instance.services = {
+      ...harness.instance.services,
+      document: plainErrorDoc,
+    };
+    let plainErr: unknown;
+    try {
+      await executeUpsertDocument(
+        plainErrorServices,
+        principal,
+        { spaceId: DEFAULT_SPACE_IDS.research, slug: `err-${suffix}`, title: "Boom" },
+        mcpCtx().ctx,
+      );
+    } catch (err) {
+      plainErr = err;
+    }
+    expect(plainErr).toBeInstanceOf(Error);
+    expect((plainErr as Error).message).toBe("boom");
+
+    const validationErrorDoc = Object.create(harness.instance.services.document) as typeof harness.instance.services.document;
+    Object.defineProperty(validationErrorDoc, "createDocument", {
+      value: () => Promise.reject(new InkadeError("VALIDATION_ERROR", "not-a-conflict")),
+    });
+    const validationErrorServices: typeof harness.instance.services = {
+      ...harness.instance.services,
+      document: validationErrorDoc,
+    };
+    await expectInkadeError(
+      executeUpsertDocument(
+        validationErrorServices,
+        principal,
+        { spaceId: DEFAULT_SPACE_IDS.research, slug: `val-${suffix}`, title: "Val" },
+        mcpCtx().ctx,
+      ),
+      { code: "VALIDATION_ERROR" },
+    );
   });
 });

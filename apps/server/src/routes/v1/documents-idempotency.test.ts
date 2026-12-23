@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { asUserId } from "@inkade/core";
 import { createInkadeApp } from "../../app.ts";
 
 interface DocumentCreateBody {
@@ -128,6 +129,162 @@ describe("POST /api/v1/documents/:id/attest optimistic locking", () => {
       };
       expect(matchingBody.document.version).toBe(document.version + 1);
       expect(matchingBody.document.ownerAttestedAt).not.toBeNull();
+
+      // expectedContentHash mismatch rejects with 409; empty body attests unconditionally.
+      const wrongHash = await attest({ expectedContentHash: "0".repeat(64) });
+      expect(wrongHash.status).toBe(409);
+      const emptyAttest = await attest({});
+      expect(emptyAttest.status).toBe(200);
+      const emptyAttestedDoc = (await emptyAttest.json()) as {
+        document: { readonly version: number; readonly contentHash?: string | null };
+      };
+      expect(emptyAttestedDoc.document.version).toBe(matchingBody.document.version + 1);
+
+      // Update once to create revision 2, then verify restore-revision honors expectedVersion.
+      const updatedRes = await server.app.app.request(
+        `http://localhost/api/v1/documents/${document.id}`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ contentMarkdown: "Revision 2 body" }),
+        },
+      );
+      expect(updatedRes.status).toBe(200);
+      const updatedDoc = ((await updatedRes.json()) as DocumentCreateBody).document;
+
+      const staleRestore = await server.app.app.request(
+        `http://localhost/api/v1/documents/${document.id}/revisions/1/restore`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ expectedVersion: updatedDoc.version + 5 }),
+        },
+      );
+      expect(staleRestore.status).toBe(409);
+
+      const okRestore = await server.app.app.request(
+        `http://localhost/api/v1/documents/${document.id}/revisions/1/restore`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ expectedVersion: updatedDoc.version }),
+        },
+      );
+      expect(okRestore.status).toBe(200);
+
+      // batch-triage auditTarget records spaceId and single documentId (omits when 2 docs & no spaceId),
+      // observable directly via denied audit rows (before commit overwrites the sink).
+      const secondCreated = await server.app.app.request("http://localhost/api/v1/documents", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          spaceId: DEFAULT_SPACE_IDS.research,
+          kind: "article",
+          title: "Batch Second Doc",
+          contentMarkdown: "second",
+        }),
+      });
+      expect(secondCreated.status).toBe(201);
+      const secondDoc = ((await secondCreated.json()) as DocumentCreateBody).document;
+
+      const readTok = await server.app.services.token.createToken(
+        {
+          kind: "user",
+          userId: "usr_local_owner" as never,
+          workspaceId: DEFAULT_WORKSPACE_ID,
+          workspaceRole: "owner",
+          scope: {
+            permission: "admin",
+            spaceIds: "*",
+            includeDescendants: true,
+            denyHardDelete: false,
+            allowGovernanceMutation: true,
+          },
+          actorType: "human",
+          actorId: asUserId("usr_local_owner"),
+        },
+        {
+          name: "doc-audit-target-reader",
+          scope: {
+            permission: "read",
+            spaceIds: [DEFAULT_SPACE_IDS.research],
+            includeDescendants: true,
+            denyHardDelete: true,
+          },
+        },
+      );
+
+      const singleTriageDenied = await server.app.app.request(
+        "http://localhost/api/v1/documents/batch-triage",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${readTok.rawToken}`,
+          },
+          body: JSON.stringify({
+            documentIds: [document.id],
+            spaceId: DEFAULT_SPACE_IDS.projects,
+            triage: { markedUnread: true },
+          }),
+        },
+      );
+      expect(singleTriageDenied.status).toBe(403);
+
+      const multiTriageDenied = await server.app.app.request(
+        "http://localhost/api/v1/documents/batch-triage",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${readTok.rawToken}`,
+          },
+          body: JSON.stringify({
+            documentIds: [document.id, secondDoc.id],
+            triage: { markedUnread: false },
+          }),
+        },
+      );
+      expect(multiTriageDenied.status).toBe(403);
+
+      // handoff auditTarget records targetSpaceId.
+      const handoffRes = await server.app.app.request(
+        `http://localhost/api/v1/documents/${document.id}/handoff`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            action: "move_to_target",
+            targetSpaceId: DEFAULT_SPACE_IDS.inbox,
+          }),
+        },
+      );
+      expect(handoffRes.status).toBe(200);
+
+      const logs = await server.app.kernel.syncAudit.listAuditLogs(DEFAULT_WORKSPACE_ID, {
+        limit: 200,
+      });
+      const triageLogs = logs.filter((l) => l.action === "batch_triage_documents");
+      expect(
+        triageLogs.some(
+          (l) => l.spaceId === DEFAULT_SPACE_IDS.projects && l.documentId === document.id,
+        ),
+      ).toBe(true);
+      expect(triageLogs.some((l) => l.spaceId === null && l.documentId === null)).toBe(true);
+      const handoffLog = logs.find((l) => l.action === "handoff_document");
+      expect(handoffLog?.spaceId).toBe(DEFAULT_SPACE_IDS.inbox);
+
+      // ensure daily returns 201 when newly created and 200 when already existing.
+      const dailyFirst = await server.app.app.request(
+        "http://localhost/api/v1/documents/daily/2026-09-10",
+        { method: "POST" },
+      );
+      expect(dailyFirst.status).toBe(201);
+      const dailySecond = await server.app.app.request(
+        "http://localhost/api/v1/documents/daily/2026-09-10",
+        { method: "POST" },
+      );
+      expect(dailySecond.status).toBe(200);
     } finally {
       server.close();
     }

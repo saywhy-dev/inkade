@@ -161,4 +161,60 @@ describe("template input hardening", () => {
       unsubscribe();
     }
   });
+
+  test("POST /api/v1/spaces enforces idempotency replay (201 vs 200), payload conflict (409), and missing-key creation", async () => {
+    const { baseUrl, instance } = await startTestServer({
+      prefix: "inkade-spaces-idem-",
+      inMemory: true,
+    });
+    const postSpace = (body: unknown, key?: string) =>
+      fetch(`${baseUrl}/api/v1/spaces`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(key !== undefined ? { "Idempotency-Key": key } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+
+    // Without Idempotency-Key: always creates (201).
+    const noKey1 = await postSpace({ name: "NoKey Space 1", slug: "nokey-space-1" });
+    const noKey2 = await postSpace({ name: "NoKey Space 2", slug: "nokey-space-2" });
+    expect(noKey1.status).toBe(201);
+    expect(noKey2.status).toBe(201);
+    const id1 = ((await noKey1.json()) as { space: { id: string } }).space.id;
+    const id2 = ((await noKey2.json()) as { space: { id: string } }).space.id;
+    expect(id1).not.toBe(id2);
+
+    // With Idempotency-Key: first call 201, replay 200 with same space id, mismatched payload 409.
+    const body = { name: "Idempotent Space", slug: "idem-space-1" };
+    const first = await postSpace(body, "space-idem-key-1");
+    expect(first.status).toBe(201);
+    const firstSpace = ((await first.json()) as { space: { id: string } }).space;
+
+    const replay = await postSpace(body, "space-idem-key-1");
+    expect(replay.status).toBe(200);
+    const replaySpace = ((await replay.json()) as { space: { id: string } }).space;
+    expect(replaySpace.id).toBe(firstSpace.id);
+
+    const conflict = await postSpace({ name: "Different Space", slug: "idem-space-1" }, "space-idem-key-1");
+    expect(conflict.status).toBe(409);
+
+    // Missing resourceId in stored idempotency row returns null replay -> 409 resource unavailable.
+    instance.sqlite.run(
+      "UPDATE idempotency_keys SET resource_id = NULL WHERE key = ?",
+      ["space-idem-key-1"],
+    );
+    const nullResourceReplay = await postSpace(body, "space-idem-key-1");
+    expect(nullResourceReplay.status).toBe(409);
+
+    // Deleted target space behind a stored resource_id returns null replay -> 409 resource unavailable.
+    const body2 = { name: "Idempotent Space 2", slug: "idem-space-2" };
+    const first2 = await postSpace(body2, "space-idem-key-2");
+    expect(first2.status).toBe(201);
+    const first2Id = ((await first2.json()) as { space: { id: string } }).space.id;
+    instance.sqlite.run("DELETE FROM spaces WHERE id = ?", [first2Id]);
+    const deletedReplay = await postSpace(body2, "space-idem-key-2");
+    expect(deletedReplay.status).toBe(409);
+  });
 });

@@ -307,4 +307,117 @@ describe("Security: Audit rollback scope & orphan/trashed resource fail-closed i
     );
     expect(adminTrashedDl.status).toBe(200);
   });
+
+  test("POST /api/v1/pdf/upload honors multipart and JSON optional metadata, filename/title fallbacks, and tags", async () => {
+    const { baseUrl } = await startTestServer({ prefix: "inkade-pdf-route-meta-", inMemory: true });
+    const adminSdk = createInkadeClient({ baseUrl });
+    const pdfBytes = buildMinimalPdfBytes("Metadata PDF");
+
+    // 1. Multipart upload with explicit spaceId, title, and tags.
+    const fdWithSpace = new FormData();
+    fdWithSpace.append("file", new File([new Uint8Array(pdfBytes)], "explicit.pdf", { type: "application/pdf" }));
+    fdWithSpace.append("spaceId", DEFAULT_SPACE_IDS.projects);
+    fdWithSpace.append("title", "Multipart Explicit Title");
+    fdWithSpace.append("tags", JSON.stringify(["paper", "ml"]));
+    const mpSpaceRes = await fetch(`${baseUrl}/api/v1/pdf/upload`, {
+      method: "POST",
+      body: fdWithSpace,
+    });
+    expect(mpSpaceRes.status).toBe(201);
+    const mpSpaceJson = (await mpSpaceRes.json()) as {
+      document: { id: string; spaceId: string; title: string; tags: string[] };
+      asset: { filename: string | null };
+    };
+    expect(mpSpaceJson.document.spaceId).toBe(DEFAULT_SPACE_IDS.projects);
+    expect(mpSpaceJson.document.title).toBe("Multipart Explicit Title");
+    expect(mpSpaceJson.document.tags).toEqual(["pdf", "paper", "ml"]);
+
+    // 2. Multipart upload with explicit documentId attaches PDF to existing companion document.
+    const companionMp = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Multipart Companion Target",
+      contentMarkdown: "existing",
+    });
+    const fdWithDoc = new FormData();
+    fdWithDoc.append("file", new File([new Uint8Array(pdfBytes)], "attached.pdf", { type: "application/pdf" }));
+    fdWithDoc.append("documentId", companionMp.id);
+    const mpDocRes = await fetch(`${baseUrl}/api/v1/pdf/upload`, {
+      method: "POST",
+      body: fdWithDoc,
+    });
+    expect(mpDocRes.status).toBe(201);
+    const mpDocJson = (await mpDocRes.json()) as {
+      document: { id: string };
+      asset: { companionDocumentId: string | null };
+    };
+    expect(mpDocJson.document.id).toBe(companionMp.id);
+    expect(mpDocJson.asset.companionDocumentId).toBe(companionMp.id);
+
+    // 3. JSON upload with explicit filename, spaceId, title, and tags.
+    const jsonFullRes = await fetch(`${baseUrl}/api/v1/pdf/upload`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        filename: "json-explicit.pdf",
+        spaceId: DEFAULT_SPACE_IDS.projects,
+        title: "JSON Explicit Title",
+        tags: ["json-tag"],
+        contentBase64: Buffer.from(pdfBytes).toString("base64"),
+      }),
+    });
+    expect(jsonFullRes.status).toBe(201);
+    const jsonFullBody = (await jsonFullRes.json()) as {
+      document: { spaceId: string; title: string; tags: string[] };
+      asset: { filename: string | null };
+    };
+    expect(jsonFullBody.asset.filename).toBe("json-explicit.pdf");
+    expect(jsonFullBody.document.spaceId).toBe(DEFAULT_SPACE_IDS.projects);
+    expect(jsonFullBody.document.title).toBe("JSON Explicit Title");
+    expect(jsonFullBody.document.tags).toEqual(["pdf", "json-tag"]);
+
+    // 4. JSON upload with empty filename, whitespace-only title, empty tags, and explicit documentId.
+    const companionJson = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "JSON Companion Target",
+      contentMarkdown: "existing json",
+    });
+    const jsonFallbackRes = await fetch(`${baseUrl}/api/v1/pdf/upload`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        filename: "",
+        title: "   ",
+        tags: [],
+        documentId: companionJson.id,
+        contentBase64: Buffer.from(pdfBytes).toString("base64"),
+      }),
+    });
+    expect(jsonFallbackRes.status).toBe(201);
+    const jsonFallbackBody = (await jsonFallbackRes.json()) as {
+      document: { id: string; title: string; tags: string[] };
+      asset: { filename: string | null };
+    };
+    expect(jsonFallbackBody.asset.filename).toBe("document.pdf");
+    expect(jsonFallbackBody.document.id).toBe(companionJson.id);
+    expect(jsonFallbackBody.document.title).toBe("JSON Companion Target");
+    expect(jsonFallbackBody.document.tags).toEqual([]);
+
+    // 5. JSON upload with omitted filename and title defaults filename to "document.pdf" and creates a new doc.
+    const jsonMinimalRes = await fetch(`${baseUrl}/api/v1/pdf/upload`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        contentBase64: Buffer.from(pdfBytes).toString("base64"),
+      }),
+    });
+    expect(jsonMinimalRes.status).toBe(201);
+    const jsonMinimalBody = (await jsonMinimalRes.json()) as {
+      document: { id: string; title: string };
+      asset: { filename: string | null };
+    };
+    expect(jsonMinimalBody.asset.filename).toBe("document.pdf");
+    expect(jsonMinimalBody.document.title.length).toBeGreaterThan(0);
+  });
 });
