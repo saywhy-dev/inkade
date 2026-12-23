@@ -57,24 +57,21 @@ async function findExistingQuarantinePath(
   return existing ? existing.quarantinePath : null;
 }
 
-async function clearOrRetainPendingLedgerAfterRelease(
+async function releaseExistingQuarantineBeforeCanonical(
   deps: BlobReleaseDeps,
   workspaceId: WorkspaceId,
   storageKey: string,
   onFailure: ReleaseFailureMode,
-): Promise<void> {
+): Promise<boolean> {
   const existingQuarantinePath = await findExistingQuarantinePath(
     deps.kernel,
     workspaceId,
     storageKey,
   );
-  if (existingQuarantinePath === null) {
-    await deps.kernel.blob.deletePendingBlobUnlink(workspaceId, storageKey);
-    return;
-  }
+  if (existingQuarantinePath === null) return true;
   try {
     await deps.blobStore.deleteObject(existingQuarantinePath);
-    await deps.kernel.blob.deletePendingBlobUnlink(workspaceId, storageKey);
+    return true;
   } catch (err) {
     await deps.kernel.blob.recordPendingBlobUnlink(
       workspaceId,
@@ -84,6 +81,7 @@ async function clearOrRetainPendingLedgerAfterRelease(
       errorCodeOf(err),
     );
     if (onFailure === "rethrow") throw err;
+    return false;
   }
 }
 
@@ -99,6 +97,16 @@ async function releaseStorageKeyLocked(
     if (!deps.attachmentsRoot) {
       throw new Error("attachmentsRoot is required for the local blob object store");
     }
+    // Always drain any previously failed .quarantine/* generation BEFORE touching canonical
+    // storageKey, so a new quarantine generation can never overwrite the old ledger row.
+    const priorQuarantineCleared = await releaseExistingQuarantineBeforeCanonical(
+      deps,
+      workspaceId,
+      storageKey,
+      onFailure,
+    );
+    if (!priorQuarantineCleared) return;
+
     let outcome: Awaited<ReturnType<typeof quarantineAndUnlinkBlob>>;
     try {
       outcome = await quarantineAndUnlinkBlob(
@@ -107,12 +115,10 @@ async function releaseStorageKeyLocked(
         (relativeKey) => deps.blobStore.deleteObject(relativeKey),
       );
     } catch (err) {
-      const preservedQuarantinePath =
-        (await findExistingQuarantinePath(deps.kernel, workspaceId, storageKey)) ?? storageKey;
       await deps.kernel.blob.recordPendingBlobUnlink(
         workspaceId,
         storageKey,
-        preservedQuarantinePath,
+        storageKey,
         deps.nowIso(),
         errorCodeOf(err),
       );
@@ -121,15 +127,10 @@ async function releaseStorageKeyLocked(
     }
     if (!outcome.unlinked) {
       const errorCode = outcome.errorCode ?? "UNLINK_FAILED";
-      const targetQuarantinePath =
-        outcome.quarantinePath !== storageKey
-          ? outcome.quarantinePath
-          : ((await findExistingQuarantinePath(deps.kernel, workspaceId, storageKey)) ??
-            outcome.quarantinePath);
       await deps.kernel.blob.recordPendingBlobUnlink(
         workspaceId,
         storageKey,
-        targetQuarantinePath,
+        outcome.quarantinePath,
         deps.nowIso(),
         errorCode,
       );
@@ -138,20 +139,18 @@ async function releaseStorageKeyLocked(
       }
       return;
     }
-    await clearOrRetainPendingLedgerAfterRelease(deps, workspaceId, storageKey, onFailure);
+    await deps.kernel.blob.deletePendingBlobUnlink(workspaceId, storageKey);
     return;
   }
 
   try {
     await deps.blobStore.deleteObject(storageKey);
-    await clearOrRetainPendingLedgerAfterRelease(deps, workspaceId, storageKey, onFailure);
+    await deps.kernel.blob.deletePendingBlobUnlink(workspaceId, storageKey);
   } catch (err) {
-    const preservedQuarantinePath =
-      (await findExistingQuarantinePath(deps.kernel, workspaceId, storageKey)) ?? storageKey;
     await deps.kernel.blob.recordPendingBlobUnlink(
       workspaceId,
       storageKey,
-      preservedQuarantinePath,
+      storageKey,
       deps.nowIso(),
       errorCodeOf(err),
     );
@@ -206,15 +205,17 @@ export async function releaseBlobOnRollback(
   try {
     await releaseBlobIfUnreferenced(deps, workspaceId, storageKey);
   } catch (releaseErr) {
-    await withWorkspaceBlobLock(workspaceId, () =>
-      deps.kernel.blob.recordPendingBlobUnlink(
+    await withWorkspaceBlobLock(workspaceId, async () => {
+      const preservedPath =
+        (await findExistingQuarantinePath(deps.kernel, workspaceId, storageKey)) ?? storageKey;
+      await deps.kernel.blob.recordPendingBlobUnlink(
         workspaceId,
         storageKey,
-        storageKey,
+        preservedPath,
         deps.nowIso(),
         errorCodeOf(releaseErr),
-      ),
-    );
+      );
+    });
   }
 }
 

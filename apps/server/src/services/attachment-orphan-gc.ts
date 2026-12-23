@@ -247,6 +247,13 @@ export async function retryPendingBlobUnlinksWithIntent(
         }
         await deps.blobStore.deleteObject(entry.quarantinePath);
         await deps.kernel.blob.deletePendingBlobUnlink(scopedWorkspaceId, entry.storageKey);
+        // Also reconcile any unreferenced canonical file that waited behind the stuck quarantine row.
+        await releaseBlobIfUnreferencedLocked(
+          { ...deps, nowIso: () => nowIsoValue },
+          scopedWorkspaceId,
+          entry.storageKey,
+          { onFailure: "rethrow" },
+        );
       } catch (err) {
         await deps.kernel.blob.incrementPendingBlobUnlinkAttempt(
           scopedWorkspaceId,

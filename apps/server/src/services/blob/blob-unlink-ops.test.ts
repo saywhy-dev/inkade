@@ -9,6 +9,7 @@ import * as blobWorkspaceLock from "../blob-workspace-lock.ts";
 import {
   deleteBlobsByStorageKeysOp,
   releaseBlobIfUnreferenced,
+  releaseBlobOnRollback,
 } from "./blob-unlink-ops.ts";
 import { retryPendingBlobUnlinksWithIntent } from "../attachment-orphan-gc.ts";
 import { createLocalBlobObjectStore, type BlobObjectStore } from "./object-store.ts";
@@ -447,12 +448,18 @@ describe("services/blob/blob-unlink-ops", () => {
     expect(afterS3Retry[0]?.lastErrorCode).toBe("EIO");
   });
 
-  test("preserves existing .quarantine/* ledger entries when canonical release succeeds or fails while quarantined file cannot unlink", async () => {
+  test("preserves existing .quarantine/* ledger entries, avoids clobbering with a second quarantine, and drains canonical on retry", async () => {
     const harness = await createTestApp({ prefix: "inkade-preserve-quarantine-", inMemory: true });
     const root = makeAttachmentsRoot();
     const wsId = asWorkspaceId("ws_default");
     const key = `${wsId}/sha256/ee/preserve.bin`;
-    const quarantinedPath = `${wsId}/.quarantine/1700000000000-old-gen`;
+    const canonicalAbs = join(root, key);
+    mkdirSync(dirname(canonicalAbs), { recursive: true });
+    writeFileSync(canonicalAbs, new Uint8Array([7, 8, 9]));
+    const quarantinedPath = ".quarantine/1700000000000-old-gen";
+    const quarantinedAbs = join(root, quarantinedPath);
+    mkdirSync(dirname(quarantinedAbs), { recursive: true });
+    writeFileSync(quarantinedAbs, new Uint8Array([1, 2, 3]));
     const localStore = createLocalBlobObjectStore(root);
     await harness.instance.kernel.blob.recordPendingBlobUnlink(
       wsId,
@@ -478,32 +485,40 @@ describe("services/blob/blob-unlink-ops", () => {
       nowIso: () => "2026-12-23T00:05:00.000Z",
     };
 
-    // Canonical path does not exist (ENOENT -> unlinked: true), yet .quarantine/* fails unlink:
-    // the ledger row must NOT be deleted and must retain its .quarantine/* path.
+    // P1-2-A: When .quarantine/A cannot unlink, canonical stays intact (no .quarantine/B overwrite) and A stays tracked.
     await releaseBlobIfUnreferenced(deps, wsId, key);
-    const afterCanonicalEnoent =
+    expect(existsSync(canonicalAbs)).toBe(true);
+    expect(existsSync(quarantinedAbs)).toBe(true);
+    const afterStuckQuarantine =
       await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, key);
-    expect(afterCanonicalEnoent).toHaveLength(1);
-    expect(afterCanonicalEnoent[0]?.quarantinePath).toBe(quarantinedPath);
-    expect(afterCanonicalEnoent[0]?.lastErrorCode).toBe("EBUSY");
+    expect(afterStuckQuarantine).toHaveLength(1);
+    expect(afterStuckQuarantine[0]?.quarantinePath).toBe(quarantinedPath);
+    expect(afterStuckQuarantine[0]?.lastErrorCode).toBe("EBUSY");
 
-    // Canonical throw must also preserve the existing .quarantine/* path rather than clobbering with storageKey.
-    const spy = spyOn(blobWorkspaceLock, "quarantineAndUnlinkBlob").mockRejectedValueOnce(
-      Object.assign(new Error("canonical io err"), { code: "EIO" }),
-    );
+    // P1-2-C: releaseBlobOnRollback catch preserves existing .quarantine/* path rather than clobbering with storageKey.
+    const countSpy = spyOn(
+      harness.instance.kernel.blob,
+      "countLiveAttachmentsByStorageKey",
+    ).mockRejectedValueOnce(Object.assign(new Error("db busy"), { code: "SQLITE_BUSY" }));
     try {
-      await releaseBlobIfUnreferenced(deps, wsId, key);
+      await releaseBlobOnRollback(deps, wsId, key);
     } finally {
-      spy.mockRestore();
+      countSpy.mockRestore();
     }
-    const afterCanonicalThrow =
+    const afterRollback =
       await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, key);
-    expect(afterCanonicalThrow).toHaveLength(1);
-    expect(afterCanonicalThrow[0]?.quarantinePath).toBe(quarantinedPath);
-    expect(afterCanonicalThrow[0]?.lastErrorCode).toBe("EIO");
+    expect(afterRollback).toHaveLength(1);
+    expect(afterRollback[0]?.quarantinePath).toBe(quarantinedPath);
+    expect(afterRollback[0]?.lastErrorCode).toBe("SQLITE_BUSY");
 
-    // Once the quarantined file can finally be unlinked, the ledger row is cleanly removed.
-    await releaseBlobIfUnreferenced({ ...deps, blobStore: localStore }, wsId, key);
+    // P1-2-B: Startup/GC retry deletes BOTH .quarantine/A and the waiting canonical file, then clears the ledger.
+    await retryPendingBlobUnlinksWithIntent(
+      { ...deps, blobStore: localStore },
+      wsId,
+      "2026-12-23T00:10:00.000Z",
+    );
+    expect(existsSync(quarantinedAbs)).toBe(false);
+    expect(existsSync(canonicalAbs)).toBe(false);
     expect(
       await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, key),
     ).toEqual([]);

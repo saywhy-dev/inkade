@@ -764,7 +764,7 @@ describe("trust-tier write scope on documents and comments", () => {
       instance.kernel,
       owner,
       doc,
-      { title: "Renamed" },
+      {},
       allSpaces,
     );
     await expectInkadeError(
@@ -782,7 +782,7 @@ describe("trust-tier write scope on documents and comments", () => {
       instance.kernel,
       owner,
       doc,
-      { title: "Renamed", tags: ["one"] },
+      { tags: ["one"] },
       allSpaces,
     );
     await expectInkadeError(

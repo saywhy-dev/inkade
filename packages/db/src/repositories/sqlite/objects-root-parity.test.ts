@@ -730,6 +730,62 @@ describe("objects root parity (Slice 1.1a)", () => {
           notes: "mentions secret-tag in prose",
           tags: ", ",
         });
+
+        // system_hidden custom:* and document entities stay symmetrically excluded from both scope count and tag rewrites.
+        const hiddenCustom = await ctx.kernel.object.createObject(wsId, {
+          typeId: "custom:book",
+          spaceId: projectsSpace,
+          title: "Hidden System Book",
+          visibility: "system_hidden",
+          data: { tags: ["hidden-only-tag"] },
+        });
+        await ctx.kernel.object.attachTag(
+          wsId,
+          projectsSpace,
+          { entityType: "custom:book", entityId: hiddenCustom.id },
+          "hidden-only-tag",
+        );
+        const hiddenDoc = await ctx.kernel.proseTree.createDocument(
+          wsId,
+          {
+            spaceId: projectsSpace,
+            kind: "article",
+            title: "Hidden System Doc",
+            contentMarkdown: "Body with #hidden-only-tag",
+            tags: ["hidden-only-tag"],
+          },
+          { visibility: "system_hidden" },
+        );
+        expect(hiddenCustom.visibility).toBe("system_hidden");
+        expect(hiddenDoc.visibility).toBe("system_hidden");
+        expect(
+          await ctx.kernel.object.countOutOfScopeTaggedEntities(
+            wsId,
+            "hidden-only-tag",
+            ["*"],
+            { spaceIds: [researchSpace] },
+          ),
+        ).toBe(0);
+        await ctx.kernel.object.renameOrMergeTag(wsId, "hidden-only-tag", "renamed-hidden-tag");
+        const hiddenCustomAfter = ctx.db
+          .select()
+          .from(objects)
+          .where(eq(objects.id, hiddenCustom.id))
+          .get()!;
+        expect(hiddenCustomAfter.version).toBe(hiddenCustom.version);
+        expect(JSON.parse(hiddenCustomAfter.dataJson)).toEqual({ tags: ["hidden-only-tag"] });
+        const hiddenTagsAfter = await ctx.kernel.object.listEntityTags(wsId, {
+          entityType: "custom:book",
+          entityId: hiddenCustom.id,
+        });
+        expect(hiddenTagsAfter.map((t) => t.tagKey)).toEqual(["hidden-only-tag"]);
+        const hiddenDocAfter = ctx.db
+          .select()
+          .from(documents)
+          .where(eq(documents.id, hiddenDoc.id))
+          .get()!;
+        expect(hiddenDocAfter.contentMarkdown).toBe("Body with #hidden-only-tag");
+        expect(hiddenDocAfter.version).toBe(hiddenDoc.version);
       },
       { seedMode: "structure_only" },
     );

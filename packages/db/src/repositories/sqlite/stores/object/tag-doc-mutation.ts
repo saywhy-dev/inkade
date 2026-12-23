@@ -24,7 +24,6 @@ import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
 import { unbindGuidanceRefsForDocumentSync } from "../../helpers/guidance-unbind.ts";
 import { syncObjectRootTitleTrustSync } from "../../helpers/objects-root.ts";
 import {
-  deletePendingIndexJobSync,
   upsertDocumentSearchIndexEntrySync,
   upsertSearchIndexAndFtsSync,
 } from "../../helpers/fts.ts";
@@ -36,6 +35,45 @@ function toSyncRoot(entityType: EntityRef["entityType"]): OpenEntityType | null 
   return entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex ? null : entityType;
 }
 
+function loadHiddenEntityKeysSync(ctx: SqliteRepoContext, workspaceId: string): Set<string> {
+  const hidden = new Set<string>();
+  const hiddenObjectRows = ctx.sqlite
+    .query<{ type_id: string; id: string }, [string]>(
+      "SELECT type_id, id FROM objects WHERE workspace_id = ? AND visibility != 'user'",
+    )
+    .all(workspaceId);
+  const hiddenDocIds = new Set<string>();
+  for (const row of hiddenObjectRows) {
+    hidden.add(`${row.type_id}:${row.id}`);
+    if (row.type_id === CORE_ENTITY_TYPES.byKey.Document) hiddenDocIds.add(row.id);
+  }
+  const hiddenDocRows = ctx.sqlite
+    .query<{ id: string }, [string]>(
+      "SELECT id FROM documents WHERE workspace_id = ? AND visibility != 'user'",
+    )
+    .all(workspaceId);
+  for (const row of hiddenDocRows) {
+    hidden.add(`${CORE_ENTITY_TYPES.byKey.Document}:${row.id}`);
+    hiddenDocIds.add(row.id);
+  }
+  if (hiddenDocIds.size > 0) {
+    const docIdList = [...hiddenDocIds];
+    for (let offset = 0; offset < docIdList.length; offset += 400) {
+      const chunk = docIdList.slice(offset, offset + 400);
+      const placeholders = chunk.map(() => "?").join(", ");
+      const nodeRows = ctx.sqlite
+        .query<{ id: string }, string[]>(
+          `SELECT id FROM outline_nodes WHERE document_id IN (${placeholders})`,
+        )
+        .all(...chunk);
+      for (const nodeRow of nodeRows) {
+        hidden.add(`${CORE_ENTITY_TYPES.byKey.OutlineNode}:${nodeRow.id}`);
+      }
+    }
+  }
+  return hidden;
+}
+
 function rewriteEntityTagRowsSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
@@ -43,6 +81,7 @@ function rewriteEntityTagRowsSync(
   targetTag: string | null,
   ts: string,
   syncEntries: SyncChangeRecordInput[],
+  hiddenEntityKeys: ReadonlySet<string>,
 ): EntityRef[] {
   const sourceKey = normalizeTagKey(sourceTag);
   if (!sourceKey) return [];
@@ -72,6 +111,7 @@ function rewriteEntityTagRowsSync(
 
   for (const row of sourceRows) {
     const key = `${row.entityType}:${row.entityId}`;
+    if (hiddenEntityKeys.has(key)) continue;
     if (!seenKey.has(key)) {
       seenKey.add(key);
       affected.push({ entityType: row.entityType, entityId: row.entityId });
@@ -191,7 +231,7 @@ function rewriteTaggedDocumentBodiesSync(
 ): void {
   for (const docId of affected.filter((e) => e.entityType === CORE_ENTITY_TYPES.byKey.Document).map((e) => e.entityId)) {
     const doc = ctx.db.select().from(documents).where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, docId))).get();
-    if (!doc) continue;
+    if (!doc || doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User) continue;
     if (doc.kind === DOCUMENT_KINDS.byKey.Outline) rewriteOutlineNodesForDocSync(ctx, workspaceId, doc, sourceTag, targetTag, ts, syncEntries);
 
     const nextMd = rewriteInlineTagInMarkdown(doc.contentMarkdown, sourceTag, targetTag);
@@ -233,7 +273,7 @@ function rewriteTaggedDocumentBodiesSync(
       );
     }
     if (doc.trashedAt !== null) continue;
-    if (nextMd !== doc.contentMarkdown && doc.visibility !== DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
+    if (nextMd !== doc.contentMarkdown) {
       upsertDocumentSearchIndexEntrySync(ctx.sqlite, {
         entityKey: `doc:${doc.id}`,
         workspaceId,
@@ -249,8 +289,6 @@ function rewriteTaggedDocumentBodiesSync(
         body: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "" : nextText,
         isOutline: doc.kind === DOCUMENT_KINDS.byKey.Outline,
       });
-    } else if (nextMd !== doc.contentMarkdown && doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
-      deletePendingIndexJobSync(ctx.sqlite, `doc:${doc.id}`);
     }
     syncEntries.push({
       entityType: CORE_ENTITY_TYPES.byKey.Document,
@@ -599,6 +637,7 @@ function rewriteEntityPropertyTagValuesSync(
   ts: string,
   affectedEntities: EntityRef[],
   syncEntries: SyncChangeRecordInput[],
+  hiddenEntityKeys: ReadonlySet<string>,
 ): void {
   const sourceKey = normalizeTagKey(sourceTag);
   if (!sourceKey) return;
@@ -614,6 +653,7 @@ function rewriteEntityPropertyTagValuesSync(
       ),
     )
     .all()
+    .filter((row) => !hiddenEntityKeys.has(`${row.entityType}:${row.entityId}`))
     .sort((a, b) => {
       if (targetTag === null) return 0;
       const aExact = a.valueText === targetTag ? 0 : 1;
@@ -681,10 +721,28 @@ export function rewriteAllTagReferenceSitesSync(
   ts: string,
   syncEntries: SyncChangeRecordInput[],
 ): { readonly affectedEntities: EntityRef[]; readonly updatedSavedViewIds: SavedViewId[] } {
-  const affectedEntities = rewriteEntityTagRowsSync(ctx, workspaceId, sourceTag, targetTag, ts, syncEntries);
+  const hiddenEntityKeys = loadHiddenEntityKeysSync(ctx, workspaceId);
+  const affectedEntities = rewriteEntityTagRowsSync(
+    ctx,
+    workspaceId,
+    sourceTag,
+    targetTag,
+    ts,
+    syncEntries,
+    hiddenEntityKeys,
+  );
   rewriteTaggedDocumentBodiesSync(ctx, workspaceId, affectedEntities, sourceTag, targetTag, ts, syncEntries);
   rewriteTaggedTasksAndProjectsSync(ctx, workspaceId, affectedEntities, sourceTag, targetTag, ts, syncEntries);
-  rewriteEntityPropertyTagValuesSync(ctx, workspaceId, sourceTag, targetTag, ts, affectedEntities, syncEntries);
+  rewriteEntityPropertyTagValuesSync(
+    ctx,
+    workspaceId,
+    sourceTag,
+    targetTag,
+    ts,
+    affectedEntities,
+    syncEntries,
+    hiddenEntityKeys,
+  );
   const updatedSavedViewIds = rewriteWorkspaceTagConfigSitesSync(ctx, workspaceId, sourceTag, targetTag, ts, syncEntries);
   return { affectedEntities, updatedSavedViewIds };
 }
