@@ -98,18 +98,21 @@ interface NativeIntentAuthState {
 function resolveNativeIntentAuthState(): NativeIntentAuthState {
   const { connection, sessionMode, sessionExpired, activeWorkspaceId, activeLocalVaultId } =
     useAppStore.getState();
-  const isLocalOnly = sessionMode === "local_only";
+  if (sessionMode === "local_only") {
+    return {
+      isAuthExpired: false,
+      isUnauthenticated: false,
+      isConnected: true,
+      connectedWorkspaceId: activeLocalVaultId ? activeLocalVaultId : "local_vault",
+    };
+  }
   const isAuthExpired =
-    !isLocalOnly &&
-    (sessionMode === "auth_expired" || (connection.status === "connected" && sessionExpired));
+    sessionMode === "auth_expired" || (connection.status === "connected" && sessionExpired);
   const isUnauthenticated =
-    !isLocalOnly &&
-    (isAuthExpired || connection.status === "unconfigured" || connection.status === "error");
-  const isConnected = isLocalOnly || (connection.status === "connected" && !sessionExpired);
+    isAuthExpired || connection.status === "unconfigured" || connection.status === "error";
+  const isConnected = connection.status === "connected" && !sessionExpired;
   let connectedWorkspaceId: string | null = null;
-  if (isLocalOnly) {
-    connectedWorkspaceId = activeLocalVaultId ? activeLocalVaultId : "local_vault";
-  } else if (activeWorkspaceId) {
+  if (activeWorkspaceId) {
     connectedWorkspaceId = activeWorkspaceId;
   } else if (connection.status === "connected") {
     connectedWorkspaceId = connection.whoami.workspaceId;

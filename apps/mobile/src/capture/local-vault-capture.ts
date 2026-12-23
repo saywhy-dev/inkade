@@ -21,15 +21,10 @@ import type { LocalVaultSession } from "../api/local-vault-session.ts";
 import { resolveCaptureDocumentKind } from "../lib/capture-intent.ts";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
 import { isStrictHttpUrl } from "../lib/url.ts";
-import { useCallback, useMemo } from "react";
-import type { Space } from "@inkade/core";
-import { selectActiveSpaces } from "../lib/view-models.ts";
 import {
   ensureLocalVaultDefaultSpace,
   readLocalVaultDailyOutline,
-  readLocalVaultSpaces,
   readLocalVaultTasks,
-  useLocalVaultReplicaValue,
 } from "../shell/local-vault-queries.ts";
 import type { useAppStore } from "../store/app-store.ts";
 import {
@@ -433,31 +428,6 @@ export async function runLocalVaultCaptureSubmit(params: {
   void triggerOutcomeHaptic(hapticsEnabled, "success");
   showToast({ message: t("mobile.capture.savedInboxToast"), tone: "success" });
   return { done: true, bindDocumentId: documentId };
-}
-
-export function useLocalVaultCaptureBridge(params: {
-  readonly localVaultSession: LocalVaultSession | null;
-  readonly isLocalOnly: boolean;
-  readonly remoteSpaces: readonly Space[];
-}) {
-  const { localVaultSession, isLocalOnly, remoteSpaces } = params;
-  const localSpacesReader = useCallback(
-    (replica: LocalVaultSession["observedReplicaStore"]) =>
-      readLocalVaultSpaces(replica, { includeArchived: false }),
-    [],
-  );
-  const localSpaces = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly,
-    localSpacesReader,
-    [],
-    "capture-spaces",
-  );
-  const visibleSpaces = useMemo(
-    () => selectActiveSpaces(isLocalOnly ? localSpaces.data : remoteSpaces),
-    [isLocalOnly, localSpaces.data, remoteSpaces],
-  );
-  return { visibleSpaces };
 }
 
 export async function handleLocalVaultCaptureSubmit(params: {

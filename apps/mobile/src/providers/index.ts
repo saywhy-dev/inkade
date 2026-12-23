@@ -5,10 +5,15 @@ export {
   type NativeKeyboardProviderComponent,
 } from "./KeyboardHost.tsx";
 export {
+  createMobileConnectedAdapter,
   hydrateMobileQueryClientFromSession,
   MobileSdkSyncProvider,
   resolveMobileSdkClient,
+  useMobileWorkspaceDataAdapter,
   useOptionalMobileObjectReplicaController,
+  useOptionalWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+  useWorkspaceDataAdapter,
   type MobileClientFactory,
   type MobileReplicaHydrator,
   type MobileSdkSyncProviderProps,

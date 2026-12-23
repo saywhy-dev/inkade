@@ -1,5 +1,5 @@
 import {
-  asDocumentId, asWorkspaceId, CORE_ENTITY_TYPES, createClientDeterministicId,
+  asDocumentId, asSpaceId, asWorkspaceId, CORE_ENTITY_TYPES, createClientDeterministicId,
   createOrderKeyBetween, DOCUMENT_KINDS, HUMAN_AGENT_ACTOR_TYPES, ID_PREFIXES,
   InkadeError, mergeUnifiedSearchHits, PROJECT_STATUSES, slugifyTitle, SORT_DIRECTIONS, stripTagPrefix,
   type BatchOutlineNodesResult, type CreateSavedViewInput, type DocumentId, type DocumentRecord,
@@ -27,6 +27,7 @@ import type { LocalVaultStoreHandle, LocalVaultWriter } from "./local-vault-stor
 export interface LocalVaultWriteContext {
   readonly handle: LocalVaultStoreHandle; readonly executor: SqliteExecutor; readonly writer: LocalVaultWriter;
   readonly replica: LocalReplicaStore; readonly defaultSpaceId: SpaceId | undefined;
+  readonly getDefaultSpaceName?: (() => string) | undefined;
   readonly assertWritable: () => void; readonly notifyChange: () => void;
   readonly readProjectStats: (projectId: ProjectId) => Promise<ProjectWithTaskStats | null>;
 }
@@ -53,12 +54,30 @@ function siblingKey(entries: ReadonlyMap<OutlineNodeId, OrderEntry>, parentNodeI
   return createOrderKeyBetween(sibs[sibs.length - 1]?.orderKey ?? null, null);
 }
 
+const dailyAdapterAppendTails = new WeakMap<LocalVaultStoreHandle, Map<string, Promise<void>>>();
+
+function enqueueAdapterDailyAppend<T>(handle: LocalVaultStoreHandle, date: string, task: () => Promise<T>): Promise<T> {
+  let byDate = dailyAdapterAppendTails.get(handle);
+  if (!byDate) { byDate = new Map(); dailyAdapterAppendTails.set(handle, byDate); }
+  const prev = byDate.get(date) ?? Promise.resolve();
+  const next = prev.then(task, task);
+  const settled = next.then(() => undefined, () => undefined);
+  byDate.set(date, settled);
+  return next.finally(() => { if (byDate.get(date) === settled) byDate.delete(date); });
+}
+
 export function createLocalWrites(ctx: LocalVaultWriteContext) {
   const dailySpace = async (): Promise<SpaceId> => {
     if (ctx.defaultSpaceId) return ctx.defaultSpaceId;
     const sp = await readReplicaSpaces(ctx.replica, { includeArchived: false });
     const pick = sp.find((s) => s.slug === "inbox") ?? sp[0];
     if (pick) return pick.id;
+    if (ctx.getDefaultSpaceName) {
+      const now = new Date().toISOString();
+      const id = asSpaceId("spc_local_inbox");
+      await ctx.writer.upsertSpace({ id, slug: "inbox", name: ctx.getDefaultSpaceName(), defaultKind: DOCUMENT_KINDS.byKey.Article, sortOrder: 0, createdAt: now, updatedAt: now });
+      return id;
+    }
     throw new InkadeError("VALIDATION_ERROR", "Cannot create a daily outline document without an existing space");
   };
   const spaceById = async (id: SpaceId): Promise<Space | null> => (await readReplicaSpaces(ctx.replica, { includeArchived: true })).find((s) => s.id === id) ?? null;
@@ -156,21 +175,23 @@ export function createLocalWrites(ctx: LocalVaultWriteContext) {
       async delete(id: SpaceId): Promise<WorkspaceDeleteResult<SpaceId>> { await ctx.writer.deleteSpace(id); ctx.notifyChange(); return { deleted: true, id }; },
     },
     batchOutlineNodes: (docId: DocumentId, ops: readonly SyncOutlineBatchOperation[], _opts?: WorkspaceOutlineBatchOptions) => runLocalOutlineBatch(ctx, docId, ops),
-    async appendDaily(date: string, input: SyncDailyAppendInput): Promise<WorkspaceDailyAppendResult> {
-      const now = new Date().toISOString();
-      const existing = await readReplicaDailyOutline(ctx.replica, date);
-      const created = existing === null;
-      const docId = existing?.document.id ?? asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
-      if (created) await ctx.writer.upsertDocument({ id: docId, spaceId: await dailySpace(), kind: DOCUMENT_KINDS.byKey.Outline, title: date, slug: date, dailyDate: date, contentMarkdown: "", createdAt: now, updatedAt: now });
-      const entries = new Map<OutlineNodeId, OrderEntry>((existing?.nodes ?? []).map((n) => [n.id, { id: n.id, parentNodeId: n.parentNodeId, orderKey: n.orderKey, deleted: false }]));
-      const nodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
-      const parentNodeId = input.parentNodeId ?? null;
-      const noteMd = input.noteMarkdown === undefined ? "" : input.noteMarkdown;
-      await ctx.writer.patchOutlineNodes(docId, [{ op: "upsert", node: { id: nodeId, parentNodeId, orderKey: input.orderKey ?? siblingKey(entries, parentNodeId), contentMarkdown: input.contentMarkdown, noteMarkdown: noteMd, checked: input.checked ?? null, collapsed: input.collapsed ?? false, embeddedEntity: input.embeddedEntity ?? null, createdAt: now, updatedAt: now } }]);
-      ctx.notifyChange();
-      const document = mustRead(await readReplicaDocument(ctx.replica, docId), "daily doc", docId);
-      const node = mustRead((await readReplicaOutlineNodes(ctx.replica, docId)).find((n) => n.id === nodeId) ?? null, "daily node", nodeId);
-      return { document, node, created };
+    appendDaily(date: string, input: SyncDailyAppendInput): Promise<WorkspaceDailyAppendResult> {
+      return enqueueAdapterDailyAppend(ctx.handle, date, async () => {
+        const now = new Date().toISOString();
+        const existing = await readReplicaDailyOutline(ctx.replica, date);
+        const created = existing === null;
+        const docId = existing?.document.id ?? asDocumentId(createClientDeterministicId(ID_PREFIXES.document));
+        if (created) await ctx.writer.upsertDocument({ id: docId, spaceId: await dailySpace(), kind: DOCUMENT_KINDS.byKey.Outline, title: date, slug: date, dailyDate: date, contentMarkdown: "", createdAt: now, updatedAt: now });
+        const entries = new Map<OutlineNodeId, OrderEntry>((existing?.nodes ?? []).map((n) => [n.id, { id: n.id, parentNodeId: n.parentNodeId, orderKey: n.orderKey, deleted: false }]));
+        const nodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+        const parentNodeId = input.parentNodeId ?? null;
+        const noteMd = input.noteMarkdown === undefined ? "" : input.noteMarkdown;
+        await ctx.writer.patchOutlineNodes(docId, [{ op: "upsert", node: { id: nodeId, parentNodeId, orderKey: input.orderKey ?? siblingKey(entries, parentNodeId), contentMarkdown: input.contentMarkdown, noteMarkdown: noteMd, checked: input.checked ?? null, collapsed: input.collapsed ?? false, embeddedEntity: input.embeddedEntity ?? null, createdAt: now, updatedAt: now } }]);
+        ctx.notifyChange();
+        const document = mustRead(await readReplicaDocument(ctx.replica, docId), "daily doc", docId);
+        const node = mustRead((await readReplicaOutlineNodes(ctx.replica, docId)).find((n) => n.id === nodeId) ?? null, "daily node", nodeId);
+        return { document, node, created };
+      });
     },
     savedViews: {
       async create(input: CreateSavedViewInput): Promise<SavedView> {

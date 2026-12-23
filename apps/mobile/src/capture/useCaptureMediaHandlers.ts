@@ -10,7 +10,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
-import { useOptionalSyncEngine } from "@inkade/client-runtime";
+import { useOptionalSyncEngine, type WorkspaceDataAdapter } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import type React from "react";
@@ -87,8 +87,8 @@ export function readQueuedVoiceCaptureSafely(): ReturnType<typeof getQueuedVoice
 
 export interface UseCaptureMediaHandlersParams {
   readonly mediaAdapter: CaptureMediaAdapter;
+  readonly adapter: WorkspaceDataAdapter | null;
   readonly client: InkadeClient | null;
-  readonly isLocalOnly: boolean;
   readonly isOnline: boolean;
   readonly localVaultSession: LocalVaultSession | null;
   readonly defaultSpaceId: SpaceId | undefined;
@@ -118,8 +118,8 @@ export interface UseCaptureMediaHandlersParams {
 export function useCaptureMediaHandlers(params: UseCaptureMediaHandlersParams) {
   const {
     mediaAdapter,
+    adapter,
     client,
-    isLocalOnly,
     isOnline,
     localVaultSession,
     defaultSpaceId,
@@ -154,7 +154,7 @@ export function useCaptureMediaHandlers(params: UseCaptureMediaHandlersParams) {
     setMediaBusyAction("photo");
     try {
       const result =
-        isLocalOnly && localVaultSession
+        adapter?.mode === "local_only" && localVaultSession
           ? await pickLocalVaultMediaAttachment({
               kind: "photo",
               adapter: mediaAdapter.photo,
@@ -188,10 +188,10 @@ export function useCaptureMediaHandlers(params: UseCaptureMediaHandlersParams) {
     }
   }, [
     appendContent,
+    adapter,
     client,
     handleDismissFailedItem,
     hapticsEnabled,
-    isLocalOnly,
     isMountedRef,
     isOnline,
     localVaultSession,
@@ -209,7 +209,7 @@ export function useCaptureMediaHandlers(params: UseCaptureMediaHandlersParams) {
     if (mediaBusyAction !== null || voiceSession !== null) return;
     setMediaBusyAction("file");
     try {
-      if (isLocalOnly && localVaultSession) {
+      if (adapter?.mode === "local_only" && localVaultSession) {
         const localRes = await pickLocalVaultMediaAttachment({
           kind: "file",
           adapter: mediaAdapter.file,
@@ -276,11 +276,11 @@ export function useCaptureMediaHandlers(params: UseCaptureMediaHandlersParams) {
     }
   }, [
     appendContent,
+    adapter,
     client,
     defaultSpaceId,
     handleDismissFailedItem,
     hapticsEnabled,
-    isLocalOnly,
     isMountedRef,
     isOnline,
     localVaultSession,

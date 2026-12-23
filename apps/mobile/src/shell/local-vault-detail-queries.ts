@@ -1,11 +1,8 @@
 import {
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
-  type DocumentId,
-  type DocumentRecord,
   type DocumentSummary,
   type EntityLinkRecord,
-  type OutlineNode,
   type ProjectId,
   type ProjectWithTaskStats,
   type Space,
@@ -16,9 +13,7 @@ import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { useCallback } from "react";
 import type { LocalVaultSession } from "../api/local-vault-session.ts";
 import {
-  normalizeLocalVaultDocument,
   normalizeLocalVaultLink,
-  normalizeLocalVaultOutlineNode,
   normalizeLocalVaultProject,
   normalizeLocalVaultTask,
   readLocalVaultDocuments,
@@ -27,73 +22,6 @@ import {
   readLocalVaultTasks,
   useLocalVaultReplicaValue,
 } from "./local-vault-queries.ts";
-
-export interface LocalVaultDocumentDetailData {
-  readonly document: DocumentRecord | null;
-  readonly outlineNodes: readonly OutlineNode[];
-  readonly spaces: readonly Space[];
-  readonly workspaceDocs: readonly DocumentSummary[];
-}
-
-const EMPTY_DOCUMENT_DETAIL: LocalVaultDocumentDetailData = {
-  document: null,
-  outlineNodes: [],
-  spaces: [],
-  workspaceDocs: [],
-};
-
-async function readLocalVaultDocumentDetail(
-  replicaStore: LocalReplicaStore,
-  documentId: DocumentId | undefined,
-): Promise<LocalVaultDocumentDetailData> {
-  if (!documentId) return EMPTY_DOCUMENT_DETAIL;
-  const entity = await replicaStore.getEntity(CORE_ENTITY_TYPES.byKey.Document, documentId);
-  const document = entity
-    ? normalizeLocalVaultDocument(
-        entity.data,
-        typeof entity.version === "number" ? entity.version : 1,
-      )
-    : null;
-  if (!document) {
-    return EMPTY_DOCUMENT_DETAIL;
-  }
-  const [spaces, workspaceDocs, nodeEntities] = await Promise.all([
-    readLocalVaultSpaces(replicaStore, { includeArchived: false }),
-    readLocalVaultDocuments(replicaStore, { trashedOnly: false }),
-    document.kind === DOCUMENT_KINDS.byKey.Outline
-      ? replicaStore.listEntities(CORE_ENTITY_TYPES.byKey.OutlineNode, {
-          scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
-          scopeRootId: document.id,
-        })
-      : Promise.resolve([]),
-  ]);
-  const outlineNodes: OutlineNode[] = [];
-  for (const nodeEntity of nodeEntities) {
-    const node = normalizeLocalVaultOutlineNode(nodeEntity.data);
-    if (node && !node.deletedAt) outlineNodes.push(node);
-  }
-  outlineNodes.sort((a, b) => a.orderKey.localeCompare(b.orderKey) || a.id.localeCompare(b.id));
-  return { document, outlineNodes, spaces, workspaceDocs };
-}
-
-export function useLocalVaultDocumentDetail(
-  session: LocalVaultSession | null,
-  enabled: boolean,
-  documentId: DocumentId | undefined,
-) {
-  const reader = useCallback(
-    (replica: LocalReplicaStore) => readLocalVaultDocumentDetail(replica, documentId),
-    [documentId],
-  );
-  const keySuffix = documentId !== undefined ? documentId : "";
-  return useLocalVaultReplicaValue(
-    session,
-    enabled && Boolean(documentId),
-    reader,
-    EMPTY_DOCUMENT_DETAIL,
-    `doc-detail:${keySuffix}`,
-  );
-}
 
 export interface LocalVaultTaskDetailData {
   readonly task: TaskRecord | null;

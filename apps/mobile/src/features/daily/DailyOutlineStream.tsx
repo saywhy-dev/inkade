@@ -6,7 +6,8 @@ import {
   type OutlineNodeId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useLocalFirstOutlineBatch } from "@inkade/client-runtime";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import { useQueryClient } from "@tanstack/react-query";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { PenNewSquareIcon } from "@solar-icons/react-native/linear/pen-new-square";
@@ -21,7 +22,7 @@ import {
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
+import { useMobileWorkspaceDataAdapter } from "../../providers/MobileSdkSyncProvider.tsx";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { flattenDailyOutlineNodes, type FlattenedDailyOutlineRow } from "./daily-helpers.ts";
@@ -211,14 +212,13 @@ export function DailyOutlineStream({
   const minTouch = resolveMobileTouchTarget(theme);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const localVaultSession = useOptionalLocalVaultSession();
+  const adapter = useMobileWorkspaceDataAdapter();
+  const queryClient = useQueryClient();
 
   const [focusRootId, setFocusRootId] = useState<OutlineNodeId | null>(null);
   const [collapsedOverrides, setCollapsedOverrides] = useState<ReadonlyMap<OutlineNodeId, boolean>>(
     () => new Map(),
   );
-  const outlineBatch = useLocalFirstOutlineBatch();
 
   useEffect(() => {
     setFocusRootId(null);
@@ -269,30 +269,17 @@ export function DailyOutlineStream({
   );
 
   const handleToggleNodeTodo = async (node: OutlineNode): Promise<void> => {
-    if (!canToggleTodo || !documentId || node.checked === null) return;
+    if (!canToggleTodo || !documentId || node.checked === null || !adapter) return;
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     try {
-      if (isLocalOnly) {
-        if (
-          !localVaultSession ||
-          !localVaultSession.principal.canWrite ||
-          localVaultSession.handle.isFrozen()
-        ) {
-          return;
-        }
-        await localVaultSession.writer.patchOutlineNodes(documentId, [
-          {
-            op: "upsert",
-            node: { id: node.id, checked: !node.checked, updatedAt: new Date().toISOString() },
-          },
-        ]);
-        return;
-      }
-      await outlineBatch.mutateAsync({
+      await adapter.outlineNodes.batch(
         documentId,
-        dailyDate: selectedDate,
-        operations: [{ op: "update", nodeId: node.id, checked: !node.checked }],
-      });
+        [{ op: "update", nodeId: node.id, checked: !node.checked }],
+        { dailyDate: selectedDate },
+      );
+      if (adapter.mode === "connected") {
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(selectedDate) });
+      }
     } catch (error) {
       showToast({ message: formatErrorMessage(error, t), tone: "error" });
     }

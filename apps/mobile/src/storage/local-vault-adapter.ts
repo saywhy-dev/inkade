@@ -16,6 +16,7 @@ export interface CreateLocalVaultAdapterOptions {
   readonly writer?: LocalVaultWriter | undefined;
   readonly isWriteAllowed?: (() => boolean) | undefined;
   readonly defaultSpaceId?: SpaceId | undefined;
+  readonly getDefaultSpaceName?: (() => string) | undefined;
   readonly subscribeReplica?: ((listener: () => void) => () => void) | undefined;
 }
 
@@ -37,7 +38,7 @@ export function createLocalVaultAdapter(options: CreateLocalVaultAdapterOptions)
     if (options.isWriteAllowed && !options.isWriteAllowed()) throw new LocalVaultReadOnlyError(handle.vaultId, "WRITE_FENCED", `Local vault "${handle.vaultId}" write blocked by session fence`);
   };
   const readProjectStats = (projectId: ProjectId) => readReplicaProjectWithTaskStats(replica, projectId);
-  const ctx: LocalVaultWriteContext = { handle, executor, writer, replica, defaultSpaceId: options.defaultSpaceId, assertWritable, notifyChange: () => { for (const l of [...listeners]) l(); }, readProjectStats };
+  const ctx: LocalVaultWriteContext = { handle, executor, writer, replica, defaultSpaceId: options.defaultSpaceId, getDefaultSpaceName: options.getDefaultSpaceName, assertWritable, notifyChange: () => { for (const l of [...listeners]) l(); }, readProjectStats };
   const writes = createLocalWrites(ctx);
 
   return {

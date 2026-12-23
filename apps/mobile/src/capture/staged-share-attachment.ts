@@ -1,3 +1,4 @@
+import type { WorkspaceDataAdapter } from "@inkade/client-runtime";
 import {
   asAttachmentId,
   createClientDeterministicId,
@@ -164,13 +165,13 @@ async function uploadContentUriAttachment(params: {
 
 /**
  * Materializes a staged external share attachment into either the standalone local vault sidecar
- * (`local_only`) or the remote attachment endpoint (online), returning the bindable attachment
+ * or the remote attachment endpoint (online), returning the bindable attachment
  * descriptor and Markdown snippet to include in the captured document.
  */
 export async function prepareStagedShareAttachmentForSubmit(params: {
   readonly shareHandle: string;
   readonly attachment: StagedShareAttachment;
-  readonly isLocalOnly: boolean;
+  readonly adapter: WorkspaceDataAdapter | null;
   readonly localVaultSession: LocalVaultSession | null;
   readonly client: InkadeClient | null;
   readonly isOnline: boolean;
@@ -185,7 +186,7 @@ export async function prepareStagedShareAttachmentForSubmit(params: {
     ? "mobile.capture.mediaPhotoFailed"
     : "mobile.capture.mediaFileFailed";
 
-  if (params.isLocalOnly) {
+  if (params.adapter?.mode === "local_only") {
     if (!params.localVaultSession) {
       params.showToast({ message: params.t(failToastKey), tone: "error" });
       return { ok: false };
@@ -272,7 +273,7 @@ export async function applyStagedShareAttachmentToForm(params: {
   readonly stagedShareAttachment: StagedShareAttachment | null;
   readonly form: { readonly content: string };
   readonly pendingAttachments: readonly CaptureUploadedAttachment[];
-  readonly isLocalOnly: boolean;
+  readonly adapter: WorkspaceDataAdapter | null;
   readonly localVaultSession: LocalVaultSession | null;
   readonly client: InkadeClient | null;
   readonly isOnline: boolean;
@@ -292,7 +293,7 @@ export async function applyStagedShareAttachmentToForm(params: {
   const staged = await prepareStagedShareAttachmentForSubmit({
     shareHandle: params.activeShareHandle,
     attachment: params.stagedShareAttachment,
-    isLocalOnly: params.isLocalOnly,
+    adapter: params.adapter,
     localVaultSession: params.localVaultSession,
     client: params.client,
     isOnline: params.isOnline,
