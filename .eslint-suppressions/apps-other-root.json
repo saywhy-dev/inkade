@@ -100,11 +100,6 @@
       "count": 1
     }
   },
-  "apps/clipper/src/ui/popup/PopupNoticeCards.tsx": {
-    "inkade-arch/max-function-span-250": {
-      "count": 1
-    }
-  },
   "apps/clipper/src/ui/popup/usePopupBootAndDraft.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 1

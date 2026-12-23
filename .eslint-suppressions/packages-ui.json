@@ -354,11 +354,6 @@
       "count": 1
     }
   },
-  "packages/ui/src/composites/KbdChordGroup.tsx": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "packages/ui/src/composites/SelectPopoverList.tsx": {
     "no-nested-ternary": {
       "count": 2
@@ -389,11 +384,6 @@
       "count": 1
     }
   },
-  "packages/ui/src/lib/overlay-scope.tsx": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "packages/ui/src/lib/shortcuts.ts": {
     "no-nested-ternary": {
       "count": 1
@@ -415,11 +405,6 @@
     }
   },
   "packages/ui/src/primitives/space-icon.tsx": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/ui/src/primitives/tag-pill.tsx": {
     "no-nested-ternary": {
       "count": 1
     }

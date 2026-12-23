@@ -4,11 +4,6 @@
       "count": 3
     }
   },
-  "apps/web/src/components/DigitalGardenDialog.tsx": {
-    "no-nested-ternary": {
-      "count": 2
-    }
-  },
   "apps/web/src/components/GlobalShortcutsDrawer.tsx": {
     "no-nested-ternary": {
       "count": 1
@@ -46,7 +41,7 @@
   },
   "apps/web/src/components/command-palette/use-waiting-threads-group.tsx": {
     "no-nested-ternary": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/web/src/components/quick-capture/attachment-recovery.ts": {
@@ -157,17 +152,7 @@
       "count": 3
     }
   },
-  "apps/web/src/features/docs/DocumentHeroIdentityControls.tsx": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/docs/DocumentPropertiesGrid.tsx": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/docs/DocumentShareAndTocDrawers.tsx": {
     "no-nested-ternary": {
       "count": 1
     }
@@ -462,11 +447,6 @@
       "count": 1
     }
   },
-  "apps/web/src/features/shell/UnifiedFilterBuilder.tsx": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/shell/ViewLoadErrorCard.tsx": {
     "no-nested-ternary": {
       "count": 2
@@ -532,12 +512,7 @@
       "count": 1
     },
     "no-nested-ternary": {
-      "count": 3
-    }
-  },
-  "apps/web/src/features/spaces/SpaceHubView.tsx": {
-    "no-nested-ternary": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/web/src/features/sync/SyncGuardBanners.tsx": {
@@ -744,11 +719,6 @@
       "count": 1
     }
   },
-  "apps/web/src/pages/settings/AccountSecurityCards.tsx": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "apps/web/src/pages/settings/AuditLogsSettings.tsx": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
@@ -799,7 +769,7 @@
   },
   "apps/web/src/pages/settings/offline-sync/SyncEngineStatusCard.tsx": {
     "no-nested-ternary": {
-      "count": 5
+      "count": 4
     }
   },
   "apps/web/src/pages/settings/scope-rules/MatchTester.tsx": {
