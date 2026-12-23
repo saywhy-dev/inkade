@@ -184,9 +184,58 @@ export function useMobileWidgetSnapshotSync(): {
   return { workspaceInfo, liveTodayTasks };
 }
 
+function isTaskRecordLike(value: unknown): value is TaskRecord {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      "id" in value &&
+      typeof value.id === "string" &&
+      "title" in value &&
+      typeof value.title === "string",
+  );
+}
+
+function isTasksQueryKey(queryKey: unknown): boolean {
+  return Array.isArray(queryKey) && queryKey[0] === "inkade" && queryKey[1] === "tasks";
+}
+
+function collectTasksFromUnknown(value: unknown, byId: Map<string, TaskRecord>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (isTaskRecordLike(item)) byId.set(item.id, item);
+    }
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  if ("pages" in value && Array.isArray(value.pages)) {
+    for (const page of value.pages) {
+      collectTasksFromUnknown(page, byId);
+    }
+    return;
+  }
+  if ("tasks" in value && Array.isArray(value.tasks)) {
+    collectTasksFromUnknown(value.tasks, byId);
+  }
+}
+
+function readCachedTasksFromQueryClient(
+  queryClient: ReturnType<typeof useQueryClient>,
+): { readonly hasLoaded: boolean; readonly tasks: TaskRecord[] } {
+  const entries = queryClient.getQueriesData<unknown>({ queryKey: ["inkade", "tasks"] });
+  const byId = new Map<string, TaskRecord>();
+  let hasLoaded = false;
+  for (const [, data] of entries) {
+    if (data === undefined || data === null || typeof data !== "object") continue;
+    hasLoaded = true;
+    collectTasksFromUnknown(data, byId);
+  }
+  return { hasLoaded, tasks: [...byId.values()] };
+}
+
 /**
  * Connects Android AppWidget / iOS WidgetKit snapshots and idempotent toggle actions directly to
- * the live mobile Tasks data source (supporting both online/replica-first and `local_only` modes).
+ * the live mobile Tasks data source (supporting both online/replica-first and `local_only` modes)
+ * without issuing a duplicate `/api/v1/tasks` page request alongside `NativeTasksList`.
  */
 export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParams): void {
   const router = useRouter();
@@ -200,15 +249,82 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
   const isLocalOnly = sessionMode === "local_only";
   const connection = useAppStore((s) => s.connection);
   const sessionExpired = useAppStore((s) => s.sessionExpired);
+  const activeLocalVaultId = useAppStore((s) => s.activeLocalVaultId);
+  const storeActiveWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
   const isConnected = connection.status === "connected";
+  const todayIso = useTodayLocalIso();
   const taskWriteAccess = useMobileWriteAccess({ entityType: "task" });
   const canWriteTasks = isLocalOnly
     ? Boolean(localVaultSession?.principal.canWrite)
     : taskWriteAccess.canWrite;
 
-  const { workspaceInfo, liveTodayTasks } = useMobileWidgetSnapshotSync();
+  const localTodayReader = useCallback(
+    async (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) => {
+      const scheduled = await readLocalVaultTasks(replica, {
+        scheduledState: "scheduled",
+        includeCompleted: true,
+      });
+      return scheduled.filter((task) => task.scheduledDate === todayIso);
+    },
+    [todayIso],
+  );
+  const localTodayTasks = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localTodayReader,
+    [],
+    `widget-today:${todayIso}`,
+  );
+
+  const workspaceInfo = resolveWorkspaceDisplay({
+    isLocalOnly,
+    activeLocalVaultId,
+    storeActiveWorkspaceId,
+    connection,
+    localVaultTitle: t("mobile.localVault.title"),
+  });
+
+  const lastSyncSigRef = useRef<string | null>(null);
+  const syncSnapshotIfChanged = useCallback(
+    (todayTasks: readonly TaskRecord[]) => {
+      if (!workspaceInfo.workspaceId) return;
+      const projected = projectWidgetTaskInputs(todayTasks);
+      const sig = JSON.stringify([workspaceInfo.workspaceId, workspaceInfo.workspaceName, projected]);
+      if (lastSyncSigRef.current === sig) return;
+      lastSyncSigRef.current = sig;
+      void syncWidgetSnapshot({
+        workspaceId: workspaceInfo.workspaceId,
+        workspaceName: workspaceInfo.workspaceName,
+        tasks: projected,
+        lockscreenRedacted: false,
+      });
+    },
+    [workspaceInfo.workspaceId, workspaceInfo.workspaceName],
+  );
+
+  useEffect(() => {
+    if (!isLocalOnly || localTodayTasks.isPending) return;
+    syncSnapshotIfChanged(localTodayTasks.data);
+  }, [isLocalOnly, localTodayTasks.data, localTodayTasks.isPending, syncSnapshotIfChanged]);
+
+  useEffect(() => {
+    if (isLocalOnly || !isConnected || sessionExpired) return;
+    const syncRemoteFromCache = () => {
+      const snapshot = readCachedTasksFromQueryClient(queryClient);
+      if (!snapshot.hasLoaded) return;
+      syncSnapshotIfChanged(snapshot.tasks.filter((task) => task.scheduledDate === todayIso));
+    };
+    syncRemoteFromCache();
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" && event.type !== "added" && event.type !== "removed") return;
+      if (isTasksQueryKey(event.query.queryKey)) {
+        syncRemoteFromCache();
+      }
+    });
+  }, [isConnected, isLocalOnly, queryClient, sessionExpired, syncSnapshotIfChanged, todayIso]);
 
   const handledWidgetSigRef = useRef<string | null>(null);
   useEffect(() => {
@@ -266,7 +382,10 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
     const isAuthenticated = isLocalOnly || (isConnected && !sessionExpired);
 
     const resolveTargetTask = async (): Promise<TaskRecord | null> => {
-      const cached = liveTodayTasks.find((item) => item.id === taskId);
+      const cachedPool = isLocalOnly
+        ? localTodayTasks.data
+        : readCachedTasksFromQueryClient(queryClient).tasks;
+      const cached = cachedPool.find((item) => item.id === taskId);
       if (cached) return cached;
       if (isLocalOnly && localVaultSession) {
         const allLocal = await readLocalVaultTasks(localVaultSession.observedReplicaStore, {
@@ -341,7 +460,7 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
     canWriteTasks,
     isConnected,
     isLocalOnly,
-    liveTodayTasks,
+    localTodayTasks.data,
     localVaultSession,
     params.expectedCompleted,
     params.taskId,
