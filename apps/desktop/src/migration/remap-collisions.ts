@@ -1,23 +1,15 @@
 import {
   CORE_ENTITY_TYPES,
-  createClientDeterministicId,
   DOCUMENT_VISIBILITIES,
   getEntitySyncMetadata,
   isSystemSpaceId,
-  type DocumentRecord,
   type EntityPropertySchema,
-  type IdPrefix,
   type OpenEntityType,
   type PropertyFieldDefinition,
   type Space,
 } from "@inkade/core";
-import {
-  createIdMapper,
-  mergeSchemaFieldLists,
-  planWorkflowStates,
-  resolveUniqueProjectKeyPrefix,
-  resolveUniqueSlug,
-} from "./remap-helpers.ts";
+import { buildMergeCollisionPlan, type TopologicalEntityNode } from "@inkade/migration-core";
+import { createIdMapper, mergeSchemaFieldLists, planWorkflowStates } from "./remap-helpers.ts";
 import { recordMappedExistingEntity } from "./state.ts";
 import type {
   MigrationRemapPlan,
@@ -25,120 +17,174 @@ import type {
   PulledWorkspaceBundle,
 } from "./types.ts";
 
-function allocateNonCollidingId(prefix: IdPrefix, usedIds: Set<string>): string {
-  for (;;) {
-    const candidate = createClientDeterministicId(prefix);
-    if (!usedIds.has(candidate)) {
-      usedIds.add(candidate);
-      return candidate;
-    }
-  }
+const EXTRA_REGISTRY_TYPES: readonly OpenEntityType[] = [
+  CORE_ENTITY_TYPES.byKey.ProjectMilestone,
+  CORE_ENTITY_TYPES.byKey.DocumentTemplate,
+  CORE_ENTITY_TYPES.byKey.SavedView,
+  CORE_ENTITY_TYPES.byKey.AttachmentMeta,
+  CORE_ENTITY_TYPES.byKey.DocumentAsset,
+  CORE_ENTITY_TYPES.byKey.DocumentArtifact,
+  CORE_ENTITY_TYPES.byKey.EntityTag,
+  CORE_ENTITY_TYPES.byKey.EntityLink,
+  CORE_ENTITY_TYPES.byKey.ObjectBlob,
+  CORE_ENTITY_TYPES.byKey.TaskReminder,
+  CORE_ENTITY_TYPES.byKey.ContextPack,
+  CORE_ENTITY_TYPES.byKey.FocusSession,
+  CORE_ENTITY_TYPES.byKey.ThreadBinding,
+  CORE_ENTITY_TYPES.byKey.CalendarEvent,
+];
+
+function optParents(...ids: readonly (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  for (const id of ids) if (id) out.push(id);
+  return out;
 }
 
-class CollisionIdAllocator {
-  constructor(
-    private readonly usedIds: Set<string>,
-    private readonly state: MutableMigrationState,
-  ) {}
+/** Projects a pulled workspace bundle into `@inkade/migration-core` topological entity nodes. */
+export function bundleToTopologicalNodes(
+  bundle: PulledWorkspaceBundle,
+  options?: { readonly activeOnly?: boolean },
+): TopologicalEntityNode[] {
+  const activeOnly = options?.activeOnly ?? false;
+  const nodes: TopologicalEntityNode[] = [];
 
-  allocate(oldId: string, entityType: OpenEntityType): string {
-    const existing = this.state.idMap.get(oldId);
-    if (existing) {
-      this.usedIds.add(existing);
-      return existing;
-    }
-    const prefix = getEntitySyncMetadata(entityType)?.idPrefix ?? null;
-    if (prefix === null) {
-      this.state.idMap.set(oldId, oldId);
-      return oldId;
-    }
-    if (this.usedIds.has(oldId)) {
-      const freshId = allocateNonCollidingId(prefix, this.usedIds);
-      this.state.idMap.set(oldId, freshId);
-      return freshId;
-    }
-    // Persist identity mappings too: without them a resumed run would see its own already
-    // written ids as fresh collisions and reallocate them, duplicating every applied entity.
-    this.usedIds.add(oldId);
-    this.state.idMap.set(oldId, oldId);
-    return oldId;
+  for (const ot of bundle.objectTypes) {
+    if (activeOnly && (ot.builtIn || ot.deletedAt !== null)) continue;
+    nodes.push({ entityType: CORE_ENTITY_TYPES.byKey.ObjectType, id: ot.typeId });
   }
+  for (const space of bundle.spaces) {
+    nodes.push({
+      entityType: CORE_ENTITY_TYPES.byKey.Space,
+      id: space.id,
+      parentIds: optParents(space.parentId),
+      slug: space.slug,
+    });
+  }
+  for (const ws of bundle.workflowStates) {
+    nodes.push({ entityType: CORE_ENTITY_TYPES.byKey.WorkflowState, id: ws.id });
+  }
+  for (const schema of bundle.entityPropertySchemas) {
+    nodes.push({ entityType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema, id: schema.id });
+  }
+  for (const project of bundle.projects) {
+    if (activeOnly && project.archivedAt !== null) continue;
+    nodes.push({
+      entityType: CORE_ENTITY_TYPES.byKey.Project,
+      id: project.id,
+      slug: project.slug,
+      keyPrefix: project.keyPrefix,
+    });
+  }
+  for (const doc of bundle.documents) {
+    if (activeOnly && doc.trashedAt !== null) continue;
+    nodes.push({ entityType: CORE_ENTITY_TYPES.byKey.Document, id: doc.id });
+  }
+  for (const task of bundle.tasks) {
+    if (activeOnly && task.trashedAt !== null) continue;
+    nodes.push({
+      entityType: CORE_ENTITY_TYPES.byKey.Task,
+      id: task.id,
+      parentIds: optParents(task.parentTaskId),
+    });
+  }
+  for (const node of bundle.outlineNodes) {
+    if (activeOnly && node.deletedAt !== null) continue;
+    nodes.push({
+      entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
+      id: node.id,
+      parentIds: optParents(node.parentNodeId, node.mirrorOfNodeId),
+    });
+  }
+  for (const comment of bundle.entityComments) {
+    if (activeOnly && comment.deletedAt !== null) continue;
+    nodes.push({
+      entityType: CORE_ENTITY_TYPES.byKey.EntityComment,
+      id: comment.id,
+      parentIds: optParents(comment.parentId),
+    });
+  }
+  for (const obj of bundle.customObjects) {
+    if (
+      activeOnly &&
+      (obj.deletedAt !== null || obj.visibility !== DOCUMENT_VISIBILITIES.byKey.User)
+    ) {
+      continue;
+    }
+    nodes.push({
+      entityType: obj.typeId,
+      id: obj.id,
+      parentIds: optParents(obj.parentId),
+    });
+  }
+  for (const entityType of EXTRA_REGISTRY_TYPES) {
+    const meta = getEntitySyncMetadata(entityType);
+    if (!meta || meta.idPrefix === null) continue;
+    const ids = bundle.idsByType.get(entityType);
+    if (!ids) continue;
+    for (const id of ids) nodes.push({ entityType, id });
+  }
+  return nodes;
 }
 
-interface RemoteCollisionIndex {
-  readonly usedRemoteIds: Set<string>;
-  readonly usedSpaceSlugs: Set<string>;
-  readonly usedProjectSlugs: Set<string>;
-  readonly usedProjectPrefixes: Set<string>;
+function collectRemoteSpaceAndSchemaIndex(remoteBundle: PulledWorkspaceBundle): {
   readonly remoteSystemSpace: Space | undefined;
-  readonly remoteDailyByDate: Map<string, DocumentRecord>;
+  readonly remoteDailyByDate: Map<string, string>;
   readonly remoteSchemasByKey: Map<string, EntityPropertySchema>;
-}
-
-function collectRemoteCollisionIndex(remoteBundle: PulledWorkspaceBundle): RemoteCollisionIndex {
-  const usedRemoteIds = new Set<string>();
-  for (const idSet of remoteBundle.idsByType.values()) {
-    for (const id of idSet) {
-      usedRemoteIds.add(id);
-    }
-  }
-  const remoteDailyByDate = new Map<string, DocumentRecord>();
+} {
+  const remoteDailyByDate = new Map<string, string>();
   for (const doc of remoteBundle.documents) {
-    if (doc.trashedAt === null && doc.dailyDate) {
-      remoteDailyByDate.set(doc.dailyDate, doc);
-    }
+    if (doc.trashedAt === null && doc.dailyDate) remoteDailyByDate.set(doc.dailyDate, doc.id);
   }
   const remoteSchemasByKey = new Map<string, EntityPropertySchema>();
   for (const schema of remoteBundle.entityPropertySchemas) {
     remoteSchemasByKey.set(`${schema.entityType}:${schema.scopeType}:${schema.scopeId ?? ""}`, schema);
   }
   return {
-    usedRemoteIds,
-    usedSpaceSlugs: new Set<string>(remoteBundle.spaces.map((s) => s.slug)),
-    usedProjectSlugs: new Set<string>(remoteBundle.projects.map((p) => p.slug)),
-    usedProjectPrefixes: new Set<string>(remoteBundle.projects.map((p) => p.keyPrefix.toUpperCase())),
     remoteSystemSpace: remoteBundle.spaces.find((s) => isSystemSpaceId(s.id)),
     remoteDailyByDate,
     remoteSchemasByKey,
   };
 }
 
-function allocateRemainingRegistryEntities(
+function applyCorePlanToState(
   localBundle: PulledWorkspaceBundle,
-  allocator: CollisionIdAllocator,
-): void {
-  const remainingTypes: readonly OpenEntityType[] = [
-    CORE_ENTITY_TYPES.byKey.ProjectMilestone,
-    CORE_ENTITY_TYPES.byKey.OutlineNode,
-    CORE_ENTITY_TYPES.byKey.Task,
-    CORE_ENTITY_TYPES.byKey.EntityTag,
-    CORE_ENTITY_TYPES.byKey.EntityComment,
-    CORE_ENTITY_TYPES.byKey.EntityLink,
-    CORE_ENTITY_TYPES.byKey.ObjectBlob,
-    CORE_ENTITY_TYPES.byKey.DocumentTemplate,
-    CORE_ENTITY_TYPES.byKey.SavedView,
-    CORE_ENTITY_TYPES.byKey.AttachmentMeta,
-    CORE_ENTITY_TYPES.byKey.DocumentAsset,
-    CORE_ENTITY_TYPES.byKey.DocumentArtifact,
-    CORE_ENTITY_TYPES.byKey.TaskReminder,
-    CORE_ENTITY_TYPES.byKey.ContextPack,
-    CORE_ENTITY_TYPES.byKey.FocusSession,
-    CORE_ENTITY_TYPES.byKey.ThreadBinding,
-    CORE_ENTITY_TYPES.byKey.CalendarEvent,
-  ];
-  for (const entityType of remainingTypes) {
-    const meta = getEntitySyncMetadata(entityType);
-    if (!meta || meta.idPrefix === null) continue;
-    const ids = localBundle.idsByType.get(entityType);
-    if (!ids) continue;
-    for (const id of ids) {
-      allocator.allocate(id, entityType);
-    }
+  plan: ReturnType<typeof buildMergeCollisionPlan>,
+  state: MutableMigrationState,
+  remoteSystemSpace: Space | undefined,
+  warnings?: string[],
+): {
+  readonly skipSpaceIds: Set<string>;
+  readonly spaceSlugByLocalId: Map<string, string>;
+  readonly projectSlugByLocalId: Map<string, string>;
+  readonly projectKeyPrefixByLocalId: Map<string, string>;
+} {
+  for (const [oldId, newId] of plan.idMap.entries()) state.idMap.set(oldId, newId);
+  const rawSkipSpaces = plan.skippedSourceIdsByType.get(CORE_ENTITY_TYPES.byKey.Space);
+  const skipSpaceIds = rawSkipSpaces === undefined ? new Set<string>() : rawSkipSpaces;
+  const rawMappedSpaces = plan.mappedExistingIdsByType.get(CORE_ENTITY_TYPES.byKey.Space);
+  if (rawMappedSpaces !== undefined) {
+    for (const mappedId of rawMappedSpaces) recordMappedExistingEntity(state, "space", mappedId);
   }
-  for (const obj of localBundle.customObjects) {
-    if (obj.deletedAt !== null || obj.visibility !== DOCUMENT_VISIBILITIES.byKey.User) continue;
-    allocator.allocate(obj.id, obj.typeId);
+  const spaceSlugByLocalId = new Map<string, string>();
+  for (const space of localBundle.spaces) {
+    spaceSlugByLocalId.set(
+      space.id,
+      skipSpaceIds.has(space.id) && remoteSystemSpace
+        ? remoteSystemSpace.slug
+        : (plan.slugRemaps.get(space.id) ?? space.slug),
+    );
   }
+  const projectSlugByLocalId = new Map<string, string>();
+  const projectKeyPrefixByLocalId = new Map<string, string>();
+  for (const project of localBundle.projects) {
+    projectSlugByLocalId.set(project.id, plan.slugRemaps.get(project.id) ?? project.slug);
+    projectKeyPrefixByLocalId.set(
+      project.id,
+      plan.keyPrefixRemaps.get(project.id) ?? project.keyPrefix,
+    );
+  }
+  if (warnings) warnings.push(...plan.warnings);
+  return { skipSpaceIds, spaceSlugByLocalId, projectSlugByLocalId, projectKeyPrefixByLocalId };
 }
 
 export function buildBlankRemotePlan(
@@ -147,39 +193,23 @@ export function buildBlankRemotePlan(
   state: MutableMigrationState,
 ): MigrationRemapPlan {
   const remoteSystemSpace = remoteBundle.spaces.find((s) => isSystemSpaceId(s.id));
-  const spaceSlugByLocalId = new Map<string, string>();
-  const skipSpaceIds = new Set<string>();
-  for (const space of localBundle.spaces) {
-    spaceSlugByLocalId.set(space.id, space.slug);
-    if (isSystemSpaceId(space.id) && remoteSystemSpace) {
-      if (space.id !== remoteSystemSpace.id) {
-        state.idMap.set(space.id, remoteSystemSpace.id);
-      }
-      skipSpaceIds.add(space.id);
-      recordMappedExistingEntity(state, "space", remoteSystemSpace.id);
-    }
-  }
-  const wfPlan = planWorkflowStates(
-    localBundle.workflowStates,
-    remoteBundle.workflowStates,
-    state,
-    null,
-  );
-  const projectSlugByLocalId = new Map<string, string>();
-  const projectKeyPrefixByLocalId = new Map<string, string>();
-  for (const project of localBundle.projects) {
-    projectSlugByLocalId.set(project.id, project.slug);
-    projectKeyPrefixByLocalId.set(project.id, project.keyPrefix);
-  }
+  const plan = buildMergeCollisionPlan({
+    sourceEntities: bundleToTopologicalNodes(localBundle, { activeOnly: true }),
+    remoteEntities: [],
+    existingIdMap: state.idMap,
+    targetSystemSpaceId: remoteSystemSpace?.id,
+  });
+  const mapped = applyCorePlanToState(localBundle, plan, state, remoteSystemSpace);
+  const wfPlan = planWorkflowStates(localBundle.workflowStates, remoteBundle.workflowStates, state);
   return {
-    spaceSlugByLocalId,
-    projectSlugByLocalId,
-    projectKeyPrefixByLocalId,
+    spaceSlugByLocalId: mapped.spaceSlugByLocalId,
+    projectSlugByLocalId: mapped.projectSlugByLocalId,
+    projectKeyPrefixByLocalId: mapped.projectKeyPrefixByLocalId,
     workflowStateNameByLocalId: wfPlan.nameByLocalId,
     workflowStatePositionByLocalId: wfPlan.positionByLocalId,
     workflowStateIsDefaultByLocalId: wfPlan.isDefaultByLocalId,
     mergedSchemaFieldsByLocalId: new Map(),
-    skipSpaceIds,
+    skipSpaceIds: mapped.skipSpaceIds,
     skipCreateDocumentIds: new Set<string>(),
     skipWorkflowStateIds: wfPlan.skipIds,
   };
@@ -191,64 +221,30 @@ export function buildMergeCollisionIdMap(
   state: MutableMigrationState,
   warnings: string[],
 ): MigrationRemapPlan {
-  const index = collectRemoteCollisionIndex(remoteBundle);
-  const allocator = new CollisionIdAllocator(index.usedRemoteIds, state);
-  const spaceSlugByLocalId = new Map<string, string>();
-  const skipSpaceIds = new Set<string>();
+  const index = collectRemoteSpaceAndSchemaIndex(remoteBundle);
   const skipCreateDocumentIds = new Set<string>();
-
-  for (const space of localBundle.spaces) {
-    if (isSystemSpaceId(space.id) && index.remoteSystemSpace) {
-      if (space.id !== index.remoteSystemSpace.id) {
-        state.idMap.set(space.id, index.remoteSystemSpace.id);
-      }
-      skipSpaceIds.add(space.id);
-      spaceSlugByLocalId.set(space.id, index.remoteSystemSpace.slug);
-      recordMappedExistingEntity(state, "space", index.remoteSystemSpace.id);
-      continue;
-    }
-    allocator.allocate(space.id, "space");
-    spaceSlugByLocalId.set(space.id, resolveUniqueSlug(space.slug, index.usedSpaceSlugs, "space"));
-  }
-
-  const projectSlugByLocalId = new Map<string, string>();
-  const projectKeyPrefixByLocalId = new Map<string, string>();
-  for (const project of localBundle.projects) {
-    allocator.allocate(project.id, "project");
-    projectSlugByLocalId.set(
-      project.id,
-      resolveUniqueSlug(project.slug, index.usedProjectSlugs, "project"),
-    );
-    projectKeyPrefixByLocalId.set(
-      project.id,
-      resolveUniqueProjectKeyPrefix(project.keyPrefix, index.usedProjectPrefixes),
-    );
-  }
-
-  const wfPlan = planWorkflowStates(
-    localBundle.workflowStates,
-    remoteBundle.workflowStates,
-    state,
-    (oldId) => allocator.allocate(oldId, "workflow_state"),
-  );
 
   for (const doc of localBundle.documents) {
     if (doc.trashedAt !== null) continue;
-    const remoteDaily = doc.dailyDate ? index.remoteDailyByDate.get(doc.dailyDate) : undefined;
-    if (remoteDaily) {
-      state.redirectedDocuments.set(doc.id, remoteDaily.id);
-      if (doc.id !== remoteDaily.id) {
-        state.idMap.set(doc.id, remoteDaily.id);
-      }
-      skipCreateDocumentIds.add(doc.id);
-      recordMappedExistingEntity(state, "document", remoteDaily.id);
-      warnings.push(
-        `Colliding singleton document "${doc.title || doc.dailyDate || doc.id}" merged into existing remote document ${remoteDaily.id}.`,
-      );
-      continue;
-    }
-    allocator.allocate(doc.id, "document");
+    const remoteDailyId = doc.dailyDate ? index.remoteDailyByDate.get(doc.dailyDate) : undefined;
+    if (!remoteDailyId) continue;
+    state.redirectedDocuments.set(doc.id, remoteDailyId);
+    state.idMap.set(doc.id, remoteDailyId);
+    skipCreateDocumentIds.add(doc.id);
+    recordMappedExistingEntity(state, "document", remoteDailyId);
+    warnings.push(
+      `Colliding singleton document "${doc.title || doc.dailyDate || doc.id}" merged into existing remote document ${remoteDailyId}.`,
+    );
   }
+
+  const plan = buildMergeCollisionPlan({
+    sourceEntities: bundleToTopologicalNodes(localBundle, { activeOnly: true }),
+    remoteEntities: bundleToTopologicalNodes(remoteBundle),
+    existingIdMap: state.idMap,
+    targetSystemSpaceId: index.remoteSystemSpace?.id,
+  });
+  const mapped = applyCorePlanToState(localBundle, plan, state, index.remoteSystemSpace, warnings);
+  const wfPlan = planWorkflowStates(localBundle.workflowStates, remoteBundle.workflowStates, state);
 
   const mapId = createIdMapper(state.idMap);
   const mergedSchemaFieldsByLocalId = new Map<string, readonly PropertyFieldDefinition[]>();
@@ -257,29 +253,23 @@ export function buildMergeCollisionIdMap(
     const scopeKey = `${schema.entityType}:${schema.scopeType}:${mappedScopeId ?? ""}`;
     const existingRemote = index.remoteSchemasByKey.get(scopeKey);
     if (existingRemote) {
-      if (schema.id !== existingRemote.id) {
-        state.idMap.set(schema.id, existingRemote.id);
-      }
+      state.idMap.set(schema.id, existingRemote.id);
       mergedSchemaFieldsByLocalId.set(
         schema.id,
         mergeSchemaFieldLists(existingRemote.fields, schema.fields),
       );
-    } else {
-      allocator.allocate(schema.id, "entity_property_schema");
     }
   }
 
-  allocateRemainingRegistryEntities(localBundle, allocator);
-
   return {
-    spaceSlugByLocalId,
-    projectSlugByLocalId,
-    projectKeyPrefixByLocalId,
+    spaceSlugByLocalId: mapped.spaceSlugByLocalId,
+    projectSlugByLocalId: mapped.projectSlugByLocalId,
+    projectKeyPrefixByLocalId: mapped.projectKeyPrefixByLocalId,
     workflowStateNameByLocalId: wfPlan.nameByLocalId,
     workflowStatePositionByLocalId: wfPlan.positionByLocalId,
     workflowStateIsDefaultByLocalId: wfPlan.isDefaultByLocalId,
     mergedSchemaFieldsByLocalId,
-    skipSpaceIds,
+    skipSpaceIds: mapped.skipSpaceIds,
     skipCreateDocumentIds,
     skipWorkflowStateIds: wfPlan.skipIds,
   };

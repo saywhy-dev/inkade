@@ -3,13 +3,12 @@ import {
   asDocumentId,
   asOutlineNodeId,
   asPdfAnnotationId,
-  asProjectId,
   ASSET_KINDS,
-  asSpaceId,
   asTaskId,
   type ArtifactSourceMeta,
   type SyncMutationEnvelope,
 } from "@inkade/core";
+import { buildSyncMigrationMutationId } from "@inkade/core/pure";
 import { pushTierEnvelopes } from "./push.ts";
 import { createIdMapper } from "./remap-helpers.ts";
 import {
@@ -33,12 +32,8 @@ function remapArtifactSources(
       return { ...src, documentId: asDocumentId(mapId(src.documentId)) };
     }
     const nextQuery: Record<string, unknown> = { ...src.query };
-    if (typeof nextQuery["spaceId"] === "string") {
-      nextQuery["spaceId"] = mapId(nextQuery["spaceId"]);
-    }
-    if (typeof nextQuery["projectId"] === "string") {
-      nextQuery["projectId"] = mapId(nextQuery["projectId"]);
-    }
+    if (typeof nextQuery["spaceId"] === "string") nextQuery["spaceId"] = mapId(nextQuery["spaceId"]);
+    if (typeof nextQuery["projectId"] === "string") nextQuery["projectId"] = mapId(nextQuery["projectId"]);
     return { ...src, query: nextQuery };
   });
 }
@@ -60,18 +55,16 @@ export async function pushDocumentArtifactTier(ctx: MigrationContext): Promise<n
   let migrated = 0;
 
   for (const artifact of activeArtifacts) {
-    const mutId = `mig_art_${artifact.id}`;
+    const mutId = buildSyncMigrationMutationId({ entityType: "document_artifact", entityId: artifact.id, action: "create" });
     if (ctx.state.completedMutationIds.has(mutId)) {
-      const mappedId = mapId(artifact.id);
-      recordExpectedTargetEntity(ctx.state, "document_artifact", mappedId);
+      recordExpectedTargetEntity(ctx.state, "document_artifact", mapId(artifact.id));
       incrementPushedEntityCount(ctx.state, "document_artifact", 1);
       migrated += 1;
       continue;
     }
 
-    const mappedDocId = asDocumentId(mapId(artifact.documentId));
     try {
-      const created = await artifactsApi.create(mappedDocId, {
+      const created = await artifactsApi.create(asDocumentId(mapId(artifact.documentId)), {
         title: artifact.title,
         htmlSource: artifact.htmlSource,
         capabilities: artifact.capabilities,
@@ -119,7 +112,7 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
   const annotationEnvelopes: SyncMutationEnvelope[] = [];
 
   for (const asset of assets) {
-    const mutId = `mig_ast_${asset.id}`;
+    const mutId = buildSyncMigrationMutationId({ entityType: "document_asset", entityId: asset.id, action: "upload" });
     if (asset.assetKind === ASSET_KINDS.byKey.Audio) {
       recordMappedExistingEntity(ctx.state, "document_asset", mapId(asset.id));
       ctx.warnings.push(
@@ -130,8 +123,7 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
     }
 
     if (ctx.state.completedMutationIds.has(mutId)) {
-      const mappedId = mapId(asset.id);
-      recordExpectedTargetEntity(ctx.state, "document_asset", mappedId);
+      recordExpectedTargetEntity(ctx.state, "document_asset", mapId(asset.id));
       incrementPushedEntityCount(ctx.state, "document_asset", 1);
       migrated += 1;
       continue;
@@ -163,21 +155,27 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
           ? asOutlineNodeId(mapId(ann.noteNodeId))
           : undefined;
         annotationEnvelopes.push(
-          makeEnvelope(ctx.state, `mig_ann_${result.asset.id}_${ann.id}`, `doc:${targetDocId}`, ctx.nowIso, {
-            op: "object.upsert",
-            entityType: "document_asset",
-            entityId: result.asset.id,
-            payload: {
-              annotationId: asPdfAnnotationId(mapId(ann.id)),
-              documentId: targetDocId,
-              ...(mappedNoteNodeId ? { noteNodeId: mappedNoteNodeId } : {}),
-              page: ann.page,
-              rects: ann.rects,
-              quote: ann.quote,
-              color: ann.color,
-              createCompanionNode: false,
+          makeEnvelope(
+            ctx.state,
+            buildSyncMigrationMutationId({ entityType: "document_asset", entityId: `${result.asset.id}_${ann.id}`, action: "ann" }),
+            `doc:${targetDocId}`,
+            ctx.nowIso,
+            {
+              op: "object.upsert",
+              entityType: "document_asset",
+              entityId: result.asset.id,
+              payload: {
+                annotationId: asPdfAnnotationId(mapId(ann.id)),
+                documentId: targetDocId,
+                ...(mappedNoteNodeId ? { noteNodeId: mappedNoteNodeId } : {}),
+                page: ann.page,
+                rects: ann.rects,
+                quote: ann.quote,
+                color: ann.color,
+                createCompanionNode: false,
+              },
             },
-          }),
+          ),
         );
       }
     } catch (error) {
@@ -195,8 +193,6 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
   if (annotationEnvelopes.length > 0) {
     await pushTierEnvelopes("document_asset", annotationEnvelopes, ctx.input.remoteClient, ctx.state);
   }
-  void asSpaceId;
-  void asProjectId;
   return migrated;
 }
 
@@ -217,7 +213,7 @@ export async function pushTaskReminderTier(ctx: MigrationContext): Promise<numbe
   let migrated = 0;
 
   for (const rem of activeReminders) {
-    const mutId = `mig_rem_${rem.id}`;
+    const mutId = buildSyncMigrationMutationId({ entityType: "task_reminder", entityId: rem.id, action: "create" });
     if (ctx.state.completedMutationIds.has(mutId)) {
       recordExpectedTargetEntity(ctx.state, "task_reminder", mapId(rem.id));
       incrementPushedEntityCount(ctx.state, "task_reminder", 1);

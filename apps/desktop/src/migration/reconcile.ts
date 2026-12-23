@@ -14,6 +14,10 @@ import {
   type OpenEntityType,
   type SyncEntityType,
 } from "@inkade/core";
+import {
+  reconcileMigrationCounts as reconcileCoreMigrationCounts,
+  type ReconcileEntitySnapshot,
+} from "@inkade/migration-core";
 import { pullBootstrapBundle } from "./pull.ts";
 import { createSnapshotCheckpoint } from "./state.ts";
 import {
@@ -27,115 +31,49 @@ import {
 } from "./types.ts";
 
 const EMPTY_ID_SET: ReadonlySet<string> = new Set<string>();
-
 const STRICT_CLASS_B_TYPES: ReadonlySet<SyncEntityType> = new Set([
   CORE_ENTITY_TYPES.byKey.AttachmentMeta,
   CORE_ENTITY_TYPES.byKey.DocumentAsset,
   CORE_ENTITY_TYPES.byKey.DocumentArtifact,
   CORE_ENTITY_TYPES.byKey.TaskReminder,
 ]);
-
 const CLASS_A_SET: ReadonlySet<string> = new Set<string>(SYNC_CLASS_A_ENTITY_TYPES.values);
 const BUILTIN_SYNC_SET: ReadonlySet<string> = new Set<string>(SYNC_ENTITY_TYPES.values);
 
-const SOURCE_ACTIVE_COUNTER: Readonly<Record<SyncEntityType, (bundle: PulledWorkspaceBundle) => number>> = {
-  workspace: (bundle) => (bundle.workspace ? 1 : 0),
-  object_type: (bundle) =>
-    bundle.objectTypes.filter(
-      (ot) => !ot.builtIn && ot.deletedAt === null && isCustomEntityType(ot.typeId),
-    ).length,
-  space: (bundle) => bundle.spaces.length,
-  workflow_state: (bundle) => bundle.workflowStates.length,
-  project: (bundle) => bundle.projects.filter((p) => p.archivedAt === null).length,
-  project_milestone: (bundle) => bundle.projectMilestones.length,
-  document: (bundle) => bundle.documents.filter((d) => d.trashedAt === null).length,
-  outline_node: (bundle) => bundle.outlineNodes.filter((n) => n.deletedAt === null).length,
-  task: (bundle) => bundle.tasks.filter((t) => t.trashedAt === null).length,
-  entity_tag: (bundle) => bundle.entityTags.filter((et) => et.deletedAt === null).length,
-  entity_comment: (bundle) => bundle.entityComments.filter((c) => c.deletedAt === null).length,
-  entity_link: (bundle) => bundle.entityLinks.length,
-  object_blob: (bundle) => bundle.objectBlobs.filter((ob) => ob.deletedAt === null).length,
-  entity_property_schema: (bundle) => bundle.entityPropertySchemas.length,
-  document_template: (bundle) => bundle.templates.length,
-  saved_view: (bundle) => bundle.savedViews.length,
-  workspace_tag: (bundle) => bundle.workspaceTags.length,
-  user_preferences: (bundle) => (bundle.preferences.length > 0 ? 1 : 0),
-  attachment_meta: (bundle) => bundle.attachments.length,
-  document_asset: (bundle) => bundle.documentAssets.length,
-  document_artifact: (bundle) => bundle.documentArtifacts.filter((a) => a.deletedAt === null).length,
-  thread_binding: (bundle) => bundle.threadBindings.length,
-  calendar_event: (bundle) => bundle.calendarEvents.length,
-  context_pack: (bundle) => bundle.contextPacks.length,
-  task_reminder: (bundle) => bundle.taskReminders.filter((r) => r.firedAt === null).length,
-  focus_session: (bundle) => bundle.focusSessions.length,
+const SOURCE_ACTIVE_IDS: Readonly<Record<SyncEntityType, (b: PulledWorkspaceBundle) => string[]>> = {
+  workspace: (b) => (b.workspace ? [b.workspace.id] : []),
+  object_type: (b) =>
+    b.objectTypes
+      .filter((ot) => !ot.builtIn && ot.deletedAt === null && isCustomEntityType(ot.typeId))
+      .map((ot) => ot.typeId),
+  space: (b) => b.spaces.map((x) => x.id),
+  workflow_state: (b) => b.workflowStates.map((x) => x.id),
+  project: (b) => b.projects.filter((p) => p.archivedAt === null).map((p) => p.id),
+  project_milestone: (b) => b.projectMilestones.map((x) => x.id),
+  document: (b) => b.documents.filter((d) => d.trashedAt === null).map((d) => d.id),
+  outline_node: (b) => b.outlineNodes.filter((n) => n.deletedAt === null).map((n) => n.id),
+  task: (b) => b.tasks.filter((t) => t.trashedAt === null).map((t) => t.id),
+  entity_tag: (b) => b.entityTags.filter((et) => et.deletedAt === null).map((et) => et.id),
+  entity_comment: (b) => b.entityComments.filter((c) => c.deletedAt === null).map((c) => c.id),
+  entity_link: (b) => b.entityLinks.map((x) => x.id),
+  object_blob: (b) => b.objectBlobs.filter((ob) => ob.deletedAt === null).map((ob) => ob.id),
+  entity_property_schema: (b) => b.entityPropertySchemas.map((x) => x.id),
+  document_template: (b) => b.templates.map((x) => x.id),
+  saved_view: (b) => b.savedViews.map((x) => x.id),
+  workspace_tag: (b) => b.workspaceTags.map((x) => x.tagKey),
+  user_preferences: (b) => {
+    const latest = [...b.preferences].sort((a, c) => c.updatedAt.localeCompare(a.updatedAt))[0];
+    return latest ? [latest.principalKey] : [];
+  },
+  attachment_meta: (b) => b.attachments.map((x) => x.id),
+  document_asset: (b) => b.documentAssets.map((x) => x.id),
+  document_artifact: (b) => b.documentArtifacts.filter((a) => a.deletedAt === null).map((a) => a.id),
+  thread_binding: (b) => b.threadBindings.map((x) => x.id),
+  calendar_event: (b) => b.calendarEvents.map((x) => x.id),
+  context_pack: (b) => b.contextPacks.map((x) => x.id),
+  task_reminder: (b) => b.taskReminders.filter((r) => r.firedAt === null).map((r) => r.id),
+  focus_session: (b) => b.focusSessions.map((x) => x.id),
 };
-
-function countSourceActive(bundle: PulledWorkspaceBundle, entityType: OpenEntityType): number {
-  if (isCustomEntityType(entityType)) {
-    const items = bundle.customObjectsByType.get(entityType) ?? [];
-    return items.filter((obj) => obj.deletedAt === null && obj.visibility === DOCUMENT_VISIBILITIES.byKey.User).length;
-  }
-  if (entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex) return 0;
-  return SOURCE_ACTIVE_COUNTER[entityType](bundle);
-}
-
-const PUSHED_COUNT_GETTER: Readonly<Record<SyncEntityType, (b: MigratedEntitiesBreakdown) => number>> = {
-  workspace: () => 0,
-  object_type: (b) => b.objectTypes,
-  space: (b) => b.spaces,
-  workflow_state: (b) => b.workflowStates,
-  project: (b) => b.projects,
-  project_milestone: (b) => b.projectMilestones,
-  document: (b) => b.documents,
-  outline_node: (b) => b.outlineNodes,
-  task: (b) => b.tasks,
-  entity_tag: (b) => b.entityTags,
-  entity_comment: (b) => b.entityComments,
-  entity_link: (b) => b.entityLinks,
-  object_blob: (b) => b.objectBlobs,
-  entity_property_schema: (b) => b.entityPropertySchemas,
-  document_template: (b) => b.documentTemplates,
-  saved_view: (b) => b.savedViews,
-  workspace_tag: (b) => b.workspaceTags,
-  user_preferences: (b) => b.userPreferences,
-  attachment_meta: (b) => b.attachments ?? 0,
-  document_asset: (b) => b.documentAssets ?? 0,
-  document_artifact: (b) => b.documentArtifacts ?? 0,
-  thread_binding: () => 0,
-  calendar_event: () => 0,
-  context_pack: () => 0,
-  task_reminder: (b) => b.taskReminders ?? 0,
-  focus_session: () => 0,
-};
-
-function getPushedCount(
-  ctx: MigrationContext,
-  breakdown: MigratedEntitiesBreakdown,
-  entityType: OpenEntityType,
-): number {
-  if (isCustomEntityType(entityType)) {
-    return ctx.state.pushedCountByType.get(entityType) ?? 0;
-  }
-  if (entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex) return 0;
-  return PUSHED_COUNT_GETTER[entityType](breakdown);
-}
-
-const MAPPED_EXISTING_GETTER: Readonly<Partial<Record<SyncEntityType, (ctx: MigrationContext) => number>>> = {
-  workspace: (ctx) => (ctx.localBundle.workspace ? 1 : 0),
-  space: (ctx) => ctx.remapPlan.skipSpaceIds.size,
-  workflow_state: (ctx) => ctx.remapPlan.skipWorkflowStateIds.size,
-  document: (ctx) => ctx.remapPlan.skipCreateDocumentIds.size,
-  document_asset: (ctx) =>
-    ctx.localBundle.documentAssets.filter((a) => a.assetKind === ASSET_KINDS.byKey.Audio).length,
-};
-
-function getMappedExistingCount(ctx: MigrationContext, entityType: OpenEntityType): number {
-  if (isCustomEntityType(entityType)) {
-    return ctx.state.mappedExistingIdsByType.get(entityType)?.size ?? 0;
-  }
-  if (entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex) return 0;
-  return MAPPED_EXISTING_GETTER[entityType]?.(ctx) ?? 0;
-}
 
 function isStrictlyTrackedType(entityType: OpenEntityType): boolean {
   if (isCustomEntityType(entityType)) return true;
@@ -143,91 +81,39 @@ function isStrictlyTrackedType(entityType: OpenEntityType): boolean {
   return CLASS_A_SET.has(entityType) || STRICT_CLASS_B_TYPES.has(entityType);
 }
 
-function buildEntryForType(
+function orZero(value: number | undefined): number {
+  return value === undefined ? 0 : value;
+}
+
+function getSourceActiveIds(bundle: PulledWorkspaceBundle, entityType: OpenEntityType): string[] {
+  if (isCustomEntityType(entityType)) {
+    const items = bundle.customObjectsByType.get(entityType);
+    if (!items) return [];
+    return items
+      .filter((obj) => obj.deletedAt === null && obj.visibility === DOCUMENT_VISIBILITIES.byKey.User)
+      .map((obj) => obj.id);
+  }
+  if (entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex) return [];
+  return SOURCE_ACTIVE_IDS[entityType](bundle);
+}
+
+function buildPushedCountMap(
   ctx: MigrationContext,
-  remoteAfterBundle: PulledWorkspaceBundle,
-  breakdown: MigratedEntitiesBreakdown,
-  entityType: OpenEntityType,
-): EntityTypeReconciliationEntry {
-  const meta = getEntitySyncMetadata(entityType);
-  if (!meta || !isKnownSyncEntityType(entityType)) {
-    throw new LocalToRemoteMigrationError(
-      "UNKNOWN_ENTITY_TYPE",
-      `Encountered unknown or non-syncable entityType "${String(entityType)}" during reconciliation.`,
-      createSnapshotCheckpoint(ctx.state),
-    );
-  }
-  const syncClass = meta.syncClass === ENTITY_SYNC_CLASSES.byKey.A ? "A" : "B";
-  const sourcePulled = (ctx.localBundle.idsByType.get(entityType) ?? EMPTY_ID_SET).size;
-  const sourceActive = countSourceActive(ctx.localBundle, entityType);
-
-  if (!isStrictlyTrackedType(entityType)) {
-    return {
-      entityType,
-      syncClass,
-      sourcePulled,
-      sourceActive,
-      mappedToExisting: 0,
-      targetExpected: 0,
-      targetPushed: 0,
-      targetVerified: 0,
-      matched: true,
-      ...(sourceActive > 0 ? { detail: "ephemeral_or_local_only_class_b" } : {}),
-    };
-  }
-
-  const mappedToExisting = getMappedExistingCount(ctx, entityType);
-  const targetExpected = Math.max(0, sourceActive - mappedToExisting);
-  const targetPushed = getPushedCount(ctx, breakdown, entityType);
-  const expectedIds = ctx.state.expectedRemoteIdsByType.get(entityType) ?? EMPTY_ID_SET;
-  const remoteAfterIds = remoteAfterBundle.idsByType.get(entityType) ?? EMPTY_ID_SET;
-
-  const skipPullCheck =
-    (entityType === CORE_ENTITY_TYPES.byKey.Workspace && ctx.remoteBundle.workspace === null) ||
-    (entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset && mappedToExisting === sourceActive);
-
-  const missingIds: string[] = [];
-  const unexpectedIds: string[] = [];
-  const preExistingRemoteIds = ctx.remoteBundle.idsByType.get(entityType) ?? EMPTY_ID_SET;
-  if (!skipPullCheck) {
-    for (const id of expectedIds) {
-      if (!remoteAfterIds.has(id)) {
-        missingIds.push(id);
-      }
-    }
-    if (entityType === CORE_ENTITY_TYPES.byKey.EntityLink) {
-      for (const id of remoteAfterIds) {
-        if (!expectedIds.has(id) && !preExistingRemoteIds.has(id)) {
-          unexpectedIds.push(id);
-        }
-      }
-    }
-  }
-
-  const targetVerified = skipPullCheck ? expectedIds.size : expectedIds.size - missingIds.length;
-  const countsMatch =
-    sourceActive === mappedToExisting + targetExpected &&
-    targetPushed === targetExpected &&
-    missingIds.length === 0 &&
-    unexpectedIds.length === 0;
-
-  return {
-    entityType,
-    syncClass,
-    sourcePulled,
-    sourceActive,
-    mappedToExisting,
-    targetExpected,
-    targetPushed,
-    targetVerified,
-    matched: countsMatch,
-    ...(missingIds.length > 0 ? { missingIds } : {}),
-    ...(!countsMatch
-      ? {
-          detail: `sourceActive=${sourceActive}, mapped=${mappedToExisting}, expected=${targetExpected}, pushed=${targetPushed}, verified=${targetVerified}, missing=${missingIds.length}, unexpected=${unexpectedIds.length}`,
-        }
-      : {}),
-  };
+  b: MigratedEntitiesBreakdown,
+  customTypes: readonly CustomEntityType[],
+): Map<string, number> {
+  const map = new Map<string, number>([
+    ["object_type", b.objectTypes], ["space", b.spaces], ["workflow_state", b.workflowStates],
+    ["project", b.projects], ["project_milestone", b.projectMilestones], ["document", b.documents],
+    ["outline_node", b.outlineNodes], ["task", b.tasks], ["entity_tag", b.entityTags],
+    ["entity_comment", b.entityComments], ["entity_link", b.entityLinks], ["object_blob", b.objectBlobs],
+    ["entity_property_schema", b.entityPropertySchemas], ["document_template", b.documentTemplates],
+    ["saved_view", b.savedViews], ["workspace_tag", b.workspaceTags], ["user_preferences", b.userPreferences],
+    ["attachment_meta", orZero(b.attachments)], ["document_asset", orZero(b.documentAssets)],
+    ["document_artifact", orZero(b.documentArtifacts)], ["task_reminder", orZero(b.taskReminders)],
+  ]);
+  for (const ct of customTypes) map.set(ct, orZero(ctx.state.pushedCountByType.get(ct)));
+  return map;
 }
 
 function collectDiscoveredCustomTypes(
@@ -236,12 +122,9 @@ function collectDiscoveredCustomTypes(
 ): CustomEntityType[] {
   const seen = new Set<CustomEntityType>();
   const sources: readonly Iterable<string>[] = [
-    ctx.localBundle.idsByType.keys(),
-    ctx.remoteBundle.idsByType.keys(),
-    remoteAfterBundle.idsByType.keys(),
-    ctx.localBundle.customObjectsByType.keys(),
-    remoteAfterBundle.customObjectsByType.keys(),
-    ctx.state.expectedRemoteIdsByType.keys(),
+    ctx.localBundle.idsByType.keys(), ctx.remoteBundle.idsByType.keys(),
+    remoteAfterBundle.idsByType.keys(), ctx.localBundle.customObjectsByType.keys(),
+    remoteAfterBundle.customObjectsByType.keys(), ctx.state.expectedRemoteIdsByType.keys(),
     ctx.state.pushedCountByType.keys(),
   ];
   for (const keys of sources) {
@@ -260,6 +143,45 @@ function collectDiscoveredCustomTypes(
   return [...seen].sort();
 }
 
+function bundleSnapshots(bundle: PulledWorkspaceBundle, types: readonly OpenEntityType[]): ReconcileEntitySnapshot[] {
+  const out: ReconcileEntitySnapshot[] = [];
+  for (const t of types) {
+    for (const id of bundle.idsByType.get(t) ?? EMPTY_ID_SET) out.push({ entityType: t, id });
+  }
+  return out;
+}
+
+function sourceSnapshots(ctx: MigrationContext, types: readonly OpenEntityType[]): ReconcileEntitySnapshot[] {
+  const out: ReconcileEntitySnapshot[] = [];
+  for (const t of types) {
+    for (const id of getSourceActiveIds(ctx.localBundle, t)) out.push({ entityType: t, id });
+  }
+  return out;
+}
+
+function buildMappedExistingMap(ctx: MigrationContext): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const [k, v] of ctx.state.mappedExistingIdsByType.entries()) out.set(k, new Set(v));
+  const add = (entityType: OpenEntityType, ids: Iterable<string>): void => {
+    const existing = out.get(entityType);
+    const set = existing === undefined ? new Set<string>() : existing;
+    for (const id of ids) set.add(id);
+    if (set.size > 0) out.set(entityType, set);
+  };
+  if (ctx.localBundle.workspace) add("workspace", [ctx.targetWorkspaceId]);
+  const mapId = (raw: string): string => ctx.state.idMap.get(raw) ?? raw;
+  add("space", [...ctx.remapPlan.skipSpaceIds].map(mapId));
+  add("workflow_state", [...ctx.remapPlan.skipWorkflowStateIds].map(mapId));
+  add("document", [...ctx.remapPlan.skipCreateDocumentIds].map(mapId));
+  add(
+    "document_asset",
+    ctx.localBundle.documentAssets
+      .filter((a) => a.assetKind === ASSET_KINDS.byKey.Audio)
+      .map((a) => mapId(a.id)),
+  );
+  return out;
+}
+
 export async function reconcileMigrationCounts(
   ctx: MigrationContext,
   breakdown: MigratedEntitiesBreakdown,
@@ -269,82 +191,114 @@ export async function reconcileMigrationCounts(
     ctx.state.clientId,
     ctx.state,
   );
-
   const customTypes = collectDiscoveredCustomTypes(ctx, remoteAfterBundle);
+  const trackedTypes: OpenEntityType[] = [
+    ...SYNC_ENTITY_TYPES.values.filter((t) => isStrictlyTrackedType(t)),
+    ...customTypes,
+  ];
+  const srcSnaps = sourceSnapshots(ctx, trackedTypes);
+  const beforeSnaps = bundleSnapshots(ctx.remoteBundle, trackedTypes);
+  const afterSnaps = bundleSnapshots(remoteAfterBundle, trackedTypes);
+  const mappedExisting = buildMappedExistingMap(ctx);
+  const pushedCounts = buildPushedCountMap(ctx, breakdown, customTypes);
+
+  const coreReport = reconcileCoreMigrationCounts({
+    sourceEntities: srcSnaps,
+    targetBeforeEntities: beforeSnaps,
+    targetAfterEntities: afterSnaps,
+    idMap: ctx.state.idMap,
+    mappedExistingIdsByType: mappedExisting,
+    pushedCountByType: pushedCounts,
+    strictExtraEntities: false,
+  });
+  const linkStrict = reconcileCoreMigrationCounts({
+    sourceEntities: srcSnaps.filter((s) => s.entityType === CORE_ENTITY_TYPES.byKey.EntityLink),
+    targetBeforeEntities: beforeSnaps.filter((s) => s.entityType === CORE_ENTITY_TYPES.byKey.EntityLink),
+    targetAfterEntities: afterSnaps.filter((s) => s.entityType === CORE_ENTITY_TYPES.byKey.EntityLink),
+    idMap: ctx.state.idMap,
+    strictExtraEntities: true,
+  });
+
   const mismatched: EntityTypeReconciliationEntry[] = [];
   let totalSourceActive = 0;
   let totalTargetExpected = 0;
   let totalTargetPushed = 0;
   let totalTargetVerified = 0;
+  const entries = new Map<OpenEntityType, EntityTypeReconciliationEntry>();
 
-  const track = (entry: EntityTypeReconciliationEntry): EntityTypeReconciliationEntry => {
-    if (isStrictlyTrackedType(entry.entityType)) {
-      totalSourceActive += entry.sourceActive;
-      totalTargetExpected += entry.targetExpected;
-      totalTargetPushed += entry.targetPushed;
-      totalTargetVerified += entry.targetVerified;
+  for (const entityType of [...SYNC_ENTITY_TYPES.values, ...customTypes]) {
+    const meta = getEntitySyncMetadata(entityType);
+    if (!meta || !isKnownSyncEntityType(entityType)) {
+      throw new LocalToRemoteMigrationError(
+        "UNKNOWN_ENTITY_TYPE",
+        `Encountered unknown or non-syncable entityType "${String(entityType)}" during reconciliation.`,
+        createSnapshotCheckpoint(ctx.state),
+      );
     }
-    if (!entry.matched) {
-      mismatched.push(entry);
+    const syncClass = meta.syncClass === ENTITY_SYNC_CLASSES.byKey.A ? "A" : "B";
+    const sourcePulled = (ctx.localBundle.idsByType.get(entityType) ?? EMPTY_ID_SET).size;
+    if (!isStrictlyTrackedType(entityType)) {
+      const sourceActive = getSourceActiveIds(ctx.localBundle, entityType).length;
+      entries.set(entityType, {
+        entityType, syncClass, sourcePulled, sourceActive,
+        mappedToExisting: 0, targetExpected: 0, targetPushed: 0, targetVerified: 0, matched: true,
+        ...(sourceActive > 0 ? { detail: "ephemeral_or_local_only_class_b" } : {}),
+      });
+      continue;
     }
-    return entry;
-  };
 
-  const entry = (t: SyncEntityType): EntityTypeReconciliationEntry =>
-    track(buildEntryForType(ctx, remoteAfterBundle, breakdown, t));
-
-  const builtInByType: Record<SyncEntityType, EntityTypeReconciliationEntry> = {
-    workspace: entry("workspace"),
-    object_type: entry("object_type"),
-    space: entry("space"),
-    workflow_state: entry("workflow_state"),
-    project: entry("project"),
-    project_milestone: entry("project_milestone"),
-    document: entry("document"),
-    outline_node: entry("outline_node"),
-    task: entry("task"),
-    entity_tag: entry("entity_tag"),
-    entity_comment: entry("entity_comment"),
-    entity_link: entry("entity_link"),
-    object_blob: entry("object_blob"),
-    entity_property_schema: entry("entity_property_schema"),
-    document_template: entry("document_template"),
-    saved_view: entry("saved_view"),
-    workspace_tag: entry("workspace_tag"),
-    user_preferences: entry("user_preferences"),
-    attachment_meta: entry("attachment_meta"),
-    document_asset: entry("document_asset"),
-    document_artifact: entry("document_artifact"),
-    thread_binding: entry("thread_binding"),
-    calendar_event: entry("calendar_event"),
-    context_pack: entry("context_pack"),
-    task_reminder: entry("task_reminder"),
-    focus_session: entry("focus_session"),
-  };
-
-  const customByType: Partial<Record<CustomEntityType, EntityTypeReconciliationEntry>> = {};
-  for (const customType of customTypes) {
-    customByType[customType] = track(
-      buildEntryForType(ctx, remoteAfterBundle, breakdown, customType),
-    );
+    const core = coreReport.byEntityType[entityType];
+    const sourceActive = core === undefined ? 0 : core.sourceCount;
+    const mappedToExisting = core === undefined ? 0 : core.mappedToExistingCount;
+    const targetExpected = core === undefined ? 0 : core.targetExpectedCount;
+    const targetPushed = orZero(pushedCounts.get(entityType));
+    const skipPullCheck =
+      (entityType === CORE_ENTITY_TYPES.byKey.Workspace && ctx.remoteBundle.workspace === null) ||
+      (entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset && mappedToExisting === sourceActive);
+    const missingIds: readonly string[] = skipPullCheck || core === undefined ? [] : core.missingIds;
+    const linkEntry = linkStrict.byEntityType[entityType];
+    const extraIds: readonly string[] =
+      entityType === CORE_ENTITY_TYPES.byKey.EntityLink && !skipPullCheck && linkEntry !== undefined
+        ? linkEntry.extraIds
+        : [];
+    let targetVerified = 0;
+    if (skipPullCheck) {
+      targetVerified = targetExpected + mappedToExisting;
+    } else if (core !== undefined) {
+      targetVerified = core.targetVerifiedCount;
+    }
+    const matched =
+      targetPushed === targetExpected &&
+      missingIds.length === 0 &&
+      extraIds.length === 0 &&
+      (core === undefined || core.collapsedSourceIds.length === 0);
+    const entry: EntityTypeReconciliationEntry = {
+      entityType, syncClass, sourcePulled, sourceActive, mappedToExisting,
+      targetExpected, targetPushed, targetVerified, matched,
+      ...(missingIds.length > 0 ? { missingIds } : {}),
+      ...(!matched
+        ? {
+            detail: `sourceActive=${sourceActive}, mapped=${mappedToExisting}, expected=${targetExpected}, pushed=${targetPushed}, verified=${targetVerified}, missing=${missingIds.length}, unexpected=${extraIds.length}`,
+          }
+        : {}),
+    };
+    entries.set(entityType, entry);
+    totalSourceActive += sourceActive;
+    totalTargetExpected += targetExpected;
+    totalTargetPushed += targetPushed;
+    totalTargetVerified += targetVerified;
+    if (!matched) mismatched.push(entry);
   }
 
-  const byEntityType: ReconciliationByEntityTypeMap = {
-    ...builtInByType,
-    ...customByType,
-  };
-
   if (mismatched.length > 0) {
-    const summary = mismatched
-      .map((m) => `${m.entityType} (${m.detail ?? "count mismatch"})`)
-      .join("; ");
     throw new LocalToRemoteMigrationError(
       "RECONCILIATION_MISMATCH",
-      `Bidirectional source/target reconciliation failed for: ${summary}`,
+      `Bidirectional source/target reconciliation failed for: ${mismatched.map((m) => `${m.entityType} (${m.detail ?? "count mismatch"})`).join("; ")}`,
       createSnapshotCheckpoint(ctx.state),
     );
   }
 
+  const byEntityType = Object.fromEntries(entries.entries()) as ReconciliationByEntityTypeMap;
   return {
     verified: true,
     protocolVersion: SYNC_MAX_PROTOCOL_VERSION,

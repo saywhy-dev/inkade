@@ -14,7 +14,8 @@
     "test": "bun test src/"
   },
   "dependencies": {
-    "@inkade/core": "workspace:*"
+    "@inkade/core": "workspace:*",
+    "@inkade/migration-core": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "^1.3.0",
