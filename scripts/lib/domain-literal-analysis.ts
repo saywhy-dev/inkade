@@ -151,9 +151,39 @@ export const DOMAIN_FIELD_NAMES = [
   "targetEntityType",
   "target_entity_type",
   "group",
+  "mode",
+  "target",
+  "intent",
+  "destination",
+  "tab",
+  "tabKey",
+  "morphMode",
+  "captureMode",
+  "draftMode",
+  "kindFilter",
+  "statusFilter",
+  "groupFilter",
+  "dateFilter",
+  "filterTab",
+  "preset",
+  "presetId",
+  "defaultHomeView",
+  "defaultView",
+  "slotDensity",
+  "colorMode",
+  "weekStartDay",
+  "sendMessageKey",
+  "paper",
+  "fontFamily",
+  "density",
+  "statusId",
+  "documentKind",
+  "resolvedTarget",
+  "boardGroupBy",
+  "quickAddPreset",
 ] as const;
 
-const DOMAIN_FIELD_NAME_RE = new RegExp(`^(?:${DOMAIN_FIELD_NAMES.join("|")})$`, "i");
+export const DOMAIN_FIELD_NAME_RE = new RegExp(`^(?:${DOMAIN_FIELD_NAMES.join("|")})$`, "i");
 
 /** Pure-data excluded directory segments locked monotonic by `check:ratchet-lock`. */
 export const EXCLUDED_DOMAIN_LITERAL_DIRS = [

@@ -21,6 +21,12 @@ import {
   resolveCanonicalLiteralSet,
   resolveSubsetCatalogMatches,
 } from "../../lib/domain-literal-catalog.ts";
+import {
+  analyzeDomainLiteralWrite,
+  analyzeDomainTypeUnion,
+  isTypeUnionExemptFile,
+  isWriteSiteExemptFile,
+} from "../../lib/domain-literal-extended.ts";
 import { matchesOpenStringRegistry } from "../../lib/domain-literal-open-strings.ts";
 import type { AstNodeLike, EslintRuleContext, EslintRuleModule } from "./ast-utils.ts";
 import { getContextFilename, normalizePath } from "./ast-utils.ts";
@@ -346,6 +352,116 @@ export const domainLiteralRules: Record<string, EslintRuleModule> = {
           const init = unwrapTsExpr(tsNode.initializer);
           if (!ts.isArrayLiteralExpression(init)) return;
           checkSubsetArray(node.init ?? node, tsNode, init.elements);
+        },
+      };
+    },
+  },
+
+  "no-domain-type-union": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow handwritten type-position string-literal unions that duplicate, subset, or narrowly extend a canonical @inkade/core LiteralSet.",
+      },
+      schema: [],
+      messages: {
+        exactTypeUnion:
+          'Do not hand-write exact domain union [{{values}}]. Reuse {{canonicalType}} from {{setName}}.',
+        subsetTypeUnion:
+          'Do not hand-write subset union [{{values}}] of {{setName}}. Use defineLiteralSubset(...) or Extract<{{canonicalType}}, ...>.',
+        supersetTypeUnion:
+          'Do not hand-write superset union [{{values}}] over {{setName}}. Compose {{canonicalType}} with explicit sentinel member(s).',
+      },
+    },
+    create(rawContext: EslintRuleContext) {
+      const context = rawContext;
+      const filename = normalizePath(getContextFilename(context));
+      if (isTypeUnionExemptFile(filename)) return {};
+      const services = getParserServices(context);
+      if (!services) return {};
+      const catalog = getDomainLiteralCatalog();
+      const { nodeMap } = services;
+
+      return {
+        TSUnionType(node: AstNodeLike) {
+          const tsNode = nodeMap.get(node);
+          if (!tsNode || !ts.isUnionTypeNode(tsNode)) return;
+          const result = analyzeDomainTypeUnion(tsNode, catalog, filename);
+          if (!result || result.status !== "violation") return;
+          const messageIdByKind = {
+            exact: "exactTypeUnion",
+            subset: "subsetTypeUnion",
+            superset: "supersetTypeUnion",
+          } as const;
+          const messageId = messageIdByKind[result.kind];
+          context.report({
+            node,
+            messageId,
+            data: {
+              values: formatSubsetList(result.literals),
+              setName: result.setName,
+              canonicalType: result.canonicalType,
+            },
+          });
+        },
+      };
+    },
+  },
+
+  "no-domain-literal-write": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow raw string literals in v1 6-kind typed domain write sites (property assignments, returns, assignments, variable initializers, parameter defaults, JSX attributes).",
+      },
+      schema: [],
+      messages: {
+        domainLiteralWrite:
+          'Use {{setName}}.byKey.{{memberKey}} instead of raw domain literal "{{literal}}" in {{siteKind}}.',
+      },
+    },
+    create(rawContext: EslintRuleContext) {
+      const context = rawContext;
+      const filename = normalizePath(getContextFilename(context));
+      if (isWriteSiteExemptFile(filename)) return {};
+      const services = getParserServices(context);
+      if (!services) return {};
+      const catalog = getDomainLiteralCatalog();
+      const { checker, nodeMap } = services;
+
+      const checkWriteLiteral = (node: AstNodeLike): void => {
+        const tsNode = nodeMap.get(node);
+        if (
+          !tsNode ||
+          (!ts.isStringLiteral(tsNode) && !ts.isNoSubstitutionTemplateLiteral(tsNode))
+        ) {
+          return;
+        }
+        const hit = analyzeDomainLiteralWrite(tsNode, checker, catalog, filename);
+        if (!hit) return;
+        context.report({
+          node,
+          messageId: "domainLiteralWrite",
+          data: {
+            setName: hit.setName,
+            memberKey: hit.memberKey,
+            literal: hit.literal,
+            siteKind: hit.kind,
+          },
+        });
+      };
+
+      return {
+        Literal(node: AstNodeLike) {
+          if (typeof node.value !== "string") return;
+          checkWriteLiteral(node);
+        },
+        TemplateLiteral(node: AstNodeLike) {
+          const expressions = node.expressions;
+          if (Array.isArray(expressions) && expressions.length > 0) return;
+          checkWriteLiteral(node);
         },
       };
     },

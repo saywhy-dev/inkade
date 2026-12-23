@@ -1,4 +1,8 @@
-import { parseTagListInput, type IngestClipUrlInput } from "@inkade/core";
+import {
+  MOBILE_CAPTURE_TARGETS,
+  parseTagListInput,
+  type IngestClipUrlInput,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
@@ -19,6 +23,7 @@ import {
 } from "../features/capture/capture-templates.ts";
 import {
   isCaptureClipUrlMode,
+  isCaptureTarget,
   type CaptureIncomingParams,
   type CaptureMorphMode,
   type CaptureTarget,
@@ -198,8 +203,12 @@ export function useCaptureSubmission(
 
   const dismissCapture = useCallback(() => {
     committedBindTargetRef.current = null;
+    const resolvedTarget = isCaptureTarget(params.target) ? params.target : null;
     const targetFallback =
-      params.target === "inbox" || params.target === "clip" ? "/(tabs)/inbox" : "/(tabs)/daily";
+      resolvedTarget === MOBILE_CAPTURE_TARGETS.byKey.Inbox ||
+      resolvedTarget === MOBILE_CAPTURE_TARGETS.byKey.Clip
+        ? "/(tabs)/inbox"
+        : "/(tabs)/daily";
     const fallback = surface?.hasCommittedRoute ? surface.returnRoute : targetFallback;
     surface?.clear();
     if (navigation.canGoBack()) navigation.goBack();

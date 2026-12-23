@@ -24,6 +24,8 @@ export interface GateConfigSnapshot {
   readonly diffBudget?: string | undefined;
   readonly domainLiteralAnalysis?: string | undefined;
   readonly domainLiteralOpenStrings?: string | undefined;
+  readonly domainLiterals?: string | undefined;
+  readonly domainLiteralExtended?: string | undefined;
 }
 
 export const GATE_CONFIG_FILES = {
@@ -37,6 +39,8 @@ export const GATE_CONFIG_FILES = {
   diffBudget: "scripts/check-diff-budget.ts",
   domainLiteralAnalysis: "scripts/lib/domain-literal-analysis.ts",
   domainLiteralOpenStrings: "scripts/lib/domain-literal-open-strings.ts",
+  domainLiterals: "scripts/check-domain-literals.ts",
+  domainLiteralExtended: "scripts/lib/domain-literal-extended.ts",
 } as const;
 
 function readStringArray(source: string, name: string): readonly string[] | undefined {
@@ -445,6 +449,47 @@ function lockDomainLiteralOpenStringsConfig(
   lockRegistryEntriesMonotonic(file, "OPEN_STRING_REGISTRY", baseSrc, curSrc, label, violations);
 }
 
+function lockDomainLiteralsConfig(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  const file = GATE_CONFIG_FILES.domainLiterals;
+  if (baseSrc === undefined) return;
+  if (curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  lockMaxNumericConst(file, "MAX_DOMAIN_TYPE_UNION_HITS", baseSrc, curSrc, label, violations);
+  lockMaxNumericConst(file, "MAX_CORE_RAW_ENUM_HITS", baseSrc, curSrc, label, violations);
+  lockMaxNumericConst(file, "MAX_DOMAIN_WRITE_SITE_HITS", baseSrc, curSrc, label, violations);
+}
+
+function lockDomainLiteralExtendedConfig(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  const file = GATE_CONFIG_FILES.domainLiteralExtended;
+  if (baseSrc === undefined) return;
+  if (curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  lockSubsetList(file, "WRITE_SITE_EXEMPT_PREFIXES", baseSrc, curSrc, label, violations, "array");
+  lockSubsetList(file, "WRITE_SITE_EXEMPT_FILES", baseSrc, curSrc, label, violations, "array");
+  lockRegistryEntriesMonotonic(
+    file,
+    "CORE_NON_ENUM_STRING_ARRAYS",
+    baseSrc,
+    curSrc,
+    label,
+    violations,
+  );
+}
+
 export function auditGateConfigFileRegistry(
   baseSrc: string | undefined,
   curSrc: string | undefined,
@@ -554,6 +599,13 @@ export function lockGateConfigConstants(
   lockDomainLiteralOpenStringsConfig(
     base.domainLiteralOpenStrings,
     current.domainLiteralOpenStrings,
+    label,
+    violations,
+  );
+  lockDomainLiteralsConfig(base.domainLiterals, current.domainLiterals, label, violations);
+  lockDomainLiteralExtendedConfig(
+    base.domainLiteralExtended,
+    current.domainLiteralExtended,
     label,
     violations,
   );

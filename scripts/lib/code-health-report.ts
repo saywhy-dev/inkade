@@ -24,6 +24,7 @@ import {
   isInvalidExpectedErrorCallExpr,
   isTrackedExpectedErrorRef,
   isValidExpectedErrorCall,
+  resolveExpectedErrorReasonLiteral,
   type ExpectedErrorAuditContext,
 } from "./expected-error-audit.ts";
 
@@ -633,11 +634,7 @@ export function measureHealthFile(
       auditContext.trustedNames.size > 0 &&
       isValidExpectedErrorCall(node, auditContext)
     ) {
-      const reasonArg = unwrapTsExprNode(secondArg);
-      const reason =
-        ts.isStringLiteral(reasonArg) || ts.isNoSubstitutionTemplateLiteral(reasonArg)
-          ? reasonArg.text
-          : "unknown";
+      const reason = resolveExpectedErrorReasonLiteral(secondArg, auditContext) ?? "unknown";
       expectedErrorCalls.push({ file: relPath, name: reason, lines: lineOf(node) });
     }
     if (isUnresolvedDotCatchCall(node, auditContext)) {

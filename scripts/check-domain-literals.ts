@@ -30,12 +30,22 @@ import {
   type DomainLiteralCatalog,
 } from "./lib/domain-literal-catalog.ts";
 import {
+  analyzeDomainLiteralWrite,
+  analyzeDomainTypeUnion,
+  scanCoreRawEnumArrays,
+} from "./lib/domain-literal-extended.ts";
+import {
   findOpenStringRegistryEntry,
   OPEN_STRING_REGISTRY,
   type OpenStringRegistryEntry,
 } from "./lib/domain-literal-open-strings.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** Zero-slack monotonic upper bounds locked by `check:ratchet-lock` (measured in Wave L1). */
+export const MAX_DOMAIN_TYPE_UNION_HITS = 217;
+export const MAX_CORE_RAW_ENUM_HITS = 36;
+export const MAX_DOMAIN_WRITE_SITE_HITS = 2309;
 
 export const WORKSPACE_PACKAGES = [
   "packages/core",
@@ -74,6 +84,7 @@ export interface DomainLiteralAuditReport {
     readonly workerSafeSets: number;
     readonly protocolLiteSets: number;
     readonly clipperLiteSets: number;
+    readonly editorLiteSets: number;
   };
   readonly scannedPackages: readonly string[];
   readonly scannedFiles: number;
@@ -102,6 +113,29 @@ export interface DomainLiteralAuditReport {
   readonly missingExhaustiveSwitches: {
     readonly total: number;
     readonly sites: readonly AuditSample[];
+  };
+  readonly typeUnionHits: {
+    readonly total: number;
+    readonly byKind: Readonly<Record<string, number>>;
+    readonly byPackage: Readonly<Record<string, number>>;
+    readonly samples: readonly AuditSample[];
+  };
+  readonly ambiguousTypeUnions: {
+    readonly total: number;
+    readonly byPackage: Readonly<Record<string, number>>;
+    readonly samples: readonly AuditSample[];
+  };
+  readonly coreRawEnumArrays: {
+    readonly total: number;
+    readonly sites: readonly AuditSample[];
+  };
+  readonly writeSiteHits: {
+    readonly total: number;
+    readonly byPackage: Readonly<Record<string, number>>;
+    readonly bySet: Readonly<Record<string, number>>;
+    readonly byKind: Readonly<Record<string, number>>;
+    readonly byPackageSetKind: Readonly<Record<string, number>>;
+    readonly samples: readonly AuditSample[];
   };
 }
 
@@ -191,10 +225,24 @@ interface ScanMutableState {
   readonly bucketBByPkg: Record<string, number>;
   readonly bucketBSamples: AuditSample[];
   readonly missingSwitchSites: AuditSample[];
+  readonly typeUnionByKind: Record<string, number>;
+  readonly typeUnionByPkg: Record<string, number>;
+  readonly typeUnionSamples: AuditSample[];
+  readonly ambigTypeUnionByPkg: Record<string, number>;
+  readonly ambigTypeUnionSamples: AuditSample[];
+  readonly coreRawEnumSites: AuditSample[];
+  readonly writeSiteByPkg: Record<string, number>;
+  readonly writeSiteBySet: Record<string, number>;
+  readonly writeSiteByKind: Record<string, number>;
+  readonly writeSiteByPkgSetKind: Record<string, number>;
+  readonly writeSiteSamples: AuditSample[];
   bucketATotal: number;
   ambigTotal: number;
   dupTotal: number;
   bucketBTotal: number;
+  typeUnionTotal: number;
+  ambigTypeUnionTotal: number;
+  writeSiteTotal: number;
   scannedFiles: number;
 }
 
@@ -465,7 +513,61 @@ function scanSourceFile(
   sf: ts.SourceFile,
   checker: ts.TypeChecker,
 ): void {
+  if (pkg === "packages/core") {
+    for (const hit of scanCoreRawEnumArrays(sf, relPath)) {
+      state.coreRawEnumSites.push({
+        pkg,
+        file: relPath,
+        line: hit.line,
+        kind: "core_raw_enum_array",
+        detail: `${hit.symbol} (${hit.length}): [${hit.sample.join(", ")}]`,
+      });
+    }
+  }
+
   const visit = (node: ts.Node): void => {
+    if (ts.isUnionTypeNode(node)) {
+      const result = analyzeDomainTypeUnion(node, state.catalog, relPath);
+      if (result?.status === "violation") {
+        state.typeUnionTotal += 1;
+        bumpCounter(state.typeUnionByKind, result.kind);
+        bumpCounter(state.typeUnionByPkg, pkg);
+        pushSample(state.typeUnionSamples, {
+          pkg,
+          file: relPath,
+          line: getLine(sf, node),
+          kind: `type_union_${result.kind}`,
+          detail: `[${result.literals.slice(0, 4).join(", ")}${result.literals.length > 4 ? ", ..." : ""}] -> ${result.setName} (${result.canonicalType})`,
+        });
+      } else if (result?.status === "ambiguous") {
+        state.ambigTypeUnionTotal += 1;
+        bumpCounter(state.ambigTypeUnionByPkg, pkg);
+        pushSample(state.ambigTypeUnionSamples, {
+          pkg,
+          file: relPath,
+          line: getLine(sf, node),
+          kind: `type_union_ambig_${result.kind}`,
+          detail: `[${result.literals.slice(0, 4).join(", ")}${result.literals.length > 4 ? ", ..." : ""}] -> [${result.candidates.join(", ")}]`,
+        });
+      }
+    } else if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      const hit = analyzeDomainLiteralWrite(node, checker, state.catalog, relPath);
+      if (hit) {
+        state.writeSiteTotal += 1;
+        bumpCounter(state.writeSiteByPkg, pkg);
+        bumpCounter(state.writeSiteBySet, hit.setName);
+        bumpCounter(state.writeSiteByKind, hit.kind);
+        bumpCounter(state.writeSiteByPkgSetKind, `${pkg}::${hit.setName}::${hit.kind}`);
+        pushSample(state.writeSiteSamples, {
+          pkg,
+          file: relPath,
+          line: getLine(sf, node),
+          kind: hit.kind,
+          detail: `"${hit.literal}" -> ${hit.setName}.byKey.${hit.memberKey}`,
+        });
+      }
+    }
+
     if (ts.isBinaryExpression(node)) {
       visitBinaryNode(state, pkg, relPath, sf, checker, node);
     } else if (ts.isSwitchStatement(node)) {
@@ -511,10 +613,24 @@ export function auditDomainLiterals(
     bucketBByPkg: {},
     bucketBSamples: [],
     missingSwitchSites: [],
+    typeUnionByKind: {},
+    typeUnionByPkg: {},
+    typeUnionSamples: [],
+    ambigTypeUnionByPkg: {},
+    ambigTypeUnionSamples: [],
+    coreRawEnumSites: [],
+    writeSiteByPkg: {},
+    writeSiteBySet: {},
+    writeSiteByKind: {},
+    writeSiteByPkgSetKind: {},
+    writeSiteSamples: [],
     bucketATotal: 0,
     ambigTotal: 0,
     dupTotal: 0,
     bucketBTotal: 0,
+    typeUnionTotal: 0,
+    ambigTypeUnionTotal: 0,
+    writeSiteTotal: 0,
     scannedFiles: 0,
   };
 
@@ -566,6 +682,7 @@ export function auditDomainLiterals(
       workerSafeSets: catalog.entries.filter((e) => e.exportedInWorkerSafe).length,
       protocolLiteSets: catalog.entries.filter((e) => e.exportedInProtocolLite).length,
       clipperLiteSets: catalog.entries.filter((e) => e.exportedInClipperLite).length,
+      editorLiteSets: catalog.entries.filter((e) => e.exportedInEditorLite).length,
     },
     scannedPackages: selectedPackages,
     scannedFiles: state.scannedFiles,
@@ -595,6 +712,29 @@ export function auditDomainLiterals(
       total: state.missingSwitchSites.length,
       sites: state.missingSwitchSites,
     },
+    typeUnionHits: {
+      total: state.typeUnionTotal,
+      byKind: state.typeUnionByKind,
+      byPackage: state.typeUnionByPkg,
+      samples: state.typeUnionSamples,
+    },
+    ambiguousTypeUnions: {
+      total: state.ambigTypeUnionTotal,
+      byPackage: state.ambigTypeUnionByPkg,
+      samples: state.ambigTypeUnionSamples,
+    },
+    coreRawEnumArrays: {
+      total: state.coreRawEnumSites.length,
+      sites: state.coreRawEnumSites,
+    },
+    writeSiteHits: {
+      total: state.writeSiteTotal,
+      byPackage: state.writeSiteByPkg,
+      bySet: state.writeSiteBySet,
+      byKind: state.writeSiteByKind,
+      byPackageSetKind: state.writeSiteByPkgSetKind,
+      samples: state.writeSiteSamples,
+    },
   };
 }
 
@@ -615,6 +755,9 @@ function main(): void {
       console.log(
         `[check:domain-literals] bucketA=${report.bucketAHits.total} ambiguous=${report.ambiguousBucketAHits.total} duplicateSubsets=${report.duplicateSubsetHits.total} unregisteredBucketB=${report.unregisteredBucketBHits.total} staleRegistry=${report.staleRegistryEntries.length} missingSwitches=${report.missingExhaustiveSwitches.total}`,
       );
+      console.log(
+        `[check:domain-literals] typeUnions=${report.typeUnionHits.total}/${MAX_DOMAIN_TYPE_UNION_HITS} (ambiguous=${report.ambiguousTypeUnions.total}) coreRawEnums=${report.coreRawEnumArrays.total}/${MAX_CORE_RAW_ENUM_HITS} writeSites=${report.writeSiteHits.total}/${MAX_DOMAIN_WRITE_SITE_HITS}`,
+      );
       if (report.staleRegistryEntries.length > 0) {
         console.error("[check:domain-literals] stale OPEN_STRING_REGISTRY entries:");
         for (const entry of report.staleRegistryEntries) {
@@ -629,7 +772,10 @@ function main(): void {
         report.duplicateSubsetHits.total > 0 ||
         report.unregisteredBucketBHits.total > 0 ||
         report.staleRegistryEntries.length > 0 ||
-        report.missingExhaustiveSwitches.total > 0);
+        report.missingExhaustiveSwitches.total > 0 ||
+        report.typeUnionHits.total > MAX_DOMAIN_TYPE_UNION_HITS ||
+        report.coreRawEnumArrays.total > MAX_CORE_RAW_ENUM_HITS ||
+        report.writeSiteHits.total > MAX_DOMAIN_WRITE_SITE_HITS);
     process.exit(failed ? 1 : 0);
   } finally {
     clearTimeout(killTimer);

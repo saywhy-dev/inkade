@@ -105,7 +105,7 @@ export interface LocalVaultProjectInput {
   readonly color?: string | null | undefined;
   readonly status?: ProjectStatus | "active" | undefined;
   /** @deprecated Prefer `status`; kept for backward compatibility with existing callers. */
-  readonly statusId?: string | undefined;
+  readonly statusId?: ProjectStatus | "active" | "archived" | undefined;
   readonly leadId?: string | null | undefined;
   readonly descriptionDocId?: string | null | undefined;
   readonly guidanceDocId?: string | null | undefined;

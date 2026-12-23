@@ -3,6 +3,7 @@ import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import * as coreClipperLite from "../../packages/core/src/clipper-lite.ts";
+import * as coreEditorLite from "../../packages/core/src/editor-lite.ts";
 import * as coreRoot from "../../packages/core/src/index.ts";
 import * as coreProtocolLite from "../../packages/core/src/protocol-lite.ts";
 import * as corePure from "../../packages/core/src/pure.ts";
@@ -36,6 +37,7 @@ export interface DomainLiteralSetEntry {
   readonly exportedInWorkerSafe: boolean;
   readonly exportedInProtocolLite: boolean;
   readonly exportedInClipperLite: boolean;
+  readonly exportedInEditorLite: boolean;
 }
 
 export interface DomainLiteralCatalog {
@@ -328,6 +330,7 @@ function buildCatalog(repoRoot: string): DomainLiteralCatalog {
   const workerSafeExports = collectRuntimeExports(coreWorkerSafe);
   const protocolLiteExports = collectRuntimeExports(coreProtocolLite);
   const clipperLiteExports = collectRuntimeExports(coreClipperLite);
+  const editorLiteExports = collectRuntimeExports(coreEditorLite);
 
   const allRuntime = new Map<string, RuntimeLiteralSet>();
   for (const [name, setObj] of rootExports) allRuntime.set(name, setObj);
@@ -341,6 +344,9 @@ function buildCatalog(repoRoot: string): DomainLiteralCatalog {
     if (!allRuntime.has(name)) allRuntime.set(name, setObj);
   }
   for (const [name, setObj] of clipperLiteExports) {
+    if (!allRuntime.has(name)) allRuntime.set(name, setObj);
+  }
+  for (const [name, setObj] of editorLiteExports) {
     if (!allRuntime.has(name)) allRuntime.set(name, setObj);
   }
 
@@ -382,6 +388,7 @@ function buildCatalog(repoRoot: string): DomainLiteralCatalog {
       exportedInWorkerSafe: workerSafeExports.get(name) === runtime,
       exportedInProtocolLite: protocolLiteExports.get(name) === runtime,
       exportedInClipperLite: clipperLiteExports.get(name) === runtime,
+      exportedInEditorLite: editorLiteExports.get(name) === runtime,
     });
   }
 

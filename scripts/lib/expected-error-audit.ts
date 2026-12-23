@@ -2,6 +2,7 @@ import { dirname, isAbsolute, relative, resolve } from "node:path";
 import * as ts from "typescript";
 
 const EXPECTED_ERROR_HELPER_NAME = "ignoreExpectedError";
+const EXPECTED_ERROR_REASON_SET_NAME = "EXPECTED_ERROR_REASON_CODES";
 
 /** Closed reason-code set mirrored from `ExpectedErrorReasonCode` in `packages/core/src/errors.ts`. */
 export const EXPECTED_ERROR_REASON_CODES: ReadonlySet<string> = new Set<string>([
@@ -16,6 +17,23 @@ export const EXPECTED_ERROR_REASON_CODES: ReadonlySet<string> = new Set<string>(
   "cleanup_best_effort",
   "optimistic_secondary",
 ]);
+
+function toReasonConstantKey(value: string): string {
+  const normalized = value.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+  const parts = normalized.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (parts.length === 0) return value;
+  const key = parts
+    .map((part) => {
+      if (/^\d+$/.test(part)) return part;
+      return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase();
+    })
+    .join("");
+  return /^\d/.test(key) ? `V${key}` : key;
+}
+
+const EXPECTED_ERROR_REASON_BY_KEY: ReadonlyMap<string, string> = new Map(
+  [...EXPECTED_ERROR_REASON_CODES].map((code) => [toReasonConstantKey(code), code]),
+);
 
 const TRUSTED_RELATIVE_TARGET_RE =
   /^packages\/core\/src\/(?:errors|index)(?:\.[cm]?[jt]s)?$|^packages\/core\/src$/;
@@ -32,6 +50,7 @@ export interface ExpectedErrorScopedBinding {
 
 export interface ExpectedErrorAuditContext {
   readonly trustedNames: ReadonlySet<string>;
+  readonly trustedReasonCodeNames?: ReadonlySet<string> | undefined;
   readonly importedHelperAliases: ReadonlySet<string>;
   readonly importedNamespaces: ReadonlySet<string>;
   readonly localHelperAliases: readonly ExpectedErrorScopedBinding[];
@@ -484,6 +503,7 @@ export function collectExpectedErrorAuditContext(
   }
 
   const trustedNames = new Set<string>();
+  const trustedReasonCodeNames = new Set<string>();
   const importedHelperAliases = new Set<string>();
   const importedNamespaces = new Set<string>();
   for (const entry of entries) {
@@ -491,6 +511,14 @@ export function collectExpectedErrorAuditContext(
     if (!entry.isFromTrusted) continue;
     if (entry.isNamespace) {
       if (!isDuplicate) importedNamespaces.add(entry.localName);
+      continue;
+    }
+    if (
+      entry.importedName === EXPECTED_ERROR_REASON_SET_NAME &&
+      entry.localName === EXPECTED_ERROR_REASON_SET_NAME &&
+      !isDuplicate
+    ) {
+      trustedReasonCodeNames.add(entry.localName);
       continue;
     }
     if (entry.importedName !== EXPECTED_ERROR_HELPER_NAME) continue;
@@ -509,6 +537,7 @@ export function collectExpectedErrorAuditContext(
   const localNamespaceAliases: ExpectedErrorScopedBinding[] = [];
   const context: ExpectedErrorAuditContext = {
     trustedNames,
+    trustedReasonCodeNames,
     importedHelperAliases,
     importedNamespaces,
     localHelperAliases,
@@ -534,26 +563,65 @@ export function collectExpectedErrorAuditContext(
 }
 
 /**
+ * Resolves an `ignoreExpectedError` reason argument from either a string literal
+ * (`"parse_invalid"`) or a `EXPECTED_ERROR_REASON_CODES.byKey.*` constant member
+ * (including `<namespace>.EXPECTED_ERROR_REASON_CODES.byKey.*`).
+ */
+export function resolveExpectedErrorReasonLiteral(
+  expr: ts.Expression,
+  context?: ExpectedErrorAuditContext,
+): string | null {
+  const reasonArg = unwrapExpr(expr);
+  if (ts.isStringLiteral(reasonArg) || ts.isNoSubstitutionTemplateLiteral(reasonArg)) {
+    return EXPECTED_ERROR_REASON_CODES.has(reasonArg.text) ? reasonArg.text : null;
+  }
+  const keyMember = getStaticMemberAccess(reasonArg);
+  if (!keyMember) return null;
+  const byKeyMember = getStaticMemberAccess(keyMember.target);
+  if (!byKeyMember || byKeyMember.name !== "byKey") return null;
+  const resolved = EXPECTED_ERROR_REASON_BY_KEY.get(keyMember.name);
+  if (!resolved) return null;
+  const root = unwrapExpr(byKeyMember.target);
+  if (ts.isIdentifier(root)) {
+    if (root.text !== EXPECTED_ERROR_REASON_SET_NAME) return null;
+    if (isIdentifierShadowedBefore(root, root.text)) return null;
+    if (context?.trustedReasonCodeNames && !context.trustedReasonCodeNames.has(root.text)) {
+      return null;
+    }
+    return resolved;
+  }
+  const nsMember = getStaticMemberAccess(root);
+  if (!nsMember || nsMember.name !== EXPECTED_ERROR_REASON_SET_NAME) return null;
+  if (context) {
+    if (!isTrackedExpectedErrorNamespaceRef(nsMember.target, context)) return null;
+  } else if (ts.isIdentifier(nsMember.target) && isIdentifierShadowedBefore(nsMember.target, nsMember.target.text)) {
+    return null;
+  }
+  return resolved;
+}
+
+/**
  * Verifies a call invokes an unshadowed `ignoreExpectedError` imported from a trusted module
- * with a literal reason code inside `EXPECTED_ERROR_REASON_CODES`.
+ * with a literal or `EXPECTED_ERROR_REASON_CODES.byKey.*` reason code inside
+ * `EXPECTED_ERROR_REASON_CODES`.
  */
 export function isValidExpectedErrorCall(
   call: ts.CallExpression,
   trustedNamesOrContext: ReadonlySet<string> | ExpectedErrorAuditContext,
 ): boolean {
-  const trustedNames =
-    trustedNamesOrContext instanceof Set
-      ? trustedNamesOrContext
-      : (trustedNamesOrContext as ExpectedErrorAuditContext).trustedNames;
+  let context: ExpectedErrorAuditContext | undefined;
+  let trustedNames: ReadonlySet<string>;
+  if ("trustedNames" in trustedNamesOrContext) {
+    context = trustedNamesOrContext;
+    trustedNames = trustedNamesOrContext.trustedNames;
+  } else {
+    trustedNames = trustedNamesOrContext;
+  }
   const callee = unwrapExpr(call.expression);
   if (!ts.isIdentifier(callee) || callee.text !== EXPECTED_ERROR_HELPER_NAME) return false;
   if (!trustedNames.has(callee.text) || isIdentifierShadowedBefore(call, callee.text)) return false;
   if (call.arguments.length !== 2) return false;
-  const reasonArg = unwrapExpr(call.arguments[1]!);
-  if (!ts.isStringLiteral(reasonArg) && !ts.isNoSubstitutionTemplateLiteral(reasonArg)) {
-    return false;
-  }
-  return EXPECTED_ERROR_REASON_CODES.has(reasonArg.text);
+  return resolveExpectedErrorReasonLiteral(call.arguments[1]!, context) !== null;
 }
 
 /**

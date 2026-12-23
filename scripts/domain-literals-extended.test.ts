@@ -1,0 +1,498 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import tsParser from "@typescript-eslint/parser";
+import { ESLint } from "eslint";
+import ts from "typescript";
+import { buildHealthReport } from "./check-code-health.ts";
+import { auditDomainLiterals } from "./check-domain-literals.ts";
+import { auditRatchetLockSnapshots } from "./check-ratchet-lock.ts";
+import { inkadeArchitecturePlugin } from "./eslint-plugins/architecture/index.ts";
+import { getDomainLiteralCatalog } from "./lib/domain-literal-catalog.ts";
+import {
+  analyzeDomainTypeUnion,
+  CORE_NON_ENUM_STRING_ARRAYS,
+  scanCoreRawEnumArrays,
+  WRITE_SITE_EXEMPT_FILES,
+  WRITE_SITE_EXEMPT_PREFIXES,
+} from "./lib/domain-literal-extended.ts";
+import {
+  collectExpectedErrorAuditContext,
+  isValidExpectedErrorCall,
+  resolveExpectedErrorReasonLiteral,
+} from "./lib/expected-error-audit.ts";
+import { auditProtectedPaths } from "./check-protected-paths.ts";
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const tempDirs: string[] = [];
+
+afterAll(() => {
+  for (const dir of tempDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+interface LintFixture {
+  readonly dir: string;
+  readonly eslint: ESLint;
+}
+
+function createExtendedLintFixture(): LintFixture {
+  const dir = mkdtempSync(join(tmpdir(), "inkade-domain-ext-test-"));
+  tempDirs.push(dir);
+  const tsconfigPath = join(dir, "tsconfig.json");
+  writeFileSync(
+    tsconfigPath,
+    JSON.stringify(
+      {
+        compilerOptions: {
+          target: "ES2022",
+          module: "ESNext",
+          moduleResolution: "bundler",
+          jsx: "react-jsx",
+          strict: true,
+          noEmit: true,
+          skipLibCheck: true,
+          allowImportingTsExtensions: true,
+          verbatimModuleSyntax: true,
+          paths: {
+            "@inkade/core": [resolve(REPO_ROOT, "packages/core/src/index.ts")],
+          },
+        },
+        include: ["**/*.ts", "**/*.tsx"],
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
+
+  const eslint = new ESLint({
+    overrideConfigFile: true,
+    cwd: dir,
+    overrideConfig: [
+      {
+        files: ["**/*.{ts,tsx}"],
+        languageOptions: {
+          parser: tsParser,
+          parserOptions: {
+            project: tsconfigPath,
+            tsconfigRootDir: dir,
+          },
+        },
+        plugins: {
+          "inkade-arch": inkadeArchitecturePlugin as unknown as ESLint.Plugin,
+        },
+        rules: {
+          "inkade-arch/no-domain-type-union": "error",
+          "inkade-arch/no-domain-literal-write": "error",
+        },
+      },
+    ],
+  });
+  return { dir, eslint };
+}
+
+async function lintVirtual(fixture: LintFixture, relPath: string, code: string) {
+  const absPath = join(fixture.dir, relPath);
+  mkdirSync(dirname(absPath), { recursive: true });
+  writeFileSync(absPath, code, "utf8");
+  const results = await fixture.eslint.lintFiles([absPath]);
+  return results[0]?.messages ?? [];
+}
+
+function collectUnionResults(code: string, relPath = "apps/web/src/sample.ts") {
+  const catalog = getDomainLiteralCatalog(REPO_ROOT);
+  const sf = ts.createSourceFile(relPath, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const results: NonNullable<ReturnType<typeof analyzeDomainTypeUnion>>[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isUnionTypeNode(node)) {
+      const res = analyzeDomainTypeUnion(node, catalog, relPath);
+      if (res) results.push(res);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return results;
+}
+
+describe("Wave L1 blind spot 1: type-position literal unions", () => {
+  const fixture = createExtendedLintFixture();
+
+  test("flags T1 exact, T2 unique subset, and T3 strict superset (<=3 sentinels) while ignoring telemetry parallel state", async () => {
+    const msgs = await lintVirtual(
+      fixture,
+      "apps/web/src/pos-unions.ts",
+      `export type DupKind = "outline" | "article" | "clip";
+export type SubKind = "outline" | "article";
+export type CommentFilter = "all" | "open" | "resolved";
+export type WideStatus = "open" | "resolved" | "extra1" | "extra2" | "extra3" | "extra4";
+export function resolveAutosave(
+  autosaveStatus: "idle" | "saving" | "saved" | "unsaved",
+): boolean {
+  return autosaveStatus.length > 0;
+}
+`,
+    );
+    expect(msgs.map((m) => m.messageId)).toEqual([
+      "exactTypeUnion",
+      "subsetTypeUnion",
+      "supersetTypeUnion",
+    ]);
+    expect(msgs[0]?.message).toContain("DOCUMENT_KINDS");
+    expect(msgs[1]?.message).toContain("DOCUMENT_KINDS");
+    expect(msgs[2]?.message).toContain("COMMENT_STATUSES");
+  });
+
+  test("handles generic 2-member context gating and multi-root ambiguous vs alias disambiguation", () => {
+    const noCtx = collectUnionResults(`export type Edge = "in" | "out"; export type Toggle = "on" | "off";`);
+    expect(noCtx).toEqual([]);
+
+    const withCtx = collectUnionResults(
+      `export interface SortOpts { readonly sortDir: "asc" | "desc"; readonly permission: "read" | "write"; }`,
+    );
+    expect(withCtx.length).toBeGreaterThanOrEqual(1);
+    expect(withCtx.every((r) => r.status === "violation" || r.status === "ambiguous")).toBe(true);
+
+    const resolvedAlias = collectUnionResults(`export type HumanAgentActorType = "human" | "agent";`);
+    expect(resolvedAlias).toHaveLength(1);
+    expect(resolvedAlias[0]?.status).toBe("violation");
+    if (resolvedAlias[0]?.status === "violation") {
+      expect(resolvedAlias[0].setName).toBe("ACTOR_TYPES");
+    }
+
+    const anonymousAmbig = collectUnionResults(`export type AnonymousPair = "human" | "agent";`);
+    expect(anonymousAmbig).toHaveLength(1);
+    expect(anonymousAmbig[0]?.status).toBe("ambiguous");
+  });
+
+  test("excludes TypeParameter constraints, Pick/Omit keys, keyof/IndexedAccess, defineLiteralSet, and UI/i18n packages", async () => {
+    const msgs = await lintVirtual(
+      fixture,
+      "apps/web/src/neg-union-exclusions.ts",
+      `import { defineLiteralSet } from "@inkade/core";
+interface Obj { readonly outline: string; readonly article: string; readonly clip: string; readonly id: string; }
+export type Picked = Pick<Obj, "outline" | "article">;
+export type Omitted = Omit<Obj, "outline" | "clip">;
+export type Indexed = Obj["outline" | "article"];
+export type Constrained<T extends "outline" | "article"> = T;
+export const BUILT = defineLiteralSet(["outline", "article"]);
+`,
+    );
+    expect(msgs).toEqual([]);
+
+    const uiMsgs = await lintVirtual(
+      fixture,
+      "packages/ui/src/local-ui-union.ts",
+      `export type UiKind = "outline" | "article" | "clip";\n`,
+    );
+    expect(uiMsgs).toEqual([]);
+
+    const i18nMsgs = await lintVirtual(
+      fixture,
+      "packages/i18n/src/local-i18n-union.ts",
+      `export type I18nKind = "outline" | "article" | "clip";\n`,
+    );
+    expect(i18nMsgs).toEqual([]);
+
+    // Existing comparison/subset audit must still match all 3 UI + 1 i18n OPEN_STRING_REGISTRY entries.
+    const uiAudit = auditDomainLiterals(REPO_ROOT, ["packages/ui", "packages/i18n"]);
+    expect(uiAudit.staleRegistryEntries).toEqual([]);
+    expect(uiAudit.matchedRegistryCount).toBe(4);
+  });
+});
+
+describe("Wave L1 blind spot 2: v1 6-kind TypeChecker write sites", () => {
+  const fixture = createExtendedLintFixture();
+
+  test("flags all 6 v1 write-site AST kinds with exact set/key suggestions", async () => {
+    const msgs = await lintVirtual(
+      fixture,
+      "apps/web/src/pos-writes.tsx",
+      `import type { DocumentKind } from "@inkade/core";
+interface Box { readonly kind: DocumentKind; }
+function Badge(_props: { readonly kind: DocumentKind }) { return null; }
+export function sample(inputKind: DocumentKind = "outline"): Box {
+  const varKind: DocumentKind = "article";
+  let assigned: DocumentKind = varKind;
+  assigned = "clip";
+  const box: Box = { kind: "outline" };
+  void (<Badge kind="article" />);
+  void assigned;
+  void inputKind;
+  void box;
+  return { kind: "clip" };
+}
+export function returnDirect(): DocumentKind {
+  return "outline";
+}
+`,
+    );
+    const ids = msgs.filter((m) => m.ruleId === "inkade-arch/no-domain-literal-write");
+    expect(ids.map((m) => m.messageId)).toEqual([
+      "domainLiteralWrite",
+      "domainLiteralWrite",
+      "domainLiteralWrite",
+      "domainLiteralWrite",
+      "domainLiteralWrite",
+      "domainLiteralWrite",
+      "domainLiteralWrite",
+    ]);
+    const joined = ids.map((m) => m.message).join("\n");
+    expect(joined).toContain("parameter_default");
+    expect(joined).toContain("variable_declaration");
+    expect(joined).toContain("assignment_expression");
+    expect(joined).toContain("property_assignment");
+    expect(joined).toContain("jsx_attribute");
+    expect(joined).toContain("return_statement");
+  });
+
+  test("excludes CallExpression args, feeds format rss|atom, MCP projection policies, ignoreExpectedError, and exempt files", async () => {
+    const msgs = await lintVirtual(
+      fixture,
+      "apps/server/src/neg-writes.ts",
+      `import { ignoreExpectedError, type DocumentKind } from "@inkade/core";
+declare function takeKind(kind: DocumentKind): void;
+export type McpPolicy = "concise" | "detailed" | \`omitted:\${string}\`;
+export function buildFeed(format: "rss" | "atom" = "rss"): string {
+  takeKind("outline");
+  try {
+    throw new Error("x");
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
+  }
+  const policy: Readonly<Record<string, McpPolicy>> = { a: "concise", b: "detailed", c: "omitted:internal" };
+  return format + String(Object.keys(policy).length);
+}
+`,
+    );
+    expect(msgs).toEqual([]);
+
+    const probeMsgs = await lintVirtual(
+      fixture,
+      "apps/server/src/release-probes/probe.ts",
+      `import type { DocumentKind } from "@inkade/core";
+export const kind: DocumentKind = "outline";
+`,
+    );
+    expect(probeMsgs).toEqual([]);
+
+    const errorsExempt = await lintVirtual(
+      fixture,
+      "packages/core/src/errors.ts",
+      `import type { DocumentKind } from "@inkade/core";
+export const kind: DocumentKind = "outline";
+`,
+    );
+    expect(errorsExempt).toEqual([]);
+  });
+});
+
+describe("Wave L1 expected-error-audit dual compatibility (F-02)", () => {
+  test("accepts both literal reason codes and EXPECTED_ERROR_REASON_CODES.byKey.* without drifting counts", () => {
+    const code = `import { EXPECTED_ERROR_REASON_CODES, ignoreExpectedError } from "@inkade/core";
+import * as core from "@inkade/core";
+export function sample(e: unknown) {
+  ignoreExpectedError(e, "parse_invalid");
+  ignoreExpectedError(e, EXPECTED_ERROR_REASON_CODES.byKey.ParseInvalid);
+  ignoreExpectedError(e, EXPECTED_ERROR_REASON_CODES.byKey["NotFound"]);
+  ignoreExpectedError(e, core.EXPECTED_ERROR_REASON_CODES.byKey.AbortCancelled);
+  ignoreExpectedError(e, EXPECTED_ERROR_REASON_CODES.byKey.InventedKey);
+}
+`;
+    const sf = ts.createSourceFile("sample.ts", code, ts.ScriptTarget.Latest, true);
+    const ctx = collectExpectedErrorAuditContext(sf);
+    const calls: ts.CallExpression[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isCallExpression(node)) calls.push(node);
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    expect(calls).toHaveLength(5);
+    expect(isValidExpectedErrorCall(calls[0]!, ctx)).toBe(true);
+    expect(isValidExpectedErrorCall(calls[1]!, ctx)).toBe(true);
+    expect(isValidExpectedErrorCall(calls[2]!, ctx)).toBe(true);
+    expect(isValidExpectedErrorCall(calls[3]!, ctx)).toBe(true);
+    expect(isValidExpectedErrorCall(calls[4]!, ctx)).toBe(false);
+    expect(resolveExpectedErrorReasonLiteral(calls[1]!.arguments[1]!, ctx)).toBe("parse_invalid");
+    expect(resolveExpectedErrorReasonLiteral(calls[2]!.arguments[1]!, ctx)).toBe("not_found");
+    expect(resolveExpectedErrorReasonLiteral(calls[3]!.arguments[1]!, ctx)).toBe("abort_cancelled");
+
+    const shadowedCode = `import { EXPECTED_ERROR_REASON_CODES, ignoreExpectedError } from "@inkade/core";
+export function shadowed(e: unknown) {
+  const EXPECTED_ERROR_REASON_CODES = { byKey: { ParseInvalid: "fake" } };
+  ignoreExpectedError(e, EXPECTED_ERROR_REASON_CODES.byKey.ParseInvalid);
+}
+`;
+    const shadowedSf = ts.createSourceFile("shadowed.ts", shadowedCode, ts.ScriptTarget.Latest, true);
+    const shadowedCtx = collectExpectedErrorAuditContext(shadowedSf);
+    let shadowedCall: ts.CallExpression | null = null;
+    const findShadowed = (node: ts.Node): void => {
+      if (ts.isCallExpression(node)) shadowedCall = node;
+      ts.forEachChild(node, findShadowed);
+    };
+    findShadowed(shadowedSf);
+    expect(shadowedCall).not.toBeNull();
+    expect(isValidExpectedErrorCall(shadowedCall!, shadowedCtx)).toBe(false);
+
+    const tempRepo = mkdtempSync(join(tmpdir(), "inkade-exp-err-repo-"));
+    tempDirs.push(tempRepo);
+    const fileAbs = join(tempRepo, "packages/core/src/sample.ts");
+    mkdirSync(dirname(fileAbs), { recursive: true });
+    writeFileSync(
+      fileAbs,
+      `import { EXPECTED_ERROR_REASON_CODES, ignoreExpectedError } from "@inkade/core";
+export function run() {
+  try { throw new Error("1"); } catch (e) { ignoreExpectedError(e, "parse_invalid"); }
+  try { throw new Error("2"); } catch (e) { ignoreExpectedError(e, EXPECTED_ERROR_REASON_CODES.byKey.ParseInvalid); }
+}
+`,
+      "utf8",
+    );
+    const report = buildHealthReport(tempRepo);
+    expect(report.expectedErrorCalls).toHaveLength(2);
+    expect(report.expectedErrorByReason).toEqual({ parse_invalid: 2 });
+  });
+});
+
+describe("Wave L1 blind spot 4: coreRawEnumArrays and catalog editor-lite", () => {
+  test("detects unwrapped exported core as const arrays and exempts CORE_NON_ENUM_STRING_ARRAYS", () => {
+    const code = `export const RAW_ENUM = ["alpha", "beta", "gamma"] as const;
+export const OUTLINE_CONCURRENT_FIELDS = ["a", "b"] as const;
+const PRIVATE_ARR = ["x", "y"] as const;
+export const SINGLE_ITEM = ["only"] as const;
+export const WRAPPED = defineLiteralSet(["a", "b"]);
+void PRIVATE_ARR;
+`;
+    const sf = ts.createSourceFile(
+      "packages/core/src/domain-constants-pure.ts",
+      code,
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const hits = scanCoreRawEnumArrays(sf, "packages/core/src/domain-constants-pure.ts");
+    expect(hits.map((h) => h.symbol)).toEqual(["RAW_ENUM"]);
+
+    const catalog = getDomainLiteralCatalog(REPO_ROOT);
+    expect(catalog.entries.some((e) => e.exportedInEditorLite)).toBe(true);
+    expect(CORE_NON_ENUM_STRING_ARRAYS.some((e) => e.symbol === "OUTLINE_CONCURRENT_FIELDS")).toBe(
+      true,
+    );
+    expect(WRITE_SITE_EXEMPT_PREFIXES).toContain("packages/ui/");
+    expect(WRITE_SITE_EXEMPT_FILES).toContain("packages/core/src/errors.ts");
+  });
+});
+
+describe("Wave L1 blind spot 5: ratchet-config-lock and protected-paths enforcement", () => {
+  test("locks the 3 new monotonic caps and 3 new exemption lists strictly tight-only", () => {
+    const baseLiterals = [
+      "export const MAX_DOMAIN_TYPE_UNION_HITS = 225;",
+      "export const MAX_CORE_RAW_ENUM_HITS = 36;",
+      "export const MAX_DOMAIN_WRITE_SITE_HITS = 2309;",
+      "",
+    ].join("\n");
+    expect(
+      auditRatchetLockSnapshots(
+        { domainLiterals: baseLiterals },
+        { domainLiterals: baseLiterals.replace("225", "200") },
+      ).passed,
+    ).toBe(true);
+    expect(
+      auditRatchetLockSnapshots(
+        { domainLiterals: baseLiterals },
+        { domainLiterals: baseLiterals.replace("2309", "2310") },
+      ).passed,
+    ).toBe(false);
+    expect(
+      auditRatchetLockSnapshots({}, { domainLiterals: baseLiterals }).passed,
+    ).toBe(true);
+
+    const baseExtended = [
+      'export const WRITE_SITE_EXEMPT_PREFIXES = ["packages/ui/"] as const;',
+      'export const WRITE_SITE_EXEMPT_FILES = ["packages/core/src/errors.ts"] as const;',
+      "export const CORE_NON_ENUM_STRING_ARRAYS = [",
+      '  { file: "packages/core/src/a.ts", symbol: "A", reason: "meta" },',
+      "] as const;",
+      "",
+    ].join("\n");
+    expect(
+      auditRatchetLockSnapshots(
+        { domainLiteralExtended: baseExtended },
+        { domainLiteralExtended: baseExtended.replace('["packages/ui/"]', "[]") },
+      ).passed,
+    ).toBe(true);
+    expect(
+      auditRatchetLockSnapshots(
+        { domainLiteralExtended: baseExtended },
+        { domainLiteralExtended: baseExtended.replace('"packages/ui/"', '"packages/ui/", "apps/web/"') },
+      ).passed,
+    ).toBe(false);
+    expect(
+      auditRatchetLockSnapshots(
+        { domainLiteralExtended: baseExtended },
+        { domainLiteralExtended: baseExtended.replace('"packages/core/src/errors.ts"', '"packages/core/src/errors.ts", "apps/web/src/x.ts"') },
+      ).passed,
+    ).toBe(false);
+    expect(
+      auditRatchetLockSnapshots(
+        { domainLiteralExtended: baseExtended },
+        {
+          domainLiteralExtended: baseExtended.replace(
+            "] as const;\n",
+            '  { file: "packages/core/src/b.ts", symbol: "B", reason: "new" },\n] as const;\n',
+          ),
+        },
+      ).passed,
+    ).toBe(false);
+    const tempRepo = mkdtempSync(join(tmpdir(), "inkade-domain-pp-"));
+    tempDirs.push(tempRepo);
+    const git = (args: readonly string[]): string => {
+      const proc = spawnSync("git", args, {
+        cwd: tempRepo,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "Test",
+          GIT_AUTHOR_EMAIL: "test@example.com",
+          GIT_COMMITTER_NAME: "Test",
+          GIT_COMMITTER_EMAIL: "test@example.com",
+        },
+      });
+      if (proc.status !== 0) throw new Error(proc.stderr);
+      return proc.stdout.trim();
+    };
+    const ppFile = join(tempRepo, "scripts/check-domain-literals.ts");
+    mkdirSync(dirname(ppFile), { recursive: true });
+    writeFileSync(ppFile, baseLiterals, "utf8");
+    git(["init", "-b", "main"]);
+    git(["add", "-A"]);
+    git(["commit", "-m", "base"]);
+    const baseSha = git(["rev-parse", "HEAD"]);
+
+    writeFileSync(
+      ppFile,
+      baseLiterals
+        .replace("225", "200")
+        .replace("36", "30")
+        .replace("2309", "2000"),
+      "utf8",
+    );
+    expect(
+      auditProtectedPaths(tempRepo, {
+        baseRef: baseSha,
+        env: { INKADE_TASK_KIND: "refactor" },
+      }).passed,
+    ).toBe(true);
+
+    writeFileSync(ppFile, baseLiterals.replace("36", "37"), "utf8");
+    expect(
+      auditProtectedPaths(tempRepo, {
+        baseRef: baseSha,
+        env: { INKADE_TASK_KIND: "refactor" },
+      }).passed,
+    ).toBe(false);
+  });
+});

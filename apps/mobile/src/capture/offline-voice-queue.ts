@@ -310,8 +310,9 @@ function parseQueuedSnapshot(raw: Record<string, unknown>): QueuedVoiceCaptureSn
     : [];
   const userNotesMarkdown =
     typeof raw.userNotesMarkdown === "string" ? raw.userNotesMarkdown : undefined;
-  const mode: AudioTranscribeMode | undefined =
-    raw.mode === "merge_notes" || raw.mode === "raw_only" ? raw.mode : undefined;
+  const mode: AudioTranscribeMode | undefined = AUDIO_TRANSCRIBE_MODES.is(raw.mode)
+    ? raw.mode
+    : undefined;
   const captureSource = isCaptureSource(raw.captureSource) ? raw.captureSource : undefined;
   const captureClient =
     typeof raw.captureClient === "string" && isValidCaptureClient(raw.captureClient.trim())

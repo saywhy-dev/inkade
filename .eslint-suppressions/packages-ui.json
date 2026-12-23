@@ -14,7 +14,20 @@
       "count": 1
     }
   },
+  "packages/clipper-core/src/templates/engine.ts": {
+    "inkade-arch/no-domain-type-union": {
+      "count": 1
+    }
+  },
+  "packages/clipper-core/src/templates/presets.ts": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 37
+    }
+  },
   "packages/editor-host/src/bridge-contract.ts": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 2
+    },
     "no-nested-ternary": {
       "count": 2
     }
@@ -22,6 +35,11 @@
   "packages/editor-host/src/mobile-editor-host-dispatch.ts": {
     "no-nested-ternary": {
       "count": 2
+    }
+  },
+  "packages/editor-host/src/mobile-editor-outline-selection.ts": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 1
     }
   },
   "packages/editor-host/src/mobile-editor-read-selection.ts": {
@@ -34,6 +52,11 @@
       "count": 1
     }
   },
+  "packages/editor-host/src/useMobileEditorSelectionActions.ts": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 1
+    }
+  },
   "packages/editor/src/article/EditorMarqueeSelection.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
@@ -42,6 +65,16 @@
   "packages/editor/src/article/article-editor/ArticleEditorChrome.tsx": {
     "no-nested-ternary": {
       "count": 1
+    }
+  },
+  "packages/editor/src/article/article-editor/article-selection-state.ts": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/article-editor/article-trigger-candidates.ts": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 2
     }
   },
   "packages/editor/src/article/article-editor/slash-commands.tsx": {
@@ -57,13 +90,41 @@
       "count": 1
     }
   },
+  "packages/editor/src/article/article-editor/use-article-triggers.ts": {
+    "inkade-arch/no-domain-type-union": {
+      "count": 1
+    }
+  },
   "packages/editor/src/article/article-editor/useArticleEditorInstance.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 1
     }
   },
+  "packages/editor/src/article/extensions/ade-thread-chip-extension.tsx": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 3
+    }
+  },
   "packages/editor/src/article/extensions/callout.ts": {
     "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/extensions/highlights-decoration.ts": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 2
+    }
+  },
+  "packages/editor/src/article/extensions/inkade-pending.ts": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/article/menus/AdeInlinePreviewPanel.tsx": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 5
+    },
+    "inkade-arch/no-domain-type-union": {
       "count": 1
     }
   },
@@ -115,12 +176,20 @@
       "count": 3
     }
   },
+  "packages/editor/src/article/types.ts": {
+    "inkade-arch/no-domain-type-union": {
+      "count": 1
+    }
+  },
   "packages/editor/src/composer/ComposerTriggerMenu.tsx": {
     "no-nested-ternary": {
       "count": 1
     }
   },
   "packages/editor/src/composer/DocMentionNode.tsx": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 2
+    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -170,6 +239,11 @@
       "count": 1
     }
   },
+  "packages/editor/src/core/blocks/InkadePendingBlock.tsx": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 3
+    }
+  },
   "packages/editor/src/core/blocks/InkadeViewBlock.tsx": {
     "no-nested-ternary": {
       "count": 1
@@ -205,6 +279,16 @@
       "count": 1
     }
   },
+  "packages/editor/src/core/extensions/highlight.ts": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 2
+    }
+  },
+  "packages/editor/src/core/marginalia-colors.ts": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 7
+    }
+  },
   "packages/editor/src/core/marginalia-helpers.ts": {
     "no-nested-ternary": {
       "count": 2
@@ -236,6 +320,11 @@
   "packages/editor/src/core/track-changes/SuggestionHunkCard.tsx": {
     "no-nested-ternary": {
       "count": 4
+    }
+  },
+  "packages/editor/src/core/triggers/types.ts": {
+    "inkade-arch/no-domain-type-union": {
+      "count": 1
     }
   },
   "packages/editor/src/markdown/syntax-containers.ts": {
@@ -326,6 +415,16 @@
       "count": 1
     }
   },
+  "packages/editor/src/reader/article-reader/useReaderBlockCursor.ts": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/reader/article-reader/useReaderSelectionOverlay.ts": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 3
+    }
+  },
   "packages/editor/src/render/DocumentHoverPreviewCard.tsx": {
     "no-nested-ternary": {
       "count": 1
@@ -342,6 +441,12 @@
     }
   },
   "packages/editor/src/template/TemplatePropertiesBuilder.tsx": {
+    "inkade-arch/no-domain-literal-write": {
+      "count": 1
+    },
+    "inkade-arch/no-domain-type-union": {
+      "count": 1
+    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 2
     },
@@ -350,7 +455,15 @@
     }
   },
   "packages/editor/src/template/TriggerRuleInput.tsx": {
+    "inkade-arch/no-domain-type-union": {
+      "count": 1
+    },
     "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/editor/src/template/template-catalog.ts": {
+    "inkade-arch/no-domain-type-union": {
       "count": 1
     }
   },

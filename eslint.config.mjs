@@ -873,6 +873,8 @@ export default [
     ],
     rules: {
       "inkade-arch/no-domain-literal": "error",
+      "inkade-arch/no-domain-type-union": "error",
+      "inkade-arch/no-domain-literal-write": "error",
     },
   },
   // Scripts lint config (allow node:/bun: and CLI console output; enforce strict TS hygiene)

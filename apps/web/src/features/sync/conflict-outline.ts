@@ -1,3 +1,5 @@
+import { DOCUMENT_KINDS, SYNC_OP_NAMES, type DocumentKind, type SyncOpName } from "@inkade/core";
+
 /**
  * Single outline-conflict verdict shared by the drawer (which hides the duplicate affordance) and
  * the duplicate handler (which fail-closes). Outline documents are mutated through outline node
@@ -5,9 +7,13 @@
  * document kind — must block the duplicate path.
  */
 export function isOutlineConflict(
-  opKind: string | null | undefined,
+  opKind: SyncOpName | null | undefined,
   hasOutlineDetail: boolean,
-  documentKind: string | null | undefined,
+  documentKind: DocumentKind | null | undefined,
 ): boolean {
-  return opKind === "outline.batch" || hasOutlineDetail || documentKind === "outline";
+  return (
+    opKind === SYNC_OP_NAMES.byKey.OutlineBatch ||
+    hasOutlineDetail ||
+    documentKind === DOCUMENT_KINDS.byKey.Outline
+  );
 }
