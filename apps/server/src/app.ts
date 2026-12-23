@@ -44,6 +44,7 @@ import {
   createWalCheckpointScheduler,
   shouldRunWalCheckpointScheduler,
 } from "./application/sqlite-wal-checkpoint.ts";
+import { createObjectsRootBackfillRunner } from "./services/objects-root-backfill-runner.ts";
 import { createApiV1Router } from "./routes/api-v1.ts";
 import {
   MCP_JSON_BODY_MAX_BYTES,
@@ -368,6 +369,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     logger,
     isStopped: () => closed || draining || tornDown,
   });
+  const objectsRootBackfill = createObjectsRootBackfillRunner({ kernel, logger, signal: shutdownAbortController.signal });
 
   const waitForInFlightRequests = (): Promise<void> => {
     if (inFlightRequests === 0) return Promise.resolve();
@@ -435,6 +437,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
         (syncBlobPruneTimer as { readonly unref?: () => void }).unref?.();
       }
       walCheckpoint.schedule();
+      objectsRootBackfill.start();
     }
   })();
 
@@ -877,6 +880,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     closed = true;
     draining = true;
     walCheckpoint.stop();
+    objectsRootBackfill.stop();
     stopSyncBlobPruneTimer();
     stopWorkerJobPruneTimer();
     lastTouchedByTokenId.clear();
@@ -951,6 +955,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
             services.ftsIndexJobRunner.drain(),
             services.localJobLoop.drain(),
             services.semanticSearch.drainPendingJobs(),
+            objectsRootBackfill.drain(),
           ]),
         );
         await waitBounded(services.ftsIndexJobRunner.stop());

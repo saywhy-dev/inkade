@@ -8,4 +8,16 @@ export type {
   ReconcileInlineBlobRefsInput,
   ReconcileInlineBlobRefsResult,
 } from "./repositories/sqlite/stores/blob.store.ts";
+export {
+  DEFAULT_OBJECTS_ROOT_BACKFILL_CHUNK_SIZE,
+  readObjectsRootBackfillProgress,
+  runObjectsRootBackfill,
+  type ObjectsRootBackfillChunkInfo,
+  type ObjectsRootBackfillCounts,
+  type ObjectsRootBackfillEntityType,
+  type ObjectsRootBackfillMetrics,
+  type ObjectsRootBackfillProgress,
+  type ObjectsRootBackfillStatus,
+  type RunObjectsRootBackfillOptions,
+} from "./repositories/sqlite/helpers/objects-root-backfill.ts";
 export * from "./seed.ts";
