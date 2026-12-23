@@ -2388,5 +2388,92 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     } finally {
       await raceApp.unmount();
     }
+
+    // 5. In-flight attachment race: empty Inbox sends target="clip", user attaches a file before
+    // response resolves -> must read fresh attachment state via ref (not stale closure) and keep
+    // the drawer open without wiping attachments.
+    let resolveAttachRace!: (value: Awaited<ReturnType<typeof client.ingestAudio.transcribe>>) => void;
+    client.ingestAudio.transcribe = () =>
+      new Promise((resolve) => {
+        resolveAttachRace = resolve;
+      });
+    client.attachments.upload = () =>
+      Promise.resolve({
+        attachment: {
+          id: asAttachmentId("att_inflight_file_1"),
+          workspaceId: asWorkspaceId("ws_default"),
+          documentId: null,
+          filename: "spec.pdf",
+          mimeType: "application/pdf",
+          byteSize: 128,
+          sha256: "abc",
+          storageKey: "k",
+          lifecycle: "draft" as const,
+          draftLeaseExpiresAt: "2026-12-25T00:00:00.000Z",
+          extractedText: null,
+          extractionStatus: "none" as const,
+          uploadedByActorKey: "user:test",
+          deletedAt: null,
+          createdAt: "2026-12-24T00:00:00.000Z",
+          updatedAt: "2026-12-24T00:00:00.000Z",
+        },
+        downloadUrl: "/api/v1/attachments/att_inflight_file_1",
+      });
+    openChanges.length = 0;
+    const activeHarness = harness;
+    const attachRaceRouter = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={(next) => openChanges.push(next)}
+        open
+        prefill={{ intent: "note", destination: "inbox" }}
+        spaces={[
+          makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
+          makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
+        ]}
+      />,
+    );
+    const attachRaceApp = await renderWithApp(<RouterProvider router={attachRaceRouter} />, {
+      container: activeHarness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => activeHarness.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "attachment race quick capture dialog" },
+      );
+      await uploadVoiceFile(dialog);
+      const attachInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-attach-input"]');
+      expect(attachInput).not.toBeNull();
+      const docFile = new activeHarness.window.File(["pdf"], "spec.pdf", { type: "application/pdf" });
+      Object.defineProperty(attachInput!, "files", { configurable: true, value: [docFile] });
+      act(() => {
+        attachInput!.dispatchEvent(new activeHarness.window.Event("change", { bubbles: true }));
+      });
+      await waitForCondition(
+        () => (dialog.textContent?.includes("spec.pdf") ? true : null),
+        { label: "in-flight attachment staged in tray" },
+      );
+      await act(async () => {
+        resolveAttachRace({
+          text: "Attach race clip",
+          language: "en",
+          durationSec: 2,
+          attachmentId: asAttachmentId("att_race_2"),
+          assetId: asDocumentAssetId("ast_race_2"),
+          document: clipDoc,
+          node: null,
+        });
+        await Promise.resolve();
+      });
+      const receipt = await waitForCondition(
+        () => dialog.querySelector<HTMLElement>('[data-testid="quick-capture-voice-clip-receipt"]'),
+        { label: "voice clip receipt surfaced while preserving in-flight attachment" },
+      );
+      expect(receipt.textContent).toContain("Voice Clip");
+      expect(dialog.textContent).toContain("spec.pdf");
+      expect(openChanges).not.toContain(false);
+    } finally {
+      await attachRaceApp.unmount();
+    }
   });
 });

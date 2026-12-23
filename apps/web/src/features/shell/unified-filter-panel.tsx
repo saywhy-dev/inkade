@@ -20,7 +20,7 @@ export interface CrossDimensionMatch {
   readonly option: FilterDimensionOption;
 }
 
-export function isPureBooleanDimension(dimension: FilterDimensionDefinition): boolean {
+function isPureBooleanDimension(dimension: FilterDimensionDefinition): boolean {
   return (
     dimension.multiple === false &&
     dimension.allowExclude === false &&
@@ -28,7 +28,7 @@ export function isPureBooleanDimension(dimension: FilterDimensionDefinition): bo
   );
 }
 
-export function buildCrossDimensionMatches(
+function buildCrossDimensionMatches(
   dimensions: readonly FilterDimensionDefinition[],
   rawQuery: string,
 ): readonly CrossDimensionMatch[] {

@@ -20,7 +20,7 @@ import {
   ArrowRightIcon, CheckCircleIcon, GlobeIcon, Link2Icon, SparklesIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { parseCaptureTags } from "../features/capture/quick-capture-core.ts";
 import { hasQuickCaptureDraftText } from "../features/capture/quick-capture-storage.ts";
 import { resolveTagSemanticHue } from "../features/docs/DocumentTagComboPicker.tsx";
@@ -407,6 +407,7 @@ export function QuickCaptureFormFields({
   const handleLoadedTags = useCallback((next: readonly WorkspaceTagEntry[]) => setWorkspaceTags(next), []);
   const sdkCtx = useOptionalInkadeSdkContext();
   const draft = useQuickCaptureDraft();
+  const attachments = useQuickCaptureAttachments();
   const actions = useQuickCaptureActions();
   const urlFieldVisible = draft.showUrlField || Boolean(draft.sourceUrl.trim());
   const tagsFieldVisible = draft.showTagsField || Boolean(draft.tagsText.trim());
@@ -419,12 +420,30 @@ export function QuickCaptureFormFields({
     draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space;
   const hasLiveDraft =
     draft.hasDraftContent ||
+    attachments.items.length > 0 ||
     hasQuickCaptureDraftText({
       title: draft.title,
       text: draft.text,
       sourceUrl: draft.sourceUrl,
       tagsText: draft.tagsText,
     });
+  const liveDraftStateRef = useRef({
+    hasDraftContent: false,
+    hasAttachments: false,
+    isDailyOrStructured: false,
+  });
+  useLayoutEffect(() => {
+    liveDraftStateRef.current = {
+      hasDraftContent: draft.hasDraftContent,
+      hasAttachments: attachments.items.length > 0,
+      isDailyOrStructured: isDailyNote || isStructuredDraft,
+    };
+  }, [attachments.items.length, draft.hasDraftContent, isDailyNote, isStructuredDraft]);
+  useEffect(() => {
+    if (!hasLiveDraft && voiceClipDoc) {
+      setVoiceClipDoc(null);
+    }
+  }, [hasLiveDraft, voiceClipDoc]);
   const voiceAppendToDraft = isDailyNote || isStructuredDraft || hasLiveDraft;
   const voiceTargetSpaceId =
     (draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task || draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space) && draft.spaceId
@@ -482,15 +501,19 @@ export function QuickCaptureFormFields({
           dailyDate={isDailyNote ? draft.targetDailyDate : undefined}
           onClose={() => setVoiceOpen(false)}
           onTranscribed={(res, meta) => {
+            const liveState = liveDraftStateRef.current;
             const liveHasDraft =
-              draft.hasDraftContent || hasQuickCaptureDraftText(draft.form.getValues());
+              liveState.hasDraftContent ||
+              liveState.hasAttachments ||
+              liveState.isDailyOrStructured ||
+              hasQuickCaptureDraftText(draft.form.getValues());
             if (res.document) {
               if (!liveHasDraft) {
                 onNavigateDoc(res.document.id);
                 return;
               }
-              // User started typing while an empty-Inbox clip upload was in flight: preserve both
-              // the newly typed draft and explicit access to the saved clip document.
+              // User added text/attachments or changed destination while an empty-Inbox clip
+              // upload was in flight: keep the live draft intact and surface the saved clip.
               setVoiceClipDoc(res.document);
               return;
             }
@@ -538,7 +561,11 @@ export function QuickCaptureFormFields({
             <span className="truncate font-medium text-foreground">{voiceClipDoc.title}</span>
           </div>
           <Button
-            onClick={() => onNavigateDoc(voiceClipDoc.id)}
+            onClick={() => {
+              const targetId = voiceClipDoc.id;
+              setVoiceClipDoc(null);
+              onNavigateDoc(targetId);
+            }}
             size="xs"
             type="button"
             variant="outline"
