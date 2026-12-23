@@ -8,7 +8,7 @@ import {
   type ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { InlineCallout } from "@inkade/ui/composites";
+import { InlineCallout, KbdChordGroup } from "@inkade/ui/composites";
 import {
   AdePlatformBadge,
   Badge,
@@ -18,7 +18,6 @@ import {
   cn,
   Field,
   FieldLabel,
-  Kbd,
   Separator,
 } from "@inkade/ui/primitives";
 import { CopyIcon, SendIcon, StopIcon, UndoIcon } from "@inkade/ui/icons";
@@ -306,7 +305,7 @@ export function SidePanelAdeTab({
           >
             <SendIcon className="size-3.5" />
             <span>{sendBtnLabel}</span>
-            {!adeSubmitting ? <Kbd aria-hidden="true">⌘⏎</Kbd> : null}
+            {!adeSubmitting ? <KbdChordGroup chord="⌘+⏎" size="sm" /> : null}
           </Button>
           {onCopyContext ? (
             <Button

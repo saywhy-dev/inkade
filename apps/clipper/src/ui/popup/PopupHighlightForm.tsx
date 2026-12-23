@@ -1,6 +1,7 @@
 import { LazyRichMarkdownComposer } from "../shared/LazyEditor.tsx";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, Card, Field, FieldLabel, Kbd, Separator } from "@inkade/ui/primitives";
+import { KbdChordGroup } from "@inkade/ui/composites";
+import { Button, Card, Field, FieldLabel, Separator } from "@inkade/ui/primitives";
 import { HighlighterIcon } from "@inkade/ui/icons";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
 import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
@@ -98,7 +99,7 @@ export function PopupHighlightForm({
           <span>
             {submittingHighlight ? t("clipper.syncingHighlight") : t("clipper.syncHighlightBtn")}
           </span>
-          {!submittingHighlight ? <Kbd aria-hidden="true">⌘⏎</Kbd> : null}
+          {!submittingHighlight ? <KbdChordGroup chord="⌘+⏎" size="sm" /> : null}
         </Button>
         <Button
           disabled={!isConfigured || submittingHighlight}

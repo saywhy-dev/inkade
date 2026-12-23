@@ -380,7 +380,7 @@ export function SyncHealthContent(): React.ReactElement {
                   count: exported.missingBlobs.length,
                 })
               : t("mobile.settings.exportLocalBackupSuccess", {
-                  completeness: exported.completeness,
+                  completeness: t("mobile.settings.exportLocalBackupCompleteLabel"),
                 }),
           tone: exported.completeness === "partial" ? "warning" : "success",
         });
@@ -620,6 +620,7 @@ export function SyncHealthContent(): React.ReactElement {
               />
               <View testID="settings-clear-cache-section">
                 <HoldConfirmButton
+                  disabled={protocolMismatchBlocked || isBusy}
                   label={t("mobile.settings.holdClearCacheBtn")}
                   holdingLabel={t("mobile.common.keepHolding")}
                   icon={<TrashBinMinimalisticIcon size={16} color={theme.colors.destructive} />}

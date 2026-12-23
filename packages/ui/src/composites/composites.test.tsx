@@ -319,6 +319,37 @@ describe("KbdChordGroup", () => {
     expect(linuxHtml).toContain("Alt");
     expect(linuxHtml).toContain(">+<");
   });
+
+  it("splits combined key tokens and avoids hardcoding Mac symbols when navigator is absent", () => {
+    const combinedWin = renderToStaticMarkup(<KbdChordGroup keys={["⌘K"]} platform="windows" />);
+    expect(combinedWin.match(/data-control-ui="kbd"/g)?.length).toBe(2);
+    expect(combinedWin).not.toContain("⌘");
+    expect(combinedWin).toContain("Ctrl");
+    expect(combinedWin).toContain(">+<");
+
+    const combinedMac = renderToStaticMarkup(<KbdChordGroup keys={["⌘K"]} platform="mac" />);
+    expect(combinedMac.match(/data-control-ui="kbd"/g)?.length).toBe(2);
+    expect(combinedMac).toContain("⌘");
+    expect(combinedMac).not.toContain(">+<");
+
+    const wordChord = renderToStaticMarkup(<KbdChordGroup keys={["cmd+k"]} platform="linux" />);
+    expect(wordChord.match(/data-control-ui="kbd"/g)?.length).toBe(2);
+    expect(wordChord).toContain("Ctrl");
+    expect(wordChord).toContain(">+<");
+
+    const prevNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", { value: undefined, configurable: true });
+    try {
+      const ssrHtml = renderToStaticMarkup(<KbdChordGroup chord="⇧⌘K" />);
+      expect(ssrHtml).not.toContain("⌘");
+      expect(ssrHtml).toContain("Ctrl");
+      expect(ssrHtml).toContain("Shift");
+    } finally {
+      if (prevNavigator) {
+        Object.defineProperty(globalThis, "navigator", prevNavigator);
+      }
+    }
+  });
 });
 
 describe("SidebarHoverPeek", () => {

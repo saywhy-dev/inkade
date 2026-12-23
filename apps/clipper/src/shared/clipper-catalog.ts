@@ -150,24 +150,29 @@ export const AI_PROVIDER_REGISTRY: {
     displayName: "OpenAI-compatible",
     defaultBaseUrl: "https://api.openai.com/v1",
     defaultModel: "gpt-4o-mini",
-    buildRequest: ({ baseUrl, model, apiKey, systemText, userText }) => ({
-      endpoint: `${baseUrl || "https://api.openai.com/v1"}/chat/completions`,
-      init: {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${apiKey}`,
+    buildRequest: ({ baseUrl, model, apiKey, systemText, userText }) => {
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+      };
+      if (apiKey.trim()) {
+        headers.authorization = `Bearer ${apiKey}`;
+      }
+      return {
+        endpoint: `${baseUrl || "https://api.openai.com/v1"}/chat/completions`,
+        init: {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model,
+            temperature: 0.2,
+            messages: [
+              { role: "system", content: systemText },
+              { role: "user", content: userText },
+            ],
+          }),
         },
-        body: JSON.stringify({
-          model,
-          temperature: 0.2,
-          messages: [
-            { role: "system", content: systemText },
-            { role: "user", content: userText },
-          ],
-        }),
-      },
-    }),
+      };
+    },
     extractText: (data) => {
       const payload = data as {
         readonly choices?: ReadonlyArray<{ readonly message?: { readonly content?: string | null } }>;
@@ -274,4 +279,25 @@ export function isOptionMember<T extends string>(
 
 export function isAiProviderKind(value: unknown): value is ClipperAiProviderKind {
   return typeof value === "string" && Object.hasOwn(AI_PROVIDER_REGISTRY, value);
+}
+
+/** Local passwordless OpenAI-compatible servers (e.g. Ollama / llama.cpp) do not require an API key. */
+export function isLocalOpenAiCompatibleEndpoint(
+  kind: ClipperAiProviderKind,
+  baseUrl: string,
+): boolean {
+  if (kind !== "openai-compatible") return false;
+  const trimmed = baseUrl.trim();
+  if (!trimmed) return false;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+  if (typeof URL.canParse === "function" && !URL.canParse(candidate)) return false;
+  const parsed = new URL(candidate);
+  const host = parsed.hostname.toLowerCase();
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "::1" ||
+    host === "[::1]" ||
+    parsed.port === "11434"
+  );
 }

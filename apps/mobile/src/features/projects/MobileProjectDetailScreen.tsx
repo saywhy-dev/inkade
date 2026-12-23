@@ -291,6 +291,10 @@ export function MobileProjectDetailScreen({
   const projectNotFoundError = isLocalOnly
     ? !localProjectDetail.isPending && !project
     : projectQuery.isError && !project;
+  const projectWriteAccess = useMobileWriteAccess({
+    spaceId: project?.spaceId,
+    entityType: "project",
+  });
   const taskWriteAccess = useMobileWriteAccess({
     spaceId: project?.spaceId,
     entityType: "task",
@@ -366,7 +370,7 @@ export function MobileProjectDetailScreen({
 
   const headerActions = useMemo<readonly MobileHeaderAction[]>(
     () =>
-      project
+      project && projectWriteAccess.canWrite
         ? [
             {
               key: "edit",
@@ -377,7 +381,7 @@ export function MobileProjectDetailScreen({
             },
           ]
         : [],
-    [project, t, theme.colors.statusIconForeground],
+    [project, projectWriteAccess.canWrite, t, theme.colors.statusIconForeground],
   );
 
   const handleBack = useMobileBackAction("/(tabs)/library?view=projects");

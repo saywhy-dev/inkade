@@ -176,14 +176,7 @@ export function OptionsCaptureSection({
         </SettingRow>
       </SettingsGroup>
 
-      <SettingsGroup>
-        <SettingRow
-          layout="vertical"
-          settingId="capture-media-header"
-          title={t("clipper.optionsGroupMediaTitle")}
-        >
-          <span className="sr-only">{t("clipper.optionsGroupMediaTitle")}</span>
-        </SettingRow>
+      <SettingsGroup title={t("clipper.optionsGroupMediaTitle")}>
         {captureToggles.map((item) => (
           <SettingRow
             className={item.disabled ? "opacity-55" : undefined}

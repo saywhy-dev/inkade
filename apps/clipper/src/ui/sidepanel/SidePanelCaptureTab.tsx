@@ -379,7 +379,13 @@ function SidePanelQuickHighlightCard({
         minRows={2}
         onChange={onSelectionNoteChange}
         onSubmit={onQuickCreateHighlight}
-        placeholder={t("clipper.sidePanelHighlightNotePlaceholder")}
+        placeholder={t("clipper.sidePanelHighlightNotePlaceholder", {
+          modKey:
+            typeof navigator !== "undefined" &&
+            /mac|iphone|ipad/i.test(navigator.platform ? navigator.platform : navigator.userAgent)
+              ? "⌘"
+              : "Ctrl",
+        })}
         preset="compact"
         value={selectionHighlightNote}
       />

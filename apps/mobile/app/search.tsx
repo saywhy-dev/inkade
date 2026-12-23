@@ -151,7 +151,17 @@ export default function MobileSearchScreen(): React.ReactElement {
           inputRef={inputRef}
         />
         {isLocalOnly ? (
-          <Text testID="search-local-only-scope-banner" style={{ color: theme.colors.mutedForeground, fontSize: 12.5, paddingHorizontal: 18, paddingBottom: 4 }}>
+          <Text
+            testID="search-local-only-scope-banner"
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={{
+              color: theme.colors.mutedForeground,
+              fontSize: theme.typography.caption.fontSize,
+              lineHeight: theme.typography.caption.lineHeight,
+              paddingHorizontal: 18,
+              paddingBottom: 4,
+            }}
+          >
             {t("mobile.search.localOnlyHint")}
           </Text>
         ) : null}

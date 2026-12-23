@@ -30,6 +30,7 @@ export const PAGE_UI_TOKENS_CSS = `
   --ink-float-primary-hover: #ffffff;
   --ink-float-danger-fg: #fca5a5;
   --ink-float-danger-border: rgba(248, 113, 113, 0.34);
+  --ink-float-warning-fg: #fbbf24;
   --ink-float-success-fg: #4ade80;
   --ink-float-info-fg: #60a5fa;
   --ink-float-focus: var(--focus-ring-dark);
@@ -111,6 +112,7 @@ export const PAGE_UI_TOKENS_CSS = `
   --ink-float-primary-hover: color-mix(in srgb, var(--ink-accent-bg, #18181b) 88%, #000000);
   --ink-float-danger-fg: #b91c1c;
   --ink-float-danger-border: rgba(185, 28, 28, 0.3);
+  --ink-float-warning-fg: #92400e;
   --ink-float-success-fg: #15803d;
   --ink-float-info-fg: #2563eb;
   --ink-float-focus: var(--focus-ring-light);

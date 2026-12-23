@@ -1,5 +1,5 @@
 import { ignoreExpectedError } from "@inkade/core/clipper-lite";
-import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   ArchiveIcon,
   DownloadIcon,
@@ -25,6 +25,17 @@ function formatQuarantineDisplayName(
   return unconfiguredLabel;
 }
 
+function formatQuarantineTimestamp(iso: string, locale: string): string {
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return iso;
+  const supported = Intl.DateTimeFormat.supportedLocalesOf([locale]);
+  const safeLocale = supported.length > 0 ? supported[0] : "en-US";
+  return new Intl.DateTimeFormat(safeLocale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(parsed));
+}
+
 export interface OptionsQuarantineSectionProps {
   readonly slots: readonly ClipperQuarantineSlotSummary[];
   readonly maxSlots: number;
@@ -46,6 +57,7 @@ export function OptionsQuarantineSection({
   onDelete,
 }: OptionsQuarantineSectionProps) {
   const { t } = useInkadeTranslation();
+  const { locale } = useInkadeLocale();
 
   return (
     <Card className="gap-3 rounded-lg px-4 py-4">
@@ -103,8 +115,10 @@ export function OptionsQuarantineSection({
                       ? t("clipper.quarantineVerifiedOwnerBadge")
                       : t("clipper.quarantineUnknownOwnerBadge")}
                   </Badge>
-                  <span className="text-[11px] text-muted-foreground">
-                    {t("clipper.quarantineArchivedAt", { time: slot.archivedAt })}
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    {t("clipper.quarantineArchivedAt", {
+                      time: formatQuarantineTimestamp(slot.archivedAt, locale),
+                    })}
                   </span>
                 </div>
                 {!slot.hasVerifiedOwnerIdentity ? (

@@ -25,6 +25,7 @@ import { LayersIcon } from "@solar-icons/react-native/linear/layers";
 import { PaletteIcon } from "@solar-icons/react-native/linear/palette";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { ServerIcon } from "@solar-icons/react-native/linear/server";
+import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import { Tuning2Icon } from "@solar-icons/react-native/linear/tuning-2";
 import { useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
@@ -33,6 +34,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -314,6 +316,8 @@ export function SettingsHubContent({
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
   const { theme, prefs } = useMobileTheme();
+  const { width: screenWidth } = useWindowDimensions();
+  const isNarrowScreen = screenWidth < 400;
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const sdkClient = useInkadeClient();
@@ -418,7 +422,7 @@ export function SettingsHubContent({
       } else {
         showToast({
           message: t("mobile.settings.exportLocalBackupSuccess", {
-            completeness: exported.completeness,
+            completeness: t("mobile.settings.exportLocalBackupCompleteLabel"),
           }),
           tone: "success",
         });
@@ -437,6 +441,13 @@ export function SettingsHubContent({
       if (outcome.remoteStatus === "blocked_unsynced") {
         setBlockedUnsyncedOutcome(outcome);
       }
+    } catch (error) {
+      showToast({ message: formatErrorMessage(error, t), tone: "error" });
+    }
+  };
+  const handleConfirmForceSignOut = async (): Promise<void> => {
+    try {
+      await requestInteractiveMobileSignOut(onSignedOut, { forceDiscardUnsynced: true });
     } catch (error) {
       showToast({ message: formatErrorMessage(error, t), tone: "error" });
     }
@@ -562,7 +573,7 @@ export function SettingsHubContent({
               surface="elevated"
               inset="none"
               showDivider
-              leading={<Tuning2Icon size={19} color={theme.colors.actionTint} />}
+              leading={<StarsMinimalisticIcon size={19} color={theme.colors.actionTint} />}
               title={t("mobile.settings.aiShortcutsLabel")}
               subtitle={
                 isLocalOnly
@@ -587,19 +598,34 @@ export function SettingsHubContent({
               title={t("mobile.settings.language")}
               subtitle={t("mobile.settings.languageDescription")}
               trailing={
-                <View style={styles.languageOptions}>
-                  {LANGUAGE_OPTIONS.map((option) => (
-                    <MobileChip
-                      key={option.value}
-                      testID={`settings-language-${option.value}`}
-                      label={t(option.labelKey)}
-                      selected={locale === option.value}
-                      onPress={() => handleSelectLocale(option.value)}
-                    />
-                  ))}
-                </View>
+                isNarrowScreen ? undefined : (
+                  <View style={styles.languageOptions}>
+                    {LANGUAGE_OPTIONS.map((option) => (
+                      <MobileChip
+                        key={option.value}
+                        testID={`settings-language-${option.value}`}
+                        label={t(option.labelKey)}
+                        selected={locale === option.value}
+                        onPress={() => handleSelectLocale(option.value)}
+                      />
+                    ))}
+                  </View>
+                )
               }
             />
+            {isNarrowScreen ? (
+              <View style={styles.languageOptionsStacked}>
+                {LANGUAGE_OPTIONS.map((option) => (
+                  <MobileChip
+                    key={option.value}
+                    testID={`settings-language-${option.value}`}
+                    label={t(option.labelKey)}
+                    selected={locale === option.value}
+                    onPress={() => handleSelectLocale(option.value)}
+                  />
+                ))}
+              </View>
+            ) : null}
           </InsetGroup>
         </View>
 
@@ -738,7 +764,7 @@ export function SettingsHubContent({
         testID="settings-signout-discard-confirm"
         onConfirm={() => {
           setBlockedUnsyncedOutcome(null);
-          void requestInteractiveMobileSignOut(onSignedOut, { forceDiscardUnsynced: true });
+          void handleConfirmForceSignOut();
         }}
         onClose={() => setBlockedUnsyncedOutcome(null)}
       />
@@ -750,7 +776,7 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: { paddingTop: 12, gap: 20 },
   group: { gap: 8 },
-  navRight: { flexDirection: "row", alignItems: "center", gap: 6, maxWidth: 168 },
+  navRight: { flexDirection: "row", alignItems: "center", gap: 6, maxWidth: "50%", flexShrink: 1 },
   summaryDot: { width: 7, height: 7, borderRadius: 4, flexShrink: 0 },
   navSummary: { fontSize: 13.5, lineHeight: 19, flexShrink: 1 },
   workspaceCardInner: { flexDirection: "row", alignItems: "center", gap: 12 },
@@ -762,6 +788,14 @@ const styles = StyleSheet.create({
   workspaceMetaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   workspaceMeta: { fontSize: 12.5, lineHeight: 17, flexShrink: 1 },
   languageOptions: { flexDirection: "row", alignItems: "center", gap: 6 },
+  languageOptionsStacked: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+    paddingBottom: 12,
+    paddingLeft: 31,
+  },
   cardSection: { gap: 12 },
   advancedHeader: {
     flexDirection: "row",

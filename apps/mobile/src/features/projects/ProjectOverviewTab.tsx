@@ -34,11 +34,13 @@ import {
   ConfirmActionSheet,
   InsetGroup,
   MobileBadge,
+  MobileBottomSheet,
   MobileButton,
   MobileInput,
   MobileRow,
   MobileSectionHeader,
   MobileTaskCheckbox,
+  useSerialSheetTransition,
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
@@ -92,7 +94,19 @@ export function ProjectOverviewTab({
     useState<ProjectMilestoneRecord | null>(null);
   const [deletingMilestone, setDeletingMilestone] = useState(false);
   const [milestoneDeleteError, setMilestoneDeleteError] = useState<string | null>(null);
+  const [linkDocsSheetOpen, setLinkDocsSheetOpen] = useState(false);
+  const [selectedLinkDocIds, setSelectedLinkDocIds] = useState<ReadonlySet<DocumentId>>(
+    () => new Set(),
+  );
+  const [linkingDocs, setLinkingDocs] = useState(false);
   const writeAccess = useMobileWriteAccess({ spaceId: project.spaceId, entityType: "project" });
+  let desiredSheet: "delete_milestone" | "link_docs" | null = null;
+  if (pendingDeleteMilestone !== null) {
+    desiredSheet = "delete_milestone";
+  } else if (linkDocsSheetOpen) {
+    desiredSheet = "link_docs";
+  }
+  const activeSheet = useSerialSheetTransition(desiredSheet);
 
   useEffect(() => {
     setNewMilestoneName("");
@@ -100,6 +114,9 @@ export function ProjectOverviewTab({
     setPendingDeleteMilestone(null);
     setDeletingMilestone(false);
     setMilestoneDeleteError(null);
+    setLinkDocsSheetOpen(false);
+    setSelectedLinkDocIds(new Set());
+    setLinkingDocs(false);
   }, [project.id]);
 
   const milestones = useMemo(
@@ -216,23 +233,39 @@ export function ProjectOverviewTab({
     }
   };
 
-  const handleLinkDoc = async (docId: DocumentId): Promise<void> => {
-    if (isLocalOnly || !writeAccess.canWrite) return;
+  const handleToggleLinkDocSelection = (docId: DocumentId): void => {
+    setSelectedLinkDocIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(docId)) next.delete(docId);
+      else next.add(docId);
+      return next;
+    });
+  };
+
+  const handleLinkSelectedDocs = async (): Promise<void> => {
+    if (isLocalOnly || !writeAccess.canWrite || selectedLinkDocIds.size === 0 || linkingDocs) return;
+    setLinkingDocs(true);
     try {
-      await linkMutations.create.mutateAsync({
-        input: {
-          srcType: CORE_ENTITY_TYPES.byKey.Project,
-          srcId: project.id,
-          dstType: CORE_ENTITY_TYPES.byKey.Document,
-          dstId: docId,
-          relationKind: ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo,
-        },
-      });
+      for (const docId of selectedLinkDocIds) {
+        await linkMutations.create.mutateAsync({
+          input: {
+            srcType: CORE_ENTITY_TYPES.byKey.Project,
+            srcId: project.id,
+            dstType: CORE_ENTITY_TYPES.byKey.Document,
+            dstId: docId,
+            relationKind: ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo,
+          },
+        });
+      }
       await linksQuery.refetch();
+      setSelectedLinkDocIds(new Set());
+      setLinkDocsSheetOpen(false);
       showToast({ message: t("projects.relatedDocLinkedToast"), tone: "success" });
     } catch (err) {
       const msg = formatErrorMessage(err, t, "projects.relatedDocActionFailed");
       showToast({ message: msg, tone: "error" });
+    } finally {
+      setLinkingDocs(false);
     }
   };
 
@@ -506,8 +539,12 @@ export function ProjectOverviewTab({
                 size="compact"
                 disabled={isLocalOnly}
                 icon={<AddCircleIcon size={15} color={theme.colors.actionTint} />}
-                label={`${t("projects.relatedDocBindPlaceholder")} (${resolveDocumentDisplayTitle(bindableDocs[0]!, t("document.untitledPlaceholder"))})`}
-                onPress={() => void handleLinkDoc(bindableDocs[0]!.id)}
+                label={t("mobile.projects.linkDocsBtn")}
+                onPress={() => {
+                  if (isLocalOnly) return;
+                  setSelectedLinkDocIds(new Set());
+                  setLinkDocsSheetOpen(true);
+                }}
               />
             </View>
           ) : null}
@@ -515,8 +552,58 @@ export function ProjectOverviewTab({
       </View>
     </ScrollView>
 
+      <MobileBottomSheet
+        visible={activeSheet === "link_docs" && linkDocsSheetOpen}
+        title={t("mobile.projects.linkDocsSheetTitle")}
+        detent="half"
+        testID="project-link-docs-sheet"
+        onClose={() => {
+          if (!linkingDocs) {
+            setLinkDocsSheetOpen(false);
+            setSelectedLinkDocIds(new Set());
+          }
+        }}
+        footer={
+          <MobileButton
+            testID="project-link-docs-confirm-btn"
+            variant="primary"
+            fullWidth
+            loading={linkingDocs}
+            disabled={selectedLinkDocIds.size === 0 || linkingDocs}
+            label={t("mobile.projects.linkDocsConfirm", { count: selectedLinkDocIds.size })}
+            onPress={() => void handleLinkSelectedDocs()}
+          />
+        }
+      >
+        <View>
+          {bindableDocs.map((doc, idx) => {
+            const docTitle = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
+            const selected = selectedLinkDocIds.has(doc.id);
+            return (
+              <MobileRow
+                key={doc.id}
+                testID={`project-link-doc-option-${doc.id}`}
+                inset="none"
+                surface="elevated"
+                title={docTitle}
+                selected={selected}
+                showDivider={idx < bindableDocs.length - 1}
+                leading={
+                  <MobileTaskCheckbox
+                    checked={selected}
+                    accessibilityLabel={docTitle}
+                    onPress={() => handleToggleLinkDocSelection(doc.id)}
+                  />
+                }
+                onPress={() => handleToggleLinkDocSelection(doc.id)}
+              />
+            );
+          })}
+        </View>
+      </MobileBottomSheet>
+
       <ConfirmActionSheet
-        visible={pendingDeleteMilestone !== null}
+        visible={activeSheet === "delete_milestone" && pendingDeleteMilestone !== null}
         tone="destructive"
         title={t("mobile.projects.milestoneDeleteTitle")}
         description={t("mobile.projects.milestoneDeleteDesc", {

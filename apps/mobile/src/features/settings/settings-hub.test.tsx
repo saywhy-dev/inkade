@@ -858,16 +858,13 @@ describe("Wave 2A Settings Stack — grouped hub, Stack sub-routes & i18n wiring
       );
       expect(recheckSpy).toHaveBeenCalledTimes(1);
 
-      // Holding Clear Cache while protocolMismatchBlocked refuses to fake cacheClearedToast.
+      // Clear Cache HoldConfirmButton is disabled while protocolMismatchBlocked and never clears.
       const clearButton = screen.getByAriaLabel(enUS.mobile.settings.holdClearCacheBtn);
+      expect(
+        (clearButton as HTMLButtonElement).disabled ||
+          clearButton.getAttribute("aria-disabled") === "true",
+      ).toBe(true);
       await dispatchPressIn(clearButton);
-      await screen.waitFor(
-        () =>
-          useAppStore
-            .getState()
-            .toasts.some((toast) => toast.message === enUS.mobile.offline.protocolBlockedNotice),
-        15_000,
-      );
       await dispatchPressOut(clearButton);
       expect(rebuildSpy).not.toHaveBeenCalled();
       expect(

@@ -8,6 +8,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useLocalFirstOutlineBatch } from "@inkade/sdk/react";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
+import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { PenNewSquareIcon } from "@solar-icons/react-native/linear/pen-new-square";
 import React, { useEffect, useMemo, useState } from "react";
@@ -86,6 +87,7 @@ function DailyOutlineNodeRow({
           accessibilityLabel={
             row.hasChildren ? t("outline.collapseGuideAria") : row.node.contentText || t("common.untitled")
           }
+          accessibilityHint={row.hasChildren ? t("mobile.daily.zoomNodeAria") : undefined}
           accessibilityState={row.hasChildren ? { expanded: !isCollapsed } : undefined}
           disabled={!row.hasChildren}
           hitSlop={bulletHitSlop}
@@ -138,6 +140,21 @@ function DailyOutlineNodeRow({
           />
         ) : null}
       </View>
+      {row.hasChildren ? (
+        <Pressable
+          testID={`daily-outline-zoom-${row.node.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={t("mobile.daily.zoomNodeAria")}
+          hitSlop={bulletHitSlop}
+          onPress={() => onZoomNode(row)}
+          style={({ pressed }) => [
+            styles.zoomBtn,
+            pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
+          ]}
+        >
+          <AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -417,5 +434,13 @@ const styles = StyleSheet.create({
   bulletHalo: { width: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center" },
   bulletDot: { width: 5.5, height: 5.5, borderRadius: 3 },
   nodeContent: { flex: 1, paddingVertical: 2, gap: 4, justifyContent: "center" },
+  zoomBtn: {
+    width: 32,
+    height: 36,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
   checkedProse: { textDecorationLine: "line-through", opacity: 0.72 },
 });

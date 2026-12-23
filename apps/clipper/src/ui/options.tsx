@@ -1,4 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { ConfirmActionDialog } from "@inkade/ui/composites";
 import {
   BlendIcon,
   BotIcon,
@@ -61,6 +62,7 @@ function resolveSectionFromHash(): OptionsSectionId {
 function OptionsView() {
   const { t } = useInkadeTranslation();
   const [activeSection, setActiveSection] = useState<OptionsSectionId>(resolveSectionFromHash);
+  const [pendingSection, setPendingSection] = useState<OptionsSectionId | null>(null);
   const [requestedTemplateId, setRequestedTemplateId] = useState<string | null>(null);
   const [previewSkinId, setPreviewSkinId] = useState<InkadeSkinId | null>(null);
   const [previewIconPackPreference, setPreviewIconPackPreference] =
@@ -69,6 +71,18 @@ function OptionsView() {
   const contentViewportRef = useRef<HTMLDivElement | null>(null);
 
   const controller = useOptionsController();
+  const connectionDirty = controller.connectionForm.formState.isDirty;
+  const aiDirty = controller.aiForm.formState.isDirty;
+  const hasAnyDirty = connectionDirty || aiDirty;
+
+  useEffect(() => {
+    if (!hasAnyDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasAnyDirty]);
 
   useEffect(() => {
     if (contentViewportRef.current) {
@@ -101,11 +115,35 @@ function OptionsView() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeSection, controller]);
 
-  const handleSelectSection = (id: OptionsSectionId) => {
+  const applySectionChange = (id: OptionsSectionId) => {
     setActiveSection(id);
     if (typeof window !== "undefined" && window.history?.replaceState) {
       window.history.replaceState(null, "", `#${id}`);
     }
+  };
+
+  const handleSelectSection = (id: OptionsSectionId) => {
+    if (id === activeSection) return;
+    const leavingDirtyForm =
+      (activeSection === "connection" && connectionDirty) ||
+      (activeSection === "ai" && aiDirty);
+    if (leavingDirtyForm) {
+      setPendingSection(id);
+      return;
+    }
+    applySectionChange(id);
+  };
+
+  const handleConfirmDiscardSectionLeave = () => {
+    if (!pendingSection) return;
+    if (activeSection === "connection") {
+      controller.connectionForm.reset();
+    } else if (activeSection === "ai") {
+      controller.aiForm.reset();
+    }
+    const target = pendingSection;
+    setPendingSection(null);
+    applySectionChange(target);
   };
 
   const handleOpenTemplateFromSites = (templateId: string) => {
@@ -122,11 +160,13 @@ function OptionsView() {
     readonly label: string;
     readonly icon: React.ReactNode;
     readonly badge?: string | undefined;
+    readonly dirty?: boolean | undefined;
   }[] = [
     {
       id: "connection",
       label: t("clipper.optionsNavConnection"),
       icon: <PlugIcon className="size-3.5" />,
+      dirty: connectionDirty,
     },
     {
       id: "appearance",
@@ -147,6 +187,7 @@ function OptionsView() {
       id: "ai",
       label: t("clipper.optionsNavAi"),
       icon: <BotIcon className="size-3.5" />,
+      dirty: aiDirty,
     },
     {
       id: "templates",
@@ -252,11 +293,20 @@ function OptionsView() {
                         {item.icon}
                         <span>{item.label}</span>
                       </span>
-                      {item.badge ? (
-                        <Badge className="tabular-nums" size="sm" variant="secondary">
-                          {item.badge}
-                        </Badge>
-                      ) : null}
+                      <span className="inline-flex items-center gap-1.5">
+                        {item.dirty ? (
+                          <span
+                            aria-label={t("clipper.unsavedChangesBadge")}
+                            className="size-1.5 shrink-0 rounded-full bg-warning"
+                            data-testid={`options-nav-dirty-${item.id}`}
+                          />
+                        ) : null}
+                        {item.badge ? (
+                          <Badge className="tabular-nums" size="sm" variant="secondary">
+                            {item.badge}
+                          </Badge>
+                        ) : null}
+                      </span>
                     </Button>
                   );
                 })}
@@ -301,6 +351,17 @@ function OptionsView() {
                     <span className="inline-flex items-center gap-1.5">
                       {item.icon}
                       <span>{item.label}</span>
+                      {item.dirty ? (
+                        <span
+                          aria-label={t("clipper.unsavedChangesBadge")}
+                          className="size-1.5 shrink-0 rounded-full bg-warning"
+                        />
+                      ) : null}
+                      {item.badge ? (
+                        <Badge className="tabular-nums" size="sm" variant="secondary">
+                          {item.badge}
+                        </Badge>
+                      ) : null}
                     </span>
                   </Button>
                 );
@@ -317,7 +378,7 @@ function OptionsView() {
             >
               <div
                 className={cn(
-                  "mx-auto flex w-full flex-col gap-6 px-6 py-8 md:px-10 md:py-10",
+                  "mx-auto flex w-full flex-col gap-6 px-4 py-6 md:px-10 md:py-10",
                   containerMaxWidth,
                 )}
               >
@@ -429,6 +490,20 @@ function OptionsView() {
           onCancel={controller.handleConnectionDialogCancel}
           onDecide={controller.handleConnectionDecision}
           open={controller.connectionConflict !== null}
+        />
+
+        <ConfirmActionDialog
+          cancelLabel={t("clipper.optionsUnsavedLeaveStay")}
+          confirmLabel={t("clipper.optionsUnsavedLeaveConfirm")}
+          description={t("clipper.optionsUnsavedLeaveDesc")}
+          destructive
+          onConfirm={handleConfirmDiscardSectionLeave}
+          onOpenChange={(open) => {
+            if (!open) setPendingSection(null);
+          }}
+          open={pendingSection !== null}
+          testId="options-unsaved-leave-dialog"
+          title={t("clipper.optionsUnsavedLeaveTitle")}
         />
       </ClipperPageFrame>
   );

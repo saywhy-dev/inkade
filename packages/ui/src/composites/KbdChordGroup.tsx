@@ -1,7 +1,7 @@
 "use client";
 
 import type React from "react";
-import { Fragment } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Kbd } from "@ctrl-ui/react/ui/kbd";
 import { cn } from "../lib/utils.ts";
 
@@ -35,7 +35,7 @@ const NON_MAC_KEY_LABELS: Readonly<Record<string, string>> = {
 
 function detectKbdPlatform(): KbdPlatform {
   if (typeof navigator === "undefined") {
-    return "mac";
+    return "linux";
   }
   const navWithUaData = navigator as Navigator & {
     readonly userAgentData?: { readonly platform?: string | undefined };
@@ -90,6 +90,26 @@ function parseChord(chord: string): { readonly parts: string[]; readonly isCompa
   };
 }
 
+function expandKeyTokens(rawKeys: readonly string[]): {
+  readonly parts: string[];
+  readonly isCompactMacSymbols: boolean;
+} {
+  const parts: string[] = [];
+  let sawCompactMac = false;
+  for (const entry of rawKeys) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    if (trimmed.length > 1 && (/[+\s]/.test(trimmed) || COMPACT_SYMBOL_KEY_RE.test(trimmed))) {
+      const parsed = parseChord(trimmed);
+      parts.push(...parsed.parts);
+      if (parsed.isCompactMacSymbols) sawCompactMac = true;
+    } else {
+      parts.push(trimmed);
+    }
+  }
+  return { parts, isCompactMacSymbols: sawCompactMac };
+}
+
 /** Renders a key chord as Control UI Kbd caps normalized for the active OS platform. */
 export function KbdChordGroup({
   keys,
@@ -99,16 +119,27 @@ export function KbdChordGroup({
   separator,
   className,
 }: KbdChordGroupProps): React.ReactElement {
-  const resolvedPlatform = platform ?? detectKbdPlatform();
-  const parsed = chord && !keys ? parseChord(chord) : null;
-  const rawKeys = keys ?? parsed?.parts ?? [];
+  const [detectedPlatform, setDetectedPlatform] = useState<KbdPlatform | null>(null);
+  useEffect(() => {
+    if (platform === undefined) {
+      setDetectedPlatform(detectKbdPlatform());
+    }
+  }, [platform]);
+  const resolvedPlatform: KbdPlatform = platform ?? detectedPlatform ?? "linux";
+  let parsed: { readonly parts: string[]; readonly isCompactMacSymbols: boolean } | null = null;
+  if (keys) {
+    parsed = expandKeyTokens(keys);
+  } else if (chord) {
+    parsed = parseChord(chord);
+  }
+  const rawKeys = parsed?.parts ?? [];
   const resolvedKeys = rawKeys.map((key) => normalizeKeyForPlatform(key, resolvedPlatform));
-  const effectiveSeparator =
-    separator !== undefined
-      ? separator
-      : parsed?.isCompactMacSymbols && resolvedPlatform === "mac"
-        ? null
-        : "+";
+  let effectiveSeparator: React.ReactNode = "+";
+  if (separator !== undefined) {
+    effectiveSeparator = separator;
+  } else if (parsed?.isCompactMacSymbols && resolvedPlatform === "mac") {
+    effectiveSeparator = null;
+  }
 
   return (
     <span className={cn("inline-flex items-center gap-1", className)}>

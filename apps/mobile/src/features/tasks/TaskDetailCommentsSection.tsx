@@ -12,7 +12,7 @@ import {
 } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import {
   MOBILE_NATIVE_I18N_KEYS,
   MobileButton,
@@ -34,6 +34,99 @@ export interface TaskDetailCommentsSectionProps {
   readonly visible: boolean;
   readonly focusedCommentId?: EntityCommentId | null | undefined;
   readonly onFocusedCommentLayout?: ((yOffset: number) => void) | undefined;
+}
+
+function TaskCommentsStatusNotice({
+  isLoading,
+  isError,
+  hasComments,
+  missingFocusedComment,
+  onRetry,
+}: {
+  readonly isLoading: boolean;
+  readonly isError: boolean;
+  readonly hasComments: boolean;
+  readonly missingFocusedComment: boolean;
+  readonly onRetry: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  return (
+    <>
+      {missingFocusedComment ? (
+        <View
+          testID="task-detail-comment-missing"
+          style={[
+            styles.commentNoticeCard,
+            {
+              backgroundColor: theme.colors.warningSubtle,
+              borderColor: theme.colors.warning,
+              borderRadius: theme.radii.control,
+            },
+          ]}
+        >
+          <Text
+            maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+            style={{
+              fontSize: theme.typography.bodySecondary.fontSize,
+              lineHeight: theme.typography.bodySecondary.lineHeight,
+              color: theme.colors.foreground,
+            }}
+          >
+            {t("tasks.commentNotFoundNotice")}
+          </Text>
+        </View>
+      ) : null}
+
+      {isLoading ? (
+        <View testID="task-detail-comments-loading" style={styles.stateRow}>
+          <ActivityIndicator size="small" color={theme.colors.actionTint} />
+        </View>
+      ) : null}
+
+      {isError && !isLoading ? (
+        <View
+          testID="task-detail-comments-error"
+          style={[
+            styles.commentNoticeCard,
+            {
+              backgroundColor: theme.colors.subtleSurface,
+              borderColor: theme.colors.destructive,
+              borderRadius: theme.radii.control,
+            },
+          ]}
+        >
+          <Text
+            maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+            style={{
+              fontSize: theme.typography.bodySecondary.fontSize,
+              lineHeight: theme.typography.bodySecondary.lineHeight,
+              color: theme.colors.destructive,
+            }}
+          >
+            {t("mobile.tasks.commentsLoadFailed")}
+          </Text>
+          <MobileButton
+            testID="task-detail-comments-retry-btn"
+            variant="outline"
+            size="compact"
+            label={t("common.retry")}
+            onPress={onRetry}
+          />
+        </View>
+      ) : null}
+
+      {!isLoading && !isError && !hasComments ? (
+        <Text
+          testID="task-detail-comments-empty"
+          maxFontSizeMultiplier={1.25}
+          style={[styles.emptyText, { color: theme.colors.mutedForeground }]}
+        >
+          {t("mobile.tasks.commentsEmpty")}
+        </Text>
+      ) : null}
+    </>
+  );
 }
 
 /**
@@ -148,40 +241,13 @@ export function TaskDetailCommentsSection({
         {t("mobile.tasks.commentsTitle")}
       </Text>
 
-      {missingFocusedComment ? (
-        <View
-          testID="task-detail-comment-missing"
-          style={[
-            styles.commentNoticeCard,
-            {
-              backgroundColor: theme.colors.warningSubtle,
-              borderColor: theme.colors.warning,
-              borderRadius: theme.radii.control,
-            },
-          ]}
-        >
-          <Text
-            maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
-            style={{
-              fontSize: theme.typography.bodySecondary.fontSize,
-              lineHeight: theme.typography.bodySecondary.lineHeight,
-              color: theme.colors.foreground,
-            }}
-          >
-            {t("tasks.commentNotFoundNotice")}
-          </Text>
-        </View>
-      ) : null}
-
-      {!commentsQuery.isLoading && !commentsQuery.isError && comments.length === 0 ? (
-        <Text
-          testID="task-detail-comments-empty"
-          maxFontSizeMultiplier={1.25}
-          style={[styles.emptyText, { color: theme.colors.mutedForeground }]}
-        >
-          {t("mobile.tasks.commentsEmpty")}
-        </Text>
-      ) : null}
+      <TaskCommentsStatusNotice
+        isLoading={commentsQuery.isLoading}
+        isError={commentsQuery.isError}
+        hasComments={comments.length > 0}
+        missingFocusedComment={missingFocusedComment}
+        onRetry={() => void commentsQuery.refetch()}
+      />
 
       {comments.map((comment, idx) => {
         const isFocused = focusedCommentId === comment.id;
@@ -300,7 +366,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
-  commentNoticeCard: { padding: 12, borderWidth: StyleSheet.hairlineWidth },
+  commentNoticeCard: { padding: 12, borderWidth: StyleSheet.hairlineWidth, gap: 8, alignItems: "flex-start" },
+  stateRow: { paddingVertical: 8, alignItems: "center" },
   commentAuthor: { fontWeight: "600" },
   replyingChipRow: { flexDirection: "row" },
   composerRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 2 },

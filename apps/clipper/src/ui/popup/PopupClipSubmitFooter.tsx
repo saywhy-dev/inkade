@@ -1,5 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, Kbd } from "@inkade/ui/primitives";
+import { KbdChordGroup } from "@inkade/ui/composites";
+import { Button } from "@inkade/ui/primitives";
 import { BookmarkCheckIcon } from "@inkade/ui/icons";
 import { useState } from "react";
 
@@ -40,7 +41,7 @@ export function PopupClipSubmitFooter({
         >
           <BookmarkCheckIcon className="size-3.5" />
           <span>{submittingClip ? t("clipper.clippingPage") : t("clipper.clipPageBtn")}</span>
-          {!submittingClip ? <Kbd aria-hidden="true">⌘⏎</Kbd> : null}
+          {!submittingClip ? <KbdChordGroup chord="⌘+⏎" size="sm" /> : null}
         </Button>
       </div>
     );
@@ -59,7 +60,7 @@ export function PopupClipSubmitFooter({
         <span>
           {submittingClip ? t("clipper.clippingPage") : t("clipper.popupUpdateMetaDefaultBtn")}
         </span>
-        {!submittingClip ? <Kbd aria-hidden="true">⌘⏎</Kbd> : null}
+        {!submittingClip ? <KbdChordGroup chord="⌘+⏎" size="sm" /> : null}
       </Button>
 
       {confirmingOverwrite ? (

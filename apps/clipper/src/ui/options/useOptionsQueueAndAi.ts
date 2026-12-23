@@ -15,7 +15,10 @@ import {
   removeOfflineQueueItemViaBackground,
   retryOfflineQueueItemViaBackground,
 } from "../../core/offline-queue.ts";
-import { AI_PROVIDER_REGISTRY } from "../../shared/clipper-catalog.ts";
+import {
+  AI_PROVIDER_REGISTRY,
+  isLocalOpenAiCompatibleEndpoint,
+} from "../../shared/clipper-catalog.ts";
 import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import {
   DEFAULT_AI_PROVIDER,
@@ -66,7 +69,7 @@ export function useOptionsQueueAndAi(options: {
               message: t("clipper.optionsAiModelRequiredError"),
             });
           }
-          if (!values.aiApiKey.trim()) {
+          if (!values.aiApiKey.trim() && !isLocalOpenAiCompatibleEndpoint(values.aiKind, values.aiBaseUrl)) {
             ctx.addIssue({
               code: "custom",
               path: ["aiApiKey"],

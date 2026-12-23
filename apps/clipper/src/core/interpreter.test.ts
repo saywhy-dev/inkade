@@ -372,4 +372,33 @@ describe("@inkade/clipper AI interpreter", () => {
     expect(isTimeoutError(hangingTextErr)).toBe(true);
     expect(Date.now() - hangingTextStart).toBeLessThan(500);
   });
+
+  test("supports passwordless local Ollama OpenAI-compatible endpoints without Authorization header", async () => {
+    const ollamaConfig = {
+      enabled: true,
+      kind: "openai-compatible" as const,
+      baseUrl: "http://localhost:11434/v1",
+      model: "llama3.2",
+      apiKey: "",
+    };
+    expect(isAiProviderReady(ollamaConfig)).toBe(true);
+    expect(
+      isAiProviderReady({
+        ...ollamaConfig,
+        baseUrl: "https://api.openai.com/v1",
+      }),
+    ).toBe(false);
+
+    let capturedHeaders: Record<string, string> = {};
+    const out = await runAiPrompt(ollamaConfig, {
+      prompt: "Summarize",
+      article: SAMPLE_ARTICLE,
+      fetchFn: (_input, init) => {
+        capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+        return Promise.resolve(jsonResponse({ choices: [{ message: { content: "OK" } }] }));
+      },
+    });
+    expect(out).toBe("OK");
+    expect(capturedHeaders.authorization).toBeUndefined();
+  });
 });

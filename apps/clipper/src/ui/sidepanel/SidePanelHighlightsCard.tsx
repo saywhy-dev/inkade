@@ -9,6 +9,12 @@ import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
 import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
 import type { NoteSaveState } from "../stores/sidepanel-store.ts";
 
+function resolveModKeyLabel(): string {
+  if (typeof navigator === "undefined") return "Ctrl";
+  const hint = navigator.platform ? navigator.platform : navigator.userAgent;
+  return /mac|iphone|ipad/i.test(hint) ? "⌘" : "Ctrl";
+}
+
 export interface SidePanelHighlightsCardProps {
   readonly highlights: readonly EntityCommentRecord[];
   readonly noteDrafts: Readonly<Record<string, string>>;
@@ -41,6 +47,7 @@ export function SidePanelHighlightsCard({
   const { t } = useInkadeTranslation();
   const [editingHighlightId, setEditingHighlightId] = useState<EntityCommentId | null>(null);
 
+  const modKey = resolveModKeyLabel();
   return (
     <Card className="gap-2.5 rounded-lg px-3 py-3">
       <h2 className="m-0 text-xs font-semibold text-foreground tabular-nums">
@@ -195,7 +202,7 @@ export function SidePanelHighlightsCard({
                     onFlushNoteNow(hl.id);
                     setEditingHighlightId(null);
                   }}
-                  placeholder={t("clipper.sidePanelHighlightNotePlaceholder")}
+                  placeholder={t("clipper.sidePanelHighlightNotePlaceholder", { modKey })}
                   preset="compact"
                   value={noteDrafts[hl.id] ?? ""}
                 />
@@ -211,7 +218,7 @@ export function SidePanelHighlightsCard({
                     <LazyInkadeRichText compact markdown={noteDrafts[hl.id] ?? ""} />
                   ) : (
                     <span className="text-muted-foreground">
-                      {t("clipper.sidePanelHighlightNotePlaceholder")}
+                      {t("clipper.sidePanelHighlightNotePlaceholder", { modKey })}
                     </span>
                   )}
                 </Button>

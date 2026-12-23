@@ -10,7 +10,10 @@ import {
   type ComposedDeadlineSignal,
   type InkadeClient,
 } from "@inkade/sdk";
-import { AI_PROVIDER_REGISTRY } from "../shared/clipper-catalog.ts";
+import {
+  AI_PROVIDER_REGISTRY,
+  isLocalOpenAiCompatibleEndpoint,
+} from "../shared/clipper-catalog.ts";
 import type { ClipperAiProviderConfig } from "../shared/storage/types.ts";
 
 const MAX_CONTEXT_CHARS = 14_000;
@@ -38,7 +41,11 @@ const DEFAULT_DISABLED_AI_CONFIG: ClipperAiProviderConfig = {
 };
 
 export function isAiProviderReady(config: ClipperAiProviderConfig): boolean {
-  return Boolean(config.enabled && config.apiKey.trim() && config.model.trim());
+  return Boolean(
+    config.enabled &&
+      config.model.trim() &&
+      (config.apiKey.trim() || isLocalOpenAiCompatibleEndpoint(config.kind, config.baseUrl)),
+  );
 }
 
 function hasServerAiConnection(server?: ClipperAiServerConnection): boolean {
@@ -216,7 +223,7 @@ export async function runAiPrompt(
       }
     }
   }
-  if (!config.apiKey.trim()) {
+  if (!config.apiKey.trim() && !isLocalOpenAiCompatibleEndpoint(config.kind, config.baseUrl)) {
     throw new Error("Missing BYOK AI API key");
   }
   const fetchFn = input.fetchFn ?? defaultFetch();

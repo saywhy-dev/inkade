@@ -23,6 +23,12 @@ export interface SelectionToolbarPopoversProps {
   readonly onClose: () => void;
 }
 
+function resolvePlatformModKeyLabel(): string {
+  if (typeof navigator === "undefined") return "Ctrl";
+  const hint = navigator.platform ? navigator.platform : navigator.userAgent;
+  return /mac|iphone|ipad/i.test(hint) ? "⌘" : "Ctrl";
+}
+
 export function SelectionToolbarPopovers({
   activePopover,
   busy,
@@ -40,6 +46,7 @@ export function SelectionToolbarPopovers({
   onClose,
 }: SelectionToolbarPopoversProps) {
   const { t } = useInkadeTranslation();
+  const modKey = resolvePlatformModKeyLabel();
 
   if (activePopover === "note") {
     return (
@@ -81,7 +88,7 @@ export function SelectionToolbarPopovers({
           value={noteText}
         />
         <div className="ink-popover-actions">
-          <span className="ink-popover-hint">{t("clipper.toolbarNoteCmdEnterHint")}</span>
+          <span className="ink-popover-hint">{t("clipper.toolbarNoteCmdEnterHint", { modKey })}</span>
           <InkButton disabled={busy} onClick={onSaveNote} variant="primary">
             {t("clipper.toolbarSaveNoteBtn")}
           </InkButton>
@@ -136,11 +143,11 @@ export function SelectionToolbarPopovers({
               onSubmitAde();
             }
           }}
-          placeholder={t("clipper.toolbarAdePromptPlaceholder")}
+          placeholder={t("clipper.toolbarAdePromptPlaceholder", { modKey })}
           value={adePrompt}
         />
         <div className="ink-popover-actions">
-          <span className="ink-popover-hint">{t("clipper.toolbarAdeCmdEnterHint")}</span>
+          <span className="ink-popover-hint">{t("clipper.toolbarAdeCmdEnterHint", { modKey })}</span>
           <InkButton disabled={busy} onClick={onSubmitAde} variant="primary">
             <SendIcon size={11} />
             <span>{t("clipper.toolbarAskAdeSend")}</span>

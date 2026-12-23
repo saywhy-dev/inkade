@@ -508,4 +508,21 @@ describe("Project Detail & CRUD", () => {
       screen.seedState.projects.some((p) => p.id === "prj_mobile" && p.archivedAt !== null),
     );
   });
+
+  test("hides project edit button for read-only scope", async () => {
+    const baseSeed = createMobileSeedState();
+    const screen = await renderMobileScreen(<ProjectDetailRouteScreen />, {
+      routeParams: { projectId: "prj_mobile" },
+      seedData: {
+        whoami: {
+          ...baseSeed.whoami,
+          scope: { ...baseSeed.whoami.scope, permission: "read" },
+          effectiveSummary: { ...baseSeed.whoami.effectiveSummary, permission: "read" },
+        },
+      },
+    });
+    activeScreen = screen;
+    await screen.waitFor(() => screen.queryByTestId("project-hero-card"));
+    expect(screen.queryByTestId("project-edit-btn")).toBeNull();
+  });
 });

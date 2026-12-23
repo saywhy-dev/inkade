@@ -1,5 +1,10 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { InlineCallout, SettingsGroup, SettingsSectionHeader } from "@inkade/ui/composites";
+import {
+  InlineCallout,
+  KbdChordGroup,
+  SettingsGroup,
+  SettingsSectionHeader,
+} from "@inkade/ui/composites";
 import {
   Badge,
   Button,
@@ -11,7 +16,6 @@ import {
   FormMessage,
   GridDisclosure,
   Input,
-  Kbd,
   Select,
   SelectItem,
   SelectPopup,
@@ -26,6 +30,7 @@ import {
   AI_PROVIDER_REGISTRY,
   AI_PROVIDERS,
   isAiProviderKind,
+  isLocalOpenAiCompatibleEndpoint,
 } from "../../shared/clipper-catalog.ts";
 import type { ClipperAiProviderKind } from "../../shared/storage/types.ts";
 import type { AiFormValues } from "./useOptionsQueueAndAi.ts";
@@ -50,10 +55,14 @@ export function OptionsAiSection({
 
   const watchedAiEnabled = useWatch({ control: form.control, name: "aiEnabled" });
   const watchedAiKind = useWatch({ control: form.control, name: "aiKind" });
+  const watchedAiBaseUrl = useWatch({ control: form.control, name: "aiBaseUrl" });
   const watchedAiModel = useWatch({ control: form.control, name: "aiModel" });
   const watchedAiApiKey = useWatch({ control: form.control, name: "aiApiKey" });
 
   const aiKindLabel = t(AI_PROVIDER_REGISTRY[watchedAiKind].labelKey);
+  const isLocalKeyOptional = isLocalOpenAiCompatibleEndpoint(watchedAiKind, watchedAiBaseUrl);
+  const canTestAi =
+    Boolean(watchedAiModel.trim()) && (Boolean(watchedAiApiKey.trim()) || isLocalKeyOptional);
 
   return (
     <div className="flex flex-col gap-5" data-testid="options-ai-section">
@@ -216,6 +225,11 @@ export function OptionsAiSection({
                         />
                       </FormControl>
                       <FormMessage />
+                      {isLocalKeyOptional ? (
+                        <p className="m-0 text-[11px] text-muted-foreground">
+                          {t("clipper.aiApiKeyOptionalHint")}
+                        </p>
+                      ) : null}
                     </FormItem>
                   )}
                 />
@@ -225,7 +239,7 @@ export function OptionsAiSection({
             <div className="flex flex-wrap items-center gap-2 pt-1">
               {watchedAiEnabled ? (
                 <Button
-                  disabled={testingAi || !watchedAiApiKey.trim() || !watchedAiModel.trim()}
+                  disabled={testingAi || !canTestAi}
                   onClick={onTestAi}
                   size="sm"
                   type="button"
@@ -238,7 +252,7 @@ export function OptionsAiSection({
               <Button className="flex-1" size="sm" type="submit">
                 <SaveIcon className="size-3.5" />
                 <span>{t("clipper.saveSettingsBtn")}</span>
-                <Kbd aria-hidden="true">⌘S</Kbd>
+                <KbdChordGroup chord="⌘+S" size="sm" />
               </Button>
             </div>
           </Form>

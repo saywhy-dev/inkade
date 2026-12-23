@@ -1,7 +1,7 @@
 import type { Space } from "@inkade/core";
 import { LiquidTemplateEditor } from "@inkade/editor/template";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { OptionalSelect, StepperNumberInput } from "@inkade/ui/composites";
+import { KbdChordGroup, OptionalSelect, StepperNumberInput } from "@inkade/ui/composites";
 import {
   FlaskIcon,
   resolveSiteBrandsFromTriggers,
@@ -22,7 +22,6 @@ import {
   FormMessage,
   HoldConfirmButton,
   Input,
-  Kbd,
   Select,
   SelectItem,
   SelectPopup,
@@ -157,9 +156,7 @@ export function TemplateEditorForm({
               <Button size="sm" type="submit">
                 <SaveIcon className="size-3.5" />
                 <span>{t("clipper.templateSaveBtn")}</span>
-                <Kbd className="ml-0.5 border-primary-foreground/25 bg-primary-foreground/15 text-[10px] text-primary-foreground">
-                  ⌘S
-                </Kbd>
+                <KbdChordGroup className="ml-0.5" chord="⌘+S" size="sm" />
               </Button>
             </div>
           </div>

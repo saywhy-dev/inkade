@@ -304,6 +304,13 @@ describe("3A.1 Daily cross-day guard, state reset, midnight refresh & write acce
     await screen.waitFor(() =>
       screen.container.querySelector(`[aria-label="${enUS.mobile.common.back}"]`),
     );
+    // Explicit zoom button also enters subtree focus without relying on hidden long-press.
+    await screen.press(screen.container.querySelector(`[aria-label="${enUS.mobile.common.back}"]`)!);
+    await screen.waitFor(() => screen.queryByTestId(`daily-outline-zoom-${parentNode.id}`));
+    await screen.press(screen.getByTestId(`daily-outline-zoom-${parentNode.id}`));
+    await screen.waitFor(() =>
+      screen.container.querySelector(`[aria-label="${enUS.mobile.common.back}"]`),
+    );
 
     // Simulate switching date while stale docDate from 2026-12-08 is still passed: nodes MUST NOT render.
     act(() => {

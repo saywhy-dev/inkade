@@ -1,5 +1,6 @@
+import { TOKEN_PERMISSIONS, type TokenPermission } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { SettingsGroup, SettingsSectionHeader } from "@inkade/ui/composites";
+import { KbdChordGroup, SettingsGroup, SettingsSectionHeader } from "@inkade/ui/composites";
 import {
   Badge,
   Button,
@@ -10,7 +11,6 @@ import {
   FormLabel,
   FormMessage,
   Input,
-  Kbd,
 } from "@inkade/ui/primitives";
 import { EyeIcon, EyeOffIcon, PlugIcon, SaveIcon, WifiIcon } from "@inkade/ui/icons";
 import { useState, type FormEvent } from "react";
@@ -18,6 +18,13 @@ import { useWatch, type UseFormReturn } from "react-hook-form";
 import type { ClipperConnectionInfo } from "../../core/connection.ts";
 import { launchClipperPairingFlow } from "../shared/clipper-ui-helpers.ts";
 import type { ConnectionFormValues } from "./useOptionsController.ts";
+
+const PERMISSION_LABEL_KEYS: Readonly<Record<TokenPermission, "common.permissionRead" | "common.permissionAppend" | "common.permissionWrite" | "common.permissionAdmin">> = {
+  [TOKEN_PERMISSIONS.byKey.Read]: "common.permissionRead",
+  [TOKEN_PERMISSIONS.byKey.Append]: "common.permissionAppend",
+  [TOKEN_PERMISSIONS.byKey.Write]: "common.permissionWrite",
+  [TOKEN_PERMISSIONS.byKey.Admin]: "common.permissionAdmin",
+};
 
 export interface OptionsConnectionSectionProps {
   readonly form: UseFormReturn<ConnectionFormValues>;
@@ -232,7 +239,7 @@ export function OptionsConnectionSection({
                   {t("clipper.scopePermissionsHeading")}:
                 </strong>
                 <Badge size="sm" variant="secondary">
-                  {connInfo.scopeSummary.permission}
+                  {t(PERMISSION_LABEL_KEYS[connInfo.scopeSummary.permission])}
                 </Badge>
                 <span>
                   {t("clipper.optionsConnectedSpacesCount", {
@@ -263,7 +270,7 @@ export function OptionsConnectionSection({
               <Button className="flex-1" size="sm" type="submit">
                 <SaveIcon className="size-3.5" />
                 <span>{t("clipper.saveSettingsBtn")}</span>
-                <Kbd aria-hidden="true">⌘S</Kbd>
+                <KbdChordGroup chord="⌘+S" size="sm" />
               </Button>
             </div>
           </Form>

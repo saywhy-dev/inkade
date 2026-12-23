@@ -41,7 +41,7 @@ import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { navigateToTab } from "../navigation/mobile-navigation.ts";
 import type React from "react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback } from "react";
 import * as ReactNative from "react-native";
 import { Linking, Platform } from "react-native";
 import { appendLocalVaultDailyNote } from "../capture/local-vault-capture.ts";
@@ -164,15 +164,6 @@ function useDocumentMetaAndTrashActions({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
-  const trashedPendingExitRef = useRef(false);
-  const isMountedRef = useRef(true);
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
   const patchMetaMutation = useLocalFirstPatchDocumentMeta();
   const trashRestoreMutation = useLocalFirstTrashRestoreDocument();
 
@@ -221,7 +212,6 @@ function useDocumentMetaAndTrashActions({
 
   const handleUndoTrash = useCallback(async (): Promise<void> => {
     if (!document) return;
-    trashedPendingExitRef.current = false;
     try {
       if (isLocalOnly) {
         if (!localVaultSession) throw new Error("Local vault unavailable");
@@ -244,7 +234,6 @@ function useDocumentMetaAndTrashActions({
       } else {
         await trashRestoreMutation.mutateAsync({ documentId: document.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash });
       }
-      trashedPendingExitRef.current = true;
       showToast(
         {
           message: t("document.trashedToast", { title: displayTitle }),
@@ -252,15 +241,10 @@ function useDocumentMetaAndTrashActions({
           onUndo: () => {
             void handleUndoTrash();
           },
-          onDismiss: () => {
-            if (trashedPendingExitRef.current) {
-              trashedPendingExitRef.current = false;
-              if (isMountedRef.current) onNavigateBack();
-            }
-          },
         },
         5000,
       );
+      onNavigateBack();
     } catch {
       showToast({ message: t("document.trashFailed"), tone: "error" });
     }

@@ -161,7 +161,7 @@ export const PAGE_UI_REGION_CSS = `
 
 .ink-region-hud-warning {
   font-size: 11px;
-  color: #f59e0b;
+  color: var(--ink-float-warning-fg);
   white-space: nowrap;
 }
 
