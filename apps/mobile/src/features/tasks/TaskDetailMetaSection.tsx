@@ -147,6 +147,28 @@ function TaskDetailProjectRow({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const editable = canWrite && Boolean(onSelectProject);
+  const openProjectChip =
+    resolvedProject && onFilterByProject ? (
+      <MobileChip
+        testID="task-detail-project-chip"
+        label={t("common.contextOpen")}
+        tone="accent"
+        onPress={() => onFilterByProject(resolvedProject)}
+      />
+    ) : null;
+  let trailing: React.ReactElement | undefined;
+  if (openProjectChip && editable) {
+    trailing = (
+      <View style={styles.dateActionsTrailing}>
+        {openProjectChip}
+        <AltArrowRightIcon size={16} color={theme.colors.statusIconForeground} />
+      </View>
+    );
+  } else if (openProjectChip) {
+    trailing = openProjectChip;
+  } else if (editable) {
+    trailing = <AltArrowRightIcon size={16} color={theme.colors.statusIconForeground} />;
+  }
   return (
     <>
       <MobileRow
@@ -161,9 +183,7 @@ function TaskDetailProjectRow({
             : t("mobile.tasks.projectNone")
         }
         leading={<FolderIcon size={17} color={theme.colors.statusIconForeground} />}
-        trailing={
-          editable ? <AltArrowRightIcon size={16} color={theme.colors.statusIconForeground} /> : undefined
-        }
+        trailing={trailing}
         onPress={editable ? onTogglePicker : undefined}
       />
       {isPickerOpen && editable && onSelectProject ? (
@@ -192,16 +212,6 @@ function TaskDetailProjectRow({
             ))}
           </View>
         </ScrollView>
-      ) : null}
-      {resolvedProject && onFilterByProject ? (
-        <View style={styles.filterChipWrap}>
-          <MobileChip
-            testID="task-detail-project-chip"
-            label={`${resolvedProject.keyPrefix} · ${resolvedProject.name}`}
-            tone="accent"
-            onPress={() => onFilterByProject(resolvedProject)}
-          />
-        </View>
       ) : null}
     </>
   );
@@ -723,7 +733,6 @@ const styles = StyleSheet.create({
   chipsRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   pickerScroll: { paddingVertical: 6 },
   pickerRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  filterChipWrap: { flexDirection: "row", paddingTop: 6, paddingBottom: 4 },
   dateActionsTrailing: { flexDirection: "row", alignItems: "center", gap: 6 },
   calendarWrap: { paddingTop: 8, paddingBottom: 4 },
 });

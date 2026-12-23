@@ -288,13 +288,15 @@ export function DigitalGardenDialog({
       if (!matchedExistingSite && !prev.slugTouched) {
         nextSlug = first ? slugifyTitle(first.name) : "";
       }
+      let nextExposedFields: readonly string[] = [];
+      if (matchedExistingSite) nextExposedFields = prev.exposedFields;
       return {
         ...prev,
         sourceType: nextType,
         sourceId: first?.id ?? "",
         title: matchedExistingSite ? prev.title : (first?.name ?? ""),
         slug: nextSlug,
-        exposedFields: matchedExistingSite ? prev.exposedFields : [],
+        exposedFields: nextExposedFields,
       };
     });
   };

@@ -71,7 +71,7 @@ function ConflictResolutionFooter({
       <DialogFooter className="flex flex-wrap items-center justify-end gap-2 overflow-x-hidden">
         {hasUnsavedDraft ? (
           <span className="mr-auto text-[11px] font-medium text-warning-text" data-testid="conflict-unsaved-draft-hint">
-            {t("common.unsavedChangesTitle")}
+            {t("composer.draftBarTitle")}
           </span>
         ) : null}
         <Button disabled={busy} onClick={onToggleManual} size="sm" variant="ghost">

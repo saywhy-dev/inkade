@@ -67,8 +67,10 @@ function hasActiveNavActivity(
 ): boolean {
   const spec = PRIMARY_NAV_SPECS[id];
   if (spec && matchesNavRoute(spec, params.pathname, false)) return true;
+  // Only Inbox has a live background activity counter; keep other items visible instead of
+  // permanently banishing them into the overflow menu when marked `badged`.
   if (id === PRIMARY_NAV_ITEM_IDS.byKey.Inbox) return params.unifiedInboxCount > 0;
-  return false;
+  return true;
 }
 
 function SidebarOverflowNavMenu({
@@ -105,18 +107,36 @@ function SidebarOverflowNavMenu({
           const active = matchesNavRoute(spec, pathname, false);
           const to = WORKSPACE_NAV_ROUTE_MAP[spec.id];
           return (
-            <MenuItem key={id} onClick={() => { onCloseDrawers(); void navigate({ to }); }}>
+            <MenuItem
+              className={cn(active && "bg-sidebar-accent text-sidebar-accent-foreground")}
+              key={id}
+              onClick={() => { onCloseDrawers(); void navigate({ to }); }}
+            >
               <PrimaryNavEntryIcon active={active} spec={spec} />
               <span>{t(spec.labelKey)}</span>
             </MenuItem>
           );
         })}
-        {GRAPH_NAV_SPEC ? (
-          <MenuItem key="graph" onClick={() => { onCloseDrawers(); void navigate({ to: "/graph" }); }}>
-            <WorkspaceNavIcon className="size-3.5 shrink-0 text-muted-foreground" iconKey={GRAPH_NAV_SPEC.iconKey} variant="duotone" />
-            <span>{t(GRAPH_NAV_SPEC.labelKey)}</span>
-          </MenuItem>
-        ) : null}
+        {GRAPH_NAV_SPEC ? (() => {
+          const graphActive = matchesNavRoute(GRAPH_NAV_SPEC, pathname, false);
+          return (
+            <MenuItem
+              className={cn(graphActive && "bg-sidebar-accent text-sidebar-accent-foreground")}
+              key="graph"
+              onClick={() => { onCloseDrawers(); void navigate({ to: "/graph" }); }}
+            >
+              <WorkspaceNavIcon
+                className={cn(
+                  "size-3.5 shrink-0",
+                  graphActive ? "text-foreground" : "text-muted-foreground",
+                )}
+                iconKey={GRAPH_NAV_SPEC.iconKey}
+                variant="duotone"
+              />
+              <span>{t(GRAPH_NAV_SPEC.labelKey)}</span>
+            </MenuItem>
+          );
+        })() : null}
       </MenuPopup>
     </Menu>
   );

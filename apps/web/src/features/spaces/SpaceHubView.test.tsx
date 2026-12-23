@@ -252,6 +252,8 @@ describe("SpaceHubView", () => {
     expect(projectsTab?.textContent).toContain("Projects");
     expect(projectsTab?.textContent).toContain("1");
     expect(collabTab).toBeNull();
+    expect(collabLink?.getAttribute("role")).toBe("tab");
+    expect(collabLink?.closest('[role="tablist"]')).not.toBeNull();
     expect(collabLink?.textContent).toContain("Activity");
     expect(collabLink?.textContent).toContain("7");
 

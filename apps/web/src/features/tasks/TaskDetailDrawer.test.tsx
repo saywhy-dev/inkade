@@ -475,11 +475,22 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
       });
       await waitForCondition(() => reorderCalledWith !== null, { label: "subtask reordered" });
 
-      // Start Focus timer & add reminder
-      const focusBtn = body.querySelector<HTMLButtonElement>('[data-testid="task-focus-start-btn"]');
-      expect(focusBtn).not.toBeNull();
+      // TaskTrackingChip stays lazy until expanded, then mounts focus timer & reminders
+      expect(body.querySelector('[data-testid="task-tracking-panel"]')).toBeNull();
+      const trackingChip = body.querySelector<HTMLButtonElement>('[data-testid="task-focus-chip"]');
+      expect(trackingChip).not.toBeNull();
       await act(async () => {
-        focusBtn!.click();
+        trackingChip!.click();
+        await Promise.resolve();
+      });
+
+      // Start Focus timer & add reminder
+      const focusBtn = await waitForCondition(
+        () => body.querySelector<HTMLButtonElement>('[data-testid="task-focus-start-btn"]'),
+        { label: "focus start btn mounted after expanding chip" },
+      );
+      await act(async () => {
+        focusBtn.click();
         await Promise.resolve();
       });
       await waitForCondition(() => focusStarted, { label: "focus started" });
@@ -1706,8 +1717,17 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
       expect(morePropCount).toBe(1);
       expect(harness.document.body.querySelector('[data-testid="task-detail-more-properties"]')).toBeNull();
 
-      // Reminder DatePicker is not clipped to narrow w-32
-      const remSection = harness.document.body.querySelector<HTMLElement>('[data-testid="task-reminders-section"]')!;
+      // Reminder DatePicker is lazy-mounted and not clipped to narrow w-32
+      expect(harness.document.body.querySelector('[data-testid="task-reminders-section"]')).toBeNull();
+      const trackingChipBtn = harness.document.body.querySelector<HTMLButtonElement>('[data-testid="task-focus-chip"]')!;
+      await act(async () => {
+        trackingChipBtn.click();
+        await Promise.resolve();
+      });
+      const remSection = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="task-reminders-section"]'),
+        { label: "reminders section mounted after expanding tracking chip" },
+      );
       const remDateTrigger = remSection.querySelector<HTMLElement>('[data-slot="inkade-date-picker-trigger"]');
       expect(remDateTrigger).not.toBeNull();
       expect(remDateTrigger!.className).not.toContain("w-32");

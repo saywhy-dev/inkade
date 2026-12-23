@@ -1746,8 +1746,6 @@ export const enUSWorkspace = {
     settingsTitle: "Project settings",
     settingsDesc: "Prefix, main document, guidance, custom properties, discussion, and archive actions live here.",
     moreSettings: "More settings",
-    customSchemaTitle: "Custom property schema",
-    customSchemaManage: "Manage field schema",
     deleteConfirmTitle: "Delete this project?",
     deleteConfirmDesc: "“{{name}}” and its task relations will be deleted; linked documents are kept.",
     mainDocumentTitle: "Project main document",

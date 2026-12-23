@@ -10,6 +10,7 @@ import {
   type SpaceCollabGroup,
   type SpaceId,
 } from "@inkade/core";
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeDocuments, useInkadeEntityComments, useSessionCapabilities } from "@inkade/sdk/react";
@@ -25,6 +26,7 @@ import {
   EmptyMedia,
   EmptyTitle,
   ScrollArea,
+  SEMANTIC_PALETTE,
   Skeleton,
 } from "@inkade/ui";
 import {
@@ -44,12 +46,12 @@ import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { buildCollaborationGroups } from "./space-collaboration-groups.ts";
 
 const COMMENT_COLOR_DOT_CLASSES: Readonly<Record<CommentColor, string>> = {
-  amber: "bg-amber-500",
-  emerald: "bg-emerald-500",
-  sky: "bg-sky-500",
-  rose: "bg-rose-500",
-  violet: "bg-violet-500",
-  slate: "bg-slate-400",
+  amber: SEMANTIC_PALETTE.amber.optionDotClass,
+  emerald: SEMANTIC_PALETTE.emerald.optionDotClass,
+  sky: SEMANTIC_PALETTE.blue.optionDotClass,
+  rose: SEMANTIC_PALETTE.rose.optionDotClass,
+  violet: SEMANTIC_PALETTE.violet.optionDotClass,
+  slate: SEMANTIC_PALETTE.slate.optionDotClass,
 };
 
 function SpaceCollabCommentRow({
@@ -80,9 +82,13 @@ function SpaceCollabCommentRow({
         )}
       />
       <div className="min-w-0 flex-1">
-        <p className="line-clamp-2 text-foreground">{primaryText}</p>
+        <p className="line-clamp-2 text-foreground">
+          <InkadeInlineMarkdown text={primaryText} />
+        </p>
         {secondaryNote ? (
-          <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">{secondaryNote}</p>
+          <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
+            <InkadeInlineMarkdown text={secondaryNote} />
+          </p>
         ) : null}
       </div>
     </button>

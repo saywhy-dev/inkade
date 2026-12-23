@@ -297,7 +297,7 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
             openInboxDocument(triage.navigation, docId, docOptions);
             return;
           }
-          triage.navigation.openSidePeek(docId);
+          triage.navigation.openSidePeek(docId, docOptions);
         }}
         onOpenDocumentDiff={(docId, docOptions) =>
           openInboxDocument(triage.navigation, docId, { ...docOptions, reviewDiff: true })

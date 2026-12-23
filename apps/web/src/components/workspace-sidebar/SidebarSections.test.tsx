@@ -311,11 +311,12 @@ describe("workspace sidebar sections", () => {
         <PermissionProbe />
         <SidebarPrimaryNavSection
           badgeStyle="dot"
+          badgedNavSet={new Set<PrimaryNavItemId>(["tasks", "inbox"])}
           hiddenNavSet={new Set<PrimaryNavItemId>(["projects"])}
           onCloseDrawers={() => {}}
           orderedNavIds={normalizePrimaryNavOrder(DEFAULT_USER_PREFERENCES.sidebar.primaryNavOrder)}
           pathname="/daily"
-          unifiedInboxCount={3}
+          unifiedInboxCount={0}
         />
       </div>,
     );
@@ -323,8 +324,10 @@ describe("workspace sidebar sections", () => {
       container: harness.container,
     });
     try {
-      expect(harness.container.textContent).toContain("Daily");
-      expect(harness.container.textContent).toContain("Inbox");
+      const nav = harness.container.querySelector("nav");
+      expect(nav?.textContent).toContain("Today");
+      expect(nav?.textContent).toContain("Tasks");
+      expect(nav?.textContent).not.toContain("Inbox");
       const shortcut = Array.from(harness.container.querySelectorAll<HTMLElement>("kbd")).find(
         (el) => el.textContent?.includes("G D"),
       );

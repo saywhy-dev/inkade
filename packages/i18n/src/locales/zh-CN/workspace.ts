@@ -1730,8 +1730,6 @@ export const zhCNWorkspace = {
     settingsTitle: "项目设置",
     settingsDesc: "前缀、主文档、过程记忆规范、自定义属性、项目讨论与归档操作都收在这里。",
     moreSettings: "更多设置",
-    customSchemaTitle: "自定义属性 Schema",
-    customSchemaManage: "管理字段 Schema",
     deleteConfirmTitle: "删除这个项目？",
     deleteConfirmDesc: "将删除「{{name}}」及其任务关联；关联文档不会被删除。",
     mainDocumentTitle: "项目主文档",

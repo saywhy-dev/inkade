@@ -100,7 +100,6 @@ function EmbeddingProbe({ lastEmbTest }: { readonly lastEmbTest: TestEmbeddingRe
         lastEmbTest={lastEmbTest}
         onEmbeddingProviderChange={() => undefined}
         onTestEmbedding={() => undefined}
-        saveAiPending={false}
         testEmbPending={false}
       />
     </Form>

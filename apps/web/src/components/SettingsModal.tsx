@@ -50,7 +50,7 @@ export function SettingsModal({
     onOpenChange(nextOpen);
   };
 
-  const handleOpenWorkspaceSettings = (): void => {
+  const openFullSettingsPage = (targetSection: SettingsSectionId): void => {
     const loc = router?.state.location;
     if (loc) {
       const searchStr = typeof loc.searchStr === "string" ? loc.searchStr : "";
@@ -61,8 +61,16 @@ export function SettingsModal({
     handleOpenChange(false);
     void navigate({
       to: "/settings/$section",
-      params: { section: DEFAULT_WORKSPACE_SECTION },
+      params: { section: targetSection },
     });
+  };
+
+  const handleOpenFullPage = (): void => {
+    openFullSettingsPage(activeSection);
+  };
+
+  const handleOpenWorkspaceSettings = (): void => {
+    openFullSettingsPage(DEFAULT_WORKSPACE_SECTION);
   };
 
   return (
@@ -79,6 +87,7 @@ export function SettingsModal({
           <SettingsLayoutAdapter
             activeSection={activeSection}
             onClose={() => handleOpenChange(false)}
+            onOpenFullPage={handleOpenFullPage}
             onOpenWorkspaceSettings={handleOpenWorkspaceSettings}
             onSelectSection={setSelectedSection}
           />

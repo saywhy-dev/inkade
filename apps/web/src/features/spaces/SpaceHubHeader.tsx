@@ -27,17 +27,19 @@ function SpaceHubTabItem({
   count,
   title,
   sublabel,
+  testId,
 }: {
   readonly tabKey: SpaceHubTab;
   readonly label: string;
   readonly count: number | undefined;
   readonly title?: string | undefined;
   readonly sublabel?: string | undefined;
+  readonly testId?: string | undefined;
 }): React.ReactElement {
   return (
     <TabsTab
       className="flex-none gap-1.5 px-1 text-xs font-medium"
-      data-testid={`space-hub-tab-${tabKey}`}
+      data-testid={testId ?? `space-hub-tab-${tabKey}`}
       title={title}
       value={tabKey}
     >
@@ -153,11 +155,16 @@ export function SpaceHubHeader({
         <Tabs
           className="h-full min-w-0 shrink items-end gap-0"
           onValueChange={(next) => {
-            if (next === "docs" || next === "tasks" || next === "projects") {
+            if (
+              next === SPACE_HUB_TABS.byKey.Docs ||
+              next === SPACE_HUB_TABS.byKey.Tasks ||
+              next === SPACE_HUB_TABS.byKey.Projects ||
+              next === SPACE_HUB_TABS.byKey.Collab
+            ) {
               onTabChange(next);
             }
           }}
-          value={activeTab === SPACE_HUB_TABS.byKey.Collab ? "" : activeTab}
+          value={activeTab}
         >
           <TabsList
             aria-label={spaceTitle}
@@ -183,27 +190,17 @@ export function SpaceHubHeader({
               label={t("spaceHub.tabProjects")}
               tabKey={SPACE_HUB_TABS.byKey.Projects}
             />
+            {showCollabLink ? (
+              <SpaceHubTabItem
+                count={collabCount !== undefined && collabCount > 0 ? collabCount : undefined}
+                label={t("entities.spaceCollabDeepLinkAction")}
+                tabKey={SPACE_HUB_TABS.byKey.Collab}
+                testId="space-hub-collab-link"
+                title={collabBreakdownTitle}
+              />
+            ) : null}
           </TabsList>
         </Tabs>
-        {showCollabLink ? (
-          <Button
-            aria-pressed={activeTab === SPACE_HUB_TABS.byKey.Collab}
-            className="shrink-0 gap-1.5 text-xs"
-            data-testid="space-hub-collab-link"
-            onClick={() => onTabChange(SPACE_HUB_TABS.byKey.Collab)}
-            size="xs"
-            title={collabBreakdownTitle}
-            type="button"
-            variant={activeTab === SPACE_HUB_TABS.byKey.Collab ? "secondary" : "ghost"}
-          >
-            <span>{t("entities.spaceCollabDeepLinkAction")}</span>
-            {collabCount !== undefined && collabCount > 0 ? (
-              <Badge className="h-4 min-w-4 justify-center px-1 font-mono tabular-nums" size="sm" variant="secondary">
-                {collabCount}
-              </Badge>
-            ) : null}
-          </Button>
-        ) : null}
       </div>
     </div>
   );

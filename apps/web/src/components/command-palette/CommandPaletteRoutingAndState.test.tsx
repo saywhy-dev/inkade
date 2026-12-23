@@ -1,12 +1,16 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
+  asApprovalId,
   asDocumentId,
+  asEntityCommentId,
   asOutlineNodeId,
+  asProjectId,
   asSpaceId,
   asTaskId,
+  asThreadBindingId,
 } from "@inkade/core";
-import { t } from "@inkade/i18n";
+import { t, useInkadeTranslation } from "@inkade/i18n";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -22,7 +26,7 @@ import {
   waitForCondition,
   type WebDomHarness,
 } from "../../test-utils/dom-harness.ts";
-import { createTestInkadeClient, makeTestDoc, makeTestSpace } from "../../test-utils/factories.ts";
+import { createTestInkadeClient, makeTestBinding, makeTestDoc, makeTestSpace } from "../../test-utils/factories.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { GlobalCommandPalette } from "../GlobalCommandPalette.tsx";
 import {
@@ -32,6 +36,7 @@ import {
 } from "../../features/shell/useWorkspaceListReturnRestore.ts";
 import type { CommandPaletteSearchHit } from "./command-palette-types.tsx";
 import { useCommandPaletteHandlers } from "./useCommandPaletteHandlers.ts";
+import { useWaitingThreadsGroup } from "./use-waiting-threads-group.tsx";
 
 describe("command palette target routing & query persistence", () => {
   let harness: WebDomHarness | null = null;
@@ -346,6 +351,105 @@ describe("command palette target routing & query persistence", () => {
       await waitForCondition(() => (reopenedInput.value === "" ? true : null), {
         label: "explicit clear emptied query",
       });
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("preserves nodeId, heading, comment, and approval anchors for @waiting thread jumps", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const navCalls: unknown[] = [];
+    const docId = asDocumentId("doc_wait_outline");
+    const nodeId = asOutlineNodeId("nod_wait_42");
+    const commentId = asEntityCommentId("cmt_wait_9");
+    const taskId = asTaskId("tsk_wait_7");
+    const projectId = asProjectId("prj_wait_3");
+    const outlineDoc = makeTestDoc({ id: docId, kind: "outline", dailyDate: null, title: "Spec Outline" });
+    const docById = new Map([[docId, outlineDoc]]);
+    const waitingBindings = [
+      makeTestBinding({
+        id: asThreadBindingId("bnd_wait_doc"),
+        target: { entityType: "document", entityId: docId },
+        status: "waiting_input",
+        title: "Waiting doc",
+        anchor: { nodeId, headingSlug: "architecture", commentId },
+      }),
+      makeTestBinding({
+        id: asThreadBindingId("bnd_wait_task"),
+        target: { entityType: "task", entityId: taskId },
+        status: "waiting_input",
+        title: "Waiting task",
+        anchor: { commentId },
+      }),
+      makeTestBinding({
+        id: asThreadBindingId("bnd_wait_proj"),
+        target: { entityType: "project", entityId: projectId },
+        status: "waiting_input",
+        title: "Waiting project approval",
+        pendingApproval: {
+          id: asApprovalId("apr_1"),
+          action: "approve",
+          risk: "low",
+          decision: null,
+        },
+      }),
+      makeTestBinding({
+        id: asThreadBindingId("bnd_wait_orphan"),
+        target: { entityType: "space", entityId: asSpaceId("spc_wait") },
+        status: "waiting_input",
+        title: "Waiting orphan",
+        pendingApproval: {
+          id: asApprovalId("apr_2"),
+          action: "approve",
+          risk: "low",
+          decision: null,
+        },
+      }),
+    ];
+
+    let capturedGroups: ReturnType<typeof useWaitingThreadsGroup> = [];
+    function Probe(): React.ReactElement | null {
+      const { t: translate } = useInkadeTranslation();
+      capturedGroups = useWaitingThreadsGroup({
+        t: translate,
+        navigate: (opts) => {
+          navCalls.push(opts);
+          return Promise.resolve();
+        },
+        waitingOnly: true,
+        textQuery: "",
+        waitingBindings,
+        docById,
+      });
+      return null;
+    }
+
+    const handle = await renderWithApp(<Probe />, { container: harness.container });
+    try {
+      const items = capturedGroups[0]?.items ?? [];
+      expect(items).toHaveLength(4);
+      for (const item of items) {
+        if (item.entryType === "action") item.action.onSelect();
+      }
+      expect(navCalls).toEqual([
+        {
+          to: "/docs/$docId",
+          params: { docId },
+          search: { nodeId, heading: "architecture", comment: commentId },
+        },
+        {
+          to: "/tasks",
+          search: { taskId, commentId },
+        },
+        {
+          to: "/inbox",
+          search: { tab: "exceptions", item: "apr:bnd_wait_proj" },
+        },
+        {
+          to: "/inbox",
+          search: { tab: "exceptions", item: "apr:bnd_wait_orphan" },
+        },
+      ]);
     } finally {
       await handle.unmount();
     }

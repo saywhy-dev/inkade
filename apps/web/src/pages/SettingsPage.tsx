@@ -33,11 +33,13 @@ export function renderSettingsSection(
 export function SettingsLayoutAdapter({
   activeSection,
   onClose,
+  onOpenFullPage,
   onOpenWorkspaceSettings,
   onSelectSection,
 }: {
   readonly activeSection: SettingsSectionId;
   readonly onClose: () => void;
+  readonly onOpenFullPage?: (() => void) | undefined;
   readonly onOpenWorkspaceSettings: () => void;
   readonly onSelectSection: (nextSection: SettingsSectionId) => void;
 }): React.ReactElement {
@@ -46,7 +48,7 @@ export function SettingsLayoutAdapter({
       activeSection={activeSection}
       mode="modal"
       onClose={onClose}
-      onOpenFullPage={onOpenWorkspaceSettings}
+      onOpenFullPage={onOpenFullPage ?? onOpenWorkspaceSettings}
       onOpenWorkspaceSettings={onOpenWorkspaceSettings}
       onSelectSection={onSelectSection}
       track="personal"

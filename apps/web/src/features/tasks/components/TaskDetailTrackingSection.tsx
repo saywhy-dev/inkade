@@ -103,7 +103,7 @@ function TaskFocusTimerSubSection({ task, readonly }: { readonly task: TaskRecor
         ) : !readonly ? (
           <div className="flex items-center gap-1.5">
             <Select onValueChange={(v) => v && setFocusMode(v)} value={focusMode}>
-              <SelectTrigger className="h-7 w-auto text-xs" size="sm"><SelectValue>{t(FOCUS_MODE_LABEL_KEYS[focusMode])}</SelectValue></SelectTrigger>
+              <SelectTrigger className="w-auto text-xs" size="xs"><SelectValue>{t(FOCUS_MODE_LABEL_KEYS[focusMode])}</SelectValue></SelectTrigger>
               <SelectPopup>
                 <SelectItem value="pomodoro">{t("tasks.focusModePomodoro")}</SelectItem>
                 <SelectItem value="deep_work">{t("tasks.focusModeDeepWork")}</SelectItem>
@@ -240,10 +240,12 @@ export function TaskTrackingChip({ task, readonly }: TaskDetailTrackingSectionPr
         </span>
         <ChevronDownIcon className={expanded ? "size-3.5 rotate-180 transition-transform" : "size-3.5 transition-transform"} />
       </Button>
-      <div className={expanded ? "flex flex-col gap-3" : "hidden"} data-testid="task-tracking-panel">
-        <TaskFocusTimerSubSection readonly={readonly} task={task} />
-        <TaskRemindersSubSection readonly={readonly} task={task} />
-      </div>
+      {expanded ? (
+        <div className="flex flex-col gap-3" data-testid="task-tracking-panel">
+          <TaskFocusTimerSubSection readonly={readonly} task={task} />
+          <TaskRemindersSubSection readonly={readonly} task={task} />
+        </div>
+      ) : null}
     </section>
   );
 }
