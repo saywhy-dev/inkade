@@ -394,3 +394,135 @@ describe("bounded merge-review retention (S02-P2-5)", () => {
     ).toEqual(["mrev_expired"]);
   });
 });
+
+describe("MemoryOutboxStore core boundary invariants (Slice 5.1b-1)", () => {
+  const DOC_ID = asDocumentId("doc_mem_outbox_bounds");
+
+  function makeOutboxRecord(
+    mutationId: string,
+    clientSeq: number,
+    status: "pending" | "in_flight" | "conflict" | "blocked_by_dependency" = "pending",
+  ) {
+    return {
+      mutationId,
+      clientId: "cli_mem_bounds",
+      clientSeq,
+      partitionKey: `doc:${DOC_ID}`,
+      groupId: null,
+      dependsOn: [],
+      op: {
+        op: "object.patch" as const,
+        entityType: "document" as const,
+        entityId: DOC_ID,
+        patch: { title: `t-${clientSeq}` },
+      },
+      status,
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      derivedFromMutationId: null,
+      sentContentSnapshot: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      conflictDetail: null,
+    };
+  }
+
+  test("updateMutation returns null without invoking updater when mutationId is missing", async () => {
+    const outbox = new MemoryOutboxStore("ns_mem_update_missing");
+    let called = false;
+    const updated = await outbox.updateMutation("mut_nonexistent", (prev) => {
+      called = true;
+      return prev;
+    });
+    expect(updated).toBeNull();
+    expect(called).toBe(false);
+
+    await outbox.enqueue(makeOutboxRecord("mut_present", 1));
+    const existing = await outbox.updateMutation("mut_present", (prev) => ({
+      ...prev,
+      retryCount: prev.retryCount + 1,
+    }));
+    expect(existing?.retryCount).toBe(1);
+  });
+
+  test("diagnostic ring buffer retains exactly 50 entries and evicts oldest on the 51st", async () => {
+    const outbox = new MemoryOutboxStore("ns_mem_diag_ring");
+    for (let i = 1; i <= 50; i += 1) {
+      await outbox.appendDiagnostic({
+        id: `diag_${i}`,
+        timestamp: `2026-01-01T00:00:${String(i % 60).padStart(2, "0")}.000Z`,
+        level: "info",
+        phase: "push",
+        message: `msg_${i}`,
+      });
+    }
+    const atCap = await outbox.listDiagnostics();
+    expect(atCap).toHaveLength(50);
+    expect(atCap[0]?.id).toBe("diag_1");
+    expect(atCap[49]?.id).toBe("diag_50");
+
+    await outbox.appendDiagnostic({
+      id: "diag_51",
+      timestamp: "2026-01-01T00:01:00.000Z",
+      level: "warn",
+      phase: "push",
+      message: "msg_51",
+    });
+    const afterCap = await outbox.listDiagnostics();
+    expect(afterCap).toHaveLength(50);
+    expect(afterCap[0]?.id).toBe("diag_2");
+    expect(afterCap[49]?.id).toBe("diag_51");
+  });
+
+  test("getPendingCount counts only pending records across mixed outbox statuses", async () => {
+    const outbox = new MemoryOutboxStore("ns_mem_pending_count");
+    await outbox.enqueue(makeOutboxRecord("m_pending_1", 1, "pending"));
+    await outbox.enqueue(makeOutboxRecord("m_inflight_1", 2, "in_flight"));
+    await outbox.enqueue(makeOutboxRecord("m_conflict_1", 3, "conflict"));
+    await outbox.enqueue(makeOutboxRecord("m_blocked_1", 4, "blocked_by_dependency"));
+    await outbox.enqueue(makeOutboxRecord("m_pending_2", 5, "pending"));
+    expect(await outbox.getPendingCount()).toBe(2);
+  });
+
+  test("pruneRpcDedup keeps monotonic prunedBeforeMs watermark and prunes inclusively at cutoff", async () => {
+    const outbox = new MemoryOutboxStore("ns_mem_rpc_dedup_prune");
+    await outbox.putRpcDedup({
+      requestId: "req_1000",
+      sessionGeneration: 1,
+      resultJson: "{}",
+      createdAt: 1000,
+    });
+    await outbox.putRpcDedup({
+      requestId: "req_1001",
+      sessionGeneration: 1,
+      resultJson: "{}",
+      createdAt: 1001,
+    });
+    await outbox.putRpcDedup({
+      requestId: "req_2500",
+      sessionGeneration: 1,
+      resultJson: "{}",
+      createdAt: 2500,
+    });
+
+    const deletedFirst = await outbox.pruneRpcDedup(1000);
+    expect(deletedFirst).toBe(1);
+    expect(await outbox.getRpcDedup("req_1000")).toBeNull();
+    expect(await outbox.getRpcDedup("req_1001")).not.toBeNull();
+    expect(await outbox.getRpcDedupPrunedBeforeMs()).toBe(1000);
+
+    // Lower cutoff must never regress the recorded watermark.
+    const deletedLower = await outbox.pruneRpcDedup(500);
+    expect(deletedLower).toBe(0);
+    expect(await outbox.getRpcDedupPrunedBeforeMs()).toBe(1000);
+
+    // Higher cutoff advances the watermark monotonically.
+    const deletedHigher = await outbox.pruneRpcDedup(1500);
+    expect(deletedHigher).toBe(1);
+    expect(await outbox.getRpcDedup("req_1001")).toBeNull();
+    expect(await outbox.getRpcDedup("req_2500")).not.toBeNull();
+    expect(await outbox.getRpcDedupPrunedBeforeMs()).toBe(1500);
+  });
+});
