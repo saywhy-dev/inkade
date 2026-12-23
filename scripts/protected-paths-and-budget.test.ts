@@ -567,11 +567,28 @@ describe("protected paths and diff budget", () => {
 
     expect(countLogicLines("// comment\n\nconst a = 1;\n/* block\n still */\nexport const b = 2;\n")).toBe(2);
     expect(isExcludedFromDiffBudget("docs/x.md")).toBe(true);
+    expect(isExcludedFromDiffBudget("docs/ARCHITECTURE.md")).toBe(true);
+    expect(isExcludedFromDiffBudget("apps/web/src/features/docs/DocumentDetailView.tsx")).toBe(false);
     expect(isExcludedFromDiffBudget("packages/core/src/x.test.ts")).toBe(true);
     expect(isExcludedFromDiffBudget(".eslint-suppressions/x.json")).toBe(true);
     expect(isExcludedFromDiffBudget(".github/workflows/ci.yml")).toBe(true);
     expect(isExcludedFromDiffBudget("packages/core/src/x.ts")).toBe(false);
     expect(parseDiffBudgetCli(["--ci-auto", "--json"]).ok).toBe(true);
+
+    writeRepoFile(
+      linesRepo.repo,
+      "apps/web/src/features/docs/DocumentDetailView.tsx",
+      "export function DocumentDetailView() { return null; }\n",
+    );
+    writeRepoFile(linesRepo.repo, "docs/ARCHITECTURE.md", "# Architecture\n");
+    const docsPathBudget = auditDiffBudget(linesRepo.repo, {
+      baseRef: linesRepo.baseSha,
+      env: { INKADE_TASK_KIND: "feature" },
+    });
+    expect(docsPathBudget.productionFiles).toEqual([
+      "apps/web/src/features/docs/DocumentDetailView.tsx",
+    ]);
+    expect(docsPathBudget.productionFileCount).toBe(1);
   });
 
   test("config lock upgrades fail closing on removals while first introduction across old baselines does not false-positive", () => {

@@ -25,7 +25,7 @@ const EXCLUDED_BUDGET_PATH_RES: readonly RegExp[] = [
   /\.(?:test|spec)\.[^/]+$/,
   /(?:^|\/)__tests__\//,
   /(?:^|\/)locales\//,
-  /(?:^|\/)docs\//,
+  /^docs\//,
   /\.snap$/,
   /(?:^|\/)\.eslint-suppressions\//,
   /(?:^|\/)\.github\//,

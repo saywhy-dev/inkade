@@ -1,7 +1,21 @@
+import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync, zipSync } from "fflate";
-import { asApiTokenId, asSpaceId, asUserId, type PdfAnnotation } from "@inkade/core";
+import {
+  asApiTokenId,
+  asSpaceId,
+  asUserId,
+  parseMarkdownWithFrontmatter,
+  type PdfAnnotation,
+} from "@inkade/core";
+import {
+  ENTITY_FIELD_MATRIX,
+  type ParityDisposition,
+  type ParityEntity,
+} from "@inkade/core/parity";
 import { DEFAULT_SPACE_IDS, INLINE_MIGRATION_JOURNAL } from "@inkade/db";
 import type { Principal } from "../../types.ts";
 import { resolveRestoredTaskTrustTier } from "./commit/tasks-and-relations.ts";
@@ -1710,5 +1724,456 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
       afterAgentSpoof.find((d) => d.title === "Spoofed Agent Note")!.id,
     );
     expect(spoofAgentDoc?.trustTier).toBe("agent_authored");
+  });
+});
+
+function matrixFieldsForPlane(
+  entity: ParityEntity,
+  plane: "serverZipBackup" | "mobileZipBackup",
+  dispositions: readonly ParityDisposition[],
+): string[] {
+  const allowed = new Set<ParityDisposition>(dispositions);
+  const entityMatrix = ENTITY_FIELD_MATRIX[entity] as Readonly<
+    Record<string, Readonly<Record<string, ParityDisposition>>>
+  >;
+  return Object.entries(entityMatrix)
+    .filter(([, entry]) => {
+      const disp = entry[plane];
+      return disp !== undefined && allowed.has(disp);
+    })
+    .map(([field]) => field)
+    .sort();
+}
+
+describe("Oracle 3: parity-driven serverZipBackup and mobileZipBackup invariants", () => {
+  test("serverZipBackup aligns with matrix keys, handles trashed/duplicate-slug/code-block-heading/custom-objects, and enforces completeness iff zero drops/warnings", async () => {
+    const source = await createTestApp({
+      prefix: "inkade-oracle3-srv-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const { services, kernel } = source.instance;
+    const space = await services.space.createSpace(owner, {
+      name: "Oracle Space",
+      slug: "oracle-space",
+      icon: "folder",
+      color: "indigo",
+      defaultKind: "article",
+      sortOrder: 5,
+    });
+    const guidance = await services.document.createDocument(owner, {
+      spaceId: space.id,
+      kind: "article",
+      title: "Oracle Guidance",
+      slug: "dup-slug",
+      contentMarkdown: "# Guidance\n\n```md\n# Heading Inside Fence\n```\n",
+    });
+    await services.document.attestOwnerDocument(owner, guidance.id);
+    await services.space.updateSpace(owner, space.id, { guidanceDocId: guidance.id });
+
+    const twinDoc = await services.document.createDocument(owner, {
+      spaceId: space.id,
+      kind: "article",
+      title: "Duplicate Slug Twin",
+      slug: "dup-slug-twin",
+      icon: "compass",
+      docStatus: "active",
+      dailyDate: "2026-12-20",
+      tags: ["oracle"],
+      sourceUrl: "https://example.com/oracle",
+      properties: { customScore: 9 },
+      contentMarkdown: "Intro.\n\n```sh\n# not a heading\necho ok\n```\n",
+    });
+    // Force a duplicate slug inside the same space to exercise export path disambiguation (`-2.md`).
+    kernel.sqlite
+      .query("UPDATE documents SET slug = ? WHERE id = ?")
+      .run("dup-slug", twinDoc.id);
+    const trashedDoc = await services.document.createDocument(owner, {
+      spaceId: space.id,
+      kind: "article",
+      title: "Trashed Server Doc",
+      contentMarkdown: "Should stay excluded from active server ZIP markdown entries.",
+    });
+    await services.document.trashDocument(owner, trashedDoc.id);
+
+    const project = await services.project.createProject(owner, {
+      spaceId: space.id,
+      name: "Oracle Project",
+      keyPrefix: "ORC",
+      icon: "folder",
+      color: "teal",
+      descriptionDocId: guidance.id,
+      guidanceDocId: guidance.id,
+      leadId: asUserId("usr_orc_lead"),
+      startDate: "2026-12-01",
+      targetDate: "2026-12-31",
+      properties: { phase: "p1" },
+    });
+    const task = await services.task.createTask(owner, {
+      spaceId: space.id,
+      projectId: project.id,
+      title: "Oracle Task",
+      descriptionMarkdown: "Task body",
+      scheduledDate: "2026-12-10",
+      scheduledEndDate: "2026-12-11",
+      scheduledSlot: "morning",
+      scheduledStartMin: 540,
+      durationMin: 30,
+      dueDate: "2026-12-15",
+      dueTimeMin: 600,
+      recurrenceRule: "daily",
+      tags: ["backup"],
+      parseQuickSyntax: false,
+    });
+    await services.entityLink.createLink(owner, {
+      srcType: "task",
+      srcId: task.id,
+      dstType: "document",
+      dstId: guidance.id,
+      relationKind: "relates_to",
+      anchor: { quote: "Guidance" },
+    });
+
+    const cleanExport = await services.export.exportWorkspaceZip(owner);
+    expect(cleanExport.warnings).toEqual([]);
+    expect(cleanExport.completeness).toBe("complete");
+
+    const entries = unzipSync(cleanExport.bytes);
+    const mdPaths = Object.keys(entries).filter((path) => path.startsWith("oracle-space/") && path.endsWith(".md"));
+    expect(mdPaths).toHaveLength(2);
+    expect(new Set(mdPaths).size).toBe(2);
+    expect(mdPaths.some((p) => p.includes("dup-slug.md"))).toBe(true);
+    expect(mdPaths.some((p) => p.includes("dup-slug-2.md"))).toBe(true);
+
+    const spacesManifest = JSON.parse(strFromU8(entries["_inkade/spaces.json"]!)) as readonly Record<string, unknown>[];
+    const exportedSpace = spacesManifest.find((entry) => entry["id"] === space.id)!;
+    for (const field of matrixFieldsForPlane("Space", "serverZipBackup", ["roundtrip"])) {
+      expect(field in exportedSpace, `serverZipBackup Space.${field}`).toBe(true);
+    }
+
+    const twinPath = mdPaths.find((path) => strFromU8(entries[path]!).includes("Duplicate Slug Twin"))!;
+    const twinParsed = parseMarkdownWithFrontmatter(strFromU8(entries[twinPath]!));
+    expect(twinParsed.bodyMarkdown).toContain("```sh\n# not a heading\necho ok\n```");
+    expect(twinParsed.frontmatter["title"]).toBe("Duplicate Slug Twin");
+    for (const field of matrixFieldsForPlane("Document", "serverZipBackup", ["roundtrip"])) {
+      if (field === "contentMarkdown") continue;
+      expect(field in twinParsed.frontmatter, `serverZipBackup Document.${field}`).toBe(true);
+    }
+
+    const tasksManifest = JSON.parse(strFromU8(entries["_inkade/tasks.json"]!)) as {
+      readonly projects: readonly Record<string, unknown>[];
+      readonly tasks: readonly Record<string, unknown>[];
+    };
+    const exportedProject = tasksManifest.projects.find((entry) => entry["id"] === project.id)!;
+    for (const field of matrixFieldsForPlane("Project", "serverZipBackup", ["roundtrip"])) {
+      expect(field in exportedProject, `serverZipBackup Project.${field}`).toBe(true);
+    }
+    const exportedTask = tasksManifest.tasks.find((entry) => entry["id"] === task.id)!;
+    for (const field of matrixFieldsForPlane("Task", "serverZipBackup", ["roundtrip"])) {
+      expect(field in exportedTask, `serverZipBackup Task.${field}`).toBe(true);
+    }
+
+    const relationsManifest = JSON.parse(strFromU8(entries["_inkade/relations.json"]!)) as {
+      readonly links: readonly Record<string, unknown>[];
+    };
+    const exportedLink = relationsManifest.links[0]!;
+    for (const field of matrixFieldsForPlane("EntityLink", "serverZipBackup", ["roundtrip"])) {
+      expect(field in exportedLink, `serverZipBackup EntityLink.${field}`).toBe(true);
+    }
+
+    // Adding an unexported comment forces completeness -> partial with explicit warning.
+    await services.entityComment.createComment(owner, {
+      targetType: "document",
+      targetId: guidance.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Triggers partial warning",
+    });
+    const partialExport = await services.export.exportWorkspaceZip(owner);
+    expect(partialExport.warnings.length).toBeGreaterThan(0);
+    expect(partialExport.completeness).toBe("partial");
+  });
+
+  test("mobileZipBackup aligns with matrix keys, recovers cyclic/orphan outline nodes, preserves trashed docs & duplicate slugs, and marks partial on lossy warnings", async () => {
+    interface MobileExecutorLike {
+      exec(sql: string): Promise<void>;
+      run(sql: string, params?: readonly unknown[]): Promise<{ changes: number; lastInsertRowid: number }>;
+      get<T>(sql: string, params?: readonly unknown[]): Promise<T | null>;
+      all<T>(sql: string, params?: readonly unknown[]): Promise<T[]>;
+    }
+    interface MobileStoreHandleLike {
+      readonly stores: unknown;
+      close(): Promise<void>;
+    }
+    interface MobileWriterLike {
+      upsertSpace(input: Record<string, unknown>): Promise<void>;
+      upsertDocument(input: Record<string, unknown>): Promise<void>;
+      patchOutlineNodes(docId: string, ops: readonly Record<string, unknown>[]): Promise<void>;
+      upsertProject(input: Record<string, unknown>): Promise<void>;
+      upsertTask(input: Record<string, unknown>): Promise<void>;
+      upsertEntityLink(input: Record<string, unknown>): Promise<void>;
+    }
+    interface MobileBlobsLike {
+      putBlob(input: Record<string, unknown>): Promise<unknown>;
+    }
+    const mobileStoreMod = (await import(
+      pathToFileURL(resolve(import.meta.dir, "../../../../mobile/src/storage/local-vault-store.ts")).href
+    )) as {
+      readonly openLocalVaultStore: (
+        vaultId: string,
+        opts: { readonly executor: MobileExecutorLike },
+      ) => Promise<MobileStoreHandleLike>;
+      readonly LocalVaultWriter: new (opts: { readonly handle: MobileStoreHandleLike }) => MobileWriterLike;
+    };
+    const mobileIdMod = (await import(
+      pathToFileURL(resolve(import.meta.dir, "../../../../mobile/src/storage/local-vault-id.ts")).href
+    )) as { readonly createLocalVaultId: () => string };
+    const mobileBlobMod = (await import(
+      pathToFileURL(resolve(import.meta.dir, "../../../../mobile/src/storage/local-vault-blobs.ts")).href
+    )) as {
+      readonly LocalVaultBlobStore: new (opts: {
+        readonly handle: MobileStoreHandleLike;
+        readonly fs: {
+          readonly ensureDir: () => Promise<void>;
+          readonly writeBytes: (p: string, b: Uint8Array) => Promise<void>;
+          readonly readBytes: (p: string) => Promise<Uint8Array | null>;
+          readonly getSize: (p: string) => Promise<number | null>;
+          readonly exists: (p: string) => Promise<boolean>;
+          readonly rename: (from: string, to: string) => Promise<void>;
+          readonly deleteFile: (p: string) => Promise<void>;
+          readonly listFiles: () => Promise<string[]>;
+        };
+      }) => MobileBlobsLike;
+    };
+    const mobileZipMod = (await import(
+      pathToFileURL(resolve(import.meta.dir, "../../../../mobile/src/storage/local-vault-zip-export.ts")).href
+    )) as {
+      readonly exportLocalVaultBackupZip: (opts: {
+        readonly vaultId: string;
+        readonly stores: unknown;
+        readonly blobs: MobileBlobsLike;
+      }) => Promise<{
+        readonly bytes: Uint8Array;
+        readonly completeness: "complete" | "partial";
+        readonly warnings: readonly string[];
+      }>;
+    };
+
+    const db = new Database(":memory:");
+    const files = new Map<string, Uint8Array>();
+    const exec = {
+      exec: (sql: string) => {
+        db.exec(sql);
+        return Promise.resolve();
+      },
+      run: (sql: string, params: readonly unknown[] = []) => {
+        const res = db.prepare(sql).run(...(params as Parameters<ReturnType<typeof db.prepare>["run"]>));
+        return Promise.resolve({ changes: res.changes, lastInsertRowid: Number(res.lastInsertRowid) });
+      },
+      get: <T>(sql: string, params: readonly unknown[] = []) =>
+        Promise.resolve((db.prepare(sql).get(...(params as Parameters<ReturnType<typeof db.prepare>["get"]>)) as T | undefined) ?? null),
+      all: <T>(sql: string, params: readonly unknown[] = []) =>
+        Promise.resolve(db.prepare(sql).all(...(params as Parameters<ReturnType<typeof db.prepare>["all"]>)) as T[]),
+    };
+    const vaultId = mobileIdMod.createLocalVaultId();
+    const handle = await mobileStoreMod.openLocalVaultStore(vaultId, { executor: exec });
+    const writer = new mobileStoreMod.LocalVaultWriter({ handle });
+    const blobs = new mobileBlobMod.LocalVaultBlobStore({
+      handle,
+      fs: {
+        ensureDir: () => Promise.resolve(),
+        writeBytes: (p, b) => {
+          files.set(p, new Uint8Array(b));
+          return Promise.resolve();
+        },
+        readBytes: (p) => Promise.resolve(files.get(p) ?? null),
+        getSize: (p) => Promise.resolve(files.get(p)?.byteLength ?? null),
+        exists: (p) => Promise.resolve(files.has(p)),
+        rename: (from, to) => {
+          const hit = files.get(from);
+          if (hit) {
+            files.set(to, hit);
+            files.delete(from);
+          }
+          return Promise.resolve();
+        },
+        deleteFile: (p) => {
+          files.delete(p);
+          return Promise.resolve();
+        },
+        listFiles: () => Promise.resolve([]),
+      },
+    });
+
+    try {
+      await writer.upsertSpace({
+        id: "spc_m1",
+        workspaceId: "ws_local",
+        slug: "same-slug",
+        name: "Mobile Space",
+        icon: "folder",
+        color: "amber",
+        defaultKind: "article",
+        sortOrder: 1,
+        archivedAt: null,
+      });
+      await writer.upsertDocument({
+        id: "doc_m1",
+        spaceId: "spc_m1",
+        kind: "article",
+        title: "Twin 1",
+        slug: "twin",
+        icon: "note",
+        docStatus: "active",
+        dailyDate: "2026-12-20",
+        sourceUrl: "https://example.com/m1",
+        sourceMeta: { via: "local" },
+        properties: { p: 1 },
+        tags: ["m"],
+        pinned: true,
+        visibility: "user",
+        trashedAt: "2026-12-21T00:00:00.000Z",
+        contentMarkdown: "```md\n# Code Heading\n```\n",
+      });
+      await writer.upsertDocument({
+        id: "doc_m2",
+        spaceId: "spc_m1",
+        kind: "outline",
+        title: "Twin 2",
+        slug: "twin",
+      });
+      await writer.patchOutlineNodes("doc_m2", [
+        { op: "upsert", node: { id: "on_orphan", parentNodeId: "on_missing", orderKey: "a0", contentMarkdown: "Orphan item" } },
+        { op: "upsert", node: { id: "on_cyc_1", parentNodeId: "on_cyc_2", orderKey: "a1", contentMarkdown: "Cycle 1" } },
+        { op: "upsert", node: { id: "on_cyc_2", parentNodeId: "on_cyc_1", orderKey: "a2", contentMarkdown: "Cycle 2" } },
+      ]);
+      await writer.upsertProject({
+        id: "prj_m1",
+        spaceId: "spc_m1",
+        slug: "prj-m1",
+        keyPrefix: "PM1",
+        name: "Mobile Proj",
+        summary: "Summary",
+        icon: "rocket",
+        color: "blue",
+        status: "in_progress",
+        leadId: "usr_m",
+        descriptionDocId: "doc_m1",
+        guidanceDocId: "doc_m1",
+        startDate: "2026-12-01",
+        targetDate: "2026-12-31",
+        properties: { k: "v" },
+        sortOrder: 0,
+        archivedAt: null,
+      });
+      await writer.upsertTask({
+        id: "tsk_m1",
+        spaceId: "spc_m1",
+        projectId: "prj_m1",
+        milestoneId: "mls_m1",
+        parentTaskId: null,
+        orderKey: "a0",
+        title: "Mobile Task",
+        descriptionMarkdown: "Desc",
+        statusId: "todo",
+        priority: "p1",
+        assigneeId: "usr_m",
+        estimate: 2,
+        scheduledDate: "2026-12-10",
+        scheduledEndDate: "2026-12-11",
+        scheduledSlot: "morning",
+        scheduledStartMin: 540,
+        durationMin: 30,
+        dueDate: "2026-12-12",
+        dueTimeMin: 600,
+        timezone: "UTC",
+        recurrenceRule: "daily",
+        recurrenceMode: "completion",
+        sourceKind: "native",
+        properties: { a: 1 },
+        tags: ["t"],
+        completedAt: null,
+        canceledAt: null,
+        trashedAt: null,
+      });
+      await writer.upsertEntityLink({
+        id: "lnk_m1",
+        srcType: "document",
+        srcId: "doc_m1",
+        srcSpaceId: "spc_m1",
+        dstType: "task",
+        dstId: "tsk_m1",
+        dstSpaceId: "spc_m1",
+        relationKind: "blocks",
+        anchor: { quote: "Desc" },
+        reanchorStatus: "anchored",
+      });
+
+      const exported = await mobileZipMod.exportLocalVaultBackupZip({
+        vaultId,
+        stores: handle.stores,
+        blobs,
+      });
+      expect(exported.warnings.some((w) => w.includes("orphaned or cyclic"))).toBe(true);
+
+      const unzipped = unzipSync(exported.bytes);
+      const relations = JSON.parse(strFromU8(unzipped["_inkade/relations.json"]!)) as {
+        readonly documentPathBySourceId: Readonly<Record<string, string>>;
+        readonly links: readonly Record<string, unknown>[];
+      };
+      const p1 = relations.documentPathBySourceId["doc_m1"]!;
+      const p2 = relations.documentPathBySourceId["doc_m2"]!;
+      expect(p1).not.toBe(p2);
+
+      const doc1Parsed = parseMarkdownWithFrontmatter(strFromU8(unzipped[p1]!));
+      expect(doc1Parsed.bodyMarkdown).toContain("```md\n# Code Heading\n```");
+      for (const field of matrixFieldsForPlane("Document", "mobileZipBackup", ["roundtrip"])) {
+        if (field === "contentMarkdown") continue;
+        expect(field in doc1Parsed.frontmatter, `mobileZipBackup Document.${field}`).toBe(true);
+      }
+
+      const outlineNodes = JSON.parse(strFromU8(unzipped["_inkade/outline-nodes.json"]!)) as {
+        readonly documents: Readonly<Record<string, readonly string[]>>;
+      };
+      expect([...(outlineNodes.documents[p2] ?? [])].sort()).toEqual(["on_cyc_1", "on_cyc_2", "on_orphan"]);
+
+      const spaces = JSON.parse(strFromU8(unzipped["_inkade/spaces.json"]!)) as readonly Record<string, unknown>[];
+      for (const field of matrixFieldsForPlane("Space", "mobileZipBackup", ["roundtrip"])) {
+        expect(field in spaces[0]!, `mobileZipBackup Space.${field}`).toBe(true);
+      }
+
+      const tasks = JSON.parse(strFromU8(unzipped["_inkade/tasks.json"]!)) as {
+        readonly projects: readonly Record<string, unknown>[];
+        readonly tasks: readonly Record<string, unknown>[];
+      };
+      for (const field of matrixFieldsForPlane("Project", "mobileZipBackup", ["roundtrip"])) {
+        expect(field in tasks.projects[0]!, `mobileZipBackup Project.${field}`).toBe(true);
+      }
+      for (const field of matrixFieldsForPlane("Task", "mobileZipBackup", ["roundtrip"])) {
+        expect(field in tasks.tasks[0]!, `mobileZipBackup Task.${field}`).toBe(true);
+      }
+      for (const field of matrixFieldsForPlane("EntityLink", "mobileZipBackup", ["roundtrip"])) {
+        expect(field in relations.links[0]!, `mobileZipBackup EntityLink.${field}`).toBe(true);
+      }
+
+      // Missing sidecar blob must force completeness -> partial.
+      await blobs.putBlob({
+        attachmentId: "att_m_gone",
+        documentId: "doc_m1",
+        filename: "gone.txt",
+        mimeType: "text/plain",
+        bytes: new Uint8Array([1, 2, 3]),
+      });
+      files.clear();
+      const partialExport = await mobileZipMod.exportLocalVaultBackupZip({
+        vaultId,
+        stores: handle.stores,
+        blobs,
+      });
+      expect(partialExport.completeness).toBe("partial");
+      expect(partialExport.warnings.length).toBeGreaterThan(0);
+    } finally {
+      await handle.close();
+      db.close();
+    }
   });
 });

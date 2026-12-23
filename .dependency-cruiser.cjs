@@ -503,6 +503,25 @@ module.exports = {
         path: "^packages/sdk/src/controllers/object-replica\\.ts$",
       },
     },
+    {
+      name: "parity-test-only",
+      severity: "error",
+      comment:
+        "@inkade/core/parity is test-only: production sources under packages/* (except packages/core/src/contracts/parity/) and apps/* must never value-import the Entity Field Parity Matrix.",
+      from: {
+        path: "^(?:packages/(?!core/src/contracts/parity/)|apps/)",
+        pathNot:
+          "(?:\\.(?:test|spec)\\.|(?:^|/)__tests__/|(?:^|/)src/test/|test-helpers)",
+      },
+      to: {
+        path: [
+          "^@inkade/core/parity(?:/|$)",
+          "(?:^|/)packages/core/src/contracts/parity/",
+          "^node_modules/@inkade/core/src/contracts/parity/",
+        ],
+        dependencyTypesNot: ["type-only"],
+      },
+    },
   ],
   options: {
     doNotFollow: {

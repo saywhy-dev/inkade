@@ -13,7 +13,8 @@
     "./clipper-lite": "./src/clipper-lite.ts",
     "./editor-lite": "./src/editor-lite.ts",
     "./protocol-lite": "./src/protocol-lite.ts",
-    "./worker-safe": "./src/worker-safe.ts"
+    "./worker-safe": "./src/worker-safe.ts",
+    "./parity": "./src/contracts/parity/entity-field-matrix.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

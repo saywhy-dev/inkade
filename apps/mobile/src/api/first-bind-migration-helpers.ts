@@ -1,4 +1,5 @@
 import {
+  ACTOR_TYPES,
   CORE_ENTITY_TYPES,
   DOCUMENT_VISIBILITIES,
   isPlainRecord,
@@ -370,6 +371,102 @@ const LOSSY_TIMESTAMP_FIELDS = [
 function hasNonEmptyStringField(data: Record<string, unknown>, key: string): boolean {
   const value = data[key];
   return typeof value === "string" && value.trim().length > 0;
+}
+
+export interface UnsupportedFirstBindField {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly field:
+    | "collapsed"
+    | "authorType"
+    | "authorId"
+    | "sourceBindingId"
+    | "mirrorOfNodeId"
+    | "rolledOverToDocId"
+    | "embeddedEntity"
+    | "cancelRevertStatusId"
+    | "delegatedBindingId"
+    | "reporterId"
+    | "spawnedNextTaskId";
+  readonly reason: string;
+}
+
+const UNSUPPORTED_OUTLINE_STRING_FIELDS = [
+  "authorId",
+  "sourceBindingId",
+  "mirrorOfNodeId",
+  "rolledOverToDocId",
+] as const;
+
+const UNSUPPORTED_TASK_STRING_FIELDS = [
+  "cancelRevertStatusId",
+  "delegatedBindingId",
+  "reporterId",
+  "spawnedNextTaskId",
+] as const;
+
+function appendUnsupportedOutlineFields(
+  entityId: string,
+  data: Record<string, unknown>,
+  findings: UnsupportedFirstBindField[],
+): void {
+  const push = (field: UnsupportedFirstBindField["field"], reason: string): void => {
+    findings.push({ entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId, field, reason });
+  };
+  if (data["collapsed"] === true) {
+    push("collapsed", "OutlineNode.collapsed is not supported by first-bind REST create");
+  }
+  const authorType = data["authorType"];
+  if (
+    typeof authorType === "string" &&
+    authorType.trim().length > 0 &&
+    authorType !== ACTOR_TYPES.byKey.Human
+  ) {
+    push("authorType", "Non-human OutlineNode.authorType is not supported by first-bind REST create");
+  }
+  for (const field of UNSUPPORTED_OUTLINE_STRING_FIELDS) {
+    if (hasNonEmptyStringField(data, field)) {
+      push(field, `OutlineNode.${field} is not supported by first-bind REST create`);
+    }
+  }
+  if (data["embeddedEntity"] !== null && data["embeddedEntity"] !== undefined) {
+    push("embeddedEntity", "OutlineNode.embeddedEntity is not supported by first-bind REST create");
+  }
+}
+
+/**
+ * Pure fail-closed audit of `unsupported_block_migration` fields whose non-default values cannot
+ * be created by first-bind REST endpoints. Preflight MUST block when this returns any entry.
+ */
+export function detectUnsupportedFirstBindFields(
+  entities: readonly StoredSyncEntity[],
+): UnsupportedFirstBindField[] {
+  const findings: UnsupportedFirstBindField[] = [];
+  for (const entity of entities) {
+    const data = isPlainRecord(entity.data) ? entity.data : {};
+    if (entity.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
+      appendUnsupportedOutlineFields(entity.entityId, data, findings);
+    } else if (entity.entityType === CORE_ENTITY_TYPES.byKey.Task) {
+      for (const field of UNSUPPORTED_TASK_STRING_FIELDS) {
+        if (hasNonEmptyStringField(data, field)) {
+          findings.push({
+            entityType: CORE_ENTITY_TYPES.byKey.Task,
+            entityId: entity.entityId,
+            field,
+            reason: `Task.${field} is not supported by first-bind REST create`,
+          });
+        }
+      }
+    }
+  }
+  findings.sort((a, b) => {
+    const typeDiff = a.entityType.localeCompare(b.entityType);
+    if (typeDiff !== 0) return typeDiff;
+    const idDiff = a.entityId.localeCompare(b.entityId);
+    if (idDiff !== 0) return idDiff;
+    return a.field.localeCompare(b.field);
+  });
+  return findings;
 }
 
 /**

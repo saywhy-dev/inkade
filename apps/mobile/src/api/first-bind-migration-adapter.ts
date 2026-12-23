@@ -30,6 +30,7 @@ import {
 import type { LocalVaultStoreHandle } from "../storage/local-vault-store.ts";
 import {
   detectLossyFirstBindFields,
+  detectUnsupportedFirstBindFields,
   formatMigrationBlobIdempotencyKey,
   formatMigrationEntityIdempotencyKey,
   isSucceededBlobMapRow,
@@ -802,6 +803,18 @@ export async function executeFirstBindMigrationAdapter(
         options.onPreflightObserved?.(probe.preflight);
         lastPristineSeedIds = probe.preflight.pristineSeedDocuments.map((d) => d.documentId);
         const localEntities = await options.sourceHandle.stores.replicaStore.listAllEntities();
+        const unsupportedFields = detectUnsupportedFirstBindFields(localEntities);
+        if (unsupportedFields.length > 0) {
+          const preview = unsupportedFields
+            .slice(0, 8)
+            .map((item) => `${item.entityType}:${item.entityId}:${item.field}`)
+            .join(", ");
+          throw createHttpError(
+            422,
+            "UNSUPPORTED_FIELD_MIGRATION",
+            `First-bind migration blocked: ${unsupportedFields.length} unsupported non-default field(s) detected (${preview})`,
+          );
+        }
         const lossyFields = detectLossyFirstBindFields(localEntities);
         options.onPreflightDiagnostics?.({ lossyFields });
         if (lossyFields.length > 0 && !options.onPreflightDiagnostics) {

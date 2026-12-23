@@ -129,24 +129,26 @@ process.stdout.write(code);`,
 }
 
 describe("@inkade/core zero-zod pure subpaths", () => {
-  test("pure.ts, clipper-lite.ts, contracts/index.ts, and protocol-lite.ts have zero transitive static value imports of zod or heavy parsers", async () => {
+  test("pure.ts, clipper-lite.ts, contracts/index.ts, protocol-lite.ts, and contracts/parity/entity-field-matrix.ts have zero transitive static value imports of zod or heavy parsers", async () => {
     for (const entry of [
       "pure.ts",
       "clipper-lite.ts",
       "contracts/index.ts",
       "protocol-lite.ts",
+      "contracts/parity/entity-field-matrix.ts",
     ] as const) {
       const chain = await findTransitiveHeavyImportChain(resolve(CORE_SRC_DIR, entry));
       expect(chain).toBeNull();
     }
   });
 
-  test("pure.ts, clipper-lite.ts, contracts/index.ts, and protocol-lite.ts bundle cleanly without zod or heavy parsers", async () => {
+  test("pure.ts, clipper-lite.ts, contracts/index.ts, protocol-lite.ts, and contracts/parity/entity-field-matrix.ts bundle cleanly without zod or heavy parsers", async () => {
     const entries = [
       "pure.ts",
       "clipper-lite.ts",
       "contracts/index.ts",
       "protocol-lite.ts",
+      "contracts/parity/entity-field-matrix.ts",
     ] as const;
 
     for (const relEntry of entries) {
