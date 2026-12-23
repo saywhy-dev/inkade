@@ -102,13 +102,13 @@ function extractMutationEntityRef(
     case SYNC_OP_NAMES.byKey.ObjectLifecycle:
       return { entityType: op.entityType, entityId: op.entityId };
     case SYNC_OP_NAMES.byKey.ProsePatch:
-      return { entityType: "document", entityId: op.documentId };
+      return { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: op.documentId };
     case SYNC_OP_NAMES.byKey.OutlineBatch:
     case SYNC_OP_NAMES.byKey.DailyAppend:
-      return { entityType: "document", entityId: op.entityId };
+      return { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: op.entityId };
     case SYNC_OP_NAMES.byKey.RelationMutate:
       return op.relation === CORE_ENTITY_TYPES.byKey.ObjectBlob
-        ? { entityType: "object_blob", entityId: op.entityId }
+        ? { entityType: CORE_ENTITY_TYPES.byKey.ObjectBlob, entityId: op.entityId }
         : { entityType: op.relation, entityId: op.entityId };
   }
 }
@@ -532,7 +532,7 @@ export class ObjectReplicaController {
         }
       }
       upserts.push({
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         entityId: documentId,
         ...(existing?.spaceId ? { spaceId: existing.spaceId } : {}),
         ...(existing?.data !== undefined ? { data: existing.data } : {}),
@@ -540,9 +540,9 @@ export class ObjectReplicaController {
     }
     if (event.outlineNode) {
       upserts.push({
-        entityType: "outline_node",
+        entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
         entityId: event.outlineNode.nodeId,
-        scopeRootType: "document",
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: event.outlineNode.documentId,
       });
     }

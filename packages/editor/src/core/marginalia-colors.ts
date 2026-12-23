@@ -1,4 +1,4 @@
-import { COMMENT_COLORS, HIGHLIGHT_COLOR_SPEC_MAP } from "@inkade/core/pure";
+import { COMMENT_COLORS, HIGHLIGHT_COLOR_SPEC_MAP, HIGHLIGHT_COLORS } from "@inkade/core/pure";
 import type { CommentColor, HighlightColor } from "@inkade/core";
 
 export interface CommentColorSpec {
@@ -21,42 +21,42 @@ const COMMENT_COLOR_DETAILS: Readonly<
 > = {
   amber: {
     i18nKey: "reader.highlightAmber",
-    markColor: "amber",
+    markColor: HIGHLIGHT_COLORS.byKey.Amber,
     dotClass: HIGHLIGHT_COLOR_SPEC_MAP.amber.dotClass,
     swatchClass: HIGHLIGHT_COLOR_SPEC_MAP.amber.swatchClass,
     borderClass: HIGHLIGHT_COLOR_SPEC_MAP.amber.borderClass,
   },
   rose: {
     i18nKey: "reader.highlightRose",
-    markColor: "rose",
+    markColor: HIGHLIGHT_COLORS.byKey.Rose,
     dotClass: HIGHLIGHT_COLOR_SPEC_MAP.rose.dotClass,
     swatchClass: HIGHLIGHT_COLOR_SPEC_MAP.rose.swatchClass,
     borderClass: HIGHLIGHT_COLOR_SPEC_MAP.rose.borderClass,
   },
   emerald: {
     i18nKey: "reader.highlightEmerald",
-    markColor: "emerald",
+    markColor: HIGHLIGHT_COLORS.byKey.Emerald,
     dotClass: HIGHLIGHT_COLOR_SPEC_MAP.emerald.dotClass,
     swatchClass: HIGHLIGHT_COLOR_SPEC_MAP.emerald.swatchClass,
     borderClass: HIGHLIGHT_COLOR_SPEC_MAP.emerald.borderClass,
   },
   sky: {
     i18nKey: "reader.commentColorSky",
-    markColor: "blue",
+    markColor: HIGHLIGHT_COLORS.byKey.Blue,
     dotClass: "bg-sky-400",
     swatchClass: "bg-sky-400",
     borderClass: "border-border",
   },
   violet: {
     i18nKey: "reader.commentColorViolet",
-    markColor: "rose",
+    markColor: HIGHLIGHT_COLORS.byKey.Rose,
     dotClass: "bg-violet-400",
     swatchClass: "bg-violet-400",
     borderClass: "border-border",
   },
   slate: {
     i18nKey: "reader.commentColorSlate",
-    markColor: "amber",
+    markColor: HIGHLIGHT_COLORS.byKey.Amber,
     dotClass: "bg-slate-400",
     swatchClass: "bg-slate-400",
     borderClass: "border-border",
@@ -75,7 +75,7 @@ export const COMMENT_COLOR_SPEC_MAP: Readonly<Record<CommentColor, CommentColorS
 
 export function normalizeCommentColor(raw: unknown): CommentColor {
   const value = (typeof raw === "string" ? raw : "amber").trim().toLowerCase();
-  if (value === "blue") return "sky";
+  if (value === "blue") return COMMENT_COLORS.byKey.Sky;
   return Object.hasOwn(COMMENT_COLOR_SPEC_MAP, value) ? (value as CommentColor) : "amber";
 }
 

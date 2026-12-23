@@ -9,6 +9,10 @@ import {
   type BriefingTriggerKind,
   type Space,
   type SpaceId,
+  AGENT_STEP_STATUSES,
+  AUDIT_TRANSPORTS,
+  BRIEFING_RUN_STATUSES,
+  EXECUTION_MODES,
 } from "@inkade/core";
 import {
   createCommandPipeline,
@@ -94,7 +98,7 @@ async function appendBindingWakeupStep(
   const nextStep: AgentStepItem = {
     id: createId(ID_PREFIXES.agentStep),
     label: `Briefing wakeup: ${job.name} (${triggerKind}, batch ${batchId})`,
-    status: "running",
+    status: AGENT_STEP_STATUSES.byKey.Running,
   };
   const updatedSteps = [...(binding.progressSteps ?? []).slice(-99), nextStep];
   await deps.threadBindingService.updateBinding(
@@ -155,7 +159,7 @@ function createExternalWakeupCommand(params: { readonly deps: BriefingServiceDep
       const summaryText = `Dispatched ADE wakeup for "${job.name}" (${evidence.allowedDocumentIds.length} scoped docs)`;
 
       const completedRun = await deps.kernel.object.updateBriefingRun(workspaceId, run.id, {
-        status: "dispatched",
+        status: BRIEFING_RUN_STATUSES.byKey.Dispatched,
         batchId,
         summary: summaryText,
         citations: evidence.citations,
@@ -164,7 +168,7 @@ function createExternalWakeupCommand(params: { readonly deps: BriefingServiceDep
       });
       await deps.kernel.object.updateBriefingJob(workspaceId, job.id, {
         lastRunAt: finishedAt,
-        lastStatus: "dispatched",
+        lastStatus: BRIEFING_RUN_STATUSES.byKey.Dispatched,
       });
 
       await deps.auditService.recordCapturedEvent(
@@ -180,7 +184,7 @@ function createExternalWakeupCommand(params: { readonly deps: BriefingServiceDep
           reversible: false,
           irreversibleReason: "External ADE wakeup signal dispatch",
           batchId,
-          executionMode: "autonomous",
+          executionMode: EXECUTION_MODES.byKey.Autonomous,
         },
         execCtx,
       );
@@ -246,6 +250,6 @@ export async function runExternalWakeup(params: {
     createExternalWakeupCommand({ deps }),
     principal,
     input,
-    ctx ?? createExecutionContext({ transport: "system" }),
+    ctx ?? createExecutionContext({ transport: AUDIT_TRANSPORTS.byKey.System }),
   );
 }

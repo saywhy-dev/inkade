@@ -11,6 +11,7 @@ import {
   type SyncPullCvrRootSlice,
   type SyncPullCvrRoots,
   type SyncPullResponse,
+  SYNC_PULL_MODES,
 } from "@inkade/core";
 import type { ReplicaSyncMeta } from "../types/index.ts";
 import { runTwoStageBootstrap } from "./engine-bootstrap.ts";
@@ -193,7 +194,7 @@ async function runCvrReconcile(
       clientId: ctx.clientId,
       minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
       maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-      mode: "cvr_reconcile",
+      mode: SYNC_PULL_MODES.byKey.CvrReconcile,
       lastSyncSeq: watermark,
       ...(currentMeta.syncEpoch ? { lastSyncEpoch: currentMeta.syncEpoch } : {}),
       cvrRoots,
@@ -296,7 +297,7 @@ export async function runPullPhase(ctx: EngineRuntimeContext): Promise<void> {
       clientId: ctx.clientId,
       minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
       maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-      mode: "delta",
+      mode: SYNC_PULL_MODES.byKey.Delta,
       lastSyncSeq: meta.lastSeq,
       ...(meta.syncEpoch ? { lastSyncEpoch: meta.syncEpoch } : {}),
       ...(prevScopeHash ? { lastScopeHash: prevScopeHash } : {}),

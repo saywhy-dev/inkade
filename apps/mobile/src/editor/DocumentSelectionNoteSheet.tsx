@@ -9,6 +9,7 @@ import {
   MobileInput,
 } from "../components/native/index.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+import { HIGHLIGHT_COLORS } from "@inkade/core";
 
 export interface DocumentSelectionNoteSaveInput {
   readonly color: HighlightColor;
@@ -19,10 +20,10 @@ const NOTE_COLORS: readonly {
   readonly color: HighlightColor;
   readonly labelKey: (typeof MOBILE_NATIVE_I18N_KEYS.highlights)[keyof typeof MOBILE_NATIVE_I18N_KEYS.highlights];
 }[] = [
-  { color: "amber", labelKey: MOBILE_NATIVE_I18N_KEYS.highlights.colorAmber },
-  { color: "emerald", labelKey: MOBILE_NATIVE_I18N_KEYS.highlights.colorEmerald },
-  { color: "blue", labelKey: MOBILE_NATIVE_I18N_KEYS.highlights.colorBlue },
-  { color: "rose", labelKey: MOBILE_NATIVE_I18N_KEYS.highlights.colorRose },
+  { color: HIGHLIGHT_COLORS.byKey.Amber, labelKey: MOBILE_NATIVE_I18N_KEYS.highlights.colorAmber },
+  { color: HIGHLIGHT_COLORS.byKey.Emerald, labelKey: MOBILE_NATIVE_I18N_KEYS.highlights.colorEmerald },
+  { color: HIGHLIGHT_COLORS.byKey.Blue, labelKey: MOBILE_NATIVE_I18N_KEYS.highlights.colorBlue },
+  { color: HIGHLIGHT_COLORS.byKey.Rose, labelKey: MOBILE_NATIVE_I18N_KEYS.highlights.colorRose },
 ];
 
 export interface DocumentSelectionNoteSheetProps {

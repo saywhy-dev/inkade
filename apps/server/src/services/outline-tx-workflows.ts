@@ -8,6 +8,7 @@ import {
   type OutlineNodeId,
   type TokenScope,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { WorkspaceOutlineNodeMatch } from "@inkade/db";
 import { getAllWorkspaceSpaces, hasScopeAccess } from "./scope-guard.ts";
@@ -151,7 +152,7 @@ export async function syncMirrorClusterForNode(
         options.scope,
         "write",
         {
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           spaceId: siblingDoc.spaceId,
           tags: siblingDoc.tags,
           trustTier: siblingDoc.trustTier,

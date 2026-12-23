@@ -12,6 +12,7 @@ import {
   type ParsedMarkdownDocument,
   type RevisionDiffResult,
   type RevisionId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel, ListRevisionsOptions } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -72,7 +73,7 @@ export async function prepareRestoreRevisionOp(
       principal.scope,
       "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: current.spaceId,
         tags: current.tags,
         trustTier: current.trustTier,
@@ -245,7 +246,7 @@ export async function restoreRevisionOp(
       principal.scope,
       "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: current.spaceId,
         tags: current.tags,
         trustTier: current.trustTier,
@@ -358,7 +359,7 @@ export async function restoreRevisionOp(
       if (preparedArticleRefs) {
         await reconcileInlineBlobRefsInTx(deps.kernel, {
           workspaceId: principal.workspaceId,
-          objectType: "document",
+          objectType: CORE_ENTITY_TYPES.byKey.Document,
           objectId: restored.id,
           prepared: preparedArticleRefs,
           spaceId: restored.spaceId,

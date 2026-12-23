@@ -13,6 +13,7 @@ import {
   type AiRewriteStreamInput,
   type AiSettingsRecord,
   type UpdateAiSettingsInput,
+  AUDIT_DECISIONS,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
@@ -259,7 +260,7 @@ export class AiRewriteService {
         resource: `ai_settings:${principal.workspaceId}`,
         spaceId: null,
         documentId: null,
-        decision: "allowed",
+        decision: AUDIT_DECISIONS.byKey.Allowed,
         summary: `provider=${updated.provider}, model=${updated.model}, emb=${updated.embeddingProvider}:${updated.embeddingModel}, enabled=${updated.enabled}`,
         beforeRevisionId: null,
         afterRevisionId: null,

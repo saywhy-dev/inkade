@@ -1,4 +1,4 @@
-import { resolveDocumentDisplayTitle, type DocumentId, type DocumentRecord, type DocumentSummary } from "@inkade/core";
+import { resolveDocumentDisplayTitle, type DocumentId, type DocumentRecord, type DocumentSummary, CORE_ENTITY_TYPES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, DocumentKindIcon, Kbd } from "@inkade/ui";
 import {
@@ -112,7 +112,7 @@ function InboxClipOverflowActions(props: InboxClipDetailViewProps): React.ReactE
       shortcutId: "inbox-dispatch",
       onSelect: () =>
         props.onDispatchTarget({
-          target: { entityType: "document", entityId: doc.id },
+          target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
           spaceId: doc.spaceId,
           title: doc.title,
           excerpt: doc.excerpt || props.fullDoc?.contentText.slice(0, 260) || "",

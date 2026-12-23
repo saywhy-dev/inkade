@@ -7,6 +7,10 @@ import {
   type PropertyFieldDefinition,
   type Space,
   type SpaceId,
+  AUDIT_DECISIONS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  EXECUTION_MODES,
 } from "@inkade/core";
 import type { ImportCommitContext } from "./context.ts";
 import { publishSpaceEntityChanged } from "../../../realtime/entity-events.ts";
@@ -96,7 +100,7 @@ async function materializeManifestSpaces(
       assertScope(
         ctx.principal.scope,
         "write",
-        { entityType: "space", spaceId: null },
+        { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: null },
         ctx.allSpaces,
       );
     }
@@ -357,7 +361,7 @@ export async function createSpaceTree(ctx: ImportCommitContext): Promise<ImportS
     assertScope(
       ctx.principal.scope,
       "write",
-      { entityType: "document", spaceId: targetSpace.id },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: targetSpace.id },
       ctx.allSpaces,
     );
     await applySchemaPlan(ctx, targetSpace, schemaPlan.fields, "space");
@@ -439,7 +443,7 @@ export function assertCanCreateChildSpaceIn(
   assertScope(
     ctx.principal.scope,
     "write",
-    { entityType: "space", spaceId: parent.id },
+    { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: parent.id },
     allSpaces,
   );
   if (ctx.principal.scope.spaceIds !== "*" && !ctx.principal.scope.includeDescendants) {
@@ -491,7 +495,7 @@ function buildFolderSpaceEnsurer(
         parentId: parent.id,
         name: seg,
         slug: slugifyTitle(seg),
-        defaultKind: "article",
+        defaultKind: DOCUMENT_KINDS.byKey.Article,
       });
       ctx.allSpaces.push(created);
       spaceByFolderPath.set(key, created);
@@ -515,11 +519,11 @@ async function recordSpaceCreated(
       action: "import.space.create",
       resource: `space:${spaceId}`,
       spaceId,
-      decision: "allowed",
+      decision: AUDIT_DECISIONS.byKey.Allowed,
       summary: `Imported folder space "${spaceName}" (${ctx.format})`,
       reversible: true,
       batchId: ctx.batchId,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
     },
     ctx.execCtx,
   );
@@ -545,13 +549,13 @@ async function applySchemaPlan(
     assertScope(
       ctx.principal.scope,
       "write",
-      { entityType: "document", spaceId: targetSpace.id },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: targetSpace.id },
       ctx.allSpaces,
     );
   }
   const priorSchema = await ctx.deps.kernel.object.getPropertySchema(
     ctx.principal.workspaceId,
-    { entityType: "document", scopeType, scopeId },
+    { entityType: CORE_ENTITY_TYPES.byKey.Document, scopeType, scopeId },
   );
   const priorFields = priorSchema?.fields ?? [];
   const mergedFields = [...priorFields];
@@ -565,7 +569,7 @@ async function applySchemaPlan(
   const savedSchema = await ctx.deps.kernel.object.upsertPropertySchema(
     ctx.principal.workspaceId,
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       scopeType,
       ...(scopeId ? { scopeId } : {}),
       ...(scopeId ? { spaceId: scopeId } : {}),
@@ -579,7 +583,7 @@ async function applySchemaPlan(
       action: "import.schema.update",
       resource: `entity-property-schema:${savedSchema.id}`,
       spaceId: scopeId,
-      decision: "allowed",
+      decision: AUDIT_DECISIONS.byKey.Allowed,
       diffPreview: {
         oldSnippet: `${priorFields.length} schema fields`,
         newSnippet: `${savedSchema.fields.length} schema fields`,
@@ -587,7 +591,7 @@ async function applySchemaPlan(
       undoPayload: {
         kind: "entity_property_schema_restore",
         schemaId: savedSchema.id,
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         scopeType,
         scopeId,
         priorFields: [...priorFields],
@@ -596,7 +600,7 @@ async function applySchemaPlan(
       summary: `Imported schema (${planFields.length} fields) into "${targetSpace?.name ?? "workspace"}"`,
       reversible: true,
       batchId: ctx.batchId,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
     },
     ctx.execCtx,
   );

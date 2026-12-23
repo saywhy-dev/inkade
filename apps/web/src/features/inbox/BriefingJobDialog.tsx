@@ -283,8 +283,8 @@ function BriefingAdvancedFields({
         <div className="flex flex-col gap-1 text-xs">
           <span className="font-medium text-foreground">{t("briefings.fieldExecutionPath")}</span>
           <div className="flex flex-wrap gap-1.5">
-            <Button onClick={() => setDraft((p) => ({ ...p, executionPath: "builtin_rag" }))} size="xs" type="button" variant={draft.executionPath === BRIEFING_EXECUTION_PATHS.byKey.BuiltinRag ? "default" : "outline"}>{t("briefings.pathBuiltinRag")}</Button>
-            <Button onClick={() => setDraft((p) => ({ ...p, executionPath: "external_ade" }))} size="xs" type="button" variant={draft.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde ? "default" : "outline"}>{t("briefings.pathExternalAde")}</Button>
+            <Button onClick={() => setDraft((p) => ({ ...p, executionPath: BRIEFING_EXECUTION_PATHS.byKey.BuiltinRag }))} size="xs" type="button" variant={draft.executionPath === BRIEFING_EXECUTION_PATHS.byKey.BuiltinRag ? "default" : "outline"}>{t("briefings.pathBuiltinRag")}</Button>
+            <Button onClick={() => setDraft((p) => ({ ...p, executionPath: BRIEFING_EXECUTION_PATHS.byKey.ExternalAde }))} size="xs" type="button" variant={draft.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde ? "default" : "outline"}>{t("briefings.pathExternalAde")}</Button>
           </div>
         </div>
       </div>

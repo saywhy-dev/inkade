@@ -16,6 +16,7 @@ import {
   ignoreExpectedError,
   type DocumentAutosaveStatus,
   type EmbedSaveState,
+  VIEWER_CONTEXT_VIEW_MODES,
 } from "@inkade/core";
 
 function resolveReportedSaveState(
@@ -23,10 +24,10 @@ function resolveReportedSaveState(
   isDirty: boolean,
   autosaveStatus: DocumentAutosaveStatus,
 ): Exclude<EmbedSaveState, "reconnecting"> {
-  if (isReadOnly) return "readonly";
-  if (autosaveStatus === DOCUMENT_AUTOSAVE_STATUSES.byKey.Saving) return "saving";
-  if (isDirty || autosaveStatus === DOCUMENT_AUTOSAVE_STATUSES.byKey.Unsaved) return "unsaved";
-  return "saved";
+  if (isReadOnly) return EMBED_SAVE_STATES.byKey.Readonly;
+  if (autosaveStatus === DOCUMENT_AUTOSAVE_STATUSES.byKey.Saving) return EMBED_SAVE_STATES.byKey.Saving;
+  if (isDirty || autosaveStatus === DOCUMENT_AUTOSAVE_STATUSES.byKey.Unsaved) return EMBED_SAVE_STATES.byKey.Unsaved;
+  return EMBED_SAVE_STATES.byKey.Saved;
 }
 
 function resolveViewerMode(
@@ -34,8 +35,8 @@ function resolveViewerMode(
   showAgentDiff: boolean,
   editing: boolean,
 ): UpdateViewerContextInput["viewMode"] {
-  if (doc.kind === DOCUMENT_KINDS.byKey.Outline) return "outline";
-  if (showAgentDiff) return "diff";
+  if (doc.kind === DOCUMENT_KINDS.byKey.Outline) return VIEWER_CONTEXT_VIEW_MODES.byKey.Outline;
+  if (showAgentDiff) return VIEWER_CONTEXT_VIEW_MODES.byKey.Diff;
   return editing ? "editor" : "reader";
 }
 
@@ -102,7 +103,7 @@ export function useDocumentViewerTelemetry({
       sendViewerContext.cancel();
       if (viewerContextWasSharedRef.current) {
         viewerContextWasSharedRef.current = false;
-        void client.documents.updateViewerContext({ documentId: null, viewMode: "reader" }).catch((err: unknown) => {
+        void client.documents.updateViewerContext({ documentId: null, viewMode: VIEWER_CONTEXT_VIEW_MODES.byKey.Reader }).catch((err: unknown) => {
           ignoreExpectedError(err, "optimistic_secondary");
         });
       }
@@ -134,7 +135,7 @@ export function useDocumentViewerTelemetry({
       sendViewerContext.cancel();
       if (viewerContextWasSharedRef.current) {
         viewerContextWasSharedRef.current = false;
-        void client.documents.updateViewerContext({ documentId: null, viewMode: "reader" }).catch((err: unknown) => {
+        void client.documents.updateViewerContext({ documentId: null, viewMode: VIEWER_CONTEXT_VIEW_MODES.byKey.Reader }).catch((err: unknown) => {
           ignoreExpectedError(err, "optimistic_secondary");
         });
       }

@@ -1,4 +1,4 @@
-import { DAILY_VIEW_MODES, type DocumentRecord, type OutlineNode } from "@inkade/core";
+import { DAILY_VIEW_MODES, type DocumentRecord, type OutlineNode, CORE_ENTITY_TYPES } from "@inkade/core";
 import { DocumentFindBar } from "@inkade/editor/core";
 import {
   type ProseMirrorOutlineEditorHandle,
@@ -104,7 +104,7 @@ function DailyOutlineScrollCanvas({
               onDismissRollover={state.dismissRollover}
               onDispatchToAde={(node) =>
                 state.openDispatch({
-                  target: { entityType: "document", entityId: dailyDoc.id },
+                  target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: dailyDoc.id },
                   spaceId: dailyDoc.spaceId,
                   title: dailyDoc.title,
                   nodeId: node.id,

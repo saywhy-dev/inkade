@@ -25,6 +25,7 @@ import {
   stripMarkdownToPlainText,
   resolveTaskScheduleSpan,
   WORKFLOW_STATE_CATEGORIES,
+  CONTENT_TRUST_TIERS,
 } from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { inkadeQueryKeys } from "../../query-keys.ts";
@@ -96,7 +97,7 @@ export async function buildOptimisticTaskRecord(
     recurrenceMode: input.recurrenceMode ?? "schedule",
     spawnedNextTaskId: null,
     sourceKind: input.sourceKind ?? "native",
-    trustTier: "owner_authored",
+    trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
     properties: input.properties ?? null,
     tags: deduplicateTags(input.tags ?? []),
     version: 1,

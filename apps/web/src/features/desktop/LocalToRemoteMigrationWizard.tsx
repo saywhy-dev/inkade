@@ -44,6 +44,7 @@ import {
   SYNC_CHANGELOG_OPS,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
+  SYNC_PULL_MODES,
 } from "@inkade/core";
 
 export interface LocalToRemoteMigrationWizardProps {
@@ -149,7 +150,7 @@ async function readLocalSourceCounts(
         clientId: "preflight-preview",
         minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
         maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-        mode: "bootstrap_full",
+        mode: SYNC_PULL_MODES.byKey.BootstrapFull,
         lastSyncSeq: 0,
       },
       signal ? { signal } : undefined,

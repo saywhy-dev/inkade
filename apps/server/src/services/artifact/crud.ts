@@ -10,6 +10,11 @@ import {
   type ParsedCreateDocumentArtifactInput,
   type ParsedUpdateDocumentArtifactInput,
   type SubmitArtifactCommentInput,
+  COMMENT_ANCHOR_KINDS,
+  COMMENT_AUTHOR_TYPES,
+  COMMENT_COLORS,
+  CORE_ENTITY_TYPES,
+  WAKE_REASONS,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { sha256Hex } from "../../auth/tokens.ts";
@@ -328,7 +333,7 @@ export async function submitArtifactCommentOp(
 
   const anchorPrefix = `inkade-artifact:${artifact.id}`;
   const existingComments = await deps.entityCommentService.listComments(principal, {
-    targetType: "document",
+    targetType: CORE_ENTITY_TYPES.byKey.Document,
     targetId: doc.id,
     limit: 200,
   });
@@ -341,17 +346,17 @@ export async function submitArtifactCommentOp(
     targetComment = await deps.entityCommentService.createComment(
       principal,
       {
-        targetType: "document",
+        targetType: CORE_ENTITY_TYPES.byKey.Document,
         targetId: doc.id,
-        anchorKind: "text_quote",
-        color: "sky",
+        anchorKind: COMMENT_ANCHOR_KINDS.byKey.TextQuote,
+        color: COMMENT_COLORS.byKey.Sky,
         anchor: {
           quote: artifact.title.slice(0, 4000) || artifact.id,
           prefixContext: anchorPrefix,
           suffixContext: `version:${artifact.version}`,
         },
         bodyMarkdown: input.handoffNote,
-        authorType: "collaborator",
+        authorType: COMMENT_AUTHOR_TYPES.byKey.Collaborator,
         authorName,
       },
       ctx,
@@ -362,7 +367,7 @@ export async function submitArtifactCommentOp(
       targetComment.id,
       {
         bodyMarkdown: input.handoffNote,
-        authorType: "collaborator",
+        authorType: COMMENT_AUTHOR_TYPES.byKey.Collaborator,
         authorName,
       },
       ctx,
@@ -372,7 +377,7 @@ export async function submitArtifactCommentOp(
   const result = await deps.entityCommentService.dispatchCommentToAgent(
     principal,
     targetComment.id,
-    { bodyMarkdown: input.handoffNote, senderType: "collaborator", senderName: authorName },
+    { bodyMarkdown: input.handoffNote, senderType: WAKE_SENDER_KINDS.byKey.Collaborator, senderName: authorName },
     ctx,
   );
   const wakeEvent =
@@ -382,10 +387,10 @@ export async function submitArtifactCommentOp(
         ? await deps.wakeService.enqueueWake(
             principal,
             {
-              target: { entityType: "document", entityId: doc.id },
+              target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
               commentId: targetComment.id,
-              reason: "comment_sent",
-              senderKind: "collaborator",
+              reason: WAKE_REASONS.byKey.CommentSent,
+              senderKind: WAKE_SENDER_KINDS.byKey.Collaborator,
               senderName: authorName,
               summary: `Collaborator comment on "${artifact.title}"`.slice(0, 120),
               messageText: input.handoffNote,

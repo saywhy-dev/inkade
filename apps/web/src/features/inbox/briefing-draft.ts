@@ -53,7 +53,7 @@ export function createEmptyBriefingDraft(defaultSpaceId: SpaceId | null): Briefi
     description: "",
     cronExpr: "30 7 * * *",
     timezone: getDefaultTimezone(),
-    executionPath: "builtin_rag",
+    executionPath: BRIEFING_EXECUTION_PATHS.byKey.BuiltinRag,
     bindingId: null,
     tokenRuleId: null,
     promptTemplate:
@@ -65,7 +65,7 @@ export function createEmptyBriefingDraft(defaultSpaceId: SpaceId | null): Briefi
     includeRssFeeds: true,
     includeTasks: true,
     contextPackIds: [],
-    targetMode: "daily_section",
+    targetMode: BRIEFING_TARGET_MODES.byKey.DailySection,
     sectionHeading: t("inbox.briefingDefaultSectionHeading"),
     targetSpaceId: defaultSpaceId,
     titleTemplate: t("inbox.briefingDefaultTitleTemplate"),

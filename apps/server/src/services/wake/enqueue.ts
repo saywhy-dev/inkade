@@ -17,6 +17,7 @@ import {
   type WakeSenderKind,
   type WakeSourcePayload,
   type WorkspaceId,
+  ADE_THREAD_STATUSES,
 } from "@inkade/core";
 import type { SlidingWindowRateLimiter } from "../../lib/rate-limiter.ts";
 import { formatWakePromptText } from "../../lib/wake-prompt.ts";
@@ -228,7 +229,7 @@ export async function enqueueWakeOp(params: {
           externalWorkspaceId: resolvedBridgeSession.workspacePath,
           externalThreadId: resolvedBridgeSession.externalThreadId,
           title: loaded.title,
-          status: "running",
+          status: ADE_THREAD_STATUSES.byKey.Running,
           lastSummary: input.summary.slice(0, 120),
           unreadResult: false,
         },
@@ -296,7 +297,7 @@ export async function enqueueWakeOp(params: {
     let senderKind: WakeSenderKind =
       input.senderKind ?? (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "owner" : "system");
     if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token && senderKind === WAKE_SENDER_KINDS.byKey.Owner) {
-      senderKind = "system";
+      senderKind = WAKE_SENDER_KINDS.byKey.System;
     }
     const senderName =
       input.senderName?.trim() ||

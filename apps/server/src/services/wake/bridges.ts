@@ -9,6 +9,9 @@ import {
   type TokenScopeInput,
   type WakeEnvelope,
   type WorkspaceId,
+  TOKEN_PERMISSIONS,
+  WAKE_REASONS,
+  WORKSPACE_ROLES,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -22,7 +25,7 @@ import type { WakeService } from "../wake-service.ts";
  * synthesized token scope to the wake layer.
  */
 const INTERNAL_WAKE_ADMIN_SCOPE: TokenScope = {
-  permission: "admin",
+  permission: TOKEN_PERMISSIONS.byKey.Admin,
   spaceIds: "*",
   includeDescendants: true,
   denyHardDelete: true,
@@ -52,7 +55,7 @@ function buildInternalWakePrincipal(
     kind: "user",
     userId,
     workspaceId,
-    workspaceRole: "owner",
+    workspaceRole: WORKSPACE_ROLES.byKey.Owner,
     scope: INTERNAL_WAKE_ADMIN_SCOPE,
     actorType: "human",
     actorId: userId,
@@ -130,7 +133,7 @@ export function createCommentMentionWakeBridge(
         ...(event.binding ? { bindingId: event.binding.id } : {}),
         ...(event.bridgeSessionId ? { bridgeSessionId: event.bridgeSessionId } : {}),
         commentId: event.comment.id,
-        reason: "comment_mention",
+        reason: WAKE_REASONS.byKey.CommentMention,
         senderKind: event.senderType === "agent" ? "system" : event.senderType,
         senderName: event.senderName,
         summary,

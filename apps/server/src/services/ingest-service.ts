@@ -52,6 +52,7 @@ import {
   resolveWebhookByTokenOp,
   updateWebhookOp,
 } from "./ingest/webhooks.ts";
+import { INKADE_ERROR_CODES } from "@inkade/core";
 
 export type { IngestServiceTransport, RssFeedWriteOptions };
 
@@ -70,7 +71,7 @@ export class IngestService {
       webhookRateLimiter: new SlidingWindowRateLimiter({
         maxRequests: WEBHOOK_RATE_LIMIT,
         windowMs: WEBHOOK_RATE_WINDOW_MS,
-        errorCode: "RATE_LIMITED",
+        errorCode: INKADE_ERROR_CODES.byKey.RateLimited,
         message: "Webhook rate limit exceeded; retry in 60 seconds",
       }),
     };

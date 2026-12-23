@@ -14,6 +14,7 @@ import type { TagSuggestionItem } from "@inkade/ui/composites";
 import { create } from "zustand";
 import type { WebExtTab } from "../../shared/webext.ts";
 import type { ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
+import { COMMENT_COLORS } from "@inkade/core/pure";
 
 export type SidePanelSectionTab = "capture" | "related" | "ade";
 export type RelatedScope = "title" | "selection" | "clips";
@@ -101,7 +102,7 @@ export const useSidePanelStore = create<SidePanelStoreState>((set) => ({
   clipTitleDraft: "",
   clipTagsDraft: [],
   savingMeta: false,
-  selectionHighlightColor: "amber",
+  selectionHighlightColor: COMMENT_COLORS.byKey.Amber,
   selectionHighlightNote: "",
 
   sectionTab: "capture",

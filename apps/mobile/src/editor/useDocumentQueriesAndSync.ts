@@ -1,4 +1,4 @@
-import { asDocumentId, DOCUMENT_KINDS, resolveDocumentDisplayTitle, type DocumentId, type DocumentRecord } from "@inkade/core";
+import { asDocumentId, DOCUMENT_KINDS, resolveDocumentDisplayTitle, type DocumentId, type DocumentRecord, CORE_ENTITY_TYPES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, isInkadeApiError } from "@inkade/sdk";
 import {
@@ -228,7 +228,7 @@ export function useDocumentQueriesAndSync({
     [isLocalOnly, localDocDetail.data.outlineNodes, localDocDetail.isPending, remoteOutlineQuery],
   );
   const commentsQuery = useInkadeEntityComments(
-    resolvedDocumentId ? { targetType: "document", targetId: resolvedDocumentId } : {},
+    resolvedDocumentId ? { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: resolvedDocumentId } : {},
     { enabled: secondaryQueriesEnabled },
   );
   const backlinksQuery = useInkadeBacklinks(resolvedDocumentId, {
@@ -238,7 +238,7 @@ export function useDocumentQueriesAndSync({
     enabled: secondaryQueriesEnabled && relationsQueriesEnabled && isOnline,
   });
   const bindingsQuery = useInkadeThreadBindings(
-    resolvedDocumentId ? { targetType: "document", targetId: resolvedDocumentId } : {},
+    resolvedDocumentId ? { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: resolvedDocumentId } : {},
     {
       enabled: secondaryQueriesEnabled && isOnline,
     },

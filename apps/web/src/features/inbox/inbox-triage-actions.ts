@@ -2,6 +2,7 @@ import {
   asDocumentId,
   resolveDocumentDisplayTitle,
   type DocumentSummary,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { findWorkspaceDocByTarget } from "@inkade/editor/core";
 import { useCallback, useEffect, useMemo } from "react";
@@ -58,7 +59,7 @@ export function useInboxDispatchItem() {
 function resolveDispatchTarget(item: UnifiedInboxEntry): DispatchThreadTarget | null {
   if (item.kind === "digest" || item.kind === "clip") {
     return {
-      target: { entityType: "document", entityId: item.doc.id },
+      target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: item.doc.id },
       spaceId: item.doc.spaceId,
       title: item.doc.title,
       excerpt: item.doc.excerpt,

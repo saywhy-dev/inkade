@@ -206,7 +206,7 @@ export function ProjectCustomPropertiesSection({
   onOpenSchemaDialog,
 }: ProjectCustomPropertiesSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const schemasQuery = useInkadePropertySchemas({ entityType: "project" });
+  const schemasQuery = useInkadePropertySchemas({ entityType: CORE_ENTITY_TYPES.byKey.Project });
   const fields = useMemo(
     () => mergeEntityPropertyFields(schemasQuery.data ?? [], project.spaceId, project.id),
     [project.id, project.spaceId, schemasQuery.data],

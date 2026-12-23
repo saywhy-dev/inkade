@@ -16,6 +16,7 @@ import {
   type DescriptorWireResponse,
 } from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
+import { CONTENT_TRUST_TIERS } from "@inkade/core/pure";
 
 export type SearchPageResponse = DescriptorWireResponse<typeof GET_SEARCH_ENDPOINT>;
 
@@ -42,7 +43,7 @@ export function createSearchResource(transport: InkadeHttpTransport): SearchReso
           hits: [],
           nextCursor: null,
           hasMore: false,
-          trustTier: "owner_authored",
+          trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
         };
       }
       const res = await transport.requestContract(

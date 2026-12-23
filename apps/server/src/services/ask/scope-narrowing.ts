@@ -113,7 +113,7 @@ async function resolveExplicitEntityRef(
       throw new InkadeError("NOT_FOUND", `Comment "${ref.entityId}" not found`);
     }
     assertScope(principal.scope, "read", {
-      entityType: "entity_comment",
+      entityType: CORE_ENTITY_TYPES.byKey.EntityComment,
       spaceId: comment.spaceId,
       trustTier: comment.trustTier,
     }, allSpaces);
@@ -185,7 +185,7 @@ export async function narrowScopeBySavedView(
     });
     return {
       narrowedEntityIds: new Set(queryResult.documents.map((d) => d.id)),
-      inferredEntityType: "document",
+      inferredEntityType: CORE_ENTITY_TYPES.byKey.Document,
     };
   }
   const entType = viewTarget === SAVED_VIEW_TARGETS.byKey.Tasks ? "task" : "project";

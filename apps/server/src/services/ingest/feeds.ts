@@ -8,6 +8,7 @@ import {
   type RssSyncResult,
   type SpaceId,
   type UpdateRssFeedInput,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import {
   createExecutionContext,
@@ -86,7 +87,7 @@ export async function listFeedsOp(
     hasScopeAccess(
       principal.scope,
       "read",
-      { entityType: "space", spaceId: f.targetSpaceId },
+      { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: f.targetSpaceId },
       allSpaces,
     ),
   );
@@ -136,7 +137,7 @@ export async function updateFeedOp(
   assertScope(
     principal.scope,
     "write",
-    { entityType: "space", spaceId: existing.targetSpaceId },
+    { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: existing.targetSpaceId },
     allSpaces,
   );
   if (patch.targetSpaceId) {
@@ -184,7 +185,7 @@ export async function deleteFeedOp(
   assertScope(
     principal.scope,
     "write",
-    { entityType: "space", spaceId: existing.targetSpaceId },
+    { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: existing.targetSpaceId },
     allSpaces,
   );
   await deps.kernel.object.deleteRssFeed(principal.workspaceId, feedId);

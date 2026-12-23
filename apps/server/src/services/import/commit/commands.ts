@@ -20,6 +20,10 @@ import {
   type Space,
   type SpaceId,
   type UserId,
+  AUDIT_DECISIONS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
+  EXECUTION_MODES,
 } from "@inkade/core";
 import {
   assertDocumentFinalStateLimits,
@@ -318,7 +322,7 @@ async function planImportCreate(
       principal.scope,
       "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: input.targetSpaceId,
         tags: guarded.effectiveTags,
         trustTier,
@@ -523,7 +527,7 @@ async function commitOverwrite(
       actorId: principal.actorId,
       trustTier: prepared.update.trustTier,
       batchId: ctx.batchId,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
       ...(prepared.update.parsedDocument !== undefined
         ? { parsedDocument: prepared.update.parsedDocument }
         : {}),
@@ -531,7 +535,7 @@ async function commitOverwrite(
   );
   await reconcileInlineBlobRefsInTx(kernel, {
     workspaceId: principal.workspaceId,
-    objectType: "document",
+    objectType: CORE_ENTITY_TYPES.byKey.Document,
     objectId: updated.id,
     prepared: prepared.inlineRefs,
     spaceId: updated.spaceId,
@@ -552,13 +556,13 @@ async function commitOverwrite(
       resource: `document:${updated.id}`,
       spaceId: updated.spaceId,
       documentId: updated.id,
-      decision: "allowed",
+      decision: AUDIT_DECISIONS.byKey.Allowed,
       beforeRevisionId: preRev?.id ?? null,
       afterRevisionId: postRev?.id ?? null,
       summary: `Imported overwrite "${updated.title}" (${ctx.format})`,
       reversible: Boolean(preRev),
       batchId: ctx.batchId,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
     },
     execCtx,
   );
@@ -618,17 +622,17 @@ async function commitCreate(
     {
       actorType: principal.actorType,
       actorId: principal.actorId,
-      visibility: "user",
+      visibility: DOCUMENT_VISIBILITIES.byKey.User,
       trustTier: prepared.trustTier,
       batchId: ctx.batchId,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
       changeSummary: `Imported (${ctx.format})`,
       parsedDocument: prepared.parsedDocument,
     },
   );
   await reconcileInlineBlobRefsInTx(kernel, {
     workspaceId: principal.workspaceId,
-    objectType: "document",
+    objectType: CORE_ENTITY_TYPES.byKey.Document,
     objectId: created.id,
     prepared: prepared.inlineRefs,
     spaceId: created.spaceId,
@@ -659,13 +663,13 @@ async function commitCreate(
       resource: `document:${created.id}`,
       spaceId: created.spaceId,
       documentId: created.id,
-      decision: "allowed",
+      decision: AUDIT_DECISIONS.byKey.Allowed,
       beforeRevisionId: null,
       afterRevisionId: afterRev?.id ?? null,
       summary: `Imported "${created.title}" (${ctx.format})`,
       reversible: true,
       batchId: ctx.batchId,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
     },
     execCtx,
   );
@@ -730,7 +734,7 @@ async function replaceImportedOutline(
         actorType: ctx.principal.actorType,
         actorId: ctx.principal.actorId,
         batchId: ctx.batchId,
-        executionMode: "autonomous",
+        executionMode: EXECUTION_MODES.byKey.Autonomous,
       },
     );
   }
@@ -766,7 +770,7 @@ async function materializeImportedOutline(
         actorType,
         actorId: ctx.principal.actorId,
         batchId: ctx.batchId,
-        executionMode: "autonomous",
+        executionMode: EXECUTION_MODES.byKey.Autonomous,
       },
     );
     if (op.tempId) realIdByTempId.set(op.tempId, node.id);

@@ -4,6 +4,7 @@ import {
   hashTextForEmbedding,
   InkadeError,
   stripLeadingDuplicateTitle,
+  DOCUMENT_KINDS,
 } from "@inkade/core";
 import { parseDocxPackageFiles } from "../../../lib/docx/import.ts";
 import { decodeDocxArchive } from "../../../lib/docx/index.ts";
@@ -117,7 +118,7 @@ function appendParsedDocx(input: {
     sourcePath: input.sourcePath,
     folderSegments: input.folderSegments,
     title: parsed.title,
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     markdownBody,
     tags,
     aliases: [],

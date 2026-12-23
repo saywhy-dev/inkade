@@ -15,6 +15,8 @@ import {
   type WorkspaceHealthFinding,
   type WorkspaceHealthFindingDoc,
   type WorkspaceHealthScanResult,
+  EXECUTION_MODES,
+  WORKSPACE_HEALTH_ACTIONS,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import {
@@ -127,11 +129,11 @@ export class WorkspaceHealthService {
       if (!primary) return;
       findings.push({
         id: groupId,
-        kind: "duplicate_docs",
+        kind: WORKSPACE_HEALTH_ISSUE_KINDS.byKey.DuplicateDocs,
         spaceId: primary.spaceId,
         title: primary.title,
         summary: `${sorted.length} documents share the same ${reasonLabel}`,
-        suggestedAction: "merge_duplicates",
+        suggestedAction: WORKSPACE_HEALTH_ACTIONS.byKey.MergeDuplicates,
         primaryDocumentId: primary.id,
         documents: sorted.map((doc) => toFindingDoc(doc, reasonLabel)),
       });
@@ -196,11 +198,11 @@ export class WorkspaceHealthService {
     for (const [spaceId, docs] of staleOrBrokenBySpace.entries()) {
       findings.push({
         id: `stale_broken_${spaceId}`,
-        kind: "broken_links_or_stale",
+        kind: WORKSPACE_HEALTH_ISSUE_KINDS.byKey.BrokenLinksOrStale,
         spaceId,
         title: `${docs.length} stale or broken-link note(s)`,
         summary: `${docs.length} document(s) have unresolved links or stale unread clips`,
-        suggestedAction: "archive_stale",
+        suggestedAction: WORKSPACE_HEALTH_ACTIONS.byKey.ArchiveStale,
         documents: docs,
       });
     }
@@ -234,11 +236,11 @@ export class WorkspaceHealthService {
       const tocTitle = `${tag} TOC`;
       findings.push({
         id: `topic_toc_${spaceId}_${tag.toLowerCase()}`,
-        kind: "topic_cluster_toc",
+        kind: WORKSPACE_HEALTH_ISSUE_KINDS.byKey.TopicClusterToc,
         spaceId,
         title: `#${tag} (${docs.length})`,
         summary: `${docs.length} documents tagged #${tag} without a topic index note`,
-        suggestedAction: "create_topic_toc",
+        suggestedAction: WORKSPACE_HEALTH_ACTIONS.byKey.CreateTopicToc,
         suggestedTocTitle: tocTitle,
         tag,
         documents: docs.slice(0, 25).map((doc) => toFindingDoc(doc, `#${tag}`)),
@@ -275,7 +277,7 @@ export class WorkspaceHealthService {
     const batchDocCtx = createExecutionContext({
       transport,
       batchId,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
       bridgeContext: execCtx?.bridgeContext,
       ...(execCtx?.postCommit !== undefined ? { postCommit: execCtx.postCommit } : {}),
       ...(execCtx?.suppressSse !== undefined ? { suppressSse: execCtx.suppressSse } : {}),
@@ -334,7 +336,7 @@ async function applyCreateTopicToc(
     principal,
     {
       spaceId: input.spaceId,
-      kind: "article",
+      kind: DOCUMENT_KINDS.byKey.Article,
       title: tocTitle,
       contentMarkdown: lines.join("\n"),
       tags: input.tag ? [input.tag, "toc"] : ["toc"],
@@ -356,7 +358,7 @@ async function applyCreateTopicToc(
       summary: `Health audit created topic TOC "${created.title}" (${loaded.length} links)`,
       reversible: true,
       batchId,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
     },
     batchDocCtx,
   );

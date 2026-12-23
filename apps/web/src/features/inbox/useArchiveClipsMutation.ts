@@ -462,7 +462,7 @@ export async function executeBatchArchiveDocs(params: {
     const followUpMutationIds = await enqueueBatchTriageToOutbox({
       docs,
       resolveArchived: () => true,
-      mode: "archive",
+      mode: SYNC_LIFECYCLE_TRANSITIONS.byKey.Archive,
       syncCtx,
       queryClient,
     });
@@ -517,7 +517,7 @@ export async function executeBatchRestoreDocs(params: {
     await enqueueBatchTriageToOutbox({
       docs,
       resolveArchived: (doc) => doc.triage?.archived ?? false,
-      mode: "restore",
+      mode: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore,
       followUpMutationIds,
       syncCtx,
       queryClient,

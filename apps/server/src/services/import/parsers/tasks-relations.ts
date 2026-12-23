@@ -132,13 +132,13 @@ function readStringArray(record: Record<string, unknown>, key: string): string[]
 }
 
 const PROJECT_STATUS_SYNONYMS: Readonly<Record<string, ProjectStatus>> = {
-  active: "in_progress",
-  doing: "in_progress",
-  started: "in_progress",
-  done: "completed",
-  complete: "completed",
-  archived: "completed",
-  cancelled: "canceled",
+  active: PROJECT_STATUSES.byKey.InProgress,
+  doing: PROJECT_STATUSES.byKey.InProgress,
+  started: PROJECT_STATUSES.byKey.InProgress,
+  done: PROJECT_STATUSES.byKey.Completed,
+  complete: PROJECT_STATUSES.byKey.Completed,
+  archived: PROJECT_STATUSES.byKey.Completed,
+  cancelled: PROJECT_STATUSES.byKey.Canceled,
 };
 
 function resolveProjectStatus(
@@ -155,7 +155,7 @@ function resolveProjectStatus(
   const archivedAt = readOptionalTimestamp(record, "archivedAt", reportInvalid, "project archivedAt");
   const archived = archivedAt !== undefined;
   if (!statusField.present && !statusIdField.present) {
-    return { status: "planned", archived, archivedAt };
+    return { status: PROJECT_STATUSES.byKey.Planned, archived, archivedAt };
   }
   if (PROJECT_STATUSES.is(raw)) {
     return { status: raw, archived, archivedAt };
@@ -166,7 +166,7 @@ function resolveProjectStatus(
     return { status: mapped, archived: archived || lower === "archived", archivedAt };
   }
   reportInvalid("Unknown project status in manifest entry; restored as planned.");
-  return { status: "planned", archived, archivedAt };
+  return { status: PROJECT_STATUSES.byKey.Planned, archived, archivedAt };
 }
 
 function reportInvalidEntry(

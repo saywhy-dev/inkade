@@ -14,6 +14,7 @@ import {
   postMobileCanvasBridgeMessage,
   registerMobileCanvasMessageSink,
   stripLeadingDuplicateTitle,
+  MOBILE_CANVAS_MODES,
 } from "@inkade/core/pure";
 import { extractToc, stripMarkdownSpeakerNotes } from "@inkade/core/editor-lite";
 import type {
@@ -117,11 +118,11 @@ export function createInitialCanvasDocumentState(
   return {
     documentId: isPreloadDocId(initialDocId) ? MOBILE_PRELOAD_DOC_ID : initialDocId,
     title: "",
-    documentKind: "article",
+    documentKind: DOCUMENT_KINDS.byKey.Article,
     markdown: "",
     version: 1,
     sourceUrl: null,
-    mode: "read",
+    mode: MOBILE_CANVAS_MODES.byKey.Read,
     bindings: [],
     comments: [],
     outlineNodes: undefined,

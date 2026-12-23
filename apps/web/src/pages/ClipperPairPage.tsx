@@ -6,6 +6,7 @@ import {
   todayLocalDateString,
   type EntityType,
   type TokenScope,
+  TOKEN_PERMISSIONS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
@@ -56,7 +57,7 @@ const CLIPPER_ALLOWED_ENTITY_TYPES: readonly EntityType[] = [
 const CLIPPER_ALLOWED_ENTITY_TYPE_SET = new Set<string>(CLIPPER_ALLOWED_ENTITY_TYPES);
 
 const RECOMMENDED_CLIPPER_SCOPE: TokenScope = {
-  permission: "write",
+  permission: TOKEN_PERMISSIONS.byKey.Write,
   spaceIds: "*",
   includeDescendants: true,
   allowedEntityTypes: [...CLIPPER_ALLOWED_ENTITY_TYPES],
@@ -77,7 +78,7 @@ function clampClipperScope(scope: TokenScope): TokenScope {
       : rawTypes.filter((entry) => CLIPPER_ALLOWED_ENTITY_TYPE_SET.has(entry));
   return {
     ...scope,
-    permission: "write",
+    permission: TOKEN_PERMISSIONS.byKey.Write,
     denyHardDelete: true,
     allowGovernanceMutation: false,
     allowedEntityTypes: boundedTypes,

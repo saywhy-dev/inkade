@@ -39,6 +39,7 @@ import {
 } from "./library-filter-rules.ts";
 import { useLibraryDocsQuery, useLibrarySpacesMeta } from "./library-queries.ts";
 import type { LibraryDisplayOptions, LibraryViewUrlState } from "./types.ts";
+import { FILTER_RULE_OPERATORS } from "@inkade/core";
 
 export interface UseLibraryFiltersOptions extends LibraryFilterSeedOptions {
   readonly activeViewId?: SavedViewId | undefined;
@@ -117,10 +118,10 @@ function useLibraryRuleLayer(options: UseLibraryFiltersOptions) {
       extras.push(...activeSavedView.filter.rules);
     }
     if (seedValues.pinnedOnly) {
-      extras.push({ dimId: LIBRARY_RULE_PINNED, operator: "is", values: [LIBRARY_PINNED_VALUE] });
+      extras.push({ dimId: LIBRARY_RULE_PINNED, operator: FILTER_RULE_OPERATORS.byKey.Is, values: [LIBRARY_PINNED_VALUE] });
     }
     if (seedValues.unreadOnly) {
-      extras.push({ dimId: LIBRARY_RULE_UNREAD, operator: "is", values: [LIBRARY_UNREAD_VALUE] });
+      extras.push({ dimId: LIBRARY_RULE_UNREAD, operator: FILTER_RULE_OPERATORS.byKey.Is, values: [LIBRARY_UNREAD_VALUE] });
     }
     return extras;
   }, [activeSavedView?.filter.rules, isSavedViewSession, seedValues.pinnedOnly, seedValues.unreadOnly]);

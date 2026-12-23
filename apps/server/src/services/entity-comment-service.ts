@@ -6,6 +6,7 @@ import {
   AUDIT_PRINCIPAL_KINDS,
   COMMENT_STATUS_FILTERS,
   COMMENT_STATUSES,
+  CONTENT_TRUST_TIERS,
   CORE_ENTITY_TYPES,
   createEntityChangedPayload,
   createEntityCommentHttpInputSchema,
@@ -37,6 +38,8 @@ import {
   type UpdateEntityCommentInput,
   type WakeEnvelope,
   type WorkspaceId,
+  COMMENT_ANCHOR_KINDS,
+  OBJECT_BLOB_SOURCES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
@@ -114,7 +117,7 @@ export interface EntityCommentServiceDeps {
 }
 
 function deriveCommentTrustTier(principal: Principal): ContentTrustTier {
-  if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) return "agent_authored";
+  if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) return CONTENT_TRUST_TIERS.byKey.AgentAuthored;
   return isWorkspaceOwnerPrincipal(principal) ? "owner_authored" : "collaborator_input";
 }
 
@@ -165,7 +168,7 @@ export class EntityCommentService {
       principal.scope,
       commentAction,
       {
-        entityType: "entity_comment",
+        entityType: CORE_ENTITY_TYPES.byKey.EntityComment,
         spaceId: loaded.spaceId,
         tags: loaded.tags,
         ...(trustTier !== undefined ? { trustTier } : {}),
@@ -284,7 +287,7 @@ export class EntityCommentService {
         type: "entity.changed",
         workspaceId: principal.workspaceId,
         spaceId: comment.spaceId,
-        entityType: "entity_comment",
+        entityType: CORE_ENTITY_TYPES.byKey.EntityComment,
         entityId: comment.id,
         actorType: principal.actorType,
         payload: createEntityChangedPayload({
@@ -328,7 +331,7 @@ export class EntityCommentService {
       assertScope(
         principal.scope,
         "read",
-        { entityType: "entity_comment", spaceId: query.spaceId },
+        { entityType: CORE_ENTITY_TYPES.byKey.EntityComment, spaceId: query.spaceId },
         allSpaces,
         { hideUnseen: true },
       );
@@ -527,7 +530,7 @@ export class EntityCommentService {
         targetType: parent.targetType,
         targetId: parent.targetId,
         parentId: parent.id,
-        anchorKind: "entity",
+        anchorKind: COMMENT_ANCHOR_KINDS.byKey.Entity,
         color: parent.color,
         bodyMarkdown: input.bodyMarkdown,
         authorType: input.authorType,
@@ -687,7 +690,7 @@ export class EntityCommentService {
         principal.workspaceId,
         existing.targetType,
         existing.targetId,
-        { source: "inline_ref", sourceRefId: commentId },
+        { source: OBJECT_BLOB_SOURCES.byKey.InlineRef, sourceRefId: commentId },
       );
     });
     this.publishCommentEvent(principal, "deleted", existing, ctx);

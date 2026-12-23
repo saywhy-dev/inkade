@@ -75,7 +75,7 @@ export class WorkspaceSaasService {
       workspaceId: ws.id,
       slug: ws.slug,
       name: ws.name,
-      role: "owner",
+      role: WORKSPACE_ROLES.byKey.Owner,
       ownerUserId: ws.ownerUserId,
       memberCount: 1,
       createdAt: ws.createdAt,

@@ -4,15 +4,7 @@
       "count": 3
     }
   },
-  "apps/web/src/components/CreateSpaceDialog.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "apps/web/src/components/DigitalGardenDialog.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 2
     }
@@ -27,11 +19,6 @@
       "count": 1
     }
   },
-  "apps/web/src/components/SavedViewCreateDialog.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 6
-    }
-  },
   "apps/web/src/components/SettingsModal.tsx": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
@@ -40,16 +27,6 @@
   "apps/web/src/components/TopHeaderBar.tsx": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
-    }
-  },
-  "apps/web/src/components/VoiceCaptureBar.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/components/WorkspaceSidebar.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/web/src/components/auth/SignInView.tsx": {
@@ -67,34 +44,9 @@
       "count": 1
     }
   },
-  "apps/web/src/components/command-palette/use-document-palette-actions.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "apps/web/src/components/command-palette/use-waiting-threads-group.tsx": {
     "no-nested-ternary": {
       "count": 2
-    }
-  },
-  "apps/web/src/components/command-palette/useCommandPaletteHandlers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/components/command-palette/useCommandQuickMutations.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/components/digital-garden/DigitalGardenFormFields.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/components/quick-capture/attachment-binding.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 6
     }
   },
   "apps/web/src/components/quick-capture/attachment-recovery.ts": {
@@ -103,23 +55,12 @@
     }
   },
   "apps/web/src/components/quick-capture/quick-capture-commit-receipt.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    },
     "no-nested-ternary": {
       "count": 1
     }
   },
   "apps/web/src/components/quick-capture/use-quick-capture-commit.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    },
     "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "apps/web/src/components/quick-capture/use-quick-capture-form-state.ts": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -128,20 +69,12 @@
       "count": 1
     }
   },
-  "apps/web/src/components/shell/useAppShellEmbedSync.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
   "apps/web/src/components/useQuickCaptureIngest.ts": {
     "no-nested-ternary": {
       "count": 1
     }
   },
   "apps/web/src/components/useQuickCaptureMutations.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -166,29 +99,9 @@
       "count": 1
     }
   },
-  "apps/web/src/features/capture/quick-capture-core.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
-  "apps/web/src/features/context-pack/ContextPackExportDialog.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/context-pack/export-format.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 5
-    }
-  },
   "apps/web/src/features/daily/DailyCreatedTodaySection.tsx": {
     "no-nested-ternary": {
       "count": 2
-    }
-  },
-  "apps/web/src/features/daily/DailyFocusTasksList.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
     }
   },
   "apps/web/src/features/daily/DailyFocusTasksSection.tsx": {
@@ -196,25 +109,7 @@
       "count": 1
     }
   },
-  "apps/web/src/features/daily/DailyHeaderMenu.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/daily/DailyMainCanvas.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/daily/DailyNodeContextMenu.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "apps/web/src/features/daily/DailyOutlineView.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -231,21 +126,6 @@
   },
   "apps/web/src/features/daily/useDailyPreferencesAndUi.ts": {
     "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/daily/useDailyRolloverAndDefer.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/daily/useDailyWorkspace.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
-  "apps/web/src/features/desktop/LocalToRemoteMigrationWizard.tsx": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -269,16 +149,8 @@
       "count": 1
     }
   },
-  "apps/web/src/features/docs/DocumentDetailStage.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 6
-    }
-  },
   "apps/web/src/features/docs/DocumentDetailView.tsx": {
     "inkade-arch/max-function-span-250": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     },
     "no-nested-ternary": {
@@ -290,11 +162,6 @@
       "count": 1
     }
   },
-  "apps/web/src/features/docs/DocumentInspectorPanel.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "apps/web/src/features/docs/DocumentPropertiesGrid.tsx": {
     "no-nested-ternary": {
       "count": 1
@@ -303,11 +170,6 @@
   "apps/web/src/features/docs/DocumentShareAndTocDrawers.tsx": {
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "apps/web/src/features/docs/DocumentTasksPopover.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
     }
   },
   "apps/web/src/features/docs/DocumentWorkspaceHost.tsx": {
@@ -335,20 +197,12 @@
       "count": 1
     }
   },
-  "apps/web/src/features/docs/NewDocStarterStrip.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/docs/OutlineTickScrubber.tsx": {
     "no-nested-ternary": {
       "count": 1
     }
   },
   "apps/web/src/features/docs/PdfStudyViewer.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    },
     "no-nested-ternary": {
       "count": 2
     }
@@ -356,31 +210,6 @@
   "apps/web/src/features/docs/document-autosave-flight.ts": {
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "apps/web/src/features/docs/document-card-split.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
-  "apps/web/src/features/docs/document-detail-dialogs.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/docs/document-detail-view-props.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/docs/document-file-import.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/docs/document-marginalia-bridge.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/web/src/features/docs/history/DocumentHistoryReviewView.tsx": {
@@ -464,16 +293,6 @@
       "count": 1
     }
   },
-  "apps/web/src/features/docs/inspector/useInspectorAnnotationsData.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    }
-  },
-  "apps/web/src/features/docs/useDocumentCommentBatchAndTaskMutations.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    }
-  },
   "apps/web/src/features/docs/useDocumentDraftAndAutosave.ts": {
     "no-nested-ternary": {
       "count": 2
@@ -485,45 +304,12 @@
     }
   },
   "apps/web/src/features/docs/useDocumentHighlightMutations.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 6
-    },
     "no-nested-ternary": {
       "count": 1
     }
   },
   "apps/web/src/features/docs/useDocumentMirrorAndLinks.ts": {
     "no-nested-ternary": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/docs/useDocumentSaveAndOutlineMutations.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/docs/useDocumentSecondaryQueries.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
-  "apps/web/src/features/docs/useDocumentTaskEmbedHandlers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/docs/useDocumentViewerTelemetry.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 8
-    }
-  },
-  "apps/web/src/features/inbox/BriefingDialogSections.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/inbox/BriefingJobDialog.tsx": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 2
     }
   },
@@ -542,26 +328,13 @@
       "count": 2
     }
   },
-  "apps/web/src/features/inbox/InboxClipDetailView.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/inbox/InboxConflictView.tsx": {
     "no-nested-ternary": {
       "count": 1
     }
   },
-  "apps/web/src/features/inbox/InboxDocumentDetail.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/inbox/InboxHandoffMenu.tsx": {
     "inkade-arch/max-function-span-250": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -580,18 +353,8 @@
       "count": 3
     }
   },
-  "apps/web/src/features/inbox/briefing-draft.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "apps/web/src/features/inbox/inbox-engine-collectors.ts": {
     "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/inbox/inbox-filter-rules.ts": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -600,42 +363,9 @@
       "count": 1
     }
   },
-  "apps/web/src/features/inbox/inbox-triage-actions.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/inbox/use-unified-badges.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/inbox/useArchiveClipsMutation.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    },
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "apps/web/src/features/inbox/useInboxHandoffMutation.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/inbox/useInboxKeyboard.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/inbox/useInboxReviewMutations.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/inbox/useInboxTriageMutations.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
     }
   },
   "apps/web/src/features/library/LibraryHealthAuditDrawer.tsx": {
@@ -664,41 +394,8 @@
     }
   },
   "apps/web/src/features/library/components/LibraryToolbarHeader.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 2
-    }
-  },
-  "apps/web/src/features/library/document-presenters.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/library/hooks/useLibraryBulkMutations.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/library/hooks/useLibraryDocRowActions.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/library/hooks/useLibraryExtrasMutations.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/library/hooks/useLibraryHighlightInsert.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/library/library-queries.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
     }
   },
   "apps/web/src/features/library/table/cells.tsx": {
@@ -724,25 +421,12 @@
       "count": 1
     }
   },
-  "apps/web/src/features/library/useLibraryFilters.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "apps/web/src/features/library/useLibraryViewState.ts": {
     "no-nested-ternary": {
       "count": 2
     }
   },
-  "apps/web/src/features/projects/CreateProjectDialog.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "apps/web/src/features/projects/ProjectCustomPropertiesSection.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 2
     },
@@ -750,48 +434,13 @@
       "count": 1
     }
   },
-  "apps/web/src/features/projects/ProjectDetailView.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/projects/ProjectDiscussionSection.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
   "apps/web/src/features/projects/ProjectMainDocumentSection.tsx": {
     "no-nested-ternary": {
       "count": 1
     }
   },
-  "apps/web/src/features/projects/ProjectRelatedDocumentsSection.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/projects/ProjectTasksSection.tsx": {
     "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/projects/project-documents.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    }
-  },
-  "apps/web/src/features/shared/local-first-saved-view.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    }
-  },
-  "apps/web/src/features/shared/task-presenters.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 5
-    }
-  },
-  "apps/web/src/features/shell/DispatchAdeDialog.tsx": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -811,11 +460,6 @@
     },
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "apps/web/src/features/shell/SpaceSchemaEditor.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
     }
   },
   "apps/web/src/features/shell/UnifiedFilterBuilder.tsx": {
@@ -844,20 +488,7 @@
       "count": 1
     }
   },
-  "apps/web/src/features/shell/dispatch-ade/dispatch-ade-helpers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/shell/document-kind-ui-registry.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 6
-    }
-  },
   "apps/web/src/features/shell/new-doc-draft.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 2
     },
@@ -870,16 +501,6 @@
       "count": 2
     }
   },
-  "apps/web/src/features/shell/new-doc-offline-queue.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    }
-  },
-  "apps/web/src/features/shell/pickers/schedule-presets-shared.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/shell/preferences/preferences-merge.ts": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
@@ -890,20 +511,7 @@
       "count": 1
     }
   },
-  "apps/web/src/features/shell/schema/schema-draft-utils.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/shell/typed-properties.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/shell/use-view-filter-controller.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     },
@@ -911,16 +519,8 @@
       "count": 1
     }
   },
-  "apps/web/src/features/shell/useDocumentSplitAndPromote.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "apps/web/src/features/shell/workspace-shell-store.ts": {
     "inkade-arch/max-function-span-250": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     },
     "no-nested-ternary": {
@@ -933,11 +533,6 @@
     },
     "no-nested-ternary": {
       "count": 3
-    }
-  },
-  "apps/web/src/features/spaces/SpaceGuidanceSection.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
     }
   },
   "apps/web/src/features/spaces/SpaceHubView.tsx": {
@@ -953,19 +548,6 @@
   "apps/web/src/features/tasks/TaskDetailDrawer.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/tasks/TaskItemCard.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/tasks/TaskSchedulePopover.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
     }
   },
   "apps/web/src/features/tasks/TasksAgendaView.tsx": {
@@ -973,20 +555,7 @@
       "count": 1
     }
   },
-  "apps/web/src/features/tasks/TasksBulkActionBar.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/tasks/TasksView.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/tasks/TasksVirtualList.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -1019,30 +588,12 @@
       "count": 1
     }
   },
-  "apps/web/src/features/tasks/agenda/AgendaTaskQuickEditor.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/tasks/agenda/agenda-event-colors.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 6
-    }
-  },
-  "apps/web/src/features/tasks/components/TaskDetailCommentsSection.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 5
-    }
-  },
   "apps/web/src/features/tasks/components/TaskDetailHeader.tsx": {
     "no-nested-ternary": {
       "count": 1
     }
   },
   "apps/web/src/features/tasks/components/TaskDetailLinksAndProperties.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 5
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 3
     }
@@ -1053,16 +604,8 @@
     }
   },
   "apps/web/src/features/tasks/components/TaskDetailTrackingSection.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 2
-    }
-  },
-  "apps/web/src/features/tasks/components/TaskDualTrackSection.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
     }
   },
   "apps/web/src/features/tasks/components/TaskMetaBadges.tsx": {
@@ -1070,37 +613,14 @@
       "count": 2
     }
   },
-  "apps/web/src/features/tasks/components/TasksWorkspaceContent.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/tasks/composer/TaskComposer.tsx": {
     "no-nested-ternary": {
       "count": 1
     }
   },
-  "apps/web/src/features/tasks/hooks/useTaskLifecycleMutations.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
   "apps/web/src/features/tasks/hooks/useTasksBatchAndKeyboard.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "apps/web/src/features/tasks/hooks/useTasksListModel.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
-  "apps/web/src/features/tasks/hooks/useTasksSavedViewMutations.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 5
     }
   },
   "apps/web/src/features/tasks/task-card-derivations.ts": {
@@ -1108,20 +628,7 @@
       "count": 1
     }
   },
-  "apps/web/src/features/tasks/tasks-filter-rules-state.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    }
-  },
-  "apps/web/src/features/tasks/tasks-list-rows.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 8
-    }
-  },
   "apps/web/src/features/tasks/tasks-mutation-helpers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -1192,26 +699,8 @@
       "count": 2
     }
   },
-  "apps/web/src/lib/useVoiceRecorder.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/pages/ClipperPairPage.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "apps/web/src/pages/GraphPage.tsx": {
     "inkade-arch/max-function-span-250": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/pages/QuickCapturePageContent.tsx": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -1223,9 +712,6 @@
   "apps/web/src/pages/TrashPage.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/web/src/pages/clipper/ClipperPairCards.tsx": {
@@ -1241,11 +727,6 @@
   "apps/web/src/pages/connect-ai/ContextPackPreviewPanel.tsx": {
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "apps/web/src/pages/connect-ai/ContextPackScopeFields.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
     }
   },
   "apps/web/src/pages/graph/GraphCanvas.tsx": {
@@ -1273,25 +754,12 @@
       "count": 1
     }
   },
-  "apps/web/src/pages/settings/BackupImportTab.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "apps/web/src/pages/settings/EmbeddingConfigSection.tsx": {
     "no-nested-ternary": {
       "count": 1
     }
   },
-  "apps/web/src/pages/settings/SettingsLayout.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/web/src/pages/settings/SettingsMobileHeader.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -1304,11 +772,6 @@
   "apps/web/src/pages/settings/SpacesSettings.tsx": {
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "apps/web/src/pages/settings/WorkspaceInvitationsCard.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
     }
   },
   "apps/web/src/pages/settings/audit-logs/AuditBatchRollbackPreviewDialog.tsx": {
@@ -1325,9 +788,6 @@
     }
   },
   "apps/web/src/pages/settings/intelligence-form.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    },
     "no-nested-ternary": {
       "count": 2
     }
@@ -1352,11 +812,6 @@
       "count": 1
     }
   },
-  "apps/web/src/pages/settings/scope-rules/rule-form-schema.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/web/src/pages/settings/shared/MaskedSecretField.tsx": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
@@ -1372,29 +827,9 @@
       "count": 1
     }
   },
-  "apps/web/src/pages/settings/templates/TemplateFormDialog.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    }
-  },
-  "apps/web/src/pages/settings/templates/template-form-schema.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/web/src/pages/settings/tokens/TokenListGroup.tsx": {
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "apps/web/src/pages/settings/tokens/token-scope-utils.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/web/src/pages/settings/workflow-states/WorkflowStateDialogs.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
     }
   },
   "apps/web/src/pages/settings/workflow-states/WorkflowStateFormFields.tsx": {

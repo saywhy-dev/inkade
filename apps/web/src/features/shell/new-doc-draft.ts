@@ -9,6 +9,9 @@ import {
   type Space,
   type SpaceId,
   type TemplateId,
+  ACTOR_TYPES,
+  CONTENT_TRUST_TIERS,
+  DOCUMENT_VISIBILITIES,
 } from "@inkade/core";
 import {
   doesDraftOwnerMatch,
@@ -198,9 +201,9 @@ export function createLocalDraftDocumentRecord(params: {
     properties: params.properties,
     pinned: false,
     version: 0,
-    lastEditedByType: "human",
-    visibility: "user",
-    trustTier: "owner_authored",
+    lastEditedByType: ACTOR_TYPES.byKey.Human,
+    visibility: DOCUMENT_VISIBILITIES.byKey.User,
+    trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
     unreadAgentUpdate: false,
     trashedAt: null,
     trashGeneration: null,

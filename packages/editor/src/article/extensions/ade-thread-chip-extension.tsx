@@ -6,6 +6,8 @@ import {
   asWorkspaceId,
   DEFAULT_HOST_KIND,
   normalizeHostKind,
+  ADE_THREAD_STATUSES,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core/pure";
 import type { AdeKind, AdeThreadBinding, AdeThreadStatus } from "@inkade/core";
 import { t as translate, useInkadeTranslation } from "@inkade/i18n";
@@ -40,7 +42,7 @@ function normalizeThreadStatus(raw: string): AdeThreadStatus {
     case "expired":
       return raw;
     default:
-      return "queued";
+      return ADE_THREAD_STATUSES.byKey.Queued;
   }
 }
 
@@ -68,7 +70,7 @@ function AdeThreadChipNodeView({
     id: asThreadBindingId(bindingId || INLINE_FALLBACK_BINDING_ID),
     workspaceId: asWorkspaceId(INLINE_FALLBACK_WORKSPACE_ID),
     spaceId: asSpaceId(INLINE_FALLBACK_SPACE_ID),
-    target: { entityType: "document", entityId: INLINE_FALLBACK_DOCUMENT_ID },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: INLINE_FALLBACK_DOCUMENT_ID },
     targetTitle: null,
     anchor: null,
     adeKind,
@@ -125,7 +127,7 @@ export const AdeThreadChipExtension = Node.create<AdeThreadChipExtensionOptions>
     return {
       bindingId: { default: "" },
       adeKind: { default: DEFAULT_HOST_KIND satisfies AdeKind },
-      status: { default: "queued" satisfies AdeThreadStatus },
+      status: { default: ADE_THREAD_STATUSES.byKey.Queued satisfies AdeThreadStatus },
       title: { default: "" },
       externalThreadId: { default: "" },
     };

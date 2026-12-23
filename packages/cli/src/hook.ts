@@ -6,6 +6,8 @@ import {
   type HarnessWakeProfile,
   type HookDialectResponse,
   type WakeEnvelope,
+  BRIDGE_SESSION_STATUSES,
+  WAKE_DELIVERY_STATUSES,
 } from "@inkade/core";
 import {
   composeSignalWithDeadline,
@@ -233,7 +235,7 @@ async function runHookHeartbeat(params: {
             hookDialect: options.profile.hookDialect ?? null,
             wakesIdle: options.profile.wakesIdle,
           },
-          status: "online",
+          status: BRIDGE_SESSION_STATUSES.byKey.Online,
         },
         { signal: composed.signal, timeoutMs: Math.max(1, remainingMs()) },
       ),
@@ -277,7 +279,7 @@ async function runHookAcks(params: {
         await raceWithHookDeadline(
           options.client.threadBindings.ackWakeEvent(
             wake.id,
-            { status: "acked" },
+            { status: WAKE_DELIVERY_STATUSES.byKey.Acked },
             { signal: composed.signal, timeoutMs: Math.max(1, remainingMs()) },
           ),
           composed,

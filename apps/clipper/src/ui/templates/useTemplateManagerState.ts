@@ -29,6 +29,7 @@ import {
   type TemplateEditorFormValues,
 } from "./template-utils.ts";
 import { useTemplateCloudAndImport } from "./useTemplateCloudAndImport.ts";
+import { CLIPPER_TEMPLATE_BEHAVIORS } from "@inkade/core/pure";
 
 export type PendingTemplateAction =
   | { readonly kind: "select"; readonly templateId: string }
@@ -76,7 +77,7 @@ export function useTemplateManagerState({
       enabled: true,
       priority: 0,
       triggers: [],
-      behavior: "create",
+      behavior: CLIPPER_TEMPLATE_BEHAVIORS.byKey.Create,
       targetSpaceId: "",
       mirrorImages: true,
       saveHtmlSnapshot: true,

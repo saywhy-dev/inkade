@@ -19,6 +19,10 @@ import {
   type PaginatedDocumentListResponse,
   type PropertySchemaValidationResult,
   type SpaceId,
+  BOUND_CURSOR_DOMAINS,
+  CORE_ENTITY_TYPES,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
+  SORT_DIRECTIONS,
 } from "@inkade/core";
 import type { ListDocumentsOptions } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -49,7 +53,7 @@ export function resolveUpdatedTrustTier(
 ): ContentTrustTier {
   const derived = deriveDocumentTrustTier(
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       kind: current.kind,
       sourceUrl: overrides?.sourceUrl !== undefined ? overrides.sourceUrl : current.sourceUrl,
       sourceMeta: overrides?.sourceMeta !== undefined ? overrides.sourceMeta : current.sourceMeta,
@@ -70,8 +74,8 @@ export async function getSchemaValidationHintsOp(
   properties: Readonly<Record<string, unknown>> | null | undefined,
 ): Promise<PropertySchemaValidationResult | null> {
   const schema = await deps.kernel.object.getPropertySchema(principal.workspaceId, {
-    entityType: "document",
-    scopeType: "space",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
+    scopeType: PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space,
     scopeId: spaceId,
   });
   if (!schema || schema.fields.length === 0) {
@@ -87,13 +91,13 @@ export async function getSchemaValidationHintsOp(
 type ListDocumentsServiceOptions = ListDocumentsOptions & { readonly q?: string | undefined };
 
 const DOCUMENT_REGULAR_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "pinned", dir: "desc" },
-  { field: "updated_at", dir: "desc" },
-  { field: "id", dir: "asc" },
+  { field: "pinned", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "updated_at", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
 ];
 const DOCUMENT_TRASH_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "trashed_at", dir: "desc" },
-  { field: "id", dir: "asc" },
+  { field: "trashed_at", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
 ];
 
 function buildDocumentCursorContext(workspaceId: string, resolved: ListDocumentsOptions): {
@@ -136,7 +140,7 @@ function validateDocumentCursorOrThrow(
 ): void {
   const { isTrash, sort, fingerprint } = buildDocumentCursorContext(workspaceId, resolved);
   const payload = decodeBoundCursor(cursor, {
-    domain: "documents",
+    domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
     fingerprint,
     sort,
     keyLength: isTrash ? 2 : 3,
@@ -165,7 +169,7 @@ function encodeNextDocumentCursor(
 ): string {
   const { isTrash, sort, fingerprint } = buildDocumentCursorContext(workspaceId, resolved);
   return encodeBoundCursor({
-    domain: "documents",
+    domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
     fingerprint,
     sort,
     key: isTrash ? [doc.trashedAt, doc.id] : [doc.pinned ? 1 : 0, doc.updatedAt, doc.id],
@@ -183,7 +187,7 @@ async function prepareListDocumentOptions(
     assertScope(
       principal.scope,
       "read",
-      { entityType: "space", spaceId: options.spaceId },
+      { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: options.spaceId },
       allSpaces,
     );
   }

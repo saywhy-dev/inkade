@@ -7,6 +7,7 @@ import {
   type OpenEntityType,
   type ParsedCreateObjectTypeInput,
   type ParsedUpdateObjectTypeInput,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -47,7 +48,7 @@ export class ObjectTypeService {
     assertScope(
       principal.scope,
       "admin",
-      { entityType: "object_type", spaceId: null },
+      { entityType: CORE_ENTITY_TYPES.byKey.ObjectType, spaceId: null },
       allSpaces,
     );
   }

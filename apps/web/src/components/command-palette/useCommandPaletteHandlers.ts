@@ -170,7 +170,7 @@ export function useCommandPaletteHandlers({
         navigation.openDocument(documentId);
       }
       openDispatchAdeDialog({
-        target: { entityType: "document", entityId: documentId },
+        target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: documentId },
         ...(existingDoc?.spaceId ? { spaceId: existingDoc.spaceId } : {}),
         title: existingDoc?.title ?? title,
         excerpt: existingDoc?.excerpt || title,

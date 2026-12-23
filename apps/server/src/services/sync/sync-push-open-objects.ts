@@ -13,6 +13,7 @@ import {
   type ObjectRecord,
   type ObjectTypeRecord,
   type Space,
+  SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
 import type { PreparedInlineBlobRefs } from "../inline-blob-refs.ts";
 import { pickLeastTrustedTier } from "../../lib/trust.ts";
@@ -63,7 +64,7 @@ async function handleObjectTypeOp(
 
   if (op.op === SYNC_OP_NAMES.byKey.ObjectLifecycle) {
     if (!existing || existing.deletedAt !== null) {
-      return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+      return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: op.entityId, mutated: false };
     }
     if (op.expectedVersion !== undefined && existing.version !== op.expectedVersion) {
       throw new SyncRejectedError(
@@ -86,7 +87,7 @@ async function handleObjectTypeOp(
       op.entityId,
       op.expectedVersion,
     );
-    return { status: "applied", canonicalEntityId: op.entityId, mutated: deleted };
+    return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: op.entityId, mutated: deleted };
   }
 
   if (op.op === SYNC_OP_NAMES.byKey.ObjectPatch) {
@@ -115,7 +116,7 @@ async function handleObjectTypeOp(
       expectedVersion: parsed.expectedVersion,
     });
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: updated.typeId,
       newVersion: updated.version,
       entity: updated,
@@ -147,7 +148,7 @@ async function handleObjectTypeOp(
       allowAgentWrite: parsed.allowAgentWrite,
     });
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: created.typeId,
       newVersion: created.version,
       entity: created,
@@ -176,7 +177,7 @@ async function handleObjectTypeOp(
     expectedVersion: parsed.expectedVersion,
   });
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: updated.typeId,
     newVersion: updated.version,
     entity: updated,
@@ -303,7 +304,7 @@ async function handleCustomObjectUpsert(
     });
     reconcileCustomObjectInlineRefs(deps, principal, updated, preparedRefs);
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: updated.id,
       newVersion: updated.version,
       entity: updated,
@@ -344,7 +345,7 @@ async function handleCustomObjectUpsert(
   });
   reconcileCustomObjectInlineRefs(deps, principal, created, preparedRefs);
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: created.id,
     newVersion: created.version,
     entity: created,
@@ -407,7 +408,7 @@ async function handleCustomObjectPatch(
   });
   reconcileCustomObjectInlineRefs(deps, principal, updated, preparedRefs);
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: updated.id,
     newVersion: updated.version,
     entity: updated,
@@ -438,7 +439,7 @@ async function handleCustomObjectLifecycle(
       if (principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Admin) {
         throw new SyncRejectedError("FORBIDDEN", "Hard delete requires admin permission");
       }
-      return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+      return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: op.entityId, mutated: false };
     }
     if (existing.typeId !== op.entityType || existing.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
       throw new SyncRejectedError("NOT_FOUND", `Object "${op.entityId}" not found`);
@@ -476,7 +477,7 @@ async function handleCustomObjectLifecycle(
       );
     }
     const deleted = await deps.kernel.object.hardDeleteObject(principal.workspaceId, op.entityId);
-    return { status: "applied", canonicalEntityId: op.entityId, mutated: deleted };
+    return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: op.entityId, mutated: deleted };
   }
 
   const typeRow = await requireRegisteredCustomObjectType(
@@ -507,7 +508,7 @@ async function handleCustomObjectLifecycle(
   if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash) {
     if (existing.trashedAt !== null) {
       return {
-        status: "applied",
+        status: SYNC_MUTATION_STATUSES.byKey.Applied,
         canonicalEntityId: existing.id,
         newVersion: existing.version,
         entity: existing,
@@ -516,7 +517,7 @@ async function handleCustomObjectLifecycle(
     }
     const trashed = await deps.kernel.object.trashObject(principal.workspaceId, existing.id);
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: trashed.id,
       newVersion: trashed.version,
       entity: trashed,
@@ -526,7 +527,7 @@ async function handleCustomObjectLifecycle(
   if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore) {
     if (existing.trashedAt === null) {
       return {
-        status: "applied",
+        status: SYNC_MUTATION_STATUSES.byKey.Applied,
         canonicalEntityId: existing.id,
         newVersion: existing.version,
         entity: existing,
@@ -535,7 +536,7 @@ async function handleCustomObjectLifecycle(
     }
     const restored = await deps.kernel.object.restoreObject(principal.workspaceId, existing.id);
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: restored.id,
       newVersion: restored.version,
       entity: restored,

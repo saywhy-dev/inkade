@@ -636,9 +636,9 @@ export function resolveMigrationProjectStatus(
   if (!raw) return undefined;
   if (PROJECT_STATUSES.is(raw)) return raw;
   const lower = raw.toLowerCase();
-  if (lower === "active" || lower === "doing" || lower === "started") return "in_progress";
-  if (lower === "done" || lower === "complete") return "completed";
-  if (lower === "cancelled") return "canceled";
+  if (lower === "active" || lower === "doing" || lower === "started") return PROJECT_STATUSES.byKey.InProgress;
+  if (lower === "done" || lower === "complete") return PROJECT_STATUSES.byKey.Completed;
+  if (lower === "cancelled") return PROJECT_STATUSES.byKey.Canceled;
   return undefined;
 }
 

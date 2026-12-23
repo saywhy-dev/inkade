@@ -18,6 +18,7 @@ import {
   type SpaceId,
   type UpdateBriefingJobInput,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { ListBriefingRunsOptions } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -427,7 +428,7 @@ export async function dismissBriefingRunOp(
   if (!spaceId) {
     throw new InkadeError("NOT_FOUND", "No workspace space available for briefing run");
   }
-  assertScope(principal.scope, "append", { entityType: "space", spaceId }, allSpaces);
+  assertScope(principal.scope, "append", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId }, allSpaces);
 
   const updated = await deps.kernel.object.dismissBriefingRun(principal.workspaceId, runId);
   publishBriefingChangeAfterCommit(

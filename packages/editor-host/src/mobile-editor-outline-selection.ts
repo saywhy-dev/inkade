@@ -1,4 +1,4 @@
-import { detectEditorTrigger, getOutlineBreadcrumbs } from "@inkade/core/pure";
+import { detectEditorTrigger, getOutlineBreadcrumbs, MOBILE_CANVAS_TRIGGER_KINDS } from "@inkade/core/pure";
 import type {
   MobileCanvasSelectionState,
   MobileCanvasTrigger,
@@ -132,7 +132,7 @@ export function detectOutlineTriggerFromDom(
   const tagTrigger = extractTagTrigger(textBefore, caretOffset);
   if (tagTrigger) {
     return {
-      kind: "tag",
+      kind: MOBILE_CANVAS_TRIGGER_KINDS.byKey.Tag,
       query: tagTrigger.query,
       from: tagTrigger.startIndex,
       to: caretOffset,

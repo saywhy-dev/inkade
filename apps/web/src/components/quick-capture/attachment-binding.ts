@@ -16,6 +16,9 @@ import {
   type Space,
   type SpaceId,
   type WorkspaceId,
+  ATTACHMENT_EXTRACTION_STATUSES,
+  OBJECT_BLOB_ROLES,
+  OBJECT_BLOB_SOURCES,
 } from "@inkade/core";
 import { inkadeInvalidations, inkadeQueryKeys, isInkadeApiError, type InkadeClient } from "@inkade/sdk";
 import type { LocalReplicaStore, SyncEngine } from "@inkade/sync-engine";
@@ -222,8 +225,8 @@ async function bindQuickCaptureWithSyncEngine(
       objectType: target.entityType,
       objectId: asObjectId(target.entityId),
       blobId: att.attachmentId,
-      role: "inline",
-      source: "explicit",
+      role: OBJECT_BLOB_ROLES.byKey.Inline,
+      source: OBJECT_BLOB_SOURCES.byKey.Explicit,
       sourceRefId: "",
       createdAt: nowIso,
       deletedAt: null,
@@ -237,7 +240,7 @@ async function bindQuickCaptureWithSyncEngine(
       storageKey: `${workspaceId}/${att.attachmentId}`,
       filename: att.filename,
       extractedText: null,
-      extractionStatus: "none",
+      extractionStatus: ATTACHMENT_EXTRACTION_STATUSES.byKey.None,
       uploadedByActorKey: null,
       createdAt: nowIso,
       draftLeaseExpiresAt: null,
@@ -256,8 +259,8 @@ async function bindQuickCaptureWithSyncEngine(
           blobId: att.attachmentId,
           targetType: target.entityType,
           targetId: target.entityId,
-          role: "inline",
-          source: "explicit",
+          role: OBJECT_BLOB_ROLES.byKey.Inline,
+          source: OBJECT_BLOB_SOURCES.byKey.Explicit,
           sourceRefId: "",
         },
         ...(replicaStore
@@ -354,7 +357,7 @@ export async function bindQuickCaptureAttachments(
       client.entityAttachments.bind(att.attachmentId, {
         entityType: target.entityType,
         entityId: target.entityId,
-        role: "inline",
+        role: OBJECT_BLOB_ROLES.byKey.Inline,
       }),
     ),
   );

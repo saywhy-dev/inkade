@@ -28,6 +28,7 @@ import {
   type SyncPushMutationResult,
   type SyncPushRequest,
   type SyncPushResponse,
+  AUDIT_TRANSPORTS,
 } from "@inkade/core";
 import type {
   InkadeDbKernel,
@@ -301,7 +302,7 @@ export class SyncPushService {
     // so a batch of singles + atomic groups still flushes exactly one coalesced `sync.poke`.
     const batchQueue = createPostCommitQueue();
     const batchExecCtx = createExecutionContext({
-      transport: "system",
+      transport: AUDIT_TRANSPORTS.byKey.System,
       commandTransport: "sync",
       suppressAudit: true,
       // Defense in depth: sync mutations are audited as `sync_changelog` rows, never as

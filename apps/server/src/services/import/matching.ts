@@ -5,6 +5,7 @@ import {
   type Space,
   type SpaceId,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../../types.ts";
@@ -20,7 +21,7 @@ function isDocumentInImportScope(doc: DocumentSummary, scope: ImportMatchScope):
     scope.principal.scope,
     "read",
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       spaceId: doc.spaceId,
       tags: doc.tags,
       trustTier: doc.trustTier,

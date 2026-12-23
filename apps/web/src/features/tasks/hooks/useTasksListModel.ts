@@ -20,6 +20,7 @@ import {
   type WorkflowStateId,
   type WorkflowStateRecord,
   type WorkspaceMember,
+  FILTER_RULE_OPERATORS,
 } from "@inkade/core";
 import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
@@ -103,7 +104,7 @@ interface TaskListFilterInput {
 function buildTaskListFilter(input: TaskListFilterInput): ListTasksParams {
   const rules = [...toCanonicalFilterRules(input.filterRules)];
   if (input.statusFilter !== SAVED_VIEW_TASK_STATUS_FILTERS.byKey.All && !rules.some((rule) => rule.dimId === "status")) {
-    rules.push({ dimId: "status", operator: "is", values: [input.statusFilter] });
+    rules.push({ dimId: "status", operator: FILTER_RULE_OPERATORS.byKey.Is, values: [input.statusFilter] });
   }
   const dateBucket =
     input.groupFilter === TASKS_GROUP_FILTERS.byKey.Today ||
@@ -112,10 +113,10 @@ function buildTaskListFilter(input: TaskListFilterInput): ListTasksParams {
       ? input.groupFilter
       : null;
   if (dateBucket && !rules.some((rule) => rule.dimId === "date")) {
-    rules.push({ dimId: "date", operator: "is", values: [dateBucket] });
+    rules.push({ dimId: "date", operator: FILTER_RULE_OPERATORS.byKey.Is, values: [dateBucket] });
   }
   if (input.groupFilter === TASKS_GROUP_FILTERS.byKey.Ade && !rules.some((rule) => rule.dimId === "ade")) {
-    rules.push({ dimId: "ade", operator: "is", values: ["true"] });
+    rules.push({ dimId: "ade", operator: FILTER_RULE_OPERATORS.byKey.Is, values: ["true"] });
   }
   const encodedRules = encodeFilterRulesToParam(normalizeFilterRules(rules));
   const query = input.searchQuery.trim();

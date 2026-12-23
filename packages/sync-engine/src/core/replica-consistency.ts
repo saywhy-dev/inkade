@@ -156,7 +156,7 @@ export function buildCascadeCandidateFilters(
     return filters;
   }
   if (del.entityType === CORE_ENTITY_TYPES.byKey.Task) {
-    filters.push({ entityType: "task" });
+    filters.push({ entityType: CORE_ENTITY_TYPES.byKey.Task });
     return filters;
   }
   if (SCOPE_ROOT_DIRECT_TYPES.has(del.entityType)) {
@@ -296,7 +296,7 @@ function buildNextHopFilters(rows: readonly StoredSyncEntity[]): CascadeCandidat
     if (row.entityType === CORE_ENTITY_TYPES.byKey.Space) {
       filters.push({ spaceId: row.entityId });
     } else if (row.entityType === CORE_ENTITY_TYPES.byKey.Task) {
-      filters.push({ entityType: "task" });
+      filters.push({ entityType: CORE_ENTITY_TYPES.byKey.Task });
     } else if (
       row.entityType === CORE_ENTITY_TYPES.byKey.AttachmentMeta ||
       row.entityType === CORE_ENTITY_TYPES.byKey.ObjectBlob ||

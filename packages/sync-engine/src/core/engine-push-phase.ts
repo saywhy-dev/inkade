@@ -443,10 +443,10 @@ async function recordOutlineConflictBaseline(
     kind: "present",
     entity: {
       key: nodeKey,
-      entityType: "outline_node",
+      entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       entityId: nodeId,
       spaceId: existingNode ? existingNode.spaceId : null,
-      scopeRootType: "document",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: documentId,
       syncSeq,
       version: null,

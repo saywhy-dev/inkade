@@ -17,6 +17,7 @@ import {
   type Space,
   type SpaceId,
   type WorkflowScopeType,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { deriveDocumentTrustTier } from "../lib/trust.ts";
@@ -85,7 +86,7 @@ export class GuidanceService {
       }
       if (project.guidanceDocId) {
         projectGuidanceRef = {
-          layerKind: "project",
+          layerKind: WORKFLOW_SCOPE_TYPES.byKey.Project,
           scopeId: project.id,
           scopeName: project.name,
           docId: project.guidanceDocId,
@@ -99,7 +100,7 @@ export class GuidanceService {
       const spaceAccess = evaluateScopeAccess(
         principal.scope,
         "read",
-        { entityType: "space", spaceId: effectiveSpaceId },
+        { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: effectiveSpaceId },
         allSpaces,
       );
       if (spaceAccess.allowed) {
@@ -113,12 +114,12 @@ export class GuidanceService {
           const spcAllowed = evaluateScopeAccess(
             principal.scope,
             "read",
-            { entityType: "space", spaceId: space.id },
+            { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: space.id },
             allSpaces,
           ).allowed;
           if (spcAllowed && space.guidanceDocId) {
             refs.push({
-              layerKind: "space",
+              layerKind: WORKFLOW_SCOPE_TYPES.byKey.Space,
               scopeId: space.id,
               scopeName: space.name,
               docId: space.guidanceDocId,
@@ -159,7 +160,7 @@ export class GuidanceService {
       const docReadable = evaluateScopeAccess(
         principal.scope,
         "read",
-        { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
+        { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
         allSpaces,
       ).allowed;
       if (!docReadable) {
@@ -219,7 +220,7 @@ export class GuidanceService {
         evaluateScopeAccess(
           principal.scope,
           "read",
-          { entityType: "space", spaceId: space.id },
+          { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: space.id },
           allSpaces,
         ).allowed,
     );
@@ -241,7 +242,7 @@ export class GuidanceService {
     for (const space of accessibleSpaces) {
       if (!space.guidanceDocId) continue;
       targets.push({
-        layerKind: "space",
+        layerKind: WORKFLOW_SCOPE_TYPES.byKey.Space,
         scopeId: space.id,
         scopeName: space.name,
         docId: space.guidanceDocId,
@@ -263,7 +264,7 @@ export class GuidanceService {
         principal.scope,
         "read",
         {
-          entityType: "project",
+          entityType: CORE_ENTITY_TYPES.byKey.Project,
           spaceId: project.spaceId,
           ...(projectTags ? { tags: projectTags } : {}),
         },
@@ -271,7 +272,7 @@ export class GuidanceService {
       ).allowed;
       if (!projectReadable) continue;
       targets.push({
-        layerKind: "project",
+        layerKind: WORKFLOW_SCOPE_TYPES.byKey.Project,
         scopeId: project.id,
         scopeName: project.name,
         docId: project.guidanceDocId,
@@ -308,7 +309,7 @@ export class GuidanceService {
       const docReadable = evaluateScopeAccess(
         principal.scope,
         "read",
-        { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
+        { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
         allSpaces,
       ).allowed;
       if (!docReadable) {

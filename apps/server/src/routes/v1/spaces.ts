@@ -17,6 +17,7 @@ import {
   updateSavedViewInputSchema,
   updateSpaceInputSchema,
   viewQueryRequestSchema,
+  OBJECT_BLOB_ROLES,
 } from "@inkade/core";
 import {
   DELETE_PUBLIC_SITE_ENDPOINT,
@@ -608,7 +609,7 @@ export function registerSpaceRoutes(
           filename,
           mimeType: "application/zip",
           byteLength: bytes.byteLength,
-          disposition: "attachment",
+          disposition: OBJECT_BLOB_ROLES.byKey.Attachment,
           fallbackFilename: "site-export.zip",
         }),
       });

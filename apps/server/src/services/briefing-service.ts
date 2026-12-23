@@ -10,6 +10,7 @@ import {
   type CreateBriefingJobInput,
   type UpdateBriefingJobInput,
   type WorkspaceId,
+  BRIEFING_TRIGGER_KINDS,
 } from "@inkade/core";
 import type { ListBriefingRunsOptions } from "@inkade/db";
 import type { Cron } from "croner";
@@ -267,7 +268,7 @@ export class BriefingService {
             job,
             allSpaces,
             targetSpaceId,
-            triggerKind: "schedule",
+            triggerKind: BRIEFING_TRIGGER_KINDS.byKey.Schedule,
           });
         } catch (err) {
           this.deps.logger?.error?.("Scheduled briefing execution failed", {

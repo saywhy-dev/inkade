@@ -2,6 +2,7 @@ import {
   COMMENT_ANCHOR_KINDS,
   createNormalizedTextIndex,
   matchHighlightAnchorContextualWithIndex,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core/pure";
 import type { EntityCommentId, EntityCommentRecord, EntityType } from "@inkade/core";
 import { Extension } from "@tiptap/react";
@@ -41,7 +42,7 @@ function buildCommentDecorations(
   comments: readonly EntityCommentRecord[],
   activeCommentId: EntityCommentId | null,
   hoveredCommentId: EntityCommentId | null = null,
-  targetType: EntityType = "document",
+  targetType: EntityType = CORE_ENTITY_TYPES.byKey.Document,
 ): DecorationSet {
   const anchorCandidates = comments.filter(
     (comment) =>
@@ -132,7 +133,7 @@ export const InkadeHighlightsDecorationExtension = Extension.create<HighlightsDe
 
   addOptions() {
     return {
-      targetType: "document",
+      targetType: CORE_ENTITY_TYPES.byKey.Document,
       getComments: () => [],
       getActiveCommentId: () => null,
       getHoveredCommentId: () => null,

@@ -1,4 +1,4 @@
-import { detectEditorTrigger } from "@inkade/core/pure";
+import { detectEditorTrigger, MOBILE_CANVAS_TRIGGER_KINDS } from "@inkade/core/pure";
 import type { MobileCanvasSelectionState, MobileCanvasTrigger } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import { searchReplacePluginKey } from "../../core/tiptap-search-bridge.ts";
@@ -137,7 +137,7 @@ export function detectArticleEditorTrigger(editor: Editor | null): MobileCanvasT
     const startIndex = tagMatch.index + hashOffset;
     const startPos = Math.max(0, $from.pos - ($from.parentOffset - startIndex));
     return {
-      kind: "tag",
+      kind: MOBILE_CANVAS_TRIGGER_KINDS.byKey.Tag,
       query: tagMatch[1] ?? "",
       from: startPos,
       to: $from.pos,

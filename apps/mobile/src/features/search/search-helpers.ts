@@ -52,7 +52,7 @@ export function resolveSearchFilterTarget(kindFilter: SearchKindFilter): {
   if (kindFilter === "all") {
     return { entityType: undefined, kind: "all" };
   }
-  return { entityType: "document", kind: kindFilter };
+  return { entityType: CORE_ENTITY_TYPES.byKey.Document, kind: kindFilter };
 }
 
 export function resolveSearchResultRoute(
@@ -105,7 +105,7 @@ export function offlineSearchHitToUnifiedInput(
   hit: MobileOfflineSearchResult,
 ): UnifiedSearchHitInput {
   return {
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: hit.id,
     id: asDocumentId(hit.id),
     documentId: asDocumentId(hit.id),

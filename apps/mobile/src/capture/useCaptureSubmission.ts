@@ -132,7 +132,7 @@ function useCaptureFormActions(
     formState.setForm((prev) => ({
       ...prev,
       mode: MOBILE_CAPTURE_MORPH_MODES.byKey.Note,
-      target: "clip",
+      target: MOBILE_CAPTURE_TARGETS.byKey.Clip,
       url: formState.clipboardUrl ?? "",
     }));
   }, [formState]);

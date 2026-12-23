@@ -4,6 +4,7 @@ import {
   sha256Hex,
   SYNC_MUTATION_STATUSES,
   todayLocalDateString,
+  DOCUMENT_KINDS,
 } from "@inkade/core/pure";
 import type {
   DocumentId,
@@ -177,7 +178,7 @@ async function prepareClipPageCreateEntry(
     entityId: docId,
     payload: {
       spaceId,
-      kind: "clip",
+      kind: DOCUMENT_KINDS.byKey.Clip,
       title: finalTitle,
       contentMarkdown: effectiveMarkdown,
       tags: [...(cleanPayload.tags ?? [])],

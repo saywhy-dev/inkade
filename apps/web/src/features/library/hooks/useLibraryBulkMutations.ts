@@ -1,4 +1,4 @@
-import { stripTagPrefix, type DocumentId, type DocumentSummary, type SpaceId } from "@inkade/core";
+import { stripTagPrefix, type DocumentId, type DocumentSummary, type SpaceId, SYNC_LIFECYCLE_TRANSITIONS } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
@@ -164,7 +164,7 @@ function useLibraryBulkTrashMutation({
     {
       mutationFn: async (_client, ids) => {
         await Promise.all(
-          ids.map((id) => localTrashRestore.mutateAsync({ documentId: id, action: "restore" })),
+          ids.map((id) => localTrashRestore.mutateAsync({ documentId: id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore })),
         );
       },
       onSuccessInvalidate: ({ queryClient }) =>
@@ -178,7 +178,7 @@ function useLibraryBulkTrashMutation({
       mutationFn: async () => {
         const ids = selectedDocs.map((d) => d.id);
         await Promise.all(
-          ids.map((id) => localTrashRestore.mutateAsync({ documentId: id, action: "trash" })),
+          ids.map((id) => localTrashRestore.mutateAsync({ documentId: id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash })),
         );
         return ids;
       },

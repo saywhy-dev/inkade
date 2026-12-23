@@ -1,6 +1,7 @@
 import {
   ERROR_METADATA,
   resolveInkadeErrorCodeFromHttpStatus,
+  INKADE_ERROR_CATEGORIES,
 } from "@inkade/core/pure";
 import type { InkadeErrorCategory, InkadeErrorCode } from "@inkade/core";
 
@@ -61,12 +62,12 @@ export function isInkadeApiError(error: unknown): error is InkadeApiError {
 }
 
 const EXTRA_CODE_CATEGORIES: Readonly<Record<string, InkadeErrorCategory>> = {
-  SIGNUP_DISABLED: "auth",
-  MISDIRECTED_REQUEST: "permanent",
-  PAYLOAD_TOO_LARGE: "permanent",
-  BLOB_NOT_FOUND: "not_found",
-  GROUP_ABORTED: "retryable",
-  DEPENDENCY_DEAD_LETTERED: "permanent",
+  SIGNUP_DISABLED: INKADE_ERROR_CATEGORIES.byKey.Auth,
+  MISDIRECTED_REQUEST: INKADE_ERROR_CATEGORIES.byKey.Permanent,
+  PAYLOAD_TOO_LARGE: INKADE_ERROR_CATEGORIES.byKey.Permanent,
+  BLOB_NOT_FOUND: INKADE_ERROR_CATEGORIES.byKey.NotFound,
+  GROUP_ABORTED: INKADE_ERROR_CATEGORIES.byKey.Retryable,
+  DEPENDENCY_DEAD_LETTERED: INKADE_ERROR_CATEGORIES.byKey.Permanent,
 };
 
 /**

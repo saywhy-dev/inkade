@@ -356,9 +356,9 @@ async function reconcileSingleDocumentTarget(params: {
   }
 
   if (!syncComments) return;
-  const baseCommentsKey = inkadeQueryKeys.entityComments({ targetType: "document", targetId: docId });
+  const baseCommentsKey = inkadeQueryKeys.entityComments({ targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: docId });
   const comments = await readReplicaEntityComments(replicaStore, {
-    targetType: "document",
+    targetType: CORE_ENTITY_TYPES.byKey.Document,
     targetId: docId,
   });
   if (hasBootstrap || comments.length > 0 || doc !== null || params.removeIfMissing) {
@@ -368,7 +368,7 @@ async function reconcileSingleDocumentTarget(params: {
     await syncCommentCachesFromReplica(
       queryClient,
       replicaStore,
-      { targetType: "document", targetId: docId },
+      { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: docId },
       {
         ...(isOffline ? (setDataOpts ?? {}) : { ...(setDataOpts ?? {}), skipUnsettled: true }),
         ...(params.activeOnly ? { activeOnly: true } : {}),

@@ -10,6 +10,8 @@ import {
   type HarnessWakeProfile,
   type InkadeEvent,
   type WakeEnvelope,
+  BRIDGE_SESSION_STATUSES,
+  WAKE_DELIVERY_STATUSES,
 } from "@inkade/core";
 import {
   composeSignalWithDeadline,
@@ -173,7 +175,7 @@ export async function processWatchWakeEvent(options: {
       }
       if (!signal?.aborted) {
         await client.threadBindings
-          .ackWakeEvent(wake.id, { status: "acked" }, ackOptions)
+          .ackWakeEvent(wake.id, { status: WAKE_DELIVERY_STATUSES.byKey.Acked }, ackOptions)
           .catch((ackErr) => options.onNonFatalError?.(ackErr));
       }
       return { action: "nudged", wakeId: wake.id };
@@ -183,7 +185,7 @@ export async function processWatchWakeEvent(options: {
         await client.threadBindings
           .ackWakeEvent(
             wake.id,
-            { status: "failed", error: truncateText(message, 500, "") },
+            { status: WAKE_DELIVERY_STATUSES.byKey.Failed, error: truncateText(message, 500, "") },
             ackOptions,
           )
           .catch((ackErr) => options.onNonFatalError?.(ackErr));
@@ -196,7 +198,7 @@ export async function processWatchWakeEvent(options: {
   out.write(`${JSON.stringify(buildWatchMonitorPayload(wake, target))}\n`);
   if (!signal?.aborted) {
     await client.threadBindings
-      .ackWakeEvent(wake.id, { status: "acked" }, ackOptions)
+      .ackWakeEvent(wake.id, { status: WAKE_DELIVERY_STATUSES.byKey.Acked }, ackOptions)
       .catch((ackErr) => options.onNonFatalError?.(ackErr));
   }
   return { action: "monitor_emitted", wakeId: wake.id };
@@ -267,7 +269,7 @@ export function startWatchBridge(options: RunWatchCommandOptions): {
             wakesIdle: options.profile.wakesIdle,
             watch: true,
           },
-          status: "online",
+          status: BRIDGE_SESSION_STATUSES.byKey.Online,
         },
         { signal: composed.signal, timeoutMs: DEFAULT_WATCH_HEARTBEAT_TIMEOUT_MS },
       )

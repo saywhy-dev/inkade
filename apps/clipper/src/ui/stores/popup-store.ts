@@ -6,6 +6,7 @@ import { create } from "zustand";
 import type { ClipExtractionMode } from "../../shared/storage/types.ts";
 import type { WebExtTab } from "../../shared/webext.ts";
 import type { ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
+import { COMMENT_COLORS } from "@inkade/core/pure";
 
 export type PopupConnectionState =
   | { readonly status: "idle" }
@@ -90,7 +91,7 @@ export const usePopupStore = create<PopupStoreState>((set) => ({
   saveSnapshot: true,
   appendToDaily: false,
 
-  highlightColor: "amber",
+  highlightColor: COMMENT_COLORS.byKey.Amber,
   highlightNote: "",
 
   templates: BUILTIN_CLIPPER_TEMPLATES,

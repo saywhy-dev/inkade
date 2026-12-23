@@ -43,6 +43,7 @@ import {
 } from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 import type { ThreadBindingListFilter } from "../query-keys.ts";
+import { ADE_THREAD_STATUSES } from "@inkade/core/pure";
 
 export interface ThreadRequestOptions {
   readonly signal?: AbortSignal | undefined;
@@ -191,7 +192,7 @@ export function createThreadBindingsResource(
 
     async upsert(input) {
       const body: CreateThreadBindingBodyInput = {
-        status: "queued",
+        status: ADE_THREAD_STATUSES.byKey.Queued,
         unreadResult: false,
         ...input,
       };

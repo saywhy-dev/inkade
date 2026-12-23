@@ -4,6 +4,7 @@ import {
   type ContextPackAdhocPromptPreset,
   type DocumentRecord,
   type RenderAdhocContextPackInput,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, isInkadeApiError, isLikelyNetworkError } from "@inkade/sdk";
@@ -287,7 +288,7 @@ export function ContextPackExportDialog({ open }: ContextPackExportDialogProps):
     if (!singleDocId || !draft) return;
     closeContextPackExport();
     openDispatchAdeDialog({
-      target: { entityType: "document", entityId: asDocumentId(singleDocId) },
+      target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: asDocumentId(singleDocId) },
       title: draft.title,
       excerpt: customInstruction.trim() || draft.title,
     });

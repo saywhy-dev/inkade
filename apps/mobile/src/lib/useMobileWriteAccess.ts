@@ -2,6 +2,7 @@ import {
   resolveMobileWriteAccess as resolveCoreMobileWriteAccess,
   type MobileWriteAccess,
   type ScopeEffectiveSummary,
+  TOKEN_PERMISSIONS,
 } from "@inkade/core";
 import { useInkadeWhoami } from "@inkade/sdk/react";
 import { useMemo } from "react";
@@ -32,7 +33,7 @@ function buildLocalVaultWriteAccess(writable: boolean): MobileWriteAccess {
       isConnected: false,
       isOnline: false,
       sessionExpired: false,
-      permission: "read",
+      permission: TOKEN_PERMISSIONS.byKey.Read,
       isReadOnly: true,
       canAppend: false,
       canWrite: false,
@@ -50,7 +51,7 @@ function buildLocalVaultWriteAccess(writable: boolean): MobileWriteAccess {
     isConnected: false,
     isOnline: false,
     sessionExpired: false,
-    permission: "admin",
+    permission: TOKEN_PERMISSIONS.byKey.Admin,
     isReadOnly: false,
     canAppend: true,
     canWrite: true,

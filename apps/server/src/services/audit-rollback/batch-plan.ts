@@ -84,7 +84,7 @@ async function resolveDocRollbackContext(
           !hasScopeAccess(
             principal.scope,
             "read",
-            { entityType: "space", spaceId: earliestEntry.spaceId },
+            { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: earliestEntry.spaceId },
             allSpaces,
           )
         ) {
@@ -140,7 +140,7 @@ async function resolveDocRollbackContext(
     }
   }
 
-  const target: EntityRef = { entityType: "document", entityId: doc.id };
+  const target: EntityRef = { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id };
   const latestRev = await deps.kernel.proseTree.getLatestRevision(doc.id);
   const cascade = await computeTargetEntityCascade(
     deps.kernel.syncAudit,

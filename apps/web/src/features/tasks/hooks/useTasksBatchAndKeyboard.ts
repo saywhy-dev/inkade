@@ -1,4 +1,4 @@
-import { isTaskCompleted, type TaskId, type TaskRecord } from "@inkade/core";
+import { isTaskCompleted, type TaskId, type TaskRecord, CORE_ENTITY_TYPES } from "@inkade/core";
 import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useCallback, useMemo, useRef } from "react";
@@ -195,7 +195,7 @@ export function useTasksBatchAndKeyboard({
       if (isReadOnly || !activeTask) return;
       event.preventDefault();
       setDispatchTarget({
-        target: { entityType: "task", entityId: activeTask.id },
+        target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: activeTask.id },
         spaceId: activeTask.spaceId,
         title: activeTask.title,
         excerpt: activeTask.descriptionText || activeTask.descriptionMarkdown || activeTask.title,

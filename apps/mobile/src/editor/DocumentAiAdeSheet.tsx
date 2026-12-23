@@ -16,6 +16,7 @@ import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts"
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import type { DocumentSelectionAnchor } from "./useDocumentActions.ts";
+import { AI_REWRITE_ACTIONS, ASK_CONTEXT_MODES } from "@inkade/core";
 
 export type DocumentAiAdeTab = "rewrite" | "ask";
 
@@ -231,7 +232,7 @@ export function DocumentAiAdeSheet({
         const result = await client.ai.rewriteStream(
           {
             documentId: document.id,
-            action: "polish",
+            action: AI_REWRITE_ACTIONS.byKey.Polish,
             ...(rewritePrompt.trim() ? { prompt: rewritePrompt.trim() } : {}),
             selectedText: quote,
             ...(contextMarkdown ? { contextMarkdown } : {}),
@@ -339,7 +340,7 @@ export function DocumentAiAdeSheet({
         const result = await client.ai.askStream(
           {
             question: `${cleanPrompt}\n\n> ${quote}`,
-            context: { mode: "entities", documentIds: [document.id] },
+            context: { mode: ASK_CONTEXT_MODES.byKey.Entities, documentIds: [document.id] },
           },
           {
             signal,

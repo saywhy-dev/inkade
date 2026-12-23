@@ -115,7 +115,7 @@ export function useQuickCaptureFormState({
       destination: routePreset.destination,
       spaceId: routePreset.spaceId ?? "",
       projectId: "", title: "", text: "", sourceUrl: "", tagsText: "",
-      captureAsTodo: false, markForAde: false, priority: "none", statusId: "", scheduledDate: "", scheduledSlot: "",
+      captureAsTodo: false, markForAde: false, priority: TASK_PRIORITIES.byKey.None, statusId: "", scheduledDate: "", scheduledSlot: "",
       docKind: "article", templateId: "",
     },
   });

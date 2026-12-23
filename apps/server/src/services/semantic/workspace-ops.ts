@@ -9,6 +9,7 @@ import {
   type ReindexSearchResult,
   type SearchIndexStatus,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import { assertAdminPrincipal, getAllWorkspaceSpaces } from "../scope-guard.ts";
@@ -122,7 +123,7 @@ export async function reindexWorkspaceEntities(params: {
 
     for (const project of projects) {
       const res = await indexEntity(principal.workspaceId, {
-        entityType: "project",
+        entityType: CORE_ENTITY_TYPES.byKey.Project,
         entityId: project.id,
       });
       if (res.skipped) skippedCount++;
@@ -133,7 +134,7 @@ export async function reindexWorkspaceEntities(params: {
 
     for (const task of tasksPage.tasks) {
       const res = await indexEntity(principal.workspaceId, {
-        entityType: "task",
+        entityType: CORE_ENTITY_TYPES.byKey.Task,
         entityId: task.id,
       });
       if (res.skipped) skippedCount++;

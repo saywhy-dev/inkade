@@ -21,6 +21,7 @@ import {
   type Space,
   type SyncMutationOp,
   type WorkspaceId,
+  SYNC_CHANGELOG_OPS,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../../types.ts";
@@ -71,7 +72,7 @@ function resolveOutlineCommentAnchorStatus(
   if (scopedNodeId !== null) {
     const node = nodeMap.get(scopedNodeId);
     if (!node || node.deletedAt !== null) {
-      return "orphaned";
+      return ENTITY_LINK_REANCHOR_STATUSES.byKey.Orphaned;
     }
     if (comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && anchor.quote) {
       const matched = matchHighlightAnchorContextualWithIndex(getNodeTextIndex(node), {
@@ -81,7 +82,7 @@ function resolveOutlineCommentAnchorStatus(
       });
       return matched !== null ? "anchored" : "orphaned";
     }
-    return "anchored";
+    return ENTITY_LINK_REANCHOR_STATUSES.byKey.Anchored;
   }
 
   if (comment.anchorKind === COMMENT_ANCHOR_KINDS.byKey.TextQuote && anchor.quote) {
@@ -120,7 +121,7 @@ export async function reconcileOutlineCommentAnchors(
   }
 
   const docComments = await kernel.object.listCommentsByTarget(workspaceId, {
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: documentId,
   });
   const candidatesById = new Map<EntityCommentId, EntityCommentRecord>();
@@ -131,7 +132,7 @@ export async function reconcileOutlineCommentAnchors(
   }
   for (const nodeId of touchedNodeIds) {
     const nodeComments = await kernel.object.listCommentsByTarget(workspaceId, {
-      entityType: "outline_node",
+      entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       entityId: nodeId,
     });
     for (const c of nodeComments) {
@@ -196,10 +197,10 @@ export async function recordOutlineDocumentSyncChange(
   if (doc.trashedAt !== null) return;
   await deps.kernel.syncAudit.recordChanges(doc.workspaceId, [
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: doc.id,
-      op: "put",
-      scopeRootType: "document",
+      op: SYNC_CHANGELOG_OPS.byKey.Put,
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: doc.id,
       spaceId: doc.spaceId,
       entitySubtype: doc.kind,
@@ -350,7 +351,7 @@ export async function resolveAuthorizedMirrorTarget(
   const access = evaluateScopeAccess(
     principal.scope,
     "read",
-    { entityType: "document", spaceId: targetDoc.spaceId, tags: targetDoc.tags, trustTier: targetDoc.trustTier },
+    { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: targetDoc.spaceId, tags: targetDoc.tags, trustTier: targetDoc.trustTier },
     spaces,
   );
   if (!access.allowed) {
@@ -412,7 +413,7 @@ export async function syncPermittedMirrorSiblings(
     const access = evaluateScopeAccess(
       principal.scope,
       "write",
-      { entityType: "document", spaceId: targetDoc.spaceId, tags: targetDoc.tags, trustTier: targetDoc.trustTier },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: targetDoc.spaceId, tags: targetDoc.tags, trustTier: targetDoc.trustTier },
       spaces,
     );
     if (!access.allowed) {

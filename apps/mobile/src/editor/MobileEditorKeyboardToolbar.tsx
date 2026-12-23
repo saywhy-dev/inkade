@@ -42,6 +42,7 @@ import {
 } from "./editor-canvas-protocol.ts";
 import { resolveKeyboardStickyView } from "./keyboard-sticky-adapter.ts";
 import { useActiveKeyboardHeight } from "./useActiveKeyboardHeight.ts";
+import { MOBILE_CANVAS_MODES } from "@inkade/core";
 
 export {
   type KeyboardStickyViewProps,
@@ -210,7 +211,7 @@ export function MobileEditorKeyboardToolbar({
   );
   const StickyView = resolveKeyboardStickyView();
   const dockState = resolveEditBottomDockState({
-    mode: "edit",
+    mode: MOBILE_CANVAS_MODES.byKey.Edit,
     findOpen: false,
     formatMatrixOpen,
     keyboardHeight: isKeyboardOpen ? Math.max(measuredKeyboardHeight, 1) : 0,

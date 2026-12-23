@@ -1,4 +1,4 @@
-import { canPerformHardDelete, type DocumentId, type DocumentSummary } from "@inkade/core";
+import { canPerformHardDelete, type DocumentId, type DocumentSummary, SYNC_LIFECYCLE_TRANSITIONS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, isInkadeApiError } from "@inkade/sdk";
 import {
@@ -260,7 +260,7 @@ export function TrashPage(): React.ReactElement {
         return restoreTrashDocumentsInBatches({
           documentIds,
           restoreOne: (documentId) =>
-            bulkRestoreLocalFirst.mutateAsync({ documentId, action: "restore" }),
+            bulkRestoreLocalFirst.mutateAsync({ documentId, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore }),
           onRestored: (documentId) => {
             bulkRestoreSucceededIdsRef.current.push(documentId);
             removeFromCache(documentId);
@@ -655,7 +655,7 @@ export function TrashPage(): React.ReactElement {
             }
             onPreview={(doc) => navigation.openSidePeek(doc.id)}
             onRequestBulkHardDelete={handleRequestBulkHardDelete}
-            onRestore={(documentId) => restoreMutation.mutate({ documentId, action: "restore" })}
+            onRestore={(documentId) => restoreMutation.mutate({ documentId, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore })}
             onRetry={() => void docsQuery.refetch()}
             onToggleAll={toggleAll}
             onToggleSelected={toggleSelected}

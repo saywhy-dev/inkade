@@ -21,6 +21,7 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 import { useBoundMutation } from "../shell/useBoundMutation.ts";
 import { markRolloverDismissedForDoc } from "./daily-storage.ts";
 import { appendRolloverOriginBacklink } from "./daily-outline-helpers.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 type RolloverBoundState = {
   readonly activeDate: string;
@@ -250,7 +251,7 @@ function useDailyDeferNodeHandler(
       const targetDate = computeDeferTargetDate(sourceDate, target);
       const invalidateTargetAndWorkspace = () => {
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(targetDate) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documents({ kind: "outline" }) });
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documents({ kind: DOCUMENT_KINDS.byKey.Outline }) });
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
       };
       const notifyPartialChunk = (dateKey: string, err: OutlineBatchChunkError) => {

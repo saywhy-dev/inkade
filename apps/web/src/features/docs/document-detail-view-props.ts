@@ -1,4 +1,4 @@
-import { asDocumentId, DOCUMENT_KINDS } from "@inkade/core";
+import { asDocumentId, DOCUMENT_KINDS, CORE_ENTITY_TYPES } from "@inkade/core";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { DocumentHeaderBarProps } from "./DocumentHeaderBar.tsx";
@@ -86,7 +86,7 @@ export function buildDocumentHeaderProps(
             : await draft.ensureMaterializedDoc({ kind: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article" });
           if (!resolvedDoc) return;
           state.openDispatch({
-            target: { entityType: "document", entityId: resolvedDoc.id },
+            target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: resolvedDoc.id },
             spaceId: resolvedDoc.spaceId,
             title: resolvedDoc.title,
             excerpt: resolvedDoc.excerpt || resolvedDoc.contentText.slice(0, 240),

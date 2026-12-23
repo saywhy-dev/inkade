@@ -23,7 +23,7 @@ export const InkadeHighlightMark = Mark.create({
 
   addAttributes() {
     return {
-      color: { default: "amber" satisfies HighlightColor },
+      color: { default: HIGHLIGHT_COLORS.byKey.Amber satisfies HighlightColor },
       hasNote: {
         default: false,
         parseHTML: (el) => el.getAttribute("data-has-note") === "true",
@@ -91,7 +91,7 @@ export const InkadeHighlightMark = Mark.create({
         return {
           type: "inkadeHighlight",
           raw: eqMatch[0],
-          color: "amber" satisfies HighlightColor,
+          color: HIGHLIGHT_COLORS.byKey.Amber satisfies HighlightColor,
           tokens: helpers.inlineTokens(eqMatch[1]),
         };
       }

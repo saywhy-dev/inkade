@@ -23,11 +23,11 @@ export interface ContextPackPromptTemplate {
  * markdown so an external AI (Claude / ChatGPT / Cursor) answers without asking follow-ups.
  */
 export const CONTEXT_PACK_PROMPT_TEMPLATES: readonly ContextPackPromptTemplate[] = [
-  { id: "none", labelKey: "connect.packExportTemplateNone", promptKey: null },
-  { id: "compare_matrix", labelKey: "connect.packExportTemplateCompareMatrix", promptKey: "connect.packExportPromptCompareMatrix" },
-  { id: "consensus_gaps", labelKey: "connect.packExportTemplateConsensusGaps", promptKey: "connect.packExportPromptConsensusGaps" },
-  { id: "deep_synthesis", labelKey: "connect.packExportTemplateDeepSynthesis", promptKey: "connect.packExportPromptDeepSynthesis" },
-  { id: "action_plan", labelKey: "connect.packExportTemplateActionPlan", promptKey: "connect.packExportPromptActionPlan" },
+  { id: CONTEXT_PACK_ADHOC_PROMPT_PRESETS.byKey.None, labelKey: "connect.packExportTemplateNone", promptKey: null },
+  { id: CONTEXT_PACK_ADHOC_PROMPT_PRESETS.byKey.CompareMatrix, labelKey: "connect.packExportTemplateCompareMatrix", promptKey: "connect.packExportPromptCompareMatrix" },
+  { id: CONTEXT_PACK_ADHOC_PROMPT_PRESETS.byKey.ConsensusGaps, labelKey: "connect.packExportTemplateConsensusGaps", promptKey: "connect.packExportPromptConsensusGaps" },
+  { id: CONTEXT_PACK_ADHOC_PROMPT_PRESETS.byKey.DeepSynthesis, labelKey: "connect.packExportTemplateDeepSynthesis", promptKey: "connect.packExportPromptDeepSynthesis" },
+  { id: CONTEXT_PACK_ADHOC_PROMPT_PRESETS.byKey.ActionPlan, labelKey: "connect.packExportTemplateActionPlan", promptKey: "connect.packExportPromptActionPlan" },
 ];
 
 const PROMPT_KEY_BY_PRESET: Readonly<Record<PromptPresetWithPrompt, ConnectTranslateKey>> = {

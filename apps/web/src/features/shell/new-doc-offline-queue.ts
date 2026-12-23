@@ -10,6 +10,10 @@ import {
   type DocumentId,
   type DocumentRecord,
   type WorkspaceId,
+  ACTOR_TYPES,
+  CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
 } from "@inkade/core";
 import { buildReplicaEntityRecord } from "@inkade/sdk/react";
 import type { SyncEngine } from "@inkade/sync-engine";
@@ -189,8 +193,8 @@ function buildOfflineCreateDocumentProjection(params: {
     workspaceId,
     spaceId: input.spaceId,
     kind: input.kind,
-    visibility: "user",
-    trustTier: "owner_authored",
+    visibility: DOCUMENT_VISIBILITIES.byKey.User,
+    trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
     ownerAttestedAt: null,
     ownerAttestedBy: null,
     ownerAttestedHash: null,
@@ -208,7 +212,7 @@ function buildOfflineCreateDocumentProjection(params: {
     version: 1,
     pinned: input.pinned ?? false,
     unreadAgentUpdate: false,
-    lastEditedByType: "human",
+    lastEditedByType: ACTOR_TYPES.byKey.Human,
     trashedAt: null,
     trashGeneration: null,
     createdAt: nowIso,
@@ -220,7 +224,7 @@ function buildOfflineCreateDocumentProjection(params: {
     puts: [
       buildReplicaEntityRecord("document", entityId, optimisticDoc, {
         spaceId: optimisticDoc.spaceId,
-        scopeRootType: "document",
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: entityId,
         version: optimisticDoc.version,
         updatedAt: nowIso,

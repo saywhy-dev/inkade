@@ -136,7 +136,7 @@ async function resolveDocumentRollbackTarget(
       throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
     }
     if (record.spaceId && record.spaceId !== rawDoc.spaceId) {
-      assertScope(principal.scope, "write", { entityType: "space", spaceId: record.spaceId }, allSpaces);
+      assertScope(principal.scope, "write", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: record.spaceId }, allSpaces);
     }
     if (purgeCreated) {
       assertScope(principal.scope, "hard_delete", scopeTarget, allSpaces);
@@ -144,9 +144,9 @@ async function resolveDocumentRollbackTarget(
   }
   const doc = await loadWriteAuthorizedDocument(deps.kernel, principal, docId, allSpaces);
   if (!isCreated && record.spaceId && record.spaceId !== doc.spaceId) {
-    assertScope(principal.scope, "write", { entityType: "space", spaceId: record.spaceId }, allSpaces);
+    assertScope(principal.scope, "write", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: record.spaceId }, allSpaces);
   }
-  const target: EntityRef = { entityType: "document", entityId: doc.id };
+  const target: EntityRef = { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id };
   if (isCreated) {
     const latestRev = await deps.kernel.proseTree.getLatestRevision(doc.id);
     const cascade = await computeAndVerifyCascade(deps.kernel.syncAudit, principal.workspaceId, target, record, force, {
@@ -328,7 +328,7 @@ export async function runSingleRollbackTx(
           resource: `audit:${resolved.record.id}`,
           spaceId: outcome.restoredDoc.spaceId,
           documentId: outcome.restoredDoc.id,
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           entityId: outcome.restoredDoc.id,
           entityVersionBefore: resolved.doc.version,
           entityVersionAfter: outcome.restoredDoc.version,

@@ -27,6 +27,7 @@ import {
 import type { RollbackConflictPrompt } from "./useInboxPopoverState.ts";
 import { useInboxHandoffMutation } from "./useInboxHandoffMutation.ts";
 import { useInboxReviewAndBatchMutations } from "./useInboxReviewMutations.ts";
+import { DOCUMENT_KINDS, SYNC_LIFECYCLE_TRANSITIONS } from "@inkade/core";
 
 export interface InboxTriageMutationsOptions {
   readonly spaces: readonly Space[];
@@ -456,7 +457,7 @@ function useInboxConvertToArticleMutation(ctx: InboxTriageMutationsOptions, help
               });
         const { document: article } = await createDoc.mutateAsync({
           spaceId: ctx.researchSpaceId,
-          kind: "article",
+          kind: DOCUMENT_KINDS.byKey.Article,
           title: fullDoc.title,
           contentMarkdown: fullDoc.contentMarkdown || `# ${fullDoc.title}\n\n`,
           tags: [...fullDoc.tags],
@@ -464,10 +465,10 @@ function useInboxConvertToArticleMutation(ctx: InboxTriageMutationsOptions, help
           ...(fullDoc.sourceMeta ? { sourceMeta: fullDoc.sourceMeta } : {}),
         });
         try {
-          await trashRestore.mutateAsync({ documentId: fullDoc.id, action: "trash" });
+          await trashRestore.mutateAsync({ documentId: fullDoc.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash });
         } catch (trashErr) {
           try {
-            await trashRestore.mutateAsync({ documentId: article.id, action: "trash" });
+            await trashRestore.mutateAsync({ documentId: article.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash });
           } catch {
             // Best-effort reversible cleanup; original trash failure still surfaces below.
           }

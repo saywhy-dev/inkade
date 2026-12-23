@@ -201,7 +201,7 @@ async function fuseFtsAndOramaHits(params: {
     kernel,
     workspaceId,
     oramaHits: missingOramaHits,
-    matchSource: "semantic",
+    matchSource: SEMANTIC_SEARCH_MODES.byKey.Semantic,
   });
 
   const results: ChunkSearchHit[] = [];
@@ -290,7 +290,7 @@ export async function runSemanticOrHybridChunkSearch(params: {
     workspaceId: principal.workspaceId,
     modelKey: effectiveModelKey,
     dimensions: queryVector.length || dimensions,
-    mode: "semantic",
+    mode: SEMANTIC_SEARCH_MODES.byKey.Semantic,
     queryText: input.q,
     queryVector,
     authorizedEntityKeys,
@@ -309,7 +309,7 @@ export async function runSemanticOrHybridChunkSearch(params: {
       kernel,
       workspaceId: principal.workspaceId,
       oramaHits: sliced,
-      matchSource: "semantic",
+      matchSource: SEMANTIC_SEARCH_MODES.byKey.Semantic,
     });
     const ordered: ChunkSearchHit[] = [];
     for (const oh of sliced) {

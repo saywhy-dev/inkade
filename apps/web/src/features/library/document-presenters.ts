@@ -118,7 +118,7 @@ export function extractDocPriority(doc: Pick<DocumentRecord, "properties">): Tas
   if (raw === "p1" || raw === "p2" || raw === "p3" || raw === "p4") {
     return raw;
   }
-  return "none";
+  return TASK_PRIORITIES.byKey.None;
 }
 
 /** Single source of truth for displaying and exporting a document's Priority column label. */

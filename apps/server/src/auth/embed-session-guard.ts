@@ -259,19 +259,19 @@ export function extractEmbedMessageTarget(
 
   let resolvedTarget: EntityRef | null = fields.explicitTarget;
   if (!resolvedTarget && documentId) {
-    resolvedTarget = { entityType: "document", entityId: documentId };
+    resolvedTarget = { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: documentId };
   } else if (!resolvedTarget && fields.rawTaskId) {
     resolvedTarget = {
-      entityType: "task",
+      entityType: CORE_ENTITY_TYPES.byKey.Task,
       entityId: parseBrandedIdOrThrow(taskIdSchema, fields.rawTaskId, "taskId", asTaskId),
     };
   } else if (!resolvedTarget && fields.rawProjectId) {
     resolvedTarget = {
-      entityType: "project",
+      entityType: CORE_ENTITY_TYPES.byKey.Project,
       entityId: parseBrandedIdOrThrow(projectIdSchema, fields.rawProjectId, "projectId", asProjectId),
     };
   } else if (!resolvedTarget && spaceId) {
-    resolvedTarget = { entityType: "space", entityId: spaceId };
+    resolvedTarget = { entityType: CORE_ENTITY_TYPES.byKey.Space, entityId: spaceId };
   }
 
   return { documentId, spaceId, target: resolvedTarget };

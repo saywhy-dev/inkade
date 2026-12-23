@@ -6,6 +6,7 @@ import {
   type HandoffDocumentInput,
   type HandoffDocumentResponse,
   type SpaceId,
+  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
@@ -80,9 +81,9 @@ async function undoConvertToArticleHandoff(params: {
     await client.links.delete(res.projectLink.id);
   }
   if (res.targetDocument) {
-    await trashRestore.mutateAsync({ documentId: res.targetDocument.id, action: "trash" });
+    await trashRestore.mutateAsync({ documentId: res.targetDocument.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash });
   }
-  await trashRestore.mutateAsync({ documentId: originalDoc.id, action: "restore" });
+  await trashRestore.mutateAsync({ documentId: originalDoc.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore });
 }
 
 async function undoAppendToOutlineHandoff(params: {

@@ -19,6 +19,7 @@ import {
   type LibraryDocFailureHandler,
 } from "./library-doc-row-export-actions.ts";
 import { useLibraryTagEditor } from "./useLibraryTagEditor.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 export interface BuildLibraryDocMenuOptions {
   readonly canSplit?: boolean | undefined;
@@ -154,7 +155,7 @@ function buildRowMenuHandlers(
     onDispatchAde: () =>
       dispatchOrOpenThreadDialog(
         {
-          target: { entityType: "document", entityId: doc.id },
+          target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
           spaceId: doc.spaceId,
           title: doc.title,
           excerpt: doc.excerpt,

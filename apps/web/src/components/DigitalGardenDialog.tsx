@@ -7,6 +7,7 @@ import {
   type PublicSite,
   type PublicSiteScopePreview,
   type PublicSiteSourceType,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -178,7 +179,7 @@ export function DigitalGardenDialog({
   const { t } = useInkadeTranslation();
   const spacesQuery = useInkadeSpaces({ enabled: open });
   const savedViewsQuery = useInkadeSavedViews({ enabled: open });
-  const schemasQuery = useInkadePropertySchemas({ entityType: "document" }, { enabled: open });
+  const schemasQuery = useInkadePropertySchemas({ entityType: CORE_ENTITY_TYPES.byKey.Document }, { enabled: open });
   const sitesQuery = useInkadePublicSites({ enabled: open });
 
   const activeSpaces = useMemo(

@@ -11,6 +11,7 @@ import {
   type TokenScope,
   type WorkspaceId,
   type WorkspaceMembershipSummary,
+  WORKSPACE_ROLES,
 } from "@inkade/core";
 
 import type { InkadeAppEnv, Principal } from "../types.ts";
@@ -130,7 +131,7 @@ export class PrincipalResolver {
         kind: "user",
         userId,
         workspaceId,
-        workspaceRole: "owner",
+        workspaceRole: WORKSPACE_ROLES.byKey.Owner,
         scope: resolveScopeForWorkspaceRole("owner"),
         actorType: "human",
         actorId: userId,

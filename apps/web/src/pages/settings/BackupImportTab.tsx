@@ -7,6 +7,8 @@ import {
   type ImportPreviewResult,
   type Space,
   type SpaceId,
+  IMPORT_CONFLICT_POLICIES,
+  IMPORT_FORMATS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, isInkadeApiError, type InvalidationSink } from "@inkade/sdk";
@@ -240,9 +242,9 @@ function BackupImportWorkflow({
   const [rejectedDiagnostics, setRejectedDiagnostics] = useState<readonly ImportManifestDiagnostic[]>([]);
   const [forceRollbackTarget, setForceRollbackTarget] = useState<ForceRollbackTarget | null>(null);
   const [fields, setFields] = useState<ImportFormFieldsState>({
-    importFormat: "obsidian",
+    importFormat: IMPORT_FORMATS.byKey.Obsidian,
     importSpaceId: null,
-    conflictPolicy: "rename",
+    conflictPolicy: IMPORT_CONFLICT_POLICIES.byKey.Rename,
     importTags: [],
     selectedImportFile: null,
     textPayload: "",

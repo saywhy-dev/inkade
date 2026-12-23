@@ -26,7 +26,7 @@ export function toTemplateFormValues(editingTemplate: DocumentTemplate | null): 
   if (!editingTemplate) {
     return {
       name: "",
-      kind: "article",
+      kind: DOCUMENT_KINDS.byKey.Article,
       description: "",
       contentMarkdown: "",
       isDefaultDaily: false,

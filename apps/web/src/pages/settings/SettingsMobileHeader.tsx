@@ -5,7 +5,7 @@ import type React from "react";
 import { useRef, useState } from "react";
 import { useOverflowFadeX } from "../../lib/use-overflow-fade-x.ts";
 import { getSettingsSectionEntry, type SettingsSectionEntry } from "./registry.ts";
-import { SettingsNavAction } from "./SettingsNavAction.tsx";
+import { SETTINGS_NAV_VARIANTS, SettingsNavAction } from "./SettingsNavAction.tsx";
 import { SETTINGS_SCOPE_LABEL_KEYS, type SettingsSectionId, type SettingsTranslationKey } from "./types.ts";
 
 const SHORT_MODAL_SECTION_LABEL_KEYS: Partial<Record<SettingsSectionId, SettingsTranslationKey>> = {
@@ -163,7 +163,7 @@ export function SettingsMobileHeader({
                 onSelectSection?.(next);
                 setDirectoryExpanded(false);
               }}
-              variant="mobile"
+              variant={SETTINGS_NAV_VARIANTS.byKey.Mobile}
             />
           ))
         )}

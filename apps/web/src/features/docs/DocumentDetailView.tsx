@@ -5,6 +5,7 @@ import {
   type DocumentRecord,
   type EntityCommentId,
   type ViewQueryRequestInput,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import {
   DocumentCanvasFrame,
@@ -594,7 +595,7 @@ function DocumentDetailViewWithState({
         ? (comment) => {
             const quote = comment.anchor?.quote ?? "";
             state.openDispatch({
-              target: { entityType: "document", entityId: doc.id },
+              target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
               spaceId: doc.spaceId,
               title: doc.title,
               selectionAnchor: { quote },

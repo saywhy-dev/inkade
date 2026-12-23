@@ -16,6 +16,7 @@ import {
   OUTLINE_BATCH_MAX_OPS,
   OUTLINE_CONCURRENT_FIELDS,
   withOutlineBatchBaselines,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core/pure";
 import type { EntityDeleteRef, StoredSyncEntity } from "@inkade/sync-engine";
 import type { DailyOutlineResponse } from "../../client.ts";
@@ -349,7 +350,7 @@ export function useLocalFirstOutlineBatch(
       const existingEntitiesById = new Map<OutlineNodeId, StoredSyncEntity>();
       if (replicaStore) {
         for (const entity of await replicaStore.listEntities("outline_node", {
-          scopeRootType: "document",
+          scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
           scopeRootId: vars.documentId,
         })) {
           existingEntitiesById.set(asOutlineNodeId(entity.entityId), entity);
@@ -376,7 +377,7 @@ export function useLocalFirstOutlineBatch(
           buildReplicaEntityRecord("outline_node", putId, node, {
             existing: existingEntitiesById.get(putId),
             spaceId: doc?.spaceId ?? null,
-            scopeRootType: "document",
+            scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
             scopeRootId: vars.documentId,
             version: null,
             updatedAt: nowIso,

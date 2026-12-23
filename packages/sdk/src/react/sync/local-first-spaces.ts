@@ -16,6 +16,8 @@ import {
   InkadeError,
   isPlainRecord,
   slugifyTitle,
+  CORE_ENTITY_TYPES,
+  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { InkadeClient } from "../../client.ts";
@@ -187,7 +189,7 @@ async function runUpsertSpace(
               buildReplicaEntityRecord("space", spaceId, optimisticSpace, {
                 existing: existingEntity,
                 spaceId,
-                scopeRootType: "space",
+                scopeRootType: CORE_ENTITY_TYPES.byKey.Space,
                 scopeRootId: spaceId,
                 version: null,
                 updatedAt: nowIso,
@@ -234,7 +236,7 @@ async function runArchiveSpace(
       op: "object.lifecycle",
       entityType: "space",
       entityId: vars.spaceId,
-      transition: "archive",
+      transition: SYNC_LIFECYCLE_TRANSITIONS.byKey.Archive,
       transitionParams: { archived },
     },
     ...(updatedSpace && replicaStore
@@ -244,7 +246,7 @@ async function runArchiveSpace(
               buildReplicaEntityRecord("space", vars.spaceId, updatedSpace, {
                 existing: existingEntity,
                 spaceId: vars.spaceId,
-                scopeRootType: "space",
+                scopeRootType: CORE_ENTITY_TYPES.byKey.Space,
                 scopeRootId: vars.spaceId,
                 version: null,
                 updatedAt: nowIso,
@@ -278,10 +280,10 @@ async function runRemoveSpace(
       op: "object.lifecycle",
       entityType: "space",
       entityId: vars.spaceId,
-      transition: "delete",
+      transition: SYNC_LIFECYCLE_TRANSITIONS.byKey.Delete,
     },
     ...(replicaStore
-      ? { projection: { deletes: [{ entityType: "space", entityId: vars.spaceId }] } }
+      ? { projection: { deletes: [{ entityType: CORE_ENTITY_TYPES.byKey.Space, entityId: vars.spaceId }] } }
       : {}),
   });
   if (replicaStore) {

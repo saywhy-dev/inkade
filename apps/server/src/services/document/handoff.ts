@@ -18,6 +18,8 @@ import {
   type ProjectRecord,
   type Space,
   type SpaceId,
+  CORE_ENTITY_TYPES,
+  ENTITY_LINK_RELATION_KINDS,
 } from "@inkade/core";
 import { handoffDocumentBodySchema } from "@inkade/core/validators";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -71,7 +73,7 @@ async function createIdempotentEntityLink(params: {
   assertScope(
     params.principal.scope,
     "write",
-    { entityType: "entity_link", spaceId: params.srcSpaceId },
+    { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, spaceId: params.srcSpaceId },
     params.allSpaces,
   );
   const outgoing = await params.deps.kernel.object.listOutgoingLinks(
@@ -173,7 +175,7 @@ async function resolveTargetProject(params: {
   assertScope(
     params.principal.scope,
     "write",
-    { entityType: "entity_link", spaceId: params.linkSourceSpaceId },
+    { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, spaceId: params.linkSourceSpaceId },
     params.allSpaces,
   );
   return project;
@@ -216,13 +218,13 @@ async function handoffMoveToTarget(params: {
         deps,
         principal,
         allSpaces,
-        srcType: "document",
+        srcType: CORE_ENTITY_TYPES.byKey.Document,
         srcId: updatedSource.id,
         srcSpaceId: updatedSource.spaceId,
-        dstType: "project",
+        dstType: CORE_ENTITY_TYPES.byKey.Project,
         dstId: project.id,
         dstSpaceId: project.spaceId,
-        relationKind: "relates_to",
+        relationKind: ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo,
       })
     : null;
 
@@ -260,7 +262,7 @@ async function handoffConvertToArticle(params: {
     principal,
     {
       spaceId: targetSpaceId,
-      kind: "article",
+      kind: DOCUMENT_KINDS.byKey.Article,
       title: input.title?.trim() || resolveDocumentDisplayTitle(sourceDoc),
       contentMarkdown: articleBody,
       tags,
@@ -275,7 +277,7 @@ async function handoffConvertToArticle(params: {
   const canCreateDerivedLink = hasScopeAccess(
     principal.scope,
     "write",
-    { entityType: "entity_link", spaceId: article.spaceId },
+    { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, spaceId: article.spaceId },
     allSpaces,
   );
   const sourceLink = canCreateDerivedLink
@@ -283,13 +285,13 @@ async function handoffConvertToArticle(params: {
         deps,
         principal,
         allSpaces,
-        srcType: "document",
+        srcType: CORE_ENTITY_TYPES.byKey.Document,
         srcId: article.id,
         srcSpaceId: article.spaceId,
-        dstType: "document",
+        dstType: CORE_ENTITY_TYPES.byKey.Document,
         dstId: sourceDoc.id,
         dstSpaceId: sourceDoc.spaceId,
-        relationKind: "derived_from",
+        relationKind: ENTITY_LINK_RELATION_KINDS.byKey.DerivedFrom,
       })
     : null;
 
@@ -298,13 +300,13 @@ async function handoffConvertToArticle(params: {
         deps,
         principal,
         allSpaces,
-        srcType: "document",
+        srcType: CORE_ENTITY_TYPES.byKey.Document,
         srcId: article.id,
         srcSpaceId: article.spaceId,
-        dstType: "project",
+        dstType: CORE_ENTITY_TYPES.byKey.Project,
         dstId: project.id,
         dstSpaceId: project.spaceId,
-        relationKind: "relates_to",
+        relationKind: ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo,
       })
     : null;
 
@@ -430,7 +432,7 @@ async function handoffAppendToOutline(params: {
   const canLinkNode = hasScopeAccess(
     principal.scope,
     "write",
-    { entityType: "entity_link", spaceId: finalSource.spaceId },
+    { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, spaceId: finalSource.spaceId },
     allSpaces,
   );
   const sourceLink = canLinkNode
@@ -438,13 +440,13 @@ async function handoffAppendToOutline(params: {
         deps,
         principal,
         allSpaces,
-        srcType: "document",
+        srcType: CORE_ENTITY_TYPES.byKey.Document,
         srcId: finalSource.id,
         srcSpaceId: finalSource.spaceId,
-        dstType: "outline_node",
+        dstType: CORE_ENTITY_TYPES.byKey.OutlineNode,
         dstId: createdNode.id,
         dstSpaceId: targetOutline.spaceId,
-        relationKind: "relates_to",
+        relationKind: ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo,
       })
     : null;
 
@@ -453,13 +455,13 @@ async function handoffAppendToOutline(params: {
         deps,
         principal,
         allSpaces,
-        srcType: "document",
+        srcType: CORE_ENTITY_TYPES.byKey.Document,
         srcId: finalSource.id,
         srcSpaceId: finalSource.spaceId,
-        dstType: "project",
+        dstType: CORE_ENTITY_TYPES.byKey.Project,
         dstId: project.id,
         dstSpaceId: project.spaceId,
-        relationKind: "relates_to",
+        relationKind: ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo,
       })
     : null;
 

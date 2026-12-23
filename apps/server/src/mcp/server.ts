@@ -17,6 +17,7 @@ import {
   type McpToolset,
   type PollWakeEventsInput,
   type WakeEnvelope,
+  AUDIT_TRANSPORTS,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
@@ -246,7 +247,7 @@ export function createInkadeMcpServer(
     const sseActive = sseHub?.hasActiveListeners() ?? false;
     const sink: AuditSink = {};
     const execCtx = createExecutionContext({
-      transport: "mcp",
+      transport: AUDIT_TRANSPORTS.byKey.Mcp,
       ...(deps.batchId !== undefined ? { batchId: deps.batchId } : {}),
       ...(deps.bridgeContext ? { bridgeContext: deps.bridgeContext } : {}),
       auditSink: sink,
@@ -286,7 +287,7 @@ export function createInkadeMcpServer(
       if (sseHub) {
         const startPayload: AgentToolActivityPayload = {
           invocationId,
-          transport: "mcp",
+          transport: AUDIT_TRANSPORTS.byKey.Mcp,
           toolName,
           tokenId,
           tokenName,
@@ -315,7 +316,7 @@ export function createInkadeMcpServer(
             auditService: services.audit,
             principal,
             action: toolName,
-            transport: "mcp",
+            transport: AUDIT_TRANSPORTS.byKey.Mcp,
             mutating,
             targetIds,
             execCtx,
@@ -402,7 +403,7 @@ export function createInkadeMcpServer(
                 );
         const finishPayload: AgentToolActivityPayload = {
           invocationId,
-          transport: "mcp",
+          transport: AUDIT_TRANSPORTS.byKey.Mcp,
           toolName,
           tokenId,
           tokenName,
@@ -434,7 +435,7 @@ export function createInkadeMcpServer(
       if (deps.sseHub) {
         const finishPayload: AgentToolActivityPayload = {
           invocationId,
-          transport: "mcp",
+          transport: AUDIT_TRANSPORTS.byKey.Mcp,
           toolName,
           tokenId,
           tokenName,

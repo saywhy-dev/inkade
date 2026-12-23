@@ -19,6 +19,7 @@ import {
   type ProjectId,
   type SpaceId,
   type WorkspaceId,
+  CONTENT_TRUST_TIERS,
 } from "@inkade/core";
 import { deriveDocumentTrustTier } from "../../lib/trust.ts";
 import type { SemanticSearchKernel } from "./types.ts";
@@ -81,8 +82,8 @@ export async function buildDocumentHydrationPayload(
   if (hidden) {
     return {
       spaceId: doc.spaceId,
-      target: { entityType: "document", entityId: doc.id },
-      scopeRoot: { entityType: "document", entityId: doc.id },
+      target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
+      scopeRoot: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
       title: doc.title,
       kind: doc.kind,
       trustTier: doc.trustTier ?? deriveDocumentTrustTier(doc),
@@ -102,8 +103,8 @@ export async function buildDocumentHydrationPayload(
 
   return {
     spaceId: doc.spaceId,
-    target: { entityType: "document", entityId: doc.id },
-    scopeRoot: { entityType: "document", entityId: doc.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
+    scopeRoot: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
     title: doc.title,
     kind: doc.kind,
     trustTier: doc.trustTier ?? deriveDocumentTrustTier(doc),
@@ -154,7 +155,7 @@ export async function loadEntityHydrationPayload(
       scopeRoot: target,
       title: `${project.keyPrefix}: ${project.name}`,
       projectId: project.id,
-      trustTier: "owner_authored",
+      trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
       trashedAt: null,
       tags,
       updatedAt: project.updatedAt,

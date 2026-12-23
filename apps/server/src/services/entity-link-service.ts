@@ -65,7 +65,7 @@ export class EntityLinkService {
     assertScope(
       principal.scope,
       linkAction,
-      { entityType: "entity_link", spaceId: loaded.spaceId, tags: loaded.tags },
+      { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, spaceId: loaded.spaceId, tags: loaded.tags },
       allSpaces,
       { hideUnseen: true },
     );
@@ -96,7 +96,7 @@ export class EntityLinkService {
           readable: hasScopeAccess(
             principal.scope,
             "read",
-            { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
+            { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
             allSpaces,
           ),
         };
@@ -112,7 +112,7 @@ export class EntityLinkService {
           readable: hasScopeAccess(
             principal.scope,
             "read",
-            { entityType: "task", spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier },
+            { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier },
             allSpaces,
           ),
         };
@@ -128,7 +128,7 @@ export class EntityLinkService {
           readable: hasScopeAccess(
             principal.scope,
             "read",
-            { entityType: "project", spaceId: project.spaceId },
+            { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId: project.spaceId },
             allSpaces,
           ),
         };
@@ -165,7 +165,7 @@ export class EntityLinkService {
         !hasScopeAccess(
           principal.scope,
           "read",
-          { entityType: "entity_link", spaceId: link.srcSpaceId },
+          { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, spaceId: link.srcSpaceId },
           allSpaces,
         )
       ) {
@@ -224,7 +224,7 @@ export class EntityLinkService {
         type: "entity.changed",
         workspaceId: principal.workspaceId,
         spaceId: link.srcSpaceId,
-        entityType: "entity_link",
+        entityType: CORE_ENTITY_TYPES.byKey.EntityLink,
         entityId: link.id,
         actorType: principal.actorType,
         payload: createEntityChangedPayload({

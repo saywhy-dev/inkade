@@ -22,6 +22,8 @@ import {
   ID_PREFIXES,
   isPlainRecord,
   slugifyTitle,
+  CORE_ENTITY_TYPES,
+  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { InkadeClient } from "../../client.ts";
@@ -157,7 +159,7 @@ async function runCreateProject(
             puts: [
               buildReplicaEntityRecord("project", projectId, optimistic, {
                 spaceId: optimistic.spaceId,
-                scopeRootType: "space",
+                scopeRootType: CORE_ENTITY_TYPES.byKey.Space,
                 scopeRootId: optimistic.spaceId,
                 version: 1,
                 updatedAt: nowIso,
@@ -292,7 +294,7 @@ async function runUpdateProject(
       ? buildReplicaEntityRecord("project", vars.projectId, updated, {
           existing: existingEntity,
           spaceId: updated.spaceId,
-          scopeRootType: "space",
+          scopeRootType: CORE_ENTITY_TYPES.byKey.Space,
           scopeRootId: updated.spaceId,
           version: updated.version,
           updatedAt: nowIso,
@@ -340,10 +342,10 @@ async function runRemoveProject(
       op: "object.lifecycle",
       entityType: "project",
       entityId: projectId,
-      transition: "delete",
+      transition: SYNC_LIFECYCLE_TRANSITIONS.byKey.Delete,
     },
     ...(replicaStore
-      ? { projection: { deletes: [{ entityType: "project", entityId: projectId }] } }
+      ? { projection: { deletes: [{ entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: projectId }] } }
       : {}),
   });
   if (replicaStore) {
@@ -418,7 +420,7 @@ async function runUpsertMilestone(
               buildReplicaEntityRecord("project_milestone", milestoneId, milestone, {
                 existing: existingEntity,
                 spaceId: projectEntity?.spaceId ?? null,
-                scopeRootType: "project",
+                scopeRootType: CORE_ENTITY_TYPES.byKey.Project,
                 scopeRootId: vars.projectId,
                 version: milestone.version,
                 updatedAt: nowIso,
@@ -463,13 +465,13 @@ async function runRemoveMilestone(
       op: "object.lifecycle",
       entityType: "project_milestone",
       entityId: vars.milestoneId,
-      transition: "delete",
+      transition: SYNC_LIFECYCLE_TRANSITIONS.byKey.Delete,
       transitionParams: { projectId: vars.projectId },
     },
     ...(replicaStore
       ? {
           projection: {
-            deletes: [{ entityType: "project_milestone", entityId: vars.milestoneId }],
+            deletes: [{ entityType: CORE_ENTITY_TYPES.byKey.ProjectMilestone, entityId: vars.milestoneId }],
           },
         }
       : {}),

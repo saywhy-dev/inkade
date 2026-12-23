@@ -10,6 +10,8 @@ import {
   type SpaceId,
   type SpaceSummaryResponse,
   type UpdateSpaceInput,
+  CORE_ENTITY_TYPES,
+  WORKFLOW_SCOPE_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel, WorkspaceAuthStore } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
@@ -75,7 +77,7 @@ export class SpaceService {
     );
     const contentHash = computeGuidanceContentHash(doc.title, doc.contentMarkdown);
     const rejection = validateGuidanceAttestation({
-      layerKind: "space",
+      layerKind: WORKFLOW_SCOPE_TYPES.byKey.Space,
       scopeId,
       docId: doc.id,
       title: doc.title,
@@ -117,7 +119,7 @@ export class SpaceService {
         evaluateScopeAccess(
           principal.scope,
           "read",
-          { entityType: "space", spaceId: space.id },
+          { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: space.id },
           allSpaces,
         ).allowed,
     );
@@ -132,7 +134,7 @@ export class SpaceService {
     if (!space) {
       throw new InkadeError("NOT_FOUND", `Space "${spaceId}" not found`);
     }
-    assertScope(principal.scope, "read", { entityType: "space", spaceId: space.id }, allSpaces);
+    assertScope(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: space.id }, allSpaces);
     return space;
   }
 
@@ -148,7 +150,7 @@ export class SpaceService {
     if (!space) {
       throw new InkadeError("NOT_FOUND", `Space "${spaceId}" not found`);
     }
-    assertScope(principal.scope, "read", { entityType: "space", spaceId: space.id }, allSpaces);
+    assertScope(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: space.id }, allSpaces);
 
     const filter = buildScopeFilter(principal, allSpaces);
     if (filter.isEmpty) {
@@ -181,11 +183,11 @@ export class SpaceService {
       assertScope(
         principal.scope,
         "write",
-        { entityType: "space", spaceId: input.parentId },
+        { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: input.parentId },
         allSpaces,
       );
     } else {
-      assertScope(principal.scope, "write", { entityType: "space", spaceId: null }, allSpaces);
+      assertScope(principal.scope, "write", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: null }, allSpaces);
     }
     await this.assertValidSpaceGuidanceDoc(principal, "new", input.guidanceDocId);
 
@@ -209,18 +211,18 @@ export class SpaceService {
       throw new InkadeError("NOT_FOUND", `Space "${spaceId}" not found`);
     }
 
-    assertScope(principal.scope, "write", { entityType: "space", spaceId }, allSpaces);
+    assertScope(principal.scope, "write", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId }, allSpaces);
 
     if (input.parentId !== undefined && input.parentId !== current.parentId) {
       if (input.parentId !== null) {
         assertScope(
           principal.scope,
           "write",
-          { entityType: "space", spaceId: input.parentId },
+          { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: input.parentId },
           allSpaces,
         );
       } else {
-        assertScope(principal.scope, "write", { entityType: "space", spaceId: null }, allSpaces);
+        assertScope(principal.scope, "write", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: null }, allSpaces);
       }
     }
     if (input.guidanceDocId !== undefined) {
@@ -245,7 +247,7 @@ export class SpaceService {
     if (!current) {
       throw new InkadeError("NOT_FOUND", `Space "${spaceId}" not found`);
     }
-    assertScope(principal.scope, "soft_delete", { entityType: "space", spaceId }, allSpaces);
+    assertScope(principal.scope, "soft_delete", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId }, allSpaces);
 
     const archived = await this.kernel.workspaceAuth.archiveSpace(principal.workspaceId, spaceId);
     this.publishSpaceChange(principal, archived.id, "archived", ctx);

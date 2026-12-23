@@ -5,6 +5,7 @@ import {
   type PaginatedTaskListResponse,
   type TaskId,
   type TaskRecord,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import {
@@ -30,7 +31,7 @@ export async function listTasksPageOp(
       throw new InkadeError("NOT_FOUND", `Space "${query.spaceId}" not found`);
     }
     assertScope(principal.scope, "read", {
-      entityType: "task",
+      entityType: CORE_ENTITY_TYPES.byKey.Task,
       spaceId: query.spaceId,
       ...(query.tag ? { tags: [query.tag] } : {}),
     }, allSpaces);
@@ -97,7 +98,7 @@ export async function getTaskByKeyOp(
   assertScope(
     principal.scope,
     "read",
-    { entityType: "task", spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier },
+    { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier },
     allSpaces,
     { hideUnseen: true },
   );

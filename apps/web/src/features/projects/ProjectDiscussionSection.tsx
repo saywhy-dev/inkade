@@ -8,6 +8,7 @@ import { useState } from "react";
 import { formatTimestamp } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
+import { COMMENT_ANCHOR_KINDS, CORE_ENTITY_TYPES } from "@inkade/core";
 
 export function ProjectDiscussionSection({
   project,
@@ -17,7 +18,7 @@ export function ProjectDiscussionSection({
   readonly readonly: boolean;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const commentsQuery = useInkadeEntityComments({ targetType: "project", targetId: project.id });
+  const commentsQuery = useInkadeEntityComments({ targetType: CORE_ENTITY_TYPES.byKey.Project, targetId: project.id });
   const createComment = useCreateEntityCommentMutation({
     onSuccess: () => setDraft(""),
     onError: (err) => inkadeNotifier.error(t("document.commentFailed"), err),
@@ -30,9 +31,9 @@ export function ProjectDiscussionSection({
     const trimmed = draft.trim();
     if (!trimmed) return;
     createComment.mutate({
-      targetType: "project",
+      targetType: CORE_ENTITY_TYPES.byKey.Project,
       targetId: project.id,
-      anchorKind: "entity",
+      anchorKind: COMMENT_ANCHOR_KINDS.byKey.Entity,
       bodyMarkdown: trimmed,
     });
   };

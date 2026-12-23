@@ -16,6 +16,8 @@ import {
   isPlainRecord,
   isPrefixedId,
   WORKFLOW_SCOPE_TYPES,
+  CORE_ENTITY_TYPES,
+  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { InkadeClient } from "../../client.ts";
@@ -175,13 +177,13 @@ async function runRemoveWorkflowState(
       op: "object.lifecycle",
       entityType: "workflow_state",
       entityId: vars.stateId,
-      transition: "delete",
+      transition: SYNC_LIFECYCLE_TRANSITIONS.byKey.Delete,
       transitionParams: { fallbackStateId: vars.fallbackStateId },
     },
     ...(replicaStore
       ? {
           projection: {
-            deletes: [{ entityType: "workflow_state", entityId: vars.stateId }],
+            deletes: [{ entityType: CORE_ENTITY_TYPES.byKey.WorkflowState, entityId: vars.stateId }],
           },
         }
       : {}),

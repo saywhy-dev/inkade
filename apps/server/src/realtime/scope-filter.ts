@@ -27,7 +27,7 @@ function resolveEnvelopeEntityType(envelope: InkadeEvent): OpenEntityType {
     return envelope.entityType;
   }
   if (envelope.documentId) {
-    return "document";
+    return CORE_ENTITY_TYPES.byKey.Document;
   }
   if (envelope.type === "entity.changed") {
     const kind: InkadeEntityKind = envelope.payload.entity;
@@ -37,10 +37,10 @@ function resolveEnvelopeEntityType(envelope: InkadeEvent): OpenEntityType {
     if (CORE_ENTITY_TYPE_SET.has(kind)) {
       return kind as OpenEntityType;
     }
-    if (kind === "template") return "document_template";
-    if (kind === "preferences") return "user_preferences";
-    if (kind === "artifact") return "document_artifact";
-    return "space";
+    if (kind === "template") return CORE_ENTITY_TYPES.byKey.DocumentTemplate;
+    if (kind === "preferences") return CORE_ENTITY_TYPES.byKey.UserPreferences;
+    if (kind === "artifact") return CORE_ENTITY_TYPES.byKey.DocumentArtifact;
+    return CORE_ENTITY_TYPES.byKey.Space;
   }
   if (envelope.type === "wake.enqueued") {
     return envelope.payload.wake.target.entityType;
@@ -48,7 +48,7 @@ function resolveEnvelopeEntityType(envelope: InkadeEvent): OpenEntityType {
   if (envelope.type === "wake.acked" && envelope.payload.target?.entityType) {
     return envelope.payload.target.entityType;
   }
-  return "document";
+  return CORE_ENTITY_TYPES.byKey.Document;
 }
 
 function resolveCustomSubtype(envelope: InkadeEvent): string | undefined {
@@ -236,7 +236,7 @@ export function isEventVisibleToScope(
       scope,
       "read",
       {
-        entityType: "space",
+        entityType: CORE_ENTITY_TYPES.byKey.Space,
         spaceId: envelope.spaceId,
       },
       allSpaces,

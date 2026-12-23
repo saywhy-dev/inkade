@@ -15,6 +15,7 @@ import {
   type EntityTypePattern,
   type Space,
   type SpaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import {
   formatContextSectionHeader,
@@ -52,7 +53,7 @@ export async function resolveSavedViewEntityKeys(
       limit: 500,
       offset: 0,
     });
-    return new Set(viewRes.documents.map((d) => formatContextPackEntityKey({ entityType: "document", entityId: d.id })));
+    return new Set(viewRes.documents.map((d) => formatContextPackEntityKey({ entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: d.id })));
   }
 
   const res = await deps.viewQuery.queryEntities(principal, {
@@ -148,7 +149,7 @@ function isSummaryEligibleForPack(
   return evaluateScopeAccess(
     ctx.principal.scope,
     "read",
-    { entityType: "document", spaceId: summary.spaceId, tags: summary.tags, trustTier: summary.trustTier },
+    { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: summary.spaceId, tags: summary.tags, trustTier: summary.trustTier },
     ctx.allSpaces,
   ).allowed;
 }
@@ -159,7 +160,7 @@ async function processDocumentSummary(
   cutoffIso: string | null,
   consecutiveSkips: number,
 ): Promise<number> {
-  const ref: EntityRef = { entityType: "document", entityId: summary.id };
+  const ref: EntityRef = { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: summary.id };
   const key = formatContextPackEntityKey(ref);
   if (!isSummaryEligibleForPack(ctx, summary, key, cutoffIso)) return consecutiveSkips;
 
@@ -271,11 +272,11 @@ async function collectTaskCandidates(ctx: PackCollectContext): Promise<void> {
     },
   });
   for (const task of tasksRes.tasks) {
-    const ref: EntityRef = { entityType: "task", entityId: task.id };
+    const ref: EntityRef = { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id };
     const key = formatContextPackEntityKey(ref);
     if (ctx.seenKeys.has(key)) continue;
     if (ctx.savedViewKeys !== null && !ctx.savedViewKeys.has(key)) continue;
-    if (!evaluateScopeAccess(ctx.principal.scope, "read", { entityType: "task", spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier }, ctx.allSpaces).allowed) {
+    if (!evaluateScopeAccess(ctx.principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier }, ctx.allSpaces).allowed) {
       continue;
     }
     ctx.seenKeys.add(key);

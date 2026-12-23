@@ -4,6 +4,9 @@ import {
   type DocumentId,
   type DocumentRecord,
   type SpaceId,
+  DOCUMENT_KINDS,
+  ENTITY_LINK_RELATION_KINDS,
+  SEMANTIC_SEARCH_MODES,
 } from "@inkade/core";
 import {
   isAbortError,
@@ -290,7 +293,7 @@ export async function checkCardDuplicatesAndRelated(params: {
 
   try {
     const semanticRes = await params.client.search.semantic(
-      { q: query, mode: "hybrid", entityType: CORE_ENTITY_TYPES.byKey.Document, limit },
+      { q: query, mode: SEMANTIC_SEARCH_MODES.byKey.Hybrid, entityType: CORE_ENTITY_TYPES.byKey.Document, limit },
       params.signal ? { signal: params.signal } : undefined,
     );
     for (const hit of semanticRes.hits) {
@@ -344,7 +347,7 @@ async function ensureIdempotentDerivedLink(params: {
       srcId: params.srcDocId,
       dstType: CORE_ENTITY_TYPES.byKey.Document,
       dstId: params.dstDocId,
-      relationKind: "derived_from",
+      relationKind: ENTITY_LINK_RELATION_KINDS.byKey.DerivedFrom,
     },
     { idempotencyKey: `link:${params.idempotencyKey}` },
   );
@@ -403,7 +406,7 @@ export async function executeCardSplitDecisions(params: {
         const created = await params.client.documents.create(
           {
             spaceId: params.targetSpaceId,
-            kind: "article",
+            kind: DOCUMENT_KINDS.byKey.Article,
             title: candidate.title,
             contentMarkdown: `${candidate.bodyMarkdown}\n\n${backlinkLine}`,
           },

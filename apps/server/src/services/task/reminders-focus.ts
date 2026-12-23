@@ -13,6 +13,7 @@ import {
   type TaskReminderChannel,
   type TaskReminderId,
   type TaskReminderRecord,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import {
@@ -70,7 +71,7 @@ export async function claimDueRemindersOp(
       !hasScopeAccess(
         principal.scope,
         "read",
-        { entityType: "task", spaceId: task.spaceId, tags: task.tags },
+        { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: task.spaceId, tags: task.tags },
         allSpaces,
       )
     ) {
@@ -189,7 +190,7 @@ export async function listUserFocusSessionsOp(
       hasScopeAccess(
         principal.scope,
         "read",
-        { entityType: "task", spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier },
+        { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier },
         allSpaces,
       )
     ) {

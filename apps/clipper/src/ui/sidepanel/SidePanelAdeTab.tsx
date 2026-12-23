@@ -26,6 +26,7 @@ import { useEffect, useMemo } from "react";
 import { HostKindPicker } from "../HostKindPicker.tsx";
 import { getAdeHostLabel, getThreadStatusLabel } from "../shared/clipper-ui-helpers.ts";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
+import { DOCUMENT_KINDS } from "@inkade/core/pure";
 
 export interface SidePanelAdeTabProps {
   readonly isConfigured: boolean;
@@ -117,7 +118,7 @@ export function SidePanelAdeTab({
         title: hit.title,
         // Search endpoints omit `slug`; use documentId only as a stable fallback when absent.
         slug: hit.slug ?? hit.documentId,
-        kind: "clip",
+        kind: DOCUMENT_KINDS.byKey.Clip,
         excerpt: hit.snippet.replace(/<\/?mark>/gi, ""),
       });
     }

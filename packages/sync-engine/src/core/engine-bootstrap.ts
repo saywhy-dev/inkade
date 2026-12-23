@@ -5,6 +5,7 @@ import {
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
   type SyncPullResponse,
+  SYNC_PULL_MODES,
 } from "@inkade/core";
 import type { ReplicaSyncMeta } from "../types/index.ts";
 import {
@@ -82,7 +83,7 @@ async function runHotBootstrapStage(
           clientId: ctx.clientId,
           minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
           maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-          mode: "bootstrap_hot",
+          mode: SYNC_PULL_MODES.byKey.BootstrapHot,
           lastSyncSeq: 0,
           ...(hotCursor !== null ? { cursor: hotCursor } : {}),
         },
@@ -196,7 +197,7 @@ async function runFullBootstrapStage(
           clientId: ctx.clientId,
           minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
           maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-          mode: "bootstrap_full",
+          mode: SYNC_PULL_MODES.byKey.BootstrapFull,
           lastSyncSeq: 0,
           ...(fullCursor !== null ? { cursor: fullCursor } : {}),
         },

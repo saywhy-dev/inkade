@@ -168,7 +168,7 @@ function filterAccessibleDocsMap(
   for (const docs of batches) {
     for (const doc of docs) {
       if (visible.has(doc.id)) continue;
-      if (evaluateScopeAccess(principal.scope, "read", { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier }, allSpaces).allowed) {
+      if (evaluateScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier }, allSpaces).allowed) {
         visible.set(doc.id, doc);
       }
     }
@@ -375,7 +375,7 @@ export class InboxFeedService {
         ? Promise.resolve([] as readonly DocumentSummary[])
         : this.kernel.proseTree.listInboxCandidateDocuments(params.workspaceId, {
             ...params.docQueryBase,
-            stream: "triage",
+            stream: INBOX_FEED_KINDS.byKey.Triage,
             before: resolveDocStreamBeforeCursor(params.currentCursor, "triage:"),
             limit: params.pageFetchLimit,
           }),
@@ -383,7 +383,7 @@ export class InboxFeedService {
         ? Promise.resolve([] as readonly DocumentSummary[])
         : this.kernel.proseTree.listInboxCandidateDocuments(params.workspaceId, {
             ...params.docQueryBase,
-            stream: "agent_update",
+            stream: INBOX_FEED_KINDS.byKey.AgentUpdate,
             before: resolveDocStreamBeforeCursor(params.currentCursor, "agent_update:"),
             limit: params.pageFetchLimit,
           }),

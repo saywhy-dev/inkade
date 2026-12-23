@@ -6,6 +6,9 @@ import {
   ID_PREFIXES,
   isPrefixedId,
   todayLocalDateString,
+  COMMENT_ANCHOR_KINDS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
 } from "@inkade/core/pure";
 import type { DocumentId, OutlineNodeId } from "@inkade/core";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
@@ -81,7 +84,7 @@ function resolvePartitionKeyForQueuedItem(
         entityId: asDocumentId(ids.entityId),
         payload: {
           spaceId: clipPayload.spaceId ?? asSpaceId("spc_pending"),
-          kind: "clip",
+          kind: DOCUMENT_KINDS.byKey.Clip,
           title: clipPayload.title ?? clipPayload.extracted.title,
           contentMarkdown: "",
           tags: [],
@@ -116,12 +119,12 @@ function resolvePartitionKeyForQueuedItem(
         relation: "entity_comment",
         action: "create",
         entityId: asEntityCommentId(ids.entityId),
-        targetType: "document",
+        targetType: CORE_ENTITY_TYPES.byKey.Document,
         targetId: targetDocId,
         input: {
-          targetType: "document",
+          targetType: CORE_ENTITY_TYPES.byKey.Document,
           targetId: targetDocId,
-          anchorKind: "text_quote",
+          anchorKind: COMMENT_ANCHOR_KINDS.byKey.TextQuote,
           anchor: {
             quote: hlPayload.anchor.quote,
             prefixContext: hlPayload.anchor.prefixContext ?? "",

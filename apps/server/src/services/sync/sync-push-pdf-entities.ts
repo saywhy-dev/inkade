@@ -10,6 +10,8 @@ import {
   type OutlineNode,
   type OutlineNodeId,
   type PdfAnnotation,
+  CORE_ENTITY_TYPES,
+  SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
 import {
   assertNonEmptyWritePrincipal,
@@ -132,7 +134,7 @@ async function resolveAuthorizedPdfAssetForDoc(
   assertVisibleThenScope(
     principal,
     assetAction,
-    { entityType: "document_asset", spaceId: doc.spaceId, tags: doc.tags },
+    { entityType: CORE_ENTITY_TYPES.byKey.DocumentAsset, spaceId: doc.spaceId, tags: doc.tags },
     spaces,
     `Document asset not found: ${assetId}`,
   );
@@ -151,8 +153,8 @@ async function resolveAuthorizedPdfAssetForDoc(
     if (
       !ownerDoc ||
       ownerDoc.trashedAt !== null ||
-      !hasScopeAccess(principal.scope, "read", { entityType: "document", spaceId: ownerDoc.spaceId, tags: ownerDoc.tags }, spaces) ||
-      !hasScopeAccess(principal.scope, "read", { entityType: "document_asset", spaceId: ownerDoc.spaceId, tags: ownerDoc.tags }, spaces)
+      !hasScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: ownerDoc.spaceId, tags: ownerDoc.tags }, spaces) ||
+      !hasScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.DocumentAsset, spaceId: ownerDoc.spaceId, tags: ownerDoc.tags }, spaces)
     ) {
       throw new InkadeError("NOT_FOUND", `Document asset not found: ${assetId}`);
     }
@@ -213,7 +215,7 @@ export async function handlePdfAnnotationUpsert(
   }
 
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: asset.id,
     canonicalDocumentId: doc.id,
     entity: nextAnnotation,
@@ -272,7 +274,7 @@ export async function handlePdfAnnotationDelete(
     await deleteCompanionPdfOutlineNode(deps, principal, doc.id, target.noteNodeId);
   }
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: asset.id,
     canonicalDocumentId: doc.id,
     mutated: true,

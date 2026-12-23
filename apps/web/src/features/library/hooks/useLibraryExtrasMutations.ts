@@ -7,6 +7,7 @@ import {
   type EntityCommentListItem,
   type SpaceId,
   type UploadPdfWorkspaceResult,
+  TASK_SOURCE_KINDS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useState } from "react";
@@ -173,7 +174,7 @@ export function useHighlightToTaskMutation(onOpenTasks: () => void) {
           title,
           spaceId: item.spaceId,
           descriptionMarkdown: buildHighlightTaskDescription(item),
-          sourceKind: "native",
+          sourceKind: TASK_SOURCE_KINDS.byKey.Native,
         },
       });
       inkadeNotifier.withAction({

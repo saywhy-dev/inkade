@@ -6,6 +6,7 @@ import {
   type DocumentId,
   type DocumentRecord,
   type ParsedOutlineBatchOperation,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -276,7 +277,7 @@ function useDocumentSaveMutations(args: {
           let settlement: Awaited<ReturnType<typeof engine.getMutationSettlement>>;
           try {
             settlement = await engine.getMutationSettlement({
-              entityType: "document",
+              entityType: CORE_ENTITY_TYPES.byKey.Document,
               entityId: entry.documentId,
               mutationId: entry.mutationId,
             });
@@ -424,7 +425,7 @@ function useDocumentSaveMutations(args: {
                 result.mutationId && syncCtx?.engine
                   ? (
                       await syncCtx.engine.getMutationSettlement({
-                        entityType: "document",
+                        entityType: CORE_ENTITY_TYPES.byKey.Document,
                         entityId: targetDocId,
                         mutationId: result.mutationId,
                       })

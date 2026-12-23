@@ -14,6 +14,7 @@ import {
   type OpenEntityType,
   type OutlineNodeId,
   type ThreadBindingId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -42,7 +43,7 @@ export async function requestHumanDecisionOp(
   const explicitTarget: EntityRef | undefined =
     input.target ??
     (input.targetType && input.targetId ? { entityType: input.targetType, entityId: input.targetId }
-      : input.nodeId ? { entityType: "outline_node", entityId: input.nodeId } : undefined);
+      : input.nodeId ? { entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: input.nodeId } : undefined);
   const allSpaces = await getAllWorkspaceSpaces(deps.kernel, principal.workspaceId);
 
   let existing: AdeThreadBinding | null = null;
@@ -80,7 +81,7 @@ export async function requestHumanDecisionOp(
     id: questionId,
     action: input.question,
     risk: urgency === HUMAN_DECISION_URGENCIES.byKey.High ? "high" : "medium",
-    requestKind: "blocking_question",
+    requestKind: AGENT_PENDING_REQUEST_KINDS.byKey.BlockingQuestion,
     question: input.question,
     ...(input.context ? { context: input.context } : {}),
     ...(input.options && input.options.length > 0 ? { options: [...input.options] } : {}),
@@ -89,7 +90,7 @@ export async function requestHumanDecisionOp(
   const now = new Date().toISOString();
   const binding = existing
     ? await deps.kernel.object.updateThreadBinding(principal.workspaceId, existing.id, {
-        status: "waiting_input",
+        status: ADE_THREAD_STATUSES.byKey.WaitingInput,
         unreadResult: true,
         lastSummary: input.question,
         pendingApproval,
@@ -103,7 +104,7 @@ export async function requestHumanDecisionOp(
           adeKind: DEFAULT_HOST_KIND,
           externalThreadId: `decision_${createId(ID_PREFIXES.agentStep)}`,
           title: input.question.slice(0, 120),
-          status: "waiting_input",
+          status: ADE_THREAD_STATUSES.byKey.WaitingInput,
           lastSummary: input.question,
           unreadResult: true,
           pendingApproval,

@@ -4,6 +4,7 @@ import {
   type DocumentRecord,
   type OutlineBatchOperation,
   type DocumentAutosaveStatus,
+  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
@@ -372,7 +373,7 @@ function useDocumentTrashMutation(
     {
       mutationFn: async () => {
         if (!documentId) throw new Error("Missing documentId");
-        const trashed = (await localTrashRestore.mutateAsync({ documentId, action: "trash" })).document ?? doc;
+        const trashed = (await localTrashRestore.mutateAsync({ documentId, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash })).document ?? doc;
         if (!trashed) throw new Error("Document not found");
         return trashed;
       },
@@ -386,7 +387,7 @@ function useDocumentTrashMutation(
         inkadeNotifier.withUndo?.({
           title: t("document.trashedToast", { title: displayTitle }),
           onUndo: async () => {
-            await localTrashRestore.mutateAsync({ documentId: trashed.id, action: "restore" });
+            await localTrashRestore.mutateAsync({ documentId: trashed.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore });
             if (!syncCtx?.engine) {
               void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
               void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(trashed.id) });

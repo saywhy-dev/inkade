@@ -12,6 +12,7 @@ import {
   type DocumentId,
   type ExecutionMode,
   type SpaceId,
+  AUDIT_DECISIONS,
 } from "@inkade/core";
 import type { ServerLogger } from "../logger.ts";
 import type { AuditService } from "../services/audit-service.ts";
@@ -170,7 +171,7 @@ export function buildAllowedPrincipalAuditEvent(input: {
   const { sink } = input;
   return {
     ...buildSinkAuditFields(input),
-    decision: "allowed",
+    decision: AUDIT_DECISIONS.byKey.Allowed,
     summary: sink.summary ?? `${input.action} succeeded`,
     beforeRevisionId: sink.beforeRevisionId ?? null,
     afterRevisionId: sink.afterRevisionId ?? null,

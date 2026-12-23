@@ -81,7 +81,7 @@ export async function syncRenamedDocumentBacklinks(
   const [resolvedLinks, unresolvedLinks] = await Promise.all([
     deps.kernel.object.listBacklinks(principal.workspaceId, "document", documentId),
     deps.kernel.object.listLinks(principal.workspaceId, {
-      dstType: "document",
+      dstType: CORE_ENTITY_TYPES.byKey.Document,
       includeUnresolved: true,
       limit: 500,
     }),
@@ -125,7 +125,7 @@ export async function syncRenamedDocumentBacklinks(
       !evaluateScopeAccess(
         principal.scope,
         "write",
-        { entityType: "document", spaceId: srcDoc.spaceId, tags: srcDoc.tags, trustTier: srcDoc.trustTier },
+        { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: srcDoc.spaceId, tags: srcDoc.tags, trustTier: srcDoc.trustTier },
         allSpaces,
       ).allowed
     ) {

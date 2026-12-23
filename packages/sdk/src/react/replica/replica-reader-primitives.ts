@@ -21,6 +21,7 @@ import type {
 import {
   ATTACHMENT_EXTRACTION_STATUSES,
   CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
   DOCUMENT_VISIBILITIES,
   isPlainRecord,
 } from "@inkade/core/pure";
@@ -29,7 +30,7 @@ export function toReplicaSyncEntityType(
   entityType: OpenEntityType | PropertySchemaScopeType,
 ): OpenEntityType | null {
   if (entityType === "entity_property_index") return null;
-  if (entityType === "template") return "document_template";
+  if (entityType === "template") return CORE_ENTITY_TYPES.byKey.DocumentTemplate;
   return entityType;
 }
 

@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from "hono";
-import { isInkadeError } from "@inkade/core";
+import { isInkadeError, AUDIT_DECISIONS, AUDIT_TRANSPORTS } from "@inkade/core";
 import {
   buildSinkAuditFields,
   isAccessDeniedError,
@@ -29,7 +29,7 @@ export function createRestAuditMiddleware(
     const bridgeContext = wakeService.parseBridgeHeaders(c.req.raw.headers);
     const sink: AuditSink = {};
     const execCtx = createExecutionContext({
-      transport: "rest",
+      transport: AUDIT_TRANSPORTS.byKey.Rest,
       batchId: headerBatchId,
       bridgeContext,
       auditSink: sink,
@@ -60,7 +60,7 @@ export function createRestAuditMiddleware(
     sink.recorded = true;
     const batchMeta = auditService.ensureActiveBatchContext(principal, execCtx);
     const baseFields = buildSinkAuditFields({
-      transport: "rest",
+      transport: AUDIT_TRANSPORTS.byKey.Rest,
       action: `${method} ${path}`,
       defaultResource: path,
       targetIds: { spaceId: null, documentId: null, artifactId: null },
@@ -71,7 +71,7 @@ export function createRestAuditMiddleware(
     const event: PrincipalAuditEventInput = err
       ? {
           ...baseFields,
-          decision: "denied",
+          decision: AUDIT_DECISIONS.byKey.Denied,
           reason: err.message,
           summary: `${isInkadeError(err) ? err.code : "ERROR"}: ${err.message}`,
           reversible: false,
@@ -79,7 +79,7 @@ export function createRestAuditMiddleware(
         }
       : {
           ...baseFields,
-          decision: "allowed",
+          decision: AUDIT_DECISIONS.byKey.Allowed,
           summary: sink.summary ?? `${method} ${path} -> ${c.res.status}`,
           beforeRevisionId: sink.beforeRevisionId ?? null,
           afterRevisionId: sink.afterRevisionId ?? null,

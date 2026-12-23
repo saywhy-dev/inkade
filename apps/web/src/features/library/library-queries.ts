@@ -12,6 +12,7 @@ import {
   type SortDirection,
   type Space,
   type SpaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListDocumentsParams } from "@inkade/sdk";
@@ -88,7 +89,7 @@ export function useLibrarySpacesMeta(
   activeSavedView: SavedView | null,
 ) {
   const spacesQuery = useInkadeSpaces();
-  const spaceSchemasQuery = useInkadePropertySchemas({ entityType: "document" });
+  const spaceSchemasQuery = useInkadePropertySchemas({ entityType: CORE_ENTITY_TYPES.byKey.Document });
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const activeSpaces = useMemo(() => spaces.filter((s) => s.archivedAt === null), [spaces]);
   const activeSpace = useMemo(

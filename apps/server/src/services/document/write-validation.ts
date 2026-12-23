@@ -14,6 +14,8 @@ import {
   type Space,
   type SpaceId,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
 } from "@inkade/core";
 import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import type { InkadeDbKernel, ObjectStore } from "@inkade/db";
@@ -86,7 +88,7 @@ export function assertNewInlineTagsAllowed(
       principal.scope,
       options.requiredAction ?? "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId,
         tags: [tag],
         ...(options.trustTier !== undefined ? { trustTier: options.trustTier } : {}),
@@ -113,7 +115,7 @@ export function assertExplicitTagsAllowed(
       principal.scope,
       options.requiredAction ?? "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId,
         tags: [tag],
         ...(options.trustTier !== undefined ? { trustTier: options.trustTier } : {}),
@@ -137,8 +139,8 @@ export async function validateAndNormalizeDocumentProperties(
   if (sanitized === undefined || sanitized === null) return sanitized;
 
   const schema = await objectStore.getPropertySchema(workspaceId, {
-    entityType: "document",
-    scopeType: "space",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
+    scopeType: PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space,
     scopeId: spaceId,
   });
   if (!schema || schema.fields.length === 0) return { ...sanitized };
@@ -209,7 +211,7 @@ async function prepareDocumentCreateHeader(
   );
   const trustTier = deriveDocumentTrustTier(
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       kind: input.kind,
       sourceUrl: input.sourceUrl ?? null,
       sourceMeta: sourceMeta ?? null,
@@ -235,7 +237,7 @@ export function assertCreateScope(
   assertScope(
     principal.scope,
     requiredAction,
-    { entityType: "document", spaceId: input.spaceId, tags: tagsForScope, trustTier },
+    { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: input.spaceId, tags: tagsForScope, trustTier },
     input.allSpaces,
   );
 }
@@ -271,7 +273,7 @@ export async function authorizeDocumentCreatePreflight(
     assertScope(
       headerScope,
       requiredAction,
-      { entityType: "document", spaceId: input.spaceId, trustTier: header.trustTier },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: input.spaceId, trustTier: header.trustTier },
       input.allSpaces,
     );
   } else {

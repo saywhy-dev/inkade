@@ -16,6 +16,8 @@ import {
   type Space,
   type SpaceId,
   type StandaloneObjectImportReport,
+  EXECUTION_MODES,
+  IMPORT_FORMATS,
 } from "@inkade/core";
 import { createCommandPipeline, type CommandPipeline } from "../application/command-pipeline.ts";
 import {
@@ -140,7 +142,7 @@ export class ImportService {
     const result = await this.commitImportInternal(
       principal,
       {
-        format: "docx",
+        format: IMPORT_FORMATS.byKey.Docx,
         filename: cleanFilename,
         payloadBase64,
         ...(options.spaceId ? { targetSpaceId: options.spaceId } : {}),
@@ -201,7 +203,7 @@ export class ImportService {
       execCtx: createExecutionContext({
         transport,
         batchId,
-        executionMode: "autonomous",
+        executionMode: EXECUTION_MODES.byKey.Autonomous,
         commandTransport: "import",
         postCommit,
         ...(ctx?.bridgeContext ? { bridgeContext: ctx.bridgeContext } : {}),

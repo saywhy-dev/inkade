@@ -74,7 +74,7 @@ async function collectGuidanceMeta(
       !hasScopeAccess(
         principal.scope,
         "read",
-        { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
+        { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: doc.spaceId, tags: doc.tags },
         allSpaces,
       )
     ) {
@@ -256,7 +256,7 @@ export async function discoverSchemaOp(
       assertScope(
         principal.scope,
         "read",
-        { entityType: "space", spaceId: input.spaceId },
+        { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: input.spaceId },
         allSpaces,
         { hideUnseen: true },
       );

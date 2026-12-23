@@ -15,6 +15,7 @@ import {
   type TokenScope,
   type UserId,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel, OutlineRevisionRestoreResult } from "@inkade/db";
 import { getAllWorkspaceSpaces, hasScopeAccess } from "../scope-guard.ts";
@@ -66,7 +67,7 @@ export async function syncOutlineSideEffects(
 
   await kernel.object.syncOutgoingEntityLinks(
     doc.workspaceId,
-    { entityType: "document", entityId: doc.id },
+    { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
     doc.spaceId,
     fullMarkdown,
   );
@@ -78,7 +79,7 @@ export async function syncOutlineSideEffects(
   await kernel.searchRag.upsertSearchIndexAndFts({
     entityKey: `doc:${doc.id}`,
     workspaceId: doc.workspaceId,
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entitySubtype: doc.kind,
     entityId: doc.id,
     scopeRootId: doc.id,
@@ -95,7 +96,7 @@ export async function syncOutlineSideEffects(
     await kernel.searchRag.upsertSearchIndexAndFts({
       entityKey: `nod:${node.id}`,
       workspaceId: doc.workspaceId,
-      entityType: "outline_node",
+      entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       entitySubtype: doc.kind,
       entityId: node.id,
       scopeRootId: doc.id,
@@ -269,7 +270,7 @@ export async function restoreOutlineRevisionInTx(
         options.scope,
         "write",
         {
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           spaceId: currentDoc.spaceId,
           tags: currentDoc.tags,
           trustTier: currentDoc.trustTier,
@@ -339,7 +340,7 @@ export async function restoreOutlineRevisionInTx(
       }
       await reconcileInlineBlobRefsInTx(kernel, {
         workspaceId,
-        objectType: "outline_node",
+        objectType: CORE_ENTITY_TYPES.byKey.OutlineNode,
         objectId: snap.id,
         prepared,
         spaceId: currentDoc.spaceId,

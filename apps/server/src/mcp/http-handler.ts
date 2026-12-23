@@ -8,6 +8,8 @@ import {
   selectVisibleMcpTools,
   type InkadeMcpToolName,
   type McpToolset,
+  AUDIT_DECISIONS,
+  AUDIT_TRANSPORTS,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
@@ -280,7 +282,7 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
             `Token scope (${principal.scope.permission}) denies tool "${toolName}" (requires "${def.requiredPermission}").`,
           );
           const execCtx = createExecutionContext({
-            transport: "mcp",
+            transport: AUDIT_TRANSPORTS.byKey.Mcp,
             ...(explicitBatchId !== undefined ? { batchId: explicitBatchId } : {}),
             ...(bridgeContext ? { bridgeContext } : {}),
           });
@@ -289,12 +291,12 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
             services.audit,
             principal,
             {
-              transport: "mcp",
+              transport: AUDIT_TRANSPORTS.byKey.Mcp,
               action: toolName,
               resource: `op:${toolName}`,
               spaceId: null,
               documentId: null,
-              decision: "denied",
+              decision: AUDIT_DECISIONS.byKey.Denied,
               reason: deniedError.message,
               summary: `${toolName} denied by TokenScope`,
               reversible: false,

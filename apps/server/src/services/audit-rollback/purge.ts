@@ -10,6 +10,7 @@ import type { PurgedDocumentResources } from "../document-service.ts";
 import { recordRollbackAuditAndMarkReversed } from "./audit-stamp.ts";
 import type { AuditRollbackServiceDeps, PendingSseEvent } from "./contracts.ts";
 import { documentChangedEvent } from "./events.ts";
+import { CORE_ENTITY_TYPES, EXECUTION_MODES } from "@inkade/core";
 
 /**
  * Moves a newly created document to Trash (soft-delete compensation) inside the caller's
@@ -43,7 +44,7 @@ export async function trashCreatedDocumentInTx(
       resource: input.resource,
       spaceId: trashedDoc.spaceId,
       documentId: trashedDoc.id,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: trashedDoc.id,
       entityVersionBefore: input.doc.version,
       entityVersionAfter: trashedDoc.version,
@@ -53,7 +54,7 @@ export async function trashCreatedDocumentInTx(
       reversible: false,
       irreversibleReason: "Created document was moved to trash on rollback (restorable from Trash)",
       batchId: null,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
     },
     reversedAuditIds: input.reversedAuditIds,
     reversedRevisionIds: input.reversedRevisionIds,
@@ -96,7 +97,7 @@ export async function purgeCreatedDocumentInTx(
       resource: input.resource,
       spaceId: input.doc.spaceId,
       documentId: input.doc.id,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: input.doc.id,
       summary: input.summary,
       beforeRevisionId: null,
@@ -104,7 +105,7 @@ export async function purgeCreatedDocumentInTx(
       reversible: false,
       irreversibleReason: "Created document was purged cleanly on rollback",
       batchId: null,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
     },
     reversedAuditIds: input.reversedAuditIds,
     reversedRevisionIds: input.reversedRevisionIds,

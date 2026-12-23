@@ -8,6 +8,7 @@ import {
   type TaskId,
   type TaskRecord,
   type WorkflowStateRecord,
+  TASK_SCHEDULE_SLOTS,
 } from "@inkade/core";
 import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -142,7 +143,7 @@ export function TasksBulkActionBar({
             onBatchUpdate({
               taskIds: [...selectedIds],
               scheduledDate: todayStr,
-              scheduledSlot: "evening",
+              scheduledSlot: TASK_SCHEDULE_SLOTS.byKey.Evening,
             })
           }
           todayStr={todayStr}

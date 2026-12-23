@@ -67,8 +67,8 @@ interface LibraryFilterUiState {
 function useLibraryRelationIds(enabled: boolean) {
   const threadsQuery = useInkadeThreadBindings({}, { enabled });
   const commentsFeed = useMobileHighlightsFeed({ enabled });
-  const taskToDocLinksQuery = useInkadeEntityLinks({ srcType: "task", dstType: "document" }, { enabled });
-  const docToTaskLinksQuery = useInkadeEntityLinks({ srcType: "document", dstType: "task" }, { enabled });
+  const taskToDocLinksQuery = useInkadeEntityLinks({ srcType: CORE_ENTITY_TYPES.byKey.Task, dstType: CORE_ENTITY_TYPES.byKey.Document }, { enabled });
+  const docToTaskLinksQuery = useInkadeEntityLinks({ srcType: CORE_ENTITY_TYPES.byKey.Document, dstType: CORE_ENTITY_TYPES.byKey.Task }, { enabled });
 
   const linkedThreadDocIds = useMemo(() => {
     const ids = new Set<DocumentId>();

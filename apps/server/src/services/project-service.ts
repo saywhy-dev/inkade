@@ -13,6 +13,7 @@ import {
   type ProjectWithTaskStats,
   type UpdateMilestoneInput,
   type UpdateProjectInput,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
@@ -66,7 +67,7 @@ export class ProjectService {
       assertScope(
         principal.scope,
         "read",
-        { entityType: "project", spaceId: options.spaceId },
+        { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId: options.spaceId },
         allSpaces,
       );
     }
@@ -106,7 +107,7 @@ export class ProjectService {
     assertScope(
       principal.scope,
       "write",
-      { entityType: "project", spaceId: parsed.spaceId },
+      { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId: parsed.spaceId },
       allSpaces,
     );
 
@@ -172,7 +173,7 @@ export class ProjectService {
       assertScope(
         principal.scope,
         "write",
-        { entityType: "project", spaceId: parsed.spaceId },
+        { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId: parsed.spaceId },
         allSpaces,
       );
     }

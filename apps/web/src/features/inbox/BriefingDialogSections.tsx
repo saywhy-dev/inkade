@@ -153,7 +153,7 @@ export function BriefingTargetSection({
       <span className="font-medium text-foreground">{t("briefings.fieldTargetMode")}</span>
       <div className="flex flex-wrap gap-1.5">
         <Button
-          onClick={() => setDraft((prev) => ({ ...prev, targetMode: "daily_section" }))}
+          onClick={() => setDraft((prev) => ({ ...prev, targetMode: BRIEFING_TARGET_MODES.byKey.DailySection }))}
           size="xs"
           type="button"
           variant={draft.targetMode === BRIEFING_TARGET_MODES.byKey.DailySection ? "default" : "outline"}
@@ -161,7 +161,7 @@ export function BriefingTargetSection({
           {t("briefings.modeDailySection")}
         </Button>
         <Button
-          onClick={() => setDraft((prev) => ({ ...prev, targetMode: "space_article" }))}
+          onClick={() => setDraft((prev) => ({ ...prev, targetMode: BRIEFING_TARGET_MODES.byKey.SpaceArticle }))}
           size="xs"
           type="button"
           variant={draft.targetMode === BRIEFING_TARGET_MODES.byKey.SpaceArticle ? "default" : "outline"}

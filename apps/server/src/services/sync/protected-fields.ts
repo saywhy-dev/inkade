@@ -13,6 +13,7 @@ import {
   type Space,
   type SpaceId,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../../types.ts";
@@ -62,7 +63,7 @@ export async function assertSyncGovernanceMutationAllowed(
   assertScope(
     principal.scope,
     "admin",
-    { entityType: "object_type", spaceId: null },
+    { entityType: CORE_ENTITY_TYPES.byKey.ObjectType, spaceId: null },
     allSpaces,
   );
   return allSpaces;

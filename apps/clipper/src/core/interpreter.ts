@@ -1,6 +1,6 @@
 import type { ClipperFetchLike, ExtractedArticle } from "@inkade/clipper-core/extractor";
 import type { RenderedClipPlan } from "@inkade/clipper-core/templates";
-import { ignoreExpectedError, isPlainRecord, normalizeBaseUrl, stripTagPrefix } from "@inkade/core/pure";
+import { ignoreExpectedError, isPlainRecord, normalizeBaseUrl, stripTagPrefix, AI_REWRITE_ACTIONS } from "@inkade/core/pure";
 import {
   composeSignalWithDeadline,
   createAbortError,
@@ -113,7 +113,7 @@ async function runServerAiPrompt(
     const instructionParts = [input.systemPrompt?.trim(), input.prompt.trim()].filter(Boolean);
     const fullText = await client.ai.rewriteStream(
       {
-        action: "custom",
+        action: AI_REWRITE_ACTIONS.byKey.Custom,
         prompt: instructionParts.join("\n\n").slice(0, 4000),
         docTitle: input.article.title.slice(0, 500),
         selectedText: buildArticleContextText(input.article),

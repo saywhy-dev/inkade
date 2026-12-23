@@ -25,7 +25,7 @@ import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { formatTimestamp, getTodayDailyDate } from "../../shell/dates.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
-import { FOCUS_SESSION_MODES } from "@inkade/core";
+import { FOCUS_SESSION_MODES, TASK_REMINDER_CHANNELS } from "@inkade/core";
 
 const FOCUS_MODE_LABEL_KEYS: Readonly<Record<FocusSessionMode, "tasks.focusModePomodoro" | "tasks.focusModeDeepWork" | "tasks.focusModeStopwatch">> = {
   pomodoro: "tasks.focusModePomodoro",
@@ -184,7 +184,7 @@ function TaskRemindersSubSection({ task, readonly }: { readonly task: TaskRecord
         <div className="flex flex-wrap items-center gap-1.5">
           <DatePicker ariaLabel={t("tasks.remindersTitle")} className="w-auto min-w-36" onChange={setRemDate} size="xs" value={remDate} />
           <TimePicker ariaLabel={t("tasks.startTimeLabel")} className="w-auto min-w-24" onChange={setRemTime} size="xs" value={remTime} />
-          <Button data-testid="task-reminder-add-btn" loading={createReminder.isPending} onClick={() => remDate && createReminder.mutate({ taskId: task.id, input: { taskId: task.id, fireAt: new Date(`${remDate}T${remTime || "09:00"}:00`).toISOString(), channel: "in_app" } })} size="xs" type="button" variant="outline">
+          <Button data-testid="task-reminder-add-btn" loading={createReminder.isPending} onClick={() => remDate && createReminder.mutate({ taskId: task.id, input: { taskId: task.id, fireAt: new Date(`${remDate}T${remTime || "09:00"}:00`).toISOString(), channel: TASK_REMINDER_CHANNELS.byKey.InApp } })} size="xs" type="button" variant="outline">
             {t("tasks.reminderAddBtn")}
           </Button>
         </div>

@@ -4,6 +4,8 @@ import {
   AUDIT_PRINCIPAL_KINDS,
   InkadeError,
   TOKEN_PERMISSIONS,
+  WORKSPACE_INVITATION_STATUSES,
+  WORKSPACE_ROLES,
   type TokenPermission,
   type WorkspaceId,
   type WorkspaceInvitation,
@@ -77,19 +79,19 @@ export function resolveValidatedWorkspaceSlug(
 }
 
 export function resolveTokenDisplayRole(permission: TokenPermission): WorkspaceRole {
-  if (permission === TOKEN_PERMISSIONS.byKey.Admin) return "admin";
-  if (permission === TOKEN_PERMISSIONS.byKey.Read) return "viewer";
-  return "editor";
+  if (permission === TOKEN_PERMISSIONS.byKey.Admin) return WORKSPACE_ROLES.byKey.Admin;
+  if (permission === TOKEN_PERMISSIONS.byKey.Read) return WORKSPACE_ROLES.byKey.Viewer;
+  return WORKSPACE_ROLES.byKey.Editor;
 }
 
 export function resolveInvitationStatus(
   invitation: WorkspaceInvitation,
   nowMs: number = Date.now(),
 ): WorkspaceInvitationStatus {
-  if (invitation.acceptedAt !== null) return "accepted";
-  if (invitation.revokedAt !== null) return "revoked";
-  if (Date.parse(invitation.expiresAt) <= nowMs) return "expired";
-  return "pending";
+  if (invitation.acceptedAt !== null) return WORKSPACE_INVITATION_STATUSES.byKey.Accepted;
+  if (invitation.revokedAt !== null) return WORKSPACE_INVITATION_STATUSES.byKey.Revoked;
+  if (Date.parse(invitation.expiresAt) <= nowMs) return WORKSPACE_INVITATION_STATUSES.byKey.Expired;
+  return WORKSPACE_INVITATION_STATUSES.byKey.Pending;
 }
 
 export function maskInvitationEmail(rawEmail: string): string {

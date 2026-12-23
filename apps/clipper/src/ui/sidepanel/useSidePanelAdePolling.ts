@@ -3,6 +3,7 @@ import { useEffect, useRef, type MutableRefObject } from "react";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { saveAdeDraft } from "../../shared/storage/popup-draft.ts";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core/pure";
 
 export function useSidePanelAdePolling(options: {
   readonly isConfigured: boolean;
@@ -85,7 +86,7 @@ export function useSidePanelAdePolling(options: {
         try {
           const client = createClipperSdkClient({ serverUrl, token });
           const latest = await client.threadBindings.list({
-            targetType: "document",
+            targetType: CORE_ENTITY_TYPES.byKey.Document,
             targetId: docId,
           });
           if (disposed) return;

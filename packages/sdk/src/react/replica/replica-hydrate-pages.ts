@@ -1,5 +1,5 @@
 import type { DocumentSummary, PaginatedDocumentListResponse } from "@inkade/core";
-import { encodeBoundCursor, isPlainRecord } from "@inkade/core/pure";
+import { encodeBoundCursor, isPlainRecord, BOUND_CURSOR_DOMAINS } from "@inkade/core/pure";
 import type { ListDocumentsParams } from "../../client.ts";
 import { shouldAcceptMonotonicEntity } from "./replica-hydrate-freshness.ts";
 import { buildReplicaDocumentCursorContext } from "./replica-readers.ts";
@@ -18,7 +18,7 @@ function buildInfinitePage(
   const nextCursor =
     hasMore && lastDoc
       ? encodeBoundCursor({
-          domain: "documents",
+          domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
           fingerprint: cursorCtx.fingerprint,
           sort: cursorCtx.sort,
           key: cursorCtx.isTrash

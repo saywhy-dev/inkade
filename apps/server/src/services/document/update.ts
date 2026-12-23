@@ -10,6 +10,7 @@ import {
   type RevisionId,
   type Space,
   type UpdateDocumentInput,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -72,7 +73,7 @@ function validateDocumentUpdateScopes(
       principal.scope,
       "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: current.spaceId,
         tags: current.tags,
         trustTier: current.trustTier,
@@ -85,7 +86,7 @@ function validateDocumentUpdateScopes(
         principal.scope,
         "write",
         {
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           spaceId: targetSpaceId,
           tags: input.tags ?? current.tags,
           trustTier: current.trustTier,
@@ -106,7 +107,7 @@ function validateDocumentUpdateScopes(
         principal.scope,
         "write",
         {
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           spaceId: input.spaceId ?? current.spaceId,
           tags: input.tags,
           trustTier: current.trustTier,
@@ -240,7 +241,7 @@ export async function updateDocumentOp(
   if (shouldValidateTags && current.kind === DOCUMENT_KINDS.byKey.Outline) {
     const existingNodes = await deps.kernel.proseTree.listOutlineNodes(current.id);
     assertMergedOutlineDocumentLimits(
-      { kind: "outline", tags: effectiveTags ?? current.tags },
+      { kind: DOCUMENT_KINDS.byKey.Outline, tags: effectiveTags ?? current.tags },
       existingNodes
         .filter((node) => node.deletedAt === null)
         .map((node) => ({
@@ -296,7 +297,7 @@ export async function updateDocumentOp(
     );
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: principal.workspaceId,
-      objectType: "document",
+      objectType: CORE_ENTITY_TYPES.byKey.Document,
       objectId: documentId,
       prepared,
       spaceId: targetSpaceId,

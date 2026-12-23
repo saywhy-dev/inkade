@@ -2,6 +2,7 @@ import {
   asDocumentId,
   BATCH_ROLLBACK_COMPENSATION_MODES,
   BATCH_ROLLBACK_IRREVERSIBLE_REASONS,
+  BATCH_ROLLBACK_OPERATION_TYPES,
   BATCH_ROLLBACK_PREVIEW_BUCKETS,
   CORE_ENTITY_TYPES,
   INKADE_ERROR_CODES,
@@ -39,13 +40,13 @@ import { resolveSpaceIdForAuditEntry } from "./space-entries.ts";
 function classifyOperationType(action: string): BatchRollbackOperationType {
   const normalized = action.trim().toLowerCase();
   if (isCreatedEntityAction(normalized) || normalized.endsWith(".create") || normalized.includes("create_")) {
-    return "create";
+    return BATCH_ROLLBACK_OPERATION_TYPES.byKey.Create;
   }
   if (normalized.includes("trash") || normalized.includes("soft_delete") || normalized.includes("archive")) {
-    return "soft_delete";
+    return BATCH_ROLLBACK_OPERATION_TYPES.byKey.SoftDelete;
   }
   if (normalized.includes("move") || normalized.includes("reschedule") || normalized.includes("reorder")) {
-    return "move";
+    return BATCH_ROLLBACK_OPERATION_TYPES.byKey.Move;
   }
   if (
     normalized.includes("update") ||
@@ -55,9 +56,9 @@ function classifyOperationType(action: string): BatchRollbackOperationType {
     normalized.includes("restore") ||
     normalized.includes("batch")
   ) {
-    return "update";
+    return BATCH_ROLLBACK_OPERATION_TYPES.byKey.Update;
   }
-  return "other";
+  return BATCH_ROLLBACK_OPERATION_TYPES.byKey.Other;
 }
 
 function buildBasePreviewItem(entry: AuditLogRecord): Omit<
@@ -94,7 +95,7 @@ function buildIrreversibleItem(
     actorName: isRedacted ? null : base.actorName,
     target: isRedacted ? null : options.target,
     targetTitle: isRedacted ? null : options.targetTitle,
-    bucket: "irreversible",
+    bucket: BATCH_ROLLBACK_PREVIEW_BUCKETS.byKey.Irreversible,
     compensation: null,
     reasonCode: options.reasonCode,
     conflictReason: null,
@@ -107,7 +108,7 @@ function buildRedactedPermissionItem(entry: AuditLogRecord): BatchRollbackPrevie
   return buildIrreversibleItem(entry, {
     target: null,
     targetTitle: null,
-    reasonCode: "PERMISSION_NARROWED",
+    reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.PermissionNarrowed,
     revisionEvidenceComplete: false,
   });
 }
@@ -138,7 +139,7 @@ function canReadEntrySpace(
     const spaceAllowed = hasScopeAccess(
       principal.scope,
       "read",
-      { entityType: "space", spaceId: entry.spaceId },
+      { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: entry.spaceId },
       allSpaces,
     );
     if (!spaceAllowed) return false;
@@ -179,7 +180,7 @@ async function previewDocumentEntry(
   const earliestEntry = ordered[0] ?? entry;
   const latestEntry = ordered[ordered.length - 1] ?? entry;
   const isCreatedImport = isCreatedEntityAction(earliestEntry.action) && earliestEntry.beforeRevisionId == null;
-  const target: EntityRef = { entityType: "document", entityId: docId };
+  const target: EntityRef = { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: docId };
 
   const rawDoc = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, docId);
   if (!rawDoc) {
@@ -189,7 +190,7 @@ async function previewDocumentEntry(
     return buildIrreversibleItem(entry, {
       target,
       targetTitle: null,
-      reasonCode: "ENTITY_NOT_FOUND",
+      reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.EntityNotFound,
       revisionEvidenceComplete: false,
     });
   }
@@ -214,7 +215,7 @@ async function previewDocumentEntry(
     return buildIrreversibleItem(entry, {
       target,
       targetTitle: rawDoc.title,
-      reasonCode: "ENTITY_TRASHED",
+      reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.EntityTrashed,
       revisionEvidenceComplete: isCreatedImport || Boolean(earliestEntry.beforeRevisionId),
     });
   }
@@ -225,7 +226,7 @@ async function previewDocumentEntry(
       return buildIrreversibleItem(entry, {
         target,
         targetTitle: rawDoc.title,
-        reasonCode: "REVISION_MISSING",
+        reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.RevisionMissing,
         revisionEvidenceComplete: false,
       });
     }
@@ -234,7 +235,7 @@ async function previewDocumentEntry(
       return buildIrreversibleItem(entry, {
         target,
         targetTitle: rawDoc.title,
-        reasonCode: "REVISION_MISSING",
+        reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.RevisionMissing,
         revisionEvidenceComplete: false,
       });
     }
@@ -269,7 +270,7 @@ async function previewDocumentEntry(
       ...buildBasePreviewItem(entry),
       target,
       targetTitle: rawDoc.title,
-      bucket: "needs_comparison",
+      bucket: BATCH_ROLLBACK_PREVIEW_BUCKETS.byKey.NeedsComparison,
       compensation,
       reasonCode: null,
       conflictReason: buildVersionConflictMessage(externalLater.length, latestVersionAfter, rawDoc.version),
@@ -282,7 +283,7 @@ async function previewDocumentEntry(
     ...buildBasePreviewItem(entry),
     target,
     targetTitle: rawDoc.title,
-    bucket: "reversible",
+    bucket: BATCH_ROLLBACK_PREVIEW_BUCKETS.byKey.Reversible,
     compensation,
     reasonCode: null,
     conflictReason: null,
@@ -302,7 +303,7 @@ async function previewSpaceEntry(
     return buildIrreversibleItem(entry, {
       target: null,
       targetTitle: null,
-      reasonCode: "UNSUPPORTED_ACTION",
+      reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.UnsupportedAction,
       revisionEvidenceComplete: false,
     });
   }
@@ -313,9 +314,9 @@ async function previewSpaceEntry(
   const space = await deps.kernel.workspaceAuth.getSpaceById(principal.workspaceId, spaceId);
   if (!space) {
     return buildIrreversibleItem(entry, {
-      target: { entityType: "space", entityId: spaceId },
+      target: { entityType: CORE_ENTITY_TYPES.byKey.Space, entityId: spaceId },
       targetTitle: null,
-      reasonCode: "ENTITY_NOT_FOUND",
+      reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.EntityNotFound,
       revisionEvidenceComplete: false,
     });
   }
@@ -325,18 +326,18 @@ async function previewSpaceEntry(
   const isEmpty = await deps.kernel.workspaceAuth.isSpaceEmpty(principal.workspaceId, spaceId);
   if (!isEmpty) {
     return buildIrreversibleItem(entry, {
-      target: { entityType: "space", entityId: spaceId },
+      target: { entityType: CORE_ENTITY_TYPES.byKey.Space, entityId: spaceId },
       targetTitle: space.name,
-      reasonCode: "NON_EMPTY_SPACE",
+      reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.NonEmptySpace,
       revisionEvidenceComplete: true,
     });
   }
   return {
     ...buildBasePreviewItem(entry),
-    target: { entityType: "space", entityId: spaceId },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Space, entityId: spaceId },
     targetTitle: space.name,
-    bucket: "reversible",
-    compensation: "delete_empty_space",
+    bucket: BATCH_ROLLBACK_PREVIEW_BUCKETS.byKey.Reversible,
+    compensation: BATCH_ROLLBACK_COMPENSATION_MODES.byKey.DeleteEmptySpace,
     reasonCode: null,
     conflictReason: null,
     latestHumanEditAt: null,
@@ -386,8 +387,8 @@ async function previewEntityEntry(
         ...buildBasePreviewItem(entry),
         target: inspected.target,
         targetTitle: inspected.title,
-        bucket: "needs_comparison",
-        compensation: "undo_entity",
+        bucket: BATCH_ROLLBACK_PREVIEW_BUCKETS.byKey.NeedsComparison,
+        compensation: BATCH_ROLLBACK_COMPENSATION_MODES.byKey.UndoEntity,
         reasonCode: null,
         conflictReason: buildVersionConflictMessage(
           externalLater.length,
@@ -403,8 +404,8 @@ async function previewEntityEntry(
       ...buildBasePreviewItem(entry),
       target: inspected.target,
       targetTitle: inspected.title,
-      bucket: "reversible",
-      compensation: "undo_entity",
+      bucket: BATCH_ROLLBACK_PREVIEW_BUCKETS.byKey.Reversible,
+      compensation: BATCH_ROLLBACK_COMPENSATION_MODES.byKey.UndoEntity,
       reasonCode: null,
       conflictReason: null,
       latestHumanEditAt: null,
@@ -424,7 +425,7 @@ async function previewEntityEntry(
           return buildIrreversibleItem(entry, {
             target,
             targetTitle: null,
-            reasonCode: "ENTITY_NOT_FOUND",
+            reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.EntityNotFound,
             revisionEvidenceComplete: false,
           });
         }
@@ -437,7 +438,7 @@ async function previewEntityEntry(
         return buildIrreversibleItem(entry, {
           target,
           targetTitle: null,
-          reasonCode: "ENTITY_TRASHED",
+          reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.EntityTrashed,
           revisionEvidenceComplete: false,
         });
       }
@@ -448,7 +449,7 @@ async function previewEntityEntry(
     return buildIrreversibleItem(entry, {
       target: null,
       targetTitle: null,
-      reasonCode: "UNSUPPORTED_ACTION",
+      reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.UnsupportedAction,
       revisionEvidenceComplete: false,
     });
   }
@@ -474,7 +475,7 @@ async function resolveUnsupportedPreviewItem(
     return buildIrreversibleItem(entry, {
       target: null,
       targetTitle: null,
-      reasonCode: "UNSUPPORTED_ACTION",
+      reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.UnsupportedAction,
       revisionEvidenceComplete: false,
     });
   }
@@ -486,7 +487,7 @@ async function resolveUnsupportedPreviewItem(
         principal.scope,
         "read",
         {
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           spaceId: rawDoc.spaceId,
           tags: rawDoc.tags,
           ...(rawDoc.trustTier !== undefined ? { trustTier: rawDoc.trustTier } : {}),
@@ -501,7 +502,7 @@ async function resolveUnsupportedPreviewItem(
   return buildIrreversibleItem(entry, {
     target,
     targetTitle: rawDoc?.title ?? null,
-    reasonCode: "REVISION_MISSING",
+    reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.RevisionMissing,
     revisionEvidenceComplete: false,
   });
 }
@@ -549,7 +550,7 @@ export async function previewBatchRollback(
   const isUnrestrictedReader = hasUnrestrictedEntityReadScope(principal);
   if (!isUnrestrictedReader) {
     const hasAnyReadableSpace = allSpaces.some((space) =>
-      hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: space.id }, allSpaces),
+      hasScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: space.id }, allSpaces),
     );
     if (!hasAnyReadableSpace) {
       throw new InkadeError("NOT_FOUND", `Audit batch "${batchId}" not found`);
@@ -593,7 +594,7 @@ export async function previewBatchRollback(
         buildIrreversibleItem(entry, {
           target: null,
           targetTitle: null,
-          reasonCode: "ALREADY_REVERSED",
+          reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.AlreadyReversed,
           revisionEvidenceComplete: false,
         }),
       );
@@ -617,7 +618,7 @@ export async function previewBatchRollback(
         buildIrreversibleItem(entry, {
           target: null,
           targetTitle: null,
-          reasonCode: "UNSUPPORTED_ACTION",
+          reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.UnsupportedAction,
           revisionEvidenceComplete: false,
         }),
       );
@@ -638,7 +639,7 @@ export async function previewBatchRollback(
         buildIrreversibleItem(entry, {
           target: null,
           targetTitle: null,
-          reasonCode: "UNSUPPORTED_ACTION",
+          reasonCode: BATCH_ROLLBACK_IRREVERSIBLE_REASONS.byKey.UnsupportedAction,
           revisionEvidenceComplete: false,
         }),
       );

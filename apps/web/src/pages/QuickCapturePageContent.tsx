@@ -1,4 +1,4 @@
-import { SUPPORTED_LOCALES, todayLocalDateString, type SpaceId } from "@inkade/core";
+import { SUPPORTED_LOCALES, todayLocalDateString, type SpaceId, DOCUMENT_KINDS } from "@inkade/core";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { DEFAULT_QUICK_CAPTURE_SHORTCUT, toggleQuickCaptureWindow } from "@inkade/desktop/bridge";
 import { setInkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
@@ -217,7 +217,7 @@ function useQuickCapturePageSubmit(
           return;
         }
         const res = await localFirstCreateDoc.mutateAsync({
-          spaceId: targetSpaceId, kind: "article",
+          spaceId: targetSpaceId, kind: DOCUMENT_KINDS.byKey.Article,
           title: inferCaptureTitle(rawContent, composer.title, t("common.untitled"), 80),
           contentMarkdown: rawContent, tags,
         });

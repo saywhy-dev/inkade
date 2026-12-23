@@ -8,6 +8,7 @@ import {
   type EntityChunkRecord,
   type OpenEntityType,
   type SpaceId,
+  SEMANTIC_SEARCH_MODES,
 } from "@inkade/core";
 import type { ListEntityChunkVectorsFilter } from "@inkade/db";
 import type { Principal } from "../../types.ts";
@@ -63,7 +64,7 @@ export async function resolveSearchScopePushdown(
     assertScope(
       principal.scope,
       "read",
-      { entityType: "space", spaceId: input.spaceId },
+      { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: input.spaceId },
       allSpaces,
     );
   }
@@ -257,7 +258,7 @@ export async function collectFtsChunkHits(params: {
         tags: hit.tags,
         score: hit.score,
         keywordScore: hit.score,
-        matchSource: "keyword",
+        matchSource: SEMANTIC_SEARCH_MODES.byKey.Keyword,
         updatedAt: hit.updatedAt,
       },
     });

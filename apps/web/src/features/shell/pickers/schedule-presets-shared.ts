@@ -1,6 +1,7 @@
 import type { TaskScheduleSlot, TasksQuickAddPreset } from "@inkade/core";
 import { buildClearTaskSchedulePatch } from "@inkade/core/pure";
 import { shiftDailyDate } from "../dates.ts";
+import { TASK_SCHEDULE_SLOTS } from "@inkade/core";
 
 export type SharedSchedulePresetId = TasksQuickAddPreset | "this_week";
 
@@ -38,7 +39,7 @@ export function resolveSharedSchedulePreset(
     return { scheduledDate: clear.scheduledDate, scheduledSlot: clear.scheduledSlot };
   }
   if (preset === "today") return { scheduledDate: referenceDate, scheduledSlot: null };
-  if (preset === "tonight") return { scheduledDate: referenceDate, scheduledSlot: "evening" };
+  if (preset === "tonight") return { scheduledDate: referenceDate, scheduledSlot: TASK_SCHEDULE_SLOTS.byKey.Evening };
   if (preset === "tomorrow") return { scheduledDate: shiftDailyDate(referenceDate, 1), scheduledSlot: null };
   return { scheduledDate: shiftDailyDate(referenceDate, 3), scheduledSlot: null };
 }

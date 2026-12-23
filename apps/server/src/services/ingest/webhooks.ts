@@ -13,6 +13,8 @@ import {
   type ParsedWebhookIngestPayload,
   type SpaceId,
   type UpdateIngestWebhookInput,
+  AUDIT_TRANSPORTS,
+  TOKEN_PERMISSIONS,
 } from "@inkade/core";
 import { createExecutionContext, type ExecutionContext } from "../../application/execution-context.ts";
 import { sha256Hex } from "../../auth/tokens.ts";
@@ -179,7 +181,7 @@ export async function ingestByWebhookTokenOp(
     tokenId: asApiTokenId(`tok_${webhook.id}`),
     tokenName: `Webhook:${webhook.name}`,
     scope: {
-      permission: "write",
+      permission: TOKEN_PERMISSIONS.byKey.Write,
       spaceIds: [webhook.targetSpaceId],
       includeDescendants: false,
       denyHardDelete: true,
@@ -192,7 +194,7 @@ export async function ingestByWebhookTokenOp(
     scopedPrincipal,
     { webhook, payload, batchId },
     createExecutionContext({
-      transport: "system",
+      transport: AUDIT_TRANSPORTS.byKey.System,
       batchId,
       commandTransport: "webhook",
     }),

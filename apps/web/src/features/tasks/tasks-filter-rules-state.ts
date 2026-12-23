@@ -7,6 +7,7 @@ import {
   type SpaceId,
   type TaskPriority,
   type WorkflowStateId,
+  FILTER_RULE_OPERATORS,
 } from "@inkade/core";
 import { useCallback, useMemo } from "react";
 import type { ActiveFilterRule } from "../shell/unified-filter-logic.ts";
@@ -155,13 +156,13 @@ function computeExtraTaskSeedRules({
 >): readonly FilterRuleInput[] {
   const extras: FilterRuleInput[] = [];
   const status = isUrlControlled ? fromUrlStatus(urlState?.status) : filterState.status;
-  if (status !== SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open) extras.push({ dimId: TASK_RULE_STATUS, operator: "is", values: [status] });
+  if (status !== SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Open) extras.push({ dimId: TASK_RULE_STATUS, operator: FILTER_RULE_OPERATORS.byKey.Is, values: [status] });
   const statusId = isUrlControlled ? urlState?.statusId : filterState.statusId;
-  if (statusId) extras.push({ dimId: TASK_RULE_WORKFLOW_STATE, operator: "is", values: [statusId] });
+  if (statusId) extras.push({ dimId: TASK_RULE_WORKFLOW_STATE, operator: FILTER_RULE_OPERATORS.byKey.Is, values: [statusId] });
   const projectId = lockedProjectId ?? (isUrlControlled ? urlState?.project : filterState.projectId);
-  if (projectId) extras.push({ dimId: TASK_RULE_PROJECT, operator: "is", values: [projectId] });
+  if (projectId) extras.push({ dimId: TASK_RULE_PROJECT, operator: FILTER_RULE_OPERATORS.byKey.Is, values: [projectId] });
   const spaceId = lockedSpaceId ?? (isUrlControlled ? urlState?.space : undefined);
-  if (spaceId) extras.push({ dimId: TASK_RULE_SPACE, operator: "is", values: [spaceId] });
+  if (spaceId) extras.push({ dimId: TASK_RULE_SPACE, operator: FILTER_RULE_OPERATORS.byKey.Is, values: [spaceId] });
   return extras;
 }
 

@@ -6,6 +6,7 @@ import {
   type DocumentKind,
   type SavedViewDisplayMode,
   type Space,
+  PROPERTY_OPTION_COLORS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeMutation } from "@inkade/sdk/react";
@@ -83,7 +84,7 @@ interface SavedViewFormValues {
 
 const DEFAULT_SAVED_VIEW_VALUES: SavedViewFormValues = {
   name: "", spaceId: null, kind: null, tag: "", pinnedOnly: false,
-  unreadOnly: false, displayMode: "grid", groupByField: "", color: "indigo",
+  unreadOnly: false, displayMode: SAVED_VIEW_DISPLAY_MODES.byKey.Grid, groupByField: "", color: PROPERTY_OPTION_COLORS.byKey.Indigo,
 };
 
 function mergeSavedViewDraftValues(
@@ -99,7 +100,7 @@ function mergeSavedViewDraftValues(
     unreadOnly: initialDraft.unreadOnly ?? false,
     displayMode: initialDraft.displayMode ?? "grid",
     groupByField: initialDraft.groupByField ?? "",
-    color: "indigo",
+    color: PROPERTY_OPTION_COLORS.byKey.Indigo,
   };
 }
 
@@ -147,9 +148,9 @@ function SavedViewDisplayAndFlags({
   const { t } = useInkadeTranslation();
   const displayModeOptions = useMemo<readonly OptionDescriptor<SavedViewDisplayMode>[]>(
     () => [
-      { value: "grid", label: t("library.savedViewGridOption") },
-      { value: "table", label: t("library.savedViewTableOption") },
-      { value: "board", label: t("library.savedViewBoardOption") },
+      { value: SAVED_VIEW_DISPLAY_MODES.byKey.Grid, label: t("library.savedViewGridOption") },
+      { value: SAVED_VIEW_DISPLAY_MODES.byKey.Table, label: t("library.savedViewTableOption") },
+      { value: SAVED_VIEW_DISPLAY_MODES.byKey.Board, label: t("library.savedViewBoardOption") },
     ],
     [t],
   );

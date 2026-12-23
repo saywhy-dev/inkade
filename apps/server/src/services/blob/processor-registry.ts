@@ -6,6 +6,9 @@ import {
   type BlobExtractionErrorCode,
   type DocumentId,
   type WorkspaceId,
+  AUDIT_TRANSPORTS,
+  BLOB_DERIVATIVE_KINDS,
+  BLOB_EXTRACTION_ERROR_CODES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { CommandPipeline } from "../../application/command-pipeline.ts";
@@ -132,13 +135,13 @@ const DEFAULT_IMAGE_OCR_CONCURRENCY = 2;
 function closedCode(error: unknown): BlobExtractionErrorCode {
   if (error instanceof BlobProcessorError) return error.code;
   if (isClosedExtractionCode(error)) return error;
-  return "EXTRACTION_FAILED";
+  return BLOB_EXTRACTION_ERROR_CODES.byKey.ExtractionFailed;
 }
 
 function errorPayload(code: BlobExtractionErrorCode): BlobDerivativePayload {
   const payloadJson = JSON.stringify({ code });
   return {
-    kind: "metadata",
+    kind: BLOB_DERIVATIVE_KINDS.byKey.Metadata,
     payloadJson,
     byteSize: Buffer.byteLength(payloadJson, "utf8"),
     errorCode: code,
@@ -251,13 +254,13 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
         controller,
       );
       if (this.disposing) {
-        return { status: "failed", errorCode: "EXTRACTION_TIMEOUT", derivatives: [] };
+        return { status: ATTACHMENT_EXTRACTION_STATUSES.byKey.Failed, errorCode: BLOB_EXTRACTION_ERROR_CODES.byKey.ExtractionTimeout, derivatives: [] };
       }
       return await this.persistSuccess(input, processed.derivatives, processed.indexText);
     } catch (error) {
       const code = closedCode(error);
       if (this.disposing || isDatabaseClosedError(error)) {
-        return { status: "failed", errorCode: code, derivatives: [errorPayload(code)] };
+        return { status: ATTACHMENT_EXTRACTION_STATUSES.byKey.Failed, errorCode: code, derivatives: [errorPayload(code)] };
       }
       return await this.persistFailure(input, code);
     } finally {
@@ -415,7 +418,7 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
   ): Promise<BlobProcessingResult> {
     const derivatives: BlobDerivativePayload[] = [errorPayload(code)];
     await this.persist(input, derivatives, undefined, code);
-    return { status: "failed", errorCode: code, derivatives };
+    return { status: ATTACHMENT_EXTRACTION_STATUSES.byKey.Failed, errorCode: code, derivatives };
   }
 
   private async persistSuccess(
@@ -424,7 +427,7 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
     indexText: string | undefined,
   ): Promise<BlobProcessingResult> {
     await this.persist(input, derivatives, indexText);
-    return { status: "ready", errorCode: null, derivatives };
+    return { status: ATTACHMENT_EXTRACTION_STATUSES.byKey.Ready, errorCode: null, derivatives };
   }
 
   private async persist(
@@ -444,7 +447,7 @@ export class DefaultBlobProcessorRegistry implements BlobProcessorRegistry {
         ...(indexText !== undefined ? { indexText } : {}),
         ...(failureErrorCode !== undefined ? { failureErrorCode } : {}),
       },
-      createExecutionContext({ transport: "system", commandTransport: "system" }),
+      createExecutionContext({ transport: AUDIT_TRANSPORTS.byKey.System, commandTransport: "system" }),
     );
   }
 }

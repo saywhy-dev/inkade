@@ -46,6 +46,7 @@ import type {
   ClipperSettings,
   ClipperSurfaceTheme,
 } from "./types.ts";
+import { COMMENT_COLORS } from "@inkade/core/pure";
 
 const DEFAULT_AI_SPEC = AI_PROVIDER_REGISTRY["openai-compatible"];
 
@@ -68,7 +69,7 @@ export const DEFAULT_CLIPPER_SETTINGS: ClipperSettings = {
   autoMirrorImagesAsync: true,
   compressImagesToWebp: false,
   saveHtmlSnapshot: true,
-  highlightColor: "amber",
+  highlightColor: COMMENT_COLORS.byKey.Amber,
   showFloatingToolbar: true,
   autoRestoreHighlights: true,
   defaultAppendToDaily: false,

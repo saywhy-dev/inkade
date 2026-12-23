@@ -1,5 +1,6 @@
 import {
   CAPTURE_SOURCE_DESCRIPTORS,
+  CAPTURE_SOURCES,
   buildCaptureSourceMeta,
   isSafeCaptureOriginUrl,
   isValidCaptureClient,
@@ -24,9 +25,9 @@ function resolveMobileCaptureSource(options: {
   readonly forceSource?: MobileCaptureSource | undefined;
 }): MobileCaptureSource {
   if (options.forceSource) return options.forceSource;
-  if (options.hasPhotoAttachments) return "mobile_photo";
-  if (options.isShareCapture) return "mobile_share";
-  return "mobile_quick";
+  if (options.hasPhotoAttachments) return CAPTURE_SOURCES.byKey.MobilePhoto;
+  if (options.isShareCapture) return CAPTURE_SOURCES.byKey.MobileShare;
+  return CAPTURE_SOURCES.byKey.MobileQuick;
 }
 
 function resolveSafeCaptureOriginUrl(

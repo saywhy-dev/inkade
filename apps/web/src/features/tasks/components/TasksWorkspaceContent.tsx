@@ -5,6 +5,7 @@ import {
   TASKS_GROUP_FILTERS,
   TASKS_VIEW_MODES,
   type TaskId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import {
   Button,
@@ -130,7 +131,7 @@ function TasksBoardContentSection({
         onDeleteTask={state.handleDeleteTask}
         onDispatchAde={(task) =>
           state.setDispatchTarget({
-            target: { entityType: "task", entityId: task.id },
+            target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id },
             spaceId: task.spaceId,
             title: task.title,
             excerpt: task.descriptionText || task.descriptionMarkdown || task.title,

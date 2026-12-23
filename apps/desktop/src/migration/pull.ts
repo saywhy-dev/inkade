@@ -37,6 +37,7 @@ import {
   type WorkflowStateRecord,
   type Workspace,
   type WorkspaceTagMeta,
+  SYNC_PULL_MODES,
 } from "@inkade/core";
 import { createSnapshotCheckpoint } from "./state.ts";
 import {
@@ -78,7 +79,7 @@ export async function pullBootstrapBundle(
       clientId,
       minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
       maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-      mode: "bootstrap_full",
+      mode: SYNC_PULL_MODES.byKey.BootstrapFull,
       lastSyncSeq: 0,
       ...(cursor !== null ? { cursor } : {}),
     });

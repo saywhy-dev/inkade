@@ -3,7 +3,7 @@ import {
   inferClipImageFilename,
   type ExtractedArticle,
 } from "@inkade/clipper-core/utils";
-import { ignoreExpectedError, sha256Hex } from "@inkade/core/pure";
+import { ignoreExpectedError, sha256Hex, ADE_THREAD_STATUSES, COMMENT_ANCHOR_KINDS, COMMENT_AUTHOR_TYPES, COMMENT_COLORS, COMMENT_STATUSES, CONTENT_TRUST_TIERS, CORE_ENTITY_TYPES, ENTITY_LINK_REANCHOR_STATUSES } from "@inkade/core/pure";
 import type {
   AdeKind,
   AdeThreadBinding,
@@ -184,7 +184,7 @@ export async function syncHighlightToInkade(
         relation: "entity_comment",
         action: "create",
         entityId: commentId,
-        targetType: "document",
+        targetType: CORE_ENTITY_TYPES.byKey.Document,
         targetId: targetDoc.id,
         spaceId: targetDoc.spaceId,
         input: commentInput,
@@ -197,16 +197,16 @@ export async function syncHighlightToInkade(
       id: commentId,
       workspaceId: targetDoc.workspaceId,
       spaceId: targetDoc.spaceId,
-      targetType: "document",
+      targetType: CORE_ENTITY_TYPES.byKey.Document,
       targetId: targetDoc.id,
       parentId: null,
-      anchorKind: "text_quote",
+      anchorKind: COMMENT_ANCHOR_KINDS.byKey.TextQuote,
       color: commentInput.color,
-      anchor: { ...commentInput.anchor, anchorStatus: "anchored" },
+      anchor: { ...commentInput.anchor, anchorStatus: ENTITY_LINK_REANCHOR_STATUSES.byKey.Anchored },
       bodyMarkdown: commentInput.bodyMarkdown,
-      status: "open",
-      trustTier: "owner_authored",
-      authorType: "human",
+      status: COMMENT_STATUSES.byKey.Open,
+      trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
+      authorType: COMMENT_AUTHOR_TYPES.byKey.Human,
       authorId: null,
       authorName: "",
       bindingId: null,
@@ -518,15 +518,15 @@ export async function dispatchClipToAde(
   let comment: EntityCommentRecord | undefined;
   if (input.selectionAnchor?.quote.trim()) {
     comment = await client.comments.create({
-      targetType: "document",
+      targetType: CORE_ENTITY_TYPES.byKey.Document,
       targetId: doc.id,
-      anchorKind: "text_quote",
+      anchorKind: COMMENT_ANCHOR_KINDS.byKey.TextQuote,
       anchor: {
         quote: input.selectionAnchor.quote.trim(),
         prefixContext: input.selectionAnchor.prefixContext ?? "",
         suffixContext: input.selectionAnchor.suffixContext ?? "",
       },
-      color: "sky",
+      color: COMMENT_COLORS.byKey.Sky,
       bodyMarkdown: input.prompt.trim(),
     });
   }
@@ -551,12 +551,12 @@ export async function dispatchClipToAde(
       : undefined;
 
   const binding = await client.threadBindings.upsert({
-    target: { entityType: "document", entityId: doc.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
     ...(anchor ? { anchor } : {}),
     adeKind: input.adeKind,
     externalThreadId: createPendingThreadId(),
     title: input.prompt.trim().slice(0, 280) || doc.title,
-    status: "queued",
+    status: ADE_THREAD_STATUSES.byKey.Queued,
     lastSummary: input.prompt.trim(),
   });
 

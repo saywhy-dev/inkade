@@ -8,6 +8,7 @@ import {
   type EntityType,
   type SpaceId,
   type WorkspaceGraphNode,
+  ENTITY_LINK_RELATION_KINDS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -171,7 +172,7 @@ function useGraphLinkActions(nodeById: ReadonlyMap<string, WorkspaceGraphNode>) 
       srcId: source.id,
       dstType: target.entityType,
       dstId: target.id,
-      relationKind: "relates_to",
+      relationKind: ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo,
     });
   };
 

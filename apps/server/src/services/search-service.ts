@@ -9,6 +9,8 @@ import {
   type ContentTrustTier,
   type SearchHit,
   type SearchQueryInput,
+  BOUND_CURSOR_DOMAINS,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel, SearchFtsPageResult } from "@inkade/db";
 import type { Principal } from "../types.ts";
@@ -42,7 +44,7 @@ export class SearchService {
       assertScope(
         principal.scope,
         "read",
-        { entityType: "space", spaceId: input.spaceId },
+        { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: input.spaceId },
         allSpaces,
       );
     }
@@ -73,7 +75,7 @@ export class SearchService {
         allowedTrustTiers: effectiveTrustTiers,
       });
       const payload = decodeBoundCursor(input.cursor, {
-        domain: "search_fts",
+        domain: BOUND_CURSOR_DOMAINS.byKey.SearchFts,
         fingerprint,
         sort: SEARCH_FTS_SORT,
         keyLength: 2,

@@ -9,6 +9,7 @@ import {
   type ProjectRecord,
   type Space,
   type SpaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -158,7 +159,7 @@ function useQuickCaptureTaskCreation(params: Pick<
       let bindOutcome: AttachmentBindOutcome | null = null;
       if (res.task && readyAttachments.length > 0) {
         bindOutcome = await bindReadyAttachments(
-          { entityType: "task", entityId: res.task.id },
+          { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: res.task.id },
           readyAttachments,
           res.task.spaceId,
         );
@@ -191,7 +192,7 @@ function useQuickCaptureTaskCreation(params: Pick<
         openTarget();
         if (intent === "dispatch" && res.task) {
           openDispatchAdeDialog({
-            target: { entityType: "task", entityId: res.task.id },
+            target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: res.task.id },
             spaceId: res.task.spaceId,
             title: res.task.title,
             excerpt: descriptionMarkdown.slice(0, 240) || res.task.title,
@@ -256,7 +257,7 @@ function useQuickCaptureDocumentCreation(params: Pick<
         ...(isInboxNote && values.sourceUrl.trim() ? { sourceUrl: values.sourceUrl.trim() } : {}),
       });
       const bindOutcome = await bindReadyAttachments(
-        { entityType: "document", entityId: created.document.id },
+        { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: created.document.id },
         readyAttachments,
         created.document.spaceId,
       );
@@ -285,7 +286,7 @@ function useQuickCaptureDocumentCreation(params: Pick<
       notifyCaptureReceipt(receipt, openTarget);
       if (intent === "dispatch") {
         openDispatchAdeDialog({
-          target: { entityType: "document", entityId: created.document.id },
+          target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: created.document.id },
           spaceId: created.document.spaceId,
           title: created.document.title || title,
           excerpt: (body || title).slice(0, 240),

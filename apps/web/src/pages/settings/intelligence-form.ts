@@ -65,13 +65,13 @@ export type AiFormValues = z.infer<ReturnType<typeof createIntelligenceFormSchem
 
 export const AI_FORM_DEFAULTS: AiFormValues = {
   enabled: false,
-  provider: "openai",
+  provider: AI_PROVIDER_PRESETS.byKey.Openai,
   baseUrl: AI_PROVIDER_DEFAULTS.openai.baseUrl,
   model: AI_PROVIDER_DEFAULTS.openai.model,
   temperature: "0.3",
   apiKeyDraft: "",
   clearApiKey: false,
-  embeddingProvider: "local",
+  embeddingProvider: EMBEDDING_PROVIDER_PRESETS.byKey.Local,
   embeddingBaseUrl: EMBEDDING_PROVIDER_DEFAULTS.local.baseUrl,
   embeddingModel: EMBEDDING_PROVIDER_DEFAULTS.local.model,
   embeddingApiKeyDraft: "",

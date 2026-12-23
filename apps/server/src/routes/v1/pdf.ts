@@ -6,6 +6,7 @@ import {
   pdfAnnotationParamSchema,
   pdfDistillPageInputSchema,
   updatePdfAnnotationInputSchema,
+  OBJECT_BLOB_ROLES,
 } from "@inkade/core";
 import {
   DELETE_PDF_ASSET_ANNOTATION_ENDPOINT,
@@ -152,7 +153,7 @@ export function registerPdfRoutes(
         c.req.valid("param").assetId,
       );
       return await buildAttachmentStreamResponse(c.req.header("range"), resolved, {
-        disposition: "inline",
+        disposition: OBJECT_BLOB_ROLES.byKey.Inline,
         mimeType: "application/pdf",
         filename: asset.filename ?? "document.pdf",
         fallbackFilename: "document.pdf",

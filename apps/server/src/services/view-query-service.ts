@@ -30,6 +30,9 @@ import {
   type SpaceId,
   type ViewQueryRequest,
   type ViewQueryResponse,
+  CORE_ENTITY_TYPES,
+  QUERY_FILTER_OPERATORS,
+  SORT_DIRECTIONS,
 } from "@inkade/core";
 import type {
   DiscoverGuidanceMetaItem,
@@ -145,7 +148,7 @@ export class ViewQueryService {
         principal.scope,
         "read",
         {
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           spaceId: request.spaceId,
         },
         allSpaces,
@@ -172,13 +175,13 @@ export class ViewQueryService {
 
     const astFilters: ObjectQueryFilterLeaf[] = [];
     if (request.kind) {
-      astFilters.push({ field: "kind", op: "eq", value: request.kind });
+      astFilters.push({ field: "kind", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: request.kind });
     }
     if (request.pinnedOnly) {
-      astFilters.push({ field: "pinned", op: "eq", value: true });
+      astFilters.push({ field: "pinned", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: true });
     }
     if (request.unreadOnly) {
-      astFilters.push({ field: "unread_agent_update", op: "eq", value: true });
+      astFilters.push({ field: "unread_agent_update", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: true });
     }
 
     const baseAst: Omit<ObjectQueryAST, "cursor"> = {
@@ -191,8 +194,8 @@ export class ViewQueryService {
       ...(tagPrefix ? { tagPrefixes: [tagPrefix] } : {}),
       filters: astFilters,
       sort: [
-        { field: OBJECT_QUERY_SORT_FIELDS.byKey.Pinned, dir: "desc" },
-        { field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" },
+        { field: OBJECT_QUERY_SORT_FIELDS.byKey.Pinned, dir: SORT_DIRECTIONS.byKey.Desc },
+        { field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: SORT_DIRECTIONS.byKey.Desc },
       ],
       limit: OBJECT_QUERY_MAX_LIMIT,
     };

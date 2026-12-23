@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { DOCUMENT_KINDS, PROPERTY_SCHEMA_SCOPE_TYPES, type DocumentTemplate, type Space, type SpaceId } from "@inkade/core";
+import { DOCUMENT_KINDS, PROPERTY_SCHEMA_SCOPE_TYPES, type DocumentTemplate, type Space, type SpaceId, CORE_ENTITY_TYPES } from "@inkade/core";
 import { LiquidTemplateEditor } from "@inkade/editor/template";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadePropertySchemas, useUpsertPropertySchemaMutation } from "@inkade/sdk/react";
@@ -156,8 +156,8 @@ function TemplateSchemaSection({
 }: TemplateSchemaSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const templateSchemaQuery = useInkadePropertySchemas({
-    entityType: "document",
-    scopeType: "template",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
+    scopeType: PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template,
     scopeId: editingTemplate.id,
   });
   const fields =
@@ -178,8 +178,8 @@ function TemplateSchemaSection({
         fields={fields}
         onSave={async (nextFields) => {
           await upsertTemplateSchemaMutation.mutateAsync({
-            entityType: "document",
-            scopeType: "template",
+            entityType: CORE_ENTITY_TYPES.byKey.Document,
+            scopeType: PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template,
             scopeId: editingTemplate.id,
             spaceId: anchorSpaceId,
             fields: [...nextFields],

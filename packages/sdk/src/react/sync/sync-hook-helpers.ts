@@ -26,6 +26,7 @@ import {
   isPlainRecord,
   normalizeTagKey,
   WORKFLOW_STATE_CATEGORIES,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core/pure";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import { inkadeQueryKeys } from "../../query-keys.ts";
@@ -226,7 +227,7 @@ export async function persistOptimisticDocumentToReplicaAndCaches(params: {
         buildReplicaEntityRecord("document", documentId, updatedDoc, {
           existing: latestEntity ?? existingEntity,
           spaceId: updatedDoc.spaceId,
-          scopeRootType: "document",
+          scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
           scopeRootId: updatedDoc.id,
           version: updatedDoc.version,
           updatedAt: nowIso,

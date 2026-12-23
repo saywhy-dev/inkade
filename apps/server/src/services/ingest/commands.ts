@@ -23,6 +23,8 @@ import {
   type RssFeedRecord,
   type RssSyncResult,
   type SpaceId,
+  ACTOR_TYPES,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { defineCommand } from "../../application/command-contract.ts";
 import {
@@ -160,7 +162,7 @@ export function createWebhookIngestCommand(deps: IngestServiceRuntimeDeps) {
       );
       execCtx.postCommit?.enqueueEntityEvent(
         spaceEntityChanged(
-          { workspaceId: webhook.workspaceId, actorType: "agent" },
+          { workspaceId: webhook.workspaceId, actorType: ACTOR_TYPES.byKey.Agent },
           webhook.targetSpaceId,
           {
             documentId: created.id,
@@ -215,7 +217,7 @@ export function createRssSyncCommand(deps: IngestServiceRuntimeDeps) {
       assertScope(
         principal.scope,
         "write",
-        { entityType: "space", spaceId: feed.targetSpaceId },
+        { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: feed.targetSpaceId },
         allSpaces,
       );
 
@@ -303,7 +305,7 @@ export function createRssSyncCommand(deps: IngestServiceRuntimeDeps) {
           principal,
           {
             spaceId: feed.targetSpaceId,
-            kind: "clip",
+            kind: DOCUMENT_KINDS.byKey.Clip,
             title: item.title,
             contentMarkdown: item.markdown,
             tags: ["rss"],

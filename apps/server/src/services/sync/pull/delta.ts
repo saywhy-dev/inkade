@@ -8,6 +8,7 @@ import {
   type SyncPullResponse,
   type SyncRebootstrapReason,
   type WorkspaceId,
+  SYNC_REBOOTSTRAP_REASONS,
 } from "@inkade/core";
 import type { SyncWorkspaceStateRecord } from "@inkade/db";
 import type { Principal } from "../../../types.ts";
@@ -40,9 +41,9 @@ function resolveStartStateChecks(
   req: SyncPullRequest,
   state: SyncWorkspaceStateRecord,
 ): DeltaRebootstrapReason | null {
-  if (req.lastSyncEpoch && req.lastSyncEpoch !== state.syncEpoch) return "epoch_mismatch";
-  if (req.lastSyncSeq > state.currentSeq) return "seq_ahead_of_server";
-  if (req.lastSyncSeq < state.minRetainedSeq) return "seq_pruned";
+  if (req.lastSyncEpoch && req.lastSyncEpoch !== state.syncEpoch) return SYNC_REBOOTSTRAP_REASONS.byKey.EpochMismatch;
+  if (req.lastSyncSeq > state.currentSeq) return SYNC_REBOOTSTRAP_REASONS.byKey.SeqAheadOfServer;
+  if (req.lastSyncSeq < state.minRetainedSeq) return SYNC_REBOOTSTRAP_REASONS.byKey.SeqPruned;
   return null;
 }
 
@@ -59,13 +60,13 @@ function resolveDeltaStart(
     throw new InkadeError("VALIDATION_ERROR", "Cursor does not match delta mode");
   }
   if (cursor.syncEpoch !== state.syncEpoch) {
-    return { scanSeq: req.lastSyncSeq, rebootstrapReason: "epoch_mismatch" };
+    return { scanSeq: req.lastSyncSeq, rebootstrapReason: SYNC_REBOOTSTRAP_REASONS.byKey.EpochMismatch };
   }
   if (cursor.afterSeq > state.currentSeq) {
-    return { scanSeq: cursor.afterSeq, rebootstrapReason: "seq_ahead_of_server" };
+    return { scanSeq: cursor.afterSeq, rebootstrapReason: SYNC_REBOOTSTRAP_REASONS.byKey.SeqAheadOfServer };
   }
   if (cursor.afterSeq < state.minRetainedSeq) {
-    return { scanSeq: cursor.afterSeq, rebootstrapReason: "seq_pruned" };
+    return { scanSeq: cursor.afterSeq, rebootstrapReason: SYNC_REBOOTSTRAP_REASONS.byKey.SeqPruned };
   }
   return { scanSeq: cursor.afterSeq };
 }

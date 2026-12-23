@@ -338,7 +338,7 @@ async function prepareDocumentRefs(
         targetDocId = existingDailyId;
         targetMarkdown = canonicalMarkdown;
         groupContext?.pendingAliases.set(`document:${op.entityId}`, {
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           clientEntityId: op.entityId,
           canonicalEntityId: existingDailyId,
         });

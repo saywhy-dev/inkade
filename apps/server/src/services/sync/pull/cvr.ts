@@ -11,6 +11,7 @@ import {
   type SyncPullRequest,
   type SyncPullResponse,
   type WorkspaceId,
+  SYNC_PULL_MODES,
 } from "@inkade/core";
 import type { SyncWorkspaceStateRecord } from "@inkade/db";
 import type { Principal } from "../../../types.ts";
@@ -87,7 +88,7 @@ async function buildCvrPlanItemsCore(
   const addedSpaceSet = addedByType.get("space") ?? new Set<string>();
   if (hasAnyAdded) {
     const snapshot = await deps.kernel.syncAudit.getBootstrapSnapshot(wsId, scopeFilter, {
-      mode: "bootstrap_full",
+      mode: SYNC_PULL_MODES.byKey.BootstrapFull,
     });
     const addedCandidates = snapshot.candidates
       .filter((cand) => {

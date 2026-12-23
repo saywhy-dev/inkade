@@ -135,7 +135,7 @@ function collectUniqueReplicaStores(
 
 function mapEnrichedDocHit(hit: SyncSearchEnrichedHit): UnifiedSearchHitInput {
   return {
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: hit.id,
     id: hit.id,
     documentId: hit.id,
@@ -216,7 +216,7 @@ async function searchLocalTasks(
     for (const task of tasks ?? []) {
       if (byId.has(task.id)) continue;
       byId.set(task.id, {
-        entityType: "task",
+        entityType: CORE_ENTITY_TYPES.byKey.Task,
         entityId: task.id,
         projectId: task.projectId,
         title: task.title,
@@ -253,7 +253,7 @@ async function searchLocalProjects(
       const hay = `${project.name} ${project.keyPrefix} ${project.slug} ${project.summary}`.toLowerCase();
       if (!hay.includes(needle)) continue;
       byId.set(project.id, {
-        entityType: "project",
+        entityType: CORE_ENTITY_TYPES.byKey.Project,
         entityId: project.id,
         projectId: project.id,
         title: project.name,
@@ -475,7 +475,7 @@ function mapSemanticHit(
 }
 
 function mapKeywordHit(hit: SearchHit): InstantHybridRemoteHit {
-  return { ...hit, matchSource: "keyword" };
+  return { ...hit, matchSource: SEMANTIC_SEARCH_MODES.byKey.Keyword };
 }
 
 export async function runRemoteSearchQuery(args: {
@@ -597,7 +597,7 @@ export function attachMatchSourceToMergedItems(
       return { ...item, matchSource: remoteSource };
     }
     if (item.source === "local" || remoteMode === SEMANTIC_SEARCH_MODES.byKey.Keyword) {
-      return { ...item, matchSource: "keyword" };
+      return { ...item, matchSource: SEMANTIC_SEARCH_MODES.byKey.Keyword };
     }
     return { ...item, matchSource: remoteMode };
   });

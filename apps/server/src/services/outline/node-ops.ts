@@ -7,6 +7,7 @@ import {
   type DocumentId,
   type OutlineNode,
   type OutlineNodeId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { assertOutlineNodeLimits } from "@inkade/core/validators";
 import type { WorkspaceOutlineNodeMatch } from "@inkade/db";
@@ -165,13 +166,13 @@ export async function createNodeOp(
     );
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: principal.workspaceId,
-      objectType: "outline_node",
+      objectType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       objectId: node.id,
       prepared,
       spaceId: preDoc.spaceId,
       callerActorKey: resolvePrincipalActorKey(principal),
     });
-    pendingEvents.push({ doc: preDoc, entity: "outline_node", action: "created", entityId: node.id });
+    pendingEvents.push({ doc: preDoc, entity: CORE_ENTITY_TYPES.byKey.OutlineNode, action: "created", entityId: node.id });
     if (node.mirrorOfNodeId && effectiveInput.contentMarkdown === input.contentMarkdown) {
       await syncMirrorClusterOp(deps, principal, node, pendingEvents, undefined, ctx);
     }

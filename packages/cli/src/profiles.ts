@@ -18,6 +18,8 @@ import {
   normalizeHostKind,
   SHIPPED_HARNESS_WAKE_PROFILES,
   type HarnessWakeProfile,
+  HARNESS_PROFILE_LEVELS,
+  HOOK_DIALECTS,
 } from "@inkade/core";
 
 export function getDefaultHarnessesConfigDir(homeDir: string = homedir()): string {
@@ -34,9 +36,9 @@ export const GENERIC_HARNESS_PROFILE: HarnessWakeProfile = {
   name: ANY_HOST_KIND,
   title: "Any",
   agentName: "Any",
-  level: "L3",
+  level: HARNESS_PROFILE_LEVELS.byKey.L3,
   markers: [],
-  hookDialect: "claude-code",
+  hookDialect: HOOK_DIALECTS.byKey.ClaudeCode,
   wakesIdle: false,
   source: "shipped",
 };

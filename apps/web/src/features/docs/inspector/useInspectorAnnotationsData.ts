@@ -15,6 +15,7 @@ import {
 import { useLinkedTasksByCommentId } from "../document-marginalia-bridge.ts";
 import { useDocumentHighlightMutations } from "../useDocumentHighlightMutations.ts";
 import { partitionEntityComments } from "../useDocumentSecondaryQueries.ts";
+import { BRIDGE_SESSION_STATUSES, COMMENT_ANCHOR_KINDS, COMMENT_COLORS, CORE_ENTITY_TYPES } from "@inkade/core";
 
 export function useInspectorAnnotationsData({
   open,
@@ -36,11 +37,11 @@ export function useInspectorAnnotationsData({
   const pendingCreate = usePendingCreateEntity(documentId ?? undefined);
 
   const commentsQuery = useInkadeEntityComments(
-    open && documentId && !pendingCreate ? { targetType: "document", targetId: documentId, limit: 200 } : {},
+    open && documentId && !pendingCreate ? { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: documentId, limit: 200 } : {},
     { enabled: Boolean(open && documentId) && !pendingCreate },
   );
   const bridgeSessionsQuery = useInkadeBridgeSessions(
-    { status: "online" },
+    { status: BRIDGE_SESSION_STATUSES.byKey.Online },
     { enabled: Boolean(open && !isReadOnly) },
   );
   const linkedTasksByCommentId = useLinkedTasksByCommentId(
@@ -74,11 +75,11 @@ export function useInspectorAnnotationsData({
       const trimmed = input.bodyMarkdown.trim();
       if (!trimmed || !documentId) return;
       const created = await mutations.createCommentMutation.mutateAsync({
-        anchorKind: "entity",
+        anchorKind: COMMENT_ANCHOR_KINDS.byKey.Entity,
         quote: "",
         prefixContext: "",
         suffixContext: "",
-        color: "amber",
+        color: COMMENT_COLORS.byKey.Amber,
         bodyMarkdown: trimmed,
         ...(input.mentionBindingId ? { mentionBindingId: input.mentionBindingId } : {}),
       });

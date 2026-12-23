@@ -26,7 +26,7 @@ import {
   useSettingsDeclarativeRegistry,
 } from "./settings-search-context.tsx";
 import { SettingsMobileHeader } from "./SettingsMobileHeader.tsx";
-import { SettingsNavAction } from "./SettingsNavAction.tsx";
+import { SETTINGS_NAV_VARIANTS, SettingsNavAction } from "./SettingsNavAction.tsx";
 import { SettingsRailFooter } from "./SettingsRailFooter.tsx";
 import { SETTINGS_SCOPE_LABEL_KEYS, type SettingsItemMeta, type SettingsSectionId, type SettingsTrack } from "./types.ts";
 
@@ -174,7 +174,7 @@ function SettingsDesktopSidebarRail({
                 ) : null}
                 <GlideHighlight className="flex flex-col gap-0.5" highlightClassName="rounded-md bg-sidebar-accent" mode="pointer">
                   {items.map((entry) => (
-                    <SettingsNavAction active={entry.id === activeSection} entry={entry} isModal={isModal} key={entry.id} onSelectSection={onSelectSection} variant="desktop" />
+                    <SettingsNavAction active={entry.id === activeSection} entry={entry} isModal={isModal} key={entry.id} onSelectSection={onSelectSection} variant={SETTINGS_NAV_VARIANTS.byKey.Desktop} />
                   ))}
                 </GlideHighlight>
               </div>

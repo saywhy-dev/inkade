@@ -16,6 +16,7 @@ import {
   type PropertySchemaScopeType,
   type Space,
   type SpaceId,
+  SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -74,7 +75,7 @@ async function authorizeSchemaWriteScope(
     assertScope(
       principal.scope,
       "write",
-      { entityType: "entity_property_schema", spaceId: null },
+      { entityType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema, spaceId: null },
       allSpaces,
     );
     return null;
@@ -83,7 +84,7 @@ async function authorizeSchemaWriteScope(
     if (
       !scopeId ||
       !allSpaces.some((s) => s.id === scopeId) ||
-      !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: asSpaceId(scopeId) }, allSpaces)
+      !hasScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: asSpaceId(scopeId) }, allSpaces)
     ) {
       throw new InkadeError("NOT_FOUND", notFoundMessage);
     }
@@ -91,7 +92,7 @@ async function authorizeSchemaWriteScope(
     assertVisibleThenScope(
       principal,
       "write",
-      { entityType: "entity_property_schema", spaceId },
+      { entityType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema, spaceId },
       allSpaces,
       notFoundMessage,
     );
@@ -114,7 +115,7 @@ async function authorizeSchemaWriteScope(
   assertVisibleThenScope(
     principal,
     "write",
-    { entityType: "entity_property_schema", spaceId: projectSpaceId },
+    { entityType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema, spaceId: projectSpaceId },
     allSpaces,
     notFoundMessage,
   );
@@ -145,7 +146,7 @@ async function handleTagAttachOrDetach(
     assertScope(
       principal.scope,
       "write",
-      { entityType: "entity_tag", spaceId: resolvedSpaceId, tags: [...target.tags, tagKey] },
+      { entityType: CORE_ENTITY_TYPES.byKey.EntityTag, spaceId: resolvedSpaceId, tags: [...target.tags, tagKey] },
       allSpaces,
     );
     if (!resolvedSpaceId) {
@@ -158,7 +159,7 @@ async function handleTagAttachOrDetach(
       tagKey,
       { id: op.entityId },
     );
-    return { status: "applied", canonicalEntityId: attached.id, entity: attached, mutated: true };
+    return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: attached.id, entity: attached, mutated: true };
   }
 
   detachEntityTagInputSchema.parse({ entityType: op.targetType, entityId: op.targetId, tagKey });
@@ -172,7 +173,7 @@ async function handleTagAttachOrDetach(
   assertVisibleThenScope(
     principal,
     "write",
-    { entityType: "entity_tag", spaceId: target.spaceId, tags: target.tags },
+    { entityType: CORE_ENTITY_TYPES.byKey.EntityTag, spaceId: target.spaceId, tags: target.tags },
     allSpaces,
     `Tag binding not found on ${op.targetId}`,
   );
@@ -182,7 +183,7 @@ async function handleTagAttachOrDetach(
     tagKey,
   );
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: detached?.id ?? op.entityId,
     entity: detached ?? undefined,
     mutated: detached !== null,
@@ -209,13 +210,13 @@ async function handleAttachmentEntityBinding(
     assertScope(
       principal.scope,
       "write",
-      { entityType: "attachment_meta", spaceId: target.spaceId, tags: target.tags },
+      { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, spaceId: target.spaceId, tags: target.tags },
       allSpaces,
     );
     assertScope(
       principal.scope,
       "write",
-      { entityType: "object_blob", spaceId: target.spaceId, tags: target.tags },
+      { entityType: CORE_ENTITY_TYPES.byKey.ObjectBlob, spaceId: target.spaceId, tags: target.tags },
       allSpaces,
     );
     const attachment = await deps.kernel.blob.getAttachmentById(wsId, op.blobId);
@@ -238,7 +239,7 @@ async function handleAttachmentEntityBinding(
           b.sourceRefId === sourceRefId),
     );
     if (duplicate) {
-      return { status: "applied", canonicalEntityId: duplicate.id, entity: duplicate, mutated: false };
+      return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: duplicate.id, entity: duplicate, mutated: false };
     }
     const bound = await deps.kernel.blob.bindObjectBlob(wsId, {
       id: op.entityId,
@@ -250,7 +251,7 @@ async function handleAttachmentEntityBinding(
       source,
       sourceRefId,
     });
-    return { status: "applied", canonicalEntityId: bound.id, entity: bound, mutated: true };
+    return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: bound.id, entity: bound, mutated: true };
   }
 
   const { loaded: target, allSpaces } = await authorizeTargetEntity(
@@ -263,13 +264,13 @@ async function handleAttachmentEntityBinding(
   assertScope(
     principal.scope,
     "write",
-    { entityType: "attachment_meta", spaceId: target.spaceId, tags: target.tags },
+    { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, spaceId: target.spaceId, tags: target.tags },
     allSpaces,
   );
   assertScope(
     principal.scope,
     "soft_delete",
-    { entityType: "object_blob", spaceId: target.spaceId, tags: target.tags },
+    { entityType: CORE_ENTITY_TYPES.byKey.ObjectBlob, spaceId: target.spaceId, tags: target.tags },
     allSpaces,
   );
   const removed = await deps.kernel.blob.unbindObjectBlobs(wsId, op.targetType, op.targetId, {
@@ -280,7 +281,7 @@ async function handleAttachmentEntityBinding(
   if (op.targetType === CORE_ENTITY_TYPES.byKey.Document) {
     await purgeDocumentAttachmentFts(deps.kernel, wsId, op.blobId, op.targetType, op.targetId);
   }
-  return { status: "applied", canonicalEntityId: removed[0]?.id ?? op.entityId, mutated: removed.length > 0 };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: removed[0]?.id ?? op.entityId, mutated: removed.length > 0 };
 }
 
 async function handleEntityPropertySchemaSyncOp(
@@ -308,7 +309,7 @@ async function handleEntityPropertySchemaSyncOp(
       spaceId,
       fields: parsed.fields,
     });
-    return { status: "applied", canonicalEntityId: saved.id, newVersion: saved.schemaVersion, entity: saved, mutated: true };
+    return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: saved.id, newVersion: saved.schemaVersion, entity: saved, mutated: true };
   }
 
   assertNonEmptyWritePrincipal(principal, "delete property schema");
@@ -332,7 +333,7 @@ async function handleEntityPropertySchemaSyncOp(
     spaceId: existing.spaceId,
     fields: [],
   });
-  return { status: "applied", canonicalEntityId: existing.id, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: existing.id, mutated: true };
 }
 
 async function handleThreadBindingSyncOp(
@@ -345,7 +346,7 @@ async function handleThreadBindingSyncOp(
     assertNonEmptyWritePrincipal(principal, "thread_binding.delete");
     const existing = await deps.kernel.object.getThreadBindingById(wsId, op.entityId);
     if (!existing) {
-      return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+      return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: op.entityId, mutated: false };
     }
     if (
       (op.targetType && existing.target.entityType !== op.targetType) ||
@@ -362,11 +363,11 @@ async function handleThreadBindingSyncOp(
     assertScope(
       principal.scope,
       "soft_delete",
-      { entityType: "thread_binding", spaceId: target.spaceId, tags: target.tags },
+      { entityType: CORE_ENTITY_TYPES.byKey.ThreadBinding, spaceId: target.spaceId, tags: target.tags },
       allSpaces,
     );
     await deps.kernel.object.deleteThreadBinding(wsId, existing.id);
-    return { status: "applied", canonicalEntityId: existing.id, mutated: true };
+    return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: existing.id, mutated: true };
   }
 
   assertNonEmptyWritePrincipal(principal, "thread_binding.upsert");
@@ -381,7 +382,7 @@ async function handleThreadBindingSyncOp(
   assertScope(
     principal.scope,
     "write",
-    { entityType: "thread_binding", spaceId, tags: target.tags },
+    { entityType: CORE_ENTITY_TYPES.byKey.ThreadBinding, spaceId, tags: target.tags },
     allSpaces,
   );
   const rawExternalThreadId =
@@ -427,7 +428,7 @@ async function handleThreadBindingSyncOp(
         await promoteDelegatedTaskOnRunningBindingInTx(deps.kernel, wsId, row);
         return row;
       });
-      return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
+      return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: updated.id, entity: updated, mutated: true };
     }
     const parsedPatch = updateThreadBindingInputSchema.parse(op.input);
     const updated = await deps.kernel.withTx(async () => {
@@ -435,7 +436,7 @@ async function handleThreadBindingSyncOp(
       await promoteDelegatedTaskOnRunningBindingInTx(deps.kernel, wsId, row);
       return row;
     });
-    return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
+    return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: updated.id, entity: updated, mutated: true };
   }
 
   const parsedCreate = createThreadBindingInputSchema.parse({
@@ -451,7 +452,7 @@ async function handleThreadBindingSyncOp(
     await promoteDelegatedTaskOnRunningBindingInTx(deps.kernel, wsId, row);
     return row;
   });
-  return { status: "applied", canonicalEntityId: created.id, entity: created, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: created.id, entity: created, mutated: true };
 }
 
 export async function handleEntityKernelSyncOp(

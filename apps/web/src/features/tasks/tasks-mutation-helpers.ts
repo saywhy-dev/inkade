@@ -13,6 +13,9 @@ import {
   type TaskRecord,
   type UpdateTaskInput,
   type WorkflowStateId,
+  CORE_ENTITY_TYPES,
+  ENTITY_LINK_RELATION_KINDS,
+  TASK_SCHEDULE_SLOTS,
 } from "@inkade/core";
 import { buildClearTaskSchedulePatch, TASKS_QUICK_ADD_PRESETS } from "@inkade/core/pure";
 import type { InkadeClient } from "@inkade/sdk";
@@ -42,7 +45,7 @@ function resolveQuickAddPresetDefaults(
 ): Partial<TaskCreateContextDefaults> {
   if (preset === TASKS_QUICK_ADD_PRESETS.byKey.Anytime) return buildClearTaskSchedulePatch();
   if (preset === TASKS_QUICK_ADD_PRESETS.byKey.Tomorrow) return { scheduledDate: tomorrowStr };
-  if (preset === TASKS_QUICK_ADD_PRESETS.byKey.Tonight) return { scheduledDate: todayStr, scheduledSlot: "evening" };
+  if (preset === TASKS_QUICK_ADD_PRESETS.byKey.Tonight) return { scheduledDate: todayStr, scheduledSlot: TASK_SCHEDULE_SLOTS.byKey.Evening };
   return { scheduledDate: todayStr };
 }
 
@@ -183,11 +186,11 @@ export async function convertTaskNoteToDocument(options: {
     : await client.documents.create(articleInput);
 
   await client.links.create({
-    srcType: "task",
+    srcType: CORE_ENTITY_TYPES.byKey.Task,
     srcId: task.id,
-    dstType: "document",
+    dstType: CORE_ENTITY_TYPES.byKey.Document,
     dstId: article.id,
-    relationKind: "relates_to",
+    relationKind: ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo,
   }).catch(() => undefined);
 
   const wikilinkSnippet = formatDocumentWikilinkTarget(article, untitled);

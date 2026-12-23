@@ -1,14 +1,4 @@
 {
-  "apps/clipper/src/background/handlers/highlight-actions.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/clipper/src/background/handlers/highlight-messages.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 5
-    }
-  },
   "apps/clipper/src/content/HighlightOverlay.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
@@ -39,38 +29,8 @@
       "count": 1
     }
   },
-  "apps/clipper/src/core/clip-sync.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/clipper/src/core/interpreter.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/clipper/src/core/offline-queue-policy.ts": {
     "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "apps/clipper/src/core/offline-queue/flush.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/clipper/src/core/offline-queue/metadata.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    }
-  },
-  "apps/clipper/src/core/offline-queue/replay-highlight.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    }
-  },
-  "apps/clipper/src/core/offline-queue/replay.ts": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -92,22 +52,12 @@
       "count": 1
     }
   },
-  "apps/clipper/src/core/sync.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 12
-    }
-  },
   "apps/clipper/src/shared/clip-submission.ts": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     },
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "apps/clipper/src/shared/clipper-catalog.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 8
     }
   },
   "apps/clipper/src/shared/storage/popup-draft.ts": {
@@ -121,9 +71,6 @@
     }
   },
   "apps/clipper/src/shared/storage/settings.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 2
     }
@@ -171,9 +118,6 @@
   "apps/clipper/src/ui/sidepanel/SidePanelAdeTab.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
     }
   },
   "apps/clipper/src/ui/sidepanel/SidePanelRelatedTab.tsx": {
@@ -181,26 +125,8 @@
       "count": 1
     }
   },
-  "apps/clipper/src/ui/sidepanel/useSidePanelAdePolling.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/clipper/src/ui/sidepanel/useSidePanelRelatedSearch.ts": {
     "inkade-arch/max-function-span-250": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/clipper/src/ui/stores/popup-store.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/clipper/src/ui/stores/sidepanel-store.ts": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -214,21 +140,8 @@
       "count": 1
     }
   },
-  "apps/clipper/src/ui/templates/TemplateTriggersField.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/clipper/src/ui/templates/template-blueprints.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 17
-    }
-  },
   "apps/clipper/src/ui/templates/useTemplateManagerState.ts": {
     "inkade-arch/max-function-span-250": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -237,15 +150,7 @@
       "count": 1
     }
   },
-  "apps/desktop/src/migration/pull.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/desktop/src/migration/push.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     }
@@ -255,44 +160,14 @@
       "count": 2
     }
   },
-  "apps/desktop/src/migration/tiers-core.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/desktop/src/migration/tiers-kernel.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/desktop/src/migration/tiers-work.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/desktop/src/migration/tiers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 18
-    }
-  },
   "apps/mobile/app/trash.tsx": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     }
   },
-  "apps/mobile/src/api/first-bind-migration-helpers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
   "apps/mobile/src/api/first-bind-migration-payloads.ts": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
-    }
-  },
-  "apps/mobile/src/api/first-bind-migration-test-helpers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
     }
   },
   "apps/mobile/src/api/mobile-sse-transport.ts": {
@@ -310,56 +185,24 @@
       "count": 1
     }
   },
-  "apps/mobile/src/capture/capture-media-executors.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 12
-    }
-  },
-  "apps/mobile/src/capture/capture-source-meta.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
-  "apps/mobile/src/capture/offline-voice-queue.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/mobile/src/capture/useCaptureMediaHandlers.ts": {
     "inkade-arch/max-function-span-250": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/mobile/src/capture/useCaptureSubmission.ts": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
   "apps/mobile/src/capture/useCaptureSubmitFlow.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/mobile/src/editor/DocumentAiAdeSheet.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/mobile/src/editor/DocumentPdfStudyView.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/mobile/src/editor/DocumentRevisionDiffView.tsx": {
@@ -372,31 +215,13 @@
       "count": 1
     }
   },
-  "apps/mobile/src/editor/DocumentSelectionNoteSheet.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    }
-  },
   "apps/mobile/src/editor/EditorCanvasWebView.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
     }
   },
-  "apps/mobile/src/editor/MobileEditorKeyboardToolbar.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/mobile/src/editor/useDocumentActions.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 10
-    }
-  },
   "apps/mobile/src/editor/useDocumentDetailController.ts": {
     "inkade-arch/max-function-span-250": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -405,27 +230,9 @@
       "count": 1
     }
   },
-  "apps/mobile/src/editor/useDocumentQueriesAndSync.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "apps/mobile/src/editor/useDocumentSaveLifecycle.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/mobile/src/features/capture/CaptureComposerBody.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
-  "apps/mobile/src/features/capture/capture-helpers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/mobile/src/features/connect/ConnectFirstBindPanel.tsx": {
@@ -456,32 +263,20 @@
   "apps/mobile/src/features/inbox/useMobileInboxActions.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/mobile/src/features/library/LibraryTrashList.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/mobile/src/features/library/useLibraryTabState.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
     }
   },
   "apps/mobile/src/features/projects/MobileProjectDetailScreen.tsx": {
     "inkade-arch/max-function-span-250": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -493,26 +288,10 @@
   "apps/mobile/src/features/projects/ProjectOverviewTab.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 8
     }
   },
   "apps/mobile/src/features/search/SearchResultsBody.tsx": {
     "inkade-arch/max-function-span-250": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "apps/mobile/src/features/search/search-helpers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/mobile/src/features/search/useMobileUnifiedSearch.ts": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -524,9 +303,6 @@
   "apps/mobile/src/features/settings/SettingsHubContent.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/mobile/src/features/settings/SyncHealthContent.tsx": {
@@ -537,24 +313,11 @@
   "apps/mobile/src/features/tasks/MobileTaskDetailScreen.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/mobile/src/features/tasks/MobileTasksTabScreen.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/mobile/src/features/tasks/TaskCreateSheet.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    }
-  },
-  "apps/mobile/src/features/tasks/TaskDetailCommentsSection.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 7
     }
   },
   "apps/mobile/src/features/tasks/TaskDetailMetaSection.tsx": {
@@ -567,27 +330,9 @@
       "count": 1
     }
   },
-  "apps/mobile/src/features/tasks/agenda/MobileAgendaView.tsx": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "apps/mobile/src/features/tasks/useTasksWidgetIntegration.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    },
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/mobile/src/lib/capture-intent.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
-  "apps/mobile/src/lib/mobile-doc-prefetch.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/mobile/src/lib/staged-share-intent.ts": {
@@ -595,15 +340,7 @@
       "count": 1
     }
   },
-  "apps/mobile/src/lib/useMobileWriteAccess.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "apps/mobile/src/shell/local-vault-queries.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 2
     }
@@ -626,11 +363,6 @@
   "apps/mobile/src/store/app-store.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 1
-    }
-  },
-  "apps/mobile/src/store/whoami-cache.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
     }
   },
   "apps/mobile/src/theme/preferences-sync-adapter.ts": {

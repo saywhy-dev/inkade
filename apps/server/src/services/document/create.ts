@@ -10,6 +10,9 @@ import {
   type DocumentVisibility,
   type ParsedMarkdownDocument,
   type ScaffoldDocumentInput,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  INKADE_PENDING_STATUSES,
 } from "@inkade/core";
 import { scaffoldDocumentInputSchema } from "@inkade/core/validators";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -91,7 +94,7 @@ export async function createDocumentInternalOp(
 
   await applyInlineBlobRefs(deps.kernel, {
     workspaceId: principal.workspaceId,
-    objectType: "document",
+    objectType: CORE_ENTITY_TYPES.byKey.Document,
     objectId: created.id,
     prepared,
     spaceId: created.spaceId,
@@ -141,7 +144,7 @@ export async function scaffoldDocumentOp(
     introMarkdown: input.introMarkdown,
     sections: input.sections,
     bindingId: input.bindingId,
-    status: "generating",
+    status: INKADE_PENDING_STATUSES.byKey.Generating,
   });
   const pendingCount = extractPendingBlocks(contentMarkdown).length;
   return createDocumentInternalOp(
@@ -149,7 +152,7 @@ export async function scaffoldDocumentOp(
     principal,
     {
       spaceId: input.spaceId,
-      kind: "article",
+      kind: DOCUMENT_KINDS.byKey.Article,
       title: input.title,
       ...(input.slug !== undefined ? { slug: input.slug } : {}),
       contentMarkdown,

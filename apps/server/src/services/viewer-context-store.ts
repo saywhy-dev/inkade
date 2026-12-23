@@ -5,6 +5,7 @@ import {
   type ParsedUpdateViewerContextInput,
   type ViewerContextSnapshot,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { BoundedLruCache } from "../lib/bounded-cache.ts";
@@ -150,7 +151,7 @@ export class ViewerContextStore {
     const decision = evaluateScopeAccess(
       principal.scope,
       "read",
-      { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
       allSpaces,
     );
     if (!decision.allowed) {

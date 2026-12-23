@@ -1,4 +1,4 @@
-import { ID_PREFIXES, InkadeError, SYNC_OP_NAMES } from "@inkade/core";
+import { ID_PREFIXES, InkadeError, SYNC_OP_NAMES, CORE_ENTITY_TYPES, SYNC_MUTATION_STATUSES } from "@inkade/core";
 import { assertOutlineNodeLimits } from "@inkade/core/validators";
 import { OutlineBaselineConflictError, assertOutlineBatchBaselines } from "../outline/baseline-conflict.ts";
 import {
@@ -90,7 +90,7 @@ async function handleOutlineBatch(
   } catch (err) {
     if (!(err instanceof OutlineBaselineConflictError)) throw err;
     return {
-      status: "conflict",
+      status: SYNC_MUTATION_STATUSES.byKey.Conflict,
       conflict: err.detail,
       canonicalEntityId: doc.id,
       canonicalDocumentId: doc.id,
@@ -183,7 +183,7 @@ async function handleOutlineBatch(
   }
 
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: doc.id,
     canonicalDocumentId: doc.id,
     newVersion: latestDoc?.version ?? doc.version,
@@ -223,7 +223,7 @@ async function handleDailyAppend(
   const existingNode = await deps.kernel.proseTree.getOutlineNodeById(dailyDoc.id, op.nodeId);
   if (existingNode) {
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: dailyDoc.id,
       canonicalDocumentId: dailyDoc.id,
       newVersion: dailyDoc.version,
@@ -272,7 +272,7 @@ async function handleDailyAppend(
   if (dailyRefs) {
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId,
-      objectType: "outline_node",
+      objectType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       objectId: op.nodeId,
       prepared: dailyRefs,
       spaceId: dailyDoc.spaceId,
@@ -284,7 +284,7 @@ async function handleDailyAppend(
     await recordOutlineDocumentSyncChange(deps, refreshed);
   }
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: dailyDoc.id,
     canonicalDocumentId: dailyDoc.id,
     newVersion: refreshed?.version ?? dailyDoc.version,

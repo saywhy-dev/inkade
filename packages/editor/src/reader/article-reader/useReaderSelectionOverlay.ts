@@ -8,6 +8,7 @@ import {
   formatReaderBlockquoteExcerpt,
   type SelectionOverlayState,
 } from "./reader-utils.ts";
+import { COMMENT_COLORS } from "@inkade/core/pure";
 
 export interface UseReaderSelectionOverlayOptions {
   readonly docTitle: string;
@@ -28,13 +29,13 @@ export function useReaderSelectionOverlay({
   const closeOverlay = useCallback((): void => setOverlayState(null), []);
 
   const openComposerForAnchor = useCallback((base: FloatingSelectionState): void => {
-    setOverlayState({ ...base, mode: "composer", noteInput: "", noteColor: "amber" });
+    setOverlayState({ ...base, mode: "composer", noteInput: "", noteColor: COMMENT_COLORS.byKey.Amber });
   }, []);
 
   const openComposerOnCurrent = useCallback((): void => {
     setOverlayState((prev) =>
       prev && prev.mode !== "composer"
-        ? { ...prev, mode: "composer", noteInput: "", noteColor: "amber" }
+        ? { ...prev, mode: "composer", noteInput: "", noteColor: COMMENT_COLORS.byKey.Amber }
         : prev,
     );
   }, []);
@@ -46,7 +47,7 @@ export function useReaderSelectionOverlay({
         const { noteInput: _n, noteColor: _c, ...rest } = prev;
         return { ...rest, mode: "toolbar" };
       }
-      return { ...prev, mode: "composer", noteInput: "", noteColor: "amber" };
+      return { ...prev, mode: "composer", noteInput: "", noteColor: COMMENT_COLORS.byKey.Amber };
     });
   }, []);
 

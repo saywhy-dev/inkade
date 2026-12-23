@@ -6,6 +6,9 @@ import {
   type DocumentRecord,
   type EntityCommentId,
   type ViewQueryRequestInput,
+  AI_REWRITE_ACTIONS,
+  AI_REWRITE_MODES,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { MarginaliaAnchorPosition } from "@inkade/editor/core";
 import { ArticleReader, toggleMarkdownChecklistAtIndex } from "@inkade/editor/reader";
@@ -160,9 +163,9 @@ function buildArticleEditBridgeActions({
       return client.ai.rewriteStream(
         {
           documentId: resolvedDoc.id,
-          mode: "lookup",
+          mode: AI_REWRITE_MODES.byKey.Lookup,
           docTitle: resolvedDoc.title,
-          action: "custom",
+          action: AI_REWRITE_ACTIONS.byKey.Custom,
           prompt,
           selectedText,
           ...(contextMarkdown ? { contextMarkdown } : {}),
@@ -181,7 +184,7 @@ function buildArticleEditBridgeActions({
       return client.ai.rewriteStream(
         {
           documentId: resolvedDoc.id,
-          mode: "rewrite",
+          mode: AI_REWRITE_MODES.byKey.Rewrite,
           docTitle: resolvedDoc.title,
           action,
           ...(prompt ? { prompt } : {}),
@@ -199,7 +202,7 @@ function buildArticleEditBridgeActions({
         const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article" });
         if (!resolvedDoc) return;
         state.openDispatch({
-          target: { entityType: "document", entityId: resolvedDoc.id },
+          target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: resolvedDoc.id },
           spaceId: resolvedDoc.spaceId,
           title: resolvedDoc.title,
           excerpt: query.trim() || resolvedDoc.title,
@@ -219,7 +222,7 @@ function buildArticleEditBridgeActions({
         const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: doc.kind === DOCUMENT_KINDS.byKey.Outline ? "outline" : "article" });
         if (!resolvedDoc) return;
         state.openDispatch({
-          target: { entityType: "document", entityId: resolvedDoc.id },
+          target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: resolvedDoc.id },
           spaceId: resolvedDoc.spaceId,
           title: resolvedDoc.title,
           selectionAnchor: anchor,
@@ -402,7 +405,7 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
             const resolvedDoc = state.documentId ? doc : await draft.ensureMaterializedDoc({ kind: "outline" });
             if (!resolvedDoc) return;
             state.openDispatch({
-              target: { entityType: "document", entityId: resolvedDoc.id },
+              target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: resolvedDoc.id },
               spaceId: resolvedDoc.spaceId,
               title: resolvedDoc.title,
               nodeId: node.id,

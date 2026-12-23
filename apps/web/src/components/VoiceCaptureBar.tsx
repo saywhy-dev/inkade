@@ -177,7 +177,7 @@ export function StandaloneVoiceCaptureBar({
         ...(title?.trim() ? { title: title.trim() } : {}),
         ...(spaceId ? { spaceId } : {}),
         ...(targetDocumentId
-          ? { targetDocumentId, target: "document" }
+          ? { targetDocumentId, target: AUDIO_TRANSCRIBE_TARGETS.byKey.Document }
           : { target, ...(dailyDate ? { dailyDate } : {}) }),
       });
       onInvalidateDocuments?.(result.document?.id, result.document?.kind);

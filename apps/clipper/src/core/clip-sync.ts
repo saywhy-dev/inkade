@@ -1,5 +1,5 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
-import { extractReferencedAttachmentIds, sha256Hex } from "@inkade/core/pure";
+import { extractReferencedAttachmentIds, sha256Hex, COMMENT_ANCHOR_KINDS, CORE_ENTITY_TYPES } from "@inkade/core/pure";
 import type {
   AttachmentId,
   DocumentId,
@@ -297,9 +297,9 @@ async function persistPersonalNoteComment(
   const idempotencyKey = `clipper-note:${sha256Hex(`${documentId}\n${noteFingerprint}`)}`;
   await client.comments.create(
     {
-      targetType: "document",
+      targetType: CORE_ENTITY_TYPES.byKey.Document,
       targetId: documentId,
-      anchorKind: "entity",
+      anchorKind: COMMENT_ANCHOR_KINDS.byKey.Entity,
       bodyMarkdown: cleanNote,
     },
     { idempotencyKey },

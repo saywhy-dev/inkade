@@ -4,6 +4,7 @@ import {
   TASKS_GROUP_FILTERS,
   type TaskBucket,
   type TaskRecord,
+  TASK_BUCKETS,
 } from "@inkade/core";
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import type {
@@ -81,7 +82,7 @@ function buildTodaySlotRows(
     rows.push({
       kind: "header",
       key: "header:today-anytime",
-      bucket: "today",
+      bucket: TASK_BUCKETS.byKey.Today,
       icon: "sun",
       heading: t("tasks.todayAnytimeHeading"),
       count: regularTodayTasks.length,
@@ -95,7 +96,7 @@ function buildTodaySlotRows(
   rows.push({
     kind: "header",
     key: "header:today-evening",
-    bucket: "today",
+    bucket: TASK_BUCKETS.byKey.Today,
     icon: "moon",
     heading: t("tasks.todayEveningHeading"),
     count: eveningTasks.length,
@@ -124,25 +125,25 @@ function buildBucketedAllRows(
     readonly toneClass?: string | undefined;
     readonly hideDateForWholeGroup?: boolean | undefined;
   }> = [
-    { key: "overdue", heading: t("tasks.bucketOverdue"), icon: "alert", items: bucketedGroups.overdue, toneClass: "text-warning-text" },
+    { key: TASK_BUCKETS.byKey.Overdue, heading: t("tasks.bucketOverdue"), icon: "alert", items: bucketedGroups.overdue, toneClass: "text-warning-text" },
     {
-      key: "today",
+      key: TASK_BUCKETS.byKey.Today,
       heading: t("tasks.bucketToday"),
       icon: "sun",
       items: bucketedGroups.today,
       hideDateForWholeGroup: bucketedGroups.today.every((task) => task.scheduledDate !== null),
     },
     {
-      key: "tomorrow",
+      key: TASK_BUCKETS.byKey.Tomorrow,
       heading: t("tasks.bucketTomorrow"),
       icon: "calendar",
       items: bucketedGroups.tomorrow,
       hideDateForWholeGroup: bucketedGroups.tomorrow.every((task) => task.scheduledDate !== null),
     },
-    { key: "week", heading: t("tasks.bucketWeek"), icon: "clock", items: bucketedGroups.week },
-    { key: "upcoming", heading: t("tasks.bucketUpcoming"), icon: "calendar", items: bucketedGroups.upcoming },
+    { key: TASK_BUCKETS.byKey.Week, heading: t("tasks.bucketWeek"), icon: "clock", items: bucketedGroups.week },
+    { key: TASK_BUCKETS.byKey.Upcoming, heading: t("tasks.bucketUpcoming"), icon: "calendar", items: bucketedGroups.upcoming },
     {
-      key: "anytime",
+      key: TASK_BUCKETS.byKey.Anytime,
       heading: t("tasks.bucketAnytime"),
       icon: "inbox",
       items: bucketedGroups.anytime,

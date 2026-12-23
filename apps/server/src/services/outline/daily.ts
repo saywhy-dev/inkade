@@ -8,6 +8,8 @@ import {
   type DocumentRecord,
   type Space,
   type SpaceId,
+  CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { resolveTargetSpaceOrThrow } from "../../lib/default-space-resolver.ts";
@@ -50,7 +52,7 @@ export async function getDailyOutlineOp(
   );
   const dailySpace = resolveTargetSpaceOrThrow(allSpaces, {
     preferredPresets: ["daily"],
-    fallbackKind: "outline",
+    fallbackKind: DOCUMENT_KINDS.byKey.Outline,
     notFoundMessage: "No active outline space available for Daily notes",
   });
 
@@ -73,7 +75,7 @@ export async function getDailyOutlineOp(
   assertOutlineDocScope(
     principal,
     "read",
-    { spaceId: dailySpace.id, kind: "outline", tags: [], trustTier: "owner_authored" },
+    { spaceId: dailySpace.id, kind: DOCUMENT_KINDS.byKey.Outline, tags: [], trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored },
     allSpaces,
   );
   throw new InkadeError("NOT_FOUND", `Daily outline for "${dailyDate}" not found`);
@@ -110,13 +112,13 @@ export async function assertDailyOutlineWriteAccessOp(
   }
   const dailySpace = resolveTargetSpaceOrThrow(allSpaces, {
     preferredPresets: ["daily"],
-    fallbackKind: "outline",
+    fallbackKind: DOCUMENT_KINDS.byKey.Outline,
     notFoundMessage: "No active outline space available for Daily notes",
   });
   assertOutlineDocScope(
     principal,
     "append",
-    { spaceId: dailySpace.id, kind: "outline", tags: [], trustTier: "owner_authored" },
+    { spaceId: dailySpace.id, kind: DOCUMENT_KINDS.byKey.Outline, tags: [], trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored },
     allSpaces,
   );
 }
@@ -177,7 +179,7 @@ export async function getOrCreateDailyOutlineOp(
   } else {
     targetSpace = resolveTargetSpaceOrThrow(allSpaces, {
       preferredPresets: ["daily"],
-      fallbackKind: "outline",
+      fallbackKind: DOCUMENT_KINDS.byKey.Outline,
       notFoundMessage: "No active outline space available for Daily notes",
     });
   }
@@ -185,7 +187,7 @@ export async function getOrCreateDailyOutlineOp(
   assertOutlineDocScope(
     principal,
     "append",
-    { spaceId: targetSpace.id, kind: "outline", tags: [], trustTier: "owner_authored" },
+    { spaceId: targetSpace.id, kind: DOCUMENT_KINDS.byKey.Outline, tags: [], trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored },
     allSpaces,
   );
 
@@ -226,7 +228,7 @@ export async function getOrCreateDailyOutlineOp(
 
     const createdEvent: PendingOutlineEvent = {
       doc: document,
-      entity: "document",
+      entity: CORE_ENTITY_TYPES.byKey.Document,
       action: "created",
       entityId: document.id,
     };

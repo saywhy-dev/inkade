@@ -6,6 +6,7 @@ import {
   type ResolvedArtifactSourceSnapshot,
   type Space,
   type ViewQueryResponse,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import { getAllWorkspaceSpaces, loadAuthorizedActiveDocument } from "../scope-guard.ts";
@@ -181,7 +182,7 @@ export const ARTIFACT_SOURCE_HANDLERS: {
         !evaluateScopeAccess(
           ctx.principal.scope,
           "read",
-          { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
+          { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
           ctx.allSpaces,
         ).allowed
       ) {

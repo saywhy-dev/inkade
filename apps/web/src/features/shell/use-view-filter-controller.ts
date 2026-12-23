@@ -103,11 +103,11 @@ export function countNonScalarRules(
 
 function resolveCanonicalRuleOperator(
   valuesCount: number,
-  current: FilterRuleOperator = "is",
+  current: FilterRuleOperator = FILTER_RULE_OPERATORS.byKey.Is,
   allowMultiple = true,
 ): FilterRuleOperator {
-  if (current === FILTER_RULE_OPERATORS.byKey.IsNot) return "is_not";
-  if (!allowMultiple) return "is";
+  if (current === FILTER_RULE_OPERATORS.byKey.IsNot) return FILTER_RULE_OPERATORS.byKey.IsNot;
+  if (!allowMultiple) return FILTER_RULE_OPERATORS.byKey.Is;
   return valuesCount > 1 ? "is_any_of" : "is";
 }
 
@@ -158,7 +158,7 @@ export function replaceSingleCanonicalRule(
   value: string | null | undefined,
 ): CanonicalFilterRule[] {
   if (!value || !value.trim()) return rules.filter((rule) => rule.dimId !== dimId);
-  return upsertCanonicalFilterRule(rules, { dimId, operator: "is", values: [value] });
+  return upsertCanonicalFilterRule(rules, { dimId, operator: FILTER_RULE_OPERATORS.byKey.Is, values: [value] });
 }
 
 function nextRuleValues(existing: readonly string[], value: string, allowMulti: boolean): string[] {

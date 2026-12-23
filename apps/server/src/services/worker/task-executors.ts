@@ -1,4 +1,4 @@
-import { BLOB_EXTRACTION_ERROR_CODES, type BlobExtractionErrorCode } from "@inkade/core";
+import { BLOB_EXTRACTION_ERROR_CODES, type BlobExtractionErrorCode, ATTACHMENT_EXTRACTION_STATUSES } from "@inkade/core";
 import type { PdfExtractionTaskResult } from "./task-specs.ts";
 import {
   BlobProcessorError,
@@ -67,7 +67,7 @@ export function toPdfExtractionTaskResult(
   extracted: ExtractedPdfDerivatives,
 ): PdfExtractionTaskResult {
   return {
-    status: "ready",
+    status: ATTACHMENT_EXTRACTION_STATUSES.byKey.Ready,
     derivatives: [...extracted.derivatives],
     ...(extracted.indexText !== undefined ? { indexText: extracted.indexText } : {}),
   };

@@ -5,6 +5,7 @@ import {
   type HighlightColor,
   type MobilePdfStudyView,
   type PdfAnnotation,
+  MOBILE_PDF_STUDY_VIEWS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
@@ -180,8 +181,8 @@ export function DocumentPdfStudyToggle({
       <MobileSegmentedControl
         value={activeView}
         options={[
-          { value: "pdf", label: t("mobile.pdf.togglePdf") },
-          { value: "outline", label: t("mobile.pdf.toggleOutline") },
+          { value: MOBILE_PDF_STUDY_VIEWS.byKey.Pdf, label: t("mobile.pdf.togglePdf") },
+          { value: MOBILE_PDF_STUDY_VIEWS.byKey.Outline, label: t("mobile.pdf.toggleOutline") },
         ]}
         onChange={onChangeView}
       />

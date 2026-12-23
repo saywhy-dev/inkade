@@ -6,6 +6,8 @@ import {
   type OutlineNodeId,
   type Space,
   type SpaceId,
+  BRIDGE_SESSION_STATUSES,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
@@ -102,7 +104,7 @@ export async function dispatchCaptureContextToExternalAi(
   return executeDispatchAde(
     {
       target: {
-        target: { entityType: "document", entityId: input.docId },
+        target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: input.docId },
         title: input.title,
         ...(input.nodeId ? { nodeId: input.nodeId } : {}),
         excerpt: input.excerpt,
@@ -153,7 +155,7 @@ export async function finalizeCaptureCommit(params: {
   if (!onlineBridgeSessions && !embedHost?.canSpawnThread) {
     try {
       onlineBridgeSessions = await params.client.threadBindings.listBridgeSessions({
-        status: "online",
+        status: BRIDGE_SESSION_STATUSES.byKey.Online,
       });
     } catch {
       onlineBridgeSessions = [];

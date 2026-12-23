@@ -12,6 +12,7 @@ import {
   type Space,
   type SpaceId,
   type SyncMutationOp,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import { assertSyncDeterministicId, resolveSyncActorMeta } from "./sync-push-document-helpers.ts";
@@ -132,7 +133,7 @@ export async function executeOutlineCreateOp(
   if (prepared) {
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: principal.workspaceId,
-      objectType: "outline_node",
+      objectType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       objectId: created.id,
       prepared,
       spaceId,
@@ -331,7 +332,7 @@ export async function executeOutlineUpdateOp(
   if (prepared) {
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: principal.workspaceId,
-      objectType: "outline_node",
+      objectType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       objectId: updatedNode.id,
       prepared,
       spaceId,

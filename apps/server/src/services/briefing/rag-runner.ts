@@ -22,7 +22,7 @@ import type {
   BriefingServiceDeps,
   GatheredBriefingEvidence,
 } from "./types.ts";
-import { BRIEFING_TRIGGER_KINDS } from "@inkade/core";
+import { BRIEFING_TRIGGER_KINDS, AUDIT_TRANSPORTS } from "@inkade/core";
 
 /**
  * The shared pipeline wins when the host injects it; a local one over the same kernel keeps the
@@ -67,7 +67,7 @@ export async function runBuiltinRagBriefing(params: {
 }): Promise<AgentBriefingRunRecord> {
   const { deps, transport, principal, ctx, triggerKind, ...input } = params;
   const execCtx: ExecutionContext = {
-    ...(ctx ?? createExecutionContext({ transport: "system" })),
+    ...(ctx ?? createExecutionContext({ transport: AUDIT_TRANSPORTS.byKey.System })),
     commandTransport: resolveBriefingTransport(triggerKind, ctx),
   };
 

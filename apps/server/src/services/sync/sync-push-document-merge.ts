@@ -16,6 +16,8 @@ import {
   type EntityCommentId,
   type SyncMutationOp,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
+  SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
 import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import type { InkadeDbKernel } from "@inkade/db";
@@ -50,7 +52,7 @@ async function reconcileOpenCommentsAfterMerge(
   updatedDoc: DocumentRecord,
 ): Promise<EntityCommentId[]> {
   const comments = await kernel.object.listCommentsByTarget(workspaceId, {
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: updatedDoc.id,
   });
   const openTextComments = comments.filter(
@@ -156,7 +158,7 @@ export async function handleDocumentUpdateContent(
       serverDoc.contentMarkdown,
     );
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: serverDoc.id,
       canonicalDocumentId: serverDoc.id,
       newVersion: serverDoc.version,
@@ -170,7 +172,7 @@ export async function handleDocumentUpdateContent(
     ...(serverDoc.trustTier ? [serverDoc.trustTier] : []),
     deriveDocumentTrustTier(
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         kind: serverDoc.kind,
         sourceUrl: serverDoc.sourceUrl,
         sourceMeta: serverDoc.sourceMeta,
@@ -189,7 +191,7 @@ export async function handleDocumentUpdateContent(
   if (serverDoc.version === op.baseVersion) {
     if (normalizedServerHash !== op.baseContentSha256.toLowerCase()) {
       return {
-        status: "conflict",
+        status: SYNC_MUTATION_STATUSES.byKey.Conflict,
         canonicalEntityId: serverDoc.id,
         canonicalDocumentId: serverDoc.id,
         conflict: {
@@ -237,7 +239,7 @@ export async function handleDocumentUpdateContent(
       serverDoc.contentMarkdown,
     );
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: updated.id,
       canonicalDocumentId: updated.id,
       newVersion: updated.version,
@@ -249,7 +251,7 @@ export async function handleDocumentUpdateContent(
   const ancestor = await deps.kernel.proseTree.getRevision(serverDoc.id, op.baseVersion);
   if (!ancestor || serverDoc.version < op.baseVersion) {
     return {
-      status: "conflict",
+      status: SYNC_MUTATION_STATUSES.byKey.Conflict,
       canonicalEntityId: serverDoc.id,
       canonicalDocumentId: serverDoc.id,
       conflict: {
@@ -268,7 +270,7 @@ export async function handleDocumentUpdateContent(
   const normalizedBaseSha = op.baseContentSha256.toLowerCase();
   if (sha256Hex(ancestor.contentMarkdown).toLowerCase() !== normalizedBaseSha) {
     return {
-      status: "conflict",
+      status: SYNC_MUTATION_STATUSES.byKey.Conflict,
       canonicalEntityId: serverDoc.id,
       canonicalDocumentId: serverDoc.id,
       conflict: {
@@ -304,7 +306,7 @@ export async function handleDocumentUpdateContent(
       );
   if (mergeRes.status === MARKDOWN_MERGE3_STATUSES.byKey.Conflict) {
     return {
-      status: "conflict",
+      status: SYNC_MUTATION_STATUSES.byKey.Conflict,
       canonicalEntityId: serverDoc.id,
       canonicalDocumentId: serverDoc.id,
       conflict: {
@@ -379,7 +381,7 @@ export async function handleDocumentUpdateContent(
   );
 
   return {
-    status: "merged",
+    status: SYNC_MUTATION_STATUSES.byKey.Merged,
     canonicalEntityId: updated.id,
     canonicalDocumentId: updated.id,
     newVersion: updated.version,

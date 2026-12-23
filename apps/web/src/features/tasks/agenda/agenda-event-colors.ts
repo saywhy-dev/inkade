@@ -4,6 +4,7 @@ import {
   type ProjectId,
   type SpaceId,
   type TaskPriority,
+  PROPERTY_OPTION_COLORS,
 } from "@inkade/core";
 import { SEMANTIC_HUES, SEMANTIC_PALETTE, type SemanticHue } from "@inkade/ui";
 
@@ -15,11 +16,11 @@ import { SEMANTIC_HUES, SEMANTIC_PALETTE, type SemanticHue } from "@inkade/ui";
  * Values are therefore plain CSS colors (the L1 semantic palette), never Tailwind classes.
  */
 const PRIORITY_HUE: Readonly<Record<TaskPriority, SemanticHue>> = {
-  p1: "rose",
-  p2: "amber",
-  p3: "blue",
-  p4: "slate",
-  none: "indigo",
+  p1: PROPERTY_OPTION_COLORS.byKey.Rose,
+  p2: PROPERTY_OPTION_COLORS.byKey.Amber,
+  p3: PROPERTY_OPTION_COLORS.byKey.Blue,
+  p4: PROPERTY_OPTION_COLORS.byKey.Slate,
+  none: PROPERTY_OPTION_COLORS.byKey.Indigo,
 };
 
 function hashString(value: string): number {
@@ -33,7 +34,7 @@ function hashString(value: string): number {
 
 /** Stable hue for a Space/Project id: the same entity always paints the same accent. */
 export function hueForEntityId(entityId: string | null | undefined): SemanticHue {
-  if (!entityId) return "indigo";
+  if (!entityId) return PROPERTY_OPTION_COLORS.byKey.Indigo;
   return SEMANTIC_HUES[hashString(entityId) % SEMANTIC_HUES.length] ?? "indigo";
 }
 

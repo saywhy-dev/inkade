@@ -186,7 +186,7 @@ export function validateDualOriginConfig(
   if (!input.sandboxOrigin || !input.sandboxOrigin.trim()) {
     if (sameSiteOptIn) {
       return {
-        mode: "same_site",
+        mode: SANDBOX_ISOLATION_MODES.byKey.SameSite,
         appOrigin,
         sandboxOriginPattern: appOrigin,
         appSite,
@@ -201,7 +201,7 @@ export function validateDualOriginConfig(
         // Browsers reject bracketed IPv6 literals in CSP3 frame-ancestors; stay same-site with
         // opaque iframe sandbox ("allow-scripts") and valid `frame-ancestors 'self'`.
         return {
-          mode: "same_site",
+          mode: SANDBOX_ISOLATION_MODES.byKey.SameSite,
           appOrigin,
           sandboxOriginPattern: appOrigin,
           appSite,
@@ -213,7 +213,7 @@ export function validateDualOriginConfig(
       const portSuffix = appUrl.port ? `:${appUrl.port}` : "";
       const devPattern = `http://{id}.sandbox.localhost${portSuffix}`;
       return {
-        mode: "dev_localhost",
+        mode: SANDBOX_ISOLATION_MODES.byKey.DevLocalhost,
         appOrigin,
         sandboxOriginPattern: devPattern,
         appSite,
@@ -237,7 +237,7 @@ export function validateDualOriginConfig(
 
   if (isDevSandbox && !isSameOrigin && appHost !== sandboxHost) {
     return {
-      mode: "dev_localhost",
+      mode: SANDBOX_ISOLATION_MODES.byKey.DevLocalhost,
       appOrigin,
       sandboxOriginPattern: parsedSandbox.canonicalPattern,
       appSite,
@@ -255,7 +255,7 @@ export function validateDualOriginConfig(
       );
     }
     return {
-      mode: "same_site",
+      mode: SANDBOX_ISOLATION_MODES.byKey.SameSite,
       appOrigin,
       sandboxOriginPattern: parsedSandbox.canonicalPattern,
       appSite,
@@ -266,7 +266,7 @@ export function validateDualOriginConfig(
   }
 
   return {
-    mode: "dual_origin",
+    mode: SANDBOX_ISOLATION_MODES.byKey.DualOrigin,
     appOrigin,
     sandboxOriginPattern: parsedSandbox.canonicalPattern,
     appSite,
@@ -288,7 +288,7 @@ export function buildSandboxArtifactOrigin(
 } {
   const validated = validateDualOriginConfig(config);
   if (validated.mode === SANDBOX_ISOLATION_MODES.byKey.SameSite && (!config.sandboxOrigin || !config.sandboxOrigin.trim())) {
-    return { origin: validated.appOrigin, mode: "same_site" };
+    return { origin: validated.appOrigin, mode: SANDBOX_ISOLATION_MODES.byKey.SameSite };
   }
 
   const label = normalizeArtifactSubdomainLabel(artifactId);

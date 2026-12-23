@@ -7,6 +7,7 @@ import {
   type MobileTasksViewMode,
   type ProjectId,
   type TaskId,
+  TASK_SCHEDULED_STATES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
@@ -93,7 +94,7 @@ export function MobileTasksTabScreen(): React.ReactElement {
   const localVaultSession = useOptionalLocalVaultSession();
   const unscheduledCountQuery = useInfiniteMobileTasks(
     {
-      scheduledState: "unscheduled",
+      scheduledState: TASK_SCHEDULED_STATES.byKey.Unscheduled,
       includeCompleted: false,
       ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
     },
@@ -102,7 +103,7 @@ export function MobileTasksTabScreen(): React.ReactElement {
   const localUnscheduledReader = useCallback(
     (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
       readLocalVaultTasks(replica, {
-        scheduledState: "unscheduled",
+        scheduledState: TASK_SCHEDULED_STATES.byKey.Unscheduled,
         includeCompleted: false,
         ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
       }),

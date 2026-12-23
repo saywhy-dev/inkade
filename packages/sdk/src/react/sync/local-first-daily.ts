@@ -16,6 +16,10 @@ import {
   ID_PREFIXES,
   isPlainRecord,
   stripMarkdownToPlainText,
+  ACTOR_TYPES,
+  CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
 } from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { DailyOutlineResponse } from "../../client.ts";
@@ -266,8 +270,8 @@ export function useLocalFirstDailyAppend(
           workspaceId,
           spaceId,
           kind: "outline",
-          visibility: "user",
-          trustTier: "owner_authored",
+          visibility: DOCUMENT_VISIBILITIES.byKey.User,
+          trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
           ownerAttestedAt: null,
           ownerAttestedBy: null,
           ownerAttestedHash: null,
@@ -285,7 +289,7 @@ export function useLocalFirstDailyAppend(
           version: 1,
           pinned: false,
           unreadAgentUpdate: false,
-          lastEditedByType: "human",
+          lastEditedByType: ACTOR_TYPES.byKey.Human,
           trashedAt: null,
           trashGeneration: null,
           createdAt: nowIso,
@@ -337,7 +341,7 @@ export function useLocalFirstDailyAppend(
                 : []),
               buildReplicaEntityRecord("outline_node", nodeId, optimisticNode, {
                 spaceId: effectiveDoc.spaceId,
-                scopeRootType: "document",
+                scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
                 scopeRootId: resolvedDocId,
                 version: null,
                 updatedAt: nowIso,

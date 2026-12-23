@@ -25,6 +25,8 @@ import {
   type SupportedLocale,
   type UpdatePdfAnnotationInput,
   type UploadPdfWorkspaceResult,
+  CORE_ENTITY_TYPES,
+  OBJECT_BLOB_ROLES,
 } from "@inkade/core";
 import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import type { InkadeDbKernel } from "@inkade/db";
@@ -245,7 +247,7 @@ export class PdfService {
     const uploaded = await this.deps.attachmentService.uploadAttachment(
       principal,
       {
-        bindTarget: { entityType: "document", entityId: companionDoc.id, role: "source_pdf" },
+        bindTarget: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: companionDoc.id, role: OBJECT_BLOB_ROLES.byKey.SourcePdf },
         filename: cleanFilename,
         mimeType: "application/pdf",
         bytes: input.bytes,
@@ -312,7 +314,7 @@ export class PdfService {
         jobType: "blob_extract_pdf",
         dedupeKey: `pdf:${attachmentId}`,
         blobId: attachmentId,
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         entityId: companionDocumentId,
         maxAttempts: WORKER_TASK_SPECS.blob_extract_pdf.maxAttempts,
         payloadJson: JSON.stringify({ blobId: attachmentId, mimeType: "application/pdf" }),
@@ -347,7 +349,7 @@ export class PdfService {
           assertScope(
             principal.scope,
             action,
-            { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
+            { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
             allSpaces,
           );
         } catch (err) {
@@ -364,7 +366,7 @@ export class PdfService {
 
   async listPdfAssets(principal: Principal): Promise<readonly DocumentAsset[]> {
     const [assets, allSpaces] = await Promise.all([
-      this.deps.kernel.blob.listDocumentAssets(principal.workspaceId, { assetKind: "pdf" }),
+      this.deps.kernel.blob.listDocumentAssets(principal.workspaceId, { assetKind: ASSET_KINDS.byKey.Pdf }),
       getAllWorkspaceSpaces(this.deps.kernel, principal.workspaceId),
     ]);
     const isAdmin =
@@ -372,7 +374,7 @@ export class PdfService {
       evaluateScopeAccess(
         principal.scope,
         "admin",
-        { entityType: "space", spaceId: null },
+        { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: null },
         allSpaces,
       ).allowed;
     const docMap = await loadDocumentMapByIds(
@@ -392,7 +394,7 @@ export class PdfService {
           !evaluateScopeAccess(
             principal.scope,
             "read",
-            { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
+            { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
             allSpaces,
           ).allowed
         ) {

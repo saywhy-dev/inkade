@@ -5,6 +5,7 @@ import {
   type OutlineNode,
   type OutlineNodeId,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { WorkspaceOutlineNodeMatch } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -96,7 +97,7 @@ export async function syncMirrorClusterOp(
       if (pendingEvents) {
         pendingEvents.push({
           doc: siblingDoc,
-          entity: "outline_node",
+          entity: CORE_ENTITY_TYPES.byKey.OutlineNode,
           action: "updated",
           entityId: syncedNode.id,
         });
@@ -104,7 +105,7 @@ export async function syncMirrorClusterOp(
         publishOutlineEventAfterCommit(
           deps,
           principal,
-          { doc: siblingDoc, entity: "outline_node", action: "updated", entityId: syncedNode.id },
+          { doc: siblingDoc, entity: CORE_ENTITY_TYPES.byKey.OutlineNode, action: "updated", entityId: syncedNode.id },
           ctx,
         );
       }

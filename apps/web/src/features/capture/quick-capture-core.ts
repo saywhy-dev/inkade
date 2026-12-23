@@ -16,6 +16,8 @@ import {
   type SpaceId,
   type SyncOutlineBatchOperation,
   truncateText,
+  AUDIO_TRANSCRIBE_TARGETS,
+  DOCUMENT_KINDS,
 } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
 
@@ -226,7 +228,7 @@ const DROP_INGEST_HANDLERS: readonly DropIngestStrategy[] = [
         file,
         filename: file.name,
         ...(targetSpaceId ? { spaceId: targetSpaceId } : {}),
-        target: "clip",
+        target: AUDIO_TRANSCRIBE_TARGETS.byKey.Clip,
       });
       return res.document?.id ?? null;
     },
@@ -257,7 +259,7 @@ const DROP_INGEST_HANDLERS: readonly DropIngestStrategy[] = [
       const title = file.name.replace(/\.[^.]+$/, "").trim() || file.name;
       const doc = await client.documents.create({
         spaceId: targetSpaceId,
-        kind: "clip",
+        kind: DOCUMENT_KINDS.byKey.Clip,
         title,
         contentMarkdown: `![${file.name}](${uploaded.downloadUrl})\n`,
         tags: ["image"],
@@ -274,7 +276,7 @@ const DROP_INGEST_HANDLERS: readonly DropIngestStrategy[] = [
       const title = file.name.replace(TEXT_FILE_EXT_PATTERN, "").trim() || file.name;
       const doc = await client.documents.create({
         spaceId: targetSpaceId,
-        kind: "article",
+        kind: DOCUMENT_KINDS.byKey.Article,
         title,
         contentMarkdown: rawText,
       });

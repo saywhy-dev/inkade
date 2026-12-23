@@ -4,6 +4,7 @@ import {
   type AttachmentId,
   type AttachmentRecord,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
@@ -73,7 +74,7 @@ export async function isAttachmentReferencedByRecentReadableDocument(
       !hasScopeAccess(
         principal.scope,
         "read",
-        { entityType: "document", spaceId: summary.spaceId, tags: summary.tags },
+        { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: summary.spaceId, tags: summary.tags },
         allSpaces,
       )
     ) {

@@ -5,9 +5,6 @@
     }
   },
   "packages/ade-kit/src/prompts.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -22,11 +19,6 @@
       "count": 1
     }
   },
-  "packages/cli/src/hook.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "packages/cli/src/local-discovery.ts": {
     "no-nested-ternary": {
       "count": 1
@@ -38,16 +30,6 @@
     },
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "packages/cli/src/profiles.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "packages/cli/src/watch.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
     }
   },
   "packages/core/src/agent-control.ts": {
@@ -258,33 +240,8 @@
       "count": 1
     }
   },
-  "packages/sdk/src/controllers/object-replica.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 6
-    }
-  },
   "packages/sdk/src/controllers/session-lifecycle-ops.ts": {
     "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/errors.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 6
-    }
-  },
-  "packages/sdk/src/query-keys.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/queries/unified-search-executors.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 5
-    }
-  },
-  "packages/sdk/src/react/queries/unified-search.ts": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -294,23 +251,12 @@
     }
   },
   "packages/sdk/src/react/replica/replica-document-readers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     }
   },
   "packages/sdk/src/react/replica/replica-entity-readers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/replica/replica-hydrate-invalidations.ts": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -320,16 +266,8 @@
     }
   },
   "packages/sdk/src/react/replica/replica-hydrate-pages.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 2
-    }
-  },
-  "packages/sdk/src/react/replica/replica-hydrate.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
     }
   },
   "packages/sdk/src/react/replica/replica-inbox-feed-sync.ts": {
@@ -338,16 +276,8 @@
     }
   },
   "packages/sdk/src/react/replica/replica-reader-primitives.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "packages/sdk/src/react/replica/replica-readers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 19
     }
   },
   "packages/sdk/src/react/replica/replica-summary.ts": {
@@ -355,19 +285,9 @@
       "count": 1
     }
   },
-  "packages/sdk/src/react/replica/replica-tasks.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 10
-    }
-  },
   "packages/sdk/src/react/replica/synced-entity-registry.ts": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 6
-    }
-  },
-  "packages/sdk/src/react/replica/task-cache-snapshot.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
     }
   },
   "packages/sdk/src/react/sync-provider.tsx": {
@@ -375,95 +295,23 @@
       "count": 2
     }
   },
-  "packages/sdk/src/react/sync/local-first-daily.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    }
-  },
-  "packages/sdk/src/react/sync/local-first-document-meta.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
   "packages/sdk/src/react/sync/local-first-documents.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 5
-    },
     "no-nested-ternary": {
       "count": 1
     }
   },
   "packages/sdk/src/react/sync/local-first-entity-comments.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 9
-    },
     "no-nested-ternary": {
-      "count": 2
-    }
-  },
-  "packages/sdk/src/react/sync/local-first-entity-links.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "packages/sdk/src/react/sync/local-first-entity-properties.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 4
-    }
-  },
-  "packages/sdk/src/react/sync/local-first-outline.ts": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 2
     }
   },
   "packages/sdk/src/react/sync/local-first-projects.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 7
-    },
     "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/sync/local-first-spaces.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 5
-    }
-  },
-  "packages/sdk/src/react/sync/local-first-task-helpers.ts": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
   "packages/sdk/src/react/sync/local-first-tasks.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 9
-    },
     "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/sync/local-first-workflows.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "packages/sdk/src/react/sync/sync-hook-helpers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/resources/entity-comments.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "packages/sdk/src/resources/search.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/resources/threads.ts": {
-    "inkade-arch/no-domain-literal-write": {
       "count": 1
     }
   },
@@ -472,50 +320,19 @@
       "count": 1
     }
   },
-  "packages/sync-engine/src/core/attachment-refs.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
   "packages/sync-engine/src/core/base64.ts": {
     "no-nested-ternary": {
       "count": 1
     }
   },
-  "packages/sync-engine/src/core/conflict-duplicate-projection.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "packages/sync-engine/src/core/conflict-resolution-helpers.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     }
   },
   "packages/sync-engine/src/core/engine-baselines.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 5
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 3
-    }
-  },
-  "packages/sync-engine/src/core/engine-bootstrap.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "packages/sync-engine/src/core/engine-checksum-phase.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    }
-  },
-  "packages/sync-engine/src/core/engine-conflict-resolver.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 11
     }
   },
   "packages/sync-engine/src/core/engine-dead-letters.ts": {
@@ -531,35 +348,12 @@
       "count": 1
     }
   },
-  "packages/sync-engine/src/core/engine-pull-apply.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 3
-    }
-  },
-  "packages/sync-engine/src/core/engine-pull-phase.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "packages/sync-engine/src/core/engine-push-phase.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "packages/sync-engine/src/core/engine-push-wire.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "packages/sync-engine/src/core/local-codecs.ts": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     }
   },
   "packages/sync-engine/src/core/memory-query-evaluator.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     },
@@ -573,9 +367,6 @@
     }
   },
   "packages/sync-engine/src/core/rebase-replica.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 10
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 2
     },
@@ -583,15 +374,7 @@
       "count": 4
     }
   },
-  "packages/sync-engine/src/core/replica-consistency.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "packages/sync-engine/src/sqlite/fts-search.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     }

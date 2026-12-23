@@ -1,4 +1,4 @@
-import { asSpaceId, asWorkspaceId, isPlainRecord } from "@inkade/core";
+import { asSpaceId, asWorkspaceId, isPlainRecord, AUDIT_PRINCIPAL_KINDS, TOKEN_PERMISSIONS } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { join } from "node:path";
 import { LocalVaultBlobStore, type LocalVaultFileSystem } from "../storage/local-vault-blobs.ts";
@@ -12,19 +12,19 @@ import {
 
 export const SAMPLE_WHOAMI: WhoAmIScopeResponse = {
   workspaceId: asWorkspaceId("ws_mig_target"),
-  principalKind: "token",
+  principalKind: AUDIT_PRINCIPAL_KINDS.byKey.Token,
   tokenId: "tok_mig_1" as WhoAmIScopeResponse["tokenId"],
   tokenName: "Migration Token",
   userId: null,
   serverInstanceId: "srv_mig_1",
   scope: {
-    permission: "write",
+    permission: TOKEN_PERMISSIONS.byKey.Write,
     spaceIds: "*",
     includeDescendants: true,
     denyHardDelete: false,
   },
   effectiveSummary: {
-    permission: "write",
+    permission: TOKEN_PERMISSIONS.byKey.Write,
     allowedSpaceIds: "*",
     includeDescendants: true,
     tagAllowlist: null,

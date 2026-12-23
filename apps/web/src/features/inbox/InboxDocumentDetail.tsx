@@ -33,7 +33,7 @@ import { InboxDetailSkeleton, InboxDiffSkeleton } from "./InboxSkeletons.tsx";
 import { InboxTriageQuickNoteSection } from "./InboxTriageQuickNoteSection.tsx";
 import { isInboxArchivedDoc } from "./inbox-engine.ts";
 import type { UnifiedInboxItem } from "./types.ts";
-import { DOCUMENT_KINDS } from "@inkade/core";
+import { DOCUMENT_KINDS, CORE_ENTITY_TYPES } from "@inkade/core";
 
 export interface InboxDocumentDetailProps {
   readonly item: Extract<UnifiedInboxItem, { kind: "digest" | "clip" }>;
@@ -140,7 +140,7 @@ function InboxDocumentBodySection({
             : {
                 onAskAgent: (anchor) =>
                   props.onDispatchTarget({
-                    target: { entityType: "document", entityId: fullDoc.id },
+                    target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: fullDoc.id },
                     spaceId: fullDoc.spaceId,
                     title: fullDoc.title,
                     selectionAnchor: anchor,

@@ -67,10 +67,10 @@ export async function projectDocumentMarkdownToReplicaAndSearch(
   await ctx.replicaStore.applyEntriesMonotonic([
     {
       key: `document:${input.documentId}`,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: input.documentId,
       spaceId: existing?.spaceId ?? null,
-      scopeRootType: "document",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: input.documentId,
       syncSeq: input.forceMonotonicZeroSeq ? 0 : (existing?.syncSeq ?? 0),
       version: input.version,

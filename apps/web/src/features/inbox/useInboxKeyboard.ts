@@ -15,6 +15,7 @@ import {
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 import { isArchivableBindingInboxItem } from "./inbox-kind-registry.ts";
+import { AGENT_APPROVAL_DECISIONS, CORE_ENTITY_TYPES } from "@inkade/core";
 
 export interface InboxKeyboardDeps {
   readonly isReadOnly: boolean;
@@ -140,7 +141,7 @@ function handleBlockingQuestionDigit(
     .mutateAsync({
       bindingId: selectedItem.binding.id,
       approvalId: pending.id,
-      decision: "approved",
+      decision: AGENT_APPROVAL_DECISIONS.byKey.Approved,
       note: option,
     })
     .catch(() => undefined);
@@ -287,7 +288,7 @@ export function useInboxKeyboard(deps: InboxKeyboardDeps): void {
       if (deps.isReadOnly || !deps.selectedDoc) return;
       event.preventDefault();
       deps.setDispatchTarget({
-        target: { entityType: "document", entityId: deps.selectedDoc.id },
+        target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: deps.selectedDoc.id },
         spaceId: deps.selectedDoc.spaceId,
         title: deps.selectedDoc.title,
         excerpt: deps.selectedDoc.excerpt || deps.selectedFullDoc?.contentText.slice(0, 260) || "",

@@ -182,9 +182,9 @@ function CaptureDestinationRow({
   if (mode !== MOBILE_CAPTURE_MORPH_MODES.byKey.Note || !onSelectTarget) return null;
 
   const targets: readonly { readonly value: CaptureTarget; readonly label: string }[] = [
-    { value: "daily", label: t("mobile.capture.targetDailySegment") },
-    { value: "inbox", label: t("mobile.capture.targetInboxSegment") },
-    { value: "clip", label: t("mobile.capture.targetClipShort") },
+    { value: MOBILE_CAPTURE_TARGETS.byKey.Daily, label: t("mobile.capture.targetDailySegment") },
+    { value: MOBILE_CAPTURE_TARGETS.byKey.Inbox, label: t("mobile.capture.targetInboxSegment") },
+    { value: MOBILE_CAPTURE_TARGETS.byKey.Clip, label: t("mobile.capture.targetClipShort") },
   ];
 
   return (

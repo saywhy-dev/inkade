@@ -8,6 +8,8 @@ import {
   type Space,
   type UpdateSavedViewInput,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
+  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import { inkadeInvalidations, inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
 import {
@@ -96,7 +98,7 @@ export function useLocalFirstSavedViewMutations() {
                 puts: [
                   buildReplicaEntityRecord("saved_view", viewId, optimistic, {
                     spaceId: null,
-                    scopeRootType: "saved_view",
+                    scopeRootType: CORE_ENTITY_TYPES.byKey.SavedView,
                     scopeRootId: viewId,
                     version: null,
                     updatedAt: nowIso,
@@ -158,7 +160,7 @@ export function useLocalFirstSavedViewMutations() {
                   buildReplicaEntityRecord("saved_view", view.id, optimistic, {
                     existing: existingEntity,
                     spaceId: null,
-                    scopeRootType: "saved_view",
+                    scopeRootType: CORE_ENTITY_TYPES.byKey.SavedView,
                     scopeRootId: view.id,
                     version: null,
                     updatedAt: nowIso,
@@ -188,10 +190,10 @@ export function useLocalFirstSavedViewMutations() {
           op: "object.lifecycle",
           entityType: "saved_view",
           entityId: viewId,
-          transition: "delete",
+          transition: SYNC_LIFECYCLE_TRANSITIONS.byKey.Delete,
         },
         ...(replicaStore
-          ? { projection: { deletes: [{ entityType: "saved_view", entityId: viewId }] } }
+          ? { projection: { deletes: [{ entityType: CORE_ENTITY_TYPES.byKey.SavedView, entityId: viewId }] } }
           : {}),
       });
       removeSavedViewFromCache(queryClient, viewId);

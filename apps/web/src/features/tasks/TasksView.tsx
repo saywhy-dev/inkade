@@ -1,4 +1,4 @@
-import { TASKS_VIEW_MODES, type TaskId } from "@inkade/core";
+import { TASKS_VIEW_MODES, type TaskId, CORE_ENTITY_TYPES } from "@inkade/core";
 import { ConfirmActionDialog } from "@inkade/ui";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import type React from "react";
@@ -83,7 +83,7 @@ function TasksViewOverlays({ state }: { readonly state: TasksWorkspaceState }): 
         }}
         onDispatchAde={(task) =>
           state.setDispatchTarget({
-            target: { entityType: "task", entityId: task.id },
+            target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id },
             spaceId: task.spaceId,
             title: task.title,
             excerpt: task.descriptionText || task.descriptionMarkdown || task.title,

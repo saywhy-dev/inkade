@@ -31,7 +31,7 @@ import { useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useOutlineEmergencyRecovery } from "../shell/unload-draft-persistence.ts";
 import { filterActiveShareLinks, filterVisibleShareLinks } from "./share/ShareLinkRow.tsx";
 import { EMPTY_COMMENTS, EMPTY_DOCS, EMPTY_SPACES } from "./types.ts";
-import { DOCUMENT_KINDS, PROPERTY_FIELD_TYPES, PROPERTY_SCHEMA_SCOPE_TYPES } from "@inkade/core";
+import { DOCUMENT_KINDS, PROPERTY_FIELD_TYPES, PROPERTY_SCHEMA_SCOPE_TYPES, BRIDGE_SESSION_STATUSES, CORE_ENTITY_TYPES } from "@inkade/core";
 import { WEB_DOC_VIEW_MODES, type WebDocViewMode } from "../shell/navigation.ts";
 
 export interface UseDocumentSecondaryQueriesOptions {
@@ -223,7 +223,7 @@ export function useDocumentSecondaryQueries({
   const doc = documentId ? (docQuery.data ?? draftDoc ?? null) : (draftDoc ?? null);
   const spacesQuery = useInkadeSpaces({ enabled: spacesProp === undefined });
   const spaceSchemaQuery = useInkadePropertySchemas(
-    doc?.spaceId ? { entityType: "document", scopeType: "space", scopeId: doc.spaceId } : {},
+    doc?.spaceId ? { entityType: CORE_ENTITY_TYPES.byKey.Document, scopeType: PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space, scopeId: doc.spaceId } : {},
     { enabled: Boolean(doc?.spaceId) },
   );
   const spaceSchemaFields = useMemo(
@@ -260,7 +260,7 @@ export function useDocumentSecondaryQueries({
     [commentsQuery.data],
   );
   const bridgeSessionsQuery = useInkadeBridgeSessions(
-    { status: "online" },
+    { status: BRIDGE_SESSION_STATUSES.byKey.Online },
     { enabled: !isReadOnly && bridgeSessionsEnabled },
   );
   const attachmentFilter = documentId ? { entityType: "document" as const, entityId: documentId } : {};

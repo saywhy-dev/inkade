@@ -6,6 +6,7 @@ import {
   parseMarkdownWithFrontmatter,
   safeDecodeUriComponent,
   stripNotionUuidSuffix,
+  DOCUMENT_KINDS,
 } from "@inkade/core";
 import { coerceCsvCellValue, inferCsvPropertySchema } from "../csv-schema.ts";
 import { guessMimeTypeFromArchivePath } from "../../../lib/archive-mime.ts";
@@ -94,7 +95,7 @@ function toNotionPageDoc(
     sourcePath: entry.path,
     folderSegments,
     title,
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     markdownBody: parsedFm.bodyMarkdown.trim(),
     tags,
     aliases: [],
@@ -190,7 +191,7 @@ function toNotionRowDoc(input: {
     sourcePath: `${input.entry.path}#row=${input.rowIdx + 1}`,
     folderSegments: [...input.folderSegments, input.dbName],
     title,
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     markdownBody: body,
     tags: [...input.defaultTags],
     aliases: [],

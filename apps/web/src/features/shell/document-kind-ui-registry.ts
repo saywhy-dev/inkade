@@ -4,6 +4,7 @@ import {
   type DocumentKind,
   type DocumentKindCapabilities,
   type TokenPermission,
+  DOCUMENT_KINDS,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 
@@ -36,31 +37,31 @@ export interface DocumentKindUiSpec {
 
 export const DOCUMENT_KIND_UI_REGISTRY: Readonly<Record<DocumentKind, DocumentKindUiSpec>> = {
   outline: {
-    kind: "outline",
+    kind: DOCUMENT_KINDS.byKey.Outline,
     contentEngine: DOCUMENT_KIND_CAPABILITIES.outline.contentEngine,
     capabilities: DOCUMENT_KIND_CAPABILITIES.outline,
     labelKey: "common.kindOutline",
     detailedLabelKey: "common.kindOutlineLabel",
     badgeTone: PROPERTY_OPTION_COLORS.byKey.Indigo,
-    iconKind: "outline",
+    iconKind: DOCUMENT_KINDS.byKey.Outline,
   },
   article: {
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     contentEngine: DOCUMENT_KIND_CAPABILITIES.article.contentEngine,
     capabilities: DOCUMENT_KIND_CAPABILITIES.article,
     labelKey: "common.kindArticle",
     detailedLabelKey: "common.kindArticleLabel",
     badgeTone: PROPERTY_OPTION_COLORS.byKey.Emerald,
-    iconKind: "article",
+    iconKind: DOCUMENT_KINDS.byKey.Article,
   },
   clip: {
-    kind: "clip",
+    kind: DOCUMENT_KINDS.byKey.Clip,
     contentEngine: DOCUMENT_KIND_CAPABILITIES.clip.contentEngine,
     capabilities: DOCUMENT_KIND_CAPABILITIES.clip,
     labelKey: "common.kindClip",
     detailedLabelKey: "common.kindClipLabel",
     badgeTone: PROPERTY_OPTION_COLORS.byKey.Amber,
-    iconKind: "clip",
+    iconKind: DOCUMENT_KINDS.byKey.Clip,
   },
 };
 

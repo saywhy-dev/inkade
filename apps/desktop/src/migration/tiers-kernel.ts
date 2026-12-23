@@ -143,7 +143,7 @@ export async function pushEntityCommentTier(
           relation: "entity_comment",
           action: "update",
           entityId: mappedId,
-          patch: { status: "resolved" },
+          patch: { status: COMMENT_STATUSES.byKey.Resolved },
         }),
       );
     }

@@ -148,7 +148,7 @@ function inferProvenanceTrustTier(
   const meta = doc.sourceMeta ?? null;
 
   if (isPlainRecord(props) && props.collaboratorInput === true) {
-    return "collaborator_input";
+    return CONTENT_TRUST_TIERS.byKey.CollaboratorInput;
   }
 
   const propIngestSource = readLowerString(props, "ingestSource");
@@ -159,22 +159,22 @@ function inferProvenanceTrustTier(
 
   const collaboratorMarkers = [propIngestSource, propSource, metaChannel, metaSource];
   if (collaboratorMarkers.some((marker) => marker !== null && COLLABORATOR_SOURCES.has(marker))) {
-    return "collaborator_input";
+    return CONTENT_TRUST_TIERS.byKey.CollaboratorInput;
   }
 
   if (
     hasExternalFeedIdentifier(props, meta) ||
     isExternalIngestProvenance({ propIngestSource, propSource, metaChannel, metaImportedFrom })
   ) {
-    return "external_ingest";
+    return CONTENT_TRUST_TIERS.byKey.ExternalIngest;
   }
 
   if (isClipProvenance(doc, [propIngestSource, propSource, metaChannel])) {
-    return "external_clip";
+    return CONTENT_TRUST_TIERS.byKey.ExternalClip;
   }
 
   if (doc.lastEditedByType === "agent") {
-    return "agent_authored";
+    return CONTENT_TRUST_TIERS.byKey.AgentAuthored;
   }
 
   return options?.isWorkspaceOwner === false ? "collaborator_input" : "owner_authored";
@@ -267,7 +267,7 @@ export function wrapUntrustedDataBlock(label: string, text: string): string {
  * Picks the least-trusted (highest risk) tier among a collection of content items.
  */
 export function pickLeastTrustedTier(tiers: readonly ContentTrustTier[]): ContentTrustTier {
-  let worst: ContentTrustTier = "owner_authored";
+  let worst: ContentTrustTier = CONTENT_TRUST_TIERS.byKey.OwnerAuthored;
   for (const tier of tiers) {
     if (TRUST_TIER_RISK_RANK[tier] > TRUST_TIER_RISK_RANK[worst]) {
       worst = tier;
@@ -289,11 +289,11 @@ export function summarizeCollectionTrust(
   readonly untrustedDataNotice: string | null;
 } {
   if (items.length === 0) {
-    return { trustTier: "owner_authored", untrustedDataNotice: null };
+    return { trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored, untrustedDataNotice: null };
   }
   const untrustedItems = items.filter((item) => item.trustTier !== CONTENT_TRUST_TIERS.byKey.OwnerAuthored);
   if (untrustedItems.length === 0) {
-    return { trustTier: "owner_authored", untrustedDataNotice: null };
+    return { trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored, untrustedDataNotice: null };
   }
   const worstTier = pickLeastTrustedTier(untrustedItems.map((item) => item.trustTier));
   const representative = untrustedItems.find((item) => item.trustTier === worstTier);

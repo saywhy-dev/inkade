@@ -1,4 +1,4 @@
-import { parseInkadePendingPayload, serializeInkadePendingPayload } from "@inkade/core/editor-lite";
+import { parseInkadePendingPayload, serializeInkadePendingPayload, INKADE_PENDING_STATUSES } from "@inkade/core/editor-lite";
 import type { InkadePendingStatus } from "@inkade/core";
 import { mergeAttributes, Node } from "@tiptap/react";
 import { createAtomNodeViewRenderer } from "../../core/extensions/atom-node-view-helpers.ts";
@@ -24,7 +24,7 @@ export const InkadePendingExtension = Node.create({
       pendingId: { default: "" },
       label: { default: "" },
       bindingId: { default: "" },
-      status: { default: "generating" satisfies InkadePendingStatus },
+      status: { default: INKADE_PENDING_STATUSES.byKey.Generating satisfies InkadePendingStatus },
       rawBody: { default: "" },
     };
   },

@@ -33,7 +33,7 @@ import {
   shiftQueuedState,
   type QuerySnapshotEntry,
 } from "./sync-hook-helpers.ts";
-import { SYNC_LIFECYCLE_TRANSITIONS, SYNC_OP_NAMES } from "@inkade/core/pure";
+import { SYNC_LIFECYCLE_TRANSITIONS, SYNC_OP_NAMES, CORE_ENTITY_TYPES } from "@inkade/core/pure";
 
 export interface LocalFirstPatchDocumentMetaInput {
   readonly documentId: DocumentId;
@@ -149,7 +149,7 @@ async function convergeToAuthoritativeDocument(
     await replicaStore.applyEntriesMonotonic([
       buildReplicaEntityRecord("document", latest.id, latest, {
         spaceId: latest.spaceId,
-        scopeRootType: "document",
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: latest.id,
         version: latest.version,
         updatedAt: latest.updatedAt,
@@ -331,7 +331,7 @@ export function useLocalFirstPatchDocumentMeta(
           ? buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
               existing: existingEntity,
               spaceId: updatedDoc.spaceId,
-              scopeRootType: "document",
+              scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
               scopeRootId: updatedDoc.id,
               version: updatedDoc.version,
               updatedAt: nowIso,
@@ -497,7 +497,7 @@ export function useLocalFirstTrashRestoreDocument(
           ? buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
               existing: existingEntity,
               spaceId: updatedDoc.spaceId,
-              scopeRootType: "document",
+              scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
               scopeRootId: updatedDoc.id,
               version: updatedDoc.version,
               updatedAt: nowIso,

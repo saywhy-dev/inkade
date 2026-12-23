@@ -70,7 +70,7 @@ export function InboxHandoffMenu({
   const [open, setOpen] = useState(false);
 
   const projectsQuery = useInkadeProjects({ includeArchived: false }, { enabled: open });
-  const outlinesQuery = useInkadeDocuments({ kind: "outline", limit: 100 }, { enabled: open });
+  const outlinesQuery = useInkadeDocuments({ kind: DOCUMENT_KINDS.byKey.Outline, limit: 100 }, { enabled: open });
 
   const activeSpaces = useMemo(
     () => (targetSpaces.length > 0 ? targetSpaces : spaces).filter((s) => s.archivedAt === null),

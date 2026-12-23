@@ -18,6 +18,7 @@ import {
   type TestEmbeddingInput,
   type TestEmbeddingResult,
   type WorkspaceId,
+  AUDIT_DECISIONS,
 } from "@inkade/core";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import {
@@ -325,7 +326,7 @@ export class SemanticSearchService {
   }
 
   scheduleIndexDocument(workspaceId: WorkspaceId, documentId: DocumentId): void {
-    this.scheduleIndexEntity(workspaceId, { entityType: "document", entityId: documentId });
+    this.scheduleIndexEntity(workspaceId, { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: documentId });
   }
 
   /**
@@ -483,7 +484,7 @@ export class SemanticSearchService {
             action: "semantic_search",
             resource: "search:semantic",
             spaceId: input.spaceId ?? null,
-            decision: "allowed",
+            decision: AUDIT_DECISIONS.byKey.Allowed,
             summary: `Semantic search (${input.mode}): ${input.q.slice(0, 80)}`,
           },
           ctx,

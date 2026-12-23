@@ -14,6 +14,9 @@ import {
   type DocumentRecord,
   type IngestClipUrlInput,
   type SpaceId,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  OBJECT_BLOB_ROLES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { parseClipHtmlAsync } from "../lib/clip-html-parser.ts";
@@ -224,7 +227,7 @@ export class ClipperService {
     const candidate = docPushdown.isEmpty
       ? null
       : await this.deps.kernel.proseTree.findDocumentBySourceUrl(principal.workspaceId, normalizedUrl, {
-          kind: "clip", spaceIds: docPushdown.filter.spaceIds, allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
+          kind: DOCUMENT_KINDS.byKey.Clip, spaceIds: docPushdown.filter.spaceIds, allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
           tagAllowlist: docPushdown.filter.tagAllowlist, includeTrashed: false, matchNormalized: true,
         });
 
@@ -233,7 +236,7 @@ export class ClipperService {
       evaluateScopeAccess(
         principal.scope,
         "read",
-        { entityType: "document", spaceId: candidate.spaceId, tags: candidate.tags, trustTier: candidate.trustTier },
+        { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: candidate.spaceId, tags: candidate.tags, trustTier: candidate.trustTier },
         allSpaces,
       ).allowed
         ? candidate
@@ -249,8 +252,8 @@ export class ClipperService {
     }
 
     const [commentsRes, threadBindings] = await Promise.all([
-      this.deps.kernel.object.listComments(principal.workspaceId, { targetType: "document", targetId: match.id, limit: 200 }),
-      this.deps.kernel.object.listThreadBindings(principal.workspaceId, { targetType: "document", targetId: match.id }),
+      this.deps.kernel.object.listComments(principal.workspaceId, { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: match.id, limit: 200 }),
+      this.deps.kernel.object.listThreadBindings(principal.workspaceId, { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: match.id }),
     ]);
 
     return {
@@ -285,7 +288,7 @@ export class ClipperService {
     const tags = input.tags ?? [];
     const clipTrustTier = deriveDocumentTrustTier(
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         kind: "clip",
         sourceUrl: input.url,
         sourceMeta: null,
@@ -297,7 +300,7 @@ export class ClipperService {
     assertScope(
       principal.scope,
       "write",
-      { entityType: "document", spaceId: targetSpace.id, tags, trustTier: clipTrustTier },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: targetSpace.id, tags, trustTier: clipTrustTier },
       allSpaces,
     );
 
@@ -544,7 +547,7 @@ export class ClipperService {
       principal,
       {
         spaceId: prepared.targetSpaceId,
-        kind: "clip",
+        kind: DOCUMENT_KINDS.byKey.Clip,
         title: prepared.title,
         contentMarkdown: prepared.markdown,
         tags: prepared.tags,
@@ -561,7 +564,7 @@ export class ClipperService {
         await this.deps.attachmentService.bindToEntity(
           principal,
           staged.snapshot.attachment.id,
-          { entityType: "document", entityId: doc.id, role: "inline" },
+          { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id, role: OBJECT_BLOB_ROLES.byKey.Inline },
           attachmentCtx,
         );
         snapshotAttachmentId = staged.snapshot.attachment.id;
@@ -578,7 +581,7 @@ export class ClipperService {
         await this.deps.attachmentService.bindToEntity(
           principal,
           image.uploaded.attachment.id,
-          { entityType: "document", entityId: doc.id, role: "inline" },
+          { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id, role: OBJECT_BLOB_ROLES.byKey.Inline },
           attachmentCtx,
         );
         mirroredReplacements.set(image.origUrl, image.uploaded.downloadUrl);

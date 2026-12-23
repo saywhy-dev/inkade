@@ -6,6 +6,7 @@ import {
   type DocumentId,
   type SpaceId,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
@@ -335,7 +336,7 @@ export function useCaptureMediaHandlers(params: UseCaptureMediaHandlersParams) {
         const bindOutcome = await bindCaptureAttachments({
           client: latest.client,
           isOnline: true,
-          target: { entityType: "document", entityId: docId },
+          target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: docId },
           attachments: pendingAttachmentsRef.current,
           showToast,
           t,

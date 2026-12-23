@@ -55,7 +55,7 @@ export type ScopeRuleFormValues = z.infer<ReturnType<typeof createScopeRuleSchem
 export function toScopeRuleFormValues(editingRule: ProjectScopeRule | null): ScopeRuleFormValues {
   if (!editingRule) {
     return {
-      matchType: "repo_name",
+      matchType: PROJECT_SCOPE_RULE_MATCH_TYPES.byKey.RepoName,
       pattern: "",
       writableIds: [],
       readonlyIds: [],

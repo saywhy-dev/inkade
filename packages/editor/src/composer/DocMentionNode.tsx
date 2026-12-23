@@ -1,6 +1,6 @@
 "use client";
 
-import { asDocumentId, formatRelativeTime, resolveDocumentDisplayTitle } from "@inkade/core/pure";
+import { asDocumentId, formatRelativeTime, resolveDocumentDisplayTitle, DOCUMENT_KINDS } from "@inkade/core/pure";
 import { formatDocumentWikilinkTarget } from "@inkade/core/editor-lite";
 import type {
   DocumentId,
@@ -87,7 +87,7 @@ function readDocHoverMeta(doc: object): {
 
 function normalizeDocKind(raw: unknown): DocumentKind {
   if (raw === "outline" || raw === "clip") return raw;
-  return "article";
+  return DOCUMENT_KINDS.byKey.Article;
 }
 
 function readStringAttr(
@@ -269,7 +269,7 @@ export const InkadeDocMentionExtension = Node.create<InkadeDocMentionOptions>({
   addAttributes() {
     return {
       id: { default: "" },
-      kind: { default: "article" satisfies DocumentKind },
+      kind: { default: DOCUMENT_KINDS.byKey.Article satisfies DocumentKind },
       title: { default: "" },
       slug: { default: "" },
       spaceId: { default: "" },

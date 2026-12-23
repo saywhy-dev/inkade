@@ -9,6 +9,7 @@ import {
   type TaskId,
   type TaskRecord,
   type WorkflowStateId,
+  TASK_SCHEDULED_STATES,
 } from "@inkade/core";
 import {
   useInkadeCalendarEvents,
@@ -80,7 +81,7 @@ export function MobileAgendaView({
   );
   const unscheduledQuery = useInfiniteMobileTasks(
     {
-      scheduledState: "unscheduled",
+      scheduledState: TASK_SCHEDULED_STATES.byKey.Unscheduled,
       includeCompleted: false,
       ...(projectId ? { projectId } : {}),
     },

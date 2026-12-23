@@ -14,6 +14,8 @@ import {
   type SpaceId,
   type TaskId,
   type TaskRecord,
+  CORE_ENTITY_TYPES,
+  SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
 import { assertTaskFinalStateLimits } from "@inkade/core/validators";
 import type { Principal } from "../../types.ts";
@@ -153,11 +155,11 @@ async function handleTaskCreate(
     getAllWorkspaceSpaces(deps.kernel, wsId),
   ]);
   if (existing && existing.trashedAt === null) {
-    if (!hasScopeAccess(principal.scope, "write", { entityType: "task", spaceId: existing.spaceId, tags: existing.tags, trustTier: existing.trustTier }, allSpaces)) {
+    if (!hasScopeAccess(principal.scope, "write", { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: existing.spaceId, tags: existing.tags, trustTier: existing.trustTier }, allSpaces)) {
       throw new InkadeError("CONFLICT", `Task ID "${op.entityId}" conflicts with existing task`);
     }
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: existing.id,
       newVersion: existing.version,
       assignedFields: { sequenceNumber: existing.sequenceNumber, taskKey: existing.taskKey },
@@ -167,7 +169,7 @@ async function handleTaskCreate(
   }
 
   const parsed = createTaskInputSchema.parse(op.payload);
-  if (!allSpaces.some((s) => s.id === parsed.spaceId) || !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: parsed.spaceId }, allSpaces)) {
+  if (!allSpaces.some((s) => s.id === parsed.spaceId) || !hasScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: parsed.spaceId }, allSpaces)) {
     throw new InkadeError("NOT_FOUND", `Space "${parsed.spaceId}" not found`);
   }
   const effectiveTags = collectEffectiveCreateTags(parsed.title, parsed.tags, parsed.parseQuickSyntax);
@@ -175,7 +177,7 @@ async function handleTaskCreate(
   assertScope(
     principal.scope,
     "write",
-    { entityType: "task", spaceId: parsed.spaceId, tags: effectiveTags, trustTier: taskTrustTier },
+    { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: parsed.spaceId, tags: effectiveTags, trustTier: taskTrustTier },
     allSpaces,
   );
   assertTaskFinalStateLimits({
@@ -204,14 +206,14 @@ async function handleTaskCreate(
   if (taskRefs) {
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: wsId,
-      objectType: "task",
+      objectType: CORE_ENTITY_TYPES.byKey.Task,
       objectId: created.id,
       prepared: taskRefs,
       spaceId: created.spaceId,
     });
   }
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: created.id,
     newVersion: created.version,
     assignedFields: { sequenceNumber: created.sequenceNumber ?? alloc.sequenceNumber, taskKey: created.taskKey ?? alloc.taskKey },
@@ -225,7 +227,7 @@ function buildTaskVersionConflictResult(
   baseVersion: number,
 ): SyncOpHandledResult {
   return {
-    status: "conflict",
+    status: SYNC_MUTATION_STATUSES.byKey.Conflict,
     canonicalEntityId: task.id,
     newVersion: task.version,
     entity: task,
@@ -272,7 +274,7 @@ async function handleTaskUpdate(
   if (
     parsed.spaceId !== undefined &&
     (!allSpaces.some((s) => s.id === parsed.spaceId) ||
-      !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: parsed.spaceId }, allSpaces))
+      !hasScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: parsed.spaceId }, allSpaces))
   ) {
     throw new InkadeError("NOT_FOUND", `Space "${parsed.spaceId}" not found`);
   }
@@ -280,7 +282,7 @@ async function handleTaskUpdate(
     principal.scope,
     "write",
     {
-      entityType: "task",
+      entityType: CORE_ENTITY_TYPES.byKey.Task,
       spaceId: nextSpaceId,
       tags: parsed.tags ?? existing.tags,
       trustTier: existing.trustTier,
@@ -314,7 +316,7 @@ async function handleTaskUpdate(
   if (taskRefs) {
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: wsId,
-      objectType: "task",
+      objectType: CORE_ENTITY_TYPES.byKey.Task,
       objectId: updated.id,
       prepared: taskRefs,
       spaceId: updated.spaceId,
@@ -328,7 +330,7 @@ async function handleTaskUpdate(
     resolveReporterId(principal),
   );
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: reconciled.task.id,
     newVersion: reconciled.task.version,
     entity: reconciled.task,
@@ -361,7 +363,7 @@ async function handleTaskLifecycle(
       if (principal.scope.permission !== TOKEN_PERMISSIONS.byKey.Admin) {
         throw new SyncRejectedError("FORBIDDEN", "Hard delete requires admin permission");
       }
-      return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+      return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: op.entityId, mutated: false };
     }
     const target = {
       entityType: "task" as const,
@@ -380,7 +382,7 @@ async function handleTaskLifecycle(
       );
     }
     await deps.kernel.work.hardDeleteTaskTree(wsId, existing.id);
-    return { status: "applied", canonicalEntityId: existing.id, mutated: true };
+    return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: existing.id, mutated: true };
   }
   assertNonEmptyWritePrincipal(principal, `task.${op.transition}`);
   if (op.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore) {
@@ -396,7 +398,7 @@ async function handleTaskLifecycle(
     }
     if (existing.trashedAt === null) {
       return {
-        status: "applied",
+        status: SYNC_MUTATION_STATUSES.byKey.Applied,
         canonicalEntityId: existing.id,
         newVersion: existing.version,
         entity: existing,
@@ -405,7 +407,7 @@ async function handleTaskLifecycle(
     }
     const restored = await deps.kernel.work.restoreTask(wsId, existing.id);
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: restored.id,
       newVersion: restored.version,
       entity: restored,
@@ -424,7 +426,7 @@ async function handleTaskLifecycle(
   }
   if (existing.trashedAt !== null) {
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: existing.id,
       newVersion: existing.version,
       entity: existing,
@@ -434,7 +436,7 @@ async function handleTaskLifecycle(
   const trashed = await deps.kernel.work.trashTaskTree(wsId, existing.id);
   const rootTrashed = trashed.find((t) => t.id === existing.id) ?? existing;
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: existing.id,
     newVersion: rootTrashed.version,
     entity: rootTrashed,

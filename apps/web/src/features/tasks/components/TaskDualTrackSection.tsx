@@ -8,6 +8,7 @@ import {
   type TaskRecord,
   type UserId,
   type WorkspaceMember,
+  BRIDGE_SESSION_STATUSES,
 } from "@inkade/core";
 import { AdeThreadChip } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -141,7 +142,7 @@ export function TaskDualTrackSection({
   const { t } = useInkadeTranslation();
   const sessionCapabilities = useSessionCapabilities();
   const isOperatorReadOnly = Boolean(readonly || sessionCapabilities.isOperatorReadOnly);
-  const bridgeSessionsQuery = useInkadeBridgeSessions({ status: "online" });
+  const bridgeSessionsQuery = useInkadeBridgeSessions({ status: BRIDGE_SESSION_STATUSES.byKey.Online });
   const onlineBridgeSessions = bridgeSessionsQuery.data ?? EMPTY_BRIDGE_SESSIONS;
   const [steeringDraft, setSteeringDraft] = useState("");
   const [steeringMode, setSteeringMode] = useState<AgentSteeringMode>("queued");

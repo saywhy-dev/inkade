@@ -4,6 +4,7 @@ import {
   type DocumentSummary,
   type LinkId,
   type ProjectRecord,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -35,7 +36,7 @@ function useProjectRelatedDocuments(
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
   const createDocumentMutation = useLocalFirstCreateDocument();
-  const linksQuery = useInkadeEntityLinks({ srcType: "project", srcId: project.id });
+  const linksQuery = useInkadeEntityLinks({ srcType: CORE_ENTITY_TYPES.byKey.Project, srcId: project.id });
   const linkMutations = useLocalFirstEntityLinkMutations();
   const [creating, setCreating] = useState(false);
 

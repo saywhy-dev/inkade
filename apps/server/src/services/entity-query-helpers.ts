@@ -22,6 +22,7 @@ import {
   type SortDirection,
   type Space,
   type SpaceId,
+  BOUND_CURSOR_DOMAINS,
 } from "@inkade/core";
 import type {
   QueryEntitiesInput as CoreQueryEntitiesInput,
@@ -864,7 +865,7 @@ export async function queryEntitiesOp(
         denyHardDelete: principal.scope.denyHardDelete,
       },
       "read",
-      { entityType: "space", spaceId: input.spaceId },
+      { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: input.spaceId },
       allSpaces,
     );
   }
@@ -902,7 +903,7 @@ export async function queryEntitiesOp(
 
   let cursorPos: EntityCursorPosition | null = null;
   if (input.cursor) {
-    const decoded = decodeBoundCursor(input.cursor, { domain: "entities_query", fingerprint, sort: sortSpec, keyLength: 3 });
+    const decoded = decodeBoundCursor(input.cursor, { domain: BOUND_CURSOR_DOMAINS.byKey.EntitiesQuery, fingerprint, sort: sortSpec, keyLength: 3 });
     const [sortValue, entityType, id] = decoded.key;
     if (typeof sortValue !== "string" || typeof entityType !== "string" || typeof id !== "string") {
       throw new InkadeError("VALIDATION_ERROR", "Invalid entity query cursor key");
@@ -927,7 +928,7 @@ export async function queryEntitiesOp(
   const pageEntries = hasMore ? merged.slice(0, limit) : merged;
   const lastEntry = pageEntries[pageEntries.length - 1];
   const nextCursor = hasMore && lastEntry
-    ? encodeBoundCursor({ domain: "entities_query", fingerprint, sort: sortSpec, key: [lastEntry.sortValue, lastEntry.entityType, lastEntry.id] })
+    ? encodeBoundCursor({ domain: BOUND_CURSOR_DOMAINS.byKey.EntitiesQuery, fingerprint, sort: sortSpec, key: [lastEntry.sortValue, lastEntry.entityType, lastEntry.id] })
     : null;
   const items = pageEntries.map((entry) => entry.item);
   return { items, hasMore, nextCursor, ...summarizeTrustResponse(items) };

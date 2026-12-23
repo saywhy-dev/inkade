@@ -17,6 +17,7 @@ import {
   type SyncDocumentUpsertPayload,
   type SyncMutationEnvelope,
   type SyncUpsertMilestoneInput,
+  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import {
   extractReferencedAttachmentIds,
@@ -393,7 +394,7 @@ export async function pushCustomObjectTier(
           op: "object.lifecycle",
           entityType: obj.typeId,
           entityId: mappedId,
-          transition: "trash",
+          transition: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash,
         }),
       );
     }

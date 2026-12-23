@@ -14,6 +14,7 @@ import {
   type DocumentRecord,
   type ParsedMarkdownDocument,
   type PatchDocumentSectionInput,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
 import { resolveEffectiveDocumentTags } from "./write-validation.ts";
@@ -202,7 +203,7 @@ export async function preparePatchDocumentSectionOp(
       principal.scope,
       "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: current.spaceId,
         tags: current.tags,
         trustTier: current.trustTier,
@@ -254,7 +255,7 @@ export async function patchDocumentSectionOp(
       principal.scope,
       "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: current.spaceId,
         tags: current.tags,
         trustTier: current.trustTier,
@@ -323,7 +324,7 @@ export async function patchDocumentSectionOp(
 
   await applyInlineBlobRefs(deps.kernel, {
     workspaceId: principal.workspaceId,
-    objectType: "document",
+    objectType: CORE_ENTITY_TYPES.byKey.Document,
     objectId: documentId,
     prepared,
     spaceId: updated.spaceId,

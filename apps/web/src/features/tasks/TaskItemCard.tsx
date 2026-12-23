@@ -26,6 +26,7 @@ import { TaskPriorityPickerPopover } from "./components/TaskPriorityPickerPopove
 import { TaskSubtasksList } from "./components/TaskSubtasksList.tsx";
 import type { TaskSyncIssue } from "./hooks/useTaskSyncIssues.ts";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
+import { TASK_SCHEDULE_SLOTS } from "@inkade/core";
 
 export interface TaskItemCardProps {
   readonly task: TaskRecord;
@@ -79,7 +80,7 @@ function buildTaskCardSchedulePatch(
   todayDate: string,
 ): TaskSchedulePatch {
   if (preset === TASKS_QUICK_ADD_PRESETS.byKey.Anytime) return buildClearTaskSchedulePatch();
-  if (preset === TASKS_QUICK_ADD_PRESETS.byKey.Tonight) return { scheduledDate: todayDate, scheduledSlot: "evening" };
+  if (preset === TASKS_QUICK_ADD_PRESETS.byKey.Tonight) return { scheduledDate: todayDate, scheduledSlot: TASK_SCHEDULE_SLOTS.byKey.Evening };
   return {
     scheduledDate: preset === TASKS_QUICK_ADD_PRESETS.byKey.Tomorrow ? computeDeferTargetDate(todayDate, "tomorrow") : todayDate,
     scheduledSlot: null,

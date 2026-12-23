@@ -17,6 +17,7 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
+  ENTITY_LINK_REANCHOR_STATUSES,
 } from "@inkade/core/pure";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
@@ -110,7 +111,7 @@ async function runCreateLink(
     dstUnresolvedKey: vars.input.dstUnresolvedKey ?? null,
     relationKind: vars.input.relationKind ?? "relates_to",
     anchor: vars.input.anchor ?? null,
-    reanchorStatus: "anchored",
+    reanchorStatus: ENTITY_LINK_REANCHOR_STATUSES.byKey.Anchored,
     version: 1,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -239,7 +240,7 @@ async function runRemoveLink(
     ...(replicaStore
       ? {
           projection: {
-            deletes: [{ entityType: "entity_link", entityId: vars.linkId }],
+            deletes: [{ entityType: CORE_ENTITY_TYPES.byKey.EntityLink, entityId: vars.linkId }],
           },
         }
       : {}),

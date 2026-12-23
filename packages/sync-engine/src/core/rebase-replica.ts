@@ -151,14 +151,14 @@ const FIXED_SCOPE_ROOT_FIELDS: Partial<
   Record<OpenEntityType, readonly { readonly rootType: OpenEntityType; readonly field: string }[]>
 > = {
   document_asset: [
-    { rootType: "document", field: "companionDocumentId" },
-    { rootType: "space", field: "spaceId" },
+    { rootType: CORE_ENTITY_TYPES.byKey.Document, field: "companionDocumentId" },
+    { rootType: CORE_ENTITY_TYPES.byKey.Space, field: "spaceId" },
   ],
-  outline_node: [{ rootType: "document", field: "documentId" }],
-  document_artifact: [{ rootType: "document", field: "documentId" }],
-  project_milestone: [{ rootType: "project", field: "projectId" }],
-  task_reminder: [{ rootType: "task", field: "taskId" }],
-  focus_session: [{ rootType: "task", field: "taskId" }],
+  outline_node: [{ rootType: CORE_ENTITY_TYPES.byKey.Document, field: "documentId" }],
+  document_artifact: [{ rootType: CORE_ENTITY_TYPES.byKey.Document, field: "documentId" }],
+  project_milestone: [{ rootType: CORE_ENTITY_TYPES.byKey.Project, field: "projectId" }],
+  task_reminder: [{ rootType: CORE_ENTITY_TYPES.byKey.Task, field: "taskId" }],
+  focus_session: [{ rootType: CORE_ENTITY_TYPES.byKey.Task, field: "taskId" }],
 };
 
 const POLYMORPHIC_SCOPE_ROOT_PAIRS: Partial<
@@ -309,7 +309,7 @@ async function reconcileDailyPlaceholdersForCanonicalDoc(
     if (!isChildOfPlaceholder) continue;
     repointedNodes.push({
       ...node,
-      scopeRootType: "document",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: canonicalDocId,
       updatedAt: node.updatedAt || nowIso,
       data: nodeData ? { ...nodeData, documentId: canonicalDocId } : node.data,
@@ -506,7 +506,7 @@ async function buildAndApplyReplicaPut(
     if (data.kind === DOCUMENT_KINDS.byKey.Outline) {
       if (!isDocumentHiddenFromSearch(data)) {
         const nodes = await replicaStore.listEntities("outline_node", {
-          scopeRootType: "document",
+          scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
           scopeRootId: entityId,
         });
         const nodesById = new Map<string, Record<string, unknown>>();
@@ -673,7 +673,7 @@ async function hydrateOutlineSearchDoc(
 ): Promise<Record<string, unknown> | undefined> {
   if (isDocumentHiddenFromSearch(data)) return undefined;
   const nodes = await replicaStore.listEntities("outline_node", {
-    scopeRootType: "document",
+    scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
     scopeRootId: entityId,
   });
   const nodesById = new Map<string, Record<string, unknown>>();

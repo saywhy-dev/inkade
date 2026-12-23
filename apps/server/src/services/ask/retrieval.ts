@@ -69,7 +69,7 @@ export async function resolveAskContextScopeOp(params: {
   let projectIdFilter = context?.projectId;
 
   if (mode === ASK_CONTEXT_MODES.byKey.Space && context?.spaceId) {
-    assertScope(principal.scope, "read", { entityType: "space", spaceId: context.spaceId }, allSpaces);
+    assertScope(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: context.spaceId }, allSpaces);
     const space = allSpaces.find((s) => s.id === context.spaceId);
     if (space) scopeSources.push({ label: space.name, kind: "space" });
   }
@@ -136,7 +136,7 @@ function buildRecordEntryForTask(task: TaskRecord, score: number): AskEvidenceEn
   return {
     citation: {
       kind: "record",
-      target: { entityType: "task", entityId: task.id },
+      target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id },
       title,
       spaceId: task.spaceId,
       trustTier: task.trustTier ?? "owner_authored",
@@ -161,10 +161,10 @@ function buildRecordEntryForProject(project: ProjectRecord, score: number): AskE
   return {
     citation: {
       kind: "record",
-      target: { entityType: "project", entityId: project.id },
+      target: { entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: project.id },
       title,
       spaceId: project.spaceId,
-      trustTier: "owner_authored",
+      trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
       score,
       fieldKeys: ["keyPrefix", "status", "targetDate", "summary"],
       summary: summary || title,
@@ -263,7 +263,7 @@ async function appendTaskFallbackEntries(
     const key = `task:${task.id}`;
     if (coveredKeys.has(key)) continue;
     if (validated.narrowedEntityIds && !validated.narrowedEntityIds.has(task.id)) continue;
-    if (!evaluateScopeAccess(validated.principal.scope, "read", { entityType: "task", spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier }, allSpaces).allowed) {
+    if (!evaluateScopeAccess(validated.principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier }, allSpaces).allowed) {
       continue;
     }
     coveredKeys.add(key);
@@ -289,7 +289,7 @@ async function appendExplicitDocEntries(
     entries.push({
       citation: {
         kind: "text",
-        target: { entityType: "document", entityId: doc.id },
+        target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
         title: doc.title,
         spaceId: doc.spaceId,
         trustTier: doc.trustTier ?? "owner_authored",

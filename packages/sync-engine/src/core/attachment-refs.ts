@@ -188,7 +188,7 @@ export async function collectReferencedAttachmentIdsForDocument(
   }
 
   const replicaNodes = await replicaStore.listEntities<Record<string, unknown>>("outline_node", {
-    scopeRootType: "document",
+    scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
     scopeRootId: documentId,
   });
   for (const nodeEntity of replicaNodes) {

@@ -1,4 +1,5 @@
 import {
+  CORE_ENTITY_TYPES,
   createSavedViewInputSchema,
   InkadeError,
   normalizeTagKey,
@@ -89,9 +90,9 @@ function resolveViewTargetEntityType(
 ): OpenEntityType {
   if (explicitEntityType) return explicitEntityType;
   if (filter.targetEntityType) return filter.targetEntityType;
-  if (filter.target === SAVED_VIEW_TARGETS.byKey.Tasks || filter.taskFilter) return "task";
-  if (filter.target === SAVED_VIEW_TARGETS.byKey.Projects) return "project";
-  return "document";
+  if (filter.target === SAVED_VIEW_TARGETS.byKey.Tasks || filter.taskFilter) return CORE_ENTITY_TYPES.byKey.Task;
+  if (filter.target === SAVED_VIEW_TARGETS.byKey.Projects) return CORE_ENTITY_TYPES.byKey.Project;
+  return CORE_ENTITY_TYPES.byKey.Document;
 }
 
 export class SavedViewService {

@@ -15,6 +15,7 @@ import {
   type SpaceId,
   type SyncMutationOp,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../../types.ts";
@@ -87,7 +88,7 @@ export function assertDailyRedirectTagsAllowed(
     assertScope(
       principal.scope,
       "write",
-      { entityType: "document", spaceId, tags: [tag], ...trust },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId, tags: [tag], ...trust },
       spaces,
     );
   }
@@ -95,7 +96,7 @@ export function assertDailyRedirectTagsAllowed(
   assertScope(
     principal.scope,
     "write",
-    { entityType: "document", spaceId, tags: nextTags, ...trust },
+    { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId, tags: nextTags, ...trust },
     spaces,
   );
   return nextTags;
@@ -158,7 +159,7 @@ async function preflightDocumentUpsert(
   const targetSpace = spaces.find((s) => s.id === op.payload.spaceId);
   if (
     !targetSpace ||
-    !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: op.payload.spaceId }, spaces)
+    !hasScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: op.payload.spaceId }, spaces)
   ) {
     throw new InkadeError("NOT_FOUND", `Space not found: ${op.payload.spaceId}`);
   }
@@ -361,7 +362,7 @@ export async function recordPendingDocumentUpsertState(
       return;
     }
     groupContext.pendingAliases.set(`document:${preflight.redirectTo.clientEntityId}`, {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       clientEntityId: preflight.redirectTo.clientEntityId,
       canonicalEntityId: preflight.redirectTo.canonicalEntityId,
     });
@@ -469,7 +470,7 @@ export async function recordPendingDocumentPatchState(
         !hasScopeAccess(
           principal.scope,
           "read",
-          { entityType: "space", spaceId: op.patch.spaceId },
+          { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: op.patch.spaceId },
           spaces,
         ))
     ) {

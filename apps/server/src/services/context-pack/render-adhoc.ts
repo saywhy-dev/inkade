@@ -112,7 +112,7 @@ async function collectAdhocHighlightCandidates(
     );
     for (const comment of comments) {
       if (comment.deletedAt !== null) continue;
-      const ref: EntityRef = { entityType: "entity_comment", entityId: comment.id };
+      const ref: EntityRef = { entityType: CORE_ENTITY_TYPES.byKey.EntityComment, entityId: comment.id };
       const resolved = await resolveAuthorizedEntity(deps, principal, ref, allSpaces, false, trustRules);
       if (
         !resolved ||

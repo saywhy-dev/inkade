@@ -163,12 +163,12 @@ export function buildAgentContextPrompt(
 function resolveDispatchTarget(input: DispatchPromptInput): EntityRef {
   if (input.target) return input.target;
   if (input.wake?.target) return input.wake.target;
-  if (input.task) return { entityType: "task", entityId: input.task.id };
-  if (input.project) return { entityType: "project", entityId: input.project.id };
+  if (input.task) return { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: input.task.id };
+  if (input.project) return { entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: input.project.id };
   if (input.node && input.document) {
-    return { entityType: "outline_node", entityId: input.node.id };
+    return { entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: input.node.id };
   }
-  if (input.document) return { entityType: "document", entityId: input.document.id };
+  if (input.document) return { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: input.document.id };
   throw new Error(
     "buildDispatchPrompt requires a target EntityRef, wake envelope, task, project, or document.",
   );

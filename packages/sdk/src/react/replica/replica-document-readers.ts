@@ -1,5 +1,5 @@
 import type { DocumentId, DocumentRecord, OutlineNode } from "@inkade/core";
-import { stripMarkdownToExcerpt, stripMarkdownToPlainText } from "@inkade/core/pure";
+import { stripMarkdownToExcerpt, stripMarkdownToPlainText, CORE_ENTITY_TYPES } from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import {
   compareLexicalAsc,
@@ -56,7 +56,7 @@ export async function readReplicaOutlineNodes(
   documentId: DocumentId,
 ): Promise<OutlineNode[]> {
   const entities = await replicaStore.listEntities("outline_node", {
-    scopeRootType: "document",
+    scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
     scopeRootId: documentId,
   });
   const nodes: OutlineNode[] = [];
@@ -85,7 +85,7 @@ export async function readReplicaOutlineSnapshot(
       ? Promise.resolve(documentSyncSeq)
       : replicaStore.getEntity("document", documentId).then((entity) => entity?.syncSeq ?? 0),
     replicaStore.listEntities("outline_node", {
-      scopeRootType: "document",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: documentId,
     }),
   ]);

@@ -22,6 +22,7 @@ import {
   type RelatedHitItem,
   type RelatedScope,
 } from "../stores/sidepanel-store.ts";
+import { SEMANTIC_SEARCH_MODES } from "@inkade/core/pure";
 
 export function deriveDefaultRelatedQuery(input: {
   readonly relatedScope: RelatedScope;
@@ -228,7 +229,7 @@ export function useSidePanelRelatedSearch(
         if (scope !== "clips" && !hasSearchFilter) {
           try {
             const sem = await client.search.semantic(
-              { q, limit: parsed.site ? 25 : 10, mode: "hybrid" },
+              { q, limit: parsed.site ? 25 : 10, mode: SEMANTIC_SEARCH_MODES.byKey.Hybrid },
               { signal: controller.signal },
             );
             if (seq !== requestSeqRef.current || controller.signal.aborted) return;

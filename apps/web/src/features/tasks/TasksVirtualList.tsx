@@ -5,6 +5,7 @@ import {
   type TaskBucket,
   type TaskId,
   type TaskRecord,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { Checkbox, cn, InlineCallout } from "@inkade/ui";
 import {
@@ -126,7 +127,7 @@ function TasksVirtualTaskCard({
       onDeleteTask={(targetTask) => state.handleDeleteTask(targetTask)}
       onDispatchAde={(targetTask) =>
         state.setDispatchTarget({
-          target: { entityType: "task", entityId: targetTask.id },
+          target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: targetTask.id },
           spaceId: targetTask.spaceId,
           title: targetTask.title,
           excerpt: targetTask.descriptionText || targetTask.descriptionMarkdown || targetTask.title,

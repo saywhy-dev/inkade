@@ -19,6 +19,7 @@ import {
   type SpaceId,
   type UnbindEntityAttachmentInput,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
@@ -576,7 +577,7 @@ export class AttachmentService {
     assertScope(
       principal.scope,
       "write",
-      { entityType: "attachment_meta", spaceId, tags },
+      { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, spaceId, tags },
       allSpaces,
     );
 
@@ -645,7 +646,7 @@ export class AttachmentService {
     assertScope(
       principal.scope,
       "write",
-      { entityType: "attachment_meta", spaceId, tags },
+      { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, spaceId, tags },
       allSpaces,
     );
     await this.deps.kernel.tx.runInTx(async () => {
@@ -712,7 +713,7 @@ export class AttachmentService {
       assertScope(
         principal.scope,
         "read",
-        { entityType: "attachment_meta", spaceId, tags },
+        { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, spaceId, tags },
         allSpaces,
       );
       return this.deps.kernel.blob.listBindingsForEntity(
@@ -788,7 +789,7 @@ export class AttachmentService {
       assertScope(
         principal.scope,
         "read",
-        { entityType: "attachment_meta", spaceId, tags },
+        { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, spaceId, tags },
         allSpaces,
       );
       const records = await this.deps.kernel.blob.listAttachmentsByEntity(

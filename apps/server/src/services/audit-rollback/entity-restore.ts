@@ -9,6 +9,8 @@ import {
   type EntityRef,
   type InkadeEntityChangeAction,
   type SpaceId,
+  COMMENT_AUTHOR_TYPES,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import type { AuditRollbackServiceDeps, PendingSseEvent } from "./contracts.ts";
@@ -37,7 +39,7 @@ async function applyTaskUndoInTx(
   const emit = (action: InkadeEntityChangeAction) => [
     polymorphicEntityChangedEvent(
       principal,
-      { entityType: "task", id: payload.taskId, spaceId: inspected.spaceId, tags: inspected.tags },
+      { entityType: CORE_ENTITY_TYPES.byKey.Task, id: payload.taskId, spaceId: inspected.spaceId, tags: inspected.tags },
       action,
     ),
   ];
@@ -98,7 +100,7 @@ async function applyProjectUndoInTx(
   const emit = (action: InkadeEntityChangeAction) => [
     polymorphicEntityChangedEvent(
       principal,
-      { entityType: "project", id: payload.projectId, spaceId: inspected.spaceId, tags: inspected.tags },
+      { entityType: CORE_ENTITY_TYPES.byKey.Project, id: payload.projectId, spaceId: inspected.spaceId, tags: inspected.tags },
       action,
     ),
   ];
@@ -142,7 +144,7 @@ async function applyWorkflowStateUndoInTx(
       spaceId: inspected.spaceId,
       restoredVersion: null,
       summary: `Removed workflow state "${inspected.title}" created by audited mutation`,
-      events: [polymorphicEntityChangedEvent(principal, { entityType: "workflow_state", id: payload.stateId, spaceId: inspected.spaceId }, "deleted")],
+      events: [polymorphicEntityChangedEvent(principal, { entityType: CORE_ENTITY_TYPES.byKey.WorkflowState, id: payload.stateId, spaceId: inspected.spaceId }, "deleted")],
     };
   }
   const existing = await workflowStates.getWorkflowStateById(principal.workspaceId, payload.stateId);
@@ -180,7 +182,7 @@ async function applyWorkflowStateUndoInTx(
     spaceId: inspected.spaceId,
     restoredVersion: null,
     summary: `Restored workflow state "${payload.name}"`,
-    events: [polymorphicEntityChangedEvent(principal, { entityType: "workflow_state", id: payload.stateId, spaceId: inspected.spaceId }, "restored")],
+    events: [polymorphicEntityChangedEvent(principal, { entityType: CORE_ENTITY_TYPES.byKey.WorkflowState, id: payload.stateId, spaceId: inspected.spaceId }, "restored")],
   };
 }
 
@@ -198,7 +200,7 @@ async function applyCommentUndoInTx(
       spaceId: inspected.spaceId,
       restoredVersion: null,
       summary: `Deleted entity comment "${payload.commentId}" created by audited mutation`,
-      events: [polymorphicEntityChangedEvent(principal, { entityType: "entity_comment", id: payload.commentId, spaceId: inspected.spaceId }, "deleted")],
+      events: [polymorphicEntityChangedEvent(principal, { entityType: CORE_ENTITY_TYPES.byKey.EntityComment, id: payload.commentId, spaceId: inspected.spaceId }, "deleted")],
     };
   }
   const existing = await comments.getCommentById(principal.workspaceId, payload.commentId);
@@ -220,12 +222,12 @@ async function applyCommentUndoInTx(
       anchorKind: payload.anchorKind,
       color: payload.color,
       bodyMarkdown: payload.bodyMarkdown,
-      authorType: "human",
+      authorType: COMMENT_AUTHOR_TYPES.byKey.Human,
       authorName: "Audit Rollback",
     });
     if (payload.status === COMMENT_STATUSES.byKey.Resolved) {
       created = await comments.updateCommentStatus(principal.workspaceId, created.id, {
-        status: "resolved",
+        status: COMMENT_STATUSES.byKey.Resolved,
         resolvedAt: new Date().toISOString(),
         resolvedByType: principal.actorType,
       });
@@ -237,7 +239,7 @@ async function applyCommentUndoInTx(
     spaceId: inspected.spaceId,
     restoredVersion,
     summary: `Restored comment "${payload.commentId}"`,
-    events: [polymorphicEntityChangedEvent(principal, { entityType: "entity_comment", id: payload.commentId, spaceId: inspected.spaceId }, "restored")],
+    events: [polymorphicEntityChangedEvent(principal, { entityType: CORE_ENTITY_TYPES.byKey.EntityComment, id: payload.commentId, spaceId: inspected.spaceId }, "restored")],
   };
 }
 
@@ -255,7 +257,7 @@ async function applyLinkUndoInTx(
       spaceId: inspected.spaceId,
       restoredVersion: null,
       summary: `Deleted entity link "${payload.linkId}" created by audited mutation`,
-      events: [polymorphicEntityChangedEvent(principal, { entityType: "entity_link", id: payload.linkId, spaceId: inspected.spaceId }, "deleted")],
+      events: [polymorphicEntityChangedEvent(principal, { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, id: payload.linkId, spaceId: inspected.spaceId }, "deleted")],
     };
   }
   const existing = await links.getLinkById(principal.workspaceId, payload.linkId);
@@ -283,7 +285,7 @@ async function applyLinkUndoInTx(
     spaceId: next.srcSpaceId,
     restoredVersion: next.version,
     summary: `Restored entity link "${payload.linkId}"`,
-    events: [polymorphicEntityChangedEvent(principal, { entityType: "entity_link", id: payload.linkId, spaceId: next.srcSpaceId }, "restored")],
+    events: [polymorphicEntityChangedEvent(principal, { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, id: payload.linkId, spaceId: next.srcSpaceId }, "restored")],
   };
 }
 

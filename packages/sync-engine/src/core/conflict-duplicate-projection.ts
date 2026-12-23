@@ -183,10 +183,10 @@ export async function projectConflictDuplicateRecord(
   await ctx.replicaStore.applyEntriesMonotonic([
     {
       key: `document:${op.entityId}`,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: op.entityId,
       spaceId: op.payload.spaceId,
-      scopeRootType: "document",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: op.entityId,
       syncSeq: existing?.syncSeq ?? 0,
       version: 1,

@@ -5,6 +5,7 @@ import {
   type DocumentId,
   type DocumentKind,
 } from "@inkade/core";
+import { DOCUMENT_KINDS } from "@inkade/core/pure";
 import type {
   SqliteBatchStatement,
   SqliteExecutor,
@@ -81,7 +82,7 @@ function resolveDocumentKind(rawKind: string | null, data: Record<string, unknow
   if (candidate === "outline" || candidate === "article" || candidate === "clip") {
     return candidate;
   }
-  return "article";
+  return DOCUMENT_KINDS.byKey.Article;
 }
 
 function resolveDocumentExcerpt(

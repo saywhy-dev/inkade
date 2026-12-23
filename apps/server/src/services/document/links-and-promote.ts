@@ -70,7 +70,7 @@ export async function listBacklinksOp(
       return evaluateScopeAccess(
         principal.scope,
         "read",
-        { entityType: "document", spaceId: src.spaceId, tags: src.tags, trustTier: src.trustTier },
+        { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: src.spaceId, tags: src.tags, trustTier: src.trustTier },
         allSpaces,
       ).allowed;
     }
@@ -103,7 +103,7 @@ export async function promoteOutlineSubtreeToArticleOp(
   const tags = input.tags ? [...input.tags] : [...sourceDoc.tags];
   const promotedTrustTier = deriveDocumentTrustTier(
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       kind: "article",
       sourceUrl: null,
       sourceMeta: null,
@@ -115,7 +115,7 @@ export async function promoteOutlineSubtreeToArticleOp(
   assertScope(
     principal.scope,
     "write",
-    { entityType: "document", spaceId: input.targetSpaceId, tags, trustTier: promotedTrustTier },
+    { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: input.targetSpaceId, tags, trustTier: promotedTrustTier },
     allSpaces,
   );
 
@@ -125,7 +125,7 @@ export async function promoteOutlineSubtreeToArticleOp(
       principal.scope,
       "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: sourceDoc.spaceId,
         tags: sourceDoc.tags,
         trustTier: sourceDoc.trustTier,
@@ -146,7 +146,7 @@ export async function promoteOutlineSubtreeToArticleOp(
     principal,
     {
       spaceId: input.targetSpaceId,
-      kind: "article",
+      kind: DOCUMENT_KINDS.byKey.Article,
       title,
       contentMarkdown: markdown,
       tags,
@@ -273,7 +273,7 @@ export async function linkDocumentTargetOp(
       principal.scope,
       "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: sourceDoc.spaceId,
         tags: sourceDoc.tags,
         trustTier: sourceDoc.trustTier,
@@ -289,7 +289,7 @@ export async function linkDocumentTargetOp(
       principal.scope,
       "read",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: targetDoc.spaceId,
         tags: targetDoc.tags,
         trustTier: targetDoc.trustTier,

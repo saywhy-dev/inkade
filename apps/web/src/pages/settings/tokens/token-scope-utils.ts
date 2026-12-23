@@ -1,7 +1,7 @@
 import { TOKEN_PERMISSIONS, type TokenScope } from "@inkade/core";
 
 export const DEFAULT_TOKEN_SCOPE: TokenScope = {
-  permission: "write",
+  permission: TOKEN_PERMISSIONS.byKey.Write,
   spaceIds: [],
   includeDescendants: true,
   denyHardDelete: true,

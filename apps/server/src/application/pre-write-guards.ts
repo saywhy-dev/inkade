@@ -11,6 +11,7 @@ import {
   type ResolveTaskCreateIntentInput,
   type Space,
   type SpaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { deriveDocumentTrustTier } from "../lib/trust.ts";
@@ -110,7 +111,7 @@ export async function prepareDocumentCreateWrite(
   );
   const trustTier = deriveDocumentTrustTier(
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       kind: input.kind,
       sourceUrl: input.sourceUrl ?? null,
       sourceMeta: input.sourceMeta ?? null,
@@ -125,7 +126,7 @@ export async function prepareDocumentCreateWrite(
   assertScope(
     principal.scope,
     requiredAction,
-    { entityType: "document", spaceId: input.spaceId, tags: effectiveTags, trustTier },
+    { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: input.spaceId, tags: effectiveTags, trustTier },
     allSpaces,
   );
   assertNewInlineTagsAllowed(
@@ -181,7 +182,7 @@ export async function prepareDocumentUpdateWrite(
       principal.scope,
       "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: currentDoc.spaceId,
         tags: currentDoc.tags,
         trustTier: currentDoc.trustTier,
@@ -193,7 +194,7 @@ export async function prepareDocumentUpdateWrite(
         principal.scope,
         "write",
         {
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           spaceId: input.spaceId,
           tags: input.tags ?? currentDoc.tags,
           trustTier: currentDoc.trustTier,
@@ -206,7 +207,7 @@ export async function prepareDocumentUpdateWrite(
         principal.scope,
         "write",
         {
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           spaceId: targetSpaceId,
           tags: input.tags,
           trustTier: currentDoc.trustTier,

@@ -23,6 +23,7 @@ import {
   type UserId,
   type WorkflowStateCategory,
   type WorkspaceId,
+  WAKE_REASONS,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -43,7 +44,7 @@ function normalizeReleaseReason(raw?: string): TaskAssignmentReleaseReason {
   if (raw && (TASK_ASSIGNMENT_RELEASE_REASONS.values as readonly string[]).includes(raw)) {
     return raw as TaskAssignmentReleaseReason;
   }
-  return "user_revoked";
+  return TASK_ASSIGNMENT_RELEASE_REASONS.byKey.UserRevoked;
 }
 
 function addSecondsIso(seconds: number): string {
@@ -165,10 +166,10 @@ async function resolveBindingForDelegation(
       externalThreadId:
         parsed.externalThreadId ??
         `${PENDING_THREAD_PREFIX}${createId(ID_PREFIXES.threadBinding)}`,
-      target: { entityType: "task", entityId: task.id },
+      target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id },
       spaceId: task.spaceId,
       title: parsed.title ?? task.title,
-      status: "queued",
+      status: ADE_THREAD_STATUSES.byKey.Queued,
       leaseExpiresAt: addSecondsIso(parsed.leaseDurationSec ?? 1800),
     },
     { createdByTokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null },
@@ -237,10 +238,10 @@ export async function delegateToAgentOp(
   if (deps.onWakeEvent) {
     await deps.onWakeEvent(
       {
-        eventType: "task_delegated",
+        eventType: WAKE_REASONS.byKey.TaskDelegated,
         workspaceId: principal.workspaceId,
         spaceId: outcome.task.spaceId,
-        target: { entityType: "task", entityId: outcome.task.id },
+        target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: outcome.task.id },
         bindingId: outcome.binding.id,
         triggerActorType: principal.actorType,
         triggerActorId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : principal.tokenId,
@@ -388,7 +389,7 @@ export async function cancelDelegateOp(
 
     if (binding && binding.releasedAt === null) {
       binding = await deps.kernel.object.updateThreadBinding(principal.workspaceId, binding.id, {
-        status: "canceled",
+        status: ADE_THREAD_STATUSES.byKey.Canceled,
         cancelRequestedAt: binding.cancelRequestedAt ?? now,
       });
       binding = await deps.kernel.object.releaseThreadBinding(principal.workspaceId, binding.id);
@@ -412,10 +413,10 @@ export async function cancelDelegateOp(
   if (bindingId && deps.onWakeEvent) {
     await deps.onWakeEvent(
       {
-        eventType: "cancel_requested",
+        eventType: WAKE_REASONS.byKey.CancelRequested,
         workspaceId: principal.workspaceId,
         spaceId: outcome.task.spaceId,
-        target: { entityType: "task", entityId: outcome.task.id },
+        target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: outcome.task.id },
         bindingId,
         triggerActorType: principal.actorType,
         triggerActorId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? principal.userId : principal.tokenId,

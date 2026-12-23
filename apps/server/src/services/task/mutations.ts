@@ -23,6 +23,7 @@ import {
   type UpdateTaskInput,
   type WorkflowStateId,
   type WorkflowStateRecord,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { assertTaskFinalStateLimits } from "@inkade/core/validators";
 import type { InkadeDbKernel } from "@inkade/db";
@@ -373,7 +374,7 @@ export async function createTaskOp(
   assertScope(
     principal.scope,
     "write",
-    { entityType: "task", spaceId: parsed.spaceId, tags: effectiveTags, trustTier },
+    { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: parsed.spaceId, tags: effectiveTags, trustTier },
     allSpaces,
   );
   assertTrustTierAllowedForWrite(principal.scope, "task", trustTier);
@@ -445,7 +446,7 @@ export async function createTaskOp(
     );
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: principal.workspaceId,
-      objectType: "task",
+      objectType: CORE_ENTITY_TYPES.byKey.Task,
       objectId: task.id,
       prepared,
       spaceId: task.spaceId,
@@ -509,7 +510,7 @@ export async function updateTaskOp(
       principal.scope,
       "write",
       {
-        entityType: "task",
+        entityType: CORE_ENTITY_TYPES.byKey.Task,
         spaceId: parsed.spaceId,
         tags: parsed.tags ?? existing.tags,
         trustTier: existing.trustTier,
@@ -536,7 +537,7 @@ export async function updateTaskOp(
       principal.scope,
       "write",
       {
-        entityType: "task",
+        entityType: CORE_ENTITY_TYPES.byKey.Task,
         spaceId: targetSpaceId,
         tags: parsed.tags,
         trustTier: existing.trustTier,
@@ -584,7 +585,7 @@ export async function updateTaskOp(
     });
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: principal.workspaceId,
-      objectType: "task",
+      objectType: CORE_ENTITY_TYPES.byKey.Task,
       objectId: updated.id,
       prepared,
       spaceId: updated.spaceId,

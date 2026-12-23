@@ -136,7 +136,7 @@ export async function restoreImportedAttachmentBindings(
 
       if (binding.source === "entity_attachment") {
         const role = isAttachmentRole(binding.role) ? binding.role : "inline";
-        let entityType: OpenEntityType = "document";
+        let entityType: OpenEntityType = CORE_ENTITY_TYPES.byKey.Document;
         let entityId: string = imported.doc.id;
         if (binding.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode || binding.nodeId) {
           const mappedNodeId = binding.nodeId
@@ -153,7 +153,7 @@ export async function restoreImportedAttachmentBindings(
             });
             continue;
           }
-          entityType = "outline_node";
+          entityType = CORE_ENTITY_TYPES.byKey.OutlineNode;
           entityId = mappedNodeId;
         }
         const key = `${entityType}:${entityId}\u0000${newAttachmentId}\u0000${role}`;

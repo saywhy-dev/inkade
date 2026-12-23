@@ -22,6 +22,7 @@ import {
   type SteerThreadBindingInput,
   type ThreadBindingId,
   type UpdateThreadBindingInput,
+  WAKE_REASONS,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { SlidingWindowRateLimiter } from "../../lib/rate-limiter.ts";
@@ -177,7 +178,7 @@ export async function requestCancelBindingOp(
     const next = await deps.kernel.object.updateThreadBinding(principal.workspaceId, bindingId, {
       cancelRequestedAt,
       lastSyncedAt: now,
-      ...(force ? { status: "canceled", leaseExpiresAt: null } : {}),
+      ...(force ? { status: ADE_THREAD_STATUSES.byKey.Canceled, leaseExpiresAt: null } : {}),
     });
     return force ? deps.kernel.object.releaseThreadBinding(principal.workspaceId, bindingId, now) : next;
   });
@@ -203,7 +204,7 @@ export async function requestCancelBindingOp(
       {
         target: loaded.target,
         bindingId: updated.id,
-        reason: "cancel_requested",
+        reason: WAKE_REASONS.byKey.CancelRequested,
         senderKind: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "owner" : "system",
         senderName: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "Owner" : principal.tokenName,
         senderPrincipalId: resolvePrincipalSenderId(principal),
@@ -367,7 +368,7 @@ export async function steerBindingOp(
     {
       target: loaded.target,
       bindingId: updated.id,
-      reason: "steering",
+      reason: WAKE_REASONS.byKey.Steering,
       senderKind: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "owner" : "system",
       senderName: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "Owner" : principal.tokenName,
       senderPrincipalId,
@@ -473,7 +474,7 @@ export async function retryBindingOp(
         });
       },
       patch: (_binding, now) => ({
-        status: "queued",
+        status: ADE_THREAD_STATUSES.byKey.Queued,
         runningSince: null,
         cancelRequestedAt: null,
         leaseExpiresAt: null,
@@ -527,7 +528,7 @@ export async function undoApprovalOp(
         }
       },
       patch: (binding, now) => ({
-        status: "waiting_input",
+        status: ADE_THREAD_STATUSES.byKey.WaitingInput,
         runningSince: null,
         lastSyncedAt: now,
         pendingApproval: {
@@ -562,7 +563,7 @@ export async function completeBindingOp(
       summary: (title) => `Marked thread binding "${title}" completed`,
       reason: "Thread binding marked completed",
       patch: (_binding, now) => ({
-        status: "completed",
+        status: ADE_THREAD_STATUSES.byKey.Completed,
         unreadResult: false,
         runningSince: null,
         lastSyncedAt: now,
@@ -589,7 +590,7 @@ export async function archiveBindingOp(
       summary: (title) => `Archived thread binding "${title}"`,
       reason: "Thread binding archived",
       patch: (_binding, now) => ({
-        status: "archived",
+        status: ADE_THREAD_STATUSES.byKey.Archived,
         runningSince: null,
         lastSyncedAt: now,
       }),

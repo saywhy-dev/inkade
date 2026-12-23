@@ -3,6 +3,7 @@ import {
   TASK_PRIORITIES,
   type AdeThreadBinding,
   type TaskRecord,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { AdeThreadChip } from "@inkade/editor/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
@@ -210,7 +211,7 @@ function DailyFocusTaskRow({
             aria-label={t("daily.dispatchAde")}
             onClick={() =>
               openDispatch({
-                target: { entityType: "task", entityId: task.id },
+                target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id },
                 spaceId: task.spaceId,
                 title: task.title,
                 excerpt: task.descriptionText || task.descriptionMarkdown || task.title,

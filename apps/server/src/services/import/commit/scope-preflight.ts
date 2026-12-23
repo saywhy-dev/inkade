@@ -8,6 +8,7 @@ import {
   PROPERTY_SCHEMA_SCOPE_TYPES,
   type ContentTrustTier,
   type Space,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { deriveDocumentTrustTier } from "../../../lib/trust.ts";
 import {
@@ -86,7 +87,7 @@ export async function assertImportCommitScope(
   assertScope(
     ctx.principal.scope,
     "write",
-    { entityType: "space", spaceId: ctx.rootSpace.id },
+    { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: ctx.rootSpace.id },
     ctx.allSpaces,
   );
   const fatalBackupManifestDiagnostics = ctx.manifestDiagnostics.filter(
@@ -127,7 +128,7 @@ export async function assertImportCommitScope(
       assertScope(
         ctx.principal.scope,
         "write",
-        { entityType: "document", spaceId: projectedSlugTarget.id },
+        { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: projectedSlugTarget.id },
         projectedSpaces,
       );
       continue;
@@ -168,7 +169,7 @@ export async function assertImportCommitScope(
     assertScope(
       ctx.principal.scope,
       "write",
-      { entityType: "document", spaceId: parent.id },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: parent.id },
       projectedSpaces,
     );
   }
@@ -189,7 +190,7 @@ export async function assertImportCommitScope(
     assertScope(
       ctx.principal.scope,
       "write",
-      { entityType: "space", spaceId: root.id },
+      { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: root.id },
       ctx.allSpaces,
     );
     const { parent, hasMissingSegments } = resolveExistingFolderSpace(
@@ -200,7 +201,7 @@ export async function assertImportCommitScope(
     if (hasMissingSegments) assertCanCreateChildSpace(ctx, parent);
     const derivedTrustTier = deriveDocumentTrustTier(
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         kind: effectiveCandidate.kind,
         sourceUrl: effectiveCandidate.sourceUrl ?? null,
         sourceMeta: effectiveCandidate.sourceMeta ?? null,
@@ -217,7 +218,7 @@ export async function assertImportCommitScope(
       ctx.principal.scope,
       "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: parent.id,
         tags: [...effectiveCandidate.tags],
         trustTier,

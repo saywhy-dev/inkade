@@ -4,6 +4,7 @@ import {
   type ContextualRelatedHit,
   type ContextualRelatedResponse,
   type ParsedContextualRelatedInput,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import { deduplicateChunksToEntityHits } from "./search-exec.ts";
@@ -73,8 +74,8 @@ export async function findContextualRelatedOp(params: {
 
   const chunkHits = await searchChunks(principal, {
     q: querySeed,
-    entityType: "document",
-    mode: "hybrid",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
+    mode: SEMANTIC_SEARCH_MODES.byKey.Hybrid,
     limit: 24,
   });
 
@@ -118,8 +119,8 @@ export async function findContextualRelatedOp(params: {
       if (byDocId.size >= input.limit * 2) break;
       const termChunks = await searchChunks(principal, {
         q: term,
-        entityType: "document",
-        mode: "keyword",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
+        mode: SEMANTIC_SEARCH_MODES.byKey.Keyword,
         limit: 8,
       });
       recordHits(deduplicateChunksToEntityHits(termChunks, 6));

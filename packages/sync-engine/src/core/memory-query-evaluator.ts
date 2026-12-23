@@ -549,7 +549,7 @@ function isAfterCursor(
   const lastSort = effectiveSort[effectiveSort.length - 1];
   if (!lastSort || lastSort.field !== OBJECT_QUERY_SORT_FIELDS.byKey.Id) {
     keys.push({
-      dir: "asc",
+      dir: SORT_DIRECTIONS.byKey.Asc,
       nullable: false,
       actual: entity.entityId,
       target: cursorId,
@@ -630,7 +630,7 @@ function prepareMemoryQueryPlan(
   const effectiveSort: readonly ObjectQuerySortClause[] =
     ast.sort && ast.sort.length > 0
       ? ast.sort
-      : [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" }];
+      : [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: SORT_DIRECTIONS.byKey.Desc }];
   const cursorPayload = decodeValidatedCursor(ast.cursor, effectiveSort);
   const baseVis = scopeFilter.allowedVisibilities ?? ["user", "system_hidden"];
   const effectiveVis = new Set(ast.includeSystem ? baseVis : baseVis.filter((v) => v === DOCUMENT_VISIBILITIES.byKey.User));

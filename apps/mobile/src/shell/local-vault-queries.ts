@@ -310,7 +310,7 @@ interface LocalVaultSearchOptions {
 function toDocSearchHit(doc: DocumentRecord, score: number, excerpt?: string): LocalVaultSearchHit {
   const snippet = excerpt !== undefined && excerpt.length > 0 ? excerpt : doc.excerpt;
   return {
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: doc.id,
     id: doc.id,
     documentId: doc.id,
@@ -413,7 +413,7 @@ function searchLocalVaultTasks(
       task.tags.some((t) => t.toLowerCase().includes(lower));
     if (!matched) continue;
     hits.push({
-      entityType: "task",
+      entityType: CORE_ENTITY_TYPES.byKey.Task,
       entityId: task.id,
       id: task.id,
       documentId: null,
@@ -446,7 +446,7 @@ function searchLocalVaultProjects(
       proj.keyPrefix.toLowerCase().includes(lower);
     if (!matched) continue;
     hits.push({
-      entityType: "project",
+      entityType: CORE_ENTITY_TYPES.byKey.Project,
       entityId: proj.id,
       id: proj.id,
       documentId: null,

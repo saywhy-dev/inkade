@@ -10,6 +10,7 @@ import {
   type OutlineNodeId,
   type Space,
   type SpaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys, type DailyOutlineResponse } from "@inkade/sdk";
@@ -171,7 +172,7 @@ async function bindCapturedAttachments(params: {
 }): Promise<number> {
   if (!params.bindAttachments || !params.docId || params.readyAttachments.length === 0) return 0;
   const outcome = await params.bindAttachments(
-    { entityType: "document", entityId: params.docId },
+    { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: params.docId },
     params.readyAttachments,
   );
   await Promise.all(

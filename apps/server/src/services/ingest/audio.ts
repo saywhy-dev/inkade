@@ -12,6 +12,10 @@ import {
   type AudioTranscribeTarget,
   type DocumentId,
   type SpaceId,
+  AI_REWRITE_ACTIONS,
+  ASSET_KINDS,
+  CORE_ENTITY_TYPES,
+  OBJECT_BLOB_ROLES,
 } from "@inkade/core";
 import { createExecutionContext, type ExecutionContext } from "../../application/execution-context.ts";
 import { normalizeAttachmentFilename } from "../../lib/internal-asset-urls.ts";
@@ -55,7 +59,7 @@ async function resolveAudioTargetWriteAccess(
       principal.scope,
       doc.kind === DOCUMENT_KINDS.byKey.Outline ? "append" : "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         entitySubtype: doc.kind,
         spaceId: doc.spaceId,
         tags: doc.tags,
@@ -128,7 +132,7 @@ async function mergeVoiceTranscriptWithAi(params: {
     ].join("\n");
     const prepared = await aiRewriteService.prepareRewrite(principal, {
       ...(effectiveDocumentId ? { documentId: effectiveDocumentId } : {}),
-      action: "custom",
+      action: AI_REWRITE_ACTIONS.byKey.Custom,
       docTitle: input.title,
       selectedText: userNotes || transcript,
       prompt: mergePrompt,
@@ -226,7 +230,7 @@ export async function transcribeAudioAndSaveOp(
 
   const uploadRes = await deps.attachmentService.uploadAttachment(principal, {
     ...(effectiveDocumentId
-      ? { bindTarget: { entityType: "document", entityId: effectiveDocumentId, role: "inline" } }
+      ? { bindTarget: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: effectiveDocumentId, role: OBJECT_BLOB_ROLES.byKey.Inline } }
       : {}),
     filename: cleanFilename,
     mimeType: input.mimeType || "audio/webm",
@@ -235,7 +239,7 @@ export async function transcribeAudioAndSaveOp(
   const asset = await deps.kernel.blob.createDocumentAsset(principal.workspaceId, {
     attachmentId: uploadRes.attachment.id,
     companionDocumentId: effectiveDocumentId ?? null,
-    assetKind: "audio",
+    assetKind: ASSET_KINDS.byKey.Audio,
     pageCount: 0,
   });
 

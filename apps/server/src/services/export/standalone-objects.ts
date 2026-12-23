@@ -15,6 +15,7 @@ import {
   type SpaceId,
   type StandaloneObjectMissingFile,
   type WorkspaceStandaloneObjectManifest,
+  OBJECT_BLOB_ROLES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../../types.ts";
@@ -166,8 +167,8 @@ async function listScopedCustomObjects(
       if (object.coverBlobId !== null && !packagedBlobIds.has(object.coverBlobId)) {
         const coverRead = await readAuthorizedBlob(deps, object.id, object.coverBlobId, {
           blobId: object.coverBlobId,
-          role: "cover",
-          source: "explicit",
+          role: OBJECT_BLOB_ROLES.byKey.Cover,
+          source: OBJECT_BLOB_SOURCES.byKey.Explicit,
           sourceRefId: "",
           filename: "file",
           mimeType: "application/octet-stream",

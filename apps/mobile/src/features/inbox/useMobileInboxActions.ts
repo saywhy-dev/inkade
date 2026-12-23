@@ -7,6 +7,7 @@ import {
   type DocumentSummary,
   type Space,
   type ThreadBindingId,
+  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -241,8 +242,8 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
       await runUndoableInboxAction(
         {
           haptic: "medium",
-          execute: () => trashRestore.mutateAsync({ documentId: doc.id, action: "trash" }),
-          undo: () => trashRestore.mutateAsync({ documentId: doc.id, action: "restore" }),
+          execute: () => trashRestore.mutateAsync({ documentId: doc.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash }),
+          undo: () => trashRestore.mutateAsync({ documentId: doc.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore }),
           successMessage: t("document.trashedToast", { title }),
           successTone: "warning",
           errorMessage: t("document.trashFailed"),

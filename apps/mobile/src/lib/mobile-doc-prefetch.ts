@@ -8,6 +8,7 @@ import {
   type Space,
   type SpaceId,
   type TokenScope,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
@@ -77,7 +78,7 @@ function isPreflightHintPermitted(
     preflightScope,
     "read",
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       spaceId: spaceIdHint ?? null,
       ...(tagsHint !== undefined ? { tags: tagsHint } : {}),
       ...(trustTierHint !== undefined ? { trustTier: trustTierHint } : {}),
@@ -175,7 +176,7 @@ export async function prefetchMobileDocumentFromReplica(
       scope,
       "read",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: resolvedDoc.spaceId,
         tags: resolvedDoc.tags,
         ...(resolvedDoc.trustTier !== undefined ? { trustTier: resolvedDoc.trustTier } : {}),

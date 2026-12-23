@@ -10,6 +10,8 @@ import {
   type ThreadBindingId,
   type UpdateTaskInput,
   type WorkflowStateId,
+  CORE_ENTITY_TYPES,
+  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
@@ -319,7 +321,7 @@ export function useTaskQuickAddAndDeleteMutations(params: {
                       buildReplicaEntityRecord("task", task.id, optimisticRestored, {
                         existing: existingEntity,
                         spaceId: optimisticRestored.spaceId,
-                        scopeRootType: "task",
+                        scopeRootType: CORE_ENTITY_TYPES.byKey.Task,
                         scopeRootId: optimisticRestored.id,
                         version: existingEntity?.version ?? task.version,
                         updatedAt: nowIso,
@@ -332,7 +334,7 @@ export function useTaskQuickAddAndDeleteMutations(params: {
                   op: "object.lifecycle",
                   entityType: "task",
                   entityId: task.id,
-                  transition: "restore",
+                  transition: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore,
                 },
                 ...(projection ? { projection } : {}),
               });
@@ -429,7 +431,7 @@ export function useTaskConvertNoteMutation(params: {
               updateTaskNote: updateNoteWithFallback,
               trashArticle: async (docId) => {
                 if (syncCtx?.engine) {
-                  await localTrashRestore.mutateAsync({ documentId: docId, action: "trash" });
+                  await localTrashRestore.mutateAsync({ documentId: docId, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash });
                 } else {
                   await client.documents.trash(docId);
                 }

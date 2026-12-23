@@ -14,7 +14,7 @@ import { useMemo } from "react";
 import { TASK_PRIORITY_META } from "../../shared/task-presenters.ts";
 import { EnumOptionPicker, type EnumOptionItem } from "./EnumOptionPicker.tsx";
 
-const INLINE_PRIORITY_LAYOUT_MODES = /*#__PURE__*/ defineLiteralSet(["grid", "list"]);
+export const INLINE_PRIORITY_LAYOUT_MODES = /*#__PURE__*/ defineLiteralSet(["grid", "list"]);
 type InlinePriorityLayoutMode = (typeof INLINE_PRIORITY_LAYOUT_MODES.values)[number];
 
 export type TaskPriorityPickerMode =

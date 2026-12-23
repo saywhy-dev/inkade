@@ -21,6 +21,7 @@ import type { DocumentService } from "../document-service.ts";
 import type { OutlineService } from "../outline-service.ts";
 import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
 import { MAX_AUDIO_BYTES } from "../blob/blob-limits.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 export { MAX_AUDIO_BYTES };
 
 export const MAX_RSS_BYTES = 5 * 1024 * 1024;
@@ -89,7 +90,7 @@ export async function resolveDefaultCaptureSpaceId(
   assertScope(
     principal.scope,
     "write",
-    { entityType: "space", spaceId: space.id },
+    { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: space.id },
     allSpaces,
   );
   return space.id;

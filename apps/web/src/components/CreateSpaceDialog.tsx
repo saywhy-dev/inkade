@@ -193,7 +193,7 @@ export function CreateSpaceDialog({
 
   const form = useForm<SpaceFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { name: "", parentId: defaultParentId, defaultKind: "article", icon: "Folder", color: "indigo" },
+    defaultValues: { name: "", parentId: defaultParentId, defaultKind: DOCUMENT_KINDS.byKey.Article, icon: "Folder", color: "indigo" },
   });
 
   const watchedIcon = useWatch({ control: form.control, name: "icon" });
@@ -210,7 +210,7 @@ export function CreateSpaceDialog({
             icon: editingSpace.icon ?? "Folder",
             color: editingSpace.color ?? "indigo",
           }
-        : { name: "", parentId: defaultParentId, defaultKind: "article", icon: "Folder", color: "indigo" },
+        : { name: "", parentId: defaultParentId, defaultKind: DOCUMENT_KINDS.byKey.Article, icon: "Folder", color: "indigo" },
     );
   }, [defaultParentId, editingSpace, form]);
 

@@ -13,6 +13,7 @@ import {
   type SyncMutationEnvelope,
   type SyncObjectTypeUpsertPayload,
   type WorkflowStateRecord,
+  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import { rewriteMarkdownReferences } from "./attachments.ts";
 import { pushTierEnvelopes } from "./push.ts";
@@ -106,7 +107,7 @@ export async function pushSpaceTier(
           op: "object.lifecycle",
           entityType: "space",
           entityId: mappedSpaceId,
-          transition: "archive",
+          transition: SYNC_LIFECYCLE_TRANSITIONS.byKey.Archive,
           transitionParams: { archived: true },
         }),
       );

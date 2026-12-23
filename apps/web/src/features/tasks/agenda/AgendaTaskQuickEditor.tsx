@@ -2,6 +2,7 @@ import {
   formatScheduledStartMin,
   isTaskCompleted,
   type TaskRecord,
+  FOCUS_SESSION_MODES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useStartFocusSessionMutation } from "@inkade/sdk/react";
@@ -144,7 +145,7 @@ export function AgendaTaskQuickEditor({
           <Button
             disabled={startFocus.isPending}
             onClick={() =>
-              startFocus.mutate({ taskId: task.id, mode: "pomodoro", plannedMinutes: 25 })
+              startFocus.mutate({ taskId: task.id, mode: FOCUS_SESSION_MODES.byKey.Pomodoro, plannedMinutes: 25 })
             }
             size="xs"
             type="button"
@@ -156,7 +157,7 @@ export function AgendaTaskQuickEditor({
           <Button
             disabled={startFocus.isPending}
             onClick={() =>
-              startFocus.mutate({ taskId: task.id, mode: "deep_work", plannedMinutes: 50 })
+              startFocus.mutate({ taskId: task.id, mode: FOCUS_SESSION_MODES.byKey.DeepWork, plannedMinutes: 50 })
             }
             size="xs"
             type="button"

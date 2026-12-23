@@ -20,6 +20,7 @@ import {
   updateTabClipBadge,
 } from "../utils.ts";
 import { pushHighlightsToTab } from "./highlight-actions.ts";
+import { COMMENT_ANCHOR_KINDS, CORE_ENTITY_TYPES } from "@inkade/core/pure";
 
 export function handleCreateHighlightMessage(
   msg: Extract<
@@ -73,7 +74,7 @@ export function handleCreateHighlightMessage(
         const client = createClipperSdkClient(settings);
         const res = await syncHighlightToInkade(client, hlPayload);
         const comments = await client.comments
-          .list({ targetType: "document", targetId: res.document.id })
+          .list({ targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: res.document.id })
           .catch(() => [res.comment]);
         await pushHighlightsToTab(tabId, res.document.id, comments, true);
         broadcastClipperStateChanged({
@@ -115,9 +116,9 @@ export function handleRestoreHighlightMessage(
       const settings = await loadClipperSettings();
       const client = createClipperSdkClient(settings);
       const comment = await client.comments.create({
-        targetType: "document",
+        targetType: CORE_ENTITY_TYPES.byKey.Document,
         targetId: docId,
-        anchorKind: "text_quote",
+        anchorKind: COMMENT_ANCHOR_KINDS.byKey.TextQuote,
         anchor: {
           quote: msg.anchor.quote,
           prefixContext: msg.anchor.prefixContext ?? "",
@@ -127,7 +128,7 @@ export function handleRestoreHighlightMessage(
         bodyMarkdown: msg.bodyMarkdown ?? "",
       });
       const comments = await client.comments
-        .list({ targetType: "document", targetId: docId })
+        .list({ targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: docId })
         .catch(() => [comment]);
       await pushHighlightsToTab(tabId, docId, comments, false);
       broadcastClipperStateChanged({ tabId, documentId: docId, reason: "highlight-restore" });
@@ -189,7 +190,7 @@ export function handleDeleteHighlightMessage(
       await client.comments.delete(commentId);
       if (tabId !== undefined && docId) {
         const comments = await client.comments
-          .list({ targetType: "document", targetId: docId })
+          .list({ targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: docId })
           .catch((err: unknown) => {
             console.warn(
               "[inkade-clipper] failed refreshing highlight badge after delete; keeping existing badge",

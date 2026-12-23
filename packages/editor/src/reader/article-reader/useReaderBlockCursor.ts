@@ -4,6 +4,7 @@ import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { type FloatingSelectionState, getReaderCursorBlocks } from "./reader-dom-helpers.ts";
 import { buildCursorBlockAnchor, type SelectionOverlayState } from "./reader-utils.ts";
+import { COMMENT_COLORS } from "@inkade/core/pure";
 
 export interface UseReaderBlockCursorOptions {
   readonly proseRef: React.RefObject<HTMLDivElement | null>;
@@ -85,7 +86,7 @@ export function useReaderBlockCursor({
           quote: activeSel.anchor.quote,
           prefixContext: activeSel.prefixContext,
           suffixContext: activeSel.suffixContext,
-          color: "amber",
+          color: COMMENT_COLORS.byKey.Amber,
         });
         closeOverlay();
       } else if (event.key === "n" && onCreateComment) {

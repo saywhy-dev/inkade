@@ -13,6 +13,7 @@ import {
   type CaptureSource,
   type SpaceId,
   type WhoAmIResponse,
+  DOCUMENT_KINDS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, type InkadeClient } from "@inkade/sdk";
@@ -578,7 +579,7 @@ export async function invalidateCachesAfterVoiceIngest(params: {
       ? [
           ...inkadeInvalidations.documentChanged(queryClient, {
             ...(docId ? { documentId: docId } : {}),
-            kind: "outline",
+            kind: DOCUMENT_KINDS.byKey.Outline,
           }),
           ...inkadeInvalidations.outlineChanged(queryClient, docId),
         ]

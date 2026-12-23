@@ -300,7 +300,7 @@ export function sortDocuments<
 >(
   docs: readonly T[],
   sortBy: DocumentSortField = "updatedAt",
-  sortDir: SortDirection = "desc",
+  sortDir: SortDirection = SORT_DIRECTIONS.byKey.Desc,
   options: SortDocumentsOptions = {},
 ): readonly T[] {
   const { pinnedFirst = false, spaceNameById } = options;

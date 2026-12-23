@@ -10,6 +10,7 @@ import {
   type ProjectId,
   type SpaceId,
   type TaskId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ServerLogger } from "../logger.ts";
@@ -63,13 +64,13 @@ export async function resolveMcpToolScopeTarget(
         evaluateScopeAccess(
           principal.scope,
           "read",
-          { entityType: "document", spaceId: doc.spaceId, tags: doc.tags },
+          { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: doc.spaceId, tags: doc.tags },
           allSpaces,
         ).allowed
       ) {
         return {
           spaceId: doc.spaceId,
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           entityId: doc.id,
           documentId: doc.id,
           documentKind: doc.kind,
@@ -82,7 +83,7 @@ export async function resolveMcpToolScopeTarget(
       const task = await services.task.getTask(principal, extra.taskId);
       return {
         spaceId: task.spaceId,
-        entityType: "task",
+        entityType: CORE_ENTITY_TYPES.byKey.Task,
         entityId: task.id,
         tags: task.tags,
       };
@@ -91,7 +92,7 @@ export async function resolveMcpToolScopeTarget(
       const project = await services.project.getProject(principal, extra.projectId);
       return {
         spaceId: project.spaceId,
-        entityType: "project",
+        entityType: CORE_ENTITY_TYPES.byKey.Project,
         entityId: project.id,
       };
     }
@@ -100,11 +101,11 @@ export async function resolveMcpToolScopeTarget(
       evaluateScopeAccess(
         principal.scope,
         "read",
-        { entityType: "space", spaceId },
+        { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId },
         allSpaces,
       ).allowed
     ) {
-      return { spaceId, entityType: "space", entityId: spaceId };
+      return { spaceId, entityType: CORE_ENTITY_TYPES.byKey.Space, entityId: spaceId };
     }
     // SSE metadata enrichment is best-effort and must not fail tool execution
   } catch (err) {

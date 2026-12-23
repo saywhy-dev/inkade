@@ -2,6 +2,7 @@ import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates/preset
 import { clipperTemplateSchema, type ClipperTemplate } from "@inkade/core";
 import { resolveSiteBrandsFromTriggers, type SiteBrandId } from "@inkade/ui/icons";
 import { SITE_EXTRACTOR_CATALOG } from "../shared/site-extractor-catalog.ts";
+import { CLIPPER_PROPERTY_TYPES, CLIPPER_TEMPLATE_BEHAVIORS, CLIPPER_TRIGGER_TYPES } from "@inkade/core/pure";
 
 export interface TemplateStarterBlueprint {
   readonly id: string;
@@ -33,15 +34,15 @@ export const TEMPLATE_STARTER_BLUEPRINTS: readonly TemplateStarterBlueprint[] = 
       enabled: true,
       priority: 25,
       triggers: [
-        { type: "regex", pattern: "^https://(book|movie|music)\\.douban\\.com/subject/\\d{1,16}/?" },
+        { type: CLIPPER_TRIGGER_TYPES.byKey.Regex, pattern: "^https://(book|movie|music)\\.douban\\.com/subject/\\d{1,16}/?" },
       ],
-      behavior: "create",
+      behavior: CLIPPER_TEMPLATE_BEHAVIORS.byKey.Create,
       titleTemplate: "{{title}}",
       tagsTemplate: "douban, media",
       contentTemplate: `> Source: [{{site}}]({{url}}) · {{date}}\n\n{{content}}{% if highlights %}\n\n## Highlights\n\n{{highlights}}{% endif %}`,
       properties: [
-        { key: "domain", valueTemplate: "{{domain}}", type: "text" },
-        { key: "clippedAt", valueTemplate: "{{date}}", type: "date" },
+        { key: "domain", valueTemplate: "{{domain}}", type: CLIPPER_PROPERTY_TYPES.byKey.Text },
+        { key: "clippedAt", valueTemplate: "{{date}}", type: CLIPPER_PROPERTY_TYPES.byKey.Date },
       ],
       appendToDaily: false,
       dailyLineTemplate: "- Logged [[{{title}}]] #douban",
@@ -58,15 +59,15 @@ export const TEMPLATE_STARTER_BLUEPRINTS: readonly TemplateStarterBlueprint[] = 
       enabled: true,
       priority: 25,
       triggers: [
-        { type: "regex", pattern: "^https://(www\\.)?(x|twitter)\\.com/[^/]{1,64}/(status|article)/\\d{1,24}" },
+        { type: CLIPPER_TRIGGER_TYPES.byKey.Regex, pattern: "^https://(www\\.)?(x|twitter)\\.com/[^/]{1,64}/(status|article)/\\d{1,24}" },
       ],
-      behavior: "create",
+      behavior: CLIPPER_TEMPLATE_BEHAVIORS.byKey.Create,
       titleTemplate: "{{title}}",
       tagsTemplate: "x, thread",
       contentTemplate: `> Author: {{author}} · [Original Post]({{url}})\n\n{{content}}{% if highlights %}\n\n## Excerpts\n\n{{highlights}}{% endif %}`,
       properties: [
-        { key: "author", valueTemplate: "{{author}}", type: "text" },
-        { key: "clippedAt", valueTemplate: "{{date}}", type: "date" },
+        { key: "author", valueTemplate: "{{author}}", type: CLIPPER_PROPERTY_TYPES.byKey.Text },
+        { key: "clippedAt", valueTemplate: "{{date}}", type: CLIPPER_PROPERTY_TYPES.byKey.Date },
       ],
       appendToDaily: true,
       dailyLineTemplate: "- Saved X thread [[{{title}}]]",
@@ -82,14 +83,14 @@ export const TEMPLATE_STARTER_BLUEPRINTS: readonly TemplateStarterBlueprint[] = 
     template: {
       enabled: true,
       priority: 25,
-      triggers: [{ type: "regex", pattern: "^https://(www\\.)?xiaoyuzhoufm\\.com/episode/" }],
-      behavior: "create",
+      triggers: [{ type: CLIPPER_TRIGGER_TYPES.byKey.Regex, pattern: "^https://(www\\.)?xiaoyuzhoufm\\.com/episode/" }],
+      behavior: CLIPPER_TEMPLATE_BEHAVIORS.byKey.Create,
       titleTemplate: "[Podcast] {{title}}",
       tagsTemplate: "podcast, audio",
       contentTemplate: `> Episode: [{{url}}]({{url}})\n\n{% if description %}{{description | callout:"INFO"}}\n\n{% endif %}{{content}}`,
       properties: [
-        { key: "show", valueTemplate: "{{author}}", type: "text" },
-        { key: "listenedAt", valueTemplate: "{{date}}", type: "date" },
+        { key: "show", valueTemplate: "{{author}}", type: CLIPPER_PROPERTY_TYPES.byKey.Text },
+        { key: "listenedAt", valueTemplate: "{{date}}", type: CLIPPER_PROPERTY_TYPES.byKey.Date },
       ],
       appendToDaily: true,
       dailyLineTemplate: "- Listened [[{{title}}]] #podcast",
@@ -106,16 +107,16 @@ export const TEMPLATE_STARTER_BLUEPRINTS: readonly TemplateStarterBlueprint[] = 
       enabled: true,
       priority: 20,
       triggers: [
-        { type: "url-prefix", pattern: "https://news.ycombinator.com/item" },
-        { type: "regex", pattern: "^https://(www\\.|old\\.)?reddit\\.com/r/[^/]{1,64}/comments/" },
+        { type: CLIPPER_TRIGGER_TYPES.byKey.UrlPrefix, pattern: "https://news.ycombinator.com/item" },
+        { type: CLIPPER_TRIGGER_TYPES.byKey.Regex, pattern: "^https://(www\\.|old\\.)?reddit\\.com/r/[^/]{1,64}/comments/" },
       ],
-      behavior: "create",
+      behavior: CLIPPER_TEMPLATE_BEHAVIORS.byKey.Create,
       titleTemplate: "{{title}}",
       tagsTemplate: "discussion, community",
       contentTemplate: `> Thread: [{{site}}]({{url}}) · {{date}}\n\n{{content}}`,
       properties: [
-        { key: "platform", valueTemplate: "{{site}}", type: "text" },
-        { key: "clippedAt", valueTemplate: "{{date}}", type: "date" },
+        { key: "platform", valueTemplate: "{{site}}", type: CLIPPER_PROPERTY_TYPES.byKey.Text },
+        { key: "clippedAt", valueTemplate: "{{date}}", type: CLIPPER_PROPERTY_TYPES.byKey.Date },
       ],
       appendToDaily: false,
       dailyLineTemplate: "- Read discussion [[{{title}}]]",

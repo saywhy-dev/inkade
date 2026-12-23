@@ -7,6 +7,7 @@ import type {
   ClipperReaderTheme,
   ClipperSurfaceTheme,
 } from "./storage/types.ts";
+import { COMMENT_COLORS, SUPPORTED_LOCALES } from "@inkade/core/pure";
 
 export type ClipperCatalogLabelKey =
   | "clipper.clipModeClientDom"
@@ -72,17 +73,17 @@ export const ACCENT_PRESETS = [
 ] as const satisfies readonly CatalogOption<ClipperAccentPreset>[];
 
 export const CLIPPER_LOCALES = [
-  { id: "zh-CN", labelKey: "clipper.languageZh" },
-  { id: "en-US", labelKey: "clipper.languageEn" },
+  { id: SUPPORTED_LOCALES.byKey.ZhCn, labelKey: "clipper.languageZh" },
+  { id: SUPPORTED_LOCALES.byKey.EnUs, labelKey: "clipper.languageEn" },
 ] as const satisfies readonly CatalogOption<InkadeLocale>[];
 
 export const HIGHLIGHT_COLORS = [
-  { id: "amber", labelKey: "clipper.colorAmber", swatchCss: "var(--color-amber-500, #f59e0b)" },
-  { id: "rose", labelKey: "clipper.colorRose", swatchCss: "var(--color-rose-500, #f43f5e)" },
-  { id: "emerald", labelKey: "clipper.colorEmerald", swatchCss: "var(--color-emerald-500, #10b981)" },
-  { id: "sky", labelKey: "clipper.colorSky", swatchCss: "var(--color-sky-500, #0ea5e9)" },
-  { id: "violet", labelKey: "clipper.colorViolet", swatchCss: "var(--color-violet-500, #8b5cf6)" },
-  { id: "slate", labelKey: "clipper.colorSlate", swatchCss: "var(--color-slate-500, #64748b)" },
+  { id: COMMENT_COLORS.byKey.Amber, labelKey: "clipper.colorAmber", swatchCss: "var(--color-amber-500, #f59e0b)" },
+  { id: COMMENT_COLORS.byKey.Rose, labelKey: "clipper.colorRose", swatchCss: "var(--color-rose-500, #f43f5e)" },
+  { id: COMMENT_COLORS.byKey.Emerald, labelKey: "clipper.colorEmerald", swatchCss: "var(--color-emerald-500, #10b981)" },
+  { id: COMMENT_COLORS.byKey.Sky, labelKey: "clipper.colorSky", swatchCss: "var(--color-sky-500, #0ea5e9)" },
+  { id: COMMENT_COLORS.byKey.Violet, labelKey: "clipper.colorViolet", swatchCss: "var(--color-violet-500, #8b5cf6)" },
+  { id: COMMENT_COLORS.byKey.Slate, labelKey: "clipper.colorSlate", swatchCss: "var(--color-slate-500, #64748b)" },
 ] as const satisfies readonly (CatalogOption<CommentColor> & { readonly swatchCss: string })[];
 
 export const HIGHLIGHT_COLOR_ORDER = [

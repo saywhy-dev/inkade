@@ -29,6 +29,7 @@ import {
   usePdfStudyDocument,
   type PendingPdfSelection,
 } from "./usePdfStudyDocument.ts";
+import { HIGHLIGHT_COLORS } from "@inkade/core";
 
 export type { PdfHighlightColor };
 
@@ -165,10 +166,10 @@ function PdfSelectionColorPopover({
     viewport,
   );
   const colorOptions: ReadonlyArray<{ readonly color: PdfHighlightColor; readonly label: string }> = [
-    { color: "amber", label: t("pdfStudy.highlightAmber") },
-    { color: "emerald", label: t("pdfStudy.highlightEmerald") },
-    { color: "blue", label: t("pdfStudy.highlightBlue") },
-    { color: "rose", label: t("pdfStudy.highlightRose") },
+    { color: HIGHLIGHT_COLORS.byKey.Amber, label: t("pdfStudy.highlightAmber") },
+    { color: HIGHLIGHT_COLORS.byKey.Emerald, label: t("pdfStudy.highlightEmerald") },
+    { color: HIGHLIGHT_COLORS.byKey.Blue, label: t("pdfStudy.highlightBlue") },
+    { color: HIGHLIGHT_COLORS.byKey.Rose, label: t("pdfStudy.highlightRose") },
   ];
   return (
     <div

@@ -6,6 +6,7 @@ import {
   type DocumentSummary,
   type EntityCommentListItem,
   type SpaceId,
+  PATCH_MODES,
 } from "@inkade/core";
 import { formatCommentsSourcedMarkdown } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -85,7 +86,7 @@ export function useLibraryHighlightInsert(options: {
           : [t("library.highlightsInsertSectionHeading")];
         const updated = await client.documents.patchSection(targetDocId, {
           headingPath,
-          mode: "append",
+          mode: PATCH_MODES.byKey.Append,
           markdown,
           expectedVersion: target.version,
           ...(lastSection ? {} : { createIfMissing: true }),

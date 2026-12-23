@@ -5,6 +5,7 @@ import {
   type BatchRollbackResult,
   type DocumentId,
   type SpaceId,
+  EXECUTION_MODES,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -126,7 +127,7 @@ async function rollbackOneBatchDocument(
       resource: `audit-batch:${batchId}`,
       spaceId: outcome.restoredDoc.spaceId,
       documentId: outcome.restoredDoc.id,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: outcome.restoredDoc.id,
       entityVersionBefore: ctx.doc.version,
       entityVersionAfter: outcome.restoredDoc.version,
@@ -136,7 +137,7 @@ async function rollbackOneBatchDocument(
       diffPreview: outcome.diffPreview,
       reversible: Boolean(outcome.beforeRevId && outcome.afterRevId),
       batchId: null,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
     },
     reversedAuditIds: ctx.docBatchAuditIds,
     reversedRevisionIds: ctx.docBatchAfterRevIds,
@@ -208,7 +209,7 @@ async function rollbackOneBatchEntity(
         summary: applied.summary,
         reversible: false,
         batchId: null,
-        executionMode: "autonomous",
+        executionMode: EXECUTION_MODES.byKey.Autonomous,
       },
       reversedAuditIds: [item.entry.id],
       reversedRevisionIds: [],

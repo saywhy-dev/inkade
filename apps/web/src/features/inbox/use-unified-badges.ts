@@ -1,4 +1,4 @@
-import { ADE_THREAD_STATUSES, resolveInboxSpaceId } from "@inkade/core";
+import { ADE_THREAD_STATUSES, resolveInboxSpaceId, BRIEFING_RUN_STATUSES } from "@inkade/core";
 import { buildUnifiedInboxEntries, reconcileUnreadDigestCount } from "./inbox-engine.ts";
 import {
   useInkadeBriefingRuns,
@@ -31,7 +31,7 @@ export function useUnifiedWorkspaceBadges(): UnifiedWorkspaceBadges {
   const docsQuery = useInkadeDocuments({ limit: 300 });
   const bindingsQuery = useWorkspaceThreadBindings({});
   const briefingRunsQuery = useInkadeBriefingRuns({
-    status: "failed",
+    status: BRIEFING_RUN_STATUSES.byKey.Failed,
     undismissedOnly: true,
     limit: 50,
   });

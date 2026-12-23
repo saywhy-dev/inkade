@@ -6,6 +6,7 @@ import {
   type DocumentSummary,
   type Space,
   type SpaceId,
+  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -295,7 +296,7 @@ function useTrashRestoreUndo(options: {
         if (isLocalOnly && localVaultSession) {
           await localVaultSession.writer.restoreDocument(doc.id);
         } else {
-          await trashRestore.mutateAsync({ documentId: doc.id, action: "restore" });
+          await trashRestore.mutateAsync({ documentId: doc.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore });
         }
         updateInfiniteTrashedDocumentsCache(queryClient, doc, "remove");
         if (mountedRef.current) {
@@ -339,7 +340,7 @@ function useTrashRestoreUndo(options: {
               const undoPromise =
                 isLocalOnly && localVaultSession
                   ? localVaultSession.writer.trashDocument(doc.id, trashedDoc.trashedAt ?? undefined)
-                  : trashRestore.mutateAsync({ documentId: doc.id, action: "trash" });
+                  : trashRestore.mutateAsync({ documentId: doc.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash });
               void undoPromise
                 .then(() => syncAndRefetchTrash())
                 .catch((err) => {

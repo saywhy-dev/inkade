@@ -184,7 +184,7 @@ function TaskLinksSubSection({
               <SelectItem value="derived_from">{t("tasks.linksRelationDerivedFrom")}</SelectItem>
             </SelectPopup>
           </Select>
-          <Button className="h-7 sm:h-7" disabled={!selectedDocId} loading={createLink.isPending} onClick={() => selectedDocId && createLink.mutate({ srcType: "task", srcId: task.id, dstType: "document", dstId: selectedDocId, relationKind })} size="xs" type="button" variant="outline">
+          <Button className="h-7 sm:h-7" disabled={!selectedDocId} loading={createLink.isPending} onClick={() => selectedDocId && createLink.mutate({ srcType: CORE_ENTITY_TYPES.byKey.Task, srcId: task.id, dstType: CORE_ENTITY_TYPES.byKey.Document, dstId: selectedDocId, relationKind })} size="xs" type="button" variant="outline">
             {t("common.add")}
           </Button>
         </div>
@@ -224,9 +224,9 @@ export interface TaskDetailLinksAndPropertiesProps {
 
 export function TaskDetailLinksAndProperties({ task, workspaceDocs, spaces = [], readonly, onOpenDocument, onUpdateProperties }: TaskDetailLinksAndPropertiesProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const outgoingQuery = useInkadeEntityLinks({ srcType: "task", srcId: task.id });
-  const incomingQuery = useInkadeEntityLinks({ dstType: "task", dstId: task.id });
-  const schemasQuery = useInkadePropertySchemas({ entityType: "task" });
+  const outgoingQuery = useInkadeEntityLinks({ srcType: CORE_ENTITY_TYPES.byKey.Task, srcId: task.id });
+  const incomingQuery = useInkadeEntityLinks({ dstType: CORE_ENTITY_TYPES.byKey.Task, dstId: task.id });
+  const schemasQuery = useInkadePropertySchemas({ entityType: CORE_ENTITY_TYPES.byKey.Task });
   const docById = useMemo(() => new Map(workspaceDocs.map((d) => [d.id, d])), [workspaceDocs]);
   const links = useMemo(() => {
     const map = new Map<string, EntityLinkRecord>();

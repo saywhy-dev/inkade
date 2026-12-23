@@ -9,6 +9,7 @@ import {
   type ProjectRuleId,
   type ProjectScopeRule,
   type ProjectScopeRuleInput,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../types.ts";
@@ -43,7 +44,7 @@ export class ScopeRuleService {
         evaluateScopeAccess(
           principal.scope,
           "read",
-          { entityType: "space", spaceId: space.id },
+          { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: space.id },
           allSpaces,
         ).allowed,
     );

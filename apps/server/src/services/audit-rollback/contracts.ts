@@ -78,13 +78,13 @@ export function resolveAuditEntryTarget(entry: AuditLogRecord): EntityRef | null
     return { entityType: entry.entityType, entityId: entry.entityId };
   }
   if (entry.documentId) {
-    return { entityType: "document", entityId: entry.documentId };
+    return { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: entry.documentId };
   }
   if (entry.undoPayload?.kind === "entity_property_schema_restore") {
-    return { entityType: "entity_property_schema", entityId: entry.undoPayload.schemaId };
+    return { entityType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema, entityId: entry.undoPayload.schemaId };
   }
   if (entry.spaceId && REVERSIBLE_SPACE_CREATE_ACTIONS.has(entry.action)) {
-    return { entityType: "space", entityId: entry.spaceId };
+    return { entityType: CORE_ENTITY_TYPES.byKey.Space, entityId: entry.spaceId };
   }
   return null;
 }

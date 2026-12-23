@@ -6,6 +6,9 @@ import {
   type ProjectMilestoneRecord,
   type ProjectRecord,
   type TaskRecord,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  ENTITY_LINK_RELATION_KINDS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -70,7 +73,7 @@ export function ProjectOverviewTab({
     enabled: Boolean(project.descriptionDocId),
   });
   const milestonesQuery = useInkadeProjectMilestones(project.id);
-  const linksQuery = useInkadeEntityLinks({ srcType: "project", srcId: project.id });
+  const linksQuery = useInkadeEntityLinks({ srcType: CORE_ENTITY_TYPES.byKey.Project, srcId: project.id });
   const projectMutations = useLocalFirstProjectMutations();
   const linkMutations = useLocalFirstEntityLinkMutations();
   const createDocumentMutation = useLocalFirstCreateDocument();
@@ -112,7 +115,7 @@ export function ProjectOverviewTab({
     try {
       const { document: created } = await createDocumentMutation.mutateAsync({
         spaceId: project.spaceId,
-        kind: "article",
+        kind: DOCUMENT_KINDS.byKey.Article,
         title: project.name,
         contentMarkdown: `# ${project.name}\n\n`,
       });
@@ -123,11 +126,11 @@ export function ProjectOverviewTab({
       });
       await linkMutations.create.mutateAsync({
         input: {
-          srcType: "project",
+          srcType: CORE_ENTITY_TYPES.byKey.Project,
           srcId: project.id,
-          dstType: "document",
+          dstType: CORE_ENTITY_TYPES.byKey.Document,
           dstId: created.id,
-          relationKind: "relates_to",
+          relationKind: ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo,
         },
       });
       await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.project(project.id) });
@@ -208,11 +211,11 @@ export function ProjectOverviewTab({
     try {
       await linkMutations.create.mutateAsync({
         input: {
-          srcType: "project",
+          srcType: CORE_ENTITY_TYPES.byKey.Project,
           srcId: project.id,
-          dstType: "document",
+          dstType: CORE_ENTITY_TYPES.byKey.Document,
           dstId: docId,
-          relationKind: "relates_to",
+          relationKind: ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo,
         },
       });
       await linksQuery.refetch();

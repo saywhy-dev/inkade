@@ -72,7 +72,7 @@ export function detectCaptureTrigger(
   const editorTrigger = detectEditorTrigger(textBefore, safeCursor);
   if (editorTrigger && editorTrigger.kind === TRIGGER_KINDS.byKey.Wikilink) {
     return {
-      kind: "wikilink",
+      kind: MOBILE_CANVAS_TRIGGER_KINDS.byKey.Wikilink,
       query: editorTrigger.query,
       rangeFrom: editorTrigger.rangeFrom,
       rangeTo: editorTrigger.rangeTo,
@@ -86,7 +86,7 @@ export function detectCaptureTrigger(
   if (tagMatch?.[1]) {
     const token = tagMatch[1];
     return {
-      kind: "tag",
+      kind: MOBILE_CANVAS_TRIGGER_KINDS.byKey.Tag,
       query: tagMatch[2] ?? "",
       rangeFrom: safeCursor - token.length,
       rangeTo: safeCursor,

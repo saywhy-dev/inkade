@@ -18,6 +18,7 @@ import {
   type Space,
   type SpaceId,
   type TaskRecord,
+  CONTENT_TRUST_TIERS,
 } from "@inkade/core";
 import type { AssembleContextPackCandidate } from "../../lib/context-pack-assembler.ts";
 import { deriveDocumentTrustTier } from "../../lib/trust.ts";
@@ -50,12 +51,12 @@ async function renderSummaryComments(
   const canReadComments = hasScopeAccess(
     principal.scope,
     "read",
-    { entityType: "entity_comment", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
+    { entityType: CORE_ENTITY_TYPES.byKey.EntityComment, spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
     allSpaces,
   );
   if (!canReadComments) return [];
   const comments = await deps.kernel.object.listCommentsByTarget(principal.workspaceId, {
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: doc.id,
   });
   const allowed = comments
@@ -182,7 +183,7 @@ async function resolveCommentSourceTitle(
     principal.scope,
     "read",
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       spaceId: source.spaceId,
       tags: source.tags,
       trustTier: source.trustTier,
@@ -202,11 +203,11 @@ async function resolveAuthorizedDocument(
 ): Promise<ResolvedEntityPayload | null> {
   const doc = await deps.kernel.proseTree.getDocumentById(principal.workspaceId, asDocumentId(entityId));
   if (!doc || doc.trashedAt !== null) return null;
-  if (!evaluateScopeAccess(principal.scope, "read", { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier }, allSpaces).allowed) {
+  if (!evaluateScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier }, allSpaces).allowed) {
     return null;
   }
   return {
-    target: { entityType: "document", entityId: doc.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
     title: doc.title,
     kind: doc.kind,
     spaceId: doc.spaceId,
@@ -230,11 +231,11 @@ async function resolveAuthorizedTask(
 ): Promise<ResolvedEntityPayload | null> {
   const task = await deps.kernel.work.getTaskById(principal.workspaceId, asTaskId(entityId));
   if (!task || task.trashedAt !== null) return null;
-  if (!evaluateScopeAccess(principal.scope, "read", { entityType: "task", spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier }, allSpaces).allowed) {
+  if (!evaluateScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: task.spaceId, tags: task.tags, trustTier: task.trustTier }, allSpaces).allowed) {
     return null;
   }
   return {
-    target: { entityType: "task", entityId: task.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id },
     title: task.taskKey ? `${task.taskKey}: ${task.title}` : task.title,
     spaceId: task.spaceId,
     updatedAt: task.updatedAt,
@@ -261,17 +262,17 @@ async function resolveAuthorizedProject(
     "project",
     project.id,
   );
-  if (!evaluateScopeAccess(principal.scope, "read", { entityType: "project", spaceId: project.spaceId, tags }, allSpaces).allowed) {
+  if (!evaluateScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId: project.spaceId, tags }, allSpaces).allowed) {
     return null;
   }
   return {
-    target: { entityType: "project", entityId: project.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: project.id },
     title: `${project.keyPrefix}: ${project.name}`,
     spaceId: project.spaceId,
     updatedAt: project.updatedAt,
     tags,
     pinned: false,
-    trustTier: "owner_authored",
+    trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
     bodyText: renderProjectBody(project, summaryOnly),
     trashed: false,
     isSystem: false,
@@ -289,11 +290,11 @@ async function resolveAuthorizedComment(
     asEntityCommentId(entityId),
   );
   if (!comment || comment.deletedAt !== null) return null;
-  if (!evaluateScopeAccess(principal.scope, "read", { entityType: "entity_comment", spaceId: comment.spaceId, tags: [], trustTier: comment.trustTier }, allSpaces).allowed) {
+  if (!evaluateScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.EntityComment, spaceId: comment.spaceId, tags: [], trustTier: comment.trustTier }, allSpaces).allowed) {
     return null;
   }
   return {
-    target: { entityType: "entity_comment", entityId: comment.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.EntityComment, entityId: comment.id },
     title: `Comment by ${comment.authorName}`,
     spaceId: comment.spaceId,
     updatedAt: comment.updatedAt,

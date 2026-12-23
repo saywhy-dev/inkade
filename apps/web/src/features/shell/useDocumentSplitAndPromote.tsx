@@ -6,6 +6,7 @@ import {
   type OutlineNode,
   type Space,
   type SpaceId,
+  DOCUMENT_KINDS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
@@ -149,7 +150,7 @@ async function executeArticleSelectionExtraction(
 
   const created = await client.documents.create({
     spaceId: targetSpaceId,
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     title: cleanTitle,
     contentMarkdown: `# ${cleanTitle}\n\n${body}`,
   });
@@ -219,7 +220,7 @@ export function useDocumentSplitAndPromote(spaces: readonly Space[]) {
       await Promise.all([
         ...inkadeInvalidations.documentChanged(queryClient, {
           documentId: sourceDocId,
-          kind: "outline",
+          kind: DOCUMENT_KINDS.byKey.Outline,
         }),
         ...(sourceDocId
           ? [queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(sourceDocId) })]

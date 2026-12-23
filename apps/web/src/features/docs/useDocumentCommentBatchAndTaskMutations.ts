@@ -6,6 +6,9 @@ import {
   type EntityCommentId,
   type EntityCommentRecord,
   type SpaceId,
+  AI_REWRITE_ACTIONS,
+  CORE_ENTITY_TYPES,
+  ENTITY_LINK_RELATION_KINDS,
 } from "@inkade/core";
 import type { BatchSendCommentsMode } from "@inkade/editor/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
@@ -65,7 +68,7 @@ export function useCommentBatchSendMutation(
 
         const [doc, allComments] = await Promise.all([
           client.documents.get(payload.targetDocId),
-          client.comments.list({ targetType: "document", targetId: payload.targetDocId, limit: 200 }),
+          client.comments.list({ targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: payload.targetDocId, limit: 200 }),
         ]);
         const selectedSet = new Set(payload.commentIds);
         const matched = allComments.filter((c) => selectedSet.has(c.id));
@@ -79,7 +82,7 @@ export function useCommentBatchSendMutation(
         const rewritten = await client.ai.rewriteStream({
           documentId: doc.id,
           docTitle: doc.title,
-          action: "custom",
+          action: AI_REWRITE_ACTIONS.byKey.Custom,
           prompt: `Apply these marginalia review notes cleanly to the document:\n${reviewBrief}`,
           selectedText: doc.contentMarkdown,
         });
@@ -99,7 +102,7 @@ export function useCommentBatchSendMutation(
       onSuccessInvalidate: ({ data: result, queryClient }) => {
         const tasks: unknown[] = [
           ...inkadeInvalidations.entityCommentChanged(queryClient, {
-            targetType: "document",
+            targetType: CORE_ENTITY_TYPES.byKey.Document,
             targetId: result.documentId,
           }),
         ];
@@ -160,7 +163,7 @@ export function useCommentTaskMutations(
           sourceDocumentId: documentId,
           sourceSpaceId,
           fallbackTitle: t("common.untitled"),
-          relationKind: "derived_from",
+          relationKind: ENTITY_LINK_RELATION_KINDS.byKey.DerivedFrom,
           anchor: {
             ...(quoteText ? { quote: quoteText } : {}),
             blockKey: payload.comment.id,

@@ -123,14 +123,14 @@ export function collectAffectedEntityRefsForOp(op: SyncMutationOp): readonly Ent
       const nodeId = subOp.op === "create" ? subOp.id : subOp.nodeId;
       if (!nodeId || seen.has(nodeId)) continue;
       seen.add(nodeId);
-      refs.push({ entityType: "outline_node", entityId: nodeId });
+      refs.push({ entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: nodeId });
     }
     return refs;
   }
   if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) {
     return [
-      { entityType: "outline_node", entityId: op.nodeId },
-      { entityType: "document", entityId: op.entityId },
+      { entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: op.nodeId },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: op.entityId },
     ];
   }
   return [{ entityType: resolveSyncOpMetadata(op).entityType, entityId: getSyncOpContainerEntityId(op) }];
@@ -527,10 +527,10 @@ function createOutlineNodeEntity(
   };
   return {
     key: makeEntityKey("outline_node", nodeId),
-    entityType: "outline_node",
+    entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
     entityId: nodeId,
     spaceId: state ? state.spaceId : null,
-    scopeRootType: "document",
+    scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
     scopeRootId: documentId,
     syncSeq: state ? state.syncSeq : 0,
     version: null,

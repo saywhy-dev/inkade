@@ -6,6 +6,7 @@ import {
   type AuditLogRecord,
   type Space,
   type SpaceId,
+  EXECUTION_MODES,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -43,13 +44,13 @@ export function authorizeSpaceRollbackEntries(
     if (!spaceId) {
       throw new InkadeError("FORBIDDEN", "Cannot authorize space rollback entry without spaceId");
     }
-    if (!hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId }, allSpaces)) {
+    if (!hasScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId }, allSpaces)) {
       throw new InkadeError("NOT_FOUND", `Space "${spaceId}" not found`);
     }
     assertScope(
       principal.scope,
       "hard_delete",
-      { entityType: "space", spaceId },
+      { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId },
       allSpaces,
     );
   }
@@ -98,12 +99,12 @@ export async function rollbackCreatedSpacesInTx(
         action: input.action,
         resource: input.resource,
         spaceId: spaceRecord.id,
-        entityType: "space",
+        entityType: CORE_ENTITY_TYPES.byKey.Space,
         entityId: spaceRecord.id,
         summary: `Removed created empty space "${spaceRecord.name}"`,
         reversible: false,
         batchId: null,
-        executionMode: "autonomous",
+        executionMode: EXECUTION_MODES.byKey.Autonomous,
       },
       reversedAuditIds: [entry.id],
       reversedRevisionIds: [],

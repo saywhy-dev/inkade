@@ -6,6 +6,8 @@ import {
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_MUTATION_STATUSES,
+  COMMENT_ANCHOR_KINDS,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core/pure";
 import type { DocumentId, SyncPushMutationResult } from "@inkade/core";
 import { type InkadeClient } from "@inkade/sdk";
@@ -92,9 +94,9 @@ async function persistEntryPersonalNote(
   if (!note || entry.noteAlreadyPersisted || !docId) return;
   if (typeof client.comments?.create !== "function") return;
   await client.comments.create({
-    targetType: "document",
+    targetType: CORE_ENTITY_TYPES.byKey.Document,
     targetId: docId,
-    anchorKind: "entity",
+    anchorKind: COMMENT_ANCHOR_KINDS.byKey.Entity,
     bodyMarkdown: note,
   });
 }

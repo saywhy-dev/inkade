@@ -15,6 +15,7 @@ import {
   type Space,
   type SyncMutationOp,
   type WorkspaceId,
+  SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -83,7 +84,7 @@ export async function assertDocumentScopeAccess(
     principal,
     action,
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       spaceId: doc.spaceId,
       tags: doc.tags,
       trustTier: doc.trustTier,
@@ -251,13 +252,13 @@ export async function bindReferencedAttachments(
     assertScope(
       principal.scope,
       "write",
-      { entityType: "attachment_meta", spaceId: doc.spaceId, tags: doc.tags },
+      { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, spaceId: doc.spaceId, tags: doc.tags },
       allSpaces,
     );
     assertScope(
       principal.scope,
       "write",
-      { entityType: "object_blob", spaceId: doc.spaceId, tags: doc.tags },
+      { entityType: CORE_ENTITY_TYPES.byKey.ObjectBlob, spaceId: doc.spaceId, tags: doc.tags },
       allSpaces,
     );
 
@@ -282,7 +283,7 @@ export async function bindReferencedAttachments(
   // Commit phase runs inside the Sync Push write transaction.
   await reconcileInlineBlobRefsInTx(deps.kernel, {
     workspaceId: principal.workspaceId,
-    objectType: "document",
+    objectType: CORE_ENTITY_TYPES.byKey.Document,
     objectId: doc.id,
     prepared,
     spaceId: doc.spaceId,
@@ -309,7 +310,7 @@ export async function handleDocumentTrash(
 
   if (doc.trashedAt !== null) {
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: doc.id,
       canonicalDocumentId: doc.id,
       newVersion: doc.version,
@@ -319,7 +320,7 @@ export async function handleDocumentTrash(
   }
   const trashed = await deps.kernel.proseTree.trashDocument(workspaceId, doc.id);
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: trashed.id,
     canonicalDocumentId: trashed.id,
     newVersion: trashed.version,
@@ -348,7 +349,7 @@ export async function handleDocumentRestore(
 
   if (doc.trashedAt === null) {
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: doc.id,
       canonicalDocumentId: doc.id,
       newVersion: doc.version,
@@ -358,7 +359,7 @@ export async function handleDocumentRestore(
   }
   const restored = await deps.kernel.proseTree.restoreDocument(workspaceId, doc.id);
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: restored.id,
     canonicalDocumentId: restored.id,
     newVersion: restored.version,
@@ -398,7 +399,7 @@ export async function handleDocumentHardDelete(
       throw new InkadeError("FORBIDDEN", "Hard delete requires admin permission");
     }
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: op.entityId,
       canonicalDocumentId: op.entityId,
       mutated: false,
@@ -418,7 +419,7 @@ export async function handleDocumentHardDelete(
     execCtx,
   );
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: doc.id,
     canonicalDocumentId: doc.id,
     mutated: true,

@@ -3,6 +3,7 @@ import {
   DOCUMENT_KINDS,
   InkadeError,
   OUTLINE_CONCURRENT_FIELDS,
+  SCOPE_ACTIONS,
   TOKEN_PERMISSIONS,
   type BatchOutlineNodesInput,
   type BatchOutlineNodesRequestInput,
@@ -14,6 +15,7 @@ import {
   type RevisionId,
   type ScopeAction,
   type SyncOutlineBatchOperation,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { assertOutlineNodeLimits } from "@inkade/core/validators";
 import type { OutlineRevisionRestoreResult } from "@inkade/db";
@@ -136,7 +138,7 @@ export async function rolloverUncheckedNodesOp(
 
   const publishRollover = (): void => {
     publishOutlineChanged(deps.sseHub, principal, toDoc, {
-      entity: "outline_node",
+      entity: CORE_ENTITY_TYPES.byKey.OutlineNode,
       action: "updated",
       meta: { rolledOverCount: inserted.length, fromDocumentId },
     });
@@ -162,9 +164,9 @@ type OutlineBatchScopeAction =
 function getBatchOpRequiredScopeAction(
   op: OutlineBatchOperation,
 ): OutlineBatchScopeAction {
-  if (op.op === "create") return "append";
-  if (op.op === "delete") return "soft_delete";
-  return "write";
+  if (op.op === "create") return SCOPE_ACTIONS.byKey.Append;
+  if (op.op === "delete") return SCOPE_ACTIONS.byKey.SoftDelete;
+  return SCOPE_ACTIONS.byKey.Write;
 }
 
 async function resolveBatchTargetDocumentId(
@@ -401,7 +403,7 @@ export async function batchMutateOp(
 
     pendingEvents.push({
       doc,
-      entity: "outline_node",
+      entity: CORE_ENTITY_TYPES.byKey.OutlineNode,
       action: "batch_mutated",
       meta: {
         createdCount: result.created.length,
@@ -501,7 +503,7 @@ export async function restoreRevisionSnapshotOp(
       [
         {
           doc: restored.document,
-          entity: "document",
+          entity: CORE_ENTITY_TYPES.byKey.Document,
           action: "restored",
           entityId: restored.document.id,
           meta: { version: restored.document.version },
@@ -509,7 +511,7 @@ export async function restoreRevisionSnapshotOp(
         },
         {
           doc: restored.document,
-          entity: "outline_node",
+          entity: CORE_ENTITY_TYPES.byKey.OutlineNode,
           action: "restored",
           entityId: restored.document.id,
           notifyDocumentChanged: false,

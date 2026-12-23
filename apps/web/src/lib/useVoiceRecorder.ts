@@ -1,4 +1,4 @@
-import type { AudioLanguageHint } from "@inkade/core";
+import { AUDIO_LANGUAGE_HINTS, type AudioLanguageHint } from "@inkade/core";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 const IDB_NAME = "inkade-voice-recovery-v1";
@@ -266,7 +266,7 @@ function useRecoveryRecordProbe(setRecoverableBlob: (blob: Blob) => void): void 
   }, [setRecoverableBlob]);
 }
 
-export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"): UseVoiceRecorderResult {
+export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = AUDIO_LANGUAGE_HINTS.byKey.Auto): UseVoiceRecorderResult {
   const [status, setStatus] = useState<VoiceRecorderStatus>("idle");
   const [starting, setStarting] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);

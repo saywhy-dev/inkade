@@ -6,6 +6,7 @@ import {
   asSpaceId,
   asWorkspaceId,
   compileObjectQueryToSql,
+  CONTENT_TRUST_TIERS,
   contentTrustTierSchema,
   createObjectInputSchema,
   decodeObjectQueryCursor,
@@ -35,6 +36,8 @@ import {
   type PropertyFieldDefinition,
   type ScopeAction,
   type Space,
+  QUERY_FILTER_OPERATORS,
+  SORT_DIRECTIONS,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -102,7 +105,7 @@ function normalizeObjectListCursor(rawCursor: string): string {
     ) {
       return encodeObjectQueryCursor({
         v: 1,
-        sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" }],
+        sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: SORT_DIRECTIONS.byKey.Desc }],
         values: [parsed.updatedAt],
         id: parsed.id,
       });
@@ -184,7 +187,7 @@ interface PreparedHardDeleteObject {
 }
 
 function resolveObjectAuthorTrustTier(principal: Principal): ContentTrustTier {
-  if (principal.actorType === ACTOR_TYPES.byKey.Agent) return "agent_authored";
+  if (principal.actorType === ACTOR_TYPES.byKey.Agent) return CONTENT_TRUST_TIERS.byKey.AgentAuthored;
   return resolveTaskAuthorTrustTier(principal);
 }
 
@@ -431,14 +434,14 @@ export class ObjectService {
             filters: [
               {
                 or: [
-                  { field: "title", op: "contains", value: trimmedQ },
-                  { field: "summary", op: "contains", value: trimmedQ },
+                  { field: "title", op: QUERY_FILTER_OPERATORS.byKey.Contains, value: trimmedQ },
+                  { field: "summary", op: QUERY_FILTER_OPERATORS.byKey.Contains, value: trimmedQ },
                 ],
               },
             ],
           }
         : {}),
-      sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" }],
+      sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: SORT_DIRECTIONS.byKey.Desc }],
       limit: query.limit,
       ...(query.cursor !== undefined
         ? { cursor: normalizeObjectListCursor(query.cursor) }
@@ -462,7 +465,7 @@ export class ObjectService {
       hasMore && last
         ? encodeObjectQueryCursor({
             v: 1,
-            sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" }],
+            sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: SORT_DIRECTIONS.byKey.Desc }],
             values: [last.updatedAt],
             id: last.id,
           })

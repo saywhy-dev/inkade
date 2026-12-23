@@ -1,4 +1,4 @@
-import { asSpaceId, type Space, type SpaceId } from "@inkade/core";
+import { asSpaceId, type Space, type SpaceId, DOCUMENT_KINDS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {
@@ -78,7 +78,7 @@ export function useCommandQuickMutations({
       mutationFn: async (_client, title: string) => {
         const targetSpaceId = defaultArticleSpace?.id ?? asSpaceId("spc_research");
         const res = await localFirstCreateDoc.mutateAsync({
-          spaceId: targetSpaceId, kind: "article", title,
+          spaceId: targetSpaceId, kind: DOCUMENT_KINDS.byKey.Article, title,
           contentMarkdown: `# ${title}\n\n`, tags: [...tags],
         });
         return res.document;

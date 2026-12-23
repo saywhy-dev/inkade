@@ -72,16 +72,16 @@ function inferColumnType(
   const none = { type: "text" as PropertyFieldType, options: [] };
   if (samples.length === 0) return none;
   if (samples.every((v) => /^(true|false|yes|no|是|否)$/i.test(v))) {
-    return { type: "checkbox", options: [] };
+    return { type: PROPERTY_FIELD_TYPES.byKey.Checkbox, options: [] };
   }
   if (samples.every((v) => /^-?\d+(?:\.\d+)?$/.test(v))) {
-    return { type: "number", options: [] };
+    return { type: PROPERTY_FIELD_TYPES.byKey.Number, options: [] };
   }
   if (samples.every((v) => /^\d{4}-\d{2}-\d{2}/.test(v))) {
-    return { type: "date", options: [] };
+    return { type: PROPERTY_FIELD_TYPES.byKey.Date, options: [] };
   }
   if (samples.every((v) => /^https?:\/\/\S+$/i.test(v))) {
-    return { type: "url", options: [] };
+    return { type: PROPERTY_FIELD_TYPES.byKey.Url, options: [] };
   }
   if (samples.some((v) => v.includes(","))) {
     const distinct = [
@@ -96,7 +96,7 @@ function inferColumnType(
     ];
     if (distinct.length > 0 && distinct.length <= 20) {
       return {
-        type: "multi_select",
+        type: PROPERTY_FIELD_TYPES.byKey.MultiSelect,
         options: distinct.map((v) => ({ value: v, label: v })),
       };
     }
@@ -104,7 +104,7 @@ function inferColumnType(
   }
   const distinct = [...new Set(samples)];
   if (distinct.length > 0 && distinct.length <= 12 && rowCount >= 2) {
-    return { type: "select", options: distinct.map((v) => ({ value: v, label: v })) };
+    return { type: PROPERTY_FIELD_TYPES.byKey.Select, options: distinct.map((v) => ({ value: v, label: v })) };
   }
   return none;
 }

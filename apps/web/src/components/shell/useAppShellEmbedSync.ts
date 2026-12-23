@@ -6,6 +6,7 @@ import {
   asSpaceId,
   CORE_ENTITY_TYPES,
   type InkadeSaveStateChangedPayload,
+  EMBED_SAVE_STATES,
 } from "@inkade/core";
 import type { AnyRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
@@ -22,10 +23,10 @@ function resolveEffectiveSaveState(
   realtimeState: string,
   reportedSaveState: InkadeSaveStateChangedPayload,
 ): InkadeSaveStateChangedPayload {
-  if (embedConfig.readonly) return { state: "readonly", leaveLosesWork: false };
+  if (embedConfig.readonly) return { state: EMBED_SAVE_STATES.byKey.Readonly, leaveLosesWork: false };
   if (realtimeState === "reconnecting" || realtimeState === "fatal") {
     return {
-      state: "reconnecting",
+      state: EMBED_SAVE_STATES.byKey.Reconnecting,
       leaveLosesWork: realtimeState === "fatal" ? true : reportedSaveState.leaveLosesWork,
     };
   }
@@ -122,7 +123,7 @@ export function useAppShellEmbedSync(params: {
 
   useEffect(() => {
     if (tabKind !== "doc" && tabKind !== "doc-new") {
-      setReportedSaveState({ state: "saved", leaveLosesWork: false });
+      setReportedSaveState({ state: EMBED_SAVE_STATES.byKey.Saved, leaveLosesWork: false });
       setReportedPlace(null);
     }
   }, [tabKind, setReportedPlace, setReportedSaveState]);

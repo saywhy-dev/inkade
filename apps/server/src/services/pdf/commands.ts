@@ -10,6 +10,9 @@ import {
   type PdfExtractedPage,
   type SpaceId,
   type UpdatePdfAnnotationInput,
+  ASSET_KINDS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
 } from "@inkade/core";
 import { defineCommand } from "../../application/command-contract.ts";
 import {
@@ -65,7 +68,7 @@ export function createPdfCompanionDocumentCommand(deps: PdfCommandDeps) {
         principal,
         {
           spaceId: input.spaceId,
-          kind: "outline",
+          kind: DOCUMENT_KINDS.byKey.Outline,
           title: input.title,
           contentMarkdown: "",
           tags: [...new Set(["pdf", ...input.tags])],
@@ -106,7 +109,7 @@ async function indexPdfPagesToFts(
     await kernel.searchRag.upsertSearchIndexAndFts({
       entityKey: `pdf:${asset.id}:p${page.page}`,
       workspaceId: doc.workspaceId,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entitySubtype: doc.kind,
       entityId: doc.id,
       scopeRootId: doc.id,
@@ -170,7 +173,7 @@ export function attachPdfAssetCommand(deps: PdfCommandDeps) {
         {
           attachmentId: input.attachmentId,
           companionDocumentId: document?.id ?? null,
-          assetKind: "pdf",
+          assetKind: ASSET_KINDS.byKey.Pdf,
           pageCount,
           annotations: [],
           extractedPages: [...pages],

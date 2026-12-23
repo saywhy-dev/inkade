@@ -1,5 +1,6 @@
 import {
   CORE_ENTITY_TYPES,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   type EntityType,
   type ProjectId,
   type PropertyFieldDefinition,
@@ -252,13 +253,13 @@ export function SpaceSchemaDialog({
     ? selectedEntityType
     : (initialEntityType ?? "document");
 
-  let scopeType: PropertySchemaScopeType = "space";
+  let scopeType: PropertySchemaScopeType = PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space;
   let scopeId: string = spaceId;
   if (templateId) {
-    scopeType = "template";
+    scopeType = PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template;
     scopeId = templateId;
   } else if (projectId) {
-    scopeType = "project";
+    scopeType = PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project;
     scopeId = projectId;
   }
 

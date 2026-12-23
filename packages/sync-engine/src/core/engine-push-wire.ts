@@ -282,10 +282,10 @@ export async function runAttachmentUploadPhase(ctx: EngineRuntimeContext): Promi
           await ctx.replicaStore.applyEntriesMonotonic([
             {
               key: `attachment_meta:${attachment.id}`,
-              entityType: "attachment_meta",
+              entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta,
               entityId: attachment.id,
               spaceId: null,
-              scopeRootType: "attachment_meta",
+              scopeRootType: CORE_ENTITY_TYPES.byKey.AttachmentMeta,
               scopeRootId: attachment.id,
               syncSeq: 0,
               version: null,

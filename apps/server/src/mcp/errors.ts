@@ -126,12 +126,12 @@ function resolveMcpErrorCodeAndMessage(
   hidden: boolean,
 ): { readonly code: InkadeErrorCode; readonly message: string } {
   if (hidden) {
-    return { code: "NOT_FOUND", message: "Resource not found" };
+    return { code: INKADE_ERROR_CODES.byKey.NotFound, message: "Resource not found" };
   }
   if (isInkadeError(error)) {
     return { code: error.code, message: error.message };
   }
-  return { code: "INTERNAL_ERROR", message: "Internal server error" };
+  return { code: INKADE_ERROR_CODES.byKey.InternalError, message: "Internal server error" };
 }
 
 /**

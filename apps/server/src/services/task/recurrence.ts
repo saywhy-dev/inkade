@@ -5,6 +5,7 @@ import {
   type TaskRecord,
   type UserId,
   type WorkspaceId,
+  TASK_SOURCE_KINDS,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { sanitizeTimeZone } from "../calendar-timezone.ts";
@@ -96,7 +97,7 @@ export async function reconcileTaskRecurrenceOnUpdate(
         timezone: after.timezone,
         recurrenceRule: after.recurrenceRule,
         recurrenceMode: after.recurrenceMode,
-        sourceKind: "native",
+        sourceKind: TASK_SOURCE_KINDS.byKey.Native,
         properties: after.properties,
         tags: [...after.tags],
         parseQuickSyntax: false,

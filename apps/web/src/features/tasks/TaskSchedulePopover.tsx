@@ -29,7 +29,10 @@ import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { TaskPriorityPicker } from "../shell/pickers/TaskPriorityPicker.tsx";
+import {
+  INLINE_PRIORITY_LAYOUT_MODES,
+  TaskPriorityPicker,
+} from "../shell/pickers/TaskPriorityPicker.tsx";
 import { TaskRecurrenceSelector } from "./components/TaskAttributeFields.tsx";
 import {
   TaskDurationButtonsGrid,
@@ -168,7 +171,7 @@ function SchedulePrimarySection({
         </span>
         <TaskPriorityPicker
           disabled={isDisabled}
-          inlineLayout="grid"
+          inlineLayout={INLINE_PRIORITY_LAYOUT_MODES.byKey.Grid}
           mode="inline-buttons"
           onChange={(priority) => applyPatch({ priority })}
           value={resolvedPriority}

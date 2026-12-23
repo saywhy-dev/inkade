@@ -21,6 +21,10 @@ import {
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
+  ACTOR_TYPES,
+  COMMENT_ANCHOR_KINDS,
+  CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core/pure";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { InkadeClient, ReplyEntityCommentInput } from "../../client.ts";
@@ -157,8 +161,8 @@ function buildOptimisticCommentRecord(params: {
     color: vars.input.color ?? "amber",
     anchor: vars.input.anchor ?? null,
     bodyMarkdown: vars.input.bodyMarkdown ?? "",
-    status: "open",
-    trustTier: "owner_authored",
+    status: COMMENT_STATUSES.byKey.Open,
+    trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
     authorType: vars.input.authorType ?? "human",
     authorId: null,
     authorName: vars.input.authorName ?? "You",
@@ -511,7 +515,7 @@ async function runUpdateComment(
         ...(vars.patch.status !== undefined ? { status: vars.patch.status } : {}),
         ...(vars.patch.bindingId !== undefined ? { bindingId: vars.patch.bindingId } : {}),
         ...(vars.patch.status === COMMENT_STATUSES.byKey.Resolved
-          ? { resolvedAt: nowIso, resolvedByType: "human" }
+          ? { resolvedAt: nowIso, resolvedByType: ACTOR_TYPES.byKey.Human }
           : vars.patch.status === COMMENT_STATUSES.byKey.Open
             ? { resolvedAt: null, resolvedByType: null }
             : {}),
@@ -583,7 +587,7 @@ async function runRemoveComment(
     ...(replicaStore
       ? {
           projection: {
-            deletes: [{ entityType: "entity_comment", entityId: vars.commentId }],
+            deletes: [{ entityType: CORE_ENTITY_TYPES.byKey.EntityComment, entityId: vars.commentId }],
           },
         }
       : {}),
@@ -609,7 +613,7 @@ function buildReplyAsCreateInput(
       targetType: vars.targetType,
       targetId: vars.targetId,
       parentId: vars.commentId,
-      anchorKind: "entity",
+      anchorKind: COMMENT_ANCHOR_KINDS.byKey.Entity,
       bodyMarkdown: vars.input.bodyMarkdown,
       authorType: vars.input.authorType,
       authorName: vars.input.authorName,
@@ -745,7 +749,7 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
         snapshots: updateCommentOptimisticallySynchronously(
           queryClient,
           commentId,
-          { status: "resolved" },
+          { status: COMMENT_STATUSES.byKey.Resolved },
           nowIso,
         ),
         nowIso,
@@ -754,7 +758,7 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
     mutationFn: (commentId: EntityCommentId) =>
       runUpdateComment(
         deps,
-        { commentId, patch: { status: "resolved" } },
+        { commentId, patch: { status: COMMENT_STATUSES.byKey.Resolved } },
         shiftQueuedState(statusTransitionTimestampMap, commentId),
       ),
     onError: (_err, _commentId, context) => rollback(context),
@@ -773,7 +777,7 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
         snapshots: updateCommentOptimisticallySynchronously(
           queryClient,
           commentId,
-          { status: "open" },
+          { status: COMMENT_STATUSES.byKey.Open },
           nowIso,
         ),
         nowIso,
@@ -782,7 +786,7 @@ export function useLocalFirstEntityCommentMutations(): UseLocalFirstEntityCommen
     mutationFn: (commentId: EntityCommentId) =>
       runUpdateComment(
         deps,
-        { commentId, patch: { status: "open" } },
+        { commentId, patch: { status: COMMENT_STATUSES.byKey.Open } },
         shiftQueuedState(statusTransitionTimestampMap, commentId),
       ),
     onError: (_err, _commentId, context) => rollback(context),

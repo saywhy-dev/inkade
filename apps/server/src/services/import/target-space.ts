@@ -3,6 +3,7 @@ import {
   type ImportFormat,
   type Space,
   type SpaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { resolveTargetSpaceOrThrow } from "../../lib/default-space-resolver.ts";
 import type { Principal } from "../../types.ts";
@@ -30,7 +31,7 @@ export async function resolveTargetSpace(
   assertScope(
     principal.scope,
     "write",
-    { entityType: "space", spaceId: resolved.id },
+    { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: resolved.id },
     allSpaces,
   );
   return { space: resolved, allSpaces };

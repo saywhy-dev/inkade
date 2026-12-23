@@ -8,6 +8,8 @@ import {
   type DocumentAsset,
   type DocumentRecord,
   type WorkspaceId,
+  ACTOR_TYPES,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { PostCommitQueue } from "../../application/post-commit.ts";
@@ -89,7 +91,7 @@ async function backfillDocumentAsset(
   if (companionDocumentId === null) {
     queue.enqueueEntityEvent(
       workspaceEntityChanged(
-        { workspaceId, actorType: "system" },
+        { workspaceId, actorType: ACTOR_TYPES.byKey.System },
         { entity: "document_asset", action: "updated", entityId: updated.id },
       ),
     );
@@ -115,7 +117,7 @@ async function backfillDocumentAsset(
     await kernel.searchRag.upsertSearchIndexAndFts({
       entityKey: `pdf:${asset.id}:p${page.page}`,
       workspaceId,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entitySubtype: document.kind,
       entityId: document.id,
       scopeRootId: document.id,
@@ -129,7 +131,7 @@ async function backfillDocumentAsset(
   }
 
   queue.enqueueEntityEvent(documentEntityChanged(
-    { workspaceId, actorType: "system" },
+    { workspaceId, actorType: ACTOR_TYPES.byKey.System },
     document,
     {
       entity: "document_asset",
@@ -213,7 +215,7 @@ export async function commitPdfExtractionResult(
     if (input.result.status === ATTACHMENT_EXTRACTION_STATUSES.byKey.Failed) {
       await kernel.blob.upsertBlobDerivative(workspaceId, {
         blobId,
-        kind: "extracted_text",
+        kind: BLOB_DERIVATIVE_KINDS.byKey.ExtractedText,
         payloadJson: null,
         byteSize: 0,
         errorCode: input.result.failureErrorCode ?? "EXTRACTION_FAILED",

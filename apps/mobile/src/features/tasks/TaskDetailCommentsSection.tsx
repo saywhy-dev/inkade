@@ -26,6 +26,7 @@ import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { COMMENT_ANCHOR_KINDS, COMMENT_AUTHOR_TYPES, CORE_ENTITY_TYPES } from "@inkade/core";
 
 export interface TaskDetailCommentsSectionProps {
   readonly taskId: TaskId;
@@ -58,7 +59,7 @@ export function TaskDetailCommentsSection({
   const commentAccess = useMobileWriteAccess({ spaceId, entityType: "entity_comment" });
   const canWriteComment = commentAccess.canAppendInSpace(spaceId);
   const commentsQuery = useInkadeEntityComments(
-    { targetType: "task", targetId: taskId },
+    { targetType: CORE_ENTITY_TYPES.byKey.Task, targetId: taskId },
     { enabled: visible && isConnected },
   );
   const commentMutations = useLocalFirstEntityCommentMutations();
@@ -92,22 +93,22 @@ export function TaskDetailCommentsSection({
         await commentMutations.reply.mutateAsync({
           commentId: activeReplyTarget.id,
           spaceId,
-          targetType: "task",
+          targetType: CORE_ENTITY_TYPES.byKey.Task,
           targetId: taskId,
           input: {
             bodyMarkdown: clean,
-            authorType: "human",
+            authorType: COMMENT_AUTHOR_TYPES.byKey.Human,
           },
         });
       } else {
         await commentMutations.create.mutateAsync({
           spaceId,
           input: {
-            targetType: "task",
+            targetType: CORE_ENTITY_TYPES.byKey.Task,
             targetId: taskId,
-            anchorKind: "entity",
+            anchorKind: COMMENT_ANCHOR_KINDS.byKey.Entity,
             bodyMarkdown: clean,
-            authorType: "human",
+            authorType: COMMENT_AUTHOR_TYPES.byKey.Human,
           },
         });
       }
@@ -115,7 +116,7 @@ export function TaskDetailCommentsSection({
       setReplyTargetId(null);
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       await queryClient
-        .invalidateQueries({ queryKey: inkadeQueryKeys.entityComments({ targetType: "task", targetId: taskId }) })
+        .invalidateQueries({ queryKey: inkadeQueryKeys.entityComments({ targetType: CORE_ENTITY_TYPES.byKey.Task, targetId: taskId }) })
         .catch(() => undefined);
       showToast({
         message: t(

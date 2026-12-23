@@ -8,6 +8,7 @@ import {
   runBriefingJobQuerySchema,
   type BriefingJobId,
   updateBriefingJobInputSchema,
+  BRIEFING_TRIGGER_KINDS,
 } from "@inkade/core";
 import {
   DELETE_BRIEFING_JOB_ENDPOINT,
@@ -179,7 +180,7 @@ export function registerBriefingRoutes(
         c.req.valid("param").id,
         {
           simulateError: querySimulateError ?? body.simulateError,
-          triggerKind: "manual",
+          triggerKind: BRIEFING_TRIGGER_KINDS.byKey.Manual,
         },
         c.get("execCtx"),
       );

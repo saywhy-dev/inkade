@@ -7,6 +7,7 @@ import {
   type RescheduleTaskInput,
   type TaskId,
   type TaskRecord,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -275,7 +276,7 @@ export async function restoreTaskOp(
     const next = await deps.kernel.work.restoreTask(principal.workspaceId, taskId);
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: principal.workspaceId,
-      objectType: "task",
+      objectType: CORE_ENTITY_TYPES.byKey.Task,
       objectId: next.id,
       prepared: blobRefs.prepared,
       spaceId: next.spaceId,

@@ -131,7 +131,7 @@ async function listAuthorizedProjectsForExport(
         principal.scope,
         "read",
         {
-          entityType: "project",
+          entityType: CORE_ENTITY_TYPES.byKey.Project,
           spaceId: project.spaceId,
           ...(tags !== undefined ? { tags } : {}),
         },
@@ -167,7 +167,7 @@ async function listAuthorizedTasksForExport(
         principal.scope,
         "read",
         {
-          entityType: "task",
+          entityType: CORE_ENTITY_TYPES.byKey.Task,
           spaceId: task.spaceId,
           tags: task.tags,
           ...(task.trustTier !== undefined ? { trustTier: task.trustTier } : {}),

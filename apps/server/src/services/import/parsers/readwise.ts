@@ -1,6 +1,6 @@
 import { basename, extname } from "node:path";
 import Papa from "papaparse";
-import { hashTextForEmbedding, parseMarkdownWithFrontmatter } from "@inkade/core";
+import { hashTextForEmbedding, parseMarkdownWithFrontmatter, DOCUMENT_KINDS } from "@inkade/core";
 import type {
   ParsedImportBundle,
   ParsedImportDocCandidate,
@@ -134,7 +134,7 @@ function toReadwiseGroupDoc(
     sourcePath: `${sourcePath}#group=${idx}`,
     folderSegments: [],
     title: group.title,
-    kind: "clip",
+    kind: DOCUMENT_KINDS.byKey.Clip,
     markdownBody,
     tags: [...group.tags],
     aliases: [],
@@ -178,7 +178,7 @@ function parseHighlightText(
         sourcePath: `${entry.path}#kindle=${i}`,
         folderSegments: [],
         title,
-        kind: "clip",
+        kind: DOCUMENT_KINDS.byKey.Clip,
         markdownBody,
         tags: ["kindle", ...defaultTags],
         aliases: [],
@@ -205,7 +205,7 @@ function parseHighlightText(
     sourcePath: entry.path,
     folderSegments: [],
     title,
-    kind: "clip",
+    kind: DOCUMENT_KINDS.byKey.Clip,
     markdownBody: parsedFm.bodyMarkdown.trim(),
     tags: [
       ...new Set([

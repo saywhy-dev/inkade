@@ -20,6 +20,7 @@ import {
   type InlineRewriteInversePlan,
   type InlineRewriteValidationFailureReason,
 } from "./inline-rewrite-transaction.ts";
+import { AI_REWRITE_ACTIONS } from "@inkade/core/pure";
 
 export type IntentId = AiRewriteAction;
 
@@ -34,11 +35,11 @@ export const AI_QUICK_INTENTS: ReadonlyArray<{
     | "editor.aiTranslate"
     | "editor.aiSummarize";
 }> = [
-  { id: "polish", labelKey: "editor.aiPolish" },
-  { id: "concise", labelKey: "editor.aiConcise" },
-  { id: "expand", labelKey: "editor.aiExpand" },
-  { id: "translate", labelKey: "editor.aiTranslate" },
-  { id: "summarize", labelKey: "editor.aiSummarize" },
+  { id: AI_REWRITE_ACTIONS.byKey.Polish, labelKey: "editor.aiPolish" },
+  { id: AI_REWRITE_ACTIONS.byKey.Concise, labelKey: "editor.aiConcise" },
+  { id: AI_REWRITE_ACTIONS.byKey.Expand, labelKey: "editor.aiExpand" },
+  { id: AI_REWRITE_ACTIONS.byKey.Translate, labelKey: "editor.aiTranslate" },
+  { id: AI_REWRITE_ACTIONS.byKey.Summarize, labelKey: "editor.aiSummarize" },
 ];
 
 export function useAdeRewriteRunner({

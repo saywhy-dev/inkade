@@ -7,6 +7,7 @@ import {
   CORE_ENTITY_TYPES,
   createClientDeterministicId,
   ID_PREFIXES,
+  IMPORT_FORMATS,
   isCaptureSource,
   isPlainRecord,
   isValidCaptureClient,
@@ -24,6 +25,8 @@ import {
   type SpaceId,
   type SyncMutationOp,
   type WorkspaceId,
+  OBJECT_BLOB_ROLES,
+  OBJECT_BLOB_SOURCES,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, type InkadeClient, type UploadAttachmentResponse } from "@inkade/sdk";
@@ -260,12 +263,12 @@ export function formatCaptureMediaMarkdown(
 export function resolveCaptureImportFormat(filename: string, mimeType: string): ImportFormat {
   const lowerName = filename.toLowerCase();
   const lowerMime = mimeType.toLowerCase().split(";")[0]?.trim() ?? "";
-  if (lowerName.endsWith(".docx") || lowerMime.includes("wordprocessingml")) return "docx";
+  if (lowerName.endsWith(".docx") || lowerMime.includes("wordprocessingml")) return IMPORT_FORMATS.byKey.Docx;
   if (lowerName.endsWith(".html") || lowerName.endsWith(".htm") || lowerMime === "text/html") {
-    return "html";
+    return IMPORT_FORMATS.byKey.Html;
   }
   if (lowerName.endsWith(".zip") || lowerName.endsWith(".notion") || lowerMime === "application/zip") {
-    return "notion";
+    return IMPORT_FORMATS.byKey.Notion;
   }
   if (
     lowerMime.startsWith("text/") ||
@@ -273,9 +276,9 @@ export function resolveCaptureImportFormat(filename: string, mimeType: string): 
     lowerName.endsWith(".markdown") ||
     lowerName.endsWith(".txt")
   ) {
-    return "obsidian";
+    return IMPORT_FORMATS.byKey.Obsidian;
   }
-  return "html";
+  return IMPORT_FORMATS.byKey.Html;
 }
 
 export function resolveVoiceTranscribeTarget(
@@ -308,12 +311,12 @@ export function resolveVoiceTranscribePayloadOptions(options: {
   const cleanNotes = options.userNotesMarkdown?.trim() ?? "";
   if (cleanNotes.length > 0) {
     return {
-      mode: "merge_notes",
+      mode: AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes,
       userNotesMarkdown: cleanNotes,
     };
   }
   if (options.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes) {
-    return { mode: "merge_notes" };
+    return { mode: AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes };
   }
   return {};
 }
@@ -701,8 +704,8 @@ export async function bindCaptureAttachments(ctx: {
         objectType: ctx.target.entityType,
         objectId: asObjectId(ctx.target.entityId),
         blobId: attachment.attachmentId,
-        role: "inline",
-        source: "explicit",
+        role: OBJECT_BLOB_ROLES.byKey.Inline,
+        source: OBJECT_BLOB_SOURCES.byKey.Explicit,
         sourceRefId: "",
         createdAt: nowIso,
         deletedAt: null,
@@ -717,8 +720,8 @@ export async function bindCaptureAttachments(ctx: {
             blobId: attachment.attachmentId,
             targetType: ctx.target.entityType,
             targetId: ctx.target.entityId,
-            role: "inline",
-            source: "explicit",
+            role: OBJECT_BLOB_ROLES.byKey.Inline,
+            source: OBJECT_BLOB_SOURCES.byKey.Explicit,
             sourceRefId: "",
           },
           ...(ctx.replicaStore
@@ -761,7 +764,7 @@ export async function bindCaptureAttachments(ctx: {
       ctx.client!.attachments.bindEntity(attachment.attachmentId, {
         entityType: ctx.target.entityType,
         entityId: ctx.target.entityId,
-        role: "inline",
+        role: OBJECT_BLOB_ROLES.byKey.Inline,
       }),
     ),
   );

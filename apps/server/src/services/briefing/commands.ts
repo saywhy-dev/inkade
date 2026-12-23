@@ -11,6 +11,10 @@ import {
   type Space,
   type SpaceId,
   type WorkspaceId,
+  BRIEFING_RUN_STATUSES,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  EXECUTION_MODES,
 } from "@inkade/core";
 import { generateText } from "ai";
 import { defineCommand } from "../../application/command-contract.ts";
@@ -77,7 +81,7 @@ interface PreparedBriefingWrite {
  * their own audit rows: the briefing run records one explicit, reversible audit entry instead.
  */
 function nestedWriteCtx(execCtx: ExecutionContext, batchId: AuditBatchId): ExecutionContext {
-  return withSuppressedAudit({ ...execCtx, batchId, executionMode: "autonomous" });
+  return withSuppressedAudit({ ...execCtx, batchId, executionMode: EXECUTION_MODES.byKey.Autonomous });
 }
 
 async function synthesizeBriefingMarkdown(
@@ -187,7 +191,7 @@ async function writeDailySectionTarget(
     principal.scope,
     "append",
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       spaceId: daily.document.spaceId,
       tags: daily.document.tags,
       trustTier: daily.document.trustTier,
@@ -223,14 +227,14 @@ async function writeDailySectionTarget(
       resource: `document:${daily.document.id}`,
       spaceId: daily.document.spaceId,
       documentId: daily.document.id,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: daily.document.id,
       beforeRevisionId: beforeRev?.id ?? null,
       afterRevisionId: afterRev?.id ?? null,
       summary: `Briefing "${job.name}" wrote section to "${daily.document.title}" (${evidence.citations.length} citations)`,
       reversible: Boolean(beforeRev),
       batchId,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
     },
     execCtx,
   );
@@ -257,7 +261,7 @@ async function writeNewArticleTarget(
   const tags = [...new Set(["briefing", ...job.target.tags])];
   const briefingTrustTier = deriveDocumentTrustTier(
     {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       kind: "article",
       sourceUrl: null,
       sourceMeta: null,
@@ -269,7 +273,7 @@ async function writeNewArticleTarget(
   assertScope(
     principal.scope,
     "write",
-    { entityType: "document", spaceId: targetSpaceId, tags, trustTier: briefingTrustTier },
+    { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: targetSpaceId, tags, trustTier: briefingTrustTier },
     allSpaces,
   );
 
@@ -285,7 +289,7 @@ async function writeNewArticleTarget(
     principal,
     {
       spaceId: targetSpaceId,
-      kind: "article",
+      kind: DOCUMENT_KINDS.byKey.Article,
       title,
       contentMarkdown: fullMarkdown,
       tags,
@@ -303,7 +307,7 @@ async function writeNewArticleTarget(
       resource: `document:${createdDoc.id}`,
       spaceId: createdDoc.spaceId,
       documentId: createdDoc.id,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: createdDoc.id,
       entityVersionAfter: createdDoc.version,
       beforeRevisionId: null,
@@ -311,7 +315,7 @@ async function writeNewArticleTarget(
       summary: `Briefing "${job.name}" created "${createdDoc.title}" (${evidence.citations.length} citations)`,
       reversible: true,
       batchId,
-      executionMode: "autonomous",
+      executionMode: EXECUTION_MODES.byKey.Autonomous,
     },
     execCtx,
   );
@@ -396,7 +400,7 @@ export function createBriefingWriteCommand(params: {
         principal.workspaceId,
         run.id,
         {
-          status: "succeeded",
+          status: BRIEFING_RUN_STATUSES.byKey.Succeeded,
           batchId,
           documentId: targetResult.documentId,
           summary: summaryText,
@@ -407,7 +411,7 @@ export function createBriefingWriteCommand(params: {
       );
       await deps.kernel.object.updateBriefingJob(principal.workspaceId, job.id, {
         lastRunAt: finishedAt,
-        lastStatus: "succeeded",
+        lastStatus: BRIEFING_RUN_STATUSES.byKey.Succeeded,
       });
 
       const actor = {

@@ -50,7 +50,7 @@ import {
   RESERVED_BUILT_IN_COLS,
 } from "../table/column-registry.ts";
 import type { LibraryHighlightsSummary } from "../types.ts";
-import { LIBRARY_VIEW_MODES, SORT_DIRECTIONS } from "@inkade/core";
+import { LIBRARY_VIEW_MODES, SORT_DIRECTIONS, SAVED_VIEW_DISPLAY_MODES } from "@inkade/core";
 
 const LIBRARY_SORT_FIELDS: readonly DocumentSortField[] = [
   "updatedAt",
@@ -249,7 +249,7 @@ function buildLibraryDisplayPopoverProps(
                 tag: tagFilter ?? "",
                 pinnedOnly,
                 unreadOnly,
-                displayMode: "board",
+                displayMode: SAVED_VIEW_DISPLAY_MODES.byKey.Board,
                 groupByField: boardGrouping.effectiveGroupField,
                 filterRules: toCanonicalFilterRules(filterRules),
                 searchText,

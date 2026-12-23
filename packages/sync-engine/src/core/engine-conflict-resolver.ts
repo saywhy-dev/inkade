@@ -56,10 +56,10 @@ async function applyConflictOutlineNodeToReplica(
   await ctx.replicaStore.applyEntriesMonotonic([
     {
       key: `outline_node:${target.nodeId}`,
-      entityType: "outline_node",
+      entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       entityId: target.nodeId,
       spaceId: existing?.spaceId ?? null,
-      scopeRootType: "document",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: target.documentId,
       syncSeq: existing?.syncSeq ?? 0,
       version: existing?.version ?? null,
@@ -280,13 +280,13 @@ async function buildAcceptedServerBaseline(
         ? serverNode.updatedAt
         : nowIso;
     return {
-      ref: { entityType: "outline_node", entityId: nodeId },
+      ref: { entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: nodeId },
       entity: {
         key: `outline_node:${nodeId}`,
-        entityType: "outline_node",
+        entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
         entityId: nodeId,
         spaceId: existing?.spaceId ?? null,
-        scopeRootType: "document",
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: detail.entityId,
         syncSeq: detail.serverSyncSeq ?? existing?.syncSeq ?? 0,
         version: existing?.version ?? null,
@@ -357,13 +357,13 @@ async function buildAcceptedServerBaseline(
         ? entity.updatedAt
         : nowIso;
     return {
-      ref: { entityType: "document", entityId: detail.entityId },
+      ref: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: detail.entityId },
       entity: {
         key: `document:${detail.entityId}`,
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         entityId: detail.entityId,
         spaceId,
-        scopeRootType: "document",
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: detail.entityId,
         syncSeq: detail.serverSyncSeq ?? existing?.syncSeq ?? 0,
         version,
@@ -385,13 +385,13 @@ async function buildAcceptedServerBaseline(
     updatedAt: nowIso,
   };
   return {
-    ref: { entityType: "document", entityId: detail.entityId },
+    ref: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: detail.entityId },
     entity: {
       key: `document:${detail.entityId}`,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: detail.entityId,
       spaceId: existing?.spaceId ?? null,
-      scopeRootType: "document",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: detail.entityId,
       syncSeq: detail.serverSyncSeq ?? existing?.syncSeq ?? 0,
       version: detail.serverVersion,

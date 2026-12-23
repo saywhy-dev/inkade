@@ -225,7 +225,7 @@ export function ContextPackPinnedEntitiesSelector({
           documents={docs}
           excludeDocIds={pinnedDocIds}
           onChange={(docId) => {
-            if (docId) onTogglePinnedEntity({ entityType: "document", entityId: docId });
+            if (docId) onTogglePinnedEntity({ entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: docId });
           }}
           placeholder={t("connect.packPinnedAddDocPlaceholder")}
           searchMode="always"
@@ -236,7 +236,7 @@ export function ContextPackPinnedEntitiesSelector({
           allowClear={false}
           ariaLabel={t("connect.packPinnedAddProjectPlaceholder")}
           onChange={(projectId) => {
-            if (projectId) onTogglePinnedEntity({ entityType: "project", entityId: projectId });
+            if (projectId) onTogglePinnedEntity({ entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: projectId });
           }}
           placeholder={t("connect.packPinnedAddProjectPlaceholder")}
           projects={unpinnedProjects}
@@ -247,7 +247,7 @@ export function ContextPackPinnedEntitiesSelector({
         <EntityPickerPopover<TaskId>
           emptyLabel={t("common.pickerEmpty")}
           onChange={(taskId) => {
-            if (taskId) onTogglePinnedEntity({ entityType: "task", entityId: taskId });
+            if (taskId) onTogglePinnedEntity({ entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: taskId });
           }}
           options={taskOptions}
           popupClassName="w-72"

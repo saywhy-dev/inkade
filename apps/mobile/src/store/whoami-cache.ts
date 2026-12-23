@@ -17,6 +17,7 @@ import {
   type ScopeEffectiveSummary,
   type Space,
   type SpaceId,
+  TOKEN_PERMISSIONS,
 } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import type { MobileAuthMode } from "../storage/credentials.ts";
@@ -244,14 +245,14 @@ export function createOfflineFallbackWhoami(
     tokenName: "",
     userId: null,
     scope: {
-      permission: "read",
+      permission: TOKEN_PERMISSIONS.byKey.Read,
       spaceIds: [],
       includeDescendants: false,
       denyHardDelete: true,
     },
     visibleSpaces: [],
     effectiveSummary: {
-      permission: "read",
+      permission: TOKEN_PERMISSIONS.byKey.Read,
       allowedSpaceIds: [],
       includeDescendants: false,
       tagAllowlist: null,

@@ -3,6 +3,7 @@ import {
   type InkadeToolArgsMap,
   type InkadeToolOutputMap,
   type PollWakeEventsInput,
+  ADE_THREAD_STATUSES,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -169,7 +170,7 @@ export function createAdeWakeHandlers(
               ? await services.threadBinding.ackCancel(
                   principal,
                   args.bindingId,
-                  { status: "canceled", lastSummary: args.lastSummary },
+                  { status: ADE_THREAD_STATUSES.byKey.Canceled, lastSummary: args.lastSummary },
                   ctx,
                 )
               : await services.threadBinding.requestCancel(

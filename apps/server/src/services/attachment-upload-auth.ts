@@ -88,7 +88,7 @@ export async function assertAttachmentUploadAuthorized(
     assertScope(
       principal.scope,
       "write",
-      { entityType: "attachment_meta", spaceId, tags },
+      { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, spaceId, tags },
       allSpaces,
     );
     return { parsedTarget: parsed, spaceId, tags, allSpaces };
@@ -102,7 +102,7 @@ export async function assertAttachmentUploadAuthorized(
       principal.scope,
       "write",
       {
-        entityType: "attachment_meta",
+        entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta,
         spaceId: draftScope.spaceId,
         tags: [...draftScope.tags],
         ...(draftScope.trustTier !== undefined ? { trustTier: draftScope.trustTier } : {}),
@@ -114,7 +114,7 @@ export async function assertAttachmentUploadAuthorized(
   if (isUnrestrictedAdmin(principal)) return undefined;
   const allSpaces = await getAllWorkspaceSpaces(kernel, principal.workspaceId);
   const hasAnyWriteSpace = allSpaces.some((space) =>
-    hasScopeAccess(principal.scope, "write", { entityType: "attachment_meta", spaceId: space.id }, allSpaces),
+    hasScopeAccess(principal.scope, "write", { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, spaceId: space.id }, allSpaces),
   );
   if (!hasAnyWriteSpace) {
     throw new InkadeError("FORBIDDEN", "Caller lacks write permission for attachment uploads");

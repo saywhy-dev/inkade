@@ -35,7 +35,7 @@ import {
   WorkflowStateFormFields,
   type WorkflowStateFormDraft,
 } from "./WorkflowStateFormFields.tsx";
-import { WORKFLOW_SCOPE_TYPES } from "@inkade/core";
+import { WORKFLOW_SCOPE_TYPES, PROPERTY_OPTION_COLORS, WORKFLOW_STATE_CATEGORIES } from "@inkade/core";
 
 export { WORKFLOW_CATEGORY_LABEL_KEYS, type WorkflowStateFormDraft };
 
@@ -43,9 +43,9 @@ function getInitialDraft(editing: WorkflowStateRecord | null): WorkflowStateForm
   if (!editing) {
     return {
       name: "",
-      category: "unstarted",
-      color: "indigo",
-      scopeType: "workspace",
+      category: WORKFLOW_STATE_CATEGORIES.byKey.Unstarted,
+      color: PROPERTY_OPTION_COLORS.byKey.Indigo,
+      scopeType: WORKFLOW_SCOPE_TYPES.byKey.Workspace,
       scopeId: "",
       isDefault: false,
     };

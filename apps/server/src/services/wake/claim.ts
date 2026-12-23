@@ -8,6 +8,7 @@ import {
   type ThreadBindingId,
   type WakeEnvelope,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type {
   BridgeRequestContext,
@@ -158,7 +159,7 @@ export function claimUnownedForDocumentWriteOp(params: {
     sseHub: params.sseHub,
     notifyWaiters: params.notifyWaiters,
     principal: params.principal,
-    target: { entityType: "document", entityId: params.documentId },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: params.documentId },
     bridgeContext: params.bridgeContext,
     ...(params.ctx !== undefined ? { ctx: params.ctx } : {}),
   });

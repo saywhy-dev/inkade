@@ -27,6 +27,8 @@ import {
   ID_PREFIXES,
   resolveLocalFirstMutationSettlement,
   SYNC_OP_NAMES,
+  CORE_ENTITY_TYPES,
+  ENTITY_LINK_REANCHOR_STATUSES,
 } from "@inkade/core/pure";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
@@ -243,9 +245,9 @@ async function runOnlinePromoteChecklistWithLink(
   try {
     createdLink = await client.links.create(
       {
-        srcType: "task",
+        srcType: CORE_ENTITY_TYPES.byKey.Task,
         srcId: createdTask.id,
-        dstType: "document",
+        dstType: CORE_ENTITY_TYPES.byKey.Document,
         dstId: vars.sourceDocumentId,
         relationKind,
         anchor,
@@ -561,16 +563,16 @@ async function runPromoteChecklistWithLink(
   const optimisticLink: EntityLinkRecord = {
     id: linkId,
     workspaceId: optimisticTask.workspaceId,
-    srcType: "task",
+    srcType: CORE_ENTITY_TYPES.byKey.Task,
     srcId: taskId,
     srcSpaceId: optimisticTask.spaceId,
-    dstType: "document",
+    dstType: CORE_ENTITY_TYPES.byKey.Document,
     dstId: vars.sourceDocumentId,
     dstSpaceId: knownSourceSpaceId ?? null,
     dstUnresolvedKey: null,
     relationKind,
     anchor,
-    reanchorStatus: "anchored",
+    reanchorStatus: ENTITY_LINK_REANCHOR_STATUSES.byKey.Anchored,
     version: 1,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -582,9 +584,9 @@ async function runPromoteChecklistWithLink(
     action: "create",
     entityId: linkId,
     input: {
-      srcType: "task",
+      srcType: CORE_ENTITY_TYPES.byKey.Task,
       srcId: taskId,
-      dstType: "document",
+      dstType: CORE_ENTITY_TYPES.byKey.Document,
       dstId: vars.sourceDocumentId,
       relationKind,
       anchor,
@@ -606,7 +608,7 @@ async function runPromoteChecklistWithLink(
         ]),
     buildReplicaEntityRecord("entity_link", linkId, optimisticLink, {
       spaceId: optimisticTask.spaceId,
-      scopeRootType: "task",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Task,
       scopeRootId: taskId,
       version: 1,
       updatedAt: nowIso,
@@ -727,7 +729,7 @@ async function runBatchUpdateTasks(
     resolveLocalFirstMutationSettlement({
       identity: {
         namespace: engineNamespace,
-        entityType: "task",
+        entityType: CORE_ENTITY_TYPES.byKey.Task,
         entityId: record.op.op === SYNC_OP_NAMES.byKey.ProsePatch ? record.op.documentId : record.op.entityId,
         mutationId: record.mutationId,
       },

@@ -11,6 +11,9 @@ import {
   type AskRequestInput,
   type AskStreamEvent,
   type AskSynthesisDepth,
+  AGENT_STEP_STATUSES,
+  AUDIT_DECISIONS,
+  AUDIT_TRANSPORTS,
 } from "@inkade/core";
 import { createAiSseTerminalTracker, streamAiModelText } from "../lib/ai-stream.ts";
 import {
@@ -145,11 +148,11 @@ export class AskService {
     if (validated.principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token && this.audit) {
       await this.audit
         .recordPrincipalEvent(validated.principal, {
-          transport: "rest",
+          transport: AUDIT_TRANSPORTS.byKey.Rest,
           action: "ask_inkade",
           resource: `ask:${validated.mode}`,
           spaceId: validated.spaceIdFilter ?? null,
-          decision: "allowed",
+          decision: AUDIT_DECISIONS.byKey.Allowed,
           summary: `Ask Inkade (${res.citations.length} citations): ${validated.input.question.slice(0, 80)}`,
         })
         .catch((err: unknown) => {
@@ -198,7 +201,7 @@ export class AskService {
       step: {
         id: asAgentStepId("scope"),
         label: isZh ? "锁定授权上下文范围" : "Locking authorized scope",
-        status: "completed",
+        status: AGENT_STEP_STATUSES.byKey.Completed,
         durationMs: validated.validationDurationMs,
         ...(validated.scopeSources.length > 0 ? { sources: [...validated.scopeSources] } : {}),
       },
@@ -210,7 +213,7 @@ export class AskService {
       step: {
         id: asAgentStepId("retrieve"),
         label: isZh ? "检索并重排相关知识分块" : "Retrieving & ranking knowledge excerpts",
-        status: "running",
+        status: AGENT_STEP_STATUSES.byKey.Running,
       },
     };
 
@@ -236,7 +239,7 @@ export class AskService {
         label: isZh
           ? `已匹配 ${citations.length} 条引用依据`
           : `Matched ${citations.length} grounded citations`,
-        status: "completed",
+        status: AGENT_STEP_STATUSES.byKey.Completed,
         durationMs: Math.max(0, Date.now() - retrieveStart),
         ...(uniqueCitationSources.length > 0 ? { sources: uniqueCitationSources } : {}),
       },
@@ -284,7 +287,7 @@ export class AskService {
         : isZh
           ? "生成带引用的综合回答"
           : "Synthesizing grounded answer",
-      status: "running",
+      status: AGENT_STEP_STATUSES.byKey.Running,
     };
     yield { type: "stage", step: synthesizeRunningStep };
 
@@ -304,7 +307,7 @@ export class AskService {
         type: "stage",
         step: {
           ...synthesizeRunningStep,
-          status: "completed",
+          status: AGENT_STEP_STATUSES.byKey.Completed,
           durationMs: Math.max(0, Date.now() - synthesizeStart),
         },
       };
@@ -359,7 +362,7 @@ export class AskService {
           type: "stage",
           step: {
             ...synthesizeRunningStep,
-            status: "failed",
+            status: AGENT_STEP_STATUSES.byKey.Failed,
             durationMs: Math.max(0, Date.now() - synthesizeStart),
           },
         };
@@ -372,7 +375,7 @@ export class AskService {
       type: "stage",
       step: {
         ...synthesizeRunningStep,
-        status: "completed",
+        status: AGENT_STEP_STATUSES.byKey.Completed,
         durationMs: Math.max(0, Date.now() - synthesizeStart),
       },
     };

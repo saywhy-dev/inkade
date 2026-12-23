@@ -28,6 +28,7 @@ import {
   type DocumentCommandActionHandlers,
 } from "./command-document-actions.tsx";
 import type { CommandTranslateFn } from "./command-translate-types.ts";
+import { SYNC_LIFECYCLE_TRANSITIONS } from "@inkade/core";
 
 type InkadeClient = ReturnType<typeof useInkadeClient>;
 
@@ -152,13 +153,13 @@ function buildDocumentPaletteHandlers(ctx: DocumentPaletteContext): DocumentComm
     onTrash: () => {
       void (async () => {
         try {
-          await trashRestoreDocument.mutateAsync({ documentId, action: "trash" });
+          await trashRestoreDocument.mutateAsync({ documentId, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash });
           if (!hasSyncEngine) await invalidate();
           inkadeNotifier.withUndo({
             title: t("cmdk.trashTitle"),
             description: t("cmdk.trashDesc", { title }),
             onUndo: async () => {
-              await trashRestoreDocument.mutateAsync({ documentId, action: "restore" });
+              await trashRestoreDocument.mutateAsync({ documentId, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore });
               if (!hasSyncEngine) await invalidate();
             },
           });

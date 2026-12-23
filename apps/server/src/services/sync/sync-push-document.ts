@@ -15,6 +15,9 @@ import {
   type DocumentRecord,
   type ParsedMarkdownDocument,
   type Space,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
+  SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
 import {
   assertDocumentFinalStateLimits,
@@ -190,7 +193,7 @@ async function applyDailyRedirectContent(params: {
     assertOutlineNodeLimits({ contentMarkdown: incomingContent });
     const existingNodes = await deps.kernel.proseTree.listOutlineNodes(canonicalDoc.id);
     assertMergedOutlineDocumentLimits(
-      { kind: "outline", tags: effectiveTags },
+      { kind: DOCUMENT_KINDS.byKey.Outline, tags: effectiveTags },
       [
         ...existingNodes
           .filter((node) => node.deletedAt === null)
@@ -311,7 +314,7 @@ async function preserveOfflineDailyPayloadOnRedirect(params: {
     if (canonicalDoc.kind === DOCUMENT_KINDS.byKey.Outline && nextTags !== undefined && !outlineNodeCreated) {
       const existingNodes = await deps.kernel.proseTree.listOutlineNodes(canonicalDoc.id);
       assertMergedOutlineDocumentLimits(
-        { kind: "outline", tags: nextTags },
+        { kind: DOCUMENT_KINDS.byKey.Outline, tags: nextTags },
         existingNodes
           .filter((node) => node.deletedAt === null)
           .map((node) => ({
@@ -371,7 +374,7 @@ async function handleDocumentCreate(
   const targetSpace = spaces.find((s) => s.id === payload.spaceId);
   if (
     !targetSpace ||
-    !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: payload.spaceId }, spaces)
+    !hasScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: payload.spaceId }, spaces)
   ) {
     throw new InkadeError("NOT_FOUND", `Space not found: ${payload.spaceId}`);
   }
@@ -393,7 +396,7 @@ async function handleDocumentCreate(
           principal,
           "write",
           {
-            entityType: "document",
+            entityType: CORE_ENTITY_TYPES.byKey.Document,
             spaceId: canonicalDoc.spaceId,
             tags: canonicalDoc.tags,
             trustTier: canonicalDoc.trustTier,
@@ -405,7 +408,7 @@ async function handleDocumentCreate(
           principalKey: aliasKey.principalKey,
           deviceClientId: aliasKey.deviceClientId,
           scopeHash: aliasKey.scopeHash,
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           clientEntityId: op.entityId,
           canonicalEntityId: canonicalDoc.id,
         });
@@ -419,7 +422,7 @@ async function handleDocumentCreate(
           stagedBody,
         });
         return {
-          status: "redirected",
+          status: SYNC_MUTATION_STATUSES.byKey.Redirected,
           canonicalEntityId: preserved.doc.id,
           canonicalDocumentId: preserved.doc.id,
           ...(preserved.mutated ? { newVersion: preserved.doc.version } : {}),
@@ -436,7 +439,7 @@ async function handleDocumentCreate(
       principal.scope,
       "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: existingSameId.spaceId,
         tags: existingSameId.tags,
         trustTier: existingSameId.trustTier,
@@ -459,7 +462,7 @@ async function handleDocumentCreate(
         );
       }
       return {
-        status: "applied",
+        status: SYNC_MUTATION_STATUSES.byKey.Applied,
         canonicalEntityId: existingSameId.id,
         canonicalDocumentId: existingSameId.id,
         newVersion: existingSameId.version,
@@ -513,7 +516,7 @@ async function handleDocumentCreate(
       id: op.entityId,
       actorType,
       actorId,
-      visibility: "user",
+      visibility: DOCUMENT_VISIBILITIES.byKey.User,
       trustTier: planned.trustTier,
       unreadAgentUpdate: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token,
       changeSummary: "offline_create",
@@ -534,7 +537,7 @@ async function handleDocumentCreate(
   }
 
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: created.id,
     canonicalDocumentId: created.id,
     newVersion: created.version,
@@ -552,7 +555,7 @@ function buildMetadataVersionConflictResult(
       ? doc.lastEditedByType
       : undefined;
   return {
-    status: "conflict",
+    status: SYNC_MUTATION_STATUSES.byKey.Conflict,
     canonicalEntityId: doc.id,
     canonicalDocumentId: doc.id,
     newVersion: doc.version,
@@ -616,7 +619,7 @@ async function handleDocumentPatchMeta(
   if (
     patch.spaceId !== undefined &&
     (!spaces.some((s) => s.id === patch.spaceId) ||
-      !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: patch.spaceId }, spaces))
+      !hasScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: patch.spaceId }, spaces))
   ) {
     throw new InkadeError("NOT_FOUND", `Space not found: ${patch.spaceId}`);
   }
@@ -631,14 +634,14 @@ async function handleDocumentPatchMeta(
     assertScope(
       principal.scope,
       "write",
-      { entityType: "document", spaceId: nextSpaceId, tags: [added], trustTier: doc.trustTier },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: nextSpaceId, tags: [added], trustTier: doc.trustTier },
       spaces,
     );
   }
   assertScope(
     principal.scope,
     "write",
-    { entityType: "document", spaceId: nextSpaceId, tags: nextTags, trustTier: doc.trustTier },
+    { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: nextSpaceId, tags: nextTags, trustTier: doc.trustTier },
     spaces,
   );
 
@@ -673,7 +676,7 @@ async function handleDocumentPatchMeta(
   if (doc.kind === DOCUMENT_KINDS.byKey.Outline) {
     const existingNodes = await deps.kernel.proseTree.listOutlineNodes(doc.id);
     assertMergedOutlineDocumentLimits(
-      { kind: "outline", tags: effectiveMetaTags },
+      { kind: DOCUMENT_KINDS.byKey.Outline, tags: effectiveMetaTags },
       existingNodes
         .filter((node) => node.deletedAt === null)
         .map((node) => ({
@@ -703,7 +706,7 @@ async function handleDocumentPatchMeta(
   }
 
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: updated.id,
     canonicalDocumentId: updated.id,
     newVersion: updated.version,

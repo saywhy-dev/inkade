@@ -135,7 +135,7 @@ export function parseCaptureIncomingParams(params: CaptureIncomingParams): Parse
 
   if (hasEffectiveUrl && (!rawText || isPureUrlText)) {
     return {
-      target: "clip",
+      target: MOBILE_CAPTURE_TARGETS.byKey.Clip,
       content: "",
       url: inlineUrl,
       title: rawTitle,
@@ -147,7 +147,7 @@ export function parseCaptureIncomingParams(params: CaptureIncomingParams): Parse
   if (hasEffectiveUrl && rawText) {
     const combinedContent = rawText.includes(inlineUrl) ? rawText : `${rawText}\n\n${inlineUrl}`;
     return {
-      target: "inbox",
+      target: MOBILE_CAPTURE_TARGETS.byKey.Inbox,
       content: combinedContent,
       url: inlineUrl,
       title: rawTitle,
@@ -157,7 +157,7 @@ export function parseCaptureIncomingParams(params: CaptureIncomingParams): Parse
   }
 
   return {
-    target: "daily",
+    target: MOBILE_CAPTURE_TARGETS.byKey.Daily,
     content: rawText,
     url: "",
     title: rawTitle,

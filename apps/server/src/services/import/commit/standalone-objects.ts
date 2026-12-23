@@ -15,6 +15,8 @@ import {
   type SpaceId,
   type StandaloneObjectImportReport,
   type WorkspaceStandaloneObjectManifest,
+  CORE_ENTITY_TYPES,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { CommandPipeline } from "../../../application/command-pipeline.ts";
@@ -181,7 +183,7 @@ function assertObjectTypeCreationAuthorized(
   assertScope(
     principal.scope,
     "admin",
-    { entityType: "object_type", spaceId: null },
+    { entityType: CORE_ENTITY_TYPES.byKey.ObjectType, spaceId: null },
     allSpaces,
   );
 }
@@ -266,7 +268,7 @@ async function registerObjectTypes(
       await deps.kernel.object.upsertPropertySchema(principal.workspaceId, {
         id: createId(ID_PREFIXES.entityPropertySchema),
         entityType: type.typeId,
-        scopeType: "workspace",
+        scopeType: PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace,
         fields: type.fields,
       });
     }

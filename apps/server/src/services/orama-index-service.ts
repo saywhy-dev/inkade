@@ -13,6 +13,7 @@ import {
   type OramaChunkHit,
   type OramaDocShape,
 } from "./semantic/orama-schema.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 export type { OramaChunkEntry, OramaChunkHit };
 
@@ -479,7 +480,7 @@ export class OramaIndexService {
       workspaceId,
       modelKey,
       dimensions,
-      { entityType: "document", entityId: docId },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: docId },
       entries,
     );
   }
@@ -507,7 +508,7 @@ export class OramaIndexService {
   }
 
   removeDocument(workspaceId: WorkspaceId, docId: DocumentId): Promise<void> {
-    return this.removeEntity(workspaceId, { entityType: "document", entityId: docId });
+    return this.removeEntity(workspaceId, { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: docId });
   }
 
   async searchChunks(

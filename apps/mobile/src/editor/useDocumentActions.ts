@@ -18,6 +18,10 @@ import {
   type HighlightColor,
   type MobileSelectionIntent,
   type SpaceId,
+  COMMENT_ANCHOR_KINDS,
+  COMMENT_COLORS,
+  CORE_ENTITY_TYPES,
+  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
@@ -223,7 +227,7 @@ function useDocumentMetaAndTrashActions({
         if (!localVaultSession) throw new Error("Local vault unavailable");
         await localVaultSession.writer.restoreDocument(document.id);
       } else {
-        await trashRestoreMutation.mutateAsync({ documentId: document.id, action: "restore" });
+        await trashRestoreMutation.mutateAsync({ documentId: document.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore });
       }
       showToast({ message: t("document.restoredToast"), tone: "success" });
     } catch {
@@ -238,7 +242,7 @@ function useDocumentMetaAndTrashActions({
         if (!localVaultSession) throw new Error("Local vault unavailable");
         await localVaultSession.writer.trashDocument(document.id);
       } else {
-        await trashRestoreMutation.mutateAsync({ documentId: document.id, action: "trash" });
+        await trashRestoreMutation.mutateAsync({ documentId: document.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash });
       }
       trashedPendingExitRef.current = true;
       showToast(
@@ -319,10 +323,10 @@ function useDocumentSelectionAndCommentActions(
           {
             ...(document ? { spaceId: document.spaceId } : {}),
             input: {
-              targetType: "document",
+              targetType: CORE_ENTITY_TYPES.byKey.Document,
               targetId: targetDocId,
-              anchorKind: "text_quote",
-              color: "amber",
+              anchorKind: COMMENT_ANCHOR_KINDS.byKey.TextQuote,
+              color: COMMENT_COLORS.byKey.Amber,
               anchor: { quote: cleanQuote },
               bodyMarkdown: "",
             },
@@ -331,7 +335,7 @@ function useDocumentSelectionAndCommentActions(
             onSuccess: () => {
               void Promise.all(
                 inkadeInvalidations.entityCommentChanged(queryClient, {
-                  targetType: "document",
+                  targetType: CORE_ENTITY_TYPES.byKey.Document,
                   targetId: targetDocId,
                 }),
               );
@@ -391,7 +395,7 @@ function useDocumentSelectionAndCommentActions(
       try {
         await commentMutations.remove.mutateAsync({
           commentId,
-          targetType: "document",
+          targetType: CORE_ENTITY_TYPES.byKey.Document,
           targetId: document.id,
         });
         showToast({ message: t("document.highlightDeleted"), tone: "success" });
@@ -436,9 +440,9 @@ function useDocumentSelectionQuickActions(
         await commentMutations.create.mutateAsync({
           spaceId: document.spaceId,
           input: {
-            targetType: "document",
+            targetType: CORE_ENTITY_TYPES.byKey.Document,
             targetId: targetDocId,
-            anchorKind: "text_quote",
+            anchorKind: COMMENT_ANCHOR_KINDS.byKey.TextQuote,
             color: toCommentColor(input.color),
             anchor: {
               quote: selection.quote.trim(),
@@ -450,7 +454,7 @@ function useDocumentSelectionQuickActions(
         });
         await Promise.all(
           inkadeInvalidations.entityCommentChanged(queryClient, {
-            targetType: "document",
+            targetType: CORE_ENTITY_TYPES.byKey.Document,
             targetId: targetDocId,
           }),
         ).catch(() => {

@@ -19,6 +19,8 @@ import {
   type RevisionId,
   type SpaceId,
   type WorkspaceId,
+  AUDIT_DECISIONS,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel, SyncAuditStore } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
@@ -80,7 +82,7 @@ function applyCaptureToSink(
 
   const entitySink = sink as typeof sink & EntityAuditSinkFields;
   if (data.entityType !== undefined) entitySink.entityType = data.entityType;
-  else if (data.documentId && entitySink.entityType === undefined) entitySink.entityType = "document";
+  else if (data.documentId && entitySink.entityType === undefined) entitySink.entityType = CORE_ENTITY_TYPES.byKey.Document;
   if (data.entityId !== undefined) entitySink.entityId = data.entityId;
   else if (data.documentId && entitySink.entityId === undefined) entitySink.entityId = data.documentId;
   if (data.entityVersionBefore !== undefined) entitySink.entityVersionBefore = data.entityVersionBefore;
@@ -150,7 +152,7 @@ export class AuditService {
         entityId: data.entityId ?? data.documentId ?? null,
         entityVersionBefore: data.entityVersionBefore ?? null,
         entityVersionAfter: data.entityVersionAfter ?? null,
-        decision: "allowed",
+        decision: AUDIT_DECISIONS.byKey.Allowed,
         summary: data.summary ?? null,
         beforeRevisionId: data.beforeRevisionId ?? null,
         afterRevisionId: data.afterRevisionId ?? null,
@@ -257,7 +259,7 @@ export class AuditService {
     // Bounded to the newest 500 allowed audit entries so dashboard summaries stay O(1) memory;
     // older batches remain queryable through `listLogs` pagination.
     const recent = await this.kernel.syncAudit.listAuditLogs(principal.workspaceId, {
-      decision: "allowed",
+      decision: AUDIT_DECISIONS.byKey.Allowed,
       limit: 500,
       offset: 0,
     });
@@ -281,12 +283,12 @@ interface MutableAuditBatchGroup {
 
 function resolveBatchEntryTarget(entry: AuditLogRecord): EntityRef | null {
   if (entry.entityType && entry.entityId) return { entityType: entry.entityType, entityId: entry.entityId };
-  if (entry.documentId) return { entityType: "document", entityId: entry.documentId };
+  if (entry.documentId) return { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: entry.documentId };
   if (entry.undoPayload?.kind === "entity_property_schema_restore") {
-    return { entityType: "entity_property_schema", entityId: entry.undoPayload.schemaId };
+    return { entityType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema, entityId: entry.undoPayload.schemaId };
   }
   if (entry.spaceId && entry.action === "import.space.create") {
-    return { entityType: "space", entityId: entry.spaceId };
+    return { entityType: CORE_ENTITY_TYPES.byKey.Space, entityId: entry.spaceId };
   }
   return null;
 }

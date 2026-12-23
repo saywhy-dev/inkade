@@ -4,6 +4,7 @@ import {
   parseDocumentOnceCached,
   type DocumentId,
   type ParsedMarkdownDocument,
+  EXECUTION_MODES,
 } from "@inkade/core";
 import { DEFAULT_BULK_CHUNK_SIZE } from "../../../application/command-pipeline.ts";
 import { defineCommand } from "../../../application/command-contract.ts";
@@ -61,7 +62,7 @@ function importLinkRebindCommand(ctx: ImportCommitContext) {
             actorType: principal.actorType,
             actorId: principal.actorId,
             batchId: ctx.batchId,
-            executionMode: "autonomous",
+            executionMode: EXECUTION_MODES.byKey.Autonomous,
             parsedDocument: prepared.parsedDocument,
           },
         );

@@ -5,6 +5,7 @@ import {
   type EntityRef,
   type Space,
   type SpaceId,
+  AUDIT_DECISIONS,
 } from "@inkade/core";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
@@ -81,7 +82,7 @@ export async function recordUploadAuditInTx(
       entityId: null,
       entityVersionBefore: null,
       entityVersionAfter: null,
-      decision: "allowed",
+      decision: AUDIT_DECISIONS.byKey.Allowed,
       summary: auditSummary,
       beforeRevisionId: null,
       afterRevisionId: null,

@@ -14,6 +14,7 @@ import {
   type Space,
   type SpaceId,
   type UpdateDocumentInput,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -94,7 +95,7 @@ function validateDocumentForBatchTriage(
         principal.scope,
         "write",
         {
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           spaceId: targetSpaceId,
           tags: doc.tags,
           ...(doc.trustTier !== undefined ? { trustTier: doc.trustTier } : {}),

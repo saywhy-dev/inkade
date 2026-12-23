@@ -21,7 +21,7 @@ import type React from "react";
 import { useRef, useState } from "react";
 import { VoiceCaptureBar } from "../../components/VoiceCaptureBar.tsx";
 import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
-import { DOCUMENT_KINDS } from "@inkade/core";
+import { AUDIO_TRANSCRIBE_TARGETS, DOCUMENT_KINDS } from "@inkade/core";
 
 export interface NewDocStarterStripProps {
   readonly activeKind: "article" | "outline";
@@ -244,7 +244,7 @@ export function NewDocStarterStrip({
           onClose={() => setActiveInputPanel("none")}
           onTranscribed={(result) => { setActiveInputPanel("none"); onVoiceTranscribed?.(result); }}
           spaceId={spaceId}
-          target="clip"
+          target={AUDIO_TRANSCRIBE_TARGETS.byKey.Clip}
           userNotesMarkdown={userNotesMarkdown}
         />
       )}

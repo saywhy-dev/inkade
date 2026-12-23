@@ -1,4 +1,4 @@
-import { asDocumentId, type Space } from "@inkade/core";
+import { asDocumentId, type Space, DOCUMENT_KINDS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useAttestDocumentOwnerMutation,
@@ -30,7 +30,7 @@ export function SpaceGuidanceSection({
 }: SpaceGuidanceSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
-  const docsQuery = useInkadeDocuments({ spaceId: space.id, kind: "article", limit: 100 });
+  const docsQuery = useInkadeDocuments({ spaceId: space.id, kind: DOCUMENT_KINDS.byKey.Article, limit: 100 });
   const guidanceQuery = useInkadeGuidance({ spaceId: space.id });
   const boundDocId = space.guidanceDocId ?? undefined;
   const boundDocQuery = useInkadeDocument(boundDocId);

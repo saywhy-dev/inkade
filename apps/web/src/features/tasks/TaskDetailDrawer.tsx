@@ -18,6 +18,7 @@ import {
   type UpdateTaskInput,
   type WorkflowStateRecord,
   type WorkspaceMember,
+  BRIDGE_SESSION_STATUSES,
 } from "@inkade/core";
 import { RichMarkdownComposer, type RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import { findWorkspaceDocByTarget } from "@inkade/editor/core";
@@ -423,7 +424,7 @@ function TaskDelegateDialog({
   const [adeKind, setAdeKind] = useState<AdeKind>(DEFAULT_HOST_KIND);
   const [prompt, setPrompt] = useState("");
   const [adeKindTouched, setAdeKindTouched] = useState(false);
-  const bridgeSessionsQuery = useInkadeBridgeSessions({ status: "online" }, { enabled: open });
+  const bridgeSessionsQuery = useInkadeBridgeSessions({ status: BRIDGE_SESSION_STATUSES.byKey.Online }, { enabled: open });
   const onlineHostSet = useMemo(
     () =>
       new Set(

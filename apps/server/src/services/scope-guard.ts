@@ -35,6 +35,9 @@ import {
   type TaskRecord,
   type TokenScope,
   type WorkspaceId,
+  BOUND_CURSOR_DOMAINS,
+  CORE_ENTITY_TYPES,
+  SORT_DIRECTIONS,
 } from "@inkade/core";
 export type { ScopeAction };
 import type {
@@ -323,7 +326,7 @@ export async function loadAuthorizedDocument<A extends ScopeAction>(
   }
 
   const target: ScopeTarget = {
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     spaceId: doc.spaceId,
     tags: doc.tags,
     ...(doc.trustTier !== undefined ? { trustTier: doc.trustTier } : {}),
@@ -366,7 +369,7 @@ export async function loadAuthorizedTask<A extends ScopeAction>(
     throw new InkadeError("NOT_FOUND", `Task "${taskId}" not found`);
   }
   const target: ScopeTarget = {
-    entityType: "task",
+    entityType: CORE_ENTITY_TYPES.byKey.Task,
     spaceId: task.spaceId,
     tags: task.tags,
     trustTier: task.trustTier,
@@ -400,7 +403,7 @@ export async function loadAuthorizedProject<A extends ScopeAction>(
       ? await deps.object.listTagsForEntity(principal.workspaceId, "project", project.id)
       : undefined;
   const target: ScopeTarget = {
-    entityType: "project",
+    entityType: CORE_ENTITY_TYPES.byKey.Project,
     spaceId: project.spaceId,
     ...(tags !== undefined ? { tags } : {}),
   };
@@ -426,7 +429,7 @@ export function assertScope(
     const spaceVisibleForRead = evaluateScopeAccess(
       scope,
       "read",
-      { entityType: "space", spaceId: target.spaceId },
+      { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: target.spaceId },
       allSpaces,
     ).allowed;
     if (!spaceVisibleForRead) {
@@ -458,7 +461,7 @@ export function assertAdminPrincipal(
       "Unrestricted admin permission across all spaces is required",
     );
   }
-  assertScope(principal.scope, "admin", { entityType: "space", spaceId: null }, allSpaces);
+  assertScope(principal.scope, "admin", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: null }, allSpaces);
 }
 
 export function assertPrincipalGovernanceAllowed(principal: Principal, action: string): void {
@@ -498,13 +501,13 @@ export interface IterateDocumentSummaryBatchesOptions
 }
 
 const SUMMARY_REGULAR_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "pinned", dir: "desc" },
-  { field: "updated_at", dir: "desc" },
-  { field: "id", dir: "asc" },
+  { field: "pinned", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "updated_at", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
 ];
 const SUMMARY_TRASH_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "trashed_at", dir: "desc" },
-  { field: "id", dir: "asc" },
+  { field: "trashed_at", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
 ];
 
 function encodeSummaryBatchCursor(
@@ -538,7 +541,7 @@ function encodeSummaryBatchCursor(
     sort,
   });
   return encodeBoundCursor({
-    domain: "documents",
+    domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
     fingerprint,
     sort,
     key: isTrash ? [doc.trashedAt ?? "", doc.id] : [doc.pinned ? 1 : 0, doc.updatedAt, doc.id],
@@ -693,7 +696,7 @@ function filterAuthorizedBatch(
     return evaluateScopeAccess(
       principal.scope,
       "read",
-      { entityType: "document", spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier },
       allSpaces,
     ).allowed;
   });

@@ -1,4 +1,4 @@
-import { CORE_ENTITY_TYPES, type ProjectId, type SpaceId } from "@inkade/core";
+import { CORE_ENTITY_TYPES, type ProjectId, type SpaceId, SEMANTIC_SEARCH_MODES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInstantHybridSearch,
@@ -84,7 +84,7 @@ export function useMobileUnifiedSearch({
     },
     {
       enabled: rawQuery.length > 0,
-      remoteMode: "keyword",
+      remoteMode: SEMANTIC_SEARCH_MODES.byKey.Keyword,
       debounceMs: 150,
       enableRemote: isConnected && isOnline,
       isOnline,

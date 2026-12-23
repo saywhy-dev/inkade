@@ -6,7 +6,7 @@ import type {
   EntityLinkRecord,
   ProjectRecord,
 } from "@inkade/core";
-import { CORE_ENTITY_TYPES, ENTITY_LINK_RELATION_KINDS } from "@inkade/core";
+import { CORE_ENTITY_TYPES, ENTITY_LINK_RELATION_KINDS, DOCUMENT_KINDS } from "@inkade/core";
 
 type ProjectDocumentRelationKind =
   | typeof ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo
@@ -27,7 +27,7 @@ export function buildProjectMainDocumentInput(
   const intro = summary.length > 0 ? `${summary}\n\n` : "";
   return {
     spaceId: project.spaceId,
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     title,
     contentMarkdown: `# ${title}\n\n${intro}`,
   };
@@ -40,7 +40,7 @@ export function buildProjectRelatedDocumentInput(
   const name = project.name.trim() || untitledFallback;
   return {
     spaceId: project.spaceId,
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     title: name,
     contentMarkdown: `# ${name}\n\n`,
   };
@@ -56,9 +56,9 @@ export function buildProjectRelatedDocumentLink(
   relationKind: ProjectDocumentRelationKind = PROJECT_MAIN_DOCUMENT_RELATION,
 ): CreateEntityLinkInput {
   return {
-    srcType: "project",
+    srcType: CORE_ENTITY_TYPES.byKey.Project,
     srcId: projectId,
-    dstType: "document",
+    dstType: CORE_ENTITY_TYPES.byKey.Document,
     dstId: documentId,
     relationKind,
   };

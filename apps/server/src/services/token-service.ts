@@ -14,6 +14,7 @@ import {
   type WorkspaceId,
   type WorkspaceMembershipSummary,
   type WorkspaceRole,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { DEFAULT_LOCAL_OWNER_ID, InkadeError } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
@@ -134,7 +135,7 @@ export class TokenService {
         evaluateScopeAccess(
           principal.scope,
           "read",
-          { entityType: "space", spaceId: space.id },
+          { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: space.id },
           allSpaces,
         ).allowed,
     );

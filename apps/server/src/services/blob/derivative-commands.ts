@@ -9,6 +9,7 @@ import {
   type DocumentId,
   type ObjectBlobRecord,
   type WorkspaceId,
+  BLOB_DERIVATIVE_KINDS,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { defineCommand } from "../../application/command-contract.ts";
@@ -64,7 +65,7 @@ async function indexSingleBoundTarget(
     await kernel.searchRag.upsertSearchIndexAndFts({
       entityKey: `att:${blobId}:${doc.id}`,
       workspaceId,
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entitySubtype: doc.kind,
       entityId: doc.id,
       scopeRootId: doc.id,
@@ -88,7 +89,7 @@ async function indexSingleBoundTarget(
     await kernel.searchRag.upsertSearchIndexAndFts({
       entityKey: `att:${blobId}:${binding.objectId}`,
       workspaceId,
-      entityType: "outline_node",
+      entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       entitySubtype: doc.kind,
       entityId: binding.objectId,
       scopeRootId: doc.id,
@@ -107,7 +108,7 @@ async function indexSingleBoundTarget(
     await kernel.searchRag.upsertSearchIndexAndFts({
       entityKey: `att:${blobId}:${task.id}`,
       workspaceId,
-      entityType: "task",
+      entityType: CORE_ENTITY_TYPES.byKey.Task,
       entityId: task.id,
       scopeRootId: task.id,
       spaceId: task.spaceId,
@@ -249,7 +250,7 @@ export function persistBlobDerivativesCommand() {
       if (input.failureErrorCode) {
         await kernel.blob.upsertBlobDerivative(input.workspaceId, {
           blobId: input.blobId,
-          kind: "extracted_text",
+          kind: BLOB_DERIVATIVE_KINDS.byKey.ExtractedText,
           payloadJson: null,
           byteSize: 0,
           errorCode: input.failureErrorCode,

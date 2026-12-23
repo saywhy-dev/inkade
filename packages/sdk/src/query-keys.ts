@@ -24,7 +24,7 @@ import type {
   WorkspaceGraphQuery,
   WorkspaceId,
 } from "@inkade/core";
-import { COMMENT_STATUS_FILTERS, type CommentStatusFilter } from "@inkade/core/pure";
+import { COMMENT_STATUS_FILTERS, SEMANTIC_SEARCH_MODES, type CommentStatusFilter } from "@inkade/core/pure";
 import type {
   AttachmentsListQuery,
   AuditLogListQuery,
@@ -160,7 +160,7 @@ export const inkadeQueryKeys = {
   semanticSearchPrefix: () => queryCollectionKey("semantic-search"),
   semanticSearch: (
     query: string,
-    mode: SemanticSearchMode = "hybrid",
+    mode: SemanticSearchMode = SEMANTIC_SEARCH_MODES.byKey.Hybrid,
     spaceId?: SpaceId,
     kind?: DocumentKind,
     tag?: string,

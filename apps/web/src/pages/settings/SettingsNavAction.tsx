@@ -6,7 +6,7 @@ import type React from "react";
 import type { SettingsSectionEntry } from "./registry.ts";
 import { SETTINGS_SCOPE_LABEL_KEYS, type SettingsSectionId } from "./types.ts";
 
-const SETTINGS_NAV_VARIANTS = /*#__PURE__*/ defineLiteralSet(["desktop", "mobile"]);
+export const SETTINGS_NAV_VARIANTS = /*#__PURE__*/ defineLiteralSet(["desktop", "mobile"]);
 type SettingsNavVariant = (typeof SETTINGS_NAV_VARIANTS.values)[number];
 
 export interface SettingsNavActionProps {

@@ -23,6 +23,10 @@ import {
   type WorkspaceGraphEdge,
   type WorkspaceGraphNode,
   type WorkspaceGraphQuery,
+  BOUND_CURSOR_DOMAINS,
+  DOCUMENT_GRAPH_EDGE_DIRECTIONS,
+  SORT_DIRECTIONS,
+  WORKSPACE_GRAPH_EDGE_KINDS,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { BoundedLruCache } from "../lib/bounded-cache.ts";
@@ -122,8 +126,8 @@ function resolveDocumentEdgeDirection(params: {
   readonly nodeDepths: ReadonlyMap<DocumentId, number>;
   readonly currentDocId: DocumentId;
 }): DocumentGraphEdgeDirection {
-  if (params.srcDocId === params.centerDocumentId) return "out";
-  if (params.dstDocId === params.centerDocumentId) return "in";
+  if (params.srcDocId === params.centerDocumentId) return DOCUMENT_GRAPH_EDGE_DIRECTIONS.byKey.Out;
+  if (params.dstDocId === params.centerDocumentId) return DOCUMENT_GRAPH_EDGE_DIRECTIONS.byKey.In;
   const srcDepth = params.nodeDepths.get(params.srcDocId);
   const dstDepth = params.nodeDepths.get(params.dstDocId);
   if (srcDepth !== undefined && dstDepth !== undefined && srcDepth !== dstDepth) {
@@ -274,7 +278,7 @@ export class GraphService {
         principal.workspaceId,
         term,
         {
-          entityType: "document",
+          entityType: CORE_ENTITY_TYPES.byKey.Document,
           spaceIds: docPushdown.filter.spaceIds,
           allowedEntityTypes: docPushdown.filter.allowedEntityTypes,
           tagAllowlist: docPushdown.filter.tagAllowlist,
@@ -306,7 +310,7 @@ export class GraphService {
           principal.scope,
           "read",
           {
-            entityType: "document",
+            entityType: CORE_ENTITY_TYPES.byKey.Document,
             spaceId: doc.spaceId,
             tags: doc.tags,
           },
@@ -363,7 +367,7 @@ export class GraphService {
           principal.scope,
           "read",
           {
-            entityType: "document",
+            entityType: CORE_ENTITY_TYPES.byKey.Document,
             spaceId: doc.spaceId,
             tags: doc.tags,
             ...(doc.trustTier !== undefined ? { trustTier: doc.trustTier } : {}),
@@ -506,7 +510,7 @@ export class GraphService {
         anchorText: null,
         kind: "semantic",
         relationKind: null,
-        direction: "out",
+        direction: DOCUMENT_GRAPH_EDGE_DIRECTIONS.byKey.Out,
         evidenceQuote: null,
         weight: Number(hit.similarity.toFixed(3)),
       });
@@ -551,9 +555,9 @@ export class GraphService {
     if (docPushdown.isEmpty) return;
     const PAGE_SIZE = 1000;
     const sort: readonly BoundCursorSortEntry[] = [
-      { field: "pinned", dir: "desc" },
-      { field: "updated_at", dir: "desc" },
-      { field: "id", dir: "asc" },
+      { field: "pinned", dir: SORT_DIRECTIONS.byKey.Desc },
+      { field: "updated_at", dir: SORT_DIRECTIONS.byKey.Desc },
+      { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
     ];
     const scopeHash = computeBoundCursorScopeHash({
       workspaceId: principal.workspaceId,
@@ -584,7 +588,7 @@ export class GraphService {
         if (isSystemInternalDocument(doc)) continue;
         if (scopedSpaceIds && !scopedSpaceIds.has(doc.spaceId)) continue;
         rawNodes.set(entityNodeKey("document", doc.id), {
-          id: doc.id, entityType: "document", title: doc.title, slug: doc.slug, kind: doc.kind,
+          id: doc.id, entityType: CORE_ENTITY_TYPES.byKey.Document, title: doc.title, slug: doc.slug, kind: doc.kind,
           spaceId: doc.spaceId, tags: doc.tags, updatedAt: doc.updatedAt, excerpt: doc.excerpt ?? "",
         });
       }
@@ -592,7 +596,7 @@ export class GraphService {
       const last = docs[docs.length - 1];
       if (!last) break;
       cursor = encodeBoundCursor({
-        domain: "documents",
+        domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
         fingerprint,
         sort,
         key: [last.pinned ? 1 : 0, last.updatedAt, last.id],
@@ -616,7 +620,7 @@ export class GraphService {
     for (const task of res.tasks) {
       if (scopedSpaceIds && !scopedSpaceIds.has(task.spaceId)) continue;
       rawNodes.set(entityNodeKey("task", task.id), {
-        id: task.id, entityType: "task", title: task.taskKey ? `${task.taskKey} ${task.title}` : task.title,
+        id: task.id, entityType: CORE_ENTITY_TYPES.byKey.Task, title: task.taskKey ? `${task.taskKey} ${task.title}` : task.title,
         spaceId: task.spaceId, tags: task.tags, updatedAt: task.updatedAt,
       });
     }
@@ -638,7 +642,7 @@ export class GraphService {
       const tags = await this.deps.kernel.object.listTagsForEntity(principal.workspaceId, "project", p.id);
       if (tagFilter && !tags.includes(tagFilter)) continue;
       rawNodes.set(entityNodeKey("project", p.id), {
-        id: p.id, entityType: "project", title: p.name, slug: p.slug, spaceId: p.spaceId, tags, updatedAt: p.updatedAt,
+        id: p.id, entityType: CORE_ENTITY_TYPES.byKey.Project, title: p.name, slug: p.slug, spaceId: p.spaceId, tags, updatedAt: p.updatedAt,
       });
     }
   }
@@ -662,7 +666,7 @@ export class GraphService {
         const evidenceQuote = e.anchor?.quote ?? null;
         edges.push({
           id: `${srcKey}->${dstKey}:${e.relationKind}`, sourceType: e.srcType, source: e.srcId,
-          targetType: e.dstType, target: e.dstId, relationKind: e.relationKind, kind: "explicit", weight: 1,
+          targetType: e.dstType, target: e.dstId, relationKind: e.relationKind, kind: WORKSPACE_GRAPH_EDGE_KINDS.byKey.Explicit, weight: 1,
           ...(anchorText !== null ? { anchorText } : {}),
           ...(evidenceQuote !== null ? { evidenceQuote } : {}),
         });
@@ -679,8 +683,8 @@ export class GraphService {
       seenMirrorPairs.add(pairKey);
       explicitPairs.add(pairKey);
       edges.push({
-        id: `mirror:${pairKey}`, sourceType: "document", source: mp.mirrorDocumentId,
-        targetType: "document", target: mp.targetDocumentId, kind: "mirror", weight: 0.9,
+        id: `mirror:${pairKey}`, sourceType: CORE_ENTITY_TYPES.byKey.Document, source: mp.mirrorDocumentId,
+        targetType: CORE_ENTITY_TYPES.byKey.Document, target: mp.targetDocumentId, kind: WORKSPACE_GRAPH_EDGE_KINDS.byKey.Mirror, weight: 0.9,
       });
     }
     return { edges, explicitPairs };
@@ -839,7 +843,7 @@ export class GraphService {
             source: nodeA.id,
             targetType: nodeB.entityType,
             target: nodeB.id,
-            kind: "semantic",
+            kind: WORKSPACE_GRAPH_EDGE_KINDS.byKey.Semantic,
             weight: Number(sim.toFixed(3)),
           });
         }

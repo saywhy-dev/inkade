@@ -39,9 +39,9 @@ function resolveEffectiveStatus(
   binding?: AdeThreadBinding,
 ): InkadePendingStatus {
   if (!binding) return rawStatus;
-  if (binding.status === ADE_THREAD_STATUSES.byKey.Failed) return "error";
-  if (binding.status === ADE_THREAD_STATUSES.byKey.Running) return "generating";
-  if (binding.status === ADE_THREAD_STATUSES.byKey.Queued || binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput) return "queued";
+  if (binding.status === ADE_THREAD_STATUSES.byKey.Failed) return INKADE_PENDING_STATUSES.byKey.Error;
+  if (binding.status === ADE_THREAD_STATUSES.byKey.Running) return INKADE_PENDING_STATUSES.byKey.Generating;
+  if (binding.status === ADE_THREAD_STATUSES.byKey.Queued || binding.status === ADE_THREAD_STATUSES.byKey.WaitingInput) return INKADE_PENDING_STATUSES.byKey.Queued;
   return rawStatus;
 }
 

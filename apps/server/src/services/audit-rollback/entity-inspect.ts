@@ -11,6 +11,7 @@ import {
   type Space,
   type SpaceId,
   type WorkflowScopeType,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import {
@@ -127,7 +128,7 @@ async function inspectTaskUndo(
   );
   return {
     record,
-    target: { entityType: "task", entityId: task.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id },
     spaceId: task.spaceId,
     title: task.title,
     currentVersion: task.version,
@@ -165,7 +166,7 @@ async function inspectProjectUndo(
   );
   return {
     record,
-    target: { entityType: "project", entityId: project.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: project.id },
     spaceId: project.spaceId,
     title: project.name,
     currentVersion: project.version,
@@ -220,7 +221,7 @@ async function inspectWorkflowStateUndo(
   }
   return {
     record,
-    target: { entityType: "workflow_state", entityId: payload.stateId },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.WorkflowState, entityId: payload.stateId },
     spaceId,
     title: existing?.name ?? (payload.kind === "workflow_state_restore" ? payload.name : payload.stateId),
     currentVersion: null,
@@ -272,7 +273,7 @@ async function inspectCommentUndo(
   }
   return {
     record,
-    target: { entityType: "entity_comment", entityId: payload.commentId },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.EntityComment, entityId: payload.commentId },
     spaceId,
     title:
       existing?.bodyMarkdown.slice(0, 80) ??
@@ -317,7 +318,7 @@ async function inspectLinkUndo(
   }
   return {
     record,
-    target: { entityType: "entity_link", entityId: payload.linkId },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, entityId: payload.linkId },
     spaceId,
     title: payload.linkId,
     currentVersion: existing?.version ?? null,
@@ -357,7 +358,7 @@ async function inspectSchemaUndo(
   });
   return {
     record,
-    target: { entityType: "entity_property_schema", entityId: payload.schemaId },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema, entityId: payload.schemaId },
     spaceId,
     title: `${payload.entityType}:${payload.scopeType}`,
     currentVersion: currentSchema?.schemaVersion ?? null,

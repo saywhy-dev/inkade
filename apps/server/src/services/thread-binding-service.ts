@@ -319,7 +319,7 @@ export class ThreadBindingService {
     );
     const normalizedInput: UpdateThreadBindingInput =
       input.status === undefined && input.pendingApproval && !input.pendingApproval.decision
-        ? { ...input, status: "waiting_input" }
+        ? { ...input, status: ADE_THREAD_STATUSES.byKey.WaitingInput }
         : input;
     assertAppendCallerBindingMutationAllowed(principal, binding, {
       status: normalizedInput.status,

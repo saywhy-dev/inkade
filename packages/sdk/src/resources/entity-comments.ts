@@ -6,7 +6,7 @@ import type {
   OpenEntityType,
   PaginatedEntityCommentsResponse,
 } from "@inkade/core";
-import { COMMENT_STATUS_FILTERS, type CommentStatusFilter } from "@inkade/core/pure";
+import { COMMENT_STATUS_FILTERS, type CommentStatusFilter, COMMENT_STATUSES } from "@inkade/core/pure";
 import {
   ENTITY_COMMENT_DISPATCH_ENDPOINT,
   ENTITY_COMMENT_REPLIES_CREATE_ENDPOINT,
@@ -132,7 +132,7 @@ export function createEntityCommentsResource(
     },
 
     async resolve(commentId) {
-      const body: UpdateEntityCommentBodyInput = { status: "resolved" };
+      const body: UpdateEntityCommentBodyInput = { status: COMMENT_STATUSES.byKey.Resolved };
       const res = await transport.requestContract(ENTITY_COMMENTS_UPDATE_ENDPOINT, {
         params: { id: commentId },
         body,
@@ -141,7 +141,7 @@ export function createEntityCommentsResource(
     },
 
     async reopen(commentId) {
-      const body: UpdateEntityCommentBodyInput = { status: "open" };
+      const body: UpdateEntityCommentBodyInput = { status: COMMENT_STATUSES.byKey.Open };
       const res = await transport.requestContract(ENTITY_COMMENTS_UPDATE_ENDPOINT, {
         params: { id: commentId },
         body,

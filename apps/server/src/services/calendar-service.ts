@@ -21,6 +21,11 @@ import {
   type PublishableInkadeEvent,
   type UpdateCalendarSubscriptionInput,
   type WorkspaceId,
+  ACTOR_TYPES,
+  AUDIT_TRANSPORTS,
+  CORE_ENTITY_TYPES,
+  TOKEN_PERMISSIONS,
+  WORKSPACE_ROLES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import {
@@ -109,9 +114,9 @@ function calendarSyncPrincipal(actor: CalendarSyncActor): Principal {
     kind: "user",
     userId,
     workspaceId: actor.workspaceId,
-    workspaceRole: "viewer",
+    workspaceRole: WORKSPACE_ROLES.byKey.Viewer,
     scope: {
-      permission: "read",
+      permission: TOKEN_PERMISSIONS.byKey.Read,
       spaceIds: [],
       includeDescendants: false,
       denyHardDelete: true,
@@ -181,7 +186,7 @@ export class CalendarService {
     assertScope(
       principal.scope,
       action,
-      { entityType: "space", spaceId: null },
+      { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: null },
       allSpaces,
     );
   }
@@ -198,7 +203,7 @@ export class CalendarService {
         type: "entity.changed",
         workspaceId: actor.workspaceId,
         spaceId: null,
-        entityType: "space",
+        entityType: CORE_ENTITY_TYPES.byKey.Space,
         entityId: subscriptionId,
         actorType: actor.actorType,
         payload: createEntityChangedPayload({
@@ -367,7 +372,7 @@ export class CalendarService {
     if (!existing) return null;
     const actor: CalendarSyncActor = {
       workspaceId,
-      actorType: "system",
+      actorType: ACTOR_TYPES.byKey.System,
       actorId: "calendar-refresh-scheduler",
     };
     return this.refreshThroughPipeline({
@@ -414,7 +419,7 @@ export class CalendarService {
     readonly actorType: ActorType;
   }): Promise<CalendarSubscriptionRefreshResult> {
     const execCtx = createExecutionContext({
-      transport: "system",
+      transport: AUDIT_TRANSPORTS.byKey.System,
       commandTransport: params.commandTransport,
     });
     const input = { subscriptionId: params.subscriptionId, actorType: params.actorType };
@@ -607,7 +612,7 @@ export class CalendarService {
       assertScope(
         principal.scope,
         "read",
-        { entityType: "task", spaceId: query.spaceId },
+        { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: query.spaceId },
         allSpaces,
       );
     }
@@ -724,7 +729,7 @@ export class CalendarService {
     const created = await this.deps.kernel.workspaceAuth.createApiToken(principal.workspaceId, {
       name: "Calendar ICS Feed",
       scope: {
-        permission: "read",
+        permission: TOKEN_PERMISSIONS.byKey.Read,
         spaceIds: principal.scope.spaceIds,
         includeDescendants: principal.scope.includeDescendants,
         ...(principal.scope.tagAllowlist !== undefined

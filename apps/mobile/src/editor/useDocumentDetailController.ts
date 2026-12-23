@@ -241,7 +241,7 @@ export function useDocumentDetailController(
       setInStackTarget({
         rootDocId: documentId,
         docId: targetId,
-        mode: "read",
+        mode: MOBILE_CANVAS_MODES.byKey.Read,
       });
       router.setParams({ docId: targetId, mode: "read", nodeId: "", commentId: "", page: "" });
     },

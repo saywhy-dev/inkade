@@ -1,11 +1,12 @@
-import type {
-  DocumentId,
-  DocumentSummary,
-  TaskRecord,
-  ProjectId,
-  ProjectWithTaskStats,
-  Space,
-  TasksGroupFilter,
+import {
+  CORE_ENTITY_TYPES,
+  type DocumentId,
+  type DocumentSummary,
+  type TaskRecord,
+  type ProjectId,
+  type ProjectWithTaskStats,
+  type Space,
+  type TasksGroupFilter,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -62,6 +63,7 @@ import {
   createAndBindProjectMainDocument,
 } from "./project-documents.ts";
 import { getProjectStatusLabelKey, getProjectStatusStyle } from "./project-presenters.ts";
+import { DOCUMENT_KINDS } from "@inkade/core";
 
 export interface ProjectDetailViewProps {
   readonly projectId: ProjectId;
@@ -184,7 +186,7 @@ function useProjectCampaignData(projectId: ProjectId) {
   const spacesQuery = useInkadeSpaces();
   const project = projectQuery.data;
   const docsQuery = useInkadeDocuments(
-    { spaceId: project?.spaceId, kind: "article", limit: 100 },
+    { spaceId: project?.spaceId, kind: DOCUMENT_KINDS.byKey.Article, limit: 100 },
     { enabled: Boolean(project?.spaceId) },
   );
   const spaceArticles = useMemo(() => docsQuery.data ?? [], [docsQuery.data]);
@@ -445,7 +447,7 @@ export function ProjectDetailView({
         )}
         {!isReadOnly && space ? (
           <SpaceEntitySchemaDialog
-            defaultEntityType="project"
+            defaultEntityType={CORE_ENTITY_TYPES.byKey.Project}
             lockEntityType
             onOpenChange={setSchemaDialogOpen}
             open={schemaDialogOpen}

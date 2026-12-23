@@ -18,6 +18,7 @@ import {
 import type React from "react";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 export function DailyHeaderMenu({ state }: { readonly state: DailyWorkspaceState }): React.ReactElement {
   const {
@@ -72,7 +73,7 @@ export function DailyHeaderMenu({ state }: { readonly state: DailyWorkspaceState
           <MenuItem
             onClick={() =>
               openDispatch({
-                target: { entityType: "document", entityId: dailyDoc.id },
+                target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: dailyDoc.id },
                 spaceId: dailyDoc.spaceId,
                 title: dailyDoc.title,
                 excerpt: activeNodes

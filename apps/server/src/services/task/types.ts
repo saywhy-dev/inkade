@@ -1,6 +1,7 @@
 import {
   asUserId,
   AUDIT_PRINCIPAL_KINDS,
+  CONTENT_TRUST_TIERS,
   createEntityChangedPayload,
   formatLocalIsoDate,
   resolveTaskCreateIntent,
@@ -23,6 +24,7 @@ import {
   type WorkflowStateCategory,
   type WorkflowStateRecord,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -102,7 +104,7 @@ const SCOPE_PRECEDENCE: Readonly<Record<WorkflowScopeType, number>> = {
 };
 
 export function resolveTaskAuthorTrustTier(principal: Principal): ContentTrustTier {
-  if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) return "agent_authored";
+  if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) return CONTENT_TRUST_TIERS.byKey.AgentAuthored;
   return isWorkspaceOwnerPrincipal(principal) ? "owner_authored" : "collaborator_input";
 }
 
@@ -209,7 +211,7 @@ function publishTaskEventNow(
     type: "entity.changed",
     workspaceId: principal.workspaceId,
     spaceId: task.spaceId,
-    entityType: "task",
+    entityType: CORE_ENTITY_TYPES.byKey.Task,
     entityId: task.id,
     tags: task.tags,
     actorType: principal.actorType,
@@ -219,7 +221,7 @@ function publishTaskEventNow(
       entityId: task.id,
       taskId: task.id,
       projectId: task.projectId,
-      target: { entityType: "task", entityId: task.id },
+      target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id },
       meta: meta ?? null,
     }),
   });

@@ -71,7 +71,7 @@ export interface SearchResultsBodyProps {
 
 function recentDocumentToResultItem(doc: DocumentSummary): MobileSearchResultItem {
   return {
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: doc.id,
     id: doc.id,
     documentId: doc.id,

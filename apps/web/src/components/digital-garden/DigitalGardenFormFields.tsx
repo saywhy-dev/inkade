@@ -28,7 +28,7 @@ export interface GardenFormState {
 }
 
 export const EMPTY_GARDEN_FORM: GardenFormState = {
-  sourceType: "space",
+  sourceType: PUBLIC_SITE_SOURCE_TYPES.byKey.Space,
   sourceId: "",
   title: "",
   subtitle: "",

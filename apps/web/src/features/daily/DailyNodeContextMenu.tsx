@@ -5,6 +5,7 @@ import {
   type DocumentId,
   type OutlineNode,
   type OutlineNodeId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -44,7 +45,7 @@ function buildDailyContextEntries(
         },
         onDispatchAde: () =>
           state.openDispatch({
-            target: { entityType: "document", entityId: documentId },
+            target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: documentId },
             ...(spaceId ? { spaceId } : {}),
             title: documentTitle,
             nodeId: node.id,
@@ -92,7 +93,7 @@ function buildDailyContextEntries(
       },
       onDispatchAde: () =>
         state.openDispatch({
-          target: { entityType: "document", entityId: documentId },
+          target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: documentId },
           ...(spaceId ? { spaceId } : {}),
           title: documentTitle,
           nodeId: node.id,

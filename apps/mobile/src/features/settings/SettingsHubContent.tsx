@@ -1,4 +1,4 @@
-import { formatRelativeTime } from "@inkade/core";
+import { formatRelativeTime, SUPPORTED_LOCALES } from "@inkade/core";
 import {
   setInkadeLocale,
   useInkadeLocale,
@@ -73,8 +73,8 @@ const LANGUAGE_OPTIONS: readonly {
   readonly value: InkadeLocale;
   readonly labelKey: "mobile.settings.localeZhCn" | "mobile.settings.localeEnUs";
 }[] = [
-  { value: "zh-CN", labelKey: "mobile.settings.localeZhCn" },
-  { value: "en-US", labelKey: "mobile.settings.localeEnUs" },
+  { value: SUPPORTED_LOCALES.byKey.ZhCn, labelKey: "mobile.settings.localeZhCn" },
+  { value: SUPPORTED_LOCALES.byKey.EnUs, labelKey: "mobile.settings.localeEnUs" },
 ];
 
 function SettingsHubRowTrailing({

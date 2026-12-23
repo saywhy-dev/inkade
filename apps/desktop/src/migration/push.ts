@@ -41,7 +41,7 @@ function extractOpAffectedEntityId(op: SyncMutationOp): string {
 
 function resolveWrittenEntityType(envelope: SyncMutationEnvelope): OpenEntityType {
   if (envelope.op.op === SYNC_OP_NAMES.byKey.OutlineBatch || envelope.op.op === SYNC_OP_NAMES.byKey.DailyAppend) {
-    return "outline_node";
+    return CORE_ENTITY_TYPES.byKey.OutlineNode;
   }
   return resolveSyncOpMetadata(envelope.op).entityType;
 }

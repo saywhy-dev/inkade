@@ -28,6 +28,9 @@ import {
   OBJECT_QUERY_MAX_LIMIT,
   OBJECT_QUERY_SORT_FIELDS,
   stripTagPrefix,
+  BOUND_CURSOR_DOMAINS,
+  QUERY_FILTER_OPERATORS,
+  SORT_DIRECTIONS,
 } from "@inkade/core/pure";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import type { DailyOutlineResponse, ListDocumentsParams } from "../../client.ts";
@@ -160,14 +163,14 @@ function buildDocumentListAst(
   const wantTrashed = params.trashed ?? params.trashedOnly;
   const filters: ObjectQueryFilterLeaf[] = [];
   if (params.kind !== undefined) {
-    filters.push({ field: "kind", op: "eq", value: params.kind });
+    filters.push({ field: "kind", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: params.kind });
   }
   if (params.dailyDate !== undefined) {
-    filters.push({ field: "daily_date", op: "eq", value: params.dailyDate });
+    filters.push({ field: "daily_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: params.dailyDate });
   }
   const wantPinned = params.pinnedOnly ?? params.pinned;
   if (typeof wantPinned === "boolean") {
-    filters.push({ field: "pinned", op: "eq", value: wantPinned });
+    filters.push({ field: "pinned", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: wantPinned });
   }
 
   const trimmedSpaceId = params.spaceId?.trim();
@@ -189,13 +192,13 @@ function buildDocumentListAst(
     sort:
       wantTrashed === true
         ? [
-            { field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" },
-            { field: OBJECT_QUERY_SORT_FIELDS.byKey.Id, dir: "asc" },
+            { field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: SORT_DIRECTIONS.byKey.Desc },
+            { field: OBJECT_QUERY_SORT_FIELDS.byKey.Id, dir: SORT_DIRECTIONS.byKey.Asc },
           ]
         : [
-            { field: OBJECT_QUERY_SORT_FIELDS.byKey.Pinned, dir: "desc" },
-            { field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" },
-            { field: OBJECT_QUERY_SORT_FIELDS.byKey.Id, dir: "asc" },
+            { field: OBJECT_QUERY_SORT_FIELDS.byKey.Pinned, dir: SORT_DIRECTIONS.byKey.Desc },
+            { field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: SORT_DIRECTIONS.byKey.Desc },
+            { field: OBJECT_QUERY_SORT_FIELDS.byKey.Id, dir: SORT_DIRECTIONS.byKey.Asc },
           ],
     limit,
   };
@@ -215,13 +218,13 @@ function buildDocumentListAst(
 }
 
 const REPLICA_DOC_REGULAR_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "pinned", dir: "desc" },
-  { field: "updated_at", dir: "desc" },
-  { field: "id", dir: "asc" },
+  { field: "pinned", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "updated_at", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
 ];
 const REPLICA_DOC_TRASH_SORT: readonly BoundCursorSortEntry[] = [
-  { field: "trashed_at", dir: "desc" },
-  { field: "id", dir: "asc" },
+  { field: "trashed_at", dir: SORT_DIRECTIONS.byKey.Desc },
+  { field: "id", dir: SORT_DIRECTIONS.byKey.Asc },
 ];
 
 export function buildReplicaDocumentCursorContext(filter: ReadReplicaDocumentsParams) {
@@ -300,7 +303,7 @@ export function tryDecodeReplicaDocumentCursorKey(
   const ctx = buildReplicaDocumentCursorContext(filterWithoutPaging);
   try {
     const decoded = decodeBoundCursor(cursor, {
-      domain: "documents",
+      domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
       fingerprint: ctx.fingerprint,
       sort: ctx.sort,
       keyLength: ctx.isTrash ? 2 : 3,
@@ -336,7 +339,7 @@ export async function readReplicaDocumentPage(
   let remaining = allMatched;
   if (typeof cursor === "string" && cursor.length > 0) {
     const decoded = decodeBoundCursor(cursor, {
-      domain: "documents",
+      domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
       fingerprint: ctx.fingerprint,
       sort: ctx.sort,
       keyLength: ctx.isTrash ? 2 : 3,
@@ -353,7 +356,7 @@ export async function readReplicaDocumentPage(
   const nextCursor =
     hasMore && lastDoc
       ? encodeBoundCursor({
-          domain: "documents",
+          domain: BOUND_CURSOR_DOMAINS.byKey.Documents,
           fingerprint: ctx.fingerprint,
           sort: ctx.sort,
           key: ctx.isTrash
@@ -482,7 +485,7 @@ export async function readReplicaTemplates(
       entityTypes: ["document_template"],
       includeSystem: true,
       includeTrashed: true,
-      ...(kind !== undefined ? { filters: [{ field: "kind", op: "eq", value: kind }] } : {}),
+      ...(kind !== undefined ? { filters: [{ field: "kind", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: kind }] } : {}),
     },
     () => replicaStore.listEntities("document_template"),
   );
@@ -508,8 +511,8 @@ export async function readReplicaDailyOutline(
       includeSystem: true,
       includeTrashed: false,
       filters: [
-        { field: "daily_date", op: "eq", value: date },
-        { field: "kind", op: "eq", value: "outline" },
+        { field: "daily_date", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: date },
+        { field: "kind", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: "outline" },
       ],
     },
     () => replicaStore.listEntities("document"),

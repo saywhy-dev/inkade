@@ -627,7 +627,7 @@ export function useInkadeUnifiedSearch(
 ): UseInkadeUnifiedSearchResult {
   return useInstantHybridSearch(params, {
     ...options,
-    remoteMode: "keyword",
+    remoteMode: SEMANTIC_SEARCH_MODES.byKey.Keyword,
     debounceMs: 0,
   });
 }

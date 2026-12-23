@@ -11,6 +11,9 @@ import {
   type BriefingTriggerKind,
   type Space,
   type SpaceId,
+  AUDIT_DECISIONS,
+  BRIEFING_RUN_STATUSES,
+  EXECUTION_MODES,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -85,11 +88,11 @@ async function recordFailedBriefingRun(params: {
   const failedRun = await deps.kernel.object.updateBriefingRun(
     callerPrincipal.workspaceId,
     runId,
-    { status: "failed", errorMessage, durationMs, finishedAt },
+    { status: BRIEFING_RUN_STATUSES.byKey.Failed, errorMessage, durationMs, finishedAt },
   );
   await deps.kernel.object.updateBriefingJob(callerPrincipal.workspaceId, job.id, {
     lastRunAt: finishedAt,
-    lastStatus: "failed",
+    lastStatus: BRIEFING_RUN_STATUSES.byKey.Failed,
   });
 
   const activeSink = execCtx?.auditSink;
@@ -98,7 +101,7 @@ async function recordFailedBriefingRun(params: {
     activeSink.resource = `briefing-job:${job.id}`;
     activeSink.spaceId = targetSpaceId;
     activeSink.batchId = batchId;
-    activeSink.executionMode = "autonomous";
+    activeSink.executionMode = EXECUTION_MODES.byKey.Autonomous;
     activeSink.summary = `Briefing "${job.name}" failed: ${errorMessage}`;
     activeSink.reversible = false;
   } else {
@@ -112,11 +115,11 @@ async function recordFailedBriefingRun(params: {
           spaceId: targetSpaceId,
           entityType: job.targetEntityType ?? "space",
           entityId: job.targetEntityId ?? targetSpaceId,
-          decision: "allowed",
+          decision: AUDIT_DECISIONS.byKey.Allowed,
           summary: `Briefing "${job.name}" failed: ${errorMessage}`,
           reversible: false,
           batchId,
-          executionMode: "autonomous",
+          executionMode: EXECUTION_MODES.byKey.Autonomous,
         },
         execCtx,
       )

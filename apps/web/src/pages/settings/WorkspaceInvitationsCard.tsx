@@ -51,10 +51,10 @@ export interface WorkspaceInvitationsCardProps {
 }
 
 function resolveInvitationStatus(inv: WorkspaceInvitation): WorkspaceInvitationStatus {
-  if (inv.revokedAt) return "revoked";
-  if (inv.acceptedAt) return "accepted";
-  if (Date.parse(inv.expiresAt) <= Date.now()) return "expired";
-  return "pending";
+  if (inv.revokedAt) return WORKSPACE_INVITATION_STATUSES.byKey.Revoked;
+  if (inv.acceptedAt) return WORKSPACE_INVITATION_STATUSES.byKey.Accepted;
+  if (Date.parse(inv.expiresAt) <= Date.now()) return WORKSPACE_INVITATION_STATUSES.byKey.Expired;
+  return WORKSPACE_INVITATION_STATUSES.byKey.Pending;
 }
 
 function getStatusBadgeProps(

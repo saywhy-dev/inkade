@@ -4,6 +4,7 @@ import {
   SYNC_CLASS_A_ENTITY_TYPES,
   WORKFLOW_SCOPE_TYPES,
   type EntityDependencyTier,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { DocumentPayloadPlan } from "./attachments.ts";
 import { emitProgress, recordMappedExistingEntity } from "./state.ts";
@@ -55,40 +56,40 @@ interface ClassAMigrationManifestEntry {
  * from `@inkade/core`'s `ENTITY_REGISTRY` in topological dependency tier order.
  */
 export const CLASS_A_MIGRATION_MANIFEST: Readonly<Record<ClassAEntityType, ClassAMigrationManifestEntry>> = {
-  workspace: { entityType: "workspace", dependencyTier: ENTITY_REGISTRY.workspace.dependencyTier },
-  object_type: { entityType: "object_type", dependencyTier: ENTITY_REGISTRY.object_type.dependencyTier },
-  space: { entityType: "space", dependencyTier: ENTITY_REGISTRY.space.dependencyTier },
-  workflow_state: { entityType: "workflow_state", dependencyTier: ENTITY_REGISTRY.workflow_state.dependencyTier },
+  workspace: { entityType: CORE_ENTITY_TYPES.byKey.Workspace, dependencyTier: ENTITY_REGISTRY.workspace.dependencyTier },
+  object_type: { entityType: CORE_ENTITY_TYPES.byKey.ObjectType, dependencyTier: ENTITY_REGISTRY.object_type.dependencyTier },
+  space: { entityType: CORE_ENTITY_TYPES.byKey.Space, dependencyTier: ENTITY_REGISTRY.space.dependencyTier },
+  workflow_state: { entityType: CORE_ENTITY_TYPES.byKey.WorkflowState, dependencyTier: ENTITY_REGISTRY.workflow_state.dependencyTier },
   entity_property_schema: {
-    entityType: "entity_property_schema",
+    entityType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema,
     dependencyTier: ENTITY_REGISTRY.entity_property_schema.dependencyTier,
   },
   document_template: {
-    entityType: "document_template",
+    entityType: CORE_ENTITY_TYPES.byKey.DocumentTemplate,
     dependencyTier: ENTITY_REGISTRY.document_template.dependencyTier,
   },
-  saved_view: { entityType: "saved_view", dependencyTier: ENTITY_REGISTRY.saved_view.dependencyTier },
-  workspace_tag: { entityType: "workspace_tag", dependencyTier: ENTITY_REGISTRY.workspace_tag.dependencyTier },
+  saved_view: { entityType: CORE_ENTITY_TYPES.byKey.SavedView, dependencyTier: ENTITY_REGISTRY.saved_view.dependencyTier },
+  workspace_tag: { entityType: CORE_ENTITY_TYPES.byKey.WorkspaceTag, dependencyTier: ENTITY_REGISTRY.workspace_tag.dependencyTier },
   user_preferences: {
-    entityType: "user_preferences",
+    entityType: CORE_ENTITY_TYPES.byKey.UserPreferences,
     dependencyTier: ENTITY_REGISTRY.user_preferences.dependencyTier,
   },
-  project: { entityType: "project", dependencyTier: ENTITY_REGISTRY.project.dependencyTier },
+  project: { entityType: CORE_ENTITY_TYPES.byKey.Project, dependencyTier: ENTITY_REGISTRY.project.dependencyTier },
   project_milestone: {
-    entityType: "project_milestone",
+    entityType: CORE_ENTITY_TYPES.byKey.ProjectMilestone,
     dependencyTier: ENTITY_REGISTRY.project_milestone.dependencyTier,
   },
-  document: { entityType: "document", dependencyTier: ENTITY_REGISTRY.document.dependencyTier },
-  task: { entityType: "task", dependencyTier: ENTITY_REGISTRY.task.dependencyTier },
-  outline_node: { entityType: "outline_node", dependencyTier: ENTITY_REGISTRY.outline_node.dependencyTier },
-  entity_tag: { entityType: "entity_tag", dependencyTier: ENTITY_REGISTRY.entity_tag.dependencyTier },
+  document: { entityType: CORE_ENTITY_TYPES.byKey.Document, dependencyTier: ENTITY_REGISTRY.document.dependencyTier },
+  task: { entityType: CORE_ENTITY_TYPES.byKey.Task, dependencyTier: ENTITY_REGISTRY.task.dependencyTier },
+  outline_node: { entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, dependencyTier: ENTITY_REGISTRY.outline_node.dependencyTier },
+  entity_tag: { entityType: CORE_ENTITY_TYPES.byKey.EntityTag, dependencyTier: ENTITY_REGISTRY.entity_tag.dependencyTier },
   entity_comment: {
-    entityType: "entity_comment",
+    entityType: CORE_ENTITY_TYPES.byKey.EntityComment,
     dependencyTier: ENTITY_REGISTRY.entity_comment.dependencyTier,
   },
-  entity_link: { entityType: "entity_link", dependencyTier: ENTITY_REGISTRY.entity_link.dependencyTier },
+  entity_link: { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, dependencyTier: ENTITY_REGISTRY.entity_link.dependencyTier },
   object_blob: {
-    entityType: "object_blob",
+    entityType: CORE_ENTITY_TYPES.byKey.ObjectBlob,
     dependencyTier: ENTITY_REGISTRY.object_blob.dependencyTier,
   },
 };

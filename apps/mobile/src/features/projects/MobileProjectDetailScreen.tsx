@@ -5,6 +5,7 @@ import {
   type TaskPriority,
   type TaskRecord,
   type WorkflowStateRecord,
+  DOCUMENT_KINDS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -305,7 +306,7 @@ export function MobileProjectDetailScreen({
     { enabled: remoteEnabled && Boolean(project) },
   );
   const docsQuery = useInkadeDocuments(
-    { spaceId: project?.spaceId, kind: "article", limit: 100 },
+    { spaceId: project?.spaceId, kind: DOCUMENT_KINDS.byKey.Article, limit: 100 },
     { enabled: remoteEnabled && Boolean(project?.spaceId) && activeTab === "overview" },
   );
 

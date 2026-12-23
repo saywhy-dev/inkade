@@ -309,7 +309,7 @@ async function aggregateOutlineFtsUpserts(
   const existingNodesLists = await Promise.all(
     liveOutlineDocs.map(({ docId }) =>
       ctx.replicaStore.listEntities("outline_node", {
-        scopeRootType: "document",
+        scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
         scopeRootId: docId,
       }),
     ),
@@ -371,7 +371,7 @@ async function reconcileDailyPlaceholders(
     if (!canonicalId || canonicalId === d.entityId) continue;
     evictedPlaceholders.set(d.entityId, canonicalId);
     collectors.deletedDocIds.add(d.entityId);
-    deletes.push({ entityType: "document", entityId: d.entityId });
+    deletes.push({ entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: d.entityId });
     searchDeletes.push(asDocumentId(d.entityId));
   }
   if (evictedPlaceholders.size === 0) return;
@@ -394,7 +394,7 @@ async function reconcileDailyPlaceholders(
     collectors.affectedOutlineDocIds.add(canonicalId);
     puts.push({
       ...node,
-      scopeRootType: "document",
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
       scopeRootId: canonicalId,
       updatedAt: node.updatedAt || nowIso,
       data: nodeData ? { ...nodeData, documentId: canonicalId } : node.data,

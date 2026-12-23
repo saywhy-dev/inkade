@@ -1,5 +1,5 @@
 import { basename, extname } from "node:path";
-import { hashTextForEmbedding } from "@inkade/core";
+import { hashTextForEmbedding, DOCUMENT_KINDS } from "@inkade/core";
 import { parseClipHtml } from "../../../lib/clip-html-parser.ts";
 import type {
   ParsedImportBundle,
@@ -147,7 +147,7 @@ export function parseHtmlBundle(
       sourcePath: entry.path,
       folderSegments: [],
       title,
-      kind: "clip",
+      kind: DOCUMENT_KINDS.byKey.Clip,
       markdownBody,
       tags: [...new Set(["html-import", ...defaultTags])],
       aliases: [],

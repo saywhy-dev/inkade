@@ -55,9 +55,9 @@ async function loadDocumentTarget(
   const doc = await kernel.proseTree.getDocumentById(workspaceId, asDocumentId(entityId));
   if (!doc) return null;
   return {
-    target: { entityType: "document", entityId: doc.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
     spaceId: doc.spaceId,
-    scopeEntityType: "document",
+    scopeEntityType: CORE_ENTITY_TYPES.byKey.Document,
     entitySubtype: doc.kind,
     tags: doc.tags,
     trustTier: doc.trustTier,
@@ -81,9 +81,9 @@ async function loadOutlineNodeTarget(
   ]);
   if (!node || !doc) return null;
   return {
-    target: { entityType: "outline_node", entityId: node.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: node.id },
     spaceId: doc.spaceId,
-    scopeEntityType: "document",
+    scopeEntityType: CORE_ENTITY_TYPES.byKey.Document,
     entitySubtype: doc.kind,
     tags: doc.tags,
     trustTier: doc.trustTier,
@@ -101,9 +101,9 @@ async function loadTaskTarget(
   const task = await kernel.work.getTaskById(workspaceId, asTaskId(entityId));
   if (!task) return null;
   return {
-    target: { entityType: "task", entityId: task.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id },
     spaceId: task.spaceId,
-    scopeEntityType: "task",
+    scopeEntityType: CORE_ENTITY_TYPES.byKey.Task,
     tags: task.tags,
     trustTier: task.trustTier,
     title: task.title,
@@ -121,9 +121,9 @@ async function loadProjectTarget(
   if (!project) return null;
   const tags = await kernel.object.listTagsForEntity(workspaceId, "project", project.id);
   return {
-    target: { entityType: "project", entityId: project.id },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: project.id },
     spaceId: project.spaceId,
-    scopeEntityType: "project",
+    scopeEntityType: CORE_ENTITY_TYPES.byKey.Project,
     tags,
     title: project.name,
     trashed: false,

@@ -429,7 +429,7 @@ export async function readReplicaProjectMilestones(
   const entities = await queryAllReplicaEntitiesByAst(
     replicaStore,
     { entityTypes: ["project_milestone"], includeSystem: true, includeTrashed: true },
-    () => replicaStore.listEntities("project_milestone", { scopeRootType: "project", scopeRootId: projectId }),
+    () => replicaStore.listEntities("project_milestone", { scopeRootType: CORE_ENTITY_TYPES.byKey.Project, scopeRootId: projectId }),
   );
   const milestones: ProjectMilestoneRecord[] = [];
   for (const entity of entities) {

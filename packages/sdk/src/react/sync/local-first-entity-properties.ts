@@ -31,6 +31,7 @@ import {
   isCustomEntityType,
   isPlainRecord,
   normalizeTagKey,
+  OBJECT_BLOB_SOURCES,
 } from "@inkade/core/pure";
 import type { InkadeClient } from "../../client.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
@@ -206,7 +207,7 @@ async function runDetachTag(
       tagKey: normalized,
     },
     ...(replicaStore && matchedId
-      ? { projection: { deletes: [{ entityType: "entity_tag", entityId: matchedId }] } }
+      ? { projection: { deletes: [{ entityType: CORE_ENTITY_TYPES.byKey.EntityTag, entityId: matchedId }] } }
       : {}),
   });
   return { mutationId: record.mutationId };
@@ -245,7 +246,7 @@ async function runBindAttachment(
     objectId: asObjectId(vars.input.entityId),
     blobId: vars.attachmentId,
     role,
-    source: "explicit",
+    source: OBJECT_BLOB_SOURCES.byKey.Explicit,
     sourceRefId: "",
     createdAt: nowIso,
     deletedAt: null,
@@ -361,7 +362,7 @@ async function runUnbindAttachment(
       targetId: vars.input.entityId,
     },
     ...(replicaStore && resolvedMatchedId
-      ? { projection: { deletes: [{ entityType: "object_blob", entityId: resolvedMatchedId }] } }
+      ? { projection: { deletes: [{ entityType: CORE_ENTITY_TYPES.byKey.ObjectBlob, entityId: resolvedMatchedId }] } }
       : {}),
   });
   if (replicaStore) {
@@ -454,7 +455,7 @@ async function runDeletePropertySchema(
     ...(replicaStore
       ? {
           projection: {
-            deletes: [{ entityType: "entity_property_schema", entityId: schemaId }],
+            deletes: [{ entityType: CORE_ENTITY_TYPES.byKey.EntityPropertySchema, entityId: schemaId }],
           },
         }
       : {}),

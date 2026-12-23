@@ -4,6 +4,7 @@ import {
   type AdeKind,
   type AdeThreadBinding,
   type SelectionAnchor,
+  BRIDGE_SESSION_STATUSES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
@@ -74,7 +75,7 @@ function useDispatchAdeContext(target: DispatchAdeTarget | null) {
   const docsQuery = useInkadeDocuments({ limit: 150 }, { enabled });
   const spacesQuery = useInkadeSpaces({ enabled });
   const whoamiQuery = useInkadeWhoami({ enabled });
-  const onlineBridgeSessionsQuery = useInkadeBridgeSessions({ status: "online" }, { enabled });
+  const onlineBridgeSessionsQuery = useInkadeBridgeSessions({ status: BRIDGE_SESSION_STATUSES.byKey.Online }, { enabled });
 
   const onlineBridgeSessions = useMemo(
     () => onlineBridgeSessionsQuery.data ?? [],

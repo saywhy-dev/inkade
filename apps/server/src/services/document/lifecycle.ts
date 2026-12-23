@@ -1,4 +1,4 @@
-import { InkadeError, trashGenerationSchema } from "@inkade/core";
+import { InkadeError, trashGenerationSchema, CORE_ENTITY_TYPES } from "@inkade/core";
 import type { AttachmentId, DocumentId, DocumentRecord, WorkspaceId } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
@@ -74,7 +74,7 @@ export async function restoreDocumentOp(
     const next = await deps.kernel.proseTree.restoreDocument(principal.workspaceId, documentId);
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: principal.workspaceId,
-      objectType: "document",
+      objectType: CORE_ENTITY_TYPES.byKey.Document,
       objectId: next.id,
       prepared: blobRefs.prepared,
       spaceId: next.spaceId,
@@ -119,7 +119,7 @@ export function purgeDocumentWithinTxOp(
       documentId,
     );
     const attached = await deps.kernel.blob.listAttachmentsByEntity(workspaceId, {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: documentId,
     });
 
@@ -141,7 +141,7 @@ export function purgeDocumentWithinTxOp(
     }
 
     await deps.kernel.searchRag.deleteEntityChunks(workspaceId, {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: documentId,
     });
     await deps.kernel.searchRag.deleteEntitySearchIndex("document", documentId);

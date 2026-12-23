@@ -16,6 +16,8 @@ import {
   type OpenEntityType,
   type Space,
   type SpaceId,
+  DOCUMENT_KINDS,
+  SEMANTIC_SEARCH_MODES,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import { buildEntityScopePushdown } from "../scope-guard.ts";
@@ -95,7 +97,7 @@ function pushClipSummaryCitation(
   summary: { readonly id: DocumentId; readonly title: string; readonly kind: DocumentRecord["kind"]; readonly spaceId: SpaceId; readonly excerpt: string; readonly sourceUrl?: string | null | undefined },
 ): void {
   citations.push({
-    entityType: "document",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
     entityId: summary.id,
     docId: summary.id,
     title: summary.title,
@@ -118,7 +120,7 @@ async function collectClipAndRssEvidence(
 
   const clipSummaries = await deps.kernel.proseTree.listDocumentSummaries(principal.workspaceId, {
     spaceIds: effectiveSourceSpaces,
-    kind: "clip",
+    kind: DOCUMENT_KINDS.byKey.Clip,
     allowedEntityTypes: principal.scope.allowedEntityTypes,
     tagAllowlist: principal.scope.tagAllowlist,
     limit: Math.max(20, job.sources.maxItemsPerSource * 3),
@@ -225,7 +227,7 @@ async function collectOpenTaskEvidence(
     });
     const isZhTask = containsCjk(job.name + task.title);
     citations.push({
-      entityType: "task",
+      entityType: CORE_ENTITY_TYPES.byKey.Task,
       entityId: task.id,
       projectId: task.projectId,
       title: label,
@@ -249,7 +251,7 @@ async function collectHybridSearchEvidence(
   const renderedQuery = renderTemplateTokens(job.promptTemplate, job).slice(0, 300);
   const searchHits = await deps.semanticSearch.searchChunks(principal, {
     q: renderedQuery || job.name,
-    mode: "hybrid",
+    mode: SEMANTIC_SEARCH_MODES.byKey.Hybrid,
     spaceId:
       effectiveSourceSpaces && effectiveSourceSpaces.length === 1
         ? effectiveSourceSpaces[0]

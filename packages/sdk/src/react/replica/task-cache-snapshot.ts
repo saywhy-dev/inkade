@@ -18,6 +18,7 @@ import {
   isTaskScheduleSpanValid,
   stripMarkdownToPlainText,
   resolveTaskScheduleSpan,
+  CONTENT_TRUST_TIERS,
 } from "@inkade/core/pure";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 
@@ -211,7 +212,7 @@ export function buildOptimisticTaskRecordSync(
     recurrenceMode: input.recurrenceMode ?? "schedule",
     spawnedNextTaskId: null,
     sourceKind: input.sourceKind ?? "native",
-    trustTier: "owner_authored",
+    trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
     properties: input.properties ?? null,
     tags: deduplicateTags(input.tags ?? []),
     version: 1,

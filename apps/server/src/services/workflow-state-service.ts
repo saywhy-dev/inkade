@@ -12,6 +12,7 @@ import {
   type WorkflowScopeType,
   type WorkflowStateId,
   type WorkflowStateRecord,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../types.ts";
@@ -54,7 +55,7 @@ export class WorkflowStateService {
         hasScopeAccess(
           principal.scope,
           "read",
-          { entityType: "task", spaceId: s.id },
+          { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: s.id },
           allSpaces,
         ),
       );
@@ -63,7 +64,7 @@ export class WorkflowStateService {
       return hasScopeAccess(
         principal.scope,
         "read",
-        { entityType: "task", spaceId: asSpaceId(state.scopeId) },
+        { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: asSpaceId(state.scopeId) },
         allSpaces,
       );
     }
@@ -76,7 +77,7 @@ export class WorkflowStateService {
       return hasScopeAccess(
         principal.scope,
         "read",
-        { entityType: "project", spaceId: project.spaceId },
+        { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId: project.spaceId },
         allSpaces,
       );
     }
@@ -101,7 +102,7 @@ export class WorkflowStateService {
       assertScope(
         principal.scope,
         "write",
-        { entityType: "task", spaceId: asSpaceId(scopeId) },
+        { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId: asSpaceId(scopeId) },
         allSpaces,
       );
       return;

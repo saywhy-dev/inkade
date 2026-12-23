@@ -4,6 +4,7 @@ import {
   type BlobDerivativeKind,
   type BlobExtractionErrorCode,
   type PdfExtractedPage,
+  BLOB_DERIVATIVE_KINDS,
 } from "@inkade/core";
 import type { AiSettingsSecretRecord } from "@inkade/db";
 import {
@@ -247,12 +248,12 @@ export async function extractPdfDerivatives(
     );
     const derivatives: BlobDerivativePayload[] = [
       {
-        kind: "pdf_pages",
+        kind: BLOB_DERIVATIVE_KINDS.byKey.PdfPages,
         payloadJson: pagePayload.payloadJson,
         byteSize: Buffer.byteLength(pagePayload.payloadJson, "utf8"),
       },
-      { kind: "metadata", ...metadataPayload },
-      { kind: "extracted_text", ...jsonPayload(extractedText) },
+      { kind: BLOB_DERIVATIVE_KINDS.byKey.Metadata, ...metadataPayload },
+      { kind: BLOB_DERIVATIVE_KINDS.byKey.ExtractedText, ...jsonPayload(extractedText) },
     ];
     const indexText = extractedText.length > 0 ? extractedText : undefined;
     const wireBytes = Buffer.byteLength(
@@ -269,7 +270,7 @@ export async function extractPdfDerivatives(
 
 export function createPdfProcessor(options: PdfProcessorOptions = {}): BlobProcessor {
   return {
-    kind: "pdf_pages",
+    kind: BLOB_DERIVATIVE_KINDS.byKey.PdfPages,
     maxBytes: PDF_MAX_BYTES,
     timeoutMs: PDF_TIMEOUT_MS,
     match: (mimeType) => baseMime(mimeType) === "application/pdf",
@@ -293,7 +294,7 @@ const TEXT_MAX_BYTES = 500_000;
 
 export function createTextProcessor(): BlobProcessor {
   return {
-    kind: "extracted_text",
+    kind: BLOB_DERIVATIVE_KINDS.byKey.ExtractedText,
     maxBytes: TEXT_MAX_BYTES,
     timeoutMs: 15_000,
     match: (mimeType) => {
@@ -319,7 +320,7 @@ export function createTextProcessor(): BlobProcessor {
       if (text.length > TEXT_MAX_CHARS) fail("EXTRACTION_LIMIT_EXCEEDED");
       const clipped = text.slice(0, TEXT_MAX_CHARS);
       return {
-        derivatives: [{ kind: "extracted_text", payloadJson: JSON.stringify(clipped), byteSize: Buffer.byteLength(clipped, "utf8") }],
+        derivatives: [{ kind: BLOB_DERIVATIVE_KINDS.byKey.ExtractedText, payloadJson: JSON.stringify(clipped), byteSize: Buffer.byteLength(clipped, "utf8") }],
         ...(clipped ? { indexText: clipped } : {}),
       };
     },
@@ -478,7 +479,7 @@ async function runImageOcrExtraction(
 
 export function createImageProcessor(options: ImageProcessorOptions = {}): BlobProcessor {
   return {
-    kind: "metadata",
+    kind: BLOB_DERIVATIVE_KINDS.byKey.Metadata,
     maxBytes: options.maxOcrBytes ?? IMAGE_OCR_MAX_BYTES,
     timeoutMs: options.timeoutMs ?? 30_000,
     match: (mimeType) => baseMime(mimeType).startsWith("image/"),
@@ -494,11 +495,11 @@ export function createImageProcessor(options: ImageProcessorOptions = {}): BlobP
         byteSize: ctx.bytes.byteLength,
         mimeType: ctx.mimeType,
       });
-      const derivatives: BlobDerivativePayload[] = [{ kind: "metadata", ...payload }];
+      const derivatives: BlobDerivativePayload[] = [{ kind: BLOB_DERIVATIVE_KINDS.byKey.Metadata, ...payload }];
       const ocrText = await runImageOcrExtraction(ctx, parsed, options);
       if (ocrText) {
         derivatives.push({
-          kind: "extracted_text",
+          kind: BLOB_DERIVATIVE_KINDS.byKey.ExtractedText,
           payloadJson: JSON.stringify(ocrText),
           byteSize: Buffer.byteLength(ocrText, "utf8"),
         });
@@ -520,7 +521,7 @@ export function createAudioProcessor(
   hook?: (ctx: BlobProcessorContext) => Promise<AudioProcessorHookResult> | AudioProcessorHookResult,
 ): BlobProcessor {
   return {
-    kind: "transcript",
+    kind: BLOB_DERIVATIVE_KINDS.byKey.Transcript,
     maxBytes: MAX_AUDIO_PROCESSOR_BYTES,
     timeoutMs: 15_000,
     match: (mimeType) => baseMime(mimeType).startsWith("audio/"),
@@ -541,12 +542,12 @@ export function createAudioProcessor(
         byteSize: ctx.bytes.byteLength,
       });
       const derivatives: Array<{ kind: BlobDerivativeKind; payloadJson: string; byteSize: number }> = [
-        { kind: "metadata", ...metadata },
+        { kind: BLOB_DERIVATIVE_KINDS.byKey.Metadata, ...metadata },
       ];
       const transcript = result.transcript ?? ctx.audioTranscript;
       if (transcript) {
         derivatives.push({
-          kind: "transcript",
+          kind: BLOB_DERIVATIVE_KINDS.byKey.Transcript,
           payloadJson: JSON.stringify(transcript),
           byteSize: Buffer.byteLength(transcript, "utf8"),
         });

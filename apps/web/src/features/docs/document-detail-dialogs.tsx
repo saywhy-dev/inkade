@@ -8,6 +8,7 @@ import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 import { DocumentShareDialog, MobileTocDrawer } from "./DocumentShareAndTocDrawers.tsx";
 import { PresentationModal } from "./PresentationModal.tsx";
 import { EMPTY_BINDINGS } from "./types.ts";
+import { PUBLIC_SITE_SOURCE_TYPES } from "@inkade/core";
 
 export interface DetailClientCallbacks {
   readonly onQueryInkadeView: (spec: ViewQueryRequestInput) => ReturnType<DocumentDetailState["client"]["views"]["query"]>;
@@ -42,7 +43,7 @@ export function renderDetailDialogs(params: DetailClientCallbacks & {
         onOpenDigitalGarden={() => {
           dialogs.setShareOpen(false);
           useWorkspaceShellStore.getState().openGardenDialog({
-            sourceType: "space",
+            sourceType: PUBLIC_SITE_SOURCE_TYPES.byKey.Space,
             sourceId: doc.spaceId,
             suggestedTitle: state.spaceName ? state.spaceName : doc.title,
           });

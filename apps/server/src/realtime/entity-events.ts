@@ -156,7 +156,7 @@ export function spaceEntityChanged(
     type: "entity.changed",
     workspaceId: actor.workspaceId,
     spaceId,
-    entityType: "space",
+    entityType: CORE_ENTITY_TYPES.byKey.Space,
     ...(change.entityId ? { entityId: change.entityId } : {}),
     ...(change.documentId !== undefined ? { documentId: change.documentId } : {}),
     actorType: actor.actorType,

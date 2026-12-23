@@ -36,7 +36,7 @@ import { useDailyInteractionState } from "./useDailyInteractionState.ts";
 import { useDailyMutations } from "./useDailyMutations.ts";
 import { useDailyPreferencesAndUi } from "./useDailyPreferencesAndUi.ts";
 import { useDailyProjections } from "./useDailyProjections.ts";
-import { AUDIT_PRINCIPAL_KINDS, UI_DENSITIES } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, UI_DENSITIES, CORE_ENTITY_TYPES, DOCUMENT_KINDS } from "@inkade/core";
 
 function useDailyWorkspaceQueries(
   activeDate: string,
@@ -49,7 +49,7 @@ function useDailyWorkspaceQueries(
   const whoamiQuery = useInkadeWhoami();
   const templatesQuery = useInkadeTemplates("outline");
   const allDocsQuery = useInkadeDocuments({ limit: 300 });
-  const outlineDocsQuery = useInkadeDocuments({ kind: "outline", limit: 90 });
+  const outlineDocsQuery = useInkadeDocuments({ kind: DOCUMENT_KINDS.byKey.Outline, limit: 90 });
 
   const dailyDoc = dailyQuery.data?.document ?? null;
   const nodes = useMemo(() => dailyQuery.data?.nodes ?? [], [dailyQuery.data?.nodes]);
@@ -59,11 +59,11 @@ function useDailyWorkspaceQueries(
   );
   const prevNodesQuery = useInkadeOutlineNodes(prevOutlineDocId ?? undefined);
   const bindingsQuery = useWorkspaceThreadBindings(
-    dailyDoc?.id ? { targetType: "document", targetId: dailyDoc.id } : {},
+    dailyDoc?.id ? { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: dailyDoc.id } : {},
     { enabled: Boolean(dailyDoc?.id) },
   );
   const focusCommentQuery = useInkadeEntityComments(
-    dailyDoc?.id && focusCommentId ? { targetType: "document", targetId: dailyDoc.id, limit: 200 } : {},
+    dailyDoc?.id && focusCommentId ? { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: dailyDoc.id, limit: 200 } : {},
     { enabled: Boolean(dailyDoc?.id && focusCommentId) },
   );
   const commentFocusNodeId = useMemo(() => {

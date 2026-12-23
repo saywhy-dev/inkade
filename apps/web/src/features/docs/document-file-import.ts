@@ -1,4 +1,4 @@
-import { resolveDocumentDisplayTitle, type DocumentRecord, type SpaceId } from "@inkade/core";
+import { resolveDocumentDisplayTitle, type DocumentRecord, type SpaceId, DOCUMENT_KINDS } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -32,7 +32,7 @@ const importMarkdownStrategy: FileImportStrategy = async ({ client, file, spaceI
   const body = firstHeadingMatch ? lines.slice(1).join("\n").replace(/^\n+/, "") : rawText;
   const created = await client.documents.create({
     spaceId,
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     title: extractedTitle,
     contentMarkdown: extractedTitle ? `# ${extractedTitle}\n\n${body}` : body,
   });

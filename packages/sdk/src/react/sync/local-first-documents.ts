@@ -15,6 +15,10 @@ import {
   stripMarkdownToPlainText,
   sha256Hex,
   slugifyTitle,
+  ACTOR_TYPES,
+  CONTENT_TRUST_TIERS,
+  CORE_ENTITY_TYPES,
+  DOCUMENT_VISIBILITIES,
 } from "@inkade/core/pure";
 import { extractReferencedAttachmentIds } from "@inkade/sync-engine";
 import type { DailyOutlineResponse } from "../../client.ts";
@@ -222,8 +226,8 @@ function buildOptimisticDocumentRecord(params: {
     workspaceId,
     spaceId: docInput.spaceId,
     kind: docInput.kind,
-    visibility: "user",
-    trustTier: "owner_authored",
+    visibility: DOCUMENT_VISIBILITIES.byKey.User,
+    trustTier: CONTENT_TRUST_TIERS.byKey.OwnerAuthored,
     ownerAttestedAt: null,
     ownerAttestedBy: null,
     ownerAttestedHash: null,
@@ -241,7 +245,7 @@ function buildOptimisticDocumentRecord(params: {
     version: 1,
     pinned: docInput.pinned ?? false,
     unreadAgentUpdate: false,
-    lastEditedByType: "human",
+    lastEditedByType: ACTOR_TYPES.byKey.Human,
     trashedAt: null,
     trashGeneration: null,
     createdAt: nowIso,
@@ -376,7 +380,7 @@ export function useLocalFirstCreateDocument(
                 puts: [
                   buildReplicaEntityRecord("document", docId, optimisticDoc, {
                     spaceId: optimisticDoc.spaceId,
-                    scopeRootType: "document",
+                    scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
                     scopeRootId: docId,
                     version: optimisticDoc.version,
                     updatedAt: nowIso,
@@ -551,7 +555,7 @@ export function useLocalFirstSaveDocumentContent(
             ? buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
                 existing: existingEntity,
                 spaceId: updatedDoc.spaceId,
-                scopeRootType: "document",
+                scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
                 scopeRootId: updatedDoc.id,
                 version: updatedDoc.version,
                 updatedAt: nowIso,

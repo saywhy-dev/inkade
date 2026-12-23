@@ -7,6 +7,7 @@ import {
   type EntityLinkRecord,
   type TaskRecord,
   type WorkflowStateRecord,
+  ENTITY_LINK_RELATION_KINDS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -196,8 +197,8 @@ function useLinkedDocumentTasksData(
   const { t } = useInkadeTranslation();
   const syncCtx = useOptionalSyncEngine();
   const localTasks = useLocalFirstTaskMutations();
-  const inboundLinksQuery = useInkadeEntityLinks({ dstType: "document", dstId: doc.id });
-  const outboundLinksQuery = useInkadeEntityLinks({ srcType: "document", srcId: doc.id });
+  const inboundLinksQuery = useInkadeEntityLinks({ dstType: CORE_ENTITY_TYPES.byKey.Document, dstId: doc.id });
+  const outboundLinksQuery = useInkadeEntityLinks({ srcType: CORE_ENTITY_TYPES.byKey.Document, srcId: doc.id });
   const tasksQuery = useInkadeTasks({ includeCompleted: true, limit: 200 });
   const statesQuery = useInkadeWorkflowStates();
   const stateById = useMemo(() => new Map((statesQuery.data ?? EMPTY_STATES).map((s) => [s.id, s])), [statesQuery.data]);
@@ -244,7 +245,7 @@ function useLinkedDocumentTasksData(
       await localTasks.promoteChecklistWithLink.mutateAsync({
         sourceDocumentId: doc.id,
         sourceSpaceId: doc.spaceId,
-        relationKind: "derived_from",
+        relationKind: ENTITY_LINK_RELATION_KINDS.byKey.DerivedFrom,
         input: {
           spaceId: doc.spaceId,
           title: intent.title.trim() || draft.rawText.trim(),

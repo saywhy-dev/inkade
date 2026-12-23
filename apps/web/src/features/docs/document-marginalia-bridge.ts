@@ -49,7 +49,7 @@ export function buildSharedCommentContext(
   const { t, stage, review } = state;
   const askForAnchor = (anchor: SelectionAnchor): void =>
     state.openDispatch({
-      target: { entityType: "document", entityId: doc.id },
+      target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
       spaceId: doc.spaceId,
       title: doc.title,
       selectionAnchor: anchor,
@@ -116,7 +116,7 @@ export function useLinkedTasksByCommentId(
   const docId = doc?.id;
   const queryEnabled = Boolean(enabled && docId);
   const linksQuery = useInkadeEntityLinks(
-    docId ? { dstType: "document", dstId: docId } : {},
+    docId ? { dstType: CORE_ENTITY_TYPES.byKey.Document, dstId: docId } : {},
     { enabled: queryEnabled },
   );
   const tasksQuery = useInkadeTasks(

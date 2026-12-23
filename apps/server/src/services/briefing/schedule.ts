@@ -17,6 +17,9 @@ import {
   type SpaceId,
   type TokenScope,
   type WorkspaceId,
+  BRIEFING_RUN_STATUSES,
+  BRIEFING_TRIGGER_KINDS,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import { Cron } from "croner";
@@ -172,7 +175,7 @@ export function assertSourcesWithinScope(
   if (sources.spaceIds === "*") {
     if (scope.spaceIds === "*") return;
     for (const space of allSpaces) {
-      assertScope(scope, "read", { entityType: "space", spaceId: space.id }, allSpaces);
+      assertScope(scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: space.id }, allSpaces);
     }
     return;
   }
@@ -183,7 +186,7 @@ export function assertSourcesWithinScope(
     );
   }
   for (const spaceId of sources.spaceIds) {
-    assertScope(scope, "read", { entityType: "space", spaceId }, allSpaces);
+    assertScope(scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId }, allSpaces);
   }
 }
 
@@ -296,8 +299,8 @@ export async function recordScheduledFailure(
   const nowIso = new Date().toISOString();
   await kernel.object.createBriefingRun(workspaceId, {
     jobId: job.id,
-    triggerKind: "schedule",
-    status: "failed",
+    triggerKind: BRIEFING_TRIGGER_KINDS.byKey.Schedule,
+    status: BRIEFING_RUN_STATUSES.byKey.Failed,
     errorMessage: message,
     startedAt: nowIso,
     finishedAt: nowIso,
@@ -305,7 +308,7 @@ export async function recordScheduledFailure(
   });
   await kernel.object.updateBriefingJob(workspaceId, job.id, {
     lastRunAt: nowIso,
-    lastStatus: "failed",
+    lastStatus: BRIEFING_RUN_STATUSES.byKey.Failed,
   });
 }
 

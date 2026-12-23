@@ -24,6 +24,7 @@ import { InspectorOutlineTab } from "./inspector/InspectorOutlineTab.tsx";
 import { InspectorRelationsTab } from "./inspector/InspectorRelationsTab.tsx";
 import { InspectorShellHeader, InspectorTabBar } from "./inspector/InspectorShellHeader.tsx";
 import { useDocumentInspectorData } from "./inspector/useDocumentInspectorData.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core";
 
 export interface DocumentInspectorPanelProps {
   readonly documentId: DocumentId | null;
@@ -61,7 +62,7 @@ function InspectorActivityTabPanel({
         if (onDispatchAde) { onDispatchAde(doc); return; }
         dispatchOrOpenThreadDialog(
           {
-            target: { entityType: "document", entityId: doc.id },
+            target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
             spaceId: doc.spaceId,
             title: doc.title,
             excerpt: doc.excerpt || doc.contentText.slice(0, 240),
@@ -173,7 +174,7 @@ function InspectorTabPanelBody({
           const quote = comment.anchor?.quote ?? "";
           dispatchOrOpenThreadDialog(
             {
-              target: { entityType: "document", entityId: doc.id },
+              target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
               spaceId: doc.spaceId,
               title: doc.title,
               selectionAnchor: { quote },

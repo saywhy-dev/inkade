@@ -7,6 +7,7 @@ import {
   type MigrationTargetPreflight,
   type PurgePristineSeedsRequest,
   type PurgePristineSeedsResult,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../types.ts";
@@ -138,7 +139,7 @@ export class MigrationTargetService {
           principal.scope,
           "write",
           {
-            entityType: "document",
+            entityType: CORE_ENTITY_TYPES.byKey.Document,
             entitySubtype: doc.kind,
             spaceId: doc.spaceId,
             tags: doc.tags,

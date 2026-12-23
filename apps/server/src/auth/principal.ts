@@ -14,12 +14,14 @@ import {
   safeDecodeUriComponent,
   TOKEN_PERMISSIONS,
   WORKSPACE_ROLE_RANK,
+  WORKSPACE_ROLES,
   type ApiTokenRecord,
   type TokenScope,
   type UserId,
   type WorkspaceId,
   type WorkspaceMembershipSummary,
   type WorkspaceRole,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeAppEnv, Principal } from "../types.ts";
 import type { InkadeAuth } from "./better-auth.ts";
@@ -159,7 +161,7 @@ async function validateCalendarFeedCredential(
     const decision = evaluateScopeAccess(
       parent.scope,
       "admin",
-      { entityType: "space", spaceId: null },
+      { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: null },
       allSpaces,
     );
     if (!decision.allowed) {
@@ -286,7 +288,7 @@ export async function resolvePrincipalContextFromRequest(
           ...resolved.principal,
           scope: {
             ...resolved.principal.scope,
-            permission: "read",
+            permission: TOKEN_PERMISSIONS.byKey.Read,
           },
         },
       };
@@ -394,7 +396,7 @@ async function resolveLocalAutoAuthPrincipal(
   const ownerId = DEFAULT_LOCAL_OWNER_ID;
   const requestedWorkspaceId = extractRequestedWorkspaceId(req);
   let workspaceId = deps.defaultWorkspaceId;
-  let workspaceRole: WorkspaceRole = "owner";
+  let workspaceRole: WorkspaceRole = WORKSPACE_ROLES.byKey.Owner;
   let scope: TokenScope = ADMIN_USER_SCOPE;
 
   if (

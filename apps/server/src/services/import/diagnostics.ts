@@ -5,6 +5,7 @@ import type {
   InkadeErrorCategory,
   WorkspaceAttachmentRestoreReport,
 } from "@inkade/core";
+import { INKADE_ERROR_CATEGORIES } from "@inkade/core";
 
 /**
  * Exhaustive mapping from import manifest diagnostic codes to core `InkadeErrorCategory` values.
@@ -12,19 +13,19 @@ import type {
 export const IMPORT_DIAGNOSTIC_ERROR_CATEGORY: Readonly<
   Record<ImportManifestDiagnosticCode, InkadeErrorCategory>
 > = {
-  malformed_manifest: "permanent",
-  unsupported_version: "protocol",
-  invalid_entry: "permanent",
-  missing_file: "not_found",
-  hash_mismatch: "conflict",
-  byte_size_mismatch: "permanent",
-  missing_document: "not_found",
-  missing_outline_node: "not_found",
-  missing_attachment: "not_found",
-  missing_parent_space: "not_found",
-  denied_link: "auth",
-  export_partial: "permanent",
-  export_warning: "permanent",
+  malformed_manifest: INKADE_ERROR_CATEGORIES.byKey.Permanent,
+  unsupported_version: INKADE_ERROR_CATEGORIES.byKey.Protocol,
+  invalid_entry: INKADE_ERROR_CATEGORIES.byKey.Permanent,
+  missing_file: INKADE_ERROR_CATEGORIES.byKey.NotFound,
+  hash_mismatch: INKADE_ERROR_CATEGORIES.byKey.Conflict,
+  byte_size_mismatch: INKADE_ERROR_CATEGORIES.byKey.Permanent,
+  missing_document: INKADE_ERROR_CATEGORIES.byKey.NotFound,
+  missing_outline_node: INKADE_ERROR_CATEGORIES.byKey.NotFound,
+  missing_attachment: INKADE_ERROR_CATEGORIES.byKey.NotFound,
+  missing_parent_space: INKADE_ERROR_CATEGORIES.byKey.NotFound,
+  denied_link: INKADE_ERROR_CATEGORIES.byKey.Auth,
+  export_partial: INKADE_ERROR_CATEGORIES.byKey.Permanent,
+  export_warning: INKADE_ERROR_CATEGORIES.byKey.Permanent,
 };
 
 export function resolveImportDiagnosticCategory(

@@ -1,4 +1,4 @@
-import { asDocumentId, asTaskId, DOCUMENT_KINDS, WORKFLOW_STATE_CATEGORIES, type DocumentId, type DocumentRecord, type TaskId, type TaskRecord } from "@inkade/core";
+import { asDocumentId, asTaskId, DOCUMENT_KINDS, WORKFLOW_STATE_CATEGORIES, type DocumentId, type DocumentRecord, type TaskId, type TaskRecord, ENTITY_LINK_RELATION_KINDS } from "@inkade/core";
 import type { TaskEmbedSummary } from "@inkade/editor/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
@@ -160,7 +160,7 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
       const promoted = await localTasks.promoteChecklistWithLink.mutateAsync({
         sourceDocumentId: targetDoc.id,
         sourceSpaceId: targetDoc.spaceId,
-        relationKind: "derived_from",
+        relationKind: ENTITY_LINK_RELATION_KINDS.byKey.DerivedFrom,
         fallbackTitle: t("common.untitled"),
         input: {
           spaceId: targetDoc.spaceId,
@@ -187,7 +187,7 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
       const promoted = await localTasks.promoteChecklistWithLink.mutateAsync({
         sourceDocumentId: targetDoc.id,
         sourceSpaceId: targetDoc.spaceId,
-        relationKind: "embeds",
+        relationKind: ENTITY_LINK_RELATION_KINDS.byKey.Embeds,
         fallbackTitle: t("common.untitled"),
         input: {
           spaceId: targetDoc.spaceId,

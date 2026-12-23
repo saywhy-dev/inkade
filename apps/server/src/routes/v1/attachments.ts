@@ -20,6 +20,7 @@ import {
   type EntityAttachmentRecord,
   type ObjectBlobRole,
   type OpenEntityType,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { BlobRangeError, type ResolvedBlobHandle } from "../../services/blob/object-store.ts";
 import {
@@ -87,7 +88,7 @@ function resolveUploadBindTarget(input: {
   }
   if (input.documentId) {
     return {
-      entityType: "document",
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
       entityId: input.documentId,
       role: input.role ?? "inline",
     };

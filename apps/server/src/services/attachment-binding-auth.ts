@@ -85,7 +85,7 @@ export async function canReadEntityAttachmentBinding(
         principal.scope,
         "read",
         {
-          entityType: "entity_comment",
+          entityType: CORE_ENTITY_TYPES.byKey.EntityComment,
           spaceId: commentSpaceId,
           tags: loaded.tags,
           ...(commentTrustTier ? { trustTier: commentTrustTier } : {}),
@@ -98,7 +98,7 @@ export async function canReadEntityAttachmentBinding(
     return hasScopeAccess(
       principal.scope,
       "read",
-      { entityType: "attachment_meta", spaceId: loaded.spaceId, tags: loaded.tags },
+      { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, spaceId: loaded.spaceId, tags: loaded.tags },
       allSpaces,
     );
   } catch {
@@ -140,7 +140,7 @@ export async function canReadCoverBlobHost(
         hasScopeAccess(
           principal.scope,
           "read",
-          { entityType: "attachment_meta", spaceId: object.spaceId, tags },
+          { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, spaceId: object.spaceId, tags },
           allSpaces,
         )
       ) {
@@ -160,7 +160,7 @@ export async function canReadCoverBlobHost(
         hasScopeAccess(
           principal.scope,
           "read",
-          { entityType: "attachment_meta", spaceId: loaded.spaceId, tags: loaded.tags },
+          { entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, spaceId: loaded.spaceId, tags: loaded.tags },
           allSpaces,
         )
       ) {

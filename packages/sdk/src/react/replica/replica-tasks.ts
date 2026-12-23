@@ -26,6 +26,8 @@ import {
   stripTagPrefix,
   TASK_SCHEDULED_STATES,
   WORKFLOW_STATE_CATEGORIES,
+  QUERY_FILTER_OPERATORS,
+  SORT_DIRECTIONS,
 } from "@inkade/core/pure";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import type { ListTasksParams } from "../../client.ts";
@@ -44,8 +46,8 @@ function sortReplicaTasks(tasks: readonly TaskRecord[]): TaskRecord[] {
 
 const MAX_IN_VALUES = 100;
 const TASK_AST_SORT: ObjectQueryAST["sort"] = [
-  { field: OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey, dir: "asc" },
-  { field: OBJECT_QUERY_SORT_FIELDS.byKey.Id, dir: "asc" },
+  { field: OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey, dir: SORT_DIRECTIONS.byKey.Asc },
+  { field: OBJECT_QUERY_SORT_FIELDS.byKey.Id, dir: SORT_DIRECTIONS.byKey.Asc },
 ];
 
 interface BuiltTaskReplicaAst {
@@ -75,11 +77,11 @@ function appendRulePredicates(
     if (values.some((v) => v.length === 0) || values.length > MAX_IN_VALUES) {
       return { empty: false, handled: false };
     }
-    filters.push({ field, op: "in", value: [...values] });
+    filters.push({ field, op: QUERY_FILTER_OPERATORS.byKey.In, value: [...values] });
     return { empty: false, handled: true };
   }
   for (const val of values) {
-    if (val.length > 0) filters.push({ field, op: "neq", value: val });
+    if (val.length > 0) filters.push({ field, op: QUERY_FILTER_OPERATORS.byKey.Neq, value: val });
   }
   return { empty: false, handled: true };
 }
@@ -93,7 +95,7 @@ function appendDirectTaskFieldFilters(spec: TaskQuerySpec, filters: ObjectQueryF
     ["due_date", spec.dueDate],
   ];
   for (const [field, value] of optionalScalarFields) {
-    if (value) filters.push({ field, op: "eq", value });
+    if (value) filters.push({ field, op: QUERY_FILTER_OPERATORS.byKey.Eq, value });
   }
 }
 
@@ -110,14 +112,14 @@ function appendCompletionAndCategoryFilters(
     !spec.rules.some((r) => r.dimId === "status");
 
   if (excludeCompleted) {
-    filters.push({ field: "completed_at", op: "eq", value: null });
-    filters.push({ field: "canceled_at", op: "eq", value: null });
+    filters.push({ field: "completed_at", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null });
+    filters.push({ field: "canceled_at", op: QUERY_FILTER_OPERATORS.byKey.Eq, value: null });
     const completedIds = [...statesById.values()]
       .filter((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed || s.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled)
       .map((s) => s.id);
     if (completedIds.length <= 16) {
       for (const stateId of completedIds) {
-        filters.push({ field: "status_id", op: "neq", value: stateId });
+        filters.push({ field: "status_id", op: QUERY_FILTER_OPERATORS.byKey.Neq, value: stateId });
       }
     } else {
       needsMemoryFilter = true;
@@ -132,7 +134,7 @@ function appendCompletionAndCategoryFilters(
         .filter((s) => s.category === spec.statusCategory)
         .map((s) => s.id);
       if (matchingIds.length === 0) empty = true;
-      else filters.push({ field: "status_id", op: "in", value: matchingIds });
+      else filters.push({ field: "status_id", op: QUERY_FILTER_OPERATORS.byKey.In, value: matchingIds });
     }
   }
 
@@ -376,7 +378,7 @@ async function fetchAndFilterTaskCandidates(args: {
       ? queryAllReplicaEntitiesByAst(
           replicaStore,
           { entityTypes: ["entity_tag"], includeSystem: true, includeTrashed: true },
-          () => replicaStore.listEntities("entity_tag", { scopeRootType: "task" }),
+          () => replicaStore.listEntities("entity_tag", { scopeRootType: CORE_ENTITY_TYPES.byKey.Task }),
         )
       : Promise.resolve([]),
     needsProjects

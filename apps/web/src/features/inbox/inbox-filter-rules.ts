@@ -99,7 +99,7 @@ export function toggleInboxFilterRuleValue(
   if (hasInboxFilterRuleValue(rules, dimensionId, value)) {
     return withoutDimension;
   }
-  return [...withoutDimension, { dimensionId, operator: "is", values: [value] }];
+  return [...withoutDimension, { dimensionId, operator: FILTER_RULE_OPERATORS.byKey.Is, values: [value] }];
 }
 
 /**

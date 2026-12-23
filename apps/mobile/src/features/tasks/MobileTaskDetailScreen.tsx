@@ -179,7 +179,7 @@ function useTaskDetailScreenData(taskId: string | undefined) {
   let sourceLinkTaskId = "";
   if (taskId) sourceLinkTaskId = taskId;
   const sourceLinksQuery = useInkadeEntityLinks(
-    { srcType: "task", srcId: sourceLinkTaskId, dstType: "document" },
+    { srcType: CORE_ENTITY_TYPES.byKey.Task, srcId: sourceLinkTaskId, dstType: CORE_ENTITY_TYPES.byKey.Document },
     { enabled: remoteEnabled && Boolean(taskId) },
   );
 

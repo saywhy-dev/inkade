@@ -7,6 +7,9 @@ import {
   type EntityCommentRecord,
   type TaskId,
   type TaskRecord,
+  BRIDGE_SESSION_STATUSES,
+  COMMENT_ANCHOR_KINDS,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import {
   AgentMentionInlineMenu,
@@ -94,9 +97,9 @@ export function TaskDetailCommentsSection({
   readonly,
 }: TaskDetailCommentsSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const commentsQuery = useInkadeEntityComments({ targetType: "task", targetId: task.id });
+  const commentsQuery = useInkadeEntityComments({ targetType: CORE_ENTITY_TYPES.byKey.Task, targetId: task.id });
   const bridgeSessionsQuery = useInkadeBridgeSessions(
-    { status: "online" },
+    { status: BRIDGE_SESSION_STATUSES.byKey.Online },
     { enabled: !readonly },
   );
   const createComment = useCreateEntityCommentMutation({ onError: (err) => inkadeNotifier.error(t("document.commentFailed"), err) });
@@ -148,10 +151,10 @@ export function TaskDetailCommentsSection({
     if (!trimmed) return;
     const bindingId = structuredPayload.mentionBindingId ?? null;
     try {
-      const created = await createComment.mutateAsync({ targetType: "task", targetId: task.id, anchorKind: "entity", bodyMarkdown: trimmed, bindingId });
+      const created = await createComment.mutateAsync({ targetType: CORE_ENTITY_TYPES.byKey.Task, targetId: task.id, anchorKind: COMMENT_ANCHOR_KINDS.byKey.Entity, bodyMarkdown: trimmed, bindingId });
       setDraft("");
       clearMentionSelection();
-      if (bindingId) await dispatchComment.mutateAsync({ commentId: created.id, targetType: "task", targetId: task.id, input: { bindingId, bodyMarkdown: trimmed } });
+      if (bindingId) await dispatchComment.mutateAsync({ commentId: created.id, targetType: CORE_ENTITY_TYPES.byKey.Task, targetId: task.id, input: { bindingId, bodyMarkdown: trimmed } });
     } catch { /* handled by mutation onError */ }
   };
 

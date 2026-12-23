@@ -5,6 +5,7 @@ import { PlusIcon } from "@inkade/ui/icons";
 import { Button } from "@inkade/ui/primitives";
 import { useState } from "react";
 import { getTriggerTypeLabel } from "./template-utils.ts";
+import { CLIPPER_TRIGGER_TYPES } from "@inkade/core/pure";
 
 interface TriggerRowIdState {
   readonly ids: readonly number[];
@@ -59,7 +60,7 @@ export function TemplateTriggersField({
       aligned.push(nextId);
       return { ids: aligned, nextId: nextId + 1 };
     });
-    onChangeTriggers([...triggers, { type: "url-prefix", pattern: "" }]);
+    onChangeTriggers([...triggers, { type: CLIPPER_TRIGGER_TYPES.byKey.UrlPrefix, pattern: "" }]);
   };
 
   const handleUpdateTrigger = (idx: number, nextRule: ClipperTemplateTrigger) => {

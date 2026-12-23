@@ -126,8 +126,8 @@ export function publishOutlineChanged(
       relatedDocumentId: doc.id,
       target:
         entity === CORE_ENTITY_TYPES.byKey.OutlineNode && options.entityId
-          ? { entityType: "outline_node", entityId: options.entityId }
-          : { entityType: "document", entityId: doc.id },
+          ? { entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: options.entityId }
+          : { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
       ...(options.meta ? { meta: options.meta } : {}),
     },
     { entityType: entity, entityId: resolvedEntityId },

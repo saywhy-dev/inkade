@@ -95,7 +95,7 @@ export function assertImportTasksPreflightScope(
     assertScope(
       ctx.principal.scope,
       "write",
-      { entityType: "project", spaceId },
+      { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId },
       projectedSpaces,
     );
   }
@@ -110,7 +110,7 @@ export function assertImportTasksPreflightScope(
     assertScope(
       ctx.principal.scope,
       "write",
-      { entityType: "task", spaceId, tags: [...task.tags], trustTier },
+      { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId, tags: [...task.tags], trustTier },
       projectedSpaces,
     );
   }
@@ -363,7 +363,7 @@ function createProjectCommand(ctx: ImportCommitContext) {
     auditTarget: ({ input }) => ({ spaceId: input.spaceId }),
     commit: async ({ kernel, principal, input }) => {
       const { candidate, spaceId, entryPath } = input;
-      assertScope(principal.scope, "write", { entityType: "project", spaceId }, ctx.allSpaces);
+      assertScope(principal.scope, "write", { entityType: CORE_ENTITY_TYPES.byKey.Project, spaceId }, ctx.allSpaces);
       const slug = await resolveUniqueProjectSlug(
         kernel,
         principal,
@@ -460,7 +460,7 @@ function createTaskCommand(
       assertScope(
         principal.scope,
         "write",
-        { entityType: "task", spaceId, tags: [...candidate.tags], trustTier },
+        { entityType: CORE_ENTITY_TYPES.byKey.Task, spaceId, tags: [...candidate.tags], trustTier },
         ctx.allSpaces,
       );
       const statusId = resolveWorkflowStatusId(
@@ -564,13 +564,13 @@ async function resolveRelationEndpoint(
       evaluateScopeAccess(
         ctx.principal.scope,
         action,
-        { entityType: "space", spaceId: space.id },
+        { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: space.id },
         ctx.allSpaces,
       ).allowed &&
       hasScopeAccess(
         ctx.principal.scope,
         action,
-        { entityType: "entity_link", spaceId: space.id },
+        { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, spaceId: space.id },
         ctx.allSpaces,
       );
     return ok ? { entityType, entityId: space.id, spaceId: space.id } : null;
@@ -601,7 +601,7 @@ async function resolveRelationEndpoint(
       !hasScopeAccess(
         ctx.principal.scope,
         action,
-        { entityType: "entity_link", spaceId: loaded.spaceId, tags: loaded.tags },
+        { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, spaceId: loaded.spaceId, tags: loaded.tags },
         ctx.allSpaces,
       )
     ) {
@@ -634,7 +634,7 @@ function createRelationCommand(ctx: ImportCommitContext) {
       assertScope(
         principal.scope,
         "write",
-        { entityType: "entity_link", spaceId: src.spaceId },
+        { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, spaceId: src.spaceId },
         ctx.allSpaces,
       );
       const created = await kernel.object.createLink(principal.workspaceId, {

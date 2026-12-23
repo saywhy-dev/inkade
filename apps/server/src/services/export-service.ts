@@ -175,28 +175,28 @@ async function planWorkspaceDocumentExports(
 
     const documentBindings = await kernel.blob.listBindingsForEntity(
       principal.workspaceId,
-      { entityType: "document", entityId: doc.id },
+      { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
     );
     for (const binding of documentBindings) {
       candidates.push({
         attachmentId: binding.attachmentId,
         source: "entity_attachment",
         role: binding.role,
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
       });
     }
     for (const node of outlineNodes) {
       if (node.deletedAt !== null) continue;
       const nodeBindings = await kernel.blob.listBindingsForEntity(
         principal.workspaceId,
-        { entityType: "outline_node", entityId: node.id },
+        { entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: node.id },
       );
       for (const binding of nodeBindings) {
         candidates.push({
           attachmentId: binding.attachmentId,
           source: "entity_attachment",
           role: binding.role,
-          entityType: "outline_node",
+          entityType: CORE_ENTITY_TYPES.byKey.OutlineNode,
           nodeId: node.id,
         });
       }
@@ -706,7 +706,7 @@ export class ExportService {
     const doc = await this.documentService.getDocument(principal, documentId);
     const [allSpaces, spaceSchema] = await Promise.all([
       getAllWorkspaceSpaces(this.kernel, principal.workspaceId),
-      this.kernel.object.getPropertySchema(principal.workspaceId, { entityType: "document", scopeType: "space", scopeId: doc.spaceId }),
+      this.kernel.object.getPropertySchema(principal.workspaceId, { entityType: CORE_ENTITY_TYPES.byKey.Document, scopeType: PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space, scopeId: doc.spaceId }),
     ]);
     const spacePaths = buildSpacePathIndex(allSpaces);
     const outlineNodes =

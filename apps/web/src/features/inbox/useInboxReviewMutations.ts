@@ -12,6 +12,7 @@ import { inkadeNotifier, notifyBatchRollbackOutcome } from "../shell/notifier.ts
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 import { notifyWithUndo, useBoundItemMutation, useDocIdWrapMutation } from "./inbox-mutation-helpers.ts";
 import type { InboxTriageMutationsOptions, TriageHelpers } from "./useInboxTriageMutations.ts";
+import { SYNC_LIFECYCLE_TRANSITIONS } from "@inkade/core";
 
 type UndoBatchVars = {
   readonly batchId: AuditBatchId;
@@ -128,7 +129,7 @@ export function useInboxReviewAndBatchMutations(
   >(
     {
       mutationFn: async (_client, v) => {
-        const res = await trashRestore.mutateAsync({ documentId: v.docId, action: "trash" });
+        const res = await trashRestore.mutateAsync({ documentId: v.docId, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash });
         return { id: res.document?.id ?? v.docId, title: res.document?.title ?? "" };
       },
     },
@@ -138,7 +139,7 @@ export function useInboxReviewAndBatchMutations(
         advanceSelectionIfActive(v.itemId);
         animateTriageExit(v.itemId, trashed.id, { skipInvalidate: Boolean(syncCtx?.engine) });
         notifyWithUndo(t("inbox.removedClip", { title: trashed.title }), async () => {
-          await trashRestore.mutateAsync({ documentId: trashed.id, action: "restore" });
+          await trashRestore.mutateAsync({ documentId: trashed.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore });
           if (!syncCtx?.engine) invalidateAllTriageQueries(trashed.id);
           setSelectedItemId(v.itemId);
           inkadeNotifier.success(t("inbox.restoredClip"), trashed.title);

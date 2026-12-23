@@ -22,6 +22,7 @@ import {
   setTransientBadge,
   updateTabClipBadge,
 } from "../utils.ts";
+import { CORE_ENTITY_TYPES } from "@inkade/core/pure";
 
 export async function pushHighlightsToTab(
   tabId: number | undefined,
@@ -106,7 +107,7 @@ export async function handleSaveHighlightAction(
       const client = createClipperSdkClient(settings);
       const res = await syncHighlightToInkade(client, hlPayload);
       const allComments = await client.comments
-        .list({ targetType: "document", targetId: res.document.id })
+        .list({ targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: res.document.id })
         .catch(() => [res.comment]);
       await pushHighlightsToTab(tab.id, res.document.id, allComments, true);
       await notifyTabToast(

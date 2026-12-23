@@ -7,6 +7,7 @@ import {
   type OutlineNodeId,
   type UpdateOutlineNodeInput,
   type UpdateOutlineNodeResult,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { assertOutlineNodeLimits } from "@inkade/core/validators";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -167,7 +168,7 @@ export async function updateNodeWithResultOp(
 
     await reconcileInlineBlobRefsInTx(deps.kernel, {
       workspaceId: principal.workspaceId,
-      objectType: "outline_node",
+      objectType: CORE_ENTITY_TYPES.byKey.OutlineNode,
       objectId: updated.id,
       prepared,
       spaceId: activeDoc.spaceId,
@@ -202,7 +203,7 @@ export async function updateNodeWithResultOp(
 
   pendingEvents.push({
     doc: updatedResult.doc,
-    entity: "outline_node",
+    entity: CORE_ENTITY_TYPES.byKey.OutlineNode,
     action: "updated",
     entityId: updatedResult.updated.id,
   });
@@ -269,7 +270,7 @@ export async function moveNodeOp(
   publishOutlineEventAfterCommit(
     deps,
     principal,
-    { doc, entity: "outline_node", action: "moved", entityId: moved.id },
+    { doc, entity: CORE_ENTITY_TYPES.byKey.OutlineNode, action: "moved", entityId: moved.id },
     ctx,
   );
   await deps.onOutlineWriteWake?.(principal, doc, ctx);
@@ -326,7 +327,7 @@ export async function softDeleteNodeOp(
   publishOutlineEventAfterCommit(
     deps,
     principal,
-    { doc, entity: "outline_node", action: "deleted", entityId: nodeId },
+    { doc, entity: CORE_ENTITY_TYPES.byKey.OutlineNode, action: "deleted", entityId: nodeId },
     ctx,
   );
   await deps.onOutlineWriteWake?.(principal, doc, ctx);

@@ -52,7 +52,7 @@ export interface TaskPriorityMeta extends TaskPriorityStyleSpec {
  */
 export const TASK_PRIORITY_META: readonly TaskPriorityMeta[] = [
   {
-    priority: "p1",
+    priority: TASK_PRIORITIES.byKey.P1,
     shortcut: "1",
     iconClass: "text-red-500 dark:text-red-400",
     dotClass: "bg-red-500",
@@ -63,7 +63,7 @@ export const TASK_PRIORITY_META: readonly TaskPriorityMeta[] = [
     semanticKey: "tasks.priorityUrgent",
   },
   {
-    priority: "p2",
+    priority: TASK_PRIORITIES.byKey.P2,
     shortcut: "2",
     iconClass: "text-amber-600 dark:text-warning",
     dotClass: "bg-warning",
@@ -73,7 +73,7 @@ export const TASK_PRIORITY_META: readonly TaskPriorityMeta[] = [
     semanticKey: "tasks.priorityHigh",
   },
   {
-    priority: "p3",
+    priority: TASK_PRIORITIES.byKey.P3,
     shortcut: "3",
     iconClass: "text-sky-600 dark:text-sky-400",
     dotClass: "bg-blue-500",
@@ -84,7 +84,7 @@ export const TASK_PRIORITY_META: readonly TaskPriorityMeta[] = [
     semanticKey: "tasks.priorityMedium",
   },
   {
-    priority: "p4",
+    priority: TASK_PRIORITIES.byKey.P4,
     shortcut: "4",
     iconClass: "text-muted-foreground",
     dotClass: "bg-slate-400 dark:bg-slate-500",
@@ -94,7 +94,7 @@ export const TASK_PRIORITY_META: readonly TaskPriorityMeta[] = [
     semanticKey: "tasks.priorityLow",
   },
   {
-    priority: "none",
+    priority: TASK_PRIORITIES.byKey.None,
     shortcut: "0",
     iconClass: "",
     dotClass: "bg-muted-foreground/35",

@@ -10,6 +10,8 @@ import {
   type ProjectRecord,
   type ProjectWithTaskStats,
   type Space,
+  CORE_ENTITY_TYPES,
+  WORKFLOW_SCOPE_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
@@ -154,7 +156,7 @@ export async function assertValidProjectGuidanceDoc(
   );
   const contentHash = computeGuidanceContentHash(doc.title, doc.contentMarkdown);
   const rejection = validateGuidanceAttestation({
-    layerKind: "project",
+    layerKind: WORKFLOW_SCOPE_TYPES.byKey.Project,
     scopeId,
     docId: doc.id,
     title: doc.title,
@@ -213,7 +215,7 @@ export function publishProjectEvent(
       type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: project.spaceId,
-      entityType: "project",
+      entityType: CORE_ENTITY_TYPES.byKey.Project,
       entityId: project.id,
       actorType: principal.actorType,
       payload: createEntityChangedPayload({
@@ -221,7 +223,7 @@ export function publishProjectEvent(
         action,
         entityId: project.id,
         projectId: project.id,
-        target: { entityType: "project", entityId: project.id },
+        target: { entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: project.id },
       }),
     });
   };

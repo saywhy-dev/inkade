@@ -3,7 +3,9 @@ import {
   asDocumentId,
   AUDIT_PRINCIPAL_KINDS,
   COMMENT_ANCHOR_KINDS,
+  COMMENT_AUTHOR_TYPES,
   COMMENT_STATUSES,
+  CONTENT_TRUST_TIERS,
   CORE_ENTITY_TYPES,
   createEntityCommentInputSchema,
   createEntityLinkInputSchema,
@@ -16,6 +18,7 @@ import {
   type CommentAuthorType,
   type ContentTrustTier,
   type ThreadBindingId,
+  SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
@@ -48,14 +51,14 @@ export type { SyncCommentLinkOp };
 type AuthorizedTarget = Awaited<ReturnType<typeof authorizeTargetEntity>>;
 
 function resolveCommentAuthorInfo(principal: Principal) {
-  let trustTier: ContentTrustTier = "collaborator_input";
-  let authorType: CommentAuthorType = "collaborator";
+  let trustTier: ContentTrustTier = CONTENT_TRUST_TIERS.byKey.CollaboratorInput;
+  let authorType: CommentAuthorType = COMMENT_AUTHOR_TYPES.byKey.Collaborator;
   if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) {
-    trustTier = "agent_authored";
-    authorType = "agent";
+    trustTier = CONTENT_TRUST_TIERS.byKey.AgentAuthored;
+    authorType = COMMENT_AUTHOR_TYPES.byKey.Agent;
   } else if (isWorkspaceOwnerPrincipal(principal)) {
-    trustTier = "owner_authored";
-    authorType = "human";
+    trustTier = CONTENT_TRUST_TIERS.byKey.OwnerAuthored;
+    authorType = COMMENT_AUTHOR_TYPES.byKey.Human;
   }
   const authorId = principal.actorId;
   const authorName = principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenName : principal.userId;
@@ -117,14 +120,14 @@ async function handleEntityCommentCreate(
       !hasScopeAccess(
         principal.scope,
         "append",
-        { entityType: "entity_comment", spaceId: existing.spaceId, trustTier: existing.trustTier },
+        { entityType: CORE_ENTITY_TYPES.byKey.EntityComment, spaceId: existing.spaceId, trustTier: existing.trustTier },
         spaces,
       )
     ) {
       throw new InkadeError("CONFLICT", `Comment ID "${op.entityId}" conflicts with existing entity`);
     }
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: existing.id,
       newVersion: existing.version,
       entity: existing,
@@ -149,7 +152,7 @@ async function handleEntityCommentCreate(
     principal.scope,
     "append",
     {
-      entityType: "entity_comment",
+      entityType: CORE_ENTITY_TYPES.byKey.EntityComment,
       spaceId: target.spaceId,
       tags: target.tags,
       trustTier: author.trustTier,
@@ -228,7 +231,7 @@ async function handleEntityCommentCreate(
     );
   }
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: finalComment.id,
     newVersion: finalComment.version,
     entity: finalComment,
@@ -263,7 +266,7 @@ async function loadAuthorizedCommentTarget(
     principal,
     action,
     {
-      entityType: "entity_comment",
+      entityType: CORE_ENTITY_TYPES.byKey.EntityComment,
       spaceId: authorized.loaded.spaceId,
       tags: authorized.loaded.tags,
       trustTier: existing.trustTier,
@@ -311,7 +314,7 @@ async function handleEntityCommentUpdate(
     });
   }
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: updated.id,
     newVersion: updated.version,
     entity: updated,
@@ -328,7 +331,7 @@ async function handleEntityCommentDelete(
   assertNonEmptyWritePrincipal(principal, "delete entity comment");
   const existing = await loadAuthorizedCommentTarget(deps, principal, op.entityId, "soft_delete");
   await deps.kernel.object.deleteComment(wsId, existing.id);
-  return { status: "applied", canonicalEntityId: existing.id, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: existing.id, mutated: true };
 }
 
 async function handleEntityLinkCreate(
@@ -347,14 +350,14 @@ async function handleEntityLinkCreate(
       !hasScopeAccess(
         principal.scope,
         "write",
-        { entityType: "entity_link", spaceId: existing.srcSpaceId },
+        { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, spaceId: existing.srcSpaceId },
         spaces,
       )
     ) {
       throw new InkadeError("CONFLICT", `Link ID "${op.entityId}" conflicts with existing entity`);
     }
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: existing.id,
       newVersion: existing.version,
       entity: existing,
@@ -373,7 +376,7 @@ async function handleEntityLinkCreate(
   assertScope(
     principal.scope,
     "write",
-    { entityType: "entity_link", spaceId: srcCtx.spaceId, tags: srcCtx.tags },
+    { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, spaceId: srcCtx.spaceId, tags: srcCtx.tags },
     srcAllSpaces,
   );
   const dstSpaceId = parsed.dstId
@@ -393,7 +396,7 @@ async function handleEntityLinkCreate(
     dstSpaceId,
   });
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: created.id,
     newVersion: created.version,
     entity: created,
@@ -425,7 +428,7 @@ async function loadAuthorizedLinkForOp(
   assertVisibleThenScope(
     principal,
     action,
-    { entityType: "entity_link", spaceId: authorized.loaded.spaceId, tags: authorized.loaded.tags },
+    { entityType: CORE_ENTITY_TYPES.byKey.EntityLink, spaceId: authorized.loaded.spaceId, tags: authorized.loaded.tags },
     authorized.allSpaces,
     notFoundMessage,
   );
@@ -464,7 +467,7 @@ async function handleEntityLinkUpdate(
     ...(dstSpaceId !== undefined ? { dstSpaceId } : {}),
   });
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: updated.id,
     newVersion: updated.version,
     entity: updated,
@@ -481,7 +484,7 @@ async function handleEntityLinkDelete(
   assertNonEmptyWritePrincipal(principal, "delete entity link");
   const existing = await loadAuthorizedLinkForOp(deps, principal, op.entityId, "soft_delete");
   await deps.kernel.object.deleteLink(wsId, existing.id);
-  return { status: "applied", canonicalEntityId: existing.id, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: existing.id, mutated: true };
 }
 
 export async function handleCommentLinkSyncOp(

@@ -10,6 +10,8 @@ import {
   type DocumentSummary,
   type EntityRef,
   type SelectionAnchor,
+  ADE_THREAD_STATUSES,
+  AGENT_STEERING_MODES,
 } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
 import { z } from "zod";
@@ -279,13 +281,13 @@ export async function executeDispatchAde(
       externalThreadId: bridgeSession.externalThreadId,
       deepLink: input.deepLink?.trim() ? input.deepLink.trim() : null,
       title,
-      status: "running",
+      status: ADE_THREAD_STATUSES.byKey.Running,
       lastSummary: truncateText(fullPrompt, MAX_BRIDGE_PROMPT_CHARS, ""),
       unreadResult: false,
     });
     await deps.client.threadBindings.steer(binding.id, {
       text: truncateText(fullPrompt, MAX_BRIDGE_PROMPT_CHARS),
-      mode: "queued",
+      mode: AGENT_STEERING_MODES.byKey.Queued,
     });
     return { route: "bridge", fullPrompt, copied: false, binding, bridgeSession };
   }

@@ -192,7 +192,7 @@ export function TemplatePropertiesBuilder({
           <Button
             disabled={disabled}
             onClick={() =>
-              commitEntries([...entries, { id: allocEntryId(), row: { key: "", value: "", type: "text" } }])
+              commitEntries([...entries, { id: allocEntryId(), row: { key: "", value: "", type: CLIPPER_PROPERTY_TYPES.byKey.Text } }])
             }
             size="xs"
             type="button"

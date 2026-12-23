@@ -1,5 +1,5 @@
 import { formatMarkdownBlockquote } from "@inkade/clipper-core/utils";
-import { ID_PREFIXES, isPrefixedId } from "@inkade/core/pure";
+import { ID_PREFIXES, isPrefixedId, COMMENT_ANCHOR_KINDS, CORE_ENTITY_TYPES, DOCUMENT_KINDS } from "@inkade/core/pure";
 import type {
   DocumentId,
   EntityCommentId,
@@ -72,7 +72,7 @@ async function createHighlightCompanionClip(
     entityId: clipDocId,
     payload: {
       spaceId,
-      kind: "clip",
+      kind: DOCUMENT_KINDS.byKey.Clip,
       title: clipTitle,
       contentMarkdown: rawClipMarkdown,
       tags: [...(hlPayload.tags ?? [])],
@@ -127,13 +127,13 @@ export async function prepareHighlightEntry(
     relation: "entity_comment",
     action: "create",
     entityId: commentId,
-    targetType: "document",
+    targetType: CORE_ENTITY_TYPES.byKey.Document,
     targetId: docId,
     ...(hlPayload.spaceId ? { spaceId: hlPayload.spaceId } : {}),
     input: {
-      targetType: "document",
+      targetType: CORE_ENTITY_TYPES.byKey.Document,
       targetId: docId,
-      anchorKind: "text_quote",
+      anchorKind: COMMENT_ANCHOR_KINDS.byKey.TextQuote,
       anchor: {
         quote: hlPayload.anchor.quote,
         prefixContext: hlPayload.anchor.prefixContext ?? "",

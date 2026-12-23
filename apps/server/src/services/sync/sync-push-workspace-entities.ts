@@ -9,6 +9,8 @@ import {
   type CreateSavedViewInput,
   type EntityTypePattern,
   type UpdateSavedViewInput,
+  CORE_ENTITY_TYPES,
+  SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
 import { normalizeSavedViewFilterTags } from "../saved-view-service.ts";
 import {
@@ -52,11 +54,11 @@ function assertParentSpaceWritable(
   const parentSpace = spaces.find((space) => space.id === parentId);
   if (
     !parentSpace ||
-    !hasScopeAccess(principal.scope, "read", { entityType: "space", spaceId: parentSpace.id }, spaces)
+    !hasScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: parentSpace.id }, spaces)
   ) {
     throw new InkadeError("NOT_FOUND", `Parent space not found: ${parentId}`);
   }
-  assertScope(principal.scope, "write", { entityType: "space", spaceId: parentSpace.id }, spaces);
+  assertScope(principal.scope, "write", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: parentSpace.id }, spaces);
 }
 
 /** Creates a brand-new space entity (`space` upsert with an unknown id). */
@@ -72,7 +74,7 @@ async function createSpaceFromOp(
   if (op.payload.parentId !== undefined && op.payload.parentId !== null) {
     assertParentSpaceWritable(principal, spaces, op.payload.parentId);
   } else {
-    assertScope(principal.scope, "write", { entityType: "space", spaceId: null }, spaces);
+    assertScope(principal.scope, "write", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: null }, spaces);
   }
   if (!op.payload.name) {
     throw new InkadeError("VALIDATION_ERROR", "Space name is required when creating a space");
@@ -89,7 +91,7 @@ async function createSpaceFromOp(
   const created = await deps.kernel.workspaceAuth.createSpace(principal.workspaceId, createInput, {
     id: op.entityId,
   });
-  return { status: "applied", canonicalEntityId: created.id, entity: created, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: created.id, entity: created, mutated: true };
 }
 
 export async function handleSpaceUpsert(
@@ -104,13 +106,13 @@ export async function handleSpaceUpsert(
   assertVisibleThenScope(
     principal,
     "write",
-    { entityType: "space", spaceId: existing.id },
+    { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: existing.id },
     spaces,
     `Space not found: ${existing.id}`,
   );
   assertParentSpaceWritable(principal, spaces, op.payload.parentId);
   const updated = await deps.kernel.workspaceAuth.updateSpace(workspaceId, existing.id, op.payload);
-  return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: updated.id, entity: updated, mutated: true };
 }
 
 export async function handleSpaceArchive(
@@ -126,14 +128,14 @@ export async function handleSpaceArchive(
   assertVisibleThenScope(
     principal,
     "write",
-    { entityType: "space", spaceId: existing.id },
+    { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: existing.id },
     spaces,
     `Space not found: ${existing.id}`,
   );
 
   if (op.transitionParams?.archived === false) {
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: existing.id,
       entity: existing,
       ...(existing.archivedAt !== null
@@ -143,10 +145,10 @@ export async function handleSpaceArchive(
     };
   }
   if (existing.archivedAt !== null) {
-    return { status: "applied", canonicalEntityId: existing.id, entity: existing, mutated: false };
+    return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: existing.id, entity: existing, mutated: false };
   }
   const updated = await deps.kernel.workspaceAuth.archiveSpace(workspaceId, existing.id);
-  return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: updated.id, entity: updated, mutated: true };
 }
 
 export async function handleSpaceDelete(
@@ -160,22 +162,22 @@ export async function handleSpaceDelete(
     assertVisibleThenScope(
       principal,
       "hard_delete",
-      { entityType: "space", spaceId: op.entityId },
+      { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: op.entityId },
       spaces,
       `Space not found: ${op.entityId}`,
     );
-    return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+    return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: op.entityId, mutated: false };
   }
   assertVisibleThenScope(
     principal,
     "hard_delete",
-    { entityType: "space", spaceId: existing.id },
+    { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId: existing.id },
     spaces,
     `Space not found: ${existing.id}`,
   );
   const deleted = await deps.kernel.workspaceAuth.deleteSpaceIfEmpty(workspaceId, existing.id);
   if (!deleted) throw new InkadeError("CONFLICT", `Space ${existing.id} is not empty`);
-  return { status: "applied", canonicalEntityId: existing.id, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: existing.id, mutated: true };
 }
 
 export async function handleDocumentTemplateUpsert(
@@ -194,7 +196,7 @@ export async function handleDocumentTemplateUpsert(
       existing.id,
       op.payload,
     );
-    return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
+    return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: updated.id, entity: updated, mutated: true };
   }
   assertSyncDeterministicId(ID_PREFIXES.template, op.entityId, "document_template.upsert");
   if (!op.payload.name || !op.payload.kind) {
@@ -215,7 +217,7 @@ export async function handleDocumentTemplateUpsert(
   const created = await deps.kernel.workspaceAuth.createDocumentTemplate(workspaceId, createInput, {
     id: op.entityId,
   });
-  return { status: "applied", canonicalEntityId: created.id, entity: created, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: created.id, entity: created, mutated: true };
 }
 
 export async function handleDocumentTemplateDelete(
@@ -228,9 +230,9 @@ export async function handleDocumentTemplateDelete(
   assertAdminPrincipal(principal, spaces);
 
   const existing = await deps.kernel.workspaceAuth.getDocumentTemplateById(workspaceId, op.entityId);
-  if (!existing) return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+  if (!existing) return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: op.entityId, mutated: false };
   await deps.kernel.workspaceAuth.deleteDocumentTemplate(workspaceId, existing.id);
-  return { status: "applied", canonicalEntityId: existing.id, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: existing.id, mutated: true };
 }
 
 function normalizeSortRules(
@@ -302,7 +304,7 @@ export async function handleSavedViewUpsert(
       existing.id,
       buildSavedViewUpdateInput(op.payload),
     );
-    return { status: "applied", canonicalEntityId: updated.id, entity: updated, mutated: true };
+    return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: updated.id, entity: updated, mutated: true };
   }
   assertSyncDeterministicId(ID_PREFIXES.savedView, op.entityId, "saved_view.upsert");
   if (!op.payload.name) {
@@ -313,7 +315,7 @@ export async function handleSavedViewUpsert(
     buildSavedViewCreateInput(op.payload, op.payload.name),
     { id: op.entityId },
   );
-  return { status: "applied", canonicalEntityId: created.id, entity: created, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: created.id, entity: created, mutated: true };
 }
 
 export async function handleSavedViewDelete(
@@ -326,9 +328,9 @@ export async function handleSavedViewDelete(
   assertAdminPrincipal(principal, spaces);
 
   const existing = await deps.kernel.object.getSavedViewById(workspaceId, op.entityId);
-  if (!existing) return { status: "applied", canonicalEntityId: op.entityId, mutated: false };
+  if (!existing) return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: op.entityId, mutated: false };
   await deps.kernel.object.deleteSavedView(workspaceId, existing.id);
-  return { status: "applied", canonicalEntityId: existing.id, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: existing.id, mutated: true };
 }
 
 /** Preferences are writable only by the principal that owns them. */
@@ -349,7 +351,7 @@ export async function handlePreferencesPatch(
     callerKey,
     op.patch,
   );
-  return { status: "applied", canonicalEntityId: callerKey, entity: saved, mutated: true };
+  return { status: SYNC_MUTATION_STATUSES.byKey.Applied, canonicalEntityId: callerKey, entity: saved, mutated: true };
 }
 
 function assertTagInAllowlist(principal: Principal, tagKey: string): void {
@@ -414,7 +416,7 @@ export async function handleWorkspaceTagUpsert(
       metaPatch,
     );
     return {
-      status: "applied",
+      status: SYNC_MUTATION_STATUSES.byKey.Applied,
       canonicalEntityId: res.tag.tagKey,
       entity: res.tag,
       mutated: true,
@@ -423,7 +425,7 @@ export async function handleWorkspaceTagUpsert(
 
   const meta = await deps.kernel.object.upsertTagMeta(principal.workspaceId, sourceTag, metaPatch);
   return {
-    status: "applied",
+    status: SYNC_MUTATION_STATUSES.byKey.Applied,
     canonicalEntityId: meta.tagKey,
     entity: meta,
     mutated: true,

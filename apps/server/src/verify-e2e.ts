@@ -10,6 +10,17 @@ import {
   type InkadeEvent,
   type OutlineNodeId,
   type PublicSitePayload,
+  ADE_THREAD_STATUSES,
+  BRIEFING_RUN_STATUSES,
+  BRIEFING_TARGET_MODES,
+  DOCUMENT_KINDS,
+  IMPORT_CONFLICT_POLICIES,
+  IMPORT_FORMATS,
+  PROPERTY_FIELD_TYPES,
+  PROPERTY_OPTION_COLORS,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
+  PUBLIC_SITE_SOURCE_TYPES,
+  TOKEN_PERMISSIONS,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, subscribeInkadeEvents, type InkadeClient } from "@inkade/sdk";
@@ -171,7 +182,7 @@ async function runJourney1Bootstrap(ctx: E2ECoreContext): Promise<E2EDailyContex
   // seed an outline node inside `spc_research` before Journey 3 creates the target article there.
   const researchDispatchDoc = await ownerSdk.documents.create({
     spaceId: DEFAULT_SPACE_IDS.research,
-    kind: "outline",
+    kind: DOCUMENT_KINDS.byKey.Outline,
     title: "Research Outline Dispatch",
   });
   const researchForwardNode = await ownerSdk.outlineNodes.create({
@@ -198,7 +209,7 @@ async function runJourney2ScopedToken(ctx: E2EDailyContext): Promise<E2EAgentCon
   const { rawToken: agentToken } = await ownerSdk.tokens.create({
     name: "bb-agent-worker",
     scope: {
-      permission: "write",
+      permission: TOKEN_PERMISSIONS.byKey.Write,
       spaceIds: [DEFAULT_SPACE_IDS.daily, DEFAULT_SPACE_IDS.research],
       includeDescendants: true,
       denyHardDelete: true,
@@ -222,12 +233,12 @@ async function runJourney2ScopedToken(ctx: E2EDailyContext): Promise<E2EAgentCon
   await waitFor(() => sseOpen, 5000, "agent SSE open");
 
   let binding = await ownerSdk.threadBindings.upsert({
-    target: { entityType: "outline_node", entityId: ctx.dispatchNodeId },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: ctx.dispatchNodeId },
     adeKind: "bb",
     externalThreadId: "thr_e2e_bb_001",
     deepLink: "/inbox",
     title: "Benchmark ADE Agent Architecture",
-    status: "queued",
+    status: ADE_THREAD_STATUSES.byKey.Queued,
   });
   binding = await ownerSdk.threadBindings.update(binding.id, {
     lastSummary: "Transitioned to completed",
@@ -275,7 +286,7 @@ async function runJourney2ScopedToken(ctx: E2EDailyContext): Promise<E2EAgentCon
     "SSE node created event",
   );
   const preservedBindings = await ownerSdk.threadBindings.list({
-    targetType: "outline_node",
+    targetType: CORE_ENTITY_TYPES.byKey.OutlineNode,
     targetId: ctx.dispatchNodeId,
   });
   assert.equal(preservedBindings.length, 1);
@@ -362,12 +373,12 @@ async function runJourney3Article(ctx: E2EAgentContext): Promise<E2EReportContex
   assert.equal(readAck.unreadAgentUpdate, false);
 
   const anchorBinding = await ownerSdk.threadBindings.upsert({
-    target: { entityType: "document", entityId: reportDocumentId },
+    target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: reportDocumentId },
     anchor: { quote: "Latency remained under 15ms across scoped requests.", headingSlug: "executive-summary", startOffset: 62, endOffset: 112 },
     adeKind: "bb",
     externalThreadId: "thr_e2e_followup_002",
     title: "Follow up on latency benchmark",
-    status: "running",
+    status: ADE_THREAD_STATUSES.byKey.Running,
   });
   assert.equal((anchorBinding.anchor as { quote?: string } | null)?.quote, "Latency remained under 15ms across scoped requests.");
   console.log("[E2E 3/5] MCP article create/patch, backlink resolution, diff & highlight anchor OK");
@@ -384,14 +395,14 @@ async function runJourney4SetupAndWriteDenial(ctx: E2ECoreContext): Promise<E2EJ
 
   await ownerSdk.documents.create({
     spaceId: DEFAULT_SPACE_IDS.research,
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     title: "Internal Only Secret",
     contentMarkdown: "Confidential e2e_secret_marker_xyz in Research.",
     tags: ["internal"],
   });
   await ownerSdk.documents.create({
     spaceId: DEFAULT_SPACE_IDS.inbox,
-    kind: "clip",
+    kind: DOCUMENT_KINDS.byKey.Clip,
     title: "Shared Inbox Clip",
     contentMarkdown: "Clipped e2e_secret_marker_xyz in Inbox.",
     tags: ["shared"],
@@ -401,7 +412,7 @@ async function runJourney4SetupAndWriteDenial(ctx: E2ECoreContext): Promise<E2EJ
     await ownerSdk.tokens.create({
       name: "restricted-reader",
       scope: {
-        permission: "read",
+        permission: TOKEN_PERMISSIONS.byKey.Read,
         spaceIds: [DEFAULT_SPACE_IDS.research],
         includeDescendants: true,
         tagAllowlist: ["shared"],
@@ -430,7 +441,7 @@ async function runJourney4SetupAndWriteDenial(ctx: E2ECoreContext): Promise<E2EJ
   try {
     await restrictedSdk.documents.create({
       spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "article",
+      kind: DOCUMENT_KINDS.byKey.Article,
       title: "Should Fail",
       contentMarkdown: "blocked",
       tags: ["shared"],
@@ -489,14 +500,14 @@ async function runJourney4IsolationAndHotUpdate(
 
   const inboxEventDoc = await ownerSdk.documents.create({
     spaceId: DEFAULT_SPACE_IDS.inbox,
-    kind: "clip",
+    kind: DOCUMENT_KINDS.byKey.Clip,
     title: "Another Shared Inbox Clip",
     contentMarkdown: "must stay hidden from research-only SSE",
     tags: ["shared"],
   });
   const publicResearchDoc = await ownerSdk.documents.create({
     spaceId: DEFAULT_SPACE_IDS.research,
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     title: "Shared Visible Research",
     contentMarkdown: "visible over SSE",
     tags: ["shared"],
@@ -525,7 +536,7 @@ async function runJourney4IsolationAndHotUpdate(
 
   await ownerSdk.tokens.update(restrictedTokenId, {
     scope: {
-      permission: "write",
+      permission: TOKEN_PERMISSIONS.byKey.Write,
       spaceIds: [DEFAULT_SPACE_IDS.research, DEFAULT_SPACE_IDS.daily],
       includeDescendants: true,
       denyHardDelete: true,
@@ -585,13 +596,13 @@ async function runJourney6aSchemaAndTasks(ctx: E2EReportContext): Promise<void> 
   const { ownerSdk, mcpClient } = ctx;
 
   await ownerSdk.propertySchemas.upsert({
-    entityType: "document",
-    scopeType: "space",
+    entityType: CORE_ENTITY_TYPES.byKey.Document,
+    scopeType: PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space,
     scopeId: DEFAULT_SPACE_IDS.research,
     fields: [
-      { key: "stage", label: "Stage", type: "select", options: [{ value: "draft", label: "Draft", color: "slate" }, { value: "ready", label: "Ready", color: "emerald" }], showInTable: true, showInCard: true, requiredByAgent: false },
-      { key: "priority_score", label: "Priority Score", type: "number", options: [], showInTable: true, showInCard: true, requiredByAgent: false },
-      { key: "internal_secret", label: "Internal Secret", type: "text", options: [], showInTable: false, showInCard: false, requiredByAgent: false },
+      { key: "stage", label: "Stage", type: PROPERTY_FIELD_TYPES.byKey.Select, options: [{ value: "draft", label: "Draft", color: PROPERTY_OPTION_COLORS.byKey.Slate }, { value: "ready", label: "Ready", color: PROPERTY_OPTION_COLORS.byKey.Emerald }], showInTable: true, showInCard: true, requiredByAgent: false },
+      { key: "priority_score", label: "Priority Score", type: PROPERTY_FIELD_TYPES.byKey.Number, options: [], showInTable: true, showInCard: true, requiredByAgent: false },
+      { key: "internal_secret", label: "Internal Secret", type: PROPERTY_FIELD_TYPES.byKey.Text, options: [], showInTable: false, showInCard: false, requiredByAgent: false },
     ],
   });
 
@@ -641,13 +652,13 @@ async function runJourney6bContextPackRag(ctx: E2EReportContext): Promise<E2EJou
   const scopedResearchSdk = createInkadeClient({ baseUrl, token: agentToken });
   const inboxConfidentialDoc = await ownerSdk.documents.create({
     spaceId: DEFAULT_SPACE_IDS.inbox,
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     title: "Confidential Inbox Budget 998877",
     contentMarkdown: "Confidential inbox secret token V6_SECRET_998877.",
   });
   const researchRagDoc = await ownerSdk.documents.create({
     spaceId: DEFAULT_SPACE_IDS.research,
-    kind: "article",
+    kind: DOCUMENT_KINDS.byKey.Article,
     title: "V6 Orama Hybrid Retrieval Architecture",
     contentMarkdown:
       "Inkade V6 combines Orama BM25 retrieval with TokenScope SQL pushdown and grounded [1] citations.",
@@ -677,8 +688,8 @@ async function runJourney6bContextPackRag(ctx: E2EReportContext): Promise<E2EJou
     maxTokens: 520,
     rules: {
       pinnedEntities: [
-        { entityType: "document", entityId: inboxConfidentialDoc.id },
-        { entityType: "document", entityId: researchRagDoc.id },
+        { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: inboxConfidentialDoc.id },
+        { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: researchRagDoc.id },
       ],
       recentDays: 30,
       excludeSystem: true,
@@ -728,21 +739,21 @@ async function runJourney6cImportAndGarden(
   });
   const obsidianBase64 = Buffer.from(obsidianZip).toString("base64");
   const importPreview = await ownerSdk.importHub.preview({
-    format: "obsidian",
+    format: IMPORT_FORMATS.byKey.Obsidian,
     filename: "v6-vault.zip",
     payloadBase64: obsidianBase64,
     targetSpaceId: DEFAULT_SPACE_IDS.research,
-    conflictPolicy: "rename",
+    conflictPolicy: IMPORT_CONFLICT_POLICIES.byKey.Rename,
   });
   assert.ok(importPreview.documentsToCreate >= 1);
   assert.ok(importPreview.wikilinksToRebind >= 1);
 
   const importCommit = await ownerSdk.importHub.commit({
-    format: "obsidian",
+    format: IMPORT_FORMATS.byKey.Obsidian,
     filename: "v6-vault.zip",
     payloadBase64: obsidianBase64,
     targetSpaceId: DEFAULT_SPACE_IDS.research,
-    conflictPolicy: "rename",
+    conflictPolicy: IMPORT_CONFLICT_POLICIES.byKey.Rename,
   });
   assert.ok(Boolean(importCommit.batchId));
   assert.equal(importCommit.createdDocumentIds.length, 1);
@@ -766,7 +777,7 @@ async function runJourney6cImportAndGarden(
     slug: "v6-live-garden",
     title: "V6 Live Digital Garden",
     subtitle: "Public research garden",
-    sourceType: "space",
+    sourceType: PUBLIC_SITE_SOURCE_TYPES.byKey.Space,
     sourceId: DEFAULT_SPACE_IDS.research,
     exposedFields: ["stage"],
     enableRss: true,
@@ -821,7 +832,7 @@ async function runJourney6dBriefings(ctx: E2ECoreContext): Promise<void> {
       maxItemsPerSource: 5,
     },
     target: {
-      mode: "daily_section",
+      mode: BRIEFING_TARGET_MODES.byKey.DailySection,
       sectionHeading: "## V6 Live Briefing",
       targetSpaceId: null,
       titleTemplate: "Agent Briefing · {{date}}",
@@ -867,7 +878,7 @@ async function runJourney6dBriefings(ctx: E2ECoreContext): Promise<void> {
 
   const undismissedFailed = await ownerSdk.briefings.listRuns({
     jobId: briefingJob.id,
-    status: "failed",
+    status: BRIEFING_RUN_STATUSES.byKey.Failed,
     undismissedOnly: true,
   });
   assert.equal(
@@ -880,7 +891,7 @@ async function runJourney6dBriefings(ctx: E2ECoreContext): Promise<void> {
   assert.ok(Boolean(dismissedRun.dismissedAt));
   const remainingFailed = await ownerSdk.briefings.listRuns({
     jobId: briefingJob.id,
-    status: "failed",
+    status: BRIEFING_RUN_STATUSES.byKey.Failed,
     undismissedOnly: true,
   });
   assert.equal(remainingFailed.length, 0);

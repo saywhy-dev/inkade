@@ -5,6 +5,7 @@ import {
   isTaskCompleted,
   type TaskId,
   type TaskRecord,
+  TASK_SCHEDULED_STATES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, isInkadeApiError } from "@inkade/sdk";
@@ -223,7 +224,7 @@ export function useMobileWidgetSnapshotSync(): {
   const localTodayReader = useCallback(
     async (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) => {
       const scheduled = await readLocalVaultTasks(replica, {
-        scheduledState: "scheduled",
+        scheduledState: TASK_SCHEDULED_STATES.byKey.Scheduled,
         includeCompleted: true,
       });
       return scheduled.filter((task) => task.scheduledDate === todayIso);
@@ -431,7 +432,7 @@ export function useTasksWidgetIntegration(params: UseTasksWidgetIntegrationParam
   const localTodayReader = useCallback(
     async (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) => {
       const scheduled = await readLocalVaultTasks(replica, {
-        scheduledState: "scheduled",
+        scheduledState: TASK_SCHEDULED_STATES.byKey.Scheduled,
         includeCompleted: true,
       });
       return scheduled.filter((task) => task.scheduledDate === todayIso);

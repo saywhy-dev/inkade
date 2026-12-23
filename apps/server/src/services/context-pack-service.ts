@@ -22,6 +22,9 @@ import {
   type Space,
   type SpaceId,
   type UpdateContextPackInput,
+  AUDIT_DECISIONS,
+  AUDIT_TRANSPORTS,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import { assembleContextPack } from "../lib/context-pack-assembler.ts";
@@ -106,7 +109,7 @@ export class ContextPackService {
       const expandedSpaces = collectSpaceSubtreeIds(pack.rules.spaceIds, allSpaces);
       const hasSpaceAccess = [...expandedSpaces].some(
         (spaceId) =>
-          evaluateScopeAccess(principal.scope, "read", { entityType: "space", spaceId }, allSpaces)
+          evaluateScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId }, allSpaces)
             .allowed,
       );
       if (!hasSpaceAccess) return false;
@@ -136,7 +139,7 @@ export class ContextPackService {
     }
     const allowedSpaceIds = pack.rules.spaceIds?.filter(
       (spaceId) =>
-        evaluateScopeAccess(principal.scope, "read", { entityType: "space", spaceId }, allSpaces)
+        evaluateScopeAccess(principal.scope, "read", { entityType: CORE_ENTITY_TYPES.byKey.Space, spaceId }, allSpaces)
           .allowed,
     );
     const filterEntities = (refs: readonly EntityRef[]): EntityRef[] =>
@@ -306,9 +309,9 @@ export class ContextPackService {
             action: "read_context_pack",
             resource: `context_pack:${pack.slug}`,
             spaceId: null,
-            entityType: "context_pack",
+            entityType: CORE_ENTITY_TYPES.byKey.ContextPack,
             entityId: pack.id,
-            decision: "allowed",
+            decision: AUDIT_DECISIONS.byKey.Allowed,
             summary: `Context pack "${pack.slug}" (${rendered.totalTokens}/${rendered.budgetTokens} tokens, ${rendered.items.length} items)`,
             reversible: false,
             irreversibleReason: null,
@@ -346,7 +349,7 @@ export class ContextPackService {
       const tokens = await this.deps.kernel.workspaceAuth.listApiTokens(principal.workspaceId);
       activeTokensCount = tokens.filter((t) => t.revokedAt === null).length;
       const logs = await this.deps.kernel.syncAudit.listAuditLogs(principal.workspaceId, {
-        transport: "mcp",
+        transport: AUDIT_TRANSPORTS.byKey.Mcp,
         limit: 12,
         offset: 0,
       });

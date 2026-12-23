@@ -140,10 +140,10 @@ export function createEmbeddingProviderFromEnv(
     const baseUrl = (process.env.INKADE_EMBEDDING_BASE_URL ?? "http://127.0.0.1:11434").trim();
     const model = (process.env.INKADE_EMBEDDING_MODEL ?? "nomic-embed-text").trim();
     return new VercelAiSdkEmbeddingProvider({
-      providerName: "ollama",
+      providerName: EMBEDDING_PROVIDER_PRESETS.byKey.Ollama,
       model,
       sdkModel: createAiSdkEmbeddingModel({
-        provider: "ollama",
+        provider: EMBEDDING_PROVIDER_PRESETS.byKey.Ollama,
         baseUrl,
         model,
         apiKey: "",
@@ -293,7 +293,7 @@ export async function testEmbeddingConnectionConfig(params: {
     const vec = await params.fallbackProvider.embed("inkade embedding connectivity check");
     return {
       ok: true,
-      provider: "local",
+      provider: EMBEDDING_PROVIDER_PRESETS.byKey.Local,
       model: params.fallbackProvider.model,
       modelKey: buildEmbeddingModelKey("local", params.fallbackProvider.model),
       dimensions: vec.length,

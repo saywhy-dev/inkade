@@ -1,4 +1,4 @@
-import { DAILY_VIEW_MODES } from "@inkade/core";
+import { AUDIO_TRANSCRIBE_TARGETS, CORE_ENTITY_TYPES, DAILY_VIEW_MODES } from "@inkade/core";
 import { DocumentCanvasFrame } from "@inkade/editor/core";
 import {
   Button,
@@ -105,7 +105,7 @@ function DailyOutlineViewInner(props: DailyOutlineViewProps = {}): React.ReactEl
           dailyDate={activeDate}
           onClose={() => state.setVoiceOpen(false)}
           spaceId={dailyDoc.spaceId}
-          target="daily"
+          target={AUDIO_TRANSCRIBE_TARGETS.byKey.Daily}
         />
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col items-stretch gap-6 overflow-hidden lg:flex-row">
@@ -225,7 +225,7 @@ function DailyOutlineViewInner(props: DailyOutlineViewProps = {}): React.ReactEl
         }}
         onDispatchAde={(task) =>
           state.openDispatch({
-            target: { entityType: "task", entityId: task.id },
+            target: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: task.id },
             spaceId: task.spaceId,
             title: task.title,
             excerpt: task.descriptionText || task.descriptionMarkdown || task.title,

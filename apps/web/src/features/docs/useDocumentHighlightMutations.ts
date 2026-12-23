@@ -30,7 +30,7 @@ import {
   useCommentBatchSendMutation,
   useCommentTaskMutations,
 } from "./useDocumentCommentBatchAndTaskMutations.ts";
-import { COMMENT_ANCHOR_KINDS, ignoreExpectedError } from "@inkade/core";
+import { COMMENT_ANCHOR_KINDS, ignoreExpectedError, CORE_ENTITY_TYPES } from "@inkade/core";
 
 export interface UseDocumentHighlightMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -85,7 +85,7 @@ function useLocalCommentCreateAndUpdateMutations(
           await localComments.create.mutateAsync({
             ...(targetSpaceId ? { spaceId: targetSpaceId } : {}),
             input: {
-              targetType: "document",
+              targetType: CORE_ENTITY_TYPES.byKey.Document,
               targetId: targetDocumentId,
               anchorKind,
               color: input.color,
@@ -124,7 +124,7 @@ function useLocalCommentDeleteAndReplyMutations(
   const deleteCommentMutation = useInkadeMutation<{ readonly mutationId: string | null }, EntityCommentId>(
     {
       mutationFn: (_client, commentId) =>
-        documentId ? localComments.remove.mutateAsync({ commentId, targetType: "document", targetId: documentId }) : Promise.reject(new Error("Missing documentId")),
+        documentId ? localComments.remove.mutateAsync({ commentId, targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: documentId }) : Promise.reject(new Error("Missing documentId")),
     },
     { networkMode: "always", onSuccess: () => inkadeNotifier.success(t("document.highlightDeleted")), onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err) },
   );
@@ -139,7 +139,7 @@ function useLocalCommentDeleteAndReplyMutations(
         const reply = (
           await localComments.reply.mutateAsync({
             commentId: vars.commentId,
-            targetType: "document",
+            targetType: CORE_ENTITY_TYPES.byKey.Document,
             targetId: documentId,
             ...(spaceId ? { spaceId } : {}),
             input: { bodyMarkdown: vars.bodyMarkdown, ...(vars.mention?.mentionBindingId ? { mentionBindingId: vars.mention.mentionBindingId } : {}) },
@@ -207,7 +207,7 @@ function useCommentReviewActions({
         data.mutationId
           ? []
           : inkadeInvalidations.entityCommentChanged(queryClient, {
-              targetType: "document",
+              targetType: CORE_ENTITY_TYPES.byKey.Document,
               targetId: variables.documentId ?? documentId,
               commentId: variables.commentId,
             }),
@@ -229,7 +229,7 @@ function useCommentReviewActions({
         data.mutationId
           ? []
           : inkadeInvalidations.entityCommentChanged(queryClient, {
-              targetType: "document",
+              targetType: CORE_ENTITY_TYPES.byKey.Document,
               targetId: variables.documentId ?? documentId,
               commentId: variables.commentId,
             }),
@@ -344,7 +344,7 @@ export function useDocumentHighlightMutations({
         options?.bindingId !== undefined ? options.bindingId : options?.mentionBindingId;
       await sendCommentToAgentMutation.mutateAsync({
         commentId,
-        targetType: "document",
+        targetType: CORE_ENTITY_TYPES.byKey.Document,
         targetId: documentId,
         input: {
           ...(options?.bridgeSessionId !== undefined ? { bridgeSessionId: options.bridgeSessionId } : {}),

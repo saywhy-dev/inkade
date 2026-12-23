@@ -14,6 +14,7 @@ import {
   type OutlineNode,
   type TemplateId,
   type UpdateDocumentTemplateInput,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import {
@@ -167,7 +168,7 @@ export class TemplateService {
     const tags = input.tags ?? [];
     const templateTrustTier = deriveDocumentTrustTier(
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         kind: template.kind,
         sourceUrl: null,
         sourceMeta: null,
@@ -180,7 +181,7 @@ export class TemplateService {
       principal.scope,
       "write",
       {
-        entityType: "document",
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
         spaceId: targetSpaceId,
         tags,
         trustTier: templateTrustTier,
@@ -227,7 +228,7 @@ export class TemplateService {
             principal,
             {
               spaceId: targetSpaceId,
-              kind: "outline",
+              kind: DOCUMENT_KINDS.byKey.Outline,
               title: resolvedTitle,
               contentMarkdown: "",
               tags,

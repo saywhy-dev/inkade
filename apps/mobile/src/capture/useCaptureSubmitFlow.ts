@@ -6,6 +6,7 @@ import {
   type EntityType,
   type SpaceId,
   type WorkspaceId,
+  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
@@ -422,9 +423,9 @@ export function useCaptureSubmitFlow(params: UseCaptureSubmitFlowParams) {
         const docId = outcome.documentId ?? outcome.bindDocumentId;
         let bindTarget: CommittedBindTarget | null = null;
         if (docId) {
-          bindTarget = { entityType: "document", entityId: docId, openDocumentId: outcome.documentId };
+          bindTarget = { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: docId, openDocumentId: outcome.documentId };
         } else if (outcome.taskId) {
-          bindTarget = { entityType: "task", entityId: outcome.taskId };
+          bindTarget = { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: outcome.taskId };
         }
         if (bindTarget) {
           const bound = await attemptCommittedBind(bindTarget, submitAttachments);

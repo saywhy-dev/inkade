@@ -1,4 +1,4 @@
-import { isTaskSavedView, type SavedView, type SavedViewId } from "@inkade/core";
+import { isTaskSavedView, type SavedView, type SavedViewId, CORE_ENTITY_TYPES, SAVED_VIEW_TARGETS } from "@inkade/core";
 import { useInkadeMutation, useInkadeSavedViews } from "@inkade/sdk/react";
 import { useMemo } from "react";
 import type { SharedI18nTranslateFn } from "../../shared/formatters.ts";
@@ -74,11 +74,11 @@ export function useTasksSavedViewMutations({
     {
       mutationFn: (_client, name) =>
         savedViewMutations.create.mutateAsync({
-          targetEntityType: "task",
+          targetEntityType: CORE_ENTITY_TYPES.byKey.Task,
           name: name.trim(),
           filter: {
-            target: "tasks",
-            targetEntityType: "task",
+            target: SAVED_VIEW_TARGETS.byKey.Tasks,
+            targetEntityType: CORE_ENTITY_TYPES.byKey.Task,
             taskFilter: currentTaskFilter,
           },
         }),
@@ -101,8 +101,8 @@ export function useTasksSavedViewMutations({
           patch: {
             filter: {
               ...view.filter,
-              target: "tasks",
-              targetEntityType: "task",
+              target: SAVED_VIEW_TARGETS.byKey.Tasks,
+              targetEntityType: CORE_ENTITY_TYPES.byKey.Task,
               taskFilter: currentTaskFilter,
             },
           },

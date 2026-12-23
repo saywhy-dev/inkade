@@ -111,7 +111,7 @@ function collectReplicaHydratedKeyStaleness(
     collector.stale(inkadeQueryKeys.document(documentId));
     collector.stale(inkadeQueryKeys.outlineNodes(documentId));
     collector.stale(
-      inkadeQueryKeys.entityComments({ targetType: "document", targetId: documentId }),
+      inkadeQueryKeys.entityComments({ targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: documentId }),
     );
     collector.stale(inkadeQueryKeys.entityCommentThreadsPrefix("document", documentId));
   }

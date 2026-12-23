@@ -10,6 +10,7 @@ import type {
   WorkspaceShellState,
 } from "./workspace-shell-types.ts";
 import { useWorkspaceTabsStore } from "./workspace-tabs-store.ts";
+import { EMBED_SAVE_STATES } from "@inkade/core";
 
 export type * from "./workspace-shell-types.ts";
 
@@ -234,7 +235,7 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
   documentReviewRequest: null,
   documentReviewRequestSeq: 0,
 
-  reportedSaveState: { state: "saved", leaveLosesWork: false },
+  reportedSaveState: { state: EMBED_SAVE_STATES.byKey.Saved, leaveLosesWork: false },
   reportedPlace: null,
 
   setActiveRightRail: (next) =>

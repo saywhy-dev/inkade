@@ -5,6 +5,8 @@ import {
   resolveCancelAckTimeoutMs,
   type HarnessWakeProfile,
   type WorkspaceId,
+  ACTOR_TYPES,
+  ADE_THREAD_STATUSES,
 } from "@inkade/core";
 import {
   entityChanged,
@@ -40,7 +42,7 @@ async function forceCancelTimedOutBinding(params: {
       workspaceId,
       bindingId,
       {
-        status: "canceled",
+        status: ADE_THREAD_STATUSES.byKey.Canceled,
         lastSummary: "Force-canceled after cancel-ack timeout",
         leaseExpiresAt: null,
         lastSyncedAt: nowIso,
@@ -72,9 +74,9 @@ async function forceCancelTimedOutBinding(params: {
         revertedTask = true;
         frames.push(
           entityChanged(
-            { workspaceId, actorType: "system" },
+            { workspaceId, actorType: ACTOR_TYPES.byKey.System },
             {
-              entityType: "task",
+              entityType: CORE_ENTITY_TYPES.byKey.Task,
               id: updatedTask.id,
               spaceId: updatedTask.spaceId,
               tags: updatedTask.tags,
@@ -93,7 +95,7 @@ async function forceCancelTimedOutBinding(params: {
 
     frames.push(
       entityChanged(
-        { workspaceId, actorType: "system" },
+        { workspaceId, actorType: ACTOR_TYPES.byKey.System },
         {
           entityType: releasedBinding.target.entityType,
           id: releasedBinding.target.entityId,
