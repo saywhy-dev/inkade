@@ -67,6 +67,127 @@ function mapBindingRowSync(
   return mapThreadBindingRow(row, summaries);
 }
 
+interface UpsertThreadBindingOptions {
+  readonly id?: ThreadBindingId | undefined;
+  readonly createdByTokenId?: ApiTokenId | null | undefined;
+}
+
+function resolveUpsertSpaceIdSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  input: CreateThreadBindingInput,
+) {
+  const root = ctx.db.select({ spaceId: objects.spaceId, trashedAt: objects.trashedAt })
+    .from(objects).where(and(
+      eq(objects.workspaceId, workspaceId),
+      eq(objects.typeId, input.target.entityType),
+      eq(objects.id, input.target.entityId),
+    )).get();
+  if (!root || root.trashedAt !== null) {
+    throw new InkadeError("NOT_FOUND", `Target entity ${input.target.entityType} "${input.target.entityId}" not found`);
+  }
+  const spaceId = input.spaceId ?? root.spaceId;
+  if (!spaceId) throw new InkadeError("VALIDATION_ERROR", "Thread binding requires a valid spaceId");
+  return spaceId;
+}
+
+function resolveExistingBindingForUpsertSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  adeKind: string,
+  externalThreadId: string,
+  bindingId: ThreadBindingId | undefined,
+): typeof adeThreadBindings.$inferSelect | undefined {
+  const byExternal = ctx.db.select().from(adeThreadBindings).where(
+    and(eq(adeThreadBindings.workspaceId, workspaceId), eq(adeThreadBindings.adeKind, adeKind), eq(adeThreadBindings.externalThreadId, externalThreadId)),
+  ).get();
+  if (bindingId && byExternal && byExternal.id !== bindingId) {
+    throw new InkadeError(
+      "CONFLICT",
+      `External thread "${externalThreadId}" is already bound to "${byExternal.id}"`,
+    );
+  }
+  const byId = bindingId
+    ? ctx.db.select().from(adeThreadBindings).where(eq(adeThreadBindings.id, bindingId)).get()
+    : undefined;
+  if (byId && byId.workspaceId !== workspaceId) {
+    throw new InkadeError("FORBIDDEN", `Thread binding "${bindingId}" belongs to another workspace`);
+  }
+  return byExternal ?? byId;
+}
+
+function applyExistingBindingUpsertSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  existing: typeof adeThreadBindings.$inferSelect,
+  spaceId: typeof adeThreadBindings.$inferSelect["spaceId"],
+  adeKind: string,
+  input: CreateThreadBindingInput,
+  ts: string,
+): AdeThreadBinding {
+  const nextStatus = input.status ?? existing.status;
+  ctx.db.update(adeThreadBindings).set({
+    spaceId,
+    targetType: input.target.entityType,
+    targetId: input.target.entityId,
+    anchorJson: serializeOptionalJson(input.anchor, existing.anchorJson),
+    adeKind,
+    externalWorkspaceId: input.externalWorkspaceId !== undefined ? input.externalWorkspaceId : existing.externalWorkspaceId,
+    externalThreadId: input.externalThreadId,
+    deepLink: input.deepLink !== undefined ? input.deepLink : existing.deepLink,
+    title: input.title,
+    status: nextStatus,
+    runningSince: resolveNextRunningSince(nextStatus, input.runningSince, existing.status, existing.runningSince, ts),
+    lastSummary: input.lastSummary !== undefined ? input.lastSummary : existing.lastSummary,
+    unreadResult: input.unreadResult ?? existing.unreadResult,
+    lastSyncedAt: ts,
+    parentBindingId: input.parentBindingId !== undefined ? input.parentBindingId : existing.parentBindingId,
+    progressStepsJson: input.progressSteps !== undefined ? JSON.stringify(input.progressSteps) : existing.progressStepsJson,
+    activitiesJson: input.activities !== undefined ? JSON.stringify(input.activities) : existing.activitiesJson,
+    pendingApprovalJson: serializeOptionalJson(input.pendingApproval, existing.pendingApprovalJson),
+    steeringQueueJson: input.steeringQueue !== undefined ? JSON.stringify(input.steeringQueue) : existing.steeringQueueJson,
+    leaseExpiresAt: input.leaseExpiresAt !== undefined ? input.leaseExpiresAt : existing.leaseExpiresAt,
+    releasedAt: null,
+  }).where(eq(adeThreadBindings.id, existing.id)).run();
+  const refreshed = requireBindingRowSync(ctx, workspaceId, existing.id);
+  emitBindingSync(ctx, workspaceId, refreshed, "put", ts);
+  return mapBindingRowSync(ctx, refreshed);
+}
+
+function insertNewBindingUpsertSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  spaceId: typeof adeThreadBindings.$inferSelect["spaceId"],
+  adeKind: string,
+  input: CreateThreadBindingInput,
+  options: UpsertThreadBindingOptions | undefined,
+  ts: string,
+): AdeThreadBinding {
+  const initialStatus = input.status ?? "queued";
+  const row: typeof adeThreadBindings.$inferSelect = {
+    id: options?.id ?? createId(ID_PREFIXES.threadBinding),
+    workspaceId, spaceId,
+    targetType: input.target.entityType, targetId: input.target.entityId,
+    anchorJson: input.anchor ? JSON.stringify(input.anchor) : null,
+    adeKind, externalWorkspaceId: input.externalWorkspaceId ?? null,
+    externalThreadId: input.externalThreadId, deepLink: input.deepLink ?? null,
+    title: input.title, status: initialStatus, lastSummary: input.lastSummary ?? null,
+    unreadResult: input.unreadResult ?? false, lastSyncedAt: ts, createdAt: ts,
+    createdByTokenId: options?.createdByTokenId ?? null,
+    runningSince: initialStatus === ADE_THREAD_STATUSES.byKey.Running ? (input.runningSince ?? ts) : null,
+    parentBindingId: input.parentBindingId ?? null,
+    progressStepsJson: input.progressSteps ? JSON.stringify(input.progressSteps) : null,
+    activitiesJson: JSON.stringify(input.activities ?? []),
+    pendingApprovalJson: input.pendingApproval ? JSON.stringify(input.pendingApproval) : null,
+    steeringQueueJson: input.steeringQueue ? JSON.stringify(input.steeringQueue) : null,
+    lastAckAt: null, cancelRequestedAt: null,
+    leaseExpiresAt: input.leaseExpiresAt ?? null, releasedAt: null,
+  };
+  ctx.db.insert(adeThreadBindings).values(row).run();
+  emitBindingSync(ctx, workspaceId, row, "put", ts);
+  return mapBindingRowSync(ctx, row);
+}
+
 export function createThreadBindingStore(ctx: SqliteRepoContext) {
   return {
     listThreadBindings(workspaceId: WorkspaceId, options?: ListThreadBindingsOptions): Promise<readonly AdeThreadBinding[]> {
@@ -108,96 +229,23 @@ export function createThreadBindingStore(ctx: SqliteRepoContext) {
     upsertThreadBinding(
       workspaceId: WorkspaceId,
       input: CreateThreadBindingInput,
-      options?: {
-        readonly id?: ThreadBindingId | undefined;
-        readonly createdByTokenId?: ApiTokenId | null | undefined;
-      },
+      options?: UpsertThreadBindingOptions,
     ): Promise<AdeThreadBinding> {
       return ctx.tx.runAtomic(() => {
-        const root = ctx.db.select({ spaceId: objects.spaceId, trashedAt: objects.trashedAt })
-          .from(objects).where(and(
-            eq(objects.workspaceId, workspaceId),
-            eq(objects.typeId, input.target.entityType),
-            eq(objects.id, input.target.entityId),
-          )).get();
-        if (!root || root.trashedAt !== null) {
-        throw new InkadeError("NOT_FOUND", `Target entity ${input.target.entityType} "${input.target.entityId}" not found`);
-        }
-        const spaceId = input.spaceId ?? root.spaceId;
-        if (!spaceId) throw new InkadeError("VALIDATION_ERROR", "Thread binding requires a valid spaceId");
-
+        const spaceId = resolveUpsertSpaceIdSync(ctx, workspaceId, input);
         const adeKind = input.adeKind ?? DEFAULT_HOST_KIND;
-        const byExternal = ctx.db.select().from(adeThreadBindings).where(
-          and(eq(adeThreadBindings.workspaceId, workspaceId), eq(adeThreadBindings.adeKind, adeKind), eq(adeThreadBindings.externalThreadId, input.externalThreadId)),
-        ).get();
-        if (options?.id && byExternal && byExternal.id !== options.id) {
-          throw new InkadeError(
-            "CONFLICT",
-            `External thread "${input.externalThreadId}" is already bound to "${byExternal.id}"`,
-          );
-        }
-        const byId = options?.id
-          ? ctx.db.select().from(adeThreadBindings).where(eq(adeThreadBindings.id, options.id)).get()
-          : undefined;
-        if (byId && byId.workspaceId !== workspaceId) {
-          throw new InkadeError("FORBIDDEN", `Thread binding "${options?.id}" belongs to another workspace`);
-        }
-        const existing = byExternal ?? byId;
-
+        const existing = resolveExistingBindingForUpsertSync(
+          ctx,
+          workspaceId,
+          adeKind,
+          input.externalThreadId,
+          options?.id,
+        );
         const ts = nowIso();
         if (existing) {
-          const nextStatus = input.status ?? existing.status;
-          ctx.db.update(adeThreadBindings).set({
-            spaceId,
-            targetType: input.target.entityType,
-            targetId: input.target.entityId,
-            anchorJson: serializeOptionalJson(input.anchor, existing.anchorJson),
-            adeKind,
-            externalWorkspaceId: input.externalWorkspaceId !== undefined ? input.externalWorkspaceId : existing.externalWorkspaceId,
-            externalThreadId: input.externalThreadId,
-            deepLink: input.deepLink !== undefined ? input.deepLink : existing.deepLink,
-            title: input.title,
-            status: nextStatus,
-            runningSince: resolveNextRunningSince(nextStatus, input.runningSince, existing.status, existing.runningSince, ts),
-            lastSummary: input.lastSummary !== undefined ? input.lastSummary : existing.lastSummary,
-            unreadResult: input.unreadResult ?? existing.unreadResult,
-            lastSyncedAt: ts,
-            parentBindingId: input.parentBindingId !== undefined ? input.parentBindingId : existing.parentBindingId,
-            progressStepsJson: input.progressSteps !== undefined ? JSON.stringify(input.progressSteps) : existing.progressStepsJson,
-            activitiesJson: input.activities !== undefined ? JSON.stringify(input.activities) : existing.activitiesJson,
-            pendingApprovalJson: serializeOptionalJson(input.pendingApproval, existing.pendingApprovalJson),
-            steeringQueueJson: input.steeringQueue !== undefined ? JSON.stringify(input.steeringQueue) : existing.steeringQueueJson,
-            leaseExpiresAt: input.leaseExpiresAt !== undefined ? input.leaseExpiresAt : existing.leaseExpiresAt,
-            releasedAt: null,
-          }).where(eq(adeThreadBindings.id, existing.id)).run();
-          const refreshed = requireBindingRowSync(ctx, workspaceId, existing.id);
-          emitBindingSync(ctx, workspaceId, refreshed, "put", ts);
-          return mapBindingRowSync(ctx, refreshed);
+          return applyExistingBindingUpsertSync(ctx, workspaceId, existing, spaceId, adeKind, input, ts);
         }
-
-        const initialStatus = input.status ?? "queued";
-        const row: typeof adeThreadBindings.$inferSelect = {
-          id: options?.id ?? createId(ID_PREFIXES.threadBinding),
-          workspaceId, spaceId,
-          targetType: input.target.entityType, targetId: input.target.entityId,
-          anchorJson: input.anchor ? JSON.stringify(input.anchor) : null,
-          adeKind, externalWorkspaceId: input.externalWorkspaceId ?? null,
-          externalThreadId: input.externalThreadId, deepLink: input.deepLink ?? null,
-          title: input.title, status: initialStatus, lastSummary: input.lastSummary ?? null,
-          unreadResult: input.unreadResult ?? false, lastSyncedAt: ts, createdAt: ts,
-          createdByTokenId: options?.createdByTokenId ?? null,
-          runningSince: initialStatus === ADE_THREAD_STATUSES.byKey.Running ? (input.runningSince ?? ts) : null,
-          parentBindingId: input.parentBindingId ?? null,
-          progressStepsJson: input.progressSteps ? JSON.stringify(input.progressSteps) : null,
-          activitiesJson: JSON.stringify(input.activities ?? []),
-          pendingApprovalJson: input.pendingApproval ? JSON.stringify(input.pendingApproval) : null,
-          steeringQueueJson: input.steeringQueue ? JSON.stringify(input.steeringQueue) : null,
-          lastAckAt: null, cancelRequestedAt: null,
-          leaseExpiresAt: input.leaseExpiresAt ?? null, releasedAt: null,
-        };
-        ctx.db.insert(adeThreadBindings).values(row).run();
-        emitBindingSync(ctx, workspaceId, row, "put", ts);
-        return mapBindingRowSync(ctx, row);
+        return insertNewBindingUpsertSync(ctx, workspaceId, spaceId, adeKind, input, options, ts);
       });
     },
 

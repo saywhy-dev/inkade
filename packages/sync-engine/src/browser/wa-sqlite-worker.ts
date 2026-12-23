@@ -267,7 +267,80 @@ function createHostRequestDispatcher(
     return { txId };
   }
 
-  return async (msg: WorkerRequestMessage): Promise<unknown> => {
+  async function openOrReplaceBackend(
+    kind: "open" | "reopen",
+    openOpts: BrowserSqliteOpenOptions,
+    nextGen: number,
+  ): Promise<BrowserSqliteBackend["info"]> {
+    if (nextGen < state.activeGeneration) {
+      throw new Error(
+        `RPC_STALE_GENERATION: ${kind} generation ${nextGen} < active ${state.activeGeneration}`,
+      );
+    }
+    await abortActiveTxSerialized(state, `Worker ${kind} aborted active tx`);
+    await closeActiveBackend();
+    state.destroyed = false;
+    state.activeGeneration = nextGen;
+    state.lastOpenOptions = openOpts;
+    state.backend = await openBrowserSqliteBackend(openOpts, deps);
+    return state.backend.info;
+  }
+
+  async function closeActiveBackend(): Promise<void> {
+    if (!state.backend) return;
+    await state.backend.close();
+    state.backend = null;
+  }
+
+  async function handleBatchRequest(
+    txId: string | undefined,
+    statements: readonly SqliteBatchStatement[],
+  ): Promise<readonly SqliteBatchResult[]> {
+    if (txId !== undefined) {
+      return executeStatement(txId, (txExec) =>
+        typeof txExec.batch === "function"
+          ? txExec.batch(statements)
+          : executeSqliteBatchStatementsSequentially(txExec, statements),
+      );
+    }
+    return executeTopLevelBatch(requireBackend().executor, statements);
+  }
+
+  async function handleTxCommit(txId: string): Promise<null> {
+    if (!state.activeTx || state.activeTx.txId !== txId) {
+      throw new Error(`Cannot commit unknown transaction "${txId}"`);
+    }
+    const txRef = state.activeTx;
+    txRef.markClosed();
+    await txRef.drainStmts();
+    if (state.activeTx === txRef) {
+      state.activeTx = null;
+      txRef.resolve();
+    }
+    await txRef.getDone();
+    return null;
+  }
+
+  async function handleTxRollback(txId: string): Promise<null> {
+    if (!state.activeTx || state.activeTx.txId !== txId) {
+      return null;
+    }
+    const txRef = state.activeTx;
+    state.activeTx = null;
+    txRef.markClosed();
+    await txRef.drainStmts();
+    txRef.reject(createSqliteAbortError("Transaction rolled back by client"));
+    try {
+      await txRef.getDone();
+    } catch (err) {
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        throw err;
+      }
+    }
+    return null;
+  }
+
+  async function dispatchRequest(msg: WorkerRequestMessage): Promise<unknown> {
     switch (msg.kind) {
       case "prewarm": {
         if (state.destroyed) {
@@ -278,45 +351,14 @@ function createHostRequestDispatcher(
           deps,
         );
       }
-      case "open": {
-        const nextGen = msg.options.sessionGeneration ?? 1;
-        if (nextGen < state.activeGeneration) {
-          throw new Error(
-            `RPC_STALE_GENERATION: open generation ${nextGen} < active ${state.activeGeneration}`,
-          );
-        }
-        await abortActiveTxSerialized(state, "Worker open aborted active tx");
-        if (state.backend) {
-          await state.backend.close();
-          state.backend = null;
-        }
-        state.destroyed = false;
-        state.activeGeneration = nextGen;
-        state.lastOpenOptions = msg.options;
-        state.backend = await openBrowserSqliteBackend(msg.options, deps);
-        return state.backend.info;
-      }
+      case "open":
+        return openOrReplaceBackend("open", msg.options, msg.options.sessionGeneration ?? 1);
       case "reopen": {
         const openOpts = msg.options ?? state.lastOpenOptions;
         if (!openOpts) {
           throw new Error("Cannot reopen worker SQLite backend before initial open");
         }
-        const nextGen = openOpts.sessionGeneration ?? state.activeGeneration;
-        if (nextGen < state.activeGeneration) {
-          throw new Error(
-            `RPC_STALE_GENERATION: reopen generation ${nextGen} < active ${state.activeGeneration}`,
-          );
-        }
-        await abortActiveTxSerialized(state, "Worker reopen aborted active tx");
-        if (state.backend) {
-          await state.backend.close();
-          state.backend = null;
-        }
-        state.destroyed = false;
-        state.activeGeneration = nextGen;
-        state.lastOpenOptions = openOpts;
-        state.backend = await openBrowserSqliteBackend(openOpts, deps);
-        return state.backend.info;
+        return openOrReplaceBackend("reopen", openOpts, openOpts.sessionGeneration ?? state.activeGeneration);
       }
       case "exec":
         await executeStatement(msg.txId, (exec) => exec.exec(msg.sql));
@@ -328,52 +370,16 @@ function createHostRequestDispatcher(
       case "all":
         return executeStatement(msg.txId, (exec) => exec.all(msg.sql, msg.params));
       case "batch":
-        if (msg.txId !== undefined) {
-          return executeStatement(msg.txId, (txExec) =>
-            typeof txExec.batch === "function"
-              ? txExec.batch(msg.statements)
-              : executeSqliteBatchStatementsSequentially(txExec, msg.statements),
-          );
-        }
-        return executeTopLevelBatch(requireBackend().executor, msg.statements);
+        return handleBatchRequest(msg.txId, msg.statements);
       case "tx_begin":
         return handleTxBegin();
-      case "tx_commit": {
-        if (!state.activeTx || state.activeTx.txId !== msg.txId) {
-          throw new Error(`Cannot commit unknown transaction "${msg.txId}"`);
-        }
-        const txRef = state.activeTx;
-        txRef.markClosed();
-        await txRef.drainStmts();
-        if (state.activeTx === txRef) {
-          state.activeTx = null;
-          txRef.resolve();
-        }
-        await txRef.getDone();
-        return null;
-      }
-      case "tx_rollback": {
-        if (!state.activeTx || state.activeTx.txId !== msg.txId) {
-          return null;
-        }
-        const txRef = state.activeTx;
-        state.activeTx = null;
-        txRef.markClosed();
-        await txRef.drainStmts();
-        txRef.reject(createSqliteAbortError("Transaction rolled back by client"));
-        try {
-          await txRef.getDone();
-        } catch (err) {
-          if (!(err instanceof Error && err.name === "AbortError")) {
-            throw err;
-          }
-        }
-        return null;
-      }
-      case "tx_abort_active": {
+      case "tx_commit":
+        return handleTxCommit(msg.txId);
+      case "tx_rollback":
+        return handleTxRollback(msg.txId);
+      case "tx_abort_active":
         await abortActiveTxSerialized(state, msg.reason ?? "RPC timeout");
         return null;
-      }
       case "incremental_vacuum":
         await requireBackend().incrementalVacuum(msg.pages);
         return null;
@@ -383,16 +389,14 @@ function createHostRequestDispatcher(
         return requireBackend().inspectDiagnostics();
       case "destroy_namespace":
         return handleDestroy(msg.namespace, msg.sessionGeneration);
-      case "close": {
+      case "close":
         await abortActiveTxSerialized(state, "Worker close aborted active tx");
-        if (state.backend) {
-          await state.backend.close();
-          state.backend = null;
-        }
+        await closeActiveBackend();
         return null;
-      }
     }
-  };
+  }
+
+  return dispatchRequest;
 }
 
 function isWorkerRequestMessage(value: unknown): value is WorkerRequestMessage {

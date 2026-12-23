@@ -255,6 +255,274 @@ async function verifyClientD5Path(
   }
 }
 
+type SyncProbeApp = ReturnType<typeof createInkadeApp>;
+
+async function verifySyncPositiveControl(instance: SyncProbeApp, rawToken: string): Promise<boolean> {
+  const ctrlTaskId = createClientDeterministicId(ID_PREFIXES.task);
+  const ctrlPush = await postSync(
+    instance,
+    "/api/v1/sync/push",
+    {
+      clientId: "cli_ctrl_v3",
+      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      mutations: [
+        {
+          mutationId: "mut_ctrl_v3",
+          clientId: "cli_ctrl_v3",
+          clientSeq: 1,
+          partitionKey: `task:${ctrlTaskId}`,
+          createdAt: new Date().toISOString(),
+          op: {
+            op: "object.upsert",
+            entityType: "task",
+            entityId: ctrlTaskId,
+            payload: { spaceId: DEFAULT_SPACE_IDS.research, title: "Control Task" },
+          },
+        },
+      ],
+    },
+    rawToken,
+  );
+  const ctrlPull = await postSync(
+    instance,
+    "/api/v1/sync/pull",
+    {
+      clientId: "cli_ctrl_v3",
+      minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      mode: "delta",
+      lastSyncSeq: 0,
+    },
+    rawToken,
+  );
+  const ctrlChecksums = await postSync(
+    instance,
+    "/api/v1/sync/checksums",
+    {
+      clientId: "cli_ctrl_v3",
+      protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      clientSyncSeq: typeof ctrlPull.json.serverCurrentSeq === "number" ? ctrlPull.json.serverCurrentSeq : 0,
+      syncEpoch: typeof ctrlPull.json.syncEpoch === "string" ? ctrlPull.json.syncEpoch : "",
+    },
+    rawToken,
+  );
+  return ctrlPush.status === 200 && ctrlPull.status === 200 && ctrlChecksums.status === 200;
+}
+
+async function checkUnauthenticatedRejectedFirst(
+  instance: SyncProbeApp,
+  legacyVersion: number,
+): Promise<boolean> {
+  const unauthPush = await postSync(instance, "/api/v1/sync/push", {
+    protocolVersion: legacyVersion,
+    mutations: [{ kind: "legacy" }],
+  });
+  const unauthPull = await postSync(instance, "/api/v1/sync/pull", {
+    minProtocolVersion: 1,
+    maxProtocolVersion: legacyVersion,
+    mode: "legacy_full",
+  });
+  const unauthChecksums = await postSync(instance, "/api/v1/sync/checksums", {
+    protocolVersion: legacyVersion,
+    entityTypes: ["legacy_foo"],
+  });
+  return (
+    unauthPush.status === 401 &&
+    unauthPull.status === 401 &&
+    unauthChecksums.status === 401 &&
+    unauthPush.json.error?.code !== PROTOCOL_VERSION_MISMATCH &&
+    unauthPull.json.error?.code !== PROTOCOL_VERSION_MISMATCH &&
+    unauthChecksums.json.error?.code !== PROTOCOL_VERSION_MISMATCH
+  );
+}
+
+async function checkPushOldEnvelopeMismatchFirst(
+  instance: SyncProbeApp,
+  rawToken: string,
+  legacyVersion: number,
+  futureVersion: number,
+): Promise<boolean> {
+  const supportedDetails = {
+    supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+    supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+  };
+  const pushV2 = await postSync(
+    instance,
+    "/api/v1/sync/push",
+    { clientId: "c1", protocolVersion: legacyVersion, mutations: [{ kind: "legacy.doc.update" }] },
+    rawToken,
+  );
+  const pushV1 = await postSync(instance, "/api/v1/sync/push", { protocolVersion: 1, ops: [] }, rawToken);
+  const pushV4 = await postSync(
+    instance,
+    "/api/v1/sync/push",
+    { clientId: "c1", protocolVersion: futureVersion, mutations: [{ kind: "future.op" }] },
+    rawToken,
+  );
+  return (
+    pushV2.status === 400 &&
+    pushV2.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
+    hasExpectedMismatchDetails(pushV2.json.error?.details, { protocolVersion: legacyVersion, ...supportedDetails }) &&
+    pushV1.status === 400 &&
+    pushV1.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
+    hasExpectedMismatchDetails(pushV1.json.error?.details, { protocolVersion: 1, ...supportedDetails }) &&
+    pushV4.status === 400 &&
+    pushV4.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
+    hasExpectedMismatchDetails(pushV4.json.error?.details, { protocolVersion: futureVersion, ...supportedDetails })
+  );
+}
+
+async function checkPushValidVersionBadOp(instance: SyncProbeApp, rawToken: string): Promise<boolean> {
+  const badMutation = {
+    mutationId: "mut_bad",
+    clientId: "c1",
+    clientSeq: 1,
+    partitionKey: `doc:${createClientDeterministicId(ID_PREFIXES.document)}`,
+    createdAt: new Date().toISOString(),
+    op: { op: "legacy.unknown" },
+  };
+  const pushBadOpV3 = await postSync(
+    instance,
+    "/api/v1/sync/push",
+    { clientId: "c1", protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mutations: [badMutation] },
+    rawToken,
+  );
+  const pushBadOpDefault = await postSync(
+    instance,
+    "/api/v1/sync/push",
+    { clientId: "c1", mutations: [badMutation] },
+    rawToken,
+  );
+  const pushZero = await postSync(
+    instance,
+    "/api/v1/sync/push",
+    { clientId: "c1", protocolVersion: 0, mutations: [] },
+    rawToken,
+  );
+  return (
+    pushBadOpV3.status === 400 &&
+    pushBadOpV3.json.error?.code === "VALIDATION_ERROR" &&
+    pushBadOpDefault.status === 400 &&
+    pushBadOpDefault.json.error?.code === "VALIDATION_ERROR" &&
+    pushZero.status === 400 &&
+    pushZero.json.error?.code === "VALIDATION_ERROR"
+  );
+}
+
+async function checkPullOldRangeMismatchFirst(
+  instance: SyncProbeApp,
+  rawToken: string,
+  legacyVersion: number,
+  futureVersion: number,
+): Promise<boolean> {
+  const supportedDetails = {
+    supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+    supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+  };
+  const pullOldRange = await postSync(
+    instance,
+    "/api/v1/sync/pull",
+    { clientId: "c1", minProtocolVersion: 1, maxProtocolVersion: legacyVersion, mode: "legacy_full" },
+    rawToken,
+  );
+  const pullMaxOnly = await postSync(instance, "/api/v1/sync/pull", { maxProtocolVersion: legacyVersion }, rawToken);
+  const pullMinOnly = await postSync(instance, "/api/v1/sync/pull", { minProtocolVersion: futureVersion }, rawToken);
+  const pullBadMode = await postSync(
+    instance,
+    "/api/v1/sync/pull",
+    {
+      clientId: "c1",
+      minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      mode: "legacy_full",
+    },
+    rawToken,
+  );
+  const pullInverted = await postSync(
+    instance,
+    "/api/v1/sync/pull",
+    { clientId: "c1", minProtocolVersion: futureVersion, maxProtocolVersion: legacyVersion },
+    rawToken,
+  );
+  return (
+    pullOldRange.status === 400 &&
+    pullOldRange.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
+    hasExpectedMismatchDetails(pullOldRange.json.error?.details, {
+      minProtocolVersion: 1,
+      maxProtocolVersion: legacyVersion,
+      ...supportedDetails,
+    }) &&
+    pullMaxOnly.status === 400 &&
+    pullMaxOnly.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
+    hasExpectedMismatchDetails(pullMaxOnly.json.error?.details, {
+      maxProtocolVersion: legacyVersion,
+      ...supportedDetails,
+    }) &&
+    pullMinOnly.status === 400 &&
+    pullMinOnly.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
+    hasExpectedMismatchDetails(pullMinOnly.json.error?.details, {
+      minProtocolVersion: futureVersion,
+      ...supportedDetails,
+    }) &&
+    pullBadMode.status === 400 &&
+    pullBadMode.json.error?.code === "VALIDATION_ERROR" &&
+    pullInverted.status === 400 &&
+    pullInverted.json.error?.code === "VALIDATION_ERROR"
+  );
+}
+
+async function checkChecksumsOldVersionMismatchFirst(
+  instance: SyncProbeApp,
+  rawToken: string,
+  legacyVersion: number,
+): Promise<boolean> {
+  const chkOld = await postSync(
+    instance,
+    "/api/v1/sync/checksums",
+    { clientId: "c1", protocolVersion: legacyVersion, entityTypes: ["legacy_foo"] },
+    rawToken,
+  );
+  const chkBadTypeV3 = await postSync(
+    instance,
+    "/api/v1/sync/checksums",
+    {
+      clientId: "c1",
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      clientSyncSeq: 0,
+      syncEpoch: "ep_1",
+      entityTypes: ["legacy_foo"],
+    },
+    rawToken,
+  );
+  const chkBadTypeDefault = await postSync(
+    instance,
+    "/api/v1/sync/checksums",
+    { clientId: "c1", clientSyncSeq: 0, syncEpoch: "ep_1", entityTypes: ["legacy_foo"] },
+    rawToken,
+  );
+  const chkZero = await postSync(
+    instance,
+    "/api/v1/sync/checksums",
+    { clientId: "c1", protocolVersion: 0, clientSyncSeq: 0, syncEpoch: "ep_1" },
+    rawToken,
+  );
+  return (
+    chkOld.status === 400 &&
+    chkOld.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
+    hasExpectedMismatchDetails(chkOld.json.error?.details, {
+      protocolVersion: legacyVersion,
+      supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+    }) &&
+    chkBadTypeV3.status === 400 &&
+    chkBadTypeV3.json.error?.code === "VALIDATION_ERROR" &&
+    chkBadTypeDefault.status === 400 &&
+    chkBadTypeDefault.json.error?.code === "VALIDATION_ERROR" &&
+    chkZero.status === 400 &&
+    chkZero.json.error?.code === "VALIDATION_ERROR"
+  );
+}
+
 export async function verifySyncProtocolPriority(dir: string): Promise<{
   readonly serverSyncV31: ProbeResult;
   readonly protocolErrorProjectionR8: ProbeResult;
@@ -275,58 +543,7 @@ export async function verifySyncProtocolPriority(dir: string): Promise<{
       throw new Error("Missing token for sync protocol priority probe");
     }
 
-    // Positive control: valid v3 push/pull/checksums succeed with HTTP 200.
-    const ctrlTaskId = createClientDeterministicId(ID_PREFIXES.task);
-    const ctrlPush = await postSync(
-      instance,
-      "/api/v1/sync/push",
-      {
-        clientId: "cli_ctrl_v3",
-        protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-        mutations: [
-          {
-            mutationId: "mut_ctrl_v3",
-            clientId: "cli_ctrl_v3",
-            clientSeq: 1,
-            partitionKey: `task:${ctrlTaskId}`,
-            createdAt: new Date().toISOString(),
-            op: {
-              op: "object.upsert",
-              entityType: "task",
-              entityId: ctrlTaskId,
-              payload: { spaceId: DEFAULT_SPACE_IDS.research, title: "Control Task" },
-            },
-          },
-        ],
-      },
-      rawToken,
-    );
-    const ctrlPull = await postSync(
-      instance,
-      "/api/v1/sync/pull",
-      {
-        clientId: "cli_ctrl_v3",
-        minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-        maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-        mode: "delta",
-        lastSyncSeq: 0,
-      },
-      rawToken,
-    );
-    const ctrlChecksums = await postSync(
-      instance,
-      "/api/v1/sync/checksums",
-      {
-        clientId: "cli_ctrl_v3",
-        protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
-        clientSyncSeq: typeof ctrlPull.json.serverCurrentSeq === "number" ? ctrlPull.json.serverCurrentSeq : 0,
-        syncEpoch: typeof ctrlPull.json.syncEpoch === "string" ? ctrlPull.json.syncEpoch : "",
-      },
-      rawToken,
-    );
-    const controlOk =
-      ctrlPush.status === 200 && ctrlPull.status === 200 && ctrlChecksums.status === 200;
-    if (!controlOk) {
+    if (!(await verifySyncPositiveControl(instance, rawToken))) {
       return {
         serverSyncV31: { control: false, checks: {} },
         protocolErrorProjectionR8: { control: false, checks: {} },
@@ -335,220 +552,28 @@ export async function verifySyncProtocolPriority(dir: string): Promise<{
 
     const legacyVersion = SYNC_WIRE_PROTOCOL_VERSION - 1;
     const futureVersion = SYNC_WIRE_PROTOCOL_VERSION + 1;
-
-    // 1. unauthenticatedRejectedBeforeProtocolCheck
-    const unauthPush = await postSync(instance, "/api/v1/sync/push", {
-      protocolVersion: legacyVersion,
-      mutations: [{ kind: "legacy" }],
-    });
-    const unauthPull = await postSync(instance, "/api/v1/sync/pull", {
-      minProtocolVersion: 1,
-      maxProtocolVersion: legacyVersion,
-      mode: "legacy_full",
-    });
-    const unauthChecksums = await postSync(instance, "/api/v1/sync/checksums", {
-      protocolVersion: legacyVersion,
-      entityTypes: ["legacy_foo"],
-    });
-    const unauthenticatedRejectedBeforeProtocolCheck =
-      unauthPush.status === 401 &&
-      unauthPull.status === 401 &&
-      unauthChecksums.status === 401 &&
-      unauthPush.json.error?.code !== PROTOCOL_VERSION_MISMATCH &&
-      unauthPull.json.error?.code !== PROTOCOL_VERSION_MISMATCH &&
-      unauthChecksums.json.error?.code !== PROTOCOL_VERSION_MISMATCH;
-
-    // 2. pushOldEnvelopeAndLegacyOpMismatchFirst
-    const pushV2 = await postSync(
+    const unauthenticatedRejectedBeforeProtocolCheck = await checkUnauthenticatedRejectedFirst(
       instance,
-      "/api/v1/sync/push",
-      { clientId: "c1", protocolVersion: legacyVersion, mutations: [{ kind: "legacy.doc.update" }] },
-      rawToken,
+      legacyVersion,
     );
-    const pushV1 = await postSync(
+    const pushOldEnvelopeAndLegacyOpMismatchFirst = await checkPushOldEnvelopeMismatchFirst(
       instance,
-      "/api/v1/sync/push",
-      { protocolVersion: 1, ops: [] },
       rawToken,
+      legacyVersion,
+      futureVersion,
     );
-    const pushV4 = await postSync(
+    const pushValidVersionBadOpValidationError = await checkPushValidVersionBadOp(instance, rawToken);
+    const pullOldRangeAndLegacyBodyMismatchFirst = await checkPullOldRangeMismatchFirst(
       instance,
-      "/api/v1/sync/push",
-      { clientId: "c1", protocolVersion: futureVersion, mutations: [{ kind: "future.op" }] },
       rawToken,
+      legacyVersion,
+      futureVersion,
     );
-    const pushOldEnvelopeAndLegacyOpMismatchFirst =
-      pushV2.status === 400 &&
-      pushV2.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
-      hasExpectedMismatchDetails(pushV2.json.error?.details, {
-        protocolVersion: legacyVersion,
-        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-      }) &&
-      pushV1.status === 400 &&
-      pushV1.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
-      hasExpectedMismatchDetails(pushV1.json.error?.details, {
-        protocolVersion: 1,
-        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-      }) &&
-      pushV4.status === 400 &&
-      pushV4.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
-      hasExpectedMismatchDetails(pushV4.json.error?.details, {
-        protocolVersion: futureVersion,
-        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-      });
-
-    // 3. pushValidVersionBadOpValidationError
-    const badMutation = {
-      mutationId: "mut_bad",
-      clientId: "c1",
-      clientSeq: 1,
-      partitionKey: `doc:${createClientDeterministicId(ID_PREFIXES.document)}`,
-      createdAt: new Date().toISOString(),
-      op: { op: "legacy.unknown" },
-    };
-    const pushBadOpV3 = await postSync(
+    const checksumsOldVersionMismatchFirst = await checkChecksumsOldVersionMismatchFirst(
       instance,
-      "/api/v1/sync/push",
-      { clientId: "c1", protocolVersion: SYNC_WIRE_PROTOCOL_VERSION, mutations: [badMutation] },
       rawToken,
+      legacyVersion,
     );
-    const pushBadOpDefault = await postSync(
-      instance,
-      "/api/v1/sync/push",
-      { clientId: "c1", mutations: [badMutation] },
-      rawToken,
-    );
-    const pushZero = await postSync(
-      instance,
-      "/api/v1/sync/push",
-      { clientId: "c1", protocolVersion: 0, mutations: [] },
-      rawToken,
-    );
-    const pushValidVersionBadOpValidationError =
-      pushBadOpV3.status === 400 &&
-      pushBadOpV3.json.error?.code === "VALIDATION_ERROR" &&
-      pushBadOpDefault.status === 400 &&
-      pushBadOpDefault.json.error?.code === "VALIDATION_ERROR" &&
-      pushZero.status === 400 &&
-      pushZero.json.error?.code === "VALIDATION_ERROR";
-
-    // 4. pullOldRangeAndLegacyBodyMismatchFirst
-    const pullOldRange = await postSync(
-      instance,
-      "/api/v1/sync/pull",
-      {
-        clientId: "c1",
-        minProtocolVersion: 1,
-        maxProtocolVersion: legacyVersion,
-        mode: "legacy_full",
-      },
-      rawToken,
-    );
-    const pullMaxOnly = await postSync(
-      instance,
-      "/api/v1/sync/pull",
-      { maxProtocolVersion: legacyVersion },
-      rawToken,
-    );
-    const pullMinOnly = await postSync(
-      instance,
-      "/api/v1/sync/pull",
-      { minProtocolVersion: futureVersion },
-      rawToken,
-    );
-    const pullBadMode = await postSync(
-      instance,
-      "/api/v1/sync/pull",
-      {
-        clientId: "c1",
-        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-        mode: "legacy_full",
-      },
-      rawToken,
-    );
-    const pullInverted = await postSync(
-      instance,
-      "/api/v1/sync/pull",
-      { clientId: "c1", minProtocolVersion: futureVersion, maxProtocolVersion: legacyVersion },
-      rawToken,
-    );
-    const pullOldRangeAndLegacyBodyMismatchFirst =
-      pullOldRange.status === 400 &&
-      pullOldRange.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
-      hasExpectedMismatchDetails(pullOldRange.json.error?.details, {
-        minProtocolVersion: 1,
-        maxProtocolVersion: legacyVersion,
-        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-      }) &&
-      pullMaxOnly.status === 400 &&
-      pullMaxOnly.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
-      hasExpectedMismatchDetails(pullMaxOnly.json.error?.details, {
-        maxProtocolVersion: legacyVersion,
-        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-      }) &&
-      pullMinOnly.status === 400 &&
-      pullMinOnly.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
-      hasExpectedMismatchDetails(pullMinOnly.json.error?.details, {
-        minProtocolVersion: futureVersion,
-        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-      }) &&
-      pullBadMode.status === 400 &&
-      pullBadMode.json.error?.code === "VALIDATION_ERROR" &&
-      pullInverted.status === 400 &&
-      pullInverted.json.error?.code === "VALIDATION_ERROR";
-
-    // 5. checksumsOldVersionMismatchFirst
-    const chkOld = await postSync(
-      instance,
-      "/api/v1/sync/checksums",
-      { clientId: "c1", protocolVersion: legacyVersion, entityTypes: ["legacy_foo"] },
-      rawToken,
-    );
-    const chkBadTypeV3 = await postSync(
-      instance,
-      "/api/v1/sync/checksums",
-      {
-        clientId: "c1",
-        protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-        clientSyncSeq: 0,
-        syncEpoch: "ep_1",
-        entityTypes: ["legacy_foo"],
-      },
-      rawToken,
-    );
-    const chkBadTypeDefault = await postSync(
-      instance,
-      "/api/v1/sync/checksums",
-      { clientId: "c1", clientSyncSeq: 0, syncEpoch: "ep_1", entityTypes: ["legacy_foo"] },
-      rawToken,
-    );
-    const chkZero = await postSync(
-      instance,
-      "/api/v1/sync/checksums",
-      { clientId: "c1", protocolVersion: 0, clientSyncSeq: 0, syncEpoch: "ep_1" },
-      rawToken,
-    );
-    const checksumsOldVersionMismatchFirst =
-      chkOld.status === 400 &&
-      chkOld.json.error?.code === PROTOCOL_VERSION_MISMATCH &&
-      hasExpectedMismatchDetails(chkOld.json.error?.details, {
-        protocolVersion: legacyVersion,
-        supportedMinProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-        supportedMaxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
-      }) &&
-      chkBadTypeV3.status === 400 &&
-      chkBadTypeV3.json.error?.code === "VALIDATION_ERROR" &&
-      chkBadTypeDefault.status === 400 &&
-      chkBadTypeDefault.json.error?.code === "VALIDATION_ERROR" &&
-      chkZero.status === 400 &&
-      chkZero.json.error?.code === "VALIDATION_ERROR";
 
     // 6. clientD5BlocksWithoutDeadLetter (push + pull + checksums against real server HTTP 400)
     const d5Push = await verifyClientD5Path(instance, rawToken, "/api/v1/sync/push");

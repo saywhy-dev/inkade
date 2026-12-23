@@ -47,6 +47,93 @@ export interface SandboxIsolationMiddlewareOptions {
   readonly trustProxy?: boolean | undefined;
 }
 
+function resolveSandboxHostMismatchMessage(
+  runtimeConfig: SandboxRuntimeConfig,
+  reqHostname: string,
+  isSandboxHost: boolean,
+): string | null {
+  if (!runtimeConfig.sameSite && !isSandboxHost) {
+    return "Sandbox routes are only served from the isolated sandbox host.";
+  }
+  if (
+    runtimeConfig.sameSite &&
+    !runtimeConfig.configuredSandboxOrigin &&
+    runtimeConfig.hasExplicitAppOrigin &&
+    reqHostname !== runtimeConfig.appHostname
+  ) {
+    return "Sandbox host mismatch.";
+  }
+  if (
+    runtimeConfig.sameSite &&
+    !runtimeConfig.configuredSandboxOrigin &&
+    !runtimeConfig.hasExplicitAppOrigin &&
+    reqHostname &&
+    !isLoopbackHostname(reqHostname)
+  ) {
+    return "Sandbox host mismatch.";
+  }
+  return null;
+}
+
+function isTrustedOriginOrHeadless(
+  reqOrigin: string | undefined,
+  secFetchSite: string | undefined,
+): boolean {
+  return (
+    (reqOrigin !== undefined && isTrustedNativeShellOrigin(reqOrigin)) ||
+    (reqOrigin === undefined && secFetchSite === undefined)
+  );
+}
+
+function resolveSameSiteMutationViolation(
+  c: Parameters<MiddlewareHandler<InkadeAppEnv>>[0],
+  runtimeConfig: SandboxRuntimeConfig,
+  configuredSidecarSecret: string | null,
+  forwardedTrust: ForwardedTrust,
+): string | null {
+  const method = c.req.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
+    return null;
+  }
+  const secFetchSite = c.req.header("sec-fetch-site")?.trim().toLowerCase();
+  const reqOrigin = c.req.header("origin")?.trim();
+  const rawAuthorization = c.req.header("authorization")?.trim() ?? "";
+  const hasAuthorization = rawAuthorization.length > 0;
+  const hasBearerAuthorization = /^bearer\s+\S+/i.test(rawAuthorization);
+  const hasCookie = Boolean(c.req.header("cookie")?.trim());
+  const originOk = isTrustedOriginOrHeadless(reqOrigin, secFetchSite);
+  const isTrustedNativeBearerRequest = hasBearerAuthorization && originOk;
+  const providedSidecarSecret = c.req.header("x-inkade-sidecar-secret")?.trim() ?? "";
+  const isTrustedNativeSidecarRequest =
+    configuredSidecarSecret !== null &&
+    providedSidecarSecret.length > 0 &&
+    constantTimeSecretMatch(providedSidecarSecret, configuredSidecarSecret) &&
+    originOk;
+
+  if (isTrustedNativeBearerRequest || isTrustedNativeSidecarRequest) {
+    return null;
+  }
+
+  const expectedOrigin = runtimeConfig.hasExplicitAppOrigin
+    ? runtimeConfig.appOrigin
+    : resolveForwardedOrigin(c.req.raw, undefined, forwardedTrust);
+
+  if (secFetchSite !== undefined && secFetchSite !== "same-origin") {
+    return hasAuthorization
+      ? "Cross-site browser mutations are blocked in same-site sandbox mode."
+      : "Mutations require Sec-Fetch-Site: same-origin in same-site sandbox mode.";
+  }
+  if (!hasAuthorization && secFetchSite === undefined && hasCookie) {
+    return "Cookie-authenticated mutations require Sec-Fetch-Site: same-origin.";
+  }
+  if (reqOrigin !== undefined && (reqOrigin.toLowerCase() === "null" || reqOrigin !== expectedOrigin)) {
+    return hasAuthorization
+      ? "Origin mismatch blocked by same-site sandbox policy."
+      : "Cross-origin mutation blocked in same-site sandbox mode.";
+  }
+  return null;
+}
+
 export function createSandboxIsolationMiddleware(
   runtimeConfig: SandboxRuntimeConfig,
   options: SandboxIsolationMiddlewareOptions = {},
@@ -55,64 +142,18 @@ export function createSandboxIsolationMiddleware(
   const forwardedTrust: ForwardedTrust = { trustProxy: options.trustProxy === true };
   return async (c, next) => {
     const reqHostname = extractRequestHostname(c.req.raw, forwardedTrust);
-    const pathname = c.req.path;
-    const onSandboxPath = isSandboxPath(pathname);
     const isSandboxHost = matchesSandboxHostname(
       reqHostname,
       runtimeConfig.configuredSandboxOrigin,
       runtimeConfig.appHostname,
     );
 
-    if (onSandboxPath) {
+    if (isSandboxPath(c.req.path)) {
       stripRequestCookies(c.req.raw);
-
-      if (!runtimeConfig.sameSite && !isSandboxHost) {
-        return c.json(
-          {
-            error: {
-              code: "MISDIRECTED_REQUEST",
-              message: "Sandbox routes are only served from the isolated sandbox host.",
-            },
-          },
-          421,
-        );
+      const mismatchMessage = resolveSandboxHostMismatchMessage(runtimeConfig, reqHostname, isSandboxHost);
+      if (mismatchMessage !== null) {
+        return c.json({ error: { code: "MISDIRECTED_REQUEST", message: mismatchMessage } }, 421);
       }
-
-      if (
-        runtimeConfig.sameSite &&
-        !runtimeConfig.configuredSandboxOrigin &&
-        runtimeConfig.hasExplicitAppOrigin &&
-        reqHostname !== runtimeConfig.appHostname
-      ) {
-        return c.json(
-          {
-            error: {
-              code: "MISDIRECTED_REQUEST",
-              message: "Sandbox host mismatch.",
-            },
-          },
-          421,
-        );
-      }
-
-      if (
-        runtimeConfig.sameSite &&
-        !runtimeConfig.configuredSandboxOrigin &&
-        !runtimeConfig.hasExplicitAppOrigin &&
-        reqHostname &&
-        !isLoopbackHostname(reqHostname)
-      ) {
-        return c.json(
-          {
-            error: {
-              code: "MISDIRECTED_REQUEST",
-              message: "Sandbox host mismatch.",
-            },
-          },
-          421,
-        );
-      }
-
       await next();
       stripResponseCookies(c.res.headers);
       if (runtimeConfig.sameSite) {
@@ -134,72 +175,14 @@ export function createSandboxIsolationMiddleware(
     }
 
     if (runtimeConfig.sameSite) {
-      const method = c.req.method.toUpperCase();
-      if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
-        const secFetchSite = c.req.header("sec-fetch-site")?.trim().toLowerCase();
-        const reqOrigin = c.req.header("origin")?.trim();
-        const rawAuthorization = c.req.header("authorization")?.trim() ?? "";
-        const hasAuthorization = rawAuthorization.length > 0;
-        const hasBearerAuthorization = /^bearer\s+\S+/i.test(rawAuthorization);
-        const hasCookie = Boolean(c.req.header("cookie")?.trim());
-        const isTrustedNativeBearerRequest =
-          hasBearerAuthorization &&
-          ((reqOrigin !== undefined && isTrustedNativeShellOrigin(reqOrigin)) ||
-            (reqOrigin === undefined && secFetchSite === undefined));
-        const providedSidecarSecret = c.req.header("x-inkade-sidecar-secret")?.trim() ?? "";
-        const isTrustedNativeSidecarRequest =
-          configuredSidecarSecret !== null &&
-          providedSidecarSecret.length > 0 &&
-          constantTimeSecretMatch(providedSidecarSecret, configuredSidecarSecret) &&
-          ((reqOrigin !== undefined && isTrustedNativeShellOrigin(reqOrigin)) ||
-            (reqOrigin === undefined && secFetchSite === undefined));
-
-        const expectedOrigin = runtimeConfig.hasExplicitAppOrigin
-          ? runtimeConfig.appOrigin
-          : resolveForwardedOrigin(c.req.raw, undefined, forwardedTrust);
-
-        if (!isTrustedNativeBearerRequest && !isTrustedNativeSidecarRequest) {
-          if (secFetchSite !== undefined && secFetchSite !== "same-origin") {
-            return c.json(
-              {
-                error: {
-                  code: "FORBIDDEN",
-                  message: hasAuthorization
-                    ? "Cross-site browser mutations are blocked in same-site sandbox mode."
-                    : "Mutations require Sec-Fetch-Site: same-origin in same-site sandbox mode.",
-                },
-              },
-              403,
-            );
-          }
-          if (!hasAuthorization && secFetchSite === undefined && hasCookie) {
-            return c.json(
-              {
-                error: {
-                  code: "FORBIDDEN",
-                  message: "Cookie-authenticated mutations require Sec-Fetch-Site: same-origin.",
-                },
-              },
-              403,
-            );
-          }
-          if (
-            reqOrigin !== undefined &&
-            (reqOrigin.toLowerCase() === "null" || reqOrigin !== expectedOrigin)
-          ) {
-            return c.json(
-              {
-                error: {
-                  code: "FORBIDDEN",
-                  message: hasAuthorization
-                    ? "Origin mismatch blocked by same-site sandbox policy."
-                    : "Cross-origin mutation blocked in same-site sandbox mode.",
-                },
-              },
-              403,
-            );
-          }
-        }
+      const violation = resolveSameSiteMutationViolation(
+        c,
+        runtimeConfig,
+        configuredSidecarSecret,
+        forwardedTrust,
+      );
+      if (violation !== null) {
+        return c.json({ error: { code: "FORBIDDEN", message: violation } }, 403);
       }
     }
 
