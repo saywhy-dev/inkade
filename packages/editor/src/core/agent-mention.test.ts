@@ -196,6 +196,19 @@ describe("Structured @agent Mention (M5-02b)", () => {
       adeKind: "pi",
       status: "running",
     });
+    const onlineSession = {
+      id: asBridgeSessionId("brs_reply_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      harnessName: "pi",
+      adeKind: "pi" as const,
+      externalThreadId: binding.externalThreadId,
+      workspacePath: null,
+      pid: null,
+      capabilities: {},
+      status: "online" as const,
+      lastSeenAt: "2026-12-01T00:00:00.000Z",
+      createdAt: "2026-12-01T00:00:00.000Z",
+    };
     let draft = "Please check @pi";
     const submitted: unknown[] = [];
     const onSubmitReply = mock((payload: unknown) => {
@@ -203,7 +216,10 @@ describe("Structured @agent Mention (M5-02b)", () => {
       return Promise.resolve();
     });
 
-    const renderComposer = async () => {
+    const renderComposer = async (
+      sessions: readonly (typeof onlineSession)[] = [onlineSession],
+      canSendToAgent = false,
+    ) => {
       await act(async () => {
         root!.render(
           React.createElement(InkadeI18nProvider, {
@@ -211,9 +227,9 @@ describe("Structured @agent Mention (M5-02b)", () => {
             children: React.createElement(MarginaliaReplyComposer, {
               ComposerSlot: DeterministicTextareaSlot,
               bindings: [binding],
-              boundThread: null,
+              boundThread: binding,
               canAddComment: true,
-              canSendToAgent: false,
+              canSendToAgent,
               commentId: asEntityCommentId("cmt_1"),
               isReplying: false,
               isSending: false,
@@ -223,7 +239,7 @@ describe("Structured @agent Mention (M5-02b)", () => {
               },
               onSessionPickerOpenChange: () => undefined,
               onSubmitReply,
-              onlineBridgeSessions: [],
+              onlineBridgeSessions: sessions,
               receiptSummary: null,
               replyDraft: draft,
               sessionPickerOpen: false,
@@ -234,7 +250,16 @@ describe("Structured @agent Mention (M5-02b)", () => {
       });
     };
 
-    await renderComposer();
+    // Offline session hides @agent mention candidates and "Send to Agent" action.
+    await renderComposer([], true);
+    expect(
+      container.querySelector(`[data-testid="marginalia-agent-mention-option-${binding.id}"]`),
+    ).toBeNull();
+    expect(container.textContent).not.toContain(enUS.reader.sendToAgent);
+
+    // Matching online bridge session surfaces @agent candidates and "Send to Agent".
+    await renderComposer([onlineSession], true);
+    expect(container.textContent).toContain(enUS.reader.sendToAgent);
 
     const mentionOption = container.querySelector<HTMLButtonElement>(
       `[data-testid="marginalia-agent-mention-option-${binding.id}"]`,
@@ -279,10 +304,25 @@ describe("Structured @agent Mention (M5-02b)", () => {
       status: "completed",
       releasedAt: "2026-12-01T01:00:00.000Z",
     });
+    const activeOnlineSession = {
+      id: asBridgeSessionId("brs_active_clear"),
+      workspaceId: asWorkspaceId("ws_default"),
+      harnessName: "codex",
+      adeKind: "codex" as const,
+      externalThreadId: activeBinding.externalThreadId,
+      workspacePath: null,
+      pid: null,
+      capabilities: {},
+      status: "online" as const,
+      lastSeenAt: "2026-12-01T00:00:00.000Z",
+      createdAt: "2026-12-01T00:00:00.000Z",
+    };
 
     expect(hasActiveAgentSurface([], [])).toBe(false);
     expect(hasActiveAgentSurface([releasedBinding], [])).toBe(false);
-    expect(hasActiveAgentSurface([activeBinding], [])).toBe(true);
+    expect(hasActiveAgentSurface([activeBinding], [])).toBe(false);
+    expect(hasActiveAgentSurface([activeBinding], [activeOnlineSession])).toBe(true);
+    expect(hasActiveAgentSurface([releasedBinding], [activeOnlineSession])).toBe(false);
     expect(resolveActiveAgentMentionBindingId(releasedBinding.id, [releasedBinding])).toBeNull();
     expect(
       buildStructuredCommentReplyPayload({
@@ -294,7 +334,10 @@ describe("Structured @agent Mention (M5-02b)", () => {
 
     let draft = "Check @live";
     const submitted: Array<Record<string, unknown>> = [];
-    const renderWithBindings = async (bindings: readonly AdeThreadBinding[]) => {
+    const renderWithBindings = async (
+      bindings: readonly AdeThreadBinding[],
+      sessions: readonly (typeof activeOnlineSession)[] = [activeOnlineSession],
+    ) => {
       await act(async () => {
         root!.render(
           React.createElement(InkadeI18nProvider, {
@@ -317,7 +360,7 @@ describe("Structured @agent Mention (M5-02b)", () => {
                 submitted.push(payload as unknown as Record<string, unknown>);
                 return Promise.resolve();
               },
-              onlineBridgeSessions: [],
+              onlineBridgeSessions: sessions,
               receiptSummary: null,
               replyDraft: draft,
               sessionPickerOpen: false,
@@ -328,14 +371,14 @@ describe("Structured @agent Mention (M5-02b)", () => {
       });
     };
 
-    // Idle state renders neutral reply copy instead of Agent prompt
-    await renderWithBindings([]);
+    // Idle state (no online bridge sessions) renders neutral reply copy instead of Agent prompt
+    await renderWithBindings([], []);
     expect(
       container.querySelector(`textarea[placeholder="${enUS.mobile.tasks.commentReplyPlaceholder}"]`),
     ).not.toBeNull();
 
-    // Active binding allows selecting mention
-    await renderWithBindings([activeBinding]);
+    // Active binding with matching online session allows selecting mention
+    await renderWithBindings([activeBinding], [activeOnlineSession]);
     const option = container.querySelector<HTMLButtonElement>(
       `[data-testid="marginalia-agent-mention-option-${activeBinding.id}"]`,
     );

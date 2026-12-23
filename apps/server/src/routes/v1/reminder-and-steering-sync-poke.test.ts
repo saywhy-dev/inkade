@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { InkadeEvent } from "@inkade/core";
+import { asSteeringNoteId, type InkadeEvent } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import {
   createTestApp,
@@ -132,6 +132,34 @@ describe("task reminder claim-due & thread binding consumeSteering sync.poke", (
     expect(emptyConsumeRes.status).toBe(200);
     const emptyConsumeBody = (await emptyConsumeRes.json()) as Record<string, unknown>;
     expect(Object.keys(emptyConsumeBody)).toEqual(["binding"]);
+    await flushPokes();
+    expect(events.filter((e) => e.type === "sync.poke")).toHaveLength(0);
+
+    // Legacy steering note missing deliveredAt (undefined in JSON) is marked delivered once and never loops.
+    await harness.instance.kernel.object.updateThreadBinding(owner.workspaceId, binding.id, {
+      steeringQueue: [
+        {
+          id: asSteeringNoteId("str_legacy_undef"),
+          text: "Legacy note without deliveredAt key",
+          mode: "queued",
+          createdAt: "2026-12-20T00:00:00.000Z",
+          deliveredAt: undefined,
+        },
+      ],
+    });
+    events.length = 0;
+    const firstLegacyConsume = await app.request(
+      `/api/v1/thread-bindings/${binding.id}?consumeSteering=true`,
+    );
+    expect(firstLegacyConsume.status).toBe(200);
+    await flushPokes();
+    expect(events.filter((e) => e.type === "sync.poke")).toHaveLength(1);
+
+    events.length = 0;
+    const secondLegacyConsume = await app.request(
+      `/api/v1/thread-bindings/${binding.id}?consumeSteering=true`,
+    );
+    expect(secondLegacyConsume.status).toBe(200);
     await flushPokes();
     expect(events.filter((e) => e.type === "sync.poke")).toHaveLength(0);
   });

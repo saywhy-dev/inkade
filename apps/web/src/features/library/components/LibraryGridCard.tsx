@@ -118,21 +118,11 @@ function LibraryGridCardHeader({
 
       {doc.pinned ? (
         <span
-          className="flex shrink-0 items-center transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 [@media(hover:none)]:opacity-0"
+          aria-hidden="true"
+          className="inline-flex size-6 shrink-0 items-center justify-center transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 [@media(hover:none)]:opacity-0"
           data-testid={`library-grid-card-pinned-indicator-${doc.id}`}
-          onClick={(e) => e.stopPropagation()}
         >
-          <Button
-            aria-label={t("library.unpinAction")}
-            className="group/pin"
-            onClick={() => onTogglePin(doc.id, false)}
-            size="icon-xs"
-            title={t("library.unpinAction")}
-            variant="ghost"
-          >
-            <PinIcon className="text-amber-500 dark:text-warning group-hover/pin:hidden" />
-            <PinOffIcon className="hidden text-amber-500 dark:text-warning group-hover/pin:block" />
-          </Button>
+          <PinIcon className="size-3.5 text-amber-500 dark:text-warning" />
         </span>
       ) : null}
 

@@ -213,6 +213,6 @@ describe("OutlineTriggerPopover", () => {
 
     const pill = domEnv!.document.body.querySelector('[data-slot="tag-pill"]');
     expect(pill?.getAttribute("data-tag-color")).toBe("teal");
-    expect(pill?.className).toContain("h-6");
+    expect(pill?.className).toContain("h-5");
   });
 });

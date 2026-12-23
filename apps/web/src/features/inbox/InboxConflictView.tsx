@@ -1,15 +1,15 @@
 import {
   ADE_THREAD_STATUSES,
-  AGENT_STEERING_MODES,
   CORE_ENTITY_TYPES,
   resolveDocumentDisplayTitle,
   type AdeThreadBinding,
   type AgentSteeringMode,
+  type BridgeSessionRecord,
   type DocumentId,
   type DocumentSummary,
   type ThreadBindingId,
 } from "@inkade/core";
-import { ADE_STATUS_META } from "@inkade/editor/core";
+import { ADE_STATUS_META, hasOnlineBridgeConsumer } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, StatusDot, ThinkingIndicator } from "@inkade/ui";
 import { ArrowLeftIcon, ExternalLinkIcon, GitDiffIcon, StopIcon } from "@inkade/ui/icons";
@@ -29,28 +29,26 @@ import type { UnifiedInboxItem } from "./types.ts";
 function InboxConflictThreadRow({
   binding,
   isReadOnly,
+  onlineBridgeSessions,
   draft,
-  steeringMode,
   steerPending,
   cancelPending,
   cancelingBindingId,
   releasePending,
   onChangeSteeringDraft,
-  onToggleSteeringMode,
   onSteer,
   onCancelBinding,
   onReleaseBinding,
 }: {
   readonly binding: AdeThreadBinding;
   readonly isReadOnly: boolean;
+  readonly onlineBridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly draft: string;
-  readonly steeringMode: AgentSteeringMode;
   readonly steerPending: boolean;
   readonly cancelPending: boolean;
   readonly cancelingBindingId?: ThreadBindingId | undefined;
   readonly releasePending: boolean;
   readonly onChangeSteeringDraft: (bindingId: ThreadBindingId, text: string) => void;
-  readonly onToggleSteeringMode: (bindingId: ThreadBindingId, nextMode: AgentSteeringMode) => void;
   readonly onSteer: (vars: { readonly bindingId: ThreadBindingId; readonly text: string; readonly mode: AgentSteeringMode }) => void;
   readonly onCancelBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
   readonly onReleaseBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
@@ -59,6 +57,7 @@ function InboxConflictThreadRow({
   const meta = ADE_STATUS_META[binding.status];
   const isRunning = binding.status === ADE_THREAD_STATUSES.byKey.Running;
   const isActive = isActiveThreadStatus(binding.status);
+  const hasLiveConsumer = hasOnlineBridgeConsumer(onlineBridgeSessions, binding);
   const canStop = !isReadOnly && isActive && !binding.cancelRequestedAt && Boolean(onCancelBinding);
   const isCanceling = Boolean(binding.cancelRequestedAt) && isActive;
   const isStoppingThis = cancelingBindingId === binding.id;
@@ -114,16 +113,12 @@ function InboxConflictThreadRow({
         </div>
       </div>
 
-      {isRunning && !isReadOnly && (
+      {isRunning && !isReadOnly && hasLiveConsumer && (
         <ThreadSteeringBar
           binding={binding}
           draft={draft}
-          mode={steeringMode}
           onDraftChange={(text) => onChangeSteeringDraft(binding.id, text)}
           onSubmit={onSteer}
-          onToggleMode={() =>
-            onToggleSteeringMode(binding.id, steeringMode === AGENT_STEERING_MODES.byKey.Queued ? "interrupt" : "queued")
-          }
           pending={steerPending}
           showQueuePreview={false}
           showThinkingIndicator={false}
@@ -140,8 +135,8 @@ export function InboxConflictView({
   docTitlesRecord,
   metaControls,
   isReadOnly = false,
+  onlineBridgeSessions,
   steeringDraftById,
-  steeringModeById,
   steerPending,
   cancelPending = false,
   cancelingBindingId,
@@ -151,7 +146,6 @@ export function InboxConflictView({
   onOpenDocumentDiff,
   onOpenEntityTarget,
   onChangeSteeringDraft,
-  onToggleSteeringMode,
   onSteer,
   onCancelBinding,
   onReleaseBinding,
@@ -161,8 +155,9 @@ export function InboxConflictView({
   readonly docTitlesRecord: Readonly<Record<string, string>>;
   readonly metaControls: React.ReactNode;
   readonly isReadOnly?: boolean | undefined;
+  readonly onlineBridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly steeringDraftById: Readonly<Record<ThreadBindingId, string>>;
-  readonly steeringModeById: Readonly<Record<ThreadBindingId, AgentSteeringMode>>;
+  readonly steeringModeById?: Readonly<Record<ThreadBindingId, AgentSteeringMode>> | undefined;
   readonly steerPending: boolean;
   readonly cancelPending?: boolean | undefined;
   readonly cancelingBindingId?: ThreadBindingId | undefined;
@@ -177,7 +172,9 @@ export function InboxConflictView({
       ) => void)
     | undefined;
   readonly onChangeSteeringDraft: (bindingId: ThreadBindingId, text: string) => void;
-  readonly onToggleSteeringMode: (bindingId: ThreadBindingId, nextMode: AgentSteeringMode) => void;
+  readonly onToggleSteeringMode?:
+    | ((bindingId: ThreadBindingId, nextMode: AgentSteeringMode) => void)
+    | undefined;
   readonly onSteer: (vars: {
     readonly bindingId: ThreadBindingId;
     readonly text: string;
@@ -289,10 +286,9 @@ export function InboxConflictView({
               onChangeSteeringDraft={onChangeSteeringDraft}
               onReleaseBinding={onReleaseBinding}
               onSteer={onSteer}
-              onToggleSteeringMode={onToggleSteeringMode}
+              onlineBridgeSessions={onlineBridgeSessions}
               releasePending={releasePending}
               steerPending={steerPending}
-              steeringMode={steeringModeById[binding.id] ?? "queued"}
             />
           ))}
         </div>

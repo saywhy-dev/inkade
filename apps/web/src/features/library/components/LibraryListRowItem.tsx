@@ -80,7 +80,7 @@ function LibraryListRowTrailingMeta({
   const { doc, space, adeSummary, propsInfo } = card;
 
   return (
-    <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+    <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0 [@media(hover:none)]:opacity-100">
       {displayOptions.showAdeBadge && <LibraryAdeAttentionDot summary={adeSummary} />}
       {displayOptions.showProperties && propsInfo.sourceDomain ? (
         <span
@@ -228,7 +228,7 @@ export function LibraryListRowItem({
 
           <LibraryListRowTrailingMeta card={card} displayOptions={displayOptions} />
           <div
-            className="pointer-events-none absolute right-0 top-1/2 z-10 flex -translate-y-1/2 items-center bg-gradient-to-l from-background via-background/95 to-transparent pl-6 opacity-0 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+            className="pointer-events-none absolute right-0 top-1/2 z-10 flex -translate-y-1/2 items-center bg-gradient-to-l from-background via-background/95 to-transparent pl-6 opacity-0 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:translate-y-0 [@media(hover:none)]:bg-none [@media(hover:none)]:pl-0 [@media(hover:none)]:opacity-100"
             onClick={(event) => event.stopPropagation()}
           >
             <Button

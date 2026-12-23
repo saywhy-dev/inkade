@@ -28,6 +28,8 @@ const WATCH_BRIDGE_SESSION_TTL_MS = 3 * 60 * 1_000;
 const MCP_BRIDGE_SESSION_TTL_MS = 15 * 60 * 1_000;
 /** Event-driven hook sessions have no background keepalive daemon, so keep a 60m standby window. */
 const HOOK_BRIDGE_SESSION_TTL_MS = 60 * 60 * 1_000;
+/** Throttle repeated MCP `lastSeenAt` refreshes to avoid SQLite write amplification on chatty streams. */
+const BRIDGE_TOUCH_THROTTLE_MS = 30 * 1_000;
 
 /**
  * Evaluates a bridge session's effective online/offline status according to its transport tier:
@@ -185,6 +187,9 @@ export async function touchBridgeSessionOp(
   if (!sessionId) return false;
   const existing = await findRegisteredSessionOp(kernel, principal.workspaceId, sessionId);
   if (!existing) return false;
+  if (existing.status !== BRIDGE_SESSION_STATUSES.byKey.Online) {
+    return false;
+  }
   const ownerTokenId = ownerTokenIdOfSession(existing);
   if (
     ownerTokenId !== null &&
@@ -192,6 +197,17 @@ export async function touchBridgeSessionOp(
     ownerTokenId !== principal.tokenId
   ) {
     return false;
+  }
+  const workspacePathChanged =
+    bridgeContext?.workspacePath !== undefined &&
+    bridgeContext.workspacePath !== existing.workspacePath;
+  const lastSeenMs = Date.parse(existing.lastSeenAt);
+  if (
+    !workspacePathChanged &&
+    Number.isFinite(lastSeenMs) &&
+    Date.now() - lastSeenMs < BRIDGE_TOUCH_THROTTLE_MS
+  ) {
+    return true;
   }
   await kernel.object.upsertBridgeSession(principal.workspaceId, {
     harnessName: existing.harnessName,

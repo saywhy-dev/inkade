@@ -33,6 +33,7 @@ export interface AgendaTaskInput {
   readonly completed: boolean;
   readonly statusId?: WorkflowStateId | null | undefined;
   readonly scheduledDate: string | null;
+  readonly scheduledEndDate?: string | null | undefined;
   readonly scheduledStartMin: number | null;
   readonly durationMin: number | null;
 }

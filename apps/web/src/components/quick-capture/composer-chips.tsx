@@ -214,6 +214,7 @@ export function ScheduleChip(): React.ReactElement {
         if (resolved.scheduledSlot) nextSlot = resolved.scheduledSlot;
         draft.form.setValue("scheduledDate", nextDate, { shouldDirty: true });
         draft.form.setValue("scheduledSlot", nextSlot, { shouldDirty: true });
+        draft.form.setValue("unscheduled", !nextDate, { shouldDirty: true });
       }}
       referenceDate={referenceDate}
       side="top"

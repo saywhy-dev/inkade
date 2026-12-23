@@ -170,12 +170,15 @@ export function UnifiedFilterTrigger({
 export function UnifiedFilterChipsBar(
   props: UnifiedFilterChipsBarProps,
 ): React.ReactElement | null {
+  const isMobile = useNarrowViewport();
   return (
     <UnifiedFilterChipsBarView
       {...props}
+      isMobile={isMobile}
       renderAddPopoverContent={() => (
         <FilterMasterDetailContent
           dimensions={props.dimensions}
+          isMobile={isMobile}
           onChangeRules={props.onChangeRules}
           rules={props.rules}
         />

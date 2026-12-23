@@ -17,7 +17,7 @@
       "mcpFormat": "mcpServers",
       "hooksConfigPath": "hooks/hooks.json",
       "hooksFormat": "claude-code",
-      "hookEvents": ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"],
+      "hookEvents": ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd"],
       "monitorsConfigPath": "monitors/monitors.json",
       "commandPrefix": "${CLAUDE_PLUGIN_ROOT}"
     },
@@ -31,7 +31,7 @@
       "mcpFormat": "mcpServers",
       "hooksConfigPath": "hooks/hooks.json",
       "hooksFormat": "claude-code",
-      "hookEvents": ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"],
+      "hookEvents": ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd"],
       "commandPrefix": "."
     },
     {
@@ -70,7 +70,7 @@
       "mcpFormat": "mcpServers",
       "hooksConfigPath": "hooks.json",
       "hooksFormat": "antigravity",
-      "hookEvents": ["SessionStart", "PreInvocation", "PostToolUse", "Stop"],
+      "hookEvents": ["SessionStart", "PreInvocation", "PostToolUse", "Stop", "SessionEnd"],
       "commandPrefix": "."
     },
     {
@@ -83,7 +83,7 @@
       "mcpFormat": "opencode",
       "hooksConfigPath": "hooks/hooks.json",
       "hooksFormat": "claude-code",
-      "hookEvents": ["SessionStart", "Stop"],
+      "hookEvents": ["SessionStart", "Stop", "SessionEnd"],
       "commandPrefix": "."
     },
     {

@@ -1,7 +1,7 @@
-import { formatRelativeTime } from "@inkade/core";
+import { BRIDGE_SESSION_STATUSES, formatRelativeTime, type BridgeSessionRecord } from "@inkade/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeBridgeSessions, useInkadeClient } from "@inkade/sdk/react";
 import { Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
 import { ArrowLeftIcon, ChatIcon, ExternalLinkIcon, InboxIcon } from "@inkade/ui/icons";
 import React, { useCallback } from "react";
@@ -213,16 +213,24 @@ function InboxCommentReplyDetail({
           className="whitespace-pre-wrap text-sm leading-relaxed text-foreground"
           data-testid="inbox-comment-reply-body"
         >
-          <InkadeInlineMarkdown text={commentReply.bodyMarkdown} />
+          <InkadeInlineMarkdown interactive={false} text={commentReply.bodyMarkdown} />
         </div>
       </div>
     </div>
   );
 }
 
+const EMPTY_INBOX_BRIDGE_SESSIONS: readonly BridgeSessionRecord[] = [];
+
 export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { selectedItem } = triage;
+  const isConflictSelected = selectedItem?.kind === "conflict";
+  const bridgeSessionsQuery = useInkadeBridgeSessions(
+    { status: BRIDGE_SESSION_STATUSES.byKey.Online },
+    { enabled: isConflictSelected && !triage.isReadOnly },
+  );
+  const onlineBridgeSessions = bridgeSessionsQuery.data ?? EMPTY_INBOX_BRIDGE_SESSIONS;
 
   if (!selectedItem) {
     if (triage.isLoadingAll) return <InboxDetailSkeleton />;
@@ -268,6 +276,7 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
         isReadOnly={triage.isReadOnly}
         item={selectedItem}
         metaControls={metaControls}
+        onlineBridgeSessions={onlineBridgeSessions}
         onApprove={
           triage.isReadOnly
             ? () => Promise.resolve(undefined)

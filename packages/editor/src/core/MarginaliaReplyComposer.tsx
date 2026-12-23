@@ -11,7 +11,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, isImeReactKeyEvent } from "@inkade/ui";
 import { SendIcon } from "@inkade/ui/icons";
 import type React from "react";
-import type { StructuredCommentMentionOutput } from "./agent-mention.ts";
+import { hasOnlineBridgeConsumer, type StructuredCommentMentionOutput } from "./agent-mention.ts";
 import type { MarginaliaReceiptSummary } from "./marginalia-helpers.ts";
 import {
   AgentMentionInlineMenu,
@@ -91,6 +91,13 @@ export function MarginaliaReplyComposer({
   });
 
   const effectiveDispatchBindingId = resolveEffectiveDispatchTarget(structuredPayload, boundThread);
+  const hasAnyOnlineBridge = hasOnlineBridgeConsumer(onlineBridgeSessions);
+  const hasOnlineDirectDispatch = Boolean(
+    effectiveDispatchBindingId &&
+      (structuredPayload.mentionBindingId === effectiveDispatchBindingId ||
+        (boundThread?.id === effectiveDispatchBindingId &&
+          hasOnlineBridgeConsumer(onlineBridgeSessions, boundThread))),
+  );
   const replyPlaceholder = hasAgentSurface
     ? t("reader.commentReplyPlaceholder")
     : t("mobile.tasks.commentReplyPlaceholder");
@@ -157,7 +164,8 @@ export function MarginaliaReplyComposer({
         </div>
 
         {canSendToAgent &&
-          (effectiveDispatchBindingId || onlineBridgeSessions.length === 0 ? (
+          hasAnyOnlineBridge &&
+          (hasOnlineDirectDispatch ? (
             <Button
               disabled={isSending}
               loading={isSending}

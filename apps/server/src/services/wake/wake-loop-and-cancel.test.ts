@@ -733,4 +733,54 @@ describe("PostCommit deferral for task / comment / wake / thread-binding / sweep
       claimSpy.mockRestore();
     }
   });
+
+  test("touchBridgeSession throttles chatty refreshes within 30s and never revives explicitly offline sessions", async () => {
+    const { kernel, agentPrincipal, wakeService } = await setupFixture();
+    await wakeService.heartbeatBridgeSession(agentPrincipal, {
+      harnessName: "codex",
+      adeKind: "codex",
+      externalThreadId: "thr_touch_guard",
+      workspacePath: "/tmp/ws-touch",
+      status: "online",
+    });
+
+    const upsertSpy = spyOn(kernel.object, "upsertBridgeSession");
+    try {
+      // Fresh session within 30s throttle window with unchanged workspacePath skips DB write.
+      expect(
+        await wakeService.touchBridgeSession(agentPrincipal, {
+          sessionId: "thr_touch_guard",
+          workspacePath: "/tmp/ws-touch",
+        }),
+      ).toBe(true);
+      expect(upsertSpy).toHaveBeenCalledTimes(0);
+
+      // Explicitly mark offline (e.g. watch exit or SessionEnd hook).
+      await wakeService.heartbeatBridgeSession(agentPrincipal, {
+        harnessName: "codex",
+        adeKind: "codex",
+        externalThreadId: "thr_touch_guard",
+        workspacePath: "/tmp/ws-touch",
+        status: "offline",
+      });
+      upsertSpy.mockClear();
+
+      // Late in-flight MCP request must NOT revive the explicitly offline session.
+      expect(
+        await wakeService.touchBridgeSession(agentPrincipal, {
+          sessionId: "thr_touch_guard",
+          workspacePath: "/tmp/ws-touch",
+        }),
+      ).toBe(false);
+      expect(upsertSpy).toHaveBeenCalledTimes(0);
+
+      const sessions = await wakeService.listBridgeSessions(agentPrincipal, {
+        includeOffline: true,
+      });
+      const target = sessions.find((s) => s.externalThreadId === "thr_touch_guard");
+      expect(target?.status).toBe("offline");
+    } finally {
+      upsertSpy.mockRestore();
+    }
+  });
 });

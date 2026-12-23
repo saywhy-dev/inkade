@@ -322,7 +322,7 @@ export function InboxQueueRowItem(props: InboxQueueRowItemProps): React.ReactEle
                 {vm.docKind ? <DocumentKindIcon kind={vm.docKind} size="xs" /> : null}
                 <span className={cn("truncate text-xs text-foreground", item.unread ? "font-semibold" : "font-medium")}>{item.title}</span>
               </div>
-              <span className="shrink-0 text-[11px] text-foreground/70 tabular-nums">{formatRelativeTime(item.sortAt, { locale })}</span>
+              <span className="shrink-0 text-[11px] text-foreground/70 tabular-nums transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0 [@media(hover:none)]:opacity-100">{formatRelativeTime(item.sortAt, { locale })}</span>
             </div>
             {vm.subtitle && <p className="line-clamp-1 pl-3.5 text-xs text-foreground/75">{vm.subtitle}</p>}
             <div className="flex flex-wrap items-center gap-1.5 pl-3.5 text-[11px] text-foreground/75">
@@ -357,7 +357,7 @@ export function InboxQueueRowItem(props: InboxQueueRowItemProps): React.ReactEle
           </button>
           {contextMenuItems.length > 0 ? (
             <span
-              className="pointer-events-none absolute right-0 top-0 z-10 flex items-center rounded-r-md bg-gradient-to-l from-background via-background/95 to-transparent pl-5 opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+              className="pointer-events-none absolute right-0 top-0 z-10 flex items-center rounded-r-md bg-gradient-to-l from-background via-background/95 to-transparent pl-5 opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:bg-none [@media(hover:none)]:pl-0 [@media(hover:none)]:opacity-100"
               onClick={(event) => event.stopPropagation()}
             >
               <EntityMoreActionsMenu

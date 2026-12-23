@@ -62,7 +62,7 @@ export function isNarrowGraphViewport(): boolean {
   return typeof window !== "undefined" && window.innerWidth < 640;
 }
 
-export function relaxGraphNodeLabels(
+function relaxGraphNodeLabels(
   graph: Graph<GraphNodeAttr, GraphEdgeAttr>,
   isNarrow: boolean,
 ): void {

@@ -190,4 +190,56 @@ describe("UnifiedFilterChipsBarView", () => {
 
     act(() => root.unmount());
   });
+
+  it("opens a bottom Sheet without autoFocus when clicking + on narrow viewports (<640px)", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    Object.defineProperty(harness.window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: true,
+        media: query,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      }),
+    });
+    const root = createRoot(harness.container);
+
+    act(() => {
+      root.render(
+        <InkadeI18nProvider>
+          <UnifiedFilterChipsBar
+            dimensions={DIMENSIONS}
+            onChangeRules={() => undefined}
+            rules={[{ dimensionId: "status", operator: "is", values: ["open"] }]}
+          />
+        </InkadeI18nProvider>,
+      );
+    });
+
+    const addBtn = harness.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Add filter"]',
+    );
+    expect(addBtn).not.toBeNull();
+    act(() => {
+      addBtn?.click();
+    });
+
+    const sheet = harness.document.body.querySelector(
+      '[data-testid="unified-filter-chips-mobile-sheet"]',
+    );
+    expect(sheet).not.toBeNull();
+    const input = sheet?.querySelector<HTMLInputElement>(
+      '[data-testid="unified-filter-search-input"]',
+    );
+    expect(input).not.toBeNull();
+    expect(input?.hasAttribute("autofocus")).toBe(false);
+    expect(harness.document.activeElement).not.toBe(input);
+
+    act(() => root.unmount());
+  });
 });

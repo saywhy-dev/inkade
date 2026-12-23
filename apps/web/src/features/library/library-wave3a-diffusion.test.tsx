@@ -127,9 +127,13 @@ describe("Wave 3A library zero-width actions and table overflow fade", () => {
     const indicatorClasses = (pinnedIndicator?.className ?? "").split(/\s+/);
     expect(indicatorClasses).not.toContain("opacity-0");
     expect(indicatorClasses).toContain("group-hover:opacity-0");
-    const pinButton = pinnedIndicator?.querySelector<HTMLButtonElement>('button[aria-label="Unpin"]');
-    expect(pinButton).not.toBeNull();
-    expect((pinButton?.className ?? "").split(/\s+/)).not.toContain("opacity-0");
+    // Resting indicator is a pure visual icon (zero duplicate Tab stop); hover actions own the single Unpin button.
+    expect(pinnedIndicator?.querySelector("button")).toBeNull();
+    expect(pinnedIndicator?.querySelector("svg")).not.toBeNull();
+    const actionsCluster = dom.container.querySelector<HTMLElement>(
+      '[data-testid="library-grid-card-actions-doc_grid_pinned"]',
+    );
+    expect(actionsCluster?.querySelectorAll('button[aria-label="Unpin"]').length).toBe(1);
   });
 
   it("overlays table row actions in a hover cluster while keeping the Open action callable at rest", async () => {

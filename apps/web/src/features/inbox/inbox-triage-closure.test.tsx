@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import {
   asApprovalId,
   asAuditBatchId,
+  asBridgeSessionId,
   asBriefingJobId,
   asBriefingRunId,
   asDocumentId,
@@ -358,6 +359,7 @@ describe("Inbox Phase 2A triage closure regressions", () => {
     });
     const b1 = makeTestBinding({
       id: asThreadBindingId("bnd_cfl_1"),
+      externalThreadId: "ext_cfl_1",
       title: "Writer Alpha",
       status: "running",
       target: { entityType: "document", entityId: conflictDoc.id },
@@ -366,6 +368,7 @@ describe("Inbox Phase 2A triage closure regressions", () => {
     });
     const b2 = makeTestBinding({
       id: asThreadBindingId("bnd_cfl_2"),
+      externalThreadId: "ext_cfl_2",
       title: "Writer Beta",
       status: "running",
       target: { entityType: "document", entityId: conflictDoc.id },
@@ -428,6 +431,44 @@ describe("Inbox Phase 2A triage closure regressions", () => {
       expect(stopOneBtn).not.toBeNull();
       expect(diffBtn).not.toBeNull();
       expect(h.container.textContent).not.toContain("Open in Threads");
+      // Without matching online bridge sessions, steering inputs stay hidden even for running bindings.
+      expect(h.container.querySelectorAll("input").length).toBe(0);
+
+      await handle.rerender(
+        <InboxConflictView
+          docTitlesRecord={{ [conflictDoc.id]: conflictDoc.title }}
+          isReadOnly={false}
+          item={conflictItem}
+          metaControls={null}
+          onBackToQueue={() => undefined}
+          onCancelBinding={(id) => canceledIds.push(id)}
+          onChangeSteeringDraft={() => undefined}
+          onOpenDocument={(docId) => openInboxDocument(fakeNav, docId)}
+          onOpenDocumentDiff={(docId) => openInboxDocument(fakeNav, docId, { reviewDiff: true })}
+          onSteer={() => undefined}
+          onToggleSteeringMode={() => undefined}
+          onlineBridgeSessions={[
+            {
+              id: asBridgeSessionId("brs_cfl_1"),
+              workspaceId: asWorkspaceId("ws_default"),
+              harnessName: b1.adeKind,
+              adeKind: b1.adeKind,
+              externalThreadId: b1.externalThreadId,
+              workspacePath: null,
+              pid: null,
+              capabilities: {},
+              status: "online",
+              lastSeenAt: "2026-12-09T09:11:00.000Z",
+              createdAt: "2026-12-09T09:00:00.000Z",
+            },
+          ]}
+          steerPending={false}
+          steeringDraftById={{}}
+          steeringModeById={{}}
+          targetDoc={conflictDoc}
+        />,
+      );
+      expect(h.container.querySelectorAll("input").length).toBe(1);
 
       act(() => stopOneBtn!.click());
       expect(canceledIds).toEqual([b2.id]);

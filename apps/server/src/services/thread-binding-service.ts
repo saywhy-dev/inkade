@@ -238,16 +238,40 @@ export class ThreadBindingService {
       bindingId,
       consumeSteering ? "append" : "read",
     );
-    if (consumeSteering && binding.steeringQueue?.some((n) => !n.deliveredAt)) {
-      const now = new Date().toISOString();
-      const updated = await this.kernel.object.updateThreadBinding(principal.workspaceId, bindingId, {
-        steeringQueue: binding.steeringQueue.map((note) =>
-          note.deliveredAt === null ? { ...note, deliveredAt: now } : note,
-        ),
-        lastSyncedAt: now,
+    if (consumeSteering) {
+      const result = await this.kernel.tx.runInTx(async () => {
+        const current = await this.kernel.object.getThreadBindingById(
+          principal.workspaceId,
+          bindingId,
+        );
+        if (!current?.steeringQueue?.some((n) => !n.deliveredAt)) {
+          return { updated: current ?? binding, mutated: false };
+        }
+        const now = new Date().toISOString();
+        const updated = await this.kernel.object.updateThreadBinding(
+          principal.workspaceId,
+          bindingId,
+          {
+            steeringQueue: current.steeringQueue.map((note) =>
+              !note.deliveredAt ? { ...note, deliveredAt: now } : note,
+            ),
+            lastSyncedAt: now,
+          },
+        );
+        return { updated, mutated: true };
       });
-      emitBindingSseOp(this.sseHub, principal, loaded, "updated", updated.id, undefined, ctx);
-      return { binding: { ...updated, targetTitle: loaded.title }, mutatedSync: true };
+      if (result.mutated) {
+        emitBindingSseOp(
+          this.sseHub,
+          principal,
+          loaded,
+          "updated",
+          result.updated.id,
+          undefined,
+          ctx,
+        );
+      }
+      return { binding: { ...result.updated, targetTitle: loaded.title }, mutatedSync: result.mutated };
     }
     return { binding, mutatedSync: false };
   }

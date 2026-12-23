@@ -1,6 +1,16 @@
 import { FILTER_RULE_OPERATORS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
+import {
+  Button,
+  Drawer,
+  DrawerHeader,
+  DrawerPanel,
+  DrawerPopup,
+  DrawerTitle,
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
+} from "@inkade/ui";
 import { BookmarkCheckIcon, CloseIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
@@ -21,6 +31,7 @@ export interface UnifiedFilterChipsBarProps {
   readonly saveViewLabel?: string | undefined;
   readonly saveViewPending?: boolean | undefined;
   readonly testId?: string | undefined;
+  readonly isMobile?: boolean | undefined;
   readonly renderAddPopoverContent?: ((onClose: () => void) => React.ReactElement) | undefined;
   readonly renderDimensionPopoverContent?:
     | ((dimension: FilterDimensionDefinition, onClose: () => void) => React.ReactElement)
@@ -181,6 +192,7 @@ export function UnifiedFilterChipsBarView({
   saveViewLabel,
   saveViewPending = false,
   testId = "unified-filter-chips-bar",
+  isMobile = false,
   renderAddPopoverContent,
   renderDimensionPopoverContent,
 }: UnifiedFilterChipsBarProps): React.ReactElement | null {
@@ -191,6 +203,65 @@ export function UnifiedFilterChipsBarView({
   const lockedSet = new Set(lockedDimensionIds ?? []);
   const visibleRules = rules.filter((rule) => !lockedSet.has(rule.dimensionId));
   if (visibleRules.length === 0) return null;
+
+  let addFilterControl: React.ReactNode = null;
+  if (renderAddPopoverContent) {
+    if (isMobile) {
+      addFilterControl = (
+        <>
+          <Button
+            aria-label={t("common.filterAddAria")}
+            onClick={() => setAddOpen(true)}
+            size="icon-xs"
+            title={t("common.filterAddAria")}
+            type="button"
+            variant="ghost"
+          >
+            <PlusIcon className="size-3.5" />
+          </Button>
+          <Drawer onOpenChange={setAddOpen} open={addOpen} side="bottom">
+            <DrawerPopup
+              data-testid="unified-filter-chips-mobile-sheet"
+              showBar
+              showCloseButton
+            >
+              <DrawerHeader bordered>
+                <DrawerTitle>{t("common.filterSheetTitle")}</DrawerTitle>
+              </DrawerHeader>
+              <DrawerPanel className="px-3 pb-4 pt-2" padding="none">
+                {addOpen ? renderAddPopoverContent(() => setAddOpen(false)) : null}
+              </DrawerPanel>
+            </DrawerPopup>
+          </Drawer>
+        </>
+      );
+    } else {
+      addFilterControl = (
+        <Popover onOpenChange={setAddOpen} open={addOpen}>
+          <PopoverTrigger
+            render={
+              <Button
+                aria-label={t("common.filterAddAria")}
+                size="icon-xs"
+                title={t("common.filterAddAria")}
+                variant="ghost"
+              />
+            }
+          >
+            <PlusIcon className="size-3.5" />
+          </PopoverTrigger>
+          <PopoverPopup
+            align="start"
+            className="w-[min(420px,calc(100vw-24px))] p-2"
+            density="flush"
+            sideOffset={4}
+          >
+            {addOpen ? renderAddPopoverContent(() => setAddOpen(false)) : null}
+          </PopoverPopup>
+        </Popover>
+      );
+    }
+  }
 
   return (
     <div
@@ -222,30 +293,7 @@ export function UnifiedFilterChipsBarView({
             />
           );
         })}
-        {renderAddPopoverContent ? (
-          <Popover onOpenChange={setAddOpen} open={addOpen}>
-            <PopoverTrigger
-              render={
-                <Button
-                  aria-label={t("common.filterAddAria")}
-                  size="icon-xs"
-                  title={t("common.filterAddAria")}
-                  variant="ghost"
-                />
-              }
-            >
-              <PlusIcon className="size-3.5" />
-            </PopoverTrigger>
-            <PopoverPopup
-              align="start"
-              className="w-[min(420px,calc(100vw-24px))] p-2"
-              density="flush"
-              sideOffset={4}
-            >
-              {addOpen ? renderAddPopoverContent(() => setAddOpen(false)) : null}
-            </PopoverPopup>
-          </Popover>
-        ) : null}
+        {addFilterControl}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         <Button onClick={() => (onClearAll ? onClearAll() : onChangeRules([]))} size="xs" type="button" variant="ghost">

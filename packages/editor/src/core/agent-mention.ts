@@ -222,17 +222,22 @@ export function hasOnlineBridgeConsumer(
 }
 
 /**
- * Returns `true` when at least one active agent thread binding or online Bridge session
- * exists for structured `@agent` collaboration.
+ * Returns `true` when at least one genuinely online Bridge session exists (and, when `bindings`
+ * is non-empty, matches at least one active binding) for structured `@agent` collaboration.
  */
 export function hasActiveAgentSurface(
   bindings?: readonly AdeThreadBinding[],
   onlineBridgeSessions?: readonly BridgeSessionRecord[],
 ): boolean {
-  if (bindings && buildAgentMentionCandidates(bindings).length > 0) {
-    return true;
+  if (!hasOnlineBridgeConsumer(onlineBridgeSessions)) {
+    return false;
   }
-  return Boolean(onlineBridgeSessions?.some((session) => session.status === BRIDGE_SESSION_STATUSES.byKey.Online));
+  if (bindings && bindings.length > 0) {
+    return bindings.some(
+      (b) => isBindingActiveForAgentMention(b) && hasOnlineBridgeConsumer(onlineBridgeSessions, b),
+    );
+  }
+  return true;
 }
 
 /**

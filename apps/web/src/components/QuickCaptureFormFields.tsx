@@ -440,10 +440,10 @@ export function QuickCaptureFormFields({
     };
   }, [attachments.items.length, draft.hasDraftContent, isDailyNote, isStructuredDraft]);
   useEffect(() => {
-    if (!hasLiveDraft && voiceClipDoc) {
+    if (!hasLiveDraft && !isDailyNote && !isStructuredDraft && voiceClipDoc) {
       setVoiceClipDoc(null);
     }
-  }, [hasLiveDraft, voiceClipDoc]);
+  }, [hasLiveDraft, isDailyNote, isStructuredDraft, voiceClipDoc]);
   const voiceAppendToDraft = isDailyNote || isStructuredDraft || hasLiveDraft;
   const voiceTargetSpaceId =
     (draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task || draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space) && draft.spaceId

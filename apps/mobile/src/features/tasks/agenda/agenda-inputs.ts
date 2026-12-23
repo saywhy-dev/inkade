@@ -13,6 +13,7 @@ export function toAgendaTaskInput(task: TaskRecord): AgendaTaskInput {
     completed: isTaskRecordDone(task),
     statusId: task.statusId,
     scheduledDate: task.scheduledDate,
+    scheduledEndDate: task.scheduledEndDate ?? null,
     scheduledStartMin: task.scheduledStartMin,
     durationMin: task.durationMin,
   };

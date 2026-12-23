@@ -379,6 +379,7 @@ export function MobileAgendaSurface({
         task={selectedTask}
         workflowStates={workflowStates}
         scheduledDate={selectedTask?.scheduledDate ?? null}
+        scheduledEndDate={selectedTask?.scheduledEndDate ?? null}
         startMin={selectedTask?.scheduledStartMin ?? null}
         locale={locale}
         todayIso={todayIso}

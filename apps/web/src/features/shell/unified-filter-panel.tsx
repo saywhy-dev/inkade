@@ -4,6 +4,7 @@ import { Badge, cn, Input, ScrollArea } from "@inkade/ui";
 import { CheckIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useId, useMemo, useRef, useState } from "react";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 import {
   type ActiveFilterRule,
   type FilterDimensionDefinition,
@@ -501,6 +502,7 @@ export function FilterMasterDetailContent({
   };
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (isImeReactKeyEvent(event)) return;
     if (event.key === "Escape" && query.length > 0) {
       event.preventDefault();
       event.stopPropagation();
@@ -552,7 +554,6 @@ export function FilterMasterDetailContent({
         matches={searchMatches}
         onHighlight={(index) => {
           setHighlightIndex(index);
-          setHasArrowNavigated(true);
         }}
         onToggleMatch={(match) => toggleDimensionValue(match.dimension, match.option.value)}
         optionIdPrefix={optionIdPrefix}

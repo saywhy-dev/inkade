@@ -2664,5 +2664,53 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     } finally {
       await unscheduledApp.unmount();
     }
+
+    // 4. Switching ScheduleChip to "Anytime" after expanding from dailyTaskMode sets unscheduled=true and avoids falling back to today.
+    const dailyToAnytimeRouter = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={() => undefined}
+        open
+        prefill={{
+          intent: "task",
+          destination: "space",
+          spaceId: asSpaceId("spc_work"),
+          dailyTaskMode: true,
+          scheduledDate: today,
+          title: "Backlog research follow-up",
+        }}
+        spaces={spaces}
+      />,
+      ["/daily"],
+    );
+    const dailyToAnytimeApp = await renderWithApp(<RouterProvider router={dailyToAnytimeRouter} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "daily-to-anytime dialog" },
+      );
+      const scheduleBtn = dialog.querySelector<HTMLButtonElement>('button[aria-label="Schedule"]');
+      expect(scheduleBtn).not.toBeNull();
+      click(scheduleBtn);
+      const anytimeOption = await waitForCondition(
+        () =>
+          harness!.document.body.querySelector<HTMLElement>('[data-schedule-preset="anytime"]'),
+        { label: "Anytime preset option" },
+      );
+      click(anytimeOption);
+      click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]'));
+      await waitForCondition(() => createdTasks.length === 4, {
+        label: "daily task cleared to anytime created",
+      });
+      expect(createdTasks[3]).toMatchObject({
+        title: "Backlog research follow-up",
+        scheduledDate: null,
+        scheduledSlot: null,
+      });
+    } finally {
+      await dailyToAnytimeApp.unmount();
+    }
   });
 });

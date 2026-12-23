@@ -2,6 +2,7 @@ import type {
   AdeThreadBinding,
   AgentApprovalDecision,
   AgentSteeringMode,
+  BridgeSessionRecord,
   BriefingJobId,
   BriefingRunId,
   DocumentId,
@@ -26,6 +27,7 @@ export interface InboxThreadDetailProps {
   readonly docTitlesRecord: Readonly<Record<string, string>>;
   readonly metaControls: React.ReactNode;
   readonly isReadOnly?: boolean | undefined;
+  readonly onlineBridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly onBackToQueue: () => void;
   readonly onOpenDocument: (docId: DocumentId, options?: InboxDocumentOpenOptions) => void;
   readonly onOpenDocumentDiff?: ((docId: DocumentId, options?: InboxDocumentOpenOptions) => void) | undefined;
@@ -112,6 +114,7 @@ export function InboxThreadDetail(props: InboxThreadDetailProps): React.ReactEle
         onReleaseBinding={props.onReleaseBinding}
         onSteer={props.onSteer}
         onToggleSteeringMode={props.onToggleSteeringMode}
+        onlineBridgeSessions={props.onlineBridgeSessions}
         releasePending={props.releasePending}
         steerPending={props.steerPending}
         steeringDraftById={props.steeringDraftById}

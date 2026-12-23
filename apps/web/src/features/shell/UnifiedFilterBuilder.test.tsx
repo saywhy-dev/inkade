@@ -262,6 +262,28 @@ describe("UnifiedFilterBuilder (D7 compact master-detail)", () => {
       expect(options[0]?.getAttribute("role")).toBe("option");
       expect(options[0]?.getAttribute("aria-selected")).toBe("false");
 
+      // Hovering a search option must NOT hijack Spacebar typing inside the search input.
+      act(() => {
+        options[0]?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      });
+      const hoverSpaceEvent = dispatchKey(input as Element, " ");
+      expect(hoverSpaceEvent.defaultPrevented).toBe(false);
+      expect(latestRules).toEqual([]);
+
+      // IME composition Enter/Escape must not trigger search selection or clear the query.
+      const imeEnter = new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+        isComposing: true,
+      });
+      act(() => {
+        input?.dispatchEvent(imeEnter);
+      });
+      expect(imeEnter.defaultPrevented).toBe(false);
+      expect(latestRules).toEqual([]);
+      expect(input?.value).toBe("high");
+
       // ArrowDown + Space toggles highlighted option without clearing query or closing panel.
       dispatchKey(input as Element, "ArrowDown");
       dispatchKey(input as Element, " ");

@@ -12,6 +12,7 @@ import {
   buildStructuredCommentReplyPayload,
   detectAgentMentionTrigger,
   hasActiveAgentSurface,
+  hasOnlineBridgeConsumer,
   resolveActiveAgentMentionBindingId,
   type AgentMentionCandidate,
   type AgentMentionTrigger,
@@ -58,20 +59,30 @@ export function useAgentMentionComposer({
   onlineBridgeSessions = EMPTY_BRIDGE_SESSIONS,
   initialBindingId = null,
 }: UseAgentMentionComposerOptions): AgentMentionComposerState {
+  const onlineBindings = useMemo(
+    () => bindings.filter((b) => hasOnlineBridgeConsumer(onlineBridgeSessions, b)),
+    [bindings, onlineBridgeSessions],
+  );
   const [selectedMentionBindingId, setSelectedMentionBindingId] = useState<ThreadBindingId | null>(
-    () => resolveActiveAgentMentionBindingId(initialBindingId, bindings),
+    () => resolveActiveAgentMentionBindingId(initialBindingId, onlineBindings),
   );
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false);
 
-  const mentionCandidates = useMemo(() => buildAgentMentionCandidates(bindings), [bindings]);
+  const mentionCandidates = useMemo(
+    () => buildAgentMentionCandidates(onlineBindings),
+    [onlineBindings],
+  );
   const activeTrigger = useMemo(() => detectAgentMentionTrigger(draft), [draft]);
   const filteredMentionCandidates = useMemo(
-    () => (activeTrigger ? buildAgentMentionCandidates(bindings, activeTrigger.query) : mentionCandidates),
-    [activeTrigger, bindings, mentionCandidates],
+    () =>
+      activeTrigger
+        ? buildAgentMentionCandidates(onlineBindings, activeTrigger.query)
+        : mentionCandidates,
+    [activeTrigger, mentionCandidates, onlineBindings],
   );
   const validSelectedBindingId = useMemo(
-    () => resolveActiveAgentMentionBindingId(selectedMentionBindingId, bindings),
-    [bindings, selectedMentionBindingId],
+    () => resolveActiveAgentMentionBindingId(selectedMentionBindingId, onlineBindings),
+    [onlineBindings, selectedMentionBindingId],
   );
 
   // Auto-clear stale selected bindings whenever a bound session ends, cancels, or releases.
@@ -86,9 +97,9 @@ export function useAgentMentionComposer({
       buildStructuredCommentReplyPayload({
         bodyMarkdown: draft,
         selectedBindingId: validSelectedBindingId,
-        bindings,
+        bindings: onlineBindings,
       }),
-    [bindings, draft, validSelectedBindingId],
+    [draft, onlineBindings, validSelectedBindingId],
   );
 
   const selectedMentionCandidate = useMemo(

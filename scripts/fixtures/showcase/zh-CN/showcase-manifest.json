@@ -61,32 +61,7 @@
       ]
     }
   ],
-  "bridgeSessions": [
-    {
-      "harnessName": "claude-code",
-      "adeKind": "claude-code",
-      "externalThreadId": "claude_code_arch_review_01",
-      "capabilities": { "wake": true, "nudge": false, "monitor": true }
-    },
-    {
-      "harnessName": "claude-code",
-      "adeKind": "claude-code",
-      "externalThreadId": "claude_code_scope_audit_04",
-      "capabilities": { "wake": true, "nudge": true, "monitor": true }
-    },
-    {
-      "harnessName": "codex",
-      "adeKind": "codex",
-      "externalThreadId": "codex_proxy_audit_02",
-      "capabilities": { "wake": true, "nudge": true, "monitor": false }
-    },
-    {
-      "harnessName": "codex",
-      "adeKind": "codex",
-      "externalThreadId": "codex_sandbox_audit_03",
-      "capabilities": { "wake": true, "nudge": true, "monitor": true }
-    }
-  ],
+  "bridgeSessions": [],
   "documents": [
     {
       "key": "rfcScope",
@@ -256,7 +231,7 @@
       "adeKind": "claude-code",
       "externalThreadId": "claude_code_scope_audit_04",
       "title": "Claude Code · 六口权限与 CSP 审计",
-      "status": "running",
+      "status": "completed",
       "selectionAnchor": {
         "quote": "6 口 Fail-Closed SQL Scope Pushdown"
       },
@@ -301,7 +276,7 @@
             "adeKind": "claude-code",
             "externalThreadId": "claude_code_arch_review_01",
             "title": "Claude Code · 可逆审计回滚核查",
-            "status": "running",
+            "status": "completed",
             "lastSummary": "正在验证跨实体 `batchId` 回滚中的乐观锁版本冲突拦截。"
           }
         }
