@@ -23,10 +23,17 @@ import type { InkadeHttpTransport } from "../http-transport.ts";
 
 export type GetContextPackOptions = ContextPackReadQuery;
 
+export interface ContextPackRequestOptions {
+  readonly signal?: AbortSignal | undefined;
+}
+
 export interface ContextPacksResource {
   list(): Promise<readonly ContextPack[]>;
   create(input: CreateContextPackInput): Promise<ContextPack>;
-  renderAdhoc(input: RenderAdhocContextPackInput): Promise<AdhocContextPackRender>;
+  renderAdhoc(
+    input: RenderAdhocContextPackInput,
+    options?: ContextPackRequestOptions,
+  ): Promise<AdhocContextPackRender>;
   getBySlug(slug: string, options?: GetContextPackOptions): Promise<RenderedContextPack>;
   update(packId: ContextPackId, input: UpdateContextPackInput): Promise<ContextPack>;
   delete(packId: ContextPackId): Promise<void>;
@@ -51,10 +58,12 @@ export function createContextPacksResource(transport: InkadeHttpTransport): Cont
       return res.pack;
     },
 
-    renderAdhoc(input) {
-      return transport.requestContract(POST_CONTEXT_PACK_RENDER_ADHOC_ENDPOINT, {
-        body: input,
-      });
+    renderAdhoc(input, options) {
+      return transport.requestContract(
+        POST_CONTEXT_PACK_RENDER_ADHOC_ENDPOINT,
+        { body: input },
+        options?.signal ? { signal: options.signal } : undefined,
+      );
     },
 
     getBySlug(slug, options) {

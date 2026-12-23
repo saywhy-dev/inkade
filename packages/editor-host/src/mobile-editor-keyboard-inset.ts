@@ -39,7 +39,8 @@ export function computeCaretKeyboardScrollDelta(
 
 function resolveDocumentRoot(root?: HTMLElement | null): HTMLElement | null {
   if (root !== undefined) return root;
-  return typeof document !== "undefined" ? document.documentElement : null;
+  if (typeof document !== "undefined") return document.documentElement;
+  return null;
 }
 
 export function applyKeyboardInset(
@@ -83,20 +84,24 @@ function isUsableCaretRect(rect: {
 }
 
 export function resolveActiveCaretBottom(doc?: Document | null): number | null {
-  const targetDoc =
-    doc === undefined ? (typeof document !== "undefined" ? document : null) : doc;
+  let targetDoc: Document | null = null;
+  if (doc !== undefined) {
+    targetDoc = doc;
+  } else if (typeof document !== "undefined") {
+    targetDoc = document;
+  }
   if (!targetDoc) return null;
 
-  const selection =
-    typeof targetDoc.getSelection === "function"
-      ? targetDoc.getSelection()
-      : null;
+  let selection: Selection | null = null;
+  if (typeof targetDoc.getSelection === "function") {
+    selection = targetDoc.getSelection();
+  }
   if (selection && selection.rangeCount > 0) {
     const range = selection.getRangeAt(selection.rangeCount - 1);
-    const rangeRect =
-      typeof range.getBoundingClientRect === "function"
-        ? range.getBoundingClientRect()
-        : null;
+    let rangeRect: DOMRect | null = null;
+    if (typeof range.getBoundingClientRect === "function") {
+      rangeRect = range.getBoundingClientRect();
+    }
     if (isUsableCaretRect(rangeRect) && rangeRect) return rangeRect.bottom;
     if (typeof range.getClientRects === "function") {
       const clientRects = range.getClientRects();
@@ -136,16 +141,20 @@ export interface CalibrateCaretKeyboardScrollOptions {
 export function calibrateCaretForKeyboardInset(
   options: CalibrateCaretKeyboardScrollOptions,
 ): number {
-  const win =
-    options.win === undefined
-      ? typeof window !== "undefined"
-        ? window
-        : null
-      : options.win;
-  const doc =
-    options.doc === undefined
-      ? win?.document ?? (typeof document !== "undefined" ? document : null)
-      : options.doc;
+  let win: Window | null = null;
+  if (options.win !== undefined) {
+    win = options.win;
+  } else if (typeof window !== "undefined") {
+    win = window;
+  }
+  let doc: Document | null = null;
+  if (options.doc !== undefined) {
+    doc = options.doc;
+  } else if (win?.document) {
+    doc = win.document;
+  } else if (typeof document !== "undefined") {
+    doc = document;
+  }
   if (!doc) return 0;
 
   const caretBottom = resolveActiveCaretBottom(doc);

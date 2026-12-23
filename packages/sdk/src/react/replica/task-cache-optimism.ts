@@ -465,42 +465,74 @@ function applySafeOptimisticTaskPatch(
   };
 }
 
+function isTaskListQueryKey(key: readonly unknown[]): boolean {
+  const hasFilterSlot = isPlainRecord(key[2]) || key[2] === undefined;
+  if (!hasFilterSlot) return false;
+  if (key.length === 3) return true;
+  return (
+    (key.length === 4 || (key.length === 5 && typeof key[4] === "number")) &&
+    key[3] === "infinite"
+  );
+}
+
+function collectTaskListUpdates(
+  queryClient: QueryClient,
+  data: unknown,
+  filter: ListTasksParams,
+  tasksById: ReadonlyMap<TaskId, TaskRecord>,
+  removals: ReadonlySet<TaskId>,
+): Map<TaskId, TaskRecord | null> {
+  const spec = buildTaskQuerySpec(filter);
+  const presentIds = collectPresentTaskIds(data);
+  const updates = new Map<TaskId, TaskRecord | null>();
+  for (const taskId of removals) {
+    if (presentIds.has(taskId)) updates.set(taskId, null);
+  }
+  for (const [taskId, task] of tasksById) {
+    const alreadyInList = presentIds.has(taskId);
+    const statusCategory = resolveWorkflowStateCategorySync(queryClient, task.statusId);
+    const matches = taskMatchesOptimisticListSpec(task, spec, statusCategory, alreadyInList);
+    if (matches) {
+      if (alreadyInList || !spec.q) updates.set(taskId, task);
+    } else if (alreadyInList) {
+      updates.set(taskId, null);
+    }
+  }
+  return updates;
+}
+
+function collectTaskSubtaskUpdates(
+  data: unknown,
+  parentId: TaskId,
+  tasksById: ReadonlyMap<TaskId, TaskRecord>,
+  removals: ReadonlySet<TaskId>,
+): Map<TaskId, TaskRecord | null> {
+  const presentIds = collectPresentTaskIds(data);
+  const updates = new Map<TaskId, TaskRecord | null>();
+  for (const taskId of removals) {
+    if (presentIds.has(taskId)) updates.set(taskId, null);
+  }
+  for (const [taskId, task] of tasksById) {
+    if (task.parentTaskId === parentId && !task.trashedAt) {
+      updates.set(taskId, task);
+    } else if (presentIds.has(taskId)) {
+      updates.set(taskId, null);
+    }
+  }
+  return updates;
+}
+
 function syncListQueriesWithTasks(
   queryClient: QueryClient,
   tasksById: ReadonlyMap<TaskId, TaskRecord>,
   removals: ReadonlySet<TaskId>,
 ): void {
   for (const q of queryClient.getQueryCache().findAll({ queryKey: inkadeQueryKeys.tasksPrefix() })) {
-    if (q.state.data === undefined) continue;
-    const key = q.queryKey;
-    const isArrayOrPage = key.length === 3 && (isPlainRecord(key[2]) || key[2] === undefined);
-    const isInfinite =
-      (key.length === 4 || (key.length === 5 && typeof key[4] === "number")) &&
-      key[3] === "infinite" &&
-      (isPlainRecord(key[2]) || key[2] === undefined);
-    if (!isArrayOrPage && !isInfinite) continue;
-
-    const filter = (isPlainRecord(key[2]) ? key[2] : {}) as ListTasksParams;
-    const spec = buildTaskQuerySpec(filter);
-    const presentIds = collectPresentTaskIds(q.state.data);
-    const updates = new Map<TaskId, TaskRecord | null>();
-
-    for (const taskId of removals) {
-      if (presentIds.has(taskId)) updates.set(taskId, null);
-    }
-    for (const [taskId, task] of tasksById) {
-      const alreadyInList = presentIds.has(taskId);
-      const statusCategory = resolveWorkflowStateCategorySync(queryClient, task.statusId);
-      const matches = taskMatchesOptimisticListSpec(task, spec, statusCategory, alreadyInList);
-      if (matches) {
-        if (alreadyInList || !spec.q) updates.set(taskId, task);
-      } else if (alreadyInList) {
-        updates.set(taskId, null);
-      }
-    }
-
+    if (q.state.data === undefined || !isTaskListQueryKey(q.queryKey)) continue;
+    const filter = (isPlainRecord(q.queryKey[2]) ? q.queryKey[2] : {}) as ListTasksParams;
+    const updates = collectTaskListUpdates(queryClient, q.state.data, filter, tasksById, removals);
     if (updates.size > 0) {
-      queryClient.setQueryData(key, updateTaskListCacheData(q.state.data, updates));
+      queryClient.setQueryData(q.queryKey, updateTaskListCacheData(q.state.data, updates));
     }
   }
 
@@ -509,19 +541,7 @@ function syncListQueriesWithTasks(
     .findAll({ queryKey: inkadeQueryKeys.taskSubtasksPrefix() })) {
     const key = q.queryKey;
     if (key.length !== 3 || typeof key[2] !== "string" || !Array.isArray(q.state.data)) continue;
-    const parentId = key[2] as TaskId;
-    const presentIds = collectPresentTaskIds(q.state.data);
-    const updates = new Map<TaskId, TaskRecord | null>();
-    for (const taskId of removals) {
-      if (presentIds.has(taskId)) updates.set(taskId, null);
-    }
-    for (const [taskId, task] of tasksById) {
-      if (task.parentTaskId === parentId && !task.trashedAt) {
-        updates.set(taskId, task);
-      } else if (presentIds.has(taskId)) {
-        updates.set(taskId, null);
-      }
-    }
+    const updates = collectTaskSubtaskUpdates(q.state.data, key[2] as TaskId, tasksById, removals);
     if (updates.size > 0) {
       queryClient.setQueryData(key, updateTaskListCacheData(q.state.data, updates));
     }

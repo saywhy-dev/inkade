@@ -22,7 +22,7 @@ import {
 import { LayersIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { setActiveWorkspaceId } from "../lib/api.ts";
@@ -67,6 +67,12 @@ export function CreateWorkspaceDialog({
     resolver: zodResolver(schema),
     defaultValues: { name: "", slug: "" },
   });
+  const watchedName = useWatch({ control: form.control, name: "name" });
+  const watchedSlug = useWatch({ control: form.control, name: "slug" });
+  const showNonAsciiSlugHint =
+    watchedName.trim().length > 0 &&
+    suggestWorkspaceSlug(watchedName) === "" &&
+    watchedSlug.trim().length === 0;
 
   useEffect(() => {
     if (open) {
@@ -156,6 +162,14 @@ export function CreateWorkspaceDialog({
                         }}
                       />
                     </FormControl>
+                    {showNonAsciiSlugHint ? (
+                      <p
+                        className="text-xs text-muted-foreground"
+                        data-testid="workspace-slug-non-ascii-hint"
+                      >
+                        {t("dialogs.workspaceSlugNonAsciiHint")}
+                      </p>
+                    ) : null}
                     <FormMessage />
                   </FormItem>
                 )}

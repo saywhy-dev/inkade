@@ -211,7 +211,8 @@ export interface MobileCanvasBridgeRegistrationOptions {
 export function resolveMobileBridgeSessionToken(search?: string | null): string | null {
   if (!search) return null;
   const token = new URLSearchParams(search).get(MOBILE_BRIDGE_SESSION_TOKEN_PARAM)?.trim();
-  return token ? token : null;
+  if (token) return token;
+  return null;
 }
 
 const KNOWN_MOBILE_HOST_MESSAGE_KIND_MAP: Readonly<Record<MobileHostToCanvasMessage["kind"], true>> = {

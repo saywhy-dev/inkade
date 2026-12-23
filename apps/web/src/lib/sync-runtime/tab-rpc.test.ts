@@ -724,7 +724,9 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
         requestId: "req_corrupt_replay",
       }),
     );
-    expect(corruptErr.message).toMatch(/Invalid cached OutboxMutationRecord/i);
+    expect(corruptErr.message).toMatch(
+      /Invalid cached OutboxMutationRecord|Invalid RPC dedup cache payload/i,
+    );
 
     // Strict v4 cutover: legacy outbox.enqueue payloads and cached dedup entries missing any of
     // the 6 explicit nullable metadata fields must fail closed rather than silently defaulting to null.
@@ -812,7 +814,9 @@ describe("tab-rpc self-promotion fence & payload validation", () => {
         requestId: "req_legacy_replay",
       }),
     );
-    expect(legacyReplayErr.message).toMatch(/Invalid cached OutboxMutationRecord/i);
+    expect(legacyReplayErr.message).toMatch(
+      /Invalid cached OutboxMutationRecord|Invalid RPC dedup cache payload/i,
+    );
 
     exec.run(
       "INSERT INTO local_rpc_dedup (request_id, session_generation, result_json, created_at) VALUES (?, ?, ?, ?)",

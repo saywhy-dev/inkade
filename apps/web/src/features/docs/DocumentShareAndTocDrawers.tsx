@@ -1,7 +1,6 @@
 import type { ShareLink, ShareLinkId, TocEntry } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Badge,
   Button,
   CopyButton,
   Dialog,
@@ -153,7 +152,6 @@ export function DocumentShareDialog({
                 <span className="text-xs font-semibold text-foreground">
                   {t("document.sharePrivateSectionTitle")}
                 </span>
-                <Badge size="sm" variant="outline">{t("document.sharePrivateSectionTitle")}</Badge>
               </div>
               <p className="text-[11px] text-muted-foreground">
                 {t("document.sharePrivateSectionDesc")}

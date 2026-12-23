@@ -117,4 +117,30 @@ describe("CreateWorkspaceDialog", () => {
       });
     }
   });
+
+  it("shows a non-ASCII slug guidance hint when the suggested slug is empty", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const client = createTestInkadeClient();
+    const handle = await renderWithApp(
+      <CreateWorkspaceDialog onOpenChange={() => undefined} open />,
+      { container: harness.container, client },
+    );
+    try {
+      await waitForCondition(
+        () => harness!.document.body.querySelector("form"),
+        { label: "workspace dialog form" },
+      );
+      const nameInput = harness.document.body.querySelector<HTMLInputElement>("input");
+      expect(nameInput).not.toBeNull();
+      setInputValue(nameInput!, "研发工作区");
+      const hint = await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="workspace-slug-non-ascii-hint"]'),
+        { label: "non-ASCII slug hint" },
+      );
+      expect(hint.textContent).toContain("Non-ASCII");
+    } finally {
+      await handle.queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
 });

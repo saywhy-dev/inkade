@@ -63,9 +63,10 @@ export function useTasksSavedViewMutations({
 
   const isSavedViewDirty = useMemo(() => {
     if (!activeSavedView) return false;
-    const savedFilter = activeSavedView.filter.taskFilter
-      ? activeSavedView.filter.taskFilter
-      : {};
+    let savedFilter: object = {};
+    if (activeSavedView.filter.taskFilter) {
+      savedFilter = activeSavedView.filter.taskFilter;
+    }
     return JSON.stringify(savedFilter) !== JSON.stringify(currentTaskFilter);
   }, [activeSavedView, currentTaskFilter]);
 

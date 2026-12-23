@@ -1,4 +1,5 @@
 import { readStorageString, removeStorageKey, writeStorageString } from "../../lib/storage.ts";
+import { createRandomId } from "../../lib/random-id.ts";
 
 const DRAFT_STORAGE_PREFIX = "inkade:new-doc-draft:v1:";
 const ACTIVE_DRAFT_KEY_PREFIX = "inkade:new-doc-draft-active:v1:";
@@ -23,7 +24,7 @@ export function createDocumentIdempotencyKey(draftKey: string): string {
 
 /** Generates a fresh per-session draft key; never reuses the historical global `"default"` key. */
 function createFreshNewDocDraftKey(): string {
-  return `draft_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  return createRandomId("draft");
 }
 
 /** True once a create for this draft has been dispatched (the response may have been lost). */

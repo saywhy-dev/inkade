@@ -416,6 +416,7 @@ describe("useThreadBindingControlMutations", () => {
       allBindingsQuery: { isPending: false, isError: false, refetch: () => Promise.resolve() },
       spaces: [],
       createdTodayDocs: [],
+      yesterdayRolloverTasks: [],
       focusRailTasks: [],
       scheduleBuckets: { morning: [], afternoon: [], evening: [], unslotted: [] },
       totalPlannedMinutes: 0,

@@ -222,6 +222,52 @@ describe("useDailyMutations V2 cross-day cache isolation & first-class task muta
       await handle.unmount();
     }
   });
+
+  it("rejects quick-create task with localized error when no writable space is available", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const day = "2026-12-04";
+    const client = createTestInkadeClient();
+    let createCalled = false;
+    client.tasks.create = () => {
+      createCalled = true;
+      return Promise.reject(new Error("should not call create"));
+    };
+
+    let muts!: ReturnType<typeof useDailyMutations>;
+    function Probe() {
+      const { t } = useInkadeTranslation();
+      muts = useDailyMutations({
+        t,
+        activeDate: day,
+        dailyDoc: null,
+        spaces: [],
+        prevOutlineDocId: null,
+        rolloverTodos: [],
+        dismissRollover: () => {},
+        quotingDocId: null,
+        setQuotingDocId: () => {},
+        setExtraRolloverDatesById: () => {},
+        setRecentApprovalIds: () => {},
+        setSteeringDraftById: () => {},
+      });
+      return null;
+    }
+
+    const handle = await renderWithApp(<Probe />, { container: harness.container, client });
+    try {
+      let caught: unknown;
+      try {
+        await muts.quickCreateDailyTaskMutation.mutateAsync({ rawText: "Orphan task" });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).toContain("No writable target space available");
+      expect(createCalled).toBe(false);
+    } finally {
+      await handle.unmount();
+    }
+  });
 });
 
 describe("useDailyMutations rollover, defer, batch chunk recovery & approval error recovery", () => {
@@ -560,6 +606,7 @@ describe("useDailyMutations rollover, defer, batch chunk recovery & approval err
         pendingAdeBindings: [binding],
         unreadAgentDocsCount: 0,
         createdTodayDocs: [],
+        yesterdayRolloverTasks: [],
         serendipityPicks: [],
         quotingDocId: null,
         schedulePopoverTaskId: null,

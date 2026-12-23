@@ -242,6 +242,10 @@ function applyOptimisticOutlineOps(
       const resolvedParent = op.parentNodeId
         ? asOutlineNodeId(createdTempToId.get(op.parentNodeId) ?? op.parentNodeId)
         : null;
+      let noteMarkdown = "";
+      if (op.noteMarkdown !== undefined) {
+        noteMarkdown = op.noteMarkdown;
+      }
       const newNode: OutlineNode = {
         id: tempId,
         documentId,
@@ -249,7 +253,7 @@ function applyOptimisticOutlineOps(
         orderKey: op.orderKey ?? `z${String(i).padStart(4, "0")}`,
         contentMarkdown: op.contentMarkdown,
         contentText: markdownToPlainText(op.contentMarkdown),
-        noteMarkdown: op.noteMarkdown !== undefined ? op.noteMarkdown : "",
+        noteMarkdown,
         noteText: op.noteMarkdown ? markdownToPlainText(op.noteMarkdown) : "",
         checked: op.checked ?? null,
         collapsed: op.collapsed ?? false,

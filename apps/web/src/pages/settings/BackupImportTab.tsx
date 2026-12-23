@@ -11,7 +11,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, isInkadeApiError, type InvalidationSink } from "@inkade/sdk";
 import { useInkadeMutation } from "@inkade/sdk/react";
-import { Badge, InlineCallout } from "@inkade/ui";
+import { Badge, ConfirmActionDialog, InlineCallout } from "@inkade/ui";
 import { FolderMoveIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
@@ -114,10 +114,16 @@ function ImportDiagnosticsCallout({
   );
 }
 
+interface ForceRollbackTarget {
+  readonly batchId: ImportCommitResult["batchId"];
+  readonly conflictCount: number;
+}
+
 function useBackupImportMutations(
   fields: ImportFormFieldsState,
   setWorkflow: React.Dispatch<React.SetStateAction<ImportWorkflowState>>,
   setRejectedDiagnostics: React.Dispatch<React.SetStateAction<readonly ImportManifestDiagnostic[]>>,
+  setForceRollbackTarget: React.Dispatch<React.SetStateAction<ForceRollbackTarget | null>>,
 ) {
   const { t } = useInkadeTranslation();
 
@@ -165,15 +171,26 @@ function useBackupImportMutations(
 
   const rollbackMutation = useInkadeMutation(
     {
-      mutationFn: (client, batchId: ImportCommitResult["batchId"]) =>
-        client.auditLogs.rollbackBatch(batchId, { force: true }),
+      mutationFn: (
+        client,
+        vars: { readonly batchId: ImportCommitResult["batchId"]; readonly force: boolean },
+      ) => client.auditLogs.rollbackBatch(vars.batchId, { force: vars.force }),
       onSuccessInvalidate: ({ queryClient }) => invalidateAfterImport(queryClient),
     },
     {
-      onSuccess: (rolled, batchId) => {
+      onSuccess: (rolled, vars) => {
+        if (rolled.conflicts.length > 0 && !vars.force) {
+          setForceRollbackTarget({
+            batchId: vars.batchId,
+            conflictCount: rolled.conflicts.length,
+          });
+          notifyBatchRollbackOutcome(rolled, t, "importHub.rollbackSuccessToast");
+          return;
+        }
+        setForceRollbackTarget(null);
         if (rolled.rolledBackCount > 0 || rolled.conflicts.length === 0) {
           setWorkflow((prev) =>
-            prev.step === "result" && prev.commit.batchId === batchId
+            prev.step === "result" && prev.commit.batchId === vars.batchId
               ? { ...prev, rolledBack: true }
               : prev,
           );
@@ -221,6 +238,7 @@ function BackupImportWorkflow({
   const { t } = useInkadeTranslation();
   const [workflow, setWorkflow] = useState<ImportWorkflowState>({ step: "select" });
   const [rejectedDiagnostics, setRejectedDiagnostics] = useState<readonly ImportManifestDiagnostic[]>([]);
+  const [forceRollbackTarget, setForceRollbackTarget] = useState<ForceRollbackTarget | null>(null);
   const [fields, setFields] = useState<ImportFormFieldsState>({
     importFormat: "obsidian",
     importSpaceId: null,
@@ -234,6 +252,7 @@ function BackupImportWorkflow({
     fields,
     setWorkflow,
     setRejectedDiagnostics,
+    setForceRollbackTarget,
   );
   const patchFields = (patch: Partial<ImportFormFieldsState>): void =>
     setFields((prev) => ({ ...prev, ...patch }));
@@ -323,12 +342,33 @@ function BackupImportWorkflow({
             commitResult={workflow.commit}
             onReset={() => {
               setRejectedDiagnostics([]);
+              setForceRollbackTarget(null);
               setWorkflow({ step: "select" });
               patchFields({ selectedImportFile: null, textPayload: "" });
             }}
-            onRollback={() => rollbackMutation.mutate(workflow.commit.batchId)}
+            onRollback={() =>
+              rollbackMutation.mutate({ batchId: workflow.commit.batchId, force: false })
+            }
             rollbackLoading={rollbackMutation.isPending}
             rolledBack={workflow.rolledBack}
+          />
+          <ConfirmActionDialog
+            confirmLabel={t("settings.importForceRollbackConfirmAction")}
+            description={t("settings.importForceRollbackConfirmDescription", {
+              count: forceRollbackTarget?.conflictCount ?? 0,
+            })}
+            destructive
+            onConfirm={() => {
+              if (!forceRollbackTarget) return;
+              rollbackMutation.mutate({ batchId: forceRollbackTarget.batchId, force: true });
+            }}
+            onOpenChange={(open) => {
+              if (!open && !rollbackMutation.isPending) setForceRollbackTarget(null);
+            }}
+            open={forceRollbackTarget !== null}
+            pending={rollbackMutation.isPending}
+            testId="import-force-rollback-confirm-dialog"
+            title={t("settings.importForceRollbackConfirmTitle")}
           />
         </>
       ) : null}

@@ -32,7 +32,6 @@ export function DailyFocusRail({
 
   if (!focusRailOpen) return null;
 
-  const safeRolloverTasks = Array.isArray(yesterdayRolloverTasks) ? yesterdayRolloverTasks : [];
   const schedulingTaskId = scheduleTaskForTodayMutation?.isPending
     ? (scheduleTaskForTodayMutation.variables?.taskId ?? null)
     : null;
@@ -48,7 +47,7 @@ export function DailyFocusRail({
           <DailyFocusTasksSection state={state} />
           <DailyYesterdayRolloverSection
             isReadOnly={isReadOnly}
-            items={safeRolloverTasks}
+            items={yesterdayRolloverTasks}
             onOpenTask={(taskId) =>
               openTaskDetail ? openTaskDetail(taskId) : navigation.openTasks({ taskId })
             }

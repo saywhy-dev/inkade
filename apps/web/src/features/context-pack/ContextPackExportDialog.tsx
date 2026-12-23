@@ -214,12 +214,7 @@ export function ContextPackExportDialog({ open }: ContextPackExportDialogProps):
       : [...inkadeQueryKeys.contextPackPrefix(), "adhoc", null, scopeFingerprint],
     queryFn: ({ signal }) => {
       if (!request) throw new Error("context-pack export request missing");
-      const renderAdhocWithSignal: (
-        input: RenderAdhocContextPackInput,
-        options: { readonly signal: AbortSignal },
-      ) => ReturnType<typeof client.contextPacks.renderAdhoc> =
-        client.contextPacks.renderAdhoc.bind(client.contextPacks);
-      return renderAdhocWithSignal(request, { signal });
+      return client.contextPacks.renderAdhoc(request, { signal });
     },
     enabled: request !== null && open,
     retry: false,

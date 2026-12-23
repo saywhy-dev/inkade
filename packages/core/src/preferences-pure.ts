@@ -113,6 +113,11 @@ function isBuiltInPromptKey(value: unknown): value is PersonalPromptBuiltInKey {
   return isEnumValue(PERSONAL_PROMPT_BUILT_IN_KEYS, value);
 }
 
+function readTrimmedString(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  return "";
+}
+
 /**
  * Fault-tolerant normalizer for persisted personal prompt templates. Drops malformed entries,
  * deduplicates IDs, enforces length/count caps, and falls back to defaults if input is invalid.
@@ -125,9 +130,9 @@ export function normalizePersonalPromptTemplates(raw: unknown): PersonalPromptTe
     if (out.length >= PERSONAL_PROMPT_TEMPLATE_MAX_COUNT) break;
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const record = item as Record<string, unknown>;
-    const rawId = typeof record.id === "string" ? record.id.trim() : "";
-    const rawTitle = typeof record.title === "string" ? record.title.trim() : "";
-    const rawPrompt = typeof record.prompt === "string" ? record.prompt.trim() : "";
+    const rawId = readTrimmedString(record.id);
+    const rawTitle = readTrimmedString(record.title);
+    const rawPrompt = readTrimmedString(record.prompt);
     const id = rawId.slice(0, 64);
     if (!id || !rawTitle || !rawPrompt || seen.has(id)) continue;
     seen.add(id);

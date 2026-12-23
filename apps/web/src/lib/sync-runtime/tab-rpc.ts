@@ -33,12 +33,10 @@ import {
   SqliteRpcError,
   upsertOutboxMutationSql,
 } from "@inkade/sync-engine/sqlite-adapter";
+import { createRandomId } from "../random-id.ts";
 
 function generateWebRpcRequestId(): string {
-  if (typeof globalThis.crypto?.randomUUID === "function") {
-    return `webrpc_${globalThis.crypto.randomUUID()}`;
-  }
-  return `webrpc_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  return createRandomId("webrpc");
 }
 
 type RawOutboxMutationRecord = Omit<

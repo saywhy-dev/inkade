@@ -60,7 +60,7 @@ export function filterAndSortCommands<T extends CommandMatchInput>(
  * Scores an `@` / `[[` document candidate so exact title and title prefix matches
  * consistently outrank substrings, slugs, and tags. Returns `-1` when excluded.
  */
-export function scoreObjectSearchMatch(
+function scoreObjectSearchMatch(
   item: ObjectSearchMatchInput,
   rawQuery: string,
 ): number {
@@ -84,4 +84,30 @@ export function scoreObjectSearchMatch(
   }
 
   return -1;
+}
+
+/**
+ * Filters out `excludeId`, scores remaining object candidates via {@link scoreObjectSearchMatch},
+ * stably sorts by descending score, and truncates to `limit`.
+ */
+export function rankObjectCandidates<T extends ObjectSearchMatchInput & { readonly id: string }>(
+  items: readonly T[],
+  rawQuery: string,
+  options: {
+    readonly excludeId?: string | undefined;
+    readonly limit: number;
+  },
+): readonly T[] {
+  const eligible =
+    options.excludeId !== undefined
+      ? items.filter((item) => item.id !== options.excludeId)
+      : items;
+  const trimmedQuery = rawQuery.trim();
+  if (!trimmedQuery) return eligible.slice(0, options.limit);
+  return eligible
+    .map((item, idx) => ({ item, idx, score: scoreObjectSearchMatch(item, trimmedQuery) }))
+    .filter((entry) => entry.score >= 0)
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .slice(0, options.limit)
+    .map((entry) => entry.item);
 }

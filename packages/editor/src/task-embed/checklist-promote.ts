@@ -33,6 +33,7 @@ export type PromoteChecklistItemOutcome =
         | "no_checklist_item"
         | "empty_title"
         | "callback_cancelled"
+        | "invalid_task_id"
         | "schema_missing_node"
         | "editor_destroyed";
     };
@@ -183,9 +184,12 @@ export async function promoteChecklistItemToTask(
   const created = await onPromoteChecklistToTask(initialInfo.title, {
     checked: initialInfo.checked,
   });
-  const createdId = created ? created.id.trim() : "";
-  if (!created || !isPrefixedId(ID_PREFIXES.task, createdId)) {
+  if (!created) {
     return { promoted: false, reason: "callback_cancelled" };
+  }
+  const createdId = created.id.trim();
+  if (!isPrefixedId(ID_PREFIXES.task, createdId)) {
+    return { promoted: false, reason: "invalid_task_id" };
   }
   if (editor.isDestroyed) {
     return { promoted: false, reason: "editor_destroyed" };

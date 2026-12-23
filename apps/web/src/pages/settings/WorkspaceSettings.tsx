@@ -291,6 +291,22 @@ export function WorkspaceSettings(): React.ReactElement {
   });
   const membersList = membersQuery.data?.members;
   const memberCount = membersList ? membersList.length : 0;
+  const membersPending = !capabilities.isTokenPrincipal && membersQuery.isPending;
+  const membersError = !capabilities.isTokenPrincipal && membersQuery.isError;
+  let membersDisclosureBadge = t("settings.workspaceMembersTitle");
+  if (membersPending) {
+    membersDisclosureBadge = t("common.loading");
+  } else if (membersQuery.isSuccess && memberCount > 0) {
+    membersDisclosureBadge = t("settings.workspaceMembersCountBadge", { count: memberCount });
+  }
+  let membersDisclosureDescription = t("settings.workspaceMembersDesc");
+  if (membersPending) {
+    membersDisclosureDescription = t("settings.workspaceMembersLoadingHint");
+  } else if (membersError) {
+    membersDisclosureDescription = t("settings.workspaceMembersLoadFailedHint");
+  } else if (!capabilities.isTokenPrincipal && membersQuery.isSuccess && memberCount <= 1) {
+    membersDisclosureDescription = t("settings.workspaceMembersSoloHint");
+  }
   const [teamOpenOverride, setTeamOpenOverride] = useState<boolean | null>(null);
   const handleAutoExpandTeam = useCallback(() => setTeamOpenOverride(true), []);
   useSettingsDisclosureAutoExpand(TEAM_SETTING_IDS, handleAutoExpandTeam);
@@ -364,14 +380,10 @@ export function WorkspaceSettings(): React.ReactElement {
       <SettingsDisclosure
         badge={
           <Badge className="tabular-nums" size="sm" variant="secondary">
-            {memberCount > 0
-              ? t("settings.workspaceMembersCountBadge", { count: memberCount })
-              : t("settings.workspaceMembersTitle")}
+            {membersDisclosureBadge}
           </Badge>
         }
-        description={
-          memberCount <= 1 ? t("settings.workspaceMembersSoloHint") : t("settings.workspaceMembersDesc")
-        }
+        description={membersDisclosureDescription}
         onOpenChange={setTeamOpenOverride}
         open={teamOpen}
         settingId="workspace-team-disclosure"

@@ -58,12 +58,12 @@ export function observeMobileOverflowFade(container: HTMLElement): () => void {
     for (const el of tracked) syncMobileOverflowFade(el);
   };
 
-  const resizeObserver =
-    typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(() => {
-          syncAll();
-        });
+  let resizeObserver: ResizeObserver | null = null;
+  if (typeof ResizeObserver !== "undefined") {
+    resizeObserver = new ResizeObserver(() => {
+      syncAll();
+    });
+  }
 
   const attach = (el: HTMLElement): void => {
     if (tracked.has(el)) {
@@ -106,12 +106,12 @@ export function observeMobileOverflowFade(container: HTMLElement): () => void {
 
   scan();
 
-  const mutationObserver =
-    typeof MutationObserver === "undefined"
-      ? null
-      : new MutationObserver(() => {
-          scan();
-        });
+  let mutationObserver: MutationObserver | null = null;
+  if (typeof MutationObserver !== "undefined") {
+    mutationObserver = new MutationObserver(() => {
+      scan();
+    });
+  }
   mutationObserver?.observe(container, { childList: true, subtree: true });
 
   const view = container.ownerDocument.defaultView;

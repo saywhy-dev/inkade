@@ -189,4 +189,41 @@ describe("useInkadeThreadBindings placeholderData isolation", () => {
       queryClient.clear();
     }
   });
+
+  it("forwards AbortSignal through threadBindings.list to fetch", async () => {
+    let seenSignal: AbortSignal | null | undefined;
+    const toReasonError = (reason: unknown): Error =>
+      reason instanceof Error ? reason : new Error(typeof reason === "string" ? reason : "aborted");
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4100",
+      token: "tok_test",
+      fetch: (_input: string | URL | Request, init?: RequestInit) => {
+        seenSignal = init?.signal;
+        return new Promise<Response>((_resolve, reject) => {
+          if (init?.signal?.aborted) {
+            reject(toReasonError(init.signal.reason));
+            return;
+          }
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(toReasonError(init.signal?.reason)),
+            { once: true },
+          );
+        });
+      },
+    });
+    const controller = new AbortController();
+    const pending = client.threadBindings.list({}, { signal: controller.signal });
+    controller.abort(new Error("caller cancelled"));
+    let caught: unknown;
+    try {
+      await pending;
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toContain("caller cancelled");
+    expect(seenSignal).toBeDefined();
+    expect(seenSignal?.aborted).toBe(true);
+  });
 });

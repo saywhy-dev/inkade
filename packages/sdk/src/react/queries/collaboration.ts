@@ -21,7 +21,7 @@ export const collaborationQueryOptions = {
   threadBindings: (client: InkadeClient, params: ListThreadBindingsParams = {}) =>
     queryOptions({
       queryKey: inkadeQueryKeys.threadBindings(params),
-      queryFn: () => client.threadBindings.list(params),
+      queryFn: ({ signal }) => client.threadBindings.list(params, { signal }),
     }),
 
   bridgeSessions: (client: InkadeClient, params: ListBridgeSessionsInput = {}) =>

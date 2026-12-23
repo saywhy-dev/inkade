@@ -91,17 +91,20 @@ export function useDailyTaskMutations({
       readonly dismissedTokenIds?: readonly string[] | undefined;
       readonly descriptionMarkdown?: string | undefined;
     }): Promise<TaskRecord | null> => {
-      const spaceId = resolveDefaultWritableSpaceId(spaces, undefined, defaultSpaceId);
-      // The composer already resolved the NLP tokens; submit the clean title plus structured
-      // fields so `!p1` / `45m` can never survive in the saved title.
-      const input = resolveDailyQuickTaskInput({
-        rawText: draft.rawText,
-        activeDate,
-        spaceId,
-        ...(draft.dismissedTokenIds?.length ? { dismissedTokenIds: draft.dismissedTokenIds } : {}),
-        ...(draft.descriptionMarkdown ? { descriptionMarkdown: draft.descriptionMarkdown } : {}),
-      });
       try {
+        if (!defaultSpaceId && !spaces.some((s) => s.archivedAt === null)) {
+          throw new Error(t("dropzone.noTargetSpaceError"));
+        }
+        const spaceId = resolveDefaultWritableSpaceId(spaces, undefined, defaultSpaceId);
+        // The composer already resolved the NLP tokens; submit the clean title plus structured
+        // fields so `!p1` / `45m` can never survive in the saved title.
+        const input = resolveDailyQuickTaskInput({
+          rawText: draft.rawText,
+          activeDate,
+          spaceId,
+          ...(draft.dismissedTokenIds?.length ? { dismissedTokenIds: draft.dismissedTokenIds } : {}),
+          ...(draft.descriptionMarkdown ? { descriptionMarkdown: draft.descriptionMarkdown } : {}),
+        });
         const res = await localTaskMutations.create.mutateAsync({ input });
         inkadeNotifier.success(t("tasks.quickAddCreatedToast"));
         if (!res.mutationId) {

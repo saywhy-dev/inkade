@@ -168,6 +168,7 @@ describe("ShareLinksSettings & PublicSitesSection (S09)", () => {
       expect(text).toContain("2 inactive");
       expect(text).toContain("1 live · 1 paused");
       expect(text).toContain("This link is no longer valid");
+      expect(text).toContain("This link has expired");
 
       // Active link appears before expired and revoked links
       const activeIdx = text.indexOf("Active Doc");

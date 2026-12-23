@@ -10,25 +10,9 @@ import type {
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 import {
   filterAndSortCommands,
-  scoreObjectSearchMatch,
+  rankObjectCandidates,
 } from "../../core/triggers/command-match.ts";
 import { TRIGGER_KINDS } from "@inkade/core/pure";
-
-function rankDocumentCandidates(
-  candidates: readonly MentionDocumentCandidate[],
-  docId: string,
-  rawQuery: string,
-  limit: number,
-): readonly MentionDocumentCandidate[] {
-  const eligible = candidates.filter((d) => d.id !== docId);
-  if (!rawQuery) return eligible.slice(0, limit);
-  return eligible
-    .map((doc, idx) => ({ doc, idx, score: scoreObjectSearchMatch(doc, rawQuery) }))
-    .filter((entry) => entry.score >= 0)
-    .sort((a, b) => b.score - a.score || a.idx - b.idx)
-    .slice(0, limit)
-    .map((entry) => entry.doc);
-}
 
 function computeMentionTriggerItems({
   rawQuery,
@@ -46,12 +30,10 @@ function computeMentionTriggerItems({
   readonly t: InkadeTranslate;
 }): readonly TriggerCandidate[] {
   const effectiveTitle = rawQuery || t("common.untitled");
-  const docItems: TriggerCandidate[] = rankDocumentCandidates(
-    mentionCandidates,
-    docId,
-    rawQuery,
-    8,
-  ).map((d) => ({
+  const docItems: TriggerCandidate[] = rankObjectCandidates(mentionCandidates, rawQuery, {
+    excludeId: docId,
+    limit: 8,
+  }).map((d) => ({
     triggerKind: "mention-doc",
     id: d.id,
     title: d.title,
@@ -129,7 +111,10 @@ export function computeArticleTriggerItems({
     }
 
     case TRIGGER_KINDS.byKey.Wikilink:
-      return rankDocumentCandidates(mentionCandidates, docId, rawQuery, 12).map((d) => ({
+      return rankObjectCandidates(mentionCandidates, rawQuery, {
+        excludeId: docId,
+        limit: 12,
+      }).map((d) => ({
         triggerKind: "wikilink",
         id: d.id,
         title: d.title,

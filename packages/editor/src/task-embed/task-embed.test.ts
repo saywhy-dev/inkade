@@ -319,9 +319,24 @@ describe("@inkade/editor/task-embed (M5-01)", () => {
       const rejectedOutcome = await promoteChecklistItemToTask(editor, (title) =>
         Promise.resolve({ id: "shadow_legacy_1", title }),
       );
-      expect(rejectedOutcome).toEqual({ promoted: false, reason: "callback_cancelled" });
+      expect(rejectedOutcome).toEqual({ promoted: false, reason: "invalid_task_id" });
       expect(editor.getMarkdown()).toContain("Keep first checklist item");
       expect(editor.getMarkdown()).not.toContain("shadow_legacy_1");
+
+      // Null callback return reports callback_cancelled distinctly from invalid_task_id
+      const cancelledOutcome = await promoteChecklistItemToTask(editor, () => Promise.resolve(null));
+      expect(cancelledOutcome).toEqual({ promoted: false, reason: "callback_cancelled" });
+
+      // Trims surrounding whitespace before validating tsk_ prefix
+      const trimmedOutcome = await promoteChecklistItemToTask(editor, (title) =>
+        Promise.resolve({ id: "  tsk_trimmed_1  ", title }),
+      );
+      expect(trimmedOutcome).toEqual({
+        promoted: true,
+        taskId: "tsk_trimmed_1",
+        title: "Keep first checklist item",
+        display: "card",
+      });
     } finally {
       editor.destroy();
     }

@@ -49,7 +49,8 @@ function readNonEmptyString(record: Record<string, unknown>, key: string): strin
 
 function readStringOrEmpty(record: Record<string, unknown>, key: string): string {
   const val = record[key];
-  return typeof val === "string" ? val : "";
+  if (typeof val === "string") return val;
+  return "";
 }
 
 function readPresentTrimmedString(
@@ -58,7 +59,9 @@ function readPresentTrimmedString(
 ): { readonly present: boolean; readonly value: string } {
   const val = record[key];
   if (val === undefined || val === null) return { present: false, value: "" };
-  return { present: true, value: typeof val === "string" ? val.trim() : "" };
+  let value = "";
+  if (typeof val === "string") value = val.trim();
+  return { present: true, value };
 }
 
 function readOptionalDate(
@@ -454,8 +457,10 @@ export function readInkadeTasksManifest(
     );
     return null;
   }
-  const rawProjects = Array.isArray(parsed["projects"]) ? parsed["projects"] : [];
-  const rawTasks = Array.isArray(parsed["tasks"]) ? parsed["tasks"] : [];
+  let rawProjects: unknown[] = [];
+  if (Array.isArray(parsed["projects"])) rawProjects = parsed["projects"];
+  let rawTasks: unknown[] = [];
+  if (Array.isArray(parsed["tasks"])) rawTasks = parsed["tasks"];
   const projects: ParsedImportProjectCandidate[] = [];
   const tasks: ParsedImportTasksBundle["tasks"][number][] = [];
   for (let i = 0; i < rawProjects.length; i += 1) {
@@ -593,7 +598,8 @@ export function readInkadeRelationsManifest(
     );
     return null;
   }
-  const rawLinks = Array.isArray(parsed["links"]) ? parsed["links"] : [];
+  let rawLinks: unknown[] = [];
+  if (Array.isArray(parsed["links"])) rawLinks = parsed["links"];
   const links: ParsedImportRelationCandidate[] = [];
   for (let i = 0; i < rawLinks.length; i += 1) {
     const candidate = parseRelationEntry(rawLinks[i], i, warnings, diagnostics);

@@ -120,7 +120,9 @@ function SchedulePropertyPill({
               disabled={readonly}
               key={preset.id}
               onClick={() => {
-                onScheduleChange({ date: preset.targetDate ? preset.targetDate : "" });
+                let targetDate = "";
+                if (preset.targetDate) targetDate = preset.targetDate;
+                onScheduleChange({ date: targetDate });
                 setOpen(false);
               }}
               size="xs"

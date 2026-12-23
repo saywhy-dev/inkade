@@ -268,7 +268,8 @@ export function projectDocumentSummaryForMcp(
     },
     transform: {
       excerpt: (raw, _entity, activeFormat) => {
-        const excerpt = typeof raw === "string" ? raw : "";
+        let excerpt = "";
+        if (typeof raw === "string") excerpt = raw;
         return activeFormat === MCP_RESPONSE_FORMATS.byKey.Concise && excerpt.length > CONCISE_EXCERPT_MAX_CHARS
           ? `${excerpt.slice(0, CONCISE_EXCERPT_MAX_CHARS - 1).trimEnd()}…`
           : excerpt;

@@ -464,6 +464,70 @@ async function handleApplyRewriteMessage(
   postRewriteApplied(msg, { applied: true, markdown: result.nextMarkdown });
 }
 
+function handleSetModeMessage(
+  msg: Extract<MobileHostToCanvasMessage, { readonly kind: "set_mode" }>,
+  ctx: HostMessageDispatchContext,
+): void {
+  const isModeTransition = ctx.state.mode !== msg.mode;
+  const shouldPreserveScroll = msg.preserveScroll !== false;
+  const capturedAnchor =
+    isModeTransition && shouldPreserveScroll
+      ? (msg.scrollAnchor ?? captureScrollAnchor(ctx.canvasRoot))
+      : null;
+  if (ctx.state.mode === MOBILE_CANVAS_MODES.byKey.Edit && msg.mode === MOBILE_CANVAS_MODES.byKey.Read) {
+    ctx.flushImmediately();
+  }
+  if (msg.mode === MOBILE_CANVAS_MODES.byKey.Read) {
+    ctx.setKeyboardInset(0);
+  }
+  if (capturedAnchor) {
+    ctx.scheduleScrollAnchorRestore(msg.mode, capturedAnchor);
+    postMobileCanvasMessage({
+      kind: "scroll_anchor_updated",
+      documentId: ctx.state.documentId,
+      mode: msg.mode,
+      anchor: capturedAnchor,
+    });
+  } else {
+    let initialScrollY = 0;
+    if (typeof window !== "undefined") {
+      initialScrollY = window.scrollY;
+    }
+    ctx.scrollTracker.reset(initialScrollY);
+  }
+  ctx.setState((prev) => (prev.mode === msg.mode ? prev : { ...prev, mode: msg.mode }));
+}
+
+function handleSetPdfStudyViewMessage(
+  msg: Extract<MobileHostToCanvasMessage, { readonly kind: "set_pdf_study_view" }>,
+): void {
+  if (typeof document !== "undefined" && document.documentElement?.dataset) {
+    document.documentElement.dataset.pdfStudyView = msg.activeView;
+    if (msg.page !== undefined) {
+      document.documentElement.dataset.pdfStudyPage = String(msg.page);
+    } else {
+      delete document.documentElement.dataset.pdfStudyPage;
+    }
+  }
+  postMobileCanvasMessage({
+    kind: "pdf_study_toggled",
+    activeView: msg.activeView,
+    ...(msg.page !== undefined ? { page: msg.page } : {}),
+  });
+}
+
+function handleSetKeyboardInsetMessage(
+  msg: Extract<MobileHostToCanvasMessage, { readonly kind: "set_keyboard_inset" }>,
+  ctx: HostMessageDispatchContext,
+): void {
+  if (!ctx.state.hasReceivedDocument || ctx.state.mode !== MOBILE_CANVAS_MODES.byKey.Edit) {
+    ctx.setKeyboardInset(0);
+    return;
+  }
+  const appliedInsetPx = ctx.setKeyboardInset(msg.insetPx);
+  calibrateCaretForKeyboardInset({ insetPx: appliedInsetPx });
+}
+
 export function dispatchMobileHostMessage(
   msg: MobileHostToCanvasMessage,
   ctx: HostMessageDispatchContext,
@@ -482,60 +546,18 @@ export function dispatchMobileHostMessage(
     case "document_update":
       handleDocumentUpdateMessage(msg, ctx);
       return;
-    case "set_mode": {
-      const isModeTransition = ctx.state.mode !== msg.mode;
-      const shouldPreserveScroll = msg.preserveScroll !== false;
-      const capturedAnchor =
-        isModeTransition && shouldPreserveScroll
-          ? (msg.scrollAnchor ?? captureScrollAnchor(ctx.canvasRoot))
-          : null;
-      if (ctx.state.mode === MOBILE_CANVAS_MODES.byKey.Edit && msg.mode === MOBILE_CANVAS_MODES.byKey.Read) {
-        ctx.flushImmediately();
-      }
-      if (msg.mode === MOBILE_CANVAS_MODES.byKey.Read) {
-        ctx.setKeyboardInset(0);
-      }
-      if (capturedAnchor) {
-        ctx.scheduleScrollAnchorRestore(msg.mode, capturedAnchor);
-        postMobileCanvasMessage({
-          kind: "scroll_anchor_updated",
-          documentId: ctx.state.documentId,
-          mode: msg.mode,
-          anchor: capturedAnchor,
-        });
-      } else {
-        ctx.scrollTracker.reset(typeof window !== "undefined" ? window.scrollY : 0);
-      }
-      ctx.setState((prev) => (prev.mode === msg.mode ? prev : { ...prev, mode: msg.mode }));
+    case "set_mode":
+      handleSetModeMessage(msg, ctx);
       return;
-    }
     case "apply_rewrite":
       void handleApplyRewriteMessage(msg, ctx);
       return;
     case "set_pdf_study_view":
-      if (typeof document !== "undefined" && document.documentElement?.dataset) {
-        document.documentElement.dataset.pdfStudyView = msg.activeView;
-        if (msg.page !== undefined) {
-          document.documentElement.dataset.pdfStudyPage = String(msg.page);
-        } else {
-          delete document.documentElement.dataset.pdfStudyPage;
-        }
-      }
-      postMobileCanvasMessage({
-        kind: "pdf_study_toggled",
-        activeView: msg.activeView,
-        ...(msg.page !== undefined ? { page: msg.page } : {}),
-      });
+      handleSetPdfStudyViewMessage(msg);
       return;
-    case "set_keyboard_inset": {
-      if (!ctx.state.hasReceivedDocument || ctx.state.mode !== MOBILE_CANVAS_MODES.byKey.Edit) {
-        ctx.setKeyboardInset(0);
-        return;
-      }
-      const appliedInsetPx = ctx.setKeyboardInset(msg.insetPx);
-      calibrateCaretForKeyboardInset({ insetPx: appliedInsetPx });
+    case "set_keyboard_inset":
+      handleSetKeyboardInsetMessage(msg, ctx);
       return;
-    }
     case "clear_selection":
       ctx.clearCanvasSelection();
       return;

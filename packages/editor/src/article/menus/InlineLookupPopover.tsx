@@ -60,12 +60,20 @@ function captureRestoreSnapshot(
 ): SavedRestoreSnapshot {
   const dom = resolveEditorDomAnchor(editor);
   const scrollParent = findScrollableAncestor(dom);
+  let windowScrollY = 0;
+  if (typeof window !== "undefined") {
+    windowScrollY = window.scrollY;
+  }
+  let scrollParentTop = 0;
+  if (scrollParent) {
+    scrollParentTop = scrollParent.scrollTop;
+  }
   return {
     from,
     to,
-    windowScrollY: typeof window !== "undefined" ? window.scrollY : 0,
+    windowScrollY,
     scrollParent,
-    scrollParentTop: scrollParent ? scrollParent.scrollTop : 0,
+    scrollParentTop,
   };
 }
 

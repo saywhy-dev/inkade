@@ -209,18 +209,23 @@ export interface GraphPageProps {
   readonly onUrlStateChange?: ((patch: Partial<GraphSearchParams>) => void) | undefined;
 }
 
-export function GraphPage({
-  focusSpaceId = null,
-  urlState,
-  onUrlStateChange,
-}: GraphPageProps = {}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
-  const navigation = useAppNavigation();
-  const isLgUp = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
-  const isSmUp = useMediaQuery(INKADE_MEDIA_QUERIES.sm);
-  const [viewModeOverride, setViewModeOverride] = useState<"canvas" | "list" | null>(null);
-  const hasWebGl = useMemo(() => {
+function buildInitialGraphFilters(
+  urlState: GraphSearchParams | undefined,
+  focusSpaceId: SpaceId | null,
+): GraphFiltersState {
+  return {
+    ...DEFAULT_GRAPH_FILTERS,
+    searchQuery: urlState?.q ?? "",
+    spaceId: urlState?.spaceId ?? focusSpaceId,
+    kind: urlState?.kind ?? null,
+    tag: urlState?.tag ?? null,
+    includeSemantic: urlState?.semantic ?? false,
+    includeIsolated: urlState?.isolated ?? false,
+  };
+}
+
+function useHasWebGlSupport(): boolean {
+  return useMemo(() => {
     if (typeof document === "undefined") return false;
     try {
       const canvas = document.createElement("canvas");
@@ -233,77 +238,21 @@ export function GraphPage({
       return false;
     }
   }, []);
-  const effectiveViewMode: "canvas" | "list" =
-    viewModeOverride ?? (!isSmUp || !hasWebGl ? "list" : "canvas");
-  const isAutoListFallback = viewModeOverride === null && (!isSmUp || !hasWebGl);
-  const requestOpenSplitDoc = useWorkspaceShellStore((s) => s.openSplitDocument);
-  const graphProbeRef = useRef<HTMLDivElement | null>(null);
-  const canvasStageRef = useRef<HTMLDivElement | null>(null);
-  const lastFocusBeforeDrawerRef = useRef<HTMLElement | null>(null);
-  const cameraRef = useRef<RouteGraphCameraState | undefined>(undefined);
-  const restoreKey = buildCurrentRouteRestoreKey();
-  const [initialGraphSnapshot] = useState<RouteGraphSnapshot | null>(() => {
-    const saved = peekRouteContextSnapshot(restoreKey);
-    return saved?.kind === "graph" ? saved : null;
-  });
-  const palette = useSyncedGraphPalette(graphProbeRef);
+}
 
-  const [filters, setFilters] = useState<GraphFiltersState>({
-    ...DEFAULT_GRAPH_FILTERS,
-    searchQuery: urlState?.q ?? "",
-    spaceId: urlState?.spaceId ?? focusSpaceId,
-    kind: urlState?.kind ?? null,
-    tag: urlState?.tag ?? null,
-    includeSemantic: urlState?.semantic ?? false,
-    includeIsolated: urlState?.isolated ?? false,
-  });
-  const [scopeExpanded, setScopeExpanded] = useState(
-    () => initialGraphSnapshot?.scopeExpanded ?? false,
-  );
-
-  const [interaction, setInteraction] = useState<{
-    readonly selectedNodeId: string | null;
-    readonly hoveredNodeId: string | null;
-    readonly layoutVersion: number;
-    readonly fitSignal: number;
-  }>({
-    selectedNodeId: urlState?.selectedNodeId ?? initialGraphSnapshot?.selectedNodeId ?? null,
-    hoveredNodeId: null,
-    layoutVersion: 0,
-    fitSignal: 0,
-  });
-
-  const prevUrlStateRef = useRef(urlState);
-  useEffect(() => {
-    if (!urlState || urlState === prevUrlStateRef.current) return;
-    prevUrlStateRef.current = urlState;
-    setFilters((prev) => ({
-      ...prev,
-      searchQuery: urlState.q ?? "",
-      spaceId: urlState.spaceId ?? focusSpaceId ?? null,
-      kind: urlState.kind ?? null,
-      tag: urlState.tag ?? null,
-      includeSemantic: urlState.semantic ?? false,
-      includeIsolated: urlState.isolated ?? false,
-    }));
-    setInteraction((prev) => ({ ...prev, selectedNodeId: urlState.selectedNodeId ?? null }));
-  }, [focusSpaceId, urlState]);
-
-  const spacesQuery = useInkadeSpaces();
-  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-  const spaceNameMap = useMemo(() => new Map(spaces.map((s) => [s.id, s.name])), [spaces]);
-  const spaceColorMap = useMemo(() => {
-    const series = palette.series.length > 0 ? palette.series : [palette.defaultNode];
-    return new Map(spaces.map((s, idx) => [s.id, series[idx % series.length]!]));
-  }, [palette, spaces]);
-
-  const graphQuery = useInkadeWorkspaceGraph({
-    ...(filters.spaceId ? { spaceId: filters.spaceId } : {}),
-    ...(filters.kind ? { kind: filters.kind } : {}),
-    ...(filters.tag ? { tag: filters.tag } : {}),
-    includeSemantic: filters.includeSemantic,
-    includeIsolated: filters.includeIsolated,
-  });
+function useGraphIsolatedFallback(
+  client: ReturnType<typeof useInkadeClient>,
+  filters: GraphFiltersState,
+  graphQuery: ReturnType<typeof useInkadeWorkspaceGraph>,
+): {
+  readonly showIsolatedFallback: boolean;
+  readonly rawNodes: readonly WorkspaceGraphNode[];
+  readonly rawEdges: ReturnType<typeof useInkadeWorkspaceGraph>["data"] extends infer T
+    ? T extends { readonly edges: infer E }
+      ? E
+      : readonly []
+    : readonly [];
+} {
   const [isolatedFallback, setIsolatedFallback] = useState<{
     readonly key: string;
     readonly nodes: readonly WorkspaceGraphNode[];
@@ -380,6 +329,116 @@ export function GraphPage({
     () => (showIsolatedFallback ? [] : graphQuery.data?.edges ?? []),
     [graphQuery.data?.edges, showIsolatedFallback],
   );
+  return { showIsolatedFallback, rawNodes, rawEdges };
+}
+
+function resolveGraphNodeCopyLink(
+  node: WorkspaceGraphNode,
+  isLgUp: boolean,
+  navigation: AppNavigationAdapter,
+  handleSelectNode: (id: string | null) => void,
+  requestOpenSplitDoc: (docId: ReturnType<typeof asDocumentId>) => void,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+) {
+  return buildGraphNodeContextMenuEntries(
+    {
+      node,
+      onInspectNode: () => handleSelectNode(node.id),
+      onOpenPrimary: resolveGraphPrimaryNodeTarget(node)
+        ? () => openGraphPrimaryNode(node, navigation)
+        : undefined,
+      onOpenSplit:
+        isLgUp && node.entityType === CORE_ENTITY_TYPES.byKey.Document
+          ? () => requestOpenSplitDoc(asDocumentId(node.id))
+          : undefined,
+      onCopyLink:
+        node.entityType === CORE_ENTITY_TYPES.byKey.Document
+          ? () => {
+              const link = formatInkadeDeepLink({
+                kind: "document",
+                documentId: asDocumentId(node.id),
+              });
+              void copyTextToClipboard(link);
+              inkadeNotifier.success(t("common.contextCopyLink"), link);
+            }
+          : undefined,
+    },
+    t,
+  );
+}
+
+export function GraphPage({
+  focusSpaceId = null,
+  urlState,
+  onUrlStateChange,
+}: GraphPageProps = {}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const client = useInkadeClient();
+  const navigation = useAppNavigation();
+  const isLgUp = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
+  const isSmUp = useMediaQuery(INKADE_MEDIA_QUERIES.sm);
+  const [viewModeOverride, setViewModeOverride] = useState<"canvas" | "list" | null>(null);
+  const hasWebGl = useHasWebGlSupport();
+  const isAutoListFallback = viewModeOverride === null && (!isSmUp || !hasWebGl);
+  const effectiveViewMode: "canvas" | "list" = viewModeOverride ?? (isAutoListFallback ? "list" : "canvas");
+  const requestOpenSplitDoc = useWorkspaceShellStore((s) => s.openSplitDocument);
+  const graphProbeRef = useRef<HTMLDivElement | null>(null);
+  const canvasStageRef = useRef<HTMLDivElement | null>(null);
+  const lastFocusBeforeDrawerRef = useRef<HTMLElement | null>(null);
+  const cameraRef = useRef<RouteGraphCameraState | undefined>(undefined);
+  const restoreKey = buildCurrentRouteRestoreKey();
+  const [initialGraphSnapshot] = useState<RouteGraphSnapshot | null>(() => {
+    const saved = peekRouteContextSnapshot(restoreKey);
+    return saved?.kind === "graph" ? saved : null;
+  });
+  const palette = useSyncedGraphPalette(graphProbeRef);
+
+  const [filters, setFilters] = useState<GraphFiltersState>(() =>
+    buildInitialGraphFilters(urlState, focusSpaceId),
+  );
+  const [scopeExpanded, setScopeExpanded] = useState(
+    () => initialGraphSnapshot?.scopeExpanded ?? false,
+  );
+  const [interaction, setInteraction] = useState<{
+    readonly selectedNodeId: string | null;
+    readonly hoveredNodeId: string | null;
+    readonly layoutVersion: number;
+    readonly fitSignal: number;
+  }>({
+    selectedNodeId: urlState?.selectedNodeId ?? initialGraphSnapshot?.selectedNodeId ?? null,
+    hoveredNodeId: null,
+    layoutVersion: 0,
+    fitSignal: 0,
+  });
+
+  const prevUrlStateRef = useRef(urlState);
+  useEffect(() => {
+    if (!urlState || urlState === prevUrlStateRef.current) return;
+    prevUrlStateRef.current = urlState;
+    setFilters(buildInitialGraphFilters(urlState, focusSpaceId));
+    setInteraction((prev) => ({ ...prev, selectedNodeId: urlState.selectedNodeId ?? null }));
+  }, [focusSpaceId, urlState]);
+
+  const spacesQuery = useInkadeSpaces();
+  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
+  const spaceNameMap = useMemo(() => new Map(spaces.map((s) => [s.id, s.name])), [spaces]);
+  const spaceColorMap = useMemo(() => {
+    const series = palette.series.length > 0 ? palette.series : [palette.defaultNode];
+    return new Map(spaces.map((s, idx) => [s.id, series[idx % series.length]!]));
+  }, [palette, spaces]);
+
+  const graphQuery = useInkadeWorkspaceGraph({
+    ...(filters.spaceId ? { spaceId: filters.spaceId } : {}),
+    ...(filters.kind ? { kind: filters.kind } : {}),
+    ...(filters.tag ? { tag: filters.tag } : {}),
+    includeSemantic: filters.includeSemantic,
+    includeIsolated: filters.includeIsolated,
+  });
+  const { showIsolatedFallback, rawNodes, rawEdges } = useGraphIsolatedFallback(
+    client,
+    filters,
+    graphQuery,
+  );
   const scope = useMemo(
     () => resolveGraphScope({ nodes: rawNodes, edges: rawEdges, expanded: scopeExpanded }),
     [rawEdges, rawNodes, scopeExpanded],
@@ -426,9 +485,11 @@ export function GraphPage({
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const selectedNode = interaction.selectedNodeId ? (nodeById.get(interaction.selectedNodeId) ?? null) : null;
-  const selectedDocQuery = useInkadeDocument(
-    selectedNode?.entityType === CORE_ENTITY_TYPES.byKey.Document ? asDocumentId(selectedNode.id) : undefined,
-  );
+  const selectedDocId =
+    selectedNode?.entityType === CORE_ENTITY_TYPES.byKey.Document
+      ? asDocumentId(selectedNode.id)
+      : undefined;
+  const selectedDocQuery = useInkadeDocument(selectedDocId);
   const { handleLinkSemantic, linkPending } = useGraphLinkActions(nodeById);
 
   const { directNeighbors, semanticNeighbors } = useMemo(
@@ -466,33 +527,10 @@ export function GraphPage({
   const kindLabels = useMemo(() => getDocumentKindLabels(t, "short"), [t]);
   const buildNodeMenuItems = useCallback(
     (node: WorkspaceGraphNode) =>
-      buildGraphNodeContextMenuEntries(
-        {
-          node,
-          onInspectNode: () => handleSelectNode(node.id),
-          onOpenPrimary: resolveGraphPrimaryNodeTarget(node)
-            ? () => openGraphPrimaryNode(node, navigation)
-            : undefined,
-          onOpenSplit:
-            isLgUp && node.entityType === CORE_ENTITY_TYPES.byKey.Document
-              ? () => requestOpenSplitDoc(asDocumentId(node.id))
-              : undefined,
-          onCopyLink:
-            node.entityType === CORE_ENTITY_TYPES.byKey.Document
-              ? () => {
-                  const link = formatInkadeDeepLink({
-                    kind: "document",
-                    documentId: asDocumentId(node.id),
-                  });
-                  void copyTextToClipboard(link);
-                  inkadeNotifier.success(t("common.contextCopyLink"), link);
-                }
-              : undefined,
-        },
-        t,
-      ),
+      resolveGraphNodeCopyLink(node, isLgUp, navigation, handleSelectNode, requestOpenSplitDoc, t),
     [handleSelectNode, isLgUp, navigation, requestOpenSplitDoc, t],
   );
+  const isSelectedDoc = selectedNode?.entityType === CORE_ENTITY_TYPES.byKey.Document;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background" ref={graphProbeRef}>
@@ -579,8 +617,8 @@ export function GraphPage({
           <GraphNodeDrawer
             buildNodeMenuItems={buildNodeMenuItems}
             directNeighbors={directNeighbors}
-            excerpt={selectedNode.entityType === CORE_ENTITY_TYPES.byKey.Document ? selectedDocQuery.data?.excerpt : null}
-            excerptPending={selectedNode.entityType === CORE_ENTITY_TYPES.byKey.Document ? selectedDocQuery.isPending : false}
+            excerpt={isSelectedDoc ? selectedDocQuery.data?.excerpt : null}
+            excerptPending={isSelectedDoc ? selectedDocQuery.isPending : false}
             kindLabels={kindLabels}
             linkPending={linkPending}
             onClose={handleCloseDrawer}

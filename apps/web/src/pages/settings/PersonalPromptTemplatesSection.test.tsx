@@ -56,6 +56,11 @@ describe("PersonalPromptTemplatesSection", () => {
     expect(section?.querySelector('[data-testid="personal-prompt-row-ppt_proofread"]')).not.toBeNull();
     expect(section?.querySelector('[data-testid="personal-prompt-row-ppt_outline"]')).not.toBeNull();
     expect(section?.querySelector('[data-testid="personal-prompt-row-ppt_quiz"]')).not.toBeNull();
+    const rowBadgeTexts = ["ppt_proofread", "ppt_outline", "ppt_quiz"].map((id) => {
+      const header = section?.querySelector(`[data-testid="personal-prompt-row-${id}"] .flex.items-center.gap-2`);
+      return header?.children[1]?.textContent?.trim();
+    });
+    expect(rowBadgeTexts).toEqual(["Proofread", "Outline", "Quiz"]);
 
     // Add a new personal prompt template.
     act(() => {

@@ -642,7 +642,10 @@ function MarkdownDiv({
   ...rest
 }: MarkdownDivProps): React.ReactElement {
   const { node: _node, ...domProps } = rest;
-  const tokens = typeof className === "string" ? className.split(/\s+/) : [];
+  let tokens: string[] = [];
+  if (typeof className === "string") {
+    tokens = className.split(/\s+/);
+  }
   if (dataType === "inkade-columns" || tokens.includes("inkade-columns")) {
     return (
       <div

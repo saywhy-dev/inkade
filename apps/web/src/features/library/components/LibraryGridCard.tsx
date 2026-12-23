@@ -170,7 +170,8 @@ function LibraryGridCardHeader({
 }
 
 function resolvePositiveReadingMinutes(value: number | undefined): number | null {
-  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
+  if (value !== undefined && Number.isInteger(value) && value > 0) return value;
+  return null;
 }
 
 function LibraryGridCardFooter({

@@ -615,6 +615,7 @@ export const zhCNCommon = {
     workspaceNamePlaceholder: "例如：产品研发部",
     workspaceSlugLabel: "标识 Slug（可选）",
     workspaceSlugPlaceholder: "例如：product-eng",
+    workspaceSlugNonAsciiHint: "名称不含英文或数字时将留空，由服务端自动生成安全标识；也可手动填写英文/数字 Slug。",
     workspaceCreatedToast: "工作区已创建并切换",
     workspaceCreateFailed: "创建工作区失败",
   },

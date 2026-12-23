@@ -162,7 +162,9 @@ export function ProjectChip(): React.ReactElement | null {
       align="start"
       ariaLabel={t("entities.project")}
       onChange={(nextProjectId) => {
-        draft.form.setValue("projectId", nextProjectId ? nextProjectId : "", { shouldDirty: true });
+        let projectIdValue = "";
+        if (nextProjectId) projectIdValue = nextProjectId;
+        draft.form.setValue("projectId", projectIdValue, { shouldDirty: true });
       }}
       onSpaceChange={(nextSpaceId) => {
         draft.form.setValue("spaceId", nextSpaceId, { shouldDirty: true });
@@ -186,8 +188,10 @@ export function ScheduleChip(): React.ReactElement {
     if (!draft.scheduledDate) return null;
     const match = SHARED_SCHEDULE_PRESET_META.find((item) => {
       const resolved = resolveSharedSchedulePreset(item.id, referenceDate);
-      const nextDate = resolved.scheduledDate ? resolved.scheduledDate : "";
-      const nextSlot = resolved.scheduledSlot ? resolved.scheduledSlot : "";
+      let nextDate = "";
+      if (resolved.scheduledDate) nextDate = resolved.scheduledDate;
+      let nextSlot = "";
+      if (resolved.scheduledSlot) nextSlot = resolved.scheduledSlot;
       return nextDate === draft.scheduledDate && nextSlot === draft.scheduledSlot;
     });
     return match ? match.id : null;
@@ -204,8 +208,12 @@ export function ScheduleChip(): React.ReactElement {
       align="start"
       ariaLabel={t("composer.scheduleChip")}
       onSelect={(_preset, resolved) => {
-        draft.form.setValue("scheduledDate", resolved.scheduledDate ? resolved.scheduledDate : "", { shouldDirty: true });
-        draft.form.setValue("scheduledSlot", resolved.scheduledSlot ? resolved.scheduledSlot : "", { shouldDirty: true });
+        let nextDate = "";
+        if (resolved.scheduledDate) nextDate = resolved.scheduledDate;
+        let nextSlot: "" | NonNullable<typeof resolved.scheduledSlot> = "";
+        if (resolved.scheduledSlot) nextSlot = resolved.scheduledSlot;
+        draft.form.setValue("scheduledDate", nextDate, { shouldDirty: true });
+        draft.form.setValue("scheduledSlot", nextSlot, { shouldDirty: true });
       }}
       referenceDate={referenceDate}
       side="top"

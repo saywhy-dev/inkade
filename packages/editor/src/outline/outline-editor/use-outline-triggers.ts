@@ -6,7 +6,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { computeMentionDateCandidates } from "../../article/markdown-utils.ts";
 import {
   filterAndSortCommands,
-  scoreObjectSearchMatch,
+  rankObjectCandidates,
 } from "../../core/triggers/command-match.ts";
 import { extractBlockRefTrigger, extractTagTrigger } from "../outline-diff-ops.ts";
 import { getOutlineItemAttrs } from "../outline-schema.ts";
@@ -144,15 +144,10 @@ export function useOutlineTriggers({
         items.push({ type: "at-ade" });
       }
 
-      const rankedDocs = !q
-        ? workspaceDocs.filter((d) => d.id !== documentId).slice(0, 6)
-        : workspaceDocs
-            .filter((d) => d.id !== documentId)
-            .map((doc, idx) => ({ doc, idx, score: scoreObjectSearchMatch(doc, activeTrigger.query) }))
-            .filter((entry) => entry.score >= 0)
-            .sort((a, b) => b.score - a.score || a.idx - b.idx)
-            .slice(0, 6)
-            .map((entry) => entry.doc);
+      const rankedDocs = rankObjectCandidates(workspaceDocs, activeTrigger.query, {
+        excludeId: documentId,
+        limit: 6,
+      });
       for (const doc of rankedDocs) {
         items.push({ type: "at-doc", doc });
       }
@@ -160,15 +155,10 @@ export function useOutlineTriggers({
     }
 
     if (activeTrigger.kind === "wikilink") {
-      const rankedDocs = !q
-        ? workspaceDocs.filter((d) => d.id !== documentId).slice(0, 8)
-        : workspaceDocs
-            .filter((d) => d.id !== documentId)
-            .map((doc, idx) => ({ doc, idx, score: scoreObjectSearchMatch(doc, activeTrigger.query) }))
-            .filter((entry) => entry.score >= 0)
-            .sort((a, b) => b.score - a.score || a.idx - b.idx)
-            .slice(0, 8)
-            .map((entry) => entry.doc);
+      const rankedDocs = rankObjectCandidates(workspaceDocs, activeTrigger.query, {
+        excludeId: documentId,
+        limit: 8,
+      });
       return rankedDocs.map((doc) => ({ type: "wikilink" as const, doc }));
     }
 

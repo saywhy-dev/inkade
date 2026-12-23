@@ -8,6 +8,7 @@ import {
   type OutlineNodeId,
   type UpdateOutlineNodeInput,
 } from "@inkade/core";
+import { createRandomId } from "../../lib/random-id.ts";
 
 export function buildOptimisticNode(
   vars: CreateOutlineNodeInput,
@@ -20,7 +21,7 @@ export function buildOptimisticNode(
   const beforeNode = vars.beforeNodeId ? (sorted.find((s) => s.id === vars.beforeNodeId) ?? null) : null;
   const now = new Date().toISOString();
   return {
-    id: asOutlineNodeId(`temp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
+    id: asOutlineNodeId(createRandomId("temp")),
     documentId: vars.documentId,
     parentNodeId: vars.parentNodeId ?? null,
     orderKey:

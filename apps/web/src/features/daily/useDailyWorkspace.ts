@@ -103,6 +103,79 @@ function useDailyWorkspaceQueries(
   };
 }
 
+function resolveEffectiveFocusNodeId(
+  nodes: readonly { readonly id: DailyOutlineViewProps["focusNodeId"]; readonly contentText: string; readonly contentMarkdown: string }[],
+  focusNodeId: DailyOutlineViewProps["focusNodeId"],
+  commentFocusNodeId: DailyOutlineViewProps["focusNodeId"],
+  focusHeading: string | undefined,
+): DailyOutlineViewProps["focusNodeId"] {
+  if (focusNodeId) return focusNodeId;
+  if (commentFocusNodeId) return commentFocusNodeId;
+  const normalizedHeading = focusHeading?.trim().toLowerCase() ?? "";
+  if (!normalizedHeading) return undefined;
+  return nodes.find((node) =>
+    (node.contentText || node.contentMarkdown).toLowerCase().includes(normalizedHeading),
+  )?.id;
+}
+
+function useDailyTaskDetailState(
+  scheduledTasks: ReturnType<typeof useInkadeTasks>["data"],
+  yesterdayRolloverTasks: ReturnType<typeof useDailyProjections>["yesterdayRolloverTasks"],
+) {
+  const [detailTaskId, setDetailTaskId] = useState<TaskId | null>(null);
+  const detailReturnFocusRef = useRef<HTMLElement | null>(null);
+  const openTaskDetail = useCallback((taskId: TaskId): void => {
+    detailReturnFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDetailTaskId(taskId);
+  }, []);
+  const closeTaskDetail = useCallback((): void => {
+    setDetailTaskId(null);
+    const prevEl = detailReturnFocusRef.current;
+    detailReturnFocusRef.current = null;
+    if (prevEl && prevEl.isConnected) {
+      window.requestAnimationFrame(() => prevEl.focus());
+    }
+  }, []);
+
+  const inDayDetailTask = useMemo(() => {
+    if (!detailTaskId) return null;
+    const matchedScheduled = (scheduledTasks ?? []).find((item) => item.id === detailTaskId);
+    if (matchedScheduled) return matchedScheduled;
+    return yesterdayRolloverTasks.find((item) => item.task.id === detailTaskId)?.task ?? null;
+  }, [detailTaskId, scheduledTasks, yesterdayRolloverTasks]);
+  const fetchedDetailTaskQuery = useInkadeTask(
+    detailTaskId && !inDayDetailTask ? detailTaskId : undefined,
+    { enabled: Boolean(detailTaskId && !inDayDetailTask) },
+  );
+  const detailTask =
+    inDayDetailTask ??
+    (fetchedDetailTaskQuery.data?.id === detailTaskId ? fetchedDetailTaskQuery.data : null);
+  const detailTaskLoading = Boolean(detailTaskId && !detailTask && fetchedDetailTaskQuery.isPending);
+  const detailTaskUnavailable = Boolean(
+    detailTaskId && !detailTask && !fetchedDetailTaskQuery.isPending && fetchedDetailTaskQuery.isError,
+  );
+  return {
+    detailTaskId,
+    detailTask,
+    detailTaskLoading,
+    detailTaskUnavailable,
+    openTaskDetail,
+    closeTaskDetail,
+  };
+}
+
+function useDailyWorkspaceMembers(whoami: ReturnType<typeof useInkadeWhoami>["data"]) {
+  const memberWorkspaceId =
+    whoami?.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User ? whoami.workspaceId : undefined;
+  const membersQuery = useInkadeWorkspaceMembers(memberWorkspaceId);
+  const members = useMemo(
+    () => (membersQuery.data ? membersQuery.data.members : []),
+    [membersQuery.data],
+  );
+  return { members, membersLoaded: membersQuery.isSuccess };
+}
+
 export function useDailyWorkspace({
   date,
   focusNodeId,
@@ -123,13 +196,12 @@ export function useDailyWorkspace({
   const isToday = activeDate === todayStr;
 
   const queries = useDailyWorkspaceQueries(activeDate, isToday, focusCommentId);
-  const normalizedHeading = focusHeading?.trim().toLowerCase() ?? "";
-  const headingFocusNodeId = !focusNodeId && !queries.commentFocusNodeId && normalizedHeading
-    ? queries.nodes.find((node) =>
-        (node.contentText || node.contentMarkdown).toLowerCase().includes(normalizedHeading),
-      )?.id ?? undefined
-    : undefined;
-  const effectiveFocusNodeId = focusNodeId ?? queries.commentFocusNodeId ?? headingFocusNodeId;
+  const effectiveFocusNodeId = resolveEffectiveFocusNodeId(
+    queries.nodes,
+    focusNodeId,
+    queries.commentFocusNodeId ?? undefined,
+    focusHeading,
+  );
   const ui = useDailyPreferencesAndUi({
     activeDate,
     focusNodeId: effectiveFocusNodeId,
@@ -211,43 +283,10 @@ export function useDailyWorkspace({
     urlView: urlState?.view,
   });
 
-  const [detailTaskId, setDetailTaskId] = useState<TaskId | null>(null);
-  const detailReturnFocusRef = useRef<HTMLElement | null>(null);
-  const openTaskDetail = useCallback((taskId: TaskId): void => {
-    detailReturnFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setDetailTaskId(taskId);
-  }, []);
-  const closeTaskDetail = useCallback((): void => {
-    setDetailTaskId(null);
-    const prevEl = detailReturnFocusRef.current;
-    detailReturnFocusRef.current = null;
-    if (prevEl && prevEl.isConnected) {
-      window.requestAnimationFrame(() => prevEl.focus());
-    }
-  }, []);
-
-  const inDayDetailTask = useMemo(() => {
-    if (!detailTaskId) return null;
-    const scheduledTasks = queries.scheduledForDayQuery.data ?? [];
-    const matchedScheduled = scheduledTasks.find((item) => item.id === detailTaskId);
-    if (matchedScheduled) return matchedScheduled;
-    return (
-      projections.yesterdayRolloverTasks.find((item) => item.task.id === detailTaskId)?.task ?? null
-    );
-  }, [detailTaskId, projections.yesterdayRolloverTasks, queries.scheduledForDayQuery.data]);
-  const fetchedDetailTaskQuery = useInkadeTask(
-    detailTaskId && !inDayDetailTask ? detailTaskId : undefined,
-    { enabled: Boolean(detailTaskId && !inDayDetailTask) },
+  const detailState = useDailyTaskDetailState(
+    queries.scheduledForDayQuery.data,
+    projections.yesterdayRolloverTasks,
   );
-  const detailTask =
-    inDayDetailTask ??
-    (fetchedDetailTaskQuery.data?.id === detailTaskId ? fetchedDetailTaskQuery.data : null);
-  const detailTaskLoading = Boolean(detailTaskId && !detailTask && fetchedDetailTaskQuery.isPending);
-  const detailTaskUnavailable = Boolean(
-    detailTaskId && !detailTask && !fetchedDetailTaskQuery.isPending && fetchedDetailTaskQuery.isError,
-  );
-
   const projects = useMemo(() => queries.projectsQuery.data ?? [], [queries.projectsQuery.data]);
   const projectsById = useMemo(
     () => new Map(projects.map((project) => [project.id, project])),
@@ -261,17 +300,7 @@ export function useDailyWorkspace({
     () => new Map(workflowStates.map((ws) => [ws.id, ws])),
     [workflowStates],
   );
-
-  const memberWorkspaceId =
-    queries.whoamiQuery.data?.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
-      ? queries.whoamiQuery.data.workspaceId
-      : undefined;
-  const membersQuery = useInkadeWorkspaceMembers(memberWorkspaceId);
-  const membersLoaded = membersQuery.isSuccess;
-  const members = useMemo(
-    () => (membersQuery.data ? membersQuery.data.members : []),
-    [membersQuery.data],
-  );
+  const { members, membersLoaded } = useDailyWorkspaceMembers(queries.whoamiQuery.data);
   const convertNoteToDocMutation = useTaskConvertNoteMutation({
     t,
     isReadOnly,
@@ -292,8 +321,7 @@ export function useDailyWorkspace({
     dailyDoc: queries.dailyDoc, nodes: queries.nodes, spaces, projects, projectsById,
     members, membersLoaded, convertNoteToDocMutation,
     workflowStates, workflowStatesById,
-    detailTaskId, detailTask, detailTaskLoading, detailTaskUnavailable,
-    openTaskDetail, closeTaskDetail,
+    ...detailState,
     dismissRollover, promoteOutlineNode,
     ...projections, openDispatch, openBindingTarget, ...navAndEffects, ...mutations,
   };

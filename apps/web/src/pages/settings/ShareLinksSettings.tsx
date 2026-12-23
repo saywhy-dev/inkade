@@ -95,7 +95,7 @@ function ShareLinksListGroup({
             </Badge>
             {inactiveCount > 0 ? (
               <Badge size="sm" variant="outline">
-                {t("document.shareExpiredCountBadge", { count: inactiveCount })}
+                {t("document.shareInactiveCountBadge", { count: inactiveCount })}
               </Badge>
             ) : null}
           </div>
@@ -120,7 +120,7 @@ function ShareLinksListGroup({
         {sortedLinks.map((link) => {
           const revoked = link.revokedAt !== null;
           const expired = !revoked && isShareLinkExpired(link);
-          const docTitle = docTitleById.get(link.documentId) ?? link.documentId;
+          const docTitle = docTitleById.get(link.documentId) ?? t("settings.shareLinkUnknownDocument");
           const shareUrl = buildPublicShareUrl(baseUrl, link.token);
 
           let expirySummary = t("settings.shareLinkNeverExpires");
@@ -132,6 +132,13 @@ function ShareLinksListGroup({
             expirySummary = t("settings.shareLinkExpiresAt", {
               time: formatTimestamp(link.expiresAt, { variant: "local-full" }),
             });
+          }
+
+          let invalidHint: string | null = null;
+          if (revoked) {
+            invalidHint = t("document.shareRevokedHint");
+          } else if (expired) {
+            invalidHint = t("document.shareExpiredHint");
           }
 
           return (
@@ -147,9 +154,9 @@ function ShareLinksListGroup({
                     {" · "}
                     {expirySummary}
                   </span>
-                  {revoked || expired ? (
+                  {invalidHint ? (
                     <span className="text-[11px] text-muted-foreground">
-                      {t("document.shareRevokedHint")}
+                      {invalidHint}
                     </span>
                   ) : null}
                 </span>
@@ -272,7 +279,9 @@ export function ShareLinksSettings(): React.ReactElement {
       <ConfirmActionDialog
         confirmLabel={t("settings.confirmRevoke")}
         description={t("settings.revokeShareConfirmDesc", {
-          title: revokeTarget ? (docTitleById.get(revokeTarget.documentId) ?? revokeTarget.documentId) : "",
+          title: revokeTarget
+            ? (docTitleById.get(revokeTarget.documentId) ?? t("settings.shareLinkUnknownDocument"))
+            : "",
         })}
         destructive
         onConfirm={() => {

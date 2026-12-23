@@ -215,8 +215,9 @@ export const enUSWorkspace = {
     sharePresentationSectionDesc: "Hide private sidebars and internal controls to present this document as slides.",
     shareStartPresentation: "Start presentation",
     shareRevokedHint: "This link is no longer valid. Visitors see a friendly unavailable page and copying is disabled.",
+    shareExpiredHint: "This link has expired. Visitors see an unavailable page and copying is disabled.",
     shareActiveCountBadge: "{{count}} active",
-    shareExpiredCountBadge: "{{count}} inactive",
+    shareInactiveCountBadge: "{{count}} inactive",
     statusWordCharCount: "{{words}} words · {{chars}} chars",
     statusRevisionsCount: "{{count}} revisions — click to inspect",
     untitledPlaceholder: "Untitled",
@@ -1342,6 +1343,7 @@ export const enUSWorkspace = {
     outlineCompanionHint: "Select text on the PDF to save coordinate highlights and links, or click Distill Page with AI above to append key points.",
     paneSourceTab: "PDF Source",
     paneOutlineTab: "Outline Notes",
+    paneSwitcherAria: "Switch between PDF source and outline notes",
   },
   tabs: {
     enableLabel: "Workspace Multi-Tab Strip",
@@ -1425,6 +1427,7 @@ export const enUSWorkspace = {
     listViewFallbackNotice: "Showing an accessible list view on narrow screens or when the canvas is unavailable.",
     listDirectCount: "{{count}} explicit",
     listSemanticCount: "{{count}} suggested",
+    unknownSpace: "Unknown space",
   },
   garden: {
     sectionTitle: "Digital Gardens",

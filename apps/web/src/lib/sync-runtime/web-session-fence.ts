@@ -29,6 +29,7 @@ import {
 } from "../../features/shell/new-doc-offline-queue.ts";
 import { triggerBrowserDownload } from "../escape-export.ts";
 import { purgeSwAttachmentCache } from "../pwa-update.ts";
+import { createRandomId } from "../random-id.ts";
 import {
   collectWebRevocationDraftCandidates,
   mergeIsolatedDraftsPreservingCorruptRaw,
@@ -140,7 +141,7 @@ function probeSharedCoordination(override?: KeyValueStorageLike): SharedCoordina
   if (!storage) {
     return { available: false, error: "Shared browser storage is unavailable" };
   }
-  const probeValue = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const probeValue = createRandomId("probe");
   try {
     storage.setItem(COORDINATION_PROBE_KEY, probeValue);
     const readBack = storage.getItem(COORDINATION_PROBE_KEY);

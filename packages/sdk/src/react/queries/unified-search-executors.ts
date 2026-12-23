@@ -287,6 +287,68 @@ async function checkStoresHaveAnyEntities(
   return checks.some(Boolean);
 }
 
+async function runCustomLocalSearch(args: {
+  readonly identity: string;
+  readonly searchLocal: LocalUnifiedSearchFn;
+  readonly replicaStore: LocalReplicaStore | null;
+  readonly filter: UnifiedSearchQueryFilter;
+  readonly checkHasSyncedEntities: boolean;
+  readonly signal: AbortSignal | undefined;
+}): Promise<LocalSearchOutcome> {
+  const customHits = await args.searchLocal(args.filter.query, {
+    entityType: args.filter.entityType,
+    projectId: args.filter.projectId,
+    kind: args.filter.kind,
+    spaceId: args.filter.spaceId,
+    tag: args.filter.tag,
+    limit: args.filter.limit,
+    signal: args.signal,
+  });
+  assertNotAborted(args.signal);
+  if (customHits.length > 0) {
+    return { identity: args.identity, hits: customHits, hasSyncedEntities: true };
+  }
+  const hasSynced = args.checkHasSyncedEntities
+    ? await checkStoresHaveAnyEntities(
+        args.replicaStore ? [args.replicaStore] : [],
+        args.filter.entityType,
+        args.signal,
+      )
+    : false;
+  return { identity: args.identity, hits: EMPTY_LOCAL_HITS, hasSyncedEntities: hasSynced };
+}
+
+function replicaStoresLackAstQuery(replicaStores: readonly LocalReplicaStore[]): boolean {
+  return (
+    replicaStores.length > 0 &&
+    replicaStores.every((store) => typeof store.queryEntitiesByAst !== "function") &&
+    replicaStores.every((store) => typeof store.hasAnyEntities === "function")
+  );
+}
+
+function computeLocalSearchTargets(
+  filter: UnifiedSearchQueryFilter,
+  storesLackAst: boolean,
+  primaryReplica: LocalReplicaStore | null,
+  hasReplicaStores: boolean,
+): { readonly wantDocs: boolean; readonly wantTasks: boolean; readonly wantProjects: boolean } {
+  const isAllOrType = (target: OpenEntityType): boolean =>
+    filter.entityType === undefined || filter.entityType === target;
+  const canQueryTasksDirectly =
+    !storesLackAst ||
+    (primaryReplica !== null && typeof primaryReplica.queryEntitiesByAst === "function");
+  return {
+    wantDocs: isAllOrType(CORE_ENTITY_TYPES.byKey.Document) && !filter.projectId,
+    wantTasks: hasReplicaStores && canQueryTasksDirectly && isAllOrType(CORE_ENTITY_TYPES.byKey.Task) && !filter.kind,
+    wantProjects:
+      hasReplicaStores &&
+      canQueryTasksDirectly &&
+      isAllOrType(CORE_ENTITY_TYPES.byKey.Project) &&
+      !filter.kind &&
+      !filter.tag,
+  };
+}
+
 export async function runLocalSearchQuery(args: {
   readonly identity: string;
   readonly searchLocal: LocalUnifiedSearchFn | undefined;
@@ -310,23 +372,14 @@ export async function runLocalSearchQuery(args: {
   assertNotAborted(signal);
 
   if (searchLocal) {
-    const customHits = await searchLocal(filter.query, {
-      entityType: filter.entityType,
-      projectId: filter.projectId,
-      kind: filter.kind,
-      spaceId: filter.spaceId,
-      tag: filter.tag,
-      limit: filter.limit,
+    return runCustomLocalSearch({
+      identity,
+      searchLocal,
+      replicaStore,
+      filter,
+      checkHasSyncedEntities,
       signal,
     });
-    assertNotAborted(signal);
-    if (customHits.length > 0) {
-      return { identity, hits: customHits, hasSyncedEntities: true };
-    }
-    const hasSynced = checkHasSyncedEntities
-      ? await checkStoresHaveAnyEntities(replicaStore ? [replicaStore] : [], filter.entityType, signal)
-      : false;
-    return { identity, hits: EMPTY_LOCAL_HITS, hasSyncedEntities: hasSynced };
   }
 
   const resolved = resolveLocalStores ? await resolveLocalStores() : null;
@@ -344,11 +397,7 @@ export async function runLocalSearchQuery(args: {
     return { identity, hits: EMPTY_LOCAL_HITS, hasSyncedEntities: false };
   }
 
-  const storesLackAst =
-    replicaStores.length > 0 &&
-    replicaStores.every((store) => typeof store.queryEntitiesByAst !== "function") &&
-    replicaStores.every((store) => typeof store.hasAnyEntities === "function");
-
+  const storesLackAst = replicaStoresLackAstQuery(replicaStores);
   if (storesLackAst && !activeSearchIndex?.searchEnriched) {
     const hasAny = await checkStoresHaveAnyEntities(replicaStores, filter.entityType, signal);
     if (!hasAny) {
@@ -357,34 +406,16 @@ export async function runLocalSearchQuery(args: {
   }
 
   const limit = filter.limit ?? DEFAULT_LOCAL_LIMIT;
-  const wantDocs =
-    (filter.entityType === undefined || filter.entityType === CORE_ENTITY_TYPES.byKey.Document) && !filter.projectId;
-  const canQueryTasksDirectly =
-    !storesLackAst || (primaryReplica !== null && typeof primaryReplica.queryEntitiesByAst === "function");
-  const wantTasks =
-    canQueryTasksDirectly &&
-    (filter.entityType === undefined || filter.entityType === CORE_ENTITY_TYPES.byKey.Task) &&
-    !filter.kind;
-  const wantProjects =
-    canQueryTasksDirectly &&
-    (filter.entityType === undefined || filter.entityType === CORE_ENTITY_TYPES.byKey.Project) &&
-    !filter.kind &&
-    !filter.tag;
+  const targets = computeLocalSearchTargets(filter, storesLackAst, primaryReplica, replicaStores.length > 0);
 
   const [docHits, taskHits, projectHits] = await Promise.all([
-    wantDocs
-      ? searchLocalDocuments({
-          searchIndex: activeSearchIndex,
-          primaryReplica,
-          filter,
-          limit,
-          signal,
-        })
+    targets.wantDocs
+      ? searchLocalDocuments({ searchIndex: activeSearchIndex, primaryReplica, filter, limit, signal })
       : Promise.resolve(EMPTY_LOCAL_HITS),
-    wantTasks && replicaStores.length > 0
+    targets.wantTasks
       ? searchLocalTasks(replicaStores, filter, limit, signal)
       : Promise.resolve(EMPTY_LOCAL_HITS),
-    wantProjects && replicaStores.length > 0
+    targets.wantProjects
       ? searchLocalProjects(replicaStores, filter, limit, signal)
       : Promise.resolve(EMPTY_LOCAL_HITS),
   ]);

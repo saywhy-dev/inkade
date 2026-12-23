@@ -136,7 +136,7 @@ export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
         priority: scalars.priorityFilter,
         projectId: scalars.projectFilter,
         spaceId: scalars.spaceFilter,
-        tag: scalars.tagFilter ? scalars.tagFilter : null,
+        tag: scalars.tagFilter || null,
         query: tf.query ?? "",
       },
       filterRules,

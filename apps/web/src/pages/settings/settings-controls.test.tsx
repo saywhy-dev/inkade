@@ -863,6 +863,7 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       items: [],
     };
 
+    let rollbackAttempts = 0;
     const client = createTestInkadeClient((input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = (init?.method ?? "GET").toUpperCase();
@@ -882,6 +883,16 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
       if (url.includes("/api/v1/import/preview")) return Promise.resolve(jsonResponse(previewRes));
       if (url.includes("/api/v1/import/commit")) return Promise.resolve(jsonResponse(commitRes));
       if (url.includes("/api/v1/audit/batches/batch_docx_42/rollback")) {
+        rollbackAttempts += 1;
+        if (rollbackAttempts === 1) {
+          return Promise.resolve(
+            jsonResponse({
+              ...rollbackRes,
+              rolledBackCount: 0,
+              conflicts: [{ auditId: "aud_1", entityType: "document", entityId: "doc_1", reason: "modified" }],
+            }),
+          );
+        }
         return Promise.resolve(jsonResponse(rollbackRes));
       }
       return Promise.resolve(jsonResponse({ ok: true }));
@@ -962,10 +973,28 @@ describe("Settings consoles (Tokens & Scope, OfflineSync, BackupImport, merged p
     });
     await flushUi(8);
 
-    const rollbackReq = requests.find((r) => r.url.includes("/api/v1/audit/batches/batch_docx_42/rollback"));
-    expect(rollbackReq).toBeDefined();
-    expect(rollbackReq!.method).toBe("POST");
-    expect(rollbackReq!.jsonBody).toEqual({ force: true });
+    const rollbackReqs = requests.filter((r) => r.url.includes("/api/v1/audit/batches/batch_docx_42/rollback"));
+    expect(rollbackReqs).toHaveLength(1);
+    expect(rollbackReqs[0]!.method).toBe("POST");
+    expect(rollbackReqs[0]!.jsonBody).toEqual({ force: false });
+    expect(rollbackBtn!.disabled).toBe(false);
+
+    // Conflict response opens explicit force-rollback confirmation before sending force: true.
+    const forceDialog = document.body.querySelector('[data-testid="import-force-rollback-confirm-dialog"]');
+    expect(forceDialog).not.toBeNull();
+    const forceConfirmBtn = Array.from(forceDialog!.querySelectorAll<HTMLButtonElement>("button")).find(
+      (btn) => btn.textContent?.includes("Force roll back") || btn.textContent?.includes("仍要强制回滚"),
+    );
+    expect(forceConfirmBtn).toBeDefined();
+    await act(async () => {
+      forceConfirmBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(8);
+
+    const updatedRollbackReqs = requests.filter((r) => r.url.includes("/api/v1/audit/batches/batch_docx_42/rollback"));
+    expect(updatedRollbackReqs).toHaveLength(2);
+    expect(updatedRollbackReqs[1]!.jsonBody).toEqual({ force: true });
     expect(rollbackBtn!.disabled).toBe(true);
   });
 

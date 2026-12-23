@@ -62,7 +62,10 @@ function buildThreadRequestInit(
 export type ListThreadBindingsParams = ThreadBindingListFilter;
 
 export interface ThreadBindingsResource {
-  list(params?: ListThreadBindingsParams): Promise<readonly AdeThreadBinding[]>;
+  list(
+    params?: ListThreadBindingsParams,
+    options?: ThreadRequestOptions,
+  ): Promise<readonly AdeThreadBinding[]>;
   get(
     bindingId: ThreadBindingId,
     options?: GetThreadBindingQueryInput,
@@ -169,10 +172,12 @@ export function createThreadBindingsResource(
   transport: InkadeHttpTransport,
 ): ThreadBindingsResource {
   return {
-    async list(params = {}) {
-      const res = await transport.requestContract(THREAD_BINDINGS_LIST_ENDPOINT, {
-        query: params,
-      });
+    async list(params = {}, options) {
+      const res = await transport.requestContract(
+        THREAD_BINDINGS_LIST_ENDPOINT,
+        { query: params },
+        buildThreadRequestInit(options),
+      );
       return res.bindings;
     },
 

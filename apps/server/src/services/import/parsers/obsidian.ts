@@ -118,11 +118,15 @@ function readInkadeSpaceManifest(
           message: `Invalid space manifest defaultKind at entry "${item.slugPath.trim()}".`,
         });
       }
+      let itemSlug = "";
+      if (typeof item.slug === "string" && item.slug.trim()) {
+        itemSlug = item.slug.trim();
+      }
       const entry: InkadeWorkspaceSpaceManifestEntry = {
         ...(typeof item.id === "string" && item.id.trim() ? { id: item.id.trim() } : {}),
         slugPath: item.slugPath.trim(),
         name: item.name.trim(),
-        slug: typeof item.slug === "string" && item.slug.trim() ? item.slug.trim() : "",
+        slug: itemSlug,
         ...(typeof item.icon === "string" ? { icon: item.icon } : {}),
         ...(typeof item.color === "string" ? { color: item.color } : {}),
         ...(defaultKindParsed?.success ? { defaultKind: defaultKindParsed.data } : {}),
@@ -192,14 +196,24 @@ function validateAttachmentManifestEntries(
       });
       continue;
     }
+    let filename = "";
+    if (typeof item.filename === "string") filename = item.filename;
+    let mimeType = "";
+    if (typeof item.mimeType === "string") mimeType = item.mimeType;
+    let byteSize = -1;
+    if (typeof item.byteSize === "number") byteSize = item.byteSize;
+    let sha256 = "";
+    if (typeof item.sha256 === "string") sha256 = item.sha256;
+    let bindings: WorkspaceAttachmentEntry["bindings"] = [];
+    if (Array.isArray(item.bindings)) bindings = item.bindings as WorkspaceAttachmentEntry["bindings"];
     attachments.push({
       attachmentId: item.attachmentId,
       entryPath: item.entryPath,
-      filename: typeof item.filename === "string" ? item.filename : "",
-      mimeType: typeof item.mimeType === "string" ? item.mimeType : "",
-      byteSize: typeof item.byteSize === "number" ? item.byteSize : -1,
-      sha256: typeof item.sha256 === "string" ? item.sha256 : "",
-      bindings: Array.isArray(item.bindings) ? item.bindings : [],
+      filename,
+      mimeType,
+      byteSize,
+      sha256,
+      bindings,
     });
   }
 
@@ -441,9 +455,12 @@ function parseDocumentAssetItem(
   warnings: string[],
   diagnostics: ImportManifestDiagnostic[],
 ): ParsedDocumentAssetMetadata | null {
-  const attachmentId = typeof record.attachmentId === "string" ? record.attachmentId.trim() : "";
-  const documentPath = typeof record.documentPath === "string" ? record.documentPath.trim() : "";
-  const assetKind = typeof record.assetKind === "string" ? record.assetKind.trim() : "";
+  let attachmentId = "";
+  if (typeof record.attachmentId === "string") attachmentId = record.attachmentId.trim();
+  let documentPath = "";
+  if (typeof record.documentPath === "string") documentPath = record.documentPath.trim();
+  let assetKind = "";
+  if (typeof record.assetKind === "string") assetKind = record.assetKind.trim();
   if (!attachmentId || !documentPath || !assetKind) {
     recordImportDiagnostic(diagnostics, warnings, {
       manifestPath: INKADE_DOCUMENT_ASSETS_PATH,

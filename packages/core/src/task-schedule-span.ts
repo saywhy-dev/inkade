@@ -386,6 +386,10 @@ export function projectYesterdayRolloverTasks<T extends RolloverCandidateTask>(
     if (todayInstanceKeys.has(instanceKey)) continue;
     if (!hasExplicitInstanceDate && todayTaskIds.has(task.id.trim())) continue;
 
+    let originalDueTimeMin: number | null = null;
+    if (typeof task.dueTimeMin === "number") {
+      originalDueTimeMin = task.dueTimeMin;
+    }
     projected.push({
       task,
       instanceKey,
@@ -393,7 +397,7 @@ export function projectYesterdayRolloverTasks<T extends RolloverCandidateTask>(
       sourceDate,
       originalScheduledDate: extractIsoDatePrefix(task.scheduledDate),
       originalDueDate: extractIsoDatePrefix(task.dueDate),
-      originalDueTimeMin: typeof task.dueTimeMin === "number" ? task.dueTimeMin : null,
+      originalDueTimeMin,
     });
   }
 

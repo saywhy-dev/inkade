@@ -268,7 +268,8 @@ function resolveRankableId(hit: RankableSearchHit): string {
     hit.entityId ??
     (entityType === CORE_ENTITY_TYPES.byKey.Document ? hit.documentId : undefined) ??
     hit.id;
-  return typeof raw === "string" ? raw.trim() : "";
+  if (typeof raw === "string") return raw.trim();
+  return "";
 }
 
 /**

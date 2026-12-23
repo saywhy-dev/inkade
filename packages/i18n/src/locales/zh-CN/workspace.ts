@@ -213,8 +213,9 @@ export const zhCNWorkspace = {
     sharePresentationSectionDesc: "隐藏侧栏与内部控件，以幻灯片方式全屏展示当前文档。",
     shareStartPresentation: "进入全屏演示",
     shareRevokedHint: "该链接已失效，公开访问者将看到失效页且无法再复制有效地址。",
+    shareExpiredHint: "该链接已过期，公开访问者将看到失效页且无法再复制有效地址；如需继续分享请重新生成。",
     shareActiveCountBadge: "{{count}} 个生效中",
-    shareExpiredCountBadge: "{{count}} 个已失效",
+    shareInactiveCountBadge: "{{count}} 个已停用或过期",
     statusWordCharCount: "{{words}} 词 · {{chars}} 字符",
     statusRevisionsCount: "{{count}} 个修订版本（点击查看）",
     untitledPlaceholder: "无标题文档",
@@ -1333,6 +1334,7 @@ export const zhCNWorkspace = {
     outlineCompanionHint: "在左侧 PDF 页面选中文本即可高亮并插入坐标引用锚点；点击上方「AI 提炼本页」可将要点写入此伴生大纲。",
     paneSourceTab: "PDF 原件",
     paneOutlineTab: "正文大纲",
+    paneSwitcherAria: "切换 PDF 原件与大纲笔记",
   },
   tabs: {
     enableLabel: "工作区多标签页",
@@ -1413,6 +1415,7 @@ export const zhCNWorkspace = {
     listViewFallbackNotice: "当前屏幕较窄或画布不可用，已切换为可读列表视图。",
     listDirectCount: "{{count}} 条显式链接",
     listSemanticCount: "{{count}} 条相似建议",
+    unknownSpace: "未知空间",
   },
   garden: {
     sectionTitle: "数字花园",

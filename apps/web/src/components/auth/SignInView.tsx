@@ -396,7 +396,7 @@ export function SignInView({
         if (!isSignInTab(next, allowSignup)) return;
         selectTab(next);
       }}
-      value={tab === "token" ? "signin" : tab}
+      value={tab}
     >
       {allowSignup ? (
         <TabsList className="w-full">

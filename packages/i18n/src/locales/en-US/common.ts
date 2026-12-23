@@ -620,6 +620,7 @@ export const enUSCommon = {
     workspaceNamePlaceholder: "e.g. Product Engineering",
     workspaceSlugLabel: "Slug (optional)",
     workspaceSlugPlaceholder: "e.g. product-eng",
+    workspaceSlugNonAsciiHint: "Non-ASCII names leave the slug blank so the server generates a safe one automatically, or enter an ASCII slug above.",
     workspaceCreatedToast: "Workspace created and activated",
     workspaceCreateFailed: "Failed to create workspace",
   },

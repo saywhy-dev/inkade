@@ -80,7 +80,8 @@ function buildRewritePrompts(input: AiRewriteStreamInput): {
   readonly systemPrompt: string;
   readonly userPrompt: string;
 } {
-  const rawPrompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
+  let rawPrompt = "";
+  if (typeof input.prompt === "string") rawPrompt = input.prompt.trim();
   const resolvedAction =
     input.action === undefined ? AI_REWRITE_ACTIONS.byKey.Polish : input.action;
   const isReadOnlyLookup = input.mode === AI_REWRITE_MODES.byKey.Lookup;

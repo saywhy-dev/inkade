@@ -19,6 +19,7 @@ import {
 } from "@inkade/core";
 import { usePreferencesStore } from "../../features/shell/preferences-store.ts";
 import { getEmbedSessionId, getInkadeClient } from "../api.ts";
+import { createRandomId } from "../random-id.ts";
 import { getAppBasePath } from "@inkade/editor/base-path";
 
 export interface EmbedBridgeHostInfo {
@@ -197,9 +198,7 @@ export function dispatchHostMessage(
 }
 
 export function createEmbedRequestId(): string {
-  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-    ? crypto.randomUUID()
-    : `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  return createRandomId("req");
 }
 
 export function buildInkadeReadyMessage(currentPath: string): InkadeToHostMessage {

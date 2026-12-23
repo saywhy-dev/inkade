@@ -51,4 +51,43 @@ describe("packages/sdk resources/context-packs renderAdhoc", () => {
     });
     expect(result).toEqual(rendered);
   });
+
+  test("forwards AbortSignal to fetch and aborts renderAdhoc when signaled", async () => {
+    let seenSignal: AbortSignal | null | undefined;
+    const toReasonError = (reason: unknown): Error =>
+      reason instanceof Error ? reason : new Error(typeof reason === "string" ? reason : "aborted");
+    const fetchFn: FetchLike = (_input, init) => {
+      seenSignal = init?.signal;
+      return new Promise<Response>((_resolve, reject) => {
+        if (init?.signal?.aborted) {
+          reject(toReasonError(init.signal.reason));
+          return;
+        }
+        init?.signal?.addEventListener(
+          "abort",
+          () => reject(toReasonError(init.signal?.reason)),
+          { once: true },
+        );
+      });
+    };
+    const contextPacks = createContextPacksResource(
+      new InkadeHttpTransport({ baseUrl: "http://127.0.0.1:4312", fetch: fetchFn }),
+    );
+    const controller = new AbortController();
+    const pending = contextPacks.renderAdhoc(
+      { entityIds: ["doc_1"], maxTokens: 1200 },
+      { signal: controller.signal },
+    );
+    controller.abort(new Error("caller cancelled"));
+    let caught: unknown;
+    try {
+      await pending;
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toContain("caller cancelled");
+    expect(seenSignal).toBeDefined();
+    expect(seenSignal?.aborted).toBe(true);
+  });
 });

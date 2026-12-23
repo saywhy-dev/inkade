@@ -9,6 +9,7 @@ import {
   type PropertyOptionColor,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
+import { createRandomToken } from "../../../lib/random-id.ts";
 
 export const NUMBER_FORMAT_VALUES: readonly PropertyNumberFormat[] = PROPERTY_NUMBER_FORMATS.values;
 export const EMPTY_SCHEMA_FIELDS: readonly PropertyFieldDefinition[] = [];
@@ -68,7 +69,7 @@ export function serializeOptionsLines(options: readonly PropertyFieldOption[]): 
 
 export function toDraft(field: PropertyFieldDefinition, index: number): EditableFieldDraft {
   return {
-    localId: `${field.key}_${index}_${Math.random().toString(36).slice(2, 7)}`,
+    localId: `${field.key}_${index}_${createRandomToken(4)}`,
     key: field.key,
     label: field.label,
     type: field.type,

@@ -92,7 +92,7 @@ export function DocumentOutlineStage(props: DocumentOutlineStageProps): React.Re
   return (
     <div className="flex flex-col gap-3" data-slot="pdf-study-split">
       <div className="flex items-center lg:hidden" data-testid="pdf-study-compact-switcher">
-        <SegmentedControl aria-label={t("pdfStudy.uploadPdfBtn")} className="w-full" size="sm">
+        <SegmentedControl aria-label={t("pdfStudy.paneSwitcherAria")} className="w-full" size="sm">
           <SegmentedControlItem
             className="flex-1"
             onClick={() => setCompactPdfPane("source")}

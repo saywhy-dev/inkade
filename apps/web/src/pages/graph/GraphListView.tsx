@@ -10,6 +10,7 @@ import { Badge, Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle, InlineCallou
 import { Columns2Icon, ExternalLinkIcon, StructureIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
+import { resolveGraphPrimaryNodeTarget } from "./graph-navigation.ts";
 
 export interface GraphListViewProps {
   readonly nodes: readonly WorkspaceGraphNode[];
@@ -98,6 +99,7 @@ export function GraphListView({
             const counts = edgeCounts.get(node.id) ?? { explicitCount: 0, semanticCount: 0 };
             const isSelected = selectedNodeId === node.id;
             const isDoc = node.entityType === CORE_ENTITY_TYPES.byKey.Document;
+            const canOpenPrimary = resolveGraphPrimaryNodeTarget(node) !== null;
             return (
               <li
                 className={`flex flex-col gap-2 rounded-lg border p-3 transition-colors sm:flex-row sm:items-center sm:justify-between ${
@@ -116,7 +118,7 @@ export function GraphListView({
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge size="sm" variant="outline">
-                      {spaceNameMap.get(node.spaceId) ?? node.spaceId}
+                      {spaceNameMap.get(node.spaceId) ?? t("graph.unknownSpace")}
                     </Badge>
                     <Badge size="sm" variant="secondary">
                       {t("graph.listDirectCount", { count: counts.explicitCount })}
@@ -129,7 +131,15 @@ export function GraphListView({
                   </div>
                 </button>
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <Button onClick={() => onOpenPrimary(node)} size="xs" type="button" variant="outline">
+                  <Button
+                    disabled={!canOpenPrimary}
+                    onClick={() => {
+                      if (canOpenPrimary) onOpenPrimary(node);
+                    }}
+                    size="xs"
+                    type="button"
+                    variant="outline"
+                  >
                     <ExternalLinkIcon className="size-3.5" />
                     <span>{t("graph.previewOpenPrimary")}</span>
                   </Button>

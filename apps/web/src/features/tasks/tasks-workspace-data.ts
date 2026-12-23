@@ -39,7 +39,7 @@ function useTaskRuleSeedState(filterState: ReturnType<typeof useTasksFilterAndUr
       priority: filterState.priorityFilter,
       projectId: filterState.projectFilter,
       spaceId: filterState.spaceFilter,
-      tag: filterState.tagFilter ? filterState.tagFilter : null,
+      tag: filterState.tagFilter || null,
       query: filterState.searchQuery,
     }),
     [

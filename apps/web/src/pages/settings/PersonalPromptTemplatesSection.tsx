@@ -3,6 +3,7 @@ import {
   PERSONAL_PROMPT_TEMPLATE_MAX_COUNT,
   PERSONAL_PROMPT_TEMPLATE_MAX_PROMPT_LENGTH,
   PERSONAL_PROMPT_TEMPLATE_MAX_TITLE_LENGTH,
+  type PersonalPromptBuiltInKey,
   type PersonalPromptTemplate,
 } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -19,6 +20,20 @@ import type React from "react";
 import { useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useUserPreferences } from "../../features/shell/preferences-store.ts";
+import { createRandomId } from "../../lib/random-id.ts";
+
+const BUILT_IN_PROMPT_LABEL_KEYS: Readonly<
+  Record<
+    PersonalPromptBuiltInKey,
+    | "settings.personalPromptBuiltInProofread"
+    | "settings.personalPromptBuiltInOutline"
+    | "settings.personalPromptBuiltInQuiz"
+  >
+> = {
+  proofread: "settings.personalPromptBuiltInProofread",
+  outline: "settings.personalPromptBuiltInOutline",
+  quiz: "settings.personalPromptBuiltInQuiz",
+};
 
 interface TemplateDraft {
   readonly mode: "create" | "edit";
@@ -28,8 +43,7 @@ interface TemplateDraft {
 }
 
 function createPromptTemplateId(): string {
-  const rand = Math.random().toString(36).slice(2, 8);
-  return `ppt_${Date.now().toString(36)}_${rand}`;
+  return createRandomId("ppt");
 }
 
 export function PersonalPromptTemplatesSection(): React.ReactElement {
@@ -156,7 +170,7 @@ export function PersonalPromptTemplatesSection(): React.ReactElement {
                     </span>
                     {tpl.builtInKey && (
                       <Badge size="sm" variant="secondary">
-                        {tpl.builtInKey}
+                        {t(BUILT_IN_PROMPT_LABEL_KEYS[tpl.builtInKey])}
                       </Badge>
                     )}
                   </div>
