@@ -5,6 +5,7 @@ import type { WorkspaceTagDeleteResult, WorkspaceTagMetaPatchInput, WorkspaceTag
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
 import { buildTagScopePushdown, TAG_COUNT_FROM_SQL, TAG_USER_VISIBILITY_SQL } from "../../helpers/tag-sql.ts";
+import { lowerTagKeyExpr, lowerTagKeySql } from "../../helpers/query-index-expressions.ts";
 import { mapWorkspaceTagRow } from "../../mappers/entities.ts";
 import type { EntityScopePushdownFilter } from "../../scope-pushdown.ts";
 import { recordSyncChangeSync } from "../../sync-tracker.ts";
@@ -66,7 +67,7 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
           `SELECT MIN(et.tag_key) AS tag_key, COUNT(DISTINCT et.entity_type || ':' || et.entity_id) AS entity_count
            ${TAG_COUNT_FROM_SQL}
            WHERE ${whereClauses.join(" AND ")}
-           GROUP BY LOWER(et.tag_key)`,
+           GROUP BY ${lowerTagKeyExpr("et")}`,
           )
           .all(...params);
 
@@ -125,7 +126,7 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
         const row = ctx.db
           .select()
           .from(workspaceTags)
-          .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`LOWER(${workspaceTags.tagKey}) = ${key}`))
+          .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`${lowerTagKeySql()} = ${key}`))
           .get();
         return row ? mapWorkspaceTagRow(row) : null;
       });
@@ -139,7 +140,7 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
           ? ctx.db
               .select()
               .from(workspaceTags)
-              .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`LOWER(${workspaceTags.tagKey}) = ${key}`))
+              .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`${lowerTagKeySql()} = ${key}`))
               .get()
           : undefined;
         const storedTagKey = existing?.tagKey ?? tagKey;
@@ -166,7 +167,7 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
         if (!normalizedKey) return 0;
         const baseConds = [
           "et.workspace_id = ?",
-          "LOWER(et.tag_key) = ?",
+          `${lowerTagKeyExpr("et")} = ?`,
           "et.deleted_at IS NULL",
           TAG_USER_VISIBILITY_SQL,
         ];
@@ -200,7 +201,7 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
           ? ctx.db
               .select()
               .from(workspaceTags)
-              .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`LOWER(${workspaceTags.tagKey}) = ${sourceKey}`))
+              .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`${lowerTagKeySql()} = ${sourceKey}`))
               .all()
           : [];
         const existingSource = existingSourceRows.find((r) => r.tagKey === sourceTag) ?? existingSourceRows[0];
@@ -211,7 +212,7 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
           existingTarget = ctx.db
             .select()
             .from(workspaceTags)
-            .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`LOWER(${workspaceTags.tagKey}) = ${targetKey}`))
+            .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`${lowerTagKeySql()} = ${targetKey}`))
             .get();
         }
 
@@ -235,7 +236,7 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
 
         recordSyncChangeSync(ctx.sqlite, workspaceId, syncEntries, ts);
         const count = countTagEntitiesWhere(ctx, 
-        `et.workspace_id = ? AND LOWER(et.tag_key) = ? AND et.deleted_at IS NULL AND er.trashed_at IS NULL AND ${TAG_USER_VISIBILITY_SQL}`,
+        `et.workspace_id = ? AND ${lowerTagKeyExpr("et")} = ? AND et.deleted_at IS NULL AND er.trashed_at IS NULL AND ${TAG_USER_VISIBILITY_SQL}`,
           [workspaceId, targetKey],
         );
         return { tag: { ...mapWorkspaceTagRow(targetRow), count }, affectedEntities: rewriteResult.affectedEntities, updatedSavedViewIds: rewriteResult.updatedSavedViewIds };
@@ -251,7 +252,7 @@ export function createWorkspaceTagStore(ctx: SqliteRepoContext) {
           ? ctx.db
               .select({ tagKey: workspaceTags.tagKey })
               .from(workspaceTags)
-              .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`LOWER(${workspaceTags.tagKey}) = ${key}`))
+              .where(and(eq(workspaceTags.workspaceId, workspaceId), sql`${lowerTagKeySql()} = ${key}`))
               .all()
           : [];
 

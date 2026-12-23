@@ -35,6 +35,7 @@ import {
   syncToPromise,
   upsertSearchIndexAndFtsSync,
 } from "../../helpers/index.ts";
+import { lowerTagKeySql } from "../../helpers/query-index-expressions.ts";
 import { mapObjectRow } from "../../mappers/entities.ts";
 import { buildEntityScopeConditions, type EntityScopePushdownFilter } from "../../scope-pushdown.ts";
 import { indexCustomObjectPropertiesSync } from "./entity-property.ts";
@@ -421,7 +422,7 @@ export function createObjectOps(ctx: SqliteRepoContext) {
                   AND et.entity_type = ${objects.typeId}
                   AND et.entity_id = ${objects.id}
                   AND et.deleted_at IS NULL
-                  AND LOWER(et.tag_key) = ${cleaned}
+                  AND ${lowerTagKeySql("et")} = ${cleaned}
               )`,
             );
           }
@@ -693,13 +694,6 @@ export function createObjectOps(ctx: SqliteRepoContext) {
         deleteScopeRootChildChecksumsSync(ctx.sqlite, workspaceId, row.typeId, row.id);
         clearCustomSyncArtifacts(ctx, row);
         ctx.db.delete(objects).where(and(eq(objects.workspaceId, workspaceId), eq(objects.id, objectId))).run();
-        const violations = ctx.sqlite.query("PRAGMA foreign_key_check").all();
-        if (violations.length > 0) {
-          throw new InkadeError(
-            "CONFLICT",
-            `Hard delete of object "${objectId}" left ${violations.length} foreign-key violations`,
-          );
-        }
         return true;
       });
     },

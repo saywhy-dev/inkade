@@ -12,6 +12,7 @@ import {
   QUERY_FILTER_OPERATORS,
 } from "@inkade/core";
 import { escapeSqlLike, type SqliteRepoContext } from "./helpers/index.ts";
+import { lowerTagKeyExpr } from "./helpers/query-index-expressions.ts";
 
 const DATE_BUCKET_SET = new Set<string>(TASK_FILTER_DATE_BUCKETS.values);
 
@@ -345,7 +346,7 @@ function resolveHierarchicalTagKeysSync(
   const clauses: string[] = [];
   const params: string[] = [workspaceId];
   for (const t of terms) {
-    clauses.push("(LOWER(tag_key) = ? OR LOWER(tag_key) LIKE ? ESCAPE '\\')");
+    clauses.push(`(${lowerTagKeyExpr()} = ? OR ${lowerTagKeyExpr()} LIKE ? ESCAPE '\\')`);
     params.push(t, `${escapeSqlLike(t)}/%`);
   }
   const rows = ctx.sqlite
@@ -403,7 +404,7 @@ function buildKeywordFilterClauseSync(
       `SELECT id FROM tasks WHERE workspace_id = ? AND LOWER(description_markdown) LIKE ? ESCAPE '\\'
        UNION
        SELECT DISTINCT entity_id AS id FROM entity_tags
-       WHERE workspace_id = ? AND entity_type = 'task' AND deleted_at IS NULL AND LOWER(tag_key) LIKE ? ESCAPE '\\'
+       WHERE workspace_id = ? AND entity_type = 'task' AND deleted_at IS NULL AND ${lowerTagKeyExpr()} LIKE ? ESCAPE '\\'
        LIMIT 500`,
     )
     .all(workspaceId, pattern, workspaceId, pattern);

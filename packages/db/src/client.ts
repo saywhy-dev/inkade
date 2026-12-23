@@ -250,6 +250,44 @@ export function restoreSqliteFromBackupSafe(
   };
 }
 
+export interface ForeignKeyViolationRow {
+  readonly table: string;
+  readonly rowid: number | null;
+  readonly parent: string;
+  readonly fkid: number;
+}
+
+export type ForeignKeyViolationHandler = (
+  violations: readonly ForeignKeyViolationRow[],
+  dbPath: string,
+) => void;
+
+/**
+ * Runs a read-only `PRAGMA foreign_key_check` diagnostic on startup.
+ * Reports violations via `onViolations` (defaulting to `console.warn`) without deleting data
+ * or blocking startup, keeping historical integrity issues observable and recoverable.
+ */
+export function runStartupForeignKeyDiagnostic(
+  sqlite: Database,
+  dbPath: string,
+  onViolations?: ForeignKeyViolationHandler,
+): readonly ForeignKeyViolationRow[] {
+  const violations = sqlite
+    .query<ForeignKeyViolationRow, []>("PRAGMA foreign_key_check;")
+    .all();
+  if (violations.length > 0) {
+    if (onViolations) {
+      onViolations(violations, dbPath);
+    } else {
+      const tables = [...new Set(violations.map((v) => v.table))].sort().join(", ");
+      console.warn(
+        `[inkade:db] Startup PRAGMA foreign_key_check detected ${violations.length} violation(s) in "${dbPath}" (tables: ${tables}). No rows were modified.`,
+      );
+    }
+  }
+  return violations;
+}
+
 export interface CreateSqliteDatabaseOptions {
   readonly migrationsFolder?: string | undefined;
   readonly useInlineMigrations?: boolean | undefined;
@@ -257,6 +295,8 @@ export interface CreateSqliteDatabaseOptions {
   readonly backupDir?: string | undefined;
   /** File-backed SQLite page cache budget in KiB (overrides `INKADE_SQLITE_CACHE_KB`; defaults to 16000). */
   readonly cacheSizeKiB?: number | undefined;
+  /** Optional handler invoked when startup `PRAGMA foreign_key_check` reports violations (read-only). */
+  readonly onForeignKeyViolations?: ForeignKeyViolationHandler | undefined;
 }
 
 const DEFAULT_FILE_CACHE_SIZE_KIB = 16_000;
@@ -420,6 +460,8 @@ export function createSqliteDatabase(
     }
     throw err;
   }
+
+  runStartupForeignKeyDiagnostic(sqlite, dbPath, options?.onForeignKeyViolations);
 
   return { sqlite, db };
 }

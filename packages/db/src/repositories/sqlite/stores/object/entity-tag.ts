@@ -6,6 +6,7 @@ import { ensureEntityTagIndexedSync, loadTagsForEntitiesSync, replaceEntityTagsS
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
 import { mapEntityTagRow } from "../../mappers/entities.ts";
 import { buildTagScopePushdown, TAG_COUNT_FROM_SQL } from "../../helpers/tag-sql.ts";
+import { lowerTagKeyExpr, lowerTagKeySql } from "../../helpers/query-index-expressions.ts";
 import { recordSyncChangeSync } from "../../sync-tracker.ts";
 
 function toSyncScopeRootType(entityType: OpenEntityType): OpenEntityType | null {
@@ -50,7 +51,7 @@ export function createEntityTagStore(ctx: SqliteRepoContext) {
           if (options.tagKey) {
             const normalized = normalizeTagKey(options.tagKey);
             if (!normalized) return [];
-            whereClauses.push("LOWER(et.tag_key) = ?");
+            whereClauses.push(`${lowerTagKeyExpr("et")} = ?`);
             params.push(normalized);
           }
           if (!options.includeDeleted) {
@@ -79,7 +80,7 @@ export function createEntityTagStore(ctx: SqliteRepoContext) {
         if (options?.tagKey) {
           const normalized = normalizeTagKey(options.tagKey);
           if (!normalized) return [];
-          conditions.push(sql`LOWER(${entityTags.tagKey}) = ${normalized}`);
+          conditions.push(sql`${lowerTagKeySql()} = ${normalized}`);
         }
         if (!options?.includeDeleted) {
           conditions.push(isNull(entityTags.deletedAt));

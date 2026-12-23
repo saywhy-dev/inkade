@@ -56,8 +56,8 @@ import {
   type MobileZipUnzipLimits,
 } from "./zip-archive-codec.ts";
 
-/** Aligns with `packages/db/drizzle/meta/_journal.json` latest idx (`0003_worker_jobs_and_fts_leases`). */
-export const LOCAL_VAULT_DB_SCHEMA_JOURNAL_IDX = 3 as const;
+/** Aligns with `packages/db/drizzle/meta/_journal.json` latest idx (`0004_query_indexes`). */
+export const LOCAL_VAULT_DB_SCHEMA_JOURNAL_IDX = 4 as const;
 
 export class LocalVaultArchiveBudgetError extends Error {
   readonly code = "ARCHIVE_BUDGET_EXCEEDED" as const;

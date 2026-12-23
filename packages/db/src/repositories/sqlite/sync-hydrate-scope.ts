@@ -13,6 +13,7 @@ import {
 } from "@inkade/core";
 import type { SyncScopeFilter } from "./stores/sync-audit/types.ts";
 import { type SqliteRepoContext } from "./helpers/index.ts";
+import { lowerTagKeyExpr } from "./helpers/query-index-expressions.ts";
 
 export interface ScopedDocumentMetaRow {
   readonly id: string;
@@ -224,7 +225,7 @@ function appendTagAllowlistWhere(
         SELECT 1 FROM entity_tags et
         WHERE et.workspace_id = ${tableAlias}.workspace_id
           AND et.deleted_at IS NULL
-          AND LOWER(et.tag_key) IN (${ph})
+          AND ${lowerTagKeyExpr("et")} IN (${ph})
           AND (
             (et.entity_type = ${tableAlias}.entity_type AND et.entity_id = ${tableAlias}.entity_id)
             OR (et.entity_type = ${tableAlias}.scope_root_type AND et.entity_id = ${tableAlias}.scope_root_id)

@@ -188,12 +188,13 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
     };
 
     expect(INLINE_MIGRATION_JOURNAL).toEqual(diskJournal);
-    expect(INLINE_MIGRATIONS).toHaveLength(4);
+    expect(INLINE_MIGRATIONS).toHaveLength(5);
     expect(INLINE_MIGRATIONS.map((m) => m.tag)).toEqual([
       "0000_enterprise_kernel",
       "0001_fts5",
       "0002_index_jobs",
       "0003_worker_jobs_and_fts_leases",
+      "0004_query_indexes",
     ]);
 
     for (const [idx, entry] of diskJournal.entries.entries()) {
@@ -251,12 +252,12 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
         )
         .all();
       expect(inlineMigs).toEqual(drizzleMigs);
-      expect(inlineMigs).toHaveLength(4);
+      expect(inlineMigs).toHaveLength(5);
 
       expect(hasPendingInlineMigrations(drizzleBundle.sqlite)).toBe(false);
       expect(applyInlineSqliteMigrations(drizzleBundle.sqlite)).toEqual({
         appliedTags: [],
-        totalTags: 4,
+        totalTags: 5,
       });
 
       migrate(inlineBundle.db, { migrationsFolder: resolveSqliteMigrationsFolder() });
@@ -917,8 +918,8 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
       freshInline.sqlite.close();
       expect(existsSync(join(inlineDir, "backups"))).toBe(false);
 
-      // Simulate a pending migration on an existing database: materialize the pre-0003 baseline
-      // (all-but-latest migrations plus their bookkeeping rows), then let startup apply 0003.
+      // Simulate a pending migration on an existing database: materialize the pre-0004 baseline
+      // (all-but-latest migrations plus their bookkeeping rows), then let startup apply 0004.
       const existingPath = join(dir, "existing.db");
       const legacy = new Database(existingPath);
       legacy.exec(
@@ -942,19 +943,19 @@ describe("Compile-Time Inline Drizzle Migrations, V2 Triggers, & Cascade Integri
 
       const upgraded = createSqliteDatabase(existingPath, { backupBeforeMigration: true });
       const backups = readdirSync(join(dir, "backups")).filter((f) =>
-        f.startsWith("pre-migrate-v3-"),
+        f.startsWith("pre-migrate-v4-"),
       );
       expect(backups).toHaveLength(1);
       const backupDb = new Database(join(dir, "backups", backups[0]!), { readonly: true });
       const backedUpMigrations = backupDb
         .query<{ cnt: number }, []>(`SELECT COUNT(*) AS cnt FROM "__drizzle_migrations"`)
         .get();
-      expect(backedUpMigrations?.cnt).toBe(3);
+      expect(backedUpMigrations?.cnt).toBe(4);
       backupDb.close();
       const upgradedMigrations = upgraded.sqlite
         .query<{ cnt: number }, []>(`SELECT COUNT(*) AS cnt FROM "__drizzle_migrations"`)
         .get();
-      expect(upgradedMigrations?.cnt).toBe(4);
+      expect(upgradedMigrations?.cnt).toBe(5);
       upgraded.sqlite.close();
 
       // A zero-byte existing file is treated like a fresh database and produces no empty backup.

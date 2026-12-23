@@ -13,6 +13,7 @@ import {
 } from "@inkade/core";
 import { documents } from "../../schema/sqlite.ts";
 import { escapeSqlLike, toSqlLikePattern } from "./helpers/common.ts";
+import { lowerTagKeyExpr, lowerTagKeySql } from "./helpers/query-index-expressions.ts";
 import { buildSqlVisibilityPushdown, buildVisibilityClause } from "./visibility-sql.ts";
 
 export { escapeSqlLike, toSqlLikePattern };
@@ -203,7 +204,7 @@ function appendDrizzleTagFilter(
         AND et.entity_type = ${entityTypeSql}
         AND et.entity_id = ${entityIdCol}
         AND et.deleted_at IS NULL
-        AND LOWER(et.tag_key) IN (${valueList})
+        AND ${lowerTagKeySql("et")} IN (${valueList})
     )`,
   );
 }
@@ -353,7 +354,7 @@ function appendRawSqlTagFilter(
   }
   const placeholders = normalizedTags.map(() => "?").join(", ");
   whereClauses.push(
-    `EXISTS (SELECT 1 FROM entity_tags et WHERE et.workspace_id = ${columns.workspaceIdExpr} AND et.entity_type = ${entityTypeExpr} AND et.entity_id = ${columns.entityIdExpr} AND et.deleted_at IS NULL AND LOWER(et.tag_key) IN (${placeholders}))`,
+    `EXISTS (SELECT 1 FROM entity_tags et WHERE et.workspace_id = ${columns.workspaceIdExpr} AND et.entity_type = ${entityTypeExpr} AND et.entity_id = ${columns.entityIdExpr} AND et.deleted_at IS NULL AND ${lowerTagKeyExpr("et")} IN (${placeholders}))`,
   );
   if (columns.fixedEntityType && !columns.entityTypeCol) {
     params.push(columns.fixedEntityType);

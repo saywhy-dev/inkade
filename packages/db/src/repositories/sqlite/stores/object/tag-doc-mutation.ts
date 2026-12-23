@@ -29,6 +29,7 @@ import {
   upsertSearchIndexAndFtsSync,
 } from "../../helpers/fts.ts";
 import type { SqliteRepoContext } from "../../helpers/common.ts";
+import { lowerTagKeySql, lowerValueTextSql } from "../../helpers/query-index-expressions.ts";
 import { rewriteInlineTagInMarkdown, rewriteWorkspaceTagConfigSitesSync } from "./tag-rewrite.ts";
 
 function toSyncRoot(entityType: EntityRef["entityType"]): OpenEntityType | null {
@@ -53,7 +54,7 @@ function rewriteEntityTagRowsSync(
     .where(
       and(
         eq(entityTags.workspaceId, workspaceId),
-        sql`LOWER(${entityTags.tagKey}) = ${sourceKey}`,
+        sql`${lowerTagKeySql()} = ${sourceKey}`,
         isNull(entityTags.deletedAt),
       ),
     )
@@ -104,7 +105,7 @@ function rewriteEntityTagRowsSync(
           eq(entityTags.workspaceId, workspaceId),
           eq(entityTags.entityType, row.entityType),
           eq(entityTags.entityId, row.entityId),
-          sql`LOWER(${entityTags.tagKey}) = ${targetKey}`,
+          sql`${lowerTagKeySql()} = ${targetKey}`,
           ne(entityTags.id, row.id),
           isNull(entityTags.deletedAt),
         ),
@@ -519,7 +520,7 @@ function rewriteEntityPropertyTagValuesSync(
     .where(
       and(
         eq(entityPropertyIndex.workspaceId, workspaceId),
-        sql`LOWER(${entityPropertyIndex.valueText}) = ${sourceKey}`,
+        sql`${lowerValueTextSql()} = ${sourceKey}`,
       ),
     )
     .all()
@@ -561,7 +562,7 @@ function rewriteEntityPropertyTagValuesSync(
               eq(entityPropertyIndex.entityType, row.entityType),
               eq(entityPropertyIndex.entityId, row.entityId),
               eq(entityPropertyIndex.fieldKey, row.fieldKey),
-              sql`LOWER(${entityPropertyIndex.valueText}) = ${targetKey}`,
+              sql`${lowerValueTextSql()} = ${targetKey}`,
               ne(entityPropertyIndex.valueIndex, row.valueIndex),
             ),
           )
