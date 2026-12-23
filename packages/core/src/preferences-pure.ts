@@ -3,7 +3,7 @@
  * icon-pack ids and validate enum values without evaluating the preference Zod schemas.
  */
 import type { LibrarySortField, LibraryViewMode, SortDirection } from "./domain-constants-pure.ts";
-import { defineLiteralSet } from "./domain-literals.ts";
+import { defineLiteralSet, defineLiteralSubset } from "./domain-literals.ts";
 
 export const UI_SKIN_IDS = /*#__PURE__*/ defineLiteralSet([
   "inkade",
@@ -37,8 +37,37 @@ export const ACCENT_PRESETS = /*#__PURE__*/ defineLiteralSet([
 ]);
 export type AccentPreset = (typeof ACCENT_PRESETS.values)[number];
 
-export const SURFACE_THEMES = ["light", "light-dimmed", "dark", "dark-dimmed"] as const;
-export type SurfaceTheme = (typeof SURFACE_THEMES)[number];
+export const WORKSPACE_CANVAS_WIDTHS = /*#__PURE__*/ defineLiteralSet(["fluid", "centered"]);
+export type WorkspaceCanvasWidth = (typeof WORKSPACE_CANVAS_WIDTHS.values)[number];
+
+export const THEME_PREFERENCES = /*#__PURE__*/ defineLiteralSet(["light", "dark", "system"]);
+export type ThemePreference = (typeof THEME_PREFERENCES.values)[number];
+
+export const EFFECTIVE_THEMES = /*#__PURE__*/ defineLiteralSubset(THEME_PREFERENCES, [
+  "light",
+  "dark",
+]);
+export type EffectiveTheme = (typeof EFFECTIVE_THEMES.values)[number];
+
+export const SURFACE_THEMES = /*#__PURE__*/ defineLiteralSet([
+  "light",
+  "light-dimmed",
+  "dark",
+  "dark-dimmed",
+]);
+export type SurfaceTheme = (typeof SURFACE_THEMES.values)[number];
+
+export const PREFERRED_LIGHT_SURFACES = /*#__PURE__*/ defineLiteralSubset(SURFACE_THEMES, [
+  "light",
+  "light-dimmed",
+]);
+export type PreferredLightSurface = (typeof PREFERRED_LIGHT_SURFACES.values)[number];
+
+export const PREFERRED_DARK_SURFACES = /*#__PURE__*/ defineLiteralSubset(SURFACE_THEMES, [
+  "dark",
+  "dark-dimmed",
+]);
+export type PreferredDarkSurface = (typeof PREFERRED_DARK_SURFACES.values)[number];
 
 export const SHELL_STYLES = /*#__PURE__*/ defineLiteralSet(["inset", "flush"]);
 export type ShellStyle = (typeof SHELL_STYLES.values)[number];
@@ -66,8 +95,54 @@ export type ReaderFontFamilyPref = (typeof READER_FONT_FAMILIES.values)[number];
 export const READER_FONT_SIZES = /*#__PURE__*/ defineLiteralSet(["sm", "base", "lg"]);
 export type ReaderFontSizePref = (typeof READER_FONT_SIZES.values)[number];
 
+export const READER_MEASURES = /*#__PURE__*/ defineLiteralSet(["65ch", "72ch", "88ch", "full"]);
+export type ReaderMeasurePref = (typeof READER_MEASURES.values)[number];
+
 export const READER_PAPER_MODES = /*#__PURE__*/ defineLiteralSet(["default", "sepia"]);
 export type ReaderPaperModePref = (typeof READER_PAPER_MODES.values)[number];
+
+export const UI_DENSITIES = /*#__PURE__*/ defineLiteralSet(["comfortable", "compact"]);
+export type UiDensity = (typeof UI_DENSITIES.values)[number];
+
+export const AGENDA_VIEW_MODES = /*#__PURE__*/ defineLiteralSet([
+  "timeGridDay",
+  "timeGridThreeDay",
+  "timeGridWorkWeek",
+  "timeGridWeek",
+  "dayGridMonth",
+  "listWeek",
+]);
+export type AgendaViewMode = (typeof AGENDA_VIEW_MODES.values)[number];
+
+export const AGENDA_SLOT_DENSITIES = /*#__PURE__*/ defineLiteralSet([
+  "compact",
+  "standard",
+  "comfortable",
+]);
+export type AgendaSlotDensity = (typeof AGENDA_SLOT_DENSITIES.values)[number];
+
+export const INBOX_TABS = /*#__PURE__*/ defineLiteralSet([
+  "exceptions",
+  "digest",
+  "clips",
+  "snoozed",
+]);
+export type InboxTabPref = (typeof INBOX_TABS.values)[number];
+
+export const DEFAULT_HOME_VIEWS = /*#__PURE__*/ defineLiteralSet([
+  "last",
+  "daily",
+  "tasks",
+  "inbox",
+  "library",
+]);
+export type DefaultHomeView = (typeof DEFAULT_HOME_VIEWS.values)[number];
+
+export const SEND_MESSAGE_KEYS = /*#__PURE__*/ defineLiteralSet(["mod-enter", "enter"]);
+export type SendMessageKey = (typeof SEND_MESSAGE_KEYS.values)[number];
+
+export const WEEK_START_DAYS = /*#__PURE__*/ defineLiteralSet(["monday", "sunday"]);
+export type WeekStartDay = (typeof WEEK_START_DAYS.values)[number];
 
 export const AGENDA_COLOR_MODES = /*#__PURE__*/ defineLiteralSet([
   "space",
@@ -209,16 +284,10 @@ export interface PureUserPreferences {
     readonly focusRailOpen: boolean;
   };
   readonly agenda: {
-    readonly defaultView:
-      | "timeGridDay"
-      | "timeGridThreeDay"
-      | "timeGridWorkWeek"
-      | "timeGridWeek"
-      | "dayGridMonth"
-      | "listWeek";
+    readonly defaultView: AgendaViewMode;
     readonly workHoursStart: string;
     readonly workHoursEnd: string;
-    readonly slotDensity: "compact" | "standard" | "comfortable";
+    readonly slotDensity: AgendaSlotDensity;
     readonly colorMode: AgendaColorMode;
     readonly showWeekends: boolean;
     readonly secondaryTimezone: string | null;
@@ -236,7 +305,7 @@ export interface PureUserPreferences {
       readonly showProperties: boolean;
       readonly showEmptyDailies: boolean;
       readonly showSplitPreview: boolean;
-      readonly density: "comfortable" | "compact";
+      readonly density: UiDensity;
     };
   };
   readonly threads: {
@@ -244,22 +313,22 @@ export interface PureUserPreferences {
     readonly hostFilter: string;
   };
   readonly inbox: {
-    readonly defaultTab: "exceptions" | "digest" | "clips" | "snoozed";
+    readonly defaultTab: InboxTabPref;
   };
   readonly layout: {
-    readonly workspaceCanvasWidth: "fluid" | "centered";
+    readonly workspaceCanvasWidth: WorkspaceCanvasWidth;
     readonly sidebarMode: "tree" | "doc";
     readonly showFormatBar: boolean;
     readonly enableWorkspaceTabs: boolean;
-    readonly defaultHomeView: "last" | "daily" | "tasks" | "inbox" | "library";
-    readonly sendMessageKey: "mod-enter" | "enter";
-    readonly weekStartDay: "monday" | "sunday";
+    readonly defaultHomeView: DefaultHomeView;
+    readonly sendMessageKey: SendMessageKey;
+    readonly weekStartDay: WeekStartDay;
     readonly showAiShortcuts: boolean;
   };
   readonly reader: {
     readonly fontFamily: ReaderFontFamilyPref;
     readonly fontSize: ReaderFontSizePref;
-    readonly measure: "65ch" | "72ch" | "88ch" | "full";
+    readonly measure: ReaderMeasurePref;
     readonly paper: ReaderPaperModePref;
   };
   readonly sidebar: {
@@ -324,10 +393,10 @@ export function cloneDefaultUserPreferences(): PureUserPreferences {
       focusRailOpen: false,
     },
     agenda: {
-      defaultView: "timeGridDay",
+      defaultView: AGENDA_VIEW_MODES.byKey.TimeGridDay,
       workHoursStart: "09:00",
       workHoursEnd: "18:00",
-      slotDensity: "standard",
+      slotDensity: AGENDA_SLOT_DENSITIES.byKey.Standard,
       colorMode: AGENDA_COLOR_MODES.byKey.Space,
       showWeekends: true,
       secondaryTimezone: null,
@@ -345,7 +414,7 @@ export function cloneDefaultUserPreferences(): PureUserPreferences {
         showProperties: false,
         showEmptyDailies: false,
         showSplitPreview: true,
-        density: "comfortable",
+        density: UI_DENSITIES.byKey.Comfortable,
       },
     },
     threads: {
@@ -353,22 +422,22 @@ export function cloneDefaultUserPreferences(): PureUserPreferences {
       hostFilter: "all",
     },
     inbox: {
-      defaultTab: "exceptions",
+      defaultTab: INBOX_TABS.byKey.Exceptions,
     },
     layout: {
-      workspaceCanvasWidth: "fluid",
+      workspaceCanvasWidth: WORKSPACE_CANVAS_WIDTHS.byKey.Fluid,
       sidebarMode: "tree",
       showFormatBar: false,
       enableWorkspaceTabs: false,
-      defaultHomeView: "daily",
-      sendMessageKey: "mod-enter",
-      weekStartDay: "monday",
+      defaultHomeView: DEFAULT_HOME_VIEWS.byKey.Daily,
+      sendMessageKey: SEND_MESSAGE_KEYS.byKey.ModEnter,
+      weekStartDay: WEEK_START_DAYS.byKey.Monday,
       showAiShortcuts: true,
     },
     reader: {
       fontFamily: READER_FONT_FAMILIES.byKey.Sans,
       fontSize: READER_FONT_SIZES.byKey.Base,
-      measure: "72ch",
+      measure: READER_MEASURES.byKey.V72ch,
       paper: READER_PAPER_MODES.byKey.Default,
     },
     sidebar: {

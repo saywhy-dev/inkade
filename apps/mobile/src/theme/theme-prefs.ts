@@ -27,7 +27,7 @@ export interface ThemePrefSpec<T extends string> {
 export const THEME_PREF_SPECS = {
   surface: {
     key: MOBILE_KV_KEYS.surface,
-    allowed: ["system", ...MOBILE_SURFACE_THEMES] as const,
+    allowed: ["system", ...MOBILE_SURFACE_THEMES.values] as const,
     fallback: "system",
   } satisfies ThemePrefSpec<SurfacePreference>,
   accent: {

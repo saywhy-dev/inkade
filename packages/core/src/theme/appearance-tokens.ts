@@ -1,4 +1,10 @@
-import { UI_SKIN_IDS, type AccentPreset, type SurfaceTheme, type UiSkinIdPref } from "../preferences.ts";
+import {
+  SURFACE_THEMES,
+  UI_SKIN_IDS,
+  type AccentPreset,
+  type SurfaceTheme,
+  type UiSkinIdPref,
+} from "../preferences.ts";
 
 /**
  * Canonical zero-DOM surface, accent, sepia paper, Control UI skin, and mobile typography tokens.
@@ -32,7 +38,7 @@ export interface CanonicalSurfacePalette {
 
 export const CANONICAL_SURFACE_PALETTES: Readonly<Record<SurfaceTheme, CanonicalSurfacePalette>> = {
   light: {
-    surface: "light",
+    surface: SURFACE_THEMES.byKey.Light,
     isDark: false,
     ground: "#f6f5f2",
     sidebar: "#f6f5f2",
@@ -55,7 +61,7 @@ export const CANONICAL_SURFACE_PALETTES: Readonly<Record<SurfaceTheme, Canonical
     codeHighlight: "rgba(0, 0, 0, 0.045)",
   },
   "light-dimmed": {
-    surface: "light-dimmed",
+    surface: SURFACE_THEMES.byKey.LightDimmed,
     isDark: false,
     ground: "#f4f3ef",
     sidebar: "#f4f3ef",
@@ -78,7 +84,7 @@ export const CANONICAL_SURFACE_PALETTES: Readonly<Record<SurfaceTheme, Canonical
     codeHighlight: "rgba(0, 0, 0, 0.045)",
   },
   dark: {
-    surface: "dark",
+    surface: SURFACE_THEMES.byKey.Dark,
     isDark: true,
     ground: "#0a0b0c",
     sidebar: "#111214",
@@ -101,7 +107,7 @@ export const CANONICAL_SURFACE_PALETTES: Readonly<Record<SurfaceTheme, Canonical
     codeHighlight: "rgba(255, 255, 255, 0.05)",
   },
   "dark-dimmed": {
-    surface: "dark-dimmed",
+    surface: SURFACE_THEMES.byKey.DarkDimmed,
     isDark: true,
     ground: "#141518",
     sidebar: "#141518",

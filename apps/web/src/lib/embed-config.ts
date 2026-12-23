@@ -1,3 +1,9 @@
+import {
+  THEME_PREFERENCES,
+  UI_DENSITIES,
+  type ThemePreference,
+  type UiDensity,
+} from "@inkade/core";
 import { useEffect, useState } from "react";
 import { readStorageJson, removeStorageKey, writeStorageJson } from "./storage.ts";
 
@@ -8,8 +14,8 @@ export type EmbedHideTarget =
   | "inspector"
   | "mobileNav"
   | "quickCapture";
-export type EmbedDensity = "comfortable" | "compact";
-export type EmbedThemeOverride = "light" | "dark" | "system";
+export type EmbedDensity = UiDensity;
+export type EmbedThemeOverride = ThemePreference;
 
 export interface EmbedConfig {
   readonly embed: boolean;
@@ -54,7 +60,7 @@ const DEFAULT_EMBED_CONFIG: EmbedConfig = {
   hideMobileNav: false,
   hideQuickCapture: false,
   themeOverride: null,
-  density: "comfortable",
+  density: UI_DENSITIES.byKey.Comfortable,
   readonly: false,
   hostId: null,
   embedTicket: null,
@@ -102,8 +108,8 @@ function computeHiddenFlags(
 }
 
 const VALID_CHROME_PRESETS = ["full", "minimal", "none"] as const;
-const VALID_THEME_OVERRIDES = ["light", "dark", "system"] as const;
-const VALID_DENSITIES = ["comfortable", "compact"] as const;
+const VALID_THEME_OVERRIDES = THEME_PREFERENCES.values;
+const VALID_DENSITIES = UI_DENSITIES.values;
 
 function parseEmbedEnum<T extends string>(
   raw: unknown,
@@ -279,7 +285,7 @@ export function applyEmbedDatasetAttributes(config: Pick<EmbedConfig, "embed" | 
   } else {
     delete root.dataset.embed;
   }
-  if (config.density === "compact") {
+  if (config.density === UI_DENSITIES.byKey.Compact) {
     root.dataset.density = "compact";
   } else {
     delete root.dataset.density;

@@ -1,4 +1,4 @@
-import { parseWikilinkInner } from "@inkade/core/pure";
+import { parseWikilinkInner, READER_MEASURES } from "@inkade/core/pure";
 import type {
   AdeThreadBinding,
   ArtifactSandboxTicket,
@@ -34,11 +34,11 @@ import { syncDomMouseSelectionToProseMirror } from "./dom-selection-sync.ts";
 
 export function resolveArticleMeasureClass(readerMeasure: ReaderMeasurePref): string {
   switch (readerMeasure) {
-    case "full":
+    case READER_MEASURES.byKey.Full:
       return "max-w-none";
-    case "65ch":
+    case READER_MEASURES.byKey.V65ch:
       return "max-w-[min(100%,var(--inkade-measure-narrow))]";
-    case "88ch":
+    case READER_MEASURES.byKey.V88ch:
       return "max-w-[min(100%,var(--inkade-measure-wide))]";
     default:
       return "max-w-[min(100%,var(--inkade-measure-default))]";

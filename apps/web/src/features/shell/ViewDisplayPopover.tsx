@@ -1,4 +1,10 @@
-import type { ReaderMeasurePref, WorkspaceCanvasWidth } from "@inkade/core";
+import {
+  SORT_DIRECTIONS,
+  UI_DENSITIES,
+  type ReaderMeasurePref,
+  type UiDensity,
+  type WorkspaceCanvasWidth,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
@@ -18,7 +24,6 @@ import {
 } from "@inkade/ui";
 import { ArrowDownIcon, ArrowUpIcon, SlidersHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { SORT_DIRECTIONS } from "@inkade/core";
 
 const READER_MEASURE_OPTIONS = [
   { value: "65ch", labelKey: "display.measureNarrow" },
@@ -97,8 +102,8 @@ export interface ViewDisplayPopoverProps {
   readonly sortControl?: ViewDisplaySortControl | undefined;
   readonly togglesLabel?: string | undefined;
   readonly toggles?: readonly ViewDisplayToggleItem[] | undefined;
-  readonly densityValue?: "compact" | "comfortable" | undefined;
-  readonly onDensityChange?: ((next: "compact" | "comfortable") => void) | undefined;
+  readonly densityValue?: UiDensity | undefined;
+  readonly onDensityChange?: ((next: UiDensity) => void) | undefined;
   readonly widthControl?: ViewDisplayWidthControl | undefined;
   readonly cardOpenModeControl?:
     | {
@@ -387,8 +392,8 @@ function ViewDisplayTogglesAndDensity({
 }: {
   readonly togglesLabel?: string | undefined;
   readonly toggles?: readonly ViewDisplayToggleItem[] | undefined;
-  readonly densityValue?: "compact" | "comfortable" | undefined;
-  readonly onDensityChange?: ((next: "compact" | "comfortable") => void) | undefined;
+  readonly densityValue?: UiDensity | undefined;
+  readonly onDensityChange?: ((next: UiDensity) => void) | undefined;
   readonly hasTopSections: boolean;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -438,13 +443,13 @@ function ViewDisplayTogglesAndDensity({
           <SegmentedControl size="sm">
             <SegmentedControlItem
               onClick={() => onDensityChange("compact")}
-              pressed={densityValue === "compact"}
+              pressed={densityValue === UI_DENSITIES.byKey.Compact}
             >
               {t("display.densityCompact")}
             </SegmentedControlItem>
             <SegmentedControlItem
               onClick={() => onDensityChange("comfortable")}
-              pressed={densityValue === "comfortable"}
+              pressed={densityValue === UI_DENSITIES.byKey.Comfortable}
             >
               {t("display.densityComfortable")}
             </SegmentedControlItem>

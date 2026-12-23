@@ -1,6 +1,7 @@
 import {
   DOCUMENT_KINDS,
   READER_PAPER_MODES,
+  THEME_PREFERENCES,
   type PublicSiteDocDetail,
   type PublicSiteDocSummary,
   type PublicSiteMeta,
@@ -69,8 +70,17 @@ export function PublicSiteHeader({
           <Button aria-label={t("settings.appearancePaperTitle")} onClick={onTogglePaper} size="icon-xs" variant={paper === READER_PAPER_MODES.byKey.Sepia ? "secondary" : "ghost"}>
             <BookMarkedIcon />
           </Button>
-          <Button aria-label={effectiveTheme === "dark" ? t("nav.switchToLight") : t("nav.switchToDark")} onClick={onToggleTheme} size="icon-xs" variant="ghost">
-            {effectiveTheme === "dark" ? <SunIcon /> : <MoonIcon />}
+          <Button
+            aria-label={
+              effectiveTheme === THEME_PREFERENCES.byKey.Dark
+                ? t("nav.switchToLight")
+                : t("nav.switchToDark")
+            }
+            onClick={onToggleTheme}
+            size="icon-xs"
+            variant="ghost"
+          >
+            {effectiveTheme === THEME_PREFERENCES.byKey.Dark ? <SunIcon /> : <MoonIcon />}
           </Button>
         </div>
       </div>

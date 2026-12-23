@@ -522,6 +522,49 @@ void PRIVATE_ARR;
       expect(catalog.byName.get(pureName)?.exportedInPure).toBe(true);
     }
   });
+
+  test("Wave L2E remaining preference and theme LiteralSets clear coreRawEnumArrays to 0", () => {
+    const catalog = getDomainLiteralCatalog(REPO_ROOT);
+    const waveL2ERoots = [
+      "WORKSPACE_CANVAS_WIDTHS",
+      "READER_MEASURES",
+      "UI_DENSITIES",
+      "AGENDA_VIEW_MODES",
+      "AGENDA_SLOT_DENSITIES",
+      "INBOX_TABS",
+      "DEFAULT_HOME_VIEWS",
+      "SEND_MESSAGE_KEYS",
+      "WEEK_START_DAYS",
+      "SURFACE_THEMES",
+      "THEME_PREFERENCES",
+    ] as const;
+    for (const name of waveL2ERoots) {
+      const entry = catalog.byName.get(name);
+      expect(entry, `missing catalog entry for ${name}`).toBeDefined();
+      expect(entry?.exportedInRoot).toBe(true);
+      expect(entry?.exportedInPure).toBe(true);
+      expect(entry?.isDerivedSubset).toBe(false);
+    }
+    expect(catalog.byName.get("THEME_PREFERENCES")?.exportedInClipperLite).toBe(true);
+
+    const derivedSpecs = [
+      ["PREFERRED_LIGHT_SURFACES", "SURFACE_THEMES"],
+      ["PREFERRED_DARK_SURFACES", "SURFACE_THEMES"],
+      ["EFFECTIVE_THEMES", "THEME_PREFERENCES"],
+    ] as const;
+    for (const [name, parentName] of derivedSpecs) {
+      const entry = catalog.byName.get(name);
+      expect(entry, `missing catalog entry for ${name}`).toBeDefined();
+      expect(entry?.exportedInRoot).toBe(true);
+      expect(entry?.exportedInPure).toBe(true);
+      expect(entry?.isDerivedSubset).toBe(true);
+      expect(entry?.parentName).toBe(parentName);
+      expect(entry?.rootCanonicalName).toBe(parentName);
+    }
+    const mobileSurfaces = catalog.byName.get("MOBILE_SURFACE_THEMES");
+    expect(mobileSurfaces?.isAliasOf).toBe("SURFACE_THEMES");
+    expect(mobileSurfaces?.rootCanonicalName).toBe("SURFACE_THEMES");
+  });
 });
 
 describe("Wave L1 blind spot 5: ratchet-config-lock and protected-paths enforcement", () => {

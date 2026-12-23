@@ -1,3 +1,4 @@
+import { AGENDA_VIEW_MODES } from "@inkade/core";
 import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import {
   isTextEditableEventTarget,
@@ -14,12 +15,12 @@ export type AgendaKeyboardCommand =
 
 /** Single-letter view shortcuts; `3`/`5` are the numeric aliases. */
 export const AGENDA_VIEW_SHORTCUTS: Readonly<Record<string, AgendaCalendarViewType>> = {
-  d: "timeGridDay",
-  "3": "timeGridThreeDay",
-  "5": "timeGridWorkWeek",
-  w: "timeGridWeek",
-  m: "dayGridMonth",
-  a: "listWeek",
+  d: AGENDA_VIEW_MODES.byKey.TimeGridDay,
+  "3": AGENDA_VIEW_MODES.byKey.TimeGridThreeDay,
+  "5": AGENDA_VIEW_MODES.byKey.TimeGridWorkWeek,
+  w: AGENDA_VIEW_MODES.byKey.TimeGridWeek,
+  m: AGENDA_VIEW_MODES.byKey.DayGridMonth,
+  a: AGENDA_VIEW_MODES.byKey.ListWeek,
 };
 
 /**

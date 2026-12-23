@@ -1,6 +1,7 @@
 import {
   cloneDefaultAppearancePreferences,
   resolveEffectiveSurfaceTheme,
+  SURFACE_THEMES,
   type AccentPreset,
   type MotionProfile,
   type ReaderFontFamilyPref,
@@ -150,7 +151,8 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
 
         setSurfaceTheme: (next: SurfaceTheme, options) => {
           set((state) => {
-            const isDark = next === "dark" || next === "dark-dimmed";
+            const isDark =
+              next === SURFACE_THEMES.byKey.Dark || next === SURFACE_THEMES.byKey.DarkDimmed;
             const nextState: InkadePreferencesStoreState = {
               ...state,
               surfaceTheme: next,

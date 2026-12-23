@@ -1,4 +1,9 @@
-import type { DefaultHomeView, SendMessageKey } from "@inkade/core";
+import {
+  DEFAULT_HOME_VIEWS,
+  SEND_MESSAGE_KEYS,
+  type DefaultHomeView,
+  type SendMessageKey,
+} from "@inkade/core";
 import { useUserPreferences } from "../features/shell/preferences-store.ts";
 import { isImeEvent } from "./shortcuts.ts";
 import { readStorageString, removeStorageKey, writeStorageString } from "./storage.ts";
@@ -77,7 +82,7 @@ export function resolveDefaultHomeRoute(
   defaultHomeView: DefaultHomeView,
   storage: Storage | undefined = defaultStorage(),
 ): HomeViewPath {
-  if (defaultHomeView === "last") {
+  if (defaultHomeView === DEFAULT_HOME_VIEWS.byKey.Last) {
     return readLastHomeViewPath(storage) ?? "/daily";
   }
   return DEFAULT_HOME_VIEW_TARGETS[defaultHomeView] ?? "/daily";
@@ -123,7 +128,7 @@ export function shouldSubmitWithSendKey(
   const ctrl = event.ctrlKey === true;
   const alt = event.altKey === true;
 
-  if (sendMessageKey === "mod-enter") return meta || ctrl;
+  if (sendMessageKey === SEND_MESSAGE_KEYS.byKey.ModEnter) return meta || ctrl;
   return !shift && !meta && !ctrl && !alt;
 }
 

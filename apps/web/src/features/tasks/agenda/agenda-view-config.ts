@@ -1,27 +1,19 @@
 import type { BusinessHoursInput, ViewOptions } from "@fullcalendar/react";
+import {
+  AGENDA_VIEW_MODES,
+  type AgendaSlotDensity,
+  type AgendaViewMode,
+} from "@inkade/core";
 import { AGENDA_CONFIG } from "../../shared/task-presenters.ts";
 
 /**
  * The six enterprise Agenda views. Everything outside this module (toolbars,
- * keyboard map, projection helpers, persistence) reads the union, so adding a
- * seventh view is a one-file change.
+ * keyboard map, projection helpers, persistence) reads the canonical type.
  */
-export type AgendaCalendarViewType =
-  | "timeGridDay"
-  | "timeGridThreeDay"
-  | "timeGridWorkWeek"
-  | "timeGridWeek"
-  | "dayGridMonth"
-  | "listWeek";
+export type AgendaCalendarViewType = AgendaViewMode;
 
-export const AGENDA_CALENDAR_VIEW_TYPES: readonly AgendaCalendarViewType[] = [
-  "timeGridDay",
-  "timeGridThreeDay",
-  "timeGridWorkWeek",
-  "timeGridWeek",
-  "dayGridMonth",
-  "listWeek",
-] as const;
+export const AGENDA_CALENDAR_VIEW_TYPES: readonly AgendaCalendarViewType[] =
+  AGENDA_VIEW_MODES.values;
 
 export type AgendaViewLabelKey =
   | "tasks.agendaDayView"
@@ -81,7 +73,7 @@ export function resolveAgendaEventClassNames(input: AgendaEventClassInput): stri
   return classes.join(" ");
 }
 
-export type AgendaSlotDensity = "compact" | "standard" | "comfortable";
+export type { AgendaSlotDensity };
 
 export interface AgendaSlotDensitySpec {
   /** FullCalendar `slotMinHeight`; `fullcalendar.css` mirrors it as `--agenda-slot-h`. */
@@ -196,7 +188,7 @@ export function getAgendaSlotDensitySpec(density: string | null | undefined): Ag
 
 /** Views that render exactly one calendar day (used for toolbar wording). */
 export function isSingleDayAgendaView(view: AgendaCalendarViewType): boolean {
-  return view === "timeGridDay";
+  return view === AGENDA_VIEW_MODES.byKey.TimeGridDay;
 }
 
 export type AgendaEventCardLayout = "compact" | "roomy";

@@ -1,5 +1,10 @@
 import type { ReaderTypographyPrefs } from "@inkade/core";
-import { READER_FONT_FAMILIES, READER_FONT_SIZES, READER_PAPER_MODES } from "@inkade/core/pure";
+import {
+  READER_FONT_FAMILIES,
+  READER_FONT_SIZES,
+  READER_MEASURES,
+  READER_PAPER_MODES,
+} from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { TextFormatIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -11,7 +16,7 @@ export type { ReaderTypographyPrefs };
 export const DEFAULT_TYPOGRAPHY_PREFS: ReaderTypographyPrefs = {
   fontFamily: READER_FONT_FAMILIES.byKey.Sans,
   fontSize: READER_FONT_SIZES.byKey.Base,
-  measure: "72ch",
+  measure: READER_MEASURES.byKey.V72ch,
   paper: READER_PAPER_MODES.byKey.Default,
 };
 
@@ -70,10 +75,10 @@ const TYPOGRAPHY_GROUPS: readonly [
     gridClass: "grid grid-cols-2 gap-1.5",
     buttonClass: "whitespace-nowrap px-2 py-1 text-[11px]",
     options: [
-      { id: "65ch", labelKey: "reader.measureNarrow" },
-      { id: "72ch", labelKey: "reader.measureMedium" },
-      { id: "88ch", labelKey: "reader.measureWide" },
-      { id: "full", labelKey: "reader.measureFull" },
+      { id: READER_MEASURES.byKey.V65ch, labelKey: "reader.measureNarrow" },
+      { id: READER_MEASURES.byKey.V72ch, labelKey: "reader.measureMedium" },
+      { id: READER_MEASURES.byKey.V88ch, labelKey: "reader.measureWide" },
+      { id: READER_MEASURES.byKey.Full, labelKey: "reader.measureFull" },
     ],
   },
   {

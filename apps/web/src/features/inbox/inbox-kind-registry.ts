@@ -6,7 +6,7 @@ import type {
   UnifiedInboxEntry,
   UnifiedInboxKind,
 } from "./inbox-engine.ts";
-import { DOCUMENT_KINDS, HUMAN_DECISION_URGENCIES } from "@inkade/core";
+import { DOCUMENT_KINDS, HUMAN_DECISION_URGENCIES, INBOX_TABS } from "@inkade/core";
 
 export type InboxItemCategory = "binding" | "conflict" | "briefing" | "doc" | "comment_reply";
 
@@ -24,63 +24,63 @@ export interface InboxKindDescriptor {
  */
 export const INBOX_KIND_META: Readonly<Record<UnifiedInboxKind, InboxKindDescriptor>> = {
   blocking_question: {
-    bucket: "exceptions",
+    bucket: INBOX_TABS.byKey.Exceptions,
     category: "binding",
     isException: true,
     canArchiveBinding: false,
     defaultDotClassName: "bg-warning",
   },
   conflict: {
-    bucket: "exceptions",
+    bucket: INBOX_TABS.byKey.Exceptions,
     category: "conflict",
     isException: true,
     canArchiveBinding: false,
     defaultDotClassName: "bg-warning",
   },
   failed: {
-    bucket: "exceptions",
+    bucket: INBOX_TABS.byKey.Exceptions,
     category: "binding",
     isException: true,
     canArchiveBinding: true,
     defaultDotClassName: "bg-destructive",
   },
   briefing_failed: {
-    bucket: "exceptions",
+    bucket: INBOX_TABS.byKey.Exceptions,
     category: "briefing",
     isException: true,
     canArchiveBinding: false,
     defaultDotClassName: "bg-destructive",
   },
   completed: {
-    bucket: "exceptions",
+    bucket: INBOX_TABS.byKey.Exceptions,
     category: "binding",
     isException: true,
     canArchiveBinding: true,
     defaultDotClassName: "bg-success",
   },
   attention: {
-    bucket: "exceptions",
+    bucket: INBOX_TABS.byKey.Exceptions,
     category: "binding",
     isException: true,
     canArchiveBinding: true,
     defaultDotClassName: "bg-orange-500",
   },
   digest: {
-    bucket: "digest",
+    bucket: INBOX_TABS.byKey.Digest,
     category: "doc",
     isException: false,
     canArchiveBinding: false,
     defaultDotClassName: "bg-primary",
   },
   comment_reply: {
-    bucket: "digest",
+    bucket: INBOX_TABS.byKey.Digest,
     category: "comment_reply",
     isException: false,
     canArchiveBinding: false,
     defaultDotClassName: "bg-primary",
   },
   clip: {
-    bucket: "clips",
+    bucket: INBOX_TABS.byKey.Clips,
     category: "doc",
     isException: false,
     canArchiveBinding: false,

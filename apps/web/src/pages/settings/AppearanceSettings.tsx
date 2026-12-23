@@ -8,6 +8,7 @@ import {
   READER_PAPER_MODES,
   type ShellStyle,
   type SurfaceTheme,
+  THEME_PREFERENCES,
   TYPESET_PRESETS,
   type TypesetPreset,
 } from "@inkade/core";
@@ -189,7 +190,8 @@ function SurfaceThemeSettingRow({
   const { t } = useInkadeTranslation();
   const { preference, setPreference } = useThemePreference();
   const { surfaceTheme, setSurfaceTheme } = useSurfaceTheme();
-  const currentThemeMode: UnifiedThemeMode = preference === "system" ? "system" : surfaceTheme;
+  const currentThemeMode: UnifiedThemeMode =
+    preference === THEME_PREFERENCES.byKey.System ? THEME_PREFERENCES.byKey.System : surfaceTheme;
   const themeLabels: Readonly<Record<UnifiedThemeMode, string>> = {
     system: t("settings.appearanceThemeModeSystem"),
     light: t("settings.appearanceThemeModeLight"),

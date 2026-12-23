@@ -1,7 +1,11 @@
 import {
   MOBILE_MOTION_PROFILES,
+  MOBILE_SURFACE_THEMES,
   MOBILE_TYPOGRAPHY_SCALE,
+  THEME_PREFERENCES,
   type MobileSurfaceTheme,
+  type PreferredDarkSurface,
+  type PreferredLightSurface,
 } from "@inkade/core";
 import {
   buildMobileSemanticColors,
@@ -85,12 +89,12 @@ export function resolveEffectiveSurface(
   preference: SurfacePreference,
   systemScheme: "light" | "dark" | null | undefined,
   options?: {
-    readonly preferredLight?: "light" | "light-dimmed" | undefined;
-    readonly preferredDark?: "dark" | "dark-dimmed" | undefined;
+    readonly preferredLight?: PreferredLightSurface | undefined;
+    readonly preferredDark?: PreferredDarkSurface | undefined;
   },
 ): MobileSurfaceTheme {
   if (preference !== "system") return preference;
-  if (systemScheme === "dark") {
+  if (systemScheme === THEME_PREFERENCES.byKey.Dark) {
     return options?.preferredDark ?? "dark";
   }
   return options?.preferredLight ?? "light";
@@ -137,7 +141,8 @@ export function buildMobileTheme(input: BuildMobileThemeInput): MobileTheme {
   });
   const rawPalette = SURFACE_PALETTES[requestedSurface];
   const warmGround =
-    rawPalette.surface === "dark" && rawPalette.ground.toLowerCase() === "#0a0b0c"
+    rawPalette.surface === MOBILE_SURFACE_THEMES.byKey.Dark &&
+    rawPalette.ground.toLowerCase() === "#0a0b0c"
       ? MOBILE_DARK_GROUND_WARM
       : rawPalette.ground;
   const palette: SurfacePalette = {

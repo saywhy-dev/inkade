@@ -2,6 +2,7 @@ import {
   DOCUMENT_KINDS,
   isSafeExternalUrl,
   MOBILE_CANVAS_MODES,
+  READER_MEASURES,
   READER_PAPER_MODES,
 } from "@inkade/core/pure";
 import type { DocumentKind } from "@inkade/core";
@@ -158,7 +159,7 @@ function MobileEditorCanvasBody({
           onSelectComment={(commentId) => bridge.handleOpenMarginaliaSheet(commentId)}
           paperMode={theme.paperMode}
           readerFont={theme.readerFont}
-          readerMeasure="full"
+          readerMeasure={READER_MEASURES.byKey.Full}
           ref={bridge.articleEditorRef}
           serverSyncToken={docRecord.version}
           showToolbar={false}

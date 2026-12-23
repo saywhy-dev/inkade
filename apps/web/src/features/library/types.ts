@@ -8,6 +8,7 @@ import type {
   SavedViewId,
   SortDirection,
   SpaceId,
+  UiDensity,
 } from "@inkade/core";
 import type { DocumentSortField } from "../shell/typed-properties.ts";
 
@@ -20,7 +21,7 @@ export interface LibraryDisplayOptions {
   readonly showProperties: boolean;
   readonly showEmptyDailies: boolean;
   readonly showSplitPreview?: boolean | undefined;
-  readonly density: "compact" | "comfortable";
+  readonly density: UiDensity;
 }
 
 export interface LibraryHighlightsSummary {

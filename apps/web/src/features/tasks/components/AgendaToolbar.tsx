@@ -1,4 +1,4 @@
-import type { AgendaPreferences } from "@inkade/core";
+import { AGENDA_VIEW_MODES, type AgendaPreferences } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -34,15 +34,15 @@ import { AgendaCalendarLayers } from "../agenda/AgendaCalendarLayers.tsx";
 import { AgendaViewOptionsPopover } from "../agenda/AgendaViewOptionsPopover.tsx";
 
 const PRIMARY_AGENDA_VIEWS: readonly AgendaCalendarViewType[] = [
-  "timeGridDay",
-  "timeGridWeek",
-  "dayGridMonth",
+  AGENDA_VIEW_MODES.byKey.TimeGridDay,
+  AGENDA_VIEW_MODES.byKey.TimeGridWeek,
+  AGENDA_VIEW_MODES.byKey.DayGridMonth,
 ];
 
 const SECONDARY_AGENDA_VIEWS: readonly AgendaCalendarViewType[] = [
-  "timeGridThreeDay",
-  "timeGridWorkWeek",
-  "listWeek",
+  AGENDA_VIEW_MODES.byKey.TimeGridThreeDay,
+  AGENDA_VIEW_MODES.byKey.TimeGridWorkWeek,
+  AGENDA_VIEW_MODES.byKey.ListWeek,
 ];
 
 export interface AgendaToolbarProps {
@@ -74,7 +74,7 @@ export function resolveAgendaToolbarTitle(options: {
   readonly locale: "zh-CN" | "en-US";
 }): string {
   const { calendarView, activeDate, visibleRange, locale } = options;
-  if (calendarView === "dayGridMonth") {
+  if (calendarView === AGENDA_VIEW_MODES.byKey.DayGridMonth) {
     const [year, month] = activeDate.split("-").map((part) => Number.parseInt(part, 10));
     const anchor = new Date(year ?? 2026, (month ?? 1) - 1, 1, 12, 0, 0, 0);
     return new Intl.DateTimeFormat(locale, { year: "numeric", month: "long" }).format(anchor);

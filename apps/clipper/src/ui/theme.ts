@@ -1,4 +1,9 @@
-import { SHELL_STYLES, TYPESET_PRESETS } from "@inkade/core/clipper-lite";
+import {
+  SHELL_STYLES,
+  THEME_PREFERENCES,
+  TYPESET_PRESETS,
+  type ThemePreference,
+} from "@inkade/core/clipper-lite";
 import { applyUiAppearanceToDocument, PREFERS_DARK_MEDIA_QUERY } from "@inkade/ui/appearance";
 import type {
   ClipperAccentPreset,
@@ -21,9 +26,11 @@ export function syncClipperSystemTheme(preferences?: ClipperThemePreferences): (
 
   const applyTheme = (freezeTransitions: boolean): void => {
     const surfacePref = preferences?.surfaceTheme ?? "system";
-    let themePreference: "system" | "dark" | "light" = "light";
-    if (surfacePref === "system") themePreference = "system";
-    else if (surfacePref === "dark" || surfacePref === "dark-dimmed") themePreference = "dark";
+    let themePreference: ThemePreference = THEME_PREFERENCES.byKey.Light;
+    if (surfacePref === "system") themePreference = THEME_PREFERENCES.byKey.System;
+    else if (surfacePref === "dark" || surfacePref === "dark-dimmed") {
+      themePreference = THEME_PREFERENCES.byKey.Dark;
+    }
     let resolvedSurface = surfacePref;
     if (surfacePref === "system") resolvedSurface = darkQuery.matches ? "dark" : "light";
     const effective = applyUiAppearanceToDocument(

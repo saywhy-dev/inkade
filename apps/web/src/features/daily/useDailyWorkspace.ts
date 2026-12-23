@@ -36,7 +36,7 @@ import { useDailyInteractionState } from "./useDailyInteractionState.ts";
 import { useDailyMutations } from "./useDailyMutations.ts";
 import { useDailyPreferencesAndUi } from "./useDailyPreferencesAndUi.ts";
 import { useDailyProjections } from "./useDailyProjections.ts";
-import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core";
+import { AUDIT_PRINCIPAL_KINDS, UI_DENSITIES } from "@inkade/core";
 
 function useDailyWorkspaceQueries(
   activeDate: string,
@@ -309,7 +309,7 @@ export function useDailyWorkspace({
   });
 
   return {
-    t, locale, navigation, isReadOnly, isCompact: compact || environment.density === "compact",
+    t, locale, navigation, isReadOnly, isCompact: compact || environment.density === UI_DENSITIES.byKey.Compact,
     activeDate,
     todayStr,
     relBadge: getRelativeDailyBadge(activeDate, todayStr),

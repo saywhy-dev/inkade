@@ -1,3 +1,4 @@
+import type { UiDensity } from "@inkade/core";
 import { cn, INKADE_MEDIA_QUERIES, PaneHeader, ResizeHandle } from "@inkade/ui";
 import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
@@ -135,7 +136,7 @@ export function MasterListBody({
   );
 }
 
-export type MasterListRowDensity = "compact" | "default" | "comfortable";
+export type MasterListRowDensity = UiDensity | "default";
 export type MasterListRowTone = "default" | "bulk" | "split" | "unread";
 
 export type MasterListRowElementProps =

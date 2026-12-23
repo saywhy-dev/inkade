@@ -1,4 +1,11 @@
-import { asDocumentId, CORE_ENTITY_TYPES, type AdeThreadBinding, type DocumentId, type SavedViewFilter } from "@inkade/core";
+import {
+  asDocumentId,
+  CORE_ENTITY_TYPES,
+  UI_DENSITIES,
+  type AdeThreadBinding,
+  type DocumentId,
+  type SavedViewFilter,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";
@@ -220,7 +227,8 @@ export function useLibraryWorkspace(options: UseLibraryWorkspaceOptions) {
     bulkTagPopoverOpen, setBulkTagPopoverOpen, bulkTagDraft, setBulkTagDraft,
     openPriorityEditorDocId, setOpenPriorityEditorDocId, listPaneHidden, handleToggleListPane,
     kindLabels, bindingsByDocId, currentViewFilterSnapshot, isSavedViewModified,
-    showEmptyDailiesPill, isCompact: viewState.displayOptions.density === "compact",
+    showEmptyDailiesPill,
+    isCompact: viewState.displayOptions.density === UI_DENSITIES.byKey.Compact,
     onSelectDocument: options.onSelectDocument,
     ...viewState, ...filters, ...selection, ...mutations,
   };

@@ -485,7 +485,7 @@ function parseArray<T>(raw: unknown, itemParser: (item: unknown) => T | null): T
 function parseThemePayload(raw: unknown): MobileCanvasThemePayload | null {
   if (!isPlainObject(raw)) return null;
   if (
-    !isEnumValue(MOBILE_SURFACE_THEMES, raw.surface) ||
+    !MOBILE_SURFACE_THEMES.is(raw.surface) ||
     !MOBILE_ACCENT_PRESETS.is(raw.accent) ||
     !MOBILE_PAPER_MODES.is(raw.paperMode) ||
     !MOBILE_READER_FONTS.is(raw.readerFont) ||

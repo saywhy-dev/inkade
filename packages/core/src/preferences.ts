@@ -3,8 +3,12 @@ import { z } from "zod";
 import {
   ACCENT_PRESETS,
   AGENDA_COLOR_MODES,
+  AGENDA_SLOT_DENSITIES,
+  AGENDA_VIEW_MODES,
   cloneDefaultUserPreferences,
-  makeEnumGuard,
+  DEFAULT_HOME_VIEWS,
+  EFFECTIVE_THEMES,
+  INBOX_TABS,
   mergeUserPreferences,
   MOTION_PROFILES,
   normalizePersonalPromptTemplates,
@@ -12,25 +16,38 @@ import {
   PERSONAL_PROMPT_TEMPLATE_MAX_COUNT,
   PERSONAL_PROMPT_TEMPLATE_MAX_PROMPT_LENGTH,
   PERSONAL_PROMPT_TEMPLATE_MAX_TITLE_LENGTH,
+  PREFERRED_DARK_SURFACES,
+  PREFERRED_LIGHT_SURFACES,
   PRIMARY_NAV_ITEM_IDS,
   READER_FONT_FAMILIES,
   READER_FONT_SIZES,
+  READER_MEASURES,
   READER_PAPER_MODES,
+  SEND_MESSAGE_KEYS,
   SHELL_STYLES,
   SIDEBAR_BADGE_STYLES,
   SIDEBAR_SECTION_IDS,
   SURFACE_THEMES,
+  THEME_PREFERENCES,
   TYPESET_PRESETS,
+  UI_DENSITIES,
   UI_SKIN_IDS,
+  WEEK_START_DAYS,
+  WORKSPACE_CANVAS_WIDTHS,
   type AccentPreset,
+  type EffectiveTheme,
   type MotionProfile,
+  type PreferredDarkSurface,
+  type PreferredLightSurface,
   type PrimaryNavItemId,
   type ReaderFontFamilyPref,
   type ReaderFontSizePref,
+  type ReaderMeasurePref,
   type ReaderPaperModePref,
   type ShellStyle,
   type SidebarSectionId,
   type SurfaceTheme,
+  type ThemePreference,
   type TypesetPreset,
 } from "./preferences-pure.ts";
 
@@ -43,19 +60,15 @@ import {
 } from "./types/index.ts";
 import { isPlainRecord } from "./utils/index.ts";
 
-export const WORKSPACE_CANVAS_WIDTHS = ["fluid", "centered"] as const;
-export const workspaceCanvasWidthSchema = z.enum(WORKSPACE_CANVAS_WIDTHS);
-export type WorkspaceCanvasWidth = (typeof WORKSPACE_CANVAS_WIDTHS)[number];
+export const workspaceCanvasWidthSchema = z.enum(WORKSPACE_CANVAS_WIDTHS.values);
 
-export const THEME_PREFERENCES = ["light", "dark", "system"] as const;
-export const themePreferenceSchema = z.enum(THEME_PREFERENCES);
-export type ThemePreference = (typeof THEME_PREFERENCES)[number];
+export const themePreferenceSchema = z.enum(THEME_PREFERENCES.values);
 
 export const accentPresetSchema = z.enum(ACCENT_PRESETS.values);
 
 export const shellStyleSchema = z.enum(SHELL_STYLES.values);
 
-export const surfaceThemeSchema = z.enum(SURFACE_THEMES);
+export const surfaceThemeSchema = z.enum(SURFACE_THEMES.values);
 
 export const typesetPresetSchema = z.enum(TYPESET_PRESETS.values);
 
@@ -65,15 +78,11 @@ export const readerFontFamilySchema = z.enum(READER_FONT_FAMILIES.values);
 
 export const readerFontSizeSchema = z.enum(READER_FONT_SIZES.values);
 
-export const READER_MEASURES = ["65ch", "72ch", "88ch", "full"] as const;
-export const readerMeasureSchema = z.enum(READER_MEASURES);
-export type ReaderMeasurePref = (typeof READER_MEASURES)[number];
+export const readerMeasureSchema = z.enum(READER_MEASURES.values);
 
 export const readerPaperModeSchema = z.enum(READER_PAPER_MODES.values);
 
-export const UI_DENSITIES = ["comfortable", "compact"] as const;
-export const uiDensitySchema = z.enum(UI_DENSITIES);
-export type UiDensity = (typeof UI_DENSITIES)[number];
+export const uiDensitySchema = z.enum(UI_DENSITIES.values);
 
 export const uiSkinIdSchema = z.enum(UI_SKIN_IDS.values);
 
@@ -85,22 +94,18 @@ export interface ReaderTypographyPrefs {
 }
 
 
-export const isThemePreference = makeEnumGuard(THEME_PREFERENCES);
+export const isThemePreference = THEME_PREFERENCES.is;
 export const isAccentPreset = ACCENT_PRESETS.is;
 export const isShellStyle = SHELL_STYLES.is;
-export const isSurfaceTheme = makeEnumGuard(SURFACE_THEMES);
+export const isSurfaceTheme = SURFACE_THEMES.is;
 export const isTypesetPreset = TYPESET_PRESETS.is;
 export const isMotionProfile = MOTION_PROFILES.is;
 export const isReaderFontFamily = READER_FONT_FAMILIES.is;
-export const isReaderMeasure = makeEnumGuard(READER_MEASURES);
+export const isReaderMeasure = READER_MEASURES.is;
 
-export const PREFERRED_LIGHT_SURFACES = ["light", "light-dimmed"] as const;
-export const preferredLightSurfaceSchema = z.enum(PREFERRED_LIGHT_SURFACES);
-export type PreferredLightSurface = (typeof PREFERRED_LIGHT_SURFACES)[number];
+export const preferredLightSurfaceSchema = z.enum(PREFERRED_LIGHT_SURFACES.values);
 
-export const PREFERRED_DARK_SURFACES = ["dark", "dark-dimmed"] as const;
-export const preferredDarkSurfaceSchema = z.enum(PREFERRED_DARK_SURFACES);
-export type PreferredDarkSurface = (typeof PREFERRED_DARK_SURFACES)[number];
+export const preferredDarkSurfaceSchema = z.enum(PREFERRED_DARK_SURFACES.values);
 
 export interface AppearancePreferences {
   readonly themePreference: ThemePreference;
@@ -115,14 +120,14 @@ export interface AppearancePreferences {
 }
 
 export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = Object.freeze({
-  themePreference: "system",
-  surfaceTheme: "light",
-  preferredLightSurface: "light",
-  preferredDarkSurface: "dark",
-  shellStyle: "flush",
-  accentPreset: "mono",
-  typesetPreset: "standard",
-  motionProfile: "comfort",
+  themePreference: THEME_PREFERENCES.byKey.System,
+  surfaceTheme: SURFACE_THEMES.byKey.Light,
+  preferredLightSurface: PREFERRED_LIGHT_SURFACES.byKey.Light,
+  preferredDarkSurface: PREFERRED_DARK_SURFACES.byKey.Dark,
+  shellStyle: SHELL_STYLES.byKey.Flush,
+  accentPreset: ACCENT_PRESETS.byKey.Mono,
+  typesetPreset: TYPESET_PRESETS.byKey.Standard,
+  motionProfile: MOTION_PROFILES.byKey.Comfort,
   hoverPeek: true,
 });
 
@@ -131,15 +136,15 @@ export function cloneDefaultAppearancePreferences(): AppearancePreferences {
 }
 
 export function isDarkSurfaceTheme(surface: SurfaceTheme): boolean {
-  return surface === "dark" || surface === "dark-dimmed";
+  return surface === SURFACE_THEMES.byKey.Dark || surface === SURFACE_THEMES.byKey.DarkDimmed;
 }
 
 export function resolveEffectiveTheme(
   pref: ThemePreference,
   systemIsDark = false,
-): "light" | "dark" {
-  if (pref === "light" || pref === "dark") return pref;
-  return systemIsDark ? "dark" : "light";
+): EffectiveTheme {
+  if (pref === THEME_PREFERENCES.byKey.Light || pref === THEME_PREFERENCES.byKey.Dark) return pref;
+  return systemIsDark ? EFFECTIVE_THEMES.byKey.Dark : EFFECTIVE_THEMES.byKey.Light;
 }
 
 export function resolveEffectiveSurfaceTheme(
@@ -152,14 +157,14 @@ export function resolveEffectiveSurfaceTheme(
   },
 ): SurfaceTheme {
   const effective = resolveEffectiveTheme(pref, options?.systemIsDark ?? false);
-  if (effective === "dark") {
+  if (effective === EFFECTIVE_THEMES.byKey.Dark) {
     return isDarkSurfaceTheme(storedSurface)
       ? storedSurface
-      : (options?.preferredDark ?? "dark");
+      : (options?.preferredDark ?? SURFACE_THEMES.byKey.Dark);
   }
   return !isDarkSurfaceTheme(storedSurface)
     ? storedSurface
-    : (options?.preferredLight ?? "light");
+    : (options?.preferredLight ?? SURFACE_THEMES.byKey.Light);
 }
 
 export function resolveToggledSurfaceTheme(
@@ -170,8 +175,8 @@ export function resolveToggledSurfaceTheme(
   },
 ): SurfaceTheme {
   return isDarkSurfaceTheme(currentSurface)
-    ? (options?.preferredLight ?? "light")
-    : (options?.preferredDark ?? "dark");
+    ? (options?.preferredLight ?? SURFACE_THEMES.byKey.Light)
+    : (options?.preferredDark ?? SURFACE_THEMES.byKey.Dark);
 }
 
 export const tasksViewModeSchema = z.enum(["list", "board", "agenda"]);
@@ -192,20 +197,9 @@ export type TasksQuickAddPreset = z.infer<typeof tasksQuickAddPresetSchema>;
 export const dailyViewModeSchema = z.enum(["outline", "document", "tasks"]);
 export type DailyViewMode = z.infer<typeof dailyViewModeSchema>;
 
-export const AGENDA_VIEW_MODES = [
-  "timeGridDay",
-  "timeGridThreeDay",
-  "timeGridWorkWeek",
-  "timeGridWeek",
-  "dayGridMonth",
-  "listWeek",
-] as const;
-export const agendaViewModeSchema = z.enum(AGENDA_VIEW_MODES);
-export type AgendaViewMode = z.infer<typeof agendaViewModeSchema>;
+export const agendaViewModeSchema = z.enum(AGENDA_VIEW_MODES.values);
 
-export const AGENDA_SLOT_DENSITIES = ["compact", "standard", "comfortable"] as const;
-export const agendaSlotDensitySchema = z.enum(AGENDA_SLOT_DENSITIES);
-export type AgendaSlotDensity = z.infer<typeof agendaSlotDensitySchema>;
+export const agendaSlotDensitySchema = z.enum(AGENDA_SLOT_DENSITIES.values);
 
 export const agendaColorModeSchema = z.enum(AGENDA_COLOR_MODES.values);
 
@@ -240,9 +234,7 @@ export type LibrarySortByPref = z.infer<typeof librarySortBySchema>;
 export const threadsViewModeSchema = z.enum(["status", "conflicts"]);
 export type ThreadsViewMode = z.infer<typeof threadsViewModeSchema>;
 
-export const INBOX_TABS = ["exceptions", "digest", "clips", "snoozed"] as const;
-export const inboxTabSchema = z.enum(INBOX_TABS);
-export type InboxTabPref = z.infer<typeof inboxTabSchema>;
+export const inboxTabSchema = z.enum(INBOX_TABS.values);
 
 export const sidebarModeSchema = z.enum(["tree", "doc"]);
 export type SidebarModePref = z.infer<typeof sidebarModeSchema>;
@@ -253,17 +245,11 @@ export const sidebarSectionIdSchema = z.enum(SIDEBAR_SECTION_IDS.values);
 
 export const sidebarBadgeStyleSchema = z.enum(SIDEBAR_BADGE_STYLES.values);
 
-export const DEFAULT_HOME_VIEWS = ["last", "daily", "tasks", "inbox", "library"] as const;
-export const defaultHomeViewSchema = z.enum(DEFAULT_HOME_VIEWS);
-export type DefaultHomeView = (typeof DEFAULT_HOME_VIEWS)[number];
+export const defaultHomeViewSchema = z.enum(DEFAULT_HOME_VIEWS.values);
 
-export const SEND_MESSAGE_KEYS = ["mod-enter", "enter"] as const;
-export const sendMessageKeySchema = z.enum(SEND_MESSAGE_KEYS);
-export type SendMessageKey = (typeof SEND_MESSAGE_KEYS)[number];
+export const sendMessageKeySchema = z.enum(SEND_MESSAGE_KEYS.values);
 
-export const WEEK_START_DAYS = ["monday", "sunday"] as const;
-export const weekStartDaySchema = z.enum(WEEK_START_DAYS);
-export type WeekStartDay = (typeof WEEK_START_DAYS)[number];
+export const weekStartDaySchema = z.enum(WEEK_START_DAYS.values);
 
 const libraryDisplayOptionsBaseShape = {
   showExcerpt: z.boolean(),

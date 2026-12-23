@@ -1,4 +1,8 @@
-import type { DocumentId, DocumentSummary } from "@inkade/core";
+import {
+  WORKSPACE_CANVAS_WIDTHS,
+  type DocumentId,
+  type DocumentSummary,
+} from "@inkade/core";
 import { cn, INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -109,7 +113,7 @@ export function LibraryGridMode({
   const is2XlUp = useMediaQuery(INKADE_MEDIA_QUERIES["2xl"]);
 
   let columnCount = 1;
-  if (is2XlUp && canvasWidth === "fluid") columnCount = 4;
+  if (is2XlUp && canvasWidth === WORKSPACE_CANVAS_WIDTHS.byKey.Fluid) columnCount = 4;
   else if (isXlUp) columnCount = 3;
   else if (isSmUp) columnCount = 2;
 

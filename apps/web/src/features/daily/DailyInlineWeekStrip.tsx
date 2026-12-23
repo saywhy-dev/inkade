@@ -1,4 +1,4 @@
-import type { WeekStartDay } from "@inkade/core";
+import { WEEK_START_DAYS, type WeekStartDay } from "@inkade/core";
 import { CheckCircleIcon, CircleDashedIcon } from "@inkade/ui/icons";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, SegmentedControl, SegmentedControlItem, StatusDot } from "@inkade/ui";
@@ -23,7 +23,7 @@ export interface DailyInlineWeekStripProps {
  * day of week (Monday → Mon…Sun, Sunday → Sun…Sat).
  */
 function buildWeekStripOffsets(activeDate: string, weekStartDay: WeekStartDay): readonly number[] {
-  const firstDayIndex = weekStartDay === "sunday" ? 0 : 1;
+  const firstDayIndex = weekStartDay === WEEK_START_DAYS.byKey.Sunday ? 0 : 1;
   const parsed = new Date(`${activeDate}T12:00:00`);
   const weekday = Number.isNaN(parsed.getTime()) ? firstDayIndex : parsed.getDay();
   const offsetFromWeekStart = (weekday - firstDayIndex + 7) % 7;

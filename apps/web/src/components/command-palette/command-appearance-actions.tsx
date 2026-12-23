@@ -2,6 +2,7 @@ import {
   ACCENT_PRESETS,
   type AccentPreset,
   ICON_PACK_PREFERENCES,
+  THEME_PREFERENCES,
   type SurfaceTheme,
 } from "@inkade/core";
 import {
@@ -83,9 +84,17 @@ export function buildAppearanceCommandActions(params: AppearanceCommandActionPar
     },
     {
       id: "toggle-theme",
-      label: effectiveTheme === "dark" ? t("command.switchToLightLabel") : t("command.switchToDarkLabel"),
+      label:
+        effectiveTheme === THEME_PREFERENCES.byKey.Dark
+          ? t("command.switchToLightLabel")
+          : t("command.switchToDarkLabel"),
       description: t("command.toggleThemeDesc"),
-      icon: effectiveTheme === "dark" ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />,
+      icon:
+        effectiveTheme === THEME_PREFERENCES.byKey.Dark ? (
+          <SunIcon className="size-4" />
+        ) : (
+          <MoonIcon className="size-4" />
+        ),
       keywords: ["theme", "dark", "light", surfaceTheme, ...commandKeywords(t, "cmdk.keywordTheme")],
       onSelect: onToggleTheme,
     },

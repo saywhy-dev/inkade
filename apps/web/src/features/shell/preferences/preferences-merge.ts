@@ -7,6 +7,7 @@ import {
   isTypesetPreset,
   mergeUserPreferences,
   parseUserPreferences,
+  SURFACE_THEMES,
   type UserPreferencesPatch,
 } from "@inkade/core";
 import { isInkadeIconPackPreference, isInkadeSkinId } from "@inkade/ui";
@@ -148,11 +149,13 @@ export function mergePersistedPreferencesState(
   }
   const raw = persistedState as Partial<InkadePersistedPreferencesState>;
   const preferredLightSurface =
-    raw.preferredLightSurface === "light" || raw.preferredLightSurface === "light-dimmed"
+    raw.preferredLightSurface === SURFACE_THEMES.byKey.Light ||
+    raw.preferredLightSurface === SURFACE_THEMES.byKey.LightDimmed
       ? raw.preferredLightSurface
       : currentState.preferredLightSurface;
   const preferredDarkSurface =
-    raw.preferredDarkSurface === "dark" || raw.preferredDarkSurface === "dark-dimmed"
+    raw.preferredDarkSurface === SURFACE_THEMES.byKey.Dark ||
+    raw.preferredDarkSurface === SURFACE_THEMES.byKey.DarkDimmed
       ? raw.preferredDarkSurface
       : currentState.preferredDarkSurface;
 

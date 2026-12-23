@@ -3,6 +3,7 @@ import {
   cloneDefaultUserPreferences,
   resolveEffectiveSurfaceTheme,
   resolveEffectiveTheme,
+  THEME_PREFERENCES,
 } from "@inkade/core";
 import {
   DEFAULT_INKADE_ICON_PACK_PREFERENCE,
@@ -54,7 +55,7 @@ export function syncAppearanceSnapshotToDocument(
     if (options?.freezeTransitions) {
       freezeTransitionsForThemeSwap(root);
     }
-    root.classList?.toggle?.("dark", effective === "dark");
+    root.classList?.toggle?.("dark", effective === THEME_PREFERENCES.byKey.Dark);
     if (root.dataset) {
       root.dataset.themePreference = snapshot.themePreference;
       root.dataset.surface = syncedSurface;

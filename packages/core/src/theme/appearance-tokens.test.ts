@@ -74,7 +74,7 @@ describe("packages/core theme/appearance-tokens parity with @inkade/ui tokens-su
       "dark-dimmed": darkDimmedVars,
     } as const;
 
-    for (const surface of SURFACE_THEMES) {
+    for (const surface of SURFACE_THEMES.values) {
       const palette = CANONICAL_SURFACE_PALETTES[surface];
       const cssVars = bySurface[surface];
 

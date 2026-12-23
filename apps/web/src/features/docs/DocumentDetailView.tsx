@@ -1,5 +1,6 @@
 import {
   READER_FONT_FAMILIES,
+  READER_MEASURES,
   type DocumentId,
   type DocumentRecord,
   type EntityCommentId,
@@ -172,7 +173,11 @@ function DetailScrollCanvas({
           fullBleed={Boolean(stage.pdfAsset)}
           hasMarginRail={canShowMarginRail}
           header={canvasHeader}
-          mainClassName={stage.typographyPrefs.measure === "full" && stage.toc.length >= 2 ? "xl:pr-20" : undefined}
+          mainClassName={
+            stage.typographyPrefs.measure === READER_MEASURES.byKey.Full && stage.toc.length >= 2
+              ? "xl:pr-20"
+              : undefined
+          }
           marginRail={marginRailNode}
           measure={stage.typographyPrefs.measure}
           onMarginRailFitChange={onMarginRailFitChange}
@@ -333,7 +338,11 @@ function DocumentDetailBodyContent({
   );
   const { anchoredComments } = useMemo(() => partitionMarginaliaComments(sharedComments), [sharedComments]);
   const canShowMarginRail =
-    supportsDirectMarkdown && !stage.pdfAsset && !state.anyRightRailOpen && !state.isSplitOpen && stage.typographyPrefs.measure !== "full" &&
+    supportsDirectMarkdown &&
+    !stage.pdfAsset &&
+    !state.anyRightRailOpen &&
+    !state.isSplitOpen &&
+    stage.typographyPrefs.measure !== READER_MEASURES.byKey.Full &&
     (anchoredComments.length > 0 || sharedBindings.some((b) => Boolean(readBindingQuote(b))));
 
   if (!historyReviewOpen && needsReplicaPrime && primedExpiredDocId !== doc.id) {

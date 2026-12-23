@@ -13,6 +13,8 @@ import type {
   MobileSurfaceTheme,
   MobileTextRoleSpec,
   MobileTypesetPreset,
+  PreferredDarkSurface,
+  PreferredLightSurface,
 } from "@inkade/core";
 
 export type SurfacePreference = "system" | MobileSurfaceTheme;
@@ -171,7 +173,7 @@ export interface BuildMobileThemeInput {
   readonly typesetPreset?: MobileTypesetPreset | undefined;
   readonly motionProfile?: MobileMotionProfile | undefined;
   readonly systemReduceMotion?: boolean | undefined;
-  readonly preferredLight?: "light" | "light-dimmed" | undefined;
-  readonly preferredDark?: "dark" | "dark-dimmed" | undefined;
+  readonly preferredLight?: PreferredLightSurface | undefined;
+  readonly preferredDark?: PreferredDarkSurface | undefined;
   readonly platformOs?: string | undefined;
 }

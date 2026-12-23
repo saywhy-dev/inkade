@@ -7,6 +7,7 @@ import {
   type DocumentId,
   type EntityRef,
   type SelectionAnchor,
+  type UiDensity,
 } from "@inkade/core";
 import {
   buildTargetDispatchPrompt,
@@ -92,7 +93,7 @@ function getEmbedRouteNavigator(): EmbedRouteNavigator | null {
 export interface ShellEnvironmentSnapshot {
   readonly embed: boolean;
   readonly readonly: boolean;
-  readonly density: "comfortable" | "compact";
+  readonly density: UiDensity;
   readonly hostId: string | null;
   readonly effectiveTheme: "light" | "dark";
   readonly canSpawnThreadHost: boolean;

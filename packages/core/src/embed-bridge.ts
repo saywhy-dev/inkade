@@ -3,6 +3,7 @@ import { entityRefSchema, entityTypeSchema, selectionAnchorSchema } from "./type
 import { safeExternalUrlSchema } from "./url.ts";
 import { isPlainRecord } from "./utils/index.ts";
 import { defineLiteralSet } from "./domain-literals.ts";
+import { THEME_PREFERENCES } from "./preferences-pure.ts";
 import {
   EMBED_SAVE_STATES,
   INKADE_EMBED_PROTOCOL,
@@ -23,7 +24,7 @@ export const EMBED_HOST_CAPABILITIES = /*#__PURE__*/ defineLiteralSet([
 export type EmbedHostCapability = (typeof EMBED_HOST_CAPABILITIES.values)[number];
 export const embedHostCapabilitySchema = z.enum(EMBED_HOST_CAPABILITIES.values);
 
-export const embedHostThemeSchema = z.enum(["light", "dark", "system"]);
+export const embedHostThemeSchema = z.enum(THEME_PREFERENCES.values);
 export type EmbedHostTheme = z.infer<typeof embedHostThemeSchema>;
 
 export const embedProjectContextSchema = z.object({

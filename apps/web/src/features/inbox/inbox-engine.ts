@@ -4,6 +4,7 @@ import {
   extractCaptureSourceMeta,
   getDocumentInboxSnoozedUntil,
   INBOX_FEED_KINDS,
+  INBOX_TABS,
   isDocumentInboxUnread,
   isInboxArchivedDocument,
   isInboxSnoozeActive,
@@ -18,6 +19,7 @@ import {
   type DocumentSummary,
   type InboxFeedCommentReplyItem,
   type InboxFeedItem,
+  type InboxTabPref,
   type SpaceId,
   type ThreadBindingId,
   type ThreadConflictItem,
@@ -29,7 +31,7 @@ import {
   collectInboxDocumentEntries,
 } from "./inbox-engine-collectors.ts";
 
-export type UnifiedInboxBucket = "exceptions" | "digest" | "clips" | "snoozed";
+export type UnifiedInboxBucket = InboxTabPref;
 export type UnifiedInboxActiveBucket = Exclude<UnifiedInboxBucket, "snoozed">;
 
 export type UnifiedInboxKind =
@@ -244,8 +246,8 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
   let digest = 0;
   let clips = 0;
   for (const item of finalActive) {
-    if (item.bucket === "exceptions") exceptions += 1;
-    else if (item.bucket === "digest") digest += 1;
+    if (item.bucket === INBOX_TABS.byKey.Exceptions) exceptions += 1;
+    else if (item.bucket === INBOX_TABS.byKey.Digest) digest += 1;
     else clips += 1;
   }
 

@@ -6,7 +6,9 @@ import {
   MOBILE_PAPER_MODES,
   MOBILE_READER_FONT_SIZES,
   MOBILE_READER_FONTS,
+  MOBILE_SURFACE_THEMES,
   SYNC_OP_NAMES,
+  THEME_PREFERENCES,
   WORKSPACE_ROLES,
   type InlineTokenDiff,
   type MobileAccentPreset,
@@ -31,19 +33,12 @@ import {
 } from "../../theme/tokens.ts";
 
 export const SURFACE_OPTIONS: readonly SurfacePreference[] = [
-  "system",
-  "light",
-  "light-dimmed",
-  "dark",
-  "dark-dimmed",
+  THEME_PREFERENCES.byKey.System,
+  ...MOBILE_SURFACE_THEMES.values,
 ];
 
-export const SETTINGS_SURFACE_PRESET_OPTIONS: readonly Exclude<SurfacePreference, "system">[] = [
-  "light",
-  "light-dimmed",
-  "dark",
-  "dark-dimmed",
-];
+export const SETTINGS_SURFACE_PRESET_OPTIONS: readonly Exclude<SurfacePreference, "system">[] =
+  MOBILE_SURFACE_THEMES.values;
 
 export const ACCENT_OPTIONS: readonly MobileAccentPreset[] = [
   MOBILE_ACCENT_PRESETS.byKey.Mono,

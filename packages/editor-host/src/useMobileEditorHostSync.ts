@@ -1,4 +1,7 @@
-import { MOBILE_BRIDGE_PROTOCOL_VERSION } from "@inkade/core/pure";
+import {
+  MOBILE_BRIDGE_PROTOCOL_VERSION,
+  MOBILE_SURFACE_THEMES,
+} from "@inkade/core/pure";
 import type { MobileCanvasThemePayload, MobileHostToCanvasMessage } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type React from "react";
@@ -64,7 +67,10 @@ export function useMobileEditorHostSync({
     ),
   );
   const [effectiveTheme, setEffectiveTheme] = useState<"light" | "dark">(() =>
-    theme.surface === "dark" || theme.surface === "dark-dimmed" ? "dark" : "light",
+    theme.surface === MOBILE_SURFACE_THEMES.byKey.Dark ||
+    theme.surface === MOBILE_SURFACE_THEMES.byKey.DarkDimmed
+      ? "dark"
+      : "light",
   );
 
   // Always dispatch through the newest handler while the handshake effect stays mount-scoped.

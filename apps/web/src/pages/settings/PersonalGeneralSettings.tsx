@@ -1,4 +1,11 @@
-import type { DefaultHomeView, SendMessageKey, WeekStartDay } from "@inkade/core";
+import {
+  DEFAULT_HOME_VIEWS,
+  SEND_MESSAGE_KEYS,
+  WEEK_START_DAYS,
+  type DefaultHomeView,
+  type SendMessageKey,
+  type WeekStartDay,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -40,19 +47,19 @@ export function PersonalGeneralSettings(): React.ReactElement {
   };
 
   const homePreviewText =
-    preferences.layout.defaultHomeView === "last"
+    preferences.layout.defaultHomeView === DEFAULT_HOME_VIEWS.byKey.Last
       ? t("settings.generalDefaultHomePreviewLast")
       : t("settings.generalDefaultHomePreview", {
           target: homeLabels[preferences.layout.defaultHomeView],
         });
 
   const weekOrderPreview =
-    preferences.layout.weekStartDay === "monday"
+    preferences.layout.weekStartDay === WEEK_START_DAYS.byKey.Monday
       ? t("settings.generalWeekStartDaysMon")
       : t("settings.generalWeekStartDaysSun");
 
   const sendKeyPreviewText =
-    preferences.layout.sendMessageKey === "mod-enter"
+    preferences.layout.sendMessageKey === SEND_MESSAGE_KEYS.byKey.ModEnter
       ? t("settings.generalSendKeyPreviewModEnter")
       : t("settings.generalSendKeyPreviewEnter");
 
@@ -131,7 +138,7 @@ export function PersonalGeneralSettings(): React.ReactElement {
 
         <SettingRow
           badge={
-            preferences.layout.sendMessageKey === "mod-enter" ? (
+            preferences.layout.sendMessageKey === SEND_MESSAGE_KEYS.byKey.ModEnter ? (
               <Badge size="sm" variant="secondary">
                 {t("settings.generalSendKeyModEnter")}
               </Badge>

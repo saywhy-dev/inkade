@@ -1,4 +1,12 @@
-import type { AgendaColorMode, AgendaPreferences, TaskCreateContextDefaults, TaskId, TaskRecord, UpdateTaskInput } from "@inkade/core";
+import {
+  WEEK_START_DAYS,
+  type AgendaColorMode,
+  type AgendaPreferences,
+  type TaskCreateContextDefaults,
+  type TaskId,
+  type TaskRecord,
+  type UpdateTaskInput,
+} from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { cn, INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import type React from "react";
@@ -92,7 +100,8 @@ export function TasksAgendaView({
   const isLgUp = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
   const { preferences, updatePreferences } = useUserPreferences();
   const agenda = preferences.agenda;
-  const weekStartsOn = preferences.layout.weekStartDay === "sunday" ? 0 : 1;
+  const weekStartsOn =
+    preferences.layout.weekStartDay === WEEK_START_DAYS.byKey.Sunday ? 0 : 1;
   const calendarView: AgendaCalendarViewType = agenda.defaultView;
   const calendarHeight = resolveAgendaCalendarHeight(isLgUp, isMdUp);
   const colorMode: AgendaColorMode = agenda.colorMode;

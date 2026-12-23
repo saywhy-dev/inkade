@@ -1,4 +1,9 @@
-import type { ReaderMeasurePref, WorkspaceCanvasWidth } from "@inkade/core";
+import {
+  READER_MEASURES,
+  WORKSPACE_CANVAS_WIDTHS,
+  type ReaderMeasurePref,
+  type WorkspaceCanvasWidth,
+} from "@inkade/core";
 
 /**
  * Single source of truth for page/column width governance across Inkade Web.
@@ -17,13 +22,13 @@ export type WidthScope =
 
 export function resolveReaderMeasureClass(measure: ReaderMeasurePref): string {
   switch (measure) {
-    case "65ch":
+    case READER_MEASURES.byKey.V65ch:
       return "mx-auto max-w-[var(--inkade-measure-narrow)]";
-    case "72ch":
+    case READER_MEASURES.byKey.V72ch:
       return "mx-auto max-w-[var(--inkade-measure-default)]";
-    case "88ch":
+    case READER_MEASURES.byKey.V88ch:
       return "mx-auto max-w-[var(--inkade-measure-wide)]";
-    case "full":
+    case READER_MEASURES.byKey.Full:
       return "max-w-none";
   }
 }
@@ -34,7 +39,9 @@ export function resolveWidthContainerClass(scope: WidthScope): string {
     case "board-or-agenda":
       return "max-w-none";
     case "single-column":
-      return scope.canvasWidth === "centered" ? "mx-auto max-w-[960px]" : "max-w-none";
+      return scope.canvasWidth === WORKSPACE_CANVAS_WIDTHS.byKey.Centered
+        ? "mx-auto max-w-[960px]"
+        : "max-w-none";
     case "reader":
       return resolveReaderMeasureClass(scope.measure);
   }

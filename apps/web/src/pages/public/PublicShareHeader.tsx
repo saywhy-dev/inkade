@@ -1,4 +1,4 @@
-import type { extractToc } from "@inkade/core";
+import { THEME_PREFERENCES, type extractToc } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -216,12 +216,16 @@ export function PublicShareHeader({
             <span>{t("common.paperSepia")}</span>
           </Button>
           <Button
-            aria-label={effectiveTheme === "dark" ? t("nav.switchToLight") : t("nav.switchToDark")}
+            aria-label={
+              effectiveTheme === THEME_PREFERENCES.byKey.Dark
+                ? t("nav.switchToLight")
+                : t("nav.switchToDark")
+            }
             onClick={onToggleTheme}
             size="icon-xs"
             variant="ghost"
           >
-            {effectiveTheme === "dark" ? <SunIcon /> : <MoonIcon />}
+            {effectiveTheme === THEME_PREFERENCES.byKey.Dark ? <SunIcon /> : <MoonIcon />}
           </Button>
         </div>
       </div>

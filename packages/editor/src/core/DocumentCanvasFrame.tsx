@@ -1,4 +1,4 @@
-import { READER_PAPER_MODES } from "@inkade/core/pure";
+import { READER_MEASURES, READER_PAPER_MODES } from "@inkade/core/pure";
 import type { ReaderFontFamilyPref, ReaderMeasurePref } from "@inkade/core";
 import { cn, INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import type React from "react";
@@ -103,7 +103,11 @@ export function DocumentCanvasFrame({
   const fitsRailWidth =
     measuredWidth === null ? true : measuredWidth > 0 && measuredWidth >= minRailWidth;
   const effectiveHasMarginRail = Boolean(
-    hasMarginRail && marginRail && !fullBleed && effectiveMeasure !== "full" && fitsRailWidth,
+    hasMarginRail &&
+      marginRail &&
+      !fullBleed &&
+      effectiveMeasure !== READER_MEASURES.byKey.Full &&
+      fitsRailWidth,
   );
 
   useLayoutEffect(() => {

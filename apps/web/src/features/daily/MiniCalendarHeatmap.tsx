@@ -2,6 +2,7 @@
 
 import {
   buildDailyActivityGrid,
+  WEEK_START_DAYS,
   type DailyActivityCell,
   type DailyHeatmapIntensityLevel,
   type WeekStartDay,
@@ -36,7 +37,7 @@ const HEATMAP_LEVEL_CLASS: Readonly<Record<DailyHeatmapIntensityLevel, string>> 
 
 /** `monday` → 1 (ISO), `sunday` → 0 — matches `Date.getUTCDay()` and `buildDailyActivityGrid`. */
 export function toWeekStartsOn(weekStartDay: WeekStartDay): 0 | 1 {
-  return weekStartDay === "sunday" ? 0 : 1;
+  return weekStartDay === WEEK_START_DAYS.byKey.Sunday ? 0 : 1;
 }
 
 function parseYearMonth(dateStr: string): { readonly year: number; readonly month: number } {

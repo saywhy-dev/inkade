@@ -35,7 +35,7 @@ export const MOBILE_PRELOAD_DOC_ID = "__preload__" as const;
 export const MOBILE_KEYBOARD_INSET_CSS_VAR = "--inkade-mobile-keyboard-inset" as const;
 
 export const DEFAULT_MOBILE_CANVAS_THEME: MobileCanvasThemePayload = {
-  surface: "light",
+  surface: MOBILE_SURFACE_THEMES.byKey.Light,
   accent: MOBILE_ACCENT_PRESETS.byKey.Indigo,
   paperMode: MOBILE_PAPER_MODES.byKey.Default,
   readerFont: MOBILE_READER_FONTS.byKey.Sans,
@@ -526,7 +526,9 @@ export function applyMobileCanvasTheme(
     readonly freezeTransitions?: boolean | undefined;
   },
 ): "light" | "dark" {
-  const isDarkSurface = theme.surface === "dark" || theme.surface === "dark-dimmed";
+  const isDarkSurface =
+    theme.surface === MOBILE_SURFACE_THEMES.byKey.Dark ||
+    theme.surface === MOBILE_SURFACE_THEMES.byKey.DarkDimmed;
   const effectiveTheme = applyUiAppearanceToDocument(
     {
       themePreference: isDarkSurface ? "dark" : "light",
@@ -569,7 +571,7 @@ export function parseInitialThemeFromSearch(
 ): MobileCanvasThemePayload {
   if (!search) return DEFAULT_MOBILE_CANVAS_THEME;
   const params = new URLSearchParams(search);
-  const surface = parseQueryEnum(params.get("surface"), MOBILE_SURFACE_THEMES);
+  const surface = parseQueryEnum(params.get("surface"), MOBILE_SURFACE_THEMES.values);
   const accent = parseQueryEnum(params.get("accent"), MOBILE_ACCENT_PRESETS.values);
   const paperMode = parseQueryEnum(params.get("paper"), MOBILE_PAPER_MODES.values);
   const readerFont = parseQueryEnum(params.get("font"), MOBILE_READER_FONTS.values);

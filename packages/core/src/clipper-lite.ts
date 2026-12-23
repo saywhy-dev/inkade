@@ -42,6 +42,7 @@ export {
   ICON_PACK_PREFERENCES,
   READER_FONT_FAMILIES,
   SHELL_STYLES,
+  THEME_PREFERENCES,
   TYPESET_PRESETS,
   UI_SKIN_IDS,
   isEnumValue,
@@ -49,6 +50,7 @@ export {
   type IconPackPreferencePref,
   type ReaderFontFamilyPref,
   type ShellStyle,
+  type ThemePreference,
   type TypesetPreset,
   type UiSkinIdPref,
 } from "./preferences-pure.ts";

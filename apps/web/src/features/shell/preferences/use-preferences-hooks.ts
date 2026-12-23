@@ -3,6 +3,7 @@ import {
   resolveEffectiveSurfaceTheme,
   resolveEffectiveTheme,
   resolveToggledSurfaceTheme,
+  THEME_PREFERENCES,
 } from "@inkade/core";
 import {
   resolveEffectiveIconPackId,
@@ -31,7 +32,11 @@ function createAppearancePreferencesHooks(useStore: PreferencesStoreHook) {
     );
     const effectiveTheme = resolveEffectiveTheme(preference, systemIsDark);
     const toggleLightDark = useCallback(() => {
-      setPreference(effectiveTheme === "dark" ? "light" : "dark");
+      setPreference(
+        effectiveTheme === THEME_PREFERENCES.byKey.Dark
+          ? THEME_PREFERENCES.byKey.Light
+          : THEME_PREFERENCES.byKey.Dark,
+      );
     }, [effectiveTheme, setPreference]);
     return { preference, effectiveTheme, setPreference, toggleLightDark };
   }

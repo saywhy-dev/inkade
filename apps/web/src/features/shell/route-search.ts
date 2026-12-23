@@ -107,7 +107,7 @@ export const projectDetailSearchSchema = tasksSearchSchema.extend({
 });
 export type ProjectDetailSearchParams = z.infer<typeof projectDetailSearchSchema>;
 
-export const inboxUrlTabSchema = z.enum([...INBOX_TABS, "system"]);
+export const inboxUrlTabSchema = z.enum([...INBOX_TABS.values, "system"]);
 const optionalInboxTabParam = optionalEnumParam(inboxUrlTabSchema);
 
 export const inboxSearchSchema = z.object({
