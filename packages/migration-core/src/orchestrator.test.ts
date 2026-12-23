@@ -1,0 +1,316 @@
+import { describe, expect, test } from "bun:test";
+import type { SyncPushRequest, SyncPushResponse } from "@inkade/core";
+import {
+  asAttachmentId,
+  asDocumentId,
+  asSpaceId,
+  ENTITY_TYPE_MANIFEST_HASH,
+  SYNC_LOCAL_INBOX_SPACE_ID,
+  SYNC_MAX_PROTOCOL_VERSION,
+} from "@inkade/core/pure";
+import { InMemoryMigrationCheckpointStore } from "./checkpoint.ts";
+import type { MigrationTargetPreflightInfo } from "./preflight.ts";
+import {
+  MigrationOrchestratorError,
+  runMigrationOrchestrator,
+  type MigrationEntityRecord,
+  type MigrationSourceAdapter,
+  type MigrationTargetAdapter,
+} from "./orchestrator.ts";
+
+function makeFakeTarget(options?: {
+  readonly preflight?: Partial<MigrationTargetPreflightInfo>;
+  readonly initialEntities?: readonly MigrationEntityRecord[];
+  readonly failOnBatch?: number;
+  readonly redirectEntityIds?: ReadonlyMap<string, string>;
+  readonly onPush?: (req: SyncPushRequest, info: { tier: number; idempotencyKey: string }) => void;
+  readonly onUpload?: (localId: string) => Promise<void>;
+}) {
+  const entities = new Map<string, MigrationEntityRecord>(
+    (options?.initialEntities ?? []).map((e) => [`${e.entityType}:${e.id}`, e]),
+  );
+  const purgedSeeds: string[] = [];
+  let seedsRemaining = [...(options?.preflight?.pristineSeedDocumentIds ?? [])];
+  let pushCalls = 0;
+  let activeUploads = 0;
+  let maxActiveUploads = 0;
+  const seenIdempotencyKeys = new Set<string>();
+  const uploadedAttachments = new Map<string, string>();
+
+  const adapter: MigrationTargetAdapter = {
+    getPreflightInfo() {
+      return Promise.resolve({
+        targetWorkspaceId: "ws_remote",
+        protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        workspaceSchemaVersion: 4,
+        canWrite: true,
+        userDocumentCount: 0,
+        userTaskCount: 0,
+        userProjectCount: 0,
+        ...options?.preflight,
+        pristineSeedDocumentIds: seedsRemaining,
+      });
+    },
+    listEntities() {
+      return Promise.resolve([...entities.values()]);
+    },
+    purgePristineSeeds(documentIds) {
+      purgedSeeds.push(...documentIds);
+      seedsRemaining = [];
+      return Promise.resolve();
+    },
+    async uploadAttachment(input) {
+      activeUploads += 1;
+      maxActiveUploads = Math.max(maxActiveUploads, activeUploads);
+      try {
+        await options?.onUpload?.(input.localId);
+        const remoteId = input.mappedId;
+        uploadedAttachments.set(input.localId, remoteId);
+        return { remoteId };
+      } finally {
+        activeUploads -= 1;
+      }
+    },
+    pushBatch(request, context) {
+      pushCalls += 1;
+      if (options?.failOnBatch === pushCalls) {
+        return Promise.reject(new Error("Simulated transient network failure"));
+      }
+      seenIdempotencyKeys.add(context.idempotencyKey);
+      options?.onPush?.(request, { tier: context.tier, idempotencyKey: context.idempotencyKey });
+
+      const results = request.mutations.map((env) => {
+        const op = env.op;
+        if (op.op === "object.upsert") {
+          const redirected = options?.redirectEntityIds?.get(op.entityId);
+          const finalId = redirected ?? op.entityId;
+          entities.set(`${op.entityType}:${finalId}`, {
+            entityType: op.entityType,
+            id: finalId,
+          });
+          if (redirected) {
+            return {
+              mutationId: env.mutationId,
+              status: "redirected" as const,
+              entityType: op.entityType,
+              entityId: op.entityId,
+              canonicalEntityId: redirected,
+            };
+          }
+          return {
+            mutationId: env.mutationId,
+            status: "applied" as const,
+            entityType: op.entityType,
+            entityId: op.entityId,
+          };
+        }
+        return {
+          mutationId: env.mutationId,
+          status: "applied" as const,
+        };
+      });
+
+      const response: SyncPushResponse = {
+        protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+        workspaceSchemaVersion: 4,
+        syncEpoch: "ep_1",
+        serverCurrentSeq: pushCalls * 10,
+        results,
+      };
+      return Promise.resolve(response);
+    },
+  };
+
+  return {
+    adapter,
+    entities,
+    purgedSeeds,
+    seenIdempotencyKeys,
+    uploadedAttachments,
+    getPushCalls: () => pushCalls,
+    getMaxActiveUploads: () => maxActiveUploads,
+  };
+}
+
+function makeSource(entities: readonly MigrationEntityRecord[], attachments: readonly { localId: string; filename: string }[] = []): MigrationSourceAdapter {
+  return {
+    listEntities() {
+      return Promise.resolve(entities);
+    },
+    listAttachments() {
+      return Promise.resolve(attachments);
+    },
+    readAttachmentBytes() {
+      return Promise.resolve(new Uint8Array([1, 2, 3, 4]));
+    },
+    buildMutationOps(record, ctx) {
+      if (record.entityType === "space") {
+        return {
+          op: "object.upsert",
+          entityType: "space",
+          entityId: asSpaceId(ctx.mappedEntityId),
+          payload: {
+            name: record.slug ?? record.id,
+            slug: ctx.slugOverride ?? record.slug ?? record.id,
+          },
+        };
+      }
+      if (record.entityType === "document") {
+        const rawSpace = typeof ctx.remappedData?.["spaceId"] === "string"
+          ? ctx.remappedData["spaceId"]
+          : "spc_inbox";
+        return {
+          op: "object.upsert",
+          entityType: "document",
+          entityId: asDocumentId(ctx.mappedEntityId),
+          payload: {
+            spaceId: asSpaceId(rawSpace),
+            kind: "article",
+            title: record.id,
+            contentMarkdown: ctx.rewrittenMarkdown ?? "",
+          },
+        };
+      }
+      return null;
+    },
+  };
+}
+
+describe("migration-core orchestrator", () => {
+  test("blank_remote purges pristine seeds when authorized, limits attachment concurrency, rewrites markdown safely, and reconciles 0 diff", async () => {
+    const store = new InMemoryMigrationCheckpointStore();
+    const capturedDocMarkdown = new Map<string, string>();
+    const target = makeFakeTarget({
+      preflight: { pristineSeedDocumentIds: ["doc_seed_1"] },
+      onUpload: async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      },
+      onPush: (req) => {
+        for (const env of req.mutations) {
+          if (env.op.op === "object.upsert" && env.op.entityType === "document" && env.op.payload.contentMarkdown !== undefined) {
+            capturedDocMarkdown.set(env.op.entityId, env.op.payload.contentMarkdown);
+          }
+        }
+      },
+    });
+
+    const source = makeSource(
+      [
+        { entityType: "space", id: "spc_main", slug: "main" },
+        {
+          entityType: "document",
+          id: "doc_1",
+          data: { spaceId: "spc_main" },
+          markdown:
+            "Pic ![a](/api/v1/attachments/att_1/download)\n```\n/api/v1/attachments/att_1/download\n```",
+        },
+      ],
+      [
+        { localId: "att_1", filename: "a.png" },
+        { localId: "att_2", filename: "b.png" },
+        { localId: "att_3", filename: "c.png" },
+        { localId: "att_4", filename: "d.png" },
+      ],
+    );
+
+    // Fails closed without seed purge authorization.
+    try {
+      await runMigrationOrchestrator({
+        mode: "blank_remote",
+        runId: "run_blocked",
+        source,
+        target: target.adapter,
+      });
+      expect.unreachable("Expected pristine seed purge block");
+    } catch (error) {
+      expect(error).toBeInstanceOf(MigrationOrchestratorError);
+      expect(String(error)).toContain("REMOTE_WORKSPACE_PRISTINE_SEEDS");
+    }
+
+    const result = await runMigrationOrchestrator({
+      mode: "blank_remote",
+      runId: "run_blank_ok",
+      blankRemoteSeedPolicy: "clear_pristine_seeds",
+      attachmentConcurrency: 2,
+      source,
+      target: target.adapter,
+      checkpointStore: store,
+      nowIso: () => "2026-12-24T00:00:00.000Z",
+    });
+
+    expect(target.purgedSeeds).toEqual(["doc_seed_1"]);
+    expect(target.getMaxActiveUploads()).toBeLessThanOrEqual(2);
+    expect(result.uploadedAttachments).toBe(4);
+    expect(result.reconciliation.verified).toBe(true);
+    expect(result.reconciliation.totalDiff).toBe(0);
+    expect(result.checkpoint.phase).toBe("complete");
+    expect(capturedDocMarkdown.get("doc_1")).toContain("/api/v1/attachments/att_1/download");
+    expect(asAttachmentId("att_1")).toBe("att_1" as ReturnType<typeof asAttachmentId>);
+  });
+
+  test("merge_existing resolves spc_local_inbox + redirects + budget batching + interrupt/resume idempotently", async () => {
+    const store = new InMemoryMigrationCheckpointStore();
+    const seenTiers: number[] = [];
+    const target = makeFakeTarget({
+      preflight: {
+        userDocumentCount: 1,
+        targetSpaceIds: ["spc_inbox"],
+      },
+      initialEntities: [
+        { entityType: "space", id: "spc_inbox", slug: "inbox" },
+        { entityType: "document", id: "doc_existing" },
+      ],
+      redirectEntityIds: new Map([["doc_daily_local", "doc_daily_server"]]),
+      failOnBatch: 2,
+      onPush: (_req, info) => {
+        seenTiers.push(info.tier);
+      },
+    });
+
+    const source = makeSource([
+      { entityType: "space", id: SYNC_LOCAL_INBOX_SPACE_ID, slug: "inbox" },
+      { entityType: "space", id: "spc_work", slug: "work" },
+      { entityType: "document", id: "doc_daily_local", data: { spaceId: SYNC_LOCAL_INBOX_SPACE_ID }, markdown: "a".repeat(280_000) },
+      { entityType: "document", id: "doc_second", data: { spaceId: "spc_work" }, markdown: "b".repeat(280_000) },
+    ]);
+
+    // First attempt fails on push batch #2 (leaving batch #1 committed in checkpoint).
+    try {
+      await runMigrationOrchestrator({
+        mode: "merge_existing",
+        runId: "run_resume_1",
+        source,
+        target: target.adapter,
+        checkpointStore: store,
+        nowIso: () => "2026-12-24T00:00:00.000Z",
+      });
+      expect.unreachable("Expected transient push failure");
+    } catch (error) {
+      expect(error).toBeInstanceOf(MigrationOrchestratorError);
+    }
+
+    const saved = await store.load("run_resume_1");
+    expect(saved).not.toBeNull();
+    expect(saved!.completedMutationIds.length).toBeGreaterThan(0);
+
+    // Resume succeeds cleanly without duplicating committed mutations.
+    const resumed = await runMigrationOrchestrator({
+      mode: "merge_existing",
+      runId: "run_resume_1",
+      source,
+      target: target.adapter,
+      checkpointStore: store,
+      nowIso: () => "2026-12-24T00:00:01.000Z",
+    });
+
+    expect(resumed.reconciliation.verified).toBe(true);
+    expect(resumed.reconciliation.totalDiff).toBe(0);
+    expect(resumed.idMap.get(SYNC_LOCAL_INBOX_SPACE_ID)).toBe("spc_inbox");
+    expect(resumed.idMap.get("doc_daily_local")).toBe("doc_daily_server");
+    expect(resumed.checkpoint.phase).toBe("complete");
+    // Tier 1 pushed strictly before Tier 4; both >280KB docs split into separate batches.
+    expect(seenTiers).toEqual([1, 4, 4]);
+  });
+});

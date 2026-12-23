@@ -1,0 +1,327 @@
+import type { OpenEntityType, SyncMutationEnvelope, SyncMutationOp, SyncPushMutationResult, SyncPushRequest, SyncPushResponse } from "@inkade/core";
+import {
+  CORE_ENTITY_TYPES, ID_PREFIXES, SYNC_MUTATION_STATUSES, SYNC_OP_NAMES,
+  buildSyncMigrationMutationId, buildSyncMutationEnvelope, buildSyncPushIdempotencyKey,
+  createClientDeterministicId, isKnownSyncEntityType, packSyncPushBatches,
+  remapSyncEntityReferences, resolveSyncPushConflictRemap, validateSyncPushResponseCompatibility,
+} from "@inkade/core/pure";
+import {
+  advanceCheckpointPhase, checkpointToAttachmentMap, checkpointToIdMap, createInitialCheckpoint,
+  recordCommittedBatch, recordUploadedAttachment, validateMigrationCheckpoint,
+  type MigrationCheckpoint, type MigrationCheckpointStore, type MigrationPhase,
+} from "./checkpoint.ts";
+import { rewriteMarkdownAttachmentsAndLinks, type RewriteMarkdownReferencesOptions } from "./markdown-attachment-rewriter.ts";
+import {
+  evaluateMigrationPreflight, type BlankRemoteSeedPolicy, type MigrationFieldIssue,
+  type MigrationMode, type MigrationPreflightReport, type MigrationTargetPreflightInfo,
+} from "./preflight.ts";
+import { reconcileMigrationCounts, type MigrationReconciliationReport, type ReconcileEntitySnapshot } from "./reconcile.ts";
+import { buildMergeCollisionPlan, getEntityDependencyTier, sortEntitiesTopologically, type MergeCollisionPlan, type TopologicalEntityNode } from "./topology.ts";
+
+export type MigrationOrchestratorErrorCode =
+  | "INVALID_CHECKPOINT" | "STORAGE_MIGRATION_REQUIRED" | "PROTOCOL_MISMATCH" | "MANIFEST_MISMATCH"
+  | "PREFLIGHT_BLOCKED" | "PUSH_REJECTED" | "RECONCILIATION_MISMATCH" | "ADAPTER_ERROR";
+
+export class MigrationOrchestratorError extends Error {
+  readonly code: MigrationOrchestratorErrorCode;
+  readonly checkpoint: MigrationCheckpoint | null;
+  readonly phase: MigrationPhase | null;
+  readonly preflight?: MigrationPreflightReport | undefined;
+  readonly reconciliation?: MigrationReconciliationReport | undefined;
+  readonly checkpointPersistError?: unknown;
+  constructor(code: MigrationOrchestratorErrorCode, message: string, checkpoint: MigrationCheckpoint | null, options?: {
+    readonly cause?: unknown; readonly preflight?: MigrationPreflightReport | undefined;
+    readonly reconciliation?: MigrationReconciliationReport | undefined; readonly checkpointPersistError?: unknown;
+  }) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = "MigrationOrchestratorError"; this.code = code; this.checkpoint = checkpoint; this.phase = checkpoint?.phase ?? null;
+    this.preflight = options?.preflight; this.reconciliation = options?.reconciliation;
+    if (options?.checkpointPersistError !== undefined) this.checkpointPersistError = options.checkpointPersistError;
+  }
+}
+
+export interface MigrationEntityRecord extends TopologicalEntityNode {
+  readonly markdown?: string | undefined; readonly groupId?: string | undefined;
+}
+export interface MigrationAttachmentRecord {
+  readonly localId: string; readonly mappedId?: string | undefined; readonly filename: string;
+  readonly mimeType?: string | undefined; readonly sha256?: string | undefined;
+}
+export interface MigrationOpBuildContext {
+  readonly mode: MigrationMode; readonly targetWorkspaceId: string | null; readonly mappedEntityId: string;
+  readonly idMap: ReadonlyMap<string, string>; readonly attachmentMap: ReadonlyMap<string, string>;
+  readonly rewrittenMarkdown: string | undefined; readonly remappedData: Readonly<Record<string, unknown>> | undefined;
+  readonly slugOverride: string | undefined; readonly keyPrefixOverride: string | undefined;
+}
+export interface MigrationSourceAdapter {
+  listEntities(): Promise<readonly MigrationEntityRecord[]>;
+  buildMutationOps(record: MigrationEntityRecord, context: MigrationOpBuildContext): SyncMutationOp | readonly SyncMutationOp[] | null;
+  listAttachments?(): Promise<readonly MigrationAttachmentRecord[]>;
+  readAttachmentBytes?(localId: string): Promise<Uint8Array>;
+}
+export interface MigrationTargetPushContext { readonly idempotencyKey: string; readonly batchIndex: number; readonly tier: number; }
+export interface MigrationTargetAttachmentInput {
+  readonly localId: string; readonly mappedId: string; readonly idempotencyKey: string;
+  readonly filename: string; readonly mimeType?: string | undefined; readonly sha256?: string | undefined; readonly bytes: Uint8Array;
+}
+export interface MigrationTargetAdapter {
+  getPreflightInfo(): Promise<MigrationTargetPreflightInfo>;
+  listEntities(): Promise<readonly MigrationEntityRecord[]>;
+  pushBatch(request: SyncPushRequest, context: MigrationTargetPushContext): Promise<SyncPushResponse>;
+  uploadAttachment?(input: MigrationTargetAttachmentInput): Promise<{ readonly remoteId: string }>;
+  purgePristineSeeds?(documentIds: readonly string[]): Promise<void>;
+}
+export interface RunMigrationOrchestratorInput {
+  readonly mode: MigrationMode; readonly runId: string; readonly clientId?: string | undefined;
+  readonly blankRemoteSeedPolicy?: BlankRemoteSeedPolicy | undefined;
+  readonly source: MigrationSourceAdapter; readonly target: MigrationTargetAdapter;
+  readonly checkpointStore?: MigrationCheckpointStore | undefined; readonly checkpointKey?: string | undefined;
+  readonly pushConcurrency?: number | undefined; readonly attachmentConcurrency?: number | undefined;
+  readonly maxBatchSize?: number | undefined; readonly maxBatchBytes?: number | undefined;
+  readonly minSupportedSchemaVersion?: number | undefined; readonly maxSupportedSchemaVersion?: number | undefined;
+  readonly extraBlockingFields?: readonly MigrationFieldIssue[] | undefined; readonly extraLossyFields?: readonly MigrationFieldIssue[] | undefined;
+  readonly markdownRewriteOptions?: RewriteMarkdownReferencesOptions | undefined;
+  readonly ignoreEntityTypes?: ReadonlySet<string> | undefined; readonly nowIso?: (() => string) | undefined;
+  readonly onPhaseChange?: ((phase: MigrationPhase, checkpoint: MigrationCheckpoint) => void) | undefined;
+}
+export interface MigrationOrchestratorResult {
+  readonly mode: MigrationMode; readonly runId: string; readonly clientId: string; readonly targetWorkspaceId: string | null;
+  readonly preflight: MigrationPreflightReport; readonly reconciliation: MigrationReconciliationReport;
+  readonly committedMutations: number; readonly uploadedAttachments: number; readonly skippedAttachments: number;
+  readonly idMap: ReadonlyMap<string, string>; readonly attachmentMap: ReadonlyMap<string, string>;
+  readonly warnings: readonly string[]; readonly checkpoint: MigrationCheckpoint;
+}
+
+interface Runtime {
+  readonly input: RunMigrationOrchestratorInput; readonly nowIso: () => string; readonly warnings: string[];
+  checkpoint: MigrationCheckpoint; nextClientSeq: number; committedBatchCursor: number;
+  newlyCommittedMutations: number; uploadedAttachments: number; skippedAttachments: number;
+  readonly completedMutations: Set<string>; readonly completedAttachments: Set<string>;
+  persist(): Promise<void>; setPhase(phase: MigrationPhase, detail?: string): Promise<void>;
+}
+interface TargetMeta { readonly entityType: string; readonly localId: string; readonly sentId: string; }
+
+function affectedId(op: SyncMutationOp): string {
+  if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) return op.documentId;
+  if (op.op === SYNC_OP_NAMES.byKey.DailyAppend) return op.nodeId;
+  return op.entityId;
+}
+function toOpList(built: SyncMutationOp | readonly SyncMutationOp[]): readonly SyncMutationOp[] {
+  return "op" in built ? [built] : built;
+}
+async function runBounded<T>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<void>): Promise<void> {
+  if (items.length === 0) return;
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  let nextIdx = 0;
+  const lane = async (): Promise<void> => {
+    for (;;) {
+      const idx = nextIdx; if (idx >= items.length) return;
+      nextIdx += 1; const item = items[idx]; if (item !== undefined) await worker(item);
+    }
+  };
+  const settled = await Promise.allSettled(Array.from({ length: limit }, () => lane()));
+  for (const res of settled) if (res.status !== "fulfilled") throw res.reason;
+}
+function toSnapshots(entities: readonly MigrationEntityRecord[]): ReconcileEntitySnapshot[] {
+  return entities.map((e) => ({ entityType: e.entityType, id: e.id }));
+}
+function asOpenType(entityType: string): OpenEntityType {
+  return isKnownSyncEntityType(entityType) ? entityType : CORE_ENTITY_TYPES.byKey.Document;
+}
+
+async function loadCheckpoint(input: RunMigrationOrchestratorInput, key: string, nowIso: () => string): Promise<MigrationCheckpoint> {
+  const stored = input.checkpointStore ? await input.checkpointStore.load(key) : null;
+  if (stored !== null) {
+    const v = validateMigrationCheckpoint(stored);
+    if (!v.ok) throw new MigrationOrchestratorError(v.code, v.message, null);
+    return v.checkpoint;
+  }
+  return createInitialCheckpoint({ runId: input.runId, clientId: input.clientId ?? `mig_${createClientDeterministicId(ID_PREFIXES.sandbox).slice(4)}`, mode: input.mode, updatedAt: nowIso() });
+}
+
+async function runPreflight(rt: Runtime, sourceEntities: readonly MigrationEntityRecord[]): Promise<{ readonly preflight: MigrationPreflightReport; readonly targetPreflight: MigrationTargetPreflightInfo }> {
+  const { input } = rt;
+  let targetPreflight = await input.target.getPreflightInfo();
+  const evalWith = (policy: BlankRemoteSeedPolicy | undefined): MigrationPreflightReport => evaluateMigrationPreflight({
+    mode: input.mode, blankRemoteSeedPolicy: policy, target: targetPreflight, sourceEntities,
+    minSupportedSchemaVersion: input.minSupportedSchemaVersion, maxSupportedSchemaVersion: input.maxSupportedSchemaVersion,
+    extraBlockingFields: input.extraBlockingFields, extraLossyFields: input.extraLossyFields,
+  });
+  let preflight = evalWith(input.blankRemoteSeedPolicy);
+  if (!rt.checkpoint.blankTargetVerified && !preflight.allowed) {
+    throw new MigrationOrchestratorError("PREFLIGHT_BLOCKED", preflight.blockers.map((b) => `${b.code}: ${b.message}`).join("; "), rt.checkpoint, { preflight });
+  }
+  if (input.mode === "blank_remote" && !rt.checkpoint.blankTargetVerified && preflight.requiresPristineSeedPurge) {
+    if (!input.target.purgePristineSeeds) throw new MigrationOrchestratorError("PREFLIGHT_BLOCKED", "target.purgePristineSeeds is unavailable.", rt.checkpoint, { preflight });
+    await input.target.purgePristineSeeds(preflight.pristineSeedDocumentIds);
+    targetPreflight = await input.target.getPreflightInfo();
+    preflight = evalWith("require_empty");
+    if (!preflight.allowed) throw new MigrationOrchestratorError("PREFLIGHT_BLOCKED", `Target not empty after seed purge: ${preflight.blockers.map((b) => b.code).join(", ")}`, rt.checkpoint, { preflight });
+  }
+  rt.warnings.push(...preflight.warnings);
+  rt.checkpoint = { ...rt.checkpoint, targetWorkspaceId: targetPreflight.targetWorkspaceId, blankTargetVerified: input.mode === "blank_remote" ? true : rt.checkpoint.blankTargetVerified, updatedAt: rt.nowIso() };
+  await rt.setPhase("topology");
+  return { preflight, targetPreflight };
+}
+
+async function uploadAttachments(rt: Runtime, idMap: Map<string, string>, attMap: Map<string, string>): Promise<void> {
+  const attachments = rt.input.source.listAttachments ? await rt.input.source.listAttachments() : [];
+  if (attachments.length === 0) return;
+  await rt.setPhase("uploading_attachments", `${attachments.length} attachment(s)`);
+  if (!rt.input.source.readAttachmentBytes || !rt.input.target.uploadAttachment) {
+    throw new MigrationOrchestratorError("ADAPTER_ERROR", "Missing readAttachmentBytes or uploadAttachment adapter method.", rt.checkpoint);
+  }
+  const readBytes = rt.input.source.readAttachmentBytes.bind(rt.input.source);
+  const uploadAtt = rt.input.target.uploadAttachment.bind(rt.input.target);
+  await runBounded(attachments, rt.input.attachmentConcurrency ?? 4, async (att) => {
+    if (rt.completedAttachments.has(att.localId)) {
+      rt.skippedAttachments += 1;
+      const mapped = attMap.get(att.localId) ?? att.mappedId ?? att.localId;
+      attMap.set(att.localId, mapped); idMap.set(att.localId, mapped);
+      rt.checkpoint = recordUploadedAttachment(rt.checkpoint, { localId: att.localId, remoteId: mapped, skipped: true, updatedAt: rt.nowIso() });
+      return;
+    }
+    const bytes = await readBytes(att.localId);
+    const idempotencyKey = buildSyncPushIdempotencyKey({ runId: rt.input.runId, entityType: CORE_ENTITY_TYPES.byKey.AttachmentMeta, localId: att.localId, action: "upload" });
+    const uploaded = await uploadAtt({ localId: att.localId, mappedId: att.mappedId ?? idMap.get(att.localId) ?? att.localId, idempotencyKey, filename: att.filename, mimeType: att.mimeType, sha256: att.sha256, bytes });
+    attMap.set(att.localId, uploaded.remoteId); idMap.set(att.localId, uploaded.remoteId);
+    rt.completedAttachments.add(att.localId); rt.uploadedAttachments += 1;
+    rt.checkpoint = recordUploadedAttachment(rt.checkpoint, { localId: att.localId, remoteId: uploaded.remoteId, skipped: false, updatedAt: rt.nowIso() });
+    await rt.persist();
+  });
+}
+
+function buildTierEnvelopes(rt: Runtime, records: readonly MigrationEntityRecord[], plan: MergeCollisionPlan, attMap: ReadonlyMap<string, string>, workspaceId: string | null): { readonly envelopes: SyncMutationEnvelope[]; readonly meta: Map<string, TargetMeta> } {
+  const envelopes: SyncMutationEnvelope[] = [];
+  const meta = new Map<string, TargetMeta>();
+  for (const record of records) {
+    if (plan.skippedSourceIdsByType.get(record.entityType)?.has(record.id)) continue;
+    const mappedEntityId = plan.idMap.get(record.id) ?? record.id;
+    const built = rt.input.source.buildMutationOps(record, {
+      mode: rt.input.mode, targetWorkspaceId: workspaceId, mappedEntityId, idMap: plan.idMap, attachmentMap: attMap,
+      rewrittenMarkdown: record.markdown !== undefined ? rewriteMarkdownAttachmentsAndLinks(record.markdown, plan.idMap, rt.input.markdownRewriteOptions) : undefined,
+      remappedData: record.data !== undefined ? remapSyncEntityReferences(record.data, plan.idMap) : undefined,
+      slugOverride: plan.slugRemaps.get(record.id), keyPrefixOverride: plan.keyPrefixRemaps.get(record.id),
+    });
+    if (!built) continue;
+    const ops = toOpList(built);
+    for (let opIdx = 0; opIdx < ops.length; opIdx += 1) {
+      const op = ops[opIdx]; if (!op) continue;
+      const mutationId = buildSyncMigrationMutationId({ runId: rt.input.runId, entityType: record.entityType, entityId: mappedEntityId, action: op.op, batchIndex: opIdx });
+      if (rt.completedMutations.has(mutationId)) continue;
+      envelopes.push(buildSyncMutationEnvelope({ mutationId, clientId: rt.checkpoint.clientId, clientSeq: rt.nextClientSeq, createdAt: rt.nowIso(), groupId: record.groupId, op }));
+      rt.nextClientSeq += 1;
+      meta.set(mutationId, { entityType: record.entityType, localId: record.id, sentId: affectedId(op) });
+    }
+  }
+  return { envelopes, meta };
+}
+
+function applyBatchResults(rt: Runtime, req: SyncPushRequest, res: SyncPushResponse, metaMap: ReadonlyMap<string, TargetMeta>, idMap: Map<string, string>): void {
+  const compat = validateSyncPushResponseCompatibility(res);
+  if (!compat.ok) throw new MigrationOrchestratorError("PROTOCOL_MISMATCH", compat.message, rt.checkpoint);
+  const byId = new Map<string, SyncPushMutationResult>(res.results.map((r) => [r.mutationId, r]));
+  const committed: string[] = []; const written = new Map<string, string[]>();
+  const idUpdates = new Map<string, string>(); const redirects = new Map<string, string>();
+
+  for (const env of req.mutations) {
+    const item = byId.get(env.mutationId);
+    if (!item) throw new MigrationOrchestratorError("PUSH_REJECTED", `Mutation ${env.mutationId} missing from push response.`, rt.checkpoint);
+    if (item.status === SYNC_MUTATION_STATUSES.byKey.Rejected || item.status === SYNC_MUTATION_STATUSES.byKey.Conflict) {
+      throw new MigrationOrchestratorError("PUSH_REJECTED", `Mutation ${env.mutationId} failed (${item.status}): ${item.errorMessage ?? item.errorCode ?? "unknown"}`, rt.checkpoint);
+    }
+    const meta = metaMap.get(env.mutationId);
+    const resolvedId = meta
+      ? resolveSyncPushConflictRemap({ entityType: asOpenType(meta.entityType), localEntityId: meta.sentId, canonicalEntityId: item.canonicalEntityId, pushStatus: item.status, idMap }).resolvedEntityId
+      : (item.canonicalEntityId ?? affectedId(env.op));
+    if (meta) {
+      if (resolvedId !== meta.sentId || item.status === SYNC_MUTATION_STATUSES.byKey.Redirected) {
+        idMap.set(meta.localId, resolvedId); idUpdates.set(meta.localId, resolvedId); redirects.set(meta.localId, resolvedId);
+      }
+      const list = written.get(meta.entityType); if (list) list.push(resolvedId); else written.set(meta.entityType, [resolvedId]);
+    }
+    committed.push(env.mutationId); rt.completedMutations.add(env.mutationId); rt.newlyCommittedMutations += 1;
+  }
+  rt.checkpoint = recordCommittedBatch(rt.checkpoint, {
+    nextClientSeq: rt.nextClientSeq, committedBatchCursor: rt.committedBatchCursor,
+    completedMutationIds: committed, writtenEntityIdsByType: written, idMapUpdates: idUpdates, redirectedUpdates: redirects, updatedAt: rt.nowIso(),
+  });
+}
+
+async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[], plan: MergeCollisionPlan, attMap: ReadonlyMap<string, string>, workspaceId: string | null): Promise<void> {
+  await rt.setPhase("pushing_entities");
+  const byTier = new Map<number, MigrationEntityRecord[]>();
+  for (const entity of sorted) {
+    const t = getEntityDependencyTier(entity.entityType);
+    const list = byTier.get(t); if (list) list.push(entity); else byTier.set(t, [entity]);
+  }
+  for (const tier of [...byTier.keys()].sort((a, b) => a - b)) {
+    const tierEntities = byTier.get(tier); if (!tierEntities) continue;
+    const { envelopes, meta } = buildTierEnvelopes(rt, tierEntities, plan, attMap, workspaceId);
+    if (envelopes.length === 0) continue;
+    const batches = packSyncPushBatches({ clientId: rt.checkpoint.clientId, envelopes, maxBatchSize: rt.input.maxBatchSize, maxBatchBytes: rt.input.maxBatchBytes });
+    await runBounded(batches, rt.input.pushConcurrency ?? 1, async (batch) => {
+      const batchIndex = rt.committedBatchCursor; rt.committedBatchCursor += 1;
+      const idempotencyKey = buildSyncPushIdempotencyKey({ runId: rt.input.runId, entityType: `tier_${tier}`, localId: batch.request.mutations[0]?.mutationId ?? String(batchIndex), action: "batch" });
+      const response = await rt.input.target.pushBatch(batch.request, { idempotencyKey, batchIndex, tier });
+      applyBatchResults(rt, batch.request, response, meta, plan.idMap);
+      await rt.persist();
+    });
+  }
+}
+
+/** Pure, I/O-agnostic migration orchestrator reusing `@inkade/core/pure` Push V4 primitives. */
+export async function runMigrationOrchestrator(input: RunMigrationOrchestratorInput): Promise<MigrationOrchestratorResult> {
+  const nowIso = (): string => (input.nowIso ? input.nowIso() : new Date().toISOString());
+  const key = input.checkpointKey ?? input.runId;
+  const initCp = await loadCheckpoint(input, key, nowIso);
+  const rt: Runtime = {
+    input, nowIso, warnings: [], checkpoint: initCp, nextClientSeq: initCp.nextClientSeq, committedBatchCursor: initCp.committedBatchCursor,
+    newlyCommittedMutations: 0, uploadedAttachments: 0, skippedAttachments: 0,
+    completedMutations: new Set(initCp.completedMutationIds), completedAttachments: new Set(initCp.completedAttachmentIds),
+    async persist() { if (input.checkpointStore) await input.checkpointStore.save(key, rt.checkpoint); },
+    async setPhase(phase, detail) { rt.checkpoint = advanceCheckpointPhase(rt.checkpoint, phase, nowIso(), detail); input.onPhaseChange?.(phase, rt.checkpoint); await rt.persist(); },
+  };
+  try {
+    const [sourceEntities, targetBefore] = await Promise.all([input.source.listEntities(), input.target.listEntities()]);
+    const { preflight, targetPreflight } = await runPreflight(rt, sourceEntities);
+    const sorted = sortEntitiesTopologically(sourceEntities);
+    const plan = buildMergeCollisionPlan({
+      sourceEntities: sorted, remoteEntities: input.mode === "merge_existing" ? targetBefore : [],
+      existingIdMap: checkpointToIdMap(rt.checkpoint), targetInboxSpaceId: targetPreflight.targetSpaceIds?.find((id) => id === "spc_inbox"),
+    });
+    rt.warnings.push(...plan.warnings);
+    rt.checkpoint = { ...rt.checkpoint, idMapEntries: [...plan.idMap.entries()], updatedAt: nowIso() };
+    await rt.persist();
+    const attMap = checkpointToAttachmentMap(rt.checkpoint);
+    await uploadAttachments(rt, plan.idMap, attMap);
+    await pushAllTiers(rt, sorted, plan, attMap, targetPreflight.targetWorkspaceId);
+    await rt.setPhase("reconciling");
+    const reconciliation = reconcileMigrationCounts({
+      sourceEntities: toSnapshots(sorted), targetBeforeEntities: toSnapshots(targetBefore),
+      targetAfterEntities: toSnapshots(await input.target.listEntities()), idMap: plan.idMap,
+      mappedExistingIdsByType: plan.mappedExistingIdsByType, ignoreEntityTypes: input.ignoreEntityTypes,
+    });
+    if (!reconciliation.verified) {
+      const diff = Object.values(reconciliation.byEntityType).filter((e) => !e.matched).map((e) => `${e.entityType} (${e.detail ?? "diff"})`).join("; ");
+      throw new MigrationOrchestratorError("RECONCILIATION_MISMATCH", `Bidirectional migration reconciliation failed: ${diff}`, rt.checkpoint, { reconciliation });
+    }
+    await rt.setPhase("complete");
+    return {
+      mode: input.mode, runId: input.runId, clientId: rt.checkpoint.clientId, targetWorkspaceId: targetPreflight.targetWorkspaceId,
+      preflight, reconciliation, committedMutations: rt.newlyCommittedMutations, uploadedAttachments: rt.uploadedAttachments,
+      skippedAttachments: rt.skippedAttachments, idMap: plan.idMap, attachmentMap: attMap, warnings: rt.warnings, checkpoint: rt.checkpoint,
+    };
+  } catch (error) {
+    let checkpointPersistError: unknown;
+    try { await rt.persist(); } catch (persistErr) {
+      checkpointPersistError = persistErr;
+      rt.warnings.push(`Failed persisting checkpoint on error: ${persistErr instanceof Error ? persistErr.message : String(persistErr)}`);
+    }
+    if (error instanceof MigrationOrchestratorError) {
+      if (checkpointPersistError !== undefined) throw new MigrationOrchestratorError(error.code, error.message, error.checkpoint, { cause: error.cause, preflight: error.preflight, reconciliation: error.reconciliation, checkpointPersistError });
+      throw error;
+    }
+    throw new MigrationOrchestratorError("ADAPTER_ERROR", error instanceof Error ? error.message : String(error), rt.checkpoint, { cause: error, checkpointPersistError });
+  }
+}

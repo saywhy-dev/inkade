@@ -420,6 +420,13 @@
         "react": "^19.0.0",
       },
     },
+    "packages/migration-core": {
+      "name": "@inkade/migration-core",
+      "version": "0.1.0",
+      "dependencies": {
+        "@inkade/core": "workspace:*",
+      },
+    },
     "packages/sdk": {
       "name": "@inkade/sdk",
       "version": "0.1.0",
@@ -984,6 +991,8 @@
     "@inkade/editor-host": ["@inkade/editor-host@workspace:packages/editor-host"],
 
     "@inkade/i18n": ["@inkade/i18n@workspace:packages/i18n"],
+
+    "@inkade/migration-core": ["@inkade/migration-core@workspace:packages/migration-core"],
 
     "@inkade/mobile": ["@inkade/mobile@workspace:apps/mobile"],
 

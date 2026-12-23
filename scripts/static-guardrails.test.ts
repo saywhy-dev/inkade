@@ -870,7 +870,7 @@ export function ack(err: unknown): void {
 
   test("check-code-health ratchet ceilings, hard caps, and asNeverEscapes are locked cleanly", () => {
     const live = buildHealthReport();
-    expect(live.workspaces).toHaveLength(17);
+    expect(live.workspaces).toHaveLength(18);
     expect(HARD_CAP_LOGIC_FILE_LINES).toBeGreaterThanOrEqual(hardMaxLogicFileLines);
     expect(HARD_CAP_CC).toBeGreaterThanOrEqual(MAX_FUNCTION_CYCLOMATIC_COMPLEXITY);
     expect(Number.isInteger(MAX_AS_NEVER_ESCAPES) && MAX_AS_NEVER_ESCAPES >= 0).toBe(true);
