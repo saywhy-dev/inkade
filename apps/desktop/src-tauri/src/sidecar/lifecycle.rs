@@ -398,7 +398,7 @@ fn handle_unexpected_stdout_eof(
     let Some(state) = app.try_state::<SidecarState>() else {
         return;
     };
-    let (should_emit, pid, exit_code) = {
+    let (should_emit, pid, child_to_reap) = {
         let Ok(mut guard) = state.0.lock() else {
             return;
         };
@@ -409,17 +409,20 @@ fn handle_unexpected_stdout_eof(
             return;
         }
         let pid = guard.pid;
-        let exit_code = guard
-            .child
-            .as_mut()
-            .and_then(|child| child.try_wait().ok().flatten())
-            .and_then(|status| status.code());
+        let child_to_reap = guard.child.take();
         guard.clear_process_state();
-        (true, pid, exit_code)
+        (true, pid, child_to_reap)
     };
     if !should_emit {
         return;
     }
+    let exit_code = child_to_reap.and_then(|mut child| match child.try_wait() {
+        Ok(Some(status)) => status.code(),
+        Ok(None) | Err(_) => {
+            let _ = child.kill();
+            child.wait().ok().and_then(|status| status.code())
+        }
+    });
     clear_active_sidecar_meta_if_matches(instance_id);
     let event = SidecarExitedEvent {
         pid,

@@ -1,5 +1,7 @@
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { formatRedactedDiagnostic, getWebExt } from "../../shared/webext.ts";
+import { requiresOutboundConfirmation } from "../offline-action-registry.ts";
+import { clipperQueueItemPartitionKey } from "./replay-shared.ts";
 
 /** Alarm name waking the MV3 service worker when the earliest `retry_wait` backoff expires. */
 export const OFFLINE_QUEUE_RETRY_ALARM_NAME = "inkade-offline-queue-retry";
@@ -8,15 +10,22 @@ const MIN_RETRY_ALARM_LEAD_MS = 1_000;
 const ALARM_DEDUPE_TOLERANCE_MS = 1_000;
 
 /**
- * Returns the earliest finite `nextRetryAt` timestamp (ms) across active `retry_wait` entries,
- * or `null` when no queued item awaits backoff wake-up.
+ * Returns the earliest finite `nextRetryAt` timestamp (ms) across actionable partition-head
+ * `retry_wait` entries (excluding items waiting on manual outbound confirmation or blocked behind
+ * an earlier item in the same partition), or `null` when no queued item awaits backoff wake-up.
  */
 export function findEarliestRetryAtMs(
   items: readonly ClipperOfflineQueueItem[],
 ): number | null {
   let earliest: number | null = null;
+  const blockedPartitions = new Set<string>();
   for (const item of items) {
+    if (item.status === "dead_letter" || item.status === "evicted") continue;
+    const partition = clipperQueueItemPartitionKey(item);
+    if (blockedPartitions.has(partition)) continue;
+    blockedPartitions.add(partition);
     if (item.status !== "retry_wait" || !item.nextRetryAt) continue;
+    if (requiresOutboundConfirmation(item)) continue;
     const retryAtMs = Date.parse(item.nextRetryAt);
     if (!Number.isFinite(retryAtMs)) continue;
     if (earliest === null || retryAtMs < earliest) {

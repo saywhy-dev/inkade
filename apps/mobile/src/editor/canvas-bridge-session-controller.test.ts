@@ -376,6 +376,13 @@ describe("CanvasBridgeSessionController", () => {
     harness.controller.handleWebMessageData("not-valid-json{{{");
     expect(harness.controller.isReady()).toBe(true);
 
+    // Review #5 P1-1: subresource HTTP 4xx/5xx after canvasReady must NOT trigger onLoadError or unmount editor.
+    harness.controller.handleHttpError(404, "missing subresource image");
+    harness.controller.handleHttpError(500, "subresource server error");
+    expect(harness.controller.isReady()).toBe(true);
+    expect(harness.controller.getState().initState).toBe("ready");
+    expect(harness.loadErrors).toEqual(["bad gateway"]);
+
     harness.controller.handleWebMessageData(
       JSON.stringify({
         kind: "bridge_auth_mismatch",

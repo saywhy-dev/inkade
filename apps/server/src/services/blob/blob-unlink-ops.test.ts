@@ -485,17 +485,35 @@ describe("services/blob/blob-unlink-ops", () => {
       nowIso: () => "2026-12-23T00:05:00.000Z",
     };
 
-    // P1-2-A: When .quarantine/A cannot unlink, canonical stays intact (no .quarantine/B overwrite) and A stays tracked.
+    // P1-2-A: When .quarantine/A cannot unlink during a canonical release, canonical stays intact
+    // (no .quarantine/B pile-up), .quarantine/A is detached into its own durable row, and canonical
+    // is tracked under `key` as a canonical intent row so neither generation is ever lost.
     await releaseBlobIfUnreferenced(deps, wsId, key);
     expect(existsSync(canonicalAbs)).toBe(true);
     expect(existsSync(quarantinedAbs)).toBe(true);
-    const afterStuckQuarantine =
+    const detachedAfterRelease =
+      await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, quarantinedPath);
+    expect(detachedAfterRelease).toHaveLength(1);
+    expect(detachedAfterRelease[0]?.quarantinePath).toBe(quarantinedPath);
+    expect(detachedAfterRelease[0]?.lastErrorCode).toBe("EBUSY");
+    const canonicalAfterRelease =
       await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, key);
-    expect(afterStuckQuarantine).toHaveLength(1);
-    expect(afterStuckQuarantine[0]?.quarantinePath).toBe(quarantinedPath);
-    expect(afterStuckQuarantine[0]?.lastErrorCode).toBe("EBUSY");
+    expect(canonicalAfterRelease).toHaveLength(1);
+    expect(canonicalAfterRelease[0]?.quarantinePath).toBe(key);
+    expect(canonicalAfterRelease[0]?.lastErrorCode).toBe("EBUSY");
 
-    // P1-2-C: releaseBlobOnRollback catch preserves existing .quarantine/* path rather than clobbering with storageKey.
+    // P1-2-C: releaseBlobOnRollback catch detaches an existing .quarantine/* row into its own PK
+    // while recording canonical intent on `key` rather than overwriting or losing either entry.
+    const rollbackQuarantinePath = ".quarantine/1700000000001-rollback-gen";
+    const rollbackQuarantineAbs = join(root, rollbackQuarantinePath);
+    writeFileSync(rollbackQuarantineAbs, new Uint8Array([4, 5, 6]));
+    await harness.instance.kernel.blob.recordPendingBlobUnlink(
+      wsId,
+      key,
+      rollbackQuarantinePath,
+      "2026-12-23T00:06:00.000Z",
+      "EACCES",
+    );
     const countSpy = spyOn(
       harness.instance.kernel.blob,
       "countLiveAttachmentsByStorageKey",
@@ -505,14 +523,22 @@ describe("services/blob/blob-unlink-ops", () => {
     } finally {
       countSpy.mockRestore();
     }
-    const afterRollback =
+    const detachedRollback =
+      await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(
+        wsId,
+        rollbackQuarantinePath,
+      );
+    expect(detachedRollback).toHaveLength(1);
+    expect(detachedRollback[0]?.quarantinePath).toBe(rollbackQuarantinePath);
+    expect(detachedRollback[0]?.lastErrorCode).toBe("SQLITE_BUSY");
+    const canonicalAfterRollback =
       await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, key);
-    expect(afterRollback).toHaveLength(1);
-    expect(afterRollback[0]?.quarantinePath).toBe(quarantinedPath);
-    expect(afterRollback[0]?.lastErrorCode).toBe("SQLITE_BUSY");
+    expect(canonicalAfterRollback).toHaveLength(1);
+    expect(canonicalAfterRollback[0]?.quarantinePath).toBe(key);
+    expect(canonicalAfterRollback[0]?.lastErrorCode).toBe("SQLITE_BUSY");
 
-    // P2-2: If retry deletes .quarantine/A and then canonical release hits a DB error before
-    // unlinking canonical, the durable ledger row must stay tracked as canonical intent (no orphan window).
+    // P2-2: If retry deletes the detached .quarantine/* rows and then canonical release hits a DB
+    // error before unlinking canonical, the canonical intent row stays tracked (no orphan window).
     const retryDbFailSpy = spyOn(
       harness.instance.kernel.blob,
       "countLiveAttachmentsByStorageKey",
@@ -527,10 +553,12 @@ describe("services/blob/blob-unlink-ops", () => {
       retryDbFailSpy.mockRestore();
     }
     expect(existsSync(quarantinedAbs)).toBe(false);
+    expect(existsSync(rollbackQuarantineAbs)).toBe(false);
     expect(existsSync(canonicalAbs)).toBe(true);
     const afterPartialRetry =
-      await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, key);
+      await harness.instance.kernel.blob.listPendingBlobUnlinks(wsId);
     expect(afterPartialRetry).toHaveLength(1);
+    expect(afterPartialRetry[0]?.storageKey).toBe(key);
     expect(afterPartialRetry[0]?.quarantinePath).toBe(key);
     expect(afterPartialRetry[0]?.lastErrorCode).toBe("SQLITE_BUSY");
 
@@ -541,9 +569,8 @@ describe("services/blob/blob-unlink-ops", () => {
       "2026-12-23T00:10:00.000Z",
     );
     expect(existsSync(quarantinedAbs)).toBe(false);
+    expect(existsSync(rollbackQuarantineAbs)).toBe(false);
     expect(existsSync(canonicalAbs)).toBe(false);
-    expect(
-      await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, key),
-    ).toEqual([]);
+    expect(await harness.instance.kernel.blob.listPendingBlobUnlinks(wsId)).toEqual([]);
   });
 });

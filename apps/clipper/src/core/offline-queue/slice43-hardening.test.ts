@@ -127,11 +127,33 @@ describe("Slice 4.3 clipper hardening", () => {
     const earlierIso = new Date(nowMs + 10_000).toISOString();
     const pastIso = new Date(nowMs - 5_000).toISOString();
 
+    const makeRetryableItem = (
+      overrides: Partial<ClipperOfflineQueueItem> & { readonly id: string; readonly date?: string },
+    ): ClipperOfflineQueueItem =>
+      ({
+        kind: "append-daily",
+        payload: {
+          contentMarkdown: `Note ${overrides.id}`,
+          date: overrides.date ?? `2026-12-${String(10 + overrides.id.length).padStart(2, "0")}`,
+        },
+        label: overrides.id,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        attempts: 1,
+        status: "retry_wait",
+        nextRetryAt: null,
+        lastError: null,
+        ...overrides,
+      }) as ClipperOfflineQueueItem;
+
     const itemsWithRetries = [
-      makeQueueItem({ id: "oq_dead", status: "dead_letter", nextRetryAt: earlierIso }),
-      makeQueueItem({ id: "oq_later", status: "retry_wait", nextRetryAt: laterIso }),
-      makeQueueItem({ id: "oq_earlier", status: "retry_wait", nextRetryAt: earlierIso }),
-      makeQueueItem({ id: "oq_bad_date", status: "retry_wait", nextRetryAt: "not-a-date" }),
+      makeRetryableItem({ id: "oq_dead", status: "dead_letter", nextRetryAt: earlierIso, date: "2026-12-01" }),
+      makeRetryableItem({ id: "oq_later", status: "retry_wait", nextRetryAt: laterIso, date: "2026-12-02" }),
+      // Stale retry_wait in the SAME partition behind oq_later must not trigger a 1s hot loop.
+      makeRetryableItem({ id: "oq_blocked_past", status: "retry_wait", nextRetryAt: pastIso, date: "2026-12-02" }),
+      makeRetryableItem({ id: "oq_earlier", status: "retry_wait", nextRetryAt: earlierIso, date: "2026-12-03" }),
+      makeRetryableItem({ id: "oq_bad_date", status: "retry_wait", nextRetryAt: "not-a-date", date: "2026-12-04" }),
+      // Unconfirmed ingest-url cannot auto-flush and must not schedule a background alarm.
+      makeQueueItem({ id: "oq_unconfirmed", status: "retry_wait", nextRetryAt: pastIso }),
     ];
     expect(findEarliestRetryAtMs(itemsWithRetries)).toBe(nowMs + 10_000);
 
@@ -142,9 +164,9 @@ describe("Slice 4.3 clipper hardening", () => {
     await syncOfflineQueueRetryAlarm(itemsWithRetries, nowMs);
     expect(created).toHaveLength(1);
 
-    // A past-due retry clamps to now + 1000ms so alarms.create always receives a future timestamp.
+    // A past-due actionable retry clamps to now + 1000ms so alarms.create always receives a future timestamp.
     await syncOfflineQueueRetryAlarm(
-      [makeQueueItem({ id: "oq_past", status: "retry_wait", nextRetryAt: pastIso })],
+      [makeRetryableItem({ id: "oq_past", status: "retry_wait", nextRetryAt: pastIso, date: "2026-12-05" })],
       nowMs,
     );
     expect(created.at(-1)).toEqual({
@@ -152,7 +174,7 @@ describe("Slice 4.3 clipper hardening", () => {
       when: nowMs + 1_000,
     });
 
-    await syncOfflineQueueRetryAlarm([makeQueueItem({ id: "oq_pending", status: "pending" })], nowMs);
+    await syncOfflineQueueRetryAlarm([makeRetryableItem({ id: "oq_pending", status: "pending", date: "2026-12-06" })], nowMs);
     expect(cleared).toContain(OFFLINE_QUEUE_RETRY_ALARM_NAME);
   });
 
