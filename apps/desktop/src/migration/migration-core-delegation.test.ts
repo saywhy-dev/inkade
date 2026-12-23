@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   asAttachmentId,
   asDocumentId,
+  asOutlineNodeId,
   asPdfAnnotationId,
   asSpaceId,
   asUserId,
@@ -9,6 +10,7 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   SYNC_MAX_PROTOCOL_VERSION,
   type DocumentRecord,
+  type OutlineNode,
   type Space,
   type SyncMutationEnvelope,
   type SyncPullEntityRecord,
@@ -47,6 +49,7 @@ function makeClient(params: {
   readonly wsId: string;
   readonly spaces: Space[];
   readonly docs?: DocumentRecord[];
+  readonly outlineNodes?: OutlineNode[];
   readonly capturedEnvelopes?: SyncMutationEnvelope[];
 }): MigrationClientLike {
   const ws: Workspace = {
@@ -58,6 +61,7 @@ function makeClient(params: {
     updatedAt: NOW,
   };
   const docs = params.docs ?? [];
+  const outlineNodes = params.outlineNodes ?? [];
   return {
     auth: {
       whoami: () =>
@@ -101,6 +105,16 @@ function makeClient(params: {
             data: d,
             spaceId: d.spaceId,
           })),
+          ...outlineNodes.map((n, i) => ({
+            entityType: "outline_node" as const,
+            entityId: n.id,
+            op: "put" as const,
+            syncSeq: params.spaces.length + docs.length + i + 2,
+            scopeRootType: "document" as const,
+            scopeRootId: n.documentId,
+            data: n,
+            spaceId: null,
+          })),
         ];
         return Promise.resolve({
           protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
@@ -121,10 +135,12 @@ function makeClient(params: {
       },
       push: (req: SyncPushRequest): Promise<SyncPushResponse> => {
         params.capturedEnvelopes?.push(...req.mutations);
-        for (const env of req.mutations) {
+        const results = req.mutations.map((env) => {
           if (env.op.op === "object.upsert" && env.op.entityType === "space") {
             params.spaces.push(makeSpace(params.wsId, env.op.entityId, env.op.payload.parentId ?? null, env.op.payload.slug ?? "spc"));
-          } else if (env.op.op === "object.upsert" && env.op.entityType === "document") {
+            return { mutationId: env.mutationId, status: "applied" as const, newVersion: 1 };
+          }
+          if (env.op.op === "object.upsert" && env.op.entityType === "document") {
             docs.push({
               id: env.op.entityId,
               workspaceId: ws.id,
@@ -154,18 +170,62 @@ function makeClient(params: {
               docStatus: null,
               sourceUrl: null,
               sourceMeta: null,
-              properties: null,
+              properties: env.op.payload.properties ?? null,
               trashGeneration: null,
             });
+            return { mutationId: env.mutationId, status: "applied" as const, newVersion: 1 };
           }
-        }
+          if (env.op.op === "prose.patch") {
+            const docId = env.op.documentId;
+            const foundIdx = docs.findIndex((d) => d.id === docId);
+            if (foundIdx >= 0) {
+              const existing = docs[foundIdx]!;
+              const nextVersion = existing.version + 1;
+              docs[foundIdx] = {
+                ...existing,
+                version: nextVersion,
+                contentMarkdown: env.op.contentMarkdown ?? existing.contentMarkdown,
+                contentText: env.op.contentMarkdown ?? existing.contentText,
+              };
+              return { mutationId: env.mutationId, status: "applied" as const, newVersion: nextVersion };
+            }
+          } else if (env.op.op === "outline.batch") {
+            for (const sub of env.op.operations) {
+              if (sub.op === "create" && sub.id) {
+                outlineNodes.push({
+                  id: asOutlineNodeId(sub.id),
+                  documentId: env.op.entityId,
+                  parentNodeId: sub.parentNodeId ? asOutlineNodeId(sub.parentNodeId) : null,
+                  orderKey: sub.orderKey ?? "a0",
+                  contentMarkdown: sub.contentMarkdown,
+                  contentText: sub.contentMarkdown,
+                  checked: sub.checked ?? null,
+                  collapsed: sub.collapsed ?? false,
+                  authorType: "human",
+                  authorId: null,
+                  sourceBindingId: null,
+                  mirrorOfNodeId: sub.mirrorOfNodeId ? asOutlineNodeId(sub.mirrorOfNodeId) : null,
+                  embeddedEntity: sub.embeddedEntity ?? null,
+                  createdAt: NOW,
+                  updatedAt: NOW,
+                  deletedAt: null,
+                  noteMarkdown: sub.noteMarkdown ?? "",
+                  noteText: sub.noteMarkdown ?? "",
+                  mirrorCount: null,
+                  rolledOverToDocId: null,
+                });
+              }
+            }
+          }
+          return { mutationId: env.mutationId, status: "applied" as const };
+        });
         return Promise.resolve({
           protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
           entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
           workspaceSchemaVersion: 1,
           syncEpoch: "ep_del",
           serverCurrentSeq: 1,
-          results: req.mutations.map((m) => ({ mutationId: m.mutationId, status: "applied" })),
+          results,
         });
       },
       uploadBlobChunk: () => Promise.reject(new Error("unexpected")),
@@ -469,14 +529,22 @@ describe("Desktop migration delegation to @inkade/migration-core & @inkade/core/
 
     expect(result.reconciliation.verified).toBe(true);
     expect(result.migratedEntitiesByType.documents).toBe(2);
-    const docAEnvs = captured.filter(
+    const docAUpserts = captured.filter(
       (m) => m.op.op === "object.upsert" && m.op.entityType === "document" && m.op.entityId === docAId,
     );
-    const latestDocA = docAEnvs.at(-1);
-    expect(latestDocA?.op.op).toBe("object.upsert");
-    if (latestDocA && latestDocA.op.op === "object.upsert" && latestDocA.op.entityType === "document") {
-      expect(latestDocA.op.payload.contentMarkdown).toBe(`Links ahead to [[${canonicalDocZId}]]`);
+    expect(docAUpserts).toHaveLength(1);
+    const docAPatches = captured.filter(
+      (m) => m.op.op === "prose.patch" && m.op.documentId === docAId,
+    );
+    expect(docAPatches).toHaveLength(1);
+    const patchOp = docAPatches[0]!.op;
+    if (patchOp.op === "prose.patch") {
+      expect(patchOp.contentMarkdown).toBe(`Links ahead to [[${canonicalDocZId}]]`);
+      expect(patchOp.referencedAttachmentIds).toEqual([]);
     }
+    expect(remoteDocs.find((d) => d.id === docAId)?.contentMarkdown).toBe(
+      `Links ahead to [[${canonicalDocZId}]]`,
+    );
 
     // Review #10 P1-3: Resume after PDF asset upload completed (but before annotation flush) still replays annotations.
     const assetLocalId = "ast_resume_asset_1";
@@ -553,5 +621,92 @@ describe("Desktop migration delegation to @inkade/migration-core & @inkade/core/
     expect(pushedAnnEnvelopes).toHaveLength(1);
     expect(pushedAnnEnvelopes[0]?.op.op).toBe("object.upsert");
     expect(pushedAnnEnvelopes[0]?.clientSeq).toBe(10);
+  });
+
+  test("Review #12 P1-1: counts all 101 outline nodes across 2 outline.batch ops for a single document", async () => {
+    const spcId = "spc_out101_01abcdefghijkl";
+    const docId = asDocumentId("doc_out101_01abcdefghijkl");
+    const outlineDoc: DocumentRecord = {
+      id: docId,
+      workspaceId: asWorkspaceId("ws_out101_local"),
+      spaceId: asSpaceId(spcId),
+      kind: "outline",
+      visibility: "user",
+      title: "Large Outline",
+      slug: "large-outline",
+      dailyDate: null,
+      excerpt: "",
+      tags: [],
+      contentMarkdown: "",
+      contentText: "",
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
+    };
+    const nodes: OutlineNode[] = Array.from({ length: 101 }, (_, idx) => {
+      const padded = String(idx).padStart(3, "0");
+      return {
+        id: asOutlineNodeId(`nod_out101_${padded}000000000000`),
+        documentId: docId,
+        parentNodeId: null,
+        orderKey: `a${padded}`,
+        contentMarkdown: `Node ${idx + 1}`,
+        contentText: `Node ${idx + 1}`,
+        checked: null,
+        collapsed: false,
+        authorType: "human",
+        authorId: null,
+        sourceBindingId: null,
+        mirrorOfNodeId: null,
+        embeddedEntity: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+        deletedAt: null,
+        noteMarkdown: "",
+        noteText: "",
+        mirrorCount: null,
+        rolledOverToDocId: null,
+      };
+    });
+
+    const captured: SyncMutationEnvelope[] = [];
+    const local = makeClient({
+      wsId: "ws_out101_local",
+      spaces: [makeSpace("ws_out101_local", spcId, null, "notes")],
+      docs: [outlineDoc],
+      outlineNodes: nodes,
+    });
+    const remote = makeClient({
+      wsId: "ws_out101_remote",
+      spaces: [],
+      capturedEnvelopes: captured,
+    });
+
+    const result = await migrateLocalToRemote({
+      mode: "blank_remote",
+      checkpointKey: "run_desktop_outline_101",
+      localClient: local,
+      remoteClient: remote,
+    });
+
+    const batchEnvs = captured.filter((m) => m.op.op === "outline.batch");
+    expect(batchEnvs).toHaveLength(2);
+    expect(result.migratedEntitiesByType.outlineNodes).toBe(101);
+    expect(result.reconciliation.verified).toBe(true);
   });
 });

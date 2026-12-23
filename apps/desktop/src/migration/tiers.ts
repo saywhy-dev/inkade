@@ -142,6 +142,17 @@ function groupByScopeId<T extends { readonly id: string; readonly scopeId: strin
   return { byProject, piggybackedIds };
 }
 
+function outlineBatchDedupKey(
+  op: Extract<SyncMutationOp, { readonly op: "outline.batch" }>,
+  fallbackKey: string,
+): string {
+  const firstCreate = op.operations.find(
+    (sub): sub is Extract<typeof sub, { readonly op: "create" }> => sub.op === "create",
+  );
+  if (firstCreate?.id) return `outline_batch:${firstCreate.id}`;
+  return `outline_batch:${op.entityId}:${fallbackKey}`;
+}
+
 function countPrimaryWrittenEntities(
   op: SyncMutationOp,
 ): { readonly type: OpenEntityType; readonly count: number } | null {
@@ -290,7 +301,7 @@ function buildRecordDispatchTable(params: {
       return { ops: buildProjectOps(ctx, p, pStates, pSchemas, createIdMapper(o.idMap), o.idMap), overrides };
     }],
     [CORE_ENTITY_TYPES.byKey.ProjectMilestone, (r, o) => { const ms = idx.milestone.get(r.id); return { ops: ms ? buildProjectMilestoneOps(ms, createIdMapper(o.idMap)) : [] }; }],
-    [CORE_ENTITY_TYPES.byKey.Document, (r, o) => { const doc = idx.document.get(r.id); return { ops: doc ? buildDocumentOps(ctx, doc, docPlan, createIdMapper(o.idMap), o.idMap) : [] }; }],
+    [CORE_ENTITY_TYPES.byKey.Document, (r, o) => { const doc = idx.document.get(r.id); return { ops: doc ? buildDocumentOps(ctx, doc, docPlan, createIdMapper(o.idMap), o.idMap, o) : [] }; }],
     [CORE_ENTITY_TYPES.byKey.Task, (r, o) => {
       const task = idx.task.get(r.id);
       if (!task) return { ops: [] };
@@ -347,7 +358,7 @@ function createOutcomeObserver(
       if (primary) {
         const dedupKey =
           env.op.op === SYNC_OP_NAMES.byKey.OutlineBatch
-            ? `outline_batch:${env.op.entityId}`
+            ? outlineBatchDedupKey(env.op, env.mutationId)
             : `${primary.type}:${canonicalId}`;
         if (!seenPrimaryOps.has(dedupKey)) {
           seenPrimaryOps.add(dedupKey);
@@ -471,10 +482,11 @@ export function createDesktopSourcePlan(
           const overrideId = built.overrides?.get(opIdx);
           localIdBySentEntityKey.set(`${primary.type}:${sentId}`, overrideId === undefined ? record.id : overrideId);
           recordExpectedTargetEntity(ctx.state, primary.type, sentId);
-          const mutId = buildSyncMigrationMutationId({ runId, entityType: record.entityType, entityId: record.id, action: op.op, batchIndex: opIdx });
+          const action = opCtx.isRedirectRewrite ? `${op.op}:redirect_rewrite` : op.op;
+          const mutId = buildSyncMigrationMutationId({ runId, entityType: record.entityType, entityId: record.id, action, batchIndex: opIdx });
           const dedupKey =
             op.op === SYNC_OP_NAMES.byKey.OutlineBatch
-              ? `outline_batch:${op.entityId}`
+              ? outlineBatchDedupKey(op, mutId)
               : `${primary.type}:${sentId}`;
           if (ctx.state.completedMutationIds.has(mutId) && !seenPrimaryOps.has(dedupKey)) {
             seenPrimaryOps.add(dedupKey);

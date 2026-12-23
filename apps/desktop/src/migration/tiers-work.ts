@@ -9,6 +9,7 @@ import {
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
   isCustomEntityType,
+  sha256Hex,
   SYNC_LIFECYCLE_TRANSITIONS,
   type CreateProjectInput,
   type DocumentRecord,
@@ -23,7 +24,8 @@ import {
   type SyncUpsertMilestoneInput,
   type WorkflowStateRecord,
 } from "@inkade/core";
-import { buildSyncMigrationMutationId } from "@inkade/core/pure";
+import { buildSyncMigrationMutationId, remapSyncEntityReferences } from "@inkade/core/pure";
+import type { MigrationOpBuildContext } from "@inkade/migration-core";
 import {
   extractReferencedAttachmentIds,
   isHttpUrl,
@@ -103,15 +105,74 @@ export function buildProjectMilestoneOps(
   return ops;
 }
 
+function computeTargetBaseSha(
+  docState: NonNullable<MigrationOpBuildContext["targetDocumentState"]>,
+): string {
+  if (docState.contentSha256) return docState.contentSha256.toLowerCase();
+  const baseMarkdown = docState.contentMarkdown === undefined ? "" : docState.contentMarkdown;
+  return sha256Hex(baseMarkdown).toLowerCase();
+}
+
+function buildRedirectRewriteDocumentOps(params: {
+  readonly doc: DocumentRecord;
+  readonly mappedDocId: ReturnType<typeof asDocumentId>;
+  readonly mappedSpaceId: ReturnType<typeof asSpaceId>;
+  readonly contentMarkdown: string;
+  readonly contentBlobSha256: string | undefined;
+  readonly referencedAttachmentIds: ReturnType<typeof extractReferencedAttachmentIds>;
+  readonly remappedProps: Record<string, unknown> | undefined;
+  readonly remappedSourceMeta: DocumentRecord["sourceMeta"] | undefined;
+  readonly docState: MigrationOpBuildContext["targetDocumentState"];
+}): SyncMutationOp[] {
+  const {
+    doc, mappedDocId, mappedSpaceId, contentMarkdown, contentBlobSha256,
+    referencedAttachmentIds, remappedProps, remappedSourceMeta, docState,
+  } = params;
+  const ops: SyncMutationOp[] = [];
+  if (doc.kind !== DOCUMENT_KINDS.byKey.Outline && docState) {
+    const baseSha = computeTargetBaseSha(docState);
+    const nextSha = (contentBlobSha256 ? contentBlobSha256 : sha256Hex(contentMarkdown)).toLowerCase();
+    if (nextSha !== baseSha) {
+      ops.push({
+        op: "prose.patch",
+        documentId: mappedDocId,
+        baseVersion: docState.version,
+        baseContentSha256: baseSha,
+        contentSha256: nextSha,
+        ...(contentBlobSha256 ? { contentBlobSha256 } : { contentMarkdown }),
+        referencedAttachmentIds,
+      });
+    }
+  }
+  const hasProps = remappedProps !== undefined && Object.keys(remappedProps).length > 0;
+  const shouldPatchSpace = hasProps || remappedSourceMeta !== undefined || mappedSpaceId !== doc.spaceId;
+  const metaPatch = {
+    ...(shouldPatchSpace ? { spaceId: mappedSpaceId } : {}),
+    ...(hasProps ? { propertiesPatch: remappedProps } : {}),
+    ...(remappedSourceMeta !== undefined ? { sourceMeta: remappedSourceMeta } : {}),
+  };
+  if (Object.keys(metaPatch).length > 0) {
+    ops.push({
+      op: "object.patch",
+      entityType: "document",
+      entityId: mappedDocId,
+      patch: metaPatch,
+    });
+  }
+  return ops;
+}
+
 export function buildDocumentOps(
   ctx: MigrationContext,
   doc: DocumentRecord,
   docPlan: DocumentPayloadPlan,
   mapId: (raw: string) => string,
   liveIdMap: ReadonlyMap<string, string> = ctx.state.idMap,
+  opCtx?: MigrationOpBuildContext,
 ): SyncMutationOp[] {
   if (ctx.remapPlan.skipCreateDocumentIds.has(doc.id)) return [];
   const mappedDocId = asDocumentId(mapId(doc.id));
+  const mappedSpaceId = asSpaceId(mapId(doc.spaceId));
   const { contentMarkdown, contentBlobSha256 } = resolveLiveDocumentPayload(doc, liveIdMap, docPlan);
   const validMappedAttachmentIds = new Set<string>(docPlan.validMappedAttachmentIdSet);
   for (const att of ctx.localBundle.attachments) validMappedAttachmentIds.add(mapId(att.id));
@@ -124,9 +185,18 @@ export function buildDocumentOps(
     validMappedAttachmentIds,
   ).filter((attId) => !liveExplicitAttIds?.has(attId));
   const remappedProps = remapPropertiesRecord(doc.properties, liveIdMap);
+  const remappedSourceMeta =
+    doc.sourceMeta !== undefined ? remapSyncEntityReferences(doc.sourceMeta, liveIdMap) : undefined;
+
+  if (opCtx?.isRedirectRewrite) {
+    return buildRedirectRewriteDocumentOps({
+      doc, mappedDocId, mappedSpaceId, contentMarkdown, contentBlobSha256,
+      referencedAttachmentIds, remappedProps, remappedSourceMeta, docState: opCtx.targetDocumentState,
+    });
+  }
 
   const docMeta = {
-    spaceId: asSpaceId(mapId(doc.spaceId)),
+    spaceId: mappedSpaceId,
     kind: doc.kind,
     title: doc.title,
     ...(doc.icon !== undefined ? { icon: doc.icon } : {}),
@@ -135,7 +205,7 @@ export function buildDocumentOps(
     ...(doc.dailyDate ? { dailyDate: doc.dailyDate } : {}),
     tags: [...doc.tags],
     ...(isHttpUrl(doc.sourceUrl) ? { sourceUrl: doc.sourceUrl } : {}),
-    ...(doc.sourceMeta !== undefined ? { sourceMeta: doc.sourceMeta } : {}),
+    ...(remappedSourceMeta !== undefined ? { sourceMeta: remappedSourceMeta } : {}),
     ...(remappedProps !== undefined ? { properties: remappedProps } : {}),
     pinned: doc.pinned,
     ...(referencedAttachmentIds.length > 0 ? { referencedAttachmentIds } : {}),

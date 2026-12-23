@@ -6,6 +6,7 @@ import {
   asSpaceId,
   asTaskId,
   ENTITY_TYPE_MANIFEST_HASH,
+  sha256Hex,
   SYNC_LOCAL_INBOX_SPACE_ID,
   SYNC_MAX_PROTOCOL_VERSION,
 } from "@inkade/core/pure";
@@ -568,5 +569,143 @@ describe("migration-core orchestrator", () => {
     });
     expect(resumed.reconciliation.verified).toBe(true);
     expect(pushedDocsByEntityId.get("doc_a")).toBe("See [[doc_canonical_z]] and task [[tsk_canonical_1]]");
+  });
+
+  test("Review #12 P1-2: passes isRedirectRewrite and targetDocumentState (in-run and crash-resume seeded from targetBefore)", async () => {
+    const store = new InMemoryMigrationCheckpointStore();
+    const observedContexts: Array<{
+      readonly id: string;
+      readonly isRedirectRewrite?: boolean | undefined;
+      readonly version?: number | undefined;
+      readonly contentSha256?: string | undefined;
+      readonly op: string;
+    }> = [];
+    const docVersions = new Map<string, number>();
+    const docBodies = new Map<string, string>();
+
+    const target = makeFakeTarget({
+      preflight: { targetSpaceIds: ["spc_inbox"] },
+      redirectEntityIds: new Map([["doc_z", "doc_canonical_z"]]),
+      failOnBatch: 3, // batch 1 = space, batch 2 = doc_a + doc_z (redirects doc_z), batch 3 = redirect_rewrite -> fail once!
+      onPush: (req) => {
+        for (const env of req.mutations) {
+          if (env.op.op === "object.upsert" && env.op.entityType === "document") {
+            docVersions.set(env.op.entityId, 1);
+            docBodies.set(env.op.entityId, env.op.payload.contentMarkdown ?? "");
+          } else if (env.op.op === "prose.patch") {
+            const nextV = (docVersions.get(env.op.documentId) ?? 1) + 1;
+            docVersions.set(env.op.documentId, nextV);
+            docBodies.set(env.op.documentId, env.op.contentMarkdown ?? "");
+          }
+        }
+      },
+    });
+    const origPushBatch = target.adapter.pushBatch.bind(target.adapter);
+    const wrappedTarget: MigrationTargetAdapter = {
+      ...target.adapter,
+      listEntities: () =>
+        Promise.resolve(
+          [...target.entities.values()].map((e) =>
+            e.entityType === "document"
+              ? {
+                  ...e,
+                  markdown: docBodies.get(e.id) ?? "",
+                  data: { version: docVersions.get(e.id) ?? 1, contentMarkdown: docBodies.get(e.id) ?? "" },
+                }
+              : e,
+          ),
+        ),
+      pushBatch: async (req, ctx) => {
+        const res = await origPushBatch(req, ctx);
+        const byId = new Map(req.mutations.map((m) => [m.mutationId, m]));
+        return {
+          ...res,
+          results: res.results.map((r) => {
+            const env = byId.get(r.mutationId);
+            if (env?.op.op === "object.upsert" && env.op.entityType === "document" && r.status === "applied") {
+              return { ...r, newVersion: 1 };
+            }
+            if (env?.op.op === "prose.patch" && r.status === "applied") {
+              return { ...r, newVersion: (docVersions.get(env.op.documentId) ?? 1) };
+            }
+            return r;
+          }),
+        };
+      },
+    };
+
+    const source: MigrationSourceAdapter = {
+      listEntities: () =>
+        Promise.resolve([
+          { entityType: "space", id: "spc_inbox", slug: "inbox" },
+          { entityType: "document", id: "doc_a", data: { spaceId: "spc_inbox" }, markdown: "See [[doc_z]]" },
+          { entityType: "document", id: "doc_z", data: { spaceId: "spc_inbox" }, markdown: "Target Z" },
+        ]),
+      buildMutationOps(record, ctx) {
+        if (record.entityType === "space") {
+          return { op: "object.upsert", entityType: "space", entityId: asSpaceId(ctx.mappedEntityId), payload: { name: "Inbox", slug: "inbox" } };
+        }
+        if (record.entityType === "document") {
+          if (ctx.isRedirectRewrite && ctx.targetDocumentState) {
+            const nextMd = ctx.rewrittenMarkdown ?? "";
+            const baseSha = ctx.targetDocumentState.contentSha256 ?? sha256Hex(ctx.targetDocumentState.contentMarkdown ?? "");
+            observedContexts.push({ id: record.id, isRedirectRewrite: true, version: ctx.targetDocumentState.version, contentSha256: baseSha, op: "prose.patch" });
+            return {
+              op: "prose.patch",
+              documentId: asDocumentId(ctx.mappedEntityId),
+              baseVersion: ctx.targetDocumentState.version,
+              baseContentSha256: baseSha,
+              contentSha256: sha256Hex(nextMd),
+              contentMarkdown: nextMd,
+              referencedAttachmentIds: [],
+            };
+          }
+          observedContexts.push({ id: record.id, isRedirectRewrite: ctx.isRedirectRewrite, version: ctx.targetDocumentState?.version, op: "object.upsert" });
+          return {
+            op: "object.upsert",
+            entityType: "document",
+            entityId: asDocumentId(ctx.mappedEntityId),
+            payload: { spaceId: asSpaceId("spc_inbox"), kind: "article", title: record.id, contentMarkdown: ctx.rewrittenMarkdown ?? "" },
+          };
+        }
+        return null;
+      },
+    };
+
+    try {
+      await runMigrationOrchestrator({
+        mode: "blank_remote",
+        runId: "run_p12_target_state",
+        source,
+        target: wrappedTarget,
+        checkpointStore: store,
+        nowIso: () => "2026-12-24T00:00:00.000Z",
+      });
+      expect.unreachable("Expected failure before redirect_rewrite");
+    } catch (error) {
+      expect(error).toBeInstanceOf(MigrationOrchestratorError);
+    }
+
+    const inRunRewrite = observedContexts.find((c) => c.id === "doc_a" && c.isRedirectRewrite);
+    expect(inRunRewrite?.op).toBe("prose.patch");
+    expect(inRunRewrite?.version).toBe(1);
+    expect(inRunRewrite?.contentSha256).toBe(sha256Hex("See [[doc_z]]"));
+
+    // Clear observedContexts and simulate crash-resume: targetBefore must seed doc_a version=1 and contentMarkdown="See [[doc_z]]".
+    observedContexts.length = 0;
+    const resumed = await runMigrationOrchestrator({
+      mode: "blank_remote",
+      runId: "run_p12_target_state",
+      source,
+      target: wrappedTarget,
+      checkpointStore: store,
+      nowIso: () => "2026-12-24T00:00:01.000Z",
+    });
+    expect(resumed.reconciliation.verified).toBe(true);
+    const resumeRewrite = observedContexts.find((c) => c.id === "doc_a" && c.isRedirectRewrite);
+    expect(resumeRewrite?.op).toBe("prose.patch");
+    expect(resumeRewrite?.version).toBe(1);
+    expect(resumeRewrite?.contentSha256).toBe(sha256Hex("See [[doc_z]]"));
+    expect(docBodies.get("doc_a")).toBe("See [[doc_canonical_z]]");
   });
 });

@@ -233,9 +233,16 @@ describe("first-bind-migration-adapter C2 diagnostics", () => {
         expect(outlineCreate?.op.op === "outline.batch" ? String(outlineCreate.op.entityId) : "").toBe("doc_canon_20");
         expect(assignedEvents[0]?.taskKey).toBe("PRJD-19");
         expect(readAssignedTaskFields("run_42c1_full", fx.readKey)["tsk_seq"]).toEqual({ sequenceNumber: 19, taskKey: "PRJD-19" });
-        // Only att_r_ref was explicitly bound via object_blob:bind? Or att_r_hit was bound too; att_r_ref must be bound exactly once!
+        // att_ref_only was deduped into object.upsert.referencedAttachmentIds as att_r_ref and already bound server-side,
+        // so applyDeferredLifecycle must NOT emit a duplicate object_blob:bind.
+        const attestedUpsert = state.pushedOps.find(
+          (e) => e.op.op === "object.upsert" && e.op.entityType === "document" && (e.op.payload as unknown as Record<string, unknown>)["title"] === "Attested",
+        );
+        expect(attestedUpsert?.op.op === "object.upsert" && (attestedUpsert.op.payload as unknown as Record<string, unknown>)["referencedAttachmentIds"]).toEqual(["att_r_ref"]);
+        const attestedRemoteId = attestedUpsert?.op.op === "object.upsert" ? attestedUpsert.op.entityId : "";
+        expect(state.boundAtts.get(`document:${attestedRemoteId}`)?.has("att_r_ref")).toBe(true);
         const refBinds = state.pushedOps.filter((e) => e.op.op === "relation.mutate" && e.op.relation === "object_blob" && e.op.blobId === "att_r_ref");
-        expect(refBinds).toHaveLength(1);
+        expect(refBinds).toHaveLength(0);
         expect(state.attestedDocIds).toHaveLength(1);
         expect(state.projectPatches).toHaveLength(1);
       } finally {

@@ -1,8 +1,8 @@
 import {
   CORE_ENTITY_TYPES, DOCUMENT_KINDS, DOCUMENT_VISIBILITIES, ENTITY_LINK_REANCHOR_STATUSES,
   ENTITY_LINK_RELATION_KINDS, ID_PREFIXES, OBJECT_BLOB_ROLES, SYNC_LIFECYCLE_TRANSITIONS, SYNC_MUTATION_STATUSES,
-  SYNC_OP_NAMES, TASK_PRIORITIES, WORKFLOW_STATE_CATEGORIES, dailyDateSchema, documentSlugSchema,
-  documentStatusSchema, entityLinkAnchorSchema, entityLinkReanchorStatusSchema, extractReferencedBlobIds,
+  SYNC_OP_NAMES, TASK_PRIORITIES, WORKFLOW_STATE_CATEGORIES, asAttachmentId, dailyDateSchema, documentSlugSchema,
+  documentStatusSchema, entityLinkAnchorSchema, entityLinkReanchorStatusSchema,
   isBuiltinSeedSpaceId, isClientDeterministicId, isPlainRecord, isSystemSpaceId, isValidOrderKey,
   normalizeTagKey, taskRecurrenceModeSchema, taskRecurrenceRuleSchema, taskScheduleSlotSchema,
   taskSourceKindSchema, type AttachmentId, type DocumentId,
@@ -12,7 +12,7 @@ import {
 } from "@inkade/core";
 import {
   SYNC_LOCAL_INBOX_SPACE_ID, createClientDeterministicId, getEntitySyncMetadata,
-  remapSyncEntityReferences, resolveSyncPushConflictRemap,
+  remapSyncEntityReferences, resolveSyncPushConflictRemap, sha256Hex,
 } from "@inkade/core/pure";
 import { rewriteMarkdownAttachmentsAndLinks, type MigrationOpBuildContext } from "@inkade/migration-core";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
@@ -102,25 +102,70 @@ export interface SyncOpBuildEnv {
   readonly targetInboxSpaceId: string | null;
 }
 
-function buildDocumentOp(env: SyncOpBuildEnv, d: Record<string, unknown>): SyncMutationOp {
+function buildDocumentOps(env: SyncOpBuildEnv, d: Record<string, unknown>): SyncMutationOp[] {
   const rawSlug = readNonEmptyStr(d, "slug");
   const parsedSlug = rawSlug ? parseOpt(documentSlugSchema, rawSlug) : undefined;
   const slug = parsedSlug && /^[\x21-\x7E]+$/.test(parsedSlug) ? parsedSlug : undefined;
-  const refs = [...new Set(readStrArr(d, "referencedAttachmentIds").map((id) => env.blobIdMap.get(id.trim()) ?? env.context.idMap.get(id.trim())).filter((id): id is string => Boolean(id)))];
-  return {
+  const validRemoteBlobIds = new Set(env.blobIdMap.values());
+  const refs = [...new Set(readStrArr(d, "referencedAttachmentIds").map((id) => {
+    const trimmed = id.trim();
+    return env.blobIdMap.get(trimmed) ?? env.context.idMap.get(trimmed) ?? (validRemoteBlobIds.has(trimmed) ? trimmed : undefined);
+  }).filter((id): id is string => Boolean(id)))].map((id) => asAttachmentId(id));
+  const spaceId = requireSpaceId(env, d, "document.spaceId");
+  const kind = readNonEmptyStr(d, "kind") ?? DOCUMENT_KINDS.byKey.Article;
+  const nextContentMarkdown = env.context.rewrittenMarkdown ?? rewriteBlobReferences(readStrEmpty(d, "contentMarkdown"), env.blobIdMap);
+  const properties = remapInbox(readObj(d, "properties"), env.targetInboxSpaceId);
+  const sourceMeta = remapInbox(readObj(d, "sourceMeta"), env.targetInboxSpaceId);
+  if (env.context.isRedirectRewrite) {
+    const ops: SyncMutationOp[] = [];
+    const docState = env.context.targetDocumentState;
+    if (kind !== DOCUMENT_KINDS.byKey.Outline && docState) {
+      const baseMarkdown = docState.contentMarkdown === undefined ? "" : docState.contentMarkdown;
+      const baseSha = (docState.contentSha256 ? docState.contentSha256 : sha256Hex(baseMarkdown)).toLowerCase();
+      const nextSha = sha256Hex(nextContentMarkdown).toLowerCase();
+      if (nextSha !== baseSha) {
+        ops.push({
+          op: SYNC_OP_NAMES.byKey.ProsePatch,
+          documentId: env.context.mappedEntityId as DocumentId,
+          baseVersion: docState.version,
+          baseContentSha256: baseSha,
+          contentSha256: nextSha,
+          contentMarkdown: nextContentMarkdown,
+          referencedAttachmentIds: refs,
+        });
+      }
+    }
+    const hasProps = properties !== undefined && Object.keys(properties).length > 0;
+    const origSpaceId = env.entity.spaceId ?? readNonEmptyStr(isPlainRecord(env.entity.data) ? env.entity.data : {}, "spaceId");
+    const metaPatch = compact({
+      spaceId: hasProps || sourceMeta !== undefined || spaceId !== origSpaceId ? spaceId : undefined,
+      propertiesPatch: hasProps ? properties : undefined,
+      sourceMeta,
+    });
+    if (Object.keys(metaPatch).length > 0) {
+      ops.push({
+        op: SYNC_OP_NAMES.byKey.ObjectPatch,
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
+        entityId: env.context.mappedEntityId as DocumentId,
+        patch: metaPatch,
+      });
+    }
+    return ops;
+  }
+  return [{
     op: SYNC_OP_NAMES.byKey.ObjectUpsert, entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: env.context.mappedEntityId as DocumentId,
     payload: compact({
-      spaceId: requireSpaceId(env, d, "document.spaceId"), kind: readNonEmptyStr(d, "kind") ?? DOCUMENT_KINDS.byKey.Article,
+      spaceId, kind,
       title: readNonEmptyStr(d, "title") ?? env.entity.entityId,
-      contentMarkdown: env.context.rewrittenMarkdown ?? rewriteBlobReferences(readStrEmpty(d, "contentMarkdown"), env.blobIdMap),
+      contentMarkdown: nextContentMarkdown,
       tags: readStrArr(d, "tags"), pinned: d["pinned"] === true, dailyDate: readNonEmptyStr(d, "dailyDate"),
       sourceUrl: readNonEmptyStr(d, "sourceUrl"), docStatus: parseOpt(documentStatusSchema, readNonEmptyStr(d, "docStatus")),
       icon: readNonEmptyStr(d, "icon"), slug,
-      properties: remapInbox(readObj(d, "properties"), env.targetInboxSpaceId),
-      sourceMeta: remapInbox(readObj(d, "sourceMeta"), env.targetInboxSpaceId),
+      properties,
+      sourceMeta,
       ...(refs.length > 0 ? { referencedAttachmentIds: refs } : {}),
     }) as Extract<SyncMutationOp, { op: "object.upsert"; entityType: "document" }>["payload"],
-  };
+  }];
 }
 
 function buildOutlineNodeOp(env: SyncOpBuildEnv, d: Record<string, unknown>): SyncMutationOp {
@@ -261,7 +306,7 @@ export function buildFirstBindSyncMutationOps(env: SyncOpBuildEnv): SyncMutation
         }) as Extract<SyncMutationOp, { op: "object.upsert"; entityType: "space" }>["payload"],
       };
     }
-    case CORE_ENTITY_TYPES.byKey.Document: return buildDocumentOp(env, d);
+    case CORE_ENTITY_TYPES.byKey.Document: return buildDocumentOps(env, d);
     case CORE_ENTITY_TYPES.byKey.OutlineNode: return buildOutlineNodeOp(env, d);
     case CORE_ENTITY_TYPES.byKey.Project: return buildProjectOp(env, d);
     case CORE_ENTITY_TYPES.byKey.Task: return buildTaskOps(env, d);
@@ -333,21 +378,6 @@ export interface EntityAttachmentTarget {
 }
 export const formatAttachmentBindKey = (entityType: Extract<EntityType, "document"> | Extract<EntityType, "task">, remoteEntityId: string, remoteBlobId: string): string =>
   `${entityType}:${remoteEntityId}:${remoteBlobId}`;
-
-export function collectInlineBlobBindKeys(entityType: string, remoteEntityId: string, body: Record<string, unknown>): string[] {
-  const keys = new Set<string>();
-  const targetType = entityType === CORE_ENTITY_TYPES.byKey.Task ? "task" : "document";
-  const text = body[entityType === CORE_ENTITY_TYPES.byKey.Task ? "descriptionMarkdown" : "contentMarkdown"];
-  if (typeof text === "string" && text.includes("att_")) {
-    for (const blobId of extractReferencedBlobIds(text)) keys.add(formatAttachmentBindKey(targetType, remoteEntityId, blobId));
-  }
-  if (Array.isArray(body["referencedAttachmentIds"])) {
-    for (const ref of body["referencedAttachmentIds"]) {
-      if (typeof ref === "string" && ref.trim()) keys.add(formatAttachmentBindKey(targetType, remoteEntityId, ref.trim()));
-    }
-  }
-  return [...keys];
-}
 
 export function collectReferencedAttachmentTargets(
   entities: readonly StoredSyncEntity[], blobIdMap: ReadonlyMap<string, string>, entityIdMap: ReadonlyMap<string, string>,

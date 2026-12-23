@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { CORE_ENTITY_TYPES, sha256Hex } from "@inkade/core";
 import { SYNC_LOCAL_INBOX_SPACE_ID } from "@inkade/core/pure";
+import { DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { registerAutoCleanup, startTestServer } from "./test/harness.ts";
 
 registerAutoCleanup();
@@ -168,6 +169,241 @@ describe("Slice 4.2c-3 real server Sync V4 Push first-bind migration E2E", () =>
       expect(mirNode?.mirrorOfNodeId).toBe(srcNode!.id);
       expect(mirNode?.embeddedEntity?.entityId).toBe(srcNode!.embeddedEntity!.entityId);
       console.log(`[4.2c-3 server E2E] entities=28 syncPushRequests=${syncPushRequests} restEntityCreates=${restEntityCreates} totalHttpRequests=${totalHttpRequests}`);
+    } finally {
+      openSpy.mockRestore();
+      await migStore.close();
+      await handle.close();
+      vaultDb.close();
+      migDb.close();
+    }
+  });
+
+  test("Review #12 P1-2 real server E2E: redirect_rewrite patches doc_article_ref contentMarkdown and properties to doc_daily_remote", async () => {
+    const [adapterMod, blobsMod, migStoreMod, vaultIdMod, registryMod, storeMod] = await Promise.all([
+      loadMobile<{
+        probeFirstBindMigrationTarget: (o: { baseUrl: string; authHeaders: Record<string, string>; fetchImpl: typeof globalThis.fetch }) => Promise<{ binding: unknown }>;
+        executeFirstBindMigrationAdapter: (m: "start" | "resume", o: Record<string, unknown>) => Promise<{ phase: string; errorCode?: string; errorMessage?: string }>;
+      }>("api/first-bind-migration-adapter.ts"),
+      loadMobile<{ LocalVaultBlobStore: new (o: { handle: unknown; fs: Record<string, unknown> }) => { putBlob(i: Record<string, unknown>): Promise<unknown> } }>("storage/local-vault-blobs.ts"),
+      loadMobile<{ openFirstBindMigrationStore: (id: string, o: { executor: unknown }) => Promise<{ close(): Promise<void> }> }>("storage/first-bind-migration-store.ts"),
+      loadMobile<{ createLocalVaultId: () => string }>("storage/local-vault-id.ts"),
+      loadMobile<{ registerLocalVault: (id: string, o: { readKey: (k: string) => string | null; writeKey: (k: string, v: string) => void }) => void }>("storage/local-vault-registry.ts"),
+      loadMobile<{
+        LocalVaultWriter: new (o: { handle: unknown }) => {
+          upsertSpace(i: Record<string, unknown>): Promise<void>;
+          upsertDocument(i: Record<string, unknown>): Promise<void>;
+        };
+        openLocalVaultStore: (id: string, o: { executor: unknown }) => Promise<{ close(): Promise<void> }>;
+        resetLocalVaultHandleCacheForTesting: () => void;
+      }>("storage/local-vault-store.ts"),
+    ]);
+    resetCache = storeMod.resetLocalVaultHandleCacheForTesting;
+    resetCache();
+
+    const server = await startTestServer({ prefix: "inkade-r12-p12-", inMemory: true });
+    let remoteDailyDocId = "";
+    let createdRemoteDaily = false;
+    const pushedDocOps: Array<{ readonly op: string; readonly entityId: string }> = [];
+    const fetchImpl: typeof globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const parsed = new URL(url);
+        const method = init?.method ?? "GET";
+        if (method === "POST" && parsed.pathname === "/api/v1/sync/pull" && !createdRemoteDaily) {
+          createdRemoteDaily = true;
+          const createRes = await server.instance.app.request(`${server.baseUrl}/api/v1/documents`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              spaceId: "spc_daily",
+              kind: "article",
+              title: "2026-04-20",
+              dailyDate: "2026-04-20",
+              contentMarkdown: "Remote daily body",
+            }),
+          });
+          expect(createRes.status).toBe(201);
+          const createdJson = (await createRes.json()) as { document: { id: string } };
+          remoteDailyDocId = createdJson.document.id;
+        }
+        if (method === "POST" && parsed.pathname === "/api/v1/sync/push" && typeof init?.body === "string") {
+          const payload = JSON.parse(init.body) as { mutations: Array<{ op: { op: string; entityType?: string; entityId?: string; documentId?: string } }> };
+          for (const m of payload.mutations) {
+            if (m.op.op === "prose.patch" && m.op.documentId) pushedDocOps.push({ op: "prose.patch", entityId: m.op.documentId });
+            else if (m.op.entityType === "document" && m.op.entityId) pushedDocOps.push({ op: m.op.op, entityId: m.op.entityId });
+          }
+        }
+        return server.instance.app.request(url, init);
+      },
+      { preconnect: () => undefined },
+    );
+
+    const vaultId = vaultIdMod.createLocalVaultId();
+    const vaultDb = new Database(join(tmpDir, "p12-vault.db"));
+    const migDb = new Database(join(tmpDir, "p12-mig.db"));
+    const kv = new Map<string, string>();
+    const readKey = (k: string) => kv.get(k) ?? null;
+    const writeKey = (k: string, v: string) => { kv.set(k, v); };
+    registryMod.registerLocalVault(vaultId, { readKey, writeKey });
+    const handle = await storeMod.openLocalVaultStore(vaultId, { executor: makeExecutor(vaultDb) });
+    const writer = new storeMod.LocalVaultWriter({ handle });
+    const blobs = new blobsMod.LocalVaultBlobStore({ handle, fs: createMemoryFs() });
+    const migStore = await migStoreMod.openFirstBindMigrationStore(vaultId, { executor: makeExecutor(migDb) });
+    const openSpy = spyOn(migStoreMod, "openFirstBindMigrationStore").mockResolvedValue(migStore);
+
+    try {
+      await writer.upsertSpace({ id: "spc_r12_ref", slug: "r12-ref", name: "R12 Ref" });
+      await writer.upsertDocument({
+        id: "doc_article_ref",
+        spaceId: "spc_r12_ref",
+        kind: "article",
+        title: "Article Referencing Daily",
+        contentMarkdown: "See inkade://doc/doc_daily_local",
+      });
+      const artRow = vaultDb.prepare("SELECT data_json FROM local_replica_entities WHERE entity_type='document' AND entity_id='doc_article_ref'").get() as { data_json: string };
+      vaultDb.prepare("UPDATE local_replica_entities SET data_json=? WHERE entity_type='document' AND entity_id='doc_article_ref'").run(
+        JSON.stringify({ ...(JSON.parse(artRow.data_json) as Record<string, unknown>), properties: { relatedDailyId: "doc_daily_local" } }),
+      );
+      await writer.upsertDocument({
+        id: "doc_daily_local",
+        spaceId: "spc_r12_ref",
+        kind: "article",
+        title: "2026-04-20",
+        dailyDate: "2026-04-20",
+        contentMarkdown: "Local daily body",
+      });
+
+      const probed = await adapterMod.probeFirstBindMigrationTarget({ baseUrl: server.baseUrl, authHeaders: {}, fetchImpl });
+      const result = await adapterMod.executeFirstBindMigrationAdapter("start", {
+        runId: "run_r12_p12_real", baseUrl: server.baseUrl, authHeaders: {}, expectedBinding: probed.binding,
+        sourceVaultId: vaultId, sourceHandle: handle, blobs, fetchImpl, confirmPurgePristineSeeds: true,
+        backupStorage: { writeBackup: () => Promise.resolve(), readBackupSha256: () => Promise.resolve(null) },
+        readKey, writeKey,
+      });
+
+      expect({ phase: result.phase, errorCode: result.errorCode, errorMessage: result.errorMessage }).toEqual({
+        phase: "completed", errorCode: undefined, errorMessage: undefined,
+      });
+      expect(remoteDailyDocId).not.toBe("");
+
+      const docs = (await (await server.instance.app.request(`${server.baseUrl}/api/v1/documents?limit=50`)).json()) as {
+        documents: Array<{ id: string; title: string }>;
+      };
+      const articleMeta = docs.documents.find((d) => d.title === "Article Referencing Daily");
+      expect(articleMeta).toBeDefined();
+      const articleFull = (await (await server.instance.app.request(`${server.baseUrl}/api/v1/documents/${articleMeta!.id}`)).json()) as {
+        document: { contentMarkdown: string; properties: Record<string, unknown> };
+      };
+      expect(articleFull.document.contentMarkdown).toContain(remoteDailyDocId);
+      expect(articleFull.document.contentMarkdown).not.toContain("doc_daily_local");
+      expect(JSON.stringify(articleFull.document.properties)).toContain(remoteDailyDocId);
+      expect(JSON.stringify(articleFull.document.properties)).not.toContain("doc_daily_local");
+      expect(pushedDocOps.filter((o) => o.entityId === articleMeta!.id && o.op === "object.upsert")).toHaveLength(1);
+      expect(pushedDocOps.some((o) => o.entityId === articleMeta!.id && o.op === "prose.patch")).toBe(true);
+      expect(pushedDocOps.some((o) => o.entityId === articleMeta!.id && o.op === "object.patch")).toBe(true);
+    } finally {
+      openSpy.mockRestore();
+      await migStore.close();
+      await handle.close();
+      vaultDb.close();
+      migDb.close();
+    }
+  });
+
+  test("Review #12 P1-4 real server E2E: resume after commit never duplicates active inline_ref object_blobs row", async () => {
+    const [adapterMod, blobsMod, migStoreMod, vaultIdMod, registryMod, storeMod] = await Promise.all([
+      loadMobile<{
+        probeFirstBindMigrationTarget: (o: { baseUrl: string; authHeaders: Record<string, string>; fetchImpl: typeof globalThis.fetch }) => Promise<{ binding: unknown }>;
+        executeFirstBindMigrationAdapter: (m: "start" | "resume", o: Record<string, unknown>) => Promise<{ phase: string; errorCode?: string; errorMessage?: string }>;
+      }>("api/first-bind-migration-adapter.ts"),
+      loadMobile<{ LocalVaultBlobStore: new (o: { handle: unknown; fs: Record<string, unknown> }) => { putBlob(i: Record<string, unknown>): Promise<unknown> } }>("storage/local-vault-blobs.ts"),
+      loadMobile<{ openFirstBindMigrationStore: (id: string, o: { executor: unknown }) => Promise<{ close(): Promise<void> }> }>("storage/first-bind-migration-store.ts"),
+      loadMobile<{ createLocalVaultId: () => string }>("storage/local-vault-id.ts"),
+      loadMobile<{ registerLocalVault: (id: string, o: { readKey: (k: string) => string | null; writeKey: (k: string, v: string) => void }) => void }>("storage/local-vault-registry.ts"),
+      loadMobile<{
+        LocalVaultWriter: new (o: { handle: unknown }) => {
+          upsertSpace(i: Record<string, unknown>): Promise<void>;
+          upsertDocument(i: Record<string, unknown>): Promise<void>;
+        };
+        openLocalVaultStore: (id: string, o: { executor: unknown }) => Promise<{ close(): Promise<void> }>;
+        resetLocalVaultHandleCacheForTesting: () => void;
+      }>("storage/local-vault-store.ts"),
+    ]);
+    resetCache = storeMod.resetLocalVaultHandleCacheForTesting;
+    resetCache();
+
+    const server = await startTestServer({ prefix: "inkade-r12-p14-", inMemory: true });
+    let failFirstBoundQuery = true;
+    const fetchImpl: typeof globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const parsed = new URL(url);
+        if ((init?.method ?? "GET") === "GET" && parsed.pathname === "/api/v1/attachments" && parsed.searchParams.get("entityType") === "document" && failFirstBoundQuery) {
+          failFirstBoundQuery = false;
+          return new Response(JSON.stringify({ error: { code: "TEMP_DOWN", message: "simulated interruption before bindBlob" } }), { status: 503 });
+        }
+        return server.instance.app.request(url, init);
+      },
+      { preconnect: () => undefined },
+    );
+
+    const vaultId = vaultIdMod.createLocalVaultId();
+    const vaultDb = new Database(join(tmpDir, "p14-vault.db"));
+    const migDb = new Database(join(tmpDir, "p14-mig.db"));
+    const kv = new Map<string, string>();
+    const readKey = (k: string) => kv.get(k) ?? null;
+    const writeKey = (k: string, v: string) => { kv.set(k, v); };
+    registryMod.registerLocalVault(vaultId, { readKey, writeKey });
+    const handle = await storeMod.openLocalVaultStore(vaultId, { executor: makeExecutor(vaultDb) });
+    const writer = new storeMod.LocalVaultWriter({ handle });
+    const blobs = new blobsMod.LocalVaultBlobStore({ handle, fs: createMemoryFs() });
+    const migStore = await migStoreMod.openFirstBindMigrationStore(vaultId, { executor: makeExecutor(migDb) });
+    const openSpy = spyOn(migStoreMod, "openFirstBindMigrationStore").mockResolvedValue(migStore);
+
+    try {
+      await writer.upsertSpace({ id: "spc_r12_p14", slug: "r12-p14", name: "R12 P14" });
+      await writer.upsertDocument({
+        id: "doc_inline_resume",
+        spaceId: "spc_r12_p14",
+        kind: "article",
+        title: "Inline Attachment Resume Doc",
+        contentMarkdown: "Embedded ![p](inkade-attachment://att_r12_inline)",
+      });
+      const dRow = vaultDb.prepare("SELECT data_json FROM local_replica_entities WHERE entity_type='document' AND entity_id='doc_inline_resume'").get() as { data_json: string };
+      vaultDb.prepare("UPDATE local_replica_entities SET data_json=? WHERE entity_type='document' AND entity_id='doc_inline_resume'").run(
+        JSON.stringify({ ...(JSON.parse(dRow.data_json) as Record<string, unknown>), referencedAttachmentIds: ["att_r12_inline"] }),
+      );
+      await blobs.putBlob({
+        attachmentId: "att_r12_inline",
+        documentId: "doc_inline_resume",
+        filename: "inline.txt",
+        mimeType: "text/plain",
+        bytes: new TextEncoder().encode("r12-p14-inline-bytes"),
+      });
+
+      const probed = await adapterMod.probeFirstBindMigrationTarget({ baseUrl: server.baseUrl, authHeaders: {}, fetchImpl });
+      const opts = {
+        runId: "run_r12_p14_real", baseUrl: server.baseUrl, authHeaders: {}, expectedBinding: probed.binding,
+        sourceVaultId: vaultId, sourceHandle: handle, blobs, fetchImpl, confirmPurgePristineSeeds: true,
+        backupStorage: { writeBackup: () => Promise.resolve(), readBackupSha256: () => Promise.resolve(null) },
+        readKey, writeKey,
+      };
+      const first = await adapterMod.executeFirstBindMigrationAdapter("start", opts);
+      expect(first.phase).toBe("paused_retryable");
+
+      const resumed = await adapterMod.executeFirstBindMigrationAdapter("resume", opts);
+      expect({ phase: resumed.phase, errorCode: resumed.errorCode, errorMessage: resumed.errorMessage }).toEqual({
+        phase: "completed", errorCode: undefined, errorMessage: undefined,
+      });
+
+      const docs = (await (await server.instance.app.request(`${server.baseUrl}/api/v1/documents?limit=50`)).json()) as {
+        documents: Array<{ id: string; title: string }>;
+      };
+      const doc = docs.documents.find((d) => d.title === "Inline Attachment Resume Doc");
+      expect(doc).toBeDefined();
+      const bindings = await server.instance.kernel.blob.listObjectBlobs(DEFAULT_WORKSPACE_ID, "document", doc!.id);
+      const activeBindings = bindings.filter((b) => b.deletedAt === null);
+      expect(activeBindings).toHaveLength(1);
     } finally {
       openSpy.mockRestore();
       await migStore.close();

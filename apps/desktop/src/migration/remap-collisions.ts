@@ -77,7 +77,17 @@ export function bundleToTopologicalNodes(
   }
   for (const doc of bundle.documents) {
     if (activeOnly && doc.trashedAt !== null) continue;
-    nodes.push({ entityType: CORE_ENTITY_TYPES.byKey.Document, id: doc.id, markdown: doc.contentMarkdown });
+    nodes.push({
+      entityType: CORE_ENTITY_TYPES.byKey.Document,
+      id: doc.id,
+      markdown: doc.contentMarkdown,
+      data: {
+        version: doc.version,
+        contentMarkdown: doc.contentMarkdown,
+        ...(doc.properties ? { properties: doc.properties } : {}),
+        ...(doc.sourceMeta ? { sourceMeta: doc.sourceMeta } : {}),
+      },
+    });
   }
   for (const task of bundle.tasks) {
     if (activeOnly && task.trashedAt !== null) continue;

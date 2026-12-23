@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fromByteArray } from "base64-js";
-import { CORE_ENTITY_TYPES, ENTITY_TYPE_MANIFEST_HASH, SYNC_MAX_PROTOCOL_VERSION, asSpaceId } from "@inkade/core";
+import { CORE_ENTITY_TYPES, ENTITY_TYPE_MANIFEST_HASH, SYNC_MAX_PROTOCOL_VERSION, asSpaceId, sha256Hex, type SyncMutationOp } from "@inkade/core";
+import { SYNC_LOCAL_INBOX_SPACE_ID } from "@inkade/core/pure";
 import * as migStoreModule from "../storage/first-bind-migration-store.ts";
 import { createLocalVaultId } from "../storage/local-vault-id.ts";
 import { writeFirstBindMigrationCheckpoint } from "../storage/local-vault-registry.ts";
@@ -347,5 +348,228 @@ describe("first-bind-migration-adapter", () => {
       { key: "task:t_c", entityType: "task", entityId: "t_c", spaceId: asSpaceId("spc_1"), scopeRootType: "task", scopeRootId: "t_c", syncSeq: 3, version: 1, updatedAt: "2026-01-01T00:00:00.000Z", data: { parentTaskId: "t_b", trashedAt: "2026-01-01T00:00:00.000Z" } },
     ], new Map([["task:t_a", "rem_a"], ["task:t_b", "rem_b"], ["task:t_c", "rem_c"]]));
     expect(actions.map((a) => a.remoteId)).toEqual(["rem_c", "rem_b", "rem_a"]);
+  });
+
+  test("Review #12 P1-2: buildFirstBindSyncMutationOps emits prose.patch + object.patch on redirect_rewrite (never object.upsert)", () => {
+    const oldMd = "Ref [[doc_daily_local]]";
+    const nextMd = "Ref [[doc_daily_remote]]";
+    const built = buildFirstBindSyncMutationOps({
+      entity: {
+        key: "document:doc_ref", entityType: "document", entityId: "doc_ref", spaceId: asSpaceId("spc_1"),
+        scopeRootType: "document", scopeRootId: "doc_ref", syncSeq: 1, version: 1, updatedAt: "2026-01-01T00:00:00.000Z",
+        data: { kind: "article", title: "Ref", contentMarkdown: oldMd, properties: { linkedDocId: "doc_daily_local" }, sourceMeta: { originDocId: "doc_daily_local" } },
+      },
+      context: {
+        mode: "merge_existing", targetWorkspaceId: "ws_1", mappedEntityId: "doc_0123456789ABCDEFGHJKLMNP",
+        idMap: new Map([["spc_1", "spc_0123456789ABCDEFGHJKLMNP"], ["doc_daily_local", "doc_daily_remote"]]),
+        attachmentMap: new Map(), rewrittenMarkdown: nextMd,
+        remappedData: { kind: "article", title: "Ref", contentMarkdown: oldMd, properties: { linkedDocId: "doc_daily_remote" }, sourceMeta: { originDocId: "doc_daily_remote" } },
+        slugOverride: undefined, keyPrefixOverride: undefined, isRedirectRewrite: true,
+        targetDocumentState: { version: 2, contentMarkdown: oldMd },
+      },
+      blobIdMap: new Map(), workflowStates: [], targetInboxSpaceId: null,
+    });
+    const ops: readonly SyncMutationOp[] = "op" in built ? [built] : built;
+    expect(ops.map((o) => o.op)).toEqual(["prose.patch", "object.patch"]);
+    const prose = ops[0]!;
+    if (prose.op === "prose.patch") {
+      expect(prose.baseVersion).toBe(2);
+      expect(prose.baseContentSha256).toBe(sha256Hex(oldMd));
+      expect(prose.contentSha256).toBe(sha256Hex(nextMd));
+      expect(prose.contentMarkdown).toBe(nextMd);
+      expect(prose.referencedAttachmentIds).toEqual([]);
+    }
+    const meta = ops[1]!;
+    if (meta.op === "object.patch" && meta.entityType === "document") {
+      expect(meta.expectedVersion).toBeUndefined();
+      expect(meta.patch.propertiesPatch).toEqual({ linkedDocId: "doc_daily_remote" });
+      expect(meta.patch.sourceMeta).toEqual({ originDocId: "doc_daily_remote" });
+    }
+  });
+
+  test("Review #12 P1-3: v2 run interrupted during upload_blobs (503/401) resumes without LEGACY_V1_CHECKPOINT_UNSUPPORTED", async () => {
+    for (const [status, expectedPhase] of [[503, "paused_retryable"], [401, "blocked_auth"]] as const) {
+      const tmpDir = mkdtempSync(join(tmpdir(), `inkade-p13-${status}-`));
+      const fx = await openTempVaultFixture(tmpDir);
+      const migStore = await migStoreModule.openFirstBindMigrationStore(fx.vaultId, { executor: fx.makeExecutor(fx.migDb) });
+      const spy = spyOn(migStoreModule, "openFirstBindMigrationStore").mockResolvedValue(migStore);
+      try {
+        await fx.writer.upsertSpace({ id: "spc_u", slug: "u", name: "U" });
+        await fx.writer.upsertDocument({ id: "doc_u", spaceId: "spc_u", kind: "article", title: "U" });
+        await fx.blobs.putBlob({ attachmentId: "att_u", documentId: "doc_u", filename: "u.txt", mimeType: "text/plain", bytes: new TextEncoder().encode("u") });
+        let failUpload = true;
+        const { fetchImpl } = createSyncV4MockFetch({
+          onRequest: (u, m) => {
+            if (m === "POST" && u.pathname === "/api/v1/attachments" && failUpload) {
+              failUpload = false;
+              return new Response(JSON.stringify({ error: { code: `ERR_${status}`, message: "upload fail" } }), { status });
+            }
+            return null;
+          },
+        });
+        const opts = {
+          runId: `run_p13_${status}`, baseUrl: "https://inkade.example.com", authHeaders: {},
+          expectedBinding: buildMigrationBindingTuple("https://inkade.example.com", SAMPLE_WHOAMI),
+          sourceVaultId: fx.vaultId, sourceHandle: fx.handle, blobs: fx.blobs,
+          fetchImpl, backupStorage: NOOP_BACKUP, readKey: fx.readKey, writeKey: fx.writeKey,
+        };
+        const first = await executeFirstBindMigrationAdapter("start", opts);
+        expect(first.phase).toBe(expectedPhase);
+        const resumed = await executeFirstBindMigrationAdapter("resume", opts);
+        expect(resumed.errorCode).not.toBe(LEGACY_V1_CHECKPOINT_ERROR_CODE);
+        expect({ phase: resumed.phase, errorCode: resumed.errorCode }).toEqual({ phase: "completed", errorCode: undefined });
+      } finally {
+        spy.mockRestore();
+        await fx.close();
+        rmSync(tmpDir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("Review #12 P1-4: bindBlob checks server bindings across fresh resume and skips already-bound inline attachments", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "inkade-p14-bind-"));
+    const fx = await openTempVaultFixture(tmpDir);
+    const migStore = await migStoreModule.openFirstBindMigrationStore(fx.vaultId, { executor: fx.makeExecutor(fx.migDb) });
+    const spy = spyOn(migStoreModule, "openFirstBindMigrationStore").mockResolvedValue(migStore);
+    try {
+      await fx.writer.upsertSpace({ id: "spc_ib", slug: "ib", name: "IB" });
+      await fx.writer.upsertDocument({ id: "doc_ib", spaceId: "spc_ib", kind: "article", title: "Inline", contentMarkdown: "Pic ![i](inkade-attachment://att_ib)" });
+      await patchStoredEntityData(fx.handle, "document", "doc_ib", { referencedAttachmentIds: ["att_ib"] });
+      await fx.blobs.putBlob({ attachmentId: "att_ib", documentId: "doc_ib", filename: "i.txt", mimeType: "text/plain", bytes: new TextEncoder().encode("inline") });
+
+      let failFirstBoundCheck = true;
+      const { fetchImpl, state } = createSyncV4MockFetch({
+        onRequest: (u, m) => {
+          if (m === "GET" && u.pathname === "/api/v1/attachments" && u.searchParams.get("entityType") === "document" && failFirstBoundCheck) {
+            failFirstBoundCheck = false;
+            return new Response(JSON.stringify({ error: { code: "TEMP", message: "retry bind" } }), { status: 503 });
+          }
+          return null;
+        },
+      });
+      const opts = {
+        runId: "run_p14_inline", baseUrl: "https://inkade.example.com", authHeaders: {},
+        expectedBinding: buildMigrationBindingTuple("https://inkade.example.com", SAMPLE_WHOAMI),
+        sourceVaultId: fx.vaultId, sourceHandle: fx.handle, blobs: fx.blobs,
+        fetchImpl, backupStorage: NOOP_BACKUP, readKey: fx.readKey, writeKey: fx.writeKey,
+      };
+      const first = await executeFirstBindMigrationAdapter("start", opts);
+      expect(first.phase).toBe("paused_retryable");
+      const resumed = await executeFirstBindMigrationAdapter("resume", opts);
+      expect({ phase: resumed.phase, errorCode: resumed.errorCode }).toEqual({ phase: "completed", errorCode: undefined });
+      // Server already bound att_rem_1 during document upsert; resume MUST NOT emit duplicate object_blob:bind!
+      expect(state.pushedOps.filter((e) => e.op.op === "relation.mutate" && e.op.relation === "object_blob")).toHaveLength(0);
+    } finally {
+      spy.mockRestore();
+      await fx.close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("Review #12 P2-1: synthesizes valid spc_<ULID> Inbox space when remote has neither spc_inbox nor slug=inbox", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "inkade-p21-synth-inbox-"));
+    const fx = await openTempVaultFixture(tmpDir);
+    const migStore = await migStoreModule.openFirstBindMigrationStore(fx.vaultId, { executor: fx.makeExecutor(fx.migDb) });
+    const spy = spyOn(migStoreModule, "openFirstBindMigrationStore").mockResolvedValue(migStore);
+    try {
+      await fx.writer.upsertDocument({ id: "doc_no_remote_inbox", spaceId: SYNC_LOCAL_INBOX_SPACE_ID, kind: "article", title: "Inbox Note" });
+      const { fetchImpl, state } = createSyncV4MockFetch({
+        spaces: [{ id: "spc_1", slug: "notes" }],
+        initialRemoteEntities: [{ entityType: "space", entityId: "spc_1", data: { slug: "notes" } }],
+      });
+      const res = await executeFirstBindMigrationAdapter("start", {
+        runId: "run_p21_synth_inbox", baseUrl: "https://inkade.example.com", authHeaders: {},
+        expectedBinding: buildMigrationBindingTuple("https://inkade.example.com", SAMPLE_WHOAMI),
+        sourceVaultId: fx.vaultId, sourceHandle: fx.handle, blobs: fx.blobs,
+        fetchImpl, backupStorage: NOOP_BACKUP, readKey: fx.readKey, writeKey: fx.writeKey,
+      });
+      expect({ phase: res.phase, errorCode: res.errorCode, errorMessage: res.errorMessage }).toEqual({
+        phase: "completed", errorCode: undefined, errorMessage: undefined,
+      });
+      const spaceOp = state.pushedOps.find((e) => e.op.op === "object.upsert" && e.op.entityType === "space");
+      expect(spaceOp?.op.op).toBe("object.upsert");
+      if (spaceOp?.op.op === "object.upsert" && spaceOp.op.entityType === "space") {
+        expect(spaceOp.op.entityId).toMatch(/^spc_[0-9A-HJKMNP-TV-Z]{26}$/);
+        expect(spaceOp.op.payload.slug).toBe("inbox");
+        expect(spaceOp.op.payload.name).toBe("Inbox");
+        const docOp = state.pushedOps.find((e) => e.op.op === "object.upsert" && e.op.entityType === "document");
+        expect(docOp?.op.op === "object.upsert" && docOp.op.entityType === "document" && docOp.op.payload.spaceId).toBe(spaceOp.op.entityId);
+      }
+    } finally {
+      spy.mockRestore();
+      await fx.close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("Review #12 mutation hardening: existing local spc_local_inbox row (no remote inbox), non-task assignedFields guard, prototype errorCode, and non-create relation target", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "inkade-r12-mut-"));
+    const fx = await openTempVaultFixture(tmpDir);
+    const migStore = await migStoreModule.openFirstBindMigrationStore(fx.vaultId, { executor: fx.makeExecutor(fx.migDb) });
+    const spy = spyOn(migStoreModule, "openFirstBindMigrationStore").mockResolvedValue(migStore);
+    try {
+      await fx.writer.upsertSpace({ id: SYNC_LOCAL_INBOX_SPACE_ID, slug: "inbox", name: "Local Inbox" });
+      await patchStoredEntityData(fx.handle, "space", SYNC_LOCAL_INBOX_SPACE_ID, { archivedAt: "2026-12-01T00:00:00.000Z" });
+      await fx.writer.upsertDocument({ id: "doc_m_inb", spaceId: SYNC_LOCAL_INBOX_SPACE_ID, kind: "article", title: "Doc" });
+      const { fetchImpl, state } = createSyncV4MockFetch({
+        spaces: [{ id: "spc_1", slug: "notes" }],
+        initialRemoteEntities: [{ entityType: "space", entityId: "spc_1", data: { slug: "notes" } }],
+        onPushMutation: (env, st) => {
+          if (env.op.op === "object.upsert" && env.op.entityType === "document") {
+            st.entities.set(`document:${env.op.entityId}`, { entityType: "document", entityId: env.op.entityId, data: env.op.payload });
+            return {
+              mutationId: env.mutationId, status: "applied", canonicalEntityId: env.op.entityId,
+              assignedFields: { sequenceNumber: 99, taskKey: "DOC-99" },
+            };
+          }
+          return null;
+        },
+      });
+      const assignedEvents: unknown[] = [];
+      const res = await executeFirstBindMigrationAdapter("start", {
+        runId: "run_r12_mut_inbox", baseUrl: "https://inkade.example.com", authHeaders: {},
+        expectedBinding: buildMigrationBindingTuple("https://inkade.example.com", SAMPLE_WHOAMI),
+        sourceVaultId: fx.vaultId, sourceHandle: fx.handle, blobs: fx.blobs,
+        fetchImpl, backupStorage: NOOP_BACKUP, readKey: fx.readKey, writeKey: fx.writeKey,
+        onTaskAssignedFields: (entry: unknown) => assignedEvents.push(entry),
+      });
+      expect({ phase: res.phase, errorCode: res.errorCode }).toEqual({ phase: "completed", errorCode: undefined });
+      // Existing local spc_local_inbox row is remapped to ONE synthetic spc_<ULID> space (no duplicate synthesized row) and archived in deferred lifecycle.
+      const spaceUpserts = state.pushedOps.filter((e) => e.op.op === "object.upsert" && e.op.entityType === "space");
+      expect(spaceUpserts).toHaveLength(1);
+      expect(spaceUpserts[0]?.op.op === "object.upsert" && spaceUpserts[0].op.entityId).toMatch(/^spc_[0-9A-HJKMNP-TV-Z]{26}$/);
+      expect(state.pushedOps.some((e) => e.op.op === "object.lifecycle" && e.op.entityType === "space")).toBe(true);
+      // Document upsert carrying assignedFields must NOT trigger task assignedFields callback or persistence.
+      expect(assignedEvents).toHaveLength(0);
+      expect(readAssignedTaskFields("run_r12_mut_inbox", fx.readKey)).toEqual({});
+    } finally {
+      spy.mockRestore();
+      await fx.close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+
+    // Prototype-key errorCode ("toString") must fall back to 502 paused_retryable (never blocked_auth or crash).
+    const tmpDir2 = mkdtempSync(join(tmpdir(), "inkade-r12-mut-proto-"));
+    const fx2 = await openTempVaultFixture(tmpDir2);
+    const migStore2 = await migStoreModule.openFirstBindMigrationStore(fx2.vaultId, { executor: fx2.makeExecutor(fx2.migDb) });
+    const spy2 = spyOn(migStoreModule, "openFirstBindMigrationStore").mockResolvedValue(migStore2);
+    try {
+      await fx2.writer.upsertSpace({ id: "spc_proto", slug: "proto", name: "Proto" });
+      const failFetch = createSyncV4MockFetch({
+        onPushMutation: (env) => ({ mutationId: env.mutationId, status: "rejected", errorCode: "toString", errorMessage: "proto" }),
+      }).fetchImpl;
+      const failRes = await executeFirstBindMigrationAdapter("start", {
+        runId: "run_r12_mut_proto", baseUrl: "https://inkade.example.com", authHeaders: {},
+        expectedBinding: buildMigrationBindingTuple("https://inkade.example.com", SAMPLE_WHOAMI),
+        sourceVaultId: fx2.vaultId, sourceHandle: fx2.handle, blobs: fx2.blobs,
+        fetchImpl: failFetch, backupStorage: NOOP_BACKUP, readKey: fx2.readKey, writeKey: fx2.writeKey,
+      });
+      expect(failRes.phase).toBe("paused_retryable");
+      expect(failRes.errorCode).toBe("toString");
+    } finally {
+      spy2.mockRestore();
+      await fx2.close();
+      rmSync(tmpDir2, { recursive: true, force: true });
+    }
   });
 });

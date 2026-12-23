@@ -1,6 +1,6 @@
 import { fromByteArray } from "base64-js";
 import {
-  AUDIT_PRINCIPAL_KINDS, CORE_ENTITY_TYPES, ENTITY_TYPE_MANIFEST_HASH, MIGRATION_TARGET_STATES,
+  AUDIT_PRINCIPAL_KINDS, CORE_ENTITY_TYPES, ENTITY_TYPE_MANIFEST_HASH, ID_PREFIXES, MIGRATION_TARGET_STATES,
   SYNC_CHANGELOG_OPS, SYNC_MAX_PROTOCOL_VERSION, SYNC_MUTATION_STATUSES, SYNC_OP_NAMES, TOKEN_PERMISSIONS,
   WORKFLOW_STATE_CATEGORIES, asWorkflowStateId, ignoreExpectedError, isPlainRecord,
   normalizeBaseUrl, sha256Hex, type DocumentId, type MigrationTargetPreflight, type OpenEntityType,
@@ -9,7 +9,7 @@ import {
 } from "@inkade/core";
 import {
   SYNC_LOCAL_INBOX_SPACE_ID, buildSyncMigrationMutationId, buildSyncMutationEnvelope,
-  buildSyncPushIdempotencyKey, packSyncPushBatches, resolveSyncPushConflictRemap,
+  buildSyncPushIdempotencyKey, createClientDeterministicId, packSyncPushBatches, resolveSyncPushConflictRemap,
   validateSyncPushResponseCompatibility,
 } from "@inkade/core/pure";
 import {
@@ -38,7 +38,7 @@ import {
 import {
   buildDeterministicEntityIdMap, buildEntityTagAttachOps, buildFirstBindSyncMutationOps,
   buildObjectBlobBindOp, collectDeferredGuidancePlan, collectDeferredLifecycleActions,
-  collectEntityTagAttachments, collectInlineBlobBindKeys, collectOutlineNodeDeferredPatches,
+  collectEntityTagAttachments, collectOutlineNodeDeferredPatches,
   collectProjectDescriptionPatches, collectReferencedAttachmentTargets, createHttpError,
   extractNestedId, extractTaskAssignedFields, formatAttachmentBindKey, isEntityAlreadyDeferredTrashed,
   readNonEmptyStr, runDeferredLifecycleActions,
@@ -363,6 +363,33 @@ function createKvCheckpointStore(runId: string, clientId: string, seedEntries: r
   };
 }
 
+function createSynthesizedInboxEntities(
+  entities: readonly StoredSyncEntity[],
+  detMap: Map<string, string>,
+  targetInboxSpaceId: string | null,
+): readonly StoredSyncEntity[] {
+  if (targetInboxSpaceId || !entitiesReferenceLocalInboxSpace(entities)) return entities;
+  if (!detMap.has(SYNC_LOCAL_INBOX_SPACE_ID)) {
+    detMap.set(SYNC_LOCAL_INBOX_SPACE_ID, createClientDeterministicId(ID_PREFIXES.space));
+  }
+  if (entities.some((e) => e.entityType === CORE_ENTITY_TYPES.byKey.Space && e.entityId === SYNC_LOCAL_INBOX_SPACE_ID)) {
+    return entities;
+  }
+  const syntheticInbox: StoredSyncEntity = {
+    key: mapEntityKey(CORE_ENTITY_TYPES.byKey.Space, SYNC_LOCAL_INBOX_SPACE_ID),
+    entityType: CORE_ENTITY_TYPES.byKey.Space,
+    entityId: SYNC_LOCAL_INBOX_SPACE_ID,
+    spaceId: null,
+    scopeRootType: CORE_ENTITY_TYPES.byKey.Space,
+    scopeRootId: SYNC_LOCAL_INBOX_SPACE_ID,
+    syncSeq: 0,
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    data: { name: "Inbox", slug: "inbox" },
+  };
+  return [syntheticInbox, ...entities];
+}
+
 export async function executeFirstBindMigrationAdapter(mode: "start" | "resume", options: FirstBindMigrationHttpAdapterOptions): Promise<FirstBindMigrationResult> {
   const requestJson = createRequestJson(options.baseUrl, options.authHeaders, options.fetchImpl ?? globalThis.fetch);
   const migrationStore = await openFirstBindMigrationStore(options.sourceVaultId);
@@ -374,7 +401,15 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
   let cachedTargetInboxSpaceId: string | null | undefined = undefined;
   let cachedLocalEntities: readonly StoredSyncEntity[] | null = null;
   let lastReconciliation: MigrationReconciliationReport | null = null;
-  const inlineBoundKeys = new Set<string>();
+  const boundIdsByTargetCache = new Map<string, Set<string>>();
+  const getServerBoundIds = async (entityType: LocalVaultBlobEntityType, remoteEntityId: string): Promise<Set<string>> => {
+    const cacheKey = `${entityType}:${remoteEntityId}`;
+    const cached = boundIdsByTargetCache.get(cacheKey);
+    if (cached) return cached;
+    const fetched = await fetchBoundIdsForTarget(requestJson, entityType, remoteEntityId);
+    boundIdsByTargetCache.set(cacheKey, fetched);
+    return fetched;
+  };
 
   const ensureLocalEntities = async () => (cachedLocalEntities ??= await options.sourceHandle.stores.replicaStore.listAllEntities());
   const ensureTargetInboxSpaceId = async (localEntities: readonly StoredSyncEntity[]): Promise<string | null> => {
@@ -394,7 +429,8 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
   try {
     const existingRun = await migrationStore.getRun(options.runId);
     const existingEntityMaps = await migrationStore.listEntityMaps(options.runId);
-    if (isLegacyV1MigrationCheckpoint(existingRun, existingEntityMaps, readDeferredLifecycleProgress(options.runId, options.readKey))) {
+    const initialProgress = readDeferredLifecycleProgress(options.runId, options.readKey);
+    if (isLegacyV1MigrationCheckpoint(existingRun, existingEntityMaps, initialProgress)) {
       return {
         runId: options.runId, sourceVaultId: options.sourceVaultId, phase: "paused_retryable",
         binding: existingRun?.binding ?? options.expectedBinding,
@@ -404,6 +440,10 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
         migratedEntities: existingEntityMaps.filter(isSucceededEntityMapRow).length,
         migratedBlobs: (await migrationStore.listBlobMaps(options.runId)).filter(isSucceededBlobMapRow).length,
       };
+    }
+    if (initialProgress.transportVersion !== FIRST_BIND_TRANSPORT_VERSION) {
+      initialProgress.transportVersion = FIRST_BIND_TRANSPORT_VERSION;
+      writeDeferredLifecycleProgress(options.runId, initialProgress, options.writeKey);
     }
 
     const deps: FirstBindMigrationDeps = {
@@ -437,8 +477,11 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
         const progress = readDeferredLifecycleProgress(options.runId, options.readKey);
         const bindKey = formatAttachmentBindKey(input.entityType, input.remoteEntityId, input.remoteBlobId);
         if (progress.boundAttachmentKeys.includes(bindKey)) return;
-        const alreadyBound = inlineBoundKeys.has(bindKey) && (await fetchBoundIdsForTarget(requestJson, input.entityType, input.remoteEntityId)).has(input.remoteBlobId);
-        if (!alreadyBound) await pushSyncOps([buildObjectBlobBindOp({ key: bindKey, entityType: input.entityType, localEntityId: input.localEntityId, remoteEntityId: input.remoteEntityId, localBlobId: input.localBlobId, remoteBlobId: input.remoteBlobId })], `bind_${input.localBlobId}`);
+        const serverBound = await getServerBoundIds(input.entityType, input.remoteEntityId);
+        if (!serverBound.has(input.remoteBlobId)) {
+          await pushSyncOps([buildObjectBlobBindOp({ key: bindKey, entityType: input.entityType, localEntityId: input.localEntityId, remoteEntityId: input.remoteEntityId, localBlobId: input.localBlobId, remoteBlobId: input.remoteBlobId })], `bind_${input.localBlobId}`);
+          serverBound.add(input.remoteBlobId);
+        }
         progress.boundAttachmentKeys.push(bindKey);
         writeDeferredLifecycleProgress(options.runId, progress, options.writeKey);
       },
@@ -447,9 +490,10 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
         const persist = () => writeDeferredLifecycleProgress(options.runId, progress, options.writeKey);
         progress.transportVersion = FIRST_BIND_TRANSPORT_VERSION;
         const detMap = buildDeterministicEntityIdMap(entities, progress.deterministicIdEntries);
-        progress.deterministicIdEntries = [...detMap.entries()]; persist();
         const targetInboxSpaceId = await ensureTargetInboxSpaceId(entities);
-        const workflowStates = entities.some((e) => e.entityType === CORE_ENTITY_TYPES.byKey.Task) ? await ensureWorkflowStates() : [];
+        const effectiveEntities = createSynthesizedInboxEntities(entities, detMap, targetInboxSpaceId);
+        progress.deterministicIdEntries = [...detMap.entries()]; persist();
+        const workflowStates = effectiveEntities.some((e) => e.entityType === CORE_ENTITY_TYPES.byKey.Task) ? await ensureWorkflowStates() : [];
         const seedEntries = new Map<string, string>(detMap);
         for (const [lb, rb] of blobIdMap) seedEntries.set(lb, rb);
         if (targetInboxSpaceId) seedEntries.set(SYNC_LOCAL_INBOX_SPACE_ID, targetInboxSpaceId);
@@ -457,12 +501,12 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
         const bySentKey = new Map<string, StoredSyncEntity>();
         const localByKey = new Map<string, StoredSyncEntity>();
         const persistedKeys = new Set<string>(entityIdMap.keys());
-        for (const e of entities) {
+        for (const e of effectiveEntities) {
           const k = mapEntityKey(e.entityType, e.entityId);
           localByKey.set(k, e); bySentKey.set(k, e);
           const det = detMap.get(e.entityId); if (det) bySentKey.set(mapEntityKey(e.entityType, det), e);
         }
-        const sourceTypes = new Set<string>(entities.map((e) => e.entityType));
+        const sourceTypes = new Set<string>(effectiveEntities.map((e) => e.entityType));
         const ignoreEntityTypes = new Set(SERVER_MANAGED_IGNORE_TYPES.filter((t) => !sourceTypes.has(t)));
         let result;
         try {
@@ -470,7 +514,7 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
             mode: "merge_existing", runId: options.runId, clientId, ignoreEntityTypes,
             checkpointStore: createKvCheckpointStore(options.runId, clientId, [...seedEntries.entries()], progress, persist),
             source: {
-              listEntities: () => Promise.resolve(entities.map(toMigrationEntityRecord)),
+              listEntities: () => Promise.resolve(effectiveEntities.map(toMigrationEntityRecord)),
               buildMutationOps: (record, context) => {
                 const entity = localByKey.get(mapEntityKey(record.entityType, record.id));
                 return entity ? buildFirstBindSyncMutationOps({ entity, context, blobIdMap, workflowStates, targetInboxSpaceId }) : null;
@@ -496,12 +540,9 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
                   const resolvedId = resolveSyncPushConflictRemap({ entityType: target.entityType as OpenEntityType, localEntityId: target.sentId, canonicalEntityId: normItem.canonicalEntityId, pushStatus: normItem.status }).resolvedEntityId;
                   await migrationStore.upsertEntityMap({ runId: options.runId, entityType: target.entityType, localId: localEntity.entityId, remoteId: resolvedId, idempotencyKey: buildSyncPushIdempotencyKey({ runId: options.runId, namespace: "v2", entityType: target.entityType, localId: localEntity.entityId }), status: "committed" });
                   persistedKeys.add(mapEntityKey(target.entityType, localEntity.entityId));
-                  if (env.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && isPlainRecord(env.op.payload)) {
-                    for (const k of collectInlineBlobBindKeys(target.entityType, resolvedId, env.op.payload)) inlineBoundKeys.add(k);
-                    if (target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
-                      const assigned = extractTaskAssignedFields(rawItem);
-                      if (assigned) { progress.assignedTaskFields[localEntity.entityId] = assigned; persist(); options.onTaskAssignedFields?.({ localTaskId: localEntity.entityId, remoteTaskId: resolvedId, ...assigned }); }
-                    }
+                  if (env.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && isPlainRecord(env.op.payload) && target.entityType === CORE_ENTITY_TYPES.byKey.Task) {
+                    const assigned = extractTaskAssignedFields(rawItem);
+                    if (assigned) { progress.assignedTaskFields[localEntity.entityId] = assigned; persist(); options.onTaskAssignedFields?.({ localTaskId: localEntity.entityId, remoteTaskId: resolvedId, ...assigned }); }
                   }
                 }
                 return normRes;
@@ -512,7 +553,7 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
         lastReconciliation = result.reconciliation;
         auxSeqRef.value = Math.max(auxSeqRef.value, result.checkpoint.nextClientSeq + 1);
         const mappedOut = new Map<string, string>(entityIdMap);
-        for (const e of entities) {
+        for (const e of effectiveEntities) {
           const k = mapEntityKey(e.entityType, e.entityId);
           const resolved = resolveSyncPushConflictRemap({ entityType: e.entityType, localEntityId: e.entityId, idMap: result.idMap, targetInboxSpaceId: targetInboxSpaceId ?? undefined, localInboxSpaceId: SYNC_LOCAL_INBOX_SPACE_ID }).resolvedEntityId;
           mappedOut.set(k, resolved);
@@ -532,13 +573,10 @@ export async function executeFirstBindMigrationAdapter(mode: "start" | "resume",
         const progress = readDeferredLifecycleProgress(options.runId, options.readKey);
         const persist = () => writeDeferredLifecycleProgress(options.runId, progress, options.writeKey);
         const boundSet = new Set(progress.boundAttachmentKeys);
-        const boundCache = new Map<string, Set<string>>();
         const opsToBind: SyncMutationOp[] = []; const newBindKeys: string[] = [];
         for (const target of collectReferencedAttachmentTargets(input.entities, input.blobIdMap, effectiveIdMap)) {
           if (boundSet.has(target.key)) continue;
-          const ck = `${target.entityType}:${target.remoteEntityId}`;
-          const serverBound = boundCache.get(ck) ?? await fetchBoundIdsForTarget(requestJson, target.entityType, target.remoteEntityId);
-          boundCache.set(ck, serverBound);
+          const serverBound = await getServerBoundIds(target.entityType, target.remoteEntityId);
           if (!serverBound.has(target.remoteBlobId)) { opsToBind.push(buildObjectBlobBindOp(target)); serverBound.add(target.remoteBlobId); }
           boundSet.add(target.key); newBindKeys.push(target.key);
         }

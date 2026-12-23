@@ -3,7 +3,7 @@ import {
   CORE_ENTITY_TYPES, ID_PREFIXES, SYNC_MUTATION_STATUSES, SYNC_OP_NAMES,
   buildSyncMigrationMutationId, buildSyncMutationEnvelope, buildSyncPushIdempotencyKey,
   createClientDeterministicId, isKnownSyncEntityType, packSyncPushBatches,
-  remapSyncEntityReferences, resolveSyncPushConflictRemap, validateSyncPushResponseCompatibility,
+  remapSyncEntityReferences, resolveSyncPushConflictRemap, sha256Hex, validateSyncPushResponseCompatibility,
 } from "@inkade/core/pure";
 import {
   advanceCheckpointPhase, checkpointToAttachmentMap, checkpointToIdMap, createInitialCheckpoint,
@@ -47,11 +47,18 @@ export interface MigrationAttachmentRecord {
   readonly localId: string; readonly mappedId?: string | undefined; readonly filename: string;
   readonly mimeType?: string | undefined; readonly sha256?: string | undefined;
 }
+export interface TargetDocumentState {
+  readonly version: number;
+  readonly contentSha256?: string | undefined;
+  readonly contentMarkdown?: string | undefined;
+}
 export interface MigrationOpBuildContext {
   readonly mode: MigrationMode; readonly targetWorkspaceId: string | null; readonly mappedEntityId: string;
   readonly idMap: ReadonlyMap<string, string>; readonly attachmentMap: ReadonlyMap<string, string>;
   readonly rewrittenMarkdown: string | undefined; readonly remappedData: Readonly<Record<string, unknown>> | undefined;
   readonly slugOverride: string | undefined; readonly keyPrefixOverride: string | undefined;
+  readonly isRedirectRewrite?: boolean | undefined;
+  readonly targetDocumentState?: TargetDocumentState | undefined;
 }
 export interface MigrationSourceAdapter {
   listEntities(): Promise<readonly MigrationEntityRecord[]>;
@@ -206,6 +213,7 @@ function buildUnitEnvelopes(
   plan: MergeCollisionPlan,
   attMap: ReadonlyMap<string, string>,
   workspaceId: string | null,
+  targetDocStates: ReadonlyMap<string, TargetDocumentState>,
   actionSuffix?: string,
 ): { readonly envelopes: SyncMutationEnvelope[]; readonly meta: Map<string, TargetMeta> } {
   const envelopes: SyncMutationEnvelope[] = [];
@@ -218,6 +226,11 @@ function buildUnitEnvelopes(
       rewrittenMarkdown: record.markdown !== undefined ? rewriteMarkdownAttachmentsAndLinks(record.markdown, plan.idMap, rt.input.markdownRewriteOptions) : undefined,
       remappedData: record.data !== undefined ? remapSyncEntityReferences(record.data, plan.idMap) : undefined,
       slugOverride: plan.slugRemaps.get(record.id), keyPrefixOverride: plan.keyPrefixRemaps.get(record.id),
+      isRedirectRewrite: actionSuffix === "redirect_rewrite",
+      targetDocumentState:
+        record.entityType === CORE_ENTITY_TYPES.byKey.Document
+          ? targetDocStates.get(mappedEntityId)
+          : undefined,
     });
     if (!built) continue;
     const ops = toOpList(built);
@@ -258,6 +271,7 @@ function unitReferencesId(
 ): boolean {
   if (targetId.length === 0) return false;
   for (const record of unit) {
+    if (record.id === targetId) continue;
     if (record.parentIds?.includes(targetId)) return true;
     if (record.markdown !== undefined && record.markdown.includes(targetId)) return true;
     if (record.data !== undefined && JSON.stringify(record.data).includes(targetId)) return true;
@@ -279,7 +293,89 @@ function unitReferencesPendingIds(
   return false;
 }
 
-function applyBatchResults(rt: Runtime, req: SyncPushRequest, res: SyncPushResponse, metaMap: ReadonlyMap<string, TargetMeta>, idMap: Map<string, string>): Map<string, string> {
+function seedTargetDocumentStates(
+  targetBefore: readonly MigrationEntityRecord[],
+): Map<string, TargetDocumentState> {
+  const states = new Map<string, TargetDocumentState>();
+  for (const entity of targetBefore) {
+    if (entity.entityType !== CORE_ENTITY_TYPES.byKey.Document) continue;
+    const data = entity.data;
+    const rawVersion = data?.["version"];
+    if (typeof rawVersion !== "number" || !Number.isInteger(rawVersion) || rawVersion < 1) continue;
+    let rawMd: string | undefined;
+    if (typeof entity.markdown === "string") rawMd = entity.markdown;
+    else if (typeof data?.["contentMarkdown"] === "string") rawMd = data["contentMarkdown"];
+    const rawSha =
+      typeof data?.["contentSha256"] === "string" && data["contentSha256"].trim().length > 0
+        ? data["contentSha256"].trim().toLowerCase()
+        : undefined;
+    states.set(entity.id, {
+      version: rawVersion,
+      ...(rawSha !== undefined ? { contentSha256: rawSha } : {}),
+      ...(rawMd !== undefined ? { contentMarkdown: rawMd } : {}),
+    });
+  }
+  return states;
+}
+
+function recordAppliedDocumentState(
+  targetDocStates: Map<string, TargetDocumentState>,
+  env: SyncMutationEnvelope,
+  item: SyncPushMutationResult,
+  resolvedId: string,
+): void {
+  const op = env.op;
+  if (
+    op.op !== SYNC_OP_NAMES.byKey.ObjectUpsert &&
+    op.op !== SYNC_OP_NAMES.byKey.ProsePatch &&
+    op.op !== SYNC_OP_NAMES.byKey.ObjectPatch
+  ) {
+    return;
+  }
+  const prev = targetDocStates.get(resolvedId);
+  let nextVersion = 1;
+  if (typeof item.newVersion === "number" && Number.isInteger(item.newVersion) && item.newVersion >= 1) {
+    nextVersion = item.newVersion;
+  } else if (prev !== undefined) {
+    nextVersion = prev.version;
+  }
+  let nextMd = prev?.contentMarkdown;
+  let nextSha = prev?.contentSha256;
+  const shouldRecordBody =
+    item.status === SYNC_MUTATION_STATUSES.byKey.Applied &&
+    (op.op === SYNC_OP_NAMES.byKey.ProsePatch || prev === undefined);
+  if (shouldRecordBody && op.op === SYNC_OP_NAMES.byKey.ObjectUpsert && op.entityType === CORE_ENTITY_TYPES.byKey.Document) {
+    if (op.payload.contentMarkdown !== undefined) {
+      nextMd = op.payload.contentMarkdown;
+      nextSha = sha256Hex(op.payload.contentMarkdown).toLowerCase();
+    } else if (op.payload.contentBlobSha256 !== undefined) {
+      nextSha = op.payload.contentBlobSha256.toLowerCase();
+      nextMd = undefined;
+    }
+  } else if (shouldRecordBody && op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
+    if (op.contentMarkdown !== undefined) {
+      nextMd = op.contentMarkdown;
+      nextSha = (op.contentSha256 ?? sha256Hex(op.contentMarkdown)).toLowerCase();
+    } else if (op.contentBlobSha256 !== undefined) {
+      nextSha = (op.contentSha256 ?? op.contentBlobSha256).toLowerCase();
+      nextMd = undefined;
+    }
+  }
+  targetDocStates.set(resolvedId, {
+    version: nextVersion,
+    ...(nextSha !== undefined ? { contentSha256: nextSha } : {}),
+    ...(nextMd !== undefined ? { contentMarkdown: nextMd } : {}),
+  });
+}
+
+function applyBatchResults(
+  rt: Runtime,
+  req: SyncPushRequest,
+  res: SyncPushResponse,
+  metaMap: ReadonlyMap<string, TargetMeta>,
+  idMap: Map<string, string>,
+  targetDocStates: Map<string, TargetDocumentState>,
+): Map<string, string> {
   const compat = validateSyncPushResponseCompatibility(res);
   if (!compat.ok) throw new MigrationOrchestratorError("PROTOCOL_MISMATCH", compat.message, rt.checkpoint);
   const byId = new Map<string, SyncPushMutationResult>(res.results.map((r) => [r.mutationId, r]));
@@ -300,6 +396,9 @@ function applyBatchResults(rt: Runtime, req: SyncPushRequest, res: SyncPushRespo
       if (resolvedId !== meta.sentId || item.status === SYNC_MUTATION_STATUSES.byKey.Redirected) {
         idMap.set(meta.localId, resolvedId); idUpdates.set(meta.localId, resolvedId); redirects.set(meta.localId, resolvedId);
       }
+      if (meta.entityType === CORE_ENTITY_TYPES.byKey.Document) {
+        recordAppliedDocumentState(targetDocStates, env, item, resolvedId);
+      }
       const list = written.get(meta.entityType); if (list) list.push(resolvedId); else written.set(meta.entityType, [resolvedId]);
     }
     committed.push(env.mutationId); rt.completedMutations.add(env.mutationId); rt.newlyCommittedMutations += 1;
@@ -317,6 +416,7 @@ async function flushTierPending(
   pendingEnvelopes: SyncMutationEnvelope[],
   pendingMeta: Map<string, TargetMeta>,
   plan: MergeCollisionPlan,
+  targetDocStates: Map<string, TargetDocumentState>,
 ): Promise<Map<string, string>> {
   const observedRedirects = new Map<string, string>();
   if (pendingEnvelopes.length === 0) return observedRedirects;
@@ -337,7 +437,7 @@ async function flushTierPending(
       action: "batch",
     });
     const response = await rt.input.target.pushBatch(batch.request, { idempotencyKey, batchIndex, tier });
-    const redirects = applyBatchResults(rt, batch.request, response, pendingMeta, plan.idMap);
+    const redirects = applyBatchResults(rt, batch.request, response, pendingMeta, plan.idMap, targetDocStates);
     for (const [k, v] of redirects) observedRedirects.set(k, v);
     await rt.persist();
   }
@@ -352,7 +452,14 @@ interface PushedTierUnitRecord {
   readonly builtAtRevision: number;
 }
 
-async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[], plan: MergeCollisionPlan, attMap: ReadonlyMap<string, string>, workspaceId: string | null): Promise<void> {
+async function pushAllTiers(
+  rt: Runtime,
+  sorted: readonly MigrationEntityRecord[],
+  targetBefore: readonly MigrationEntityRecord[],
+  plan: MergeCollisionPlan,
+  attMap: ReadonlyMap<string, string>,
+  workspaceId: string | null,
+): Promise<void> {
   await rt.setPhase("pushing_entities");
   const byTier = new Map<number, MigrationEntityRecord[]>();
   for (const entity of sorted) {
@@ -360,13 +467,13 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
     const list = byTier.get(t); if (list) list.push(entity); else byTier.set(t, [entity]);
   }
   const sortedTiers = [...byTier.keys()].sort((a, b) => a - b);
-  // Seed knownRedirects from persisted checkpoint so an interruption between redirect commit and
-  // `redirect_rewrite` still converges deterministically on resume, across both same-tier and cross-tier refs.
+  // Seed knownRedirects from persisted checkpoint and targetDocStates from targetBefore so an
+  // interruption between redirect commit and `redirect_rewrite` converges cleanly via prose/meta patch.
   const knownRedirects = new Map<string, string>(rt.checkpoint.redirectedEntries);
+  const targetDocStates = seedTargetDocumentStates(targetBefore);
   const redirectRevisionByOldId = new Map<string, number>();
   let redirectRevision = 0;
   const pushedUnits: Array<PushedTierUnitRecord & { readonly tier: number }> = [];
-  const pushedUnitKeys = new Set<string>();
   const unitKeyOf = (unit: readonly MigrationEntityRecord[]): string =>
     unit.map((r) => `${r.entityType}:${r.id}`).join("|");
 
@@ -394,7 +501,7 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
 
     for (const unit of groupTierEntityUnits(tierEntities)) {
       const seqBeforeUnit = rt.nextClientSeq;
-      let built = buildUnitEnvelopes(rt, unit, plan, attMap, workspaceId);
+      let built = buildUnitEnvelopes(rt, unit, plan, attMap, workspaceId, targetDocStates);
       if (built.envelopes.length === 0) continue;
       let serializedOps = JSON.stringify(built.envelopes.map((e) => e.op));
 
@@ -413,15 +520,14 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
           // Restore contiguous clientSeq before flushing pending, then re-materialize `unit` with
           // any canonical redirects returned by the flushed batch.
           rt.nextClientSeq = seqBeforeUnit;
-          recordFlushedRedirects(await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan));
+          recordFlushedRedirects(await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan, targetDocStates));
           pendingSourceIds.clear();
-          built = buildUnitEnvelopes(rt, unit, plan, attMap, workspaceId);
+          built = buildUnitEnvelopes(rt, unit, plan, attMap, workspaceId, targetDocStates);
           if (built.envelopes.length === 0) continue;
           serializedOps = JSON.stringify(built.envelopes.map((e) => e.op));
         }
       }
       pushedUnits.push({ tier, unit, serializedOps, builtAtRevision: redirectRevision });
-      pushedUnitKeys.add(unitKeyOf(unit));
       pendingEnvelopes.push(...built.envelopes);
       for (const [k, v] of built.meta) pendingMeta.set(k, v);
       for (const rec of unit) {
@@ -437,11 +543,11 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
         validateEnvelopes: false,
       });
       if (pendingPacked.length > 1) {
-        recordFlushedRedirects(await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan));
+        recordFlushedRedirects(await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan, targetDocStates));
         pendingSourceIds.clear();
       }
     }
-    recordFlushedRedirects(await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan));
+    recordFlushedRedirects(await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan, targetDocStates));
     pendingSourceIds.clear();
   }
 
@@ -456,10 +562,13 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
       for (const unit of groupTierEntityUnits(tierEntities)) {
         const key = unitKeyOf(unit);
         const pushed = pushedByKey.get(key);
-        const serializedOps = pushed ? pushed.serializedOps : "";
+        // Never rewrite an entity whose own ID redirected onto an existing remote canonical entity.
+        const candidateRecords = unit.filter((r) => !knownRedirects.has(r.id));
+        if (candidateRecords.length === 0) continue;
+        const serializedOps = pushed && candidateRecords.length === unit.length ? pushed.serializedOps : "";
         let needsRewrite = false;
         for (const [oldId] of knownRedirects) {
-          if (!unitReferencesId(unit, serializedOps, oldId)) continue;
+          if (!unitReferencesId(candidateRecords, serializedOps, oldId)) continue;
           const rev = redirectRevisionByOldId.get(oldId);
           // If pushed in this run after the redirect was already applied, skip redundant rewrite.
           if (pushed && (rev === undefined || rev <= pushed.builtAtRevision)) continue;
@@ -467,14 +576,14 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
           break;
         }
         if (!needsRewrite) continue;
-        const rewritten = buildUnitEnvelopes(rt, unit, plan, attMap, workspaceId, "redirect_rewrite");
+        const rewritten = buildUnitEnvelopes(rt, candidateRecords, plan, attMap, workspaceId, targetDocStates, "redirect_rewrite");
         if (rewritten.envelopes.length === 0) continue;
         rewriteEnvelopes.push(...rewritten.envelopes);
         for (const [k, v] of rewritten.meta) rewriteMeta.set(k, v);
       }
       if (rewriteEnvelopes.length > 0) {
         newlyObservedRedirects += recordFlushedRedirects(
-          await flushTierPending(rt, tier, rewriteEnvelopes, rewriteMeta, plan),
+          await flushTierPending(rt, tier, rewriteEnvelopes, rewriteMeta, plan, targetDocStates),
         );
       }
     }
@@ -525,7 +634,7 @@ export async function runMigrationOrchestrator(input: RunMigrationOrchestratorIn
     await rt.persist();
     const attMap = checkpointToAttachmentMap(rt.checkpoint);
     await uploadAttachments(rt, plan.idMap, attMap);
-    await pushAllTiers(rt, sorted, plan, attMap, targetPreflight.targetWorkspaceId);
+    await pushAllTiers(rt, sorted, targetBefore, plan, attMap, targetPreflight.targetWorkspaceId);
     await rt.setPhase("reconciling");
     const reconciliation = reconcileMigrationCounts({
       sourceEntities: toSnapshots(sorted), targetBeforeEntities: toSnapshots(targetBefore),
