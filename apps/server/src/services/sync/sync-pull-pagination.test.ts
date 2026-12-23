@@ -1,4 +1,4 @@
-import { asDocumentId, SYNC_WIRE_PROTOCOL_VERSION } from "@inkade/core";
+import { asDocumentId, asSpaceId, ENTITY_TYPE_MANIFEST_HASH, SYNC_WIRE_PROTOCOL_VERSION } from "@inkade/core";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   createSqliteDatabase,
@@ -8,8 +8,10 @@ import {
   type InkadeDbKernel,
   type SqliteDatabaseBundle,
 } from "@inkade/db";
-import { makeOwnerPrincipal, makeScopedPrincipal } from "../../test/harness.ts";
+import { expectInkadeError, makeOwnerPrincipal, makeScopedPrincipal } from "../../test/harness.ts";
 import type { Principal } from "../../types.ts";
+import { pullCvrReconcileCore } from "./pull/cvr.ts";
+import type { BootstrapCaches, PullRequestContext } from "./pull/types.ts";
 import { SyncPullService } from "./sync-pull-service.ts";
 
 const PAGE_BYTES = 16 * 1024;
@@ -356,5 +358,437 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
     }
     const spaces = await ctx.kernel.workspaceAuth.listSpaces(ctx.wsId, { includeArchived: true });
     expect(spaces.length).toBeGreaterThan(1);
+  });
+
+  test("cvr_reconcile orders del before put, skips snapshot when nothing added, and includes space-scoped child entities for added spaces", async () => {
+    const ctx = await setupCtx();
+    const existingSpace = await ctx.kernel.workspaceAuth.createSpace(ctx.wsId, { name: "Existing" });
+    const addedSpace = await ctx.kernel.workspaceAuth.createSpace(ctx.wsId, { name: "Added" });
+    const existingDoc = await ctx.kernel.proseTree.createDocument(ctx.wsId, {
+      spaceId: existingSpace.id,
+      kind: "article",
+      title: "Already Synced",
+      contentMarkdown: "existing",
+    });
+    const addedDoc = await ctx.kernel.proseTree.createDocument(ctx.wsId, {
+      spaceId: addedSpace.id,
+      kind: "outline",
+      title: "Added Outline",
+      contentMarkdown: "",
+    });
+    const addedNode = await ctx.kernel.proseTree.createOutlineNode(ctx.wsId, {
+      documentId: addedDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Child node inside added doc",
+    });
+    const addedWf = await ctx.kernel.work.createWorkflowState(ctx.wsId, {
+      scopeType: "space",
+      scopeId: addedSpace.id,
+      name: "Added State",
+      category: "unstarted",
+    });
+    const addedSchema = await ctx.kernel.object.upsertPropertySchema(ctx.wsId, {
+      entityType: "document",
+      scopeType: "space",
+      scopeId: addedSpace.id,
+      spaceId: addedSpace.id,
+      fields: [{ key: "stage", label: "Stage", type: "text", options: [], showInTable: true, showInCard: false, requiredByAgent: false }],
+    });
+    const addedProject = await ctx.kernel.work.createProject(ctx.wsId, {
+      spaceId: addedSpace.id,
+      name: "Added Project",
+      slug: "added-project",
+      keyPrefix: "ADD",
+    });
+    const addedMilestone = await ctx.kernel.work.createMilestone(ctx.wsId, addedProject.id, {
+      name: "Added Milestone",
+    });
+    const addedView = await ctx.kernel.object.createSavedView(ctx.wsId, {
+      name: "Added View",
+      filter: { spaceId: addedSpace.id },
+    });
+    const existingProject = await ctx.kernel.work.createProject(ctx.wsId, {
+      spaceId: existingSpace.id,
+      name: "Existing Project",
+      slug: "existing-project",
+      keyPrefix: "EXI",
+    });
+    const existingMilestone = await ctx.kernel.work.createMilestone(ctx.wsId, existingProject.id, {
+      name: "Existing Milestone",
+    });
+    const existingWf = await ctx.kernel.work.createWorkflowState(ctx.wsId, {
+      scopeType: "space",
+      scopeId: existingSpace.id,
+      name: "Existing State",
+      category: "unstarted",
+    });
+
+    const scopeFilter = { allowedSpaceIds: "*" as const, principalKey: `user:${ctx.owner.actorId}` };
+    const serverRoots = await ctx.kernel.syncAudit.listVisibleRootIds(ctx.wsId, scopeFilter);
+    const ghostDocId = asDocumentId("doc_cvr_ghost_only_on_client");
+
+    let snapshotCalls = 0;
+    const origSnapshot = ctx.kernel.syncAudit.getBootstrapSnapshot.bind(ctx.kernel.syncAudit);
+    const instrumentedKernel: InkadeDbKernel = {
+      ...ctx.kernel,
+      syncAudit: {
+        ...ctx.kernel.syncAudit,
+        getBootstrapSnapshot: (...args) => {
+          snapshotCalls += 1;
+          return origSnapshot(...args);
+        },
+      },
+    };
+    const caches: BootstrapCaches = { bootstrapCache: new Map(), cvrPlanCache: new Map() };
+    const pullCtx: PullRequestContext = {
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      serverInstanceId: "srv_cvr_test",
+      scopeFilter,
+      scopeHash: "hash_cvr_test",
+      maxBytes: 1024 * 1024,
+    };
+
+    // 1. Exact root match (no added roots) must not invoke getBootstrapSnapshot at all.
+    const noAddRes = await pullCvrReconcileCore(
+      { kernel: instrumentedKernel, getServerInstanceId: () => "srv_cvr_test" },
+      caches,
+      ctx.owner,
+      {
+        clientId: "cli_cvr_unit",
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 7,
+        cvrRoots: { roots: serverRoots.roots },
+      },
+      pullCtx,
+    );
+    expect(noAddRes.entries).toEqual([]);
+    expect(noAddRes.appliedSeq).toBe(7);
+    expect(snapshotCalls).toBe(0);
+
+    // 2. Missing addedSpace + ghost client doc produces del strictly before put, plus scoped children.
+    const clientRoots = serverRoots.roots.map((slice) => {
+      if (slice.entityType === "space") {
+        return { entityType: slice.entityType, entityIds: slice.entityIds.filter((id) => id !== addedSpace.id) };
+      }
+      if (slice.entityType === "document") {
+        return {
+          entityType: slice.entityType,
+          entityIds: [...slice.entityIds.filter((id) => id !== addedDoc.id), ghostDocId],
+        };
+      }
+      return slice;
+    });
+    const diffRes = await pullCvrReconcileCore(
+      { kernel: instrumentedKernel, getServerInstanceId: () => "srv_cvr_test" },
+      caches,
+      ctx.owner,
+      {
+        clientId: "cli_cvr_unit",
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 9,
+        cvrRoots: { roots: clientRoots },
+      },
+      pullCtx,
+    );
+    expect(snapshotCalls).toBe(1);
+    expect(diffRes.entries[0]).toMatchObject({ op: "del", entityType: "document", entityId: ghostDocId });
+    const putKeys = new Set(diffRes.entries.filter((e) => e.op === "put").map((e) => `${e.entityType}:${e.entityId}`));
+    const firstPutIdx = diffRes.entries.findIndex((e) => e.op === "put");
+    const lastDelIdx = diffRes.entries.findLastIndex((e) => e.op === "del");
+    expect(lastDelIdx).toBeLessThan(firstPutIdx);
+    expect(putKeys.has(`space:${addedSpace.id}`)).toBe(true);
+    expect(putKeys.has(`document:${addedDoc.id}`)).toBe(true);
+    expect(putKeys.has(`outline_node:${addedNode.id}`)).toBe(true);
+    expect(putKeys.has(`workflow_state:${addedWf.id}`)).toBe(true);
+    expect(putKeys.has(`entity_property_schema:${addedSchema.id}`)).toBe(true);
+    expect(putKeys.has(`project_milestone:${addedMilestone.id}`)).toBe(true);
+    expect(putKeys.has(`saved_view:${addedView.id}`)).toBe(true);
+    expect(putKeys.has(`document:${existingDoc.id}`)).toBe(false);
+    expect(putKeys.has(`workflow_state:${existingWf.id}`)).toBe(false);
+    expect(putKeys.has(`project_milestone:${existingMilestone.id}`)).toBe(false);
+    expect(addedView.id).toBeTruthy();
+    expect(existingSpace.id).not.toBe(asSpaceId("spc_nonexistent"));
+  });
+
+  test("cvr_reconcile enforces cursor kind/epoch/cache isolation, partial-anchor restart, and expired-plan rejection", async () => {
+    const ctx = await setupCtx();
+    const space = await ctx.kernel.workspaceAuth.createSpace(ctx.wsId, { name: "CVR Paginate" });
+    for (let i = 0; i < 6; i += 1) {
+      await ctx.kernel.proseTree.createDocument(ctx.wsId, {
+        spaceId: space.id,
+        kind: "article",
+        title: `cvr-doc-${i}`,
+        contentMarkdown: "z".repeat(1200),
+      });
+    }
+    const state = await ctx.kernel.syncAudit.ensureWorkspaceState(ctx.wsId);
+    const scopeFilter = { allowedSpaceIds: "*" as const, principalKey: `user:${ctx.owner.actorId}` };
+    const caches: BootstrapCaches = { bootstrapCache: new Map(), cvrPlanCache: new Map() };
+    const pullCtx: PullRequestContext = {
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      serverInstanceId: "srv_cvr_cursor",
+      scopeFilter,
+      scopeHash: "hash_cvr_cursor",
+      maxBytes: 2_000,
+    };
+    const deps = { kernel: ctx.kernel, getServerInstanceId: () => "srv_cvr_cursor" };
+    const cvrRoots = {
+      roots: [{ entityType: "document" as const, entityIds: ["doc_ghost_1", "doc_ghost_2"] }],
+    };
+
+    // Wrong lastSyncEpoch returns rebootstrapRequired.
+    const epochMismatch = await pullCvrReconcileCore(
+      deps,
+      caches,
+      ctx.owner,
+      {
+        clientId: "cli_cvr_cur",
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 0,
+        lastSyncEpoch: "evt_wrong_epoch",
+        cvrRoots,
+      },
+      pullCtx,
+    );
+    expect(epochMismatch.rebootstrapRequired).toBe(true);
+    expect(epochMismatch.rebootstrapReason).toBe("epoch_mismatch");
+
+    // Wrong cursor kind fails with VALIDATION_ERROR.
+    const badKindCursor = Buffer.from(
+      JSON.stringify({
+        kind: "bootstrap",
+        mode: "bootstrap_hot",
+        syncEpoch: state.syncEpoch,
+        snapshotSeq: state.currentSeq,
+        offset: 0,
+      }),
+    ).toString("base64url");
+    await expectInkadeError(
+      pullCvrReconcileCore(
+        deps,
+        caches,
+        ctx.owner,
+        {
+          clientId: "cli_cvr_cur",
+          minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          mode: "cvr_reconcile",
+          lastSyncSeq: 0,
+          cursor: badKindCursor,
+          cvrRoots,
+        },
+        pullCtx,
+      ),
+      { code: "VALIDATION_ERROR", status: 400 },
+    );
+
+    // Page 1 populates cvrPlanCache and returns a full keyset cursor.
+    const page1 = await pullCvrReconcileCore(
+      deps,
+      caches,
+      ctx.owner,
+      {
+        clientId: "cli_cvr_cur",
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 0,
+        cvrRoots,
+      },
+      pullCtx,
+    );
+    expect(page1.hasMore).toBe(true);
+    expect(page1.entityTypeManifestHash).toBe(ENTITY_TYPE_MANIFEST_HASH);
+    const cur1 = decodeCursor(page1.nextCursor!);
+    expect(cur1.kind).toBe("cvr");
+    expect(typeof cur1.afterPhase).toBe("string");
+    expect(typeof cur1.afterTier).toBe("number");
+    expect(typeof cur1.afterEntityType).toBe("string");
+    expect(typeof cur1.afterEntityId).toBe("string");
+
+    // Cache hit with offset-only cursor resumes at cursor.offset (before stale epoch deletes cache).
+    const offsetOnlyCursor = Buffer.from(
+      JSON.stringify({
+        kind: "cvr",
+        planId: cur1.planId,
+        syncEpoch: state.syncEpoch,
+        snapshotSeq: cur1.snapshotSeq,
+        offset: 1,
+      }),
+    ).toString("base64url");
+    const cachedOffsetPage = await pullCvrReconcileCore(
+      deps,
+      caches,
+      ctx.owner,
+      {
+        clientId: "cli_cvr_cur",
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 0,
+        cursor: offsetOnlyCursor,
+      },
+      pullCtx,
+    );
+    expect(cachedOffsetPage.entries[0]?.entityId).toBe("doc_ghost_2");
+
+    // Cursor with wrong syncEpoch forces rebootstrap and deletes cache entry.
+    const wrongEpochCursor = Buffer.from(
+      JSON.stringify({ ...cur1, syncEpoch: "evt_stale_epoch" }),
+    ).toString("base64url");
+    const staleRes = await pullCvrReconcileCore(
+      deps,
+      caches,
+      ctx.owner,
+      {
+        clientId: "cli_cvr_cur",
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 0,
+        cursor: wrongEpochCursor,
+        cvrRoots,
+      },
+      pullCtx,
+    );
+    expect(staleRes.rebootstrapRequired).toBe(true);
+    expect(staleRes.rebootstrapReason).toBe("epoch_mismatch");
+    expect(caches.cvrPlanCache.size).toBe(0);
+
+    // Re-populate cache to verify cache-entry mismatch isolation without cvrRoots.
+    await pullCvrReconcileCore(
+      deps,
+      caches,
+      ctx.owner,
+      {
+        clientId: "cli_cvr_cur",
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 0,
+        cvrRoots,
+      },
+      pullCtx,
+    );
+    // Replace key with the original page1 planId entry check via fresh page1.
+    const page1Again = await pullCvrReconcileCore(
+      deps,
+      caches,
+      ctx.owner,
+      {
+        clientId: "cli_cvr_cur",
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 0,
+        cvrRoots,
+      },
+      pullCtx,
+    );
+    const activeCursor = page1Again.nextCursor!;
+
+    // Cache mismatch (different scopeHash) without cvrRoots fails closed.
+    await expectInkadeError(
+      pullCvrReconcileCore(
+        deps,
+        caches,
+        ctx.owner,
+        {
+          clientId: "cli_cvr_cur",
+          minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          mode: "cvr_reconcile",
+          lastSyncSeq: 0,
+          cursor: page1.nextCursor!,
+        },
+        { ...pullCtx, scopeHash: "different_hash" },
+      ),
+      { code: "VALIDATION_ERROR", status: 400 },
+    );
+
+    // Cache miss (different principalKey) with partial anchors restarts safely at offset 0.
+    const emptyCaches: BootstrapCaches = { bootstrapCache: new Map(), cvrPlanCache: new Map() };
+    const partialAnchors = [
+      { kind: "cvr", planId: cur1.planId, syncEpoch: state.syncEpoch, snapshotSeq: cur1.snapshotSeq, offset: 2, afterTier: 1, afterEntityType: "document", afterEntityId: "doc_ghost_2" },
+      { kind: "cvr", planId: cur1.planId, syncEpoch: state.syncEpoch, snapshotSeq: cur1.snapshotSeq, offset: 2, afterPhase: "del", afterEntityType: "document", afterEntityId: "doc_ghost_2" },
+      { kind: "cvr", planId: cur1.planId, syncEpoch: state.syncEpoch, snapshotSeq: cur1.snapshotSeq, offset: 2, afterPhase: "del", afterTier: 1, afterEntityId: "doc_ghost_2" },
+      { kind: "cvr", planId: cur1.planId, syncEpoch: state.syncEpoch, snapshotSeq: cur1.snapshotSeq, offset: 2, afterPhase: "del", afterTier: 1, afterEntityType: "document" },
+    ];
+    for (const partial of partialAnchors) {
+      const restarted = await pullCvrReconcileCore(
+        deps,
+        { bootstrapCache: new Map(), cvrPlanCache: new Map() },
+        ctx.owner,
+        {
+          clientId: "cli_cvr_cur",
+          minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+          mode: "cvr_reconcile",
+          lastSyncSeq: 0,
+          cursor: Buffer.from(JSON.stringify(partial)).toString("base64url"),
+          cvrRoots,
+        },
+        pullCtx,
+      );
+      expect(restarted.entries[0]?.entityId).toBe("doc_ghost_1");
+    }
+
+    // Cache miss with full anchor resumes strictly after the anchor (binary search).
+    const resumed = await pullCvrReconcileCore(
+      deps,
+      emptyCaches,
+      ctx.owner,
+      {
+        clientId: "cli_cvr_cur",
+        minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 0,
+        cursor: page1.nextCursor!,
+        cvrRoots,
+      },
+      pullCtx,
+    );
+    const page1Ids = new Set(page1.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`));
+    for (const entry of resumed.entries) {
+      expect(page1Ids.has(`${entry.op}:${entry.entityType}:${entry.entityId}`)).toBe(false);
+    }
+
+    // Stale/wrong principalKey/workspaceId on cache entry cannot be reused without cvrRoots.
+    const activePlanId = String(decodeCursor(activeCursor).planId);
+    const cacheEntryPair = [...caches.cvrPlanCache.entries()].find(([k]) => k.endsWith(activePlanId))!;
+    const [cacheKey, cachedVal] = cacheEntryPair;
+    for (const poisoned of [
+      { ...cachedVal, workspaceId: "ws_other" },
+      { ...cachedVal, principalKey: "tok_other" },
+      { ...cachedVal, scopeHash: "hash_other" },
+      { ...cachedVal, syncEpoch: "evt_other" },
+      { ...cachedVal, createdAt: 0 },
+    ]) {
+      caches.cvrPlanCache.set(cacheKey, poisoned);
+      await expectInkadeError(
+        pullCvrReconcileCore(
+          deps,
+          caches,
+          ctx.owner,
+          {
+            clientId: "cli_cvr_cur",
+            minProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+            maxProtocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+            mode: "cvr_reconcile",
+            lastSyncSeq: 0,
+            cursor: activeCursor,
+          },
+          pullCtx,
+        ),
+        { code: "VALIDATION_ERROR", status: 400 },
+      );
+    }
   });
 });

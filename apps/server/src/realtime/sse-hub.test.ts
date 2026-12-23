@@ -622,6 +622,306 @@ describe("isEventVisibleToScope & SseHub subscriber lifecycle", () => {
       allowedEntityTypes: ["document"],
     };
     expect(isEventVisibleToScope(projectChangedNoDoc, docsOnlyScope, spaces)).toBe(false);
+
+    // Artifact kind maps specifically to document_artifact (not space/document fallback).
+    const artifactOnlyScope: TokenScope = { ...scopedWrite, allowedEntityTypes: ["document_artifact"] };
+    const spaceOnlyScope: TokenScope = { ...scopedWrite, allowedEntityTypes: ["space"] };
+    const plainArtifactEvt = baseEvent({
+      type: "entity.changed",
+      payload: createEntityChangedPayload({ entity: "artifact", action: "updated" }),
+    });
+    expect(isEventVisibleToScope(plainArtifactEvt, artifactOnlyScope, spaces)).toBe(true);
+    expect(isEventVisibleToScope(plainArtifactEvt, spaceOnlyScope, spaces)).toBe(false);
+
+    // Non-custom entitySubtype string is ignored (does not masquerade as a custom subtype).
+    const nonCustomSubEvt = baseEvent({
+      type: "entity.changed",
+      payload: createEntityChangedPayload({
+        entity: "artifact",
+        action: "updated",
+        entitySubtype: "plain_chart",
+      }),
+    });
+    expect(isEventVisibleToScope(nonCustomSubEvt, artifactOnlyScope, spaces)).toBe(true);
+    expect(
+      isEventVisibleToScope(
+        baseEvent({
+          type: "entity.changed",
+          payload: createEntityChangedPayload({
+            entity: "artifact",
+            action: "updated",
+            entitySubtype: "custom:chart",
+          }),
+        }),
+        { ...scopedWrite, allowedEntityTypes: ["custom:chart"] },
+        spaces,
+      ),
+    ).toBe(true);
+    expect(
+      isEventVisibleToScope(
+        baseEvent({
+          type: "entity.changed",
+          payload: createEntityChangedPayload({
+            entity: "artifact",
+            action: "updated",
+            entitySubtype: "custom:chart",
+          }),
+        }),
+        artifactOnlyScope,
+        spaces,
+      ),
+    ).toBe(false);
+
+    // wake.acked resolves target.entityType when present, and falls back to document when absent.
+    const taskOnlyScope: TokenScope = { ...scopedWrite, allowedEntityTypes: ["task"] };
+    const docOnlyScope: TokenScope = { ...scopedWrite, allowedEntityTypes: ["document"] };
+    expect(isEventVisibleToScope(wakeAckEvt, taskOnlyScope, spaces)).toBe(true);
+    expect(isEventVisibleToScope(wakeAckEvt, docOnlyScope, spaces)).toBe(false);
+    const wakeAckNoTarget = baseEvent({
+      type: "wake.acked",
+      payload: {
+        wakeId: asWakeEventId("wak_2"),
+        bindingId: null,
+        target: undefined,
+        deliveryStatus: "acked",
+        ackedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+    expect(isEventVisibleToScope(wakeAckNoTarget, docOnlyScope, spaces)).toBe(true);
+    expect(isEventVisibleToScope(wakeAckNoTarget, taskOnlyScope, spaces)).toBe(false);
+
+    // trustTier filtering uses allowedTrustTiers when present on the envelope.
+    const ownerTrustScope: TokenScope = {
+      ...scopedWrite,
+      allowedTrustTiers: ["owner_authored"],
+    };
+    expect(
+      isEventVisibleToScope(
+        baseEvent({
+          type: "entity.changed",
+          trustTier: "external_clip",
+          payload: createEntityChangedPayload({ entity: "document", action: "updated" }),
+        }),
+        ownerTrustScope,
+        spaces,
+      ),
+    ).toBe(false);
+    expect(
+      isEventVisibleToScope(
+        baseEvent({
+          type: "entity.changed",
+          trustTier: "owner_authored",
+          payload: createEntityChangedPayload({ entity: "document", action: "updated" }),
+        }),
+        ownerTrustScope,
+        spaces,
+      ),
+    ).toBe(true);
+
+    // sync.poke unrestricted check covers allowedEntityTypes "*" vs restricted and tagAllowlist.
+    const wildcardEntitiesAdmin: TokenScope = { ...OWNER_SCOPE, allowedEntityTypes: ["*"] };
+    expect(isEventVisibleToScope(restPoke, wildcardEntitiesAdmin, spaces)).toBe(true);
+    expect(
+      isEventVisibleToScope(restPoke, { ...OWNER_SCOPE, allowedEntityTypes: ["document"] }, spaces),
+    ).toBe(false);
+    expect(
+      isEventVisibleToScope(restPoke, { ...OWNER_SCOPE, tagAllowlist: ["public"] }, spaces),
+    ).toBe(false);
+    expect(isEventVisibleToScope(syncPushMissingSpaces, OWNER_SCOPE, spaces)).toBe(true);
+    expect(
+      isEventVisibleToScope(
+        baseEvent({
+          type: "sync.poke",
+          spaceId: null,
+          payload: { syncSeq: 4, syncEpoch: "ep_4", reason: "other_reason" },
+        }),
+        scopedWrite,
+        spaces,
+      ),
+    ).toBe(true);
+    expect(
+      isEventVisibleToScope(
+        baseEvent({
+          type: "sync.poke",
+          spaceId: null,
+          payload: { syncSeq: 5, syncEpoch: "ep_5" },
+        }),
+        scopedWrite,
+        spaces,
+      ),
+    ).toBe(true);
+    expect(
+      isEventVisibleToScope(
+        baseEvent({
+          type: "sync.poke",
+          spaceId: null,
+          payload: {
+            syncSeq: 6,
+            syncEpoch: "ep_6",
+            reason: "sync_push",
+            affectedSpaceIds: [],
+          } as InkadeEvent<"sync.poke">["payload"] & { readonly affectedSpaceIds: readonly string[] },
+        }),
+        scopedWrite,
+        spaces,
+      ),
+    ).toBe(false);
+
+    // Preferences visibility fails closed on mismatched user/token, token impersonating user, or non-pref entityId.
+    expect(isEventVisibleToScope(prefTargetUser, scopedWrite, spaces, { userId: usrB })).toBe(false);
+    expect(
+      isEventVisibleToScope(prefEntityUser, scopedWrite, spaces, { userId: usrA, tokenId: tokA }),
+    ).toBe(false);
+    expect(
+      isEventVisibleToScope(prefEntityUser, scopedWrite, spaces, { userId: usrB }),
+    ).toBe(false);
+    expect(
+      isEventVisibleToScope(prefEntityToken, scopedWrite, spaces, { tokenId: tokB }),
+    ).toBe(false);
+    expect(
+      isEventVisibleToScope(
+        baseEvent({
+          type: "entity.changed",
+          spaceId: null,
+          payload: createEntityChangedPayload({ entity: "preferences", action: "updated", entityId: "plain_id" }),
+        }),
+        scopedWrite,
+        spaces,
+        { userId: usrA },
+      ),
+    ).toBe(false);
+    expect(
+      isEventVisibleToScope(
+        baseEvent({
+          type: "entity.changed",
+          spaceId: null,
+          payload: createEntityChangedPayload({ entity: "preferences", action: "updated", entityId: 123 as never }),
+        }),
+        OWNER_SCOPE,
+        spaces,
+      ),
+    ).toBe(false);
+
+    // Non-entity.changed event never routes through preferences check.
+    const nonEntityChanged = baseEvent({
+      type: "agent.tool.started",
+      spaceId: spcAllowed,
+      payload: {
+        invocationId: "inv_pref",
+        transport: "mcp",
+        toolName: "read",
+        tokenId: null,
+        tokenName: null,
+        mutating: false,
+        entity: "preferences",
+      } as never,
+    });
+    expect(isEventVisibleToScope(nonEntityChanged, spaceOnlyScope, spaces)).toBe(true);
+
+    // embed.shell_event checks embedSessionId, targetTokenId, targetUserId, and admin fallback precisely.
+    const embedNoTargetNullSpace = baseEvent({
+      type: "embed.shell_event",
+      spaceId: null,
+      payload: {
+        direction: "inkade_to_host",
+        embedSessionId: null,
+        message: { protocol: "inkade.embed.v1", type: "inkade.ready", capabilities: [] } as never,
+      },
+    });
+    expect(isEventVisibleToScope(embedNoTargetNullSpace, scopedWrite, spaces, {})).toBe(false);
+    expect(
+      isEventVisibleToScope(embedNoTargetNullSpace, OWNER_SCOPE, spaces, { tokenId: tokA }),
+    ).toBe(false);
+    expect(
+      isEventVisibleToScope(
+        embedNoTargetNullSpace,
+        { ...OWNER_SCOPE, spaceIds: [spcAllowed] },
+        spaces,
+        { userId: usrA },
+      ),
+    ).toBe(false);
+    expect(
+      isEventVisibleToScope(embedBySession, scopedWrite, spaces, { embedSessionId: "emb_other" }),
+    ).toBe(false);
+    expect(
+      isEventVisibleToScope(embedByToken, scopedWrite, spaces, { tokenId: tokB }),
+    ).toBe(false);
+    expect(
+      isEventVisibleToScope(embedByUser, scopedWrite, spaces, { userId: usrA, tokenId: tokA }),
+    ).toBe(false);
+    expect(
+      isEventVisibleToScope(embedByUser, scopedWrite, spaces, { userId: usrB }),
+    ).toBe(false);
+
+    // Space-scoped envelopes check Space entity type (not Document) when allowedEntityTypes is narrowed.
+    expect(isEventVisibleToScope(briefingWakeEvt, spaceOnlyScope, spaces)).toBe(true);
+    expect(isEventVisibleToScope(briefingWakeEvt, docOnlyScope, spaces)).toBe(false);
+    const spaceEntityEvt = baseEvent({
+      type: "entity.changed",
+      spaceId: spcAllowed,
+      payload: createEntityChangedPayload({ entity: "space", action: "updated" }),
+    });
+    expect(isEventVisibleToScope(spaceEntityEvt, spaceOnlyScope, spaces)).toBe(true);
+    expect(isEventVisibleToScope(spaceEntityEvt, docOnlyScope, spaces)).toBe(false);
+    const briefingRunWithDoc = baseEvent({
+      type: "entity.changed",
+      spaceId: spcAllowed,
+      documentId: asDocumentId("doc_br_1"),
+      payload: createEntityChangedPayload({
+        entity: "briefing_run",
+        action: "updated",
+        entityId: "brun_1",
+      }),
+    });
+    expect(isEventVisibleToScope(briefingRunWithDoc, docOnlyScope, spaces)).toBe(true);
+    expect(isEventVisibleToScope(briefingRunWithDoc, spaceOnlyScope, spaces)).toBe(false);
+    expect(isEventVisibleToScope(toolStartedNoDoc, spaceOnlyScope, spaces)).toBe(true);
+    expect(isEventVisibleToScope(toolStartedNoDoc, docOnlyScope, spaces)).toBe(false);
+    const toolFinishedNoDoc = baseEvent({
+      type: "agent.tool.finished",
+      spaceId: spcAllowed,
+      payload: {
+        invocationId: "inv_2",
+        transport: "mcp",
+        toolName: "search_documents",
+        tokenId: null,
+        tokenName: null,
+        mutating: false,
+        status: "ok",
+        durationMs: 1,
+      },
+    });
+    expect(isEventVisibleToScope(toolFinishedNoDoc, spaceOnlyScope, spaces)).toBe(true);
+    expect(isEventVisibleToScope(toolFinishedNoDoc, docOnlyScope, spaces)).toBe(false);
+    const toolStartedWithDoc = baseEvent({
+      type: "agent.tool.started",
+      spaceId: spcAllowed,
+      documentId: asDocumentId("doc_tool_1"),
+      payload: {
+        invocationId: "inv_3",
+        transport: "mcp",
+        toolName: "read_document",
+        tokenId: null,
+        tokenName: null,
+        mutating: false,
+      },
+    });
+    expect(isEventVisibleToScope(toolStartedWithDoc, docOnlyScope, spaces)).toBe(true);
+    expect(isEventVisibleToScope(toolStartedWithDoc, spaceOnlyScope, spaces)).toBe(false);
+
+    // Generic null-space events are visible only to unrestricted admin scopes.
+    const genericNullSpace = baseEvent({
+      type: "entity.changed",
+      spaceId: null,
+      payload: createEntityChangedPayload({ entity: "document", action: "updated" }),
+    });
+    expect(isEventVisibleToScope(genericNullSpace, OWNER_SCOPE, spaces)).toBe(true);
+    expect(
+      isEventVisibleToScope(genericNullSpace, { ...OWNER_SCOPE, spaceIds: [spcAllowed] }, spaces),
+    ).toBe(false);
+    expect(
+      isEventVisibleToScope(genericNullSpace, { ...OWNER_SCOPE, permission: "write" }, spaces),
+    ).toBe(false);
   });
 
   test("SseHub handles empty filter fast-path, listener registration/errors, user revocation, and compatibility window eviction", async () => {
