@@ -199,16 +199,18 @@ test.describe("Enterprise Agenda calendar", () => {
     await expect(pill).toBeVisible();
     await waitForTwoFrames(page);
 
-    // 1. Click an empty visible slot → anchored composer at that exact time.
+    // 1. Single-click on empty slot must NOT open the create popover (D5 anti-misclick);
+    // double-click opens the anchored composer at that exact time.
     const slotLane = page.locator('.inkade-fc-slot-lane[data-time="11:00:00"]').first();
     await expect(slotLane).toBeVisible();
     const laneBox = await slotLane.boundingBox();
     expect(laneBox).not.toBeNull();
-    await page.mouse.click(
-      laneBox!.x + Math.round(laneBox!.width * 0.5),
-      laneBox!.y + Math.max(2, Math.round(laneBox!.height / 2)),
-    );
+    const slotX = laneBox!.x + Math.round(laneBox!.width * 0.5);
+    const slotY = laneBox!.y + Math.max(2, Math.round(laneBox!.height / 2));
+    await page.mouse.click(slotX, slotY);
     const composer = page.getByTestId("agenda-create-composer");
+    await expect(composer).toHaveCount(0);
+    await page.mouse.dblclick(slotX, slotY);
     await expect(composer).toBeVisible();
     await composer.locator("input").first().fill(slotTaskTitle);
     await composer.locator("input").first().press("Enter");

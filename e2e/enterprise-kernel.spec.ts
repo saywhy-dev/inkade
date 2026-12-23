@@ -778,12 +778,16 @@ test.describe("Inkade Enterprise Kernel V2 Full-Stack Closures (M8-02)", () => {
     // 2. Post @agent comment in TaskDetailCommentsSection -> wakes bound agent with comment_mention
     await expect(page.getByTestId("task-delegate-confirm-btn")).toHaveCount(0);
     const commentsSection = drawer.getByTestId("task-comments-section");
-    const mentionSelect = commentsSection.getByTestId("task-comment-mention-select");
-    await expect(mentionSelect).toBeVisible();
-    const mentionOption = page.locator('[role="option"]').filter({ hasText: task1Original }).first();
+    const mentionTrigger = commentsSection.getByTestId("task-comment-mention-trigger");
+    await expect(mentionTrigger).toBeVisible();
+    const mentionOption = commentsSection
+      .getByTestId("marginalia-agent-mention-menu")
+      .locator('[role="option"]')
+      .filter({ hasText: task1Original })
+      .first();
     await expect(async () => {
-      if ((await mentionSelect.getAttribute("aria-expanded")) !== "true") {
-        await mentionSelect.click();
+      if ((await mentionTrigger.getAttribute("aria-pressed")) !== "true") {
+        await mentionTrigger.click();
       }
       await expect(mentionOption).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 10_000 });

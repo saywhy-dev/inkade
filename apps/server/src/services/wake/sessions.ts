@@ -23,11 +23,11 @@ import {
 import { BRIDGE_TOKEN_CAPABILITY_KEY, type WakeServiceKernel } from "./types.ts";
 
 /** Watch daemons send heartbeats every 30s; mark stale after 3 minutes. */
-export const WATCH_BRIDGE_SESSION_TTL_MS = 3 * 60 * 1_000;
+const WATCH_BRIDGE_SESSION_TTL_MS = 3 * 60 * 1_000;
 /** Request-driven MCP sessions refresh `lastSeenAt` on each valid `/mcp` request. */
-export const MCP_BRIDGE_SESSION_TTL_MS = 15 * 60 * 1_000;
+const MCP_BRIDGE_SESSION_TTL_MS = 15 * 60 * 1_000;
 /** Event-driven hook sessions have no background keepalive daemon, so keep a 60m standby window. */
-export const HOOK_BRIDGE_SESSION_TTL_MS = 60 * 60 * 1_000;
+const HOOK_BRIDGE_SESSION_TTL_MS = 60 * 60 * 1_000;
 
 /**
  * Evaluates a bridge session's effective online/offline status according to its transport tier:
@@ -35,7 +35,7 @@ export const HOOK_BRIDGE_SESSION_TTL_MS = 60 * 60 * 1_000;
  * - `capabilities.hookDialect` (without watch): 60m standby grace window until `SessionEnd`
  * - otherwise (MCP/request-driven): 15m TTL refreshed by valid MCP requests
  */
-export function resolveBridgeSessionEffectiveStatus(
+function resolveBridgeSessionEffectiveStatus(
   session: BridgeSessionRecord,
   nowMs: number = Date.now(),
 ): BridgeSessionStatus {

@@ -32,7 +32,7 @@ import {
 export const AGENDA_SELECT_MIN_DISTANCE_PX = 10;
 
 /** Maximum interval (ms) between two blank clicks in the same cell to count as double-click. */
-export const AGENDA_DOUBLE_CLICK_WINDOW_MS = 400;
+const AGENDA_DOUBLE_CLICK_WINDOW_MS = 400;
 
 /** Viewport-space anchor handed to the anchored task composer / quick-edit popover. */
 interface AgendaAnchorRect {
