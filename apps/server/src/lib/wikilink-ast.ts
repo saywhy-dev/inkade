@@ -141,7 +141,21 @@ export function splitObsidianWikiLinkTokens(text: string): readonly ObsidianWiki
       continue;
     }
     const balancedCloseIdx = findBalancedWikiLinkClose(text, openIdx + 2);
-    const closeIdx = balancedCloseIdx >= 0 ? balancedCloseIdx : nextClose;
+    let closeIdx = balancedCloseIdx;
+    if (closeIdx < 0) {
+      const innerUntilNextClose = text.slice(openIdx + 2, nextClose);
+      const nestedOpenIdx = innerUntilNextClose.indexOf("[[");
+      const pipeIdx = innerUntilNextClose.indexOf("|");
+      const hasNestedOpenBeforePipe =
+        nestedOpenIdx >= 0 && (pipeIdx < 0 || nestedOpenIdx < pipeIdx);
+      if (!hasNestedOpenBeforePipe) {
+        closeIdx = nextClose;
+      }
+    }
+    if (closeIdx < 0) {
+      cursor = openIdx + 2;
+      continue;
+    }
     const isEmbed = openIdx > lastIndex && text.charCodeAt(openIdx - 1) === 33 /* ! */;
     const startOffset = isEmbed ? openIdx - 1 : openIdx;
     const endOffset = closeIdx + 2;

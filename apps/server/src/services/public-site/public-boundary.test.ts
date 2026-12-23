@@ -1004,4 +1004,80 @@ describe("S5.3 public boundary adversarial invariants (W13-W15)", () => {
     expect(shareJson.document.contentMarkdown).toContain("see [note]");
     expect(shareJson.document.contentMarkdown).not.toContain("[[");
   });
+
+  test("EXT-46 nested unclosed [[ prefixes and malformed [[ aliases fail closed without leaking private titles", async () => {
+    const { baseUrl } = await startTestServer();
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const privateTitle = "Secret Plan";
+    const secondPrivateTitle = "Private Two";
+    await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: privateTitle,
+      contentMarkdown: "PRIVATE_ONE_BODY",
+    });
+    await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: secondPrivateTitle,
+      contentMarkdown: "PRIVATE_TWO_BODY",
+    });
+    await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Public Doc",
+      contentMarkdown: "Safe public destination.",
+    });
+    const hostDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "EXT46 Nested Unclosed Host",
+      contentMarkdown: [
+        `[[unclosed [[${privateTitle}]]`,
+        `[[unclosed [[${privateTitle}|safe nested alias]]`,
+        `[[${privateTitle}|[[${secondPrivateTitle}]]`,
+        `[[Public Doc|[[${secondPrivateTitle}]]`,
+        `[[${privateTitle}|[[Public Doc]] [[${secondPrivateTitle}]]`,
+        `[[${privateTitle}|see [unclosed [[${secondPrivateTitle}]]`,
+        "[[Public Doc]]",
+      ].join("\n\n"),
+    });
+
+    const site = await adminSdk.publicSites.create({
+      slug: "ext46-nested-garden",
+      title: "EXT46 Nested Garden",
+      subtitle: "",
+      sourceType: "space",
+      sourceId: DEFAULT_SPACE_IDS.research,
+      exposedFields: [],
+      enableRss: true,
+      enabled: true,
+    });
+    const shareLink = await adminSdk.shareLinks.create({ documentId: hostDoc.id });
+
+    const siteText = await (await fetch(`${baseUrl}/api/v1/public/sites/ext46-nested-garden`)).text();
+    const docText = await (
+      await fetch(`${baseUrl}/api/v1/public/sites/ext46-nested-garden/docs/${hostDoc.slug}`)
+    ).text();
+    const feedText = await (await fetch(`${baseUrl}/site/ext46-nested-garden/feed.xml`)).text();
+    const shareText = await (await fetch(`${baseUrl}/api/v1/public/shares/${shareLink.token}`)).text();
+    const zipBytes = await adminSdk.publicSites.exportZip(site.id);
+    const archive = unzipSync(zipBytes);
+    const zipHtmls = Object.values(archive).map((bytes) => strFromU8(bytes));
+
+    for (const payload of [siteText, docText, feedText, shareText, ...zipHtmls]) {
+      expect(payload).not.toContain(privateTitle);
+      expect(payload).not.toContain(secondPrivateTitle);
+    }
+    expect(docText).toContain("safe nested alias");
+    expect(docText).toContain("Public Doc");
+    expect(feedText).toContain("Public Doc");
+    const shareJson = JSON.parse(shareText) as {
+      document: { contentMarkdown: string; excerpt: string };
+    };
+    expect(shareJson.document.excerpt).not.toContain(privateTitle);
+    expect(shareJson.document.excerpt).not.toContain(secondPrivateTitle);
+    expect(shareJson.document.contentMarkdown).toContain("safe nested alias");
+  });
 });

@@ -17,7 +17,11 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
-import { rewriteObsidianWikiLinks, type ParsedObsidianWikiLink } from "../lib/wikilink-ast.ts";
+import {
+  rewriteObsidianWikiLinks,
+  splitObsidianWikiLinkTokens,
+  type ParsedObsidianWikiLink,
+} from "../lib/wikilink-ast.ts";
 
 /**
  * Strips internal/hidden property keys (`_*`, `_source`, etc.) and optionally restricts keys to an
@@ -150,6 +154,13 @@ export function buildPublicWikilinkKeySet(
 
 const MAX_WIKILINK_ALIAS_DEPTH = 8;
 
+function hasUnmatchedDoubleBracket(text: string): boolean {
+  if (!text.includes("[[")) return false;
+  const segments = splitObsidianWikiLinkTokens(text);
+  if (!segments) return true;
+  return segments.some((segment) => segment.kind === "text" && segment.value.includes("[["));
+}
+
 function sanitizeWikilinkAlias(
   alias: string,
   keySet: PublicWikilinkKeySet,
@@ -158,7 +169,14 @@ function sanitizeWikilinkAlias(
 ): string {
   if (!alias.includes("[[")) return alias;
   if (depth >= MAX_WIKILINK_ALIAS_DEPTH) return "";
-  return sanitizePublicWikilinksInternal(alias, keySet, preservePublicWikilink, depth + 1);
+  const sanitized = sanitizePublicWikilinksInternal(
+    alias,
+    keySet,
+    preservePublicWikilink,
+    depth + 1,
+  );
+  if (hasUnmatchedDoubleBracket(sanitized)) return "";
+  return sanitized;
 }
 
 function failClosedWikilinkReplacement(
@@ -185,7 +203,9 @@ function resolvePublicWikilinkValue(
       if (safeAlias !== link.alias) {
         const prefix = link.isEmbed ? "!" : "";
         const target = link.anchor ? `${link.target}#${link.anchor}` : link.target;
-        return `${prefix}[[${target}|${safeAlias}]]`;
+        return safeAlias.length > 0
+          ? `${prefix}[[${target}|${safeAlias}]]`
+          : `${prefix}[[${target}]]`;
       }
     }
     return null;

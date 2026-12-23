@@ -68,5 +68,14 @@ describe("apps/server Obsidian WikiLink AST parser & rewriter", () => {
 
     const unclosed = parseObsidianWikiLinks("[[unclosed [[Secret Plan]] and [[ ]][[Second Secret]]");
     expect(unclosed.map((item) => item.target)).toEqual(["Secret Plan", "Second Secret"]);
+
+    const nestedPrefixWithAlias = parseObsidianWikiLinks(
+      "[[unclosed [[Secret Plan|safe alias]] and [[Secret Plan|see [unclosed]] and [[Secret Plan|[[Private Two]]",
+    );
+    expect(nestedPrefixWithAlias.map((item) => ({ target: item.target, alias: item.alias }))).toEqual([
+      { target: "Secret Plan", alias: "safe alias" },
+      { target: "Secret Plan", alias: "see [unclosed" },
+      { target: "Secret Plan", alias: "[[Private Two" },
+    ]);
   });
 });
