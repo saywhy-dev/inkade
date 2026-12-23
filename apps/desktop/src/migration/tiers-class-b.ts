@@ -143,6 +143,32 @@ export async function flushDeferredAssetAnnotations(
   await pushTierEnvelopes("document_asset", envelopes, ctx.input.remoteClient, ctx.state);
 }
 
+function collectDeferredAssetAnnotations(
+  asset: MigrationContext["localBundle"]["documentAssets"][number],
+  remoteAssetId: DeferredAssetAnnotationInput["assetId"],
+  targetDocId: ReturnType<typeof asDocumentId> | undefined,
+  mapId: (raw: string) => string,
+  out: DeferredAssetAnnotationInput[],
+): void {
+  if (!targetDocId || asset.annotations.length === 0) return;
+  for (const ann of asset.annotations) {
+    const mappedNoteNodeId = ann.noteNodeId
+      ? asOutlineNodeId(mapId(ann.noteNodeId))
+      : undefined;
+    out.push({
+      assetId: remoteAssetId,
+      annotationId: asPdfAnnotationId(mapId(ann.id)),
+      rawAnnotationId: ann.id,
+      targetDocId,
+      noteNodeId: mappedNoteNodeId,
+      page: ann.page,
+      rects: ann.rects,
+      quote: ann.quote,
+      color: ann.color,
+    });
+  }
+}
+
 export async function pushDocumentAssetTier(
   ctx: MigrationContext,
   options?: { readonly deferAnnotations?: boolean | undefined },
@@ -175,16 +201,23 @@ export async function pushDocumentAssetTier(
       continue;
     }
 
-    if (ctx.state.completedMutationIds.has(mutId)) {
-      recordExpectedTargetEntity(ctx.state, "document_asset", mapId(asset.id));
-      incrementPushedEntityCount(ctx.state, "document_asset", 1);
-      migrated += 1;
-      continue;
-    }
-
     const mappedDocId = asset.companionDocumentId
       ? asDocumentId(mapId(asset.companionDocumentId))
       : undefined;
+    const assetDocKey = `asset_doc:${asset.id}`;
+    if (ctx.state.completedMutationIds.has(mutId)) {
+      const remoteAssetId = mapId(asset.id) as DeferredAssetAnnotationInput["assetId"];
+      recordExpectedTargetEntity(ctx.state, "document_asset", remoteAssetId);
+      incrementPushedEntityCount(ctx.state, "document_asset", 1);
+      migrated += 1;
+      // Rebuild deferred annotations on resume so any interruption between asset upload and
+      // annotation flush still replays missing annotations idempotently via `completedMutationIds`.
+      const cachedDocId = ctx.state.idMap.get(assetDocKey);
+      const targetDocId = mappedDocId ?? (cachedDocId ? asDocumentId(cachedDocId) : undefined);
+      collectDeferredAssetAnnotations(asset, remoteAssetId, targetDocId, mapId, deferredAnnotations);
+      continue;
+    }
+
     try {
       const pdfBytes = await ctx.input.localClient.attachments.download(
         asAttachmentId(asset.attachmentId),
@@ -197,28 +230,14 @@ export async function pushDocumentAssetTier(
         ...(mappedDocId ? { documentId: mappedDocId } : {}),
       });
       ctx.state.idMap.set(asset.id, result.asset.id);
+      const targetDocId = mappedDocId ?? result.document.id;
+      ctx.state.idMap.set(assetDocKey, targetDocId);
       recordExpectedTargetEntity(ctx.state, "document_asset", result.asset.id);
       ctx.state.completedMutationIds.add(mutId);
       incrementPushedEntityCount(ctx.state, "document_asset", 1);
       migrated += 1;
 
-      const targetDocId = mappedDocId ?? result.document.id;
-      for (const ann of asset.annotations) {
-        const mappedNoteNodeId = ann.noteNodeId
-          ? asOutlineNodeId(mapId(ann.noteNodeId))
-          : undefined;
-        deferredAnnotations.push({
-          assetId: result.asset.id,
-          annotationId: asPdfAnnotationId(mapId(ann.id)),
-          rawAnnotationId: ann.id,
-          targetDocId,
-          noteNodeId: mappedNoteNodeId,
-          page: ann.page,
-          rects: ann.rects,
-          quote: ann.quote,
-          color: ann.color,
-        });
-      }
+      collectDeferredAssetAnnotations(asset, result.asset.id, targetDocId, mapId, deferredAnnotations);
     } catch (error) {
       throw new LocalToRemoteMigrationError(
         "MIGRATION_STEP_FAILED",

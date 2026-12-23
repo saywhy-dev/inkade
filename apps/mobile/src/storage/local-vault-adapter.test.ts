@@ -682,6 +682,8 @@ describe("LocalVaultAdapter ↔ ConnectedSyncAdapter three-way symmetry", () => 
     const connChildDocs = await connected.documents.list({ tag: "ops/urgent" });
     expect(localChildDocs.map((d) => d.id)).toEqual([opsChildDocId]);
     expect(localChildDocs.map((d) => d.id)).toEqual(connChildDocs.map((d) => d.id));
+    expect(await local.documents.list({ tag: "#" })).toEqual([]);
+    expect(await connected.documents.list({ tag: "#" })).toEqual([]);
 
     // P1-F4: Seed 520 extra documents and 520 extra tasks directly into SQLite to exceed OBJECT_QUERY_MAX_LIMIT (500).
     await executor.run("BEGIN");

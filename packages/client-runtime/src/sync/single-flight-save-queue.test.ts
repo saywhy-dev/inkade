@@ -187,6 +187,48 @@ describe("SingleFlightSaveQueue", () => {
     retryGate.resolve("unused");
   });
 
+  test("Review #10 P1-2: restores merged pending dirty draft if an idle enqueue following a prior failure also fails", async () => {
+    let failCount = 2;
+    const calls: Array<{ readonly text: string; readonly silent: boolean }> = [];
+    const queue = new SingleFlightSaveQueue<{ readonly text: string; readonly silent: boolean }, string>({
+      initialKey: "doc_fail_twice",
+      execute: (payload) => {
+        calls.push(payload);
+        if (failCount > 0) {
+          failCount -= 1;
+          return Promise.reject(new Error("still offline"));
+        }
+        return Promise.resolve(`ok:${payload.text}`);
+      },
+      mergePending: (existing, incoming) => ({
+        text: incoming.text,
+        silent: existing.silent && incoming.silent,
+      }),
+    });
+
+    const p1 = queue.enqueue({ text: "A", silent: true });
+    void queue.enqueue({ text: "B-dirty", silent: false });
+    expect((await p1).status).toBe("failed");
+    expect(queue.getState().pendingPayload).toEqual({ text: "B-dirty", silent: false });
+
+    // Idle enqueue(C) merges B->C and also fails: merged C MUST stay in pending, not be dropped!
+    const p2 = await queue.enqueue({ text: "C-dirty", silent: true });
+    expect(p2.status).toBe("failed");
+    expect(queue.getState()).toMatchObject({
+      inFlight: false,
+      hasPending: true,
+      pendingPayload: { text: "C-dirty", silent: false },
+    });
+
+    const p3 = await queue.flush();
+    expect(p3).toEqual({ ok: true, status: "succeeded", value: "ok:C-dirty" });
+    expect(calls).toEqual([
+      { text: "A", silent: true },
+      { text: "C-dirty", silent: false },
+      { text: "C-dirty", silent: false },
+    ]);
+  });
+
   test("flush returns idle when queue is empty and waits for active flight otherwise", async () => {
     const gate = createDeferred<string>();
     const queue = new SingleFlightSaveQueue<string, string>({

@@ -2977,4 +2977,52 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     expect(restoreLiveRes.results[0]?.status).toBe("applied");
     expect(restoreLiveRes.results[0]?.newVersion).toBe(versionAfterRestore);
   });
+
+  test("outline.batch create with mirrorOfNodeId inherits mirror source embeddedEntity when omitted", async () => {
+    const { instance, service } = await setupSyncPushHarness();
+    const owner = makeOwnerPrincipal();
+    const doc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Mirror Embed Parity",
+      contentMarkdown: "",
+    });
+    const embeddedDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Embedded Target",
+      contentMarkdown: "hello",
+    });
+    const sourceNodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    const mirrorNodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    const res = await service.push(
+      owner,
+      makePushRequest("cli_mirror_embed", [
+        makeEnvelope("cli_mirror_embed", `doc:${doc.id}`, {
+          op: "outline.batch",
+          entityId: doc.id,
+          operations: [
+            {
+              op: "create",
+              id: sourceNodeId,
+              parentNodeId: null,
+              contentMarkdown: "Source with embed",
+              embeddedEntity: { entityType: "document", entityId: embeddedDoc.id },
+            },
+            {
+              op: "create",
+              id: mirrorNodeId,
+              parentNodeId: null,
+              contentMarkdown: "Mirror without explicit embed",
+              mirrorOfNodeId: sourceNodeId,
+            },
+          ],
+        }),
+      ]),
+    );
+    expect(res.results[0]?.status).toBe("applied");
+    const mirrorNode = await instance.kernel.proseTree.getOutlineNodeById(doc.id, mirrorNodeId);
+    expect(mirrorNode?.mirrorOfNodeId).toBe(sourceNodeId);
+    expect(mirrorNode?.embeddedEntity).toEqual({ entityType: "document", entityId: embeddedDoc.id });
+  });
 });

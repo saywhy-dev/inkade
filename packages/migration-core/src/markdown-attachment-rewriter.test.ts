@@ -92,4 +92,17 @@ describe("markdown-attachment-rewriter", () => {
     // Unclosed python fence stays untouched.
     expect(withFenceRewrite).toContain('url = "/api/v1/attachments/att_old1/download"');
   });
+
+  test("rewrites and extracts inkade-attachment:// URIs outside code blocks", () => {
+    const idMap = new Map<string, string>([["att_old_uri", "att_new_uri"]]);
+    const md = [
+      "![photo](inkade-attachment://att_old_uri)",
+      "`inkade-attachment://att_old_uri`",
+    ].join("\n");
+    const rewritten = rewriteMarkdownAttachmentsAndLinks(md, idMap);
+    expect(rewritten).toBe(
+      ["![photo](inkade-attachment://att_new_uri)", "`inkade-attachment://att_old_uri`"].join("\n"),
+    );
+    expect(extractMarkdownAttachmentRefs(rewritten)).toEqual(["att_new_uri"]);
+  });
 });

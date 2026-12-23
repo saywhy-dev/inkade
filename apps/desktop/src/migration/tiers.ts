@@ -344,9 +344,15 @@ function createOutcomeObserver(
       const canonicalId = item.canonicalEntityId === undefined ? sentId : item.canonicalEntityId;
       recordWrittenEntityId(ctx.state.writtenEntityIdsByType, writtenType, canonicalId);
       const primary = countPrimaryWrittenEntities(env.op);
-      if (primary && !seenPrimaryOps.has(env.mutationId)) {
-        seenPrimaryOps.add(env.mutationId);
-        incrementPushedEntityCount(ctx.state, primary.type, primary.count);
+      if (primary) {
+        const dedupKey =
+          env.op.op === SYNC_OP_NAMES.byKey.OutlineBatch
+            ? env.mutationId
+            : `${primary.type}:${canonicalId}`;
+        if (!seenPrimaryOps.has(dedupKey)) {
+          seenPrimaryOps.add(dedupKey);
+          incrementPushedEntityCount(ctx.state, primary.type, primary.count);
+        }
       }
       const keyType = primary === null ? writtenType : primary.type;
       const localId = localIdBySentEntityKey.get(`${keyType}:${sentId}`);
@@ -466,8 +472,12 @@ export function createDesktopSourcePlan(
           localIdBySentEntityKey.set(`${primary.type}:${sentId}`, overrideId === undefined ? record.id : overrideId);
           recordExpectedTargetEntity(ctx.state, primary.type, sentId);
           const mutId = buildSyncMigrationMutationId({ runId, entityType: record.entityType, entityId: record.id, action: op.op, batchIndex: opIdx });
-          if (ctx.state.completedMutationIds.has(mutId) && !seenPrimaryOps.has(mutId)) {
-            seenPrimaryOps.add(mutId);
+          const dedupKey =
+            op.op === SYNC_OP_NAMES.byKey.OutlineBatch
+              ? mutId
+              : `${primary.type}:${sentId}`;
+          if (ctx.state.completedMutationIds.has(mutId) && !seenPrimaryOps.has(dedupKey)) {
+            seenPrimaryOps.add(dedupKey);
             incrementPushedEntityCount(ctx.state, primary.type, primary.count);
           }
         }

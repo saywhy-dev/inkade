@@ -117,10 +117,22 @@ export function useMobileWorkspaceDataAdapter(): WorkspaceDataAdapter | null {
   return contextAdapter ?? fallbackAdapter;
 }
 
+const adapterInstanceIds = new WeakMap<WorkspaceDataAdapter, number>();
+let nextAdapterInstanceId = 0;
+
+function getAdapterInstanceId(adapter: WorkspaceDataAdapter | null): number {
+  if (!adapter) return 0;
+  const existing = adapterInstanceIds.get(adapter);
+  if (existing !== undefined) return existing;
+  nextAdapterInstanceId += 1;
+  adapterInstanceIds.set(adapter, nextAdapterInstanceId);
+  return nextAdapterInstanceId;
+}
+
 /**
  * Reactive reader hook backed by `WorkspaceDataAdapter.subscribe(...)` and TanStack Query.
- * Isolates results by `(adapter.mode, adapterEpoch, refreshKey)` so vault/session switches
- * never expose stale data, and propagates errors directly without manual catch blocks.
+ * Isolates results by `(adapter.mode, adapterInstanceId, refreshKey)` so vault/session switches
+ * never expose stale data even across freshly mounted components, and propagates errors directly.
  */
 export function useWorkspaceAdapterValue<T>(
   adapter: WorkspaceDataAdapter | null,
@@ -139,17 +151,11 @@ export function useWorkspaceAdapterValue<T>(
   readerRef.current = reader;
   const initialValueRef = useRef(initialValue);
   initialValueRef.current = initialValue;
-  const adapterIdRef = useRef(adapter);
-  const adapterEpochRef = useRef(0);
-  if (adapterIdRef.current !== adapter) {
-    adapterIdRef.current = adapter;
-    adapterEpochRef.current += 1;
-  }
   const adapterMode = adapter ? adapter.mode : "none";
-  const adapterEpoch = adapterEpochRef.current;
+  const adapterInstanceId = getAdapterInstanceId(adapter);
   const queryKey = useMemo(
-    () => ["workspace-adapter-value", adapterMode, adapterEpoch, refreshKey] as const,
-    [adapterEpoch, adapterMode, refreshKey],
+    () => ["workspace-adapter-value", adapterMode, adapterInstanceId, refreshKey] as const,
+    [adapterInstanceId, adapterMode, refreshKey],
   );
   const queryEnabled = enabled && adapter !== null;
 

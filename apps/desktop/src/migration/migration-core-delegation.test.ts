@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
+  asAttachmentId,
   asDocumentId,
+  asPdfAnnotationId,
   asSpaceId,
   asUserId,
   asWorkspaceId,
@@ -18,7 +20,8 @@ import { buildSyncMigrationMutationId } from "@inkade/core/pure";
 import { MigrationParentCycleError } from "@inkade/migration-core";
 import { migrateLocalToRemote } from "../migration-engine.ts";
 import { rewriteMarkdownReferences } from "./attachments.ts";
-import { LocalToRemoteMigrationError, type MigrationClientLike } from "./types.ts";
+import { flushDeferredAssetAnnotations, pushDocumentAssetTier } from "./tiers-class-b.ts";
+import { LocalToRemoteMigrationError, type MigrationClientLike, type MigrationContext } from "./types.ts";
 
 const NOW = "2026-12-24T00:00:00.000Z";
 
@@ -377,5 +380,178 @@ describe("Desktop migration delegation to @inkade/migration-core & @inkade/core/
         `See [[${canonicalDocAId}]] and inkade://doc/${canonicalDocAId}`,
       );
     }
+  });
+
+  test("Review #10 P1-1/P1-3: rewrites forward-referencing Desktop doc on redirect without double-counting, and replays deferred PDF annotations on resume", async () => {
+    const spcId = "spc_fwd_01abcdefghijklmnop";
+    const docAId = asDocumentId("doc_fwd_a_01abcdefghijklmn");
+    const docZId = asDocumentId("doc_fwd_z_01abcdefghijklmn");
+    const canonicalDocZId = asDocumentId("doc_fwd_canon_z_01abcdefgh");
+    const captured: SyncMutationEnvelope[] = [];
+    const makeDocRec = (id: ReturnType<typeof asDocumentId>, title: string, contentMarkdown: string): DocumentRecord => ({
+      id,
+      workspaceId: asWorkspaceId("ws_fwd_local"),
+      spaceId: asSpaceId(spcId),
+      kind: "article",
+      visibility: "user",
+      title,
+      slug: title.toLowerCase(),
+      dailyDate: null,
+      excerpt: "",
+      tags: [],
+      contentMarkdown,
+      contentText: contentMarkdown,
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
+    });
+
+    const local = makeClient({
+      wsId: "ws_fwd_local",
+      spaces: [makeSpace("ws_fwd_local", spcId, null, "notes")],
+      docs: [
+        // doc_fwd_a sorts BEFORE doc_fwd_z and forward-references doc_fwd_z!
+        makeDocRec(docAId, "ForwardA", `Links ahead to [[${docZId}]]`),
+        makeDocRec(docZId, "TargetZ", "Target body"),
+      ],
+    });
+    const remoteDocs: DocumentRecord[] = [];
+    const remoteBase = makeClient({
+      wsId: "ws_fwd_remote",
+      spaces: [],
+      docs: remoteDocs,
+      capturedEnvelopes: captured,
+    });
+    const remote: MigrationClientLike = {
+      ...remoteBase,
+      sync: {
+        ...remoteBase.sync,
+        push: async (req) => {
+          const baseRes = await remoteBase.sync.push(req);
+          return {
+            ...baseRes,
+            results: req.mutations.map((m) => {
+              if (m.op.op === "object.upsert" && m.op.entityType === "document" && m.op.entityId === docZId) {
+                const inserted = remoteDocs.find((d) => d.id === docZId);
+                if (inserted) {
+                  remoteDocs.splice(remoteDocs.indexOf(inserted), 1, { ...inserted, id: canonicalDocZId });
+                }
+                return { mutationId: m.mutationId, status: "redirected", canonicalEntityId: canonicalDocZId };
+              }
+              return { mutationId: m.mutationId, status: "applied" };
+            }),
+          };
+        },
+      },
+    };
+
+    const result = await migrateLocalToRemote({
+      mode: "blank_remote",
+      checkpointKey: "run_desktop_fwd_redirect",
+      localClient: local,
+      remoteClient: remote,
+    });
+
+    expect(result.reconciliation.verified).toBe(true);
+    expect(result.migratedEntitiesByType.documents).toBe(2);
+    const docAEnvs = captured.filter(
+      (m) => m.op.op === "object.upsert" && m.op.entityType === "document" && m.op.entityId === docAId,
+    );
+    const latestDocA = docAEnvs.at(-1);
+    expect(latestDocA?.op.op).toBe("object.upsert");
+    if (latestDocA && latestDocA.op.op === "object.upsert" && latestDocA.op.entityType === "document") {
+      expect(latestDocA.op.payload.contentMarkdown).toBe(`Links ahead to [[${canonicalDocZId}]]`);
+    }
+
+    // Review #10 P1-3: Resume after PDF asset upload completed (but before annotation flush) still replays annotations.
+    const assetLocalId = "ast_resume_asset_1";
+    const assetRemoteId = "ast_remote_asset_1";
+    const annId = asPdfAnnotationId("ann_resume_ann_1");
+    const companionDocId = asDocumentId("doc_pdf_comp_1");
+    const uploadMutId = buildSyncMigrationMutationId({
+      entityType: "document_asset",
+      entityId: assetLocalId,
+      action: "upload",
+    });
+    const pushedAnnEnvelopes: SyncMutationEnvelope[] = [];
+    const mockCtx = {
+      nowIso: NOW,
+      warnings: [],
+      input: {
+        remoteClient: {
+          pdf: { upload: () => Promise.reject(new Error("should not re-upload completed PDF asset")) },
+          sync: {
+            push: (req: SyncPushRequest): Promise<SyncPushResponse> => {
+              pushedAnnEnvelopes.push(...req.mutations);
+              return Promise.resolve({
+                protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+                entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
+                workspaceSchemaVersion: 1,
+                syncEpoch: "ep_resume",
+                serverCurrentSeq: 1,
+                results: req.mutations.map((m) => ({ mutationId: m.mutationId, status: "applied" })),
+              });
+            },
+          },
+        },
+      },
+      localBundle: {
+        documentAssets: [
+          {
+            id: assetLocalId,
+            assetKind: "pdf",
+            attachmentId: asAttachmentId("att_pdf_1"),
+            companionDocumentId: null,
+            filename: "paper.pdf",
+            mimeType: "application/pdf",
+            annotations: [
+              {
+                id: annId,
+                noteNodeId: null,
+                page: 1,
+                rects: [{ x: 0.1, y: 0.1, width: 0.2, height: 0.05 }],
+                quote: "Key quote",
+                color: "amber",
+              },
+            ],
+          },
+        ],
+      },
+      state: {
+        clientId: "cli_resume_pdf",
+        nextClientSeq: 10,
+        idMap: new Map<string, string>([
+          [assetLocalId, assetRemoteId],
+          [`asset_doc:${assetLocalId}`, companionDocId],
+        ]),
+        completedMutationIds: new Set<string>([uploadMutId]),
+        expectedRemoteIdsByType: new Map<string, Set<string>>(),
+        writtenEntityIdsByType: new Map<string, Set<string>>(),
+        pushedCountByType: new Map<string, number>(),
+      },
+    } as unknown as MigrationContext;
+
+    const resumedAssetTier = await pushDocumentAssetTier(mockCtx, { deferAnnotations: true });
+    expect(resumedAssetTier.migrated).toBe(1);
+    expect(resumedAssetTier.deferredAnnotations).toHaveLength(1);
+    await flushDeferredAssetAnnotations(mockCtx, resumedAssetTier.deferredAnnotations);
+    expect(pushedAnnEnvelopes).toHaveLength(1);
+    expect(pushedAnnEnvelopes[0]?.op.op).toBe("object.upsert");
+    expect(pushedAnnEnvelopes[0]?.clientSeq).toBe(10);
   });
 });

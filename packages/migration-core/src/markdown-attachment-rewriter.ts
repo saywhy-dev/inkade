@@ -1,9 +1,10 @@
 import { mapMarkdownOutsideCode, rewriteSyncAttachmentTokens } from "@inkade/core/pure";
 
 const INKADE_DEEP_LINK_RE = /(inkade:\/\/[a-z][a-z0-9_-]*\/)([A-Za-z0-9_-]+)/gi;
+const INKADE_ATTACHMENT_URI_RE = /(inkade-attachment:\/\/)(att_[A-Za-z0-9_-]+)/gi;
 const WIKILINK_RE = /\[\[([^\]|#\n]+)(#[^\]|\n]*)?(\|[^\]\n]*)?\]\]/g;
 const BLOCK_REF_RE = /\(\(([A-Za-z0-9_-]+)\)\)/g;
-const ATTACHMENT_SCAN_RE = /(?:\/api\/v1\/attachments\/|(?<![A-Za-z0-9_-])attachment:)(att_[A-Za-z0-9_-]+)/g;
+const ATTACHMENT_SCAN_RE = /(?:\/api\/v1\/attachments\/|inkade-attachment:\/\/|(?<![A-Za-z0-9_-])attachment:)(att_[A-Za-z0-9_-]+)/g;
 const EMBED_FENCE_LANGS = new Set(["inkade-task", "inkade_task", "inkade-artifact", "inkade_artifact"]);
 const FENCE_OPEN_RE = /^((?: {0,3}> ?)*)([ \t]*)(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE_RE = /^((?: {0,3}> ?)*)[ \t]*(`{3,}|~{3,})[ \t]*$/;
@@ -16,6 +17,12 @@ export interface RewriteMarkdownReferencesOptions {
 
 function rewriteNonCode(chunk: string, idMap: ReadonlyMap<string, string>): string {
   let out = rewriteSyncAttachmentTokens(chunk, idMap);
+  if (out.includes("inkade-attachment://")) {
+    out = out.replace(INKADE_ATTACHMENT_URI_RE, (full, prefix: string, id: string) => {
+      const mapped = idMap.get(id);
+      return mapped && mapped !== id ? `${prefix}${mapped}` : full;
+    });
+  }
   if (out.includes("inkade://")) {
     out = out.replace(INKADE_DEEP_LINK_RE, (full, prefix: string, id: string) => {
       const mapped = idMap.get(id);

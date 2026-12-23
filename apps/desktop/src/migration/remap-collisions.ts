@@ -8,7 +8,7 @@ import {
   type PropertyFieldDefinition,
   type Space,
 } from "@inkade/core";
-import { buildMergeCollisionPlan, type TopologicalEntityNode } from "@inkade/migration-core";
+import { buildMergeCollisionPlan, type MigrationEntityRecord } from "@inkade/migration-core";
 import { createIdMapper, mergeSchemaFieldLists, planWorkflowStates } from "./remap-helpers.ts";
 import { recordMappedExistingEntity } from "./state.ts";
 import type {
@@ -44,9 +44,9 @@ function optParents(...ids: readonly (string | null | undefined)[]): string[] {
 export function bundleToTopologicalNodes(
   bundle: PulledWorkspaceBundle,
   options?: { readonly activeOnly?: boolean },
-): TopologicalEntityNode[] {
+): MigrationEntityRecord[] {
   const activeOnly = options?.activeOnly ?? false;
-  const nodes: TopologicalEntityNode[] = [];
+  const nodes: MigrationEntityRecord[] = [];
 
   for (const ot of bundle.objectTypes) {
     if (activeOnly && (ot.builtIn || ot.deletedAt !== null)) continue;
@@ -77,7 +77,7 @@ export function bundleToTopologicalNodes(
   }
   for (const doc of bundle.documents) {
     if (activeOnly && doc.trashedAt !== null) continue;
-    nodes.push({ entityType: CORE_ENTITY_TYPES.byKey.Document, id: doc.id });
+    nodes.push({ entityType: CORE_ENTITY_TYPES.byKey.Document, id: doc.id, markdown: doc.contentMarkdown });
   }
   for (const task of bundle.tasks) {
     if (activeOnly && task.trashedAt !== null) continue;

@@ -115,7 +115,9 @@ function buildDocAst(params: ReadReplicaDocumentsParams, limit: number): { reado
   const q = params.q?.trim();
   const sort = wantTrashed === true ? [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: SORT_DIRECTIONS.byKey.Desc }, { field: OBJECT_QUERY_SORT_FIELDS.byKey.Id, dir: SORT_DIRECTIONS.byKey.Asc }] : REG_SORT;
   const trashedSpec = wantTrashed === true ? { trashedOnly: true } : { includeTrashed: wantTrashed === undefined && params.includeTrashed === true };
-  return { empty: params.spaceId !== undefined && spaceId === "", ast: { entityTypes: [E.Document], ...(spaceId ? { spaceIds: [spaceId] } : {}), ...(tag.length > 0 ? { tags: [tag], tagMode: "any" as const } : {}), ...(q ? { q } : {}), ...trashedSpec, includeSystem: false, ...(filters.length > 0 ? { filters } : {}), sort, limit } };
+  const emptySpace = params.spaceId !== undefined && spaceId === "";
+  const emptyTag = params.tag !== undefined && tag.length === 0;
+  return { empty: emptySpace || emptyTag, ast: { entityTypes: [E.Document], ...(spaceId ? { spaceIds: [spaceId] } : {}), ...(tag.length > 0 ? { tags: [tag], tagMode: "any" as const } : {}), ...(q ? { q } : {}), ...trashedSpec, includeSystem: false, ...(filters.length > 0 ? { filters } : {}), sort, limit } };
 }
 
 /** Road 1: Document listing & filtering compiled via `@inkade/core` `compileObjectQueryToSql(..., "replica")`. */

@@ -333,6 +333,8 @@ describe("first-bind-migration-adapter C2 diagnostics", () => {
       { id: "wst_ws" as const, name: "Backlog", category: "unstarted" as const, scopeType: "workspace", scopeId: null },
       { id: "wst_sp" as const, name: "Space Todo", category: "unstarted" as const, scopeType: "space", scopeId: "spc_r" },
       { id: "wst_pr" as const, name: "Project Todo", category: "unstarted" as const, scopeType: "project", scopeId: "prj_r" },
+      { id: "wst_other_proj" as const, name: "Blocked", category: "started" as const, scopeType: "project", scopeId: "prj_other" },
+      { id: "wst_other_space" as const, name: "Reviewing", category: "started" as const, scopeType: "space", scopeId: "spc_other" },
       { id: "wst_tri" as const, name: "Triage", category: "triage" as const },
       { id: "wst_ip" as const, name: "Doing", category: "started" as const },
       { id: "wst_done" as const, name: "Done", category: "completed" as const },
@@ -345,6 +347,11 @@ describe("first-bind-migration-adapter C2 diagnostics", () => {
     expect(resolveMigrationWorkflowState(scopedStates, "complete", undefined, undefined)?.id).toBe("wst_done" as never);
     expect(resolveMigrationWorkflowState(scopedStates, "cancelled", undefined, undefined)?.id).toBe("wst_can" as never);
     expect(resolveMigrationWorkflowState(scopedStates, "in_review", undefined, undefined)).toBeUndefined();
+    // Review #10 P1-4: Foreign project/space workflow states must NEVER cross-bind by name or id.
+    expect(resolveMigrationWorkflowState(scopedStates, "Blocked", undefined, undefined, { spaceId: "spc_r", projectId: "prj_r" })).toBeUndefined();
+    expect(resolveMigrationWorkflowState(scopedStates, "wst_other_proj", undefined, undefined, { spaceId: "spc_r", projectId: "prj_r" })).toBeUndefined();
+    expect(resolveMigrationWorkflowState(scopedStates, "Reviewing", undefined, undefined, { spaceId: "spc_r", projectId: "prj_r" })).toBeUndefined();
+    expect(resolveMigrationWorkflowState(scopedStates, "Blocked", undefined, undefined, { spaceId: "spc_r", projectId: "prj_other" })?.id).toBe("wst_other_proj" as never);
 
     // Mirror cycle detection in topological sort
     expect(() =>

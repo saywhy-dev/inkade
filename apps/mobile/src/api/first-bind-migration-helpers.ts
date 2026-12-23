@@ -821,7 +821,10 @@ export function resolveMigrationWorkflowState(
   canceledAt: string | undefined,
   scope?: { readonly spaceId?: string | null | undefined; readonly projectId?: string | null | undefined },
 ): MigrationWorkflowState | undefined {
-  const ordered = [...states].sort((a, b) => rankWorkflowStateScope(b, scope) - rankWorkflowStateScope(a, scope));
+  // Exclude workflow states belonging to foreign projects/spaces (rank === 0) so tasks never cross-bind.
+  const ordered = states
+    .filter((state) => rankWorkflowStateScope(state, scope) > 0)
+    .sort((a, b) => rankWorkflowStateScope(b, scope) - rankWorkflowStateScope(a, scope));
   if (rawStatusId) {
     const exact = ordered.find((s) => s.id === rawStatusId);
     if (exact) return exact;

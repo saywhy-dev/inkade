@@ -200,7 +200,14 @@ async function uploadAttachments(rt: Runtime, idMap: Map<string, string>, attMap
   });
 }
 
-function buildUnitEnvelopes(rt: Runtime, records: readonly MigrationEntityRecord[], plan: MergeCollisionPlan, attMap: ReadonlyMap<string, string>, workspaceId: string | null): { readonly envelopes: SyncMutationEnvelope[]; readonly meta: Map<string, TargetMeta> } {
+function buildUnitEnvelopes(
+  rt: Runtime,
+  records: readonly MigrationEntityRecord[],
+  plan: MergeCollisionPlan,
+  attMap: ReadonlyMap<string, string>,
+  workspaceId: string | null,
+  actionSuffix?: string,
+): { readonly envelopes: SyncMutationEnvelope[]; readonly meta: Map<string, TargetMeta> } {
   const envelopes: SyncMutationEnvelope[] = [];
   const meta = new Map<string, TargetMeta>();
   for (const record of records) {
@@ -218,7 +225,8 @@ function buildUnitEnvelopes(rt: Runtime, records: readonly MigrationEntityRecord
       const op = ops[opIdx]; if (!op) continue;
       // Key deterministic mutationId by immutable source `record.id` (never post-redirect `mappedEntityId`)
       // so resume reliably skips already-committed redirected mutations without duplicate pushes.
-      const mutationId = buildSyncMigrationMutationId({ runId: rt.input.runId, entityType: record.entityType, entityId: record.id, action: op.op, batchIndex: opIdx });
+      const action = actionSuffix ? `${op.op}:${actionSuffix}` : op.op;
+      const mutationId = buildSyncMigrationMutationId({ runId: rt.input.runId, entityType: record.entityType, entityId: record.id, action, batchIndex: opIdx });
       if (rt.completedMutations.has(mutationId)) continue;
       envelopes.push(buildSyncMutationEnvelope({ mutationId, clientId: rt.checkpoint.clientId, clientSeq: rt.nextClientSeq, createdAt: rt.nowIso(), groupId: record.groupId, op }));
       rt.nextClientSeq += 1;
@@ -243,32 +251,35 @@ function groupTierEntityUnits(records: readonly MigrationEntityRecord[]): Migrat
   return units;
 }
 
+function unitReferencesId(
+  unit: readonly MigrationEntityRecord[],
+  serializedOps: string,
+  targetId: string,
+): boolean {
+  if (targetId.length === 0) return false;
+  for (const record of unit) {
+    if (record.parentIds?.includes(targetId)) return true;
+    if (record.markdown !== undefined && record.markdown.includes(targetId)) return true;
+    if (record.data !== undefined && JSON.stringify(record.data).includes(targetId)) return true;
+  }
+  const unitOwnIds = new Set(unit.map((r) => r.id));
+  if (!unitOwnIds.has(targetId) && serializedOps.includes(targetId)) return true;
+  return false;
+}
+
 function unitReferencesPendingIds(
   unit: readonly MigrationEntityRecord[],
-  envelopes: readonly SyncMutationEnvelope[],
+  serializedOps: string,
   pendingSourceIds: ReadonlySet<string>,
 ): boolean {
   if (pendingSourceIds.size === 0) return false;
-  for (const record of unit) {
-    if (record.parentIds) {
-      for (const pid of record.parentIds) {
-        if (pendingSourceIds.has(pid)) return true;
-      }
-    }
-  }
-  const serializedOps = JSON.stringify(envelopes.map((e) => e.op));
   for (const pendingId of pendingSourceIds) {
-    if (pendingId.length > 0 && serializedOps.includes(pendingId)) return true;
-    for (const record of unit) {
-      if (record.markdown !== undefined && pendingId.length > 0 && record.markdown.includes(pendingId)) {
-        return true;
-      }
-    }
+    if (unitReferencesId(unit, serializedOps, pendingId)) return true;
   }
   return false;
 }
 
-function applyBatchResults(rt: Runtime, req: SyncPushRequest, res: SyncPushResponse, metaMap: ReadonlyMap<string, TargetMeta>, idMap: Map<string, string>): void {
+function applyBatchResults(rt: Runtime, req: SyncPushRequest, res: SyncPushResponse, metaMap: ReadonlyMap<string, TargetMeta>, idMap: Map<string, string>): Map<string, string> {
   const compat = validateSyncPushResponseCompatibility(res);
   if (!compat.ok) throw new MigrationOrchestratorError("PROTOCOL_MISMATCH", compat.message, rt.checkpoint);
   const byId = new Map<string, SyncPushMutationResult>(res.results.map((r) => [r.mutationId, r]));
@@ -297,6 +308,7 @@ function applyBatchResults(rt: Runtime, req: SyncPushRequest, res: SyncPushRespo
     nextClientSeq: rt.nextClientSeq, committedBatchCursor: rt.committedBatchCursor,
     completedMutationIds: committed, writtenEntityIdsByType: written, idMapUpdates: idUpdates, redirectedUpdates: redirects, updatedAt: rt.nowIso(),
   });
+  return redirects;
 }
 
 async function flushTierPending(
@@ -305,8 +317,9 @@ async function flushTierPending(
   pendingEnvelopes: SyncMutationEnvelope[],
   pendingMeta: Map<string, TargetMeta>,
   plan: MergeCollisionPlan,
-): Promise<void> {
-  if (pendingEnvelopes.length === 0) return;
+): Promise<Map<string, string>> {
+  const observedRedirects = new Map<string, string>();
+  if (pendingEnvelopes.length === 0) return observedRedirects;
   const batches = packSyncPushBatches({
     clientId: rt.checkpoint.clientId,
     envelopes: pendingEnvelopes,
@@ -324,11 +337,19 @@ async function flushTierPending(
       action: "batch",
     });
     const response = await rt.input.target.pushBatch(batch.request, { idempotencyKey, batchIndex, tier });
-    applyBatchResults(rt, batch.request, response, pendingMeta, plan.idMap);
+    const redirects = applyBatchResults(rt, batch.request, response, pendingMeta, plan.idMap);
+    for (const [k, v] of redirects) observedRedirects.set(k, v);
     await rt.persist();
   }
   pendingEnvelopes.length = 0;
   pendingMeta.clear();
+  return observedRedirects;
+}
+
+interface PushedTierUnitRecord {
+  readonly unit: readonly MigrationEntityRecord[];
+  readonly serializedOps: string;
+  readonly builtAtRevision: number;
 }
 
 async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[], plan: MergeCollisionPlan, attMap: ReadonlyMap<string, string>, workspaceId: string | null): Promise<void> {
@@ -341,19 +362,34 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
   for (const tier of [...byTier.keys()].sort((a, b) => a - b)) {
     const tierEntities = byTier.get(tier); if (!tierEntities) continue;
     // Push strictly sequentially in topological order and materialize each batch lazily against the
-    // live `plan.idMap` so parent->child order is preserved and same-tier server redirects propagate
-    // into subsequent batches' foreign keys and Markdown links (including default maxBatchSize=100
-    // whenever a unit references an entity still sitting unflushed in the current batch).
+    // live `plan.idMap`; after the tier drains, rewrite any earlier unit (including forward refs,
+    // oversize docs, and intra-group refs) whose referenced entity was redirected later in the tier.
     const pendingEnvelopes: SyncMutationEnvelope[] = [];
     const pendingMeta = new Map<string, TargetMeta>();
     const pendingSourceIds = new Set<string>();
+    const pushedUnits: PushedTierUnitRecord[] = [];
+    const tierRedirects = new Map<string, string>();
+    const redirectRevisionByOldId = new Map<string, number>();
+    let redirectRevision = 0;
+
+    const recordFlushedRedirects = (redirects: ReadonlyMap<string, string>): void => {
+      for (const [oldId, newId] of redirects) {
+        if (oldId !== newId) {
+          redirectRevision += 1;
+          tierRedirects.set(oldId, newId);
+          redirectRevisionByOldId.set(oldId, redirectRevision);
+        }
+      }
+    };
+
     for (const unit of groupTierEntityUnits(tierEntities)) {
       const seqBeforeUnit = rt.nextClientSeq;
       let built = buildUnitEnvelopes(rt, unit, plan, attMap, workspaceId);
       if (built.envelopes.length === 0) continue;
+      let serializedOps = JSON.stringify(built.envelopes.map((e) => e.op));
 
       if (pendingEnvelopes.length > 0) {
-        const hasPendingRef = unitReferencesPendingIds(unit, built.envelopes, pendingSourceIds);
+        const hasPendingRef = unitReferencesPendingIds(unit, serializedOps, pendingSourceIds);
         const combined = hasPendingRef
           ? null
           : packSyncPushBatches({
@@ -367,12 +403,14 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
           // Restore contiguous clientSeq before flushing pending, then re-materialize `unit` with
           // any canonical redirects returned by the flushed batch.
           rt.nextClientSeq = seqBeforeUnit;
-          await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan);
+          recordFlushedRedirects(await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan));
           pendingSourceIds.clear();
           built = buildUnitEnvelopes(rt, unit, plan, attMap, workspaceId);
           if (built.envelopes.length === 0) continue;
+          serializedOps = JSON.stringify(built.envelopes.map((e) => e.op));
         }
       }
+      pushedUnits.push({ unit, serializedOps, builtAtRevision: redirectRevision });
       pendingEnvelopes.push(...built.envelopes);
       for (const [k, v] of built.meta) pendingMeta.set(k, v);
       for (const rec of unit) {
@@ -388,12 +426,31 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
         validateEnvelopes: false,
       });
       if (pendingPacked.length > 1) {
-        await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan);
+        recordFlushedRedirects(await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan));
         pendingSourceIds.clear();
       }
     }
-    await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan);
+    recordFlushedRedirects(await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan));
     pendingSourceIds.clear();
+
+    if (tierRedirects.size > 0) {
+      for (const pushed of pushedUnits) {
+        let needsRewrite = false;
+        for (const [oldId] of tierRedirects) {
+          const rev = redirectRevisionByOldId.get(oldId) ?? 0;
+          if (rev > pushed.builtAtRevision && unitReferencesId(pushed.unit, pushed.serializedOps, oldId)) {
+            needsRewrite = true;
+            break;
+          }
+        }
+        if (!needsRewrite) continue;
+        const rewritten = buildUnitEnvelopes(rt, pushed.unit, plan, attMap, workspaceId, "redirect_rewrite");
+        if (rewritten.envelopes.length === 0) continue;
+        pendingEnvelopes.push(...rewritten.envelopes);
+        for (const [k, v] of rewritten.meta) pendingMeta.set(k, v);
+      }
+      await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan);
+    }
   }
 }
 
@@ -425,9 +482,15 @@ export async function runMigrationOrchestrator(input: RunMigrationOrchestratorIn
     const [sourceEntities, targetBefore] = await Promise.all([input.source.listEntities(), input.target.listEntities()]);
     const { preflight, targetPreflight } = await runPreflight(rt, sourceEntities);
     const sorted = sortEntitiesTopologically(sourceEntities);
+    const targetInboxSpaceId =
+      targetBefore.find(
+        (e) =>
+          e.entityType === CORE_ENTITY_TYPES.byKey.Space &&
+          (e.id === "spc_inbox" || e.slug === "inbox"),
+      )?.id ?? targetPreflight.targetSpaceIds?.find((id) => id === "spc_inbox");
     const plan = buildMergeCollisionPlan({
       sourceEntities: sorted, remoteEntities: input.mode === "merge_existing" ? targetBefore : [],
-      existingIdMap: checkpointToIdMap(rt.checkpoint), targetInboxSpaceId: targetPreflight.targetSpaceIds?.find((id) => id === "spc_inbox"),
+      existingIdMap: checkpointToIdMap(rt.checkpoint), targetInboxSpaceId,
     });
     rt.warnings.push(...plan.warnings);
     rt.checkpoint = { ...rt.checkpoint, idMapEntries: [...plan.idMap.entries()], updatedAt: nowIso() };

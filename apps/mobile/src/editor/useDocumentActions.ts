@@ -144,7 +144,7 @@ function useDocumentMetaAndTrashActions({
       try {
         await adapter.documents.update(document.id, { spaceId });
         if (adapter.mode === "connected") {
-          void Promise.all(
+          void Promise.allSettled(
             inkadeInvalidations.documentChanged(queryClient, {
               documentId: document.id,
               kind: document.kind,
@@ -166,7 +166,7 @@ function useDocumentMetaAndTrashActions({
     try {
       await adapter.documents.update(document.id, { pinned: nextPinned });
       if (adapter.mode === "connected") {
-        void Promise.all(
+        void Promise.allSettled(
           inkadeInvalidations.documentChanged(queryClient, {
             documentId: document.id,
             kind: document.kind,
@@ -189,7 +189,7 @@ function useDocumentMetaAndTrashActions({
     try {
       await adapter.documents.restore(document.id);
       if (adapter.mode === "connected") {
-        void Promise.all(
+        void Promise.allSettled(
           inkadeInvalidations.documentChanged(queryClient, {
             documentId: document.id,
             kind: document.kind,
@@ -207,7 +207,7 @@ function useDocumentMetaAndTrashActions({
     try {
       await adapter.documents.trash(document.id);
       if (adapter.mode === "connected") {
-        void Promise.all(
+        void Promise.allSettled(
           inkadeInvalidations.documentChanged(queryClient, {
             documentId: document.id,
             kind: document.kind,
@@ -303,7 +303,7 @@ function useDocumentSelectionAndCommentActions(
           },
           {
             onSuccess: () => {
-              void Promise.all(
+              void Promise.allSettled(
                 inkadeInvalidations.entityCommentChanged(queryClient, {
                   targetType: CORE_ENTITY_TYPES.byKey.Document,
                   targetId: targetDocId,

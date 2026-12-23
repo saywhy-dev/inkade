@@ -436,4 +436,59 @@ describe("migration-core orchestrator", () => {
     expect(result.reconciliation.verified).toBe(true);
     expect(pushedDocsByEntityId.get("doc_b")).toBe("Link to [[doc_canonical_a]] and inkade://doc/doc_canonical_a");
   });
+
+  test("Review #10 P1-1: rewrites earlier forward-referencing doc and intra-group member when a later doc is redirected", async () => {
+    const pushedDocsByEntityId = new Map<string, string>();
+    const target = makeFakeTarget({
+      preflight: { targetSpaceIds: ["spc_inbox"] },
+      redirectEntityIds: new Map([["doc_z", "doc_canonical_z"]]),
+      onPush: (req) => {
+        for (const env of req.mutations) {
+          if (env.op.op === "object.upsert" && env.op.entityType === "document") {
+            pushedDocsByEntityId.set(env.op.entityId, env.op.payload.contentMarkdown ?? "");
+          }
+        }
+      },
+    });
+
+    const source = makeSource([
+      { entityType: "space", id: "spc_inbox", slug: "inbox" },
+      // Forward reference: doc_a sorts BEFORE doc_z and references doc_z!
+      {
+        entityType: "document",
+        id: "doc_a",
+        data: { spaceId: "spc_inbox" },
+        markdown: "Forward link to [[doc_z]] and inkade://doc/doc_z",
+      },
+      // Intra-group reference: doc_g1 and doc_z share one groupId.
+      {
+        entityType: "document",
+        id: "doc_g1",
+        groupId: "grp_shared",
+        data: { spaceId: "spc_inbox" },
+        markdown: "Group link to [[doc_z]]",
+      },
+      {
+        entityType: "document",
+        id: "doc_z",
+        groupId: "grp_shared",
+        data: { spaceId: "spc_inbox" },
+        markdown: "Redirected target Z",
+      },
+    ]);
+
+    const result = await runMigrationOrchestrator({
+      mode: "blank_remote",
+      runId: "run_forward_and_group_redirect",
+      source,
+      target: target.adapter,
+      nowIso: () => "2026-12-24T00:00:00.000Z",
+    });
+
+    expect(result.reconciliation.verified).toBe(true);
+    expect(pushedDocsByEntityId.get("doc_a")).toBe(
+      "Forward link to [[doc_canonical_z]] and inkade://doc/doc_canonical_z",
+    );
+    expect(pushedDocsByEntityId.get("doc_g1")).toBe("Group link to [[doc_canonical_z]]");
+  });
 });

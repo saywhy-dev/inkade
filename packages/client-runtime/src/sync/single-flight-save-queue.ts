@@ -98,9 +98,12 @@ export class SingleFlightSaveQueue<TPayload, TResult = void, TKey extends string
       this.pending = this.pending !== null ? this.mergePending(this.pending, payload) : payload;
       return this.activePromise;
     }
-    const initial = this.pending !== null ? this.mergePending(this.pending, payload) : payload;
+    const existingPending = this.pending;
     this.pending = null;
-    return this.startFlight(initial, false);
+    if (existingPending !== null) {
+      return this.startFlight(this.mergePending(existingPending, payload), true);
+    }
+    return this.startFlight(payload, false);
   }
 
   flush(): Promise<SingleFlightSaveResult<TResult>> {
