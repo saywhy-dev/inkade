@@ -13,12 +13,25 @@ import { LoginIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback } from "react";
 import {
+  type GlobalStatusBannerKind,
   type GlobalStatusBannerTone,
   sessionConnectivityStore,
   useSessionConnectivity,
   useTopGlobalBanner,
 } from "../../lib/session-connectivity-store.ts";
 import { type BannerTranslateFn, resolveBannerContent } from "./banner-content-resolver.tsx";
+
+/**
+ * Routine offline, server-unreachable, reconnecting, and local-storage degraded states are
+ * owned exclusively by the header `SyncStatusPill` popover so the user never sees stacked
+ * duplicate offline notices. Fatal/unrecoverable blockers and workspace advisories remain here.
+ */
+const CONVERGED_TO_SYNC_PILL_BANNER_KINDS: ReadonlySet<GlobalStatusBannerKind> = new Set([
+  "offline_local",
+  "server_unreachable",
+  "reconnecting",
+  "sync_degraded",
+]);
 
 export interface GlobalStatusBannerHostProps {
   readonly busy?: boolean | undefined;
@@ -81,7 +94,9 @@ function ReauthModalDialog(props: {
 export function GlobalStatusBannerHost(props: GlobalStatusBannerHostProps): React.ReactElement | null {
   const { busy = false, onOpenRelogin, onDismissPwa, onDismissSafariItp, onIgnoreDomainMigration } = props;
   const { t } = useInkadeTranslation();
-  const banner = useTopGlobalBanner();
+  const topBanner = useTopGlobalBanner();
+  const banner =
+    topBanner && !CONVERGED_TO_SYNC_PILL_BANNER_KINDS.has(topBanner.kind) ? topBanner : null;
   const { reauthModalOpen } = useSessionConnectivity();
 
   const handleReloginClick = useCallback(() => {

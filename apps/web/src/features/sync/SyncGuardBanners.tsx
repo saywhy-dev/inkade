@@ -61,7 +61,7 @@ export function AuthSyncBanner({
               runSyncCallback(onExportEscapeZip, t("sync.authRevokedExportFailed"))
             }
             size="xs"
-            variant="destructive"
+            variant="default"
           >
             <DownloadIcon className="size-3.5" />
             <span>{t("sync.authRevokedExportAction")}</span>
@@ -337,7 +337,7 @@ export function ProtocolMismatchBanner({
                 runSyncCallback(onExportEscapeZip, t("sync.authRevokedExportFailed"))
               }
               size="xs"
-              variant="destructive"
+              variant="default"
             >
               <DownloadIcon className="size-3.5" />
               <span>{t("sync.protocolMismatchExportAction")}</span>
@@ -359,7 +359,7 @@ export function ProtocolMismatchBanner({
               disabled={busy}
               onClick={onConfirmDiscardAndReset}
               size="xs"
-              variant="outline"
+              variant="destructive-outline"
             >
               <span>{t("settings.syncRebuildConfirmAction")}</span>
             </Button>

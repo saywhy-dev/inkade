@@ -125,6 +125,22 @@ function PopupView() {
             connected: store.connection.status === "connected",
             connecting: store.connection.status === "connecting",
           }}
+          connectionDetail={
+            controller.isConfigured && store.connection.status === "error"
+              ? {
+                  error: store.connection.error,
+                  authExpired: /401|unauthoriz|token|auth|登录|令牌/i.test(store.connection.error),
+                  onOneClickPair: () =>
+                    void launchClipperPairingFlow({
+                      serverUrl: settings.serverUrl,
+                      webAppUrl: settings.webAppUrl,
+                      probeLocal: true,
+                    }),
+                  onOpenOptions: () => openClipperOptionsPage("connection"),
+                  onRetryConnect: () => void controller.connectToServer(settings),
+                }
+              : undefined
+          }
           deadLetterCount={deadLetterItems.length}
           flushingOffline={store.flushingOffline}
           isConfigured={controller.isConfigured}

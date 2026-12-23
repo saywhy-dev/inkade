@@ -52,6 +52,7 @@ import {
   type RenderedAppHandle,
 } from "../../test-utils/render-with-app.tsx";
 import { BacklinksPanel } from "./BacklinksPanel.tsx";
+import { DocumentInspectorPanel } from "./DocumentInspectorPanel.tsx";
 import {
   DocumentAnnotationUiProvider,
   useDocumentAnnotationUiState,
@@ -724,7 +725,8 @@ describe("Docs V2 (EntityCommentRecord, EntityLinkRecord, TaskRecord + promoteCh
     );
     expect(
       remountedInspector.querySelector('[data-testid="inspector-annotations-summary"]')?.textContent,
-    ).toBe("2 threads · 4 messages");
+    ).toBe("3 threads · 6 messages · Open 2/3");
+    expect(openFilter.getAttribute("aria-pressed")).toBe("true");
     expect(rail().textContent).not.toContain("Gamma quote.");
     expect(remountedInspector.textContent).not.toContain("Gamma quote.");
   });
@@ -1140,5 +1142,47 @@ describe("Docs V2 (EntityCommentRecord, EntityLinkRecord, TaskRecord + promoteCh
     const itemButtons = harness.container.querySelectorAll<HTMLButtonElement>("button");
     clickElement(itemButtons[1]);
     expect(navigated).toEqual([[outlineDoc.id, nodeId]]);
+  });
+
+  it("shows total count, pressed filter state, and reset button when Resolved (0) filter is empty", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const doc = makeTestDoc({ id: asDocumentId("doc_fig4"), title: "Fig 4 Doc" });
+    const cmt1 = makeTestComment({ id: asEntityCommentId("cmt_f4_1"), targetId: doc.id, bodyMarkdown: "Open one", status: "open" });
+    const cmt2 = makeTestComment({ id: asEntityCommentId("cmt_f4_2"), targetId: doc.id, bodyMarkdown: "Open two", status: "open" });
+    const client = createTestInkadeClient();
+    client.comments.list = () => Promise.resolve([cmt1, cmt2]);
+
+    rendered = await renderWithApp(
+      <DocumentInspectorPanel activeTab="annotations" documentId={doc.id} fallbackDoc={doc} open />,
+      { container: harness.container, client },
+    );
+
+    const summary = await waitForCondition(
+      () => harness!.container.querySelector<HTMLElement>('[data-testid="inspector-annotations-summary"]'),
+      { label: "annotations summary mounted" },
+    );
+    expect(summary.textContent).toBe("2 threads");
+    const resolvedBtn = Array.from(
+      harness.container.querySelectorAll<HTMLButtonElement>('[data-testid="marginalia-status-filter"] button'),
+    ).find((b) => b.textContent?.startsWith("Resolved (0)"));
+    expect(resolvedBtn).toBeDefined();
+    clickElement(resolvedBtn);
+
+    await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="inspector-annotations-filter-empty"]') !== null,
+      { label: "filtered empty state shown" },
+    );
+    expect(summary.textContent).toBe("2 threads · Resolved 0/2");
+    expect(resolvedBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(harness.container.textContent).toContain("No highlights match these filters");
+    expect(harness.container.textContent).not.toContain("Select text to add highlights");
+
+    const resetBtn = harness.container.querySelector<HTMLButtonElement>('[data-testid="inspector-annotations-reset-filter"]');
+    clickElement(resetBtn);
+    await waitForCondition(
+      () => harness!.container.querySelector('[data-testid="inspector-annotations-filter-empty"]') === null,
+      { label: "reset restored all annotations" },
+    );
+    expect(summary.textContent).toBe("2 threads");
   });
 });

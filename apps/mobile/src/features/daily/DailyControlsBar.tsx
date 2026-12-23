@@ -55,7 +55,8 @@ export function DailyRootHeader({
     topSafeAreaConsumed,
     insetTop: insets.top,
   });
-  const visibleSync = syncStatus && syncStatus !== "synced" ? syncStatus : null;
+  // TabsStatusBanners already owns the single top status banner when topSafeAreaConsumed is true.
+  const visibleSync = !topSafeAreaConsumed && syncStatus && syncStatus !== "synced" ? syncStatus : null;
   let syncColor: string = theme.colors.info;
   let syncText: string | null = null;
   if (visibleSync === "conflicts") {

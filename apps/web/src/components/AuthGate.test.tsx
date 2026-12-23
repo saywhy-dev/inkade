@@ -418,12 +418,12 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       await waitForCondition(
         () =>
           harness!.container.querySelector('[data-testid="app-body"]') !== null &&
-          harness!.container.querySelector('[data-testid="global-status-banner"]') !== null,
+          sessionConnectivityStore.getState().authOfflineFallback,
         { label: "offline workspace rendered from cached session snapshot" },
       );
       expect(harness.container.querySelector('[data-testid="auth-offline-banner"]')).toBeNull();
-      const banner = harness.container.querySelector('[data-testid="global-status-banner"]');
-      expect(banner?.getAttribute("data-banner-kind")).toBe("offline_local");
+      expect(harness.container.querySelector('[data-testid="global-status-banner"]')).toBeNull();
+      expect(sessionConnectivityStore.getState().phase).toBe("offline_local");
       expect(sessionConnectivityStore.getState().authOfflineFallback).toBe(true);
       expect(harness.container.textContent).not.toContain("Unable to connect to Inkade server");
     } finally {
@@ -510,17 +510,18 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     try {
       await waitForCondition(
         () =>
-          harness!.container.querySelector('[data-banner-kind="offline_local"]') !== null &&
+          sessionConnectivityStore.getState().phase === "offline_local" &&
           harness!.container.querySelector('[data-testid="app-body"]')?.textContent === "user:usr_cached",
         { label: "offline snapshot hydrated whoami query data" },
       );
+      expect(harness.container.querySelector('[data-testid="global-status-banner"]')).toBeNull();
 
       // Flush passive effects so the online listener is registered before firing online event
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       });
 
-      // Recover back online -> auto-reverifies and dismisses offline banner
+      // Recover back online -> auto-reverifies and restores online phase
       phase = "online_ok";
       await act(async () => {
         harness!.window.dispatchEvent(new harness!.window.Event("online"));
@@ -528,9 +529,10 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       });
       await waitForCondition(
         () =>
+          sessionConnectivityStore.getState().phase === "online" &&
           harness!.container.querySelector('[data-testid="global-status-banner"]') === null &&
           harness!.container.querySelector('[data-testid="app-body"]')?.textContent === "user:usr_online",
-        { label: "reconnected online clears offline banner" },
+        { label: "reconnected online clears offline phase" },
       );
 
       // Simulate later offline fall-back followed by online 401 revocation in a fresh mount container
@@ -545,7 +547,9 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       );
       try {
         await waitForCondition(
-          () => container2.querySelector('[data-banner-kind="offline_local"]') !== null,
+          () =>
+            sessionConnectivityStore.getState().phase === "offline_local" &&
+            container2.querySelector('[data-testid="app-body"]') !== null,
           { label: "second mount enters offline snapshot mode" },
         );
         await act(async () => {
@@ -1070,10 +1074,11 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
         await Promise.resolve();
       });
       await waitForCondition(
-        () => harness!.container.querySelector('[data-banner-kind="offline_local"]') !== null,
-        { label: "entered offline fallback banner" },
+        () => sessionConnectivityStore.getState().phase === "offline_local",
+        { label: "entered offline fallback phase" },
       );
       expect(harness.container.querySelector('[data-testid="auth-offline-banner"]')).toBeNull();
+      expect(harness.container.querySelector('[data-testid="global-status-banner"]')).toBeNull();
       expect(mountCount).toBe(1);
       expect(unmountCount).toBe(0);
       expect(harness.container.querySelector('[data-testid="draft-token"]')?.textContent).toBe(
@@ -1088,8 +1093,10 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
         await Promise.resolve();
       });
       await waitForCondition(
-        () => harness!.container.querySelector('[data-testid="global-status-banner"]') === null,
-        { label: "recovered back online and dismissed offline banner" },
+        () =>
+          sessionConnectivityStore.getState().phase === "online" &&
+          harness!.container.querySelector('[data-testid="global-status-banner"]') === null,
+        { label: "recovered back online and cleared offline phase" },
       );
 
       // Behavior lock: child must NEVER have unmounted or lost state across the entire round-trip
@@ -1177,8 +1184,10 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       return Promise.resolve(makeSessionBootOk(okWhoami));
     };
 
+    let capturedRetryOnline: (() => void | Promise<void>) | undefined;
     function ChildEditor() {
       const retryOnline = useOptionalAuthRetryOnline();
+      capturedRetryOnline = retryOnline;
       const [draft, setDraft] = useState("clean");
       useEffect(() => {
         mountCount += 1;
@@ -1226,28 +1235,28 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       });
       expect(sessionConnectivityStore.getState().navigatorOnline).toBe(true);
 
-      // Offline fallback -> Retry button via context reverifies and calls resetAfterRelogin()
+      // Offline fallback -> Retry via AuthOnlineRetryContext (wired into SyncStatusPill popover) reverifies
       serverMode = "offline";
       await act(async () => {
         await queryClient.invalidateQueries();
         await Promise.resolve();
       });
       await waitForCondition(
-        () => harness!.container.querySelector('[data-banner-kind="offline_local"]') !== null,
-        { label: "offline_local banner shown" },
+        () => sessionConnectivityStore.getState().phase === "offline_local",
+        { label: "offline_local phase active without duplicate global banner" },
       );
+      expect(harness.container.querySelector('[data-testid="global-status-banner"]')).toBeNull();
       serverMode = "ok";
-      const retryBtn = Array.from(
-        harness.container.querySelectorAll<HTMLButtonElement>('[data-testid="global-status-banner"] button'),
-      ).find((b) => b.textContent?.includes("Retry"));
-      expect(retryBtn).toBeDefined();
+      expect(capturedRetryOnline).toBeDefined();
       await act(async () => {
-        retryBtn!.click();
+        await capturedRetryOnline?.();
         await Promise.resolve();
       });
       await waitForCondition(
-        () => harness!.container.querySelector('[data-testid="global-status-banner"]') === null,
-        { label: "retry recovered session and cleared offline banner" },
+        () =>
+          sessionConnectivityStore.getState().phase === "online" &&
+          harness!.container.querySelector('[data-testid="global-status-banner"]') === null,
+        { label: "retry recovered session and cleared offline phase" },
       );
 
       // In-session 401 SESSION_EXPIRED keeps child mounted + preserves unsaved draft

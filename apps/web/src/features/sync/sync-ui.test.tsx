@@ -639,6 +639,8 @@ describe("Wave 3C Sync UI Components", () => {
 
     expect(expiredBanner?.getAttribute("data-tone")).toBe("warning");
     expect(revokedBanner?.getAttribute("data-tone")).toBe("danger");
+    const revokedExportBtn = revokedBanner?.querySelector<HTMLButtonElement>("button");
+    expect(revokedExportBtn?.getAttribute("data-tone")).not.toBe("danger");
     expect(pwaBanner?.textContent).toContain("flush the outbox safely");
     expect(itpBanner?.textContent).toContain("7 days");
     expect(domainBanner?.textContent).toContain("https://old.inkade.app");
@@ -1577,6 +1579,10 @@ describe("Wave 3C Sync UI Components", () => {
 
     const mismatchBanner = container.querySelector('[data-testid="sync-protocol-mismatch-banner"]');
     expect(mismatchBanner).not.toBeNull();
+    const mismatchExportBtn = findButton(mismatchBanner!, (label) => label.includes("Export escape bundle"));
+    const mismatchDiscardBtn = findButton(mismatchBanner!, (label) => label.includes("Rebuild replica"));
+    expect(mismatchExportBtn?.getAttribute("data-tone")).not.toBe("danger");
+    expect(mismatchDiscardBtn?.getAttribute("data-tone")).toBe("danger");
     expect(mismatchBanner?.querySelector('[data-slot="copy-button"]')).not.toBeNull();
     expect(mismatchBanner?.textContent).toContain("legacy_outbox_mutations");
     expect(mismatchBanner?.textContent).toContain("Sync protocol version mismatch");
@@ -1737,9 +1743,8 @@ describe("Wave 3C Sync UI Components", () => {
       // SyncEngineProvider must have degraded to null engine/stores so mutations use online direct API!
       expect(capturedSyncState).toBeNull();
 
-      const banner = container.querySelector('[data-testid="global-status-banner"]');
-      expect(banner).not.toBeNull();
-      expect(banner?.getAttribute("data-banner-kind")).toBe("sync_degraded");
+      // sync_degraded is converged exclusively into SyncStatusPill (no duplicate top banner)
+      expect(container.querySelector('[data-testid="global-status-banner"]')).toBeNull();
 
       const pill = container.querySelector<HTMLButtonElement>('[data-testid="sync-status-pill"]');
       expect(pill?.getAttribute("data-sync-quiet")).toBe("false");
@@ -2250,5 +2255,49 @@ describe("Wave 3C Sync UI Components", () => {
     );
     expect(schemaBanner.message).toContain(enUS.sync.protocolMismatchWorkspaceSchemaDesc);
     expect(schemaBanner.message).not.toContain(enUS.sync.protocolReasonUnknown);
+  });
+
+  it("SyncStatusPill surfaces offline/unreachable connectivity and triggers onRetryConnection from popover", async () => {
+    sessionConnectivityStore.resetForTests();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let retried = 0;
+    try {
+      act(() => {
+        sessionConnectivityStore.setAuthOfflineFallback(true);
+      });
+      mounted = await renderWithApp(
+        <SyncStatusPill
+          onRetryConnection={() => {
+            retried += 1;
+          }}
+          state={makeSyncState({ phase: "idle", online: true, pendingCount: 0 })}
+        />,
+        { container },
+      );
+      await flushUi(3);
+
+      const trigger = container.querySelector<HTMLButtonElement>('[data-testid="sync-status-pill"]');
+      expect(trigger?.getAttribute("data-sync-quiet")).toBe("false");
+      expect(trigger?.getAttribute("data-sync-tone")).toBe("warning");
+      expect(trigger?.textContent).toContain("Offline");
+
+      await act(async () => {
+        trigger?.click();
+        await Promise.resolve();
+      });
+      await flushUi(3);
+      const popover = document.body.querySelector<HTMLElement>('[data-testid="sync-status-popover"]');
+      expect(popover?.textContent).toContain(enUS.connectivity.offlineLocalBanner);
+      const retryBtn = popover?.querySelector<HTMLButtonElement>('[data-testid="sync-pill-retry-connection"]');
+      expect(retryBtn).not.toBeNull();
+      await act(async () => {
+        retryBtn?.click();
+        await Promise.resolve();
+      });
+      expect(retried).toBe(1);
+    } finally {
+      sessionConnectivityStore.resetForTests();
+    }
   });
 });

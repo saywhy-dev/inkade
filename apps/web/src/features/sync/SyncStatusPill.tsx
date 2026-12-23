@@ -22,10 +22,15 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
+import { useSessionConnectivity } from "../../lib/session-connectivity-store.ts";
 import { formatTimestamp } from "../shell/dates.ts";
 import { SYNC_PILL_TRIGGER_PROPS } from "./sync-overlay-focus.ts";
-import { resolveSyncPillPresentation, runSyncCallback } from "./sync-presenters.ts";
+import { resolveSyncPillPresentation, runSyncCallback, type SyncPillPresentation } from "./sync-presenters.ts";
 import type { SyncStatusPillProps, SyncStatusPillTone } from "./types.ts";
+
+export interface SyncStatusPillExtendedProps extends SyncStatusPillProps {
+  readonly onRetryConnection?: (() => void | Promise<void>) | undefined;
+}
 
 const PILL_TONE_CLASS: Readonly<Record<SyncStatusPillTone, string>> = {
   quiet:
@@ -55,6 +60,8 @@ function renderStatusIcon(
 function resolveOutcomeLines(
   state: SyncStatusPillProps["state"],
   t: ReturnType<typeof useInkadeTranslation>["t"],
+  connectivityPhase: ReturnType<typeof useSessionConnectivity>["phase"],
+  realtimeAttempt: number,
 ): readonly string[] {
   const lines: string[] = [];
   if (state.conflictCount > 0) {
@@ -63,8 +70,12 @@ function resolveOutcomeLines(
   if (state.deadLetterCount > 0) {
     lines.push(t("sync.pillOutcomeDeadLetters", { count: state.deadLetterCount }));
   }
-  if (!state.online || state.phase === "offline") {
-    lines.push(t("sync.pillOutcomeOffline"));
+  if (!state.online || state.phase === "offline" || connectivityPhase === "offline_local") {
+    lines.push(t("connectivity.offlineLocalBanner"));
+  } else if (connectivityPhase === "server_unreachable") {
+    lines.push(t("connectivity.serverUnreachableBanner"));
+  } else if (connectivityPhase === "reconnecting") {
+    lines.push(t("connectivity.reconnectingBanner", { attempt: realtimeAttempt }));
   }
   if (state.pendingCount > 0) {
     lines.push(t("sync.pillOutcomePending", { count: state.pendingCount }));
@@ -82,11 +93,15 @@ function resolveOutcomeLines(
 
 function SyncStatusOutcomeSummary({
   state,
+  connectivityPhase,
+  realtimeAttempt,
 }: {
   readonly state: SyncStatusPillProps["state"];
+  readonly connectivityPhase: ReturnType<typeof useSessionConnectivity>["phase"];
+  readonly realtimeAttempt: number;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const outcomeLines = resolveOutcomeLines(state, t);
+  const outcomeLines = resolveOutcomeLines(state, t, connectivityPhase, realtimeAttempt);
 
   return (
     <div className="flex flex-col gap-1.5 text-xs">
@@ -161,9 +176,11 @@ function SyncStatusMetricsGrid({
 interface SyncStatusPopoverActionsProps {
   readonly state: SyncStatusPillProps["state"];
   readonly degraded?: SyncStatusPillProps["degraded"];
+  readonly isConnectionIssue: boolean;
   readonly syncingBusy: boolean;
   readonly exportingEscape: boolean;
   readonly onSyncNow?: (() => void | Promise<void>) | undefined;
+  readonly onRetryConnection?: (() => void | Promise<void>) | undefined;
   readonly onRetryStart?: (() => void | Promise<void>) | undefined;
   readonly onOpenConflicts?: (() => void) | undefined;
   readonly onExportEscapeZip?: (() => void | Promise<void>) | undefined;
@@ -173,9 +190,11 @@ interface SyncStatusPopoverActionsProps {
 function SyncStatusPopoverActions({
   state,
   degraded,
+  isConnectionIssue,
   syncingBusy,
   exportingEscape,
   onSyncNow,
+  onRetryConnection,
   onRetryStart,
   onOpenConflicts,
   onExportEscapeZip,
@@ -195,9 +214,27 @@ function SyncStatusPopoverActions({
     Boolean(state.protocolMismatchBlocked) ||
     state.phase === "revoked" ||
     state.phase === "paused_session_expired";
+  const showRetryConnection = Boolean(
+    onRetryConnection && isConnectionIssue && !(degraded?.degraded && onRetryStart),
+  );
 
   return (
     <div className="flex flex-col gap-1.5">
+      {showRetryConnection && onRetryConnection ? (
+        <Button
+          className="w-full justify-start"
+          data-testid="sync-pill-retry-connection"
+          disabled={syncingBusy}
+          loading={syncingBusy}
+          onClick={() => runSyncCallback(onRetryConnection, t("common.unknownError"))}
+          size="xs"
+          variant="outline"
+        >
+          <RefreshIcon className="size-3.5" />
+          <span>{t("connectivity.retryNowBtn")}</span>
+        </Button>
+      ) : null}
+
       {degraded?.degraded && onRetryStart ? (
         <Button
           className="w-full justify-start"
@@ -267,6 +304,48 @@ function SyncStatusPopoverActions({
   );
 }
 
+function resolveEffectiveSyncPillState(
+  state: SyncStatusPillProps["state"],
+  connectivityPhase: ReturnType<typeof useSessionConnectivity>["phase"],
+  realtimeAttempt: number,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): {
+  readonly presentation: SyncPillPresentation;
+  readonly isOffline: boolean;
+  readonly isConnectionIssue: boolean;
+  readonly effectiveOnline: boolean;
+} {
+  const basePresentation = resolveSyncPillPresentation(state, t);
+  const isOffline = !state.online || state.phase === "offline" || connectivityPhase === "offline_local";
+  const isServerUnreachable = connectivityPhase === "server_unreachable" && state.online;
+  const isReconnecting = connectivityPhase === "reconnecting" && state.online;
+  const isConnectionIssue = isOffline || isServerUnreachable || isReconnecting;
+  let presentation: SyncPillPresentation = basePresentation;
+  if (basePresentation.quiet && isConnectionIssue) {
+    if (isReconnecting) {
+      const label = t("connectivity.reconnectingBanner", { attempt: realtimeAttempt });
+      presentation = { quiet: false, tone: "warning", label, ariaLabel: label };
+    } else {
+      const label =
+        state.pendingCount > 0
+          ? t("sync.statusOfflinePending", { count: state.pendingCount })
+          : t("sync.statusOffline");
+      presentation = {
+        quiet: false,
+        tone: "warning",
+        label,
+        ariaLabel: isServerUnreachable ? t("connectivity.serverUnreachableBanner") : label,
+      };
+    }
+  }
+  return {
+    presentation,
+    isOffline,
+    isConnectionIssue,
+    effectiveOnline: state.online && !isOffline && !isServerUnreachable,
+  };
+}
+
 /**
  * Chrome-minimal top-header Sync status pill:
  * renders as a quiet centered ready icon when healthy & idle, and expands smoothly into a semantic pill
@@ -278,15 +357,18 @@ export function SyncStatusPill({
   syncingBusy = false,
   exportingEscape = false,
   onSyncNow,
+  onRetryConnection,
   onRetryStart,
   onOpenConflicts,
   onExportEscapeZip,
   onOpenSyncSettings,
   suppressMenu = false,
   className,
-}: SyncStatusPillProps): React.ReactElement {
+}: SyncStatusPillExtendedProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const presentation = resolveSyncPillPresentation(state, t);
+  const connectivity = useSessionConnectivity();
+  const { presentation, isOffline, isConnectionIssue, effectiveOnline } =
+    resolveEffectiveSyncPillState(state, connectivity.phase, connectivity.realtimeAttempt, t);
   const iconOnlyPill = presentation.quiet || presentation.tone === "syncing";
   const [menuOpen, setMenuOpen] = useState(false);
   const rawErr = state.lastError ?? (state.protocolMismatchBlocked ? state.blockedReason : null);
@@ -331,7 +413,7 @@ export function SyncStatusPill({
           />
         }
       >
-        {renderStatusIcon(presentation.tone, state.online, state.phase)}
+        {renderStatusIcon(presentation.tone, effectiveOnline, isOffline ? "offline" : state.phase)}
         {presentation.quiet ? null : (
           <span className={presentation.tone === "syncing" ? "sr-only" : "max-w-44 truncate"}>
             {presentation.label}
@@ -349,8 +431,8 @@ export function SyncStatusPill({
                   {t("sync.degradedDirectOnlineBadge")}
                 </Badge>
               ) : null}
-              <Badge size="sm" variant={state.online ? "success" : "warning"}>
-                {state.online ? t("sync.connectionOnline") : t("sync.connectionOffline")}
+              <Badge size="sm" variant={effectiveOnline ? "success" : "warning"}>
+                {effectiveOnline ? t("sync.connectionOnline") : t("sync.connectionOffline")}
               </Badge>
               {!degraded?.degraded ? (
                 <Badge size="sm" variant="outline">
@@ -360,7 +442,11 @@ export function SyncStatusPill({
             </div>
           </div>
 
-          <SyncStatusOutcomeSummary state={state} />
+          <SyncStatusOutcomeSummary
+            connectivityPhase={connectivity.phase}
+            realtimeAttempt={connectivity.realtimeAttempt}
+            state={state}
+          />
 
           {degraded?.degraded ? (
             <p
@@ -419,9 +505,11 @@ export function SyncStatusPill({
           <SyncStatusPopoverActions
             degraded={degraded}
             exportingEscape={exportingEscape}
+            isConnectionIssue={isConnectionIssue}
             onExportEscapeZip={onExportEscapeZip}
             onOpenConflicts={onOpenConflicts ? handleOpenConflicts : undefined}
             onOpenSyncSettings={onOpenSyncSettings}
+            onRetryConnection={onRetryConnection}
             onRetryStart={onRetryStart}
             onSyncNow={onSyncNow}
             state={state}

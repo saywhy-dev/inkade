@@ -33,7 +33,6 @@ import {
   MenuSeparator,
   MenuTrigger,
   ScrollArea,
-  StatusDot,
 } from "@inkade/ui";
 import { InfoCircleIcon, KeyboardIcon, SettingsIcon, SparklesIcon, TrashIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
@@ -49,7 +48,6 @@ import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.
 import { requestSessionExit } from "../features/sync/session-exit-store.ts";
 import { OpenSourceAttributions } from "../pages/settings/appearance/OpenSourceAttributions.tsx";
 import { lazyNamed } from "../router/lazy-named.ts";
-import { resolveRealtimeIndicator } from "./shell/realtime-indicator.ts";
 import { extractRouteEntityIds } from "./shell/route-meta-resolver.ts";
 import { aggregateTagCounts, useActiveWorkspaceDocuments } from "./shell/workspace-documents.ts";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher.tsx";
@@ -94,11 +92,9 @@ export interface WorkspaceSidebarProps {
 }
 
 function SidebarFooterBar({
-  realtimeState, realtimeVisual, pathname, isDrawer, isSettingsRoute,
+  pathname, isDrawer, isSettingsRoute,
   onCloseDrawers, onOpenSettingsModal, onOpenShortcuts, onOpenOnboarding, onOpenAbout,
 }: {
-  readonly realtimeState: string;
-  readonly realtimeVisual: ReturnType<typeof resolveRealtimeIndicator>;
   readonly pathname: string;
   readonly isDrawer: boolean;
   readonly isSettingsRoute: boolean;
@@ -109,7 +105,6 @@ function SidebarFooterBar({
   readonly onOpenAbout?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const showRealtimeWarning = realtimeState === "reconnecting" || realtimeState === "fatal";
   return (
     <div
       className="flex h-11 shrink-0 items-center gap-2 border-t border-sidebar-border/60 px-2"
@@ -151,12 +146,6 @@ function SidebarFooterBar({
           </Menu>
         ) : null}
       </div>
-      {showRealtimeWarning ? (
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
-          <StatusDot className={realtimeVisual.dotClass} pulse={realtimeVisual.pulse} size="xs" />
-          <span className="truncate text-[11px] text-muted-foreground">{realtimeVisual.statusText}</span>
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -279,7 +268,7 @@ function buildSavedViewLibrarySearch(view: SavedView) {
 export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactElement {
   const {
     isPeek = false, isDrawer = false, fixedWidth, pathname, searchStr, isSettingsRoute,
-    realtimeState, reconnectAttempt, onOpenNewDoc,
+    onOpenNewDoc,
     onOpenQuickCapture, onOpenSpaceDialog, onOpenSavedViewDialog, onOpenCommandPalette, onOpenShortcuts,
     onOpenOnboarding, onOpenSettingsModal, onOpenWorkspaceSettings, onSetSidebarCollapsed, onCloseDrawers,
   } = props;
@@ -326,7 +315,6 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
   const orderedNavIds = useMemo(() => normalizePrimaryNavOrder(sidebarPrefs.primaryNavOrder), [sidebarPrefs.primaryNavOrder]);
   const hiddenNavSet = useMemo(() => new Set<PrimaryNavItemId>(sidebarPrefs.hiddenPrimaryNav), [sidebarPrefs.hiddenPrimaryNav]);
   const badgedNavSet = useMemo(() => new Set<PrimaryNavItemId>(sidebarPrefs.badgedPrimaryNav), [sidebarPrefs.badgedPrimaryNav]);
-  const realtimeVisual = resolveRealtimeIndicator(realtimeState, reconnectAttempt, t);
   let surfaceClass = "bg-sidebar";
   if (isPeek) surfaceClass = "bg-sidebar/95";
   else if (shellStyle === SHELL_STYLES.byKey.Inset) surfaceClass = "bg-sidebar lg:bg-transparent";
@@ -390,7 +378,7 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
         isDrawer={isDrawer} isSettingsRoute={isSettingsRoute}
         onCloseDrawers={onCloseDrawers} onOpenAbout={() => setAboutOpen(true)} onOpenOnboarding={onOpenOnboarding}
         onOpenSettingsModal={onOpenSettingsModal} onOpenShortcuts={onOpenShortcuts}
-        pathname={pathname} realtimeState={realtimeState} realtimeVisual={realtimeVisual}
+        pathname={pathname}
       />
       <AboutInkadeDialog onOpenChange={setAboutOpen} open={aboutOpen} />
     </div>

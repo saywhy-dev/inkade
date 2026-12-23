@@ -27,10 +27,6 @@ function isGrantableHttpUrl(url: string | undefined): boolean {
   return /^https?:\/\//i.test(url);
 }
 
-function isAuthErrorText(error: string): boolean {
-  return /401|unauthoriz|token|auth|登录|令牌/i.test(error);
-}
-
 export interface PopupNoticeCardsProps {
   readonly settingsLoaded: boolean;
   readonly isConfigured: boolean;
@@ -77,7 +73,6 @@ function resolveReceiptBadgeLabel(
 export function PopupNoticeCards({
   settingsLoaded,
   isConfigured,
-  connection,
   extraction,
   hasActiveTab,
   activeTabUrl,
@@ -90,7 +85,6 @@ export function PopupNoticeCards({
   receipt,
   onOneClickPair,
   onOpenOptions,
-  onRetryConnect,
   onRetryExtract,
   onRetryLookup,
   onGrantHostPerm,
@@ -99,7 +93,6 @@ export function PopupNoticeCards({
   const { t } = useInkadeTranslation();
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const canGrantHostPerm = missingHostPermission && isGrantableHttpUrl(activeTabUrl);
-  const authExpired = connection.status === "error" && isAuthErrorText(connection.error);
 
   const handleCopyFallbackLink = () => {
     if (!activeTabUrl) return;
@@ -166,37 +159,6 @@ export function PopupNoticeCards({
             <Button onClick={() => onOpenOptions("connection")} size="sm" variant="outline">
               <SettingsIcon className="size-3.5" />
               <span>{t("clipper.openSettingsBtn")}</span>
-            </Button>
-          </div>
-        </Card>
-      ) : null}
-
-      {isConfigured && connection.status === "error" ? (
-        <Card className="gap-2 rounded-lg px-3 py-2.5">
-          {authExpired ? (
-            <strong className="text-xs font-semibold text-destructive-text">
-              {t("clipper.setupAuthExpiredTitle")}
-            </strong>
-          ) : null}
-          <span className="break-words text-xs leading-relaxed text-destructive-text">
-            {authExpired
-              ? t("clipper.setupAuthExpiredDesc")
-              : t("clipper.connectionFailed", { error: connection.error })}
-          </span>
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
-            {authExpired ? (
-              <Button onClick={onOneClickPair} size="xs" variant="outline">
-                <PlugIcon className="size-3" />
-                <span>{t("clipper.oneClickPairBtn")}</span>
-              </Button>
-            ) : null}
-            <Button onClick={() => onOpenOptions("connection")} size="xs" variant="outline">
-              <SettingsIcon className="size-3" />
-              <span>{t("clipper.openSettingsBtn")}</span>
-            </Button>
-            <Button onClick={onRetryConnect} size="xs" variant="outline">
-              <RefreshIcon className="size-3" />
-              <span>{t("common.retry")}</span>
             </Button>
           </div>
         </Card>

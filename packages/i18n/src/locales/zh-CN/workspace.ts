@@ -1156,8 +1156,6 @@ export const zhCNWorkspace = {
     partialDeleteRefresh: "刷新剩余项",
     partialDeleteDismiss: "忽略",
     offlineUnavailable: "离线状态下暂不可用废纸篓",
-    offlineBannerTitle: "当前处于离线状态",
-    offlineBannerDesc: "离线时无法获取完整废纸篓列表，也不可执行永久删除。请恢复网络连接后再试。",
     offlineEmptyTitle: "离线时无法访问废纸篓",
     offlineEmptyDesc: "当前未连接服务器，无法确认废纸篓中是否还有已删除文档。",
     selectAllLoaded: "全选已加载项（{{count}}）",

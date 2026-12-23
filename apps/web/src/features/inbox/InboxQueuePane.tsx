@@ -260,14 +260,16 @@ function InboxQueueSearch({
 function InboxQueueFooter({
   isLoading,
   filteredCount,
-  totalSummaryCount,
+  activeTabTotalCount,
+  hasAnyFilterActive,
   hasMoreFeed,
   loadingMoreFeed,
   onLoadMoreFeed,
 }: {
   readonly isLoading: boolean;
   readonly filteredCount: number;
-  readonly totalSummaryCount: number;
+  readonly activeTabTotalCount: number;
+  readonly hasAnyFilterActive: boolean;
   readonly hasMoreFeed: boolean;
   readonly loadingMoreFeed: boolean;
   readonly onLoadMoreFeed: (() => void) | undefined;
@@ -287,14 +289,18 @@ function InboxQueueFooter({
     );
   }
   if (filteredCount > 0) {
+    const summaryCount = hasAnyFilterActive ? filteredCount : activeTabTotalCount;
     return (
       <p
         className="px-4 py-4 text-center text-[11px] text-muted-foreground"
         data-testid="inbox-queue-end-summary"
       >
         {showDesktopShortcutHint
-          ? t("inbox.queueEndSummary", { count: totalSummaryCount })
-          : t("inbox.queueEndSummaryMobile", { count: totalSummaryCount })}
+          ? t("inbox.queueEndSummary", { count: summaryCount })
+          : t("inbox.queueEndSummaryMobile", { count: summaryCount })}
+        {hasAnyFilterActive && activeTabTotalCount > filteredCount ? (
+          <span className="ml-1 tabular-nums">{`(${filteredCount}/${activeTabTotalCount})`}</span>
+        ) : null}
       </p>
     );
   }
@@ -414,12 +420,19 @@ function InboxQueueScrollContent({ props, filterTabs, scrollViewportRef }: {
         </MasterListBody>
       )}
       <InboxQueueFooter
+        activeTabTotalCount={(() => {
+          if (activeTab === "exceptions") return props.tabCounts.exceptions;
+          if (activeTab === "digest") return props.tabCounts.digest;
+          if (activeTab === "snoozed") return props.tabCounts.snoozed;
+          if (activeTab === "system") return props.systemCount ?? filteredItems.length;
+          return props.tabCounts.clips;
+        })()}
         filteredCount={filteredItems.length}
+        hasAnyFilterActive={hasAnyFilterActive}
         hasMoreFeed={hasMoreFeed}
         isLoading={isLoading}
         loadingMoreFeed={loadingMoreFeed}
         onLoadMoreFeed={onLoadMoreFeed}
-        totalSummaryCount={activeTab === "snoozed" ? filteredItems.length : props.tabCounts.all}
       />
     </ScrollArea>
   );

@@ -6,6 +6,7 @@ import {
   asBriefingJobId,
   asBriefingRunId,
   asDocumentId,
+  asEntityCommentId,
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
@@ -1032,6 +1033,133 @@ describe("Inbox Phase 2A triage closure regressions", () => {
     } finally {
       await queryClient.cancelQueries();
       await handle.unmount();
+    }
+  });
+
+  it("uses active tab count in InboxQueuePane footer and renders comment_reply markdown via InkadeInlineMarkdown", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const h = harness;
+    const inboxSpace = makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" });
+    const clipDoc = makeTestDoc({
+      id: asDocumentId("doc_clip_cnt"),
+      spaceId: inboxSpace.id,
+      kind: "clip",
+      title: "Single Clip",
+      triage: { archived: false, snoozedUntil: null, markedUnread: false, noteMarkdown: null },
+    });
+    const digestDoc = makeTestDoc({
+      id: asDocumentId("doc_dig_cnt"),
+      spaceId: inboxSpace.id,
+      kind: "article",
+      title: "Digest One",
+      unreadAgentUpdate: true,
+    });
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/whoami")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              principalId: "usr_1",
+              workspaceId: "ws_default",
+              scope: { permission: "admin", spaceIds: "*" },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/inbox/feed")) {
+        const feedItems: InboxFeedItem[] = [
+          {
+            kind: "triage",
+            id: `triage:${clipDoc.id}`,
+            documentId: clipDoc.id,
+            spaceId: clipDoc.spaceId,
+            documentKind: clipDoc.kind,
+            title: clipDoc.title,
+            updatedAt: clipDoc.updatedAt,
+            isRead: true,
+            document: clipDoc,
+          },
+          {
+            kind: "agent_update",
+            id: `upd:${digestDoc.id}`,
+            documentId: digestDoc.id,
+            spaceId: digestDoc.spaceId,
+            documentKind: digestDoc.kind,
+            title: digestDoc.title,
+            updatedAt: digestDoc.updatedAt,
+            isRead: false,
+            document: digestDoc,
+          },
+          {
+            kind: "comment_reply",
+            id: "reply:cmt_1",
+            commentId: asEntityCommentId("cmt_1"),
+            parentId: asEntityCommentId("cmt_root_1"),
+            targetType: "document",
+            targetId: clipDoc.id,
+            spaceId: inboxSpace.id,
+            anchorKind: "text_quote",
+            targetTitle: "Architecture Note",
+            quote: "Quoted passage",
+            bodyMarkdown: "See **bold** and `inline`",
+            authorName: "Alice",
+            authorType: "human",
+            commentStatus: "open",
+            updatedAt: "2026-12-10T10:00:00.000Z",
+            isRead: false,
+          },
+        ];
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              items: feedItems,
+              nextCursor: null,
+              counts: { total: 3, unread: 2, triage: 1, agent_update: 1, thread_waiting: 0, comment_reply: 1 },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+    client.spaces.list = () => Promise.resolve([inboxSpace]);
+    client.threadBindings.list = () => Promise.resolve([]);
+    client.briefings.listRuns = () => Promise.resolve([]);
+
+    const queryClient = createTestQueryClient();
+    const viewHandle = await renderWithApp(<InboxView initialTab="clips" />, {
+      container: h.container,
+      client,
+      queryClient,
+    });
+    try {
+      const footer = await waitForCondition(
+        () => h.container.querySelector<HTMLElement>('[data-testid="inbox-queue-end-summary"]'),
+        { label: "clips tab end summary rendered" },
+      );
+      expect(footer.textContent).toContain("1");
+      expect(footer.textContent).not.toContain("3");
+
+      const digestTab = h.container.querySelector<HTMLButtonElement>('[data-testid="inbox-pill-tab-digest"]');
+      expect(digestTab).not.toBeNull();
+      act(() => digestTab?.click());
+      const replyRow = await waitForCondition(
+        () => h.container.querySelector<HTMLButtonElement>('[data-inbox-row-id="reply:cmt_1"]'),
+        { label: "comment reply row rendered in digest tab" },
+      );
+      act(() => replyRow.click());
+      const body = await waitForCondition(
+        () => h.container.querySelector<HTMLElement>('[data-testid="inbox-comment-reply-body"]'),
+        { label: "comment reply detail body rendered" },
+      );
+      expect(body.querySelector("strong")?.textContent).toBe("bold");
+      expect(body.querySelector("code")?.textContent).toBe("inline");
+      expect(body.textContent).not.toContain("**bold**");
+    } finally {
+      await queryClient.cancelQueries();
+      await viewHandle.unmount();
     }
   });
 });

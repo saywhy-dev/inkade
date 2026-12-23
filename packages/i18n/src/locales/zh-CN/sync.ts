@@ -35,7 +35,6 @@ export const zhCNSync = {
     actionExportEscapeZip: "导出逃生包 (.zip)",
     actionOpenSettings: "打开同步设置",
     pillOutcomeHealthy: "所有更改已安全同步",
-    pillOutcomeOffline: "当前离线，本地编辑已安全保存，联网后将自动同步",
     pillOutcomePending: "有 {{count}} 条本地更改等待同步",
     pillOutcomeBlobs: "有 {{count}} 个附件正在后台上传",
     pillOutcomeConflicts: "检测到 {{count}} 项编辑冲突，点击查看并解决",

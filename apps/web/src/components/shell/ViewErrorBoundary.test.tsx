@@ -140,7 +140,7 @@ describe("ViewErrorBoundary & realtime status indicators", () => {
     }
   });
 
-  it("renders non-pulsing fatal status and pulsing reconnecting indicator in MobileViewSwitcherDrawer", async () => {
+  it("omits duplicate realtime status indicators from MobileViewSwitcherDrawer (converged to SyncStatusPill)", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const handle = await renderWithApp(
       <MobileViewSwitcherDrawer
@@ -162,13 +162,7 @@ describe("ViewErrorBoundary & realtime status indicators", () => {
         () => harness!.document.body.querySelector('[data-testid="mobile-view-switcher-drawer"]'),
         { label: "MobileViewSwitcherDrawer portal" },
       );
-      expect(sheet.textContent).toContain("Live sync disconnected (auth failed)");
-      const statusLabelSpan = Array.from(sheet.querySelectorAll("span")).find(
-        (el) => el.children.length === 0 && el.textContent === "Live sync disconnected (auth failed)",
-      );
-      const indicatorDot = statusLabelSpan?.previousElementSibling;
-      expect(indicatorDot).not.toBeNull();
-      expect(indicatorDot?.getAttribute("data-motion-essential")).toBeNull();
+      expect(sheet.textContent).not.toContain("Live sync disconnected (auth failed)");
 
       await handle.rerender(
         <MobileViewSwitcherDrawer
@@ -184,18 +178,9 @@ describe("ViewErrorBoundary & realtime status indicators", () => {
         />,
       );
 
-      const reconnectingLabel = await waitForCondition(
-        () =>
-          Array.from(
-            harness!.document.body.querySelectorAll(
-              '[data-testid="mobile-view-switcher-drawer"] span',
-            ),
-          ).find((el) => el.children.length === 0 && el.textContent === "Reconnecting live sync…"),
-        { label: "reconnecting status text" },
-      );
-      expect(reconnectingLabel.previousElementSibling?.getAttribute("data-motion-essential")).toBe(
-        "pulse",
-      );
+      const updatedSheet = harness.document.body.querySelector('[data-testid="mobile-view-switcher-drawer"]');
+      expect(updatedSheet?.textContent).not.toContain("Reconnecting live sync…");
+      expect(updatedSheet?.textContent).toContain("2");
     } finally {
       await handle.unmount();
     }

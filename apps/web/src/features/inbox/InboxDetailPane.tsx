@@ -1,4 +1,5 @@
 import { formatRelativeTime } from "@inkade/core";
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
@@ -208,9 +209,12 @@ function InboxCommentReplyDetail({
             {commentReply.quote}
           </blockquote>
         ) : null}
-        <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
-          {commentReply.bodyMarkdown}
-        </p>
+        <div
+          className="whitespace-pre-wrap text-sm leading-relaxed text-foreground"
+          data-testid="inbox-comment-reply-body"
+        >
+          <InkadeInlineMarkdown text={commentReply.bodyMarkdown} />
+        </div>
       </div>
     </div>
   );

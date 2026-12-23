@@ -139,42 +139,38 @@ describe("GlobalStatusBannerHost", () => {
     }
   });
 
-  it("renders offline_local, server_unreachable, and reconnecting banners with retry callbacks", async () => {
+  it("suppresses offline_local, server_unreachable, reconnecting, and sync_degraded banners (converged to SyncStatusPill)", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
-    let retryCalls = 0;
-    const handle = await renderWithApp(
-      <GlobalStatusBannerHost
-        onRetryConnection={() => {
-          retryCalls += 1;
-        }}
-      />,
-      { container: harness.container },
-    );
+    const handle = await renderWithApp(<GlobalStatusBannerHost />, {
+      container: harness.container,
+    });
 
     try {
       act(() => {
         sessionConnectivityStore.setAuthOfflineFallback(true);
       });
-      expect(
-        harness.container.querySelector('[data-banner-kind="offline_local"]')?.textContent,
-      ).toContain("Offline");
-      clickButton(harness.container, "Retry");
-      expect(retryCalls).toBe(1);
+      expect(harness.container.querySelector('[data-testid="global-status-banner"]')).toBeNull();
 
       act(() => {
         sessionConnectivityStore.setAuthOfflineFallback(false);
         sessionConnectivityStore.setServerUnreachable(true);
       });
-      expect(
-        harness.container.querySelector('[data-banner-kind="server_unreachable"]')?.textContent,
-      ).toContain("Server unreachable");
+      expect(harness.container.querySelector('[data-testid="global-status-banner"]')).toBeNull();
 
       act(() => {
         sessionConnectivityStore.setServerUnreachable(false);
         sessionConnectivityStore.setRealtimeState("reconnecting", 5);
       });
-      const reconnecting = harness.container.querySelector('[data-banner-kind="reconnecting"]');
-      expect(reconnecting?.textContent).toContain("attempt 5");
+      expect(harness.container.querySelector('[data-testid="global-status-banner"]')).toBeNull();
+
+      act(() => {
+        sessionConnectivityStore.setRealtimeState("connected", 0);
+        sessionConnectivityStore.setSyncRuntimeDegraded({
+          kind: "opfs_locked",
+          message: "locked by another tab",
+        });
+      });
+      expect(harness.container.querySelector('[data-testid="global-status-banner"]')).toBeNull();
     } finally {
       await handle.unmount();
     }

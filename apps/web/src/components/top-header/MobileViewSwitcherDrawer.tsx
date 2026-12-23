@@ -16,7 +16,6 @@ import { ChevronRightIcon, SparklesIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { WORKSPACE_NAV_ITEMS } from "../../features/shell/workspace-commands.ts";
-import { resolveRealtimeIndicator } from "../shell/realtime-indicator.ts";
 import { matchesNavRoute, WORKSPACE_NAV_ROUTE_MAP } from "../shell/route-meta-resolver.ts";
 import { WorkspaceNavIcon } from "../shell/workspace-nav-icons.tsx";
 
@@ -24,8 +23,8 @@ export interface MobileViewSwitcherDrawerProps {
   readonly open: boolean;
   readonly pathname: string;
   readonly isSettingsRoute: boolean;
-  readonly realtimeState: string;
-  readonly realtimeStatusText: string;
+  readonly realtimeState?: string | undefined;
+  readonly realtimeStatusText?: string | undefined;
   readonly exceptionsCount: number;
   readonly recentBatchesCount: number;
   readonly activeAgentTools: readonly ActiveAgentToolCall[];
@@ -90,8 +89,6 @@ export function MobileViewSwitcherDrawer({
   open,
   pathname,
   isSettingsRoute,
-  realtimeState,
-  realtimeStatusText,
   exceptionsCount,
   recentBatchesCount,
   activeAgentTools,
@@ -99,7 +96,8 @@ export function MobileViewSwitcherDrawer({
 }: MobileViewSwitcherDrawerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
-  const realtimeVisual = resolveRealtimeIndicator(realtimeState, 0, t);
+  const hasSecondaryFooter =
+    activeAgentTools.length > 0 || exceptionsCount > 0 || recentBatchesCount > 0;
 
   return (
     <Drawer onOpenChange={onOpenChange} open={open} position="bottom">
@@ -146,32 +144,26 @@ export function MobileViewSwitcherDrawer({
             })}
           </div>
 
-          <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <StatusDot
-                  className={realtimeVisual.dotClass}
-                  pulse={realtimeVisual.pulse}
-                  size="sm"
-                />
-                <span>{realtimeStatusText}</span>
-              </span>
+          {hasSecondaryFooter ? (
+            <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
               {activeAgentTools.length > 0 && activeAgentTools[0] && (
-                <Badge size="sm" variant="info">
-                  <SparklesIcon className="size-3" />
-                  <span className="max-w-36 truncate font-mono">
-                    {activeAgentTools[0].toolName}
-                  </span>
-                </Badge>
+                <div className="flex items-center justify-end">
+                  <Badge size="sm" variant="info">
+                    <SparklesIcon className="size-3" />
+                    <span className="max-w-36 truncate font-mono">
+                      {activeAgentTools[0].toolName}
+                    </span>
+                  </Badge>
+                </div>
               )}
-            </div>
 
-            <MobileSwitcherActivityButton
-              exceptionsCount={exceptionsCount}
-              onClose={() => onOpenChange(false)}
-              recentBatchesCount={recentBatchesCount}
-            />
-          </div>
+              <MobileSwitcherActivityButton
+                exceptionsCount={exceptionsCount}
+                onClose={() => onOpenChange(false)}
+                recentBatchesCount={recentBatchesCount}
+              />
+            </div>
+          ) : null}
         </DrawerPanel>
       </DrawerPopup>
     </Drawer>

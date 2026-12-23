@@ -8,6 +8,7 @@ export const enUSClipper = {
     languageEn: "English",
     connectedBadge: "Connected",
     disconnectedBadge: "Not configured",
+    connectionErrorBadge: "Disconnected",
     connectingBadge: "Connecting…",
     offlineQueuedBadge: "{{count}} queued",
     setupPromptTitle: "Destination Not Set Up Yet",

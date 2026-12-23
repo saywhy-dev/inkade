@@ -16,9 +16,7 @@ import {
   BookmarkCheckIcon,
   ExternalLinkIcon,
   HighlighterIcon,
-  RefreshIcon,
   SaveIcon,
-  SettingsIcon,
   SparklesIcon,
   UndoIcon,
 } from "@inkade/ui/icons";
@@ -394,8 +392,6 @@ export function SidePanelCaptureTab({
   switching = false,
   noteSaveErrors,
   onOpenDoc,
-  onOpenOptions,
-  onRetryConnect,
   onQuickClip,
   onSaveClipMeta,
   onQuickCreateHighlight,
@@ -415,8 +411,6 @@ export function SidePanelCaptureTab({
 }: SidePanelCaptureTabProps) {
   const { t } = useInkadeTranslation();
   const {
-    connectionStatus,
-    connectionError,
     lookup,
     pendingDeleteHl,
     noteDrafts,
@@ -449,27 +443,6 @@ export function SidePanelCaptureTab({
           <span aria-hidden="true" className="size-1.5 shrink-0 animate-pulse rounded-full bg-foreground/60" />
           <span>{t("clipper.sidePanelSwitchingTab")}</span>
         </div>
-      ) : null}
-
-      {isConfigured && connectionStatus === "error" ? (
-        <Card className="gap-2 rounded-lg px-3 py-3">
-          <strong className="text-[12.5px] font-semibold text-destructive-text">
-            {t("clipper.sidePanelDisconnectedTitle")}
-          </strong>
-          <span className="break-words text-xs leading-relaxed text-muted-foreground">
-            {connectionError || t("clipper.sidePanelDisconnectedDesc")}
-          </span>
-          <div className="flex items-center gap-2 pt-0.5">
-            <Button className="flex-1" onClick={onRetryConnect} size="xs" variant="outline">
-              <RefreshIcon className="size-3" />
-              <span>{t("clipper.sidePanelRetryConnectBtn")}</span>
-            </Button>
-            <Button onClick={() => onOpenOptions("connection")} size="xs" variant="outline">
-              <SettingsIcon className="size-3" />
-              <span>{t("clipper.openSettingsBtn")}</span>
-            </Button>
-          </div>
-        </Card>
       ) : null}
 
       <SidePanelActiveSourceCard

@@ -819,11 +819,12 @@ describe("document UI craft wave 2.2 behaviors", () => {
       await waitForCondition(
         () =>
           dom.container.querySelector<HTMLElement>('[data-testid="inspector-annotations-summary"]')
-            ?.textContent === "2 threads · 4 messages"
+            ?.textContent === "3 threads · 6 messages · Open 2/3"
             ? true
             : null,
         { label: "filtered Inspector summary" },
       );
+      expect(openFilter.getAttribute("aria-pressed")).toBe("true");
       const filteredTab = dom.container.querySelector<HTMLElement>('[data-inspector-tab="annotations"]');
       expect(filteredTab?.textContent).toContain("2");
       expect(filteredTab?.getAttribute("title")).toContain("2 threads · 4 messages");

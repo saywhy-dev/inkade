@@ -74,6 +74,15 @@ function SidePanelView() {
               connected: store.connectionStatus === "connected",
               connecting: store.connectionStatus === "connecting",
             }}
+            connectionDetail={
+              controller.isConfigured && store.connectionStatus === "error"
+                ? {
+                    error: store.connectionError,
+                    onOpenOptions: () => openClipperOptionsPage("connection"),
+                    onRetryConnect: () => void controller.refreshContext(),
+                  }
+                : undefined
+            }
             deadLetterCount={deadLetterItems.length}
             flushingOffline={store.flushingOffline}
             isConfigured={controller.isConfigured}

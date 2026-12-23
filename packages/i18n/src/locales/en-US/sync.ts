@@ -39,7 +39,6 @@ export const enUSSync: typeof zhCNSync extends infer T
     actionExportEscapeZip: "Export escape bundle (.zip)",
     actionOpenSettings: "Open Sync Settings",
     pillOutcomeHealthy: "All changes are synced",
-    pillOutcomeOffline: "Offline — local edits are saved and will sync when back online",
     pillOutcomePending: "{{count}} local edits waiting to sync",
     pillOutcomeBlobs: "{{count}} attachments uploading in background",
     pillOutcomeConflicts: "{{count}} edit conflicts need review",

@@ -773,7 +773,7 @@ describe("TrashPage server trashedOnly pagination and row-level loading isolatio
         () => harness!.container.querySelector('[data-testid="trash-offline-state"]'),
         { label: "trash offline state rendered" },
       );
-      expect(harness.container.querySelector('[data-testid="trash-offline-banner"]')).not.toBeNull();
+      expect(harness.container.querySelector('[data-testid="trash-offline-banner"]')).toBeNull();
       expect(harness.container.textContent).not.toContain("Trash is empty");
       expect(harness.container.textContent).toContain("Trash unavailable while offline");
     } finally {

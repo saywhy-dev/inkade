@@ -4,6 +4,7 @@ import { useInkadeSpaces, useSyncConflicts } from "@inkade/sdk/react";
 import type { OutboxMutationRecord } from "@inkade/sync-engine";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
+import { useOptionalAuthRetryOnline } from "../../components/auth/AuthGateSupport.tsx";
 import { sessionConnectivityStore } from "../../lib/session-connectivity-store.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ConflictResolutionDialog } from "./ConflictResolutionDialog.tsx";
@@ -20,14 +21,33 @@ import {
 
 export interface ConnectedSyncStatusPillProps {
   readonly onOpenSyncSettings?: (() => void) | undefined;
+  readonly onRetryConnection?: (() => void | Promise<void>) | undefined;
 }
 
 export function ConnectedSyncStatusPill({
   onOpenSyncSettings,
+  onRetryConnection,
 }: ConnectedSyncStatusPillProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const webSyncActions = useWebSyncActions();
   const webSyncSnapshot: WebSyncSnapshotValue | null = useWebSyncSnapshot();
+  const retryAuthOnline = useOptionalAuthRetryOnline();
+
+  const defaultRetryConnection = useCallback(async () => {
+    await retryAuthOnline?.();
+    const { phase } = sessionConnectivityStore.getState();
+    if (phase === "reconnecting" || phase === "server_unreachable") {
+      sessionConnectivityStore.setRealtimeState("connecting", 0);
+    }
+    if (webSyncActions && phase !== "offline_local") {
+      if (webSyncActions.isLocalStorageDegraded) {
+        await webSyncActions.retryStart();
+      } else {
+        await webSyncActions.triggerSyncNow();
+      }
+    }
+  }, [retryAuthOnline, webSyncActions]);
+
   if (!webSyncActions || !webSyncSnapshot) return null;
 
   const runSafe = (action: () => Promise<void>): void => {
@@ -42,6 +62,7 @@ export function ConnectedSyncStatusPill({
       onExportEscapeZip={() => runSafe(() => webSyncActions.exportEscapeZip())}
       onOpenConflicts={() => webSyncActions.setConflictDrawerOpen(true)}
       onOpenSyncSettings={onOpenSyncSettings}
+      onRetryConnection={onRetryConnection ?? defaultRetryConnection}
       onRetryStart={() => runSafe(() => webSyncActions.retryStart())}
       onSyncNow={() => runSafe(() => webSyncActions.triggerSyncNow())}
       state={webSyncSnapshot.snapshot.syncState}

@@ -1,7 +1,15 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, cn } from "@inkade/ui/primitives";
-import { InkadeLogo } from "@inkade/ui/icons";
+import { Badge, Button, cn, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui/primitives";
+import { InkadeLogo, PlugIcon, RefreshIcon, SettingsIcon } from "@inkade/ui/icons";
 import type React from "react";
+
+export interface ClipperConnectionDetail {
+  readonly error?: string | undefined;
+  readonly authExpired?: boolean | undefined;
+  readonly onRetryConnect?: (() => void) | undefined;
+  readonly onOpenOptions?: (() => void) | undefined;
+  readonly onOneClickPair?: (() => void) | undefined;
+}
 
 export interface ClipperShellHeaderProps {
   readonly offlineCount: number;
@@ -16,6 +24,7 @@ export interface ClipperShellHeaderProps {
         readonly connecting: boolean;
       }
     | undefined;
+  readonly connectionDetail?: ClipperConnectionDetail | undefined;
   readonly actions?: React.ReactNode | undefined;
 }
 
@@ -27,9 +36,97 @@ export function ClipperShellHeader({
   onFlushOffline,
   onOpenDeadLetter,
   connectionBadge,
+  connectionDetail,
   actions,
 }: ClipperShellHeaderProps) {
   const { t } = useInkadeTranslation();
+
+  const renderConnectionBadge = (): React.ReactNode => {
+    if (!connectionBadge) return null;
+    let badgeVariant: "success" | "destructive" | "warning" = "warning";
+    let dotClass = "bg-warning";
+    let badgeLabel = t("clipper.disconnectedBadge");
+    if (connectionBadge.connected) {
+      badgeVariant = "success";
+      dotClass = "bg-success";
+      badgeLabel = t("clipper.connectedBadge");
+    } else if (isConfigured) {
+      badgeVariant = "destructive";
+      dotClass = "bg-destructive";
+      badgeLabel = t("clipper.connectionErrorBadge");
+    }
+    if (connectionBadge.connecting) {
+      dotClass = "bg-primary";
+      badgeLabel = t("clipper.connectingBadge");
+    }
+    const badgeContent = (
+      <Badge size="sm" variant={badgeVariant}>
+        <span
+          aria-hidden="true"
+          className={cn("size-1.5 shrink-0 rounded-full", dotClass)}
+          data-motion-essential={connectionBadge.connecting ? "pulse" : undefined}
+        />
+        <span>{badgeLabel}</span>
+      </Badge>
+    );
+    if (!connectionDetail || !isConfigured || connectionBadge.connected) {
+      return badgeContent;
+    }
+    let detailDescription = t("clipper.sidePanelDisconnectedDesc");
+    if (connectionDetail.authExpired) {
+      detailDescription = t("clipper.setupAuthExpiredDesc");
+    } else if (connectionDetail.error) {
+      detailDescription = t("clipper.connectionFailed", { error: connectionDetail.error });
+    }
+    return (
+      <Popover>
+        <PopoverTrigger
+          render={
+            <button
+              aria-label={badgeLabel}
+              className="inline-flex cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]"
+              data-testid="clipper-connection-status-trigger"
+              type="button"
+            />
+          }
+        >
+          {badgeContent}
+        </PopoverTrigger>
+        <PopoverPopup align="end" className="w-72" density="default">
+          <div className="flex flex-col gap-2.5" data-testid="clipper-connection-status-popover">
+            <strong className="text-xs font-semibold text-destructive-text">
+              {connectionDetail.authExpired
+                ? t("clipper.setupAuthExpiredTitle")
+                : t("clipper.sidePanelDisconnectedTitle")}
+            </strong>
+            <span className="break-words text-xs leading-relaxed text-muted-foreground">
+              {detailDescription}
+            </span>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {connectionDetail.authExpired && connectionDetail.onOneClickPair ? (
+                <Button onClick={connectionDetail.onOneClickPair} size="xs" variant="outline">
+                  <PlugIcon className="size-3" />
+                  <span>{t("clipper.oneClickPairBtn")}</span>
+                </Button>
+              ) : null}
+              {connectionDetail.onOpenOptions ? (
+                <Button onClick={connectionDetail.onOpenOptions} size="xs" variant="outline">
+                  <SettingsIcon className="size-3" />
+                  <span>{t("clipper.openSettingsBtn")}</span>
+                </Button>
+              ) : null}
+              {connectionDetail.onRetryConnect ? (
+                <Button onClick={connectionDetail.onRetryConnect} size="xs" variant="outline">
+                  <RefreshIcon className="size-3" />
+                  <span>{t("clipper.sidePanelRetryConnectBtn")}</span>
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </PopoverPopup>
+      </Popover>
+    );
+  };
 
   return (
     <header className="flex w-full shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-background px-[14px] pt-2.5 pb-2">
@@ -65,33 +162,7 @@ export function ClipperShellHeader({
             {t("clipper.offlineQueuedBadge", { count: offlineCount })}
           </Button>
         ) : null}
-        {connectionBadge ? (() => {
-          let badgeVariant: "success" | "destructive" | "warning" = "warning";
-          let dotClass = "bg-warning";
-          let badgeLabel = t("clipper.disconnectedBadge");
-          if (connectionBadge.connected) {
-            badgeVariant = "success";
-            dotClass = "bg-success";
-            badgeLabel = t("clipper.connectedBadge");
-          } else if (isConfigured) {
-            badgeVariant = "destructive";
-            dotClass = "bg-destructive";
-          }
-          if (connectionBadge.connecting) {
-            dotClass = "bg-primary";
-            badgeLabel = t("clipper.connectingBadge");
-          }
-          return (
-            <Badge size="sm" variant={badgeVariant}>
-              <span
-                aria-hidden="true"
-                className={cn("size-1.5 shrink-0 rounded-full", dotClass)}
-                data-motion-essential={connectionBadge.connecting ? "pulse" : undefined}
-              />
-              <span>{badgeLabel}</span>
-            </Badge>
-          );
-        })() : null}
+        {renderConnectionBadge()}
         {actions}
       </div>
     </header>

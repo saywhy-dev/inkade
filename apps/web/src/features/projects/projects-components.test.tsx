@@ -585,6 +585,67 @@ describe("Projects V2 presenters and components", () => {
     }
   });
 
+  it("keeps total milestone counts and shows reset CTA when filtered milestones are empty", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const project = makeTestProject({ id: asProjectId("prj_filter_1"), name: "Filter" });
+    const m1: ProjectMilestoneRecord = {
+      id: asProjectMilestoneId("mls_f_1"),
+      workspaceId: project.workspaceId,
+      projectId: project.id,
+      name: "Open One",
+      description: "",
+      targetDate: null,
+      sortOrder: 0,
+      completedAt: null,
+      version: 1,
+      createdAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+    };
+    const m2: ProjectMilestoneRecord = {
+      ...m1,
+      id: asProjectMilestoneId("mls_f_2"),
+      name: "Open Two",
+      sortOrder: 1,
+    };
+    const client = createTestInkadeClient();
+    client.projects.listMilestones = () => Promise.resolve([m1, m2]);
+    const app = await renderWithApp(
+      <ProjectMilestonesSection projectId={project.id} readonly={false} />,
+      { container: harness.container, client },
+    );
+    try {
+      const progress = await waitForCondition(
+        () => {
+          const el = harness!.container.querySelector<HTMLElement>('[data-testid="project-milestones-progress-count"]');
+          return el?.textContent === "0/2" ? el : null;
+        },
+        { label: "milestones loaded with 0/2 progress" },
+      );
+      clickEl(harness.container.querySelector('[data-testid="project-milestone-filter"]'));
+      const completedOption = await waitForCondition(
+        () =>
+          Array.from(harness!.document.body.querySelectorAll<HTMLElement>('[role="option"]')).find((el) =>
+            el.textContent?.includes("Completed"),
+          ) ?? null,
+        { label: "Completed filter option visible" },
+      );
+      clickEl(completedOption);
+      const filterEmpty = await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="project-milestones-filter-empty"]'),
+        { label: "filtered empty milestone state shown" },
+      );
+      expect(progress.textContent).toBe("0/2");
+      expect(filterEmpty.textContent).not.toContain("No milestones yet");
+      clickEl(harness.container.querySelector('[data-testid="project-milestones-reset-filter"]'));
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="project-milestones-filter-empty"]') === null,
+        { label: "milestone reset restored open milestones" },
+      );
+    } finally {
+      await app.unmount();
+    }
+  });
+
   it("pairs SEMANTIC_PALETTE border-* classes on all 6 project statuses and renders outline badges in ProjectTasksSection", async () => {
     const expectedHues = {
       backlog: "slate",

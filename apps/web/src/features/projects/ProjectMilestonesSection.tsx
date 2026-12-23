@@ -117,14 +117,22 @@ export function ProjectMilestonesSection({
   const [newTargetDate, setNewTargetDate] = useState("");
   const [filter, setFilter] = useState<MilestoneFilter>("all");
 
+  const allMilestones = useMemo(
+    () =>
+      [...(milestonesQuery.data ?? [])].sort((a, b) =>
+        a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : a.createdAt.localeCompare(b.createdAt),
+      ),
+    [milestonesQuery.data],
+  );
+  const completedTotal = useMemo(
+    () => allMilestones.filter((milestone) => milestone.completedAt !== null).length,
+    [allMilestones],
+  );
   const milestones = useMemo(() => {
-    const sorted = [...(milestonesQuery.data ?? [])].sort((a, b) =>
-      a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : a.createdAt.localeCompare(b.createdAt),
-    );
-    if (filter === "active") return sorted.filter((milestone) => milestone.completedAt === null);
-    if (filter === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed) return sorted.filter((milestone) => milestone.completedAt !== null);
-    return sorted;
-  }, [filter, milestonesQuery.data]);
+    if (filter === "active") return allMilestones.filter((milestone) => milestone.completedAt === null);
+    if (filter === SAVED_VIEW_TASK_STATUS_FILTERS.byKey.Completed) return allMilestones.filter((milestone) => milestone.completedAt !== null);
+    return allMilestones;
+  }, [allMilestones, filter]);
 
   const handleAdd = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
@@ -133,7 +141,7 @@ export function ProjectMilestonesSection({
     try {
       await projectMutations.upsertMilestone.mutateAsync({
         projectId,
-        input: { projectId, name: trimmed, targetDate: newTargetDate.trim() || null, sortOrder: milestones.length },
+        input: { projectId, name: trimmed, targetDate: newTargetDate.trim() || null, sortOrder: allMilestones.length },
       });
       setNewName("");
       setNewTargetDate("");
@@ -160,13 +168,51 @@ export function ProjectMilestonesSection({
     }
   };
 
+  let milestonesBody: React.ReactElement;
+  if (milestones.length > 0) {
+    milestonesBody = (
+      <div className="flex flex-col gap-1.5">
+        {milestones.map((m) => (
+          <MilestoneItemRow
+            key={m.id}
+            milestone={m}
+            onRemove={handleRemove}
+            onToggle={handleToggle}
+            pending={projectMutations.upsertMilestone.isPending || projectMutations.removeMilestone.isPending}
+            readonly={readonly}
+            taskStats={computeMilestoneTaskStats(tasks, m.id)}
+          />
+        ))}
+      </div>
+    );
+  } else if (allMilestones.length > 0 && filter !== "all") {
+    milestonesBody = (
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground" data-testid="project-milestones-filter-empty">
+        <span>{t("command.noResultsTitle")}</span>
+        <Button
+          data-testid="project-milestones-reset-filter"
+          onClick={() => setFilter("all")}
+          size="xs"
+          type="button"
+          variant="outline"
+        >
+          {t("inbox.showAllItems")}
+        </Button>
+      </div>
+    );
+  } else {
+    milestonesBody = (
+      <p className="text-xs text-muted-foreground">{t("projects.milestonesEmpty")}</p>
+    );
+  }
+
   return (
     <section className="flex flex-col gap-3" data-testid="project-milestones-section">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="text-sm font-semibold text-foreground">{t("projects.milestonesTitle")}</h2>
-          <span className="font-mono text-xs text-muted-foreground tabular-nums">
-            {milestones.filter((m) => m.completedAt !== null).length}/{milestones.length}
+          <span className="font-mono text-xs text-muted-foreground tabular-nums" data-testid="project-milestones-progress-count">
+            {completedTotal}/{allMilestones.length}
           </span>
         </div>
         <Select onValueChange={(next) => next && setFilter(next)} value={filter}>
@@ -180,23 +226,7 @@ export function ProjectMilestonesSection({
           </SelectPopup>
         </Select>
       </div>
-      {milestones.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t("projects.milestonesEmpty")}</p>
-      ) : (
-        <div className="flex flex-col gap-1.5">
-          {milestones.map((m) => (
-            <MilestoneItemRow
-              key={m.id}
-              milestone={m}
-              onRemove={handleRemove}
-              onToggle={handleToggle}
-              pending={projectMutations.upsertMilestone.isPending || projectMutations.removeMilestone.isPending}
-              readonly={readonly}
-              taskStats={computeMilestoneTaskStats(tasks, m.id)}
-            />
-          ))}
-        </div>
-      )}
+      {milestonesBody}
       {!readonly ? (
         <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => void handleAdd(e)}>
           <Input aria-label={t("projects.milestoneAddPlaceholder")} className="min-w-44 flex-1" data-testid="project-milestone-input" onChange={(e) => setNewName(e.target.value)} placeholder={t("projects.milestoneAddPlaceholder")} size="sm" value={newName} />

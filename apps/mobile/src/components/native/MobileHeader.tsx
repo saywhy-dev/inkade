@@ -222,7 +222,8 @@ export function MobileHeader({
     insetTop: insets.top,
   });
   const visibleActions = (actions ?? []).slice(0, 2);
-  const visibleSyncStatus = resolveVisibleHeaderSyncStatus(syncStatus);
+  // TabsStatusBanners already owns the single top status banner when topSafeAreaConsumed is true.
+  const visibleSyncStatus = topSafeAreaConsumed ? null : resolveVisibleHeaderSyncStatus(syncStatus);
   const resolvedSyncText = visibleSyncStatus
     ? (syncLabel ?? t(resolveSyncDefaultKey(visibleSyncStatus)))
     : null;

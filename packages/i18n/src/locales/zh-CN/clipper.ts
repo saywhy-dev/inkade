@@ -8,6 +8,7 @@ export const zhCNClipper = {
     languageEn: "English",
     connectedBadge: "已连接",
     disconnectedBadge: "未配置",
+    connectionErrorBadge: "未连接",
     connectingBadge: "连接中…",
     offlineQueuedBadge: "{{count}} 条待同步",
     setupPromptTitle: "尚未设置保存目标",

@@ -571,18 +571,6 @@ export function TrashPage(): React.ReactElement {
           )}
           data-testid="trash-body-container"
         >
-          {!engineOnline ? (
-            <div data-testid="trash-offline-banner">
-              <InlineCallout
-                icon={<AlertTriangleIcon />}
-                role="status"
-                title={t("trash.offlineBannerTitle")}
-                tone="warning"
-              >
-                <span>{t("trash.offlineBannerDesc")}</span>
-              </InlineCallout>
-            </div>
-          ) : null}
           {partialFailure ? (
             <div data-testid="trash-partial-failure-banner">
               <InlineCallout

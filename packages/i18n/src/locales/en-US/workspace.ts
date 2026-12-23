@@ -1165,8 +1165,6 @@ export const enUSWorkspace = {
     partialDeleteRefresh: "Refresh remaining",
     partialDeleteDismiss: "Dismiss",
     offlineUnavailable: "Trash is not available offline yet",
-    offlineBannerTitle: "You are offline",
-    offlineBannerDesc: "Full trash contents cannot be verified offline, and permanent deletion is disabled until you reconnect.",
     offlineEmptyTitle: "Trash unavailable while offline",
     offlineEmptyDesc: "Cannot verify whether trashed documents exist while disconnected from the server.",
     selectAllLoaded: "Select all loaded ({{count}})",

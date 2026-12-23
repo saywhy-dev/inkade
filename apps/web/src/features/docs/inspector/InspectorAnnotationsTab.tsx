@@ -1,10 +1,12 @@
-import type {
-  AdeThreadBinding,
-  BridgeSessionRecord,
-  DocumentRecord,
-  EntityCommentId,
-  EntityCommentRecord,
-  ThreadBindingId,
+import {
+  COMMENT_STATUS_FILTERS,
+  COMMENT_STATUSES,
+  type AdeThreadBinding,
+  type BridgeSessionRecord,
+  type DocumentRecord,
+  type EntityCommentId,
+  type EntityCommentRecord,
+  type ThreadBindingId,
 } from "@inkade/core";
 import {
   AgentMentionInlineMenu,
@@ -12,15 +14,15 @@ import {
   AgentMentionSelectedPill,
   MarginaliaBatchBar,
   MarginaliaBatchHeaderToggle,
-  MarginaliaFilterBar,
   partitionMarginaliaComments,
   useAgentMentionComposer,
   useMarginaliaCardRenderer,
   useMarginaliaSelection,
   type MarginaliaOverlayProps,
+  type MarginaliaStatusFilter,
 } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, ConfirmActionDialog, Empty, EmptyDescription, EmptyHeader, EmptyMedia, TabsPanel, Textarea } from "@inkade/ui";
+import { Button, cn, ConfirmActionDialog, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, TabsPanel, Textarea } from "@inkade/ui";
 import { ChatIcon, SendIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -171,23 +173,97 @@ function DocumentDiscussionComposer({
   );
 }
 
+function InspectorAnnotationsFilterBar({
+  comments,
+  statusFilter,
+  onChange,
+}: {
+  readonly comments: readonly EntityCommentRecord[];
+  readonly statusFilter: MarginaliaStatusFilter;
+  readonly onChange: (next: MarginaliaStatusFilter) => void;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const activeComments = comments.filter((c) => c.deletedAt === null && c.parentId === null);
+  if (activeComments.length === 0) return null;
+  const openCount = activeComments.filter((c) => c.status !== COMMENT_STATUSES.byKey.Resolved).length;
+  const filterItems: readonly { readonly key: MarginaliaStatusFilter; readonly label: string }[] = [
+    { key: COMMENT_STATUS_FILTERS.byKey.All, label: `${t("reader.commentFilterAll")} (${activeComments.length})` },
+    { key: COMMENT_STATUS_FILTERS.byKey.Open, label: `${t("reader.commentFilterOpen")} (${openCount})` },
+    { key: COMMENT_STATUS_FILTERS.byKey.Resolved, label: `${t("reader.commentFilterResolved")} (${activeComments.length - openCount})` },
+  ];
+  return (
+    <div className="flex flex-wrap items-center gap-1" data-testid="marginalia-status-filter">
+      {filterItems.map((item) => {
+        const active = statusFilter === item.key;
+        return (
+          <button
+            aria-pressed={active}
+            className={cn(
+              "cursor-pointer rounded-full border px-2 py-0.5 text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]",
+              active
+                ? "border-primary/45 bg-primary/10 font-semibold text-foreground shadow-xs"
+                : "border-transparent font-medium text-muted-foreground hover:border-border/60 hover:bg-accent/50 hover:text-foreground",
+            )}
+            key={item.key}
+            onClick={() => onChange(item.key)}
+            type="button"
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function resolveFilterLabel(
+  statusFilter: MarginaliaStatusFilter,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (statusFilter === COMMENT_STATUS_FILTERS.byKey.Open) return t("reader.commentFilterOpen");
+  if (statusFilter === COMMENT_STATUS_FILTERS.byKey.Resolved) return t("reader.commentFilterResolved");
+  return t("reader.commentFilterAll");
+}
+
 function AnnotationsSectionsList({
+  totalCommentsCount,
+  statusFilter,
+  onResetFilter,
   entityDiscussions,
   anchoredComments,
   renderCard,
 }: {
+  readonly totalCommentsCount: number;
+  readonly statusFilter: MarginaliaStatusFilter;
+  readonly onResetFilter: () => void;
   readonly entityDiscussions: readonly EntityCommentRecord[];
   readonly anchoredComments: readonly EntityCommentRecord[];
   readonly renderCard: (comment: EntityCommentRecord) => React.ReactElement;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   if (entityDiscussions.length === 0 && anchoredComments.length === 0) {
+    const isFilteredEmpty = totalCommentsCount > 0 && statusFilter !== COMMENT_STATUS_FILTERS.byKey.All;
     return (
-      <Empty className="py-6" density="compact">
+      <Empty className="py-6" data-testid={isFilteredEmpty ? "inspector-annotations-filter-empty" : "inspector-annotations-empty"} density="compact">
         <EmptyHeader>
           <EmptyMedia variant="icon"><ChatIcon /></EmptyMedia>
-          <EmptyDescription>{t("reader.sidebarHighlightsEmpty")}</EmptyDescription>
+          <EmptyDescription>
+            {isFilteredEmpty ? t("library.highlightsEmptyTitle") : t("reader.sidebarHighlightsEmpty")}
+          </EmptyDescription>
         </EmptyHeader>
+        {isFilteredEmpty ? (
+          <EmptyContent>
+            <Button
+              data-testid="inspector-annotations-reset-filter"
+              onClick={onResetFilter}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              {t("inbox.showAllItems")}
+            </Button>
+          </EmptyContent>
+        ) : null}
       </Empty>
     );
   }
@@ -254,16 +330,27 @@ export function InspectorAnnotationsTab({
     onBatchSendComments: annotations.batchSendComments,
   });
   const filteredComments = selection.filteredComments;
-  const totalReplies = useMemo(
+  const totalAllReplies = useMemo(
     () =>
-      filteredComments.reduce(
+      comments.reduce(
         (sum, comment) =>
           sum + (repliesByCommentId[comment.id] ?? []).filter((r) => r.deletedAt === null).length,
         0,
       ),
-    [filteredComments, repliesByCommentId],
+    [comments, repliesByCommentId],
   );
-  const totalMessages = filteredComments.length + totalReplies;
+  const totalAllMessages = comments.length + totalAllReplies;
+  const isFiltered = selection.statusFilter !== COMMENT_STATUS_FILTERS.byKey.All;
+  const totalSummaryText =
+    totalAllReplies > 0
+      ? t("inspector.annotationsSummaryWithMessages", {
+          threads: comments.length,
+          messages: totalAllMessages,
+        })
+      : t("inspector.annotationsSummaryThreadsOnly", { threads: comments.length });
+  const summaryDisplay = isFiltered
+    ? `${totalSummaryText} · ${resolveFilterLabel(selection.statusFilter, t)} ${filteredComments.length}/${comments.length}`
+    : totalSummaryText;
   const { anchoredComments, entityDiscussions } = useMemo(
     () => partitionMarginaliaComments(filteredComments),
     [filteredComments],
@@ -356,22 +443,24 @@ export function InspectorAnnotationsTab({
             className="text-[11px] font-medium tabular-nums text-muted-foreground"
             data-testid="inspector-annotations-summary"
           >
-            {totalReplies > 0
-              ? t("inspector.annotationsSummaryWithMessages", {
-                  threads: filteredComments.length,
-                  messages: totalMessages,
-                })
-              : t("inspector.annotationsSummaryThreadsOnly", { threads: filteredComments.length })}
+            {summaryDisplay}
           </p>
           <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <MarginaliaFilterBar comments={comments} onChange={selection.setStatusFilter} statusFilter={selection.statusFilter} />
+            <InspectorAnnotationsFilterBar comments={comments} onChange={selection.setStatusFilter} statusFilter={selection.statusFilter} />
             {selection.selectable ? (
               <MarginaliaBatchHeaderToggle allOpenSelected={selection.allOpenSelected} onToggleAll={selection.handleSelectAllOpen} openCount={selection.openComments.length} />
             ) : null}
           </div>
         </div>
       ) : null}
-      <AnnotationsSectionsList anchoredComments={anchoredComments} entityDiscussions={entityDiscussions} renderCard={renderCard} />
+      <AnnotationsSectionsList
+        anchoredComments={anchoredComments}
+        entityDiscussions={entityDiscussions}
+        onResetFilter={() => selection.setStatusFilter(COMMENT_STATUS_FILTERS.byKey.All)}
+        renderCard={renderCard}
+        statusFilter={selection.statusFilter}
+        totalCommentsCount={comments.length}
+      />
       {selection.selectable ? (
         <MarginaliaBatchBar batchSending={annotations.batchSending} copiedBatch={selection.copiedBatch} hasBatchSend onBatchSend={(sendMode) => void selection.handleBatchSend(sendMode)} onClearSelection={selection.clearSelection} onCopyChecklist={selection.handleCopyBatchChecklist} selectedCount={selection.selectedCount} />
       ) : null}

@@ -73,6 +73,7 @@ export interface TopHeaderBarProps {
   readonly onToggleRightRail?: ((kind: WorkspaceRightRailKind) => void) | undefined;
   readonly onBackToWorkspace: () => void;
   readonly onOpenSyncSettings?: (() => void) | undefined;
+  readonly onRetryConnection?: (() => void | Promise<void>) | undefined;
 }
 
 type HeaderTooltipHandle = ReturnType<typeof TooltipCreateHandle<string>>;
@@ -132,6 +133,7 @@ function TopHeaderTrailingActions({
   headerTooltipHandle,
   onToggleRightRail,
   onOpenSyncSettings,
+  onRetryConnection,
   onDismissToolFailures,
   onToggleInspector,
   onBackToWorkspace,
@@ -145,6 +147,7 @@ function TopHeaderTrailingActions({
   readonly headerTooltipHandle: HeaderTooltipHandle;
   readonly onToggleRightRail?: ((kind: WorkspaceRightRailKind) => void) | undefined;
   readonly onOpenSyncSettings?: (() => void) | undefined;
+  readonly onRetryConnection?: (() => void | Promise<void>) | undefined;
   readonly onDismissToolFailures?: (() => void) | undefined;
   readonly onToggleInspector: () => void;
   readonly onBackToWorkspace: () => void;
@@ -153,7 +156,7 @@ function TopHeaderTrailingActions({
   if (isSettingsRoute) {
     return (
       <div className="flex shrink-0 items-center gap-1 [--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:2px]">
-        <ConnectedSyncStatusPill onOpenSyncSettings={onOpenSyncSettings} />
+        <ConnectedSyncStatusPill onOpenSyncSettings={onOpenSyncSettings} onRetryConnection={onRetryConnection} />
         {recentToolFailures.length > 0 ? (
           <ActiveAgentActivityBadge
             activeAgentTools={[]}
@@ -192,7 +195,7 @@ function TopHeaderTrailingActions({
           }
         />
       ) : null}
-      <ConnectedSyncStatusPill onOpenSyncSettings={onOpenSyncSettings} />
+      <ConnectedSyncStatusPill onOpenSyncSettings={onOpenSyncSettings} onRetryConnection={onRetryConnection} />
       {recentToolFailures.length > 0 ? (
         <ActiveAgentActivityBadge
           activeAgentTools={[]}
@@ -294,7 +297,7 @@ export function TopHeaderBar({
   inspectorDoc, realtimeState, reconnectAttempt, activeAgentTools = [], recentToolFailures = [], hideSidebarTrigger = false,
   hideInspector = false, onOpenMobileNav, onExpandSidebar,
   onOpenCommandPalette, onToggleInspector, onToggleRightRail,
-  onBackToWorkspace, onOpenSyncSettings, onDismissToolFailures,
+  onBackToWorkspace, onOpenSyncSettings, onRetryConnection, onDismissToolFailures,
 }: TopHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const router = useRouter({ warn: false }) as AppHistoryRouter | undefined;
@@ -399,6 +402,7 @@ export function TopHeaderBar({
           onBackToWorkspace={onBackToWorkspace}
           onDismissToolFailures={onDismissToolFailures}
           onOpenSyncSettings={onOpenSyncSettings}
+          onRetryConnection={onRetryConnection}
           onToggleInspector={onToggleInspector}
           onToggleRightRail={onToggleRightRail}
           recentToolFailures={recentToolFailures}

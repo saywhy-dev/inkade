@@ -54,8 +54,10 @@ export function DocumentHeaderTitle({
   const { t } = useInkadeTranslation();
   const syncStatus = resolveHeaderSyncStatus(save, doc.id);
   const statusMeta = SYNC_STATUS_META[syncStatus];
+  // Offline / local-only connectivity is surfaced exclusively by the top-right SyncStatusPill.
   const showStatus =
     view.editing &&
+    syncStatus !== "local_only" &&
     (save.hasConflict ||
       save.isDirty ||
       save.autosaveStatus !== DOCUMENT_AUTOSAVE_STATUSES.byKey.Idle ||
