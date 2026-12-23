@@ -140,11 +140,12 @@ export function createConnectedWrites(ctx: ConnectedWriteContext) {
         const prev = ctx.replicaStore ? await readReplicaDocument(ctx.replicaStore, documentId) : null;
         if (!prev) throw new Error(`Document "${documentId}" not found in local replica`);
         const now = new Date().toISOString();
-        const next = applyOptimisticDocumentUpdate(prev, input, now);
         const { hasMetaPatch, patch } = toSyncDocumentMetaPatch(prev, input);
         const ops: SyncMutationOp[] = [];
         if (hasMetaPatch) ops.push({ op: "object.patch", entityType: E.Document, entityId: documentId, expectedVersion: input.expectedVersion ?? prev.version, patch });
         if (input.contentMarkdown !== undefined) ops.push({ op: "prose.patch", documentId, baseVersion: input.expectedVersion ?? prev.version, baseContentSha256: sha256Hex(prev.contentMarkdown), contentSha256: sha256Hex(input.contentMarkdown), contentMarkdown: input.contentMarkdown, referencedAttachmentIds: [] });
+        if (ops.length === 0) return prev;
+        const next = applyOptimisticDocumentUpdate(prev, input, now);
         await enqueueOps(ctx, ops, [putRec(E.Document, documentId, next, next.spaceId, E.Document, documentId, now, prevEnt, next.version)]);
         return next;
       },

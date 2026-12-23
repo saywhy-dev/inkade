@@ -648,4 +648,161 @@ describe("LocalVaultAdapter ↔ ConnectedSyncAdapter three-way symmetry", () => 
     expect(frozenErr).toBeInstanceOf(LocalVaultReadOnlyError);
     unsub();
   });
+
+  test("Review #9 P1-F3/F4: preserves exact document tag symmetry with Connected/Server and paginates >500 docs/tasks without truncation", async () => {
+    const { local, connected, executor } = await createSymmetryPair();
+
+    // Exact document tag parity (matching Server scope-pushdown and Connected readReplicaDocuments):
+    // tag="ops" matches "ops" only, not child tag "ops/urgent"; tag="ops/urgent" matches the child.
+    const opsParentDocId = asDocumentId("doc_ops_parent_1");
+    const opsChildDocId = asDocumentId("doc_ops_nested_1");
+    for (const adapter of [local, connected]) {
+      await adapter.documents.create({
+        id: opsParentDocId,
+        spaceId: SPC_INBOX,
+        kind: "article",
+        title: "Ops Root",
+        contentMarkdown: "Exact parent tag",
+        tags: ["ops"],
+      });
+      await adapter.documents.create({
+        id: opsChildDocId,
+        spaceId: SPC_INBOX,
+        kind: "article",
+        title: "Ops Escalation",
+        contentMarkdown: "Nested tag check",
+        tags: ["ops/urgent"],
+      });
+    }
+    const localOpsDocs = await local.documents.list({ tag: "ops" });
+    const connOpsDocs = await connected.documents.list({ tag: "ops" });
+    expect(localOpsDocs.map((d) => d.id)).toEqual([opsParentDocId]);
+    expect(localOpsDocs.map((d) => d.id)).toEqual(connOpsDocs.map((d) => d.id));
+    const localChildDocs = await local.documents.list({ tag: "ops/urgent" });
+    const connChildDocs = await connected.documents.list({ tag: "ops/urgent" });
+    expect(localChildDocs.map((d) => d.id)).toEqual([opsChildDocId]);
+    expect(localChildDocs.map((d) => d.id)).toEqual(connChildDocs.map((d) => d.id));
+
+    // P1-F4: Seed 520 extra documents and 520 extra tasks directly into SQLite to exceed OBJECT_QUERY_MAX_LIMIT (500).
+    await executor.run("BEGIN");
+    try {
+      for (let i = 0; i < 520; i += 1) {
+        const padded = String(i).padStart(4, "0");
+        const docId = `doc_bulk_${padded}`;
+        const ts = `2026-11-01T00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.000Z`;
+        const docData = {
+          id: docId,
+          workspaceId: "ws_local_vault",
+          spaceId: SPC_INBOX,
+          kind: "article",
+          visibility: "user",
+          title: `Bulk Doc ${padded}`,
+          slug: `bulk-doc-${padded}`,
+          dailyDate: null,
+          excerpt: `Bulk ${padded}`,
+          tags: [],
+          contentMarkdown: `Body ${padded}`,
+          contentText: `Body ${padded}`,
+          version: 1,
+          pinned: false,
+          unreadAgentUpdate: false,
+          lastEditedByType: "human",
+          trashedAt: null,
+          createdAt: ts,
+          updatedAt: ts,
+          trustTier: "owner_authored",
+          ownerAttestedAt: null,
+          ownerAttestedBy: null,
+          ownerAttestedHash: null,
+          triage: null,
+          icon: null,
+          docStatus: null,
+          sourceUrl: null,
+          sourceMeta: null,
+          properties: null,
+          trashGeneration: null,
+        };
+        await executor.run(
+          `INSERT INTO local_replica_entities (
+            entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+            sync_seq, version, updated_at, visibility, kind, pinned, data_json, oversize
+          ) VALUES (?, 'document', ?, ?, 'document', ?, ?, 1, ?, 'user', 'article', 0, ?, 0)`,
+          [`document:${docId}`, docId, SPC_INBOX, docId, 1000 + i, ts, JSON.stringify(docData)],
+        );
+
+        const taskId = `tsk_bulk_${padded}`;
+        const orderKey = `zz_${padded}`;
+        const taskData = {
+          id: taskId,
+          workspaceId: "ws_local_vault",
+          spaceId: SPC_INBOX,
+          projectId: PRJ_CORE,
+          milestoneId: null,
+          parentTaskId: null,
+          delegatedBindingId: null,
+          title: `Bulk Task ${padded}`,
+          descriptionMarkdown: "",
+          statusId: "wst_todo",
+          priority: "none",
+          assigneeId: null,
+          scheduledDate: null,
+          dueDate: null,
+          completedAt: null,
+          canceledAt: null,
+          orderKey,
+          taskKey: `COR-${100 + i}`,
+          sequenceNumber: 100 + i,
+          tags: [],
+          properties: null,
+          version: 1,
+          trashedAt: null,
+          trashGeneration: null,
+          createdAt: ts,
+          updatedAt: ts,
+        };
+        await executor.run(
+          `INSERT INTO local_replica_entities (
+            entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+            sync_seq, version, updated_at, visibility, order_key, status_id, data_json, oversize
+          ) VALUES (?, 'task', ?, ?, 'task', ?, ?, 1, ?, 'user', ?, 'wst_todo', ?, 0)`,
+          [`task:${taskId}`, taskId, SPC_INBOX, taskId, 2000 + i, ts, orderKey, JSON.stringify(taskData)],
+        );
+      }
+      await executor.run("COMMIT");
+    } catch (error) {
+      await executor.run("ROLLBACK");
+      throw error;
+    }
+
+    // Walk all document pages with pageSize=200 and verify >500 total & full traversal.
+    const seenDocIds = new Set<string>();
+    let docCursor: string | null = null;
+    let docTotal = 0;
+    for (;;) {
+      const page = await local.documents.listPage({}, docCursor, 200);
+      docTotal = page.total;
+      for (const d of page.documents) seenDocIds.add(d.id);
+      if (!page.hasMore || !page.nextCursor) break;
+      docCursor = page.nextCursor;
+    }
+    expect(docTotal).toBeGreaterThanOrEqual(520);
+    expect(seenDocIds.size).toBe(docTotal);
+
+    // Walk all task pages with limit=200 and verify >500 total & full traversal.
+    const seenTaskIds = new Set<string>();
+    let taskCursor: string | null = null;
+    let taskTotal = 0;
+    for (;;) {
+      const page = await local.tasks.listPage({
+        limit: 200,
+        ...(taskCursor !== null ? { cursor: taskCursor } : {}),
+      });
+      taskTotal = page.total;
+      for (const t of page.tasks) seenTaskIds.add(t.id);
+      if (!page.hasMore || !page.nextCursor) break;
+      taskCursor = page.nextCursor;
+    }
+    expect(taskTotal).toBeGreaterThanOrEqual(520);
+    expect(seenTaskIds.size).toBe(taskTotal);
+  });
 });

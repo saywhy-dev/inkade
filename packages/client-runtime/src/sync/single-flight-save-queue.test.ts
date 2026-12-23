@@ -122,6 +122,71 @@ describe("SingleFlightSaveQueue", () => {
     expect(queue.getState().hasPending).toBe(false);
   });
 
+  test("Review #9 P1-F5: enqueue after failure merges stale pending without replaying old draft, and failed flush restores pending", async () => {
+    const first = createDeferred<string>();
+    const retryGate = createDeferred<string>();
+    const calls: Array<{ readonly text: string; readonly silent: boolean }> = [];
+
+    const queue = new SingleFlightSaveQueue<{ readonly text: string; readonly silent: boolean }, string>({
+      initialKey: "doc_fail_merge",
+      execute: (payload) => {
+        calls.push(payload);
+        if (calls.length === 1) return first.promise;
+        if (calls.length === 3) return retryGate.promise;
+        return Promise.resolve(`ack:${payload.text}`);
+      },
+      mergePending: (existing, incoming) => ({
+        text: incoming.text,
+        silent: existing.silent && incoming.silent,
+      }),
+    });
+
+    // A fails while B (non-silent) is queued in pending.
+    const p1 = queue.enqueue({ text: "A", silent: true });
+    void queue.enqueue({ text: "B-stale", silent: false });
+    first.reject(new Error("boom-1"));
+    expect((await p1).status).toBe("failed");
+    expect(queue.getState().pendingPayload).toEqual({ text: "B-stale", silent: false });
+
+    // Enqueue C while idle: must merge B->C (inheriting silent:false) and NEVER replay B after C succeeds!
+    const pC = await queue.enqueue({ text: "C-newer", silent: true });
+    expect(pC).toEqual({ ok: true, status: "succeeded", value: "ack:C-newer" });
+    expect(calls).toEqual([
+      { text: "A", silent: true },
+      { text: "C-newer", silent: false },
+    ]);
+    expect(queue.getState().hasPending).toBe(false);
+
+    // Now test failed flush(): first seed pending via a failing flight, then fail flush() and confirm dirty payload is restored.
+    let shouldFail = true;
+    const flushCalls: string[] = [];
+    const flushQueue = new SingleFlightSaveQueue<string, string>({
+      initialKey: "doc_flush_fail",
+      execute: (payload) => {
+        flushCalls.push(payload);
+        if (shouldFail) return Promise.reject(new Error("offline"));
+        return Promise.resolve(`ok:${payload}`);
+      },
+    });
+    const f1 = flushQueue.enqueue("initial");
+    void flushQueue.enqueue("dirty-v2");
+    expect((await f1).status).toBe("failed");
+    expect(flushQueue.getState().pendingPayload).toBe("dirty-v2");
+
+    const f2 = await flushQueue.flush();
+    expect(f2.status).toBe("failed");
+    expect(flushQueue.getState()).toMatchObject({ inFlight: false, hasPending: true, pendingPayload: "dirty-v2" });
+
+    shouldFail = false;
+    const f3 = await flushQueue.flush();
+    expect(f3).toEqual({ ok: true, status: "succeeded", value: "ok:dirty-v2" });
+    expect(flushCalls).toEqual(["initial", "dirty-v2", "dirty-v2"]);
+    expect(flushQueue.getState().hasPending).toBe(false);
+
+    // Silence unused retryGate
+    retryGate.resolve("unused");
+  });
+
   test("flush returns idle when queue is empty and waits for active flight otherwise", async () => {
     const gate = createDeferred<string>();
     const queue = new SingleFlightSaveQueue<string, string>({

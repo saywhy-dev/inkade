@@ -22,6 +22,8 @@ export interface SavePayload {
   readonly targetDocId: DocumentId;
   readonly markdown: string;
   readonly expectedVersion: number;
+  /** When true, preserve `expectedVersion` verbatim (e.g. emergency draft replay conflict guard) instead of advancing to `latestAckVersion`. */
+  readonly strictExpectedVersion?: boolean | undefined;
   readonly baseCleanMarkdown?: string | undefined;
   readonly resolveConflictToken?: string | undefined;
   readonly resolveConflictVersion?: number | undefined;
@@ -50,15 +52,26 @@ export interface CreateAutosaveFlightDeps {
 }
 
 function mergePendingSavePayload(existing: SavePayload, incoming: SavePayload): SavePayload {
+  const preserveStrictVersion =
+    existing.strictExpectedVersion === true &&
+    incoming.strictExpectedVersion !== false &&
+    incoming.resolveConflictToken === undefined;
+  const strictExpectedVersion =
+    incoming.strictExpectedVersion ?? (preserveStrictVersion ? true : undefined);
+  const expectedVersion =
+    preserveStrictVersion && incoming.strictExpectedVersion !== true
+      ? existing.expectedVersion
+      : incoming.expectedVersion;
   const baseCleanMarkdown =
-    incoming.baseCleanMarkdown !== undefined
-      ? incoming.baseCleanMarkdown
-      : existing.baseCleanMarkdown;
+    preserveStrictVersion && incoming.strictExpectedVersion !== true
+      ? (existing.baseCleanMarkdown ?? incoming.baseCleanMarkdown)
+      : (incoming.baseCleanMarkdown ?? existing.baseCleanMarkdown);
   const silent = existing.silent !== false && incoming.silent !== false;
   return {
     targetDocId: incoming.targetDocId,
     markdown: incoming.markdown,
-    expectedVersion: incoming.expectedVersion,
+    expectedVersion,
+    ...(strictExpectedVersion !== undefined ? { strictExpectedVersion } : {}),
     ...(baseCleanMarkdown !== undefined ? { baseCleanMarkdown } : {}),
     ...(incoming.resolveConflictToken !== undefined
       ? { resolveConflictToken: incoming.resolveConflictToken }
@@ -75,11 +88,16 @@ function buildSaveRequest(
   latestAckVersion: number,
   lastCleanServerMarkdown: string | null,
 ): SavePayload {
-  const baseCleanMarkdown = lastCleanServerMarkdown ?? payload.baseCleanMarkdown;
+  const useStrict = payload.strictExpectedVersion === true;
+  const baseCleanMarkdown = useStrict
+    ? (payload.baseCleanMarkdown ?? lastCleanServerMarkdown ?? undefined)
+    : (lastCleanServerMarkdown ?? payload.baseCleanMarkdown);
+  const expectedVersion = useStrict ? payload.expectedVersion : latestAckVersion;
   return {
     targetDocId: payload.targetDocId,
     markdown: payload.markdown,
-    expectedVersion: latestAckVersion,
+    expectedVersion,
+    ...(useStrict ? { strictExpectedVersion: true } : {}),
     ...(baseCleanMarkdown !== undefined ? { baseCleanMarkdown } : {}),
     ...(payload.resolveConflictToken !== undefined
       ? { resolveConflictToken: payload.resolveConflictToken }

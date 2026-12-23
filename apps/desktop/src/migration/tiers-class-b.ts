@@ -93,9 +93,62 @@ export async function pushDocumentArtifactTier(ctx: MigrationContext): Promise<n
   return migrated;
 }
 
-export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<number> {
+type LocalAssetAnnotation = MigrationContext["localBundle"]["documentAssets"][number]["annotations"][number];
+
+export interface DeferredAssetAnnotationInput {
+  readonly assetId: MigrationContext["localBundle"]["documentAssets"][number]["id"];
+  readonly annotationId: ReturnType<typeof asPdfAnnotationId>;
+  readonly rawAnnotationId: string;
+  readonly targetDocId: ReturnType<typeof asDocumentId>;
+  readonly noteNodeId: ReturnType<typeof asOutlineNodeId> | undefined;
+  readonly page: number;
+  readonly rects: LocalAssetAnnotation["rects"];
+  readonly quote: LocalAssetAnnotation["quote"];
+  readonly color: LocalAssetAnnotation["color"];
+}
+
+export interface DocumentAssetTierResult {
+  readonly migrated: number;
+  readonly deferredAnnotations: readonly DeferredAssetAnnotationInput[];
+}
+
+export async function flushDeferredAssetAnnotations(
+  ctx: MigrationContext,
+  annotations: readonly DeferredAssetAnnotationInput[],
+): Promise<void> {
+  if (annotations.length === 0) return;
+  const envelopes: SyncMutationEnvelope[] = annotations.map((ann) =>
+    makeEnvelope(
+      ctx.state,
+      buildSyncMigrationMutationId({ entityType: "document_asset", entityId: `${ann.assetId}_${ann.rawAnnotationId}`, action: "ann" }),
+      `doc:${ann.targetDocId}`,
+      ctx.nowIso,
+      {
+        op: "object.upsert",
+        entityType: "document_asset",
+        entityId: ann.assetId,
+        payload: {
+          annotationId: ann.annotationId,
+          documentId: ann.targetDocId,
+          ...(ann.noteNodeId ? { noteNodeId: ann.noteNodeId } : {}),
+          page: ann.page,
+          rects: ann.rects,
+          ...(ann.quote !== undefined ? { quote: ann.quote } : {}),
+          ...(ann.color !== undefined ? { color: ann.color } : {}),
+          createCompanionNode: false,
+        },
+      },
+    ),
+  );
+  await pushTierEnvelopes("document_asset", envelopes, ctx.input.remoteClient, ctx.state);
+}
+
+export async function pushDocumentAssetTier(
+  ctx: MigrationContext,
+  options?: { readonly deferAnnotations?: boolean | undefined },
+): Promise<DocumentAssetTierResult> {
   const assets = ctx.localBundle.documentAssets;
-  if (assets.length === 0) return 0;
+  if (assets.length === 0) return { migrated: 0, deferredAnnotations: [] };
 
   const mapId = createIdMapper(ctx.state.idMap);
   const pdfAssets = assets.filter((a) => a.assetKind === ASSET_KINDS.byKey.Pdf);
@@ -109,7 +162,7 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
   }
 
   let migrated = 0;
-  const annotationEnvelopes: SyncMutationEnvelope[] = [];
+  const deferredAnnotations: DeferredAssetAnnotationInput[] = [];
 
   for (const asset of assets) {
     const mutId = buildSyncMigrationMutationId({ entityType: "document_asset", entityId: asset.id, action: "upload" });
@@ -154,29 +207,17 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
         const mappedNoteNodeId = ann.noteNodeId
           ? asOutlineNodeId(mapId(ann.noteNodeId))
           : undefined;
-        annotationEnvelopes.push(
-          makeEnvelope(
-            ctx.state,
-            buildSyncMigrationMutationId({ entityType: "document_asset", entityId: `${result.asset.id}_${ann.id}`, action: "ann" }),
-            `doc:${targetDocId}`,
-            ctx.nowIso,
-            {
-              op: "object.upsert",
-              entityType: "document_asset",
-              entityId: result.asset.id,
-              payload: {
-                annotationId: asPdfAnnotationId(mapId(ann.id)),
-                documentId: targetDocId,
-                ...(mappedNoteNodeId ? { noteNodeId: mappedNoteNodeId } : {}),
-                page: ann.page,
-                rects: ann.rects,
-                quote: ann.quote,
-                color: ann.color,
-                createCompanionNode: false,
-              },
-            },
-          ),
-        );
+        deferredAnnotations.push({
+          assetId: result.asset.id,
+          annotationId: asPdfAnnotationId(mapId(ann.id)),
+          rawAnnotationId: ann.id,
+          targetDocId,
+          noteNodeId: mappedNoteNodeId,
+          page: ann.page,
+          rects: ann.rects,
+          quote: ann.quote,
+          color: ann.color,
+        });
       }
     } catch (error) {
       throw new LocalToRemoteMigrationError(
@@ -190,10 +231,11 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
     }
   }
 
-  if (annotationEnvelopes.length > 0) {
-    await pushTierEnvelopes("document_asset", annotationEnvelopes, ctx.input.remoteClient, ctx.state);
+  if (!options?.deferAnnotations && deferredAnnotations.length > 0) {
+    await flushDeferredAssetAnnotations(ctx, deferredAnnotations);
+    return { migrated, deferredAnnotations: [] };
   }
-  return migrated;
+  return { migrated, deferredAnnotations };
 }
 
 export async function pushTaskReminderTier(ctx: MigrationContext): Promise<number> {

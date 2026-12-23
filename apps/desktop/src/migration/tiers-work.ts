@@ -27,6 +27,7 @@ import { buildSyncMigrationMutationId } from "@inkade/core/pure";
 import {
   extractReferencedAttachmentIds,
   isHttpUrl,
+  resolveLiveDocumentPayload,
   rewriteMarkdownReferences,
   type DocumentPayloadPlan,
 } from "./attachments.ts";
@@ -43,9 +44,10 @@ export function buildProjectOps(
   projectWorkflowStates: readonly WorkflowStateRecord[],
   projectSchemas: readonly EntityPropertySchema[],
   mapId: (raw: string) => string,
+  liveIdMap: ReadonlyMap<string, string> = ctx.state.idMap,
 ): SyncMutationOp[] {
   const mappedId = asProjectId(mapId(project.id));
-  const remappedProps = remapPropertiesRecord(project.properties, ctx.state.idMap);
+  const remappedProps = remapPropertiesRecord(project.properties, liveIdMap);
   const projectInput: CreateProjectInput = {
     spaceId: asSpaceId(mapId(project.spaceId)),
     slug: ctx.remapPlan.projectSlugByLocalId.get(project.id) ?? project.slug,
@@ -106,17 +108,22 @@ export function buildDocumentOps(
   doc: DocumentRecord,
   docPlan: DocumentPayloadPlan,
   mapId: (raw: string) => string,
+  liveIdMap: ReadonlyMap<string, string> = ctx.state.idMap,
 ): SyncMutationOp[] {
   if (ctx.remapPlan.skipCreateDocumentIds.has(doc.id)) return [];
   const mappedDocId = asDocumentId(mapId(doc.id));
-  const contentMarkdown = docPlan.docContentByLocalId.get(doc.id) ?? "";
-  const contentBlobSha256 = docPlan.docBlobShaByLocalId.get(doc.id);
+  const { contentMarkdown, contentBlobSha256 } = resolveLiveDocumentPayload(doc, liveIdMap, docPlan);
+  const validMappedAttachmentIds = new Set<string>(docPlan.validMappedAttachmentIdSet);
+  for (const att of ctx.localBundle.attachments) validMappedAttachmentIds.add(mapId(att.id));
   const explicitAttIds = docPlan.explicitInlineBoundAttIdsByLocalDocId.get(doc.id);
+  const liveExplicitAttIds = explicitAttIds
+    ? new Set<string>([...explicitAttIds, ...[...explicitAttIds].map(mapId)])
+    : undefined;
   const referencedAttachmentIds = extractReferencedAttachmentIds(
     contentMarkdown,
-    docPlan.validMappedAttachmentIdSet,
-  ).filter((attId) => !explicitAttIds?.has(attId));
-  const remappedProps = remapPropertiesRecord(doc.properties, ctx.state.idMap);
+    validMappedAttachmentIds,
+  ).filter((attId) => !liveExplicitAttIds?.has(attId));
+  const remappedProps = remapPropertiesRecord(doc.properties, liveIdMap);
 
   const docMeta = {
     spaceId: asSpaceId(mapId(doc.spaceId)),
@@ -171,6 +178,7 @@ export function buildCustomObjectOps(
   obj: ObjectRecord,
   eligibleIdSet: ReadonlySet<string>,
   mapId: (raw: string) => string,
+  liveIdMap: ReadonlyMap<string, string> = ctx.state.idMap,
 ): SyncMutationOp[] {
   if (!isCustomEntityType(obj.typeId)) return [];
   const mappedId = asObjectId(mapId(obj.id));
@@ -178,10 +186,10 @@ export function buildCustomObjectOps(
     spaceId: obj.spaceId ? asSpaceId(mapId(obj.spaceId)) : null,
     parentId: obj.parentId && eligibleIdSet.has(obj.parentId) ? asObjectId(mapId(obj.parentId)) : null,
     title: obj.title.trim().length > 0 ? obj.title : mappedId,
-    summary: rewriteMarkdownReferences(obj.summary, ctx.state.idMap),
+    summary: rewriteMarkdownReferences(obj.summary, liveIdMap),
     icon: obj.icon,
     coverBlobId: obj.coverBlobId ? asAttachmentId(mapId(obj.coverBlobId)) : null,
-    data: remapCustomObjectData(obj.data, ctx.state.idMap),
+    data: remapCustomObjectData(obj.data, liveIdMap),
   };
   const ops: SyncMutationOp[] = [
     { op: "object.upsert", entityType: obj.typeId, entityId: mappedId, payload },
@@ -227,7 +235,7 @@ export async function attestAndLinkDeferredGuidance(
       continue;
     }
     try {
-      const content = docPlan.docContentByLocalId.get(doc.id) ?? doc.contentMarkdown;
+      const content = rewriteMarkdownReferences(doc.contentMarkdown, ctx.state.idMap);
       await documentsApi.attestOwner(mappedDocId, {
         expectedContentHash: computeGuidanceContentHash(doc.title, content),
       });

@@ -52,6 +52,8 @@ export function replayEmergencyDraftOnline(args: {
         targetDocId: documentId,
         markdown: emergency.contentMarkdown,
         expectedVersion,
+        baseCleanMarkdown: emergency.cleanMarkdown,
+        strictExpectedVersion: true,
         silent: true,
       });
       if (!result.ok) {

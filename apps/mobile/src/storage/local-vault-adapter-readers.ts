@@ -1,13 +1,14 @@
 import {
   asWorkflowStateId, asWorkspaceId, BOUND_CURSOR_DOMAINS, buildTaskQuerySpec, compileObjectQueryToSql,
   computeDocumentListFingerprint, CORE_ENTITY_TYPES, decodeBoundCursor, decodeUtf8Base64Url,
-  deduplicateTags, DOCUMENT_VISIBILITIES, encodeBoundCursor, encodeUtf8Base64Url, FILTER_RULE_OPERATORS,
-  InkadeError, isPlainRecord, matchesTaskQuerySpec, OBJECT_QUERY_MAX_FILTERS, OBJECT_QUERY_MAX_LIMIT,
-  OBJECT_QUERY_SORT_FIELDS, QUERY_FILTER_OPERATORS, SAVED_VIEW_DISPLAY_MODES, SORT_DIRECTIONS,
-  stripMarkdownToExcerpt, stripTagPrefix, TASK_SCHEDULED_STATES, WORKFLOW_STATE_CATEGORIES,
+  deduplicateTags, DOCUMENT_VISIBILITIES, encodeBoundCursor, encodeObjectQueryCursor, encodeUtf8Base64Url,
+  FILTER_RULE_OPERATORS, InkadeError, isPlainRecord, matchesTaskQuerySpec, OBJECT_QUERY_MAX_FILTERS,
+  OBJECT_QUERY_MAX_LIMIT, OBJECT_QUERY_SORT_FIELDS, QUERY_FILTER_OPERATORS, SAVED_VIEW_DISPLAY_MODES,
+  SORT_DIRECTIONS, stripMarkdownToExcerpt, stripTagPrefix, TASK_SCHEDULED_STATES, WORKFLOW_STATE_CATEGORIES,
   type BoundCursorSortEntry, type CanonicalFilterRule, type DocumentRecord, type DocumentSummary,
-  type ObjectQueryAST, type ObjectQueryFilterClause, type ObjectQueryFilterLeaf, type ObjectQuerySortClause, type OpenEntityType,
-  type PaginatedDocumentListResponse, type PaginatedTaskListResponse, type SavedView, type TaskQuerySpec,
+  type ObjectQueryAST, type ObjectQueryFilterClause, type ObjectQueryFilterLeaf, type ObjectQuerySortClause,
+  type ObjectQuerySortField, type OpenEntityType, type PaginatedDocumentListResponse,
+  type PaginatedTaskListResponse, type QueryCursorValue, type SavedView, type TaskQuerySpec,
   type TaskRecord, type WorkflowStateId, type WorkflowStateRecord, type WorkspaceId,
 } from "@inkade/core";
 import type { ReadReplicaDocumentsParams } from "@inkade/client-runtime";
@@ -34,6 +35,74 @@ function toDocSummary(doc: DocumentRecord): DocumentSummary {
   return { ...rest, ...(readingMinutes !== undefined ? { readingMinutes } : {}), excerpt: doc.excerpt.length > 0 ? doc.excerpt : stripMarkdownToExcerpt(doc.contentMarkdown), tags: deduplicateTags(doc.tags) };
 }
 
+function readLocalSortFieldValue(
+  row: ReplicaRow,
+  data: Record<string, unknown>,
+  field: ObjectQuerySortField,
+): QueryCursorValue {
+  switch (field) {
+    case OBJECT_QUERY_SORT_FIELDS.byKey.Id: return row.entity_id;
+    case OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt: return row.updated_at;
+    case OBJECT_QUERY_SORT_FIELDS.byKey.CreatedAt: {
+      const createdAt = readStr(data, "createdAt");
+      return createdAt === null ? row.updated_at : createdAt;
+    }
+    case OBJECT_QUERY_SORT_FIELDS.byKey.Title: {
+      const title = readStr(data, "title");
+      if (title !== null) return title;
+      const name = readStr(data, "name");
+      return name === null ? "" : name;
+    }
+    case OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey: return readStr(data, "orderKey");
+    case OBJECT_QUERY_SORT_FIELDS.byKey.DueDate: return readStr(data, "dueDate");
+    case OBJECT_QUERY_SORT_FIELDS.byKey.ScheduledDate: return readStr(data, "scheduledDate");
+    case OBJECT_QUERY_SORT_FIELDS.byKey.TaskKey: return readStr(data, "taskKey");
+    case OBJECT_QUERY_SORT_FIELDS.byKey.Pinned: {
+      const pinned = data["pinned"];
+      if (typeof pinned === "boolean") return pinned ? 1 : 0;
+      if (typeof pinned === "number") return pinned !== 0 ? 1 : 0;
+      return 0;
+    }
+  }
+}
+
+async function queryAllLocalVaultRowsByAst(
+  executor: SqliteExecutor,
+  baseAst: ObjectQueryAST,
+  supportsFts: boolean,
+): Promise<ReplicaRow[]> {
+  const collected: ReplicaRow[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const ast: ObjectQueryAST = cursor !== undefined ? { ...baseAst, cursor } : baseAst;
+    const compiled = compileObjectQueryToSql(ast, {}, "replica", {
+      supportsFts,
+      ...(supportsFts ? { buildFtsMatchExpr: (q) => buildSqliteFtsQueryPlan(q)?.matchExpr ?? null } : {}),
+      overfetchOne: true,
+    });
+    if (compiled.isEmpty) break;
+    const rows = await executor.all<ReplicaRow>(compiled.sql, compiled.params);
+    const hasMore = rows.length > compiled.limit;
+    if (hasMore) rows.pop();
+    collected.push(...rows);
+    const last = rows[rows.length - 1];
+    if (!hasMore || !last) break;
+    const parsed = parseRecord(last.data_json);
+    const lastData = parsed === null ? {} : parsed;
+    const nextCursor = encodeObjectQueryCursor({
+      v: 1,
+      sort: [...compiled.effectiveSort],
+      values: compiled.effectiveSort.map((s) => readLocalSortFieldValue(last, lastData, s.field)),
+      id: last.entity_id,
+    });
+    if (seenCursors.has(nextCursor)) break;
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
+  return collected;
+}
+
 function buildDocAst(params: ReadReplicaDocumentsParams, limit: number): { readonly ast: ObjectQueryAST; readonly empty: boolean } {
   const wantTrashed = params.trashed ?? params.trashedOnly;
   const filters: ObjectQueryFilterLeaf[] = [];
@@ -52,13 +121,25 @@ function buildDocAst(params: ReadReplicaDocumentsParams, limit: number): { reado
 /** Road 1: Document listing & filtering compiled via `@inkade/core` `compileObjectQueryToSql(..., "replica")`. */
 export async function queryLocalVaultDocumentsByAst(executor: SqliteExecutor, params: ReadReplicaDocumentsParams = {}): Promise<DocumentSummary[]> {
   const wantTrashed = params.trashed ?? params.trashedOnly;
-  const limit = !params.unreadOnly && wantTrashed !== true && params.limit !== undefined && params.limit >= 1 && params.limit <= OBJECT_QUERY_MAX_LIMIT ? params.limit : OBJECT_QUERY_MAX_LIMIT;
+  const canUseDirectPage =
+    !params.unreadOnly &&
+    wantTrashed !== true &&
+    params.limit !== undefined &&
+    params.limit >= 1 &&
+    params.limit <= OBJECT_QUERY_MAX_LIMIT;
+  const limit = canUseDirectPage && params.limit !== undefined ? params.limit : OBJECT_QUERY_MAX_LIMIT;
   const { ast, empty } = buildDocAst(params, limit);
   if (empty || params.limit === 0) return [];
-  const compiled = compileObjectQueryToSql(ast, {}, "replica", { supportsFts: true, buildFtsMatchExpr: (q) => buildSqliteFtsQueryPlan(q)?.matchExpr ?? null, overfetchOne: false });
-  if (compiled.isEmpty) return [];
+  let rows: readonly ReplicaRow[];
+  if (canUseDirectPage) {
+    const compiled = compileObjectQueryToSql(ast, {}, "replica", { supportsFts: true, buildFtsMatchExpr: (q) => buildSqliteFtsQueryPlan(q)?.matchExpr ?? null, overfetchOne: false });
+    if (compiled.isEmpty) return [];
+    rows = await executor.all<ReplicaRow>(compiled.sql, compiled.params);
+  } else {
+    rows = await queryAllLocalVaultRowsByAst(executor, ast, true);
+  }
   const docs: DocumentRecord[] = [];
-  for (const row of await executor.all<ReplicaRow>(compiled.sql, compiled.params)) {
+  for (const row of rows) {
     const raw = parseRecord(row.data_json);
     const doc = raw ? normalizeLocalVaultDocument(raw, row.version ?? 1) : null;
     if (!doc || doc.visibility === DOCUMENT_VISIBILITIES.byKey.SystemHidden) continue;
@@ -162,12 +243,11 @@ export async function queryLocalVaultTaskPageByAst(executor: SqliteExecutor, par
   const states = await loadWorkflowStates(executor);
   const built = buildTaskAst(spec, states);
   if (built.empty || params.limit === 0) return { tasks: [], total: 0, hasMore: false, nextCursor: null };
-  const compiled = compileObjectQueryToSql(built.ast, {}, "replica", { supportsFts: false, overfetchOne: false });
-  if (compiled.isEmpty) return { tasks: [], total: 0, hasMore: false, nextCursor: null };
+  const rows = await queryAllLocalVaultRowsByAst(executor, built.ast, false);
   const projectNames = new Map<string, string>();
   if (spec.q !== null) for (const p of await executor.all<{ readonly entity_id: string; readonly title: string }>("SELECT entity_id, title FROM local_replica_entities WHERE entity_type = ?", [E.Project])) projectNames.set(p.entity_id, p.title);
   const matched: TaskRecord[] = [];
-  for (const row of await executor.all<ReplicaRow>(compiled.sql, compiled.params)) {
+  for (const row of rows) {
     const raw = parseRecord(row.data_json);
     const task = raw ? normalizeLocalVaultTask(raw, row.version ?? 1) : null;
     if (!task) continue;

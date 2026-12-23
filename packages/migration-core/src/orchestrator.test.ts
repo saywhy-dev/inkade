@@ -398,4 +398,42 @@ describe("migration-core orchestrator", () => {
     expect(new Set(pushedMutationIds).size).toBe(3);
     expect(pushedDocsByEntityId.get("doc_b")).toBe("Link to [[doc_canonical_a]] and inkade://doc/doc_canonical_a");
   });
+
+  test("Review #9 P1-F1: propagates same-tier redirects into dependent document Markdown under default maxBatchSize=100", async () => {
+    const pushedDocsByEntityId = new Map<string, string>();
+    const target = makeFakeTarget({
+      preflight: { targetSpaceIds: ["spc_inbox"] },
+      redirectEntityIds: new Map([["doc_a", "doc_canonical_a"]]),
+      onPush: (req) => {
+        for (const env of req.mutations) {
+          if (env.op.op === "object.upsert" && env.op.entityType === "document") {
+            pushedDocsByEntityId.set(env.op.entityId, env.op.payload.contentMarkdown ?? "");
+          }
+        }
+      },
+    });
+
+    const source = makeSource([
+      { entityType: "space", id: "spc_inbox", slug: "inbox" },
+      { entityType: "document", id: "doc_a", data: { spaceId: "spc_inbox" }, markdown: "Daily A" },
+      {
+        entityType: "document",
+        id: "doc_b",
+        data: { spaceId: "spc_inbox" },
+        markdown: "Link to [[doc_a]] and inkade://doc/doc_a",
+      },
+    ]);
+
+    // Intentionally omit `maxBatchSize` (defaults to 100) so doc_a and doc_b would otherwise share one batch.
+    const result = await runMigrationOrchestrator({
+      mode: "blank_remote",
+      runId: "run_same_batch_redirect",
+      source,
+      target: target.adapter,
+      nowIso: () => "2026-12-24T00:00:00.000Z",
+    });
+
+    expect(result.reconciliation.verified).toBe(true);
+    expect(pushedDocsByEntityId.get("doc_b")).toBe("Link to [[doc_canonical_a]] and inkade://doc/doc_canonical_a");
+  });
 });

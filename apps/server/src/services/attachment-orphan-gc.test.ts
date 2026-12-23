@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { asAttachmentId, CORE_ENTITY_TYPES } from "@inkade/core";
+import { asAttachmentId, CORE_ENTITY_TYPES, type AttachmentId } from "@inkade/core";
 import { createInkadeDbKernel, createSqliteDatabase, DEFAULT_SPACE_IDS, seedDefaultWorkspace } from "@inkade/db";
 import { createExecutionContext } from "../application/execution-context.ts";
 import { createPostCommitQueue } from "../application/post-commit.ts";
@@ -291,5 +291,22 @@ describe("services/attachment-orphan-gc unit boundaries", () => {
       }
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+
+  test("treats empty attachmentId as non-referenced instead of matching token boundary characters", async () => {
+    const harness = await createTestApp({ prefix: "inkade-orphan-gc-empty-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+    await harness.instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Boundary Doc",
+      contentMarkdown: "# Heading with leading boundary char",
+    });
+    const referenced = await isAttachmentReferencedByRecentReadableDocument(
+      harness.instance.kernel,
+      owner,
+      "" as AttachmentId,
+    );
+    expect(referenced).toBe(false);
   });
 });

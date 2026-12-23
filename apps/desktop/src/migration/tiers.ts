@@ -287,10 +287,10 @@ function buildRecordDispatchTable(params: {
       let nextIdx = 1;
       for (const ws of pStates) if (!ctx.remapPlan.skipWorkflowStateIds.has(ws.id)) overrides.set(nextIdx++, ws.id);
       for (const sc of pSchemas) overrides.set(nextIdx++, sc.id);
-      return { ops: buildProjectOps(ctx, p, pStates, pSchemas, createIdMapper(o.idMap)), overrides };
+      return { ops: buildProjectOps(ctx, p, pStates, pSchemas, createIdMapper(o.idMap), o.idMap), overrides };
     }],
     [CORE_ENTITY_TYPES.byKey.ProjectMilestone, (r, o) => { const ms = idx.milestone.get(r.id); return { ops: ms ? buildProjectMilestoneOps(ms, createIdMapper(o.idMap)) : [] }; }],
-    [CORE_ENTITY_TYPES.byKey.Document, (r, o) => { const doc = idx.document.get(r.id); return { ops: doc ? buildDocumentOps(ctx, doc, docPlan, createIdMapper(o.idMap)) : [] }; }],
+    [CORE_ENTITY_TYPES.byKey.Document, (r, o) => { const doc = idx.document.get(r.id); return { ops: doc ? buildDocumentOps(ctx, doc, docPlan, createIdMapper(o.idMap), o.idMap) : [] }; }],
     [CORE_ENTITY_TYPES.byKey.Task, (r, o) => {
       const task = idx.task.get(r.id);
       if (!task) return { ops: [] };
@@ -453,7 +453,7 @@ export function createDesktopSourcePlan(
         built = builder(record, opCtx);
       } else if (isCustomEntityType(record.entityType)) {
         const obj = idx.customObj.get(record.id);
-        if (obj) built = { ops: buildCustomObjectOps(ctx, obj, idx.eligibleCustomIds, createIdMapper(opCtx.idMap)) };
+        if (obj) built = { ops: buildCustomObjectOps(ctx, obj, idx.eligibleCustomIds, createIdMapper(opCtx.idMap), opCtx.idMap) };
       }
       if (built.ops.length === 0) return null;
       for (let opIdx = 0; opIdx < built.ops.length; opIdx += 1) {

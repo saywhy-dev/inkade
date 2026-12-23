@@ -282,4 +282,100 @@ describe("Desktop migration delegation to @inkade/migration-core & @inkade/core/
     expect(rewritten).toContain('const untouched = "/api/v1/attachments/att_old_1/download";');
     expect(rewritten).toContain("id: tsk_new_1");
   });
+
+  test("Review #9 P1-F2: rewrites Desktop document Markdown live when an earlier same-tier document is redirected", async () => {
+    const spcId = "spc_redir_01abcdefghijklmn";
+    const docAId = asDocumentId("doc_redir_a_01abcdefghijkl");
+    const docBId = asDocumentId("doc_redir_b_01abcdefghijkl");
+    const canonicalDocAId = asDocumentId("doc_redir_canon_01abcdefgh");
+    const captured: SyncMutationEnvelope[] = [];
+    const baseDoc = (id: ReturnType<typeof asDocumentId>, title: string, contentMarkdown: string): DocumentRecord => ({
+      id,
+      workspaceId: asWorkspaceId("ws_redir_local"),
+      spaceId: asSpaceId(spcId),
+      kind: "article",
+      visibility: "user",
+      title,
+      slug: title.toLowerCase(),
+      dailyDate: null,
+      excerpt: "",
+      tags: [],
+      contentMarkdown,
+      contentText: contentMarkdown,
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      trashGeneration: null,
+    });
+
+    const local = makeClient({
+      wsId: "ws_redir_local",
+      spaces: [makeSpace("ws_redir_local", spcId, null, "notes")],
+      docs: [
+        baseDoc(docAId, "DailyA", "Original A"),
+        baseDoc(docBId, "NoteB", `See [[${docAId}]] and inkade://doc/${docAId}`),
+      ],
+    });
+    const remoteDocs: DocumentRecord[] = [];
+    const remoteBase = makeClient({
+      wsId: "ws_redir_remote",
+      spaces: [],
+      docs: remoteDocs,
+      capturedEnvelopes: captured,
+    });
+    const remote: MigrationClientLike = {
+      ...remoteBase,
+      sync: {
+        ...remoteBase.sync,
+        push: async (req) => {
+          const baseRes = await remoteBase.sync.push(req);
+          return {
+            ...baseRes,
+            results: req.mutations.map((m) => {
+              if (m.op.op === "object.upsert" && m.op.entityType === "document" && m.op.entityId === docAId) {
+                const inserted = remoteDocs.find((d) => d.id === docAId);
+                if (inserted) {
+                  remoteDocs.splice(remoteDocs.indexOf(inserted), 1, { ...inserted, id: canonicalDocAId });
+                }
+                return { mutationId: m.mutationId, status: "redirected", canonicalEntityId: canonicalDocAId };
+              }
+              return { mutationId: m.mutationId, status: "applied" };
+            }),
+          };
+        },
+      },
+    };
+
+    const result = await migrateLocalToRemote({
+      mode: "blank_remote",
+      checkpointKey: "run_desktop_live_redirect",
+      localClient: local,
+      remoteClient: remote,
+    });
+
+    expect(result.reconciliation.verified).toBe(true);
+    const docBEnv = captured.find(
+      (m) => m.op.op === "object.upsert" && m.op.entityType === "document" && m.op.entityId === docBId,
+    );
+    expect(docBEnv?.op.op).toBe("object.upsert");
+    if (docBEnv && docBEnv.op.op === "object.upsert" && docBEnv.op.entityType === "document") {
+      expect(docBEnv.op.payload.contentMarkdown).toBe(
+        `See [[${canonicalDocAId}]] and inkade://doc/${canonicalDocAId}`,
+      );
+    }
+  });
 });

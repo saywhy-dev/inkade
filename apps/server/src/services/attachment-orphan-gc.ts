@@ -34,6 +34,7 @@ function isTokenBoundaryChar(ch: string | undefined): boolean {
 }
 
 function containsAttachmentIdToken(text: string, attachmentId: string): boolean {
+  if (attachmentId.length === 0) return false;
   let searchFrom = 0;
   for (let step = 0; step < text.length; step += 1) {
     const idx = text.indexOf(attachmentId, searchFrom);

@@ -98,7 +98,9 @@ export class SingleFlightSaveQueue<TPayload, TResult = void, TKey extends string
       this.pending = this.pending !== null ? this.mergePending(this.pending, payload) : payload;
       return this.activePromise;
     }
-    return this.startFlight(payload);
+    const initial = this.pending !== null ? this.mergePending(this.pending, payload) : payload;
+    this.pending = null;
+    return this.startFlight(initial, false);
   }
 
   flush(): Promise<SingleFlightSaveResult<TResult>> {
@@ -107,7 +109,7 @@ export class SingleFlightSaveQueue<TPayload, TResult = void, TKey extends string
     if (this.pending === null) return Promise.resolve({ ok: true, status: "idle" });
     const next = this.pending;
     this.pending = null;
-    return this.startFlight(next);
+    return this.startFlight(next, true);
   }
 
   clearPending(): void {
@@ -147,13 +149,16 @@ export class SingleFlightSaveQueue<TPayload, TResult = void, TKey extends string
     return this.disposed || this.generation !== flightGen || abort.reason !== null;
   }
 
-  private startFlight(initialPayload: TPayload): Promise<SingleFlightSaveResult<TResult>> {
+  private startFlight(
+    initialPayload: TPayload,
+    restoreOnError: boolean,
+  ): Promise<SingleFlightSaveResult<TResult>> {
     const flightGen = this.generation;
     const flightKey = this.key;
     const abort: FlightAbortMarker = { reason: null };
     this.inFlight = true;
     this.activeAbort = abort;
-    const promise = this.drain(initialPayload, flightGen, flightKey, abort);
+    const promise = this.drain(initialPayload, flightGen, flightKey, abort, restoreOnError);
     this.activePromise = promise;
     return promise;
   }
@@ -163,8 +168,10 @@ export class SingleFlightSaveQueue<TPayload, TResult = void, TKey extends string
     flightGen: number,
     flightKey: TKey | null,
     abort: FlightAbortMarker,
+    restoreOnError: boolean,
   ): Promise<SingleFlightSaveResult<TResult>> {
     let current = initialPayload;
+    let restoreCurrentOnError = restoreOnError;
     try {
       while (true) {
         if (this.isFlightStale(flightGen, abort)) {
@@ -181,11 +188,15 @@ export class SingleFlightSaveQueue<TPayload, TResult = void, TKey extends string
         this.pending = null;
         if (this.isEquivalent(current, next)) return { ok: true, status: "succeeded", value };
         current = next;
+        restoreCurrentOnError = true;
       }
     } catch (error) {
       // Keep coalesced `this.pending` intact so a transient or 4xx failure never drops a newer dirty draft.
       if (this.isFlightStale(flightGen, abort)) {
         return { ok: false, status: abort.reason ?? "cancelled" };
+      }
+      if (restoreCurrentOnError) {
+        this.pending = this.pending !== null ? this.mergePending(current, this.pending) : current;
       }
       this.opts.onError?.(error, current, flightKey);
       return { ok: false, status: "failed", error };

@@ -143,4 +143,45 @@ describe("document autosave flight controller", () => {
     expect(received[1]?.resolveConflictToken).toBeUndefined();
     expect(controller.latestAckVersion).toBe(3);
   });
+
+  test("Review #9 P1-F6: strictExpectedVersion preserves emergency draft baseVersion instead of overwriting with latestAckVersion", async () => {
+    const docId = asDocumentId("doc_autosave_strict_ver_1");
+    const received: SavePayload[] = [];
+    const saveMutateAsyncRef = {
+      current: (payload: SavePayload) => {
+        received.push(payload);
+        return Promise.reject(new Error("409 VERSION_CONFLICT"));
+      },
+    } as unknown as CreateAutosaveFlightDeps["saveMutateAsyncRef"];
+
+    const controller = createAutosaveFlightController({
+      initialDocId: docId,
+      initialAckVersion: 2,
+      saveMutateAsyncRef,
+      docRef: { current: makeDoc({ id: docId, version: 2, contentMarkdown: "remote v2 body" }) },
+      isDirtyRef: { current: true },
+      conflictRef: { current: null },
+      lastCleanServerBodyRef: { current: "remote v2 body" },
+      lastCleanServerMarkdownRef: { current: "remote v2 body" },
+      setAutosaveStatus: () => undefined,
+      setConflict: () => undefined,
+    });
+
+    const res = await controller.queue.enqueue({
+      targetDocId: docId,
+      markdown: "offline emergency edit based on v1",
+      expectedVersion: 1,
+      baseCleanMarkdown: "original v1 body",
+      strictExpectedVersion: true,
+      silent: true,
+    });
+
+    expect(res.ok).toBe(false);
+    expect(received).toHaveLength(1);
+    expect(received[0]).toMatchObject({
+      expectedVersion: 1,
+      baseCleanMarkdown: "original v1 body",
+      strictExpectedVersion: true,
+    });
+  });
 });

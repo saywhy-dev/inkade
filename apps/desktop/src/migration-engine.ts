@@ -10,6 +10,7 @@ import {
   asAttachmentId,
   asDocumentId,
   assertRegistryComplete,
+  CORE_ENTITY_TYPES,
   LEGACY_LOCAL_SYNC_STORAGE_VERSION,
   LOCAL_SYNC_STORAGE_VERSION,
   MIGRATION_TARGET_STATES,
@@ -17,6 +18,7 @@ import {
   SYNC_MAX_BATCH_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
+  SYNC_OP_NAMES,
   type WorkspaceId,
 } from "@inkade/core";
 import {
@@ -49,9 +51,11 @@ import {
 } from "./migration/state.ts";
 import { runDesktopStorageMigration } from "./migration/storage-migration.ts";
 import {
+  flushDeferredAssetAnnotations,
   pushDocumentArtifactTier,
   pushDocumentAssetTier,
   pushTaskReminderTier,
+  type DeferredAssetAnnotationInput,
 } from "./migration/tiers-class-b.ts";
 import { attestAndLinkDeferredGuidance } from "./migration/tiers-work.ts";
 import { buildMigratedBreakdown, createDesktopSourcePlan } from "./migration/tiers.ts";
@@ -323,6 +327,7 @@ async function executeDesktopMigration(params: {
 
   let targetListCalls = 0; let oversizeUploaded = false; let tier5ClassBUploaded = false;
   let documentArtifacts = 0; let documentAssets = 0; let uploadedAttachmentIdx = 0;
+  let deferredAssetAnnotations: readonly DeferredAssetAnnotationInput[] = [];
 
   const coreResult = await runMigrationOrchestrator({
     mode: input.mode, runId: checkpointKey, clientId: state.clientId,
@@ -377,15 +382,44 @@ async function executeDesktopMigration(params: {
       },
       pushBatch: async (request, pushCtx) => {
         if (!oversizeUploaded && docPlan.oversizeDocs.length > 0 && pushCtx.tier >= 4) { oversizeUploaded = true; await uploadOversizeBlobs(ctx, docPlan.oversizeDocs); }
-        if (!tier5ClassBUploaded && pushCtx.tier >= 6) { tier5ClassBUploaded = true; documentArtifacts = await pushDocumentArtifactTier(ctx); documentAssets = await pushDocumentAssetTier(ctx); }
+        // Upload any freshly rewritten oversize document blobs produced after live idMap redirects.
+        const dynamicBlobs = [];
+        for (const env of request.mutations) {
+          if (
+            env.op.op === SYNC_OP_NAMES.byKey.ObjectUpsert &&
+            env.op.entityType === CORE_ENTITY_TYPES.byKey.Document &&
+            "contentBlobSha256" in env.op.payload
+          ) {
+            const sha = env.op.payload.contentBlobSha256;
+            if (sha && !ctx.state.completedBlobSha256s.has(sha)) {
+              const entry = docPlan.oversizeDocBySha256.get(sha);
+              if (entry) dynamicBlobs.push(entry);
+            }
+          }
+        }
+        if (dynamicBlobs.length > 0) await uploadOversizeBlobs(ctx, dynamicBlobs);
+        if (!tier5ClassBUploaded && pushCtx.tier >= 6) {
+          tier5ClassBUploaded = true;
+          documentArtifacts = await pushDocumentArtifactTier(ctx);
+          const assetRes = await pushDocumentAssetTier(ctx, { deferAnnotations: true });
+          documentAssets = assetRes.migrated;
+          deferredAssetAnnotations = assetRes.deferredAnnotations;
+        }
         return sourcePlan.registerObservedOutcome(request, await trackedInput.remoteClient.sync.push(request));
       },
     },
   });
 
+  ctx.state.nextClientSeq = Math.max(ctx.state.nextClientSeq, coreResult.checkpoint.nextClientSeq);
   if (!oversizeUploaded && docPlan.oversizeDocs.length > 0) await uploadOversizeBlobs(ctx, docPlan.oversizeDocs);
   await attestAndLinkDeferredGuidance(ctx, docPlan);
-  if (!tier5ClassBUploaded) { documentArtifacts = await pushDocumentArtifactTier(ctx); documentAssets = await pushDocumentAssetTier(ctx); }
+  if (!tier5ClassBUploaded) {
+    documentArtifacts = await pushDocumentArtifactTier(ctx);
+    const assetRes = await pushDocumentAssetTier(ctx, { deferAnnotations: true });
+    documentAssets = assetRes.migrated;
+    deferredAssetAnnotations = assetRes.deferredAnnotations;
+  }
+  await flushDeferredAssetAnnotations(ctx, deferredAssetAnnotations);
   const taskReminders = await pushTaskReminderTier(ctx);
   warnings.push(...coreResult.warnings);
 

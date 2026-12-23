@@ -243,6 +243,31 @@ function groupTierEntityUnits(records: readonly MigrationEntityRecord[]): Migrat
   return units;
 }
 
+function unitReferencesPendingIds(
+  unit: readonly MigrationEntityRecord[],
+  envelopes: readonly SyncMutationEnvelope[],
+  pendingSourceIds: ReadonlySet<string>,
+): boolean {
+  if (pendingSourceIds.size === 0) return false;
+  for (const record of unit) {
+    if (record.parentIds) {
+      for (const pid of record.parentIds) {
+        if (pendingSourceIds.has(pid)) return true;
+      }
+    }
+  }
+  const serializedOps = JSON.stringify(envelopes.map((e) => e.op));
+  for (const pendingId of pendingSourceIds) {
+    if (pendingId.length > 0 && serializedOps.includes(pendingId)) return true;
+    for (const record of unit) {
+      if (record.markdown !== undefined && pendingId.length > 0 && record.markdown.includes(pendingId)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function applyBatchResults(rt: Runtime, req: SyncPushRequest, res: SyncPushResponse, metaMap: ReadonlyMap<string, TargetMeta>, idMap: Map<string, string>): void {
   const compat = validateSyncPushResponseCompatibility(res);
   if (!compat.ok) throw new MigrationOrchestratorError("PROTOCOL_MISMATCH", compat.message, rt.checkpoint);
@@ -317,33 +342,44 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
     const tierEntities = byTier.get(tier); if (!tierEntities) continue;
     // Push strictly sequentially in topological order and materialize each batch lazily against the
     // live `plan.idMap` so parent->child order is preserved and same-tier server redirects propagate
-    // into subsequent batches' foreign keys and Markdown links.
+    // into subsequent batches' foreign keys and Markdown links (including default maxBatchSize=100
+    // whenever a unit references an entity still sitting unflushed in the current batch).
     const pendingEnvelopes: SyncMutationEnvelope[] = [];
     const pendingMeta = new Map<string, TargetMeta>();
+    const pendingSourceIds = new Set<string>();
     for (const unit of groupTierEntityUnits(tierEntities)) {
       const seqBeforeUnit = rt.nextClientSeq;
       let built = buildUnitEnvelopes(rt, unit, plan, attMap, workspaceId);
       if (built.envelopes.length === 0) continue;
 
       if (pendingEnvelopes.length > 0) {
-        const combined = packSyncPushBatches({
-          clientId: rt.checkpoint.clientId,
-          envelopes: [...pendingEnvelopes, ...built.envelopes],
-          maxBatchSize: rt.input.maxBatchSize,
-          maxBatchBytes: rt.input.maxBatchBytes,
-          validateEnvelopes: false,
-        });
-        if (combined.length > 1) {
+        const hasPendingRef = unitReferencesPendingIds(unit, built.envelopes, pendingSourceIds);
+        const combined = hasPendingRef
+          ? null
+          : packSyncPushBatches({
+              clientId: rt.checkpoint.clientId,
+              envelopes: [...pendingEnvelopes, ...built.envelopes],
+              maxBatchSize: rt.input.maxBatchSize,
+              maxBatchBytes: rt.input.maxBatchBytes,
+              validateEnvelopes: false,
+            });
+        if (hasPendingRef || (combined !== null && combined.length > 1)) {
           // Restore contiguous clientSeq before flushing pending, then re-materialize `unit` with
           // any canonical redirects returned by the flushed batch.
           rt.nextClientSeq = seqBeforeUnit;
           await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan);
+          pendingSourceIds.clear();
           built = buildUnitEnvelopes(rt, unit, plan, attMap, workspaceId);
           if (built.envelopes.length === 0) continue;
         }
       }
       pendingEnvelopes.push(...built.envelopes);
       for (const [k, v] of built.meta) pendingMeta.set(k, v);
+      for (const rec of unit) {
+        pendingSourceIds.add(rec.id);
+        const mapped = plan.idMap.get(rec.id);
+        if (mapped) pendingSourceIds.add(mapped);
+      }
       const pendingPacked = packSyncPushBatches({
         clientId: rt.checkpoint.clientId,
         envelopes: pendingEnvelopes,
@@ -353,9 +389,11 @@ async function pushAllTiers(rt: Runtime, sorted: readonly MigrationEntityRecord[
       });
       if (pendingPacked.length > 1) {
         await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan);
+        pendingSourceIds.clear();
       }
     }
     await flushTierPending(rt, tier, pendingEnvelopes, pendingMeta, plan);
+    pendingSourceIds.clear();
   }
 }
 

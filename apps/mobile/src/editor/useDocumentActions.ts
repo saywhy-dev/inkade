@@ -421,14 +421,12 @@ function useDocumentSelectionQuickActions(
             bodyMarkdown,
           },
         });
-        await Promise.all(
+        await Promise.allSettled(
           inkadeInvalidations.entityCommentChanged(queryClient, {
             targetType: CORE_ENTITY_TYPES.byKey.Document,
             targetId: targetDocId,
           }),
-        ).catch(() => {
-          /* Best-effort cache refresh after the local-first comment landed. */
-        });
+        );
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         showToast({ message: t("mobile.doc.selectionNoteSavedToast"), tone: "success" });
         clearSelection?.();
@@ -494,11 +492,7 @@ function useDocumentSelectionQuickActions(
           parseQuickSyntax: false,
         });
         if (adapter.mode === "connected") {
-          await Promise.all(inkadeInvalidations.taskChanged(queryClient, createdTask.id)).catch(
-            () => {
-              /* Best-effort task cache refresh after the task landed. */
-            },
-          );
+          await Promise.allSettled(inkadeInvalidations.taskChanged(queryClient, createdTask.id));
         }
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         showToast({ message: t("mobile.doc.selectionTaskCreatedToast"), tone: "success" });

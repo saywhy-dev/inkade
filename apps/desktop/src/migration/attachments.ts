@@ -52,9 +52,41 @@ export interface DocumentPayloadPlan {
   readonly docContentByLocalId: ReadonlyMap<string, string>;
   readonly docBlobShaByLocalId: ReadonlyMap<string, string>;
   readonly oversizeDocs: readonly OversizeDocPayload[];
+  readonly oversizeDocBySha256: Map<string, OversizeDocPayload>;
   readonly validMappedAttachmentIdSet: ReadonlySet<string>;
   readonly docVersionByMappedDocId: ReadonlyMap<string, number>;
   readonly explicitInlineBoundAttIdsByLocalDocId: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+export interface ResolvedLiveDocumentPayload {
+  readonly contentMarkdown: string;
+  readonly contentBlobSha256: string | undefined;
+}
+
+/**
+ * Rewrites a document's Markdown against the live `idMap` (reflecting runtime server redirects)
+ * and dynamically registers any updated oversize blob payload by its fresh SHA-256.
+ */
+export function resolveLiveDocumentPayload(
+  doc: DocumentRecord,
+  liveIdMap: ReadonlyMap<string, string>,
+  docPlan: DocumentPayloadPlan,
+): ResolvedLiveDocumentPayload {
+  const contentMarkdown = rewriteMarkdownReferences(doc.contentMarkdown, liveIdMap);
+  const bytes = TEXT_ENCODER.encode(contentMarkdown);
+  if (bytes.byteLength > SYNC_OVERSIZE_ENTITY_BYTES) {
+    const contentSha = sha256Hex(bytes);
+    if (!docPlan.oversizeDocBySha256.has(contentSha)) {
+      docPlan.oversizeDocBySha256.set(contentSha, {
+        localId: doc.id,
+        bytes,
+        sha256: contentSha,
+        title: doc.title || doc.id,
+      });
+    }
+    return { contentMarkdown, contentBlobSha256: contentSha };
+  }
+  return { contentMarkdown, contentBlobSha256: undefined };
 }
 
 export function prepareDocumentPayloads(ctx: MigrationContext): DocumentPayloadPlan {
@@ -64,6 +96,7 @@ export function prepareDocumentPayloads(ctx: MigrationContext): DocumentPayloadP
   const docContentByLocalId = new Map<string, string>();
   const docBlobShaByLocalId = new Map<string, string>();
   const oversizeDocs: OversizeDocPayload[] = [];
+  const oversizeDocBySha256 = new Map<string, OversizeDocPayload>();
 
   for (const doc of activeLocalDocs) {
     if (ctx.remapPlan.skipCreateDocumentIds.has(doc.id)) continue;
@@ -73,12 +106,14 @@ export function prepareDocumentPayloads(ctx: MigrationContext): DocumentPayloadP
     if (bytes.byteLength > SYNC_OVERSIZE_ENTITY_BYTES) {
       const contentSha = sha256Hex(bytes);
       docBlobShaByLocalId.set(doc.id, contentSha);
-      oversizeDocs.push({
+      const entry: OversizeDocPayload = {
         localId: doc.id,
         bytes,
         sha256: contentSha,
         title: doc.title || doc.id,
-      });
+      };
+      oversizeDocs.push(entry);
+      oversizeDocBySha256.set(contentSha, entry);
     }
   }
 
@@ -113,6 +148,7 @@ export function prepareDocumentPayloads(ctx: MigrationContext): DocumentPayloadP
     docContentByLocalId,
     docBlobShaByLocalId,
     oversizeDocs,
+    oversizeDocBySha256,
     validMappedAttachmentIdSet,
     docVersionByMappedDocId,
     explicitInlineBoundAttIdsByLocalDocId,

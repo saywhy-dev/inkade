@@ -61,7 +61,7 @@ function enqueueAdapterDailyAppend<T>(handle: LocalVaultStoreHandle, date: strin
   if (!byDate) { byDate = new Map(); dailyAdapterAppendTails.set(handle, byDate); }
   const prev = byDate.get(date) ?? Promise.resolve();
   const next = prev.then(task, task);
-  const settled = next.then(() => undefined, () => undefined);
+  const settled = Promise.allSettled([next]).then(() => undefined);
   byDate.set(date, settled);
   return next.finally(() => { if (byDate.get(date) === settled) byDate.delete(date); });
 }
