@@ -1,3 +1,4 @@
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import type { EditableDocumentKind } from "@inkade/core";
 import {
   asDocumentId,
@@ -128,7 +129,7 @@ function buildArticleEditBridgeActions({
     try {
       const created = await client.documents.create({ spaceId: doc.spaceId, kind, title, contentMarkdown: kind === DOCUMENT_KINDS.byKey.Article ? `# ${title}\n\n` : undefined });
       await queryClient.refetchQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+      void invalidateQueryKey(queryClient, inkadeQueryKeys.workspaceSummary());
       inkadeNotifier.success(t("document.createdFromWikilink", { title: created.title }));
       return { id: created.id, title: created.title };
     } catch (err) {

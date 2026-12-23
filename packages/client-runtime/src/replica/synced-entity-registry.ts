@@ -1,8 +1,16 @@
 import type {
+  AttachmentId,
+  DocumentArtifactId,
+  DocumentAssetId,
   DocumentId,
+  DocumentKind,
+  EntityCommentId,
   EntityRef,
   OpenEntityType,
+  ProjectId,
+  SpaceId,
   SyncEntityType,
+  TaskId,
 } from "@inkade/core";
 import {
   asProjectId,
@@ -15,8 +23,7 @@ import {
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { Query } from "@tanstack/react-query";
 import type { InvalidationSink } from "@inkade/sdk";
-import { inkadeInvalidations } from "@inkade/sdk";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys, queryCollectionKey } from "@inkade/sdk";
 
 /**
  * Exhaustive Sync V4 entity union replicated into client SQLite and tracked by
@@ -54,6 +61,20 @@ export interface ResolvedDirtyDelta {
   readonly customTypes: ReadonlySet<OpenEntityType>;
 }
 
+export interface ReplicaInvalidationItem {
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly spaceId?: SpaceId | null | undefined;
+  readonly scopeRootType?: OpenEntityType | null | undefined;
+  readonly scopeRootId?: string | null | undefined;
+  readonly data?: unknown;
+}
+
+function readNonEmptyString(record: Record<string, unknown> | null, key: string): string | undefined {
+  const val = record?.[key];
+  return typeof val === "string" && val.length > 0 ? val : undefined;
+}
+
 export interface SyncedEntityCacheDescriptor {
   /** QueryKey collection tokens (`queryKey[1]`) cached/affected by this entity type. */
   readonly collectionTokens: readonly string[];
@@ -61,6 +82,8 @@ export interface SyncedEntityCacheDescriptor {
   readonly sseCoalescedViaSyncEngine: boolean;
   /** Whether steady-state online reads for this entity use SQLite Replica-First + dynamic `Infinity` staleTime. */
   readonly replicaFirstPrimaryRead: boolean;
+  /** Legacy or event-level entity names sharing this descriptor's replica invalidation contract. */
+  readonly replicaAliases?: readonly string[] | undefined;
   /** Child entity domains requiring cascade fan-out when `deleteByRoot` removes this root. */
   readonly cascadeDeleteDependents?: readonly ReplicaFirstSyncedEntityType[] | undefined;
   /** Emits derived/online-only cache invalidations (e.g., `backlinks`, `revisions`, `search`) when settled. */
@@ -68,6 +91,37 @@ export interface SyncedEntityCacheDescriptor {
     collector: InvalidationSink,
     dirtyIds: ReadonlySet<string>,
   ) => void;
+  /** Emits scoped invalidations for a single replica upsert/delete/conflict item. */
+  readonly invalidateReplicaItem: (
+    sink: InvalidationSink,
+    item: ReplicaInvalidationItem,
+  ) => void;
+}
+
+function invalidateAttachmentReplicaScope(
+  sink: InvalidationSink,
+  item: ReplicaInvalidationItem,
+  targetKeys: readonly [string, string],
+  useBlobIdField: boolean,
+): void {
+  const rec = isPlainRecord(item.data) ? item.data : null;
+  const targetType = (readNonEmptyString(rec, targetKeys[0]) as OpenEntityType | undefined) ?? item.scopeRootType ?? undefined;
+  const targetId = readNonEmptyString(rec, targetKeys[1]) ?? item.scopeRootId ?? undefined;
+  const blobId = (useBlobIdField ? readNonEmptyString(rec, "blobId") ?? item.entityId : item.entityId) as AttachmentId;
+  inkadeInvalidations.attachmentBound(
+    sink,
+    targetType && targetId ? { entityType: targetType, entityId: targetId } : undefined,
+  );
+  sink.invalidateQueries({ queryKey: inkadeQueryKeys.attachment(blobId) });
+  if (useBlobIdField) {
+    sink.invalidateQueries({
+      queryKey: inkadeQueryKeys.entityAttachments({
+        ...(targetType ? { entityType: targetType } : {}),
+        ...(targetId ? { entityId: targetId } : {}),
+        attachmentId: blobId,
+      }),
+    });
+  }
 }
 
 export const SYNCED_ENTITY_CACHE_REGISTRY = {
@@ -75,16 +129,25 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
     collectionTokens: ["workspace-summary", "bootstrap"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: false,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.workspaceCounters(collector);
+    invalidateOnlineDerived: (c) => inkadeInvalidations.workspaceCounters(c),
+    invalidateReplicaItem: (s) => {
+      inkadeInvalidations.workspacesChanged(s);
+      inkadeInvalidations.workspaceCounters(s);
     },
   },
   object_type: {
     collectionTokens: ["schema-discover", "entities-query", "property-schemas"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: false,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.customObjectChanged(collector);
+    invalidateOnlineDerived: (c) => inkadeInvalidations.customObjectChanged(c),
+    invalidateReplicaItem: (s, item) => {
+      inkadeInvalidations.objectTypeChanged(s);
+      const rec = isPlainRecord(item.data) ? item.data : null;
+      const typeId = readNonEmptyString(rec, "typeId") ?? item.entityId;
+      if (isCustomEntityType(typeId)) {
+        inkadeInvalidations.customObjectChanged(s);
+        s.invalidateQueries({ queryKey: queryCollectionKey("custom-object", typeId) });
+      }
     },
   },
   space: {
@@ -92,299 +155,274 @@ export const SYNCED_ENTITY_CACHE_REGISTRY = {
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
     cascadeDeleteDependents: [
-      "document",
-      "outline_node",
-      "task",
-      "project",
-      "project_milestone",
-      "workflow_state",
-      "entity_tag",
-      "entity_comment",
-      "entity_link",
-      "entity_property_schema",
-      "object_blob",
-      "attachment_meta",
-      "document_template",
-      "saved_view",
-      "workspace_tag",
+      "document", "outline_node", "task", "project", "project_milestone",
+      "workflow_state", "entity_tag", "entity_comment", "entity_link", "entity_property_schema",
+      "object_blob", "attachment_meta", "document_template", "saved_view", "workspace_tag",
     ],
-    invalidateOnlineDerived: (collector, dirtyIds) => {
-      for (const spaceId of dirtyIds) {
-        inkadeInvalidations.spaceChanged(collector, asSpaceId(spaceId));
-      }
-      if (dirtyIds.size === 0) {
-        inkadeInvalidations.spaceChanged(collector);
-      }
-      inkadeInvalidations.workspaceCounters(collector);
+    invalidateOnlineDerived: (c, dirtyIds) => {
+      for (const spaceId of dirtyIds) inkadeInvalidations.spaceChanged(c, asSpaceId(spaceId));
+      if (dirtyIds.size === 0) inkadeInvalidations.spaceChanged(c);
+      inkadeInvalidations.workspaceCounters(c);
     },
+    invalidateReplicaItem: (s, item) => inkadeInvalidations.spaceChanged(s, item.entityId as SpaceId),
   },
   workflow_state: {
     collectionTokens: ["workflow-states", "workflow-state"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.workflowStateChanged(collector);
-    },
+    invalidateOnlineDerived: (c) => inkadeInvalidations.workflowStateChanged(c),
+    invalidateReplicaItem: (s) => inkadeInvalidations.workflowStateChanged(s),
   },
   project: {
     collectionTokens: ["projects", "project", "project-milestones", "project-guidance", "workspace-summary"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
     cascadeDeleteDependents: ["project_milestone", "task"],
-    invalidateOnlineDerived: (collector, dirtyIds) => {
-      for (const projectId of dirtyIds) {
-        inkadeInvalidations.projectChanged(collector, asProjectId(projectId));
-      }
-      if (dirtyIds.size === 0) {
-        inkadeInvalidations.projectChanged(collector);
-      }
-      inkadeInvalidations.workspaceCounters(collector);
+    invalidateOnlineDerived: (c, dirtyIds) => {
+      for (const projectId of dirtyIds) inkadeInvalidations.projectChanged(c, asProjectId(projectId));
+      if (dirtyIds.size === 0) inkadeInvalidations.projectChanged(c);
+      inkadeInvalidations.workspaceCounters(c);
     },
+    invalidateReplicaItem: (s, item) => inkadeInvalidations.projectChanged(s, item.entityId as ProjectId),
   },
   project_milestone: {
     collectionTokens: ["project-milestones", "projects", "project"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.projectMilestonesChanged(collector);
-    },
+    invalidateOnlineDerived: (c) => inkadeInvalidations.projectMilestonesChanged(c),
+    invalidateReplicaItem: (s, item) =>
+      inkadeInvalidations.projectChanged(s, (item.scopeRootId ?? undefined) as ProjectId | undefined),
   },
   document: {
     collectionTokens: [
-      "document",
-      "documents",
-      "daily",
-      "outline-nodes",
-      "inbox-feed",
-      "workspace-summary",
-      "revisions",
-      "revision-diff",
-      "backlinks",
-      "related-documents",
-      "document-graph",
-      "unlinked-mentions",
-      "share-links",
-      "artifacts",
-      "pdf-asset-doc",
-      "entity-tags",
-      "tags",
-      "view-query",
-      "search",
-      "unified-search",
-      "semantic-search",
+      "document", "documents", "daily", "outline-nodes", "inbox-feed", "workspace-summary",
+      "revisions", "revision-diff", "backlinks", "related-documents", "document-graph",
+      "unlinked-mentions", "share-links", "artifacts", "pdf-asset-doc", "entity-tags",
+      "tags", "view-query", "search", "unified-search", "semantic-search",
     ],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
     cascadeDeleteDependents: [
-      "outline_node",
-      "entity_comment",
-      "task",
-      "entity_link",
-      "entity_tag",
-      "object_blob",
-      "attachment_meta",
+      "outline_node", "entity_comment", "task", "entity_link", "entity_tag",
+      "object_blob", "attachment_meta",
     ],
-    invalidateOnlineDerived: (collector, dirtyIds) => {
-      inkadeInvalidations.documentChanged(collector);
-      inkadeInvalidations.inboxFeedChanged(collector);
-      inkadeInvalidations.workspaceCounters(collector);
-      inkadeInvalidations.searchIndex(collector);
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.viewQueryPrefix() });
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.relatedDocumentsPrefix() });
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.documentGraphPrefix() });
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.unlinkedMentionsPrefix() });
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.shareLinksPrefix() });
+    invalidateOnlineDerived: (c, dirtyIds) => {
+      inkadeInvalidations.documentChanged(c);
+      inkadeInvalidations.inboxFeedChanged(c);
+      inkadeInvalidations.workspaceCounters(c);
+      inkadeInvalidations.searchIndex(c);
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.viewQueryPrefix() });
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.relatedDocumentsPrefix() });
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.documentGraphPrefix() });
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.unlinkedMentionsPrefix() });
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.shareLinksPrefix() });
       for (const documentId of dirtyIds) {
-        inkadeInvalidations.graph(collector, documentId as DocumentId);
-        collector.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(documentId as DocumentId) });
-        collector.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(documentId as DocumentId) });
-        collector.invalidateQueries({ queryKey: inkadeQueryKeys.artifacts(documentId as DocumentId) });
-        collector.invalidateQueries({
-          queryKey: inkadeQueryKeys.pdfAssetByDocument(documentId as DocumentId),
-        });
+        inkadeInvalidations.graph(c, documentId as DocumentId);
+        c.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(documentId as DocumentId) });
+        c.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(documentId as DocumentId) });
+        c.invalidateQueries({ queryKey: inkadeQueryKeys.artifacts(documentId as DocumentId) });
+        c.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssetByDocument(documentId as DocumentId) });
       }
+    },
+    invalidateReplicaItem: (s, item) => {
+      const kind = readNonEmptyString(isPlainRecord(item.data) ? item.data : null, "kind") as DocumentKind | undefined;
+      inkadeInvalidations.documentChanged(s, { documentId: item.entityId as DocumentId, ...(kind ? { kind } : {}) });
     },
   },
   outline_node: {
     collectionTokens: ["outline-nodes", "daily", "inbox-feed", "workspace-summary", "search", "unified-search", "semantic-search"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.searchIndex(collector);
-      inkadeInvalidations.workspaceCounters(collector);
+    invalidateOnlineDerived: (c) => {
+      inkadeInvalidations.searchIndex(c);
+      inkadeInvalidations.workspaceCounters(c);
+    },
+    invalidateReplicaItem: (s, item) => {
+      const docId = (readNonEmptyString(isPlainRecord(item.data) ? item.data : null, "documentId") ?? item.scopeRootId) as DocumentId | undefined;
+      inkadeInvalidations.outlineChanged(s, docId);
     },
   },
   task: {
     collectionTokens: [
-      "tasks",
-      "task",
-      "task-subtasks",
-      "task-reminders",
-      "task-focus-sessions",
-      "task-assignments",
-      "projects",
-      "project",
-      "inbox-feed",
-      "calendar-events",
-      "workspace-summary",
-      "view-query",
+      "tasks", "task", "task-subtasks", "task-reminders", "task-focus-sessions", "task-assignments",
+      "projects", "project", "inbox-feed", "calendar-events", "workspace-summary", "view-query",
     ],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
-    invalidateOnlineDerived: (collector, dirtyIds) => {
-      for (const taskId of dirtyIds) {
-        inkadeInvalidations.taskChanged(collector, asTaskId(taskId));
-      }
-      if (dirtyIds.size === 0) {
-        inkadeInvalidations.taskChanged(collector);
-      }
-      inkadeInvalidations.inboxFeedChanged(collector);
-      inkadeInvalidations.workspaceCounters(collector);
+    invalidateOnlineDerived: (c, dirtyIds) => {
+      for (const taskId of dirtyIds) inkadeInvalidations.taskChanged(c, asTaskId(taskId));
+      if (dirtyIds.size === 0) inkadeInvalidations.taskChanged(c);
+      inkadeInvalidations.inboxFeedChanged(c);
+      inkadeInvalidations.workspaceCounters(c);
     },
+    invalidateReplicaItem: (s, item) => inkadeInvalidations.taskChanged(s, item.entityId as TaskId),
   },
   entity_tag: {
     collectionTokens: ["tags", "entity-tags", "documents", "tasks", "workspace-summary"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.tagsChanged(collector);
-      inkadeInvalidations.workspaceCounters(collector);
+    invalidateOnlineDerived: (c) => {
+      inkadeInvalidations.tagsChanged(c);
+      inkadeInvalidations.workspaceCounters(c);
     },
+    invalidateReplicaItem: (s) => inkadeInvalidations.tagsChanged(s),
   },
   entity_comment: {
     collectionTokens: ["entity-comments", "entity-comment", "entity-comment-threads", "inbox-feed"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.entityCommentChanged(collector);
-      inkadeInvalidations.inboxFeedChanged(collector);
+    invalidateOnlineDerived: (c) => {
+      inkadeInvalidations.entityCommentChanged(c);
+      inkadeInvalidations.inboxFeedChanged(c);
+    },
+    invalidateReplicaItem: (s, item) => {
+      const rec = isPlainRecord(item.data) ? item.data : null;
+      const targetType = (readNonEmptyString(rec, "targetType") as OpenEntityType | undefined) ?? item.scopeRootType ?? undefined;
+      const targetId = readNonEmptyString(rec, "targetId") ?? item.scopeRootId ?? undefined;
+      inkadeInvalidations.entityCommentChanged(s, {
+        ...(targetType ? { targetType } : {}),
+        ...(targetId ? { targetId } : {}),
+        commentId: item.entityId as EntityCommentId,
+      });
     },
   },
   entity_link: {
     collectionTokens: ["entity-links", "backlinks", "document-graph", "related-documents"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.entityLinkChanged(collector);
+    invalidateOnlineDerived: (c) => inkadeInvalidations.entityLinkChanged(c),
+    invalidateReplicaItem: (s, item) => {
+      const docId = (readNonEmptyString(isPlainRecord(item.data) ? item.data : null, "sourceId") ?? item.scopeRootId) as DocumentId | undefined;
+      inkadeInvalidations.entityLinkChanged(s, docId);
     },
   },
   object_blob: {
     collectionTokens: ["attachments", "attachment", "entity-attachments", "documents", "document"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: false,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.attachmentBound(collector);
-    },
+    invalidateOnlineDerived: (c) => inkadeInvalidations.attachmentBound(c),
+    invalidateReplicaItem: (s, item) => invalidateAttachmentReplicaScope(s, item, ["objectType", "objectId"], true),
   },
   entity_property_schema: {
     collectionTokens: ["property-schemas", "schema-discover", "entities-query", "view-query"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.propertySchemaChanged(collector);
-    },
+    replicaAliases: ["entity_property_index"],
+    invalidateOnlineDerived: (c) => inkadeInvalidations.propertySchemaChanged(c),
+    invalidateReplicaItem: (s) => inkadeInvalidations.propertySchemaChanged(s),
   },
   document_template: {
     collectionTokens: ["templates"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
-    invalidateOnlineDerived: (collector) => {
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.templatesPrefix() });
-    },
+    replicaAliases: ["template"],
+    invalidateOnlineDerived: (c) => c.invalidateQueries({ queryKey: inkadeQueryKeys.templatesPrefix() }),
+    invalidateReplicaItem: (s) => inkadeInvalidations.templateChanged(s),
   },
   saved_view: {
     collectionTokens: ["saved-views", "view-query"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
-    invalidateOnlineDerived: (collector) => {
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.savedViews() });
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.viewQueryPrefix() });
+    invalidateOnlineDerived: (c) => {
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.savedViews() });
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.viewQueryPrefix() });
     },
+    invalidateReplicaItem: (s) => inkadeInvalidations.savedViewChanged(s),
   },
   workspace_tag: {
     collectionTokens: ["tags", "entity-tags"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: true,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.tagsChanged(collector);
-    },
+    invalidateOnlineDerived: (c) => inkadeInvalidations.tagsChanged(c),
+    invalidateReplicaItem: (s) => inkadeInvalidations.tagsChanged(s),
   },
   user_preferences: {
     collectionTokens: ["preferences"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: false,
-    invalidateOnlineDerived: (collector) => {
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.preferences() });
-    },
+    replicaAliases: ["preferences"],
+    invalidateOnlineDerived: (c) => c.invalidateQueries({ queryKey: inkadeQueryKeys.preferences() }),
+    invalidateReplicaItem: (s) => inkadeInvalidations.preferencesChanged(s),
   },
   attachment_meta: {
     collectionTokens: ["attachments", "attachment", "entity-attachments"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: false,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.attachmentBound(collector);
-    },
+    invalidateOnlineDerived: (c) => inkadeInvalidations.attachmentBound(c),
+    invalidateReplicaItem: (s, item) => invalidateAttachmentReplicaScope(s, item, ["entityType", "entityId"], false),
   },
   document_asset: {
     collectionTokens: ["attachments", "entity-attachments", "pdf-assets", "pdf-asset-doc", "pdf-asset"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: false,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.attachmentBound(collector);
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssets() });
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssetByDocumentPrefix() });
+    invalidateOnlineDerived: (c) => {
+      inkadeInvalidations.attachmentBound(c);
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssets() });
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssetByDocumentPrefix() });
     },
+    invalidateReplicaItem: (s, item) =>
+      inkadeInvalidations.pdfAssetChanged(s, {
+        assetId: item.entityId as DocumentAssetId,
+        ...(item.scopeRootId ? { documentId: item.scopeRootId as DocumentId } : {}),
+      }),
   },
   document_artifact: {
     collectionTokens: ["artifacts", "artifact"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: false,
-    invalidateOnlineDerived: (collector) => {
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.artifactsPrefix() });
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.artifactPrefix() });
+    replicaAliases: ["artifact"],
+    invalidateOnlineDerived: (c) => {
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.artifactsPrefix() });
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.artifactPrefix() });
     },
+    invalidateReplicaItem: (s, item) =>
+      inkadeInvalidations.artifactChanged(s, {
+        artifactId: item.entityId as DocumentArtifactId,
+        ...(item.scopeRootId ? { documentId: item.scopeRootId as DocumentId } : {}),
+      }),
   },
   thread_binding: {
     collectionTokens: ["thread-bindings"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: false,
-    invalidateOnlineDerived: (collector) => {
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.threadBindingsPrefix() });
-    },
+    invalidateOnlineDerived: (c) => c.invalidateQueries({ queryKey: inkadeQueryKeys.threadBindingsPrefix() }),
+    invalidateReplicaItem: (s) => inkadeInvalidations.threadBindingChanged(s),
   },
   calendar_event: {
     collectionTokens: ["calendar-events", "calendar-subscriptions"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: false,
-    invalidateOnlineDerived: (collector) => {
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.calendarEventsPrefix() });
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.calendarSubscriptions() });
+    invalidateOnlineDerived: (c) => {
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.calendarEventsPrefix() });
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.calendarSubscriptions() });
     },
+    invalidateReplicaItem: (s) => inkadeInvalidations.calendarChanged(s),
   },
   context_pack: {
     collectionTokens: ["context-packs", "context-pack"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: false,
-    invalidateOnlineDerived: (collector) => {
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.contextPacks() });
-      collector.invalidateQueries({ queryKey: inkadeQueryKeys.contextPackPrefix() });
+    invalidateOnlineDerived: (c) => {
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.contextPacks() });
+      c.invalidateQueries({ queryKey: inkadeQueryKeys.contextPackPrefix() });
     },
+    invalidateReplicaItem: (s) => inkadeInvalidations.contextPackChanged(s),
   },
   task_reminder: {
     collectionTokens: ["task-reminders", "tasks", "task"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: false,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.taskChanged(collector);
-    },
+    invalidateOnlineDerived: (c) => inkadeInvalidations.taskChanged(c),
+    invalidateReplicaItem: (s, item) =>
+      inkadeInvalidations.taskChanged(s, (item.scopeRootId ?? undefined) as TaskId | undefined),
   },
   focus_session: {
     collectionTokens: ["task-focus-sessions", "tasks", "task"],
     sseCoalescedViaSyncEngine: true,
     replicaFirstPrimaryRead: false,
-    invalidateOnlineDerived: (collector) => {
-      inkadeInvalidations.taskChanged(collector);
-    },
+    invalidateOnlineDerived: (c) => inkadeInvalidations.taskChanged(c),
+    invalidateReplicaItem: (s, item) =>
+      inkadeInvalidations.taskChanged(s, (item.scopeRootId ?? undefined) as TaskId | undefined),
   },
 } as const satisfies Record<ReplicaFirstSyncedEntityType, SyncedEntityCacheDescriptor>;
 

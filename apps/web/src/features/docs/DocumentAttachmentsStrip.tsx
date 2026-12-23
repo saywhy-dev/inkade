@@ -1,3 +1,4 @@
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import { formatBytes, type AttachmentRecord, type DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -135,7 +136,7 @@ function HeroAttachmentUploadControl({
           inkadeNotifier.error(t("document.uploadAttachmentFailed", { filename: file.name }), err);
         }
       }
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.attachmentsPrefix() });
+      void invalidateQueryKey(queryClient, inkadeQueryKeys.attachmentsPrefix());
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";

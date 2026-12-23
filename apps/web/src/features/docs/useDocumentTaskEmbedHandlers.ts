@@ -1,3 +1,4 @@
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import { asDocumentId, asTaskId, DOCUMENT_KINDS, WORKFLOW_STATE_CATEGORIES, type DocumentId, type DocumentRecord, type TaskId, type TaskRecord, ENTITY_LINK_RELATION_KINDS } from "@inkade/core";
 import type { TaskEmbedSummary } from "@inkade/editor/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -34,7 +35,7 @@ export async function uploadDocumentAttachmentWithOfflineFallback(options: {
     if (!offlineEngine) return null;
     const staged = await stageOfflineImageAttachment(offlineEngine, { documentId, file });
     notifyAttachmentMetaReady(staged.attachmentId);
-    void queryClient?.invalidateQueries({ queryKey: inkadeQueryKeys.attachmentsPrefix() });
+    if (queryClient) void invalidateQueryKey(queryClient, inkadeQueryKeys.attachmentsPrefix());
     return { url: staged.url, filename: staged.filename };
   };
   const isOffline = isSyncOfflineNow(offlineEngine);
@@ -48,7 +49,7 @@ export async function uploadDocumentAttachmentWithOfflineFallback(options: {
       data: bytes,
     });
     notifyAttachmentMetaReady(uploaded.attachment.id);
-    void queryClient?.invalidateQueries({ queryKey: inkadeQueryKeys.attachmentsPrefix() });
+    if (queryClient) void invalidateQueryKey(queryClient, inkadeQueryKeys.attachmentsPrefix());
     return { url: uploaded.downloadUrl, filename: uploaded.attachment.filename };
   } catch (err) {
     if (offlineEngine && isOfflineOrNetworkFailure(err, offlineEngine)) return stageOffline();

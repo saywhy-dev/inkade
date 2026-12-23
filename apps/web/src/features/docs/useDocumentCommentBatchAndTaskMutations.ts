@@ -1,3 +1,4 @@
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import {
   asSpaceId,
   asTaskId,
@@ -108,7 +109,7 @@ export function useCommentBatchSendMutation(
         ];
         if (result.mode === "ai_rewrite" && result.updatedDocument) {
           queryClient.setQueryData(inkadeQueryKeys.document(result.documentId), result.updatedDocument);
-          tasks.push(queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(result.documentId) }));
+          tasks.push(invalidateQueryKey(queryClient, inkadeQueryKeys.revisions(result.documentId)));
         }
         return tasks;
       },

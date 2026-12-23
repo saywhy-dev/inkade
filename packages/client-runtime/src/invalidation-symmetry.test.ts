@@ -8,12 +8,18 @@ import {
   type DocumentId,
   type InkadeEvent,
   type InkadeEventEnvelopeBase,
+  type OpenEntityType,
 } from "@inkade/core";
 import type { QueryClient } from "@tanstack/react-query";
 import { inkadeInvalidations } from "@inkade/sdk";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { makeTestEventBase } from "./test-helpers/index.ts";
 import { applyInkadeEventToQueryCache } from "./realtime.ts";
+import { ObjectReplicaController } from "./controllers/object-replica.ts";
+import {
+  SYNCED_ENTITY_CACHE_REGISTRY,
+  type SyncedEntityCacheDescriptor,
+} from "./replica/synced-entity-registry.ts";
 
 /** Records every `invalidateQueries` prefix so two code paths can be compared key for key. */
 function recordingClient(): {
@@ -347,6 +353,45 @@ describe("inkadeInvalidations symmetry between mutations and live SSE events", (
       expect(result.rawInvalidateQueries).toBe(false);
       expect(result.rawAllPrefix).toBe(false);
       expect(source.includes('"__none__"')).toBe(false);
+    }
+  });
+
+  test("ObjectReplicaController delegates directly to SYNCED_ENTITY_CACHE_REGISTRY with zero duplicate invalidator map", () => {
+    const controllerSource = stripTsCommentsAndStrings(readSource("./controllers/object-replica.ts"));
+    expect(controllerSource.includes("dispatchEntityInvalidation")).toBe(true);
+    expect(/Readonly<\s*Record<\s*string\s*,\s*\(/.test(controllerSource)).toBe(false);
+
+    const entries = Object.entries(SYNCED_ENTITY_CACHE_REGISTRY) as ReadonlyArray<
+      readonly [string, SyncedEntityCacheDescriptor]
+    >;
+    expect(entries.length).toBe(26);
+
+    for (const [entityType, descriptor] of entries) {
+      const item = {
+        entityType: entityType as OpenEntityType,
+        entityId: "ent_sym_1",
+        scopeRootId: "doc_sym_1",
+        scopeRootType: "document" as const,
+        data: { kind: "article", typeId: "custom:sym_type", blobId: "att_sym_1" },
+      };
+
+      const registryRec = recordingClient();
+      descriptor.invalidateReplicaItem(registryRec.client, item);
+
+      const controllerRec = recordingClient();
+      const controller = new ObjectReplicaController({ invalidationSink: controllerRec.client });
+      controller.handleReplicaChange({ upserts: [item] });
+
+      expect(sorted(controllerRec.keys)).toEqual(sorted(registryRec.keys));
+
+      for (const alias of descriptor.replicaAliases ?? []) {
+        const aliasRec = recordingClient();
+        const aliasController = new ObjectReplicaController({ invalidationSink: aliasRec.client });
+        aliasController.handleReplicaChange({
+          upserts: [{ ...item, entityType: alias as OpenEntityType }],
+        });
+        expect(sorted(aliasRec.keys)).toEqual(sorted(registryRec.keys));
+      }
     }
   });
 });

@@ -1,3 +1,4 @@
+import { invalidateQueryKey, invalidateQueryKeys } from "../../lib/query-invalidation.ts";
 import {
   BATCH_TRIAGE_DOCUMENTS_MAX_ITEMS,
   CORE_ENTITY_TYPES,
@@ -378,7 +379,7 @@ function applyBatchTriageDocsToCaches(
   if (!options?.skipSummaryInvalidate) {
     // Summary / inbox derived counts must refresh after an online batchTriage when SyncEngine
     // is absent (the REST batch path bypasses the outbox/replica pipeline).
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+    void invalidateQueryKey(queryClient, inkadeQueryKeys.workspaceSummary());
   }
 }
 
@@ -427,8 +428,10 @@ async function runChunkedBatchTriage(params: {
     return committedDocuments;
   } catch (err) {
     if (isVersionConflictError(err)) {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.inboxFeedPrefix() });
+      void invalidateQueryKeys(queryClient, [
+        inkadeQueryKeys.documentsPrefix(),
+        inkadeQueryKeys.inboxFeedPrefix(),
+      ]);
     }
     if (committedDocuments.length > 0) {
       // Keep the successfully committed chunks visible in caches before surfacing a partial error.

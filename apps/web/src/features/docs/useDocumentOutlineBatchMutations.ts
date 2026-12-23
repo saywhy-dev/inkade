@@ -1,3 +1,4 @@
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import type {
   BatchOutlineNodesResult,
   DocumentId,
@@ -115,9 +116,9 @@ export function useDocumentOutlineBatchMutations({
               applyNodesToCache: (nodes) =>
                 queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes),
               onPartialOrSuccessInvalidate: () =>
-                void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(resolvedDocId) }),
+                void invalidateQueryKey(queryClient, inkadeQueryKeys.document(resolvedDocId)),
               onFullFailureInvalidate: () =>
-                void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(resolvedDocId) }),
+                void invalidateQueryKey(queryClient, inkadeQueryKeys.outlineNodes(resolvedDocId)),
               t,
             }),
           isNetworkFailure: (err) => isOfflineOrNetworkFailure(err, null),

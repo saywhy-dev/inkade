@@ -1,3 +1,4 @@
+import { invalidateSearchIndexMaintenance } from "../../lib/query-invalidation.ts";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   AI_PROVIDER_DEFAULTS,
@@ -13,7 +14,6 @@ import {
   type WorkspaceSummary,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   inkadeQueries,
   useInkadeAiSettings,
@@ -77,10 +77,7 @@ function useIntelligenceMutations(
     onMutate: () => setPollIndexActive(true),
     onSuccess: (result) => {
       setLastResult(result);
-      void Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.searchIndexStatus() }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() }),
-      ]);
+      void Promise.all(invalidateSearchIndexMaintenance(queryClient));
       inkadeNotifier.success(
         t("settings.ragReindexSuccessToast"),
         t("settings.ragReindexResultBanner", {

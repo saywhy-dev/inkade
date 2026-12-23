@@ -1,5 +1,5 @@
+import { invalidateSessionCaches } from "../../lib/query-invalidation.ts";
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
-import { inkadeQueryKeys } from "@inkade/sdk";
 import { resolveUserFacingError } from "@inkade/ui";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -84,7 +84,7 @@ export function useEmbedTicketExchange(
         setEmbedAccessToken(res.accessToken);
         setExchangingTicket(false);
         consumeEmbedTicketFromUrl();
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+        void invalidateSessionCaches(queryClient, { whoami: true });
       })
       .catch((err: unknown) => {
         if (!active) return;

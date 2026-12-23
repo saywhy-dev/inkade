@@ -1,3 +1,4 @@
+import { invalidateDocumentRevisionCaches, invalidateQueryKey, invalidateQueryKeys } from "../../lib/query-invalidation.ts";
 import type { EditableDocumentKind } from "@inkade/core";
 import {
   resolveDocumentDisplayTitle,
@@ -239,12 +240,13 @@ function useDocumentSaveContentMutation(
           return [];
         }
         qc.setQueryData(inkadeQueryKeys.document(vars.targetDocId), updated);
-        return [
-          qc.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
-          qc.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(vars.targetDocId) }),
-          qc.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(vars.targetDocId) }),
-          qc.invalidateQueries({ queryKey: inkadeQueryKeys.documentGraph(vars.targetDocId, 2) }),
-        ];
+        return invalidateDocumentRevisionCaches(qc, {
+          documentId: vars.targetDocId,
+          includeDocument: false,
+          includeDocuments: true,
+          includeBacklinks: true,
+          includeGraph: true,
+        });
       },
     },
     {
@@ -379,7 +381,7 @@ function useDocumentTrashMutation(
         return trashed;
       },
       onSuccessInvalidate: ({ queryClient: qc }) =>
-        syncCtx?.engine ? [] : [qc.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() })],
+        syncCtx?.engine ? [] : [invalidateQueryKey(qc, inkadeQueryKeys.documentsPrefix())],
     },
     {
       networkMode: "always",
@@ -390,8 +392,10 @@ function useDocumentTrashMutation(
           onUndo: async () => {
             await localTrashRestore.mutateAsync({ documentId: trashed.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore });
             if (!syncCtx?.engine) {
-              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(trashed.id) });
+              void invalidateQueryKeys(queryClient, [
+                inkadeQueryKeys.documentsPrefix(),
+                inkadeQueryKeys.document(trashed.id),
+              ]);
             }
             inkadeNotifier.success(t("document.restoredToast"), displayTitle);
           },

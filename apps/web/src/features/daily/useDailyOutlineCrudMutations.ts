@@ -9,6 +9,7 @@ import type {
   OutlineNodeId,
   UpdateOutlineNodeInput,
 } from "@inkade/core";
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import { withOutlineBatchBaselines } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
@@ -69,9 +70,9 @@ function settleOptimisticDailyState(
   const resolvedDate = context?.resolvedDate ?? activeContextRef.current.activeDate;
   const queryKey = inkadeQueryKeys.dailyOutline(resolvedDate);
   if (error && context?.previous) queryClient.setQueryData(queryKey, context.previous);
-  void queryClient.invalidateQueries({ queryKey });
+  void invalidateQueryKey(queryClient, queryKey);
   if (invalidateSummary) {
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+    void invalidateQueryKey(queryClient, inkadeQueryKeys.workspaceSummary());
   }
 }
 
@@ -123,9 +124,9 @@ function useDailyOutlineBatchHandlers(
             execute: () => client.outlineNodes.batch({ documentId: dailyDoc.id, operations: [...baselineOperations] }),
             applyNodesToCache: (nodes) => applyBatchToCache(resolvedDate, nodes),
             onPartialOrSuccessInvalidate: () => {
-              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+              void invalidateQueryKey(queryClient, inkadeQueryKeys.workspaceSummary());
             },
-            onFullFailureInvalidate: () => void queryClient.invalidateQueries({ queryKey: targetQueryKey }),
+            onFullFailureInvalidate: () => void invalidateQueryKey(queryClient, targetQueryKey),
             onErrorToast: (message, err) => inkadeNotifier.error(message, err),
             t,
           }),
@@ -240,7 +241,7 @@ function useDailyMoveAndDeleteMutations(
       const resolvedDate = ctx?.resolvedDate ?? activeContextRef.current.activeDate;
       const targetDocId = ctx?.targetDocId ?? null;
       settleOptimisticDailyState(queryClient, activeContextRef, error, ctx, false);
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+      void invalidateQueryKey(queryClient, inkadeQueryKeys.workspaceSummary());
       const rootDeleted = deletedNodes?.[0];
       if (error || !rootDeleted || !targetDocId) return;
       inkadeNotifier.withUndo?.({
@@ -255,7 +256,7 @@ function useDailyMoveAndDeleteMutations(
             checked: rootDeleted.checked,
             collapsed: rootDeleted.collapsed,
           });
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(resolvedDate) });
+          void invalidateQueryKey(queryClient, inkadeQueryKeys.dailyOutline(resolvedDate));
           inkadeNotifier.success(t("daily.nodeRestored"));
         },
       });

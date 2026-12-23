@@ -9,6 +9,7 @@ import {
   DOCUMENT_KINDS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import { inkadeInvalidations, inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { useInkadeWhoami } from "@inkade/client-runtime";
@@ -224,7 +225,7 @@ export function useDocumentSplitAndPromote(spaces: readonly Space[]) {
           kind: DOCUMENT_KINDS.byKey.Outline,
         }),
         ...(sourceDocId
-          ? [queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(sourceDocId) })]
+          ? [invalidateQueryKey(queryClient, inkadeQueryKeys.outlineNodes(sourceDocId))]
           : []),
       ]);
     },

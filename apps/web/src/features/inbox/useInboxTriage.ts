@@ -1,5 +1,6 @@
 import type { DocumentId, DocumentSummary, ThreadBindingId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -382,7 +383,7 @@ export function useInboxTriage({
   const invalidateAllTriageQueries = useCallback(
     (docId?: DocumentId) => {
       baseInvalidateAll(docId);
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.inboxFeedPrefix() });
+      void invalidateQueryKey(queryClient, inkadeQueryKeys.inboxFeedPrefix());
     },
     [baseInvalidateAll, queryClient],
   );

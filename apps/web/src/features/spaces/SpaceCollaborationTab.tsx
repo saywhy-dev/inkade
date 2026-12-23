@@ -11,6 +11,7 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeDocuments,
@@ -238,7 +239,7 @@ export function SpaceCollaborationTab({
   const bindingsQuery = useWorkspaceThreadBindings({ spaceId });
 
   const handleMutationSuccess = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.spaceSummary(spaceId) });
+    void invalidateQueryKey(queryClient, inkadeQueryKeys.spaceSummary(spaceId));
   }, [queryClient, spaceId]);
 
   const groups = useMemo(

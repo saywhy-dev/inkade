@@ -1,5 +1,5 @@
+import { invalidateAllWorkspaceCaches } from "../../lib/query-invalidation.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { useInkadeSpaces, useSessionCapabilities } from "@inkade/client-runtime";
 import {
@@ -132,7 +132,7 @@ export function StorageAndDataSettings(): React.ReactElement {
               localClient={client}
               onCompleted={() => {
                 inkadeNotifier.success(t("desktop.migrationCompleteTitle"));
-                void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
+                void invalidateAllWorkspaceCaches(queryClient, { inkadeOnly: true });
               }}
             />
           ) : (

@@ -1,3 +1,4 @@
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import type {
   DocumentId,
   DocumentRecord,
@@ -79,7 +80,7 @@ function useDocumentOutlineAndRevisionQueries({
   );
   const handleOutlineRecoverySuccess = useCallback(() => {
     if (recoverableOutlineDocId) {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(recoverableOutlineDocId) });
+      void invalidateQueryKey(queryClient, inkadeQueryKeys.document(recoverableOutlineDocId));
     }
   }, [queryClient, recoverableOutlineDocId]);
 

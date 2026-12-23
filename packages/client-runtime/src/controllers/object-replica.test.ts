@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type {
   AttachmentId,
   CustomEntityType,
+  DocumentArtifactId,
+  DocumentAssetId,
   DocumentId,
   EntityAttachmentId,
+  EntityCommentId,
   LinkId,
   OpenEntityType,
   OutlineNodeId,
@@ -710,5 +713,124 @@ describe("ObjectReplicaController", () => {
     expect([...deltaEvent.entityTypes].sort()).toEqual(["project", "task"]);
     expect(attachedSink.hasKey(inkadeQueryKeys.task("tsk_delta" as TaskId))).toBe(true);
     expect(attachedSink.hasKey(inkadeQueryKeys.project("prj_delta" as ProjectId))).toBe(true);
+  });
+
+  test("covers all 38 entity types including aliases, non-sync server entities, and scopeRootId fallbacks", () => {
+    const sink = new RecordingInvalidationSink();
+    const controller = new ObjectReplicaController({ invalidationSink: sink });
+    const docId = "doc_cov_1" as DocumentId;
+    const taskId = "tsk_cov_1" as TaskId;
+    const projectId = "prj_cov_1" as ProjectId;
+    const assetId = "ast_cov_1" as DocumentAssetId;
+    const artifactId = "art_cov_1" as DocumentArtifactId;
+    const commentId = "cmt_cov_1" as EntityCommentId;
+    const customType = "custom:deal" as CustomEntityType;
+
+    const matrix: ReadonlyArray<{
+      readonly entityType: OpenEntityType;
+      readonly entityId: string;
+      readonly scopeRootType?: OpenEntityType;
+      readonly scopeRootId?: string;
+      readonly data?: Record<string, unknown>;
+      readonly expected: readonly (readonly unknown[])[];
+      readonly forbidden?: readonly (readonly unknown[])[];
+    }> = [
+      { entityType: "workspace", entityId: "ws_1", expected: [inkadeQueryKeys.workspaces(), inkadeQueryKeys.whoami(), inkadeQueryKeys.workspaceSummary()] },
+      { entityType: "workspace_member" as OpenEntityType, entityId: "mem_1", expected: [inkadeQueryKeys.workspaceMembersPrefix(), inkadeQueryKeys.workspaces()] },
+      { entityType: "document", entityId: docId, data: { kind: "article" }, expected: [inkadeQueryKeys.document(docId), inkadeQueryKeys.documentsPrefix()], forbidden: [queryCollectionKey("daily")] },
+      { entityType: "document", entityId: docId, data: { kind: "outline" }, expected: [inkadeQueryKeys.document(docId), queryCollectionKey("daily")] },
+      { entityType: "outline_node", entityId: "nod_1", data: { documentId: docId }, expected: [inkadeQueryKeys.outlineNodes(docId), queryCollectionKey("daily")] },
+      { entityType: "task", entityId: taskId, expected: [inkadeQueryKeys.task(taskId), inkadeQueryKeys.tasksPrefix()] },
+      { entityType: "task_reminder", entityId: "trm_1", scopeRootId: taskId, expected: [inkadeQueryKeys.task(taskId), inkadeQueryKeys.taskReminders(taskId)] },
+      { entityType: "task_reminder", entityId: "trm_2", expected: [inkadeQueryKeys.tasksPrefix()], forbidden: [inkadeQueryKeys.task(taskId)] },
+      { entityType: "focus_session", entityId: "fcs_1", scopeRootId: taskId, expected: [inkadeQueryKeys.task(taskId), inkadeQueryKeys.taskFocusSessions(taskId)] },
+      { entityType: "project", entityId: projectId, expected: [inkadeQueryKeys.project(projectId), inkadeQueryKeys.projectsPrefix()] },
+      { entityType: "project_milestone", entityId: "mls_1", scopeRootId: projectId, expected: [inkadeQueryKeys.project(projectId), inkadeQueryKeys.projectMilestones(projectId)] },
+      { entityType: "project_milestone", entityId: "mls_2", expected: [inkadeQueryKeys.projectPrefix(), inkadeQueryKeys.projectMilestonesPrefix()] },
+      { entityType: "workflow_state", entityId: "wst_1", expected: [inkadeQueryKeys.workflowStatesPrefix(), queryCollectionKey("tasks")] },
+      { entityType: "space", entityId: "spc_cov_1", expected: [inkadeQueryKeys.space("spc_cov_1" as SpaceId), inkadeQueryKeys.spaceSummary("spc_cov_1" as SpaceId)] },
+      { entityType: "entity_tag", entityId: "etg_1", expected: [inkadeQueryKeys.tags(), inkadeQueryKeys.entityTagsPrefix()] },
+      { entityType: "workspace_tag", entityId: "tag_1", expected: [inkadeQueryKeys.tags(), inkadeQueryKeys.entityTagsPrefix()] },
+      { entityType: "entity_comment", entityId: commentId, scopeRootType: "document", scopeRootId: docId, expected: [inkadeQueryKeys.entityComment(commentId), inkadeQueryKeys.entityCommentThreadsPrefix("document", docId), inkadeQueryKeys.inboxFeedPrefix()] },
+      { entityType: "entity_link", entityId: "lnk_1", scopeRootId: docId, expected: [inkadeQueryKeys.entityLinksPrefix(), inkadeQueryKeys.backlinks(docId)] },
+      { entityType: "object_blob", entityId: "eat_cov", scopeRootType: "document", scopeRootId: docId, expected: [inkadeQueryKeys.attachment("eat_cov" as AttachmentId), inkadeQueryKeys.document(docId), inkadeQueryKeys.entityAttachments({ entityType: "document", entityId: docId, attachmentId: "eat_cov" as AttachmentId })] },
+      { entityType: "attachment_meta", entityId: "att_cov", scopeRootType: "task", scopeRootId: taskId, expected: [inkadeQueryKeys.attachment("att_cov" as AttachmentId), inkadeQueryKeys.task(taskId)] },
+      { entityType: "entity_property_schema", entityId: "prs_1", expected: [inkadeQueryKeys.propertySchemasPrefix(), inkadeQueryKeys.schemaDiscoveryPrefix()] },
+      { entityType: "entity_property_index", entityId: "pri_1", expected: [inkadeQueryKeys.propertySchemasPrefix(), inkadeQueryKeys.schemaDiscoveryPrefix()] },
+      { entityType: "document_template", entityId: "tpl_1", expected: [inkadeQueryKeys.templatesPrefix()] },
+      { entityType: "template" as OpenEntityType, entityId: "tpl_2", expected: [inkadeQueryKeys.templatesPrefix()] },
+      { entityType: "saved_view", entityId: "viw_1", expected: [inkadeQueryKeys.savedViews()] },
+      { entityType: "user_preferences", entityId: "usr_1", expected: [inkadeQueryKeys.preferences()] },
+      { entityType: "preferences" as OpenEntityType, entityId: "usr_1", expected: [inkadeQueryKeys.preferences()] },
+      { entityType: "context_pack", entityId: "cpk_1", expected: [inkadeQueryKeys.contextPacks(), inkadeQueryKeys.connectStatus()] },
+      { entityType: "calendar_event", entityId: "cal_1", expected: [inkadeQueryKeys.calendarSubscriptions(), queryCollectionKey("calendar-events")] },
+      { entityType: "thread_binding", entityId: "bnd_1", expected: [queryCollectionKey("thread-bindings"), queryCollectionKey("bridge-sessions")] },
+      { entityType: "document_asset", entityId: assetId, scopeRootId: docId, expected: [inkadeQueryKeys.pdfAssets(), inkadeQueryKeys.pdfAsset(assetId), inkadeQueryKeys.pdfAssetByDocument(docId)] },
+      { entityType: "document_asset", entityId: assetId, expected: [inkadeQueryKeys.pdfAssets(), inkadeQueryKeys.pdfAsset(assetId)], forbidden: [inkadeQueryKeys.pdfAssetByDocument(docId)] },
+      { entityType: "document_artifact", entityId: artifactId, scopeRootId: docId, expected: [inkadeQueryKeys.artifact(artifactId), inkadeQueryKeys.artifacts(docId)] },
+      { entityType: "artifact" as OpenEntityType, entityId: artifactId, scopeRootId: docId, expected: [inkadeQueryKeys.artifact(artifactId), inkadeQueryKeys.artifacts(docId)] },
+      { entityType: "rss_feed" as OpenEntityType, entityId: "rss_1", expected: [inkadeQueryKeys.rssFeeds()] },
+      { entityType: "ingest_webhook" as OpenEntityType, entityId: "whk_1", expected: [inkadeQueryKeys.ingestWebhooks()] },
+      { entityType: "briefing_job" as OpenEntityType, entityId: "bj_1", expected: [inkadeQueryKeys.briefingJobs(), queryCollectionKey("briefing-runs")] },
+      { entityType: "briefing_run" as OpenEntityType, entityId: "br_1", expected: [inkadeQueryKeys.briefingJobs(), queryCollectionKey("briefing-runs")] },
+      { entityType: "api_token" as OpenEntityType, entityId: "tok_1", expected: [inkadeQueryKeys.tokens(), inkadeQueryKeys.whoami(), inkadeQueryKeys.connectStatus()] },
+      { entityType: "audit_log" as OpenEntityType, entityId: "aud_1", expected: [queryCollectionKey("audit-logs"), queryCollectionKey("audit-batches")] },
+      { entityType: "object_type", entityId: customType, expected: [inkadeQueryKeys.propertySchemasPrefix(), queryCollectionKey("custom-object", customType)] },
+      { entityType: customType, entityId: "obj_1", expected: [inkadeQueryKeys.entitiesQueryPrefix(), inkadeQueryKeys.entityTags(customType, "obj_1"), queryCollectionKey("custom-object", customType), queryCollectionKey("custom-object", customType, "obj_1")] },
+    ];
+
+    for (const tc of matrix) {
+      sink.clear();
+      controller.handleReplicaChange({
+        upserts: [
+          {
+            entityType: tc.entityType,
+            entityId: tc.entityId,
+            ...(tc.scopeRootType ? { scopeRootType: tc.scopeRootType } : {}),
+            ...(tc.scopeRootId ? { scopeRootId: tc.scopeRootId } : {}),
+            ...(tc.data ? { data: tc.data } : {}),
+          },
+        ],
+      });
+      for (const expectedKey of tc.expected) {
+        expect(sink.hasKey(expectedKey)).toBe(true);
+      }
+      for (const forbiddenKey of tc.forbidden ?? []) {
+        expect(sink.hasKey(forbiddenKey)).toBe(false);
+      }
+    }
+
+    // Unknown entity fallback must stay minimal and never trigger a full-store reset
+    sink.clear();
+    controller.handleReplicaChange({
+      upserts: [{ entityType: "unknown_future_entity" as OpenEntityType, entityId: "x" }],
+    });
+    expect(sink.keys.map((k) => JSON.stringify(k)).sort()).toEqual(
+      [inkadeQueryKeys.entitiesQueryPrefix(), inkadeQueryKeys.workspaceSummary()]
+        .map((k) => JSON.stringify(k))
+        .sort(),
+    );
+
+    // suppressSyncEngineStateInvalidation updates snapshot without emitting invalidations
+    const suppressedSink = new RecordingInvalidationSink();
+    const suppressed = new ObjectReplicaController({
+      invalidationSink: suppressedSink,
+      suppressSyncEngineStateInvalidation: true,
+    });
+    expect(
+      suppressed.handleSyncEngineState(makeSyncState({ lastSeq: 1, bootstrapComplete: false, phase: "bootstrapping" })),
+    ).toBeNull();
+    expect(
+      suppressed.handleSyncEngineState(makeSyncState({ lastSeq: 5, bootstrapComplete: true, phase: "idle" })),
+    ).toBeNull();
+    expect(suppressedSink.keys).toHaveLength(0);
+    expect(suppressed.getSnapshot().syncState?.lastSeq).toBe(5);
+    // Regression in lastSeq also triggers deferred business reset once outbox drains
+    const resetCtrl = new ObjectReplicaController({ invalidationSink: suppressedSink });
+    resetCtrl.handleSyncEngineState(makeSyncState({ lastSeq: 10, bootstrapComplete: true, pendingCount: 0 }));
+    suppressedSink.clear();
+    expect(resetCtrl.handleSyncEngineState(makeSyncState({ lastSeq: 4, bootstrapComplete: true, pendingCount: 1 }))).toBeNull();
+    expect(resetCtrl.handleSyncEngineState(makeSyncState({ lastSeq: 4, bootstrapComplete: true, pendingCount: 0 }))).not.toBeNull();
+    expect(suppressedSink.hasKey(inkadeQueryKeys.documentsPrefix())).toBe(true);
   });
 });

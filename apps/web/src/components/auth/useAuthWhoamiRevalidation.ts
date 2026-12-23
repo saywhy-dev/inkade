@@ -1,3 +1,4 @@
+import { invalidateSessionCaches } from "../../lib/query-invalidation.ts";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -43,7 +44,7 @@ export function useEventDrivenWhoamiRevalidation(
 
   useEffect(() => {
     const invalidateWhoami = (): void => {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+      void invalidateSessionCaches(queryClient, { whoami: true });
     };
     const unsubscribeQueries = queryClient.getQueryCache().subscribe((event) => {
       if (event.type !== "updated" || event.query.state.status !== "error") return;
@@ -62,7 +63,7 @@ export function useEventDrivenWhoamiRevalidation(
 
   useEffect(() => {
     if (!embed && activeWorkspaceId && realtimeState === "fatal") {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+      void invalidateSessionCaches(queryClient, { whoami: true });
     }
   }, [activeWorkspaceId, embed, queryClient, realtimeState]);
 }

@@ -1,3 +1,4 @@
+import { invalidateQueryKeys } from "../../lib/query-invalidation.ts";
 import type { DocumentId, DocumentRecord, DocumentStatus, ShareLinkId, SpaceId } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
@@ -61,10 +62,10 @@ function useDocumentShareMutations(
 ) {
   const queryClient = useQueryClient();
   const invalidateShareQueries = (): void => {
-    if (documentId) {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.shareLinks(documentId) });
-    }
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.shareLinksPrefix() });
+    void invalidateQueryKeys(queryClient, [
+      ...(documentId ? [inkadeQueryKeys.shareLinks(documentId)] : []),
+      inkadeQueryKeys.shareLinksPrefix(),
+    ]);
   };
 
   const createShareLinkMutation = useCreateShareLinkMutation({

@@ -1,3 +1,4 @@
+import { invalidateQueryKey } from "../lib/query-invalidation.ts";
 import { canPerformHardDelete, type DocumentId, type DocumentSummary, SYNC_LIFECYCLE_TRANSITIONS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, isInkadeApiError } from "@inkade/sdk";
@@ -436,7 +437,7 @@ export function TrashPage(): React.ReactElement {
       networkMode: "always",
       onSuccess: (count) => {
         setPartialFailure(null);
-        void queryClient.invalidateQueries({ queryKey: TRASH_QUERY_KEY });
+        void invalidateQueryKey(queryClient, TRASH_QUERY_KEY);
         inkadeNotifier.success(t("trash.emptyTrashToast", { count }));
       },
       onError: (err) => handleBatchDeleteError(err, "trash.emptyTrashFailed"),
@@ -525,7 +526,7 @@ export function TrashPage(): React.ReactElement {
         pendingRestoreIds: freshPending,
       });
       if (snapshot.length === 0) {
-        void queryClient.invalidateQueries({ queryKey: TRASH_QUERY_KEY });
+        void invalidateQueryKey(queryClient, TRASH_QUERY_KEY);
         return;
       }
       emptyTrashConfirm.requestOpen(snapshot);

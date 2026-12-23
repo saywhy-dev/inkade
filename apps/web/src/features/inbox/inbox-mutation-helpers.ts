@@ -1,5 +1,5 @@
 import type { DocumentId } from "@inkade/core";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { invalidateInboxTriageCaches } from "../../lib/query-invalidation.ts";
 import { useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -47,16 +47,7 @@ export function useInboxQueryInvalidator() {
   const queryClient = useQueryClient();
   return useCallback(
     (docId?: DocumentId) => {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-      if (docId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(docId) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(docId) });
-      }
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.threadBindingsPrefix() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.auditBatchesPrefix() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingRunsPrefix() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+      void invalidateInboxTriageCaches(queryClient, docId);
     },
     [queryClient],
   );

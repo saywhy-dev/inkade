@@ -1,3 +1,4 @@
+import { invalidatePdfAnnotationCaches } from "../../lib/query-invalidation.ts";
 import {
   parsePdfCitationUri,
   type CreatePdfAnnotationInput,
@@ -58,10 +59,7 @@ function usePdfAssetActions({
       if (!pdfAsset || !documentId) return;
       try {
         const res = await client.pdf.createAnnotation(pdfAsset.id, input);
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssetByDocument(documentId) }),
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(documentId) }),
-        ]);
+        await Promise.all(invalidatePdfAnnotationCaches(queryClient, documentId));
         onAnnotationCreated(input.page, res.annotation.id);
         inkadeNotifier.success(t("pdfStudy.annotationAddedToast", { page: input.page }));
       } catch (err) {
@@ -77,10 +75,7 @@ function usePdfAssetActions({
       if (!pdfAsset || !documentId) return;
       try {
         await client.pdf.deleteAnnotation(pdfAsset.id, annotationId);
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssetByDocument(documentId) }),
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(documentId) }),
-        ]);
+        await Promise.all(invalidatePdfAnnotationCaches(queryClient, documentId));
         inkadeNotifier.success(t("pdfStudy.annotationRemovedToast"));
       } catch (err) {
         inkadeNotifier.error(t("pdfStudy.annotationDeleteFailedToast"), err);
@@ -96,10 +91,7 @@ function usePdfAssetActions({
       setDistillingPdfPage(page);
       try {
         await client.pdf.distillPage(pdfAsset.id, { page });
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssetByDocument(documentId) }),
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(documentId) }),
-        ]);
+        await Promise.all(invalidatePdfAnnotationCaches(queryClient, documentId));
         inkadeNotifier.success(t("pdfStudy.distillSuccessToast", { page }));
       } catch (err) {
         inkadeNotifier.error(t("pdfStudy.distillFailedToast"), err);

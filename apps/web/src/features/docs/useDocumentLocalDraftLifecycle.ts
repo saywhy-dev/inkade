@@ -1,3 +1,4 @@
+import { invalidateQueryKeys } from "../../lib/query-invalidation.ts";
 import type { EditableDocumentKind } from "@inkade/core";
 import {
   DOCUMENT_KINDS,
@@ -401,8 +402,10 @@ export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLif
       materializedDocRef.current = created;
       setMaterializedDoc(created);
       queryClient.setQueryData(inkadeQueryKeys.document(created.id), created);
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+      void invalidateQueryKeys(queryClient, [
+        inkadeQueryKeys.documentsPrefix(),
+        inkadeQueryKeys.workspaceSummary(),
+      ]);
       const liveMd = currentLiveMarkdown ?? (created.kind === DOCUMENT_KINDS.byKey.Article ? (editorRef.current?.flushMarkdown() ?? latestDraftRef.current) : "");
       promoteAndSyncCreatedDraft({
         created, liveMd, client, queryClient, workspaceScope, activeDraftKey, t,

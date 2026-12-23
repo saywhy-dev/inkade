@@ -1,3 +1,4 @@
+import { invalidateQueryKey } from "../../../lib/query-invalidation.ts";
 import {
   isTaskCompleted,
   type BatchUpdateTasksInput,
@@ -348,7 +349,7 @@ export function useTaskQuickAddAndDeleteMutations(params: {
             queryClient.setQueryData(inkadeQueryKeys.task(restored.id), restored);
             await Promise.all([
               ...invalidateAllTaskDomainCaches(queryClient, restored.id),
-              queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.calendarEventsPrefix() }),
+              invalidateQueryKey(queryClient, inkadeQueryKeys.calendarEventsPrefix()),
             ]);
           },
         });

@@ -12,6 +12,7 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { invalidateQueryKey } from "../lib/query-invalidation.ts";
 import { inkadeInvalidations, inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { Badge, Button, cn, StatusDot } from "@inkade/ui";
@@ -267,7 +268,7 @@ export function VoiceCaptureBar(props: VoiceCaptureBarProps): React.ReactElement
     );
   }, [queryClient]);
   const onInvalidateDaily = useCallback((today: string) => {
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
+    void invalidateQueryKey(queryClient, inkadeQueryKeys.dailyOutline(today));
   }, [queryClient]);
   return <StandaloneVoiceCaptureBar {...props} client={client} onInvalidateDaily={onInvalidateDaily} onInvalidateDocuments={onInvalidateDocuments} />;
 }

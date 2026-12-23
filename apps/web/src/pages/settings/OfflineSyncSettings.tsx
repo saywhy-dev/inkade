@@ -1,3 +1,4 @@
+import { invalidateAllWorkspaceCaches } from "../../lib/query-invalidation.ts";
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeMutation, useInkadeStorageBuckets } from "@inkade/client-runtime";
@@ -332,10 +333,10 @@ export function OfflineSyncSections({
           }
           onConnectedRemote={async (remoteUrl) => {
             applyRemoteDesktopConnection(remoteUrl);
-            await queryClient.invalidateQueries();
+            await invalidateAllWorkspaceCaches(queryClient);
           }}
           onLocalStarted={async () => {
-            await queryClient.invalidateQueries();
+            await invalidateAllWorkspaceCaches(queryClient);
           }}
         />
       ) : null}

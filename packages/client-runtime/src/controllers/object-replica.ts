@@ -1,22 +1,24 @@
 import {
+  ACTOR_TYPES,
   CORE_ENTITY_TYPES,
+  isCustomEntityType,
   isPlainRecord,
   SYNC_OP_NAMES,
 } from "@inkade/core/pure";
 import type {
   AttachmentId,
-  DocumentArtifactId,
-  DocumentAssetId,
   DocumentId,
   DocumentKind,
   EntityCommentId,
+  EventId,
+  InkadeEvent,
   OpenEntityType,
   ProjectId,
   SpaceId,
   SyncMutationOp,
   TaskId,
+  WorkspaceId,
 } from "@inkade/core";
-import { isCustomEntityType } from "@inkade/core/contracts";
 import type {
   ClientAliasMapping,
   EntityDeleteRef,
@@ -28,8 +30,14 @@ import type {
   SyncEngineState,
   SyncLocalProjectionEvent,
 } from "@inkade/sync-engine";
-import { inkadeInvalidations, type InvalidationSink } from "@inkade/sdk";
-import { inkadeQueryKeys, queryCollectionKey } from "@inkade/sdk";
+import {
+  dispatchEntityInvalidation,
+  ENTITY_INVALIDATION_DISPATCH,
+  inkadeInvalidations,
+  inkadeQueryKeys,
+  queryCollectionKey,
+  type InvalidationSink,
+} from "@inkade/sdk";
 
 export interface ReplicaConflictRecord {
   readonly entityType: OpenEntityType;
@@ -88,11 +96,6 @@ function compositeKey(entityType: OpenEntityType, entityId: string): string {
   return `${entityType}:${entityId}`;
 }
 
-function readStringField(record: Record<string, unknown> | null, key: string): string | undefined {
-  const val = record?.[key];
-  return typeof val === "string" && val.length > 0 ? val : undefined;
-}
-
 function extractMutationEntityRef(
   op: SyncMutationOp,
 ): { readonly entityType: OpenEntityType; readonly entityId: string } {
@@ -132,27 +135,103 @@ class KeyCollectorSink implements InvalidationSink {
   }
 }
 
-function invalidateObjectBlobScope(sink: KeyCollectorSink, item: ReplicaChangeItem): void {
-  const rec = isPlainRecord(item.data) ? item.data : null;
-  const targetType = (readStringField(rec, "objectType") as OpenEntityType | undefined) ?? item.scopeRootType ?? undefined;
-  const targetId = readStringField(rec, "objectId") ?? item.scopeRootId ?? undefined;
-  const canonicalBlobId = (readStringField(rec, "blobId") ?? item.entityId) as AttachmentId;
-  const targetRef = targetType && targetId ? { entityType: targetType, entityId: targetId } : undefined;
-  inkadeInvalidations.attachmentBound(sink, targetRef);
-  sink.addKey(inkadeQueryKeys.attachment(canonicalBlobId));
-  sink.addKey(
-    inkadeQueryKeys.entityAttachments({
-      ...(targetType ? { entityType: targetType } : {}),
-      ...(targetId ? { entityId: targetId } : {}),
-      attachmentId: canonicalBlobId,
-    }),
-  );
+function readStringField(record: Record<string, unknown> | null, key: string): string | undefined {
+  const val = record?.[key];
+  return typeof val === "string" && val.length > 0 ? val : undefined;
 }
 
-function invalidateCustomOrObjectType(sink: KeyCollectorSink, item: ReplicaChangeItem): void {
+function resolveReplicaEventTarget(
+  item: ReplicaChangeItem,
+  rec: Record<string, unknown> | null,
+): { readonly entityType: OpenEntityType; readonly entityId: string } | null {
+  let targetTypeKey = "targetType";
+  let targetIdKey = "targetId";
+  if (item.entityType === CORE_ENTITY_TYPES.byKey.ObjectBlob) {
+    targetTypeKey = "objectType";
+    targetIdKey = "objectId";
+  } else if (item.entityType === CORE_ENTITY_TYPES.byKey.AttachmentMeta) {
+    targetTypeKey = "entityType";
+    targetIdKey = "entityId";
+  }
+  const targetType = (readStringField(rec, targetTypeKey) as OpenEntityType | undefined) ?? item.scopeRootType ?? undefined;
+  const targetId = readStringField(rec, targetIdKey) ?? item.scopeRootId ?? undefined;
+  return targetType && targetId ? { entityType: targetType, entityId: targetId } : null;
+}
+
+function resolveReplicaScopedId<T extends string>(
+  entityType: OpenEntityType,
+  entityId: string,
+  scopeRootId: string | null | undefined,
+  directType: OpenEntityType,
+  childTypes: readonly OpenEntityType[],
+): T | null {
+  if (entityType === directType) return entityId as T;
+  if (scopeRootId && childTypes.includes(entityType)) return scopeRootId as T;
+  return null;
+}
+
+function resolveReplicaRelatedDocId(
+  item: ReplicaChangeItem,
+  rec: Record<string, unknown> | null,
+): DocumentId | null {
+  if (item.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
+    return (readStringField(rec, "documentId") ?? item.scopeRootId ?? null) as DocumentId | null;
+  }
+  if (item.entityType === CORE_ENTITY_TYPES.byKey.EntityLink) {
+    return (readStringField(rec, "sourceId") ?? item.scopeRootId ?? null) as DocumentId | null;
+  }
+  return (item.scopeRootId ?? null) as DocumentId | null;
+}
+
+function toReplicaEntityChangedEvent(item: ReplicaChangeItem): InkadeEvent<"entity.changed"> {
   const rec = isPlainRecord(item.data) ? item.data : null;
+  const docId = item.entityType === CORE_ENTITY_TYPES.byKey.Document ? (item.entityId as DocumentId) : undefined;
+  const docKind = docId ? (readStringField(rec, "kind") as DocumentKind | undefined) : undefined;
+  return {
+    seq: 0,
+    eventId: "evt_replica" as EventId,
+    workspaceId: "ws_replica" as WorkspaceId,
+    spaceId: item.spaceId ?? null,
+    actorType: ACTOR_TYPES.byKey.System,
+    timestamp: "",
+    type: "entity.changed",
+    ...(docId ? { documentId: docId } : {}),
+    ...(docKind ? { documentKind: docKind } : {}),
+    payload: {
+      entity: item.entityType,
+      action: "updated",
+      entityId: item.entityId,
+      entitySubtype: null,
+      target: resolveReplicaEventTarget(item, rec),
+      relatedDocumentId: resolveReplicaRelatedDocId(item, rec),
+      commentId: item.entityType === CORE_ENTITY_TYPES.byKey.EntityComment ? (item.entityId as EntityCommentId) : null,
+      taskId: resolveReplicaScopedId<TaskId>(
+        item.entityType,
+        item.entityId,
+        item.scopeRootId,
+        CORE_ENTITY_TYPES.byKey.Task,
+        [CORE_ENTITY_TYPES.byKey.TaskReminder, CORE_ENTITY_TYPES.byKey.FocusSession],
+      ),
+      projectId: resolveReplicaScopedId<ProjectId>(
+        item.entityType,
+        item.entityId,
+        item.scopeRootId,
+        CORE_ENTITY_TYPES.byKey.Project,
+        [CORE_ENTITY_TYPES.byKey.ProjectMilestone],
+      ),
+      targetTokenId: null,
+      targetUserId: null,
+      meta: null,
+    },
+  };
+}
+
+function dispatchReplicaExtras(
+  sink: KeyCollectorSink,
+  item: ReplicaChangeItem,
+  rec: Record<string, unknown> | null,
+): void {
   if (item.entityType === CORE_ENTITY_TYPES.byKey.ObjectType) {
-    inkadeInvalidations.objectTypeChanged(sink);
     const typeId = readStringField(rec, "typeId") ?? item.entityId;
     if (isCustomEntityType(typeId)) {
       inkadeInvalidations.customObjectChanged(sink);
@@ -160,104 +239,54 @@ function invalidateCustomOrObjectType(sink: KeyCollectorSink, item: ReplicaChang
     }
     return;
   }
-  inkadeInvalidations.customObjectChanged(sink);
-  sink.addKey(inkadeQueryKeys.entityTags(item.entityType, item.entityId));
-  sink.addKey(queryCollectionKey("custom-object", item.entityType));
-  sink.addKey(queryCollectionKey("custom-object", item.entityType, item.entityId));
+  if (item.entityType === CORE_ENTITY_TYPES.byKey.ObjectBlob) {
+    const targetType = (readStringField(rec, "objectType") as OpenEntityType | undefined) ?? item.scopeRootType ?? undefined;
+    const targetId = readStringField(rec, "objectId") ?? item.scopeRootId ?? undefined;
+    const blobId = (readStringField(rec, "blobId") ?? item.entityId) as AttachmentId;
+    sink.addKey(inkadeQueryKeys.attachment(blobId));
+    sink.addKey(
+      inkadeQueryKeys.entityAttachments({
+        ...(targetType ? { entityType: targetType } : {}),
+        ...(targetId ? { entityId: targetId } : {}),
+        attachmentId: blobId,
+      }),
+    );
+    return;
+  }
+  if (item.entityType === CORE_ENTITY_TYPES.byKey.AttachmentMeta) {
+    sink.addKey(inkadeQueryKeys.attachment(item.entityId as AttachmentId));
+  }
 }
 
-const BUILTIN_CHANGE_INVALIDATORS: Readonly<
-  Record<string, (sink: KeyCollectorSink, item: ReplicaChangeItem) => void>
-> = {
-  workspace: (s) => {
-    inkadeInvalidations.workspacesChanged(s);
-    inkadeInvalidations.workspaceCounters(s);
-  },
-  workspace_member: (s) => inkadeInvalidations.workspaceMembersChanged(s),
-  document: (s, item) => {
-    const rec = isPlainRecord(item.data) ? item.data : null;
-    const kind = readStringField(rec, "kind") as DocumentKind | undefined;
-    inkadeInvalidations.documentChanged(s, {
-      documentId: item.entityId as DocumentId,
-      ...(kind ? { kind } : {}),
-    });
-  },
-  outline_node: (s, item) => {
-    const rec = isPlainRecord(item.data) ? item.data : null;
-    const docId = (readStringField(rec, "documentId") ?? item.scopeRootId) as DocumentId | undefined;
-    inkadeInvalidations.outlineChanged(s, docId);
-  },
-  task: (s, item) => inkadeInvalidations.taskChanged(s, item.entityId as TaskId),
-  task_reminder: (s, item) =>
-    inkadeInvalidations.taskChanged(s, (item.scopeRootId ?? undefined) as TaskId | undefined),
-  focus_session: (s, item) =>
-    inkadeInvalidations.taskChanged(s, (item.scopeRootId ?? undefined) as TaskId | undefined),
-  project: (s, item) => inkadeInvalidations.projectChanged(s, item.entityId as ProjectId),
-  project_milestone: (s, item) =>
-    inkadeInvalidations.projectChanged(s, (item.scopeRootId ?? undefined) as ProjectId | undefined),
-  workflow_state: (s) => inkadeInvalidations.workflowStateChanged(s),
-  space: (s, item) => inkadeInvalidations.spaceChanged(s, item.entityId as SpaceId),
-  entity_tag: (s) => inkadeInvalidations.tagsChanged(s),
-  workspace_tag: (s) => inkadeInvalidations.tagsChanged(s),
-  entity_comment: (s, item) => {
-    const rec = isPlainRecord(item.data) ? item.data : null;
-    const targetType = (readStringField(rec, "targetType") as OpenEntityType | undefined) ?? item.scopeRootType ?? undefined;
-    const targetId = readStringField(rec, "targetId") ?? item.scopeRootId ?? undefined;
-    inkadeInvalidations.entityCommentChanged(s, {
-      ...(targetType ? { targetType } : {}),
-      ...(targetId ? { targetId } : {}),
-      commentId: item.entityId as EntityCommentId,
-    });
-    inkadeInvalidations.inboxFeedChanged(s);
-  },
-  entity_link: (s, item) => {
-    const rec = isPlainRecord(item.data) ? item.data : null;
-    const docId = (readStringField(rec, "sourceId") ?? item.scopeRootId) as DocumentId | undefined;
-    inkadeInvalidations.entityLinkChanged(s, docId);
-  },
-  object_blob: invalidateObjectBlobScope,
-  attachment_meta: (s, item) => {
-    const rec = isPlainRecord(item.data) ? item.data : null;
-    const targetType = (readStringField(rec, "entityType") as OpenEntityType | undefined) ?? item.scopeRootType ?? undefined;
-    const targetId = readStringField(rec, "entityId") ?? item.scopeRootId ?? undefined;
-    inkadeInvalidations.attachmentBound(
-      s,
-      targetType && targetId ? { entityType: targetType, entityId: targetId } : undefined,
-    );
-    s.addKey(inkadeQueryKeys.attachment(item.entityId as AttachmentId));
-  },
-  entity_property_schema: (s) => inkadeInvalidations.propertySchemaChanged(s),
-  entity_property_index: (s) => inkadeInvalidations.propertySchemaChanged(s),
-  document_template: (s) => inkadeInvalidations.templateChanged(s),
-  template: (s) => inkadeInvalidations.templateChanged(s),
-  saved_view: (s) => inkadeInvalidations.savedViewChanged(s),
-  user_preferences: (s) => inkadeInvalidations.preferencesChanged(s),
-  preferences: (s) => inkadeInvalidations.preferencesChanged(s),
-  context_pack: (s) => inkadeInvalidations.contextPackChanged(s),
-  calendar_event: (s) => inkadeInvalidations.calendarChanged(s),
-  thread_binding: (s) => inkadeInvalidations.threadBindingChanged(s),
-  document_asset: (s, item) =>
-    inkadeInvalidations.pdfAssetChanged(s, {
-      assetId: item.entityId as DocumentAssetId,
-      ...(item.scopeRootId ? { documentId: item.scopeRootId as DocumentId } : {}),
-    }),
-  document_artifact: (s, item) =>
-    inkadeInvalidations.artifactChanged(s, {
-      artifactId: item.entityId as DocumentArtifactId,
-      ...(item.scopeRootId ? { documentId: item.scopeRootId as DocumentId } : {}),
-    }),
-  artifact: (s, item) =>
-    inkadeInvalidations.artifactChanged(s, {
-      artifactId: item.entityId as DocumentArtifactId,
-      ...(item.scopeRootId ? { documentId: item.scopeRootId as DocumentId } : {}),
-    }),
-  rss_feed: (s) => inkadeInvalidations.rssFeedChanged(s),
-  ingest_webhook: (s) => inkadeInvalidations.ingestWebhookChanged(s),
-  briefing_job: (s) => inkadeInvalidations.briefingChanged(s),
-  briefing_run: (s) => inkadeInvalidations.briefingChanged(s),
-  api_token: (s) => inkadeInvalidations.tokenChanged(s),
-  audit_log: (s) => inkadeInvalidations.auditChanged(s),
-};
+function dispatchReplicaItemInvalidation(sink: KeyCollectorSink, item: ReplicaChangeItem): void {
+  const rec = isPlainRecord(item.data) ? item.data : null;
+  if (isCustomEntityType(item.entityType)) {
+    dispatchEntityInvalidation(sink, toReplicaEntityChangedEvent(item));
+    sink.addKey(inkadeQueryKeys.entityTags(item.entityType, item.entityId));
+    sink.addKey(queryCollectionKey("custom-object", item.entityType));
+    sink.addKey(queryCollectionKey("custom-object", item.entityType, item.entityId));
+    return;
+  }
+  if (Object.prototype.hasOwnProperty.call(ENTITY_INVALIDATION_DISPATCH, item.entityType)) {
+    dispatchEntityInvalidation(sink, toReplicaEntityChangedEvent(item));
+    dispatchReplicaExtras(sink, item, rec);
+    return;
+  }
+  switch (item.entityType as string) {
+    case "workspace_member":
+      inkadeInvalidations.workspaceMembersChanged(sink);
+      return;
+    case "api_token":
+      inkadeInvalidations.tokenChanged(sink);
+      return;
+    case "audit_log":
+      inkadeInvalidations.auditChanged(sink);
+      return;
+    default:
+      sink.addKey(inkadeQueryKeys.entitiesQueryPrefix());
+      sink.addKey(inkadeQueryKeys.workspaceSummary());
+  }
+}
 
 function collectBusinessResetPrefixes(collector: KeyCollectorSink): void {
   collector.addKey(inkadeQueryKeys.documentsPrefix());
@@ -271,20 +300,6 @@ function collectBusinessResetPrefixes(collector: KeyCollectorSink): void {
   collector.addKey(inkadeQueryKeys.viewQueryPrefix());
   inkadeInvalidations.workspaceCounters(collector);
   inkadeInvalidations.searchIndex(collector);
-}
-
-function dispatchReplicaItemInvalidation(sink: KeyCollectorSink, item: ReplicaChangeItem): void {
-  if (item.entityType === CORE_ENTITY_TYPES.byKey.ObjectType || isCustomEntityType(item.entityType)) {
-    invalidateCustomOrObjectType(sink, item);
-    return;
-  }
-  const handler = BUILTIN_CHANGE_INVALIDATORS[item.entityType];
-  if (handler) {
-    handler(sink, item);
-    return;
-  }
-  sink.addKey(inkadeQueryKeys.entitiesQueryPrefix());
-  sink.addKey(inkadeQueryKeys.workspaceSummary());
 }
 
 export class ObjectReplicaController {

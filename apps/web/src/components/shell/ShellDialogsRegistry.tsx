@@ -1,3 +1,4 @@
+import { invalidateAllWorkspaceCaches } from "../../lib/query-invalidation.ts";
 import { isDocumentSavedView, QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS } from "@inkade/core";
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -111,10 +112,10 @@ function OnboardingModalDialog({
                 initialRemoteUrl={/^https?:\/\//i.test(getEffectiveServerBaseUrl()) ? getEffectiveServerBaseUrl() : ""}
                 onConnectedRemote={async (remoteUrl) => {
                   applyRemoteDesktopConnection(remoteUrl);
-                  await queryClient.invalidateQueries();
+                  await invalidateAllWorkspaceCaches(queryClient);
                   setOnboardingOpen(false);
                 }}
-                onLocalStarted={async () => { await queryClient.invalidateQueries(); setOnboardingOpen(false); }}
+                onLocalStarted={async () => { await invalidateAllWorkspaceCaches(queryClient); setOnboardingOpen(false); }}
               />
             </div>
           ) : null}
