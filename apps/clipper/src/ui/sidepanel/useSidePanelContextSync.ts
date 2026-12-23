@@ -11,6 +11,7 @@ import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 import {
   buildContextSwitchPatch,
+  buildHydratedLookupPatch,
   extractTabBundleForSidePanel,
   fetchSidePanelLookupHydration,
 } from "./sidepanel-context-helpers.ts";
@@ -63,6 +64,110 @@ export function useSidePanelContextSync(
 
   useEffect(() => () => lookupAbortRef.current?.abort(), []);
 
+  const applyContextIdentity = useCallback(
+    async (params: {
+      readonly seq: number;
+      readonly cfg: ClipperSettings;
+      readonly scopeKey: string;
+      readonly tab: Awaited<ReturnType<typeof resolveTargetTab>>;
+      readonly nextIdentity: ReturnType<typeof buildSidePanelContextIdentity>;
+    }): Promise<boolean> => {
+      const { seq, cfg, scopeKey, tab, nextIdentity } = params;
+      const prevKey = contextKeyRef.current;
+      const contextChanged = prevKey !== nextIdentity.key;
+      const scopeChanged = Boolean(activeScopeKeyRef.current && activeScopeKeyRef.current !== scopeKey);
+      if (!contextChanged) {
+        activeTabIdRef.current = nextIdentity.tabId;
+        activeTabUrlRef.current = nextIdentity.url;
+        activeScopeKeyRef.current = scopeKey;
+        patch({ activeTab: tab });
+        return true;
+      }
+      if (prevKey) {
+        persistCurrentDraft(prevKey);
+        if (!scopeChanged) flushPendingNotesRef?.current?.(prevKey);
+        commitBeforeSwitchRef?.current?.();
+      }
+      const restoredDraft =
+        draftStoreRef.current.get(nextIdentity.key) ??
+        createEmptyCaptureDraft({
+          spaceId: cfg.defaultSpaceId,
+          appendToDaily: cfg.defaultAppendToDaily,
+          highlightColor: cfg.highlightColor,
+        });
+      const restoredAdeDraft =
+        tab?.url && !isRestrictedTabUrl(tab.url) ? await loadAdeDraft(tab.url) : "";
+      if (seq !== contextSeqRef.current) return false;
+
+      activeTabIdRef.current = nextIdentity.tabId;
+      activeTabUrlRef.current = nextIdentity.url;
+      activeScopeKeyRef.current = scopeKey;
+      contextKeyRef.current = nextIdentity.key;
+      onContextSwitchRef?.current?.();
+      setSwitching(true);
+      editedFlagsRef.current = {
+        titleEdited: restoredDraft.titleEdited,
+        tagsEdited: restoredDraft.tagsEdited,
+        spaceEdited: restoredDraft.spaceEdited,
+        appendEdited: restoredDraft.appendEdited,
+      };
+      dirtyNoteIdsRef.current.clear();
+      for (const id of restoredDraft.dirtyNoteIds) dirtyNoteIdsRef.current.add(id);
+      patch(buildContextSwitchPatch(tab, restoredDraft, restoredAdeDraft, scopeChanged));
+      return true;
+    },
+    [
+      activeScopeKeyRef,
+      commitBeforeSwitchRef,
+      contextKeyRef,
+      dirtyNoteIdsRef,
+      draftStoreRef,
+      editedFlagsRef,
+      flushPendingNotesRef,
+      onContextSwitchRef,
+      patch,
+      persistCurrentDraft,
+    ],
+  );
+
+  const hydrateLookupForActiveTab = useCallback(
+    async (params: {
+      readonly cfg: ClipperSettings;
+      readonly tabUrl: string;
+      readonly scopeKey: string;
+      readonly isStale: () => boolean;
+    }): Promise<void> => {
+      const { cfg, tabUrl, scopeKey, isStale } = params;
+      patch({ connectionStatus: "connecting", connectionError: "" });
+      try {
+        const hydrated = await fetchSidePanelLookupHydration({
+          cfg,
+          tabUrl,
+          dirtyNoteIds: dirtyNoteIdsRef.current,
+          spaceEdited: editedFlagsRef.current.spaceEdited,
+          isStale,
+          scopeKey,
+          activeScopeKeyRef,
+          patch,
+        });
+        if (!hydrated) return;
+        patch(buildHydratedLookupPatch(hydrated, editedFlagsRef.current));
+      } catch (err) {
+        if (isStale()) return;
+        console.warn("[Inkade Clipper] Failed to lookup sidepanel URL state:", err);
+        patch({
+          lookup: null,
+          connectionStatus: "error",
+          connectionError: formatLocalizedClipperError(err, {
+            fallback: tRef.current("common.unknownError"),
+            t: tRef.current,
+          }),
+        });
+      }
+    },
+    [activeScopeKeyRef, dirtyNoteIdsRef, editedFlagsRef, patch],
+  );
+
   const refreshContext = useCallback(
     async (overrideSettings?: ClipperSettings, options?: SidePanelRefreshOptions) => {
       const seq = ++contextSeqRef.current;
@@ -97,49 +202,8 @@ export function useSidePanelContextSync(
           tabId: tab?.id !== undefined ? tab.id : null,
           url: tab?.url ? tab.url : "",
         });
-        const prevKey = contextKeyRef.current;
-        const contextChanged = prevKey !== nextIdentity.key;
-        const scopeChanged = Boolean(activeScopeKeyRef.current && activeScopeKeyRef.current !== scopeKey);
-
-        if (contextChanged) {
-          if (prevKey) {
-            persistCurrentDraft(prevKey);
-            if (!scopeChanged) flushPendingNotesRef?.current?.(prevKey);
-            commitBeforeSwitchRef?.current?.();
-          }
-          const restoredDraft =
-            draftStoreRef.current.get(nextIdentity.key) ??
-            createEmptyCaptureDraft({
-              spaceId: cfg.defaultSpaceId,
-              appendToDaily: cfg.defaultAppendToDaily,
-              highlightColor: cfg.highlightColor,
-            });
-          const restoredAdeDraft =
-            tab?.url && !isRestrictedTabUrl(tab.url) ? await loadAdeDraft(tab.url) : "";
-          if (seq !== contextSeqRef.current) return;
-
-          activeTabIdRef.current = nextIdentity.tabId;
-          activeTabUrlRef.current = nextIdentity.url;
-          activeScopeKeyRef.current = scopeKey;
-          contextKeyRef.current = nextIdentity.key;
-          onContextSwitchRef?.current?.();
-          setSwitching(true);
-          editedFlagsRef.current = {
-            titleEdited: restoredDraft.titleEdited,
-            tagsEdited: restoredDraft.tagsEdited,
-            spaceEdited: restoredDraft.spaceEdited,
-            appendEdited: restoredDraft.appendEdited,
-          };
-          dirtyNoteIdsRef.current.clear();
-          for (const id of restoredDraft.dirtyNoteIds) dirtyNoteIdsRef.current.add(id);
-
-          patch(buildContextSwitchPatch(tab, restoredDraft, restoredAdeDraft, scopeChanged));
-        } else {
-          activeTabIdRef.current = nextIdentity.tabId;
-          activeTabUrlRef.current = nextIdentity.url;
-          activeScopeKeyRef.current = scopeKey;
-          patch({ activeTab: tab });
-        }
+        const applied = await applyContextIdentity({ seq, cfg, scopeKey, tab, nextIdentity });
+        if (!applied) return;
 
         if (!tab?.id || isRestrictedTabUrl(tab.url)) {
           patch({
@@ -160,52 +224,11 @@ export function useSidePanelContextSync(
           patch({ lookup: null, connectionStatus: "idle", connectionError: "" });
           return;
         }
-
         const isStale = () =>
           seq !== contextSeqRef.current ||
           lookupController.signal.aborted ||
           contextKeyRef.current !== nextIdentity.key;
-
-        patch({ connectionStatus: "connecting", connectionError: "" });
-        try {
-          const hydrated = await fetchSidePanelLookupHydration({
-            cfg,
-            tabUrl: tab.url,
-            dirtyNoteIds: dirtyNoteIdsRef.current,
-            spaceEdited: editedFlagsRef.current.spaceEdited,
-            isStale,
-            scopeKey,
-            activeScopeKeyRef,
-            patch,
-          });
-          if (!hydrated) return;
-          const { lookup: res, noteDrafts, nextSpaces, fallbackSpaceId } = hydrated;
-          patch({
-            connectionStatus: "connected",
-            connectionError: "",
-            lookup: res,
-            noteDrafts,
-            ...(res.found && res.document && !editedFlagsRef.current.titleEdited
-              ? { clipTitleDraft: res.document.title }
-              : {}),
-            ...(res.found && res.document && !editedFlagsRef.current.tagsEdited
-              ? { clipTagsDraft: [...res.document.tags] }
-              : {}),
-            ...(nextSpaces ? { spaces: nextSpaces } : {}),
-            ...(fallbackSpaceId ? { spaceId: fallbackSpaceId } : {}),
-          });
-        } catch (err) {
-          if (isStale()) return;
-          console.warn("[Inkade Clipper] Failed to lookup sidepanel URL state:", err);
-          patch({
-            lookup: null,
-            connectionStatus: "error",
-            connectionError: formatLocalizedClipperError(err, {
-              fallback: tRef.current("common.unknownError"),
-              t: tRef.current,
-            }),
-          });
-        }
+        await hydrateLookupForActiveTab({ cfg, tabUrl: tab.url, scopeKey, isStale });
       } finally {
         if (seq === contextSeqRef.current) {
           patch({ refreshing: false });
@@ -214,16 +237,10 @@ export function useSidePanelContextSync(
       }
     },
     [
-      activeScopeKeyRef,
-      commitBeforeSwitchRef,
+      applyContextIdentity,
       contextKeyRef,
-      dirtyNoteIdsRef,
-      draftStoreRef,
-      editedFlagsRef,
-      flushPendingNotesRef,
-      onContextSwitchRef,
+      hydrateLookupForActiveTab,
       patch,
-      persistCurrentDraft,
       refreshOfflineQueueSnapshot,
       setLocale,
       setSettings,

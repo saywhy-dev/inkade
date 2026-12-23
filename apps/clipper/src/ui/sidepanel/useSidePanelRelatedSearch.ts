@@ -127,6 +127,121 @@ function filterAndEnrichHitsBySite(
   return out;
 }
 
+function toRelatedSearchCandidates(
+  hits: ReadonlyArray<{
+    readonly documentId?: DocumentId | null | undefined;
+    readonly title: string;
+    readonly snippet: string;
+    readonly matchSource?: RelatedHitItem["matchSource"];
+  }>,
+  excludeDocId: DocumentId | undefined,
+  defaultMatchSource?: RelatedHitItem["matchSource"],
+): RelatedHitItem[] {
+  return hits
+    .filter(
+      (h): h is typeof h & { readonly documentId: DocumentId } =>
+        Boolean(h.documentId) && (!excludeDocId || h.documentId !== excludeDocId),
+    )
+    .map((h) => ({
+      documentId: asDocumentId(h.documentId),
+      title: h.title,
+      snippet: h.snippet,
+      matchSource: defaultMatchSource ?? h.matchSource ?? "keyword",
+    }));
+}
+
+async function runFilterOnlyRelatedSearch(params: {
+  readonly client: ReturnType<typeof createClipperSdkClient>;
+  readonly parsed: ParsedRelatedQuery;
+  readonly scope: RelatedScope;
+  readonly excludeDocId: DocumentId | undefined;
+  readonly isStale: () => boolean;
+}): Promise<RelatedHitItem[] | null> {
+  const { client, parsed, scope, excludeDocId, isStale } = params;
+  const docs = await client.documents.list({
+    limit: parsed.site ? 100 : 30,
+    ...(scope === "clips" ? { kind: "clip" as const } : {}),
+    ...(parsed.tag ? { tag: parsed.tag } : {}),
+    ...(parsed.spaceId ? { spaceId: parsed.spaceId } : {}),
+  });
+  if (isStale()) return null;
+  return docs
+    .filter((doc) => !excludeDocId || doc.id !== excludeDocId)
+    .filter((doc) => {
+      if (!parsed.site) return true;
+      return (doc.sourceUrl ?? "").toLowerCase().includes(parsed.site);
+    })
+    .slice(0, 8)
+    .map((doc) => ({
+      documentId: asDocumentId(doc.id),
+      title: doc.title,
+      snippet: doc.excerpt || doc.sourceUrl || "",
+      matchSource: "filter" as const,
+      slug: doc.slug,
+      ...(doc.sourceUrl ? { sourceUrl: doc.sourceUrl } : {}),
+    }));
+}
+
+async function runTextRelatedSearch(params: {
+  readonly client: ReturnType<typeof createClipperSdkClient>;
+  readonly parsed: ParsedRelatedQuery;
+  readonly scope: RelatedScope;
+  readonly excludeDocId: DocumentId | undefined;
+  readonly hasSearchFilter: boolean;
+  readonly signal: AbortSignal;
+  readonly isStale: () => boolean;
+}): Promise<{ readonly hits: RelatedHitItem[]; readonly semanticFellBack: boolean } | null> {
+  const { client, parsed, scope, excludeDocId, hasSearchFilter, signal, isStale } = params;
+  const siteMetaPromise = parsed.site
+    ? fetchSiteMetadataMap(client, scope, parsed)
+    : Promise.resolve<Map<DocumentId, DocMetadataEntry> | null>(null);
+  let semanticFellBack = false;
+
+  if (scope !== "clips" && !hasSearchFilter) {
+    try {
+      const sem = await client.search.semantic(
+        { q: parsed.text, limit: parsed.site ? 25 : 10, mode: SEMANTIC_SEARCH_MODES.byKey.Hybrid },
+        { signal },
+      );
+      if (isStale()) return null;
+      const metadataMap = await siteMetaPromise;
+      if (isStale()) return null;
+      const filtered = filterAndEnrichHitsBySite(
+        toRelatedSearchCandidates(sem.hits, excludeDocId),
+        parsed.site,
+        metadataMap,
+      );
+      if (filtered.length > 0) return { hits: filtered, semanticFellBack: false };
+    } catch (err) {
+      if (isStale()) return null;
+      semanticFellBack = true;
+      console.warn("[Inkade Clipper] Semantic search fallback to FTS:", err);
+    }
+  }
+
+  const fts = await client.search.query(
+    {
+      q: parsed.text,
+      limit: parsed.site ? 25 : 10,
+      ...(scope === "clips" ? { kind: "clip" as const } : {}),
+      ...(parsed.tag ? { tag: parsed.tag } : {}),
+      ...(parsed.spaceId ? { spaceId: parsed.spaceId } : {}),
+    },
+    { signal },
+  );
+  if (isStale()) return null;
+  const metadataMap = await siteMetaPromise;
+  if (isStale()) return null;
+  return {
+    hits: filterAndEnrichHitsBySite(
+      toRelatedSearchCandidates(fts.hits, excludeDocId, "keyword"),
+      parsed.site,
+      metadataMap,
+    ),
+    semanticFellBack,
+  };
+}
+
 export function useSidePanelRelatedSearch(
   isConfigured: boolean,
   onOpenHandoff?: () => void,
@@ -189,106 +304,39 @@ export function useSidePanelRelatedSearch(
 
       const controller = new AbortController();
       abortRef.current = controller;
+      const isStale = () => seq !== requestSeqRef.current || controller.signal.aborted;
       patch({ relatedLoading: true, relatedError: "", relatedFallbackHint: "" });
       try {
         const client = createClipperSdkClient(cfg);
         if (!q && hasAnyFilter) {
-          const docs = await client.documents.list({
-            limit: parsed.site ? 100 : 30,
-            ...(scope === "clips" ? { kind: "clip" as const } : {}),
-            ...(parsed.tag ? { tag: parsed.tag } : {}),
-            ...(parsed.spaceId ? { spaceId: parsed.spaceId } : {}),
+          const hits = await runFilterOnlyRelatedSearch({
+            client,
+            parsed,
+            scope,
+            excludeDocId,
+            isStale,
           });
-          if (seq !== requestSeqRef.current || controller.signal.aborted) return;
-          const filteredDocs = docs
-            .filter((doc) => !excludeDocId || doc.id !== excludeDocId)
-            .filter((doc) => {
-              if (!parsed.site) return true;
-              const src = (doc.sourceUrl ?? "").toLowerCase();
-              return src.includes(parsed.site);
-            })
-            .slice(0, 8);
-          patch({
-            relatedHits: filteredDocs.map((doc) => ({
-              documentId: asDocumentId(doc.id),
-              title: doc.title,
-              snippet: doc.excerpt || doc.sourceUrl || "",
-              matchSource: "filter",
-              slug: doc.slug,
-              ...(doc.sourceUrl ? { sourceUrl: doc.sourceUrl } : {}),
-            })),
-          });
+          if (hits) patch({ relatedHits: hits });
           return;
         }
-
-        const siteMetaPromise = parsed.site
-          ? fetchSiteMetadataMap(client, scope, parsed)
-          : Promise.resolve<Map<DocumentId, DocMetadataEntry> | null>(null);
-        let semanticFellBack = false;
-
-        if (scope !== "clips" && !hasSearchFilter) {
-          try {
-            const sem = await client.search.semantic(
-              { q, limit: parsed.site ? 25 : 10, mode: SEMANTIC_SEARCH_MODES.byKey.Hybrid },
-              { signal: controller.signal },
-            );
-            if (seq !== requestSeqRef.current || controller.signal.aborted) return;
-            const metadataMap = await siteMetaPromise;
-            if (seq !== requestSeqRef.current || controller.signal.aborted) return;
-            const candidates: RelatedHitItem[] = sem.hits
-              .filter(
-                (h): h is typeof h & { readonly documentId: DocumentId } =>
-                  Boolean(h.documentId) && (!excludeDocId || h.documentId !== excludeDocId),
-              )
-              .map((h) => ({
-                documentId: asDocumentId(h.documentId),
-                title: h.title,
-                snippet: h.snippet,
-                matchSource: h.matchSource,
-              }));
-            const filtered = filterAndEnrichHitsBySite(candidates, parsed.site, metadataMap);
-            if (filtered.length > 0) {
-              patch({ relatedHits: filtered });
-              return;
-            }
-          } catch (err) {
-            if (controller.signal.aborted || seq !== requestSeqRef.current) return;
-            semanticFellBack = true;
-            console.warn("[Inkade Clipper] Semantic search fallback to FTS:", err);
-          }
-        }
-        const fts = await client.search.query(
-          {
-            q,
-            limit: parsed.site ? 25 : 10,
-            ...(scope === "clips" ? { kind: "clip" as const } : {}),
-            ...(parsed.tag ? { tag: parsed.tag } : {}),
-            ...(parsed.spaceId ? { spaceId: parsed.spaceId } : {}),
-          },
-          { signal: controller.signal },
-        );
-        if (seq !== requestSeqRef.current || controller.signal.aborted) return;
-        const metadataMap = await siteMetaPromise;
-        if (seq !== requestSeqRef.current || controller.signal.aborted) return;
-        const ftsCandidates: RelatedHitItem[] = fts.hits
-          .filter(
-            (h): h is typeof h & { readonly documentId: DocumentId } =>
-              Boolean(h.documentId) && (!excludeDocId || h.documentId !== excludeDocId),
-          )
-          .map((h) => ({
-            documentId: asDocumentId(h.documentId),
-            title: h.title,
-            snippet: h.snippet,
-            matchSource: "keyword",
-          }));
+        const result = await runTextRelatedSearch({
+          client,
+          parsed,
+          scope,
+          excludeDocId,
+          hasSearchFilter,
+          signal: controller.signal,
+          isStale,
+        });
+        if (!result) return;
         patch({
-          relatedHits: filterAndEnrichHitsBySite(ftsCandidates, parsed.site, metadataMap),
-          ...(semanticFellBack
+          relatedHits: result.hits,
+          ...(result.semanticFellBack
             ? { relatedFallbackHint: t("clipper.sidePanelRelatedSemanticFallback") }
             : {}),
         });
       } catch (err) {
-        if (controller.signal.aborted || seq !== requestSeqRef.current) return;
+        if (isStale()) return;
         console.warn("[Inkade Clipper] Related search failed:", err);
         patch({
           relatedHits: [],

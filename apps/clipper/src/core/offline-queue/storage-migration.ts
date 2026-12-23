@@ -438,6 +438,299 @@ async function commitStagingToLive(area: WebExtStorageArea): Promise<number> {
   return bumpRevision(area);
 }
 
+interface ClipperMigrationContext {
+  readonly area: WebExtStorageArea;
+  readonly input: RunClipperStorageMigrationInput;
+  readonly nowIso: () => string;
+  readonly fromStorageVersion: number;
+  readonly toStorageVersion: number;
+  readonly toProtocolVersion: number;
+  readonly tempKeys: readonly string[];
+}
+
+interface ClipperStagedQueue {
+  readonly sourceQueueLength: number;
+  readonly upgradedItems: ClipperMigratedQueueItem[];
+  readonly quarantinedEntries: ClipperMigrationQuarantineEntry[];
+  readonly sourceClient: ClipperSyncClientState | null;
+  readonly maxQueuedClientSeq: number;
+  readonly checksums: Record<string, string>;
+}
+
+async function resolveCompletedClipperResult(
+  ctx: ClipperMigrationContext,
+  existingRecord: StorageMigrationRecord,
+): Promise<ClipperStorageMigrationResult> {
+  const { area, nowIso, toProtocolVersion } = ctx;
+  const liveCount = verifyStrictV4LiveQueueLenient(
+    await readRaw(area, CLIPPER_OFFLINE_QUEUE_KEY),
+    existingRecord.toStorageVersion,
+    toProtocolVersion,
+  );
+  const liveQuarantine = readQuarantineEntries(await readRaw(area, CLIPPER_OFFLINE_QUEUE_QUARANTINE_KEY));
+  return {
+    status: "already_completed",
+    record: existingRecord,
+    revision: await readRevision(area),
+    migratedCount: liveCount,
+    quarantinedCount: liveQuarantine.length,
+    blockedByQuarantine: liveQuarantine.length > 0,
+    syncClient: parseSyncClient(await readRaw(area, CLIPPER_SYNC_CLIENT_STATE_KEY)),
+    recoveryManifest: liveQuarantine.length > 0 ? await exportClipperMigrationRecoveryManifest(area, nowIso) : null,
+  };
+}
+
+async function resumeClipperStorageMigration(
+  ctx: ClipperMigrationContext,
+  existingRecord: StorageMigrationRecord,
+): Promise<ClipperStorageMigrationResult> {
+  const { area, input, nowIso, toProtocolVersion, tempKeys } = ctx;
+  let current = existingRecord;
+  const revision = await commitStagingToLive(area);
+  const liveCount = verifyStrictV4LiveQueueLenient(
+    await readRaw(area, CLIPPER_OFFLINE_QUEUE_KEY),
+    current.toStorageVersion,
+    toProtocolVersion,
+  );
+  const liveClient = parseSyncClient(await readRaw(area, CLIPPER_SYNC_CLIENT_STATE_KEY));
+  const liveQuarantine = readQuarantineEntries(await readRaw(area, CLIPPER_OFFLINE_QUEUE_QUARANTINE_KEY));
+  if (current.phase === "committed") {
+    current = withRecordPatch(current, { phase: "verified", updatedAt: nowIso(), completedAt: null, lastError: null });
+    await setChecked(area, { [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(current) });
+    await input.onStage?.("after_verify");
+  }
+  await removeBestEffort(area, tempKeys);
+  await input.onStage?.("after_cleanup");
+  const completedAt = nowIso();
+  current = withRecordPatch(current, { phase: "completed", updatedAt: completedAt, completedAt, lastError: null });
+  await setChecked(area, { [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(current) });
+  return {
+    status: "resumed_completed",
+    record: current,
+    revision,
+    migratedCount: liveCount,
+    quarantinedCount: liveQuarantine.length,
+    blockedByQuarantine: liveQuarantine.length > 0,
+    syncClient: liveClient,
+    recoveryManifest: liveQuarantine.length > 0 ? await exportClipperMigrationRecoveryManifest(area, nowIso) : null,
+  };
+}
+
+async function resolveNoopClipperResult(
+  ctx: ClipperMigrationContext,
+  hasExistingRecord: boolean,
+): Promise<ClipperStorageMigrationResult> {
+  const { area, nowIso, tempKeys } = ctx;
+  if (hasExistingRecord) {
+    await removeBestEffort(area, [...tempKeys, CLIPPER_STORAGE_MIGRATION_KEY]);
+  }
+  const liveQuarantine = readQuarantineEntries(await readRaw(area, CLIPPER_OFFLINE_QUEUE_QUARANTINE_KEY));
+  const liveQueue = await readRaw(area, CLIPPER_OFFLINE_QUEUE_KEY);
+  return {
+    status: "noop",
+    record: null,
+    revision: await readRevision(area),
+    migratedCount: Array.isArray(liveQueue) ? liveQueue.length : 0,
+    quarantinedCount: liveQuarantine.length,
+    blockedByQuarantine: liveQuarantine.length > 0,
+    syncClient: parseSyncClient(await readRaw(area, CLIPPER_SYNC_CLIENT_STATE_KEY)),
+    recoveryManifest: liveQuarantine.length > 0 ? await exportClipperMigrationRecoveryManifest(area, nowIso) : null,
+  };
+}
+
+async function copyClipperQueueToStaging(ctx: ClipperMigrationContext): Promise<ClipperStagedQueue> {
+  const { area, nowIso, toStorageVersion, toProtocolVersion } = ctx;
+  const rawQueueValue = await readRaw(area, CLIPPER_OFFLINE_QUEUE_KEY);
+  const sourceQueue = Array.isArray(rawQueueValue) ? rawQueueValue : [];
+  const rawClientValue = await readRaw(area, CLIPPER_SYNC_CLIENT_STATE_KEY);
+  const sourceClient = parseSyncClient(rawClientValue);
+  if (rawClientValue !== undefined && rawClientValue !== null && sourceClient === null) {
+    throw new ClipperStorageMigrationError("RECONCILIATION_FAILED", "Existing clipper sync-client state is corrupt");
+  }
+
+  const backups: Record<string, unknown> = { [CLIPPER_OFFLINE_QUEUE_V3_BACKUP_KEY]: sourceQueue };
+  if (sourceClient !== null) backups[CLIPPER_SYNC_CLIENT_V3_BACKUP_KEY] = sourceClient;
+  await setChecked(area, backups);
+
+  const upgradedItems: ClipperMigratedQueueItem[] = [];
+  const quarantinedEntries: ClipperMigrationQuarantineEntry[] = [];
+  let maxQueuedClientSeq = 0;
+  const detectedAt = nowIso();
+  for (let i = 0; i < sourceQueue.length; i += 1) {
+    const res = upgradeOrQuarantineItem({ raw: sourceQueue[i], index: i, toStorageVersion, toProtocolVersion, detectedAt });
+    if (res.ok) {
+      upgradedItems.push(res.item);
+      if (res.clientSeq !== null) maxQueuedClientSeq = Math.max(maxQueuedClientSeq, res.clientSeq);
+    } else {
+      quarantinedEntries.push(res.entry);
+    }
+  }
+
+  const stagingWrites: Record<string, unknown> = { [QUEUE_V4_STAGING_KEY]: upgradedItems };
+  if (sourceClient !== null) stagingWrites[SYNC_CLIENT_V4_STAGING_KEY] = sourceClient;
+  if (quarantinedEntries.length > 0) stagingWrites[QUARANTINE_V4_STAGING_KEY] = quarantinedEntries;
+  await setChecked(area, stagingWrites);
+
+  const checksums: Record<string, string> = {
+    queue: sha256Hex(JSON.stringify(upgradedItems)),
+    quarantine: sha256Hex(JSON.stringify(quarantinedEntries)),
+  };
+  if (sourceClient !== null) checksums["syncClient"] = sha256Hex(JSON.stringify(sourceClient));
+  return { sourceQueueLength: sourceQueue.length, upgradedItems, quarantinedEntries, sourceClient, maxQueuedClientSeq, checksums };
+}
+
+async function reconcileClipperStagedQueue(area: WebExtStorageArea, staged: ClipperStagedQueue): Promise<void> {
+  if (staged.upgradedItems.length + staged.quarantinedEntries.length !== staged.sourceQueueLength) {
+    throw new ClipperStorageMigrationError("RECONCILIATION_FAILED", "Queue item count mismatch after upgrade/quarantine split");
+  }
+  const stagedQueueReadBack = await readRaw(area, QUEUE_V4_STAGING_KEY);
+  if (sha256Hex(JSON.stringify(Array.isArray(stagedQueueReadBack) ? stagedQueueReadBack : [])) !== staged.checksums["queue"]) {
+    throw new ClipperStorageMigrationError("RECONCILIATION_FAILED", "Staged offline queue SHA-256 mismatch");
+  }
+  if (staged.sourceClient !== null) {
+    const stagedClientReadBack = parseSyncClient(await readRaw(area, SYNC_CLIENT_V4_STAGING_KEY));
+    if (
+      stagedClientReadBack === null ||
+      stagedClientReadBack.clientId !== staged.sourceClient.clientId ||
+      stagedClientReadBack.nextSeq < staged.sourceClient.nextSeq ||
+      stagedClientReadBack.nextSeq <= staged.maxQueuedClientSeq
+    ) {
+      throw new ClipperStorageMigrationError("RECONCILIATION_FAILED", "sync-client clientId or monotonic nextSeq failed reconciliation");
+    }
+  }
+}
+
+async function abortClipperMigration(
+  ctx: ClipperMigrationContext,
+  record: StorageMigrationRecord,
+  err: unknown,
+): Promise<never> {
+  await removeBestEffort(ctx.area, ctx.tempKeys);
+  const message = err instanceof Error ? err.message : String(err);
+  const aborted = withRecordPatch(record, { phase: "aborted", updatedAt: ctx.nowIso(), committedAt: null, completedAt: null, lastError: message });
+  await setChecked(ctx.area, { [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(aborted) });
+  if (err instanceof ClipperStorageMigrationError) throw err;
+  if (isQuotaError(err)) throw new ClipperStorageMigrationError("QUOTA_EXCEEDED", message, err);
+  throw new ClipperStorageMigrationError("MIGRATION_STEP_FAILED", message, err);
+}
+
+async function executeClipperStorageMigrationLocked(
+  ctx: ClipperMigrationContext,
+): Promise<ClipperStorageMigrationResult> {
+  const { area, input, nowIso, fromStorageVersion, toStorageVersion, toProtocolVersion, tempKeys } = ctx;
+  const existingRaw = await readRaw(area, CLIPPER_STORAGE_MIGRATION_KEY);
+  const existingParsed = parseStorageMigrationRecord(typeof existingRaw === "string" ? existingRaw : null);
+  if (existingParsed && !existingParsed.ok) {
+    throw new ClipperStorageMigrationError("CORRUPT_MIGRATION_RECORD", `Corrupt clipper migration record: ${existingParsed.detail}`);
+  }
+  if (existingParsed?.ok && isStorageMigrationTerminalComplete(existingParsed.value)) {
+    return resolveCompletedClipperResult(ctx, existingParsed.value);
+  }
+  if (existingParsed?.ok && shouldResumeStorageMigrationForward(existingParsed.value)) {
+    return resumeClipperStorageMigration(ctx, existingParsed.value);
+  }
+  if (toStorageVersion <= fromStorageVersion) {
+    return resolveNoopClipperResult(ctx, Boolean(existingParsed?.ok));
+  }
+  if (input.expectedRevision !== undefined) {
+    await assertClipperQueueRevisionCurrent(input.expectedRevision, area);
+  }
+
+  // Stage 1: Single-writer isolation (bump offline-queue-revision inside mutex).
+  await bumpRevision(area);
+  const startedAt = nowIso();
+  let record: StorageMigrationRecord = {
+    schemaVersion: STORAGE_MIGRATION_RECORD_SCHEMA_VERSION,
+    surface: "clipper",
+    fromStorageVersion,
+    toStorageVersion,
+    fromNamespace: `clipper:v${fromStorageVersion}`,
+    toNamespace: `clipper:v${toStorageVersion}`,
+    phase: "preparing",
+    startedAt,
+    updatedAt: startedAt,
+    committedAt: null,
+    completedAt: null,
+    checksums: {},
+    counts: { outbox: 0, deadLetters: 0, pendingBlobs: 0, aliases: 0, drafts: 0 },
+    clientIdHash: null,
+    lastError: null,
+  };
+  await setChecked(area, { [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record) });
+  await input.onStage?.("after_prepare");
+
+  let staged: ClipperStagedQueue;
+  try {
+    // Stage 2: Snapshot v3 backups and write v4 staging while keeping live v3 untouched.
+    record = withRecordPatch(record, { phase: "copying", updatedAt: nowIso() });
+    await setChecked(area, { [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record) });
+    staged = await copyClipperQueueToStaging(ctx);
+    await input.onStage?.("after_copy");
+
+    // Stage 3: Reconcile counts, SHA-256, and monotonic sync-client.nextSeq.
+    record = withRecordPatch(record, { phase: "reconciling", updatedAt: nowIso() });
+    await setChecked(area, { [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record) });
+    await reconcileClipperStagedQueue(area, staged);
+    await input.onStage?.("after_reconcile");
+  } catch (err) {
+    return abortClipperMigration(ctx, record, err);
+  }
+
+  // Stage 4: Persist committed record BEFORE atomic switch + revision bump.
+  const committedAt = nowIso();
+  record = withRecordPatch(record, {
+    phase: "committed",
+    updatedAt: committedAt,
+    committedAt,
+    completedAt: null,
+    checksums: staged.checksums,
+    counts: { outbox: staged.upgradedItems.length, deadLetters: staged.quarantinedEntries.length, pendingBlobs: 0, aliases: 0, drafts: 0 },
+    clientIdHash: staged.sourceClient ? sha256Hex(staged.sourceClient.clientId) : null,
+    lastError: null,
+  });
+  await setChecked(area, { [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record) });
+  await input.onStage?.("after_commit_record");
+
+  const finalRevision = await commitStagingToLive(area);
+  await input.onStage?.("after_pointer_switch");
+
+  // Stage 5: Strict v4 readability verification.
+  verifyStrictV4LiveQueueLenient(await readRaw(area, CLIPPER_OFFLINE_QUEUE_KEY), toStorageVersion, toProtocolVersion);
+  const verifiedClient = parseSyncClient(await readRaw(area, CLIPPER_SYNC_CLIENT_STATE_KEY));
+  if (
+    staged.sourceClient !== null &&
+    (verifiedClient === null || verifiedClient.clientId !== staged.sourceClient.clientId || verifiedClient.nextSeq !== staged.sourceClient.nextSeq)
+  ) {
+    throw new ClipperStorageMigrationError("STRICT_VERIFY_FAILED", "sync-client failed strict v4 post-switch verification");
+  }
+  record = withRecordPatch(record, { phase: "verified", updatedAt: nowIso(), completedAt: null, lastError: null });
+  await setChecked(area, { [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record) });
+  await input.onStage?.("after_verify");
+
+  // Stage 6: Clean up v3 backups & staging only after Stage 5 succeeded.
+  await removeBestEffort(area, tempKeys);
+  await input.onStage?.("after_cleanup");
+
+  const completedAt = nowIso();
+  record = withRecordPatch(record, { phase: "completed", updatedAt: completedAt, completedAt, lastError: null });
+  await setChecked(area, { [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record) });
+
+  const recoveryManifest =
+    staged.quarantinedEntries.length > 0
+      ? { schemaVersion: 1 as const, exportedAt: completedAt, source: "clipper" as const, entries: staged.quarantinedEntries }
+      : null;
+  return {
+    status: "migrated",
+    record,
+    revision: finalRevision,
+    migratedCount: staged.upgradedItems.length,
+    quarantinedCount: staged.quarantinedEntries.length,
+    blockedByQuarantine: staged.quarantinedEntries.length > 0,
+    syncClient: verifiedClient,
+    recoveryManifest,
+  };
+}
+
 /**
  * Six-stage, 100% zero-Zod Clipper storage migrator (`v3 -> v4`).
  * Preserves `sync-client` (`clientId` + monotonic `nextSeq`) verbatim and quarantines
@@ -448,372 +741,24 @@ export async function runClipperStorageMigration(
 ): Promise<ClipperStorageMigrationResult> {
   const area = input.area ?? getLocalOnlyArea();
   if (!area) {
-    throw new ClipperStorageMigrationError(
-      "MIGRATION_STEP_FAILED",
-      "Clipper storage area is unavailable",
-    );
+    throw new ClipperStorageMigrationError("MIGRATION_STEP_FAILED", "Clipper storage area is unavailable");
   }
-  const nowIso = input.nowIso ?? (() => new Date().toISOString());
-  const fromStorageVersion = input.fromStorageVersion ?? LEGACY_LOCAL_SYNC_STORAGE_VERSION;
-  const toStorageVersion = input.toStorageVersion ?? LOCAL_SYNC_STORAGE_VERSION;
-  const toProtocolVersion = input.toProtocolVersion ?? DEFAULT_TARGET_PROTOCOL_VERSION;
-  const tempKeys = [
-    QUEUE_V4_STAGING_KEY,
-    SYNC_CLIENT_V4_STAGING_KEY,
-    QUARANTINE_V4_STAGING_KEY,
-    CLIPPER_OFFLINE_QUEUE_V3_BACKUP_KEY,
-    CLIPPER_SYNC_CLIENT_V3_BACKUP_KEY,
-  ] as const;
-
-  return withOfflineQueueLock(async () => {
-    const existingRaw = await readRaw(area, CLIPPER_STORAGE_MIGRATION_KEY);
-    const existingParsed = parseStorageMigrationRecord(
-      typeof existingRaw === "string" ? existingRaw : null,
-    );
-    if (existingParsed && !existingParsed.ok) {
-      throw new ClipperStorageMigrationError(
-        "CORRUPT_MIGRATION_RECORD",
-        `Corrupt clipper migration record: ${existingParsed.detail}`,
-      );
-    }
-
-    if (existingParsed?.ok && isStorageMigrationTerminalComplete(existingParsed.value)) {
-      const liveCount = verifyStrictV4LiveQueueLenient(
-        await readRaw(area, CLIPPER_OFFLINE_QUEUE_KEY),
-        existingParsed.value.toStorageVersion,
-        toProtocolVersion,
-      );
-      const liveQuarantine = readQuarantineEntries(
-        await readRaw(area, CLIPPER_OFFLINE_QUEUE_QUARANTINE_KEY),
-      );
-      return {
-        status: "already_completed",
-        record: existingParsed.value,
-        revision: await readRevision(area),
-        migratedCount: liveCount,
-        quarantinedCount: liveQuarantine.length,
-        blockedByQuarantine: liveQuarantine.length > 0,
-        syncClient: parseSyncClient(await readRaw(area, CLIPPER_SYNC_CLIENT_STATE_KEY)),
-        recoveryManifest:
-          liveQuarantine.length > 0 ? await exportClipperMigrationRecoveryManifest(area, nowIso) : null,
-      };
-    }
-
-    if (existingParsed?.ok && shouldResumeStorageMigrationForward(existingParsed.value)) {
-      let current = existingParsed.value;
-      const revision = await commitStagingToLive(area);
-      const liveCount = verifyStrictV4LiveQueueLenient(
-        await readRaw(area, CLIPPER_OFFLINE_QUEUE_KEY),
-        current.toStorageVersion,
-        toProtocolVersion,
-      );
-      const liveClient = parseSyncClient(await readRaw(area, CLIPPER_SYNC_CLIENT_STATE_KEY));
-      const liveQuarantine = readQuarantineEntries(
-        await readRaw(area, CLIPPER_OFFLINE_QUEUE_QUARANTINE_KEY),
-      );
-      if (current.phase === "committed") {
-        current = withRecordPatch(current, {
-          phase: "verified",
-          updatedAt: nowIso(),
-          completedAt: null,
-          lastError: null,
-        });
-        await setChecked(area, {
-          [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(current),
-        });
-        await input.onStage?.("after_verify");
-      }
-      await removeBestEffort(area, tempKeys);
-      await input.onStage?.("after_cleanup");
-      const completedAt = nowIso();
-      current = withRecordPatch(current, {
-        phase: "completed",
-        updatedAt: completedAt,
-        completedAt,
-        lastError: null,
-      });
-      await setChecked(area, {
-        [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(current),
-      });
-      return {
-        status: "resumed_completed",
-        record: current,
-        revision,
-        migratedCount: liveCount,
-        quarantinedCount: liveQuarantine.length,
-        blockedByQuarantine: liveQuarantine.length > 0,
-        syncClient: liveClient,
-        recoveryManifest:
-          liveQuarantine.length > 0 ? await exportClipperMigrationRecoveryManifest(area, nowIso) : null,
-      };
-    }
-
-    if (toStorageVersion <= fromStorageVersion) {
-      if (existingParsed?.ok) {
-        await removeBestEffort(area, [...tempKeys, CLIPPER_STORAGE_MIGRATION_KEY]);
-      }
-      const liveQuarantine = readQuarantineEntries(
-        await readRaw(area, CLIPPER_OFFLINE_QUEUE_QUARANTINE_KEY),
-      );
-      const liveQueue = await readRaw(area, CLIPPER_OFFLINE_QUEUE_KEY);
-      return {
-        status: "noop",
-        record: null,
-        revision: await readRevision(area),
-        migratedCount: Array.isArray(liveQueue) ? liveQueue.length : 0,
-        quarantinedCount: liveQuarantine.length,
-        blockedByQuarantine: liveQuarantine.length > 0,
-        syncClient: parseSyncClient(await readRaw(area, CLIPPER_SYNC_CLIENT_STATE_KEY)),
-        recoveryManifest:
-          liveQuarantine.length > 0 ? await exportClipperMigrationRecoveryManifest(area, nowIso) : null,
-      };
-    }
-
-    if (input.expectedRevision !== undefined) {
-      await assertClipperQueueRevisionCurrent(input.expectedRevision, area);
-    }
-
-    // Stage 1: Single-writer isolation (bump offline-queue-revision inside mutex).
-    await bumpRevision(area);
-    const startedAt = nowIso();
-    let record: StorageMigrationRecord = {
-      schemaVersion: STORAGE_MIGRATION_RECORD_SCHEMA_VERSION,
-      surface: "clipper",
-      fromStorageVersion,
-      toStorageVersion,
-      fromNamespace: `clipper:v${fromStorageVersion}`,
-      toNamespace: `clipper:v${toStorageVersion}`,
-      phase: "preparing",
-      startedAt,
-      updatedAt: startedAt,
-      committedAt: null,
-      completedAt: null,
-      checksums: {},
-      counts: { outbox: 0, deadLetters: 0, pendingBlobs: 0, aliases: 0, drafts: 0 },
-      clientIdHash: null,
-      lastError: null,
-    };
-    await setChecked(area, {
-      [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record),
-    });
-    await input.onStage?.("after_prepare");
-
-    const upgradedItems: ClipperMigratedQueueItem[] = [];
-    const quarantinedEntries: ClipperMigrationQuarantineEntry[] = [];
-    let sourceClient: ClipperSyncClientState | null = null;
-    const checksums: Record<string, string> = {};
-
-    try {
-      // Stage 2: Snapshot v3 backups and write v4 staging while keeping live v3 untouched.
-      record = withRecordPatch(record, { phase: "copying", updatedAt: nowIso() });
-      await setChecked(area, {
-        [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record),
-      });
-
-      const rawQueueValue = await readRaw(area, CLIPPER_OFFLINE_QUEUE_KEY);
-      const sourceQueue = Array.isArray(rawQueueValue) ? rawQueueValue : [];
-      const rawClientValue = await readRaw(area, CLIPPER_SYNC_CLIENT_STATE_KEY);
-      sourceClient = parseSyncClient(rawClientValue);
-      if (rawClientValue !== undefined && rawClientValue !== null && sourceClient === null) {
-        throw new ClipperStorageMigrationError(
-          "RECONCILIATION_FAILED",
-          "Existing clipper sync-client state is corrupt",
-        );
-      }
-
-      const backups: Record<string, unknown> = {
-        [CLIPPER_OFFLINE_QUEUE_V3_BACKUP_KEY]: sourceQueue,
-      };
-      if (sourceClient !== null) {
-        backups[CLIPPER_SYNC_CLIENT_V3_BACKUP_KEY] = sourceClient;
-      }
-      await setChecked(area, backups);
-
-      let maxQueuedClientSeq = 0;
-      const detectedAt = nowIso();
-      for (let i = 0; i < sourceQueue.length; i += 1) {
-        const res = upgradeOrQuarantineItem({
-          raw: sourceQueue[i],
-          index: i,
-          toStorageVersion,
-          toProtocolVersion,
-          detectedAt,
-        });
-        if (res.ok) {
-          upgradedItems.push(res.item);
-          if (res.clientSeq !== null) {
-            maxQueuedClientSeq = Math.max(maxQueuedClientSeq, res.clientSeq);
-          }
-        } else {
-          quarantinedEntries.push(res.entry);
-        }
-      }
-
-      const stagingWrites: Record<string, unknown> = {
-        [QUEUE_V4_STAGING_KEY]: upgradedItems,
-      };
-      if (sourceClient !== null) {
-        stagingWrites[SYNC_CLIENT_V4_STAGING_KEY] = sourceClient;
-      }
-      if (quarantinedEntries.length > 0) {
-        stagingWrites[QUARANTINE_V4_STAGING_KEY] = quarantinedEntries;
-      }
-      await setChecked(area, stagingWrites);
-      checksums["queue"] = sha256Hex(JSON.stringify(upgradedItems));
-      checksums["quarantine"] = sha256Hex(JSON.stringify(quarantinedEntries));
-      if (sourceClient !== null) {
-        checksums["syncClient"] = sha256Hex(JSON.stringify(sourceClient));
-      }
-      await input.onStage?.("after_copy");
-
-      // Stage 3: Reconcile counts, SHA-256, and monotonic sync-client.nextSeq.
-      record = withRecordPatch(record, { phase: "reconciling", updatedAt: nowIso() });
-      await setChecked(area, {
-        [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record),
-      });
-
-      if (upgradedItems.length + quarantinedEntries.length !== sourceQueue.length) {
-        throw new ClipperStorageMigrationError(
-          "RECONCILIATION_FAILED",
-          "Queue item count mismatch after upgrade/quarantine split",
-        );
-      }
-      const stagedQueueReadBack = await readRaw(area, QUEUE_V4_STAGING_KEY);
-      if (
-        sha256Hex(JSON.stringify(Array.isArray(stagedQueueReadBack) ? stagedQueueReadBack : [])) !==
-        checksums["queue"]
-      ) {
-        throw new ClipperStorageMigrationError(
-          "RECONCILIATION_FAILED",
-          "Staged offline queue SHA-256 mismatch",
-        );
-      }
-      if (sourceClient !== null) {
-        const stagedClientReadBack = parseSyncClient(await readRaw(area, SYNC_CLIENT_V4_STAGING_KEY));
-        if (
-          stagedClientReadBack === null ||
-          stagedClientReadBack.clientId !== sourceClient.clientId ||
-          stagedClientReadBack.nextSeq < sourceClient.nextSeq ||
-          stagedClientReadBack.nextSeq <= maxQueuedClientSeq
-        ) {
-          throw new ClipperStorageMigrationError(
-            "RECONCILIATION_FAILED",
-            "sync-client clientId or monotonic nextSeq failed reconciliation",
-          );
-        }
-      }
-      await input.onStage?.("after_reconcile");
-    } catch (err) {
-      await removeBestEffort(area, tempKeys);
-      const message = err instanceof Error ? err.message : String(err);
-      record = withRecordPatch(record, {
-        phase: "aborted",
-        updatedAt: nowIso(),
-        committedAt: null,
-        completedAt: null,
-        lastError: message,
-      });
-      await setChecked(area, {
-        [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record),
-      });
-      if (err instanceof ClipperStorageMigrationError) throw err;
-      if (isQuotaError(err)) {
-        throw new ClipperStorageMigrationError("QUOTA_EXCEEDED", message, err);
-      }
-      throw new ClipperStorageMigrationError("MIGRATION_STEP_FAILED", message, err);
-    }
-
-    // Stage 4: Persist committed record BEFORE atomic switch + revision bump.
-    const committedAt = nowIso();
-    record = withRecordPatch(record, {
-      phase: "committed",
-      updatedAt: committedAt,
-      committedAt,
-      completedAt: null,
-      checksums,
-      counts: {
-        outbox: upgradedItems.length,
-        deadLetters: quarantinedEntries.length,
-        pendingBlobs: 0,
-        aliases: 0,
-        drafts: 0,
-      },
-      clientIdHash: sourceClient ? sha256Hex(sourceClient.clientId) : null,
-      lastError: null,
-    });
-    await setChecked(area, {
-      [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record),
-    });
-    await input.onStage?.("after_commit_record");
-
-    const finalRevision = await commitStagingToLive(area);
-    await input.onStage?.("after_pointer_switch");
-
-    // Stage 5: Strict v4 readability verification.
-    verifyStrictV4LiveQueueLenient(
-      await readRaw(area, CLIPPER_OFFLINE_QUEUE_KEY),
-      toStorageVersion,
-      toProtocolVersion,
-    );
-    const verifiedClient = parseSyncClient(await readRaw(area, CLIPPER_SYNC_CLIENT_STATE_KEY));
-    if (
-      sourceClient !== null &&
-      (verifiedClient === null ||
-        verifiedClient.clientId !== sourceClient.clientId ||
-        verifiedClient.nextSeq !== sourceClient.nextSeq)
-    ) {
-      throw new ClipperStorageMigrationError(
-        "STRICT_VERIFY_FAILED",
-        "sync-client failed strict v4 post-switch verification",
-      );
-    }
-    record = withRecordPatch(record, {
-      phase: "verified",
-      updatedAt: nowIso(),
-      completedAt: null,
-      lastError: null,
-    });
-    await setChecked(area, {
-      [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record),
-    });
-    await input.onStage?.("after_verify");
-
-    // Stage 6: Clean up v3 backups & staging only after Stage 5 succeeded.
-    await removeBestEffort(area, tempKeys);
-    await input.onStage?.("after_cleanup");
-
-    const completedAt = nowIso();
-    record = withRecordPatch(record, {
-      phase: "completed",
-      updatedAt: completedAt,
-      completedAt,
-      lastError: null,
-    });
-    await setChecked(area, {
-      [CLIPPER_STORAGE_MIGRATION_KEY]: serializeStorageMigrationRecord(record),
-    });
-
-    const recoveryManifest =
-      quarantinedEntries.length > 0
-        ? {
-            schemaVersion: 1 as const,
-            exportedAt: completedAt,
-            source: "clipper" as const,
-            entries: quarantinedEntries,
-          }
-        : null;
-
-    return {
-      status: "migrated",
-      record,
-      revision: finalRevision,
-      migratedCount: upgradedItems.length,
-      quarantinedCount: quarantinedEntries.length,
-      blockedByQuarantine: quarantinedEntries.length > 0,
-      syncClient: verifiedClient,
-      recoveryManifest,
-    };
-  });
+  const ctx: ClipperMigrationContext = {
+    area,
+    input,
+    nowIso: input.nowIso ?? (() => new Date().toISOString()),
+    fromStorageVersion: input.fromStorageVersion ?? LEGACY_LOCAL_SYNC_STORAGE_VERSION,
+    toStorageVersion: input.toStorageVersion ?? LOCAL_SYNC_STORAGE_VERSION,
+    toProtocolVersion: input.toProtocolVersion ?? DEFAULT_TARGET_PROTOCOL_VERSION,
+    tempKeys: [
+      QUEUE_V4_STAGING_KEY,
+      SYNC_CLIENT_V4_STAGING_KEY,
+      QUARANTINE_V4_STAGING_KEY,
+      CLIPPER_OFFLINE_QUEUE_V3_BACKUP_KEY,
+      CLIPPER_SYNC_CLIENT_V3_BACKUP_KEY,
+    ] as const,
+  };
+  return withOfflineQueueLock(() => executeClipperStorageMigrationLocked(ctx));
 }
 
 export async function inspectClipperMigrationQuarantine(

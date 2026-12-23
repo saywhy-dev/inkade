@@ -1,4 +1,4 @@
-import type { LocalOutboxStore, LocalReplicaStore, SyncEngine } from "@inkade/sync-engine";
+import type { LocalOutboxStore, LocalReplicaStore, StoredSyncEntity, SyncEngine } from "@inkade/sync-engine";
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import type {
   DocumentId,
@@ -234,6 +234,146 @@ async function resolveFollowUpExpectedVersion(params: {
   return vars.expectedVersion;
 }
 
+function buildObjectPatchFields(vars: LocalFirstPatchDocumentMetaInput) {
+  return {
+    ...(vars.title !== undefined ? { title: vars.title } : {}),
+    ...(vars.icon !== undefined ? { icon: vars.icon } : {}),
+    ...(vars.docStatus !== undefined ? { docStatus: vars.docStatus } : {}),
+    ...(vars.spaceId !== undefined ? { spaceId: vars.spaceId } : {}),
+    ...(vars.pinned !== undefined ? { pinned: vars.pinned } : {}),
+    ...(vars.addTags !== undefined ? { addTags: vars.addTags } : {}),
+    ...(vars.removeTags !== undefined ? { removeTags: vars.removeTags } : {}),
+    ...(vars.propertiesPatch !== undefined ? { propertiesPatch: vars.propertiesPatch } : {}),
+    ...(vars.triagePatch !== undefined ? { triagePatch: vars.triagePatch } : {}),
+    ...(vars.syncBacklinks !== undefined ? { syncBacklinks: vars.syncBacklinks } : {}),
+  };
+}
+
+async function executeDirectMetaPatch(params: {
+  readonly vars: LocalFirstPatchDocumentMetaInput;
+  readonly client: InkadeClient;
+  readonly queryClient: ReturnType<typeof useQueryClient>;
+  readonly replicaDoc: DocumentRecord | null;
+  readonly shared: PatchMetaSharedState | undefined;
+}): Promise<LocalFirstPatchDocumentMetaResult> {
+  const { vars, client, queryClient, replicaDoc, shared } = params;
+  try {
+    const updated = await client.documents.update(
+      vars.documentId,
+      buildDirectMetaUpdateInput(vars, replicaDoc ?? (shared?.prePatchDoc as DocumentRecord | null) ?? null),
+    );
+    queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
+    replaceDocumentInListCaches(queryClient, projectDocumentSummary(updated));
+    await Promise.all(
+      inkadeInvalidations.documentChanged(queryClient, {
+        documentId: updated.id,
+        kind: updated.kind,
+      }),
+    );
+    return { document: updated, mutationId: null };
+  } catch (error) {
+    if (isVersionConflict(error)) {
+      // Converge to the server's truth instead of keeping a speculative local value; the
+      // caller's onError still surfaces the conflict to the user.
+      const converged = await convergeToAuthoritativeDocument(
+        client,
+        queryClient,
+        null,
+        vars.documentId,
+      );
+      if (shared && converged) shared.converged = true;
+    }
+    throw error;
+  }
+}
+
+async function executeSyncedMetaPatch(params: {
+  readonly vars: LocalFirstPatchDocumentMetaInput;
+  readonly engine: SyncEngine;
+  readonly outboxStore: LocalOutboxStore | null;
+  readonly replicaStore: LocalReplicaStore | null;
+  readonly client: InkadeClient | null;
+  readonly queryClient: ReturnType<typeof useQueryClient>;
+  readonly existingEntity: StoredSyncEntity<DocumentRecord> | null;
+  readonly replicaDoc: DocumentRecord | null;
+  readonly existingDoc: DocumentRecord | null;
+  readonly shared: PatchMetaSharedState | undefined;
+}): Promise<LocalFirstPatchDocumentMetaResult> {
+  const { vars, engine, outboxStore, replicaStore, client, queryClient, existingEntity, replicaDoc, existingDoc, shared } = params;
+  const nowIso = shared?.nowIso ?? new Date().toISOString();
+  const rawUpdatedDoc = applyOptimisticMetaPatch(existingDoc, vars, nowIso);
+  const effectiveExpectedVersion = await resolveFollowUpExpectedVersion({
+    vars,
+    engine,
+    outboxStore,
+    replicaDoc,
+  });
+  const updatedDoc =
+    rawUpdatedDoc &&
+    effectiveExpectedVersion !== undefined &&
+    effectiveExpectedVersion > rawUpdatedDoc.version
+      ? { ...rawUpdatedDoc, version: effectiveExpectedVersion }
+      : rawUpdatedDoc;
+  const optimisticPut =
+    updatedDoc && replicaStore
+      ? buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
+          existing: existingEntity,
+          spaceId: updatedDoc.spaceId,
+          scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
+          scopeRootId: updatedDoc.id,
+          version: updatedDoc.version,
+          updatedAt: nowIso,
+        })
+      : null;
+  let record: Awaited<ReturnType<typeof engine.enqueueMutation>>;
+  try {
+    const res = await engine.enqueueMutationWithProjection({
+      ...(vars.followUpMutationId ? { followUpMutationId: vars.followUpMutationId } : {}),
+      op: {
+        op: "object.patch",
+        entityType: "document",
+        entityId: vars.documentId,
+        ...(effectiveExpectedVersion !== undefined
+          ? { expectedVersion: effectiveExpectedVersion }
+          : {}),
+        patch: buildObjectPatchFields(vars),
+      },
+      ...(optimisticPut ? { projection: { puts: [optimisticPut] } } : {}),
+    });
+    record = res.record;
+  } catch (error) {
+    if (isVersionConflict(error) && client) {
+      // Stale optimistic lock: restore the authoritative server document (and replica) so a
+      // conflicted metadata patch never leaves speculative title/tags/properties in place.
+      const converged = await convergeToAuthoritativeDocument(
+        client,
+        queryClient,
+        replicaStore,
+        vars.documentId,
+      );
+      if (shared && converged) shared.converged = true;
+    }
+    throw error;
+  }
+
+  let resultDoc = updatedDoc;
+  if (updatedDoc) {
+    const rebasedVersion =
+      record.op.op === SYNC_OP_NAMES.byKey.ObjectPatch &&
+      typeof record.op.expectedVersion === "number" &&
+      record.op.expectedVersion > updatedDoc.version
+        ? record.op.expectedVersion
+        : updatedDoc.version;
+    const nextDoc =
+      rebasedVersion !== updatedDoc.version
+        ? { ...updatedDoc, version: rebasedVersion }
+        : updatedDoc;
+    await applyOptimisticDocToCaches(queryClient, nextDoc, replicaStore);
+    resultDoc = nextDoc;
+  }
+  return { document: resultDoc, mutationId: record.mutationId };
+}
+
 /** Local-first document metadata patch hook (`title`, `spaceId`, `pinned`, `tags`, `properties`, `triage`). */
 export function useLocalFirstPatchDocumentMeta(
   options?: InkadeMutationOptions<
@@ -281,123 +421,26 @@ export function useLocalFirstPatchDocumentMeta(
       const existingDoc = replicaDoc ?? prePatchFullDoc;
 
       if (!syncCtx?.engine) {
-        const client = requireInkadeClient(sdkCtx?.client ?? null);
-        try {
-          const updated = await client.documents.update(
-            vars.documentId,
-            buildDirectMetaUpdateInput(vars, replicaDoc ?? (shared?.prePatchDoc as DocumentRecord | null) ?? null),
-          );
-          queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
-          replaceDocumentInListCaches(queryClient, projectDocumentSummary(updated));
-          await Promise.all(
-            inkadeInvalidations.documentChanged(queryClient, {
-              documentId: updated.id,
-              kind: updated.kind,
-            }),
-          );
-          return { document: updated, mutationId: null };
-        } catch (error) {
-          if (isVersionConflict(error)) {
-            // Converge to the server's truth instead of keeping a speculative local value; the
-            // caller's onError still surfaces the conflict to the user.
-            const converged = await convergeToAuthoritativeDocument(
-              client,
-              queryClient,
-              null,
-              vars.documentId,
-            );
-            if (shared && converged) shared.converged = true;
-          }
-          throw error;
-        }
+        return executeDirectMetaPatch({
+          vars,
+          client: requireInkadeClient(sdkCtx?.client ?? null),
+          queryClient,
+          replicaDoc,
+          shared,
+        });
       }
-
-      const nowIso = shared?.nowIso ?? new Date().toISOString();
-      const rawUpdatedDoc = applyOptimisticMetaPatch(existingDoc, vars, nowIso);
-      const effectiveExpectedVersion = await resolveFollowUpExpectedVersion({
+      return executeSyncedMetaPatch({
         vars,
         engine: syncCtx.engine,
         outboxStore: syncCtx.outboxStore,
+        replicaStore,
+        client: sdkCtx?.client ?? null,
+        queryClient,
+        existingEntity,
         replicaDoc,
+        existingDoc,
+        shared,
       });
-      const updatedDoc =
-        rawUpdatedDoc &&
-        effectiveExpectedVersion !== undefined &&
-        effectiveExpectedVersion > rawUpdatedDoc.version
-          ? { ...rawUpdatedDoc, version: effectiveExpectedVersion }
-          : rawUpdatedDoc;
-      const optimisticPut =
-        updatedDoc && replicaStore
-          ? buildReplicaEntityRecord("document", vars.documentId, updatedDoc, {
-              existing: existingEntity,
-              spaceId: updatedDoc.spaceId,
-              scopeRootType: CORE_ENTITY_TYPES.byKey.Document,
-              scopeRootId: updatedDoc.id,
-              version: updatedDoc.version,
-              updatedAt: nowIso,
-            })
-          : null;
-      let record: Awaited<ReturnType<typeof syncCtx.engine.enqueueMutation>>;
-      try {
-        const res = await syncCtx.engine.enqueueMutationWithProjection({
-          ...(vars.followUpMutationId ? { followUpMutationId: vars.followUpMutationId } : {}),
-          op: {
-            op: "object.patch",
-            entityType: "document",
-            entityId: vars.documentId,
-            ...(effectiveExpectedVersion !== undefined
-              ? { expectedVersion: effectiveExpectedVersion }
-              : {}),
-            patch: {
-              ...(vars.title !== undefined ? { title: vars.title } : {}),
-              ...(vars.icon !== undefined ? { icon: vars.icon } : {}),
-              ...(vars.docStatus !== undefined ? { docStatus: vars.docStatus } : {}),
-              ...(vars.spaceId !== undefined ? { spaceId: vars.spaceId } : {}),
-              ...(vars.pinned !== undefined ? { pinned: vars.pinned } : {}),
-              ...(vars.addTags !== undefined ? { addTags: vars.addTags } : {}),
-              ...(vars.removeTags !== undefined ? { removeTags: vars.removeTags } : {}),
-              ...(vars.propertiesPatch !== undefined ? { propertiesPatch: vars.propertiesPatch } : {}),
-              ...(vars.triagePatch !== undefined ? { triagePatch: vars.triagePatch } : {}),
-              ...(vars.syncBacklinks !== undefined ? { syncBacklinks: vars.syncBacklinks } : {}),
-            },
-          },
-          ...(optimisticPut ? { projection: { puts: [optimisticPut] } } : {}),
-        });
-        record = res.record;
-      } catch (error) {
-        if (isVersionConflict(error)) {
-          // Stale optimistic lock: restore the authoritative server document (and replica) so a
-          // conflicted metadata patch never leaves speculative title/tags/properties in place.
-          const client = sdkCtx?.client ?? null;
-          if (client) {
-            const converged = await convergeToAuthoritativeDocument(
-              client,
-              queryClient,
-              replicaStore,
-              vars.documentId,
-            );
-            if (shared && converged) shared.converged = true;
-          }
-        }
-        throw error;
-      }
-
-      let resultDoc = updatedDoc;
-      if (updatedDoc) {
-        const rebasedVersion =
-          record.op.op === SYNC_OP_NAMES.byKey.ObjectPatch &&
-          typeof record.op.expectedVersion === "number" &&
-          record.op.expectedVersion > updatedDoc.version
-            ? record.op.expectedVersion
-            : updatedDoc.version;
-        const nextDoc =
-          rebasedVersion !== updatedDoc.version
-            ? { ...updatedDoc, version: rebasedVersion }
-            : updatedDoc;
-        await applyOptimisticDocToCaches(queryClient, nextDoc, replicaStore);
-        resultDoc = nextDoc;
-      }
-      return { document: resultDoc, mutationId: record.mutationId };
     },
     onError: (error, vars, context, mutCtx) => {
       const ctx = context as
