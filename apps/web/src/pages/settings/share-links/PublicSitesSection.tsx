@@ -92,7 +92,7 @@ function PublicSiteRow({
     <SettingRow
       badge={
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge size="sm" variant={site.enabled ? "default" : "outline"}>
+          <Badge size="sm" variant={site.enabled ? "success" : "outline"}>
             {site.enabled ? t("garden.statusLive") : t("garden.statusPaused")}
           </Badge>
           <Badge size="sm" variant="secondary">

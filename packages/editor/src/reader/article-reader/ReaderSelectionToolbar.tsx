@@ -7,11 +7,15 @@ import type {
   SelectionAnchor,
   ThreadBindingId,
 } from "@inkade/core";
+import { autoUpdate } from "@floating-ui/dom";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatPlusIcon, CopyIcon, PencilIcon, QuoteIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button, cn } from "@inkade/ui";
 import { BubbleHighlightPanel } from "../../core/BubbleHighlightPanel.tsx";
+import { EditorPortal } from "../../core/EditorPortal.tsx";
+import { computeFloatingPortalPosition } from "../../core/FloatingTriggerMenu.tsx";
 import { COMMENT_COLOR_SPECS } from "../../core/marginalia-colors.ts";
 import { SelectionActionBar } from "../../core/SelectionActionBar.tsx";
 import {
@@ -63,14 +67,74 @@ export function ReaderSelectionToolbar({
   const noteColor: CommentColor = isComposerOpen ? overlayState.noteColor : "amber";
   const noteInput = isComposerOpen ? overlayState.noteInput : "";
   const effectiveOwnerId = overlayOwnerId ?? ARTICLE_READER_OVERLAY_OWNER_ID;
+  const anchorOriginRef = useRef<HTMLSpanElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const [portalAnchor, setPortalAnchor] = useState<HTMLElement | null>(null);
+  const [coords, setCoords] = useState<{ readonly x: number; readonly y: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const origin = anchorOriginRef.current;
+    const container = origin?.parentElement ?? null;
+    setPortalAnchor((prev) => (prev === container ? prev : container));
+    const toolbar = toolbarRef.current;
+    if (!origin || !toolbar) return;
+
+    let cancelled = false;
+    const virtualEl = {
+      getBoundingClientRect: (): DOMRect => {
+        const originRect = origin.getBoundingClientRect();
+        return new DOMRect(
+          originRect.left + overlayState.left,
+          originRect.top + overlayState.top,
+          1,
+          1,
+        );
+      },
+      contextElement: container ?? origin,
+    };
+
+    const update = (): void => {
+      if (cancelled || !origin.isConnected || !toolbar.isConnected) return;
+      computeFloatingPortalPosition({
+        virtualEl,
+        floatingEl: toolbar,
+        placement: "bottom-start",
+        padding: 12,
+        crossAxis: true,
+        onPosition: ({ x, y }) => {
+          if (cancelled) return;
+          setCoords({ x, y });
+        },
+      });
+    };
+
+    update();
+    const cleanup = autoUpdate(virtualEl, toolbar, update);
+    return () => {
+      cancelled = true;
+      cleanup();
+    };
+  }, [isComposerOpen, overlayState.left, overlayState.top]);
 
   return (
-    <div
-      className="absolute z-[var(--z-popup)]"
-      data-inkade-overlay-owner={effectiveOwnerId}
-      data-inkade-ui-overlay="true"
-      style={{ top: `${overlayState.top}px`, left: `${overlayState.left}px` }}
-    >
+    <>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 left-0 size-0"
+        ref={anchorOriginRef}
+      />
+      <EditorPortal anchor={portalAnchor} data-inkade-overlay-owner={effectiveOwnerId}>
+        <div
+          className="fixed z-[var(--z-popup)] max-w-[calc(100vw-1.5rem)]"
+          data-inkade-overlay-owner={effectiveOwnerId}
+          data-inkade-ui-overlay="true"
+          ref={toolbarRef}
+          style={
+            coords
+              ? { top: `${coords.y}px`, left: `${coords.x}px` }
+              : { top: `${overlayState.top}px`, left: `${overlayState.left}px` }
+          }
+        >
       <SelectionActionBar
         drawer={
           onCreateComment ? (
@@ -181,6 +245,8 @@ export function ReaderSelectionToolbar({
           {t("reader.copyQuote")}
         </Button>
       </SelectionActionBar>
-    </div>
+        </div>
+      </EditorPortal>
+    </>
   );
 }

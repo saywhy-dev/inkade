@@ -173,7 +173,7 @@ export function TemplatePropertiesBuilder({
   return (
     <div className="flex w-full flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <SegmentedControl size="sm">
+        <SegmentedControl size="xs">
           <SegmentedControlItem
             onClick={() => setMode("visual")}
             pressed={mode === "visual"}
@@ -232,12 +232,12 @@ export function TemplatePropertiesBuilder({
           surface="dashed"
         />
       ) : (
-        <div className="flex flex-col gap-1.5">
+        <div className="@container flex flex-col gap-1.5">
           {entries.map((entry) => {
             const { id, row } = entry;
             return (
               <div
-                className="grid grid-cols-[minmax(0,1fr)_88px_minmax(0,1.6fr)_28px] items-start gap-1.5"
+                className="grid grid-cols-[minmax(0,1fr)_88px_28px] items-start gap-1.5 @[28rem]:grid-cols-[minmax(0,1fr)_88px_minmax(0,1.6fr)_28px]"
                 key={id}
               >
                 <Input
@@ -278,35 +278,37 @@ export function TemplatePropertiesBuilder({
                   </SelectPopup>
                 </Select>
 
-                <LiquidTemplateEditor
-                  disabled={disabled}
-                  extraVariables={extraVariables}
-                  onChange={(nextVal) =>
-                    commitEntries(
-                      entries.map((item) =>
-                        item.id === id ? { ...item, row: { ...item.row, value: nextVal } } : item,
-                      ),
-                    )
-                  }
-                  placeholder={t("templateEditor.propertyValuePlaceholder")}
-                  preset={preset}
-                  sampleValues={sampleValues}
-                  showModeToggle={false}
-                  showToolbar={false}
-                  singleLine
-                  value={row.value}
-                />
+                <div className="order-4 col-span-3 min-w-0 @[28rem]:order-3 @[28rem]:col-span-1">
+                  <LiquidTemplateEditor
+                    disabled={disabled}
+                    extraVariables={extraVariables}
+                    onChange={(nextVal) =>
+                      commitEntries(
+                        entries.map((item) =>
+                          item.id === id ? { ...item, row: { ...item.row, value: nextVal } } : item,
+                        ),
+                      )
+                    }
+                    placeholder={t("templateEditor.propertyValuePlaceholder")}
+                    preset={preset}
+                    sampleValues={sampleValues}
+                    showModeToggle={false}
+                    showToolbar={false}
+                    singleLine
+                    value={row.value}
+                  />
+                </div>
 
                 <Button
                   aria-label={t("templateEditor.propertyRemoveAria")}
-                  className="mt-0.5"
+                  className="order-3 mt-0.5 text-muted-foreground hover:text-[var(--destructive-text)] @[28rem]:order-4"
                   disabled={disabled}
                   onClick={() => commitEntries(entries.filter((item) => item.id !== id))}
                   size="icon-xs"
                   type="button"
                   variant="ghost"
                 >
-                  <TrashIcon className="size-3.5 text-muted-foreground hover:text-[var(--destructive-text)]" />
+                  <TrashIcon className="size-3.5" />
                 </Button>
               </div>
             );

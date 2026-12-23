@@ -26,6 +26,7 @@ export interface TasksSavedViewsControlProps {
   readonly onReset?: ((view: SavedView) => void) | undefined;
   readonly onDelete: (viewId: SavedViewId) => Promise<unknown> | void;
   readonly onCreate: () => void;
+  readonly size?: "xs" | "sm" | undefined;
 }
 
 /**
@@ -43,6 +44,7 @@ export function TasksSavedViewsControl({
   onReset,
   onDelete,
   onCreate,
+  size = "xs",
 }: TasksSavedViewsControlProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const [open, setOpen] = useState(false);
@@ -65,7 +67,7 @@ export function TasksSavedViewsControl({
             data-dirty={isDirty && activeView ? "true" : undefined}
             data-testid="tasks-saved-views-trigger"
             data-touch-expand="true"
-            size="xs"
+            size={size}
             title={isDirty && activeView ? t("entities.unsavedViewChanges") : t("tasks.savedViewsAria")}
             variant={activeSavedViewId ? "secondary" : "ghost"}
           />

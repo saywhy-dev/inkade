@@ -165,7 +165,7 @@ export function CommandPreviewPane({
         <p className="text-xs text-muted-foreground">{t("command.previewEmptyHint")}</p>
       )}
       {isDocumentLike && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 border-t border-border/60 -mx-3.5 -mb-3.5 px-3.5 py-3 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             <Kbd>{formatShortcut("Shift+Enter")}</Kbd>
             <span>{t("command.splitHint")}</span>

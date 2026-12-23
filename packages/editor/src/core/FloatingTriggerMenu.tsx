@@ -1,6 +1,6 @@
 "use client";
 
-import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
+import { autoUpdate, computePosition, flip, offset, shift, type Placement } from "@floating-ui/dom";
 import { cn, EditorPopoverSurface, isImeEvent, ScrollArea } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -75,6 +75,39 @@ export interface FloatingTriggerMenuProps {
  * Unified `@floating-ui/dom` anchored trigger menu shell shared by `TriggerCommandMenu`
  * (ArticleEditor) and `OutlineTriggerPopover` (ProseMirrorOutlineEditor).
  */
+export function computeFloatingPortalPosition(params: {
+  readonly virtualEl: {
+    readonly getBoundingClientRect: () => DOMRect;
+    readonly contextElement?: Element;
+  };
+  readonly floatingEl: HTMLElement;
+  readonly placement: Placement;
+  readonly offsetPx?: number | undefined;
+  readonly padding: number;
+  readonly crossAxis?: boolean | undefined;
+  readonly onPosition: (pos: {
+    readonly x: number;
+    readonly y: number;
+    readonly placement: Placement;
+  }) => void;
+}): void {
+  const { virtualEl, floatingEl, placement, offsetPx, padding, crossAxis, onPosition } = params;
+  const middleware = [
+    ...(offsetPx !== undefined ? [offset(offsetPx)] : []),
+    flip({ padding }),
+    shift({ padding, ...(crossAxis ? { crossAxis: true } : {}) }),
+  ];
+  void computePosition(virtualEl, floatingEl, {
+    strategy: "fixed",
+    placement,
+    middleware,
+  })
+    .then(({ x, y, placement: computed }) => {
+      onPosition({ x, y, placement: computed });
+    })
+    .catch(() => { /* floating positioning aborted on unmount */ });
+}
+
 export function FloatingTriggerMenu({
   anchorRect,
   open = true,
@@ -153,15 +186,14 @@ export function FloatingTriggerMenu({
     };
 
     const update = (): void => {
-      void computePosition(virtualEl, floatingEl, {
-        strategy: "fixed",
+      computeFloatingPortalPosition({
+        virtualEl,
+        floatingEl,
         placement,
-        middleware: [offset(offsetPx), flip({ padding }), shift({ padding })],
-      })
-        .then(({ x, y }) => {
-          setCoords({ x, y });
-        })
-        .catch(() => { /* floating positioning aborted on unmount */ });
+        offsetPx,
+        padding,
+        onPosition: ({ x, y }) => setCoords({ x, y }),
+      });
     };
 
     update();

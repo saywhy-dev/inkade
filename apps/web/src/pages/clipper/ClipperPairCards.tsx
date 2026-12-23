@@ -218,10 +218,7 @@ export function ClipperPairForm({
             {scopeMode === "recommended" ? (
               <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-muted/35 p-3">
                 <span className="text-xs text-muted-foreground">{t("clipper.webPairScopeRecommendedDesc")}</span>
-                <div className="flex items-center justify-between gap-3 pt-1">
-                  <span className="text-xs font-medium text-foreground">
-                    {t("scope.noHardDeleteBadge")}
-                  </span>
+                <div className="flex items-center justify-start pt-1">
                   <Badge size="sm" variant="outline">
                     <ShieldCheckIcon />
                     {t("scope.noHardDeleteBadge")}

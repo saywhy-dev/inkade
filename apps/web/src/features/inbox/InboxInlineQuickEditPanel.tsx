@@ -46,7 +46,7 @@ export function InboxInlineQuickEditPanel({
         rows={1}
         value={titleDraft}
       />
-      <div className="border-t border-[var(--inkade-divider)] pt-2">
+      <div className="border-t border-[var(--inkade-divider)] pt-3">
         <RichMarkdownComposer
           ariaLabel={t("inbox.quickEdit")}
           minRows={6}
@@ -65,7 +65,7 @@ export function InboxInlineQuickEditPanel({
           workspaceDocs={allDocs}
         />
       </div>
-      <div className="flex items-center justify-end gap-1.5 border-t border-[var(--inkade-divider)] pt-2.5">
+      <div className="flex items-center justify-end gap-1.5 border-t border-[var(--inkade-divider)] -mx-4 -mb-4 px-4 py-3">
         <Button onClick={onCancel} size="xs" type="button" variant="ghost">
           {t("common.cancel")}
         </Button>

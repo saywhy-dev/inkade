@@ -156,7 +156,7 @@ export function OptionsQuarantineSection({
                     disabled={anyBusy}
                     holdingLabel={t("clipper.quarantineDeleteHolding")}
                     onConfirm={() => onDelete(slot.scopeKey)}
-                    size="sm"
+                    size="xs"
                   >
                     <TrashIcon className="size-3" />
                     <span>{t("clipper.quarantineDeleteBtn")}</span>

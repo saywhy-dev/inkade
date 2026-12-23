@@ -129,7 +129,7 @@ export function AdeInlineActionMenu({
 
   const content = (
     <EditorPopoverSurface
-      className="fixed w-[26rem] gap-2.5 p-3"
+      className="fixed w-[min(26rem,calc(100vw-1.5rem))] gap-2.5 p-3"
       data-slot="ade-inline-action-menu"
       data-testid="editor-ade-action-menu"
       density="panel"
@@ -255,7 +255,7 @@ export function AdeInlineActionMenu({
       />
 
       {onDispatchAde && (
-        <div className="border-t border-border/60 pt-2">
+        <div className="border-t border-border/60 -mx-3 -mb-3 px-3 py-2.5">
           <Button className="w-full justify-center" onClick={() => dispatchToAde(prompt)} size="xs" type="button" variant={hasAiHandler ? "secondary" : "default"}>
             <SendIcon />
             {t("editor.aiDispatchAde")}

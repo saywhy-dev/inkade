@@ -160,6 +160,7 @@ function TasksHeaderActions({
         onReset={onResetSavedView}
         onUpdate={onUpdateSavedView}
         savedViews={taskSavedViews}
+        size="sm"
         updatePending={savedViewUpdatePending}
       />
 

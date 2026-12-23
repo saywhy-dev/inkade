@@ -9,7 +9,15 @@ import type {
 } from "@inkade/core";
 import type { DispatchEntityCommentResult } from "../marginalia-helpers.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, cn, InlineCallout, Skeleton } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  cn,
+  InlineCallout,
+  SegmentedControl,
+  SegmentedControlItem,
+  Skeleton,
+} from "@inkade/ui";
 import {
   AlertTriangleIcon,
   CodeIcon,
@@ -97,9 +105,9 @@ function ArtifactHeaderBar({
       <div className="flex min-w-0 items-center gap-2">
         <SparklesIcon className="size-4 shrink-0 text-primary" />
         <span className="truncate text-sm font-semibold text-foreground">{displayTitle}</span>
-        <Badge variant="outline">{t("inkadeArtifact.badgeLabel")}</Badge>
+        <Badge size="sm" variant="outline">{t("inkadeArtifact.badgeLabel")}</Badge>
         {ticket ? (
-          <Badge variant={ticket.sameSite ? "warning" : "success"}>
+          <Badge size="sm" variant={ticket.sameSite ? "warning" : "success"}>
             {ticket.sameSite ? <ShieldWarningIcon className="size-3" /> : <ShieldCheckIcon className="size-3" />}
             <span>{ticket.sameSite ? t("inkadeArtifact.securityModeSameSite") : t("inkadeArtifact.securityModeDualOrigin")}</span>
           </Badge>
@@ -109,11 +117,21 @@ function ArtifactHeaderBar({
       <div className="ml-auto flex flex-wrap items-center gap-1">
         {!readOnly && hasUpdateHeight ? (
           <>
-            <div className="hidden items-center rounded-[var(--radius-panel)] border border-border/70 bg-background/70 p-0.5 sm:flex">
-              <Button onClick={() => onApplyHeightPreset(260)} size="xs" type="button" variant={heightPx <= 300 ? "secondary" : "ghost"}>{t("inkadeArtifact.heightPresetCompact")}</Button>
-              <Button onClick={() => onApplyHeightPreset(420)} size="xs" type="button" variant={heightPx > 300 && heightPx <= 540 ? "secondary" : "ghost"}>{t("inkadeArtifact.heightPresetDefault")}</Button>
-              <Button onClick={() => onApplyHeightPreset(680)} size="xs" type="button" variant={heightPx > 540 ? "secondary" : "ghost"}>{t("inkadeArtifact.heightPresetTall")}</Button>
-            </div>
+            <SegmentedControl
+              aria-label={t("inkadeArtifact.heightPresetDefault")}
+              className="hidden sm:inline-flex"
+              size="xs"
+            >
+              <SegmentedControlItem onClick={() => onApplyHeightPreset(260)} pressed={heightPx <= 300}>
+                {t("inkadeArtifact.heightPresetCompact")}
+              </SegmentedControlItem>
+              <SegmentedControlItem onClick={() => onApplyHeightPreset(420)} pressed={heightPx > 300 && heightPx <= 540}>
+                {t("inkadeArtifact.heightPresetDefault")}
+              </SegmentedControlItem>
+              <SegmentedControlItem onClick={() => onApplyHeightPreset(680)} pressed={heightPx > 540}>
+                {t("inkadeArtifact.heightPresetTall")}
+              </SegmentedControlItem>
+            </SegmentedControl>
             <span aria-hidden="true" className="mx-1 hidden h-4 w-px bg-border/70 sm:inline-block" />
           </>
         ) : null}
@@ -145,7 +163,7 @@ function ArtifactHeaderBar({
         {headerExtra ? (
           <>
             <span aria-hidden="true" className="mx-1 h-4 w-px bg-border/70" />
-            <div className="ml-auto flex items-center">{headerExtra}</div>
+            <div className="flex items-center">{headerExtra}</div>
           </>
         ) : null}
       </div>
@@ -217,7 +235,7 @@ function ArtifactStaticFallbackCard({
       ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Badge variant="outline">{t("inkadeArtifact.fallbackBadge")}</Badge>
+        <Badge size="sm" variant="outline">{t("inkadeArtifact.fallbackBadge")}</Badge>
         <Button
           data-testid="inkade-artifact-source-toggle"
           onClick={() => frame.setShowSourcePreview((prev) => !prev)}

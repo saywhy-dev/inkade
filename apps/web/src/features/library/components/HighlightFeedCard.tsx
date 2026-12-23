@@ -213,7 +213,7 @@ export function HighlightFeedCard({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 -mx-3.5 -mb-3.5 px-3.5 py-2.5 text-xs">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button
             aria-label={`${targetLabel} — ${t("reader.jumpToHighlight")}`}

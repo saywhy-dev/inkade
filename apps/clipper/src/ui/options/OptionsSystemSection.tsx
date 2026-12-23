@@ -170,7 +170,7 @@ export function OptionsSystemSection({
               <RefreshIcon className="size-3" />
               <span>{t("clipper.offlineQueueFlushBtn")}</span>
             </Button>
-            <HoldConfirmButton disabled={offlineQueue.length === 0} onConfirm={onClearQueue} size="sm">
+            <HoldConfirmButton disabled={offlineQueue.length === 0} onConfirm={onClearQueue} size="xs">
               <TrashIcon className="size-3" />
               <span>{t("clipper.offlineQueueClearBtn")}</span>
             </HoldConfirmButton>
@@ -256,7 +256,7 @@ export function OptionsSystemSection({
                         disabled={busyQueueId === item.id}
                         holdingLabel={t("clipper.offlineDeadLetterHolding")}
                         onConfirm={() => onRemoveItem(item.id)}
-                        size="sm"
+                        size="xs"
                       >
                         <TrashIcon className="size-3" />
                         <span>{t("clipper.offlineDeadLetterDiscard")}</span>

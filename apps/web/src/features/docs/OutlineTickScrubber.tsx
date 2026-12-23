@@ -44,7 +44,7 @@ export const OutlineTickScrubber = memo(function OutlineTickScrubber({
     >
       <div
         className={cn(
-          "flex flex-col gap-1.5 py-2",
+          "flex w-full flex-col py-1.5",
           isLeft ? "items-start" : "items-end",
         )}
       >
@@ -57,17 +57,25 @@ export const OutlineTickScrubber = memo(function OutlineTickScrubber({
               aria-current={isActive ? "location" : undefined}
               aria-label={entry.text}
               className={cn(
-                "h-[3px] cursor-pointer rounded-full transition-[width,background-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
-                tickWidth,
-                isActive
-                  ? "w-7 bg-primary"
-                  : "bg-muted-foreground/45 group-hover/scrubber:bg-muted-foreground/75 hover:bg-foreground",
+                "group/tick flex h-[13px] w-full cursor-pointer items-center py-[5px]",
+                isLeft ? "justify-start" : "justify-end",
               )}
               key={`tick-${entry.slug}-${entry.startOffset}`}
               onClick={() => onScrollToHeading(entry)}
               title={entry.text}
               type="button"
-            />
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "block h-[3px] rounded-full transition-[width,background-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
+                  tickWidth,
+                  isActive
+                    ? "w-7 bg-primary"
+                    : "bg-muted-foreground/45 group-hover/scrubber:bg-muted-foreground/75 group-hover/tick:bg-foreground",
+                )}
+              />
+            </button>
           );
         })}
       </div>

@@ -557,7 +557,7 @@ describe("Loop 2A D4 settings polish regressions", () => {
 
     const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog).not.toBeNull();
-    expect(dialog!.className).toContain("max-w-[780px]");
+    expect(dialog!.className).toContain("max-w-[min(780px,calc(100vw-24px))]");
     // Single H1 owns "Appearance & Theme" in content pane (no duplicate span in top header bar)
     const contentPane = dialog!.querySelector('[data-slot="settings-content-pane"]');
     expect(contentPane).not.toBeNull();

@@ -85,7 +85,7 @@ function InspectorActivityTabPanel({
       footerSlot={
         <>
           {hasRetentionNoteSurface ? (
-            <div className="border-t border-border/60 pt-3" data-inspector-section="retention-note">
+            <div className="border-t border-border/60 pt-3.5" data-inspector-section="retention-note">
               <InboxTriageQuickNoteSection
                 allDocs={data.allDocs}
                 doc={doc}

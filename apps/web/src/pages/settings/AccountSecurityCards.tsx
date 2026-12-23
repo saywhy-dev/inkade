@@ -117,8 +117,8 @@ export function AccountChangePasswordCard({
           </span>
         }
       >
-        <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <form className="@container flex flex-col gap-3" onSubmit={handleSubmit}>
+          <div className="grid grid-cols-1 gap-2.5 @[34rem]:grid-cols-3">
             <Input
               aria-label={t("settings.accountCurrentPasswordLabel")}
               autoComplete="current-password"

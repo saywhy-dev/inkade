@@ -86,10 +86,13 @@ describe("ComposerSelectionToolbar placement", () => {
           />,
         );
       });
-      const surface = host.querySelector<HTMLElement>('[data-slot="composer-selection-toolbar"]');
+      const surface = document.body.querySelector<HTMLElement>('[data-slot="composer-selection-toolbar"]');
       expect(surface).not.toBeNull();
+      expect(host.contains(surface)).toBe(false);
       expect(surface?.getAttribute("data-placement")).toBe("below");
-      expect(surface?.className).toContain("top-[calc(100%+4px)]");
+      expect(surface?.getAttribute("data-inkade-ui-overlay")).toBe("true");
+      expect(surface?.className).toContain("fixed");
+      expect(surface?.className).toContain("max-w-[calc(100vw-1rem)]");
       expect(surface?.className).not.toContain("-top-9");
     } finally {
       editor.destroy();
@@ -124,9 +127,11 @@ describe("ComposerSelectionToolbar placement", () => {
           />,
         );
       });
-      const surface = host.querySelector<HTMLElement>('[data-slot="composer-selection-toolbar"]');
+      const surface = document.body.querySelector<HTMLElement>('[data-slot="composer-selection-toolbar"]');
+      expect(surface).not.toBeNull();
+      expect(host.contains(surface)).toBe(false);
       expect(surface?.getAttribute("data-placement")).toBe("above");
-      expect(surface?.className).toContain("bottom-[calc(100%+4px)]");
+      expect(surface?.className).toContain("fixed");
       expect(surface?.className).not.toContain("-top-9");
     } finally {
       editor.destroy();

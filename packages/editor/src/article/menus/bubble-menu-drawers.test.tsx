@@ -259,7 +259,7 @@ describe("BubbleMenuDrawers and AdeInlineResultBody", () => {
       );
       await Promise.resolve();
     });
-    const mentionTextarea = domEnv!.container.querySelector<HTMLTextAreaElement>(
+    const mentionTextarea = domEnv!.document.body.querySelector<HTMLTextAreaElement>(
       `textarea[placeholder="${enUS.reader.notePlaceholder}"]`,
     )!;
     expect(mentionTextarea).not.toBeNull();
@@ -271,7 +271,7 @@ describe("BubbleMenuDrawers and AdeInlineResultBody", () => {
       mentionTextarea.dispatchEvent(new Event("input", { bubbles: true }));
       await Promise.resolve();
     });
-    const mentionOpt = domEnv!.container.querySelector<HTMLButtonElement>(
+    const mentionOpt = domEnv!.document.body.querySelector<HTMLButtonElement>(
       `[data-testid="marginalia-agent-mention-option-${noteBinding.id}"]`,
     );
     expect(mentionOpt).not.toBeNull();
@@ -288,7 +288,7 @@ describe("BubbleMenuDrawers and AdeInlineResultBody", () => {
     });
     expect(mentionCreated).toHaveLength(0);
     await act(async () => {
-      domEnv!.container
+      domEnv!.document.body
         .querySelector("[data-slot='editor-bubble-highlight-panel'] form")!
         .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       await Promise.resolve();

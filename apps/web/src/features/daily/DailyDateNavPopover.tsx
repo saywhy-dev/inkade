@@ -135,7 +135,7 @@ export function DailyDateNavPopover({
             />
           </div>
 
-          <div className="border-t border-border/60 pt-3">
+          <div className="border-t border-border/60 -mx-3.5 -mb-3.5 px-3.5 py-3">
             <DatePicker
               ariaLabel={t("daily.openDayOutline")}
               className="w-full"

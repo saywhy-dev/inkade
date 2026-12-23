@@ -14,7 +14,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
-import { Badge, Button, cn, StatusDot } from "@inkade/ui";
+import { Button, cn, StatusDot } from "@inkade/ui";
 import {
   CheckCircleIcon,
   CloseIcon,
@@ -144,14 +144,18 @@ function VoiceSuggestedActionsList({
           return (
             <Button
               className={cn(
-                "h-auto max-w-full rounded-full py-0.5 text-[11px]",
+                "h-[var(--inkade-pill-h-chip)] max-w-full rounded-full px-2 text-[length:var(--inkade-pill-text)]",
                 added && "border-success-border bg-success-subtle text-success-text",
               )}
               disabled={added} key={item} onClick={() => onAddTodo(item)} size="xs" type="button" variant="outline"
             >
               <CheckCircleIcon className="size-3 shrink-0" />
               <span className="truncate">{item}</span>
-              {added && <Badge size="sm" variant="secondary">{t("voice.actionAddedBadge")}</Badge>}
+              {added && (
+                <span className="shrink-0 text-[length:var(--inkade-pill-text)] opacity-85">
+                  {`· ${t("voice.actionAddedBadge")}`}
+                </span>
+              )}
             </Button>
           );
         })}
@@ -246,16 +250,32 @@ export function StandaloneVoiceCaptureBar({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <VoiceRecorderStatusControl recorder={recorder} submitting={submitting} />
         <div className="flex flex-wrap items-center gap-1.5">
-          <button className="cursor-pointer rounded-md border border-border/80 bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground" data-testid="voice-language-toggle" onClick={cycleLanguage} title={t("voice.languageHintTooltip")} type="button">
+          <Button
+            aria-label={t("voice.languageHintTooltip")}
+            className="text-[length:var(--inkade-pill-text)]"
+            data-testid="voice-language-toggle"
+            onClick={cycleLanguage}
+            size="xs"
+            title={t("voice.languageHintTooltip")}
+            type="button"
+            variant="outline"
+          >
             {t(VOICE_LANG_LABEL_KEYS[recorder.languageHint] as "voice.langAuto")}
-          </button>
-          <button
+          </Button>
+          <Button
             aria-pressed={mergeWithNotes}
-            className={cn("cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors", mergeWithNotes ? "border-primary/40 bg-primary/10 text-primary" : "border-border/80 bg-background text-muted-foreground hover:text-foreground")}
-            data-testid="voice-merge-mode-toggle" onClick={() => setMergeWithNotes((prev) => !prev)} type="button"
+            className={cn(
+              "text-[length:var(--inkade-pill-text)]",
+              mergeWithNotes && "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary",
+            )}
+            data-testid="voice-merge-mode-toggle"
+            onClick={() => setMergeWithNotes((prev) => !prev)}
+            size="xs"
+            type="button"
+            variant="outline"
           >
             {t("voice.mergeNotesModeLabel")}
-          </button>
+          </Button>
           <Button disabled={submitting} onClick={() => uploadInputRef.current?.click()} size="xs" title={t("voice.uploadAudioFallbackBtn")} type="button" variant="ghost">
             <PaperclipIcon className="size-3" /><span className="hidden sm:inline">{t("voice.uploadAudioFallbackBtn")}</span>
           </Button>

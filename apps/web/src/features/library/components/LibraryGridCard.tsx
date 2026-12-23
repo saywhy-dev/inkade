@@ -206,7 +206,7 @@ function LibraryGridCardFooter({
   const readingMinutes = resolvePositiveReadingMinutes(doc.readingMinutes);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className={cn("flex flex-col", isCompact ? "gap-2" : "gap-2.5")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="inline-flex max-w-36 items-center gap-1 text-[11px] font-medium text-foreground/80">
@@ -260,7 +260,12 @@ function LibraryGridCardFooter({
       </div>
 
       {displayOptions.showTags && doc.tags.length > 0 && (
-        <div className={cn("border-t border-border/60", isCompact ? "pt-2" : "pt-2.5")}>
+        <div
+          className={cn(
+            "border-t border-border/60",
+            isCompact ? "-mx-3 -mb-3 px-3 py-2" : "-mx-4 -mb-4 px-4 py-2.5",
+          )}
+        >
           <TagList
             className="min-w-0 flex-1"
             emptyFallback={<span />}

@@ -100,7 +100,7 @@ function ActiveSpacesGroup({
           >
             <div
               className="flex min-w-0 flex-1 items-center gap-3"
-              style={depth > 0 ? { paddingLeft: `${depth * 20}px` } : undefined}
+              style={depth > 0 ? { paddingLeft: `${Math.min(depth, 4) * 20}px` } : undefined}
             >
               <SpaceIcon color={space.color} icon={space.icon} size="sm" withChip />
               <div className="min-w-0 flex-1">
