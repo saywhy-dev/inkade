@@ -14,10 +14,14 @@ import { z } from "zod";
 import {
   documentKindSchema,
   formatLocalIsoDate,
+  projectKeyPrefixSchema,
+  projectStatusSchema,
   shiftLocalCalendarDate,
   type CreateApiTokenInput,
   type CreateDocumentInput,
   type DocumentSummary,
+  type ProjectMilestoneId,
+  type ProjectWithTaskStats,
   type Space,
   type SpaceId,
 } from "../packages/core/src/index.ts";
@@ -33,6 +37,22 @@ const SHOWCASE_MANIFEST_SCHEMA = z.object({
   tokenNames: z.tuple([z.string(), z.string()]).optional(),
   rootSpaceNames: z.record(z.string(), z.string()).optional(),
   subSpaces: z.array(z.object({ key: z.string(), parentKey: z.enum(["research", "projects"]), slug: z.string(), name: z.string(), icon: z.string(), color: z.string(), defaultKind: documentKindSchema })),
+  projects: z.array(z.object({
+    key: z.string(),
+    spaceKey: z.string(),
+    keyPrefix: projectKeyPrefixSchema,
+    name: z.string(),
+    summary: z.string(),
+    color: z.string(),
+    status: projectStatusSchema,
+    targetDateOffset: z.number().nullable().optional(),
+    milestones: z.array(z.object({
+      name: z.string(),
+      description: z.string(),
+      targetDateOffset: z.number().nullable().optional(),
+      completed: z.boolean().optional(),
+    })).default([]),
+  })).optional(),
   bridgeSessions: z.array(z.object({ harnessName: ADE_KIND_SCHEMA, adeKind: ADE_KIND_SCHEMA, externalThreadId: z.string(), capabilities: z.object({ wake: z.boolean(), nudge: z.boolean(), monitor: z.boolean() }) })),
   documents: z.array(z.object({ key: z.string(), spaceKey: z.string(), kind: documentKindSchema, title: z.string(), tags: z.array(z.string()), pinned: z.boolean().optional(), sourceUrl: z.string().optional(), contentLines: z.array(z.string()) })),
   heroHighlights: z.array(z.object({ quote: z.string(), color: z.enum(["amber", "emerald"]), noteMarkdown: z.string(), commentMarkdown: z.string().optional() })),
@@ -51,7 +71,17 @@ const SHOWCASE_MANIFEST_SCHEMA = z.object({
       binding: z.object({ adeKind: ADE_KIND_SCHEMA, externalThreadId: z.string(), title: z.string(), status: BINDING_STATUS_SCHEMA, lastSummary: z.string() }).optional(),
     })),
   })),
-  kanbanTasks: z.array(z.object({ title: z.string(), spaceKey: z.string(), dayOffset: z.number().nullable(), priority: PRIORITY_SCHEMA, durationMin: z.number() })),
+  kanbanTasks: z.array(z.object({
+    title: z.string(),
+    spaceKey: z.string(),
+    projectKey: z.string().optional(),
+    milestoneIndex: z.number().int().nonnegative().optional(),
+    dayOffset: z.number().nullable(),
+    priority: PRIORITY_SCHEMA,
+    durationMin: z.number(),
+    completed: z.boolean().optional(),
+    delegate: z.object({ adeKind: ADE_KIND_SCHEMA, externalThreadId: z.string(), title: z.string() }).optional(),
+  })),
 });
 
 type ShowcaseManifest = z.infer<typeof SHOWCASE_MANIFEST_SCHEMA>;
@@ -252,11 +282,24 @@ export async function seedShowcase(options: { readonly baseUrl: string; readonly
   const secondTokenName = manifest.tokenNames?.[1] ?? "Codex · Nightly Digest Reader";
   const sampleToken = await ensureTokenByName(client, {
     name: firstTokenName,
-    scope: { permission: "write", spaceIds: [researchSpace.id, requireSpace("rfcs").id, projectsSpace.id, requireSpace("release").id], includeDescendants: true, denyHardDelete: true },
+    scope: {
+      permission: "write",
+      spaceIds: [researchSpace.id, requireSpace("rfcs").id, projectsSpace.id, requireSpace("release").id],
+      includeDescendants: true,
+      allowedEntityTypes: ["document", "outline_node", "task", "project", "project_milestone", "entity_comment", "entity_link", "custom:*"],
+      allowedTrustTiers: ["owner_authored", "agent_authored"],
+      denyHardDelete: true,
+    },
   });
   await ensureTokenByName(client, {
     name: secondTokenName,
-    scope: { permission: "read", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
+    scope: {
+      permission: "read",
+      spaceIds: "*",
+      includeDescendants: true,
+      allowedTrustTiers: ["owner_authored", "agent_authored"],
+      denyHardDelete: true,
+    },
   });
   for (const session of manifest.bridgeSessions) {
     await client.threadBindings.heartbeatBridgeSession({ ...session, workspacePath: options.workspacePath });
@@ -276,17 +319,84 @@ export async function seedShowcase(options: { readonly baseUrl: string; readonly
   const todayIso = formatLocalIsoDate(now);
   const dailyDocId = await seedDailyAndRoadmap(client, existingDocs, projectsSpace.id, todayIso, manifest.dailySections, manifest);
 
-  const existingTaskTitles = new Set((await client.tasks.list()).map((t) => t.title));
+  const existingProjects = [...(await client.projects.list({ includeArchived: true }))];
+  const projectByKey: Record<string, ProjectWithTaskStats> = {};
+  const milestonesByProjectKey: Record<string, ProjectMilestoneId[]> = {};
+  for (const projSpec of manifest.projects ?? []) {
+    let proj = existingProjects.find((p) => p.keyPrefix === projSpec.keyPrefix || p.name === projSpec.name);
+    if (!proj) {
+      const created = await client.projects.create({
+        spaceId: requireSpace(projSpec.spaceKey).id,
+        keyPrefix: projSpec.keyPrefix,
+        name: projSpec.name,
+        summary: projSpec.summary,
+        color: projSpec.color,
+        status: projSpec.status,
+        descriptionDocId: projSpec.key === "kernelGa" ? docsByKey.releaseDoc?.id : docsByKey.mcpModel?.id,
+        targetDate: typeof projSpec.targetDateOffset === "number" ? formatLocalIsoDate(shiftLocalCalendarDate(now, projSpec.targetDateOffset)) : null,
+      });
+      proj = await client.projects.get(created.id);
+      existingProjects.push(proj);
+    }
+    projectByKey[projSpec.key] = proj;
+    const existingMilestones = [...(await client.projects.listMilestones(proj.id))];
+    const milestoneIds: ProjectMilestoneId[] = [];
+    for (const [idx, mSpec] of projSpec.milestones.entries()) {
+      let milestone = existingMilestones.find((m) => m.name === mSpec.name);
+      if (!milestone) {
+        milestone = await client.projects.createMilestone(proj.id, {
+          name: mSpec.name,
+          description: mSpec.description,
+          targetDate: typeof mSpec.targetDateOffset === "number" ? formatLocalIsoDate(shiftLocalCalendarDate(now, mSpec.targetDateOffset)) : null,
+          sortOrder: idx,
+        });
+        if (mSpec.completed) {
+          milestone = await client.projects.updateMilestone(milestone.id, { completed: true });
+        }
+        existingMilestones.push(milestone);
+      }
+      milestoneIds.push(milestone.id);
+    }
+    milestonesByProjectKey[projSpec.key] = milestoneIds;
+  }
+
+  const existingTasks = await client.tasks.list();
+  const existingTaskTitles = new Set(existingTasks.map((t) => t.title));
   for (const item of manifest.kanbanTasks) {
-    if (existingTaskTitles.has(item.title.replace(/\s+#\S+/g, "").trim()) || existingTaskTitles.has(item.title)) continue;
-    await client.tasks.create({
-      title: item.title, spaceId: requireSpace(item.spaceKey).id, scheduledDate: item.dayOffset === null ? null : formatLocalIsoDate(shiftLocalCalendarDate(now, item.dayOffset)),
-      priority: item.priority, durationMin: item.durationMin, parseQuickSyntax: true, referenceDate: todayIso,
+    const cleanTitle = item.title.replace(/\s+#\S+/g, "").trim();
+    if (existingTaskTitles.has(cleanTitle) || existingTaskTitles.has(item.title)) continue;
+    const project = item.projectKey ? projectByKey[item.projectKey] : undefined;
+    const milestoneId =
+      item.projectKey && item.milestoneIndex !== undefined
+        ? milestonesByProjectKey[item.projectKey]?.[item.milestoneIndex]
+        : undefined;
+    const createdTask = await client.tasks.create({
+      title: item.title,
+      spaceId: requireSpace(item.spaceKey).id,
+      ...(project ? { projectId: project.id } : {}),
+      ...(milestoneId ? { milestoneId } : {}),
+      scheduledDate: item.dayOffset === null ? null : formatLocalIsoDate(shiftLocalCalendarDate(now, item.dayOffset)),
+      priority: item.priority,
+      durationMin: item.durationMin,
+      parseQuickSyntax: true,
+      referenceDate: todayIso,
     });
+    if (item.delegate) {
+      await client.tasks.delegate(createdTask.id, {
+        adeKind: item.delegate.adeKind,
+        externalThreadId: item.delegate.externalThreadId,
+        title: item.delegate.title,
+      });
+    }
+    if (item.completed) {
+      await client.tasks.complete(createdTask.id, true);
+    }
   }
   const docIds: Record<string, string> = { hero: heroDoc.id };
   for (const [key, doc] of Object.entries(docsByKey)) docIds[key] = doc.id;
-  return { baseUrl: options.baseUrl, locale: options.locale ?? "en-US", heroDocId: heroDoc.id, dailyDocId, docIds, spaces: allSpaces.length, documents: existingDocs.length, sampleTokenPrefix: sampleToken.tokenPrefix };
+  const projectIds: Record<string, string> = {};
+  for (const [key, proj] of Object.entries(projectByKey)) projectIds[key] = proj.id;
+  return { baseUrl: options.baseUrl, locale: options.locale ?? "en-US", heroDocId: heroDoc.id, dailyDocId, docIds, projectIds, spaces: allSpaces.length, documents: existingDocs.length, sampleTokenPrefix: sampleToken.tokenPrefix };
 }
 
 if (import.meta.main) {

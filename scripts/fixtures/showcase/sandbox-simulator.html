@@ -118,19 +118,19 @@
 
   <div class="kpis">
     <div class="card">
-      <div class="k">FTS5 Scope Pushdown</div>
+      <div class="k">6-Mouth SQL Pushdown</div>
       <div class="v" id="ftsLatency">11 ms</div>
-      <div class="sub">SQLite WAL · P95</div>
+      <div class="sub">SQLite WAL + FTS5 · P95</div>
     </div>
     <div class="card">
-      <div class="k">Coalesced Wake Batch</div>
+      <div class="k">Wake V2 Loop-Guard</div>
       <div class="v" id="wakeRate">14 req/m</div>
-      <div class="sub">1.5s debounce window</div>
+      <div class="sub">hop &lt; 2 · coalesced</div>
     </div>
     <div class="card">
-      <div class="k">Sandbox Origin</div>
+      <div class="k">Sandbox &amp; Sync</div>
       <div class="v" id="isolationMode" style="font-size:15px;padding-top:3px;">Cross-Origin</div>
-      <div class="sub" id="sourcesMeta">2 bound source specs</div>
+      <div class="sub" id="sourcesMeta">wa-sqlite Sync V4</div>
     </div>
   </div>
 

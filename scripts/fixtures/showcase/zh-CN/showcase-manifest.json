@@ -1,38 +1,64 @@
 {
   "heroTitle": "双源 Agent 工作空间架构",
   "heroArtifactTitle": "作用域与延迟沙盒模拟器",
-  "roadmapTitle": "工程路线图与分诊",
+  "roadmapTitle": "内核 V2 路线图与分诊",
   "tokenNames": [
     "Claude Code · 研究 Agent",
     "Codex · 夜间摘要阅读器"
   ],
+  "rootSpaceNames": {
+    "research": "研究",
+    "projects": "项目",
+    "inbox": "收件箱",
+    "daily": "每日"
+  },
   "subSpaces": [
+    { "key": "rfcs", "parentKey": "research", "slug": "architecture-rfcs", "name": "架构 RFC", "icon": "Layers", "color": "emerald", "defaultKind": "article" },
+    { "key": "evals", "parentKey": "research", "slug": "agent-evals", "name": "Agent 评测", "icon": "Cpu", "color": "purple", "defaultKind": "article" },
+    { "key": "release", "parentKey": "projects", "slug": "kernel-ga", "name": "内核 V2 GA", "icon": "Rocket", "color": "blue", "defaultKind": "article" }
+  ],
+  "projects": [
     {
-      "key": "rfcs",
-      "parentKey": "research",
-      "slug": "architecture-rfcs",
-      "name": "架构 RFC",
-      "icon": "Layers",
+      "key": "kernelGa",
+      "spaceKey": "release",
+      "keyPrefix": "INK",
+      "name": "企业内核 V2 与 GA",
+      "summary": "统一 objects(type_id, id) 对象根、27 类内置实体 + custom:* 开放对象、Sync V4 wa-sqlite 与 6 口 SQL Scope 下推。",
+      "color": "indigo",
+      "status": "in_progress",
+      "targetDateOffset": 14,
+      "milestones": [
+        { "name": "Foundation V3 内核收口", "description": "64 表冻结基线、11 张复合外键级联表与 CommandPipeline 单写入口。", "targetDateOffset": -3, "completed": true },
+        { "name": "Sync V4 与多端 GA", "description": "wa-sqlite OPFS/IDB 双区同步、D5 逃生护栏与 15 条 TLA+ 安全不变量。", "targetDateOffset": 14, "completed": false }
+      ]
+    },
+    {
+      "key": "mcpPlatform",
+      "spaceKey": "rfcs",
+      "keyPrefix": "MCP",
+      "name": "MCP V2.5 与宿主生态",
+      "summary": "40 工具 × 10 工具集 × 5 预设档位、Owner-Attested 指导记忆与 3 种宿主无关接入模式。",
       "color": "emerald",
-      "defaultKind": "article"
+      "status": "planned",
+      "targetDateOffset": 28,
+      "milestones": [
+        { "name": "开放工具集预设", "description": "knowledge / daily / execution / ade / all 预设与严格 Zod outputSchema。", "targetDateOffset": 10, "completed": true },
+        { "name": "多宿主接入指南", "description": "Claude Code、Codex、Cursor、OpenCode 与 Pi 接入示例。", "targetDateOffset": 28, "completed": false }
+      ]
     },
     {
-      "key": "evals",
-      "parentKey": "research",
-      "slug": "agent-evals",
-      "name": "Agent 评测",
-      "icon": "Cpu",
-      "color": "purple",
-      "defaultKind": "article"
-    },
-    {
-      "key": "release",
-      "parentKey": "projects",
-      "slug": "release-v1",
-      "name": "版本 v1.0",
-      "icon": "Rocket",
-      "color": "blue",
-      "defaultKind": "article"
+      "key": "mobileSync",
+      "spaceKey": "evals",
+      "keyPrefix": "MOB",
+      "name": "移动端 Native-First 与 Sync V4",
+      "summary": "基于 expo-sqlite 双区 Sync V4 与独立离线 @inkade/editor-host 产物的 React Native 客户端。",
+      "color": "amber",
+      "status": "in_progress",
+      "targetDateOffset": 21,
+      "milestones": [
+        { "name": "独立离线编辑器宿主", "description": "解耦 packages/editor-host 并以 SHA-256 校验同步移动端资源。", "targetDateOffset": -1, "completed": true },
+        { "name": "iOS 与 Android 烟测矩阵", "description": "离线队列、深浅色一致性与原生桥接全链路验证。", "targetDateOffset": 21, "completed": false }
+      ]
     }
   ],
   "bridgeSessions": [
@@ -40,41 +66,25 @@
       "harnessName": "claude-code",
       "adeKind": "claude-code",
       "externalThreadId": "claude_code_arch_review_01",
-      "capabilities": {
-        "wake": true,
-        "nudge": false,
-        "monitor": true
-      }
+      "capabilities": { "wake": true, "nudge": false, "monitor": true }
     },
     {
       "harnessName": "claude-code",
       "adeKind": "claude-code",
       "externalThreadId": "claude_code_scope_audit_04",
-      "capabilities": {
-        "wake": true,
-        "nudge": true,
-        "monitor": true
-      }
+      "capabilities": { "wake": true, "nudge": true, "monitor": true }
     },
     {
       "harnessName": "codex",
       "adeKind": "codex",
       "externalThreadId": "codex_proxy_audit_02",
-      "capabilities": {
-        "wake": true,
-        "nudge": true,
-        "monitor": false
-      }
+      "capabilities": { "wake": true, "nudge": true, "monitor": false }
     },
     {
       "harnessName": "codex",
       "adeKind": "codex",
       "externalThreadId": "codex_sandbox_audit_03",
-      "capabilities": {
-        "wake": true,
-        "nudge": true,
-        "monitor": true
-      }
+      "capabilities": { "wake": true, "nudge": true, "monitor": true }
     }
   ],
   "documents": [
@@ -82,89 +92,73 @@
       "key": "rfcScope",
       "spaceKey": "rfcs",
       "kind": "article",
-      "title": "RFC-014: SQL 级 Scope 下推",
-      "tags": [
-        "architecture",
-        "sql",
-        "security"
-      ],
+      "title": "RFC-014: 六口 SQL Scope 下推",
+      "tags": ["architecture", "sql", "security"],
       "pinned": true,
       "contentLines": [
         "> [!IMPORTANT]",
         "> 系统提示只引导 Agent 行为；真正的安全边界由 SQLite 查询下推强制。",
         "",
-        "每个列表查询、FTS5 搜索与 SSE 订阅都会把调用者的 `TokenScope` 编译为 SQL 谓词（`spaceIds`、`tagAllowlist`、`allowedKinds`、`denyHardDelete`）。",
+        "REST、`/mcp`、SSE、Sync V4 拉推、FTS5 搜索与 RAG 向量召回 6 处入口统一将 `TokenScope` 编译为 SQL 谓词（`spaceIds`、`tagAllowlist`、`allowedEntityTypes`、`allowedTrustTiers`、`denyHardDelete`），空允许集直接 fail-closed 为 `0 = 1`。",
         "",
         "## 交叉引用",
         "",
         "- 父规范：[[双源 Agent 工作空间架构]]",
-        "- 令牌矩阵：[[MCP 作用域访问模型]]",
-        "- 实时传输：[[Agent 唤醒与合并协议]]"
+        "- 令牌矩阵：[[MCP V2.5 作用域访问模型]]",
+        "- 实时传输：[[Wake V2 与防环路由协议]]"
       ]
     },
     {
       "key": "wakeSpec",
       "spaceKey": "evals",
       "kind": "article",
-      "title": "Agent 唤醒与合并协议",
-      "tags": [
-        "agents",
-        "protocol",
-        "benchmark"
-      ],
+      "title": "Wake V2 与防环路由协议",
+      "tags": ["agents", "protocol", "benchmark"],
       "contentLines": [
-        "评论线程通过 1.5 秒防抖合并器把人的反馈路由回绑定的 ADE 线程，并带有 20 req/min 的硬限流。",
+        "结构化 `inkade.wake.v2` 信封沿多态 `EntityRef` 目标投递 `@agent` 点名唤醒，执行 3 层确定性路由（显式绑定/任务委派 → 项目负责人 → 无活跃 Agent）并内置防环护栏（`hop >= 2` 或 `recentRootHops >= 3`）。",
         "",
-        "## 观测基准",
+        "## 分级优雅中断窗口",
         "",
-        "- **FTS5 作用域查询中位数**：10k 段落内 `11 ms`",
-        "- **合并唤醒投递延迟**：`1.52 s` 批量延迟",
-        "- **令牌作用域缓存命中率**：`99.4%`",
+        "- **L1 交互式宿主**：`30 s` 确认超时",
+        "- **L2 后台工作器**：`120 s` 确认超时",
+        "- **L3 纯轮询宿主（如 Pi）**：`600 s` 确认超时",
         "",
-        "相关：[[双源 Agent 工作空间架构]]、[[MCP 作用域访问模型]]、[[本地优先离线同步与 OOXML 互操作]]。"
+        "相关：[[双源 Agent 工作空间架构]]、[[MCP V2.5 作用域访问模型]]、[[Sync V4 wa-sqlite 与 OOXML 互操作]]。"
       ]
     },
     {
       "key": "mcpModel",
       "spaceKey": "rfcs",
       "kind": "article",
-      "title": "MCP 作用域访问模型",
-      "tags": [
-        "mcp",
-        "security",
-        "tokens"
-      ],
+      "title": "MCP V2.5 作用域访问模型",
+      "tags": ["mcp", "security", "tokens"],
       "contentLines": [
-        "原生 Streamable HTTP `/mcp` 复用与 REST 端点完全一致的 `TokenScope` 强制管线。",
+        "原生 Streamable HTTP `/mcp` 提供 **40 个工具 × 10 工具集 × 5 预设档位**（`knowledge`、`daily`、`execution`、`ade`、`all`）及资源端点与工作流 Prompt，与 REST 共用同一套 `TokenScope` 强鉴权管线。",
         "",
-        "| 权限级别 | 创建与编辑 | 大纲变更 | 硬删除 | 令牌管理 |",
+        "| 权限级别 | 只读工具（16） | 大纲与评论 | 文档、任务与开放对象 | 管理与审计 |",
         "| --- | --- | --- | --- | --- |",
-        "| `read` | 否 | 否 | 永不 | 否 |",
-        "| `append` | 子节点与笔记 | 仅追加 | 永不 | 否 |",
-        "| `write` | 作用域内文档与 Artifact | 完整子树 | 受 `denyHardDelete` 保护 | 否 |",
-        "| `admin` | 全工作区 | 全工作区 | 可配置 | 是 |",
+        "| `read` | 是 | 只读 | 否 | 否 |",
+        "| `append` | 是 | 追加与回复 | 否 | 否 |",
+        "| `write` | 是 | 作用域内编辑 | 受 `denyHardDelete` 保护 | 否 |",
+        "| `admin` | 是 | 全工作区 | 可配置 | 是 |",
         "",
-        "参见：[[双源 Agent 工作空间架构]]、[[RFC-014: SQL 级 Scope 下推]]、[[版本 v1.0 就绪清单]]。"
+        "参见：[[双源 Agent 工作空间架构]]、[[RFC-014: 六口 SQL Scope 下推]]、[[企业内核 V2 与 GA 就绪清单]]。"
       ]
     },
     {
       "key": "syncDoc",
       "spaceKey": "evals",
       "kind": "article",
-      "title": "本地优先离线同步与 OOXML 互操作",
-      "tags": [
-        "sync",
-        "docx",
-        "offline"
-      ],
+      "title": "Sync V4 wa-sqlite 与 OOXML 互操作",
+      "tags": ["sync", "docx", "offline"],
       "contentLines": [
-        "Inkade 通过 HTTP 增量端点（`/api/v1/sync/*`）同步离线优先副本，并以 SSE 失效通知驱动界面刷新；同时支持零依赖纯 TypeScript 的 `.docx` 导入导出与 16:9 演示模式。",
+        "Inkade 运行统一的 **Sync V4 双区 SQLite 引擎**（`@journeyapps/wa-sqlite` `OPFSCoopSyncVFS` + 隐私模式 `IDBBatchAtomicVFS`、**零 COOP/COEP**、`>1 MiB` 外部 Blob 溢出、Web Locks Leader RPC 与 `local_rpc_dedup`、TLA+ 证明 15 条安全不变量 + 3 条活性），同时支持纯 TypeScript `.docx` 往返与 16:9 演示模式。",
         "",
-        "<!-- notes: 强调纯 TS OOXML 编码（fflate + 自定义 XML 样式）与双源幻灯片渲染。 -->",
+        "<!-- notes: 强调 wa-sqlite 零 COOP/COEP、D5 fail-closed 护栏与纯 TS OOXML 编码。 -->",
         "",
         "---",
         "",
-        "## 演示管线",
+        "## 演示与互操作管线",
         "",
         "```mermaid",
         "flowchart LR",
@@ -174,7 +168,7 @@
         "  Slides -->|\"讲者备注抽屉 (N)\"| Presenter[\"讲者提示隔离\"]",
         "```",
         "",
-        "相关：[[双源 Agent 工作空间架构]]、[[Agent 唤醒与合并协议]]、[[版本 v1.0 就绪清单]]。",
+        "相关：[[双源 Agent 工作空间架构]]、[[Wake V2 与防环路由协议]]、[[企业内核 V2 与 GA 就绪清单]]。",
         "",
         "<!-- notes: 讲者备注块只保留在讲者抽屉中，不会出现在 DOCX 导出里。 -->"
       ]
@@ -183,22 +177,19 @@
       "key": "releaseDoc",
       "spaceKey": "release",
       "kind": "article",
-      "title": "版本 v1.0 就绪清单",
-      "tags": [
-        "release",
-        "roadmap",
-        "docs"
-      ],
+      "title": "企业内核 V2 与 GA 就绪清单",
+      "tags": ["release", "roadmap", "kernel"],
       "pinned": true,
       "contentLines": [
-        "跟踪安全加固、Docker 自托管就绪度与开源上手体验。",
+        "跟踪 Foundation V3 收口、Sync V4 加固与开源 GA 就绪度。",
         "",
-        "- **已完成** · 初始工作区设置后锁定单 owner 注册",
-        "- **已完成** · 根据 `INKADE_BASE_URL` 自动推导 Better Auth `trustedOrigins`",
-        "- **已完成** · 对不可信 HTML/SVG 上传强制 `Content-Disposition: attachment` 与沙盒 CSP",
-        "- **下一步** · 发布 Docker Compose 与 Cloudflare Tunnel 生产部署指南",
+        "- **已完成** · 64 表冻结 GA 基线 + 增量迁移（`67` 张非影子表 + `search_fts`）",
+        "- **已完成** · 27 类内置实体（`18 Class A + 8 Class B + 1 Derived`）+ 零 DDL `custom:*` 开放对象",
+        "- **已完成** · 6 口 Fail-Closed SQL Scope 下推（`allowedEntityTypes` + `allowedTrustTiers`）",
+        "- **已完成** · MCP V2.5（`40` 工具 × `10` 工具集 × `5` 预设）+ Owner-Attested 指导触发器",
+        "- **下一步** · 多端烟测矩阵与生产 Litestream 恢复演练",
         "",
-        "架构基线：[[双源 Agent 工作空间架构]] · [[MCP 作用域访问模型]] · [[本地优先离线同步与 OOXML 互操作]]。"
+        "架构基线：[[双源 Agent 工作空间架构]] · [[MCP V2.5 作用域访问模型]] · [[Sync V4 wa-sqlite 与 OOXML 互操作]]。"
       ]
     },
     {
@@ -206,53 +197,43 @@
       "spaceKey": "inbox",
       "kind": "clip",
       "title": "为什么 Agent 工作空间需要服务端权限下推",
-      "tags": [
-        "security",
-        "agents",
-        "reading"
-      ],
+      "tags": ["security", "agents", "reading"],
       "sourceUrl": "https://architecture.example.dev/agent-scope-pushdown",
       "contentLines": [
         "> 剪藏技术随笔：分析为什么仅靠系统提示的访问边界会在间接提示注入下失效。",
         "",
-        "核心结论：把每个外部工具会话都当作不可信微服务客户端，由 SQL 边界强制执行作用域能力。"
+        "核心结论：将 SQL 级能力下推与 5 级 `ContentTrustTier` 默认策略结合，确保外部剪藏未经人工审阅绝不混入高信任指导上下文。"
       ]
     },
     {
       "key": "clipMotion",
       "spaceKey": "inbox",
       "kind": "clip",
-      "title": "平静编辑器动效与微交互",
-      "tags": [
-        "design",
-        "ux"
-      ],
+      "title": "零 CLS 文档画布与边注排版",
+      "tags": ["design", "ux"],
       "sourceUrl": "https://craft.example.dev/calm-editor-motion",
       "contentLines": [
-        "总结克制的状态过渡、有层次的高度对比，以及安静的文章滚动联动大纲。"
+        "总结三轨文档画布网格、单层轮廓边框（Single Rim）与跨分栏 40px 等高栏头对齐规范。"
       ]
     },
     {
       "key": "clipSqlite",
       "spaceKey": "inbox",
       "kind": "clip",
-      "title": "单容器 SQLite WAL 模式",
-      "tags": [
-        "sqlite",
-        "devops"
-      ],
+      "title": "单容器 SQLite WAL 与计算 Worker 拆分",
+      "tags": ["sqlite", "devops"],
       "sourceUrl": "https://systems.example.io/sqlite-wal-containers",
       "contentLines": [
-        "总结 `SIGTERM` 停机时执行 `PRAGMA wal_checkpoint(TRUNCATE)` 以及备份流式上传到 S3/R2 兼容对象存储的实践。"
+        "总结配合 Litestream 的 `INKADE_SQLITE_WAL_CLEANUP=false` 配置、S3/R2 Blob 卸载与无状态 `inkade-worker` 横向扩缩实践。"
       ]
     }
   ],
   "heroHighlights": [
     {
-      "quote": "MCP 作用域边界",
+      "quote": "SQL Scope Pushdown",
       "color": "amber",
-      "noteMarkdown": "已验证 FTS5 查询在打分前注入 `spaceIds` 与 `tagAllowlist` 谓词。",
-      "commentMarkdown": "已确认 REST 与 `/mcp` 两个端点均强制执行 `denyHardDelete: true`。"
+      "noteMarkdown": "已验证 REST、`/mcp`、SSE、Sync V4、FTS5 与 RAG 6 处入口统一注入 `spaceIds`、`allowedEntityTypes` 与 `allowedTrustTiers` 谓词。",
+      "commentMarkdown": "已确认 `denyHardDelete: true` 与空允许集 fail-closed（`0 = 1`）语义。"
     },
     {
       "quote": "双源 Artifact 沙盒",
@@ -274,12 +255,12 @@
     {
       "adeKind": "claude-code",
       "externalThreadId": "claude_code_scope_audit_04",
-      "title": "Claude Code · 作用域下推与 CSP 审计",
+      "title": "Claude Code · 六口权限与 CSP 审计",
       "status": "running",
       "selectionAnchor": {
-        "quote": "SQL 强制的 MCP 作用域边界"
+        "quote": "6 口 Fail-Closed SQL Scope Pushdown"
       },
-      "lastSummary": "正在审计 SQLite FTS5 作用域下推与 `/mcp` 工具调用中的 `*.sandbox` 零 Cookie CSP 响应头。"
+      "lastSummary": "正在审计 SQLite FTS5/RAG 作用域下推、Owner-Attested 指导触发器与 `*.sandbox` 零 Cookie CSP。"
     }
   ],
   "dailySections": [
@@ -287,7 +268,7 @@
       "heading": "**工程重点与 Agent 调度**",
       "items": [
         {
-          "contentMarkdown": "审计 Cloudflare Tunnel 反向代理头与 Better Auth `trustedOrigins` #security",
+          "contentMarkdown": "核验 Owner-Attested 指导触发器与 `ContextPack` 的 `allowedTrustTiers` 默认值 #security",
           "checked": false,
           "priority": "p1",
           "scheduledForToday": true,
@@ -296,21 +277,21 @@
           "binding": {
             "adeKind": "codex",
             "externalThreadId": "codex_proxy_audit_02",
-            "title": "Codex · 反向代理与 CSRF Origin 检查",
+            "title": "Codex · 指导哈希与信任等级审计",
             "status": "completed",
-            "lastSummary": "已验证 Better Auth 与同站防护对 `INKADE_BASE_URL` 和 `X-Forwarded-Proto` 的处理。"
+            "lastSummary": "已确认 5 个 SQLite 触发器在 `trust_tier` 低于 `owner_authored` 时自动撤销签署状态。"
           },
-          "agentFollowUpMarkdown": "Agent 结论：补充了自动推导 `trustedOrigins` 与附件 `Content-Disposition: attachment` 加固。"
+          "agentFollowUpMarkdown": "Agent 结论：确认 `discover_schema` 仅返回元数据指针，不注入原始指导正文。"
         },
         {
-          "contentMarkdown": "验证双源 `*.sandbox.localhost` CSP 与 Escape 键穿透 #sandbox",
+          "contentMarkdown": "复测隐私模式下 `wa-sqlite` OPFS → IDB 降级（零 COOP/COEP） #sync",
           "checked": true,
           "priority": "p2",
           "scheduledForToday": true,
           "durationMin": 30
         },
         {
-          "contentMarkdown": "为网页剪藏接入 webhook HMAC 签名校验 #security",
+          "contentMarkdown": "验证跨任务、评论与大纲节点的 `batchId` 原子回滚 #kernel",
           "checked": false,
           "priority": "p2",
           "scheduledForToday": true,
@@ -319,9 +300,9 @@
           "binding": {
             "adeKind": "claude-code",
             "externalThreadId": "claude_code_arch_review_01",
-            "title": "Claude Code · 剪藏负载签名审计",
+            "title": "Claude Code · 可逆审计回滚核查",
             "status": "running",
-            "lastSummary": "正在检查 `/api/v1/ingest` 中 X-Inkade-Signature 头的常量时间比较。"
+            "lastSummary": "正在验证跨实体 `batchId` 回滚中的乐观锁版本冲突拦截。"
           }
         }
       ]
@@ -330,77 +311,98 @@
       "heading": "**研究笔记与阅读队列**",
       "items": [
         {
-          "contentMarkdown": "已复核 [[双源 Agent 工作空间架构]]：确认零 Cookie iframe 隔离与主题令牌桥接。",
+          "contentMarkdown": "已复核 [[双源 Agent 工作空间架构]]：确认零 Cookie iframe 隔离与实时主题令牌桥接。",
           "mirrorToRoadmap": true
         },
         {
-          "contentMarkdown": "交叉检查 [[本地优先离线同步与 OOXML 互操作]] 的 DOCX 往返语言围栏。"
+          "contentMarkdown": "交叉检查 [[Sync V4 wa-sqlite 与 OOXML 互操作]] 的 D5 逃生包导出与 DOCX 往返。"
         }
       ]
     }
   ],
   "kanbanTasks": [
     {
-      "title": "添加 S3 / Cloudflare R2 可选附件驱动 #storage",
-      "spaceKey": "projects",
+      "title": "演练 Litestream R2 持续 WAL 备份恢复流程 #backup",
+      "spaceKey": "release",
+      "projectKey": "kernelGa",
+      "milestoneIndex": 1,
       "dayOffset": null,
       "priority": "p2",
-      "durationMin": 120
+      "durationMin": 90
     },
     {
-      "title": "对比 pgvector 适配器在多租户模式下的表现 #search",
-      "spaceKey": "evals",
+      "title": "对比 pgvector 适配器在多租户 SaaS 下的表现 #search",
+      "spaceKey": "release",
+      "projectKey": "kernelGa",
+      "milestoneIndex": 1,
       "dayOffset": null,
       "priority": "p3",
       "durationMin": 60
     },
     {
-      "title": "为 *.sandbox.dev 配置通配 TLS 路由 #infra",
+      "title": "审计 Sync V4 D5 逃生包导出交互 #sync",
       "spaceKey": "release",
-      "dayOffset": 1,
+      "projectKey": "kernelGa",
+      "milestoneIndex": 1,
+      "dayOffset": 0,
       "priority": "p1",
-      "durationMin": 45
+      "durationMin": 45,
+      "delegate": {
+        "adeKind": "claude-code",
+        "externalThreadId": "claude_code_d5_audit_05",
+        "title": "Claude Code · D5 逃生包审计"
+      }
     },
     {
-      "title": "录制 60 秒 MCP 工作流演示视频 #docs",
+      "title": "复核 5 级 ContentTrustTier ContextPack 默认隔离 #security",
       "spaceKey": "release",
-      "dayOffset": 1,
+      "projectKey": "kernelGa",
+      "milestoneIndex": 0,
+      "dayOffset": 0,
       "priority": "p2",
-      "durationMin": 30
+      "durationMin": 30,
+      "completed": true
     },
     {
       "title": "检查网页剪藏在暗色站点上的 Shadow DOM 样式 #clipper",
-      "spaceKey": "projects",
+      "spaceKey": "rfcs",
+      "projectKey": "mcpPlatform",
+      "milestoneIndex": 1,
       "dayOffset": 3,
       "priority": "p2",
       "durationMin": 45
     },
     {
-      "title": "发布独立的 Paseo 与 Claude Code MCP 配置指南 #mcp",
-      "spaceKey": "release",
+      "title": "编写 Cursor、Codex 与 OpenCode 的 MCP V2.5 配置指南 #mcp",
+      "spaceKey": "rfcs",
+      "projectKey": "mcpPlatform",
+      "milestoneIndex": 1,
       "dayOffset": 3,
       "priority": "p3",
-      "durationMin": 30
+      "durationMin": 30,
+      "delegate": {
+        "adeKind": "codex",
+        "externalThreadId": "codex_mcp_recipes_06",
+        "title": "Codex · MCP V2.5 预设配置示例"
+      }
     },
     {
-      "title": "规划 v1.1 PostgreSQL 与多席位团队工作区 RBAC #roadmap",
-      "spaceKey": "rfcs",
+      "title": "跑通 iOS 模拟器与 Android 离线编辑器烟测矩阵 #mobile",
+      "spaceKey": "evals",
+      "projectKey": "mobileSync",
+      "milestoneIndex": 1,
       "dayOffset": 9,
       "priority": "p2",
-      "durationMin": 90
+      "durationMin": 60
     },
     {
-      "title": "自动化夜间 Litestream R2 快照验证 #backup",
-      "spaceKey": "projects",
+      "title": "起草 PostgreSQL 与多席位工作区 RBAC 规范 #roadmap",
+      "spaceKey": "rfcs",
+      "projectKey": "mcpPlatform",
+      "milestoneIndex": 1,
       "dayOffset": 9,
       "priority": "p3",
-      "durationMin": 30
+      "durationMin": 90
     }
-  ],
-  "rootSpaceNames": {
-    "research": "研究",
-    "projects": "项目",
-    "inbox": "收件箱",
-    "daily": "每日"
-  }
+  ]
 }

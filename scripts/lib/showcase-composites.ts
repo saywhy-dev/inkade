@@ -90,7 +90,12 @@ export async function expandSidebarSpacesAndCollapseEmptySavedViews(page: Page):
     const clicked = await page.evaluate(() => {
       const buttons = [...document.querySelectorAll<HTMLButtonElement>("aside button")].filter((button) => {
         const label = button.getAttribute("aria-label") ?? "";
-        return label.includes("展开子空间") || label.includes("Expand space") || label.includes("Expand subspace");
+        return (
+          label.includes("展开子空间") ||
+          label.includes("Expand child spaces") ||
+          label.includes("Expand space") ||
+          label.includes("Expand subspace")
+        );
       });
       if (buttons.length === 0) return false;
       for (const button of buttons) button.click();
@@ -329,6 +334,12 @@ export async function captureIconPacksShowcase(params: {
   });
   await left.page.goto(`${baseUrl}/settings/appearance`, { waitUntil: "domcontentloaded" });
   await waitSkinAndIconsReady(left.page, "inkade", "solar-linear");
+  const customizeToggle = left.page.locator('[data-setting-id="appearance-customize"] > button').first();
+  if ((await customizeToggle.count()) > 0 && (await customizeToggle.getAttribute("aria-expanded")) === "false") {
+    await customizeToggle.click();
+    await left.page.waitForSelector('[data-setting-id="appearance-customize"][data-open="true"]', { timeout: 5000 });
+    await settlePageVisuals(left.page, 250);
+  }
   await left.page.evaluate(() => {
     const target = document.querySelector<HTMLElement>('[data-setting-id="accent-preset"]');
     if (target) {
@@ -337,6 +348,7 @@ export async function captureIconPacksShowcase(params: {
       if (scroller) scroller.scrollTop = Math.max(0, scroller.scrollTop - 16);
     }
   });
+  await left.page.getByTestId("icon-pack-select-trigger").waitFor({ state: "visible", timeout: 10000 });
   await left.page.getByTestId("icon-pack-select-trigger").click();
   await left.page.waitForSelector('[data-testid="icon-pack-select-popup"]');
   await left.page.locator('[data-icon-pack-option="pixel"]').hover();

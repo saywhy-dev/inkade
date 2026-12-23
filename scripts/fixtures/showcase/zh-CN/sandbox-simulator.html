@@ -118,19 +118,19 @@
 
   <div class="kpis">
     <div class="card">
-      <div class="k">FTS5 作用域下推</div>
+      <div class="k">6 口 SQL 权限下推</div>
       <div class="v" id="ftsLatency">11 ms</div>
-      <div class="sub">SQLite WAL · P95</div>
+      <div class="sub">SQLite WAL + FTS5 · P95</div>
     </div>
     <div class="card">
-      <div class="k">合并唤醒批次</div>
+      <div class="k">Wake V2 防环路由</div>
       <div class="v" id="wakeRate">14 次/分</div>
-      <div class="sub">1.5 秒防抖窗口</div>
+      <div class="sub">hop &lt; 2 · 合并防抖</div>
     </div>
     <div class="card">
-      <div class="k">沙盒源</div>
+      <div class="k">沙盒与同步</div>
       <div class="v" id="isolationMode" style="font-size:15px;padding-top:3px;">跨源</div>
-      <div class="sub" id="sourcesMeta">2 个绑定来源规范</div>
+      <div class="sub" id="sourcesMeta">wa-sqlite Sync V4</div>
     </div>
   </div>
 

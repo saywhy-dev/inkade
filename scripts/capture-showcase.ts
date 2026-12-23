@@ -36,6 +36,7 @@ const ALL_SHOTS = [
   "daily",
   "library",
   "tasks",
+  "projects",
   "graph",
   "presentation",
   "connect",
@@ -51,6 +52,7 @@ const SHOT_FILES: Readonly<Record<ShotId, string>> = {
   daily: "daily-outline-threads.png",
   library: "library-powertable.png",
   tasks: "tasks-kanban.png",
+  projects: "projects-overview.png",
   graph: "knowledge-graph.png",
   presentation: "presentation-mode.png",
   connect: "connect-mcp-scopes.png",
@@ -68,6 +70,7 @@ interface ShowcaseCaptureCopy {
   readonly codexThreadTitle: string;
   readonly dailyHeading: string;
   readonly taskTitle: string;
+  readonly projectName: string;
   readonly syncDocTitle: string;
   readonly relatedLabel: RegExp;
 }
@@ -123,6 +126,9 @@ function loadShowcaseCaptureCopy(locale: CaptureLocale): ShowcaseCaptureCopy {
   const thirdTask = Array.isArray(manifest.kanbanTasks) && isJsonObject(manifest.kanbanTasks[2])
     ? readStringField(manifest.kanbanTasks[2], "title")
     : undefined;
+  const firstProjectName = Array.isArray(manifest.projects) && isJsonObject(manifest.projects[0])
+    ? readStringField(manifest.projects[0], "name")
+    : undefined;
   return {
     locale,
     heroTitle: readStringField(manifest, "heroTitle") ?? "Dual-Origin Agent Workspace Architecture",
@@ -132,10 +138,11 @@ function loadShowcaseCaptureCopy(locale: CaptureLocale): ShowcaseCaptureCopy {
     claudeThreadTitle: claude,
     codexThreadTitle: codex,
     dailyHeading: firstDaily ?? "**Engineering Focus & Agent Dispatches**",
-    taskTitle: (thirdTask ?? "Configure wildcard TLS route").replace(/\s+#\S+$/u, ""),
+    taskTitle: (thirdTask ?? "Audit Sync V4 D5 escape-bundle UX on stale schema").replace(/\s+#\S+$/u, ""),
+    projectName: firstProjectName ?? "Enterprise Kernel V2 & GA",
     syncDocTitle:
       findArrayEntryString(manifest.documents, (d) => d.key === "syncDoc", "title") ??
-      "Local-First Offline Sync & OOXML Interop",
+      "Sync V4 wa-sqlite & OOXML Interop",
     relatedLabel: locale === "zh-CN" ? /相关/u : /Related/i,
   };
 }
@@ -289,6 +296,29 @@ async function captureTasksShot(browser: Browser, baseUrl: string, outPath: stri
   await ctx.close();
 }
 
+async function captureProjectsShot(browser: Browser, baseUrl: string, outPath: string, copy: ShowcaseCaptureCopy): Promise<void> {
+  const { ctx, page, errors } = await openShowcaseContext(browser, {
+    skin: "inkade",
+    iconPack: "auto",
+    surface: "light",
+    shell: "inset",
+    sidebarCollapsed: false,
+    width: 1440,
+    height: 900,
+    language: copy.locale,
+  });
+  await page.goto(`${baseUrl}/projects`, { waitUntil: "domcontentloaded" });
+  await waitSkinAndIconsReady(page, "inkade", "solar-linear");
+  await page.getByText(copy.projectName, { exact: false }).first().waitFor({ state: "visible", timeout: 15000 });
+  await expandSidebarSpacesAndCollapseEmptySavedViews(page);
+  await settlePageVisuals(page, 400);
+  await page.screenshot({ path: outPath, fullPage: false });
+  if (errors.length > 0) {
+    console.warn(`[projects] console/page errors:`, errors.join("; "));
+  }
+  await ctx.close();
+}
+
 async function captureGraphShot(browser: Browser, baseUrl: string, outPath: string, copy: ShowcaseCaptureCopy): Promise<void> {
   const { ctx, page } = await openShowcaseContext(browser, {
     skin: "inkade",
@@ -360,7 +390,6 @@ async function captureConnectShot(browser: Browser, baseUrl: string, outPath: st
   await page.goto(`${baseUrl}/settings/integrations`, { waitUntil: "domcontentloaded" });
   await waitSkinAndIconsReady(page, "inkade", "solar-linear");
   await page.getByText("Claude Code").first().waitFor({ state: "visible", timeout: 15000 });
-  await expandSidebarSpacesAndCollapseEmptySavedViews(page);
   await settlePageVisuals(page, 400);
   await page.screenshot({ path: outPath, fullPage: false });
   await ctx.close();
@@ -492,6 +521,9 @@ async function main(): Promise<void> {
             break;
           case "tasks":
             await captureTasksShot(browser, baseUrl, outPath, copy);
+            break;
+          case "projects":
+            await captureProjectsShot(browser, baseUrl, outPath, copy);
             break;
           case "graph":
             await captureGraphShot(browser, baseUrl, outPath, copy);
