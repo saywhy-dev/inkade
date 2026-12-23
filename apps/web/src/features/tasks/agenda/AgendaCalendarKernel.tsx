@@ -1,6 +1,7 @@
 import {
   Calendar,
   type CalendarRef,
+  type DateClickInfo,
   type DateSelectInfo,
   type DatesSetInfo,
   type EventClickInfo,
@@ -31,6 +32,7 @@ import {
   resolveAgendaSlotDensity,
 } from "./agenda-view-config.ts";
 import {
+  AGENDA_SELECT_MIN_DISTANCE_PX,
   ensureAgendaScrollersFocusable,
   readAgendaDraggedTask,
   readAgendaExtendedProps,
@@ -39,7 +41,10 @@ import {
   renderAgendaEventCardContent,
   renderAgendaNowIndicatorPill,
   renderAgendaSlotHeaderContent,
+  resolveAgendaBlankClickAction,
+  resolveAgendaDateClickSelection,
   resolveAgendaSelection,
+  type AgendaBlankClickState,
   useAgendaKernelHeight,
 } from "./agenda-kernel-support.tsx";
 
@@ -58,6 +63,13 @@ const AGENDA_KERNEL_PLUGINS = [
 ];
 
 const AGENDA_KERNEL_DEFAULT_HEIGHT = 620;
+
+const ALL_DAY_RESIZER_CLASS =
+  "inkade-fc-allday-resizer absolute inset-y-0 z-[2] flex w-2 cursor-ew-resize items-center justify-center after:h-3 after:w-[2px] after:rounded-full after:bg-foreground/45 after:opacity-0 after:transition-opacity hover:after:opacity-100";
+
+function isAllDayResizableView(viewType: string): boolean {
+  return viewType.startsWith("timeGrid") || viewType.startsWith("dayGrid");
+}
 
 export type {
   AgendaCalendarKernelProps,
@@ -87,6 +99,7 @@ export function AgendaCalendarKernel({
   className,
   unscheduleDropZoneRef,
   onDatesSet,
+  onBlankClick,
   onSelectTimeRange,
   onEventClick,
   onOpenTaskSummary,
@@ -104,6 +117,8 @@ export function AgendaCalendarKernel({
   const apiReadyRef = useRef(onApiReady);
   /** Task dropped on the backlog rail; its trailing `eventDrop` must be skipped. */
   const railDropTaskIdRef = useRef<TaskId | null>(null);
+  /** Tracks the last single click on empty grid space to detect intentional double-click creation. */
+  const lastBlankClickRef = useRef<AgendaBlankClickState | null>(null);
   const measuredHeight = useAgendaKernelHeight(containerRef, fallbackHeight);
   /**
    * Cold-load guard: reveal the grid only after two animation frames, once the engine has laid
@@ -167,13 +182,35 @@ export function AgendaCalendarKernel({
     ensureAgendaScrollersFocusable(containerRef.current);
   };
 
+  const handleDateClick = (info: DateClickInfo): void => {
+    const decision = resolveAgendaBlankClickAction({
+      previous: lastBlankClickRef.current,
+      key: `${info.allDay ? "allDay" : "timed"}:${info.dateStr}`,
+      now: Date.now(),
+      readonly,
+    });
+    lastBlankClickRef.current = decision.nextState;
+    if (decision.action === "create") {
+      info.jsEvent.preventDefault();
+      info.jsEvent.stopPropagation();
+      const containerRect = containerRef.current?.getBoundingClientRect() ?? null;
+      onSelectTimeRange?.(resolveAgendaDateClickSelection(info, containerRect));
+      return;
+    }
+    onBlankClick?.();
+  };
+
   const handleSelect = (info: DateSelectInfo): void => {
+    lastBlankClickRef.current = null;
     if (readonly) return;
+    info.jsEvent?.preventDefault();
+    info.jsEvent?.stopPropagation();
     const containerRect = containerRef.current?.getBoundingClientRect() ?? null;
     onSelectTimeRange?.(resolveAgendaSelection(info, containerRect));
   };
 
   const handleEventClick = (info: EventClickInfo): void => {
+    lastBlankClickRef.current = null;
     const extended = readAgendaExtendedProps(info.event);
     if (extended.kind === "external" && extended.instance) {
       onEventClick?.({
@@ -215,6 +252,7 @@ export function AgendaCalendarKernel({
   };
 
   const handleEventDragStart = (info: EventDragStartInfo): void => {
+    lastBlankClickRef.current = null;
     const task = readAgendaDraggedTask(info);
     if (!task) return;
     const next = { taskId: task.id, taskTitle: info.event.title };
@@ -273,22 +311,31 @@ export function AgendaCalendarKernel({
         allDaySlot
         allDayText={t("tasks.agendaAllDayShort")}
         businessHours={businessHours}
+        dateClick={handleDateClick}
         datesSet={handleDatesSet}
         dayHeaderContent={renderAgendaDayHeaderContent}
         dayMaxEvents={3}
         droppable={!readonly}
         editable={!readonly}
         eventMaxStack={3}
-        eventAfterClass={(info) =>
-          !info.isMirror && info.isEndResizable && info.view.type.startsWith("timeGrid")
+        eventAfterClass={(info) => {
+          if (info.isMirror || !info.isEndResizable) return "";
+          if (info.event.allDay && isAllDayResizableView(info.view.type)) {
+            return `${ALL_DAY_RESIZER_CLASS} inkade-fc-allday-resizer-end right-0`;
+          }
+          return !info.event.allDay && info.view.type.startsWith("timeGrid")
             ? "inkade-fc-resizer inkade-fc-resizer-end"
-            : ""
-        }
-        eventBeforeClass={(info) =>
-          !info.isMirror && info.isStartResizable && info.view.type.startsWith("timeGrid")
+            : "";
+        }}
+        eventBeforeClass={(info) => {
+          if (info.isMirror || !info.isStartResizable) return "";
+          if (info.event.allDay && isAllDayResizableView(info.view.type)) {
+            return `${ALL_DAY_RESIZER_CLASS} inkade-fc-allday-resizer-start left-0`;
+          }
+          return !info.event.allDay && info.view.type.startsWith("timeGrid")
             ? "inkade-fc-resizer inkade-fc-resizer-start"
-            : ""
-        }
+            : "";
+        }}
         eventClick={handleEventClick}
         eventContent={(info) => renderAgendaEventCardContent(info, { readonly, onToggleComplete })}
         eventDragStart={handleEventDragStart}
@@ -314,6 +361,7 @@ export function AgendaCalendarKernel({
         ref={calendarRef}
         scrollTime={scrollTime}
         select={handleSelect}
+        selectMinDistance={AGENDA_SELECT_MIN_DISTANCE_PX}
         selectMirror
         selectable={!readonly}
         slotDuration={densitySpec.slotDuration}

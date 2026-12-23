@@ -163,9 +163,64 @@ describe("TasksAgendaView assembly", () => {
     });
     expect(dashboard.scheduled[1]?.patch).toEqual({
       scheduledDate: TODAY,
+      scheduledEndDate: null,
       scheduledSlot: "morning",
       scheduledStartMin: 9 * 60,
       durationMin: 45,
+      priority: "none",
+    });
+  });
+
+  it("restores scheduledEndDate via Toast Undo after updating a multi-day all-day task", async () => {
+    const spanning = makeTestTask({
+      id: asTaskId("tsk_span_undo"),
+      title: "Multi-day sprint",
+      spaceId: asSpaceId("spc_work"),
+      scheduledDate: TODAY,
+      scheduledEndDate: "2026-12-13",
+      scheduledStartMin: null,
+      scheduledSlot: null,
+      durationMin: null,
+      timezone: "UTC",
+    });
+    const dashboard = await mount(spanning);
+    const pill = harness.container.querySelector<HTMLElement>(".inkade-fc-task-event");
+    await act(async () => {
+      pill?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    const popover = harness.document.body.querySelector<HTMLElement>(
+      '[data-testid="agenda-event-popover"]',
+    );
+    expect(popover).not.toBeNull();
+    if (!popover) throw new Error("Expected agenda-event-popover");
+    await act(async () => {
+      popover
+        .querySelector<HTMLButtonElement>('[data-testid="agenda-popover-all-day-toggle"]')
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(dashboard.scheduled[0]?.patch).toEqual({
+      scheduledDate: TODAY,
+      scheduledEndDate: null,
+      scheduledStartMin: 9 * 60,
+      scheduledSlot: "morning",
+      durationMin: 30,
+    });
+    const undoButton = [...harness.document.body.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "Undo",
+    );
+    expect(undoButton).toBeDefined();
+    await act(async () => {
+      undoButton?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(dashboard.scheduled[1]?.patch).toEqual({
+      scheduledDate: TODAY,
+      scheduledEndDate: "2026-12-13",
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
       priority: "none",
     });
   });

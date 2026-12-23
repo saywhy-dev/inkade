@@ -5,7 +5,6 @@ import type React from "react";
 import { formatDailyHeading } from "../../shell/dates.ts";
 import { TaskComposer } from "../composer/TaskComposer.tsx";
 import type { AgendaTimeRangeSelection } from "./agenda-kernel-support.tsx";
-import { formatAgendaSelectionLabel } from "./agenda-kernel-support.tsx";
 import { resolveAgendaProjectedSlot } from "./agenda-event-projection.ts";
 import { AgendaAnchoredPopover } from "./AgendaAnchoredPopover.tsx";
 
@@ -54,7 +53,6 @@ export function AgendaCreatePopover({
         scheduledSlot: resolveAgendaProjectedSlot(selection.scheduledStartMin),
         durationMin: selection.durationMin,
       };
-  const timeLabel = formatAgendaSelectionLabel(selection);
   const dateHeading =
     selection.scheduledEndDate && selection.scheduledEndDate > selection.scheduledDate
       ? `${formatDailyHeading(selection.scheduledDate, locale)} – ${formatDailyHeading(selection.scheduledEndDate, locale)}`
@@ -64,19 +62,20 @@ export function AgendaCreatePopover({
     <AgendaAnchoredPopover
       anchorRect={selection.anchorRect}
       ariaLabel={t("tasks.agendaCreateInSlot")}
+      className="border-0 shadow-[var(--shadow-overlay)]"
       onClose={onClose}
       open
       testId="agenda-create-popover"
       width={360}
     >
-      <div className="flex shrink-0 items-center gap-1.5 border-b border-border/70 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
+      <div className="flex shrink-0 items-center gap-1.5 px-3 pt-2.5 pb-1 text-[11px] font-medium text-muted-foreground">
         <CalendarIcon className="size-3" />
         <span className="truncate">{t("tasks.agendaCreateInSlot")}</span>
         <span className="ml-auto shrink-0 font-mono tabular-nums text-foreground">
           {dateHeading}
         </span>
       </div>
-      <div className="p-2.5">
+      <div className="px-3 pb-2.5 pt-1">
         <TaskComposer
           autoFocus
           {...(selection.allDay ? { lockedTimeLabel: t("tasks.agendaEventAllDay") } : { lockedTime: { startMin: selection.scheduledStartMin, durationMin: selection.durationMin } })}
@@ -99,9 +98,6 @@ export function AgendaCreatePopover({
           submitLabel={t("tasks.quickAddSubmit")}
           variant="popover"
         />
-        {timeLabel ? (
-          <p className="mt-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">{timeLabel}</p>
-        ) : null}
       </div>
     </AgendaAnchoredPopover>
   );

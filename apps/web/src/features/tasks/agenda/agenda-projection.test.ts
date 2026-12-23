@@ -202,13 +202,35 @@ describe("Agenda event inputs", () => {
     });
   }
 
-  it("colors task blocks from the active mode and keeps them editable", () => {
-    const events = build();
+  it("colors task blocks from the active mode and keeps all-day and timed blocks durationEditable", () => {
+    const tasks = [
+      makeTask("tsk_1"),
+      makeTask("tsk_allday", { scheduledStartMin: null, scheduledSlot: null }),
+      makeTask("tsk_span", { scheduledDate: "2026-12-11", scheduledEndDate: "2026-12-13" }),
+    ];
+    const events = buildAgendaEventInputs({
+      projectionTasks: resolveAgendaProjectionTasks({ tasks, overviewTasks: [], userTimeZone: "UTC" }),
+      virtualRecurrences: [],
+      externalEvents: [makeExternal()],
+      subscriptionMetaById: meta,
+      colorMode: "space",
+      readonly: false,
+      showCompleted: true,
+    });
     const task = events.find((event) => event.id === "task:tsk_1");
     expect(task?.color).toBeTruthy();
     expect(task?.editable).toBe(true);
+    expect(task?.durationEditable).toBe(true);
     expect(task?.className).toContain("inkade-fc-task-event");
     expect(task?.className).not.toContain("border-l");
+
+    const allDay = events.find((event) => event.id === "task:tsk_allday");
+    expect(allDay?.allDay).toBe(true);
+    expect(allDay?.durationEditable).toBe(true);
+
+    const span = events.find((event) => event.id === "task:tsk_span");
+    expect(span?.allDay).toBe(true);
+    expect(span?.durationEditable).toBe(true);
 
     const byPriority = build({ colorMode: "priority" });
     expect(byPriority.find((event) => event.id === "task:tsk_1")?.color).not.toBe(task?.color);

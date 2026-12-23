@@ -18,10 +18,14 @@ import {
   type AgendaEventCardModel,
 } from "./AgendaEventCard.tsx";
 import {
+  AGENDA_SELECT_MIN_DISTANCE_PX,
   formatAgendaSelectionLabel,
   isClientPointInsideRect,
+  resolveAgendaBlankClickAction,
+  resolveAgendaDateClickSelection,
   resolveAgendaSelection,
 } from "./agenda-kernel-support.tsx";
+import { AgendaCreatePopover } from "./AgendaCreatePopover.tsx";
 import {
   AGENDA_CALENDAR_VIEWS,
   AGENDA_CALENDAR_VIEW_TYPES,
@@ -763,6 +767,219 @@ describe("AgendaCalendarKernel engine boundary", () => {
     clickElement(pill);
     expect(clicked).toEqual([`task_summary:${summaryId}`]);
     expect(openedSummary).toEqual([summaryId]);
+  });
+
+  it("renders horizontal left/right resize handles on editable all-day bars in month view", async () => {
+    const task = makeKernelTask({
+      scheduledDate: "2026-12-11",
+      scheduledEndDate: "2026-12-13",
+      scheduledStartMin: null,
+      scheduledSlot: null,
+    });
+    rendered = await renderWithApp(
+      <AgendaCalendarKernel
+        events={[
+          {
+            id: `task:${task.id}`,
+            title: task.title,
+            start: "2026-12-11",
+            end: "2026-12-14",
+            allDay: true,
+            editable: true,
+            startEditable: true,
+            durationEditable: true,
+            className: "inkade-fc-task-event inkade-fc-untimed-event",
+            extendedProps: { kind: "task", task, priority: task.priority },
+          },
+        ]}
+        height={560}
+        initialDate="2026-12-11"
+        locale="en-US"
+        viewType="dayGridMonth"
+        workHoursStart="09:00"
+        workHoursEnd="18:00"
+      />,
+    );
+    const kernel = rendered.container.querySelector<HTMLElement>("[data-agenda-kernel]");
+    expect(kernel?.querySelector(".inkade-fc-allday-resizer-start")).not.toBeNull();
+    expect(kernel?.querySelector(".inkade-fc-allday-resizer-end")).not.toBeNull();
+  });
+
+  it("guards blank clicks with selectMinDistance >= 10, dismisses on single click, and creates on double-click", async () => {
+    const blankClicks: number[] = [];
+    const selections: string[] = [];
+    let apiRef: { current: import("@fullcalendar/react").CalendarApi | null } = { current: null };
+    rendered = await renderWithApp(
+      <AgendaCalendarKernel
+        events={[]}
+        height={560}
+        initialDate="2026-12-11"
+        locale="en-US"
+        onApiReady={(api) => {
+          apiRef = { current: api };
+        }}
+        onBlankClick={() => blankClicks.push(1)}
+        onSelectTimeRange={(sel) => selections.push(`${sel.scheduledDate}:${sel.allDay}`)}
+        viewType="dayGridMonth"
+        workHoursStart="09:00"
+        workHoursEnd="18:00"
+      />,
+    );
+    expect(AGENDA_SELECT_MIN_DISTANCE_PX).toBeGreaterThanOrEqual(10);
+    expect(apiRef.current?.getOption("selectMinDistance")).toBe(10);
+
+    const cell = rendered.container.querySelector<HTMLElement>('[data-date="2026-12-11"]');
+    expect(cell).not.toBeNull();
+    if (!cell || !apiRef.current) throw new Error("Expected calendar cell and API");
+
+    const triggerDrag = (startX: number, startY: number, endX: number, endY: number) => {
+      act(() => {
+        cell.dispatchEvent(
+          new MouseEvent("pointerdown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            buttons: 1,
+            clientX: startX,
+            clientY: startY,
+          }),
+        );
+        cell.dispatchEvent(
+          new MouseEvent("mousedown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            buttons: 1,
+            clientX: startX,
+            clientY: startY,
+          }),
+        );
+        document.dispatchEvent(
+          new MouseEvent("pointermove", {
+            bubbles: true,
+            cancelable: true,
+            buttons: 1,
+            clientX: endX,
+            clientY: endY,
+          }),
+        );
+        document.dispatchEvent(
+          new MouseEvent("mousemove", {
+            bubbles: true,
+            cancelable: true,
+            buttons: 1,
+            clientX: endX,
+            clientY: endY,
+          }),
+        );
+        document.dispatchEvent(
+          new MouseEvent("pointerup", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            clientX: endX,
+            clientY: endY,
+          }),
+        );
+        document.dispatchEvent(
+          new MouseEvent("mouseup", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            clientX: endX,
+            clientY: endY,
+          }),
+        );
+      });
+    };
+
+    // Single click (<10px movement) must NOT open create selection.
+    triggerDrag(50, 50, 55, 52);
+    expect(selections).toHaveLength(0);
+
+    // D5 blank-click state machine: single click dismisses; fast second click on same cell creates.
+    const first = resolveAgendaBlankClickAction({
+      previous: null,
+      key: "timed:2026-12-11T14:00:00",
+      now: 1000,
+      readonly: false,
+    });
+    expect(first.action).toBe("dismiss");
+    expect(
+      resolveAgendaBlankClickAction({
+        previous: first.nextState,
+        key: "timed:2026-12-11T14:00:00",
+        now: 1250,
+        readonly: false,
+      }),
+    ).toEqual({ action: "create", nextState: null });
+    expect(
+      resolveAgendaBlankClickAction({
+        previous: first.nextState,
+        key: "timed:2026-12-11T15:00:00",
+        now: 1250,
+        readonly: false,
+      }).action,
+    ).toBe("dismiss");
+    expect(
+      resolveAgendaBlankClickAction({
+        previous: first.nextState,
+        key: "timed:2026-12-11T14:00:00",
+        now: 1500,
+        readonly: false,
+      }).action,
+    ).toBe("dismiss");
+    expect(
+      resolveAgendaBlankClickAction({
+        previous: first.nextState,
+        key: "timed:2026-12-11T14:00:00",
+        now: 1200,
+        readonly: true,
+      }).action,
+    ).toBe("dismiss");
+
+    const dateClickSelection = resolveAgendaDateClickSelection({
+      allDay: false,
+      date: new Date(2026, 11, 11, 14, 0, 0),
+      dateStr: "2026-12-11T14:00:00",
+      dayEl: cell,
+      jsEvent: new MouseEvent("mouseup", { clientX: 120, clientY: 220 }),
+      view: apiRef.current.view,
+    });
+    expect(dateClickSelection.scheduledDate).toBe("2026-12-11");
+    expect(dateClickSelection.scheduledStartMin).toBe(14 * 60);
+    expect(dateClickSelection.durationMin).toBe(30);
+    expect(dateClickSelection.allDay).toBe(false);
+  });
+
+  it("renders AgendaCreatePopover without duplicating the time range label", async () => {
+    rendered = await renderWithApp(
+      <AgendaCreatePopover
+        locale="en-US"
+        onClose={() => undefined}
+        onSubmit={() => undefined}
+        selection={{
+          scheduledDate: "2026-12-11",
+          scheduledEndDate: null,
+          scheduledStartMin: 14 * 60,
+          durationMin: 90,
+          allDay: false,
+          start: new Date(2026, 11, 11, 14, 0),
+          end: new Date(2026, 11, 11, 15, 30),
+          anchorRect: { top: 100, left: 100, right: 100, bottom: 100, width: 0, height: 0 },
+        }}
+        todayDate="2026-12-11"
+      />,
+      { container: harness.container },
+    );
+    const popover = harness.document.body.querySelector<HTMLElement>(
+      '[data-testid="agenda-create-popover"]',
+    );
+    expect(popover).not.toBeNull();
+    expect(popover?.className).toContain("border-0");
+    const matches = popover?.textContent?.match(/14:00 – 15:30/g) ?? [];
+    expect(matches).toHaveLength(1);
+    expect(popover?.querySelector("p")).toBeNull();
   });
 
 });

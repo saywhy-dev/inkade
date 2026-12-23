@@ -192,7 +192,7 @@ function buildTaskEventInput(
     allDay: timing.allDay,
     editable: mediaEditable,
     startEditable: mediaEditable,
-    durationEditable: mediaEditable && !timing.allDay,
+    durationEditable: mediaEditable,
     className: resolveAgendaEventClassNames({
       kind: "task",
       allDay: timing.allDay,

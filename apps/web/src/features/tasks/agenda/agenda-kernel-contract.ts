@@ -63,6 +63,7 @@ export interface AgendaCalendarKernelProps {
   /** Left backlog rail; dropping a block inside it clears the schedule. */
   readonly unscheduleDropZoneRef?: React.RefObject<HTMLElement | null> | undefined;
   readonly onDatesSet?: ((info: DatesSetInfo) => void) | undefined;
+  readonly onBlankClick?: (() => void) | undefined;
   readonly onSelectTimeRange?: ((selection: AgendaTimeRangeSelection) => void) | undefined;
   readonly onEventClick?: ((info: AgendaKernelEventClick) => void) | undefined;
   readonly onOpenTaskSummary?: ((taskId: TaskId) => void) | undefined;

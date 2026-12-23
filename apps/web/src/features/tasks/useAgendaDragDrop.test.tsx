@@ -76,11 +76,14 @@ function makeReceiveInfo(task: TaskRecord): {
   };
 }
 
-function makeResizeInfo(task: TaskRecord): {
+function makeResizeInfo(
+  task: TaskRecord,
+  eventOverrides: Partial<ReturnType<typeof makeEvent>> = {},
+): {
   readonly info: EventResizeDoneInfo;
   readonly revert: ReturnType<typeof mock>;
 } {
-  const event = makeEvent(task);
+  const event = { ...makeEvent(task), ...eventOverrides };
   const revert = mock();
   return {
     info: {
@@ -251,5 +254,87 @@ describe("useAgendaDragDrop V2 rollback wiring", () => {
       }),
     );
     expect(data.duration).toEqual({ minutes: 45 });
+  });
+
+  test("handleEventResize supports extending and shrinking all-day multi-day spans", async () => {
+    const patches: TaskSchedulePatch[] = [];
+    const { handles, unmount } = await renderAgenda((_task, patch) => {
+      patches.push(patch);
+    });
+    const allDayTask = makeTestTask({
+      id: TASK_ID,
+      title: "Multi-day task",
+      scheduledDate: "2026-01-02",
+      scheduledEndDate: null,
+      scheduledStartMin: null,
+      scheduledSlot: null,
+      durationMin: null,
+    });
+
+    const { info: extendInfo } = makeResizeInfo(allDayTask, {
+      start: new Date(2026, 0, 2, 0, 0, 0),
+      end: new Date(2026, 0, 5, 0, 0, 0),
+      allDay: true,
+    });
+    const { info: shrinkInfo } = makeResizeInfo(
+      { ...allDayTask, scheduledEndDate: "2026-01-04" },
+      {
+        start: new Date(2026, 0, 2, 0, 0, 0),
+        end: new Date(2026, 0, 3, 0, 0, 0),
+        allDay: true,
+      },
+    );
+
+    await act(async () => {
+      handles.handleEventResize(extendInfo);
+      await Promise.resolve();
+      handles.handleEventResize(shrinkInfo);
+      await Promise.resolve();
+    });
+
+    expect(patches).toEqual([
+      {
+        scheduledDate: "2026-01-02",
+        scheduledEndDate: "2026-01-04",
+        scheduledStartMin: null,
+        scheduledSlot: null,
+      },
+      {
+        scheduledDate: "2026-01-02",
+        scheduledEndDate: null,
+        scheduledStartMin: null,
+        scheduledSlot: null,
+      },
+    ]);
+    await unmount();
+  });
+
+  test("handleEventDrop clears scheduledEndDate when dragging a multi-day task onto a timed slot", async () => {
+    const patches: TaskSchedulePatch[] = [];
+    const { handles, unmount } = await renderAgenda((_task, patch) => {
+      patches.push(patch);
+    });
+    const multiDayTask = makeTestTask({
+      id: TASK_ID,
+      title: "Spanning task",
+      scheduledDate: "2026-01-02",
+      scheduledEndDate: "2026-01-04",
+      scheduledStartMin: null,
+      scheduledSlot: null,
+      durationMin: 30,
+    });
+    const { info } = makeDropInfo(multiDayTask);
+
+    await act(async () => {
+      handles.handleEventDrop(info);
+      await Promise.resolve();
+    });
+
+    expect(patches[0]).toMatchObject({
+      scheduledDate: "2026-01-02",
+      scheduledEndDate: null,
+      durationMin: 30,
+    });
+    await unmount();
   });
 });

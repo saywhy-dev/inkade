@@ -9,6 +9,7 @@ import {
   AgendaRecurrencePreview,
 } from "./AgendaEventDetails.tsx";
 import { AgendaTaskQuickEditor } from "./AgendaTaskQuickEditor.tsx";
+import { isAgendaTaskAllDay } from "./agenda-schedule-patch.ts";
 import type { TaskSchedulePatch } from "../schedule-presets.ts";
 
 export type AgendaEventPopoverTarget =
@@ -75,7 +76,7 @@ export function AgendaEventPopover(props: AgendaEventPopoverProps): React.ReactE
 
   if (!target) return null;
   const headerIcon =
-    target.kind === "external" ? (
+    target.kind === "external" || (target.kind === "task" && isAgendaTaskAllDay(target.task)) ? (
       <CalendarIcon className="size-3" />
     ) : target.kind === "recurrence_preview" ? (
       <RepeatIcon className="size-3" />

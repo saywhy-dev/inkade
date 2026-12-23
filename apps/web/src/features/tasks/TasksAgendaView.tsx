@@ -311,6 +311,11 @@ export function TasksAgendaView({
             onApiReady={(api) => {
               navigation.apiRef.current = api;
             }}
+            onBlankClick={() => {
+              navigation.apiRef.current?.unselect();
+              setPopoverTarget(null);
+              navigation.setSelection(null);
+            }}
             onDatesSet={navigation.handleDatesSet}
             onDragStateChange={navigation.setDragState}
             onEventClick={handleEventClick}

@@ -381,4 +381,45 @@ describe("MobileAgendaView surface", () => {
     await screen.waitFor(() => calls.creates.length === 1);
     expect(calls.creates[0]).toEqual([FOCUS, 14 * 60]);
   });
+
+  test("all-day quick sheet does not pre-select a time or duration, preserves all-day on reschedule, and allows switching to timed", async () => {
+    const { screen, calls } = await renderSurface();
+    await screen.press(screen.getByTestId(`agenda-untimed-task:tsk_untimed:${FOCUS}`));
+    const sheet = await screen.waitFor(() => screen.queryByTestId("agenda-quick-sheet"));
+    expect(sheet.textContent).toContain("All day");
+    expect(sheet.textContent).not.toContain("09:00");
+    expect(screen.getByTestId("agenda-quick-all-day").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("agenda-quick-time-540").getAttribute("aria-selected")).toBe("false");
+    expect(screen.getByTestId("agenda-quick-time-840").getAttribute("aria-selected")).toBe("false");
+    expect(screen.getByTestId("agenda-quick-time-1140").getAttribute("aria-selected")).toBe("false");
+    expect(screen.queryByTestId("agenda-quick-earlier")).toBeNull();
+    expect(screen.queryByTestId("agenda-quick-later")).toBeNull();
+    expect(screen.queryByTestId("agenda-quick-duration-30")).toBeNull();
+    expect(screen.queryByTestId("agenda-quick-duration-60")).toBeNull();
+    expect(screen.queryByTestId("agenda-quick-duration-120")).toBeNull();
+
+    await screen.press(screen.getByTestId("agenda-quick-tomorrow"));
+    await screen.waitFor(() => calls.reschedules.length === 1);
+    expect(calls.reschedules[0]).toEqual([
+      "tsk_untimed",
+      {
+        scheduledDate: "2026-12-09",
+        scheduledEndDate: null,
+        scheduledStartMin: null,
+        durationMin: null,
+      },
+    ]);
+
+    await screen.press(screen.getByTestId("agenda-quick-time-540"));
+    await screen.waitFor(() => calls.reschedules.length === 2);
+    expect(calls.reschedules[1]).toEqual([
+      "tsk_untimed",
+      {
+        scheduledDate: FOCUS,
+        scheduledEndDate: null,
+        scheduledStartMin: 540,
+        durationMin: 30,
+      },
+    ]);
+  });
 });

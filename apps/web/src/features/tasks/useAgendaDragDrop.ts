@@ -131,18 +131,28 @@ export function useAgendaDragDrop({
     };
   }, [anytimeRef, readonly, dragSourceKey]);
 
+  const resolveTaskEventPatch = (
+    task: TaskRecord,
+    event: { readonly start: Date | null; readonly end: Date | null; readonly allDay: boolean },
+  ): TaskSchedulePatch | null => {
+    const patch = resolveAgendaDropPatch({
+      eventStart: event.start,
+      eventEnd: event.end,
+      allDay: event.allDay,
+      fallbackDurationMin: task.durationMin,
+      timeZone: task.timezone,
+    });
+    if (!patch) return null;
+    if (!event.allDay && task.scheduledEndDate) {
+      return { ...patch, scheduledEndDate: null };
+    }
+    return patch;
+  };
+
   const handleEventReceive = (info: EventReceiveInfo): void => {
     const taskId = info.draggedEl.getAttribute("data-fc-task-id") ?? info.event.id;
     const task = tasksById.get(taskId);
-    const patch = task
-      ? resolveAgendaDropPatch({
-          eventStart: info.event.start,
-          eventEnd: info.event.end,
-          allDay: info.event.allDay,
-          fallbackDurationMin: task.durationMin,
-          timeZone: task.timezone,
-        })
-      : null;
+    const patch = task ? resolveTaskEventPatch(task, info.event) : null;
     // The mirror is a preview only: the projected task pill replaces it on the next render.
     info.event.remove();
     if (!task || !patch) return;
@@ -155,15 +165,7 @@ export function useAgendaDragDrop({
 
   const handleEventDrop = (info: EventDropInfo): void => {
     const task = readExtendedTask(info);
-    const patch = task
-      ? resolveAgendaDropPatch({
-          eventStart: info.event.start,
-          eventEnd: info.event.end,
-          allDay: info.event.allDay,
-          fallbackDurationMin: task.durationMin,
-          timeZone: task.timezone,
-        })
-      : null;
+    const patch = task ? resolveTaskEventPatch(task, info.event) : null;
     if (!task || !patch) {
       info.revert();
       return;
@@ -179,15 +181,7 @@ export function useAgendaDragDrop({
 
   const handleEventResize = (info: EventResizeDoneInfo): void => {
     const task = readExtendedTask(info);
-    const patch = task
-      ? resolveAgendaDropPatch({
-          eventStart: info.event.start,
-          eventEnd: info.event.end,
-          allDay: false,
-          fallbackDurationMin: task.durationMin,
-          timeZone: task.timezone,
-        })
-      : null;
+    const patch = task ? resolveTaskEventPatch(task, info.event) : null;
     if (!task || !patch) {
       info.revert();
       return;

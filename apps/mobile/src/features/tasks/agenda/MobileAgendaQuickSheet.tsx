@@ -22,7 +22,7 @@ import {
   formatAgendaRangeLabel,
   formatAgendaTimeRange,
 } from "./agenda-format.ts";
-import type { AgendaTaskInput } from "./agenda-entries.ts";
+import { shiftAgendaIsoDate, type AgendaTaskInput } from "./agenda-entries.ts";
 import { resolveAgendaTaskAccent } from "./agenda-palette.ts";
 import {
   computeNextWeekIsoDate,
@@ -43,9 +43,56 @@ const DURATION_KEYS = [
   "mobile.agenda.duration60",
   "mobile.agenda.duration120",
 ] as const;
+const MS_PER_DAY = 86_400_000;
 
 function resolveDurationStart(startMin: number, durationMin: number): number {
   return Math.max(AGENDA_DAY_START_MIN, Math.min(startMin, AGENDA_DAY_END_MIN - durationMin));
+}
+
+function parseUtcDayMs(isoDate: string): number | null {
+  const parts = isoDate.split("-").map(Number);
+  const year = parts[0];
+  const month = parts[1];
+  const day = parts[2];
+  if (year === undefined || month === undefined || day === undefined) return null;
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null;
+  return Date.UTC(year, month - 1, day);
+}
+
+function resolveShiftedAllDayEndDate(
+  prevStart: string | null,
+  prevEnd: string | null | undefined,
+  nextStart: string,
+): string | null {
+  if (!prevStart || !prevEnd || prevEnd <= prevStart) return null;
+  const startMs = parseUtcDayMs(prevStart);
+  const endMs = parseUtcDayMs(prevEnd);
+  if (startMs === null || endMs === null) return null;
+  const deltaDays = Math.round((endMs - startMs) / MS_PER_DAY);
+  return deltaDays > 0 ? shiftAgendaIsoDate(nextStart, deltaDays) : null;
+}
+
+function resolveAgendaQuickSheetSubtitle(options: {
+  readonly task: AgendaTaskInput | null;
+  readonly isAllDay: boolean;
+  readonly rangeDates: readonly string[];
+  readonly effectiveDate: string;
+  readonly timedStart: number;
+  readonly durationMin: number;
+  readonly locale: string;
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+}): string {
+  if (!options.task) return "";
+  if (options.isAllDay) {
+    return `${formatAgendaRangeLabel(options.rangeDates, options.locale)} · ${options.t(
+      "mobile.agenda.allDayBadge",
+    )}`;
+  }
+  return `${formatAgendaRangeLabel([options.effectiveDate], options.locale)} · ${formatAgendaTimeRange(
+    options.t,
+    options.timedStart,
+    Math.min(AGENDA_DAY_END_MIN, options.timedStart + options.durationMin),
+  )}`;
 }
 
 export interface MobileAgendaQuickSheetProps {
@@ -53,6 +100,7 @@ export interface MobileAgendaQuickSheetProps {
   readonly task: AgendaTaskInput | null;
   readonly workflowStates?: readonly WorkflowStateRecord[] | undefined;
   readonly scheduledDate: string | null;
+  readonly scheduledEndDate?: string | null | undefined;
   readonly startMin: number | null;
   readonly locale: string;
   readonly todayIso: string;
@@ -68,6 +116,7 @@ export function MobileAgendaQuickSheet({
   task,
   workflowStates = [],
   scheduledDate,
+  scheduledEndDate = null,
   startMin,
   locale,
   todayIso,
@@ -93,14 +142,23 @@ export function MobileAgendaQuickSheet({
     ? resolveAgendaTaskAccent(task.priority, task.completed, theme)
     : theme.colors.statusIconForeground;
   const effectiveDate = scheduledDate ?? todayIso;
-  const effectiveStart = startMin ?? 9 * 60;
-  const subtitle = task
-    ? `${formatAgendaRangeLabel([effectiveDate], locale)} · ${formatAgendaTimeRange(
-        t,
-        effectiveStart,
-        Math.min(AGENDA_DAY_END_MIN, effectiveStart + durationMin),
-      )}`
-    : "";
+  const isMultiDay = Boolean(scheduledDate && scheduledEndDate && scheduledEndDate > scheduledDate);
+  const isAllDay = startMin === null || isMultiDay;
+  const timedStart = startMin ?? 9 * 60;
+  const rangeDates =
+    isMultiDay && scheduledDate && scheduledEndDate
+      ? [scheduledDate, scheduledEndDate]
+      : [effectiveDate];
+  const subtitle = resolveAgendaQuickSheetSubtitle({
+    task,
+    isAllDay,
+    rangeDates,
+    effectiveDate,
+    timedStart,
+    durationMin,
+    locale,
+    t,
+  });
 
   const applyPatch = (patch: AgendaSchedulePatch): void => {
     if (!task) return;
@@ -111,7 +169,7 @@ export function MobileAgendaQuickSheet({
     applyPatch({
       scheduledDate: effectiveDate,
       scheduledStartMin: resolveDurationStart(
-        snapAgendaMinute(effectiveStart + deltaMin),
+        snapAgendaMinute(timedStart + deltaMin),
         durationMin,
       ),
       durationMin,
@@ -160,67 +218,100 @@ export function MobileAgendaQuickSheet({
             tomorrowIso={tomorrowIso}
             nextWeekIso={nextWeekIso}
             scheduleTestIDPrefix="agenda-quick-"
-            onSelectDate={(dateIso) =>
+            onSelectDate={(dateIso) => {
+              if (isAllDay) {
+                applyPatch({
+                  scheduledDate: dateIso,
+                  scheduledEndDate: resolveShiftedAllDayEndDate(
+                    scheduledDate,
+                    scheduledEndDate,
+                    dateIso,
+                  ),
+                  scheduledStartMin: null,
+                  durationMin: null,
+                });
+                return;
+              }
               applyPatch({
                 scheduledDate: dateIso,
-                scheduledStartMin: effectiveStart,
+                scheduledStartMin: timedStart,
                 durationMin,
-              })
-            }
+              });
+            }}
           />
 
           <TaskQuickSheetSection label={t("mobile.agenda.customTime")}>
+            <MobileChip
+              testID="agenda-quick-all-day"
+              label={t("mobile.agenda.allDayBadge")}
+              selected={isAllDay}
+              onPress={() =>
+                applyPatch({
+                  scheduledDate: effectiveDate,
+                  scheduledEndDate: isMultiDay ? scheduledEndDate : null,
+                  scheduledStartMin: null,
+                  durationMin: null,
+                })
+              }
+            />
             {TIME_PRESETS.map((preset, index) => (
               <MobileChip
                 key={TIME_PRESET_KEYS[index]}
                 testID={`agenda-quick-time-${preset}`}
                 label={t(TIME_PRESET_KEYS[index] ?? "mobile.agenda.morning")}
-                selected={effectiveStart === preset}
+                selected={!isAllDay && startMin === preset}
                 onPress={() =>
                   applyPatch({
                     scheduledDate: effectiveDate,
+                    scheduledEndDate: null,
                     scheduledStartMin: preset,
                     durationMin,
                   })
                 }
               />
             ))}
-            <MobileChip
-              testID="agenda-quick-earlier"
-              label={t("mobile.agenda.earlier30")}
-              onPress={() => shiftStart(-30)}
-            />
-            <MobileChip
-              testID="agenda-quick-later"
-              label={t("mobile.agenda.later30")}
-              onPress={() => shiftStart(30)}
-            />
+            {!isAllDay ? (
+              <>
+                <MobileChip
+                  testID="agenda-quick-earlier"
+                  label={t("mobile.agenda.earlier30")}
+                  onPress={() => shiftStart(-30)}
+                />
+                <MobileChip
+                  testID="agenda-quick-later"
+                  label={t("mobile.agenda.later30")}
+                  onPress={() => shiftStart(30)}
+                />
+              </>
+            ) : null}
           </TaskQuickSheetSection>
 
-          <TaskQuickSheetSection label={t("mobile.agenda.durationLabel")}>
-            {DURATION_CHOICES.map((choice, index) => (
-              <MobileChip
-                key={DURATION_KEYS[index]}
-                testID={`agenda-quick-duration-${choice}`}
-                label={t(DURATION_KEYS[index] ?? "mobile.agenda.duration30")}
-                selected={durationMin === choice}
-                onPress={() =>
-                  applyPatch({
-                    scheduledDate: effectiveDate,
-                    scheduledStartMin: resolveDurationStart(effectiveStart, choice),
-                    durationMin: choice,
-                  })
-                }
-              />
-            ))}
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.15}
-              style={[styles.hint, { color: theme.colors.mutedForeground }]}
-            >
-              {formatAgendaDuration(t, durationMin)}
-            </Text>
-          </TaskQuickSheetSection>
+          {!isAllDay ? (
+            <TaskQuickSheetSection label={t("mobile.agenda.durationLabel")}>
+              {DURATION_CHOICES.map((choice, index) => (
+                <MobileChip
+                  key={DURATION_KEYS[index]}
+                  testID={`agenda-quick-duration-${choice}`}
+                  label={t(DURATION_KEYS[index] ?? "mobile.agenda.duration30")}
+                  selected={durationMin === choice}
+                  onPress={() =>
+                    applyPatch({
+                      scheduledDate: effectiveDate,
+                      scheduledStartMin: resolveDurationStart(timedStart, choice),
+                      durationMin: choice,
+                    })
+                  }
+                />
+              ))}
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.15}
+                style={[styles.hint, { color: theme.colors.mutedForeground }]}
+              >
+                {formatAgendaDuration(t, durationMin)}
+              </Text>
+            </TaskQuickSheetSection>
+          ) : null}
 
           <MobileButton
             variant="primary"

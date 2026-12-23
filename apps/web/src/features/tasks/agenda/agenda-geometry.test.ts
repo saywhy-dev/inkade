@@ -16,6 +16,7 @@ import { resolveAgendaPopoverPosition } from "./AgendaAnchoredPopover.tsx";
 import {
   AGENDA_DURATION_STEPS,
   isAgendaSchedulePatchEqual,
+  isAgendaTaskAllDay,
   resolveAgendaDropPatch,
   resolveAgendaUnschedulePatch,
   taskScheduleSnapshot,
@@ -157,7 +158,54 @@ describe("Agenda schedule patches", () => {
         fallbackDurationMin: 30,
         timeZone: "UTC",
       }),
-    ).toEqual({ scheduledDate: "2026-12-11", scheduledStartMin: null, scheduledSlot: null });
+    ).toEqual({
+      scheduledDate: "2026-12-11",
+      scheduledEndDate: null,
+      scheduledStartMin: null,
+      scheduledSlot: null,
+    });
+    expect(
+      resolveAgendaDropPatch({
+        eventStart: new Date(2026, 11, 11, 0, 0, 0),
+        eventEnd: new Date(2026, 11, 14, 0, 0, 0),
+        allDay: true,
+        fallbackDurationMin: null,
+        timeZone: "UTC",
+      }),
+    ).toEqual({
+      scheduledDate: "2026-12-11",
+      scheduledEndDate: "2026-12-13",
+      scheduledStartMin: null,
+      scheduledSlot: null,
+    });
+    expect(
+      resolveAgendaDropPatch({
+        eventStart: new Date(2026, 11, 11, 0, 0, 0),
+        eventEnd: new Date(2026, 11, 12, 0, 0, 0),
+        allDay: true,
+        fallbackDurationMin: null,
+        timeZone: "America/New_York",
+      }),
+    ).toEqual({
+      scheduledDate: "2026-12-11",
+      scheduledEndDate: null,
+      scheduledStartMin: null,
+      scheduledSlot: null,
+    });
+    expect(
+      resolveAgendaDropPatch({
+        eventStart: new Date("2026-12-11T09:00:00.000Z"),
+        eventEnd: new Date("2026-12-14T00:00:00.000Z"),
+        allDay: true,
+        fallbackDurationMin: null,
+        timeZone: "UTC",
+      }),
+    ).toEqual({
+      scheduledDate: "2026-12-11",
+      scheduledEndDate: "2026-12-13",
+      scheduledStartMin: null,
+      scheduledSlot: null,
+    });
     expect(
       resolveAgendaDropPatch({
         eventStart: null,
@@ -169,9 +217,10 @@ describe("Agenda schedule patches", () => {
     ).toBeNull();
   });
 
-  it("snapshots and compares schedule fields for the undo ledger", () => {
+  it("snapshots and compares schedule fields including scheduledEndDate for the undo ledger", () => {
     const snapshot = taskScheduleSnapshot({
       scheduledDate: "2026-12-11",
+      scheduledEndDate: null,
       scheduledSlot: "morning",
       scheduledStartMin: 540,
       durationMin: 30,
@@ -179,13 +228,38 @@ describe("Agenda schedule patches", () => {
     });
     expect(snapshot).toEqual({
       scheduledDate: "2026-12-11",
+      scheduledEndDate: null,
       scheduledSlot: "morning",
       scheduledStartMin: 540,
       durationMin: 30,
       priority: "p2",
     });
     expect(isAgendaSchedulePatchEqual(snapshot, { ...snapshot })).toBe(true);
+    expect(
+      isAgendaSchedulePatchEqual(snapshot, { ...snapshot, scheduledEndDate: "2026-12-13" }),
+    ).toBe(false);
     expect(isAgendaSchedulePatchEqual(snapshot, resolveAgendaUnschedulePatch())).toBe(false);
+    expect(
+      isAgendaTaskAllDay({
+        scheduledDate: "2026-12-11",
+        scheduledEndDate: null,
+        scheduledStartMin: 540,
+      }),
+    ).toBe(false);
+    expect(
+      isAgendaTaskAllDay({
+        scheduledDate: "2026-12-11",
+        scheduledEndDate: null,
+        scheduledStartMin: null,
+      }),
+    ).toBe(true);
+    expect(
+      isAgendaTaskAllDay({
+        scheduledDate: "2026-12-11",
+        scheduledEndDate: "2026-12-13",
+        scheduledStartMin: 540,
+      }),
+    ).toBe(true);
     expect(resolveAgendaUnschedulePatch()).toEqual({
       scheduledDate: null,
       scheduledEndDate: null,

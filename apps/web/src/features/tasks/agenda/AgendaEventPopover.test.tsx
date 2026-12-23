@@ -316,6 +316,81 @@ describe("AgendaEventPopover anchored quick edit", () => {
     expect(popover.textContent).not.toContain("Pomodoro 25m");
     expect(popover.querySelector("[role='checkbox']")?.hasAttribute("data-disabled")).toBe(true);
   });
+
+  it("hides minute duration chips for all-day tasks, supports switching to timed, and renders date range pickers", async () => {
+    const { dashboard } = await mount({
+      task: makeTask({
+        scheduledDate: "2026-12-11",
+        scheduledEndDate: null,
+        scheduledStartMin: null,
+        scheduledSlot: null,
+        durationMin: null,
+      }),
+    });
+    const popover = harness.document.body.querySelector<HTMLElement>(
+      '[data-testid="agenda-event-popover"]',
+    );
+    expect(popover).not.toBeNull();
+    if (!popover) throw new Error("Expected agenda-event-popover");
+    expect(popover.querySelectorAll("[data-agenda-duration-step]")).toHaveLength(0);
+    // Only priority segmented control remains for all-day tasks.
+    expect(popover.querySelectorAll('[data-slot="segmented-control"]')).toHaveLength(1);
+    expect(popover.querySelector('[data-testid="agenda-popover-allday-dates"]')).not.toBeNull();
+    expect(popover.querySelector('[data-testid="agenda-popover-start-date"]')).not.toBeNull();
+    expect(popover.querySelector('[data-testid="agenda-popover-end-date"]')).not.toBeNull();
+    expect(
+      popover.querySelector('[data-testid="agenda-popover-schedule-pill"]')?.textContent,
+    ).toBe("All day");
+    expect(popover.textContent).not.toContain("45m");
+
+    click(popover.querySelector('[data-testid="agenda-popover-all-day-toggle"]'));
+    expect(dashboard.updates[0]?.patch).toEqual({
+      scheduledDate: "2026-12-11",
+      scheduledEndDate: null,
+      scheduledStartMin: 9 * 60,
+      scheduledSlot: "morning",
+      durationMin: 30,
+    });
+  });
+
+  it("treats multi-day spanning tasks as all-day and lets timed tasks switch to all-day", async () => {
+    const { dashboard } = await mount({
+      task: makeTask({
+        scheduledDate: "2026-12-11",
+        scheduledEndDate: "2026-12-13",
+        scheduledStartMin: 9 * 60,
+        durationMin: 45,
+      }),
+    });
+    const popover = harness.document.body.querySelector<HTMLElement>(
+      '[data-testid="agenda-event-popover"]',
+    );
+    expect(popover).not.toBeNull();
+    if (!popover) throw new Error("Expected agenda-event-popover");
+    expect(popover.querySelectorAll("[data-agenda-duration-step]")).toHaveLength(0);
+    expect(
+      popover.querySelector('[data-testid="agenda-popover-schedule-pill"]')?.textContent,
+    ).toBe("2026-12-11 – 2026-12-13 · All day");
+
+    await rendered?.unmount();
+    rendered = null;
+    harness.cleanup();
+
+    const timedMount = await mount();
+    const timedPopover = harness.document.body.querySelector<HTMLElement>(
+      '[data-testid="agenda-event-popover"]',
+    );
+    expect(timedPopover).not.toBeNull();
+    if (!timedPopover) throw new Error("Expected agenda-event-popover");
+    click(timedPopover.querySelector('[data-testid="agenda-popover-all-day-toggle"]'));
+    expect(timedMount.dashboard.updates[0]?.patch).toEqual({
+      scheduledDate: "2026-12-11",
+      scheduledEndDate: null,
+      scheduledStartMin: null,
+      scheduledSlot: null,
+    });
+    expect(dashboard.updates).toHaveLength(0);
+  });
 });
 
 describe("AgendaEventPopover title editing guard", () => {

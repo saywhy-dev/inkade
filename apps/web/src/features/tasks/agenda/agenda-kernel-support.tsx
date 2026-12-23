@@ -1,4 +1,5 @@
 import type {
+  DateClickInfo,
   DateSelectInfo,
   EventDisplayInfo,
   EventDragStartInfo,
@@ -26,6 +27,12 @@ import {
   formatAgendaHourInTimeZone,
   getAgendaMinutesOfDay,
 } from "./agenda-view-config.ts";
+
+/** Minimum pointer travel (px) before dragging blank grid space opens creation (D5). */
+export const AGENDA_SELECT_MIN_DISTANCE_PX = 10;
+
+/** Maximum interval (ms) between two blank clicks in the same cell to count as double-click. */
+export const AGENDA_DOUBLE_CLICK_WINDOW_MS = 400;
 
 /** Viewport-space anchor handed to the anchored task composer / quick-edit popover. */
 interface AgendaAnchorRect {
@@ -69,17 +76,46 @@ export function isClientPointInsideRect(
   return clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
 }
 
+export interface AgendaBlankClickState {
+  readonly key: string;
+  readonly time: number;
+}
+
 /**
- * Maps a FullCalendar `select` (click or drag on empty grid space) onto the
- * composer's schedule patch, with the pointer position as the popover anchor.
+ * Classifies a blank-grid click under D5 anti-misclick rules: a single click only dismisses open
+ * popovers/selection, while a second click in the same cell within `windowMs` triggers creation.
  */
-export function resolveAgendaSelection(
-  info: DateSelectInfo,
-  containerRect?: ClientPointRect | null,
-): AgendaTimeRangeSelection {
-  const { start, end, allDay } = info;
-  const clientX = info.jsEvent ? info.jsEvent.clientX : 0;
-  const clientY = info.jsEvent ? info.jsEvent.clientY : 0;
+export function resolveAgendaBlankClickAction(options: {
+  readonly previous: AgendaBlankClickState | null;
+  readonly key: string;
+  readonly now: number;
+  readonly readonly: boolean;
+  readonly windowMs?: number | undefined;
+}): {
+  readonly action: "dismiss" | "create";
+  readonly nextState: AgendaBlankClickState | null;
+} {
+  const windowMs = options.windowMs ?? AGENDA_DOUBLE_CLICK_WINDOW_MS;
+  if (
+    !options.readonly &&
+    options.previous &&
+    options.previous.key === options.key &&
+    options.now - options.previous.time <= windowMs
+  ) {
+    return { action: "create", nextState: null };
+  }
+  return { action: "dismiss", nextState: { key: options.key, time: options.now } };
+}
+
+function buildAgendaSelectionPayload(options: {
+  readonly start: Date;
+  readonly end: Date;
+  readonly allDay: boolean;
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly containerRect?: ClientPointRect | null | undefined;
+}): AgendaTimeRangeSelection {
+  const { start, end, allDay, clientX, clientY, containerRect } = options;
   const anchorRect: AgendaAnchorRect =
     clientX === 0 && clientY === 0 && containerRect
       ? {
@@ -117,6 +153,52 @@ export function resolveAgendaSelection(
     end,
     anchorRect,
   };
+}
+
+/**
+ * Maps a FullCalendar `select` (click or drag on empty grid space) onto the
+ * composer's schedule patch, with the pointer position as the popover anchor.
+ */
+export function resolveAgendaSelection(
+  info: DateSelectInfo,
+  containerRect?: ClientPointRect | null,
+): AgendaTimeRangeSelection {
+  return buildAgendaSelectionPayload({
+    start: info.start,
+    end: info.end,
+    allDay: info.allDay,
+    clientX: info.jsEvent ? info.jsEvent.clientX : 0,
+    clientY: info.jsEvent ? info.jsEvent.clientY : 0,
+    containerRect,
+  });
+}
+
+/**
+ * Maps a double-click on an empty cell onto the same selection payload as a drag-to-create,
+ * defaulting to one day for all-day cells or the configured default block for timed slots.
+ */
+export function resolveAgendaDateClickSelection(
+  info: DateClickInfo,
+  containerRect?: ClientPointRect | null,
+): AgendaTimeRangeSelection {
+  const start = info.allDay
+    ? new Date(info.date.getFullYear(), info.date.getMonth(), info.date.getDate(), 0, 0, 0, 0)
+    : info.date;
+  const end = info.allDay
+    ? new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, 0, 0, 0, 0)
+    : new Date(start.getTime() + AGENDA_CONFIG.defaultDurationMin * 60_000);
+  const clientX =
+    "clientX" in info.jsEvent && typeof info.jsEvent.clientX === "number" ? info.jsEvent.clientX : 0;
+  const clientY =
+    "clientY" in info.jsEvent && typeof info.jsEvent.clientY === "number" ? info.jsEvent.clientY : 0;
+  return buildAgendaSelectionPayload({
+    start,
+    end,
+    allDay: info.allDay,
+    clientX,
+    clientY,
+    containerRect,
+  });
 }
 
 /** Human time-range label for the drag selection (`14:00 – 15:30`). */
