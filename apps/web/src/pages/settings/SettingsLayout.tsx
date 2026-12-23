@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, GlideHighlight, Input, Kbd, ScrollArea } from "@inkade/ui";
+import { Badge, Button, cn, GlideHighlight, Input, Kbd, ScrollArea } from "@inkade/ui";
 import { ArrowLeftIcon, CloseIcon, ExternalLinkIcon, LayersIcon, SearchIcon } from "@inkade/ui/icons";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import type React from "react";
@@ -28,7 +28,7 @@ import {
 import { SettingsMobileHeader } from "./SettingsMobileHeader.tsx";
 import { SettingsNavAction } from "./SettingsNavAction.tsx";
 import { SettingsRailFooter } from "./SettingsRailFooter.tsx";
-import type { SettingsItemMeta, SettingsSectionId, SettingsTrack } from "./types.ts";
+import { SETTINGS_SCOPE_LABEL_KEYS, type SettingsItemMeta, type SettingsSectionId, type SettingsTrack } from "./types.ts";
 
 const CARD_HIGHLIGHT_CLASSES =
   "[&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:rounded-xl [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:bg-primary/5 [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:ring-2 [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:ring-primary/40 [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:transition-[box-shadow,background-color] [&_[data-setting-id]:not([id^=setting-])[data-highlighted=true]]:duration-[var(--duration-fast)]";
@@ -112,7 +112,7 @@ function SettingsDesktopSidebarRail({
       aria-label={t("settings.settingsNavAria")}
       className={cn(
         "hidden shrink-0 flex-col border-r border-border bg-sidebar/60 md:flex",
-        isModal ? "h-full min-h-0 w-52 sm:w-56" : "w-[236px] md:sticky md:top-0 md:h-svh",
+        isModal ? "h-full min-h-0 w-52 sm:w-56" : "w-[264px] md:sticky md:top-0 md:h-svh",
       )}
     >
       <div className={cn("flex shrink-0 flex-col px-2.5", isModal ? "gap-2.5 py-2.5" : "gap-3 py-3")}>
@@ -296,6 +296,15 @@ export function SettingsLayout({
     }
   }, [activeSection, expandDisclosureForSetting, isModal, navigate, onSelectSection]);
 
+  const activeEntry = getSettingsSectionEntry(activeSection);
+  const scopeLabel = t(SETTINGS_SCOPE_LABEL_KEYS[activeEntry.scope]);
+  let saveModeLabel: string | null = null;
+  if (activeEntry.saveMode === "instant") {
+    saveModeLabel = t("settings.saveModeInstant");
+  } else if (activeEntry.saveMode === "form") {
+    saveModeLabel = t("settings.saveModeForm");
+  }
+
   return (
     <SettingsHighlightContext.Provider value={highlightedSettingId}>
       <SettingsSearchRegistryContext.Provider value={registryValue}>
@@ -308,34 +317,54 @@ export function SettingsLayout({
           />
           <SettingsMobileHeader
             activeSection={activeSection} filteredSections={searchVm.filteredSections} filterQuery={filterQuery}
-            isModal={isModal} onClose={onClose} onFilterChange={setFilterQuery}
-            onOpenFullPage={onOpenFullPage}
+            isModal={isModal} onBack={!isModal ? handleExitSettings : undefined} onClose={onClose}
+            onFilterChange={setFilterQuery} onOpenFullPage={onOpenFullPage}
             onSelectSection={onSelectSection}
           />
           {isModal ? (
             <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background" data-slot="settings-content-pane">
-              {onClose ? (
-                <div className="hidden shrink-0 items-center justify-end gap-1 px-4 pt-2.5 md:flex">
-                  <Kbd className="text-[11px]">Esc</Kbd>
-                  <Button
-                    aria-label={t("settings.closeSettingsModalAria")}
-                    className="[--inkade-touch-expand-block-pad:6px] [--inkade-touch-expand-inline-pad:6px]"
-                    data-touch-expand="true"
-                    onClick={onClose}
-                    size="icon-sm"
-                    variant="ghost"
-                  >
-                    <CloseIcon />
-                  </Button>
+              <div className="hidden shrink-0 items-center justify-between gap-2 px-4 pt-2.5 md:flex">
+                <div className="flex items-center gap-1.5" data-testid="settings-active-scope-bar">
+                  <Badge data-settings-scope-pill={activeEntry.scope} size="sm" variant={activeEntry.scope === "workspace" ? "info" : "secondary"}>
+                    {scopeLabel}
+                  </Badge>
+                  {saveModeLabel ? (
+                    <Badge size="sm" variant="outline">{saveModeLabel}</Badge>
+                  ) : null}
                 </div>
-              ) : null}
+                {onClose ? (
+                  <div className="flex items-center gap-1">
+                    <Kbd className="text-[11px]">Esc</Kbd>
+                    <Button
+                      aria-label={t("settings.closeSettingsModalAria")}
+                      className="[--inkade-touch-expand-block-pad:6px] [--inkade-touch-expand-inline-pad:6px]"
+                      data-touch-expand="true"
+                      onClick={onClose}
+                      size="icon-sm"
+                      variant="ghost"
+                    >
+                      <CloseIcon />
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
               <ScrollArea className="min-h-0 flex-1" lockAxis="x" opticalFade scrollFade viewportRef={contentViewportRef}>
                 <div className={cn("mx-auto flex w-full max-w-2xl flex-col gap-5 px-6 pb-5", onClose ? "pt-1" : "pt-5", MODAL_COMPACT_CLASSES, CARD_HIGHLIGHT_CLASSES)}>{children}</div>
               </ScrollArea>
             </div>
           ) : (
             <div className="min-w-0 flex-1">
-              <div className={cn("mx-auto flex w-full max-w-[700px] flex-col gap-6 px-4 py-6 sm:px-6 md:px-8 md:py-8", CARD_HIGHLIGHT_CLASSES)}>{children}</div>
+              <div className={cn("mx-auto flex w-full max-w-[700px] flex-col gap-6 px-4 py-6 sm:px-6 md:px-8 md:py-8", CARD_HIGHLIGHT_CLASSES)}>
+                <div className="flex flex-wrap items-center gap-1.5" data-testid="settings-active-scope-bar">
+                  <Badge data-settings-scope-pill={activeEntry.scope} size="sm" variant={activeEntry.scope === "workspace" ? "info" : "secondary"}>
+                    {scopeLabel}
+                  </Badge>
+                  {saveModeLabel ? (
+                    <Badge size="sm" variant="outline">{saveModeLabel}</Badge>
+                  ) : null}
+                </div>
+                {children}
+              </div>
             </div>
           )}
         </div>

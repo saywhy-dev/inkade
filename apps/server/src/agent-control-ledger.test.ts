@@ -846,10 +846,13 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     if (!createdDocId) throw new Error("Expected imported document ID");
 
     const writeSdk = createInkadeClient({ baseUrl, token: writeOnlyToken });
-    await expectInkadeError(writeSdk.auditLogs.rollbackBatch(committed.batchId), {
-      status: 403,
-      code: "FORBIDDEN",
-    });
+    await expectInkadeError(
+      writeSdk.auditLogs.rollbackBatch(committed.batchId, { purgeCreated: true }),
+      {
+        status: 403,
+        code: "FORBIDDEN",
+      },
+    );
     const stillPresent = await adminSdk.documents.get(createdDocId);
     expect(stillPresent.id).toBe(createdDocId);
     expect(stillPresent.trashedAt).toBeNull();

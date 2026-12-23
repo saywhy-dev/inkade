@@ -166,9 +166,11 @@ describe("Phase 54 Server: DOCX import/export interop, attachment rewrite, scope
     expect(downloadedImgRes.status).toBe(200);
     expect(new Uint8Array(await downloadedImgRes.arrayBuffer())).toEqual(TINY_PNG_BYTES);
 
-    // Atomic batch rollback deletes imported document
+    // Atomic batch rollback defaults to moving imported document to trash (safe compensation)
     const rolled = await sdk.auditLogs.rollbackBatch(committed.batchId, { force: true });
-    expect(rolled.deletedDocumentIds).toContain(reimportedDoc.id);
+    expect(rolled.trashedDocumentIds).toContain(reimportedDoc.id);
+    const trashedReimported = await sdk.documents.get(reimportedDoc.id);
+    expect(trashedReimported.trashedAt).not.toBeNull();
   });
 
   test("supports quick single .docx upload via POST /api/v1/documents/import-docx, ZIP of multiple .docx files, and enforces Space scope", async () => {

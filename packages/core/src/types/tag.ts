@@ -17,6 +17,19 @@ export interface WorkspaceTagEntry extends WorkspaceTagMeta {
   readonly count: number;
 }
 
+export interface WorkspaceTagImpactResponse {
+  readonly tag: string;
+  readonly totalEntityCount: number;
+  readonly documents: number;
+  readonly tasks: number;
+  readonly savedViews: number;
+  readonly apiTokens: number;
+  readonly contextPacks: number;
+  readonly webhooks: number;
+  readonly briefings: number;
+  readonly includesWorkspaceConfigs: boolean;
+}
+
 export const tagParamSchema = normalizedTagSchema;
 
 export const tagColorSchema = z.string().trim().min(1).max(32);

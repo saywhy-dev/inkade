@@ -9,7 +9,13 @@ import {
 } from "@inkade/core";
 import { createInkadeClient, type FetchLike } from "@inkade/sdk";
 import { jsonResponse, makeSampleArticle } from "../../test-helpers/fixtures.ts";
-import { pullTemplatesFromInkade, pushTemplatesToInkade } from "./cloud-sync.ts";
+import {
+  previewPullTemplatesFromInkade,
+  previewPushTemplatesToInkade,
+  pullTemplatesFromInkade,
+  pushTemplatesToInkade,
+} from "./cloud-sync.ts";
+import { computeTemplateDiff, mergeTemplateLists } from "./diff.ts";
 
 describe("@inkade/clipper template cloud sync & lookup safety", () => {
   test("meta: lookups are injection-safe and selector: matches are capped", () => {
@@ -115,5 +121,68 @@ describe("@inkade/clipper template cloud sync & lookup safety", () => {
     const pulled = await pullTemplatesFromInkade(client, []);
     expect(pulled).toHaveLength(1);
     expect(pulled[0]?.id).toBe("tpl_github_repo");
+  });
+
+  test("computeTemplateDiff and cloud sync previews report added, modified, removed, and unchanged templates", async () => {
+    const base = BUILTIN_CLIPPER_TEMPLATES[0]!;
+    const second = BUILTIN_CLIPPER_TEMPLATES[1]!;
+    const modifiedBase = { ...base, name: "Renamed Base", priority: base.priority + 5 };
+    const extra = clipperTemplateSchema.parse({ id: "tpl_extra_s54", name: "Extra" });
+
+    const diff = computeTemplateDiff([base, second], [modifiedBase, extra]);
+    expect(diff.hasChanges).toBe(true);
+    expect(diff.added.map((t) => t.id)).toEqual(["tpl_extra_s54"]);
+    expect(diff.modified).toHaveLength(1);
+    expect(diff.modified[0]?.id).toBe(base.id);
+    expect(diff.modified[0]?.changedFields).toEqual(["name", "priority"]);
+    expect(diff.removed.map((t) => t.id)).toEqual([second.id]);
+    expect(diff.unchangedCount).toBe(0);
+
+    const merged = mergeTemplateLists([base, second], [modifiedBase, extra]);
+    expect(merged.map((t) => t.id)).toEqual([base.id, second.id, "tpl_extra_s54"]);
+    expect(merged.find((t) => t.id === base.id)?.name).toBe("Renamed Base");
+
+    // Read-only cloud preview must not issue POST/PATCH requests.
+    const methods: string[] = [];
+    const { serializeClipperTemplateToDocumentTemplate } = await import("@inkade/core/pure");
+    const serialized = serializeClipperTemplateToDocumentTemplate(base);
+    const cloudDoc: DocumentTemplate = {
+      id: asTemplateId("tpl_srv_base"),
+      workspaceId: asWorkspaceId("ws_1"),
+      name: base.name,
+      kind: "clip",
+      description: base.description,
+      contentMarkdown: serialized.contentMarkdown,
+      isDefaultDaily: false,
+      createdAt: "2026-11-24T00:00:00.000Z",
+      updatedAt: "2026-11-24T00:00:00.000Z",
+    };
+
+    const previewFetch: FetchLike = (input, init) => {
+      const method = init?.method ?? "GET";
+      methods.push(method);
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/templates") && method === "GET") {
+        return Promise.resolve(jsonResponse({ templates: [cloudDoc] }));
+      }
+      return Promise.reject(new Error(`Unexpected write during preview: ${method} ${url}`));
+    };
+
+    const previewClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      token: "ink_test",
+      fetch: previewFetch,
+    });
+
+    const pushPreview = await previewPushTemplatesToInkade(previewClient, [modifiedBase, extra]);
+    expect(pushPreview.cloudCount).toBe(1);
+    expect(pushPreview.diff.added.map((t) => t.id)).toEqual(["tpl_extra_s54"]);
+    expect(pushPreview.diff.modified.map((t) => t.id)).toEqual([base.id]);
+    expect(pushPreview.diff.removed).toHaveLength(0);
+
+    const pullPreview = await previewPullTemplatesFromInkade(previewClient, [modifiedBase]);
+    expect(pullPreview.cloudCount).toBe(1);
+    expect(pullPreview.diff.modified.map((t) => t.id)).toEqual([base.id]);
+    expect(methods).toEqual(["GET", "GET"]);
   });
 });

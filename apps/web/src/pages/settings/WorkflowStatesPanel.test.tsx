@@ -67,6 +67,7 @@ describe("WorkflowStatesPanel V2 two-step safe delete & CRUD", () => {
       makeState("wfs_done", "Done", "completed", 20),
     ];
     const deleteCalls: Array<{ readonly url: string; readonly body: unknown }> = [];
+    const taskPreflightUrls: string[] = [];
 
     const client = createTestInkadeClient((input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -81,6 +82,10 @@ describe("WorkflowStatesPanel V2 two-step safe delete & CRUD", () => {
             scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
           }),
         );
+      }
+      if (url.includes("/api/v1/tasks") && method === "GET") {
+        taskPreflightUrls.push(url);
+        return Promise.resolve(jsonRes({ tasks: [], total: 247, hasMore: true, nextCursor: null }));
       }
       if (url.includes("/api/v1/workflow-states/wfs_doing") && method === "DELETE") {
         deleteCalls.push({
@@ -121,6 +126,16 @@ describe("WorkflowStatesPanel V2 two-step safe delete & CRUD", () => {
     );
     expect(deleteCalls).toHaveLength(0);
     expect(dialog.textContent).toContain("In Progress");
+    await waitForCondition(() => taskPreflightUrls.length === 1, { label: "task preflight request" });
+    const parsedPreflight = new URL(taskPreflightUrls[0]!, "https://inkade.test");
+    expect(parsedPreflight.searchParams.get("statusId")).toBe("wfs_doing");
+    expect(parsedPreflight.searchParams.get("includeCompleted")).toBe("true");
+    expect(parsedPreflight.searchParams.get("includeTrashed")).toBe("true");
+    expect(parsedPreflight.searchParams.get("limit")).toBe("1");
+    await waitForCondition(
+      () => dialog.querySelector('[data-testid="workflow-state-preflight-callout"]')?.textContent?.includes("247") ?? false,
+      { label: "preflight count 247" },
+    );
     const confirmBeforeSelect = dialog.querySelector<HTMLButtonElement>('[data-testid="workflow-state-delete-confirm"]');
     expect(confirmBeforeSelect?.disabled).toBe(true);
 
@@ -135,6 +150,13 @@ describe("WorkflowStatesPanel V2 two-step safe delete & CRUD", () => {
       { label: "Done fallback option" },
     );
     click(doneOption);
+    await waitForCondition(
+      () => {
+        const text = dialog.querySelector('[data-testid="workflow-state-migration-preview"]')?.textContent ?? "";
+        return text.includes("247") && text.includes("In Progress") && text.includes("Done");
+      },
+      { label: "migration preview with authoritative total" },
+    );
 
     // Step 2: Confirm deletion activates and sends { fallbackStateId }.
     const confirmBtn = await waitForCondition(

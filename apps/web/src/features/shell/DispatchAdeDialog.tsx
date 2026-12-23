@@ -178,19 +178,9 @@ function DispatchAdeFormBody({
           submitting={submitting}
         />
 
-        <FormField
-          control={form.control}
-          name="deepLink"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{t("dialogs.deepLinkLabel")}</FormLabel>
-              <FormControl>
-                <Input {...field} placeholder={t("dialogs.deepLinkPlaceholder")} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+        <p className="text-[11px] text-muted-foreground" data-testid="dispatch-copy-boundary-note">
+          {t("connect.packExportCopyNotSendNotice")}
+        </p>
 
         <DispatchAdePromptPreview
           badgeLabel={badgeLabel}
@@ -198,6 +188,27 @@ function DispatchAdeFormBody({
           onCopyPrompt={onCopyPrompt}
           promptPreview={promptPreview}
         />
+
+        <details className="rounded-lg border border-border/70 bg-muted/15 px-3 py-2" data-slot="dispatch-advanced-deeplink">
+          <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+            {t("connect.packExportLegacyDeepLinkToggle")}
+          </summary>
+          <div className="pt-2">
+            <FormField
+              control={form.control}
+              name="deepLink"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t("dialogs.deepLinkLabel")}</FormLabel>
+                  <FormControl>
+                    <Input {...field} placeholder={t("dialogs.deepLinkPlaceholder")} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
+        </details>
       </DialogPanel>
     </Form>
   );

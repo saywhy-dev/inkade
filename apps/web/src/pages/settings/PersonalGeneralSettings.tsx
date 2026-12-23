@@ -1,6 +1,7 @@
 import type { DefaultHomeView, SendMessageKey, WeekStartDay } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  Badge,
   Select,
   SelectItem,
   SelectPopup,
@@ -38,6 +39,23 @@ export function PersonalGeneralSettings(): React.ReactElement {
     sunday: t("settings.generalWeekStartSunday"),
   };
 
+  const homePreviewText =
+    preferences.layout.defaultHomeView === "last"
+      ? t("settings.generalDefaultHomePreviewLast")
+      : t("settings.generalDefaultHomePreview", {
+          target: homeLabels[preferences.layout.defaultHomeView],
+        });
+
+  const weekOrderPreview =
+    preferences.layout.weekStartDay === "monday"
+      ? t("settings.generalWeekStartDaysMon")
+      : t("settings.generalWeekStartDaysSun");
+
+  const sendKeyPreviewText =
+    preferences.layout.sendMessageKey === "mod-enter"
+      ? t("settings.generalSendKeyPreviewModEnter")
+      : t("settings.generalSendKeyPreviewEnter");
+
   return (
     <div className="flex flex-col gap-4">
       <SettingsSectionHeader
@@ -51,7 +69,14 @@ export function PersonalGeneralSettings(): React.ReactElement {
 
       <SettingsGroup title={t("settings.generalStartupGroupTitle")}>
         <SettingRow
-          description={t("settings.generalDefaultHomeDesc")}
+          description={
+            <span className="flex flex-col gap-1">
+              <span>{t("settings.generalDefaultHomeDesc")}</span>
+              <span className="text-[11px] font-medium text-foreground/80" data-testid="general-home-preview">
+                {homePreviewText}
+              </span>
+            </span>
+          }
           highlighted={highlightedSettingId === "default-home"}
           settingId="default-home"
           title={t("settings.generalDefaultHomeTitle")}
@@ -76,7 +101,14 @@ export function PersonalGeneralSettings(): React.ReactElement {
         </SettingRow>
 
         <SettingRow
-          description={t("settings.generalWeekStartDesc")}
+          description={
+            <span className="flex flex-col gap-1">
+              <span>{t("settings.generalWeekStartDesc")}</span>
+              <span className="font-mono text-[11px] text-foreground/80" data-testid="general-week-preview">
+                {t("settings.generalWeekStartPreview", { days: weekOrderPreview })}
+              </span>
+            </span>
+          }
           highlighted={highlightedSettingId === "week-start"}
           settingId="week-start"
           title={t("settings.generalWeekStartTitle")}
@@ -98,7 +130,21 @@ export function PersonalGeneralSettings(): React.ReactElement {
         </SettingRow>
 
         <SettingRow
-          description={t("settings.generalSendKeyDesc")}
+          badge={
+            preferences.layout.sendMessageKey === "mod-enter" ? (
+              <Badge size="sm" variant="secondary">
+                {t("settings.generalSendKeyModEnter")}
+              </Badge>
+            ) : undefined
+          }
+          description={
+            <span className="flex flex-col gap-1">
+              <span>{t("settings.generalSendKeyDesc")}</span>
+              <span className="text-[11px] font-medium text-foreground/80" data-testid="general-send-key-preview">
+                {sendKeyPreviewText}
+              </span>
+            </span>
+          }
           highlighted={highlightedSettingId === "send-key"}
           settingId="send-key"
           title={t("settings.generalSendKeyTitle")}

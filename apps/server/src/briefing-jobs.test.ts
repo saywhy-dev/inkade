@@ -462,8 +462,11 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     expect(createdArticle.contentMarkdown).toContain("[1]");
     expect(createdArticle.contentMarkdown).toContain("## Citations");
 
-    // Full batch rollback hard-deletes the briefing-created article cleanly
-    const articleRollback = await sdk.auditLogs.rollbackBatch(articleRun.batchId!, { force: true });
+    // Full batch rollback with purgeCreated hard-deletes the briefing-created article cleanly
+    const articleRollback = await sdk.auditLogs.rollbackBatch(articleRun.batchId!, {
+      force: true,
+      purgeCreated: true,
+    });
     expect(articleRollback.rolledBackCount).toBe(1);
     expect(articleRollback.deletedDocumentIds).toContain(createdArticle.id);
     await expectInkadeError(sdk.documents.get(createdArticle.id), {

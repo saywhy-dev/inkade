@@ -354,7 +354,9 @@ describe("usePendingConfirm & async ConfirmActionDialog flows", () => {
       () => harness!.document.querySelector('[data-testid="briefing-job-delete-confirm"]'),
       { label: "briefing confirm dialog" },
     );
-    const confirmBtn = dialog.querySelectorAll("button")[1]!;
+    const confirmBtn = Array.from(dialog.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.trim() === "Delete",
+    )!;
     clickEl(confirmBtn);
 
     expect(deleteBtn.disabled).toBe(true);

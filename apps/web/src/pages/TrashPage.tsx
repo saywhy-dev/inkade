@@ -35,6 +35,7 @@ import {
   TrashEmptyState,
   TrashErrorEmptyState,
   TrashLoadingList,
+  TrashOfflineEmptyState,
 } from "./trash/TrashListViews.tsx";
 import {
   applyConfirmedTrashDeletesToPages,
@@ -100,6 +101,7 @@ function useTrashDocumentsInfiniteQuery(emptyErrorMessage: string) {
 interface TrashPageBodyProps {
   readonly isPending: boolean;
   readonly isError: boolean;
+  readonly isOffline: boolean;
   readonly trashedDocs: readonly DocumentSummary[];
   readonly totalTrashedCount: number;
   readonly canHardDelete: boolean;
@@ -131,64 +133,84 @@ function TrashSelectionBar({
   allSelected,
   canHardDelete,
   hardDeleteReady,
+  hasNextPage,
   isReadOnly,
+  loadedCount,
   onRequestBulkHardDelete,
   onBulkRestore,
   onToggleAll,
   bulkDeletePending,
   bulkRestorePending,
   selectedCount,
+  totalTrashedCount,
 }: {
   readonly allSelected: boolean;
   readonly canHardDelete: boolean;
   readonly hardDeleteReady: boolean;
+  readonly hasNextPage: boolean;
   readonly isReadOnly: boolean;
+  readonly loadedCount: number;
   readonly onRequestBulkHardDelete: () => void;
   readonly onBulkRestore: () => void;
   readonly onToggleAll: () => void;
   readonly bulkDeletePending: boolean;
   readonly bulkRestorePending: boolean;
   readonly selectedCount: number;
+  readonly totalTrashedCount: number;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const selectAllLabel = hasNextPage
+    ? t("trash.selectAllLoaded", { count: loadedCount })
+    : t("trash.selectAll");
+  const remainingCount = Math.max(0, totalTrashedCount - loadedCount);
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
-      <div className="flex items-center gap-2">
-        <Checkbox
-          aria-label={t("trash.selectAll")}
-          checked={allSelected}
-          disabled={isReadOnly}
-          onCheckedChange={onToggleAll}
-        />
-        <span className="text-xs text-muted-foreground">
-          {t("trash.selectedCount", { count: selectedCount })}
-        </span>
-      </div>
-      {!isReadOnly && selectedCount > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            loading={bulkRestorePending}
-            onClick={onBulkRestore}
-            size="xs"
-            type="button"
-            variant="outline"
-          >
-            <span>{t("trash.restoreSelected")}</span>
-          </Button>
-          {canHardDelete ? (
+    <div className="flex flex-col gap-1.5 rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Checkbox
+            aria-label={selectAllLabel}
+            checked={allSelected}
+            disabled={isReadOnly}
+            onCheckedChange={onToggleAll}
+          />
+          <span className="text-xs text-muted-foreground">
+            {t("trash.selectedCount", { count: selectedCount })}
+          </span>
+        </div>
+        {!isReadOnly && selectedCount > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button
-              disabled={bulkDeletePending || !hardDeleteReady}
-              onClick={onRequestBulkHardDelete}
+              loading={bulkRestorePending}
+              onClick={onBulkRestore}
               size="xs"
               type="button"
-              variant="destructive-outline"
+              variant="default"
             >
-              <TrashIcon className="size-3.5" />
-              <span>{t("trash.hardDeleteSelected")}</span>
+              <span>{t("trash.restoreSelected")}</span>
             </Button>
-          ) : null}
-        </div>
-      ) : null}
+            {canHardDelete ? (
+              <Button
+                disabled={bulkDeletePending || !hardDeleteReady}
+                onClick={onRequestBulkHardDelete}
+                size="xs"
+                type="button"
+                variant="destructive-outline"
+              >
+                <TrashIcon className="size-3.5" />
+                <span>{t("trash.hardDeleteSelected")}</span>
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      {hasNextPage && selectedCount > 0 ? (
+        <p className="text-[11px] text-muted-foreground" data-testid="trash-loaded-only-hint">
+          {t("trash.loadedOnlyHint", { loaded: loadedCount, remaining: remainingCount })}
+        </p>
+      ) : (
+        <p className="text-[11px] text-muted-foreground">{t("trash.restorePrimaryHint")}</p>
+      )}
     </div>
   );
 }
@@ -196,6 +218,7 @@ function TrashSelectionBar({
 function TrashPageBody({
   isPending,
   isError,
+  isOffline,
   trashedDocs,
   totalTrashedCount,
   canHardDelete,
@@ -224,6 +247,7 @@ function TrashPageBody({
 }: TrashPageBodyProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   if (isPending) return <TrashLoadingList />;
+  if (isOffline && trashedDocs.length === 0) return <TrashOfflineEmptyState onRetry={onRetry} />;
   if (isError && trashedDocs.length === 0) return <TrashErrorEmptyState onRetry={onRetry} />;
   if (trashedDocs.length === 0) return <TrashEmptyState />;
 
@@ -235,11 +259,14 @@ function TrashPageBody({
         bulkRestorePending={bulkRestorePending}
         canHardDelete={canHardDelete}
         hardDeleteReady={hardDeleteReady}
+        hasNextPage={hasNextPage}
         isReadOnly={isReadOnly}
+        loadedCount={trashedDocs.length}
         onBulkRestore={onBulkRestore}
         onRequestBulkHardDelete={onRequestBulkHardDelete}
         onToggleAll={onToggleAll}
         selectedCount={selectedCount}
+        totalTrashedCount={totalTrashedCount}
       />
       {trashedDocs.map((doc) => (
         <TrashDocumentRow
@@ -257,6 +284,7 @@ function TrashPageBody({
           onToggleSelected={onToggleSelected}
           selected={selectedKeys.has(toTrashDeleteTargetKey(doc.id, doc.trashGeneration))}
           space={spaceById.get(doc.spaceId)}
+          spaceById={spaceById}
         />
       ))}
       {hasNextPage && (
@@ -792,6 +820,18 @@ export function TrashPage(): React.ReactElement {
           )}
           data-testid="trash-body-container"
         >
+          {!engineOnline ? (
+            <div data-testid="trash-offline-banner">
+              <InlineCallout
+                icon={<AlertTriangleIcon />}
+                role="status"
+                title={t("trash.offlineBannerTitle")}
+                tone="warning"
+              >
+                <span>{t("trash.offlineBannerDesc")}</span>
+              </InlineCallout>
+            </div>
+          ) : null}
           {partialFailure ? (
             <div data-testid="trash-partial-failure-banner">
               <InlineCallout
@@ -849,6 +889,7 @@ export function TrashPage(): React.ReactElement {
             hasNextPage={Boolean(docsQuery.hasNextPage)}
             isError={docsQuery.isError}
             isFetchingNextPage={docsQuery.isFetchingNextPage}
+            isOffline={!engineOnline}
             isPending={docsQuery.isPending}
             isReadOnly={isReadOnly}
             kindLabels={kindLabels}

@@ -64,6 +64,32 @@ export const updatePublicSiteInputSchema = z.object({
 });
 export type UpdatePublicSiteInput = z.infer<typeof updatePublicSiteInputSchema>;
 
+export const previewPublicSiteInputSchema = z.object({
+  sourceType: publicSiteSourceTypeSchema,
+  sourceId: z.string().trim().min(1).max(120),
+});
+export type PreviewPublicSiteInput = z.infer<typeof previewPublicSiteInputSchema>;
+
+export interface PublicSiteScopePreviewDoc {
+  readonly id: string;
+  readonly slug: string;
+  readonly title: string;
+  readonly kind: string;
+  readonly spaceId: string;
+  readonly tags: readonly string[];
+  readonly updatedAt: string;
+}
+
+export interface PublicSiteScopePreview {
+  readonly sourceType: PublicSiteSourceType;
+  readonly sourceId: string;
+  readonly isDynamicRule: true;
+  readonly documentCount: number;
+  readonly attachmentCount: number;
+  readonly documents: readonly PublicSiteScopePreviewDoc[];
+  readonly warnings: readonly string[];
+}
+
 export interface PublicSiteSpaceInfo {
   readonly id: SpaceId;
   readonly parentId: SpaceId | null;

@@ -102,6 +102,7 @@ function useRssFeedMutations(
 
 function RssFeedsList({
   feeds,
+  spaceNameById,
   canManage,
   syncingTarget,
   deleting,
@@ -109,6 +110,7 @@ function RssFeedsList({
   onDelete,
 }: {
   readonly feeds: readonly RssFeedItem[];
+  readonly spaceNameById: ReadonlyMap<SpaceId, string>;
   readonly canManage: boolean;
   readonly syncingTarget: RssFeedId | "all" | null;
   readonly deleting: boolean;
@@ -123,10 +125,20 @@ function RssFeedsList({
   return (
     <>
     <div className="divide-y divide-border/70">
-      {feeds.map((feed) => (
+      {feeds.map((feed) => {
+        const resolvedSpaceName = feed.targetSpaceId ? spaceNameById.get(feed.targetSpaceId) : undefined;
+        const targetSpaceLabel = resolvedSpaceName
+          ? resolvedSpaceName
+          : t("settings.captureDefaultSpaceAuto");
+        return (
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs" key={feed.id}>
           <div className="min-w-0 flex-1">
-            <p className="truncate font-medium text-foreground">{feed.title}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="truncate font-medium text-foreground">{feed.title}</p>
+              <Badge size="sm" variant="outline">
+                {t("settings.captureTargetSpaceLabel", { space: targetSpaceLabel })}
+              </Badge>
+            </div>
             <p className="truncate font-mono text-[11px] text-muted-foreground">{feed.url}</p>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               {feed.lastFetchedAt
@@ -164,7 +176,8 @@ function RssFeedsList({
             </div>
           ) : null}
         </div>
-      ))}
+        );
+      })}
     </div>
     <ConfirmActionDialog
       confirmLabel={t("common.delete")}
@@ -292,6 +305,7 @@ export function RssPanel({ activeSpaces }: RssPanelProps): React.ReactElement {
 
   const feeds = rssFeedsQuery.data ?? [];
   const syncingTarget = syncMutation.isPending ? (syncMutation.variables ?? null) : null;
+  const spaceNameById = new Map(activeSpaces.map((s) => [s.id, s.name]));
 
   return (
     <div ref={(el) => registry?.registerSettingAnchor("integrations-rss", el)}>
@@ -363,6 +377,7 @@ export function RssPanel({ activeSpaces }: RssPanelProps): React.ReactElement {
             feeds={feeds}
             onDelete={(feedId) => deleteMutation.mutateAsync(feedId)}
             onSync={(feedId) => syncMutation.mutate(feedId)}
+            spaceNameById={spaceNameById}
             syncingTarget={syncingTarget}
           />
         </SettingsPanelStateShell>

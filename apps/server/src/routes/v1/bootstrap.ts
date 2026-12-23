@@ -172,7 +172,7 @@ function buildPublicCachedResponse(
       status: 304,
       headers: {
         etag,
-        "cache-control": "public, max-age=60",
+        "cache-control": "public, max-age=0, must-revalidate",
       },
     });
   }
@@ -181,7 +181,7 @@ function buildPublicCachedResponse(
     headers: {
       "content-type": contentType,
       etag,
-      "cache-control": "public, max-age=60",
+      "cache-control": "public, max-age=0, must-revalidate",
     },
   });
 }
@@ -314,8 +314,13 @@ export function registerPublicBootstrapRoutes(
 
   router.get(
     v1Subpath(GET_PUBLIC_SHARE_ENDPOINT),
+    async (c, next) => {
+      c.header("Cache-Control", "no-store");
+      await next();
+    },
     validateContractParam(GET_PUBLIC_SHARE_ENDPOINT, publicShareTokenParamSchema),
     async (c) => {
+      c.header("Cache-Control", "no-store");
       const basePath = resolveRequestPublicPrefix(
         c.req.raw,
         deps.configuredBasePath,
@@ -330,6 +335,10 @@ export function registerPublicBootstrapRoutes(
 
   router.get(
     v1Subpath(GET_PUBLIC_SHARE_ATTACHMENT_ENDPOINT),
+    async (c, next) => {
+      c.header("Cache-Control", "no-store");
+      await next();
+    },
     validateContractParam(GET_PUBLIC_SHARE_ATTACHMENT_ENDPOINT, publicShareAttachmentParamSchema),
     async (c) => {
       const { token, id } = c.req.valid("param");
@@ -399,7 +408,7 @@ export function registerPublicBootstrapRoutes(
         (wsId, attId) => deps.services.attachment.resolvePublicBlobById(wsId, attId),
       );
       return await buildAttachmentStreamResponse(c.req.header("range"), resolved, {
-        cacheControl: "public, max-age=60",
+        cacheControl: "public, max-age=0, must-revalidate",
       });
     },
   );

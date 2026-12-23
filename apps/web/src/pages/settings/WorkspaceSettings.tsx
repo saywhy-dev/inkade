@@ -2,6 +2,7 @@ import { resolveSessionCapabilities, type WorkspaceRole } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useDeleteWorkspaceMutation,
+  useInkadeWorkspaceMembers,
   useInkadeWorkspaces,
   useSessionCapabilities,
   useUpdateWorkspaceMutation,
@@ -13,22 +14,28 @@ import {
   DangerZone,
   Input,
   SettingRow,
+  SettingsDisclosure,
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
 import { PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { CreateWorkspaceDialog } from "../../components/CreateWorkspaceDialog.tsx";
 import { ViewLoadErrorCard } from "../../features/shell/ViewLoadErrorCard.tsx";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { getWorkspaceRoleLabel } from "../../features/shell/workspace-role-labels.ts";
 import { setActiveWorkspaceId } from "../../lib/api.ts";
-import { useHighlightedSettingId } from "./settings-search-context.tsx";
+import {
+  useHighlightedSettingId,
+  useSettingsDisclosureAutoExpand,
+} from "./settings-search-context.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { WorkflowStatesPanel } from "./WorkflowStatesPanel.tsx";
 import { WorkspaceInvitationsCard } from "./WorkspaceInvitationsCard.tsx";
 import { WorkspaceMembersCard } from "./WorkspaceMembersCard.tsx";
+
+const TEAM_SETTING_IDS = ["workspace-members", "workspace-invitations"] as const;
 
 interface WorkspaceGeneralCardProps {
   readonly workspaceId: string;
@@ -278,6 +285,17 @@ export function WorkspaceSettings(): React.ReactElement {
     handleRenameSubmit,
   } = useWorkspaceSettingsController();
 
+  const workspaceIdForMembers = whoami ? whoami.workspaceId : undefined;
+  const membersQuery = useInkadeWorkspaceMembers(workspaceIdForMembers, {
+    enabled: Boolean(whoami?.workspaceId) && !capabilities.isTokenPrincipal,
+  });
+  const membersList = membersQuery.data?.members;
+  const memberCount = membersList ? membersList.length : 0;
+  const [teamOpenOverride, setTeamOpenOverride] = useState<boolean | null>(null);
+  const handleAutoExpandTeam = useCallback(() => setTeamOpenOverride(true), []);
+  useSettingsDisclosureAutoExpand(TEAM_SETTING_IDS, handleAutoExpandTeam);
+  const teamOpen = teamOpenOverride !== null ? teamOpenOverride : memberCount > 1;
+
   if (whoamiQuery.isPending) {
     return (
       <div className="flex flex-col gap-6">
@@ -337,24 +355,47 @@ export function WorkspaceSettings(): React.ReactElement {
         workspaceId={whoami.workspaceId}
       />
 
-      <WorkspaceMembersCard
-        canManageMembers={capabilities.canManageMembers}
-        currentRole={capabilities.effectiveWorkspaceRole}
-        currentUserId={whoami.userId}
-        highlighted={highlightedSettingId === "workspace-members"}
-        isTokenPrincipal={capabilities.isTokenPrincipal}
-        workspaceId={whoami.workspaceId}
-      />
-
-      <WorkspaceInvitationsCard
-        canManageInvitations={capabilities.canManageInvitations}
-        currentRole={capabilities.effectiveWorkspaceRole}
-        highlighted={highlightedSettingId === "workspace-invitations"}
-        isTokenPrincipal={capabilities.isTokenPrincipal}
-        workspaceId={whoami.workspaceId}
-      />
+      <p className="-mt-3 text-xs text-muted-foreground" data-testid="workspace-workflow-first-hint">
+        {t("settings.workspaceWorkflowFirstHint")}
+      </p>
 
       <WorkflowStatesPanel />
+
+      <SettingsDisclosure
+        badge={
+          <Badge className="tabular-nums" size="sm" variant="secondary">
+            {memberCount > 0
+              ? t("settings.workspaceMembersCountBadge", { count: memberCount })
+              : t("settings.workspaceMembersTitle")}
+          </Badge>
+        }
+        description={
+          memberCount <= 1 ? t("settings.workspaceMembersSoloHint") : t("settings.workspaceMembersDesc")
+        }
+        onOpenChange={setTeamOpenOverride}
+        open={teamOpen}
+        settingId="workspace-team-disclosure"
+        title={t("settings.workspaceMembersToggleTitle")}
+      >
+        <div className="flex flex-col gap-4 p-3 sm:p-4">
+          <WorkspaceMembersCard
+            canManageMembers={capabilities.canManageMembers}
+            currentRole={capabilities.effectiveWorkspaceRole}
+            currentUserId={whoami.userId}
+            highlighted={highlightedSettingId === "workspace-members"}
+            isTokenPrincipal={capabilities.isTokenPrincipal}
+            workspaceId={whoami.workspaceId}
+          />
+
+          <WorkspaceInvitationsCard
+            canManageInvitations={capabilities.canManageInvitations}
+            currentRole={capabilities.effectiveWorkspaceRole}
+            highlighted={highlightedSettingId === "workspace-invitations"}
+            isTokenPrincipal={capabilities.isTokenPrincipal}
+            workspaceId={whoami.workspaceId}
+          />
+        </div>
+      </SettingsDisclosure>
 
       {capabilities.isWorkspaceOwner ? (
         <WorkspaceDangerZoneCard

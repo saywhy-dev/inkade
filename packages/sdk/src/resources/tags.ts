@@ -1,6 +1,11 @@
-import type { UpsertWorkspaceTagInput, WorkspaceTagEntry } from "@inkade/core";
+import type {
+  UpsertWorkspaceTagInput,
+  WorkspaceTagEntry,
+  WorkspaceTagImpactResponse,
+} from "@inkade/core";
 import {
   DELETE_TAG_ENDPOINT,
+  GET_TAG_IMPACT_ENDPOINT,
   LIST_TAGS_ENDPOINT,
   UPDATE_TAG_ENDPOINT,
   type DeleteWorkspaceTagResponse as CoreDeleteWorkspaceTagResponse,
@@ -14,6 +19,7 @@ export type DeleteWorkspaceTagResponse = CoreDeleteWorkspaceTagResponse;
 
 export interface TagsResource {
   list(): Promise<readonly WorkspaceTagEntry[]>;
+  impact(tag: string): Promise<WorkspaceTagImpactResponse>;
   update(tag: string, input: UpsertWorkspaceTagInput): Promise<UpdateWorkspaceTagResponse>;
   delete(tag: string): Promise<DeleteWorkspaceTagResponse>;
 }
@@ -23,6 +29,12 @@ export function createTagsResource(transport: InkadeHttpTransport): TagsResource
     async list() {
       const res = await transport.requestContract(LIST_TAGS_ENDPOINT, {});
       return res.tags;
+    },
+
+    impact(tag) {
+      return transport.requestContract(GET_TAG_IMPACT_ENDPOINT, {
+        params: { tag },
+      });
     },
 
     update(tag, input) {

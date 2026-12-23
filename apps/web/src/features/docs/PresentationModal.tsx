@@ -199,8 +199,15 @@ export function PresentationStage(props: PresentationStageProps): React.ReactEle
   const { t } = useInkadeTranslation();
   const theme = useResolvedTheme(explicitTheme);
   const stageRootRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const previousScrollRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const touchStartXRef = useRef<number | null>(null);
 
-  const { slides } = useMemo(() => splitMarkdownIntoSlides(markdown, title), [markdown, title]);
+  const hasContent = markdown.trim().length > 0;
+  const { slides } = useMemo(
+    () => (hasContent ? splitMarkdownIntoSlides(markdown, title) : { slides: [] }),
+    [hasContent, markdown, title],
+  );
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
   const { isFullscreen, setFullscreenState, toggleFullscreen } = usePresentationFullscreen({
@@ -213,15 +220,35 @@ export function PresentationStage(props: PresentationStageProps): React.ReactEle
 
   useEffect(() => {
     if (!active) { setFullscreenState(false); return undefined; }
-    setCurrentSlideIndex(0);
-    if (typeof globalThis.requestAnimationFrame === "function") {
-      const rafId = globalThis.requestAnimationFrame(() => stageRootRef.current?.focus({ preventScroll: true }));
-      return () => {
-        if (typeof globalThis.cancelAnimationFrame === "function") globalThis.cancelAnimationFrame(rafId);
-      };
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      previousFocusRef.current = document.activeElement;
     }
-    stageRootRef.current?.focus({ preventScroll: true });
-    return undefined;
+    if (typeof window !== "undefined") {
+      previousScrollRef.current = { x: window.scrollX, y: window.scrollY };
+    }
+    setCurrentSlideIndex(0);
+    const focusStage = (): void => stageRootRef.current?.focus({ preventScroll: true });
+    let rafId: number | null = null;
+    if (typeof globalThis.requestAnimationFrame === "function") {
+      rafId = globalThis.requestAnimationFrame(focusStage);
+    } else {
+      focusStage();
+    }
+    return () => {
+      if (rafId !== null && typeof globalThis.cancelAnimationFrame === "function") {
+        globalThis.cancelAnimationFrame(rafId);
+      }
+      const prevScroll = previousScrollRef.current;
+      previousScrollRef.current = null;
+      if (prevScroll && typeof window !== "undefined" && typeof window.scrollTo === "function") {
+        window.scrollTo(prevScroll.x, prevScroll.y);
+      }
+      const prevFocus = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prevFocus && prevFocus.isConnected) {
+        prevFocus.focus({ preventScroll: true });
+      }
+    };
   }, [active, setFullscreenState]);
 
   const goPrev = useCallback(() => setCurrentSlideIndex((prev) => Math.max(0, prev - 1)), []);
@@ -249,7 +276,22 @@ export function PresentationStage(props: PresentationStageProps): React.ReactEle
         notesOpen={notesOpen} onRequestClose={onRequestClose} onToggleFullscreen={() => void toggleFullscreen()}
         onToggleNotes={() => setNotesOpen((prev) => !prev)} renderHeadingTitle={renderHeadingTitle} safeIndex={safeIndex} totalSlides={totalSlides}
       />
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden sm:flex-row">
+      <div
+        className="flex min-h-0 flex-1 flex-col overflow-hidden sm:flex-row"
+        onTouchEnd={(event) => {
+          const startX = touchStartXRef.current;
+          touchStartXRef.current = null;
+          if (startX === null) return;
+          const endX = event.changedTouches[0]?.clientX;
+          if (typeof endX !== "number") return;
+          const deltaX = endX - startX;
+          if (deltaX <= -48) goNext();
+          else if (deltaX >= 48) goPrev();
+        }}
+        onTouchStart={(event) => {
+          touchStartXRef.current = event.changedTouches[0]?.clientX ?? null;
+        }}
+      >
         <PresentationSlideViewport {...props} activeSlide={activeSlide} safeIndex={safeIndex} theme={theme} typographyPrefs={typographyPrefs} />
         {notesOpen && (
           <PresentationSpeakerNotesDrawer safeIndex={safeIndex} speakerNotes={activeSlide?.speakerNotes} totalSlides={totalSlides} />

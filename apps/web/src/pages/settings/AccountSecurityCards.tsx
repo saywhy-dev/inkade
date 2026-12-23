@@ -206,6 +206,17 @@ export function AccountSessionsCard({
   }
 
   const sessions = sessionsQuery.data?.sessions ?? [];
+  const pendingRevokeSession = pendingRevokeSessionId
+    ? sessions.find((s) => s.id === pendingRevokeSessionId)
+    : undefined;
+  let pendingRevokeDescription = t("settings.accountSessionRevokeConfirmDesc");
+  if (pendingRevokeSession) {
+    const trimmedAgent = pendingRevokeSession.userAgent?.trim();
+    pendingRevokeDescription = t("settings.accountSessionRevokeImpact", {
+      device: trimmedAgent ? trimmedAgent : t("settings.accountSessionUnknownDevice"),
+      ip: pendingRevokeSession.ipAddress ? pendingRevokeSession.ipAddress : "—",
+    });
+  }
 
   return (
     <>
@@ -271,7 +282,7 @@ export function AccountSessionsCard({
     </SettingsGroup>
     <ConfirmActionDialog
       confirmLabel={t("settings.accountSessionRevokeAction")}
-      description={t("settings.accountSessionRevokeConfirmDesc")}
+      description={pendingRevokeDescription}
       destructive
       onConfirm={() => {
         if (!pendingRevokeSessionId || revokeMutation.isPending) return;

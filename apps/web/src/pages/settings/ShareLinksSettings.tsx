@@ -74,8 +74,35 @@ function ShareLinksListGroup({
   const navigation = useAppNavigation();
   if (isPending) return <SettingsGroupSkeleton rows={3} showGroupHeader variant="share" />;
 
+  const sortedLinks = [...links].sort((a, b) => {
+    const rank = (link: ShareLink): number => {
+      if (link.revokedAt !== null) return 2;
+      if (isShareLinkExpired(link)) return 1;
+      return 0;
+    };
+    return rank(a) - rank(b);
+  });
+  const activeCount = sortedLinks.filter((link) => link.revokedAt === null && !isShareLinkExpired(link)).length;
+  const inactiveCount = sortedLinks.length - activeCount;
+
   return (
-    <SettingsGroup title={t("settings.shareLinksTitle")}>
+    <SettingsGroup
+      action={
+        sortedLinks.length > 0 ? (
+          <div className="flex items-center gap-1.5">
+            <Badge size="sm" variant="success">
+              {t("document.shareActiveCountBadge", { count: activeCount })}
+            </Badge>
+            {inactiveCount > 0 ? (
+              <Badge size="sm" variant="outline">
+                {t("document.shareExpiredCountBadge", { count: inactiveCount })}
+              </Badge>
+            ) : null}
+          </div>
+        ) : undefined
+      }
+      title={t("settings.shareLinksTitle")}
+    >
       {!canManage && !isError ? (
         <SettingsReadOnlyNotice testId="share-links-panel-readonly-hint" />
       ) : null}
@@ -85,12 +112,12 @@ function ShareLinksListGroup({
         emptyTestId="share-links-panel-empty"
         error={error}
         errorTestId="share-links-panel-error"
-        isEmpty={links.length === 0}
+        isEmpty={sortedLinks.length === 0}
         isError={isError}
         isPending={false}
         onRetry={onRetry}
       >
-        {links.map((link) => {
+        {sortedLinks.map((link) => {
           const revoked = link.revokedAt !== null;
           const expired = !revoked && isShareLinkExpired(link);
           const docTitle = docTitleById.get(link.documentId) ?? link.documentId;
@@ -112,12 +139,19 @@ function ShareLinksListGroup({
               badge={<ShareLinkStatusBadge expired={expired} revoked={revoked} />}
               className={revoked || expired ? "opacity-60" : undefined}
               description={
-                <span className="font-mono text-[11px] tabular-nums">
-                  {t("settings.createdAt", {
-                    date: formatTimestamp(link.createdAt, { variant: "local-date" }),
-                  })}
-                  {" · "}
-                  {expirySummary}
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-mono text-[11px] tabular-nums">
+                    {t("settings.createdAt", {
+                      date: formatTimestamp(link.createdAt, { variant: "local-date" }),
+                    })}
+                    {" · "}
+                    {expirySummary}
+                  </span>
+                  {revoked || expired ? (
+                    <span className="text-[11px] text-muted-foreground">
+                      {t("document.shareRevokedHint")}
+                    </span>
+                  ) : null}
                 </span>
               }
               key={link.id}

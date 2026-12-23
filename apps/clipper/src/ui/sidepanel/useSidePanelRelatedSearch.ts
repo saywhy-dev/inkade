@@ -68,7 +68,10 @@ export function parseRelatedSearchQuery(
   };
 }
 
-export function useSidePanelRelatedSearch(isConfigured: boolean) {
+export function useSidePanelRelatedSearch(
+  isConfigured: boolean,
+  onOpenHandoff?: () => void,
+) {
   const { t } = useInkadeTranslation();
   const settings = useClipperSettingsStore((s) => s.settings);
   const store = useSidePanelStore();
@@ -289,12 +292,10 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
       const current = useSidePanelStore.getState().adePrompt.trim();
       const wikilink = `[[${hit.title}]]`;
       const nextPrompt = current ? `${current} ${wikilink}` : wikilink;
-      patch({
-        adePrompt: nextPrompt,
-        sectionTab: "ade",
-      });
+      patch({ adePrompt: nextPrompt });
+      onOpenHandoff?.();
     },
-    [patch],
+    [onOpenHandoff, patch],
   );
 
   return {

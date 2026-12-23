@@ -332,8 +332,17 @@ describe("useIntelligenceSettings instant AI toggle", () => {
     // Second GridDisclosure is External Embedding endpoint (collapsed when embeddingProvider="local")
     expect(disclosures[1]?.getAttribute("data-open")).toBe("false");
 
-    // Index Health group + Rebuild Semantic Index button stay visible at rest
+    // Index Health group hides prominent rebuild when healthy, revealing Reindex Now on manual toggle
     expect(findSwitch(container).getAttribute("aria-checked")).toBe("false");
+    const manualRebuildToggle = container.querySelector<HTMLButtonElement>(
+      '[data-testid="rag-manual-rebuild-toggle"]',
+    );
+    expect(manualRebuildToggle).not.toBeNull();
+    await act(async () => {
+      manualRebuildToggle!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
     const reindexBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
       btn.textContent?.includes("Reindex Now"),
     );

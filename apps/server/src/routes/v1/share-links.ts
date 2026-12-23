@@ -1,8 +1,10 @@
 import type { Hono } from "hono";
+import { previewPublicSiteInputSchema } from "@inkade/core";
 import {
   CREATE_SHARE_LINK_ENDPOINT,
   DELETE_SHARE_LINK_ENDPOINT,
   LIST_SHARE_LINKS_ENDPOINT,
+  POST_PUBLIC_SITE_PREVIEW_ENDPOINT,
 } from "@inkade/core/contracts";
 import {
   createShareLinkInputSchema,
@@ -56,6 +58,7 @@ export function registerShareLinkRoutes(
         c.get("principal"),
         c.req.valid("query").documentId,
       );
+      c.header("Cache-Control", "no-store");
       return contractJson(c, LIST_SHARE_LINKS_ENDPOINT, { shareLinks });
     },
   );
@@ -70,6 +73,7 @@ export function registerShareLinkRoutes(
         c.req.valid("json"),
         c.get("execCtx"),
       );
+      c.header("Cache-Control", "no-store");
       return contractJson(c, CREATE_SHARE_LINK_ENDPOINT, result, 201);
     },
   );
@@ -84,7 +88,21 @@ export function registerShareLinkRoutes(
         { shareLinkId: c.req.valid("param").id },
         c.get("execCtx"),
       );
+      c.header("Cache-Control", "no-store");
       return contractJson(c, DELETE_SHARE_LINK_ENDPOINT, result);
+    },
+  );
+
+  router.post(
+    v1Subpath(POST_PUBLIC_SITE_PREVIEW_ENDPOINT),
+    validateContractJson(POST_PUBLIC_SITE_PREVIEW_ENDPOINT, previewPublicSiteInputSchema),
+    async (c) => {
+      const preview = await services.publicSite.previewPublicSiteScope(
+        c.get("principal"),
+        c.req.valid("json"),
+      );
+      c.header("Cache-Control", "no-store");
+      return contractJson(c, POST_PUBLIC_SITE_PREVIEW_ENDPOINT, preview);
     },
   );
 }

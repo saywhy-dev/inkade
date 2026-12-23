@@ -19,6 +19,7 @@ import {
   RefreshIcon,
   SaveIcon,
   SettingsIcon,
+  SparklesIcon,
   UndoIcon,
 } from "@inkade/ui/icons";
 import { useRef } from "react";
@@ -44,6 +45,7 @@ export interface SidePanelCaptureTabProps {
   readonly onDeleteHighlight: (hl: EntityCommentRecord) => void;
   readonly onNoteChange: (highlightId: EntityCommentId, value: string) => void;
   readonly onFlushNoteNow: (highlightId: EntityCommentId) => void;
+  readonly onOpenHandoff?: ((options?: { readonly includeSelection?: boolean }) => void) | undefined;
   readonly onTitleDraftChange?: ((value: string) => void) | undefined;
   readonly onTagsDraftChange?: ((tags: string[]) => void) | undefined;
   readonly onSpaceChange?: ((spaceId: SpaceId | "") => void) | undefined;
@@ -142,6 +144,7 @@ function SidePanelActiveSourceCard({
   isConfigured,
   switching,
   onOpenDoc,
+  onOpenHandoff,
   onQuickClip,
   onSaveClipMeta,
   onSpaceChange,
@@ -152,6 +155,7 @@ function SidePanelActiveSourceCard({
   readonly isConfigured: boolean;
   readonly switching: boolean;
   readonly onOpenDoc: (docId: DocumentId) => void;
+  readonly onOpenHandoff?: ((options?: { readonly includeSelection?: boolean }) => void) | undefined;
   readonly onQuickClip: () => void;
   readonly onSaveClipMeta: (flushedTags?: readonly string[]) => void;
   readonly onSpaceChange: (spaceId: SpaceId | "") => void;
@@ -251,14 +255,34 @@ function SidePanelActiveSourceCard({
             <span>{t("clipper.appendDailyToggle")}</span>
           </label>
 
-          <Button
-            disabled={!isConfigured || !extracted || clipping || switching}
-            onClick={onQuickClip}
-            size="sm"
-          >
-            <BookmarkCheckIcon className="size-3.5" />
-            <span>{clipBtnLabel}</span>
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              className="flex-1"
+              disabled={!isConfigured || !extracted || clipping || switching}
+              onClick={onQuickClip}
+              size="sm"
+            >
+              <BookmarkCheckIcon className="size-3.5" />
+              <span>{clipBtnLabel}</span>
+            </Button>
+            {onOpenHandoff ? (
+              <Button
+                data-testid="sidepanel-handoff-trigger"
+                onClick={() => onOpenHandoff()}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                <SparklesIcon className="size-3.5" />
+                <span>{t("clipper.sidePanelHandoffBtn")}</span>
+                {(lookup?.threadBindings.length ?? 0) > 0 ? (
+                  <Badge className="ml-0.5 tabular-nums" size="sm" variant="secondary">
+                    {lookup?.threadBindings.length}
+                  </Badge>
+                ) : null}
+              </Button>
+            ) : null}
+          </div>
 
           {lookup?.found && lookup.document ? (
             <SidePanelMetaEditor
@@ -284,12 +308,14 @@ function SidePanelActiveSourceCard({
 function SidePanelQuickHighlightCard({
   isConfigured,
   switching,
+  onOpenHandoff,
   onQuickCreateHighlight,
   onSelectionColorChange,
   onSelectionNoteChange,
 }: {
   readonly isConfigured: boolean;
   readonly switching: boolean;
+  readonly onOpenHandoff?: ((options?: { readonly includeSelection?: boolean }) => void) | undefined;
   readonly onQuickCreateHighlight: () => void;
   readonly onSelectionColorChange: (color: CommentColor) => void;
   readonly onSelectionNoteChange: (note: string) => void;
@@ -302,20 +328,34 @@ function SidePanelQuickHighlightCard({
 
   return (
     <Card className="gap-2 rounded-lg px-3 py-2.5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
         <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-foreground">
           <HighlighterIcon className="size-3" />
           <span>{t("clipper.sidePanelQuickHighlightTitle")}</span>
         </span>
-        <Button
-          disabled={!isConfigured || creatingHighlight || switching}
-          onClick={onQuickCreateHighlight}
-          size="xs"
-        >
-          <span>
-            {creatingHighlight ? t("clipper.syncingHighlight") : t("clipper.syncHighlightBtn")}
-          </span>
-        </Button>
+        <div className="flex items-center gap-1">
+          {onOpenHandoff ? (
+            <Button
+              data-testid="sidepanel-send-quote-trigger"
+              onClick={() => onOpenHandoff({ includeSelection: true })}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              <SparklesIcon className="size-3" />
+              <span>{t("clipper.sidePanelSendQuoteBtn")}</span>
+            </Button>
+          ) : null}
+          <Button
+            disabled={!isConfigured || creatingHighlight || switching}
+            onClick={onQuickCreateHighlight}
+            size="xs"
+          >
+            <span>
+              {creatingHighlight ? t("clipper.syncingHighlight") : t("clipper.syncHighlightBtn")}
+            </span>
+          </Button>
+        </div>
       </div>
       <div className="ink-quote-preview">
         <span
@@ -365,6 +405,7 @@ export function SidePanelCaptureTab({
   onDeleteHighlight,
   onNoteChange,
   onFlushNoteNow,
+  onOpenHandoff,
   onTitleDraftChange,
   onTagsDraftChange,
   onSpaceChange,
@@ -435,6 +476,7 @@ export function SidePanelCaptureTab({
         isConfigured={isConfigured}
         onAppendDailyChange={handleAppendDailyChange}
         onOpenDoc={onOpenDoc}
+        onOpenHandoff={onOpenHandoff}
         onQuickClip={onQuickClip}
         onSaveClipMeta={onSaveClipMeta}
         onSpaceChange={handleSpaceChange}
@@ -445,6 +487,7 @@ export function SidePanelCaptureTab({
 
       <SidePanelQuickHighlightCard
         isConfigured={isConfigured}
+        onOpenHandoff={onOpenHandoff}
         onQuickCreateHighlight={onQuickCreateHighlight}
         onSelectionColorChange={handleSelectionColorChange}
         onSelectionNoteChange={handleSelectionNoteChange}

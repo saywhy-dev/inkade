@@ -1,7 +1,14 @@
 import type { EditorWorkspaceDocSummary } from "@inkade/editor/core";
 import { LazyRichMarkdownComposer } from "../shared/LazyEditor.tsx";
-import { asDocumentId, CORE_ENTITY_TYPES, type DocumentId } from "@inkade/core";
+import {
+  ADE_THREAD_STATUSES,
+  asDocumentId,
+  CORE_ENTITY_TYPES,
+  type DocumentId,
+  type ThreadBindingId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { InlineCallout } from "@inkade/ui/composites";
 import {
   AdePlatformBadge,
   Badge,
@@ -14,7 +21,7 @@ import {
   Kbd,
   Separator,
 } from "@inkade/ui/primitives";
-import { SendIcon, UndoIcon } from "@inkade/ui/icons";
+import { CopyIcon, SendIcon, StopIcon, UndoIcon } from "@inkade/ui/icons";
 import { useEffect, useMemo } from "react";
 import { HostKindPicker } from "../HostKindPicker.tsx";
 import { getAdeHostLabel, getThreadStatusLabel } from "../shared/clipper-ui-helpers.ts";
@@ -22,12 +29,28 @@ import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 
 export interface SidePanelAdeTabProps {
   readonly isConfigured: boolean;
+  readonly includeFullPage?: boolean | undefined;
+  readonly onIncludeFullPageChange?: ((checked: boolean) => void) | undefined;
+  readonly onCopyContext?: (() => void) | undefined;
+  readonly onCancelBinding?: ((bindingId: ThreadBindingId) => void) | undefined;
+  readonly cancelingBindingId?: ThreadBindingId | null | undefined;
   readonly onDispatchAde: () => void;
   readonly onOpenDoc: (documentId: DocumentId) => void;
 }
 
+const ACTIVE_BINDING_STATUSES = new Set<string>([
+  ADE_THREAD_STATUSES.byKey.Queued,
+  ADE_THREAD_STATUSES.byKey.Running,
+  ADE_THREAD_STATUSES.byKey.WaitingInput,
+]);
+
 export function SidePanelAdeTab({
   isConfigured,
+  includeFullPage = false,
+  onIncludeFullPageChange,
+  onCopyContext,
+  onCancelBinding,
+  cancelingBindingId = null,
   onDispatchAde,
   onOpenDoc,
 }: SidePanelAdeTabProps) {
@@ -39,6 +62,7 @@ export function SidePanelAdeTab({
     adeIncludeSelection,
     adeAppendDaily,
     adeSubmitting,
+    connectionStatus,
     selection,
     extracted,
     activeTab,
@@ -48,6 +72,9 @@ export function SidePanelAdeTab({
     setField,
     patch,
   } = useSidePanelStore();
+
+  const isOffline =
+    connectionStatus === "error" || (typeof navigator !== "undefined" && navigator.onLine === false);
 
   const presetPrompts = useMemo<readonly string[]>(
     () => [
@@ -110,9 +137,32 @@ export function SidePanelAdeTab({
   };
 
   const adeKindLabel = getAdeHostLabel(t, adeKind);
+  const quoteText = adeIncludeSelection && selection?.quote ? selection.quote.trim() : "";
+  let sendBtnLabel = t("clipper.sidePanelAdeSubmitBtn");
+  if (adeSubmitting) {
+    sendBtnLabel = t("clipper.sidePanelAdeDispatching");
+  } else if (isOffline) {
+    sendBtnLabel = t("clipper.sidePanelAdeQueueOnOfflineBtn");
+  }
 
   return (
-    <>
+    <div className="flex flex-col gap-2.5">
+      {isOffline ? (
+        <InlineCallout
+          actions={
+            onCopyContext ? (
+              <Button onClick={onCopyContext} size="xs" type="button" variant="outline">
+                <CopyIcon className="size-3" />
+                <span>{t("clipper.sidePanelCopyContextBtn")}</span>
+              </Button>
+            ) : undefined
+          }
+          tone="warning"
+        >
+          {t("clipper.sidePanelHandoffOfflineNotice")}
+        </InlineCallout>
+      ) : null}
+
       <Card className="gap-2.5 rounded-lg px-3 py-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="m-0 text-xs font-semibold text-foreground">
@@ -200,6 +250,16 @@ export function SidePanelAdeTab({
           </label>
         ) : null}
 
+        {extracted && onIncludeFullPageChange ? (
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <Checkbox
+              checked={includeFullPage}
+              onCheckedChange={(checked) => onIncludeFullPageChange(Boolean(checked))}
+            />
+            <span>{t("clipper.sidePanelHandoffIncludeFullPage")}</span>
+          </label>
+        ) : null}
+
         <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
           <Checkbox
             checked={adeAppendDaily}
@@ -208,17 +268,57 @@ export function SidePanelAdeTab({
           <span>{t("clipper.appendDailyToggle")}</span>
         </label>
 
-        <Button
-          disabled={!isConfigured || adeSubmitting || (!extracted && !activeTab?.url)}
-          onClick={onDispatchAde}
-          size="sm"
+        {/* Explicit scope preview before outbound confirm */}
+        <div
+          className="flex flex-col gap-1.5 rounded-md border border-border/80 bg-muted/35 p-2.5 text-[11px]"
+          data-testid="sidepanel-handoff-scope-preview"
         >
-          <SendIcon className="size-3.5" />
-          <span>
-            {adeSubmitting ? t("clipper.sidePanelAdeDispatching") : t("clipper.sidePanelAdeSubmitBtn")}
-          </span>
-          {!adeSubmitting ? <Kbd aria-hidden="true">⌘⏎</Kbd> : null}
-        </Button>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium text-muted-foreground">
+              {t("clipper.sidePanelHandoffScopePreviewTitle")}
+            </span>
+            <Badge size="sm" variant={includeFullPage ? "warning" : "outline"}>
+              {includeFullPage && extracted?.markdown
+                ? t("clipper.sidePanelHandoffFullPageIncluded", {
+                    count: extracted.markdown.length,
+                  })
+                : t("clipper.sidePanelHandoffFullPageExcluded")}
+            </Badge>
+          </div>
+          {quoteText ? (
+            <blockquote className="m-0 line-clamp-3 border-l-2 border-primary/40 pl-2 text-foreground">
+              {quoteText}
+            </blockquote>
+          ) : (
+            <span className="text-muted-foreground">{t("clipper.sidePanelHandoffNoSelection")}</span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <Button
+            className="flex-1"
+            data-testid="sidepanel-handoff-send-btn"
+            disabled={!isConfigured || adeSubmitting || (!extracted && !activeTab?.url)}
+            onClick={onDispatchAde}
+            size="sm"
+          >
+            <SendIcon className="size-3.5" />
+            <span>{sendBtnLabel}</span>
+            {!adeSubmitting ? <Kbd aria-hidden="true">⌘⏎</Kbd> : null}
+          </Button>
+          {onCopyContext ? (
+            <Button
+              aria-label={t("clipper.sidePanelCopyContextBtn")}
+              onClick={onCopyContext}
+              size="sm"
+              title={t("clipper.sidePanelCopyContextBtn")}
+              type="button"
+              variant="outline"
+            >
+              <CopyIcon className="size-3.5" />
+            </Button>
+          ) : null}
+        </div>
       </Card>
 
       <Card className="gap-2.5 rounded-lg px-3 py-3">
@@ -228,47 +328,64 @@ export function SidePanelAdeTab({
           })}
         </h2>
         {lookup && lookup.threadBindings.length > 0 ? (
-          lookup.threadBindings.map((binding, index) => (
-            <div className="flex flex-col gap-1.5" key={binding.id}>
-              {index > 0 ? <Separator /> : null}
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <strong className="truncate text-xs font-medium text-foreground">
-                    {binding.title || binding.externalThreadId}
-                  </strong>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <AdePlatformBadge
-                      kind={binding.adeKind}
-                      label={getAdeHostLabel(t, binding.adeKind)}
-                      size="sm"
-                    />
-                    <Badge size="sm" variant="outline">
-                      {getThreadStatusLabel(t, binding.status)}
-                    </Badge>
+          lookup.threadBindings.map((binding, index) => {
+            const canStop = Boolean(onCancelBinding) && ACTIVE_BINDING_STATUSES.has(binding.status);
+            return (
+              <div className="flex flex-col gap-1.5" key={binding.id}>
+                {index > 0 ? <Separator /> : null}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <strong className="truncate text-xs font-medium text-foreground">
+                      {binding.title || binding.externalThreadId}
+                    </strong>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <AdePlatformBadge
+                        kind={binding.adeKind}
+                        label={getAdeHostLabel(t, binding.adeKind)}
+                        size="sm"
+                      />
+                      <Badge size="sm" variant="outline">
+                        {getThreadStatusLabel(t, binding.status)}
+                      </Badge>
+                    </div>
+                    {binding.lastSummary ? (
+                      <p className="m-0 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                        {binding.lastSummary}
+                      </p>
+                    ) : null}
                   </div>
-                  {binding.lastSummary ? (
-                    <p className="m-0 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
-                      {binding.lastSummary}
-                    </p>
-                  ) : null}
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    {binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document ? (
+                      <Button
+                        className="h-auto shrink-0 px-1 py-0 text-xs"
+                        onClick={() => onOpenDoc(asDocumentId(binding.target.entityId))}
+                        size="xs"
+                        variant="link"
+                      >
+                        {t("clipper.openInInkade")}
+                      </Button>
+                    ) : null}
+                    {canStop ? (
+                      <Button
+                        disabled={cancelingBindingId === binding.id}
+                        onClick={() => onCancelBinding?.(binding.id)}
+                        size="xs"
+                        type="button"
+                        variant="destructive-outline"
+                      >
+                        <StopIcon className="size-3" />
+                        <span>{t("clipper.sidePanelBindingStopBtn")}</span>
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
-                {binding.target.entityType === CORE_ENTITY_TYPES.byKey.Document ? (
-                  <Button
-                    className="h-auto shrink-0 px-1 py-0 text-xs"
-                    onClick={() => onOpenDoc(asDocumentId(binding.target.entityId))}
-                    size="xs"
-                    variant="link"
-                  >
-                    {t("clipper.openInInkade")}
-                  </Button>
-                ) : null}
               </div>
-            </div>
-          ))
+            );
+          })
         ) : (
           <span className="text-xs text-muted-foreground">{t("clipper.sidePanelAdeNoBindings")}</span>
         )}
       </Card>
-    </>
+    </div>
   );
 }

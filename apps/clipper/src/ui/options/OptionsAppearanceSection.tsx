@@ -5,13 +5,15 @@ import {
   SkinSelectControl,
   SurfaceThemeControl,
 } from "@inkade/ui/appearance";
-import { SettingsGroup, SettingsSectionHeader } from "@inkade/ui/composites";
+import { InlineCallout, SettingsGroup, SettingsSectionHeader } from "@inkade/ui/composites";
 import {
+  RotateCcwIcon,
   SKIN_DEFAULT_ICON_PACKS,
   type InkadeIconPackPreference,
 } from "@inkade/ui/icons";
-import type { InkadeSkinId } from "@inkade/ui/primitives";
+import { Button, type InkadeSkinId } from "@inkade/ui/primitives";
 import { useState } from "react";
+import { DEFAULT_CLIPPER_SETTINGS } from "../../shared/storage/settings.ts";
 import type { OptionsCaptureSettings } from "./useOptionsController.ts";
 
 export interface OptionsAppearanceSectionProps {
@@ -41,12 +43,46 @@ export function OptionsAppearanceSection({
   const effectiveSkinId = previewSkinId ?? capture.uiSkinId;
   const recommendedIconPackId = SKIN_DEFAULT_ICON_PACKS[effectiveSkinId];
 
+  const isDefaultAppearance =
+    capture.surfaceTheme === DEFAULT_CLIPPER_SETTINGS.surfaceTheme &&
+    capture.accentPreset === DEFAULT_CLIPPER_SETTINGS.accentPreset &&
+    capture.uiSkinId === DEFAULT_CLIPPER_SETTINGS.uiSkinId &&
+    capture.iconPackPreference === DEFAULT_CLIPPER_SETTINGS.iconPackPreference;
+
+  const handleResetAppearance = () => {
+    onPreviewSkinChange(null);
+    onPreviewIconPackChange(null);
+    onUpdatePatch({
+      surfaceTheme: DEFAULT_CLIPPER_SETTINGS.surfaceTheme,
+      accentPreset: DEFAULT_CLIPPER_SETTINGS.accentPreset,
+      uiSkinId: DEFAULT_CLIPPER_SETTINGS.uiSkinId,
+      iconPackPreference: DEFAULT_CLIPPER_SETTINGS.iconPackPreference,
+    });
+  };
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5" data-testid="options-appearance-section">
       <SettingsSectionHeader
+        actions={
+          <Button
+            data-testid="appearance-reset-btn"
+            disabled={isDefaultAppearance}
+            onClick={handleResetAppearance}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            <RotateCcwIcon className="size-3" />
+            <span>{t("clipper.appearanceResetBtn")}</span>
+          </Button>
+        }
         description={t("clipper.appearanceSectionDesc")}
         title={t("clipper.appearanceSectionTitle")}
       />
+
+      <InlineCallout tone="info">
+        {t("clipper.appearanceScopeNote")}
+      </InlineCallout>
 
       <SettingsGroup>
         <SurfaceThemeControl

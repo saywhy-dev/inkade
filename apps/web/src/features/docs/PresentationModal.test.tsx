@@ -344,4 +344,39 @@ describe("PresentationModal & speaker notes isolation", () => {
     expect(html).toContain('data-testid="presentation-slide-select"');
     expect(html).toContain("1. 报告总览");
   });
+
+  it("shows friendly empty state for blank markdown and restores focus + scroll position on close (W41)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const triggerBtn = harness.document.createElement("button");
+    triggerBtn.textContent = "Present";
+    harness.document.body.appendChild(triggerBtn);
+    triggerBtn.focus();
+
+    const scrollCalls: Array<readonly [number, number]> = [];
+    Object.defineProperty(harness.window, "scrollX", { configurable: true, value: 0 });
+    Object.defineProperty(harness.window, "scrollY", { configurable: true, value: 240 });
+    harness.window.scrollTo = ((x: number, y: number) => {
+      scrollCalls.push([x, y]);
+    }) as typeof window.scrollTo;
+
+    const handle = await renderWithApp(
+      <PresentationStage
+        active
+        markdown={"   \n\n  "}
+        onRequestClose={() => {}}
+        title="Empty Deck"
+      />,
+      { container: harness.container },
+    );
+
+    try {
+      expect(harness.container.querySelector('[data-testid="presentation-slide-stage"]')).toBeNull();
+      expect(harness.container.textContent).toContain("No presentation content available for this document.");
+    } finally {
+      await handle.unmount();
+    }
+    expect(scrollCalls).toEqual([[0, 240]]);
+    expect(harness.document.activeElement).toBe(triggerBtn);
+    triggerBtn.remove();
+  });
 });

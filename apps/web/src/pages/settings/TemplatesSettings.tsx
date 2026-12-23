@@ -12,6 +12,7 @@ import {
   Button,
   ConfirmActionDialog,
   DocumentKindIcon,
+  InlineCallout,
   Menu,
   MenuItem,
   MenuPopup,
@@ -33,7 +34,7 @@ import type React from "react";
 import { useMemo, useState } from "react";
 import { getDocumentKindLabel } from "../../features/shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
-import { useHighlightedSettingId } from "./settings-search-context.tsx";
+import { useHighlightedSettingId, useSettingsSearchRegistry } from "./settings-search-context.tsx";
 import { SettingsPanelStateShell, SettingsReadOnlyNotice } from "./SettingsPanelStateShell.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import {
@@ -82,10 +83,23 @@ function TemplatesListGroup({
   onRequestDelete,
 }: TemplatesListGroupProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  if (isPending) return <SettingsGroupSkeleton rows={3} showGroupHeader variant="template" />;
+  const registry = useSettingsSearchRegistry();
+  if (isPending) {
+    return (
+      <div
+        data-setting-id="delete-template"
+        ref={(el) => registry?.registerSettingAnchor("delete-template", el)}
+      >
+        <SettingsGroupSkeleton rows={3} showGroupHeader variant="template" />
+      </div>
+    );
+  }
 
   return (
-    <div data-setting-id="delete-template">
+    <div
+      data-setting-id="delete-template"
+      ref={(el) => registry?.registerSettingAnchor("delete-template", el)}
+    >
       <SettingsGroup
         action={canManage ? headerAction : undefined}
         description={groupDescription}
@@ -139,6 +153,21 @@ function TemplatesListGroup({
               >
                 {canManage ? (
                   <div className="flex shrink-0 items-center gap-1">
+                    {tpl.kind === DOCUMENT_KINDS.byKey.Outline ? (
+                      <Button
+                        disabled={settingDefaultPending}
+                        onClick={() => onSetDefaultDaily(tpl)}
+                        size="xs"
+                        variant={tpl.isDefaultDaily ? "secondary" : "ghost"}
+                      >
+                        <SparklesIcon className="size-3" />
+                        <span>
+                          {tpl.isDefaultDaily
+                            ? t("settings.templatesUnsetDefaultShort")
+                            : t("settings.templatesSetDefaultShort")}
+                        </span>
+                      </Button>
+                    ) : null}
                     <Button onClick={() => onEdit(tpl)} size="xs" variant="outline">
                       <PencilIcon />
                       <span>{t("common.edit")}</span>
@@ -284,6 +313,10 @@ function TemplatesSectionBody({
           title={t("settings.templatesTitle")}
         />
       ) : null}
+
+      <InlineCallout testId="templates-kind-distinction-note" tone="info">
+        {t("settings.templatesKindDistinctionNote")}
+      </InlineCallout>
 
       <TemplatesListGroup
         canManage={canManageTemplates}

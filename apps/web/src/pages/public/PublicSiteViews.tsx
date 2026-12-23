@@ -115,6 +115,11 @@ export function PublicSiteNavSidebar({
           />
           <ScrollArea className="max-h-60 md:max-h-[calc(100vh-12rem)]" lockAxis="x" overscrollContain scrollbarGutter="auto">
             <nav className="flex flex-col gap-1 pr-1">
+              {filteredDocuments.length === 0 && navSearch.trim().length > 0 ? (
+                <p className="px-2.5 py-2 text-xs text-muted-foreground" data-testid="public-site-search-empty">
+                  {t("garden.publicSearchEmpty")}
+                </p>
+              ) : null}
               {filteredDocuments.map((doc) => (
                 <Link
                   className={cn(

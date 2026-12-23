@@ -28,6 +28,7 @@ import {
   type UpsertWorkspaceTagInput,
   type WorkspaceId,
   type WorkspaceTagEntry,
+  type WorkspaceTagImpactResponse,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
@@ -44,6 +45,7 @@ import {
   loadAuthorizedProject,
   loadAuthorizedTask,
 } from "./scope-guard.ts";
+import { computeWorkspaceTagImpact } from "./tag-impact.ts";
 
 export interface TagServiceDeps {
   readonly kernel: InkadeDbKernel;
@@ -251,6 +253,13 @@ export class TagService {
       return [];
     }
     return this.deps.kernel.object.listTags(principal.workspaceId, entityTypes, filter);
+  }
+
+  async getTagImpact(
+    principal: Principal,
+    rawTag: string,
+  ): Promise<WorkspaceTagImpactResponse> {
+    return computeWorkspaceTagImpact(this.deps.kernel, principal, rawTag);
   }
 
   async listEntityTags(

@@ -111,12 +111,10 @@ describe("Universal Primitives Wave 4 (G5B on-demand rollbackable library health
 
     const rollbackToc = await sdk.auditLogs.rollbackBatch(tocRes.batchId);
     expect(rollbackToc.rolledBackCount).toBe(1);
-    expect(rollbackToc.deletedDocumentIds).toContain(tocRes.createdDocumentId);
+    expect(rollbackToc.trashedDocumentIds).toContain(tocRes.createdDocumentId);
 
-    await expectInkadeError(sdk.documents.get(tocRes.createdDocumentId!), {
-      status: 404,
-      code: "NOT_FOUND",
-    });
+    const trashedToc = await sdk.documents.get(tocRes.createdDocumentId!);
+    expect(trashedToc.trashedAt).not.toBeNull();
 
     // Apply archive_stale on broken-link doc and roll back
     const archiveRes = await sdk.maintenance.applyHealthAction({

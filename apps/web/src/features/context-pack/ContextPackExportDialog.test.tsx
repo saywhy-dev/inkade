@@ -1,6 +1,9 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { AdhocContextPackRender, RenderAdhocContextPackInput } from "@inkade/core";
+import { asDocumentId, asSpaceId, asWorkspaceId, type DocumentRecord } from "@inkade/core";
+import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
+import { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
@@ -186,6 +189,165 @@ describe("ContextPackExportDialog", () => {
       expect(byTestId(harness!, "context-pack-export-copy-btn")!.hasAttribute("disabled")).toBe(true);
     } finally {
       await handle.unmount();
+    }
+  });
+
+  test("shows unified 3-step copy-not-send boundary, single-doc handoff, and offline local fallback", async () => {
+    const client = createClientWithRender(render());
+    useWorkspaceShellStore.setState({
+      contextPackExportDraft: {
+        source: "document",
+        title: "Single Note",
+        input: { documentIds: ["doc_solo"] },
+      },
+    });
+    const handle = await renderWithApp(<ContextPackExportDialog open />, {
+      client,
+      container: harness!.container,
+    });
+    try {
+      await waitForCondition(() => byTestId(harness!, "context-pack-export-steps"), {
+        label: "unified 3-step export header",
+      });
+      expect(byTestId(harness!, "context-pack-copy-boundary-note")!.textContent).toContain("不等于已发送");
+      expect(byTestId(harness!, "context-pack-export-handoff-btn")).not.toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  test("recomputes renderAdhoc when only includeDescendants narrows in effectiveSummary", async () => {
+    const seen: RenderAdhocContextPackInput[] = [];
+    let includeDescendants = true;
+    const client = createClientWithRender(render(), seen);
+    Object.defineProperty(client.auth, "whoami", {
+      configurable: true,
+      value: () =>
+        Promise.resolve({
+          principalKind: "token" as const,
+          workspaceId: asWorkspaceId("ws_1"),
+          workspaceRole: "viewer" as const,
+          effectiveSummary: {
+            permission: "read" as const,
+            allowedSpaceIds: [asSpaceId("spc_root")],
+            includeDescendants,
+            tagAllowlist: null,
+            allowedEntityTypes: null,
+            allowedTrustTiers: null,
+            denyHardDelete: true,
+            allowGovernanceMutation: false,
+          },
+        }),
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    useWorkspaceShellStore.setState({
+      contextPackExportDraft: {
+        source: "library_view",
+        title: "Research",
+        input: { documentIds: ["doc_1", "doc_2"] },
+      },
+    });
+    const handle = await renderWithApp(<ContextPackExportDialog open />, {
+      client,
+      queryClient,
+      container: harness!.container,
+    });
+    try {
+      await waitForCondition(() => seen.length === 1, { label: "initial renderAdhoc" });
+      includeDescendants = false;
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+      });
+      await waitForCondition(() => seen.length === 2, {
+        label: "renderAdhoc recomputed after includeDescendants changed",
+      });
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  test("never falls back to queryClient cached document content on 401/403/404 even when offline", async () => {
+    const cachedDoc: DocumentRecord = {
+      id: asDocumentId("doc_secret"),
+      workspaceId: asWorkspaceId("ws_1"),
+      spaceId: asSpaceId("spc_1"),
+      kind: "article",
+      title: "Revoked Secret",
+      slug: "revoked-secret",
+      dailyDate: null,
+      contentMarkdown: "TOP SECRET CACHED BODY",
+      contentText: "TOP SECRET CACHED BODY",
+      excerpt: "secret",
+      tags: [],
+      sourceUrl: null,
+      sourceMeta: null,
+      properties: null,
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: "2026-12-23T00:00:00.000Z",
+      updatedAt: "2026-12-23T00:00:00.000Z",
+      visibility: "user",
+      trustTier: "owner_authored",
+      ownerAttestedAt: null,
+      ownerAttestedBy: null,
+      ownerAttestedHash: null,
+      triage: null,
+      icon: null,
+      docStatus: null,
+      trashGeneration: null,
+    };
+    const origOnlineDesc = Object.getOwnPropertyDescriptor(harness!.window.navigator, "onLine");
+    Object.defineProperty(harness!.window.navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+    try {
+      for (const errCase of [
+        new InkadeApiError(403, "FORBIDDEN", "Access revoked"),
+        new InkadeApiError(401, "UNAUTHORIZED", "Session expired"),
+        new InkadeApiError(404, "NOT_FOUND", "Document missing"),
+      ]) {
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        queryClient.setQueryData(inkadeQueryKeys.document(cachedDoc.id), cachedDoc);
+        const client = createTestInkadeClient();
+        Object.defineProperty(client.contextPacks, "renderAdhoc", {
+          configurable: true,
+          value: () => Promise.reject(errCase),
+        });
+        useWorkspaceShellStore.setState({
+          contextPackExportDraft: {
+            source: "document",
+            title: "Revoked Secret",
+            input: { documentIds: [cachedDoc.id] },
+          },
+        });
+        const handle = await renderWithApp(<ContextPackExportDialog open />, {
+          client,
+          queryClient,
+          container: harness!.container,
+        });
+        try {
+          await waitForCondition(() => byTestId(harness!, "context-pack-export-error"), {
+            label: `error state for ${errCase.status}`,
+          });
+          expect(byTestId(harness!, "context-pack-export-offline-fallback")).toBeNull();
+          expect(harness!.document.body.textContent).not.toContain("TOP SECRET CACHED BODY");
+          expect(byTestId(harness!, "context-pack-export-copy-btn")!.hasAttribute("disabled")).toBe(true);
+          expect(byTestId(harness!, "context-pack-export-download-btn")!.hasAttribute("disabled")).toBe(true);
+        } finally {
+          await handle.unmount();
+        }
+      }
+    } finally {
+      if (origOnlineDesc) {
+        Object.defineProperty(harness!.window.navigator, "onLine", origOnlineDesc);
+      }
     }
   });
 });

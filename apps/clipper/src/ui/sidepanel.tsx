@@ -2,6 +2,12 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   Card,
+  Drawer,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerPanel,
+  DrawerPopup,
+  DrawerTitle,
   ScrollArea,
   Tabs,
   TabsList,
@@ -9,6 +15,7 @@ import {
   TabsTab,
 } from "@inkade/ui/primitives";
 import { PlugIcon, RefreshIcon, SettingsIcon } from "@inkade/ui/icons";
+import { OutboundConfirmDialog } from "./popup/OutboundConfirmDialog.tsx";
 import { ClipperShellHeader } from "./shared/ClipperShellHeader.tsx";
 import { OfflineDeadLetterCard } from "./shared/OfflineDeadLetterCard.tsx";
 import {
@@ -29,6 +36,9 @@ function SidePanelView() {
   const controller = useSidePanelController();
   const { settings, settingsLoaded, offlineCount, deadLetterItems, deadLetterActions } =
     useClipperCaptureShell(store, controller.isConfigured);
+
+  const activeMainTab = store.sectionTab === "related" ? "related" : "capture";
+  const isHandoffOpen = controller.handoffOpen || store.sectionTab === "ade";
 
   return (
     <ClipperPageFrame
@@ -120,12 +130,12 @@ function SidePanelView() {
         <Tabs
           className="gap-2.5"
           onValueChange={(value: unknown) => {
-            if (value === "capture" || value === "related" || value === "ade") {
+            if (value === "capture" || value === "related") {
               controller.flushAllPendingNotes();
               store.setField("sectionTab", value);
             }
           }}
-          value={store.sectionTab}
+          value={activeMainTab}
         >
           <TabsList className="w-full" variant="default">
             <TabsTab className="flex-1 text-xs" value="capture">
@@ -133,9 +143,6 @@ function SidePanelView() {
             </TabsTab>
             <TabsTab className="flex-1 text-xs" value="related">
               {t("clipper.sidePanelTabRelated")}
-            </TabsTab>
-            <TabsTab className="flex-1 text-xs" value="ade">
-              {t("clipper.sidePanelTabAde")}
             </TabsTab>
           </TabsList>
 
@@ -149,6 +156,7 @@ function SidePanelView() {
               onLocateHighlight={(id) => void controller.handleLocateHighlight(id)}
               onNoteChange={controller.handleNoteInputChange}
               onOpenDoc={(docId) => openDocInInkadeTab(settings, docId)}
+              onOpenHandoff={controller.openHandoff}
               onOpenOptions={openClipperOptionsPage}
               onQuickClip={() => void controller.handleQuickClip()}
               onQuickCreateHighlight={() => void controller.handleQuickCreateHighlight()}
@@ -181,18 +189,47 @@ function SidePanelView() {
               }
             />
           </TabsPanel>
-
-          <TabsPanel className="flex flex-col gap-2.5" value="ade">
-            <SidePanelAdeTab
-              isConfigured={controller.isConfigured}
-              onDispatchAde={() => void controller.handleDispatchAde()}
-              onOpenDoc={(docId) => openDocInInkadeTab(settings, docId)}
-            />
-          </TabsPanel>
         </Tabs>
             </div>
           </ScrollArea>
         </div>
+
+        <Drawer
+          onOpenChange={(next) => {
+            if (!next) controller.closeHandoff();
+          }}
+          open={isHandoffOpen}
+          side="bottom"
+        >
+          <DrawerPopup className="max-h-[88dvh]" data-testid="sidepanel-handoff-drawer">
+            <DrawerHeader bordered>
+              <DrawerTitle className="text-sm">{t("clipper.sidePanelHandoffTitle")}</DrawerTitle>
+              <DrawerDescription className="text-xs">
+                {t("clipper.sidePanelHandoffDesc")}
+              </DrawerDescription>
+            </DrawerHeader>
+            <DrawerPanel className="px-3 py-3">
+              <SidePanelAdeTab
+                cancelingBindingId={controller.cancelingBindingId}
+                includeFullPage={controller.adeIncludeFullPage}
+                isConfigured={controller.isConfigured}
+                onCancelBinding={(bindingId) => void controller.handleCancelBinding(bindingId)}
+                onCopyContext={() => void controller.handleCopyHandoffContext()}
+                onDispatchAde={controller.requestDispatchAde}
+                onIncludeFullPageChange={controller.setAdeIncludeFullPage}
+                onOpenDoc={(docId) => openDocInInkadeTab(settings, docId)}
+              />
+            </DrawerPanel>
+          </DrawerPopup>
+        </Drawer>
+
+        <OutboundConfirmDialog
+          busy={store.adeSubmitting}
+          onCancel={controller.cancelDispatchConfirm}
+          onConfirm={() => void controller.handleDispatchAde()}
+          open={controller.confirmPayload !== null}
+          payload={controller.confirmPayload}
+        />
       </ClipperPageFrame>
   );
 }

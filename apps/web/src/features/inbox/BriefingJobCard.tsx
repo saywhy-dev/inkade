@@ -158,7 +158,30 @@ export function BriefingJobCard({
       />
       <ConfirmActionDialog
         confirmLabel={t("briefings.deleteBtn")}
-        description={t("briefings.deleteConfirmDesc", { name: job.name })}
+        description={
+          <span className="flex flex-col gap-2">
+            <span>{t("briefings.deleteConfirmDesc", { name: job.name })}</span>
+            <span className="rounded-md border border-warning-border bg-warning-subtle px-2.5 py-1.5 text-xs text-warning-text">
+              {t("settings.briefingDeleteHistoryWarning")}
+            </span>
+            {job.enabled ? (
+              <span>
+                <Button
+                  data-testid="briefing-pause-instead-btn"
+                  onClick={() => {
+                    deleteConfirm.handleOpenChange(false);
+                    void onToggleEnabled(job, false);
+                  }}
+                  size="xs"
+                  type="button"
+                  variant="outline"
+                >
+                  {t("settings.briefingPauseInsteadBtn")}
+                </Button>
+              </span>
+            ) : null}
+          </span>
+        }
         destructive
         onConfirm={deleteConfirm.confirm}
         onOpenChange={deleteConfirm.handleOpenChange}

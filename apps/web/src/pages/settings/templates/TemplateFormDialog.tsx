@@ -213,6 +213,20 @@ export function TemplateFormDialog({
     form.reset(toTemplateFormValues(editingTemplate));
   }, [editingTemplate, form, open]);
 
+  const watchedContent = useWatch({ control: form.control, name: "contentMarkdown" });
+  const watchedName = useWatch({ control: form.control, name: "name" });
+  const renderedPreview = useMemo(() => {
+    const today = new Intl.DateTimeFormat("sv-SE").format(new Date());
+    const firstSpace = spaces[0];
+    const spaceName = firstSpace ? firstSpace.name : "Research";
+    const trimmedName = watchedName.trim();
+    const docTitle = trimmedName.length > 0 ? trimmedName : t("common.untitled");
+    return watchedContent
+      .replaceAll("{{date}}", today)
+      .replaceAll("{{space}}", spaceName)
+      .replaceAll("{{title}}", docTitle);
+  }, [spaces, t, watchedContent, watchedName]);
+
   const handleSubmit = form.handleSubmit((values) =>
     onSubmit({
       name: values.name.trim(),
@@ -258,6 +272,19 @@ export function TemplateFormDialog({
                     <p className="text-[11px] text-muted-foreground">
                       {t("settings.templateVariablesHint", { date: "{{date}}", space: "{{space}}", title: "{{title}}" })}
                     </p>
+                    {renderedPreview.trim() ? (
+                      <div
+                        className="mt-2 flex flex-col gap-1 rounded-lg border border-border/70 bg-muted/25 p-2.5"
+                        data-testid="template-live-preview"
+                      >
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                          {t("settings.templatesLivePreviewTitle")}
+                        </span>
+                        <pre className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-foreground">
+                          {renderedPreview}
+                        </pre>
+                      </div>
+                    ) : null}
                     <FormMessage />
                   </FormItem>
                 )}

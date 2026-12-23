@@ -2,16 +2,19 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSpaces, useSessionCapabilities } from "@inkade/sdk/react";
 import {
   Button,
+  InlineCallout,
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
-import { CalendarMarkIcon, ScissorsIcon } from "@inkade/ui/icons";
-import { useNavigate } from "@tanstack/react-router";
+import { CalendarMarkIcon, ExternalLinkIcon, ScissorsIcon } from "@inkade/ui/icons";
+import { useRouter } from "@tanstack/react-router";
 import type React from "react";
 import { useMemo } from "react";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
-import { BackupIngestTab } from "./BackupIngestTab.tsx";
+import { RssPanel } from "./backup/RssPanel.tsx";
+import { WebhookPanel } from "./backup/WebhookPanel.tsx";
+import { BackupIngestAudioPanel } from "./BackupIngestAudioPanel.tsx";
 import {
   useHighlightedSettingId,
   useSettingsSearchRegistry,
@@ -19,7 +22,7 @@ import {
 
 export function CaptureSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const navigate = useNavigate();
+  const router = useRouter({ warn: false });
   const capabilities = useSessionCapabilities();
   const spacesQuery = useInkadeSpaces();
   const activeSpaces = useMemo(
@@ -38,9 +41,29 @@ export function CaptureSettings(): React.ReactElement {
         title={t("settings.sectionCaptureLabel")}
       />
 
+      <InlineCallout
+        actions={
+          <Button
+            onClick={() => {
+              if (router) void router.navigate({ params: { section: "storage-data" }, to: "/settings/$section" });
+            }}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            <ExternalLinkIcon className="size-3.5" />
+            <span>{t("settings.captureBackupMovedLink")}</span>
+          </Button>
+        }
+        testId="capture-backup-moved-note"
+        tone="info"
+      >
+        <span>{`${t("settings.capturePauseKeepsDataNote")} ${t("settings.captureBackupMovedNote")}`}</span>
+      </InlineCallout>
+
       <SettingsGroup
-        description={t("settings.itemsClipperDesc")}
-        title={t("settings.itemsClipperTitle")}
+        description={t("settings.captureManualGroupDesc")}
+        title={t("settings.captureManualGroupTitle")}
       >
         <div ref={(el) => registry?.registerSettingAnchor("integrations-clipper", el)}>
           <SettingRow
@@ -56,7 +79,9 @@ export function CaptureSettings(): React.ReactElement {
           >
             <Button
               disabled={!canPairClipper}
-              onClick={() => void navigate({ to: "/clipper/pair" })}
+              onClick={() => {
+                if (router) void router.navigate({ to: "/clipper/pair" });
+              }}
               size="sm"
               variant="outline"
             >
@@ -66,6 +91,13 @@ export function CaptureSettings(): React.ReactElement {
           </SettingRow>
         </div>
 
+        <BackupIngestAudioPanel />
+      </SettingsGroup>
+
+      <SettingsGroup
+        description={`${t("settings.captureAutoGroupDesc")} ${t("ingestHub.sectionDesc")}`}
+        title={`${t("settings.captureAutoGroupTitle")} · ${t("ingestHub.sectionTitle")}`}
+      >
         <div ref={(el) => registry?.registerSettingAnchor("integrations-briefings", el)}>
           <SettingRow
             description={t("briefings.integrationsEntryDesc")}
@@ -84,9 +116,10 @@ export function CaptureSettings(): React.ReactElement {
             </Button>
           </SettingRow>
         </div>
-      </SettingsGroup>
 
-      <BackupIngestTab activeSpaces={activeSpaces} />
+        <RssPanel activeSpaces={activeSpaces} />
+        <WebhookPanel />
+      </SettingsGroup>
     </div>
   );
 }

@@ -47,6 +47,8 @@ export function useSidePanelContextSync(
   flushPendingNotesRef?: MutableRefObject<(() => void) | null>,
   activeContextKeyRef?: MutableRefObject<string>,
   commitBeforeSwitchRef?: MutableRefObject<(() => void) | null>,
+  onContextSwitchRef?: MutableRefObject<(() => void) | null>,
+  sharedScopeKeyRef?: MutableRefObject<string>,
 ) {
   const { setLocale } = useInkadeLocale();
   const { t } = useInkadeTranslation();
@@ -67,7 +69,8 @@ export function useSidePanelContextSync(
   const contextKeyRef = activeContextKeyRef ?? localContextKeyRef;
   const activeTabIdRef = useRef<number | null>(null);
   const activeTabUrlRef = useRef<string>("");
-  const activeScopeKeyRef = useRef<string>("");
+  const localScopeKeyRef = useRef<string>("");
+  const activeScopeKeyRef = sharedScopeKeyRef ?? localScopeKeyRef;
   const contextSeqRef = useRef(0);
   const lookupAbortRef = useRef<AbortController | null>(null);
   const editedFlagsRef = useRef({
@@ -295,6 +298,7 @@ export function useSidePanelContextSync(
           activeTabUrlRef.current = nextIdentity.url;
           activeScopeKeyRef.current = scopeKey;
           contextKeyRef.current = nextIdentity.key;
+          onContextSwitchRef?.current?.();
           setSwitching(true);
 
           const restoredDraft =
@@ -491,6 +495,8 @@ export function useSidePanelContextSync(
     [
       commitBeforeSwitchRef,
       contextKeyRef,
+      activeScopeKeyRef,
+      onContextSwitchRef,
       dirtyNoteIdsRef,
       flushPendingNotesRef,
       patch,

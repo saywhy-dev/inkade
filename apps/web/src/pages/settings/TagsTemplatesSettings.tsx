@@ -15,10 +15,19 @@ import {
 import { CloseIcon, ExternalLinkIcon, PencilIcon, SearchIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { EntityContextMenu } from "../../features/shell/EntityContextMenu.tsx";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 import { TagGovernanceDialog } from "./tags/TagGovernanceDialog.tsx";
 import { TemplatesGroupSection } from "./TemplatesSettings.tsx";
+
+type TagsTemplatesSubView = "tags" | "templates";
+
+function resolveInitialSubView(): TagsTemplatesSubView {
+  if (typeof window === "undefined") return "tags";
+  const hash = window.location.hash.replace(/^#/, "").trim().toLowerCase();
+  return hash === "templates" ? "templates" : "tags";
+}
 
 type TagSortMode = "count" | "name";
 
@@ -159,12 +168,29 @@ function TagDirectoryBody({
 export function TagsTemplatesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
+  const highlightedSettingId = useHighlightedSettingId();
   const tagsQuery = useInkadeTags();
   const tags = useMemo(() => tagsQuery.data ?? [], [tagsQuery.data]);
+  const [subView, setSubView] = useState<TagsTemplatesSubView>(resolveInitialSubView);
   const [tagQuery, setTagQuery] = useState("");
   const [tagSort, setTagSort] = useState<TagSortMode>("count");
   const [showAllTags, setShowAllTags] = useState(false);
   const [governedTagKey, setGovernedTagKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (highlightedSettingId === "delete-template") {
+      setSubView("templates");
+    } else if (highlightedSettingId === "tags-management") {
+      setSubView("tags");
+    }
+  }, [highlightedSettingId]);
+
+  const handleSelectSubView = (next: TagsTemplatesSubView): void => {
+    setSubView(next);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${next}`);
+    }
+  };
 
   const normalizedQuery = tagQuery.trim().toLowerCase();
   const filteredTags = useMemo(() => {
@@ -186,12 +212,35 @@ export function TagsTemplatesSettings(): React.ReactElement {
   );
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <SettingsSectionHeader
         description={t("settings.sectionTagsTemplatesDesc")}
         title={t("settings.sectionTagsTemplatesLabel")}
       />
 
+      <SegmentedControl
+        aria-label={t("settings.sectionTagsTemplatesLabel")}
+        className="w-fit"
+        data-testid="tags-templates-subview-tabs"
+        size="sm"
+      >
+        <SegmentedControlItem
+          data-testid="tags-templates-tab-tags"
+          onClick={() => handleSelectSubView("tags")}
+          pressed={subView === "tags"}
+        >
+          {t("settings.tagsTemplatesTabTags")}
+        </SegmentedControlItem>
+        <SegmentedControlItem
+          data-testid="tags-templates-tab-templates"
+          onClick={() => handleSelectSubView("templates")}
+          pressed={subView === "templates"}
+        >
+          {t("settings.tagsTemplatesTabTemplates")}
+        </SegmentedControlItem>
+      </SegmentedControl>
+
+      {subView === "tags" ? (
       <div data-setting-id="tags-management">
         <SettingsGroup
           action={
@@ -203,7 +252,7 @@ export function TagsTemplatesSettings(): React.ReactElement {
                     onClick={() => setTagSort("count")}
                     pressed={tagSort === "count"}
                   >
-                    {t("spaceHub.statDocuments")}
+                    {t("tagImpact.sortCount")}
                   </SegmentedControlItem>
                   <SegmentedControlItem
                     data-testid="tags-sort-name"
@@ -260,8 +309,9 @@ export function TagsTemplatesSettings(): React.ReactElement {
           </div>
         </SettingsGroup>
       </div>
-
-      <TemplatesGroupSection />
+      ) : (
+        <TemplatesGroupSection />
+      )}
 
       <TagGovernanceDialog
         availableTags={tags.map((entry) => entry.tagKey)}

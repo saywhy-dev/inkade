@@ -1,6 +1,7 @@
 import type { Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  InlineCallout,
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
@@ -9,6 +10,9 @@ import {
   type TagSuggestionItem,
 } from "@inkade/ui/composites";
 import {
+  Badge,
+  Button,
+  Card,
   Field,
   FieldLabel,
   SegmentedControl,
@@ -41,6 +45,33 @@ export function OptionsCaptureSection({
   onUpdatePatch,
 }: OptionsCaptureSectionProps) {
   const { t } = useInkadeTranslation();
+
+  const matchedDefaultSpace = capture.defaultSpaceId
+    ? spaces.find((s) => s.id === capture.defaultSpaceId)
+    : undefined;
+  const isDefaultSpaceInvalid = Boolean(
+    capture.defaultSpaceId && spaces.length > 0 && !matchedDefaultSpace,
+  );
+
+  const assetSummaryParts: string[] = [];
+  if (capture.mirrorImages) {
+    assetSummaryParts.push(t("clipper.optionsCapturePreviewMirrorOn"));
+    if (capture.autoMirrorImagesAsync) {
+      assetSummaryParts.push(t("clipper.optionsCapturePreviewMirrorAsync"));
+    }
+    if (capture.compressImagesToWebp) {
+      assetSummaryParts.push(t("clipper.optionsCapturePreviewWebp"));
+    }
+  } else {
+    assetSummaryParts.push(t("clipper.optionsCapturePreviewMirrorOff"));
+  }
+  if (capture.saveHtmlSnapshot) {
+    assetSummaryParts.push(t("clipper.optionsCapturePreviewSnapshot"));
+  }
+
+  const clipModeLabel = t(
+    CLIP_MODES.find((m) => m.id === capture.clipMode)?.labelKey ?? "clipper.clipModeClientDom",
+  );
 
   const captureToggles: readonly {
     readonly id: string;
@@ -101,18 +132,107 @@ export function OptionsCaptureSection({
     },
   ];
 
+  let previewSpaceLabel = t("common.unspecified");
+  if (isDefaultSpaceInvalid) {
+    previewSpaceLabel = t("clipper.optionsCapturePreviewInvalidSpace");
+  } else if (matchedDefaultSpace) {
+    previewSpaceLabel = matchedDefaultSpace.name;
+  } else if (capture.defaultSpaceId) {
+    previewSpaceLabel = capture.defaultSpaceId;
+  }
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5" data-testid="options-capture-section">
       <SettingsSectionHeader
-        description={t("clipper.optionsAutoSaveHint")}
+        description={t("clipper.optionsCaptureAutoSaveNote")}
         title={t("clipper.optionsSectionCapture")}
       />
 
+      {/* Next Save Effect Preview */}
+      <Card
+        className="gap-2.5 rounded-xl border border-border bg-muted/25 p-3.5"
+        data-testid="capture-next-save-preview"
+      >
+        <span className="text-xs font-semibold text-foreground">
+          {t("clipper.optionsCapturePreviewTitle")}
+        </span>
+        <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2 lg:grid-cols-5">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10.5px] text-muted-foreground">
+              {t("clipper.optionsCapturePreviewSpace")}
+            </span>
+            <Badge
+              className="w-fit max-w-full truncate"
+              size="sm"
+              variant={isDefaultSpaceInvalid ? "warning" : "secondary"}
+            >
+              {previewSpaceLabel}
+            </Badge>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10.5px] text-muted-foreground">
+              {t("clipper.optionsCapturePreviewMode")}
+            </span>
+            <span className="truncate font-medium text-foreground">{clipModeLabel}</span>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10.5px] text-muted-foreground">
+              {t("clipper.optionsCapturePreviewAssets")}
+            </span>
+            <span className="truncate font-medium text-foreground">
+              {assetSummaryParts.join(" · ")}
+            </span>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10.5px] text-muted-foreground">
+              {t("clipper.optionsCapturePreviewTags")}
+            </span>
+            <span className="truncate font-medium text-foreground">
+              {capture.defaultTags.length > 0
+                ? capture.defaultTags.map((tag) => `#${tag}`).join(" ")
+                : t("clipper.optionsCapturePreviewNone")}
+            </span>
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[10.5px] text-muted-foreground">
+              {t("clipper.optionsCapturePreviewDaily")}
+            </span>
+            <span className="truncate font-medium text-foreground">
+              {capture.defaultAppendToDaily
+                ? t("clipper.optionsCapturePreviewDailyOn")
+                : t("clipper.optionsCapturePreviewDailyOff")}
+            </span>
+          </div>
+        </div>
+      </Card>
+
+      {isDefaultSpaceInvalid ? (
+        <InlineCallout
+          actions={
+            <Button
+              onClick={() => onUpdatePatch({ defaultSpaceId: "" })}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              {t("clipper.optionsDefaultSpaceClearBtn")}
+            </Button>
+          }
+          testId="invalid-default-space-warning"
+          role="alert"
+          title={t("clipper.optionsDefaultSpaceInvalidTitle")}
+          tone="warning"
+        >
+          {t("clipper.optionsDefaultSpaceInvalidDesc", { id: capture.defaultSpaceId })}
+        </InlineCallout>
+      ) : null}
+
+      {/* Group 1: Destination & Capture Defaults */}
       <SettingsGroup>
         <SettingRow
           layout="vertical"
           settingId="capture-defaults"
-          title={t("clipper.optionsCaptureDefaultsTitle")}
+          title={t("clipper.optionsGroupDestinationTitle")}
         >
           <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
             <SpaceSelectField
@@ -122,16 +242,16 @@ export function OptionsCaptureSection({
               labelClassName="text-xs text-muted-foreground"
               onChange={(next) => onUpdatePatch({ defaultSpaceId: next })}
               spaces={spaces}
-              value={capture.defaultSpaceId}
+              value={isDefaultSpaceInvalid ? "" : capture.defaultSpaceId}
             />
 
             <TypedSelectField
-              id="opt-locale"
-              label={t("clipper.languageLabel")}
+              id="opt-mode"
+              label={t("clipper.defaultClipModeLabel")}
               labelClassName="text-xs text-muted-foreground"
-              onChange={(val) => onUpdatePatch({ locale: val })}
-              options={CLIPPER_LOCALES}
-              value={capture.locale}
+              onChange={(val) => onUpdatePatch({ clipMode: val })}
+              options={CLIP_MODES}
+              value={capture.clipMode}
             />
           </div>
 
@@ -148,16 +268,7 @@ export function OptionsCaptureSection({
             />
           </Field>
 
-          <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.85fr)_minmax(0,1fr)]">
-            <TypedSelectField
-              id="opt-mode"
-              label={t("clipper.defaultClipModeLabel")}
-              labelClassName="text-xs text-muted-foreground"
-              onChange={(val) => onUpdatePatch({ clipMode: val })}
-              options={CLIP_MODES}
-              value={capture.clipMode}
-            />
-
+          <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
             <TypedSelectField
               id="opt-color"
               label={t("clipper.defaultHighlightColorLabel")}
@@ -180,13 +291,58 @@ export function OptionsCaptureSection({
             </Field>
           </div>
         </SettingRow>
+      </SettingsGroup>
 
+      {/* Group 2: Media, Snapshot & Highlight Behavior */}
+      <SettingsGroup>
+        <SettingRow
+          layout="vertical"
+          settingId="capture-media-header"
+          title={t("clipper.optionsGroupMediaTitle")}
+        >
+          <span className="sr-only">{t("clipper.optionsGroupMediaTitle")}</span>
+        </SettingRow>
+        {captureToggles.map((item) => (
+          <SettingRow
+            className={item.disabled ? "opacity-55" : undefined}
+            key={item.id}
+            settingId={item.id}
+            title={
+              <label
+                className={item.disabled ? "cursor-not-allowed" : "cursor-pointer"}
+                htmlFor={item.id}
+              >
+                {item.label}
+              </label>
+            }
+          >
+            <Switch
+              checked={item.checked}
+              disabled={item.disabled}
+              id={item.id}
+              onCheckedChange={(checked) => item.onChange(Boolean(checked))}
+            />
+          </SettingRow>
+        ))}
+      </SettingsGroup>
+
+      {/* Group 3: Language & Reader Typography */}
+      <SettingsGroup>
         <SettingRow
           layout="vertical"
           settingId="reader-defaults"
-          title={t("clipper.optionsReaderDefaultsTitle")}
+          title={t("clipper.optionsGroupLanguageReaderTitle")}
         >
-          <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3">
+            <TypedSelectField
+              id="opt-locale"
+              label={t("clipper.languageLabel")}
+              labelClassName="text-xs text-muted-foreground"
+              onChange={(val) => onUpdatePatch({ locale: val })}
+              options={CLIPPER_LOCALES}
+              value={capture.locale}
+            />
+
             <TypedSelectField
               id="opt-reader-theme"
               label={t("clipper.defaultReaderThemeLabel")}
@@ -292,29 +448,6 @@ export function OptionsCaptureSection({
             </div>
           </div>
         </SettingRow>
-
-        {captureToggles.map((item) => (
-          <SettingRow
-            className={item.disabled ? "opacity-55" : undefined}
-            key={item.id}
-            settingId={item.id}
-            title={
-              <label
-                className={item.disabled ? "cursor-not-allowed" : "cursor-pointer"}
-                htmlFor={item.id}
-              >
-                {item.label}
-              </label>
-            }
-          >
-            <Switch
-              checked={item.checked}
-              disabled={item.disabled}
-              id={item.id}
-              onCheckedChange={(checked) => item.onChange(Boolean(checked))}
-            />
-          </SettingRow>
-        ))}
       </SettingsGroup>
     </div>
   );

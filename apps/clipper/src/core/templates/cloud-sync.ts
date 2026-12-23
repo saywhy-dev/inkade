@@ -7,6 +7,68 @@ import {
 } from "@inkade/core/pure";
 import type { TemplateId } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
+import { computeTemplateDiff, type TemplateDiffSummary } from "./diff.ts";
+
+export interface TemplateCloudDiffPreview {
+  readonly cloudCount: number;
+  readonly diff: TemplateDiffSummary;
+  readonly merged?: ClipperTemplate[] | undefined;
+}
+
+/**
+ * Read-only preview of pushing local templates to Inkade's `/api/v1/templates`.
+ * Computes the diff between existing cloud templates and the local list before any upload.
+ */
+export async function previewPushTemplatesToInkade(
+  client: InkadeClient,
+  localTemplates: readonly ClipperTemplate[],
+): Promise<TemplateCloudDiffPreview> {
+  const existingCloud = await client.templates.list("clip");
+  const cloudTemplates: ClipperTemplate[] = [];
+  for (const docTpl of existingCloud) {
+    if (!docTpl.contentMarkdown.includes(CLIPPER_TEMPLATE_MARKER)) continue;
+    const parsed = parseClipperTemplateFromDocumentTemplate(docTpl);
+    if (parsed) cloudTemplates.push(parsed);
+  }
+  // Cloud push upserts matching IDs and appends new ones without deleting unrelated cloud items.
+  const targetById = new Map(cloudTemplates.map((tpl) => [tpl.id, tpl]));
+  for (const local of localTemplates) {
+    targetById.set(local.id, local);
+  }
+  return {
+    cloudCount: cloudTemplates.length,
+    diff: computeTemplateDiff(cloudTemplates, [...targetById.values()]),
+  };
+}
+
+/**
+ * Read-only preview of pulling cloud templates and merging into `localTemplates`.
+ */
+export async function previewPullTemplatesFromInkade(
+  client: InkadeClient,
+  localTemplates: readonly ClipperTemplate[] = BUILTIN_CLIPPER_TEMPLATES,
+): Promise<TemplateCloudDiffPreview> {
+  const cloudDocs = await client.templates.list("clip");
+  const byId = new Map<string, ClipperTemplate>();
+  for (const local of localTemplates) {
+    byId.set(local.id, local);
+  }
+  let cloudCount = 0;
+  for (const docTpl of cloudDocs) {
+    if (!docTpl.contentMarkdown.includes(CLIPPER_TEMPLATE_MARKER)) continue;
+    const parsed = parseClipperTemplateFromDocumentTemplate(docTpl);
+    if (parsed) {
+      cloudCount += 1;
+      byId.set(parsed.id, parsed);
+    }
+  }
+  const merged = [...byId.values()].sort((a, b) => b.priority - a.priority);
+  return {
+    cloudCount,
+    merged,
+    diff: computeTemplateDiff(localTemplates, merged),
+  };
+}
 
 /**
  * Uploads local ClipperTemplates into Inkade's `/api/v1/templates` (`kind: "clip"`),

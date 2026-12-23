@@ -106,8 +106,11 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
     const targetSchema = schemas.find((s) => s.scopeId === notionCommit.schemaUpdatedSpaceIds[0]);
     expect(targetSchema?.fields.some((f) => f.key === "owner")).toBe(true);
 
-    // Atomic batch rollback cleanly removes imported Obsidian docs and empty imported spaces
-    const rolled = await sdk.auditLogs.rollbackBatch(committed.batchId, { force: true });
+    // Atomic batch rollback with purgeCreated removes imported Obsidian docs and empty imported spaces
+    const rolled = await sdk.auditLogs.rollbackBatch(committed.batchId, {
+      force: true,
+      purgeCreated: true,
+    });
     expect(rolled.rolledBackCount).toBeGreaterThanOrEqual(2);
     expect(rolled.deletedDocumentIds).toHaveLength(2);
 

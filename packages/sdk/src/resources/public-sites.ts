@@ -1,9 +1,11 @@
 import type {
   CreatePublicSiteInput,
+  PreviewPublicSiteInput,
   PublicSite,
   PublicSiteDocumentPayload,
   PublicSiteId,
   PublicSitePayload,
+  PublicSiteScopePreview,
   UpdatePublicSiteInput,
 } from "@inkade/core";
 import {
@@ -14,12 +16,14 @@ import {
   GET_PUBLIC_SITE_EXPORT_ZIP_ENDPOINT,
   PATCH_PUBLIC_SITE_ENDPOINT,
   POST_PUBLIC_SITES_ENDPOINT,
+  POST_PUBLIC_SITE_PREVIEW_ENDPOINT,
   interpolateEndpointPath,
 } from "@inkade/core/contracts";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
 export interface PublicSitesResource {
   list(): Promise<readonly PublicSite[]>;
+  preview(input: PreviewPublicSiteInput): Promise<PublicSiteScopePreview>;
   create(input: CreatePublicSiteInput): Promise<PublicSite>;
   update(siteId: PublicSiteId, input: UpdatePublicSiteInput): Promise<PublicSite>;
   delete(siteId: PublicSiteId): Promise<void>;
@@ -33,6 +37,12 @@ export function createPublicSitesResource(transport: InkadeHttpTransport): Publi
     async list() {
       const res = await transport.requestContract(GET_PUBLIC_SITES_ENDPOINT, {});
       return res.sites;
+    },
+
+    preview(input) {
+      return transport.requestContract(POST_PUBLIC_SITE_PREVIEW_ENDPOINT, {
+        body: input,
+      });
     },
 
     async create(input) {

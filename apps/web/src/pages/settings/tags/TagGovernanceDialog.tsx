@@ -1,6 +1,11 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useDeleteTagMutation, useUpdateTagMutation } from "@inkade/sdk/react";
 import {
+  useDeleteTagMutation,
+  useInkadeTagImpact,
+  useUpdateTagMutation,
+} from "@inkade/sdk/react";
+import {
+  Badge,
   Button,
   ConfirmActionDialog,
   Dialog,
@@ -213,6 +218,87 @@ function useTagGovernanceController({
   };
 }
 
+function formatCountOrDash(count: number | null): string | number {
+  return count === null ? "—" : count;
+}
+
+function TagImpactPreviewCard({
+  sourceTag,
+  sourceCount,
+  enabled,
+}: {
+  readonly sourceTag: string;
+  readonly sourceCount?: number | undefined;
+  readonly enabled: boolean;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const normalized = normalizeTag(sourceTag).toLowerCase();
+  const impactQuery = useInkadeTagImpact(normalized || undefined, {
+    enabled: enabled && Boolean(normalized),
+    staleTime: 15_000,
+  });
+
+  if (!sourceTag) return null;
+  const impact = impactQuery.data;
+  const showAdminConfigs = Boolean(impact?.includesWorkspaceConfigs);
+  let docsCount: number | null = null;
+  if (impact) {
+    docsCount = impact.documents;
+  } else if (typeof sourceCount === "number") {
+    docsCount = sourceCount;
+  }
+  const tasksCount = impact ? impact.tasks : null;
+  const savedViewsCount = impact ? impact.savedViews : null;
+  const tokensCount = showAdminConfigs && impact ? impact.apiTokens : null;
+
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/25 p-3 text-xs"
+      data-testid="tag-impact-preview"
+    >
+      <div className="font-medium text-foreground">{t("settings.tagsImpactPreviewTitle")}</div>
+      {impactQuery.isPending ? (
+        <p className="text-[11px] text-muted-foreground">{t("settings.tagsImpactLoading")}</p>
+      ) : impactQuery.isError ? (
+        <p className="text-[11px] text-destructive-text">{t("tagImpact.loadFailed")}</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge size="sm" variant="outline">
+            {t("settings.tagsImpactDocs", { count: formatCountOrDash(docsCount) })}
+          </Badge>
+          <Badge size="sm" variant="outline">
+            {t("settings.tagsImpactTasks", { count: formatCountOrDash(tasksCount) })}
+          </Badge>
+          <Badge size="sm" variant="outline">
+            {t("settings.tagsImpactSavedViews", { count: formatCountOrDash(savedViewsCount) })}
+          </Badge>
+          <Badge size="sm" variant={tokensCount !== null && tokensCount > 0 ? "warning" : "outline"}>
+            {t("settings.tagsImpactTokens", {
+              count: formatCountOrDash(tokensCount),
+            })}
+          </Badge>
+          {showAdminConfigs && impact ? (
+            <>
+              <Badge size="sm" variant="outline">
+                {t("tagImpact.contextPacks", { count: impact.contextPacks })}
+              </Badge>
+              <Badge size="sm" variant="outline">
+                {t("tagImpact.webhooks", { count: impact.webhooks })}
+              </Badge>
+              <Badge size="sm" variant="outline">
+                {t("tagImpact.briefings", { count: impact.briefings })}
+              </Badge>
+            </>
+          ) : null}
+        </div>
+      )}
+      <p className="text-[11px] leading-relaxed text-muted-foreground">
+        {t("settings.tagsImpactAtomicNote")}
+      </p>
+    </div>
+  );
+}
+
 export function TagGovernanceDialog(props: TagGovernanceDialogProps): React.ReactElement {
   const { open, onOpenChange, sourceTag, sourceCount } = props;
   const { t } = useInkadeTranslation();
@@ -252,6 +338,7 @@ export function TagGovernanceDialog(props: TagGovernanceDialogProps): React.Reac
               renameDraft={state.renameDraft}
               sourceTag={sourceTag}
             />
+            <TagImpactPreviewCard enabled={open} sourceCount={sourceCount} sourceTag={sourceTag} />
             <TagGovernanceHints />
           </DialogPanel>
           <DialogFooter>

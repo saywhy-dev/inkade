@@ -4,7 +4,10 @@ import {
   evaluateScopeAccess,
   InkadeError,
   isSystemInternalDocument,
+  parseMarkdownWithFrontmatter,
   resolveDocumentDisplayTitle,
+  stripMarkdownToExcerpt,
+  stripMarkdownToPlainText,
   type AttachmentId,
   type CreateShareLinkInput,
   type DocumentId,
@@ -22,13 +25,16 @@ import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import {
+  buildPublicWikilinkKeySet,
   degradeArtifactBlocksInMarkdown,
   evaluateEmbeddedInkadeViews,
+  excerptMayLeakPrivateKey,
   extractValidInkadeViewBlocks,
   indexSpaceSchemaFields,
   mergeSpacePropertySchemaFields,
   rewritePublicAttachmentUrls,
   sanitizePublicDocumentProperties,
+  sanitizePublicWikilinksInText,
 } from "./public-view-renderer.ts";
 import {
   assertPrincipalGovernanceAllowed,
@@ -229,6 +235,19 @@ export class ShareService {
     return resolveBlob(shareLink.workspaceId, attachmentId);
   }
 
+  private async loadWorkspaceDocumentSummariesBounded(
+    workspaceId: DocumentRecord["workspaceId"],
+  ): Promise<readonly DocumentSummary[]> {
+    const allDocs: DocumentSummary[] = [];
+    for await (const batch of iterateDocumentSummaryBatches(this.kernel.proseTree, workspaceId, {
+      includeTrashed: true,
+      includeSystem: true,
+    })) {
+      allDocs.push(...batch);
+    }
+    return allDocs;
+  }
+
   async getPublicShare(
     token: string,
     options?: { readonly basePath?: string | null | undefined },
@@ -238,25 +257,8 @@ export class ShareService {
     const buildPublicAttachmentUrl = (attachmentId: string): string =>
       `${basePath}/api/v1/public/shares/${encodeURIComponent(token)}/attachments/${encodeURIComponent(attachmentId)}`;
 
-    const nodes =
-      doc.kind === DOCUMENT_KINDS.byKey.Outline
-        ? (await this.kernel.proseTree.listOutlineNodes(doc.id)).map((n) => ({
-            id: n.id,
-            parentNodeId: n.parentNodeId,
-            orderKey: n.orderKey,
-            contentMarkdown: rewritePublicAttachmentUrls(n.contentMarkdown, buildPublicAttachmentUrl),
-            contentText: n.contentText,
-            noteMarkdown: rewritePublicAttachmentUrls(n.noteMarkdown, buildPublicAttachmentUrl),
-            noteText: n.noteText,
-            checked: n.checked,
-            collapsed: n.collapsed,
-            createdAt: n.createdAt,
-            updatedAt: n.updatedAt,
-          }))
-        : undefined;
-
-    const [embeddedViews, degradedMarkdown] = await Promise.all([
-      this.resolvePublicEmbeddedViews(shareLink.workspaceId, doc),
+    const [allWorkspaceDocs, degradedMarkdown] = await Promise.all([
+      this.loadWorkspaceDocumentSummariesBounded(shareLink.workspaceId),
       degradeArtifactBlocksInMarkdown(
         this.kernel.blob,
         shareLink.workspaceId,
@@ -264,10 +266,48 @@ export class ShareService {
         doc.contentMarkdown,
       ),
     ]);
-    const safeContentMarkdown = rewritePublicAttachmentUrls(
-      degradedMarkdown,
-      buildPublicAttachmentUrl,
+    const embeddedViews = await this.resolvePublicEmbeddedViews(
+      shareLink.workspaceId,
+      doc,
+      allWorkspaceDocs,
     );
+    const wikilinkKeySet = buildPublicWikilinkKeySet([doc], allWorkspaceDocs);
+    const sanitizeShareText = (text: string): string =>
+      sanitizePublicWikilinksInText(text, wikilinkKeySet, { preservePublicWikilink: false });
+
+    const nodes =
+      doc.kind === DOCUMENT_KINDS.byKey.Outline
+        ? (await this.kernel.proseTree.listOutlineNodes(doc.id)).map((n) => {
+            const safeNodeContentMd = sanitizeShareText(
+              rewritePublicAttachmentUrls(n.contentMarkdown, buildPublicAttachmentUrl),
+            );
+            const safeNodeNoteMd = sanitizeShareText(
+              rewritePublicAttachmentUrls(n.noteMarkdown, buildPublicAttachmentUrl),
+            );
+            return {
+              id: n.id,
+              parentNodeId: n.parentNodeId,
+              orderKey: n.orderKey,
+              contentMarkdown: safeNodeContentMd,
+              contentText: stripMarkdownToPlainText(safeNodeContentMd),
+              noteMarkdown: safeNodeNoteMd,
+              noteText: stripMarkdownToPlainText(safeNodeNoteMd),
+              checked: n.checked,
+              collapsed: n.collapsed,
+              createdAt: n.createdAt,
+              updatedAt: n.updatedAt,
+            };
+          })
+        : undefined;
+
+    const safeContentMarkdown = sanitizeShareText(
+      rewritePublicAttachmentUrls(degradedMarkdown, buildPublicAttachmentUrl),
+    );
+    let safeExcerpt = doc.excerpt;
+    if (excerptMayLeakPrivateKey(doc.excerpt, wikilinkKeySet)) {
+      const { bodyMarkdown } = parseMarkdownWithFrontmatter(safeContentMarkdown);
+      safeExcerpt = stripMarkdownToExcerpt(bodyMarkdown);
+    }
 
     return {
       document: {
@@ -277,7 +317,7 @@ export class ShareService {
         slug: doc.slug,
         dailyDate: doc.dailyDate,
         contentMarkdown: safeContentMarkdown,
-        excerpt: doc.excerpt,
+        excerpt: safeExcerpt,
         tags: doc.tags,
         sourceUrl: doc.sourceUrl ?? undefined,
         createdAt: doc.createdAt,
@@ -296,14 +336,18 @@ export class ShareService {
   private async resolvePublicEmbeddedViews(
     workspaceId: DocumentRecord["workspaceId"],
     doc: DocumentRecord,
+    preloadedWorkspaceDocs?: readonly DocumentSummary[],
   ): Promise<Record<string, ViewQueryResponse> | undefined> {
     const validBlocks = extractValidInkadeViewBlocks(doc.contentMarkdown);
     if (validBlocks.length === 0) return undefined;
 
-    const [activeLinks, schemas, allSpaces] = await Promise.all([
+    const [activeLinks, schemas, allSpaces, allWorkspaceDocs] = await Promise.all([
       this.kernel.proseTree.listActiveShareLinksByWorkspace(workspaceId),
       this.kernel.object.listPropertySchemas(workspaceId, "document"),
       getAllWorkspaceSpaces(this.kernel, workspaceId),
+      preloadedWorkspaceDocs
+        ? Promise.resolve(preloadedWorkspaceDocs)
+        : this.loadWorkspaceDocumentSummariesBounded(workspaceId),
     ]);
 
     const allowedShareSpaceIds = collectSpaceSubtreeIds(doc.spaceId, allSpaces, {
@@ -317,7 +361,7 @@ export class ShareService {
       }
     }
 
-    const publicDocs: DocumentSummary[] = [];
+    const rawPublicCandidates: DocumentSummary[] = [];
     if (tokenByDocId.size > 0) {
       const matchedDocIds = new Set<DocumentId>();
       for await (const batch of iterateDocumentSummaryBatches(this.kernel.proseTree, workspaceId, {
@@ -335,18 +379,45 @@ export class ShareService {
             continue;
           }
           matchedDocIds.add(candidate.id);
-          publicDocs.push({
-            ...candidate,
-            triage: null,
-            title: resolveDocumentDisplayTitle(candidate),
-            properties: sanitizePublicDocumentProperties(candidate.properties),
-          });
+          rawPublicCandidates.push(candidate);
         }
         if (matchedDocIds.size >= tokenByDocId.size) {
           break;
         }
       }
     }
+
+    const embedWikilinkKeySet = buildPublicWikilinkKeySet(rawPublicCandidates, allWorkspaceDocs);
+    const publicDocs: DocumentSummary[] = await Promise.all(
+      rawPublicCandidates.map(async (candidate) => {
+        let safeExcerpt = candidate.excerpt;
+        if (excerptMayLeakPrivateKey(candidate.excerpt, embedWikilinkKeySet)) {
+          const fullDoc = await this.kernel.proseTree.getDocumentById(workspaceId, candidate.id);
+          if (fullDoc && fullDoc.trashedAt === null && !isSystemInternalDocument(fullDoc)) {
+            const degraded = await degradeArtifactBlocksInMarkdown(
+              this.kernel.blob,
+              workspaceId,
+              fullDoc.id,
+              fullDoc.contentMarkdown,
+            );
+            const { bodyMarkdown } = parseMarkdownWithFrontmatter(degraded);
+            const sanitizedMd = sanitizePublicWikilinksInText(bodyMarkdown, embedWikilinkKeySet, {
+              preservePublicWikilink: false,
+            });
+            safeExcerpt = stripMarkdownToExcerpt(sanitizedMd);
+          } else {
+            safeExcerpt = "";
+          }
+        }
+        return {
+          ...candidate,
+          triage: null,
+          title: resolveDocumentDisplayTitle(candidate),
+          excerpt: safeExcerpt,
+          properties: sanitizePublicDocumentProperties(candidate.properties),
+        };
+      }),
+    );
 
     const schemaBySpaceId = indexSpaceSchemaFields(schemas);
 

@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { SettingsGroup, SettingsSectionHeader } from "@inkade/ui/composites";
+import { InlineCallout, SettingsGroup, SettingsSectionHeader } from "@inkade/ui/composites";
 import {
   Badge,
   Button,
@@ -56,7 +56,7 @@ export function OptionsAiSection({
   const aiKindLabel = t(AI_PROVIDER_REGISTRY[watchedAiKind].labelKey);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5" data-testid="options-ai-section">
       <SettingsSectionHeader
         actions={
           form.formState.isDirty ? (
@@ -69,6 +69,14 @@ export function OptionsAiSection({
         title={t("clipper.optionsSectionAi")}
       />
 
+      <InlineCallout
+        testId="ai-local-boundary-note"
+        title={t("clipper.aiLocalBoundaryTitle")}
+        tone="info"
+      >
+        {t("clipper.aiLocalBoundaryDesc")}
+      </InlineCallout>
+
       <SettingsGroup className="p-4 sm:p-5">
         <form className="flex flex-col gap-3.5" noValidate onSubmit={onSubmit}>
           <Form {...form}>
@@ -77,24 +85,33 @@ export function OptionsAiSection({
               name="aiEnabled"
               render={({ field }) => (
                 <FormItem>
-                  <div className="flex items-center justify-between gap-3 rounded-md bg-muted/45 px-3 py-2">
-                    <FormLabel
-                      className="flex-1 cursor-pointer text-xs font-medium text-foreground"
-                      htmlFor="opt-ai-enabled"
-                    >
-                      {t("clipper.aiEnabledToggle")}
-                    </FormLabel>
-                    <FormControl>
-                      <Switch
-                        checked={field.value}
-                        id="opt-ai-enabled"
-                        onCheckedChange={(checked) => field.onChange(Boolean(checked))}
-                      />
-                    </FormControl>
+                  <div className="flex flex-col gap-1.5 rounded-md bg-muted/45 px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <FormLabel
+                        className="flex-1 cursor-pointer text-xs font-medium text-foreground"
+                        htmlFor="opt-ai-enabled"
+                      >
+                        {t("clipper.aiEnabledToggle")}
+                      </FormLabel>
+                      <FormControl>
+                        <Switch
+                          checked={field.value}
+                          id="opt-ai-enabled"
+                          onCheckedChange={(checked) => field.onChange(Boolean(checked))}
+                        />
+                      </FormControl>
+                    </div>
+                    <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">
+                      {t("clipper.aiToggleScopeNote")}
+                    </p>
                   </div>
                 </FormItem>
               )}
             />
+
+            <p className="m-0 rounded-md border border-border/70 bg-background/60 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+              {t("clipper.aiOutboundScopeNote")}
+            </p>
 
             <GridDisclosure open={watchedAiEnabled}>
               <div className="flex flex-col gap-3.5">

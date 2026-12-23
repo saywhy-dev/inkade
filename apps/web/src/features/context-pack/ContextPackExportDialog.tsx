@@ -1,7 +1,12 @@
-import { DEFAULT_ADHOC_CONTEXT_MAX_TOKENS, type ContextPackAdhocPromptPreset } from "@inkade/core";
+import {
+  asDocumentId,
+  DEFAULT_ADHOC_CONTEXT_MAX_TOKENS,
+  type ContextPackAdhocPromptPreset,
+  type DocumentRecord,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
+import { inkadeQueryKeys, isInkadeApiError, isLikelyNetworkError } from "@inkade/sdk";
+import { useInkadeClient, useInkadeWhoami } from "@inkade/sdk/react";
 import {
   Button,
   Dialog,
@@ -11,15 +16,17 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  InlineCallout,
   saveBlob,
   Select,
   SelectItem,
   SelectPopup,
   SelectTrigger,
   SelectValue,
+  Textarea,
 } from "@inkade/ui";
-import { CopyIcon, DownloadIcon } from "@inkade/ui/icons";
-import { useQuery } from "@tanstack/react-query";
+import { CopyIcon, DownloadIcon, ExternalLinkIcon } from "@inkade/ui/icons";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
@@ -32,7 +39,47 @@ import {
   CONTEXT_PACK_PROMPT_TEMPLATES,
 } from "./export-format.ts";
 
+function isPermissionOrNotFoundError(error: unknown): boolean {
+  if (isInkadeApiError(error)) {
+    if (error.status >= 400 && error.status < 500) return true;
+    return (
+      error.code === "UNAUTHORIZED" ||
+      error.code === "FORBIDDEN" ||
+      error.code === "NOT_FOUND"
+    );
+  }
+  if (error instanceof Error) {
+    return /\b(401|403|404|UNAUTHORIZED|FORBIDDEN|NOT_FOUND)\b/i.test(error.message);
+  }
+  return false;
+}
+
 const TOKEN_BUDGET_OPTIONS = [8_000, DEFAULT_ADHOC_CONTEXT_MAX_TOKENS, 32_000, 64_000] as const;
+
+function buildLocalFallbackMarkdown(
+  queryClient: ReturnType<typeof useQueryClient>,
+  documentIds: readonly string[] | undefined,
+): string {
+  if (!documentIds || documentIds.length === 0) return "";
+  const sections: string[] = [];
+  for (const rawId of documentIds) {
+    const detail = queryClient.getQueryData<DocumentRecord>(
+      inkadeQueryKeys.document(asDocumentId(rawId)),
+    );
+    if (!detail) continue;
+    const rawBody = detail.contentMarkdown?.trim();
+    const fallbackText = detail.contentText?.trim();
+    let body = "";
+    if (rawBody) {
+      body = rawBody;
+    } else if (fallbackText) {
+      body = fallbackText;
+    }
+    if (!body) continue;
+    sections.push(`# ${detail.title}\n\n${body}`);
+  }
+  return sections.join("\n\n---\n\n");
+}
 
 function ExportTemplateSelect({
   preset,
@@ -111,16 +158,36 @@ export interface ContextPackExportDialogProps {
 }
 
 /**
- * Zero-key ContextPack export: renders an ephemeral pack through the server-side scope/trust gates
- * and hands the user markdown ready to paste into Claude / ChatGPT / Cursor.
+ * Unified zero-key ContextPack export & handoff dialog:
+ * 1. Review selected scope (recomputed whenever selection or effective permissions change)
+ * 2. Optional prompt preset, custom instruction, token budget & truncation preview
+ * 3. Copy / Download (with explicit "copy != send" boundary and offline fallback) / Online handoff
  */
 export function ContextPackExportDialog({ open }: ContextPackExportDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
+  const queryClient = useQueryClient();
+  const whoamiQuery = useInkadeWhoami({ enabled: open });
   const draft = useWorkspaceShellStore((s) => s.contextPackExportDraft);
   const closeContextPackExport = useWorkspaceShellStore((s) => s.closeContextPackExport);
+  const openDispatchAdeDialog = useWorkspaceShellStore((s) => s.openDispatchAdeDialog);
   const [preset, setPreset] = useState<ContextPackAdhocPromptPreset>("none");
+  const [customInstruction, setCustomInstruction] = useState("");
   const [maxTokens, setMaxTokens] = useState<number>(DEFAULT_ADHOC_CONTEXT_MAX_TOKENS);
+
+  const scopeFingerprint = useMemo(() => {
+    const summary = whoamiQuery.data?.effectiveSummary;
+    if (!summary) return "anon";
+    return JSON.stringify({
+      permission: summary.permission,
+      allowedSpaceIds: summary.allowedSpaceIds,
+      includeDescendants: summary.includeDescendants,
+      tagAllowlist: summary.tagAllowlist,
+      allowedEntityTypes: summary.allowedEntityTypes,
+      allowedTrustTiers: summary.allowedTrustTiers,
+      denyHardDelete: summary.denyHardDelete,
+    });
+  }, [whoamiQuery.data?.effectiveSummary]);
 
   const request = useMemo(
     () => (draft ? { ...draft.input, maxTokens, promptPreset: preset } : null),
@@ -129,8 +196,8 @@ export function ContextPackExportDialog({ open }: ContextPackExportDialogProps):
 
   const renderQuery = useQuery({
     queryKey: request
-      ? inkadeQueryKeys.contextPackAdhoc(request)
-      : [...inkadeQueryKeys.contextPackPrefix(), "adhoc", null],
+      ? [...inkadeQueryKeys.contextPackAdhoc(request), scopeFingerprint]
+      : [...inkadeQueryKeys.contextPackPrefix(), "adhoc", null, scopeFingerprint],
     queryFn: () => {
       if (!request) throw new Error("context-pack export request missing");
       return client.contextPacks.renderAdhoc(request);
@@ -140,12 +207,36 @@ export function ContextPackExportDialog({ open }: ContextPackExportDialogProps):
     staleTime: 30_000,
   });
 
-  const markdown = useMemo(() => {
-    if (!renderQuery.data) return "";
-    return composeContextPackExportMarkdown({ markdown: renderQuery.data.markdown, preset, t });
-  }, [preset, renderQuery.data, t]);
+  const isPermissionDenied = renderQuery.isError && isPermissionOrNotFoundError(renderQuery.error);
 
-  const includedCount = renderQuery.data?.includedCount ?? 0;
+  const offlineFallbackMarkdown = useMemo(() => {
+    if (!renderQuery.isError || !open || isPermissionDenied) return "";
+    if (!isLikelyNetworkError(renderQuery.error)) return "";
+    return buildLocalFallbackMarkdown(queryClient, draft?.input.documentIds);
+  }, [draft?.input.documentIds, isPermissionDenied, open, queryClient, renderQuery.error, renderQuery.isError]);
+
+  const markdown = useMemo(() => {
+    let rawBody = "";
+    if (renderQuery.isError) {
+      rawBody = offlineFallbackMarkdown;
+    } else if (renderQuery.data) {
+      rawBody = renderQuery.data.markdown;
+    }
+    if (!rawBody) return "";
+    return composeContextPackExportMarkdown({
+      markdown: rawBody,
+      preset,
+      customInstruction,
+      t,
+    });
+  }, [customInstruction, offlineFallbackMarkdown, preset, renderQuery.data, renderQuery.isError, t]);
+
+  let includedCount = 0;
+  if (!renderQuery.isError && renderQuery.data) {
+    includedCount = renderQuery.data.includedCount;
+  } else if (offlineFallbackMarkdown) {
+    includedCount = 1;
+  }
 
   const handleCopy = async (): Promise<void> => {
     try {
@@ -168,7 +259,22 @@ export function ContextPackExportDialog({ open }: ContextPackExportDialogProps):
     inkadeNotifier.success(t("connect.packExportDownloadedToast"));
   };
 
-  const canExport = markdown.length > 0 && includedCount > 0;
+  const singleDocId =
+    draft?.input.documentIds && draft.input.documentIds.length === 1
+      ? draft.input.documentIds[0]
+      : undefined;
+
+  const handleHandoff = (): void => {
+    if (!singleDocId || !draft) return;
+    closeContextPackExport();
+    openDispatchAdeDialog({
+      target: { entityType: "document", entityId: asDocumentId(singleDocId) },
+      title: draft.title,
+      excerpt: customInstruction.trim() || draft.title,
+    });
+  };
+
+  const canExport = !isPermissionDenied && markdown.length > 0 && includedCount > 0;
 
   return (
     <Dialog onOpenChange={(nextOpen) => { if (!nextOpen) closeContextPackExport(); }} open={open}>
@@ -180,22 +286,63 @@ export function ContextPackExportDialog({ open }: ContextPackExportDialogProps):
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-muted-foreground" data-testid="context-pack-export-steps">
+            <span>{t("connect.packExportStepScope")}</span>
+            <span>→</span>
+            <span>{t("connect.packExportStepPrompt")}</span>
+            <span>→</span>
+            <span>{t("connect.packExportStepAction")}</span>
+          </div>
+
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <ExportTemplateSelect onPresetChange={setPreset} preset={preset} />
             <TokenBudgetSelect maxTokens={maxTokens} onMaxTokensChange={setMaxTokens} />
           </div>
+
+          <label className="flex flex-col gap-1 text-xs">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              {t("connect.packExportCustomInstructionLabel")}
+            </span>
+            <Textarea
+              className="min-h-14 text-xs"
+              data-testid="context-pack-export-custom-instruction"
+              onChange={(e) => setCustomInstruction(e.target.value)}
+              placeholder={t("connect.packExportCustomInstructionPlaceholder")}
+              value={customInstruction}
+            />
+          </label>
+
           <ContextPackExportPreview
-            data={renderQuery.data ?? null}
+            data={renderQuery.isError ? null : (renderQuery.data ?? null)}
             isError={renderQuery.isError}
             isFetching={renderQuery.isFetching}
             markdown={markdown}
             note={draft?.note}
+            offlineFallbackMarkdown={offlineFallbackMarkdown}
+            permissionDenied={isPermissionDenied}
           />
+
+          <InlineCallout testId="context-pack-copy-boundary-note" tone="info">
+            {singleDocId
+              ? `${t("connect.packExportCopyNotSendNotice")} ${t("connect.packExportHandoffDesc")}`
+              : t("connect.packExportCopyNotSendNotice")}
+          </InlineCallout>
         </DialogPanel>
         <DialogFooter>
           <Button onClick={() => closeContextPackExport()} size="sm" variant="ghost">
             {t("common.close")}
           </Button>
+          {singleDocId ? (
+            <Button
+              data-testid="context-pack-export-handoff-btn"
+              onClick={handleHandoff}
+              size="sm"
+              variant="outline"
+            >
+              <ExternalLinkIcon className="size-3.5" />
+              <span>{t("connect.packExportHandoffBtn")}</span>
+            </Button>
+          ) : null}
           <Button
             data-testid="context-pack-export-download-btn"
             disabled={!canExport}

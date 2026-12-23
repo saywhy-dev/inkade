@@ -78,6 +78,7 @@ import type {
   ValidateDocumentArtifactInput,
   WorkflowStateRecord,
   WorkspaceTagEntry,
+  WorkspaceTagImpactResponse,
 } from "../types/index.ts";
 import {
   HANDOFF_DOCUMENT_ENDPOINT,
@@ -674,6 +675,8 @@ export const DELETE_ENTITY_LINK_ENDPOINT = defineEndpointDescriptor<"DELETE", "/
 
 export const LIST_TAGS_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/tags", Empty, Empty, undefined, TagListResponseWire, readonly [200]>({ method: "GET", path: "/api/v1/tags", statuses: [200] });
 
+export const GET_TAG_IMPACT_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/tags/:tag/impact", P<"/api/v1/tags/:tag/impact">, Empty, undefined, WorkspaceTagImpactResponse, readonly [200]>({ method: "GET", path: "/api/v1/tags/:tag/impact", statuses: [200] });
+
 export const UPDATE_TAG_ENDPOINT = defineEndpointDescriptor<"PATCH", "/api/v1/tags/:tag", P<"/api/v1/tags/:tag">, Empty, UpsertWorkspaceTagInput, UpdateWorkspaceTagResponse, readonly [200]>({ method: "PATCH", path: "/api/v1/tags/:tag", statuses: [200] });
 
 export const DELETE_TAG_ENDPOINT = defineEndpointDescriptor<"DELETE", "/api/v1/tags/:tag", P<"/api/v1/tags/:tag">, Empty, undefined, DeleteWorkspaceTagResponse, readonly [200]>({ method: "DELETE", path: "/api/v1/tags/:tag", statuses: [200] });
@@ -785,6 +788,7 @@ export const KNOWLEDGE_ROUTE_CONTRACT_MANIFEST: readonly RouteContractManifestEn
   manifestEntry(UPDATE_ENTITY_LINK_ENDPOINT),
   manifestEntry(DELETE_ENTITY_LINK_ENDPOINT),
   manifestEntry(LIST_TAGS_ENDPOINT),
+  manifestEntry(GET_TAG_IMPACT_ENDPOINT),
   manifestEntry(UPDATE_TAG_ENDPOINT),
   manifestEntry(DELETE_TAG_ENDPOINT),
   manifestEntry(LOOKUP_CLIP_ENDPOINT),

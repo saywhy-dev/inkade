@@ -1,4 +1,4 @@
-import type { DocumentId, DocumentSummary, Space } from "@inkade/core";
+import type { DocumentId, DocumentSummary, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -54,9 +54,28 @@ export function TrashLoadingList(): React.ReactElement {
   );
 }
 
+function resolveSpacePathLabel(
+  space: Space,
+  spaceById: ReadonlyMap<SpaceId, Space> | undefined,
+): string {
+  if (!spaceById) return space.name;
+  const parts: string[] = [space.name];
+  const seen = new Set<string>([space.id]);
+  let cursor = space.parentId;
+  while (cursor && !seen.has(cursor)) {
+    seen.add(cursor);
+    const parent = spaceById.get(cursor);
+    if (!parent) break;
+    parts.unshift(parent.name);
+    cursor = parent.parentId;
+  }
+  return parts.join(" / ");
+}
+
 export interface TrashDocumentRowProps {
   readonly doc: DocumentSummary;
   readonly space: Space | undefined;
+  readonly spaceById?: ReadonlyMap<SpaceId, Space> | undefined;
   readonly kindLabel: string;
   readonly isReadOnly: boolean;
   readonly canHardDelete: boolean;
@@ -73,6 +92,7 @@ export interface TrashDocumentRowProps {
 export function TrashDocumentRow({
   doc,
   space,
+  spaceById,
   kindLabel,
   isReadOnly,
   canHardDelete,
@@ -145,7 +165,7 @@ export function TrashDocumentRow({
           {space && (
             <span className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs text-muted-foreground">
               <SpaceIcon color={space.color} icon={space.icon} size="xs" />
-              <span>{space.name}</span>
+              <span>{resolveSpacePathLabel(space, spaceById)}</span>
             </span>
           )}
           {doc.tags.slice(0, 3).map((tag) => (
@@ -170,7 +190,7 @@ export function TrashDocumentRow({
             loading={isRestoring}
             onClick={() => onRestore(doc.id)}
             size="sm"
-            variant="outline"
+            variant="default"
           >
             <RotateCcwIcon />
             {t("common.restore")}
@@ -225,6 +245,22 @@ export function TrashErrorEmptyState({
       onRetry={onRetry}
       testId="trash-error-state"
       title={t("trash.loadFailedTitle")}
+    />
+  );
+}
+
+export function TrashOfflineEmptyState({
+  onRetry,
+}: {
+  readonly onRetry: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <ViewLoadErrorCard
+      description={t("trash.offlineEmptyDesc")}
+      onRetry={onRetry}
+      testId="trash-offline-state"
+      title={t("trash.offlineEmptyTitle")}
     />
   );
 }

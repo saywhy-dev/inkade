@@ -31,6 +31,9 @@ export function PopupAiSummarySection(): React.ReactElement | null {
           <CloseIcon className="size-3" />
         </Button>
       </div>
+      <span className="text-[10.5px] leading-snug text-muted-foreground">
+        {t("clipper.aiSummaryEditableHint")}
+      </span>
       <LazyRichMarkdownComposer
         ariaLabel={t("clipper.aiSummaryPreviewLabel")}
         maxHeightClassName="max-h-28"

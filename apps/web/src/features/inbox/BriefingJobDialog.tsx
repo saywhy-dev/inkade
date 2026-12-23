@@ -1,3 +1,4 @@
+import { BRIEFING_EXECUTION_PATHS } from "@inkade/core";
 import type {
   AdeThreadBinding,
   ApiTokenRecord,
@@ -5,7 +6,7 @@ import type {
   Space,
   SpaceId,
 } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   Dialog,
@@ -17,13 +18,29 @@ import {
   DialogTitle,
   Input,
   OptionalSelect,
+  SegmentedControl,
+  SegmentedControlItem,
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
   Textarea,
+  TimePicker,
 } from "@inkade/ui";
 import type React from "react";
+import { useMemo } from "react";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
+import {
+  type BriefingScheduleFrequency,
+  buildCronFromSimpleSchedule,
+  computeNextBriefingOccurrence,
+  formatTimeInputValue,
+  parseCronToSimpleSchedule,
+  parseTimeInputValue,
+} from "./briefing-schedule.ts";
 import { BriefingSourcesSection, BriefingTargetSection } from "./BriefingDialogSections.tsx";
 import type { BriefingDraftState, useBriefingJobs } from "./useBriefingJobs.ts";
-import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
-import { BRIEFING_EXECUTION_PATHS } from "@inkade/core";
 
 export interface BriefingJobDialogProps {
   readonly open: boolean;
@@ -60,6 +77,163 @@ function BriefingIdentityFields({
   );
 }
 
+function BriefingPlainScheduleFields({
+  draft,
+  setDraft,
+}: Pick<BriefingJobDialogProps, "draft" | "setDraft">): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { locale } = useInkadeLocale();
+  const parsed = useMemo(() => parseCronToSimpleSchedule(draft.cronExpr), [draft.cronExpr]);
+  const nextRunText = useMemo(
+    () => computeNextBriefingOccurrence(draft.cronExpr, draft.timezone, locale),
+    [draft.cronExpr, draft.timezone, locale],
+  );
+  const weekdayOptions = useMemo(
+    () =>
+      [1, 2, 3, 4, 5, 6, 0].map((day) => ({
+        value: String(day),
+        label: new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(
+          new Date(Date.UTC(2024, 0, 7 + day)),
+        ),
+      })),
+    [locale],
+  );
+
+  const applyFrequency = (nextFreq: Exclude<BriefingScheduleFrequency, "custom">): void => {
+    const nextCron = buildCronFromSimpleSchedule({
+      frequency: nextFreq,
+      hour: parsed.hour,
+      minute: parsed.minute,
+      weekday: parsed.weekday,
+    });
+    setDraft((p) => ({ ...p, cronExpr: nextCron }));
+  };
+
+  const tzLabel = draft.timezone.trim();
+  const displayTz = tzLabel.length > 0 ? tzLabel : "UTC";
+
+  return (
+    <div
+      className="flex flex-col gap-2.5 rounded-lg border border-border/70 bg-muted/20 p-3 text-xs"
+      data-testid="briefing-plain-schedule"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium text-foreground">{t("settings.briefingScheduleTitle")}</span>
+        {parsed.frequency === "custom" ? (
+          <span className="text-[11px] text-muted-foreground">
+            {t("settings.briefingScheduleFreqCustom")}
+          </span>
+        ) : null}
+      </div>
+
+      <SegmentedControl className="w-full" size="sm">
+        <SegmentedControlItem
+          className="flex-1 justify-center"
+          data-testid="briefing-freq-daily"
+          onClick={() => applyFrequency("daily")}
+          pressed={parsed.frequency === "daily"}
+        >
+          {t("settings.briefingScheduleFreqDaily")}
+        </SegmentedControlItem>
+        <SegmentedControlItem
+          className="flex-1 justify-center"
+          data-testid="briefing-freq-weekdays"
+          onClick={() => applyFrequency("weekdays")}
+          pressed={parsed.frequency === "weekdays"}
+        >
+          {t("settings.briefingScheduleFreqWeekdays")}
+        </SegmentedControlItem>
+        <SegmentedControlItem
+          className="flex-1 justify-center"
+          data-testid="briefing-freq-weekly"
+          onClick={() => applyFrequency("weekly")}
+          pressed={parsed.frequency === "weekly"}
+        >
+          {t("settings.briefingScheduleFreqWeekly")}
+        </SegmentedControlItem>
+      </SegmentedControl>
+
+      <div className="grid gap-2.5 sm:grid-cols-3">
+        {parsed.frequency === "weekly" ? (
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] text-muted-foreground">{t("settings.briefingScheduleWeekdayLabel")}</span>
+            <Select
+              onValueChange={(val) => {
+                if (!val) return;
+                const nextCron = buildCronFromSimpleSchedule({
+                  frequency: "weekly",
+                  hour: parsed.hour,
+                  minute: parsed.minute,
+                  weekday: Number(val),
+                });
+                setDraft((p) => ({ ...p, cronExpr: nextCron }));
+              }}
+              value={String(parsed.weekday)}
+            >
+              <SelectTrigger aria-label={t("settings.briefingScheduleWeekdayLabel")} size="sm">
+                <SelectValue>
+                  {weekdayOptions.find((o) => o.value === String(parsed.weekday))?.label}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {weekdayOptions.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+        ) : null}
+
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] text-muted-foreground">{t("settings.briefingScheduleTimeLabel")}</span>
+          <TimePicker
+            ariaLabel={t("settings.briefingScheduleTimeLabel")}
+            clearable={false}
+            onChange={(nextVal) => {
+              const nextTime = parseTimeInputValue(nextVal);
+              if (!nextTime) return;
+              const nextFreq = parsed.frequency === "custom" ? "daily" : parsed.frequency;
+              setDraft((p) => ({
+                ...p,
+                cronExpr: buildCronFromSimpleSchedule({
+                  frequency: nextFreq,
+                  hour: nextTime.hour,
+                  minute: nextTime.minute,
+                  weekday: parsed.weekday,
+                }),
+              }));
+            }}
+            size="sm"
+            stepMinutes={15}
+            testId="briefing-schedule-time"
+            value={formatTimeInputValue(parsed.hour, parsed.minute)}
+          />
+        </label>
+
+        <label className={parsed.frequency === "weekly" ? "flex flex-col gap-1" : "flex flex-col gap-1 sm:col-span-2"}>
+          <span className="text-[11px] text-muted-foreground">{t("briefings.fieldTimezone")}</span>
+          <Input
+            aria-label={t("briefings.fieldTimezone")}
+            onChange={(e) => setDraft((p) => ({ ...p, timezone: e.target.value }))}
+            placeholder={t("briefings.fieldTimezonePlaceholder")}
+            size="sm"
+            value={draft.timezone}
+          />
+        </label>
+      </div>
+
+      <p className="text-[11px] text-muted-foreground" data-testid="briefing-next-run-preview">
+        {nextRunText
+          ? t("settings.briefingScheduleNextPreview", {
+              time: nextRunText,
+              tz: displayTz,
+            })
+          : t("settings.briefingScheduleCustomPreview")}
+      </p>
+    </div>
+  );
+}
+
 function BriefingAdvancedFields({
   draft,
   setDraft,
@@ -82,12 +256,6 @@ function BriefingAdvancedFields({
           <span className="font-medium text-foreground">{t("briefings.fieldCron")}</span>
           <Input onChange={(e) => setDraft((p) => ({ ...p, cronExpr: e.target.value }))} placeholder={t("briefings.fieldCronPlaceholder")} required size="sm" value={draft.cronExpr} />
         </label>
-        <label className="flex flex-col gap-1 text-xs">
-          <span className="font-medium text-foreground">{t("briefings.fieldTimezone")}</span>
-          <Input onChange={(e) => setDraft((p) => ({ ...p, timezone: e.target.value }))} placeholder={t("briefings.fieldTimezonePlaceholder")} required size="sm" value={draft.timezone} />
-        </label>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1 text-xs">
           <span className="font-medium text-foreground">{t("briefings.fieldExecutionPath")}</span>
           <div className="flex flex-wrap gap-1.5">
@@ -95,20 +263,20 @@ function BriefingAdvancedFields({
             <Button onClick={() => setDraft((p) => ({ ...p, executionPath: "external_ade" }))} size="xs" type="button" variant={draft.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde ? "default" : "outline"}>{t("briefings.pathExternalAde")}</Button>
           </div>
         </div>
-        {isAdmin ? (
-          <div className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-foreground">{t("briefings.fieldTokenPolicy")}</span>
-            <OptionalSelect
-              emptyLabel={t("briefings.fieldTokenPolicyNone")}
-              onValueChange={(next) => setDraft((p) => ({ ...p, tokenRuleId: next }))}
-              options={activeTokens.map((tk) => ({ value: tk.id, label: `${tk.name} (${tk.tokenPrefix}…)` }))}
-              size="sm"
-              value={draft.tokenRuleId}
-            />
-            <span className="text-[11px] text-muted-foreground">{t("briefings.tokenPolicyHint")}</span>
-          </div>
-        ) : null}
       </div>
+      {isAdmin ? (
+        <div className="flex flex-col gap-1 text-xs">
+          <span className="font-medium text-foreground">{t("briefings.fieldTokenPolicy")}</span>
+          <OptionalSelect
+            emptyLabel={t("briefings.fieldTokenPolicyNone")}
+            onValueChange={(next) => setDraft((p) => ({ ...p, tokenRuleId: next }))}
+            options={activeTokens.map((tk) => ({ value: tk.id, label: `${tk.name} (${tk.tokenPrefix}…)` }))}
+            size="sm"
+            value={draft.tokenRuleId}
+          />
+          <span className="text-[11px] text-muted-foreground">{t("briefings.tokenPolicyHint")}</span>
+        </div>
+      ) : null}
       {draft.executionPath === BRIEFING_EXECUTION_PATHS.byKey.ExternalAde ? (
         <div className="flex flex-col gap-1 text-xs">
           <span className="font-medium text-foreground">{t("briefings.fieldBinding")}</span>
@@ -171,6 +339,7 @@ export function BriefingJobDialog({
           </DialogHeader>
           <DialogPanel className="flex flex-col gap-3.5">
             <BriefingIdentityFields draft={draft} setDraft={setDraft} />
+            <BriefingPlainScheduleFields draft={draft} setDraft={setDraft} />
             <details className="rounded-lg border border-border/70 bg-muted/15 px-3 py-2" data-slot="briefing-advanced-config">
               <summary className="cursor-pointer text-xs font-medium text-foreground">
                 {t("briefings.advancedTitle")}

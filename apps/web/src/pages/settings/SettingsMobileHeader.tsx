@@ -1,12 +1,12 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Input, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
-import { CloseIcon, ExternalLinkIcon, SearchIcon } from "@inkade/ui/icons";
+import { ArrowLeftIcon, CloseIcon, ExternalLinkIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useOverflowFadeX } from "../../lib/use-overflow-fade-x.ts";
-import type { SettingsSectionEntry } from "./registry.ts";
+import { getSettingsSectionEntry, type SettingsSectionEntry } from "./registry.ts";
 import { SettingsNavAction } from "./SettingsNavAction.tsx";
-import type { SettingsSectionId, SettingsTranslationKey } from "./types.ts";
+import { SETTINGS_SCOPE_LABEL_KEYS, type SettingsSectionId, type SettingsTranslationKey } from "./types.ts";
 
 const SHORT_MODAL_SECTION_LABEL_KEYS: Partial<Record<SettingsSectionId, SettingsTranslationKey>> = {
   general: "settings.sectionGeneralShort",
@@ -24,6 +24,7 @@ export interface SettingsMobileHeaderProps {
   readonly onSelectSection?: ((section: SettingsSectionId) => void) | undefined;
   readonly onOpenFullPage?: (() => void) | undefined;
   readonly onClose?: (() => void) | undefined;
+  readonly onBack?: (() => void) | undefined;
 }
 
 export function SettingsMobileHeader({
@@ -35,10 +36,14 @@ export function SettingsMobileHeader({
   onSelectSection,
   onOpenFullPage,
   onClose,
+  onBack,
 }: SettingsMobileHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navRef = useRef<HTMLElement | null>(null);
+  const [directoryExpanded, setDirectoryExpanded] = useState(false);
   useOverflowFadeX(navRef);
+  const activeEntry = getSettingsSectionEntry(activeSection);
+  const activeScopeLabel = t(SETTINGS_SCOPE_LABEL_KEYS[activeEntry.scope]);
 
   const useCompactModalTabs =
     isModal &&
@@ -49,6 +54,20 @@ export function SettingsMobileHeader({
   return (
     <div className="flex shrink-0 flex-col gap-2.5 border-b border-border bg-sidebar/40 px-3 py-2.5 sm:px-4 sm:py-3 md:hidden">
       <div className="flex items-center gap-2">
+        {!isModal && onBack ? (
+          <Button
+            aria-label={t("settings.backToWorkspace")}
+            className="size-11 shrink-0"
+            data-testid="settings-mobile-exit-back"
+            onClick={onBack}
+            size="icon"
+            title={t("settings.backToWorkspace")}
+            type="button"
+            variant="ghost"
+          >
+            <ArrowLeftIcon className="size-4" />
+          </Button>
+        ) : null}
         <Input
           aria-label={t("settings.filterSectionsPlaceholder")}
           autoComplete="off"
@@ -106,7 +125,9 @@ export function SettingsMobileHeader({
         className={
           useCompactModalTabs
             ? "w-full pb-0.5"
-            : "inkade-scroll-fade-x flex items-center gap-1.5 overflow-x-auto pr-6 pb-0.5 scroll-px-4"
+            : directoryExpanded
+              ? "flex flex-wrap items-center gap-1.5 pb-0.5"
+              : "inkade-scroll-fade-x flex items-center gap-1.5 overflow-x-auto pr-6 pb-0.5 scroll-px-4"
         }
         ref={navRef}
       >
@@ -123,7 +144,7 @@ export function SettingsMobileHeader({
                   key={entry.id}
                   onClick={() => onSelectSection?.(entry.id)}
                   pressed={active}
-                  title={t(entry.labelKey)}
+                  title={`${t(entry.labelKey)} · ${t(SETTINGS_SCOPE_LABEL_KEYS[entry.scope])}`}
                 >
                   <entry.Icon className="hidden size-3.5 shrink-0 min-[360px]:block" />
                   <span className="truncate">{shortKey ? t(shortKey) : t(entry.labelKey)}</span>
@@ -138,12 +159,28 @@ export function SettingsMobileHeader({
               entry={entry}
               isModal={isModal}
               key={entry.id}
-              onSelectSection={onSelectSection}
+              onSelectSection={(next) => {
+                onSelectSection?.(next);
+                setDirectoryExpanded(false);
+              }}
               variant="mobile"
             />
           ))
         )}
       </nav>
+      {!useCompactModalTabs ? (
+        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <span>{`${t(activeEntry.labelKey)} · ${activeScopeLabel}`}</span>
+          <button
+            className="cursor-pointer font-medium text-foreground underline-offset-2 hover:underline"
+            data-testid="settings-mobile-directory-toggle"
+            onClick={() => setDirectoryExpanded((prev) => !prev)}
+            type="button"
+          >
+            {t("settings.mobileSectionsBtn")}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

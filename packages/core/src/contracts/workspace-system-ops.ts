@@ -185,9 +185,11 @@ import type {
 import type { ViewQueryRequestInput, ViewQueryResponse } from "../types/property-schema.ts";
 import type {
   CreatePublicSiteInput,
+  PreviewPublicSiteInput,
   PublicSite,
   PublicSiteDocumentPayload,
   PublicSitePayload,
+  PublicSiteScopePreview,
   UpdatePublicSiteInput,
 } from "../types/garden.ts";
 import type { PublicSharedDocument } from "../types/share.ts";
@@ -581,6 +583,8 @@ export const POST_VIEWS_QUERY_ENDPOINT = defineEndpointDescriptor<"POST", "/api/
 export const GET_PUBLIC_SITES_ENDPOINT = defineEndpointDescriptor<"GET", "/api/v1/public-sites", Empty, Empty, undefined, { readonly sites: readonly PublicSite[] }, Ok>({ method: "GET", path: "/api/v1/public-sites", statuses: [200] as const });
 
 export const POST_PUBLIC_SITES_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/public-sites", Empty, Empty, CreatePublicSiteInput, { readonly site: PublicSite }, Created>({ method: "POST", path: "/api/v1/public-sites", statuses: [201] as const });
+
+export const POST_PUBLIC_SITE_PREVIEW_ENDPOINT = defineEndpointDescriptor<"POST", "/api/v1/public-sites/preview", Empty, Empty, PreviewPublicSiteInput, PublicSiteScopePreview, Ok>({ method: "POST", path: "/api/v1/public-sites/preview", statuses: [200] as const });
 
 export const PATCH_PUBLIC_SITE_ENDPOINT = defineEndpointDescriptor<"PATCH", "/api/v1/public-sites/:id", { readonly id: PublicSiteId }, Empty, UpdatePublicSiteInput, { readonly site: PublicSite }, Ok>({ method: "PATCH", path: "/api/v1/public-sites/:id", statuses: [200] as const });
 

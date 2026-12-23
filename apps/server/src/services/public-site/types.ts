@@ -32,6 +32,8 @@ export interface GardenDocsSelection {
   readonly docsWatermark: string;
 }
 
+import type { PublicWikilinkKeySet } from "../public-view-renderer.ts";
+
 export interface ResolvedGardenContext {
   readonly site: PublicSite;
   readonly meta: PublicSiteMeta;
@@ -40,6 +42,7 @@ export interface ResolvedGardenContext {
   readonly visibleDocs: readonly DocumentSummary[];
   readonly visibleSummaries: readonly PublicSiteDocSummary[];
   readonly sanitizedSummaryDocs: readonly DocumentSummary[];
+  readonly wikilinkKeySet: PublicWikilinkKeySet;
 }
 
 export interface CachedPublicJsonResponse<T> {

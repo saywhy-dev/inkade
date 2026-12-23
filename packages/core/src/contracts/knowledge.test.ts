@@ -98,7 +98,7 @@ describe("Domain Slice A endpoint descriptors", () => {
   });
 
   test("manifest exhaustively classifies every Domain Slice A route", () => {
-    expect(KNOWLEDGE_ROUTE_CONTRACT_MANIFEST).toHaveLength(81);
+    expect(KNOWLEDGE_ROUTE_CONTRACT_MANIFEST).toHaveLength(82);
     const keys = KNOWLEDGE_ROUTE_CONTRACT_MANIFEST.map(
       (entry) => `${entry.method} ${entry.path}`,
     );
@@ -115,7 +115,7 @@ describe("Domain Slice A endpoint descriptors", () => {
     }
     const byCategory = (category: string) =>
       KNOWLEDGE_ROUTE_CONTRACT_MANIFEST.filter((entry) => entry.category === category);
-    expect(byCategory("json_contract")).toHaveLength(78);
+    expect(byCategory("json_contract")).toHaveLength(79);
     expect(byCategory("stream_with_json_input")).toEqual([
       {
         method: "GET",

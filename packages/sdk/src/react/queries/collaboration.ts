@@ -4,10 +4,12 @@ import type {
   BridgeSessionRecord,
   DocumentId,
   ListBridgeSessionsInput,
+  PreviewPublicSiteInput,
   PublicSharedDocument,
   PublicSite,
   PublicSiteDocumentPayload,
   PublicSitePayload,
+  PublicSiteScopePreview,
   ShareLink,
 } from "@inkade/core";
 import type { InkadeClient, ListThreadBindingsParams } from "../../client.ts";
@@ -44,6 +46,12 @@ export const collaborationQueryOptions = {
     queryOptions({
       queryKey: inkadeQueryKeys.publicSites(),
       queryFn: () => client.publicSites.list(),
+    }),
+
+  publicSitePreview: (client: InkadeClient, input: PreviewPublicSiteInput) =>
+    queryOptions({
+      queryKey: [...inkadeQueryKeys.publicSites(), "preview", input.sourceType, input.sourceId] as const,
+      queryFn: () => client.publicSites.preview(input),
     }),
 
   publicSite: (client: InkadeClient, slug: string | undefined) => {
@@ -119,6 +127,19 @@ export function useInkadePublicSites(
   return useQuery({
     ...collaborationQueryOptions.publicSites(client),
     ...applyBaseOptions(options),
+  });
+}
+
+export function useInkadePublicSitePreview(
+  input: PreviewPublicSiteInput | null,
+  options?: BaseQueryOptions,
+): UseQueryResult<PublicSiteScopePreview> {
+  const client = useInkadeClient();
+  const sourceType = input ? input.sourceType : "space";
+  const sourceId = input ? input.sourceId.trim() : "";
+  return useQuery({
+    ...collaborationQueryOptions.publicSitePreview(client, { sourceType, sourceId }),
+    ...applyBaseOptions(options, Boolean(input && sourceId)),
   });
 }
 

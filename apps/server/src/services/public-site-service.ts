@@ -10,6 +10,7 @@ import {
   type PublicSiteDocumentPayload,
   type PublicSiteId,
   type PublicSitePayload,
+  type PublicSiteScopePreview,
   type Space,
   type UpdatePublicSiteInput,
   type WorkspaceId,
@@ -23,7 +24,11 @@ import {
 } from "./scope-guard.ts";
 import type { ResolvedBlobHandle } from "./blob/object-store.ts";
 import { assertActivePublicAttachmentBinding } from "./public-attachment-binding.ts";
-import { selectGardenDocsCachedOp } from "./public-site/selection.ts";
+import {
+  countPublicSiteAttachmentsOp,
+  selectGardenDocsCachedOp,
+  selectGardenDocsOp,
+} from "./public-site/selection.ts";
 import {
   exportPublicSiteZipOp,
   generatePublicFeedXmlCachedOp,
@@ -43,6 +48,7 @@ import {
 export type {
   CachedPublicFeedResponse,
   CachedPublicJsonResponse,
+  PublicSiteScopePreview,
   PublicSiteServiceKernel,
 };
 
@@ -105,6 +111,57 @@ export class PublicSiteService {
     const allSpaces = await getAllWorkspaceSpaces(this.kernel, principal.workspaceId);
     assertAdminPrincipal(principal, allSpaces);
     return this.kernel.proseTree.listPublicSites(principal.workspaceId);
+  }
+
+  /**
+   * Read-only publish scope preview listing matching documents, active attachment count, and an
+   * explicit dynamic-rule warning stating that future matching documents will also be published.
+   */
+  async previewPublicSiteScope(
+    principal: Principal,
+    input: { readonly sourceType: PublicSite["sourceType"]; readonly sourceId: string },
+  ): Promise<PublicSiteScopePreview> {
+    const allSpaces = await getAllWorkspaceSpaces(this.kernel, principal.workspaceId);
+    assertAdminPrincipal(principal, allSpaces);
+    await this.validateSourceTarget(principal.workspaceId, input.sourceType, input.sourceId, allSpaces);
+
+    const syntheticSite: PublicSite = {
+      id: "site_preview" as PublicSiteId,
+      workspaceId: principal.workspaceId,
+      slug: "preview",
+      title: "Preview",
+      subtitle: "",
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      exposedFields: [],
+      enableRss: false,
+      enabled: true,
+      createdAt: "",
+      updatedAt: "",
+    };
+    const selection = await selectGardenDocsOp(this.kernel, syntheticSite);
+    const attachmentCount = await countPublicSiteAttachmentsOp(
+      this.kernel,
+      principal.workspaceId,
+      selection.matchingDocs,
+    );
+    return {
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      isDynamicRule: true,
+      documentCount: selection.matchingDocs.length,
+      attachmentCount,
+      documents: selection.matchingDocs.map((doc) => ({
+        id: doc.id,
+        slug: doc.slug,
+        title: doc.title,
+        kind: doc.kind,
+        spaceId: doc.spaceId,
+        tags: [...doc.tags],
+        updatedAt: doc.updatedAt,
+      })),
+      warnings: ["dynamic_source_auto_publishes_future_matches"],
+    };
   }
 
   async createPublicSite(

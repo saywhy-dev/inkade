@@ -318,13 +318,15 @@ export function SidePanelRelatedTab({
                 </div>
                 <Button
                   aria-label={t("clipper.sidePanelInsertWikilinkToAde")}
+                  data-testid="related-handoff-trigger"
                   onClick={() => onCiteInAde(hit)}
-                  size="icon-xs"
+                  size="xs"
                   title={t("clipper.sidePanelInsertWikilinkToAde")}
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                 >
-                  <SparklesIcon className="size-3.5" />
+                  <SparklesIcon className="size-3" />
+                  <span>{t("clipper.sidePanelHandoffBtn")}</span>
                 </Button>
               </div>
             </div>

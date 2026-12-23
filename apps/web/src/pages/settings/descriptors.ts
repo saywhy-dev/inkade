@@ -159,8 +159,8 @@ export const PREFERENCE_SETTING_DESCRIPTORS: readonly PreferenceSettingDescripto
     descriptorGroup: "shortcuts-behavior",
     control: "switch",
     labelKey: "aiToggle.showAiShortcutsTitle",
-    descriptionKey: "aiToggle.showAiShortcutsDesc",
-    keywords: ["ai", "shortcuts", "agent", "dispatch", "ai 入口", "快捷"],
+    descriptionKey: "settings.behaviorAiShortcutsPersonalNote",
+    keywords: ["ai", "shortcuts", "agent", "dispatch", "ai 入口", "快捷", "个人偏好", "隐藏"],
   },
 ];
 

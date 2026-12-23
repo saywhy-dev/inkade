@@ -5,6 +5,7 @@ import {
   INTERNAL_HIDDEN_PROPERTY_KEYS,
   PROPERTY_SCHEMA_SCOPE_TYPES,
   replaceInkadeArtifactFencesWithFallback,
+  resolveDocumentDisplayTitle,
   type DocumentId,
   type DocumentSummary,
   type EntityPropertySchema,
@@ -16,6 +17,7 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
+import { rewriteObsidianWikiLinks, type ParsedObsidianWikiLink } from "../lib/wikilink-ast.ts";
 
 /**
  * Strips internal/hidden property keys (`_*`, `_source`, etc.) and optionally restricts keys to an
@@ -75,6 +77,113 @@ export function mergeSpacePropertySchemaFields(
 
 const PUBLIC_ATTACHMENT_DOWNLOAD_URL_RE =
   /\/api\/v1\/attachments\/(att_[A-Za-z0-9_-]+)\/download(?=[)\s"'<>?#]|$)/g;
+
+export interface PublicWikilinkKeySet {
+  readonly publicDocKeys: ReadonlySet<string>;
+  readonly privateDocKeys: ReadonlySet<string>;
+}
+
+function addDocLookupKeys(target: Set<string>, doc: Pick<DocumentSummary, "id" | "slug" | "title" | "excerpt" | "dailyDate">): void {
+  target.add(doc.id.trim().toLowerCase());
+  const slug = doc.slug.trim().toLowerCase();
+  if (slug) target.add(slug);
+  const rawTitle = doc.title.trim().toLowerCase();
+  if (rawTitle) target.add(rawTitle);
+  const displayTitle = resolveDocumentDisplayTitle(doc).trim().toLowerCase();
+  if (displayTitle) target.add(displayTitle);
+}
+
+/**
+ * Builds case-insensitive lookup sets separating published document keys from unpublished,
+ * trashed, or system-internal workspace documents so public projections never leak private titles.
+ */
+export function buildPublicWikilinkKeySet(
+  publicDocs: readonly Pick<DocumentSummary, "id" | "slug" | "title" | "excerpt" | "dailyDate">[],
+  allWorkspaceDocs: readonly Pick<DocumentSummary, "id" | "slug" | "title" | "excerpt" | "dailyDate">[],
+): PublicWikilinkKeySet {
+  const publicIds = new Set(publicDocs.map((doc) => doc.id));
+  const publicDocKeys = new Set<string>();
+  const privateDocKeys = new Set<string>();
+  for (const doc of publicDocs) {
+    addDocLookupKeys(publicDocKeys, doc);
+  }
+  for (const doc of allWorkspaceDocs) {
+    if (publicIds.has(doc.id)) continue;
+    addDocLookupKeys(privateDocKeys, doc);
+  }
+  return { publicDocKeys, privateDocKeys };
+}
+
+function resolvePublicWikilinkReplacement(
+  link: ParsedObsidianWikiLink,
+  keySet: PublicWikilinkKeySet,
+  preservePublicWikilink: boolean,
+): string | null {
+  const targetLower = link.target.trim().toLowerCase();
+  if (targetLower.startsWith("ade:")) {
+    return link.alias !== null ? link.alias : "";
+  }
+  if (targetLower && keySet.publicDocKeys.has(targetLower)) {
+    if (preservePublicWikilink) return null;
+    if (link.alias !== null) return link.alias;
+    return link.anchor ? `${link.target}#${link.anchor}` : link.target;
+  }
+  if (targetLower && keySet.privateDocKeys.has(targetLower)) {
+    return link.alias !== null ? link.alias : "";
+  }
+  if (link.isEmbed) {
+    return null;
+  }
+  if (link.alias !== null) return link.alias;
+  return link.anchor ? `${link.target}#${link.anchor}` : link.target;
+}
+
+/**
+ * Removes wikilink targets pointing to unpublished/private/trashed/system documents and internal
+ * ADE thread references from public Markdown or plain-text excerpts. Unresolved non-private
+ * links downgrade to plain text so public readers never see dead wikilink creation prompts.
+ */
+export function sanitizePublicWikilinksInText(
+  text: string,
+  keySet: PublicWikilinkKeySet,
+  options?: { readonly preservePublicWikilink?: boolean | undefined },
+): string {
+  if (!text || !text.includes("[[")) return text;
+  const preservePublicWikilink = options?.preservePublicWikilink !== false;
+  const { markdown } = rewriteObsidianWikiLinks(text, (link) =>
+    resolvePublicWikilinkReplacement(link, keySet, preservePublicWikilink),
+  );
+  return markdown;
+}
+
+const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
+
+/**
+ * Returns true when a precomputed plain-text excerpt may contain a private/unpublished/trashed/system
+ * document key (including a truncated trailing prefix ending in `…`) or raw `[[...]]` / `ade:` token.
+ */
+export function excerptMayLeakPrivateKey(
+  excerpt: string,
+  keySet: PublicWikilinkKeySet,
+): boolean {
+  if (!excerpt) return false;
+  if (excerpt.includes("[[") || excerpt.toLowerCase().includes("ade:")) return true;
+  if (keySet.privateDocKeys.size === 0) return false;
+  const lower = excerpt.toLowerCase();
+  const isTruncated = excerpt.endsWith("…");
+  const tail = isTruncated ? lower.slice(Math.max(0, lower.length - 80), -1).trimEnd() : "";
+  for (const key of keySet.privateDocKeys) {
+    if (key.length < 2) continue;
+    if (lower.includes(key)) return true;
+    if (isTruncated && tail.length > 0) {
+      const minPrefix = Math.min(key.length, CJK_CHAR_RE.test(key) ? 2 : 4);
+      for (let len = Math.min(key.length - 1, tail.length); len >= minPrefix; len -= 1) {
+        if (tail.endsWith(key.slice(0, len))) return true;
+      }
+    }
+  }
+  return false;
+}
 
 /**
  * Rewrites authenticated `/api/v1/attachments/<id>/download` references inside public-rendered

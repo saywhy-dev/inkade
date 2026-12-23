@@ -9,6 +9,7 @@ import {
   SparklesIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
@@ -134,12 +135,21 @@ export function RagIndexHealthGroup({
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
+  const [manualRebuildOpen, setManualRebuildOpen] = useState(false);
+  const needsRebuild = bucketTotalDocs > 0 && indexedDocs < bucketTotalDocs;
+  const showRebuildButton = needsRebuild || reindexPending || Boolean(reindexProgress?.active) || Boolean(lastResult) || manualRebuildOpen;
+  let indexStatusHint = t("settings.intelligenceIndexHealthyNote");
+  if (needsRebuild) {
+    indexStatusHint = t("settings.intelligenceIndexNeedsRebuild");
+  } else if (showRebuildButton) {
+    indexStatusHint = t("settings.ragReindexDesc");
+  }
 
   return (
     <SettingsGroup title={t("settings.ragBucketsSummaryTitle")}>
       <SettingRow
         badge={
-          <Badge className="tabular-nums" size="sm" variant="secondary">
+          <Badge className="tabular-nums" size="sm" variant={needsRebuild ? "warning" : "secondary"}>
             {t("settings.ragIndexedCoverage", { indexed: indexedDocs, total: bucketTotalDocs })}
           </Badge>
         }
@@ -170,21 +180,33 @@ export function RagIndexHealthGroup({
               {t("settings.ragAdminRequiredHint", { permission: permissionLabel })}
             </p>
           ) : (
-            <p className="text-xs text-muted-foreground">{t("settings.ragReindexDesc")}</p>
+            <p className="text-xs text-muted-foreground">{indexStatusHint}</p>
           )}
-          <Button
-            disabled={!canReindex}
-            loading={reindexPending}
-            onClick={onReindex}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            <RefreshIcon />
-            <span>
-              {reindexPending ? t("settings.ragReindexingAction") : t("settings.ragReindexAction")}
-            </span>
-          </Button>
+          {showRebuildButton ? (
+            <Button
+              disabled={!canReindex}
+              loading={reindexPending}
+              onClick={onReindex}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              <RefreshIcon />
+              <span>
+                {reindexPending ? t("settings.ragReindexingAction") : t("settings.ragReindexAction")}
+              </span>
+            </Button>
+          ) : (
+            <Button
+              data-testid="rag-manual-rebuild-toggle"
+              onClick={() => setManualRebuildOpen(true)}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              {t("settings.intelligenceRebuildManualToggle")}
+            </Button>
+          )}
         </div>
 
         <RagReindexFeedback

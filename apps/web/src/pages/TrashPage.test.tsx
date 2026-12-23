@@ -621,4 +621,98 @@ describe("TrashPage server trashedOnly pagination and row-level loading isolatio
       await handle.unmount();
     }
   });
+
+  it("distinguishes select-all-loaded from empty-trash when hasNextPage is true and shows nested space path (W43)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const parentSpace = makeTestSpace({
+      id: asSpaceId("spc_parent"),
+      workspaceId: asWorkspaceId("ws_1"),
+      name: "Work",
+      slug: "work",
+      color: "slate",
+      defaultKind: "article",
+    });
+    const childSpace = makeTestSpace({
+      id: asSpaceId("spc_1"),
+      workspaceId: asWorkspaceId("ws_1"),
+      parentId: asSpaceId("spc_parent"),
+      name: "Specs",
+      slug: "specs",
+      color: "slate",
+      defaultKind: "article",
+    });
+    const docs = [
+      makeTrashedDoc("doc_p_1", "First Page Note"),
+      makeTrashedDoc("doc_p_2", "Second Page Note"),
+      makeTrashedDoc("doc_p_3", "Third Page Note"),
+    ];
+    const { client } = createStatefulTrashClient({ initialDocs: docs, pageSize: 2 });
+    const queryClient = makeTrashQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.spaces(true), [parentSpace, childSpace]);
+
+    const handle = await renderWithApp(<TrashPage />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+    try {
+      await waitForCondition(
+        () => (harness!.container.textContent ?? "").includes("First Page Note"),
+        { label: "paginated trash rendered" },
+      );
+      expect(harness.container.textContent).toContain("Work / Specs");
+      const selectAllLoaded = harness.container.querySelector<HTMLElement>(
+        '[aria-label="Select all loaded (2)"]',
+      );
+      expect(selectAllLoaded).not.toBeNull();
+      act(() => {
+        selectAllLoaded!.click();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="trash-loaded-only-hint"]'),
+        { label: "loaded-only hint visible" },
+      );
+      expect(harness.container.textContent).toContain("Only the 2 loaded items are selected; 1 unloaded items are excluded");
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
+
+  it("shows offline unavailable state instead of empty trash when sync engine is offline with no rows (W43)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const namespace = "ns_trash_offline_w43";
+    const replicaStore = new MemoryReplicaStore(namespace);
+    const outboxStore = new MemoryOutboxStore(namespace);
+    const { client } = createStatefulTrashClient({ initialDocs: [], pageSize: 10 });
+    const transport = createSdkSyncTransport(client);
+    const engine = new SyncEngine({
+      namespace,
+      transport,
+      replicaStore,
+      outboxStore,
+      initialOnline: false,
+    });
+
+    const queryClient = makeTrashQueryClient();
+    const handle = await renderWithApp(
+      <SyncEngineProvider engine={engine} outboxStore={outboxStore} replicaStore={replicaStore}>
+        <TrashPage />
+      </SyncEngineProvider>,
+      { container: harness.container, client, queryClient },
+    );
+    try {
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="trash-offline-state"]'),
+        { label: "trash offline state rendered" },
+      );
+      expect(harness.container.querySelector('[data-testid="trash-offline-banner"]')).not.toBeNull();
+      expect(harness.container.textContent).not.toContain("Trash is empty");
+      expect(harness.container.textContent).toContain("Trash unavailable while offline");
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+      await engine.stop();
+    }
+  });
 });

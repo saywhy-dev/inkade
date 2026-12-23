@@ -3,7 +3,13 @@ import type {
   WorkflowStateRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeProjects, useInkadeSpaces } from "@inkade/sdk/react";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import {
+  useInkadeClient,
+  useInkadeProjects,
+  useInkadeSpaces,
+} from "@inkade/sdk/react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Button,
   Dialog,
@@ -13,6 +19,7 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  InlineCallout,
   Select,
   SelectItem,
   SelectPopup,
@@ -139,11 +146,31 @@ export function WorkflowStateSafeDeleteDialog({
   readonly onConfirm: (stateId: WorkflowStateId, fallbackStateId: WorkflowStateId) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const client = useInkadeClient();
   const [fallbackStateId, setFallbackStateId] = useState<string>("");
+  const preflightQuery = useQuery({
+    queryKey: [...inkadeQueryKeys.taskPrefix(), "workflow-preflight", target?.id ?? null],
+    queryFn: () =>
+      client.tasks.listPage({
+        statusId: target!.id,
+        includeCompleted: true,
+        includeTrashed: true,
+        limit: 1,
+      }),
+    enabled: Boolean(target),
+    retry: false,
+    staleTime: 0,
+  });
 
   useEffect(() => {
     setFallbackStateId("");
   }, [target]);
+
+  const affectedTaskCount = useMemo(() => {
+    if (!target || !preflightQuery.isSuccess) return null;
+    const total = preflightQuery.data?.total;
+    return typeof total === "number" && Number.isFinite(total) ? total : null;
+  }, [preflightQuery.data?.total, preflightQuery.isSuccess, target]);
 
   const selectedLabel = candidates.find((c) => c.id === fallbackStateId)?.name;
 
@@ -159,6 +186,16 @@ export function WorkflowStateSafeDeleteDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-3">
+          {target ? (
+            <InlineCallout
+              testId="workflow-state-preflight-callout"
+              tone={affectedTaskCount && affectedTaskCount > 0 ? "warning" : "info"}
+            >
+              {affectedTaskCount !== null
+                ? t("settings.workflowStateDeleteTaskCount", { count: affectedTaskCount })
+                : t("settings.workflowStateDeleteTaskCountUnknown")}
+            </InlineCallout>
+          ) : null}
           {candidates.length === 0 ? (
             <p className="text-xs text-destructive-text">{t("settings.workflowStateLastBlocked")}</p>
           ) : (
@@ -187,6 +224,23 @@ export function WorkflowStateSafeDeleteDialog({
                   ))}
                 </SelectPopup>
               </Select>
+              {target && selectedLabel ? (
+                <p
+                  className="rounded-md border border-border/70 bg-muted/30 px-2.5 py-2 text-xs text-foreground"
+                  data-testid="workflow-state-migration-preview"
+                >
+                  {affectedTaskCount !== null
+                    ? t("settings.workflowStateDeleteMigrationPreview", {
+                        count: affectedTaskCount,
+                        from: target.name,
+                        to: selectedLabel,
+                      })
+                    : t("settings.workflowStateDeleteMigrationPreviewUnknown", {
+                        from: target.name,
+                        to: selectedLabel,
+                      })}
+                </p>
+              ) : null}
             </div>
           )}
         </DialogPanel>

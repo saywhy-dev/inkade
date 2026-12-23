@@ -2,6 +2,7 @@ import { Feed } from "feed";
 import {
   DOCUMENT_KINDS,
   InkadeError,
+  isSystemInternalDocument,
   parseMarkdownWithFrontmatter,
   resolveDocumentDisplayTitle,
   type PublicSite,
@@ -12,7 +13,10 @@ import {
 import { buildStaticGardenZip, renderGardenMarkdownToHtml } from "../../lib/garden-export/index.ts";
 import { buildOutlineDocumentMarkdown } from "../../lib/outline-markdown.ts";
 import type { Principal } from "../../types.ts";
-import { degradeArtifactBlocksInMarkdown } from "../public-view-renderer.ts";
+import {
+  degradeArtifactBlocksInMarkdown,
+  sanitizePublicWikilinksInText,
+} from "../public-view-renderer.ts";
 import { assertAdminPrincipal, getAllWorkspaceSpaces } from "../scope-guard.ts";
 import {
   resolveGardenContextOp,
@@ -163,32 +167,40 @@ async function buildFeedXmlFromContextOp(
     },
   });
 
+  const summaryById = new Map(ctx.visibleSummaries.map((item) => [item.id, item]));
   for (const docSummary of ctx.visibleDocs.slice(0, 40)) {
     const doc = await kernel.proseTree.getDocumentById(ctx.site.workspaceId, docSummary.id);
-    if (!doc) continue;
+    if (!doc || doc.trashedAt !== null || isSystemInternalDocument(doc)) continue;
+    const safeSummary = summaryById.get(doc.id);
     const docUrl = `${siteUrl}/${encodeURIComponent(doc.slug)}`;
     const { bodyMarkdown } = parseMarkdownWithFrontmatter(doc.contentMarkdown);
     const rawMdSource =
       doc.kind === DOCUMENT_KINDS.byKey.Outline
-        ? buildOutlineDocumentMarkdown("", await kernel.proseTree.listOutlineNodes(doc.id))
+        ? buildOutlineDocumentMarkdown(
+            "",
+            (await kernel.proseTree.listOutlineNodes(doc.id)).filter((node) => node.deletedAt === null),
+          )
         : bodyMarkdown;
-    const mdSource = await degradeArtifactBlocksInMarkdown(
+    const degradedSource = await degradeArtifactBlocksInMarkdown(
       kernel.blob,
       ctx.site.workspaceId,
       doc.id,
       rawMdSource,
     );
+    const mdSource = sanitizePublicWikilinksInText(degradedSource, ctx.wikilinkKeySet, {
+      preservePublicWikilink: true,
+    });
     const htmlContent = await renderGardenMarkdownToHtml(mdSource, {
       allDocs: ctx.visibleSummaries,
     });
 
     feed.addItem({
-      title: resolveDocumentDisplayTitle(doc),
+      title: safeSummary ? safeSummary.title : resolveDocumentDisplayTitle(doc),
       id: docUrl,
       link: docUrl,
       date: new Date(doc.updatedAt),
       published: new Date(doc.createdAt),
-      description: doc.excerpt,
+      description: safeSummary ? safeSummary.excerpt : "",
       content: htmlContent,
       category: doc.tags.map((tag) => ({ name: tag })),
     });

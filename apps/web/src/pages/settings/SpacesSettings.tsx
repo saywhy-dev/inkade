@@ -9,6 +9,7 @@ import {
 import {
   Badge,
   Button,
+  InlineCallout,
   Menu,
   MenuItem,
   MenuPopup,
@@ -22,11 +23,13 @@ import {
 import {
   ArchiveRestoreIcon,
   DatabaseIcon,
+  ExternalLinkIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
   ArchiveIcon,
 } from "@inkade/ui/icons";
+import { useRouter } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { CreateSpaceDialog } from "../../components/CreateSpaceDialog.tsx";
@@ -42,10 +45,23 @@ const ARCHIVED_SPACE_SETTING_IDS = ["archive-space", "archived-spaces"] as const
 
 type FlattenedSpaceRow = ReturnType<typeof flattenSpaceHierarchy>[number];
 
+function buildSpacePathLabel(space: Space, spaceById: ReadonlyMap<SpaceId, Space>): string {
+  const names: string[] = [];
+  const visited = new Set<SpaceId>();
+  let current: Space | undefined = space;
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
+    names.unshift(current.name);
+    current = current.parentId ? spaceById.get(current.parentId) : undefined;
+  }
+  return names.join(" / ");
+}
+
 function ActiveSpacesGroup({
   rows,
   countBySpaceId,
-  spaceNameById,
+  spaceById,
+  duplicateNames,
   canManage,
   onEdit,
   onOpenSchema,
@@ -53,7 +69,8 @@ function ActiveSpacesGroup({
 }: {
   readonly rows: readonly FlattenedSpaceRow[];
   readonly countBySpaceId: ReadonlyMap<string, number>;
-  readonly spaceNameById: ReadonlyMap<SpaceId, string>;
+  readonly spaceById: ReadonlyMap<SpaceId, Space>;
+  readonly duplicateNames: ReadonlySet<string>;
   readonly canManage: boolean;
   readonly onEdit: (spaceId: SpaceId) => void;
   readonly onOpenSchema: (space: Space) => void;
@@ -73,6 +90,9 @@ function ActiveSpacesGroup({
       >
         {rows.map(({ space, depth }) => {
         const docCount = countBySpaceId.get(space.id);
+        const parentSpace = space.parentId ? spaceById.get(space.parentId) : undefined;
+        const isDuplicateName = duplicateNames.has(space.name.trim().toLowerCase());
+        const fullPath = buildSpacePathLabel(space, spaceById);
         return (
           <div
             className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
@@ -86,14 +106,29 @@ function ActiveSpacesGroup({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="truncate text-sm font-medium text-foreground">{space.name}</span>
-                  {space.parentId ? (
+                  {parentSpace ? (
                     <Badge size="sm" variant="outline">
                       {t("settings.parentBadge", {
-                        name: spaceNameById.get(space.parentId) ?? space.parentId,
+                        name: buildSpacePathLabel(parentSpace, spaceById),
                       })}
                     </Badge>
                   ) : null}
+                  {isDuplicateName ? (
+                    <Badge
+                      data-testid={`space-duplicate-badge-${space.id}`}
+                      size="sm"
+                      title={`${fullPath} (/${space.slug})`}
+                      variant="warning"
+                    >
+                      {t("settings.spacesDuplicateNameBadge")}
+                    </Badge>
+                  ) : null}
                 </div>
+                {isDuplicateName ? (
+                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                    {`${fullPath} · /${space.slug}`}
+                  </p>
+                ) : null}
                 <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground sm:hidden">
                   <span className="font-mono">/{space.slug}</span>
                   {space.defaultKind ? (
@@ -220,32 +255,49 @@ function ArchivedSpacesGroup({
             </div>
           </div>
           {canManage ? (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    aria-label={t("nav.spaceActions")}
-                    size="icon-xs"
-                    title={t("nav.spaceActions")}
-                    variant="ghost"
-                  />
-                }
-              >
-                <MoreHorizontalIcon />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <MenuItem
-                  data-pending={unarchivePendingSpaceId === space.id ? "true" : undefined}
-                  onClick={() => {
-                    if (unarchivePendingSpaceId === space.id) return;
-                    onUnarchive(space);
-                  }}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      aria-label={t("nav.spaceActions")}
+                      size="icon-xs"
+                      title={t("nav.spaceActions")}
+                      variant="ghost"
+                    />
+                  }
                 >
-                  <ArchiveRestoreIcon />
-                  <span>{t("settings.unarchiveSpace")}</span>
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
+                  <MoreHorizontalIcon />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  <MenuItem
+                    data-pending={unarchivePendingSpaceId === space.id ? "true" : undefined}
+                    onClick={() => {
+                      if (unarchivePendingSpaceId === space.id) return;
+                      onUnarchive(space);
+                    }}
+                  >
+                    <ArchiveRestoreIcon />
+                    <span>{t("settings.unarchiveSpace")}</span>
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
+              <Button
+                data-pending={unarchivePendingSpaceId === space.id ? "true" : undefined}
+                data-testid={`space-restore-${space.id}`}
+                disabled={unarchivePendingSpaceId === space.id}
+                onClick={() => {
+                  if (unarchivePendingSpaceId === space.id) return;
+                  onUnarchive(space);
+                }}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                <ArchiveRestoreIcon className="size-3.5" />
+                <span>{t("settings.spacesRestoreOneClick")}</span>
+              </Button>
+            </div>
           ) : null}
         </div>
       ))}
@@ -307,6 +359,7 @@ function useSpaceArchiveActions(
 
 export function SpacesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const router = useRouter({ warn: false });
   const capabilities = useSessionCapabilities();
   const canManageSpaces = !capabilities.isOperatorReadOnly;
   const spacesQuery = useInkadeSpaces({ includeArchived: true });
@@ -321,7 +374,17 @@ export function SpacesSettings(): React.ReactElement {
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const activeRows = useMemo(() => flattenSpaceHierarchy(spaces), [spaces]);
   const archivedSpaces = useMemo(() => spaces.filter((s) => s.archivedAt !== null), [spaces]);
-  const spaceNameById = useMemo(() => new Map(spaces.map((s) => [s.id, s.name])), [spaces]);
+  const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
+  const duplicateNames = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of spaces) {
+      if (s.archivedAt !== null) continue;
+      const key = s.name.trim().toLowerCase();
+      const prev = counts.get(key);
+      counts.set(key, prev === undefined ? 1 : prev + 1);
+    }
+    return new Set([...counts.entries()].filter(([, cnt]) => cnt > 1).map(([k]) => k));
+  }, [spaces]);
   const countBySpaceId = useMemo(
     () => new Map((summaryQuery.data?.spaces ?? []).map((item) => [item.spaceId, item.activeCount])),
     [summaryQuery.data],
@@ -355,6 +418,26 @@ export function SpacesSettings(): React.ReactElement {
         title={t("settings.sectionSpacesLabel")}
       />
 
+      <InlineCallout
+        actions={
+          <Button
+            onClick={() => {
+              if (router) void router.navigate({ to: "/library" });
+            }}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            <ExternalLinkIcon className="size-3.5" />
+            <span>{t("settings.spacesViewContentLink")}</span>
+          </Button>
+        }
+        testId="spaces-archive-vs-delete-note"
+        tone="info"
+      >
+        {t("settings.spacesArchiveVsDeleteNote")}
+      </InlineCallout>
+
       {spacesQuery.isPending ? (
         <SettingsGroupSkeleton rows={4} showGroupHeader variant="space" />
       ) : spacesQuery.isError ? (
@@ -375,6 +458,7 @@ export function SpacesSettings(): React.ReactElement {
         <ActiveSpacesGroup
           canManage={canManageSpaces}
           countBySpaceId={countBySpaceId}
+          duplicateNames={duplicateNames}
           onArchive={archiveWithUndo}
           onEdit={(spaceId) => {
             setEditingSpaceId(spaceId);
@@ -382,7 +466,7 @@ export function SpacesSettings(): React.ReactElement {
           }}
           onOpenSchema={setSchemaSpace}
           rows={activeRows}
-          spaceNameById={spaceNameById}
+          spaceById={spaceById}
         />
       )}
 

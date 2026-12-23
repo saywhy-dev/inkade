@@ -1054,6 +1054,12 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
+        name: "GET audit batch rollback preview on secret batch",
+        method: "GET",
+        path: `/api/v1/audit/batches/${secretBatchId}/rollback-preview`,
+        actors: ALL_ACTORS,
+      },
+      {
         name: "POST audit batch rollback on secret batch",
         method: "POST",
         path: `/api/v1/audit/batches/${secretBatchId}/rollback`,
@@ -1524,6 +1530,16 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         name: "GET /public-sites (admin-only)",
         method: "GET",
         path: "/api/v1/public-sites",
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /public-sites/preview (admin-only)",
+        method: "POST",
+        path: "/api/v1/public-sites/preview",
+        body: {
+          sourceType: "space",
+          sourceId: spcAllowed.id,
+        },
         actors: ALL_ACTORS,
       },
       {
@@ -2292,6 +2308,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       ["POST /tasks/:id/reminders on secret task", new Set(["appendOnly", "wrongKind"])],
       ["GET /tasks/:id/focus-sessions on secret task", RESTRICTED_SCOPE_ACTORS],
       ["GET /projects/:id on secret project", RESTRICTED_SCOPE_ACTORS],
+      ["GET audit batch rollback preview on secret batch", RESTRICTED_SCOPE_ACTORS],
       ["POST /projects in secret space", new Set(["appendOnly", "wrongKind"])],
       ["PATCH /projects/:id on secret project", new Set(["appendOnly", "wrongKind"])],
       ["POST /projects/:id/archive on secret project", new Set(["appendOnly", "wrongKind"])],
@@ -2500,6 +2517,35 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         assertClean: (raw) => {
           assertNoSecretLeak(raw);
           expect(raw).not.toContain('"secret"');
+        },
+      },
+      {
+        name: "GET /tags/:tag/impact leaks zero secret tag counts",
+        method: "GET",
+        path: "/api/v1/tags/secret/impact",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          const parsed = JSON.parse(raw) as {
+            totalEntityCount: number;
+            documents: number;
+            tasks: number;
+            savedViews: number;
+            apiTokens: number;
+            contextPacks: number;
+            webhooks: number;
+            briefings: number;
+            includesWorkspaceConfigs: boolean;
+          };
+          expect(parsed.totalEntityCount).toBe(0);
+          expect(parsed.documents).toBe(0);
+          expect(parsed.tasks).toBe(0);
+          expect(parsed.savedViews).toBe(0);
+          expect(parsed.apiTokens).toBe(0);
+          expect(parsed.contextPacks).toBe(0);
+          expect(parsed.webhooks).toBe(0);
+          expect(parsed.briefings).toBe(0);
+          expect(parsed.includesWorkspaceConfigs).toBe(false);
         },
       },
       {

@@ -1,7 +1,9 @@
 import type { ViewQueryRequestInput } from "@inkade/core";
 import { ConfirmActionDialog } from "@inkade/ui";
 import type React from "react";
+import { buildAbsoluteAppUrl } from "../../lib/public-urls.ts";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 import { DocumentShareDialog, MobileTocDrawer } from "./DocumentShareAndTocDrawers.tsx";
 import { PresentationModal } from "./PresentationModal.tsx";
@@ -21,10 +23,40 @@ export function renderDetailDialogs(params: DetailClientCallbacks & {
 }): React.ReactElement {
   const { state, doc, supportsDirectMarkdown, onQueryInkadeView, onIssueArtifactTicket, onSubmitArtifactComment, onOpenSecuritySettings } = params;
   const { navigation, draft, stage, review, dialogs } = state;
+  const internalUrl = buildAbsoluteAppUrl(`/docs/${encodeURIComponent(doc.id)}`);
   return (
     <>
       <MobileTocDrawer onOpenChange={dialogs.setMobileTocOpen} onScrollToHeading={stage.scrollToHeading} open={dialogs.mobileTocOpen} toc={stage.toc} visible={supportsDirectMarkdown} />
-      <DocumentShareDialog activeShareLinks={dialogs.activeShareLinks} buildPublicShareUrl={dialogs.buildPublicShareUrl} creatingLink={dialogs.quickShareMutation.isPending} docTitle={doc.title} isPendingLinks={dialogs.shareLinksQuery.isPending} onCreateShareLink={() => dialogs.quickShareMutation.mutate()} onOpenChange={dialogs.setShareOpen} onOpenInspector={() => { dialogs.setShareOpen(false); state.openInspectorTarget("share"); }} onRevokeShareLink={(shareLinkId) => dialogs.revokeShareLinkMutation.mutateAsync(shareLinkId)} onShareExpiryChange={dialogs.setShareExpiry} open={dialogs.shareOpen} revokingShareLinkId={dialogs.revokeShareLinkMutation.isPending ? (dialogs.revokeShareLinkMutation.variables ?? null) : null} shareExpiry={dialogs.shareExpiry} shareLinks={dialogs.shareLinks} />
+      <DocumentShareDialog
+        activeShareLinks={dialogs.activeShareLinks}
+        buildPublicShareUrl={dialogs.buildPublicShareUrl}
+        creatingLink={dialogs.quickShareMutation.isPending}
+        docTitle={doc.title}
+        internalUrl={internalUrl}
+        isPendingLinks={dialogs.shareLinksQuery.isPending}
+        onCreateShareLink={() => dialogs.quickShareMutation.mutate()}
+        onExportDocx={() => void review.handleExportDocx()}
+        onExportHtml={() => void review.handleExportHtml()}
+        onExportMd={() => void review.handleExportMd()}
+        onOpenChange={dialogs.setShareOpen}
+        onOpenDigitalGarden={() => {
+          dialogs.setShareOpen(false);
+          useWorkspaceShellStore.getState().openGardenDialog({
+            sourceType: "space",
+            sourceId: doc.spaceId,
+            suggestedTitle: state.spaceName ? state.spaceName : doc.title,
+          });
+        }}
+        onOpenInspector={() => { dialogs.setShareOpen(false); state.openInspectorTarget("share"); }}
+        onOpenPresentation={supportsDirectMarkdown ? () => { dialogs.setShareOpen(false); dialogs.setPresentationOpen(true); } : undefined}
+        onPrintPdf={review.handlePrintPdf}
+        onRevokeShareLink={(shareLinkId) => dialogs.revokeShareLinkMutation.mutateAsync(shareLinkId)}
+        onShareExpiryChange={dialogs.setShareExpiry}
+        open={dialogs.shareOpen}
+        revokingShareLinkId={dialogs.revokeShareLinkMutation.isPending ? (dialogs.revokeShareLinkMutation.variables ?? null) : null}
+        shareExpiry={dialogs.shareExpiry}
+        shareLinks={dialogs.shareLinks}
+      />
       <DispatchAdeDialog onClose={() => dialogs.setDispatchTarget(null)} target={dialogs.dispatchTarget} />
       <ConfirmActionDialog
         confirmLabel={state.t("common.delete")}

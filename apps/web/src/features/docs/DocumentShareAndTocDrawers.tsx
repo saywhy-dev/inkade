@@ -1,7 +1,9 @@
 import type { ShareLink, ShareLinkId, TocEntry } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  Badge,
   Button,
+  CopyButton,
   Dialog,
   DialogDescription,
   DialogFooter,
@@ -21,9 +23,10 @@ import {
   SelectValue,
   Skeleton,
 } from "@inkade/ui";
+import { DownloadIcon, GlobeIcon, LockIcon, PresentationIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { SHARE_EXPIRY_LABEL_KEYS, type ShareExpiryPreset } from "./inspector/helpers.ts";
-import { ShareLinkRow } from "./share/ShareLinkRow.tsx";
+import { isShareLinkExpired, ShareLinkRow } from "./share/ShareLinkRow.tsx";
 
 export function MobileTocDrawer({
   visible,
@@ -80,6 +83,7 @@ export function DocumentShareDialog({
   activeShareLinks,
   shareLinks,
   shareExpiry = "7d",
+  internalUrl,
   onShareExpiryChange,
   buildPublicShareUrl,
   onOpenChange,
@@ -87,6 +91,12 @@ export function DocumentShareDialog({
   onRevokeShareLink,
   revokingShareLinkId,
   onOpenInspector,
+  onOpenDigitalGarden,
+  onOpenPresentation,
+  onExportMd,
+  onExportHtml,
+  onExportDocx,
+  onPrintPdf,
 }: {
   readonly open: boolean;
   readonly docTitle: string;
@@ -95,6 +105,7 @@ export function DocumentShareDialog({
   readonly activeShareLinks: readonly ShareLink[];
   readonly shareLinks?: readonly ShareLink[] | undefined;
   readonly shareExpiry?: ShareExpiryPreset | undefined;
+  readonly internalUrl?: string | undefined;
   readonly onShareExpiryChange?: ((preset: ShareExpiryPreset) => void) | undefined;
   readonly buildPublicShareUrl: (token: string) => string;
   readonly onOpenChange: (open: boolean) => void;
@@ -102,20 +113,79 @@ export function DocumentShareDialog({
   readonly onRevokeShareLink?: ((shareLinkId: ShareLinkId) => Promise<unknown> | void) | undefined;
   readonly revokingShareLinkId?: ShareLinkId | null | undefined;
   readonly onOpenInspector: () => void;
+  readonly onOpenDigitalGarden?: (() => void) | undefined;
+  readonly onOpenPresentation?: (() => void) | undefined;
+  readonly onExportMd?: (() => void) | undefined;
+  readonly onExportHtml?: (() => void) | undefined;
+  readonly onExportDocx?: (() => void) | undefined;
+  readonly onPrintPdf?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const visibleLinks = shareLinks ?? activeShareLinks;
+  const visibleLinks = [...(shareLinks ? shareLinks : activeShareLinks)].sort((a, b) => {
+    const rank = (link: ShareLink): number => {
+      if (link.revokedAt !== null) return 2;
+      if (isShareLinkExpired(link)) return 1;
+      return 0;
+    };
+    return rank(a) - rank(b);
+  });
+  let resolvedInternalUrl = "";
+  if (internalUrl !== undefined) {
+    resolvedInternalUrl = internalUrl;
+  } else if (typeof window !== "undefined") {
+    resolvedInternalUrl = window.location.href;
+  }
+  const hasExportActions = Boolean(onExportMd || onExportHtml || onExportDocx || onPrintPdf);
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup className="max-w-md">
+      <DialogPopup className="max-w-lg" data-testid="document-share-dialog">
         <DialogHeader>
           <DialogTitle>{t("document.sharePopoverTitle")}</DialogTitle>
           <DialogDescription>{docTitle}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+          {/* 1. Private internal link */}
+          <section className="flex items-center justify-between gap-3 rounded-lg border bg-muted/20 p-2.5" data-testid="share-section-private">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex items-center gap-1.5">
+                <LockIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="text-xs font-semibold text-foreground">
+                  {t("document.sharePrivateSectionTitle")}
+                </span>
+                <Badge size="sm" variant="outline">{t("document.sharePrivateSectionTitle")}</Badge>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {t("document.sharePrivateSectionDesc")}
+              </p>
+            </div>
+            {resolvedInternalUrl ? (
+              <CopyButton
+                label={t("document.shareCopyInternalLink")}
+                showLabel
+                size="xs"
+                value={resolvedInternalUrl}
+                variant="outline"
+              />
+            ) : null}
+          </section>
+
+          {/* 2. Public single-document share */}
+          <section className="flex flex-col gap-2.5 rounded-lg border p-2.5" data-testid="share-section-public">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 space-y-0.5">
+                <span className="text-xs font-semibold text-foreground">
+                  {t("document.sharePublicSectionTitle")}
+                </span>
+                <p className="text-[11px] text-muted-foreground">
+                  {t("document.sharePublicSectionDesc")}
+                </p>
+              </div>
+              <Button onClick={onOpenInspector} size="xs" variant="ghost">
+                {t("document.shareOpenInspector")}
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
               {onShareExpiryChange ? (
                 <Select onValueChange={(v) => onShareExpiryChange(v)} value={shareExpiry}>
                   <SelectTrigger className="w-32" size="sm">
@@ -138,40 +208,100 @@ export function DocumentShareDialog({
                 {t("document.shareCreateQuick")}
               </Button>
             </div>
-            <Button onClick={onOpenInspector} size="sm" variant="ghost">
-              {t("document.shareOpenInspector")}
-            </Button>
+            {isPendingLinks ? (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between rounded-lg border bg-muted/35 px-2.5 py-2">
+                  <Skeleton className="h-4 w-24 rounded-full" />
+                  <Skeleton className="size-4 rounded-sm" />
+                </div>
+                <div className="flex items-center justify-between rounded-lg border bg-muted/35 px-2.5 py-2">
+                  <Skeleton className="h-4 w-20 rounded-full" />
+                  <Skeleton className="size-4 rounded-sm" />
+                </div>
+              </div>
+            ) : visibleLinks.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {t("inspector.noShareLinksDoc")}
+              </p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {visibleLinks.slice(0, 5).map((link) => (
+                  <ShareLinkRow
+                    key={link.id}
+                    link={link}
+                    onRevoke={onRevokeShareLink}
+                    revokeIconClassName="text-destructive-text"
+                    revoking={revokingShareLinkId === link.id}
+                    showUrlCode
+                    url={buildPublicShareUrl(link.token)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* 3. Dynamic public site publishing */}
+          <section className="flex items-center justify-between gap-3 rounded-lg border bg-muted/20 p-2.5" data-testid="share-section-garden">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex items-center gap-1.5">
+                <GlobeIcon className="size-3.5 shrink-0 text-primary" />
+                <span className="text-xs font-semibold text-foreground">
+                  {t("document.shareGardenSectionTitle")}
+                </span>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {t("document.shareGardenSectionDesc")}
+              </p>
+            </div>
+            {onOpenDigitalGarden ? (
+              <Button onClick={onOpenDigitalGarden} size="xs" variant="outline">
+                {t("document.shareOpenGardenSettings")}
+              </Button>
+            ) : null}
+          </section>
+
+          {/* 4 & 5. File export and fullscreen presentation */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <section className="flex flex-col justify-between gap-2 rounded-lg border bg-muted/15 p-2.5" data-testid="share-section-export">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-1.5">
+                  <DownloadIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="text-xs font-semibold text-foreground">
+                    {t("document.shareExportSectionTitle")}
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {t("document.shareExportSectionDesc")}
+                </p>
+              </div>
+              {hasExportActions ? (
+                <div className="flex flex-wrap gap-1">
+                  {onExportMd ? <Button onClick={onExportMd} size="xs" variant="outline">MD</Button> : null}
+                  {onExportHtml ? <Button onClick={onExportHtml} size="xs" variant="outline">HTML</Button> : null}
+                  {onExportDocx ? <Button onClick={onExportDocx} size="xs" variant="outline">DOCX</Button> : null}
+                  {onPrintPdf ? <Button onClick={onPrintPdf} size="xs" variant="outline">PDF</Button> : null}
+                </div>
+              ) : null}
+            </section>
+            <section className="flex flex-col justify-between gap-2 rounded-lg border bg-muted/15 p-2.5" data-testid="share-section-presentation">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-1.5">
+                  <PresentationIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="text-xs font-semibold text-foreground">
+                    {t("document.sharePresentationSectionTitle")}
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {t("document.sharePresentationSectionDesc")}
+                </p>
+              </div>
+              {onOpenPresentation ? (
+                <Button onClick={onOpenPresentation} size="xs" variant="outline">
+                  {t("document.shareStartPresentation")}
+                </Button>
+              ) : null}
+            </section>
           </div>
-          {isPendingLinks ? (
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between rounded-lg border bg-muted/35 px-2.5 py-2">
-                <Skeleton className="h-4 w-24 rounded-full" />
-                <Skeleton className="size-4 rounded-sm" />
-              </div>
-              <div className="flex items-center justify-between rounded-lg border bg-muted/35 px-2.5 py-2">
-                <Skeleton className="h-4 w-20 rounded-full" />
-                <Skeleton className="size-4 rounded-sm" />
-              </div>
-            </div>
-          ) : visibleLinks.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              {t("inspector.noShareLinksDoc")}
-            </p>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              {visibleLinks.slice(0, 5).map((link) => (
-                <ShareLinkRow
-                  key={link.id}
-                  link={link}
-                  onRevoke={onRevokeShareLink}
-                  revokeIconClassName="text-destructive-text"
-                  revoking={revokingShareLinkId === link.id}
-                  showUrlCode
-                  url={buildPublicShareUrl(link.token)}
-                />
-              ))}
-            </div>
-          )}
         </DialogPanel>
         <DialogFooter variant="bare">
           <Button onClick={() => onOpenChange(false)} size="sm" variant="outline">

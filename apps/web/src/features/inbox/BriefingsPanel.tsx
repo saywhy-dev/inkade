@@ -40,7 +40,8 @@ function BriefingPresetsBar({
       <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
         {presets.map((preset) => {
           const labels = getPresetLabel(preset.id);
-          const isConfigured = jobs.some((j) => j.cronExpr === preset.cronExpr);
+          const matchingJobsCount = jobs.filter((j) => j.cronExpr === preset.cronExpr).length;
+          const isConfigured = matchingJobsCount > 0;
           return (
             <div className={cn("flex flex-col justify-between gap-2.5 rounded-lg border px-3.5 py-3", isConfigured ? "border-primary/40 bg-primary/[0.04]" : "border-border/70 bg-muted/25")} key={preset.id}>
               <div className="min-w-0">
@@ -52,6 +53,11 @@ function BriefingPresetsBar({
                   {isConfigured ? <Badge size="sm" variant="secondary">{t("briefings.presetActiveBadge")}</Badge> : null}
                 </div>
                 <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">{labels.desc}</p>
+                {isConfigured ? (
+                  <p className="mt-1 text-[11px] text-warning-text" data-testid={`briefing-duplicate-preset-${preset.id}`}>
+                    {t("settings.briefingScheduleDuplicatePresetHint", { count: matchingJobsCount })}
+                  </p>
+                ) : null}
               </div>
               <div className="flex flex-wrap items-center justify-end gap-1.5 pt-0.5">
                 <Button disabled={creatingPending} onClick={() => onCustomize(preset.id)} size="xs" variant="ghost">{t("briefings.customizePresetBtn")}</Button>
@@ -73,16 +79,15 @@ export function BriefingsPanel({ className, embedded = false }: BriefingsPanelPr
 
   const body = (
     <>
-      {embedded ? (
-        !state.isReadOnly ? (
-          <div className="flex items-center justify-end gap-2">
-            <Button onClick={() => state.openCreateDialog()} size="sm" variant="default">
-              <PlusIcon />
-              <span>{t("briefings.newJobBtn")}</span>
-            </Button>
-          </div>
-        ) : null
-      ) : (
+      {embedded && !state.isReadOnly ? (
+        <div className="flex items-center justify-end gap-2">
+          <Button onClick={() => state.openCreateDialog()} size="sm" variant="default">
+            <PlusIcon />
+            <span>{t("briefings.newJobBtn")}</span>
+          </Button>
+        </div>
+      ) : null}
+      {!embedded ? (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
@@ -99,7 +104,7 @@ export function BriefingsPanel({ className, embedded = false }: BriefingsPanelPr
             </Button>
           ) : null}
         </div>
-      )}
+      ) : null}
 
       {!state.isReadOnly ? (
         <BriefingPresetsBar

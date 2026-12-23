@@ -173,7 +173,12 @@ export function PublicSitesSection(): React.ReactElement {
   const [editingSite, setEditingSite] = useState<PublicSite | null>(null);
 
   const publicSitesQuery = useInkadePublicSites();
-  const publicSites = useMemo(() => publicSitesQuery.data ?? [], [publicSitesQuery.data]);
+  const publicSites = useMemo(() => {
+  const raw = publicSitesQuery.data ? [...publicSitesQuery.data] : [];
+  return raw.sort((a, b) => Number(b.enabled) - Number(a.enabled));
+  }, [publicSitesQuery.data]);
+  const liveCount = publicSites.filter((site) => site.enabled).length;
+  const pausedCount = publicSites.length - liveCount;
 
   const deleteSiteMutation = useDeletePublicSiteMutation({
     onSuccess: () => inkadeNotifier.success(t("garden.deletedToast")),
@@ -201,19 +206,26 @@ export function PublicSitesSection(): React.ReactElement {
     <>
       <SettingsGroup
         action={
-          canManageSites ? (
-            <Button
-              onClick={() => {
-                setEditingSite(null);
-                setGardenDialogOpen(true);
-              }}
-              size="xs"
-              variant="outline"
-            >
-              <PlusIcon />
-              <span>{t("garden.createButton")}</span>
-            </Button>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-1.5">
+            {publicSites.length > 0 ? (
+              <Badge size="sm" variant="secondary">
+                {t("garden.previewStatusCount", { live: liveCount, paused: pausedCount })}
+              </Badge>
+            ) : null}
+            {canManageSites ? (
+              <Button
+                onClick={() => {
+                  setEditingSite(null);
+                  setGardenDialogOpen(true);
+                }}
+                size="xs"
+                variant="outline"
+              >
+                <PlusIcon />
+                <span>{t("garden.createButton")}</span>
+              </Button>
+            ) : null}
+          </div>
         }
         description={t("garden.sectionDesc")}
         title={t("garden.sectionTitle")}

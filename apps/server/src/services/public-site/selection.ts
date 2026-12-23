@@ -5,11 +5,13 @@ import {
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   evaluateViewQueryOnDocuments,
+  extractExcerpt,
   FILTER_RULE_OPERATORS,
   fnv1a32,
   InkadeError,
   isDocumentSavedView,
   isSystemInternalDocument,
+  markdownToPlainText,
   parseMarkdownWithFrontmatter,
   PUBLIC_SITE_SOURCE_TYPES,
   resolveDocumentDisplayTitle,
@@ -28,13 +30,17 @@ import {
 } from "@inkade/core";
 import { collectSpaceSubtreeIds } from "../../lib/space-tree-utils.ts";
 import {
+  buildPublicWikilinkKeySet,
   degradeArtifactBlocksInMarkdown,
   evaluateEmbeddedInkadeViews,
+  excerptMayLeakPrivateKey,
   extractValidInkadeViewBlocks,
   indexSpaceSchemaFields,
   mergeSpacePropertySchemaFields,
   rewritePublicAttachmentUrls,
   sanitizePublicDocumentProperties,
+  sanitizePublicWikilinksInText,
+  type PublicWikilinkKeySet,
 } from "../public-view-renderer.ts";
 import {
   resolvePublicBasePath,
@@ -275,7 +281,7 @@ async function computeGardenSelectionIndexKey(
   kernel: PublicSiteServiceKernel,
   site: PublicSite,
 ): Promise<string> {
-  const [allSpaces, recentDocs, docCount] = await Promise.all([
+  const [allSpaces, recentDocs, docCount, savedView] = await Promise.all([
     kernel.getCachedWorkspaceSpaces(site.workspaceId),
     kernel.proseTree.listDocumentSummaries(site.workspaceId, {
       includeTrashed: false,
@@ -286,6 +292,9 @@ async function computeGardenSelectionIndexKey(
       includeTrashed: false,
       includeSystem: false,
     }),
+    site.sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.SavedView
+      ? kernel.object.getSavedViewById(site.workspaceId, site.sourceId)
+      : Promise.resolve(null),
   ]);
   const spaces = allSpaces.filter((space) => space.archivedAt === null);
 
@@ -304,6 +313,13 @@ async function computeGardenSelectionIndexKey(
       (spaceDigest ^ fnv1a32(`${space.id}:${space.name}:${space.slug}:${space.updatedAt}`)) >>> 0;
   }
 
+  const savedViewFingerprint =
+    site.sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.SavedView
+      ? savedView && isDocumentSavedView(savedView)
+        ? `${savedView.updatedAt}:${fnv1a32(JSON.stringify(savedView.filter)).toString(36)}`
+        : "missing"
+      : "space";
+
   return [
     site.updatedAt,
     site.enabled ? "1" : "0",
@@ -313,6 +329,7 @@ async function computeGardenSelectionIndexKey(
     versionSum,
     docsDigest.toString(36),
     spaceDigest.toString(36),
+    savedViewFingerprint,
   ].join(":");
 }
 
@@ -373,32 +390,64 @@ export async function resolveGardenContextOp(
     allowedFieldSet,
   );
 
-  const sanitizedSummaryDocs: DocumentSummary[] = [];
-  const visibleSummaries: PublicSiteDocSummary[] = matchingDocs.map((doc) => {
-    const safeProps = sanitizePublicDocumentProperties(doc.properties, allowedFieldSet);
-    const resolvedTitle = resolveDocumentDisplayTitle(doc);
-    sanitizedSummaryDocs.push({
-      ...doc,
-      triage: null,
-      title: resolvedTitle,
-      properties: safeProps,
-      pinned: false,
-      unreadAgentUpdate: false,
-    });
-    return {
-      id: doc.id,
-      spaceId: doc.spaceId,
-      kind: doc.kind,
-      slug: doc.slug,
-      title: resolvedTitle,
-      tags: doc.tags,
-      excerpt: doc.excerpt,
-      sourceUrl: doc.sourceUrl ?? undefined,
-      properties: safeProps,
-      createdAt: doc.createdAt,
-      updatedAt: doc.updatedAt,
-    };
+  const allWorkspaceDocs = await kernel.proseTree.listDocumentSummaries(site.workspaceId, {
+    includeTrashed: true,
+    includeSystem: true,
+    limit: null,
   });
+  const wikilinkKeySet: PublicWikilinkKeySet = buildPublicWikilinkKeySet(
+    matchingDocs,
+    allWorkspaceDocs,
+  );
+
+  const sanitizedSummaryDocs: DocumentSummary[] = [];
+  const visibleSummaries: PublicSiteDocSummary[] = await Promise.all(
+    matchingDocs.map(async (doc) => {
+      const safeProps = sanitizePublicDocumentProperties(doc.properties, allowedFieldSet);
+      const resolvedTitle = resolveDocumentDisplayTitle(doc);
+      let safeExcerpt = doc.excerpt;
+      if (excerptMayLeakPrivateKey(doc.excerpt, wikilinkKeySet)) {
+        const fullDoc = await kernel.proseTree.getDocumentById(site.workspaceId, doc.id);
+        if (fullDoc) {
+          const { bodyMarkdown } = parseMarkdownWithFrontmatter(fullDoc.contentMarkdown);
+          const degraded = await degradeArtifactBlocksInMarkdown(
+            kernel.blob,
+            site.workspaceId,
+            fullDoc.id,
+            bodyMarkdown,
+          );
+          const sanitizedMd = sanitizePublicWikilinksInText(degraded, wikilinkKeySet, {
+            preservePublicWikilink: false,
+          });
+          safeExcerpt = extractExcerpt(sanitizedMd);
+        } else {
+          safeExcerpt = "";
+        }
+      }
+      sanitizedSummaryDocs.push({
+        ...doc,
+        triage: null,
+        title: resolvedTitle,
+        excerpt: safeExcerpt,
+        properties: safeProps,
+        pinned: false,
+        unreadAgentUpdate: false,
+      });
+      return {
+        id: doc.id,
+        spaceId: doc.spaceId,
+        kind: doc.kind,
+        slug: doc.slug,
+        title: resolvedTitle,
+        tags: doc.tags,
+        excerpt: safeExcerpt,
+        sourceUrl: doc.sourceUrl ?? undefined,
+        properties: safeProps,
+        createdAt: doc.createdAt,
+        updatedAt: doc.updatedAt,
+      };
+    }),
+  );
 
   return {
     site,
@@ -408,6 +457,7 @@ export async function resolveGardenContextOp(
     visibleDocs: matchingDocs,
     visibleSummaries,
     sanitizedSummaryDocs,
+    wikilinkKeySet,
   };
 }
 
@@ -436,8 +486,13 @@ export async function resolvePublicDocDetailOp(
     doc.id,
     rawBodyMarkdown,
   );
-  const bodyMarkdown = rewritePublicAttachmentUrls(
+  const sanitizedBodyMarkdown = sanitizePublicWikilinksInText(
     degradedBodyMarkdown,
+    ctx.wikilinkKeySet,
+    { preservePublicWikilink: true },
+  );
+  const bodyMarkdown = rewritePublicAttachmentUrls(
+    sanitizedBodyMarkdown,
     buildPublicSiteAttachmentUrl,
   );
 
@@ -445,11 +500,43 @@ export async function resolvePublicDocDetailOp(
     doc.kind === DOCUMENT_KINDS.byKey.Outline ? kernel.proseTree.listOutlineNodes(doc.id) : Promise.resolve(undefined),
     kernel.object.listBacklinks(ctx.site.workspaceId, "document", doc.id),
   ]);
-  const outlineNodes = rawOutlineNodes?.map((node) => ({
-    ...node,
-    contentMarkdown: rewritePublicAttachmentUrls(node.contentMarkdown, buildPublicSiteAttachmentUrl),
-    noteMarkdown: rewritePublicAttachmentUrls(node.noteMarkdown, buildPublicSiteAttachmentUrl),
-  }));
+  const outlineNodes = rawOutlineNodes
+    ?.filter((node) => node.deletedAt === null)
+    .map((node) => {
+      const safeContentMarkdown = rewritePublicAttachmentUrls(
+        sanitizePublicWikilinksInText(node.contentMarkdown, ctx.wikilinkKeySet, {
+          preservePublicWikilink: true,
+        }),
+        buildPublicSiteAttachmentUrl,
+      );
+      const safeNoteMarkdown = rewritePublicAttachmentUrls(
+        sanitizePublicWikilinksInText(node.noteMarkdown, ctx.wikilinkKeySet, {
+          preservePublicWikilink: true,
+        }),
+        buildPublicSiteAttachmentUrl,
+      );
+      const safeContentText = markdownToPlainText(
+        sanitizePublicWikilinksInText(node.contentMarkdown, ctx.wikilinkKeySet, {
+          preservePublicWikilink: false,
+        }),
+      );
+      const safeNoteText = markdownToPlainText(
+        sanitizePublicWikilinksInText(node.noteMarkdown, ctx.wikilinkKeySet, {
+          preservePublicWikilink: false,
+        }),
+      );
+      return {
+        ...node,
+        contentMarkdown: safeContentMarkdown,
+        contentText: safeContentText,
+        noteMarkdown: safeNoteMarkdown,
+        noteText: safeNoteText,
+        mirrorOfNodeId: null,
+        rolledOverToDocId: null,
+        authorId: null,
+        sourceBindingId: null,
+      };
+    });
 
   const backlinkSeen = new Set<DocumentId>();
   const backlinks: PublicSiteBacklinkRef[] = [];
@@ -477,6 +564,12 @@ export async function resolvePublicDocDetailOp(
     resolveSchemaFields: () => ctx.schemaFields,
   });
 
+  const safeExcerpt = extractExcerpt(
+    sanitizePublicWikilinksInText(degradedBodyMarkdown, ctx.wikilinkKeySet, {
+      preservePublicWikilink: false,
+    }),
+  );
+
   const detail: PublicSiteDocDetail = {
     id: doc.id,
     spaceId: doc.spaceId,
@@ -484,7 +577,7 @@ export async function resolvePublicDocDetailOp(
     slug: doc.slug,
     title: resolveDocumentDisplayTitle(doc),
     tags: doc.tags,
-    excerpt: doc.excerpt,
+    excerpt: safeExcerpt,
     sourceUrl: doc.sourceUrl ?? undefined,
     properties: sanitizePublicDocumentProperties(doc.properties, allowedFieldSet),
     createdAt: doc.createdAt,
@@ -496,4 +589,37 @@ export async function resolvePublicDocDetailOp(
   };
 
   return { detail, outlineNodes };
+}
+
+export { selectGardenDocsOp };
+
+/**
+ * Counts unique active non-comment attachments bound to a set of documents (document asset rows,
+ * direct document bindings, and active outline-node bindings).
+ */
+export async function countPublicSiteAttachmentsOp(
+  kernel: PublicSiteServiceKernel,
+  workspaceId: PublicSite["workspaceId"],
+  docs: readonly DocumentSummary[],
+): Promise<number> {
+  const uniqueBlobIds = new Set<string>();
+  for (const doc of docs) {
+    const [asset, direct] = await Promise.all([
+      kernel.blob.getDocumentAssetByDocumentId(workspaceId, doc.id),
+      kernel.blob.listObjectBlobs(workspaceId, "document", doc.id, { sourceRefId: "" }),
+    ]);
+    if (asset?.attachmentId) uniqueBlobIds.add(asset.attachmentId);
+    for (const binding of direct) uniqueBlobIds.add(binding.blobId);
+    if (doc.kind === DOCUMENT_KINDS.byKey.Outline) {
+      const nodes = await kernel.proseTree.listOutlineNodes(doc.id);
+      for (const node of nodes) {
+        if (node.deletedAt !== null) continue;
+        const bound = await kernel.blob.listObjectBlobs(workspaceId, "outline_node", node.id, {
+          sourceRefId: "",
+        });
+        for (const binding of bound) uniqueBlobIds.add(binding.blobId);
+      }
+    }
+  }
+  return uniqueBlobIds.size;
 }

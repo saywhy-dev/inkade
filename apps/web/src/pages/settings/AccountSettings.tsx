@@ -6,6 +6,7 @@ import {
   Button,
   CopyButton,
   DangerZone,
+  InlineCallout,
   resolveUserFacingError,
   SettingRow,
   SettingsDisclosure,
@@ -98,17 +99,18 @@ function AccountEffectivePermissionsGroup({
 
       <SettingRow title={t("settings.allowedEntityTypesLabel")}>
         <div className="flex flex-wrap items-center gap-1.5">
-          {allowedEntityTypes === null ? (
+          {allowedEntityTypes === null && (
             <Badge size="sm" variant="secondary">{t("scope.allEntityTypes")}</Badge>
-          ) : allowedEntityTypes.length === 0 ? (
+          )}
+          {allowedEntityTypes !== null && allowedEntityTypes.length === 0 && (
             <Badge size="sm" variant="warning">{t("scope.denyAllEntityTypes")}</Badge>
-          ) : (
+          )}
+          {allowedEntityTypes !== null && allowedEntityTypes.length > 0 &&
             allowedEntityTypes.map((pattern) => (
               <Badge key={pattern} size="sm" variant="outline">
                 {formatAllowedEntityPattern(pattern, t)}
               </Badge>
-            ))
-          )}
+            ))}
         </div>
       </SettingRow>
 
@@ -210,14 +212,14 @@ export function AccountSettings(): React.ReactElement {
         title={t("settings.sectionAccountLabel")}
       />
 
-      {whoamiQuery.isPending ? (
-        <AccountSettingsLoadingSkeleton />
-      ) : whoamiQuery.isError ? (
+      {whoamiQuery.isPending && <AccountSettingsLoadingSkeleton />}
+      {!whoamiQuery.isPending && whoamiQuery.isError && (
         <AccountSettingsLoadFailure
           error={whoamiQuery.error}
           onRetry={() => void whoamiQuery.refetch()}
         />
-      ) : data ? (
+      )}
+      {!whoamiQuery.isPending && !whoamiQuery.isError && data ? (
         <>
           <SettingsGroup title={t("settings.principalSectionTitle")}>
             <SettingRow
@@ -271,7 +273,11 @@ export function AccountSettings(): React.ReactElement {
 
           {data.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User ? (
             <AccountSessionsCard highlighted={highlightedSettingId === "account-sessions"} />
-          ) : null}
+          ) : (
+            <InlineCallout testId="account-token-managed-notice" tone="info">
+              {t("settings.accountTokenManagedNotice")}
+            </InlineCallout>
+          )}
 
           <AccountEffectivePermissionsGroup data={data} highlightedSettingId={highlightedSettingId} />
         </>
@@ -279,7 +285,14 @@ export function AccountSettings(): React.ReactElement {
 
       <DangerZone description={t("settings.sessionDangerDesc")}>
         <SettingRow
-          description={t("settings.signOutDesc")}
+          description={
+            <span className="flex flex-col gap-1">
+              <span>{t("settings.signOutDesc")}</span>
+              <span className="text-[11px] text-muted-foreground" data-testid="account-sign-out-unsynced-hint">
+                {t("settings.accountSignOutUnsyncedHint")}
+              </span>
+            </span>
+          }
           highlighted={highlightedSettingId === "account-sign-out"}
           settingId="account-sign-out"
           title={t("settings.signOut")}

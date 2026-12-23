@@ -67,7 +67,9 @@ export interface ContextPackExportPreviewProps {
   readonly data: AdhocContextPackRender | null | undefined;
   readonly isFetching: boolean;
   readonly isError: boolean;
+  readonly permissionDenied?: boolean | undefined;
   readonly note?: string | undefined;
+  readonly offlineFallbackMarkdown?: string | undefined;
   readonly markdown: string;
 }
 
@@ -76,16 +78,57 @@ export function ContextPackExportPreview({
   data,
   isFetching,
   isError,
+  permissionDenied = false,
   note,
+  offlineFallbackMarkdown,
   markdown,
 }: ContextPackExportPreviewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
+  if (isError && permissionDenied) {
+    return (
+      <div
+        className="rounded-md border border-destructive-border bg-destructive-subtle px-2.5 py-2 text-xs text-destructive-text"
+        data-testid="context-pack-export-error"
+      >
+        <p className="font-medium">{t("settings.contextPackExportDeniedTitle")}</p>
+        <p className="mt-1 text-[11px] opacity-90">{t("settings.contextPackExportDeniedDesc")}</p>
+      </div>
+    );
+  }
+
+  if (isError && offlineFallbackMarkdown) {
+    return (
+      <div className="flex flex-col gap-2.5" data-testid="context-pack-export-offline-fallback">
+        <InlineCallout
+          className="items-start px-2.5 py-2"
+          icon={<AlertTriangleIcon className="mt-0.5 text-warning" />}
+          role="status"
+          testId="context-pack-export-offline-notice"
+          tone="warning"
+        >
+          {t("connect.packExportOfflineFallbackNotice")}
+        </InlineCallout>
+        <pre
+          aria-label={t("connect.packExportPreviewHeading")}
+          className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border/60 bg-muted/35 px-3 py-2.5 font-mono text-[11px] leading-relaxed text-foreground"
+          data-testid="context-pack-export-markdown"
+        >
+          {markdown}
+        </pre>
+      </div>
+    );
+  }
+
   if (isError) {
     return (
-      <p className="rounded-md border border-destructive-border bg-destructive-subtle px-2.5 py-2 text-xs text-destructive-text" data-testid="context-pack-export-error">
-        {t("connect.packExportLoadFailed")}
-      </p>
+      <div
+        className="rounded-md border border-destructive-border bg-destructive-subtle px-2.5 py-2 text-xs text-destructive-text"
+        data-testid="context-pack-export-error"
+      >
+        <p>{t("connect.packExportLoadFailed")}</p>
+        <p className="mt-1 text-[11px] opacity-90">{t("connect.packExportServerUnavailableOffline")}</p>
+      </div>
     );
   }
   if (!data) {

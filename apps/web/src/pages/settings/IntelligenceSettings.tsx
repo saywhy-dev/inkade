@@ -1,10 +1,15 @@
+import { EMBEDDING_PROVIDER_PRESETS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
+  Button,
   Form,
+  InlineCallout,
   SettingsDisclosure,
   SettingsSectionHeader,
 } from "@inkade/ui";
+import { ExternalLinkIcon } from "@inkade/ui/icons";
+import { useRouter } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { useUnsavedChangesBlocker } from "../../features/shell/navigation.ts";
@@ -22,6 +27,7 @@ const RAG_DIAGNOSTIC_SETTING_IDS = [
 
 export function IntelligenceSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const router = useRouter({ warn: false });
   const s = useIntelligenceSettings();
   const [diagOpen, setDiagOpen] = useState(false);
   const handleDiagAutoExpand = useCallback(() => setDiagOpen(true), []);
@@ -53,6 +59,34 @@ export function IntelligenceSettings(): React.ReactElement {
         description={t("settings.sectionRagDesc")}
         title={t("settings.sectionRagLabel")}
       />
+
+      <InlineCallout
+        actions={
+          <Button
+            onClick={() => {
+              if (router) void router.navigate({ params: { section: "integrations" }, to: "/settings/$section" });
+            }}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            <ExternalLinkIcon className="size-3.5" />
+            <span>{t("settings.intelligenceExternalAiLink")}</span>
+          </Button>
+        }
+        testId="intelligence-privacy-boundary-note"
+        tone="info"
+      >
+        <div className="flex flex-col gap-1">
+          <span>{t("settings.intelligenceExternalAiHint")}</span>
+          <span>
+            {s.embProvider === EMBEDDING_PROVIDER_PRESETS.byKey.Local && !s.aiEnabled
+              ? t("settings.intelligencePrivacyLocalOnly")
+              : t("settings.intelligencePrivacyNote")}
+          </span>
+          <span>{`${t("settings.intelligenceFallbackSearchNote")} ${t("settings.intelligenceSavePreservesOldNote")}`}</span>
+        </div>
+      </InlineCallout>
 
       <Form {...s.aiForm}>
         <form className="flex flex-col gap-6" noValidate onSubmit={(e) => void s.onAiSubmit(e)}>

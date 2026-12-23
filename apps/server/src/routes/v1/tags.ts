@@ -1,5 +1,10 @@
 import type { Hono } from "hono";
-import { DELETE_TAG_ENDPOINT, LIST_TAGS_ENDPOINT, UPDATE_TAG_ENDPOINT } from "@inkade/core/contracts";
+import {
+  DELETE_TAG_ENDPOINT,
+  GET_TAG_IMPACT_ENDPOINT,
+  LIST_TAGS_ENDPOINT,
+  UPDATE_TAG_ENDPOINT,
+} from "@inkade/core/contracts";
 import { tagRouteParamSchema, upsertWorkspaceTagInputSchema } from "@inkade/core/validators";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -52,6 +57,16 @@ export function registerTagRoutes(
     const tags = await services.tag.listTags(c.get("principal"));
     return contractJson(c, LIST_TAGS_ENDPOINT, { tags });
   });
+
+  router.get(
+    v1Subpath(GET_TAG_IMPACT_ENDPOINT),
+    validateContractParam(GET_TAG_IMPACT_ENDPOINT, tagRouteParamSchema),
+    async (c) => {
+      const impact = await services.tag.getTagImpact(c.get("principal"), c.req.valid("param").tag);
+      c.header("Cache-Control", "no-store");
+      return contractJson(c, GET_TAG_IMPACT_ENDPOINT, impact);
+    },
+  );
 
   router.patch(
     v1Subpath(UPDATE_TAG_ENDPOINT),

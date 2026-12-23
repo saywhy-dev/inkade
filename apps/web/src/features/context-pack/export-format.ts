@@ -47,23 +47,29 @@ export function resolveContextPackPrompt(
 }
 
 /**
- * Prepends the selected prompt template to the server-rendered context markdown. A `none` preset
- * returns the rendered markdown untouched so "pure context" never gains hidden instructions.
+ * Prepends the selected prompt template and optional custom instruction to the rendered context
+ * markdown. A `none` preset with no custom instruction leaves the body untouched.
  */
 export function composeContextPackExportMarkdown({
   markdown,
   preset,
+  customInstruction,
   t,
 }: {
   readonly markdown: string;
   readonly preset: ContextPackAdhocPromptPreset;
+  readonly customInstruction?: string | undefined;
   readonly t: ContextPackTranslateFn;
 }): string {
   const body = markdown.trim();
   if (!body) return "";
+  const parts: string[] = [];
   const prompt = resolveContextPackPrompt(preset, t);
-  if (!prompt) return `${body}\n`;
-  return `${prompt}\n\n---\n\n${body}\n`;
+  if (prompt) parts.push(prompt);
+  const custom = customInstruction ? customInstruction.trim() : "";
+  if (custom) parts.push(custom);
+  if (parts.length === 0) return `${body}\n`;
+  return `${parts.join("\n\n")}\n\n---\n\n${body}\n`;
 }
 
 /** Filesystem-safe `.md` name derived from the scope title (keeps CJK, collapses punctuation). */

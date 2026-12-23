@@ -3,7 +3,7 @@ import { cn } from "@inkade/ui";
 import { Link } from "@tanstack/react-router";
 import type React from "react";
 import type { SettingsSectionEntry } from "./registry.ts";
-import type { SettingsSectionId } from "./types.ts";
+import { SETTINGS_SCOPE_LABEL_KEYS, type SettingsSectionId } from "./types.ts";
 
 export interface SettingsNavActionProps {
   readonly entry: SettingsSectionEntry;
@@ -22,11 +22,12 @@ export function SettingsNavAction({
 }: SettingsNavActionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { Icon } = entry;
+  const scopeLabel = t(SETTINGS_SCOPE_LABEL_KEYS[entry.scope]);
 
   const className =
     variant === "desktop"
       ? cn(
-          "relative z-10 flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1 text-left text-sm transition-colors duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
+          "relative z-10 flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] leading-snug transition-colors duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
           active
             ? "bg-sidebar-accent text-sidebar-accent-foreground"
             : "text-sidebar-foreground hover:bg-sidebar-accent in-data-[glide-visible=true]:hover:bg-transparent hover:text-sidebar-accent-foreground",
@@ -46,7 +47,17 @@ export function SettingsNavAction({
   const content = (
     <>
       <Icon className={iconClass} />
-      <span className="truncate">{t(entry.labelKey)}</span>
+      <span className={variant === "desktop" ? "min-w-0 flex-1 whitespace-normal" : "truncate"}>
+        {t(entry.labelKey)}
+      </span>
+      {variant === "desktop" ? (
+        <span
+          className="shrink-0 rounded bg-muted/70 px-1 py-0.5 text-[9px] font-medium text-muted-foreground"
+          data-settings-scope-badge={entry.scope}
+        >
+          {scopeLabel}
+        </span>
+      ) : null}
     </>
   );
 
@@ -56,7 +67,9 @@ export function SettingsNavAction({
         aria-current={active ? "page" : undefined}
         className={className}
         data-glide-item={variant === "desktop" ? "" : undefined}
+        data-settings-scope={entry.scope}
         onClick={() => onSelectSection?.(entry.id)}
+        title={`${t(entry.labelKey)} · ${scopeLabel}`}
         type="button"
       >
         {content}
@@ -66,10 +79,13 @@ export function SettingsNavAction({
 
   return (
     <Link
+      aria-current={active ? "page" : undefined}
       className={className}
       data-glide-item={variant === "desktop" ? "" : undefined}
+      data-settings-scope={entry.scope}
       params={{ section: entry.id }}
       replace
+      title={`${t(entry.labelKey)} · ${scopeLabel}`}
       to="/settings/$section"
     >
       {content}

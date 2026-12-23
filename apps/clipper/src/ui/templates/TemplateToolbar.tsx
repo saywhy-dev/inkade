@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ConfirmActionDialog, InlineCallout, SettingsSectionHeader } from "@inkade/ui/composites";
+import { InlineCallout, SettingsSectionHeader } from "@inkade/ui/composites";
 import {
   CloudDownloadIcon,
   CloudUploadIcon,
@@ -18,7 +18,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@inkade/ui/primitives";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import type React from "react";
 
 export interface TemplateToolbarProps {
@@ -52,7 +52,6 @@ export function TemplateToolbar({
 }: TemplateToolbarProps) {
   const { t } = useInkadeTranslation();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [resetDialogOpen, setResetDialogOpen] = useState(false);
 
   return (
     <div className="flex flex-col gap-3">
@@ -114,7 +113,7 @@ export function TemplateToolbar({
               <MenuSeparator />
               <MenuItem
                 className="text-[var(--destructive-text)]"
-                onClick={() => setResetDialogOpen(true)}
+                onClick={onResetBuiltins}
               >
                 <RotateCcwIcon className="size-3.5" />
                 <span>{t("clipper.templateResetDefaultsBtn")}</span>
@@ -152,19 +151,6 @@ export function TemplateToolbar({
           {t("clipper.templateUnsavedSwitchConfirm")}
         </InlineCallout>
       ) : null}
-
-      <ConfirmActionDialog
-        confirmLabel={t("clipper.templateResetDefaultsBtn")}
-        description={t("clipper.templateResetConfirmDesc")}
-        destructive
-        onConfirm={() => {
-          setResetDialogOpen(false);
-          onResetBuiltins();
-        }}
-        onOpenChange={setResetDialogOpen}
-        open={resetDialogOpen}
-        title={t("clipper.templateResetConfirmTitle")}
-      />
     </div>
   );
 }

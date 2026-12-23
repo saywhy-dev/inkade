@@ -12,6 +12,7 @@ import type {
   UserPreferencesRecord,
   WorkspaceSummary,
   WorkspaceTagEntry,
+  WorkspaceTagImpactResponse,
 } from "@inkade/core";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { BootstrapResponse, InkadeClient, WhoAmIScopeResponse } from "../../client.ts";
@@ -85,6 +86,12 @@ export const workspaceQueryOptions = {
     queryOptions({
       queryKey: inkadeQueryKeys.tags(),
       queryFn: () => client.tags.list(),
+    }),
+
+  tagImpact: (client: InkadeClient, tag: string) =>
+    queryOptions({
+      queryKey: [...inkadeQueryKeys.tags(), "impact", tag] as const,
+      queryFn: () => client.tags.impact(tag),
     }),
 
   inboxFeed: (client: InkadeClient, query: InboxFeedQuery = {}) =>
@@ -257,6 +264,18 @@ export function useInkadeTags(
     fetchRemote: (client) => client.tags.list(),
     readReplica: (replicaStore) => readReplicaWorkspaceTags(replicaStore),
     shouldSeed: (tags, hasBootstrap) => hasBootstrap || tags.length > 0,
+  });
+}
+
+export function useInkadeTagImpact(
+  tag: string | undefined,
+  options?: BaseQueryOptions,
+): UseQueryResult<WorkspaceTagImpactResponse> {
+  const client = useInkadeClient();
+  const cleanTag = tag ? tag.trim() : "";
+  return useQuery({
+    ...workspaceQueryOptions.tagImpact(client, cleanTag),
+    ...applyBaseOptions(options, Boolean(cleanTag)),
   });
 }
 

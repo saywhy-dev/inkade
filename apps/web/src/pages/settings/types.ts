@@ -14,6 +14,18 @@ export type SettingsCatalogTextKey =
 
 export type SettingsTrack = "personal" | "workspace";
 
+/** Explicit effect scope displayed on every settings section for zero ambiguity. */
+export type SettingsScopeKind = "device" | "personal" | "workspace";
+
+/** Whether changes take effect immediately or require submitting a form. */
+export type SettingsSaveMode = "instant" | "form" | "mixed";
+
+export const SETTINGS_SCOPE_LABEL_KEYS: Readonly<Record<SettingsScopeKind, SettingsTranslationKey>> = {
+  device: "settings.scopeBadgeDevice",
+  personal: "settings.scopeBadgePersonal",
+  workspace: "settings.scopeBadgeWorkspace",
+};
+
 export const SETTINGS_GROUPS = [
   "personal",
   "workspace",
@@ -56,6 +68,8 @@ export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number];
 export interface SettingsSectionMeta {
   readonly id: SettingsSectionId;
   readonly track: SettingsTrack;
+  readonly scope: SettingsScopeKind;
+  readonly saveMode?: SettingsSaveMode | undefined;
   readonly group: SettingsGroupId;
   readonly labelKey: SettingsTranslationKey;
   readonly descriptionKey: SettingsTranslationKey;
@@ -106,6 +120,14 @@ const LEGACY_SECTION_ALIASES: Readonly<Record<string, SettingsSectionId>> = {
   security: "security-audit",
   "audit-logs": "security-audit",
 };
+
+/** Returns true when `value` matches a canonical section ID or a known legacy alias. */
+export function isValidOrAliasedSettingsSection(value?: string | null): boolean {
+  if (!value) return true;
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) return true;
+  return Boolean(LEGACY_SECTION_ALIASES[normalized]) || isSettingsSection(normalized);
+}
 
 /**
  * Resolves a URL section slug into a canonical `SettingsSectionId` with full backward-compatible

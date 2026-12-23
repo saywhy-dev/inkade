@@ -114,6 +114,12 @@ function OptionsView() {
   };
 
   const useWideContainer = activeSection === "sites" || activeSection === "templates";
+  const containerMaxWidth =
+    activeSection === "templates"
+      ? "max-w-[1440px]"
+      : useWideContainer
+        ? "max-w-5xl"
+        : "max-w-3xl";
 
   const navItems: readonly {
     readonly id: OptionsSectionId;
@@ -316,7 +322,7 @@ function OptionsView() {
               <div
                 className={cn(
                   "mx-auto flex w-full flex-col gap-6 px-6 py-8 md:px-10 md:py-10",
-                  useWideContainer ? "max-w-5xl" : "max-w-3xl",
+                  containerMaxWidth,
                 )}
               >
               {activeSection === "connection" ? (

@@ -17,9 +17,27 @@ export function BriefingStatusBadge({
     return <Badge size="sm" variant="destructive">{t("briefings.statusFailed")}</Badge>;
   }
   if (status === BRIEFING_RUN_STATUSES.byKey.Dispatched) {
-    return <Badge size="sm" variant="secondary">{t("briefings.statusDispatched")}</Badge>;
+    return (
+      <Badge
+        data-briefing-status="dispatched"
+        size="sm"
+        title={t("settings.briefingStatusDispatchedHint")}
+        variant="info"
+      >
+        {t("briefings.statusDispatched")}
+      </Badge>
+    );
   }
-  return <Badge size="sm" variant="outline">{t("briefings.statusSucceeded")}</Badge>;
+  return (
+    <Badge
+      data-briefing-status="written"
+      size="sm"
+      title={t("settings.briefingStatusWrittenHint")}
+      variant="success"
+    >
+      {t("briefings.statusSucceeded")}
+    </Badge>
+  );
 }
 
 export interface BriefingRunHistoryProps {

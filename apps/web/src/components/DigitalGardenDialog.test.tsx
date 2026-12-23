@@ -59,12 +59,38 @@ describe("DigitalGardenDialog", () => {
     const requests: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
     const client = createTestInkadeClient((input, init) => {
       const url = requestUrl(input);
-      if (init?.method && init.method !== "GET") {
+      if (init?.method && init.method !== "GET" && !url.includes("/public-sites/preview")) {
         requests.push({
           url,
           method: init.method,
           body: JSON.parse(requestBody(init.body)) as Record<string, unknown>,
         });
+      }
+      if (url.includes("/public-sites/preview")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              sourceType: "space",
+              sourceId: "spc_one",
+              isDynamicRule: true,
+              documentCount: 142,
+              attachmentCount: 3,
+              documents: [
+                {
+                  id: "doc_1",
+                  slug: "doc-1",
+                  title: "Doc One",
+                  kind: "article",
+                  spaceId: "spc_one",
+                  tags: [],
+                  updatedAt: "2026-12-01T00:00:00.000Z",
+                },
+              ],
+              warnings: ["dynamic_source_auto_publishes_future_matches"],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
       }
       if (url.includes("/public-sites")) {
         return Promise.resolve(
@@ -114,8 +140,36 @@ describe("DigitalGardenDialog", () => {
   it("renders the create form with preset source and allows dismissing", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const changes: boolean[] = [];
-    const client = createTestInkadeClient((input) => {
+    const previewRequests: Array<Record<string, unknown>> = [];
+    const client = createTestInkadeClient((input, init) => {
       const url = requestUrl(input);
+      if (url.includes("/public-sites/preview")) {
+        previewRequests.push(JSON.parse(requestBody(init?.body)) as Record<string, unknown>);
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              sourceType: "space",
+              sourceId: "spc_preset",
+              isDynamicRule: true,
+              documentCount: 142,
+              attachmentCount: 3,
+              documents: [
+                {
+                  id: "doc_preset",
+                  slug: "preset-doc",
+                  title: "Preset Doc",
+                  kind: "article",
+                  spaceId: "spc_preset",
+                  tags: [],
+                  updatedAt: "2026-12-01T00:00:00.000Z",
+                },
+              ],
+              warnings: ["dynamic_source_auto_publishes_future_matches"],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
       if (url.includes("/public-sites")) {
         return Promise.resolve(
           new Response(JSON.stringify({ sites: [] }), {
@@ -147,6 +201,33 @@ describe("DigitalGardenDialog", () => {
       expect(harness!.document.body.querySelector<HTMLInputElement>("#garden-title")?.value).toBe(
         "Preset Garden",
       );
+      const preview = harness!.document.body.querySelector('[data-testid="garden-scope-preview"]');
+      expect(preview).not.toBeNull();
+      await waitForCondition(
+        () => (preview?.textContent ?? "").includes("142"),
+        { label: "server preview count > 100 rendered" },
+      );
+      expect(previewRequests).toEqual([{ sourceType: "space", sourceId: "spc_preset" }]);
+      expect(preview?.textContent).toContain("Attachments: 3");
+      expect(preview?.textContent).toContain("Future documents matching this Space or Saved View");
+
+      // Create submit stays disabled until dynamic boundary confirmation is checked
+      const submitBtn = [...harness!.document.body.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Save & Publish",
+      );
+      expect(submitBtn?.disabled).toBe(true);
+
+      const confirmBox = harness!.document.body.querySelector<HTMLElement>(
+        '[data-testid="garden-boundary-confirm-checkbox"]',
+      );
+      expect(confirmBox).not.toBeNull();
+      act(() => {
+        confirmBox?.click();
+      });
+      await waitForCondition(() => submitBtn?.disabled === false, {
+        label: "garden submit enabled after boundary confirm",
+      });
+
       const cancel = [...harness!.document.body.querySelectorAll<HTMLButtonElement>("button")].find(
         (button) => button.textContent?.trim() === "Cancel",
       );

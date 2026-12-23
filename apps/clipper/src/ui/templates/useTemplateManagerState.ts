@@ -13,6 +13,7 @@ import {
   loadStoredClipperTemplates,
   saveStoredClipperTemplates,
 } from "../../shared/storage/templates.ts";
+import { computeTemplateDiff } from "../../core/templates/diff.ts";
 import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import { statusError, statusSuccess, type ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
 import type { TemplateDryRunPreview } from "./TemplateDryRunTester.tsx";
@@ -29,6 +30,13 @@ import {
 } from "./template-utils.ts";
 import { useTemplateCloudAndImport } from "./useTemplateCloudAndImport.ts";
 
+export type PendingTemplateAction =
+  | { readonly kind: "select"; readonly templateId: string }
+  | { readonly kind: "create" }
+  | { readonly kind: "blueprint"; readonly blueprint: TemplateStarterBlueprint }
+  | { readonly kind: "import"; readonly templates: ClipperTemplate[] }
+  | { readonly kind: "reset" };
+
 export interface UseTemplateManagerOptions {
   readonly client: InkadeClient | null;
   readonly initialTemplateId?: string | null | undefined;
@@ -43,7 +51,7 @@ export function useTemplateManagerState({
   const { t } = useInkadeTranslation();
   const [templates, setTemplates] = useState<ClipperTemplate[]>([...BUILTIN_CLIPPER_TEMPLATES]);
   const [selectedId, setSelectedId] = useState<string>(BUILTIN_CLIPPER_TEMPLATES[0]?.id ?? "");
-  const [pendingSwitchId, setPendingSwitchId] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingTemplateAction | null>(null);
   const setNotice = useCallback((next: ClipperUiStatus | null) => {
     if (!next) return;
     if (next.kind === "error") {
@@ -52,7 +60,8 @@ export function useTemplateManagerState({
       inkadeNotifier.success(next.text);
     }
   }, []);
-  const [testerOpen, setTesterOpen] = useState(false);
+  const [testerOpen, setTesterOpen] = useState(true);
+  const [resetPreviewOpen, setResetPreviewOpen] = useState(false);
   const [testUrl, setTestUrl] = useState("https://github.com/saywhy-dev/inkade");
   const [testArticle, setTestArticle] = useState<ExtractedArticle | null>(null);
 
@@ -102,7 +111,7 @@ export function useTemplateManagerState({
     if (!initialTemplateId) return;
     if (templates.some((item) => item.id === initialTemplateId)) {
       setSelectedId(initialTemplateId);
-      setPendingSwitchId(null);
+      setPendingAction(null);
       onConsumeInitialTemplateId?.();
     }
   }, [initialTemplateId, onConsumeInitialTemplateId, templates]);
@@ -110,7 +119,7 @@ export function useTemplateManagerState({
   useEffect(() => {
     if (!selected) return;
     resetForm(templateToFormValues(selected));
-    setPendingSwitchId(null);
+    setPendingAction(null);
   }, [selected, resetForm]);
 
   const persistList = async (next: ClipperTemplate[]) => {
@@ -118,45 +127,24 @@ export function useTemplateManagerState({
     await saveStoredClipperTemplates(next);
   };
 
-  const handleSaveSelected = async (): Promise<boolean> => {
-    if (!selected) return false;
+  const handleSaveSelected = async (): Promise<ClipperTemplate[] | null> => {
+    if (!selected) return null;
     try {
-      if (!(await form.trigger())) return false;
+      if (!(await form.trigger())) return null;
       const updated = buildDraftTemplateFromValues(selected, getFormValues());
-      if (!updated) return false;
-      await persistList(templates.map((item) => (item.id === updated.id ? updated : item)));
+      if (!updated) return null;
+      const nextList = templates.map((item) => (item.id === updated.id ? updated : item));
+      await persistList(nextList);
       resetForm(templateToFormValues(updated));
       setNotice(statusSuccess(t("clipper.settingsSavedToast")));
-      return true;
+      return nextList;
     } catch (err) {
       setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
-      return false;
+      return null;
     }
   };
 
-  const handleSelectTemplateTab = (nextId: string) => {
-    if (nextId === selected?.id) return;
-    if (form.formState.isDirty) {
-      setPendingSwitchId(nextId);
-      return;
-    }
-    setSelectedId(nextId);
-  };
-
-  const handleConfirmSaveAndSwitch = () => {
-    void handleSaveSelected()
-      .then((ok) => {
-        if (ok && pendingSwitchId) {
-          setSelectedId(pendingSwitchId);
-          setPendingSwitchId(null);
-        }
-      })
-      .catch((err) => {
-        setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
-      });
-  };
-
-  const handleCreateTemplate = async () => {
+  const createTemplateNow = async (baseList: ClipperTemplate[] = templates) => {
     try {
       const newTpl = clipperTemplateSchema.parse({
         id: `tpl_custom_${Date.now().toString(36)}`,
@@ -173,24 +161,60 @@ export function useTemplateManagerState({
         appendToDaily: false,
         dailyLineTemplate: "- [[{{title}}]] ({{url}})",
       });
-      await persistList([...templates, newTpl]);
+      await persistList([...baseList, newTpl]);
       setSelectedId(newTpl.id);
     } catch (err) {
       setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
     }
   };
 
-  const handleCreateFromBlueprint = async (blueprint: TemplateStarterBlueprint) => {
+  const createFromBlueprintNow = async (
+    blueprint: TemplateStarterBlueprint,
+    baseList: ClipperTemplate[] = templates,
+  ) => {
     try {
       const name = t(blueprint.nameKey);
       const description = t(blueprint.descKey);
       const created = instantiateBlueprintTemplate(blueprint, name, description);
-      await persistList([...templates, created]);
+      await persistList([...baseList, created]);
       setSelectedId(created.id);
       setNotice(statusSuccess(t("clipper.templateBlueprintCreatedToast", { name })));
     } catch (err) {
       setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
     }
+  };
+
+  const handleSelectTemplateTab = (nextId: string) => {
+    if (nextId === selected?.id) return;
+    if (form.formState.isDirty) {
+      setPendingAction({ kind: "select", templateId: nextId });
+      return;
+    }
+    setSelectedId(nextId);
+  };
+
+  const handleCreateTemplate = async () => {
+    if (form.formState.isDirty) {
+      setPendingAction({ kind: "create" });
+      return;
+    }
+    await createTemplateNow();
+  };
+
+  const handleCreateFromBlueprint = async (blueprint: TemplateStarterBlueprint) => {
+    if (form.formState.isDirty) {
+      setPendingAction({ kind: "blueprint", blueprint });
+      return;
+    }
+    await createFromBlueprintNow(blueprint);
+  };
+
+  const handleRequestResetBuiltins = () => {
+    if (form.formState.isDirty) {
+      setPendingAction({ kind: "reset" });
+      return;
+    }
+    setResetPreviewOpen(true);
   };
 
   const handleDeleteSelected = async () => {
@@ -209,11 +233,17 @@ export function useTemplateManagerState({
       const defaults = BUILTIN_CLIPPER_TEMPLATES.map((tpl) => ({ ...tpl }));
       await persistList(defaults);
       setSelectedId(defaults[0]?.id ?? "");
+      setResetPreviewOpen(false);
       setNotice(statusSuccess(t("clipper.templateResetSuccess")));
     } catch (err) {
       setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
     }
   };
+
+  const resetDiff = useMemo(
+    () => (resetPreviewOpen ? computeTemplateDiff(templates, BUILTIN_CLIPPER_TEMPLATES) : null),
+    [resetPreviewOpen, templates],
+  );
 
   const cloudAndImport = useTemplateCloudAndImport({
     client,
@@ -225,7 +255,65 @@ export function useTemplateManagerState({
     setTestArticle,
     setTesterOpen,
     testUrl,
+    shouldDeferImport: () => form.formState.isDirty,
+    onDeferImport: (validated) => setPendingAction({ kind: "import", templates: validated }),
   });
+
+  const executePendingAction = async (
+    action: PendingTemplateAction,
+    baseList: ClipperTemplate[] = templates,
+  ) => {
+    setPendingAction(null);
+    if (action.kind === "select") {
+      setSelectedId(action.templateId);
+      return;
+    }
+    if (action.kind === "create") {
+      await createTemplateNow(baseList);
+      return;
+    }
+    if (action.kind === "blueprint") {
+      await createFromBlueprintNow(action.blueprint, baseList);
+      return;
+    }
+    if (action.kind === "import") {
+      cloudAndImport.openImportPreview(action.templates);
+      return;
+    }
+    setResetPreviewOpen(true);
+  };
+
+  const handleConfirmSaveAndSwitch = () => {
+    const action = pendingAction;
+    if (!action) return;
+    void handleSaveSelected()
+      .then(async (savedList) => {
+        if (!savedList) return;
+        await executePendingAction(action, savedList);
+      })
+      .catch((err) => {
+        setNotice(statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })));
+      });
+  };
+
+  const handleDiscardAndSwitch = () => {
+    const action = pendingAction;
+    if (!action) return;
+    if (selected) {
+      resetForm(templateToFormValues(selected));
+    }
+    void executePendingAction(action, templates);
+  };
+
+  const handleCancelPendingAction = () => {
+    setPendingAction(null);
+  };
+
+  let pendingSwitchId: string | null = null;
+  if (pendingAction) {
+    pendingSwitchId =
+      pendingAction.kind === "select" ? pendingAction.templateId : pendingAction.kind;
+  }
 
   const dryRunPreview: TemplateDryRunPreview | null = useMemo(() => {
     if (!testerOpen || !selected) return null;
@@ -279,7 +367,7 @@ export function useTemplateManagerState({
     templates,
     selected,
     pendingSwitchId,
-    setPendingSwitchId,
+    setPendingSwitchId: handleCancelPendingAction,
     setSelectedId,
     isDirty: form.formState.isDirty,
     testerOpen,
@@ -292,9 +380,15 @@ export function useTemplateManagerState({
     handleSaveSelected,
     handleSelectTemplateTab,
     handleConfirmSaveAndSwitch,
+    handleDiscardAndSwitch,
+    handleCancelPendingAction,
     handleCreateTemplate,
     handleCreateFromBlueprint,
     handleDeleteSelected,
+    resetPreviewOpen,
+    setResetPreviewOpen,
+    resetDiff,
+    handleRequestResetBuiltins,
     handleResetBuiltins,
     ...cloudAndImport,
   };
