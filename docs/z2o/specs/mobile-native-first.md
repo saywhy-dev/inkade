@@ -1,7 +1,7 @@
 # Living Spec · Native-First Enterprise Mobile Workspace (`mobile-native-first`)
 
 - **Gate**: `G5_verify_compound` **PASSED** (branch `feat/mobile-native-first` off `main@51b7c9b9`; V1 **32/32 screens** + V2 competitor-inspired upgrade **17/17 screens** all converged to **`0 P0 / 0 P1 / 0 P2`** on Android 15 ARM64 Release APK; full CI **1,745/1,745** unit + **103/103** Playwright E2E; iOS honestly `blocked` pending Xcode host)
-- **Upstream Contracts**: `docs/PRODUCT-STRATEGY-RESEARCH-AND-PRIMITIVES.md`, `docs/UNIVERSAL-PRIMITIVES-UX-SPEC.md`, `docs/UX-DESIGN-SYSTEM.md`, `docs/MOBILE-NATIVE-ARCHITECTURE-PLAN.md`, `docs/DEVELOPMENT-STANDARDS.md` §5
+- **Upstream Contracts**: `docs/archive/PRODUCT-STRATEGY-RESEARCH-AND-PRIMITIVES.md`, `docs/archive/UNIVERSAL-PRIMITIVES-UX-SPEC.md`, `docs/UX-DESIGN-SYSTEM.md`, `docs/MOBILE-ARCHITECTURE.md`（历史归档：`docs/archive/MOBILE-NATIVE-ARCHITECTURE-PLAN.md`）, `docs/DEVELOPMENT-STANDARDS.md` §5
 
 ## 1. Purpose & Primitives
 

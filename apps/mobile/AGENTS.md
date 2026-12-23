@@ -7,4 +7,4 @@
 - **Expo 原生插件 fail-closed**：`plugins/with-android-release-signing.js` 缺正式 keystore 默认抛 `GradleException` 拒绝签名；`network_security_config` 默认 HTTPS-only 禁通配明文；改动插件后必跑 `bun run verify:native-plugins`（14 份内存产物 + Swift `try?` 单调白名单），prebuild 后跑 `bun run --cwd apps/mobile verify:android-security`。
 - **`local_only` 能力矩阵**：7 项远程受限能力收敛于 `src/shell/local-vault-flag.ts` 与 `src/shell/local-only-capability-ui.ts`，由 `src/shell/__tests__/local-only-capability-matrix.test.ts` 守护（遇限弹友好 toast 并引导 `/connect`，禁直接抛 401）。
 - **字段对等与国际化和测试**：`@inkade/core/parity`（`ENTITY_FIELD_MATRIX`）仅测试可读（见 `src/api/__tests__/first-bind-parity.pbt.test.ts`），严禁生产代码值导入；所有文案走 `@inkade/i18n`；单测 `bun run --cwd apps/mobile test`。
-- **架构指针**：见 [docs/MOBILE-ARCHITECTURE.md](../../docs/MOBILE-ARCHITECTURE.md) 与 [docs/MOBILE-NATIVE-ARCHITECTURE-PLAN.md](../../docs/MOBILE-NATIVE-ARCHITECTURE-PLAN.md)。
+- **架构指针**：见 [docs/MOBILE-ARCHITECTURE.md](../../docs/MOBILE-ARCHITECTURE.md)。

@@ -122,7 +122,7 @@ All workspace gates re-executed end-to-end and passed on `main` after all fixes:
 ## 7. Gate 5 · Native-First Enterprise Mobile Workspace (`feat/mobile-native-first`, `2026-12-08`)
 
 - **Branch**: `feat/mobile-native-first` (off `main@51b7c9b9`)
-- **Living Spec & Architecture Plan**: `docs/z2o/specs/mobile-native-first.md`, `docs/MOBILE-NATIVE-ARCHITECTURE-PLAN.md`
+- **Living Spec & Architecture Plan**: `docs/z2o/specs/mobile-native-first.md`, `docs/MOBILE-ARCHITECTURE.md`（历史归档：`docs/archive/MOBILE-NATIVE-ARCHITECTURE-PLAN.md`）
 - **Release Artifact**: `apps/mobile/android/app/build/outputs/apk/release/app-release.apk` (`51 MiB`, `arm64-v8a` Release APK, Hermes + bundled `web-dist`, zero Metro, zero legacy `app/web.tsx`)
 - **Emulator Target**: Isolated Android 15 AVD `g1scan` (`-read-only -port 5556 -gpu host`; physical phone `833d282b` untouched; cleanly shut down after every run)
 
@@ -234,7 +234,7 @@ All workspace gates re-executed end-to-end and passed on `main` after all fixes:
 ## 11. Gate 5 · Enterprise 100-Point Multi-Workspace SaaS & Cross-Platform Convergence (`feat/enterprise-100-saas`, `2026-12-09`)
 
 - **Worktree & Branch**: `inkade-worktrees/enterprise-100` · `feat/enterprise-100-saas` (rebased/merged cleanly with `main@5a90630b` preserving 100% of `feat/mobile-2026-liquid-craft` visual craft)
-- **Architecture & Execution Plan**: [`docs/ENTERPRISE-100-ARCHITECTURE-PLAN.md`](../ENTERPRISE-100-ARCHITECTURE-PLAN.md) (Waves 0–6 all landed and verified)
+- **Architecture & Execution Plan**: [`docs/archive/ENTERPRISE-100-ARCHITECTURE-PLAN.md`](../archive/ENTERPRISE-100-ARCHITECTURE-PLAN.md) (Waves 0–6 all landed and verified)
 - **Release Artifacts**:
   - Web Production Bundle (`apps/web/dist`): **0 WARN / 0 FAIL** (`Initial JS 2003.02 KiB raw / 612.52 KiB gzip`, `Initial CSS 664.18 KiB raw / 88.91 KiB gzip` with 9 non-default skins lazy-loaded, `PWA precache 18 entries / 2798.12 KiB`)
   - Standalone Lightweight Mobile Editor (`apps/web/dist-mobile-editor` → `apps/mobile/assets/web-dist`): **73 files, 6.90 MiB / 7.00 MiB, 0 forbidden desktop chunks**

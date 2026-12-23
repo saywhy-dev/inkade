@@ -407,6 +407,6 @@ bun run test:e2e                 # Playwright E2E（含离线 SQLite 混沌、En
 ## 文档与开源许可
 
 - [系统架构蓝图](./docs/ARCHITECTURE.md) · [技术选型与 ADR](./docs/TECH-STACK.md) · [部署运维手册](./docs/DEPLOYMENT.md) · [宿主集成指南](./docs/INTEGRATION-GUIDE.md) · [设计系统规范](./docs/UX-DESIGN-SYSTEM.md) · [移动端架构](./docs/MOBILE-ARCHITECTURE.md) · [剪藏扩展架构](./docs/CLIPPER-ARCHITECTURE.md)
-- [工程开发标准](./docs/DEVELOPMENT-STANDARDS.md) · [代码洁癖活规范](./docs/CODE-HYGIENE-LIVING-SPEC.md) · [门禁账本](./GATES.md) · [安全策略](./SECURITY.md) · [更新日志](./CHANGELOG.md) · [第三方声明](./THIRD-PARTY-NOTICES.md)
+- [工程开发标准](./docs/DEVELOPMENT-STANDARDS.md) · [门禁账本](./GATES.md) · [安全策略](./SECURITY.md) · [更新日志](./CHANGELOG.md) · [第三方声明](./THIRD-PARTY-NOTICES.md)
 
 本项目基于 **[MIT License](./LICENSE)** 开源，依赖树严格限制为宽松许可（MIT / Apache-2.0 / BSD / ISC / CC0-1.0），零 AGPL / GPL / BSL 运行时依赖（由 `bun run check:licenses` 自动守护）。

@@ -182,6 +182,60 @@ describe("SSE replay cleanup", () => {
     }
   });
 
+  test("lowers sync.gap fromSeq when an earlier seq arrives after replay staging overflow", async () => {
+    const { instance } = await createTestApp({ prefix: "inkade-sse-staged-min-", inMemory: true });
+    const app = createScopedRealtimeApp(instance, 1);
+    const hub = instance.sseHub;
+    const boundFilter = hub.filterEventsForScope.bind(hub);
+    const capturedSubscribers: SseSubscriber[] = [];
+    const boundSubscribe = hub.subscribe.bind(hub);
+    hub.subscribe = (subscriber) => {
+      capturedSubscribers.push(subscriber);
+      return boundSubscribe(subscriber);
+    };
+
+    const historyEvt = hub.publish({
+      type: "sync.poke",
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      spaceId: null,
+      actorType: "human",
+      payload: { syncSeq: 1, syncEpoch: "evt_history_min", reason: "sync_push" },
+    });
+
+    hub.filterEventsForScope = async (...args) => {
+      const subscriber = capturedSubscribers[0]!;
+      const seqs = [historyEvt.seq + 10, historyEvt.seq + 8, historyEvt.seq + 5, historyEvt.seq + 9];
+      for (let i = 0; i < seqs.length; i += 1) {
+        const liveEvt: InkadeEvent = {
+          ...historyEvt,
+          seq: seqs[i]!,
+          eventId: `evt_min_${i}`,
+          payload: { syncSeq: seqs[i]!, syncEpoch: `evt_min_${i}`, reason: "sync_push" },
+        } as InkadeEvent;
+        await subscriber.send(liveEvt);
+      }
+      return boundFilter(...args);
+    };
+
+    const controller = new AbortController();
+    try {
+      const response = await app.request("http://localhost/events", {
+        headers: { "Last-Event-ID": "0" },
+        signal: controller.signal,
+      });
+      expect(response.status).toBe(200);
+      const frames = await readSseFramesUntil(response, (seen) =>
+        seen.some((frame) => frame.event === "sync.gap"),
+      );
+      const gapFrame = frames.find((frame) => frame.event === "sync.gap");
+      expect(gapFrame?.data.fromSeq).toBe(historyEvt.seq + 5);
+    } finally {
+      controller.abort();
+      Reflect.deleteProperty(hub, "filterEventsForScope");
+      Reflect.deleteProperty(hub, "subscribe");
+    }
+  });
+
   test("deduplicates replay vs staged events by eventId so transient events sharing seq are preserved", async () => {
     const { instance } = await createTestApp({ prefix: "inkade-sse-eventid-dedupe-", inMemory: true });
     const app = createScopedRealtimeApp(instance, 10);

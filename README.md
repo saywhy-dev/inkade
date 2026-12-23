@@ -407,6 +407,6 @@ bun run test:e2e                 # Playwright E2E (incl. offline SQLite chaos, E
 ## Documentation & License
 
 - [Architecture Blueprint](./docs/ARCHITECTURE.md) · [Tech Stack & ADRs](./docs/TECH-STACK.md) · [Deployment Guide](./docs/DEPLOYMENT.md) · [Host Integration Guide](./docs/INTEGRATION-GUIDE.md) · [UX Design System](./docs/UX-DESIGN-SYSTEM.md) · [Mobile Architecture](./docs/MOBILE-ARCHITECTURE.md) · [Web Clipper Architecture](./docs/CLIPPER-ARCHITECTURE.md)
-- [Development Standards](./docs/DEVELOPMENT-STANDARDS.md) · [Code Hygiene Spec](./docs/CODE-HYGIENE-LIVING-SPEC.md) · [Gate Ledger](./GATES.md) · [Security Policy](./SECURITY.md) · [Changelog](./CHANGELOG.md) · [Third-Party Notices](./THIRD-PARTY-NOTICES.md)
+- [Development Standards](./docs/DEVELOPMENT-STANDARDS.md) · [Gate Ledger](./GATES.md) · [Security Policy](./SECURITY.md) · [Changelog](./CHANGELOG.md) · [Third-Party Notices](./THIRD-PARTY-NOTICES.md)
 
 Licensed under the **[MIT License](./LICENSE)** — strictly permissive dependencies (MIT / Apache-2.0 / BSD / ISC / CC0-1.0); zero AGPL, GPL, or BSL code anywhere in the runtime graph (enforced by `bun run check:licenses`).

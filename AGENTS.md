@@ -4,7 +4,7 @@
 
 ## GA 兼容与基线
 
-- **Drizzle 冻结**：`0000_enterprise_kernel`/`0001_fts5`/`0002_index_jobs` SQL 与 `meta/0000_snapshot.json` 永久冻结，仅允追加 `idx>=3` 增量（如 `0003_worker_jobs_and_fts_leases.sql`），由 `check:drizzle-immutability` 与 Tier G2 守护。
+- **Drizzle 冻结**：`0000_enterprise_kernel`/`0001_fts5`/`0002_index_jobs` SQL 与 `meta/0000_snapshot.json` 永久冻结，仅允追加 `idx>=3` 增量（已提交 `0003_worker_jobs_and_fts_leases.sql`、`0004_query_indexes.sql`），由 `check:drizzle-immutability` 与 Tier G2 守护。
 - **Sync V4 窗口**：维持 `[N-1, N]` 兼容（`protocolVersion=4`, `LOCAL_SYNC_STORAGE_VERSION=4`）；`< N-1` 走 D5 fail-closed 与逃生导出；`v3->v4` 迁移留至 GA+1；禁静默丢数据。
 - **备份与零 shim**：全量 ZIP 导出必含 `_inkade/backup-manifest.json`（校验异常标 `partial`）。内部代码零死代码、零双写桥、零永久 shim。
 
@@ -24,7 +24,7 @@
 
 ## 包依赖方向
 
-`core` / `i18n` → `db` | `sync-engine` | `sdk`（零 `sync-engine`） → `client-runtime`（L2.5，合流 `core`+`sync-engine`+`sdk`） | `ade-kit` | `cli` / `ui` → `editor` → `editor-host` → `apps/*`（`clipper-core` 供 `clipper`/`server`）。`packages/*` 禁 import `apps/*`。
+`core` / `i18n` → `migration-core`（L1.5，仅依 `core`） | `db` | `sync-engine` | `sdk`（零 `sync-engine`） → `client-runtime`（L2.5，合流 `core`+`sync-engine`+`sdk`） | `ade-kit` | `cli` / `ui` → `editor` → `editor-host` → `apps/*`（`clipper-core` 供 `clipper`/`server`）。`packages/*` 禁 import `apps/*`。
 
 ## UI、节奏与验证
 
@@ -48,5 +48,5 @@ bun run report:entropy-gc        # 熵增热点报表（-- --json）
 - [DEVELOPMENT-STANDARDS.md](./docs/DEVELOPMENT-STANDARDS.md) — 门禁、治理工具、测试与命令总表
 - [ARCHITECTURE.md](./docs/ARCHITECTURE.md) — 架构、拓扑/目录、Schema、Sync V4、MCP V2.5
 - [TECH-STACK.md](./docs/TECH-STACK.md) · [UX-DESIGN-SYSTEM.md](./docs/UX-DESIGN-SYSTEM.md) · [ui-baseline/INDEX.md](./docs/ui-baseline/INDEX.md)
-- [CODE-HYGIENE-LIVING-SPEC.md](./docs/CODE-HYGIENE-LIVING-SPEC.md) · [GATES.md](./GATES.md) · [DEPLOYMENT.md](./docs/DEPLOYMENT.md) · [INTEGRATION-GUIDE.md](./docs/INTEGRATION-GUIDE.md)
+- [GATES.md](./GATES.md) · [DEPLOYMENT.md](./docs/DEPLOYMENT.md) · [INTEGRATION-GUIDE.md](./docs/INTEGRATION-GUIDE.md)
 - 子目录：[apps/mobile/AGENTS.md](./apps/mobile/AGENTS.md) · [apps/clipper/AGENTS.md](./apps/clipper/AGENTS.md)

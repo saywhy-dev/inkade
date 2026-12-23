@@ -6,7 +6,7 @@
 > **原生 Android 15 实机基线**：`6600fee5`+P2（2026-12-17，Android 15 `g1scan` 模拟器 · Expo SDK 58 Release APK 14/14 经典主流程 + 6/6 扩展 V2.3 屏全绿、0 fatal、22/22 视觉复检通过，更新 `mobile-android/` 共 22 张代表帧：连接、Daily、Inbox、Library、Tasks 列表/Agenda 含定时块/未排期池、Space Hub、Project 详情、Threads、Search、Capture 常规/多态切换、文档阅读/编辑/修订、设置 Hub/外观浅暗/阅读排版/同步健康/工作区）<br>
 > **Phase 0–4 全站 UI/UX 与 Agent IA 合并收口复拍**：`phase4-ux-ia`（2026-12-17，隔离 Showcase 实例，复拍受影响的 16 帧代表图：`daily/{desktop-1440-light,desktop-1440-dark}`、`inbox/desktop-1440-light`、`tasks/{list,board,agenda,desktop}-1440-*`、`library/{list,grid}-1440-light`、`document/{article-1440-inkade-light,header-more-menu-1440,inspector-open-1440}`、`settings/{workspace-1440-light,sync-1280-light,integrations-1440-light,capture-1440-light}`；原 `/threads` 路由已于 Phase 2 物理退役，旧帧保留作历史对照）<br>
 > **机器清单**：[manifest.json](./manifest.json)（84 张精选代表图：80 张实机页面态 + 4 张 Linear 2026 标杆参考，含 22 张原生 Android 15 V2.3 基线帧）  
-> **更新规范**：见 [README.md](./README.md) · **历史视觉专项账本**：[../VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md](../VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md) · **历史视觉专项计划**：[../UIUX-CRAFT-REMEDIATION-PLAN.md](../UIUX-CRAFT-REMEDIATION-PLAN.md)
+> **更新规范**：见 [README.md](./README.md) · **历史视觉专项账本**：[../archive/VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md](../archive/VISUAL-AND-UX-DEFECT-AUDIT-RECORD.md) · **历史视觉专项计划**：[../archive/UIUX-CRAFT-REMEDIATION-PLAN.md](../archive/UIUX-CRAFT-REMEDIATION-PLAN.md)
 
 ---
 

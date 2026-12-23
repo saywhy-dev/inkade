@@ -1,8 +1,8 @@
 # Living Spec · Inkade Offline Sync Engine & Standalone Desktop Sidecar
 
 > Canonical references:
-> - `docs/OFFLINE-SYNC-ENDSTATE-ARCHITECTURE.md` (`ENDSTATE_ARCHITECTURE_V2.1_FINAL`)
-> - `docs/OFFLINE-SYNC-EXECUTION-PLAN.md` (`EXECUTION_PLAN_AND_RFC_V2.1_FINAL`)
+> - `docs/archive/OFFLINE-SYNC-ENDSTATE-ARCHITECTURE.md` (`ENDSTATE_ARCHITECTURE_V2.1_FINAL`)
+> - `docs/archive/OFFLINE-SYNC-EXECUTION-PLAN.md` (`EXECUTION_PLAN_AND_RFC_V2.1_FINAL`)
 
 ## Purpose & Primitives
 

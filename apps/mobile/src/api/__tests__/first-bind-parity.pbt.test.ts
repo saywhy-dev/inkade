@@ -87,13 +87,6 @@ function getFieldsByFirstBindDisposition(
     .sort();
 }
 
-const NOW_SUPPORTED_OUTLINE_FIELDS = [
-  "OutlineNode.collapsed",
-  "OutlineNode.embeddedEntity",
-  "OutlineNode.mirrorOfNodeId",
-  "OutlineNode.rolledOverToDocId",
-] as const;
-
 const NON_DEFAULT_UNSUPPORTED_FIXTURES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   "OutlineNode.authorType": { authorType: "agent" },
   "OutlineNode.authorId": { authorId: "usr_agent_1" },
@@ -436,9 +429,7 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
       }
     }
     const blockerKeys = Object.keys(NON_DEFAULT_UNSUPPORTED_FIXTURES).sort();
-    expect(matrixBlockers.sort()).toEqual(
-      [...blockerKeys, ...NOW_SUPPORTED_OUTLINE_FIELDS].sort(),
-    );
+    expect(matrixBlockers.sort()).toEqual(blockerKeys);
 
     for (const blockerKey of blockerKeys) {
       const subDir = mkdtempSync(join(tmpdir(), "inkade-fbm-blk-"));
