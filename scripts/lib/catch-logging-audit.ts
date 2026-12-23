@@ -443,7 +443,7 @@ function isDiagnosticCallResultHandled(call: ts.CallExpression): boolean {
 }
 
 function lhsContainsIdentifier(expr: ts.Expression, name: string): boolean {
-  const unwrapped = unwrapTsExprNode(expr);
+  const unwrapped = unwrapWriteTarget(expr);
   if (ts.isIdentifier(unwrapped)) return unwrapped.text === name;
   if (ts.isArrayLiteralExpression(unwrapped)) {
     return unwrapped.elements.some((el) => {
@@ -468,7 +468,7 @@ function lhsContainsIdentifier(expr: ts.Expression, name: string): boolean {
   return false;
 }
 
-function getFunctionLikeBody(node: ts.Node): ts.ConciseBody | undefined {
+function getFunctionLikeOwner(node: ts.Node): ts.FunctionLikeDeclarationBase | undefined {
   if (
     ts.isFunctionDeclaration(node) ||
     ts.isFunctionExpression(node) ||
@@ -478,14 +478,14 @@ function getFunctionLikeBody(node: ts.Node): ts.ConciseBody | undefined {
     ts.isGetAccessorDeclaration(node) ||
     ts.isSetAccessorDeclaration(node)
   ) {
-    return node.body;
+    return node;
   }
   return undefined;
 }
 
-function isParameterMutatedInOwnerBody(param: ts.ParameterDeclaration, paramName: string): boolean {
-  const ownerBody = getFunctionLikeBody(param.parent);
-  if (!ownerBody) return false;
+function isParameterMutatedInOwner(param: ts.ParameterDeclaration, paramName: string): boolean {
+  const owner = getFunctionLikeOwner(param.parent);
+  if (!owner) return false;
   let mutated = false;
   const visit = (curr: ts.Node): void => {
     if (mutated) return;
@@ -512,7 +512,11 @@ function isParameterMutatedInOwnerBody(param: ts.ParameterDeclaration, paramName
     }
     ts.forEachChild(curr, visit);
   };
-  visit(ownerBody);
+  for (const sibling of owner.parameters) {
+    if (sibling.initializer) visit(sibling.initializer);
+    if (mutated) return true;
+  }
+  if (owner.body) visit(owner.body);
   return mutated;
 }
 
@@ -521,7 +525,7 @@ function isTrustedEngineContextParameter(decl: ts.ParameterDeclaration, ctx: Cat
     ts.isIdentifier(decl.name) &&
     decl.initializer === undefined &&
     isTypeRefToTrusted(decl.type, ctx.engineRuntimeContextTypeNames, decl) &&
-    !isParameterMutatedInOwnerBody(decl, decl.name.text)
+    !isParameterMutatedInOwner(decl, decl.name.text)
   );
 }
 

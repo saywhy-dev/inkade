@@ -5214,7 +5214,7 @@ export function badVoidGuard() {
     expect(badGuardReport.dotCatchUnresolved).toHaveLength(1);
   });
 
-  test("Review #13-R2: blocks class property forgery, typed locals, generic shadowing, and missing/shadowed createEngineContext", () => {
+  test("Review #13-R2/R3/R4: blocks class property forgery, param mutation/defaults, bare-this escapes, static/object this, and generic shadowing", () => {
     const repo = createTempRepo();
     writeRepoFile(
       repo,
@@ -5913,6 +5913,54 @@ export class ShadowedNsFactoryRunner {
   }
 }
 export const keepLifecycle = lifecycle;
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-ctor-sibling-param-reassign.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export class CtorSiblingParamReassignRunner {
+  private readonly ctx: EngineRuntimeContext;
+  constructor(ctx: EngineRuntimeContext, _m = (ctx = makeFake())) {
+    void _m;
+    this.ctx = ctx;
+  }
+  tick() {
+    try { run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-fn-sibling-param-reassign.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export function badFnSiblingParamReassign(ctx: EngineRuntimeContext, _m = (ctx = makeFake())) {
+  void _m;
+  try { run(); } catch (err) { void ctx.recordDiagnostic("warn", "pull", String(err)); }
+  p.catch((err) => { void ctx.recordDiagnostic("warn", "push", String(err)); });
+}
+`,
+      },
+      {
+        file: "packages/sync-engine/src/core/neg-param-angle-assert-reassign.ts",
+        code: `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+declare function makeFake(): EngineRuntimeContext;
+
+export function badParamAngleAssertReassign(ctx: EngineRuntimeContext) {
+  (<EngineRuntimeContext>ctx) = makeFake();
+  try { run(); } catch (err) { void ctx.recordDiagnostic("warn", "pull", String(err)); }
+  p.catch((err) => { void ctx.recordDiagnostic("warn", "push", String(err)); });
+}
 `,
       },
     ];
