@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_HANDOFF_ACTIONS,
   DOCUMENT_KINDS,
   resolveDocumentDisplayTitle,
   type DocumentId,
@@ -229,7 +230,7 @@ export function InboxHandoffMenu({
               disabled={pending}
               onClick={() =>
                 runAction({
-                  action: "move_to_target",
+                  action: DOCUMENT_HANDOFF_ACTIONS.byKey.MoveToTarget,
                   targetSpaceId: effectiveSpaceId,
                   ...(effectiveProject ? { targetProjectId: effectiveProject.id } : {}),
                 })
@@ -246,7 +247,7 @@ export function InboxHandoffMenu({
               disabled={pending}
               onClick={() =>
                 runAction({
-                  action: "convert_to_article",
+                  action: DOCUMENT_HANDOFF_ACTIONS.byKey.ConvertToArticle,
                   targetSpaceId: effectiveSpaceId,
                   ...(effectiveProject ? { targetProjectId: effectiveProject.id } : {}),
                 })
@@ -300,7 +301,7 @@ export function InboxHandoffMenu({
                 onClick={() => {
                   if (!effectiveOutline) return;
                   runAction({
-                    action: "append_to_outline",
+                    action: DOCUMENT_HANDOFF_ACTIONS.byKey.AppendToOutline,
                     targetOutlineDocumentId: effectiveOutline.id,
                     ...(effectiveProject ? { targetProjectId: effectiveProject.id } : {}),
                   });

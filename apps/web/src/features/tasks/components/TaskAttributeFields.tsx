@@ -23,7 +23,7 @@ export function TaskRecurrenceSelector({
   readonly onSelectRule: (rule: TaskRecurrenceRule | null) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const isPreset = (TASK_RECURRENCE_RULES as readonly string[]).includes(value);
+  const isPreset = TASK_RECURRENCE_RULES.is(value);
   const [customOpen, setCustomOpen] = useState(Boolean(value && !isPreset));
   const [customDraft, setCustomDraft] = useState(value);
   const [customError, setCustomError] = useState(false);
@@ -59,7 +59,7 @@ export function TaskRecurrenceSelector({
         >
           {t("tasks.recurrenceNone")}
         </Button>
-        {TASK_RECURRENCE_RULES.map((rule) => {
+        {TASK_RECURRENCE_RULES.values.map((rule) => {
           const active = value === rule;
           return (
             <Button

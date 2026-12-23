@@ -4,6 +4,7 @@ import {
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   formatRelativeTime,
+  LIBRARY_SORT_FIELDS,
   projectLibraryDocuments,
   SAVED_VIEW_TARGETS,
   type CommentAnchorKind,
@@ -414,8 +415,8 @@ export type SavedViewMobileAction =
     };
 
 function resolveSavedViewSortMode(sortBy?: SavedView["filter"]["sortBy"]): LibrarySortMode {
-  if (sortBy === "createdAt") return "created";
-  if (sortBy === "title") return "title";
+  if (sortBy === LIBRARY_SORT_FIELDS.byKey.CreatedAt) return "created";
+  if (sortBy === LIBRARY_SORT_FIELDS.byKey.Title) return "title";
   return "updated";
 }
 
@@ -453,9 +454,9 @@ function hasUnsupportedDocumentFilterFields(view: SavedView): boolean {
   const { filter } = view;
   const unsupportedSort =
     filter.sortBy !== undefined &&
-    filter.sortBy !== "updatedAt" &&
-    filter.sortBy !== "createdAt" &&
-    filter.sortBy !== "title";
+    filter.sortBy !== LIBRARY_SORT_FIELDS.byKey.UpdatedAt &&
+    filter.sortBy !== LIBRARY_SORT_FIELDS.byKey.CreatedAt &&
+    filter.sortBy !== LIBRARY_SORT_FIELDS.byKey.Title;
   return Boolean(
     (filter.rules?.length ?? 0) > 0 ||
       hasObjectEntries(filter.propertyFilter) ||

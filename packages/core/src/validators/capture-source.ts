@@ -56,7 +56,7 @@ export const controlledSourceMetaRecordSchema = z
     }
   });
 
-export const handoffDocumentActionSchema = z.enum(DOCUMENT_HANDOFF_ACTIONS);
+export const handoffDocumentActionSchema = z.enum(DOCUMENT_HANDOFF_ACTIONS.values);
 
 function validateMoveToTargetHandoff(
   val: {
@@ -122,9 +122,9 @@ export const handoffDocumentBodySchema = z
     expectedVersion: z.number().int().positive().optional(),
   })
   .superRefine((val, ctx) => {
-    if (val.action === "move_to_target") {
+    if (val.action === DOCUMENT_HANDOFF_ACTIONS.byKey.MoveToTarget) {
       validateMoveToTargetHandoff(val, ctx);
-    } else if (val.action === "convert_to_article") {
+    } else if (val.action === DOCUMENT_HANDOFF_ACTIONS.byKey.ConvertToArticle) {
       validateConvertToArticleHandoff(val, ctx);
     } else {
       validateAppendToOutlineHandoff(val, ctx);

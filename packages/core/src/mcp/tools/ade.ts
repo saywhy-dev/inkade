@@ -14,7 +14,7 @@ import {
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
-import { mcpResponseFormatSchema } from "../toolsets.ts";
+import { MCP_TOOLSETS, mcpResponseFormatSchema } from "../toolsets.ts";
 
 const URGENCY_LABEL = HUMAN_DECISION_URGENCIES.values.map((u) => `'${u}'`).join("|");
 
@@ -82,7 +82,7 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
   list_bound_threads: defineToolDefinition({
     mcpName: "list_bound_threads",
     title: "List Bound Threads",
-    toolset: "ade",
+    toolset: MCP_TOOLSETS.byKey.Ade,
     description: "List ADE thread bindings visible under TokenScope.",
     whenToUse: "Inspect queued, running, waiting-input, or canceled bindings dispatched from Inkade.",
     requiredPermission: "read",
@@ -110,7 +110,7 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
   get_thread_binding: defineToolDefinition({
     mcpName: "get_thread_binding",
     title: "Get Thread Binding",
-    toolset: "ade",
+    toolset: MCP_TOOLSETS.byKey.Ade,
     description: "Read a bound thread's approval state and steering notes, optionally marking steering delivered.",
     whenToUse: "Poll human decisions or steering queue for an active binding.",
     requiredPermission: "read",
@@ -129,7 +129,7 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
   manage_thread_binding: defineToolDefinition({
     mcpName: "manage_thread_binding",
     title: "Bind, Claim, Update, or Cancel Thread",
-    toolset: "ade",
+    toolset: MCP_TOOLSETS.byKey.Ade,
     description:
       "Bind a session (`action:'bind'`), claim a queued binding (`action:'claim'`), sync progress (`action:'update'`), or request/ack cancel (`action:'cancel'`).",
     whenToUse: "Manage entity-agnostic ADE thread binding lifecycle, steps, activities, and approvals.",
@@ -184,7 +184,7 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
   request_human_decision: defineToolDefinition({
     mcpName: "request_human_decision",
     title: "Request Human Decision",
-    toolset: "ade",
+    toolset: MCP_TOOLSETS.byKey.Ade,
     description: "Escalate an irreversible blocking ambiguity to the human's Inbox Exceptions queue.",
     whenToUse: "Use sparingly only when blocked; normal edits run quietly with batch rollback.",
     requiredPermission: "append",
@@ -224,7 +224,7 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
   poll_wake_events: defineToolDefinition({
     mcpName: "poll_wake_events",
     title: "Poll Wake Events",
-    toolset: "ade",
+    toolset: MCP_TOOLSETS.byKey.Ade,
     description: "Poll or long-poll pending wake events (`inkade.wake.v2`) for the current session, binding, or entity.",
     whenToUse: "Fetch steering notes, approvals, or @agent comment wakes without hooks/watch.",
     requiredPermission: "read",
@@ -259,7 +259,7 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
   get_viewer_context: defineToolDefinition({
     mcpName: "get_viewer_context",
     title: "Get Active Viewer Context",
-    toolset: "ade",
+    toolset: MCP_TOOLSETS.byKey.Ade,
     description: "Read the human's live reading focus (doc, heading, selection) if shared and in scope.",
     whenToUse: "Check what the human is actively reading right now.",
     requiredPermission: "read",

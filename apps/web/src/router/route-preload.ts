@@ -8,8 +8,10 @@ import {
   isPrefixedId,
   isValidDailyDate,
   normalizeFilterRules,
+  TASK_FILTER_RULE_DIMENSIONS,
   type DocumentRecord,
   type PaginatedDocumentListResponse,
+  type TaskFilterRuleDimension,
   type TaskRecord,
 } from "@inkade/core";
 import { inkadeQueryKeys, type ListDocumentsParams, type ListTasksParams } from "@inkade/sdk";
@@ -155,19 +157,19 @@ function buildDefaultTaskFilter(search: TasksSearchParams): ListTasksParams {
   const prefStatus = search.status ?? taskPrefs.statusFilter;
   const statusFilter = prefStatus === "done" ? "completed" : prefStatus;
   const groupFilter = search.group ?? taskPrefs.groupFilter;
-  const rules: Array<{ readonly dimId: "status" | "date" | "ade"; readonly operator: "is"; readonly values: readonly string[] }> = [];
+  const rules: Array<{ readonly dimId: TaskFilterRuleDimension; readonly operator: "is"; readonly values: readonly string[] }> = [];
   if (statusFilter !== "all") {
-    rules.push({ dimId: "status", operator: "is", values: [statusFilter] });
+    rules.push({ dimId: TASK_FILTER_RULE_DIMENSIONS.byKey.Status, operator: "is", values: [statusFilter] });
   }
   const dateBucket =
     groupFilter === "today" || groupFilter === "overdue" || groupFilter === "anytime"
       ? groupFilter
       : null;
   if (dateBucket) {
-    rules.push({ dimId: "date", operator: "is", values: [dateBucket] });
+    rules.push({ dimId: TASK_FILTER_RULE_DIMENSIONS.byKey.Date, operator: "is", values: [dateBucket] });
   }
   if (groupFilter === "ade") {
-    rules.push({ dimId: "ade", operator: "is", values: ["true"] });
+    rules.push({ dimId: TASK_FILTER_RULE_DIMENSIONS.byKey.Ade, operator: "is", values: ["true"] });
   }
   const encodedRules = encodeFilterRulesToParam(normalizeFilterRules(rules));
   const query = search.q?.trim() ?? "";

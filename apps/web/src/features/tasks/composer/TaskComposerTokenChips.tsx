@@ -2,6 +2,7 @@ import {
   formatScheduledStartMin,
   type QuickTaskSyntaxToken,
   type QuickTaskSyntaxTokenKind,
+  type TaskRecurrencePreset,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, StatusDot } from "@inkade/ui";
@@ -95,7 +96,7 @@ function describeToken(
     case "dueTimeMin":
       return formatScheduledStartMin(Number(value));
     case "recurrenceRule":
-      return t(getTaskRecurrenceLabelKey(value as "daily" | "weekdays" | "weekly" | "monthly"));
+      return t(getTaskRecurrenceLabelKey(value as TaskRecurrencePreset));
     default:
       return token.raw.trim();
   }

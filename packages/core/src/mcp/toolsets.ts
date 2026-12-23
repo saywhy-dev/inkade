@@ -2,7 +2,7 @@ import { z } from "zod";
 import { InkadeError } from "../errors.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
 
-export const MCP_TOOLSETS = [
+export const MCP_TOOLSETS = /*#__PURE__*/ defineLiteralSet([
   "core",
   "docs",
   "outline",
@@ -13,18 +13,18 @@ export const MCP_TOOLSETS = [
   "ade",
   "artifacts",
   "admin",
-] as const;
+]);
 
-export type McpToolset = (typeof MCP_TOOLSETS)[number];
+export type McpToolset = (typeof MCP_TOOLSETS.values)[number];
 
-export const mcpToolsetSchema = z.enum(MCP_TOOLSETS);
+export const mcpToolsetSchema = z.enum(MCP_TOOLSETS.values);
 
 export const MCP_TOOLSET_PROFILES = {
   knowledge: ["core", "docs", "comments", "entities"],
   daily: ["core", "docs", "outline", "tasks", "comments"],
   execution: ["core", "tasks", "projects", "comments", "entities", "ade"],
   ade: ["core", "docs", "outline", "tasks", "projects", "comments", "entities", "ade", "artifacts"],
-  all: [...MCP_TOOLSETS],
+  all: [...MCP_TOOLSETS.values],
 } as const satisfies Readonly<Record<string, readonly McpToolset[]>>;
 
 export type McpToolsetProfile = keyof typeof MCP_TOOLSET_PROFILES;
@@ -37,7 +37,6 @@ export const mcpResponseFormatSchema = z
   .default("concise")
   .describe("'concise' (default) or 'detailed'.");
 
-const TOOLSET_SET = new Set<string>(MCP_TOOLSETS);
 const PROFILE_NAMES = Object.keys(MCP_TOOLSET_PROFILES) as readonly McpToolsetProfile[];
 
 /**
@@ -73,8 +72,8 @@ export function parseMcpToolsets(raw?: string | null): readonly McpToolset[] {
       }
       continue;
     }
-    if (TOOLSET_SET.has(token)) {
-      selected.add(token as McpToolset);
+    if (MCP_TOOLSETS.is(token)) {
+      selected.add(token);
       continue;
     }
     invalid.push(token);
@@ -83,9 +82,9 @@ export function parseMcpToolsets(raw?: string | null): readonly McpToolset[] {
   if (invalid.length > 0) {
     throw new InkadeError(
       "VALIDATION_ERROR",
-      `Unknown MCP toolset(s): ${invalid.join(", ")}. Valid profiles: ${PROFILE_NAMES.join(", ")}; valid toolsets: ${MCP_TOOLSETS.join(", ")}.`,
+      `Unknown MCP toolset(s): ${invalid.join(", ")}. Valid profiles: ${PROFILE_NAMES.join(", ")}; valid toolsets: ${MCP_TOOLSETS.values.join(", ")}.`,
     );
   }
 
-  return MCP_TOOLSETS.filter((ts) => selected.has(ts));
+  return MCP_TOOLSETS.values.filter((ts) => selected.has(ts));
 }

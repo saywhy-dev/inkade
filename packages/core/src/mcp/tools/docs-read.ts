@@ -10,7 +10,7 @@ import {
 } from "../../types/index.ts";
 import { mcpDocumentRefSchema, mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
-import { mcpResponseFormatSchema } from "../toolsets.ts";
+import { MCP_TOOLSETS, mcpResponseFormatSchema } from "../toolsets.ts";
 
 const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.values.map((k) => `'${k}'`).join("|");
 const SEARCH_MODES_LABEL = SEMANTIC_SEARCH_MODES.values.map((m) => `'${m}'`).join("|");
@@ -19,7 +19,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
   search_documents: defineToolDefinition({
     mcpName: "search_documents",
     title: "Search Documents & Entities",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description:
       "Search authorized documents, outline nodes, tasks, projects, and comments (`mode`: 'hybrid' default, 'keyword' FTS5, or 'semantic').",
     whenToUse: "Find knowledge by keyword or concept across Spaces, Projects, entity types, or tags.",
@@ -62,7 +62,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
   list_documents: defineToolDefinition({
     mcpName: "list_documents",
     title: "List Documents",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description: "List paginated document summaries filtered by Space, kind, tag, or pinned flag.",
     whenToUse: "Browse documents with `total`/`hasMore`/`nextCursor` keyset pagination.",
     requiredPermission: "read",
@@ -92,7 +92,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
   get_document: defineToolDefinition({
     mcpName: "get_document",
     title: "Get Document",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description:
       "Read a document by `documentId` or `spaceSlug/docSlug` with Markdown, heading TOC, outline nodes, and `maxChars` guard.",
     whenToUse: "Inspect latest `version`, headings, and content before patching or summarizing.",
@@ -126,7 +126,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
   inspect_document_revisions: defineToolDefinition({
     mcpName: "inspect_document_revisions",
     title: "Inspect Revisions & Diff",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description:
       "List revision history for a document, or compute unified diff when `fromVersion` and `toVersion` are given.",
     whenToUse: "Inspect change history or diff exact edits between two versions.",
@@ -162,7 +162,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
   create_upload_url: defineToolDefinition({
     mcpName: "create_upload_url",
     title: "Create Upload Spec",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description:
       "Validate upload permission and return HTTP endpoint instructions for binary attachments.",
     whenToUse: "Get upload endpoint metadata before posting an image or PDF.",
@@ -203,7 +203,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
   get_context_pack: defineToolDefinition({
     mcpName: "get_context_pack",
     title: "List or Read Context Pack",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description:
       "List Context Packs when `slug` is omitted, or render a BPE-budgeted Context Pack by `slug`.",
     whenToUse:
@@ -245,7 +245,7 @@ export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
   list_templates: defineToolDefinition({
     mcpName: "list_templates",
     title: "List Templates",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description: "List reusable document and daily outline templates.",
     whenToUse: "Discover template IDs before calling `create_from_template`.",
     requiredPermission: "read",

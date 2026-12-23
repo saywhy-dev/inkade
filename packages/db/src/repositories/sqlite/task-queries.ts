@@ -6,6 +6,7 @@ import {
   decodeObjectQueryCursor,
   encodeObjectQueryCursor,
   InkadeError,
+  OBJECT_QUERY_SORT_FIELDS,
   shouldIncludeCompletedTasks,
   type ObjectQueryAST,
   type ObjectQueryFilterClause,
@@ -136,7 +137,7 @@ function decodeTaskCursor(cursor: string): DecodedTaskCursor {
     const unified = decodeObjectQueryCursor(cursor);
     const firstVal = unified.values[0];
     if (
-      unified.sort[0]?.field === "order_key" &&
+      unified.sort[0]?.field === OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey &&
       typeof firstVal === "string" &&
       firstVal.length > 0
     ) {
@@ -266,7 +267,7 @@ function buildCompiledTaskQuery(
     ...(scopeFilterOpt?.trashedOnly ? { trashedOnly: true } : {}),
     ...(scopeFilterOpt?.includeSystem ? { includeSystem: true } : {}),
     filters,
-    sort: [{ field: "order_key", dir: "asc" }],
+    sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey, dir: "asc" }],
     limit,
     ...(cursorToken ? { cursor: cursorToken } : {}),
   };
@@ -310,7 +311,7 @@ export function listTasksSync(
     const decoded = decodeTaskCursor(options.cursor);
     cursorToken = encodeObjectQueryCursor({
       v: 1,
-      sort: [{ field: "order_key", dir: "asc" }],
+      sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey, dir: "asc" }],
       values: [decoded.orderKey],
       id: decoded.id,
     });

@@ -1,4 +1,10 @@
-import type { AgendaColorMode, ProjectId, SpaceId, TaskPriority } from "@inkade/core";
+import {
+  AGENDA_COLOR_MODES,
+  type AgendaColorMode,
+  type ProjectId,
+  type SpaceId,
+  type TaskPriority,
+} from "@inkade/core";
 import { SEMANTIC_HUES, SEMANTIC_PALETTE, type SemanticHue } from "@inkade/ui";
 
 /**
@@ -41,10 +47,10 @@ export interface AgendaAccentInput {
 }
 
 function resolveAgendaHue(input: AgendaAccentInput): SemanticHue {
-  if (input.mode === "priority") {
+  if (input.mode === AGENDA_COLOR_MODES.byKey.Priority) {
     return PRIORITY_HUE[input.priority ?? "none"] ?? "indigo";
   }
-  if (input.mode === "project") {
+  if (input.mode === AGENDA_COLOR_MODES.byKey.Project) {
     return input.projectId ? hueForEntityId(input.projectId) : hueForEntityId(input.spaceId ?? input.taskId);
   }
   return input.spaceId ? hueForEntityId(input.spaceId) : hueForEntityId(input.taskId);

@@ -1,3 +1,4 @@
+import { defineLiteralSet } from "./domain-literals.ts";
 import {
   FILTER_RULE_OPERATORS,
   TASK_FILTER_DATE_BUCKETS,
@@ -13,7 +14,7 @@ import {
 import { classifyTaskBucket, isTaskCompleted } from "./task-timing-pure.ts";
 
 /** Task dimensions that can be normalized into SQL/replica predicates before pagination. */
-export const TASK_FILTER_RULE_DIMENSIONS = [
+export const TASK_FILTER_RULE_DIMENSIONS = /*#__PURE__*/ defineLiteralSet([
   "space",
   "project",
   "statusId",
@@ -23,10 +24,8 @@ export const TASK_FILTER_RULE_DIMENSIONS = [
   "tag",
   "date",
   "ade",
-] as const;
-export type TaskFilterRuleDimension = (typeof TASK_FILTER_RULE_DIMENSIONS)[number];
-
-const TASK_FILTER_DIMENSION_SET = new Set<string>(TASK_FILTER_RULE_DIMENSIONS);
+]);
+export type TaskFilterRuleDimension = (typeof TASK_FILTER_RULE_DIMENSIONS.values)[number];
 
 export interface TaskQuerySpecInput {
   readonly spaceId?: string | null | undefined;
@@ -116,7 +115,7 @@ function collectScalarRules(input: TaskQuerySpecInput): CanonicalFilterRule[] {
 export function buildTaskQuerySpec(input: TaskQuerySpecInput): TaskQuerySpec {
   const decoded = decodeFilterRulesFromParam(input.filterRules);
   const rules = normalizeFilterRules([...decoded, ...collectScalarRules(input)]).filter((rule) =>
-    TASK_FILTER_DIMENSION_SET.has(rule.dimId),
+    TASK_FILTER_RULE_DIMENSIONS.is(rule.dimId),
   );
   const q = typeof input.q === "string" ? input.q.trim().toLowerCase() : "";
   return {

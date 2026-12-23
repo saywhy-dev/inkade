@@ -1,4 +1,4 @@
-import { BRIEFING_EXECUTION_PATHS } from "@inkade/core";
+import { BRIEFING_EXECUTION_PATHS, TASK_RECURRENCE_RULES } from "@inkade/core";
 import type {
   AdeThreadBinding,
   ApiTokenRecord,
@@ -184,7 +184,7 @@ function BriefingPlainScheduleFields({
               onValueChange={(val) => {
                 if (!val || parsed.frequency !== "weekly") return;
                 const nextCron = buildCronFromSimpleSchedule({
-                  frequency: "weekly",
+                  frequency: TASK_RECURRENCE_RULES.byKey.Weekly,
                   hour: parsed.hour,
                   minute: parsed.minute,
                   weekday: Number(val),

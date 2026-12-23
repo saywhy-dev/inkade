@@ -1,5 +1,6 @@
 import {
   buildCaptureSourceMeta,
+  DOCUMENT_HANDOFF_ACTIONS,
   DOCUMENT_KINDS,
   extractCaptureSourceMeta,
   InkadeError,
@@ -226,7 +227,7 @@ async function handoffMoveToTarget(params: {
     : null;
 
   return {
-    action: "move_to_target",
+    action: DOCUMENT_HANDOFF_ACTIONS.byKey.MoveToTarget,
     sourceDocument: updatedSource,
     targetDocument: null,
     createdNode: null,
@@ -321,7 +322,7 @@ async function handoffConvertToArticle(params: {
   }
 
   return {
-    action: "convert_to_article",
+    action: DOCUMENT_HANDOFF_ACTIONS.byKey.ConvertToArticle,
     sourceDocument: finalSource,
     targetDocument: article,
     createdNode: null,
@@ -467,7 +468,7 @@ async function handoffAppendToOutline(params: {
     targetOutline;
 
   return {
-    action: "append_to_outline",
+    action: DOCUMENT_HANDOFF_ACTIONS.byKey.AppendToOutline,
     sourceDocument: finalSource,
     targetDocument: refreshedOutline,
     createdNode,
@@ -512,7 +513,7 @@ export async function handoffDocumentOp(
     // append_to_outline never moves the source document, so the entity_link write is anchored to
     // the source document's existing space. Only move/convert anchor links in the target space.
     const linkSourceSpaceId =
-      input.action === "append_to_outline"
+      input.action === DOCUMENT_HANDOFF_ACTIONS.byKey.AppendToOutline
         ? sourceDoc.spaceId
         : (input.targetSpaceId ?? sourceDoc.spaceId);
     const project = await resolveTargetProject({
@@ -523,7 +524,7 @@ export async function handoffDocumentOp(
       linkSourceSpaceId,
     });
 
-    if (input.action === "move_to_target") {
+    if (input.action === DOCUMENT_HANDOFF_ACTIONS.byKey.MoveToTarget) {
       return handoffMoveToTarget({
         deps,
         principal,
@@ -534,7 +535,7 @@ export async function handoffDocumentOp(
         ctx,
       });
     }
-    if (input.action === "convert_to_article") {
+    if (input.action === DOCUMENT_HANDOFF_ACTIONS.byKey.ConvertToArticle) {
       return handoffConvertToArticle({
         deps,
         principal,

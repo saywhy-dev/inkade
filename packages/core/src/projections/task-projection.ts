@@ -1,4 +1,5 @@
 import { todayLocalDateString } from "../dates.ts";
+import { defineLiteralSet } from "../domain-literals.ts";
 import type { ProjectId, SpaceId, WorkflowStateId } from "../ids.ts";
 import { extractInlineTags } from "../markdown/links.ts";
 import type { TaskBucket, TaskPriority } from "../task-schemas.ts";
@@ -6,8 +7,13 @@ import { classifyTaskBucket, isTaskCompleted } from "../tasks.ts";
 import type { TaskRecord, TaskSourceKind, WorkflowStateCategory } from "../types/index.ts";
 import { WORKFLOW_STATE_CATEGORIES } from "../types/workflow.ts";
 
-export const TASK_PROJECTION_SECTION_KEYS = ["today", "upcoming", "no_date", "completed"] as const;
-export type TaskProjectionSectionKey = (typeof TASK_PROJECTION_SECTION_KEYS)[number];
+export const TASK_PROJECTION_SECTION_KEYS = /*#__PURE__*/ defineLiteralSet([
+  "today",
+  "upcoming",
+  "no_date",
+  "completed",
+]);
+export type TaskProjectionSectionKey = (typeof TASK_PROJECTION_SECTION_KEYS.values)[number];
 export type TaskDateVisualTone = "overdue" | "today" | "upcoming" | "none";
 
 export type TaskProjectionItem = TaskRecord & {
@@ -237,7 +243,7 @@ export function groupProjectionTasks(
   buckets.no_date.sort(sortByPriorityAndUpdated);
   buckets.completed.sort(compareCompletedTasks);
 
-  return TASK_PROJECTION_SECTION_KEYS.filter((key) => buckets[key].length > 0).map((key) => ({
+  return TASK_PROJECTION_SECTION_KEYS.values.filter((key) => buckets[key].length > 0).map((key) => ({
     key,
     items: buckets[key],
   }));

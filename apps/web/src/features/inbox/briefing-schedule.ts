@@ -1,4 +1,4 @@
-import { ignoreExpectedError } from "@inkade/core";
+import { ignoreExpectedError, TASK_RECURRENCE_RULES } from "@inkade/core";
 
 export type BriefingScheduleFrequency = "daily" | "weekdays" | "weekly" | "custom";
 export type SimpleBriefingScheduleFrequency = Exclude<BriefingScheduleFrequency, "custom">;
@@ -49,14 +49,14 @@ export function parseCronToSimpleSchedule(cronExpr: string): ParsedBriefingSched
     };
   }
   if (dowPart === "*") {
-    return { frequency: "daily", hour, minute, weekday: 1 };
+    return { frequency: TASK_RECURRENCE_RULES.byKey.Daily, hour, minute, weekday: 1 };
   }
   if (dowPart === "1-5") {
-    return { frequency: "weekdays", hour, minute, weekday: 1 };
+    return { frequency: TASK_RECURRENCE_RULES.byKey.Weekdays, hour, minute, weekday: 1 };
   }
   const dow = parseStrictInt(dowPart, 0, 7);
   if (dow !== null) {
-    return { frequency: "weekly", hour, minute, weekday: dow % 7 };
+    return { frequency: TASK_RECURRENCE_RULES.byKey.Weekly, hour, minute, weekday: dow % 7 };
   }
   return { frequency: "custom", hour, minute, weekday: 1 };
 }
@@ -65,8 +65,8 @@ export function parseCronToSimpleSchedule(cronExpr: string): ParsedBriefingSched
 export function buildCronFromSimpleSchedule(schedule: SimpleBriefingSchedule): string {
   const min = Math.min(59, Math.max(0, Math.round(schedule.minute)));
   const hr = Math.min(23, Math.max(0, Math.round(schedule.hour)));
-  if (schedule.frequency === "daily") return `${min} ${hr} * * *`;
-  if (schedule.frequency === "weekdays") return `${min} ${hr} * * 1-5`;
+  if (schedule.frequency === TASK_RECURRENCE_RULES.byKey.Daily) return `${min} ${hr} * * *`;
+  if (schedule.frequency === TASK_RECURRENCE_RULES.byKey.Weekdays) return `${min} ${hr} * * 1-5`;
   const dow = ((Math.round(schedule.weekday) % 7) + 7) % 7;
   return `${min} ${hr} * * ${dow}`;
 }

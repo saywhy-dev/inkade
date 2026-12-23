@@ -21,6 +21,7 @@ import {
   isScalarFilterField,
   normalizeQueryTagPrefixes,
   normalizeQueryTags,
+  OBJECT_QUERY_SORT_FIELDS,
   parseObjectQueryAst,
   parseObjectQueryScopeFilter,
 } from "./ast.ts";
@@ -78,7 +79,7 @@ const REPLICA_SELECT_COLS =
 
 function toCursorSqlParam(field: ObjectQuerySortField, value: string | number | boolean): SqlBindParam {
   if (typeof value === "boolean") return value ? 1 : 0;
-  if (field === "pinned" && typeof value === "string") {
+  if (field === OBJECT_QUERY_SORT_FIELDS.byKey.Pinned && typeof value === "string") {
     return value === "true" || value === "1" ? 1 : 0;
   }
   return value;
@@ -213,10 +214,16 @@ function resolveTableContext(
 }
 
 function isSortFieldNullable(ctx: TableBindingContext, field: ObjectQuerySortField): boolean {
-  if (field === "id" || field === "updated_at" || field === "created_at" || field === "title" || field === "pinned") {
+  if (
+    field === OBJECT_QUERY_SORT_FIELDS.byKey.Id ||
+    field === OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt ||
+    field === OBJECT_QUERY_SORT_FIELDS.byKey.CreatedAt ||
+    field === OBJECT_QUERY_SORT_FIELDS.byKey.Title ||
+    field === OBJECT_QUERY_SORT_FIELDS.byKey.Pinned
+  ) {
     return false;
   }
-  if (field === "order_key") {
+  if (field === OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey) {
     return ctx.targetTable !== "tasks";
   }
   return true;
@@ -451,9 +458,14 @@ function buildOrderAndKeysetSql(
   }
 
   const lastSort = effectiveSort[effectiveSort.length - 1];
-  if (!lastSort || lastSort.field !== "id") {
+  if (!lastSort || lastSort.field !== OBJECT_QUERY_SORT_FIELDS.byKey.Id) {
     orderParts.push(`${ctx.idCol} ASC`);
-    keySpecs.push({ expr: ctx.idCol, field: "id", dir: "asc", nullable: false });
+    keySpecs.push({
+      expr: ctx.idCol,
+      field: OBJECT_QUERY_SORT_FIELDS.byKey.Id,
+      dir: "asc",
+      nullable: false,
+    });
   }
 
   let keysetSql: string | null = null;
@@ -588,7 +600,9 @@ function prepareCompileScope(
     throw new InkadeError("VALIDATION_ERROR", 'Full-text query "q" is not supported on this backend');
   }
   const effectiveSort: readonly ObjectQuerySortClause[] =
-    ast.sort && ast.sort.length > 0 ? ast.sort : [{ field: "updated_at", dir: "desc" }];
+    ast.sort && ast.sort.length > 0
+      ? ast.sort
+      : [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" }];
   validateCursorMatchesSort(ast.cursor, effectiveSort);
   if (hasEmptyScopeOrAstAllowSlice(ast, scopeFilter)) {
     return { failClosed: true, ast, scopeFilter, effectiveSort, effectiveTypes: [], effectiveSpaceIds: undefined };

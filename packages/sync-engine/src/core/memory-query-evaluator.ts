@@ -19,6 +19,7 @@ import {
   normalizeQueryTagPrefixes,
   normalizeQueryTags,
   normalizeTagKey,
+  OBJECT_QUERY_SORT_FIELDS,
   parseObjectQueryAst,
   parseObjectQueryScopeFilter,
   parsePropertyFilterField,
@@ -96,29 +97,35 @@ function comparePrimitives(a: string | number | boolean, b: string | number | bo
 }
 
 function isSortFieldNullableMemory(field: ObjectQuerySortField): boolean {
-  return field !== "id" && field !== "updated_at" && field !== "created_at" && field !== "title" && field !== "pinned";
+  return (
+    field !== OBJECT_QUERY_SORT_FIELDS.byKey.Id &&
+    field !== OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt &&
+    field !== OBJECT_QUERY_SORT_FIELDS.byKey.CreatedAt &&
+    field !== OBJECT_QUERY_SORT_FIELDS.byKey.Title &&
+    field !== OBJECT_QUERY_SORT_FIELDS.byKey.Pinned
+  );
 }
 
 function readSortValue(entity: ReplicaQueryEntity, field: ObjectQuerySortField): QueryCursorValue {
   const data = isPlainRecord(entity.data) ? entity.data : {};
   switch (field) {
-    case "id":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.Id:
       return entity.entityId;
-    case "updated_at":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt:
       return entity.updatedAt;
-    case "created_at":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.CreatedAt:
       return readStr(data, "createdAt") ?? entity.updatedAt;
-    case "title":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.Title:
       return readStr(data, "title") ?? readStr(data, "name") ?? "";
-    case "order_key":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey:
       return readStr(data, "orderKey");
-    case "due_date":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.DueDate:
       return readStr(data, "dueDate");
-    case "scheduled_date":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.ScheduledDate:
       return readStr(data, "scheduledDate");
-    case "pinned":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.Pinned:
       return readBoolInt(data, "pinned");
-    case "task_key":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.TaskKey:
       return readStr(data, "taskKey");
   }
 }
@@ -515,7 +522,7 @@ function compareEntitiesBySort(
     }
   }
   const lastSort = effectiveSort[effectiveSort.length - 1];
-  if (!lastSort || lastSort.field !== "id") {
+  if (!lastSort || lastSort.field !== OBJECT_QUERY_SORT_FIELDS.byKey.Id) {
     return compareCodePoints(a.entityId, b.entityId);
   }
   return 0;
@@ -540,7 +547,7 @@ function isAfterCursor(
   }));
 
   const lastSort = effectiveSort[effectiveSort.length - 1];
-  if (!lastSort || lastSort.field !== "id") {
+  if (!lastSort || lastSort.field !== OBJECT_QUERY_SORT_FIELDS.byKey.Id) {
     keys.push({
       dir: "asc",
       nullable: false,
@@ -621,7 +628,9 @@ function prepareMemoryQueryPlan(
     throw new InkadeError("VALIDATION_ERROR", 'Full-text query "q" is not supported on this backend');
   }
   const effectiveSort: readonly ObjectQuerySortClause[] =
-    ast.sort && ast.sort.length > 0 ? ast.sort : [{ field: "updated_at", dir: "desc" }];
+    ast.sort && ast.sort.length > 0
+      ? ast.sort
+      : [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" }];
   const cursorPayload = decodeValidatedCursor(ast.cursor, effectiveSort);
   const baseVis = scopeFilter.allowedVisibilities ?? ["user", "system_hidden"];
   const effectiveVis = new Set(ast.includeSystem ? baseVis : baseVis.filter((v) => v === DOCUMENT_VISIBILITIES.byKey.User));

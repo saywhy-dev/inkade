@@ -2,6 +2,8 @@
  * Zod-free preference constants and guards. Lightweight clients can read canonical skin /
  * icon-pack ids and validate enum values without evaluating the preference Zod schemas.
  */
+import type { LibrarySortField, LibraryViewMode, SortDirection } from "./domain-constants-pure.ts";
+import { defineLiteralSet } from "./domain-literals.ts";
 
 export const UI_SKIN_IDS = [
   "inkade",
@@ -47,6 +49,13 @@ export type ReaderFontSizePref = (typeof READER_FONT_SIZES)[number];
 
 export const READER_PAPER_MODES = ["default", "sepia"] as const;
 export type ReaderPaperModePref = (typeof READER_PAPER_MODES)[number];
+
+export const AGENDA_COLOR_MODES = /*#__PURE__*/ defineLiteralSet([
+  "space",
+  "project",
+  "priority",
+]);
+export type AgendaColorMode = (typeof AGENDA_COLOR_MODES.values)[number];
 
 export function isEnumValue<const T extends readonly string[]>(
   allowed: T,
@@ -172,16 +181,16 @@ export interface PureUserPreferences {
     readonly workHoursStart: string;
     readonly workHoursEnd: string;
     readonly slotDensity: "compact" | "standard" | "comfortable";
-    readonly colorMode: "space" | "project" | "priority";
+    readonly colorMode: AgendaColorMode;
     readonly showWeekends: boolean;
     readonly secondaryTimezone: string | null;
     readonly sidebarCollapsed: boolean;
     readonly showCompleted: boolean;
   };
   readonly library: {
-    readonly viewMode: "list" | "grid" | "table" | "board";
-    readonly sortBy: "updatedAt" | "createdAt" | "title" | "kind" | "space";
-    readonly sortDir: "asc" | "desc";
+    readonly viewMode: LibraryViewMode;
+    readonly sortBy: LibrarySortField | "space";
+    readonly sortDir: SortDirection;
     readonly displayOptions: {
       readonly showExcerpt: boolean;
       readonly showTags: boolean;
@@ -281,7 +290,7 @@ export function cloneDefaultUserPreferences(): PureUserPreferences {
       workHoursStart: "09:00",
       workHoursEnd: "18:00",
       slotDensity: "standard",
-      colorMode: "space",
+      colorMode: AGENDA_COLOR_MODES.byKey.Space,
       showWeekends: true,
       secondaryTimezone: null,
       sidebarCollapsed: false,

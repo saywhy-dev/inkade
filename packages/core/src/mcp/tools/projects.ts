@@ -13,6 +13,7 @@ import {
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
+import { MCP_TOOLSETS } from "../toolsets.ts";
 
 const PROJECT_STATUSES_LABEL = PROJECT_STATUSES.values.map((s) => `'${s}'`).join("|");
 
@@ -83,7 +84,7 @@ export const PROJECTS_MCP_TOOL_DEFINITIONS = {
   manage_project: defineToolDefinition({
     mcpName: "manage_project",
     title: "Manage Project & Milestones",
-    toolset: "projects",
+    toolset: MCP_TOOLSETS.byKey.Projects,
     description:
       "Get, create, update, or archive a Project (`prj_*`), or upsert/delete its Milestones (`mls_*`).",
     whenToUse:

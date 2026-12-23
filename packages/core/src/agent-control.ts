@@ -75,14 +75,14 @@ export interface ThreadConflictItem {
   readonly reason: string;
 }
 
-export const STORAGE_BUCKET_KEYS = [
+export const STORAGE_BUCKET_KEYS = /*#__PURE__*/ defineLiteralSet([
   "articles",
   "outlines",
   "clips",
   "embeddings",
   "attachments",
-] as const;
-export type StorageBucketKey = (typeof STORAGE_BUCKET_KEYS)[number];
+]);
+export type StorageBucketKey = (typeof STORAGE_BUCKET_KEYS.values)[number];
 
 export interface StorageBucketStats {
   readonly key: StorageBucketKey;

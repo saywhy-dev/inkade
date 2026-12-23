@@ -222,7 +222,7 @@ describe("capture-source Zod-free contracts", () => {
   });
 
   test("defines Zod-free HANDOFF_DOCUMENT_ENDPOINT descriptor and wire shapes", () => {
-    expect(DOCUMENT_HANDOFF_ACTIONS).toEqual([
+    expect(DOCUMENT_HANDOFF_ACTIONS.values).toEqual([
       "move_to_target",
       "convert_to_article",
       "append_to_outline",

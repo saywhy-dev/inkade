@@ -2,6 +2,7 @@ import {
   compileObjectQueryToSql,
   CORE_ENTITY_TYPES,
   encodeObjectQueryCursor,
+  OBJECT_QUERY_SORT_FIELDS,
   type EntityRef,
   type ObjectQueryAST,
   type ObjectQueryScopeFilter,
@@ -105,23 +106,23 @@ function readIdPageSortFieldValue(
   field: ObjectQuerySortField,
 ): QueryCursorValue {
   switch (field) {
-    case "id":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.Id:
       return row.entity_id;
-    case "updated_at":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt:
       return row.updated_at;
-    case "created_at":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.CreatedAt:
       return row.created_at ?? row.updated_at;
-    case "title":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.Title:
       return row.title ?? "";
-    case "order_key":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey:
       return row.order_key;
-    case "due_date":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.DueDate:
       return row.due_date;
-    case "scheduled_date":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.ScheduledDate:
       return row.scheduled_date;
-    case "pinned":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.Pinned:
       return Number(row.pinned ?? 0) === 1 ? 1 : 0;
-    case "task_key":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.TaskKey:
       return row.task_key;
   }
 }

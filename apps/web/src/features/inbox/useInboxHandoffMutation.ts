@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_HANDOFF_ACTIONS,
   resolveDocumentDisplayTitle,
   type DocumentId,
   type DocumentSummary,
@@ -125,11 +126,11 @@ function buildHandoffSuccessMessage(params: {
 }): string {
   const { response, originalDoc, ctx, t } = params;
   const docTitle = resolveDocumentDisplayTitle(originalDoc, t("common.untitled"));
-  if (response.action === "move_to_target") {
+  if (response.action === DOCUMENT_HANDOFF_ACTIONS.byKey.MoveToTarget) {
     const spaceLabel = resolveSpaceLabel(ctx, response.sourceDocument.spaceId);
     return t("inbox.handoffMovedToast", { title: docTitle, target: spaceLabel });
   }
-  if (response.action === "convert_to_article") {
+  if (response.action === DOCUMENT_HANDOFF_ACTIONS.byKey.ConvertToArticle) {
     return t("inbox.handoffConvertedToast", { title: docTitle });
   }
   const outlineTitle = response.targetDocument
@@ -213,14 +214,14 @@ export function useInboxHandoffMutation(
           }
           undone = true;
           try {
-            if (response.action === "move_to_target") {
+            if (response.action === DOCUMENT_HANDOFF_ACTIONS.byKey.MoveToTarget) {
               await undoMoveToTargetHandoff({
                 client: activeClient,
                 res: response,
                 originalDoc,
                 patchDocMeta,
               });
-            } else if (response.action === "convert_to_article") {
+            } else if (response.action === DOCUMENT_HANDOFF_ACTIONS.byKey.ConvertToArticle) {
               await undoConvertToArticleHandoff({
                 client: activeClient,
                 res: response,

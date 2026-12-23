@@ -4,6 +4,7 @@ import {
   type SavedViewTaskFilter,
   type SpaceId,
   type TaskPriority,
+  type TaskRecurrencePreset,
   type TasksStatusFilter,
   type WorkflowStateId,
 } from "@inkade/core";
@@ -166,8 +167,8 @@ export function deserializeSavedViewTaskFilter(tf: SavedViewTaskFilter): {
 
 export function findPresetRecurrenceRule(
   rule: string,
-): (typeof TASK_RECURRENCE_RULES)[number] | null {
-  for (const preset of TASK_RECURRENCE_RULES) {
+): TaskRecurrencePreset | null {
+  for (const preset of TASK_RECURRENCE_RULES.values) {
     if (preset === rule) return preset;
   }
   return null;

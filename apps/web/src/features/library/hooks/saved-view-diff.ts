@@ -9,7 +9,7 @@ import type {
 } from "@inkade/core";
 import type { DocumentSortField } from "../../shell/typed-properties.ts";
 import { stripSavedViewScalarRules } from "./saved-view-filter-reconcile.ts";
-import { LIBRARY_VIEW_MODES, SORT_DIRECTIONS } from "@inkade/core";
+import { LIBRARY_SORT_FIELDS, LIBRARY_VIEW_MODES, SORT_DIRECTIONS } from "@inkade/core";
 
 export type ViewPrefsSlice = {
   readonly viewMode: LibraryViewMode;
@@ -135,10 +135,10 @@ export function extractSavedViewOverrides(activeSavedView: SavedView): SavedView
     next.viewMode = resolvedViewMode;
   }
   if (
-    filter.sortBy === "updatedAt" ||
-    filter.sortBy === "createdAt" ||
-    filter.sortBy === "title" ||
-    filter.sortBy === "kind"
+    filter.sortBy === LIBRARY_SORT_FIELDS.byKey.UpdatedAt ||
+    filter.sortBy === LIBRARY_SORT_FIELDS.byKey.CreatedAt ||
+    filter.sortBy === LIBRARY_SORT_FIELDS.byKey.Title ||
+    filter.sortBy === LIBRARY_SORT_FIELDS.byKey.Kind
   ) {
     next.sortBy = filter.sortBy;
   }

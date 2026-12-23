@@ -76,7 +76,7 @@ beforeAll(async () => {
   handlers = createMcpToolHandlers({
     services: harness.instance.services,
     kernel: harness.instance.kernel,
-    activeToolsets: [...MCP_TOOLSETS],
+    activeToolsets: [...MCP_TOOLSETS.values],
   });
 });
 

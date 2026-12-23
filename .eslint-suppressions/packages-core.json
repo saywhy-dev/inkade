@@ -240,9 +240,6 @@
   "packages/core/src/preferences-pure.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 2
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
     }
   },
   "packages/core/src/property-index.ts": {
@@ -360,7 +357,7 @@
   },
   "packages/core/src/types/sync.ts": {
     "inkade-arch/no-domain-type-union": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/core/src/types/workspace-saas.ts": {

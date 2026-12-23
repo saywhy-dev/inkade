@@ -13,6 +13,7 @@ import {
 } from "../../types/index.ts";
 import { mcpDocumentRefSchema, mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
+import { MCP_TOOLSETS } from "../toolsets.ts";
 
 const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.values.map((k) => `'${k}'`).join("|");
 const DOCUMENT_STATUSES_LABEL = DOCUMENT_STATUSES.values.map((s) => `'${s}'`).join("|");
@@ -22,7 +23,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
   upsert_document: defineToolDefinition({
     mcpName: "upsert_document",
     title: "Upsert Document",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description:
       "Idempotently create or update a document by `documentId` or `(spaceId, slug)`; returns a compact receipt.",
     whenToUse:
@@ -73,7 +74,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
   scaffold_document: defineToolDefinition({
     mcpName: "scaffold_document",
     title: "Scaffold Progressive Document",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description:
       "Create an article skeleton with `inkade-pending` placeholders for progressive section authoring.",
     whenToUse: "Publish report outline first, then fill each block via `patch_document_section(targetPendingId)`.",
@@ -106,7 +107,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
   patch_document_section: defineToolDefinition({
     mcpName: "patch_document_section",
     title: "Patch Document Section",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description:
       "Surgically patch one heading (`headingPath`) or replace an `inkade-pending` block (`targetPendingId`); returns compact receipt.",
     whenToUse: "Preferred edit tool for long articles and scaffolded pending blocks.",
@@ -147,7 +148,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
   trash_document: defineToolDefinition({
     mcpName: "trash_document",
     title: "Trash Document",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description: "Move an authorized document to trash (reversible soft delete).",
     whenToUse: "Soft-delete an obsolete document without permanent loss.",
     requiredPermission: "write",
@@ -168,7 +169,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
   clip_url: defineToolDefinition({
     mcpName: "clip_url",
     title: "Clip Web URL",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description: "Fetch and extract a public HTTP(S) URL into a clean Markdown clip document.",
     whenToUse: "Save a web reference URL cleanly with optional image mirroring.",
     requiredPermission: "write",
@@ -195,7 +196,7 @@ export const DOCS_WRITE_MCP_TOOL_DEFINITIONS = {
   create_from_template: defineToolDefinition({
     mcpName: "create_from_template",
     title: "Create from Template",
-    toolset: "docs",
+    toolset: MCP_TOOLSETS.byKey.Docs,
     description: "Instantiate a document or populate a Daily outline from a saved template.",
     whenToUse: `Create standardized specs, reports, or daily structures from a \`${ID_PREFIXES.template}_*\` template.`,
     requiredPermission: "write",

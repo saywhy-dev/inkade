@@ -9,6 +9,7 @@ import {
 } from "@inkade/core/pure";
 import type {
   DocumentSummary,
+  LibrarySortField,
   PropertyFieldDefinition,
   PropertyFieldType,
   Space,
@@ -24,7 +25,7 @@ import type { EditorWorkspaceDocSummary } from "../editor-surface-context.tsx";
 const UNASSIGNED_VIEW_GROUP_KEY = "inkade:unassigned" as const;
 
 export interface BuiltinViewColumnSpec {
-  readonly key: "title" | "kind" | "updatedAt" | "createdAt" | "tags";
+  readonly key: LibrarySortField | "tags";
   readonly headerKey:
     | "inkadeView.colTitle"
     | "inkadeView.colKind"

@@ -69,14 +69,6 @@ export const OPEN_STRING_REGISTRY: readonly OpenStringRegistryEntry[] = [
     reason:
       "idempotency_keys.status is a local DB claim state ('pending' | 'completed'), distinct from domain agent step statuses.",
   },
-  // Zod-free host badge palette in clipper-lite; distinct semantic domain from property option colors.
-  {
-    file: "packages/core/src/hosts-pure.ts",
-    symbol: "HOST_BADGE_TONES",
-    category: "local_ui_state",
-    reason:
-      "Zod-free host badge color palette in hosts-pure.ts (exported via clipper-lite); distinct from PROPERTY_OPTION_COLORS in Zod-coupled property-schema.ts.",
-  },
   // Query sentinel 'all' accepted alongside TaskFilterDateBucket strings.
   {
     file: "packages/core/src/task-query-spec.ts",

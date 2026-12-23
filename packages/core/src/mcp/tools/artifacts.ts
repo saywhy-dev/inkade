@@ -9,6 +9,7 @@ import {
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
+import { MCP_TOOLSETS } from "../toolsets.ts";
 
 /**
  * Strict handler-boundary schema for `upsert_document_artifact` separating create vs. optimistic-locked update
@@ -46,7 +47,7 @@ export const ARTIFACTS_MCP_TOOL_DEFINITIONS = {
   validate_document_artifact: defineToolDefinition({
     mcpName: "validate_document_artifact",
     title: "Validate Artifact HTML",
-    toolset: "artifacts",
+    toolset: MCP_TOOLSETS.byKey.Artifacts,
     description: "Pre-flight check artifact HTML against 512 KiB cap, CSP, `<title>`, and capabilities.",
     whenToUse: "Validate single-file HTML before calling `upsert_document_artifact`.",
     requiredPermission: "read",
@@ -72,7 +73,7 @@ export const ARTIFACTS_MCP_TOOL_DEFINITIONS = {
   upsert_document_artifact: defineToolDefinition({
     mcpName: "upsert_document_artifact",
     title: "Upsert Document Artifact",
-    toolset: "artifacts",
+    toolset: MCP_TOOLSETS.byKey.Artifacts,
     description:
       "Create an interactive HTML artifact on `documentId`, or update `artifactId` with optimistic `ifMatchSha256`.",
     whenToUse: "Embed or revise an interactive calculator, chart, or visual widget in an article.",

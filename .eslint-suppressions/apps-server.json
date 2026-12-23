@@ -640,9 +640,6 @@
     "inkade-arch/no-domain-literal-write": {
       "count": 3
     },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 4
     }

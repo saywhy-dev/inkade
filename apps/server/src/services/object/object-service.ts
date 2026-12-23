@@ -16,6 +16,7 @@ import {
   isCustomEntityType,
   jsonRecordSchema,
   matchFieldOption,
+  OBJECT_QUERY_SORT_FIELDS,
   openEntityTypeSchema,
   parseJsonWithSchema,
   PROPERTY_FIELD_TYPES,
@@ -83,7 +84,7 @@ interface RawSqliteObjectRow {
 function normalizeObjectListCursor(rawCursor: string): string {
   try {
     const unified = decodeObjectQueryCursor(rawCursor);
-    if (unified.sort[0]?.field === "updated_at") {
+    if (unified.sort[0]?.field === OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt) {
       return rawCursor;
     }
   } catch {
@@ -101,7 +102,7 @@ function normalizeObjectListCursor(rawCursor: string): string {
     ) {
       return encodeObjectQueryCursor({
         v: 1,
-        sort: [{ field: "updated_at", dir: "desc" }],
+        sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" }],
         values: [parsed.updatedAt],
         id: parsed.id,
       });
@@ -437,7 +438,7 @@ export class ObjectService {
             ],
           }
         : {}),
-      sort: [{ field: "updated_at", dir: "desc" }],
+      sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" }],
       limit: query.limit,
       ...(query.cursor !== undefined
         ? { cursor: normalizeObjectListCursor(query.cursor) }
@@ -461,7 +462,7 @@ export class ObjectService {
       hasMore && last
         ? encodeObjectQueryCursor({
             v: 1,
-            sort: [{ field: "updated_at", dir: "desc" }],
+            sort: [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" }],
             values: [last.updatedAt],
             id: last.id,
           })

@@ -10,6 +10,7 @@ import {
 import { openEntityTypeSchema } from "../../open-objects/types.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
+import { MCP_TOOLSETS } from "../toolsets.ts";
 
 const ANCHOR_KINDS_LABEL = COMMENT_ANCHOR_KINDS.values.map((k) => `'${k}'`).join("|");
 const COMMENT_COLORS_LABEL = COMMENT_COLORS.values.map((c) => `'${c}'`).join("|");
@@ -117,7 +118,7 @@ export const COMMENTS_MCP_TOOL_DEFINITIONS = {
   manage_comment: defineToolDefinition({
     mcpName: "manage_comment",
     title: "Manage Entity Comments & Marginalia",
-    toolset: "comments",
+    toolset: MCP_TOOLSETS.byKey.Comments,
     description:
       "List, create, reply, update, resolve, or delete entity comments and quote/PDF marginalia (`cmt_*`), with optional @agent binding mention.",
     whenToUse:
@@ -247,7 +248,7 @@ export const COMMENTS_MCP_TOOL_DEFINITIONS = {
   reply_comment_thread: defineToolDefinition({
     mcpName: "reply_comment_thread",
     title: "Reply Comment Thread",
-    toolset: "comments",
+    toolset: MCP_TOOLSETS.byKey.Comments,
     description: "Post an agent reply to an entity comment thread (`cmt_*`), optionally resolving it.",
     whenToUse: "Answer human marginalia or comment feedback after inspecting or patching the target.",
     requiredPermission: "append",

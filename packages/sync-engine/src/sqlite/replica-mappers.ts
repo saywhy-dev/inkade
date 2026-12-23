@@ -6,6 +6,7 @@ import {
   ignoreExpectedError,
   isTrustTierScopedEntityType,
   LOCAL_SYNC_STORAGE_VERSION,
+  OBJECT_QUERY_SORT_FIELDS,
   type DocumentVisibility,
   type ObjectQuerySortField,
   type OpenEntityType,
@@ -238,23 +239,23 @@ export function readReplicaSortFieldValue(
 ): QueryCursorValue {
   const data = isSqlitePlainRecord(entity.data) ? entity.data : {};
   switch (field) {
-    case "id":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.Id:
       return entity.entityId;
-    case "updated_at":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt:
       return entity.updatedAt;
-    case "created_at":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.CreatedAt:
       return readStringField(data, "createdAt") ?? entity.updatedAt;
-    case "title":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.Title:
       return readStringField(data, "title") ?? readStringField(data, "name") ?? "";
-    case "order_key":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey:
       return readStringField(data, "orderKey");
-    case "due_date":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.DueDate:
       return readStringField(data, "dueDate");
-    case "scheduled_date":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.ScheduledDate:
       return readStringField(data, "scheduledDate");
-    case "pinned":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.Pinned:
       return readBoolAsInt(data, "pinned");
-    case "task_key":
+    case OBJECT_QUERY_SORT_FIELDS.byKey.TaskKey:
       return readStringField(data, "taskKey");
   }
 }

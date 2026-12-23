@@ -1,3 +1,4 @@
+import { defineLiteralSet } from "../domain-literals.ts";
 import type { DocumentId, OutlineNodeId, ProjectId, SpaceId } from "../ids.ts";
 import type { DocumentRecord } from "../types/document.ts";
 import type { EntityLinkRecord } from "../types/entity-link.ts";
@@ -12,12 +13,12 @@ type Empty = Record<never, never>;
  * Controlled document handoff endpoint descriptor and wire contracts for X4
  * desktop inbox triage handoff (move to space/project, convert to article, or append to outline).
  */
-export const DOCUMENT_HANDOFF_ACTIONS = [
+export const DOCUMENT_HANDOFF_ACTIONS = /*#__PURE__*/ defineLiteralSet([
   "move_to_target",
   "convert_to_article",
   "append_to_outline",
-] as const;
-export type DocumentHandoffAction = (typeof DOCUMENT_HANDOFF_ACTIONS)[number];
+]);
+export type DocumentHandoffAction = (typeof DOCUMENT_HANDOFF_ACTIONS.values)[number];
 
 export interface HandoffDocumentInput {
   readonly action: DocumentHandoffAction;

@@ -384,6 +384,42 @@ void PRIVATE_ARR;
     expect(WRITE_SITE_EXEMPT_PREFIXES).toContain("packages/ui/");
     expect(WRITE_SITE_EXEMPT_FILES).toContain("packages/core/src/errors.ts");
   });
+
+  test("Wave L2A LiteralSets and derived subsets are registered in catalog with expected entrypoint visibility", () => {
+    const catalog = getDomainLiteralCatalog(REPO_ROOT);
+    const rootExpected = [
+      "LIBRARY_VIEW_MODES",
+      "LIBRARY_SORT_FIELDS",
+      "EDITABLE_DOCUMENT_KINDS",
+      "SYNC_BOOTSTRAP_PULL_MODES",
+      "SYNC_INCREMENTAL_PULL_MODES",
+      "HOST_BADGE_TONES",
+      "TASK_RECURRENCE_RULES",
+      "STORAGE_BUCKET_KEYS",
+      "DOCUMENT_HANDOFF_ACTIONS",
+      "OBJECT_QUERY_SORT_FIELDS",
+      "TASK_FILTER_RULE_DIMENSIONS",
+      "MCP_TOOLSETS",
+      "TASK_PROJECTION_SECTION_KEYS",
+      "AGENDA_COLOR_MODES",
+    ] as const;
+    for (const name of rootExpected) {
+      const entry = catalog.byName.get(name);
+      expect(entry, `missing catalog entry for ${name}`).toBeDefined();
+      expect(entry?.exportedInRoot).toBe(true);
+    }
+    for (const pureName of [
+      "LIBRARY_VIEW_MODES",
+      "LIBRARY_SORT_FIELDS",
+      "EDITABLE_DOCUMENT_KINDS",
+      "OBJECT_QUERY_SORT_FIELDS",
+    ] as const) {
+      expect(catalog.byName.get(pureName)?.exportedInPure).toBe(true);
+    }
+    expect(catalog.byName.get("EDITABLE_DOCUMENT_KINDS")?.isDerivedSubset).toBe(true);
+    expect(catalog.byName.get("SYNC_BOOTSTRAP_PULL_MODES")?.isDerivedSubset).toBe(true);
+    expect(catalog.byName.get("SYNC_INCREMENTAL_PULL_MODES")?.isDerivedSubset).toBe(true);
+  });
 });
 
 describe("Wave L1 blind spot 5: ratchet-config-lock and protected-paths enforcement", () => {

@@ -14,6 +14,7 @@ import {
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
+import { MCP_TOOLSETS } from "../toolsets.ts";
 
 const TASK_PRIORITIES_LABEL = TASK_PRIORITIES.values.map((p) => `'${p}'`).join("|");
 
@@ -71,7 +72,7 @@ export const TASKS_MCP_TOOL_DEFINITIONS = {
   manage_task: defineToolDefinition({
     mcpName: "manage_task",
     title: "Manage Task",
-    toolset: "tasks",
+    toolset: MCP_TOOLSETS.byKey.Tasks,
     description:
       "Get, create, update, complete, reorder, or delete a first-class Task (`tsk_*`) with Space, Project, status, schedule, and assignee fields.",
     whenToUse:
@@ -156,7 +157,7 @@ export const TASKS_MCP_TOOL_DEFINITIONS = {
   delegate_task: defineToolDefinition({
     mcpName: "delegate_task",
     title: "Delegate Task to ADE Agent",
-    toolset: "tasks",
+    toolset: MCP_TOOLSETS.byKey.Tasks,
     description:
       "Delegate a first-class Task (`tsk_*`) to an ADE thread binding (`bnd_*`), recording assignment handoff and lease.",
     whenToUse:
@@ -215,7 +216,7 @@ export const TASKS_MCP_TOOL_DEFINITIONS = {
   cancel_task: defineToolDefinition({
     mcpName: "cancel_task",
     title: "Cancel Task or Stop Delegation",
-    toolset: "tasks",
+    toolset: MCP_TOOLSETS.byKey.Tasks,
     description:
       "Gracefully stop an active task delegation (respecting harness cancel timeout) or cancel the task and revert status.",
     whenToUse: "Interrupt a delegated ADE run or mark a task canceled cleanly.",

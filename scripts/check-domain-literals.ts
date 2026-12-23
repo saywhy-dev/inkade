@@ -43,8 +43,8 @@ import {
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Zero-slack monotonic upper bounds locked by `check:ratchet-lock` (measured in Wave L1). */
-export const MAX_DOMAIN_TYPE_UNION_HITS = 217;
-export const MAX_CORE_RAW_ENUM_HITS = 36;
+export const MAX_DOMAIN_TYPE_UNION_HITS = 213;
+export const MAX_CORE_RAW_ENUM_HITS = 26;
 export const MAX_DOMAIN_WRITE_SITE_HITS = 2309;
 
 export const WORKSPACE_PACKAGES = [

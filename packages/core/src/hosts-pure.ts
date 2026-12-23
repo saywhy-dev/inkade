@@ -2,6 +2,7 @@
  * Zod-free host primitives. Kept separate so lightweight/injected clients can consume
  * host constants and normalizers without evaluating the boundary Zod schemas.
  */
+import { defineLiteralSet } from "./domain-literals.ts";
 
 /** Valid host identifier slug: lowercase alphanumeric with `.`, `_`, or `-` separators. */
 export const HOST_KIND_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
@@ -15,15 +16,15 @@ export const DEFAULT_HOST_KIND = "any" as const;
 /** Structural equivalent of the validated host slug (`z.infer<typeof adeKindSchema>`). */
 export type AdeKind = string;
 
-export const HOST_BADGE_TONES = [
+export const HOST_BADGE_TONES = /*#__PURE__*/ defineLiteralSet([
   "amber",
   "blue",
   "emerald",
   "violet",
   "rose",
-] as const;
+]);
 
-export type HostBadgeTone = (typeof HOST_BADGE_TONES)[number] | "slate";
+export type HostBadgeTone = (typeof HOST_BADGE_TONES.values)[number] | "slate";
 
 /**
  * Normalize an arbitrary host input into a valid lowercase slug,
@@ -102,5 +103,5 @@ export function getHostBadgeTone(kind: string | null | undefined): HostBadgeTone
   for (let i = 0; i < normalized.length; i += 1) {
     hash = (hash * 31 + normalized.charCodeAt(i)) >>> 0;
   }
-  return HOST_BADGE_TONES[hash % HOST_BADGE_TONES.length] ?? "amber";
+  return HOST_BADGE_TONES.values[hash % HOST_BADGE_TONES.values.length] ?? "amber";
 }

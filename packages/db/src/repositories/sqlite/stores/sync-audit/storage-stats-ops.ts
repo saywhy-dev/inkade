@@ -4,6 +4,7 @@ import {
   DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES,
   DOCUMENT_KINDS,
   parseJsonWithSchema,
+  STORAGE_BUCKET_KEYS,
   stringArraySchema,
   WORKFLOW_STATE_CATEGORIES,
   type ContentTrustTier,
@@ -52,11 +53,11 @@ function buildStorageBucketsResponse(input: BucketTotalsInput): StorageBucketsRe
     usedRatio,
     remainingPercent,
     buckets: [
-      { key: "articles", count: input.articleCount, bytes: input.articleBytes },
-      { key: "outlines", count: input.outlineCount, bytes: input.outlineBytes },
-      { key: "clips", count: input.clipCount, bytes: input.clipBytes },
-      { key: "embeddings", count: input.indexedCount, bytes: input.embeddingBytes },
-      { key: "attachments", count: input.attachmentCount, bytes: input.attachmentBytes },
+      { key: STORAGE_BUCKET_KEYS.byKey.Articles, count: input.articleCount, bytes: input.articleBytes },
+      { key: STORAGE_BUCKET_KEYS.byKey.Outlines, count: input.outlineCount, bytes: input.outlineBytes },
+      { key: STORAGE_BUCKET_KEYS.byKey.Clips, count: input.clipCount, bytes: input.clipBytes },
+      { key: STORAGE_BUCKET_KEYS.byKey.Embeddings, count: input.indexedCount, bytes: input.embeddingBytes },
+      { key: STORAGE_BUCKET_KEYS.byKey.Attachments, count: input.attachmentCount, bytes: input.attachmentBytes },
     ],
   };
 }

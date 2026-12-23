@@ -62,7 +62,7 @@ describe("open host model", () => {
     expect(getHostBadgeTone("cursor")).toBe("amber");
     expect(getHostBadgeTone("Cursor")).toBe("amber");
     for (const host of ["claude-code", "codex", "opencode", "paseo", "custom.ade-1"]) {
-      expect(HOST_BADGE_TONES as readonly string[]).toContain(getHostBadgeTone(host));
+      expect(HOST_BADGE_TONES.values as readonly string[]).toContain(getHostBadgeTone(host));
     }
   });
 

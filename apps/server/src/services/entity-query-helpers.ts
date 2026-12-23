@@ -9,6 +9,7 @@ import {
   InkadeError,
   isPlainRecord,
   jsonRecordSchema,
+  LIBRARY_SORT_FIELDS,
   normalizeTagKey,
   parseJsonWithSchema,
   SORT_DIRECTIONS,
@@ -16,7 +17,9 @@ import {
   type BoundCursorSortEntry,
   type ContentTrustTier,
   type EntityTypePattern,
+  type LibrarySortField,
   type OpenEntityType,
+  type SortDirection,
   type Space,
   type SpaceId,
 } from "@inkade/core";
@@ -40,8 +43,8 @@ export interface EntityQueryDeps {
 }
 
 type EntityScopePushdownFilter = ReturnType<typeof buildEntityScopePushdown>["filter"];
-type EntitySortBy = "updatedAt" | "createdAt" | "title";
-type EntitySortDir = "asc" | "desc";
+type EntitySortBy = Exclude<LibrarySortField, "kind">;
+type EntitySortDir = SortDirection;
 type SqlCell = string | number | null;
 type SqlRow = Readonly<Record<string, SqlCell>>;
 
@@ -122,9 +125,15 @@ function buildBoundedExcerpt(
 }
 
 function resolveSortBy(raw: string | undefined): EntitySortBy {
-  if (raw === undefined || raw === "updatedAt" || raw === "updated_at") return "updatedAt";
-  if (raw === "createdAt" || raw === "created_at") return "createdAt";
-  if (raw === "title" || raw === "name") return "title";
+  if (raw === undefined || raw === LIBRARY_SORT_FIELDS.byKey.UpdatedAt || raw === "updated_at") {
+    return LIBRARY_SORT_FIELDS.byKey.UpdatedAt;
+  }
+  if (raw === LIBRARY_SORT_FIELDS.byKey.CreatedAt || raw === "created_at") {
+    return LIBRARY_SORT_FIELDS.byKey.CreatedAt;
+  }
+  if (raw === LIBRARY_SORT_FIELDS.byKey.Title || raw === "name") {
+    return LIBRARY_SORT_FIELDS.byKey.Title;
+  }
   throw new InkadeError("VALIDATION_ERROR", `Unsupported entity query sortBy: "${raw}"`);
 }
 
@@ -352,8 +361,8 @@ async function filterEntityIdsByProperties(
 }
 
 function sortColExpr(sortBy: EntitySortBy, titleCol: string, createdCol: string, updatedCol: string): string {
-  if (sortBy === "title") return titleCol;
-  return sortBy === "createdAt" ? createdCol : updatedCol;
+  if (sortBy === LIBRARY_SORT_FIELDS.byKey.Title) return titleCol;
+  return sortBy === LIBRARY_SORT_FIELDS.byKey.CreatedAt ? createdCol : updatedCol;
 }
 
 function addOptionalText(target: Record<string, unknown>, key: string, value: SqlCell | undefined): void {

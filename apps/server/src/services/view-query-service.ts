@@ -15,6 +15,7 @@ import {
   jsonRecordSchema,
   normalizeTagKey,
   OBJECT_QUERY_MAX_LIMIT,
+  OBJECT_QUERY_SORT_FIELDS,
   parseJsonWithSchema,
   PROPERTY_SCHEMA_SCOPE_TYPES,
   resolveEffectivePropertySchema,
@@ -190,8 +191,8 @@ export class ViewQueryService {
       ...(tagPrefix ? { tagPrefixes: [tagPrefix] } : {}),
       filters: astFilters,
       sort: [
-        { field: "pinned", dir: "desc" },
-        { field: "updated_at", dir: "desc" },
+        { field: OBJECT_QUERY_SORT_FIELDS.byKey.Pinned, dir: "desc" },
+        { field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" },
       ],
       limit: OBJECT_QUERY_MAX_LIMIT,
     };

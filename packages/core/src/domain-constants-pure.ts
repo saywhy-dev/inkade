@@ -25,6 +25,23 @@ export type DocumentVisibility = (typeof DOCUMENT_VISIBILITIES.values)[number];
 export const DOCUMENT_KINDS = /*#__PURE__*/ defineLiteralSet(["outline", "article", "clip"]);
 export type DocumentKind = (typeof DOCUMENT_KINDS.values)[number];
 
+export const EDITABLE_DOCUMENT_KINDS = /*#__PURE__*/ defineLiteralSubset(DOCUMENT_KINDS, [
+  "article",
+  "outline",
+]);
+export type EditableDocumentKind = (typeof EDITABLE_DOCUMENT_KINDS.values)[number];
+
+export const LIBRARY_VIEW_MODES = /*#__PURE__*/ defineLiteralSet(["list", "grid", "table", "board"]);
+export type LibraryViewMode = (typeof LIBRARY_VIEW_MODES.values)[number];
+
+export const LIBRARY_SORT_FIELDS = /*#__PURE__*/ defineLiteralSet([
+  "updatedAt",
+  "createdAt",
+  "title",
+  "kind",
+]);
+export type LibrarySortField = (typeof LIBRARY_SORT_FIELDS.values)[number];
+
 export const ACTOR_TYPES = /*#__PURE__*/ defineLiteralSet(["human", "agent", "system"]);
 export type ActorType = (typeof ACTOR_TYPES.values)[number];
 
@@ -32,6 +49,7 @@ export const HUMAN_AGENT_ACTOR_TYPES = /*#__PURE__*/ defineLiteralSubset(ACTOR_T
   "human",
   "agent",
 ]);
+export type HumanAgentActorType = (typeof HUMAN_AGENT_ACTOR_TYPES.values)[number];
 
 export const ADE_THREAD_STATUSES = /*#__PURE__*/ defineLiteralSet([
   "queued",
@@ -243,6 +261,19 @@ export const TASK_FILTER_DATE_BUCKETS = /*#__PURE__*/ defineLiteralSet([
   "upcoming",
 ]);
 export type TaskFilterDateBucket = (typeof TASK_FILTER_DATE_BUCKETS.values)[number];
+
+export const OBJECT_QUERY_SORT_FIELDS = /*#__PURE__*/ defineLiteralSet([
+  "updated_at",
+  "created_at",
+  "title",
+  "id",
+  "order_key",
+  "due_date",
+  "scheduled_date",
+  "pinned",
+  "task_key",
+]);
+export type ObjectQuerySortField = (typeof OBJECT_QUERY_SORT_FIELDS.values)[number];
 
 export const OBJECT_QUERY_MAX_LIMIT = 500;
 export const OBJECT_QUERY_MAX_FILTERS = 48;

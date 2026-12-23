@@ -8,8 +8,11 @@ import {
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
+  EDITABLE_DOCUMENT_KINDS,
   HIGHLIGHT_COLORS,
   HUMAN_AGENT_ACTOR_TYPES,
+  LIBRARY_SORT_FIELDS,
+  LIBRARY_VIEW_MODES,
   PATCH_MODES,
   SEMANTIC_SEARCH_MODES,
   SORT_DIRECTIONS,
@@ -18,8 +21,12 @@ import {
   type AdeThreadStatus,
   type DocumentKind,
   type DocumentVisibility,
+  type EditableDocumentKind,
   type EntityType,
   type HighlightColor,
+  type HumanAgentActorType,
+  type LibrarySortField,
+  type LibraryViewMode,
   type SectionPatchMode,
   type SemanticSearchMode,
   type SortDirection,
@@ -35,8 +42,11 @@ export {
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
+  EDITABLE_DOCUMENT_KINDS,
   HIGHLIGHT_COLORS,
   HUMAN_AGENT_ACTOR_TYPES,
+  LIBRARY_SORT_FIELDS,
+  LIBRARY_VIEW_MODES,
   PATCH_MODES,
   SEMANTIC_SEARCH_MODES,
   SORT_DIRECTIONS,
@@ -46,8 +56,12 @@ export {
   type AuditPrincipalKind,
   type DocumentKind,
   type DocumentVisibility,
+  type EditableDocumentKind,
   type EntityType,
   type HighlightColor,
+  type HumanAgentActorType,
+  type LibrarySortField,
+  type LibraryViewMode,
   type SectionPatchMode,
   type SemanticSearchMode,
   type SortDirection,
@@ -116,13 +130,9 @@ export const projectScopeRuleMatchTypeSchema = z.enum(PROJECT_SCOPE_RULE_MATCH_T
 
 export const sectionPatchModeSchema = z.enum(PATCH_MODES.values);
 
-export const LIBRARY_VIEW_MODES = /*#__PURE__*/ defineLiteralSet(["list", "grid", "table", "board"]);
-export type LibraryViewMode = (typeof LIBRARY_VIEW_MODES.values)[number];
 export const libraryViewModeSchema = z.enum(LIBRARY_VIEW_MODES.values);
 
-export const LIBRARY_SORT_FIELDS = ["updatedAt", "createdAt", "title", "kind"] as const;
-export type LibrarySortField = (typeof LIBRARY_SORT_FIELDS)[number];
-export const librarySortFieldSchema = z.enum(LIBRARY_SORT_FIELDS);
+export const librarySortFieldSchema = z.enum(LIBRARY_SORT_FIELDS.values);
 
 export const sortDirectionSchema = z.enum(SORT_DIRECTIONS.values);
 

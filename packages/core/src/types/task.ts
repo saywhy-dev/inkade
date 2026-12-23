@@ -60,8 +60,13 @@ export const TASK_SOURCE_KINDS = /*#__PURE__*/ defineLiteralSet(["native", "mark
 export type TaskSourceKind = (typeof TASK_SOURCE_KINDS.values)[number];
 export const taskSourceKindSchema = z.enum(TASK_SOURCE_KINDS.values);
 
-export const TASK_RECURRENCE_RULES = ["daily", "weekdays", "weekly", "monthly"] as const;
-export type TaskRecurrencePreset = (typeof TASK_RECURRENCE_RULES)[number];
+export const TASK_RECURRENCE_RULES = /*#__PURE__*/ defineLiteralSet([
+  "daily",
+  "weekdays",
+  "weekly",
+  "monthly",
+]);
+export type TaskRecurrencePreset = (typeof TASK_RECURRENCE_RULES.values)[number];
 export type TaskRecurrenceRule = TaskRecurrencePreset | (string & {});
 
 export const TASK_RRULE_STRING_REGEX =
@@ -69,7 +74,7 @@ export const TASK_RRULE_STRING_REGEX =
 
 export const taskRecurrenceRuleSchema = z
   .union([
-    z.enum(TASK_RECURRENCE_RULES),
+    z.enum(TASK_RECURRENCE_RULES.values),
     z.string().trim().regex(TASK_RRULE_STRING_REGEX, {
       message: "Invalid RFC 5545 recurrence rule string",
     }),

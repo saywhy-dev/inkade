@@ -27,6 +27,7 @@ import {
 import { contentTrustTierSchema } from "../../types/index.ts";
 import { mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
+import { MCP_TOOLSETS } from "../toolsets.ts";
 import { mcpResponseFormatSchema } from "../toolsets.ts";
 
 const LINK_RELATIONS_LABEL = ENTITY_LINK_RELATION_KINDS.values.map((k) => `'${k}'`).join("|");
@@ -205,7 +206,7 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
   discover_schema: defineToolDefinition({
     mcpName: "discover_schema",
     title: "Discover Entity Schema & Guidance",
-    toolset: "entities",
+    toolset: MCP_TOOLSETS.byKey.Entities,
     description:
       "Return visible spaces, entity registry descriptors, workflow states, custom property schemas, and attested guidance metadata (never guidance body text).",
     whenToUse:
@@ -249,7 +250,7 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
   query_entities: defineToolDefinition({
     mcpName: "query_entities",
     title: "Query Workspace Entities",
-    toolset: "entities",
+    toolset: MCP_TOOLSETS.byKey.Entities,
     description:
       "Unified cursor-paginated query across document, task, project, entity_comment, and entity_link entities.",
     whenToUse:
@@ -291,7 +292,7 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
   manage_entity_link: defineToolDefinition({
     mcpName: "manage_entity_link",
     title: "Manage Entity Links",
-    toolset: "entities",
+    toolset: MCP_TOOLSETS.byKey.Entities,
     description:
       "List, create, update, or delete directed entity links across documents, tasks, projects, and outline nodes.",
     whenToUse: "Inspect or mutate knowledge/dependency links (`wikilink`, `embeds`, `blocks`, `relates_to`, `governs`).",
@@ -383,7 +384,7 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
   manage_object_type: defineToolDefinition({
     mcpName: "manage_object_type",
     title: "Manage Open Object Types",
-    toolset: "entities",
+    toolset: MCP_TOOLSETS.byKey.Entities,
     description:
       "List, get, create, update, or soft-delete workspace object types (built-in types plus `custom:<slug>`). Type mutations require owner/admin governance scope.",
     whenToUse:
@@ -446,7 +447,7 @@ export const ENTITIES_MCP_TOOL_DEFINITIONS = {
   manage_object: defineToolDefinition({
     mcpName: "manage_object",
     title: "Manage Open Objects",
-    toolset: "entities",
+    toolset: MCP_TOOLSETS.byKey.Entities,
     description:
       "List, get, create, update, trash, restore, or hard-delete open objects, including `custom:<slug>` instances with typed data and authorized blob covers.",
     whenToUse:

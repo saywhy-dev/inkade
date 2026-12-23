@@ -54,7 +54,7 @@ describe("R6 MCP merged final-state write limits", () => {
     const handlers = createMcpToolHandlers({
       services: instance.services,
       kernel: instance.kernel,
-      activeToolsets: [...MCP_TOOLSETS],
+      activeToolsets: [...MCP_TOOLSETS.values],
     });
     const daily = await instance.services.outline.getOrCreateDailyOutline(owner, "2026-04-01");
 
@@ -157,7 +157,7 @@ describe("R6 MCP merged final-state write limits", () => {
     const handlers = createMcpToolHandlers({
       services: instance.services,
       kernel: instance.kernel,
-      activeToolsets: [...MCP_TOOLSETS],
+      activeToolsets: [...MCP_TOOLSETS.values],
     });
     const spaceId = DEFAULT_SPACE_IDS.inbox;
 
@@ -198,7 +198,7 @@ describe("R6 MCP merged final-state write limits", () => {
     const handlers = createMcpToolHandlers({
       services: instance.services,
       kernel: instance.kernel,
-      activeToolsets: [...MCP_TOOLSETS],
+      activeToolsets: [...MCP_TOOLSETS.values],
     });
 
     // Missing daily outline returns null without creating one

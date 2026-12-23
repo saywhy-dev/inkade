@@ -26,6 +26,7 @@ import {
   InkadeError,
   normalizeTagKey,
   OBJECT_QUERY_MAX_LIMIT,
+  OBJECT_QUERY_SORT_FIELDS,
   stripTagPrefix,
 } from "@inkade/core/pure";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
@@ -188,13 +189,13 @@ function buildDocumentListAst(
     sort:
       wantTrashed === true
         ? [
-            { field: "updated_at", dir: "desc" },
-            { field: "id", dir: "asc" },
+            { field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" },
+            { field: OBJECT_QUERY_SORT_FIELDS.byKey.Id, dir: "asc" },
           ]
         : [
-            { field: "pinned", dir: "desc" },
-            { field: "updated_at", dir: "desc" },
-            { field: "id", dir: "asc" },
+            { field: OBJECT_QUERY_SORT_FIELDS.byKey.Pinned, dir: "desc" },
+            { field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: "desc" },
+            { field: OBJECT_QUERY_SORT_FIELDS.byKey.Id, dir: "asc" },
           ],
     limit,
   };

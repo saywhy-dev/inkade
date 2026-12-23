@@ -25,9 +25,19 @@ import {
   type QueryFilterOperator,
 } from "./operator-matrix.ts";
 
-import { OBJECT_QUERY_MAX_FILTERS, OBJECT_QUERY_MAX_LIMIT } from "../domain-constants-pure.ts";
+import {
+  OBJECT_QUERY_MAX_FILTERS,
+  OBJECT_QUERY_MAX_LIMIT,
+  OBJECT_QUERY_SORT_FIELDS,
+  type ObjectQuerySortField,
+} from "../domain-constants-pure.ts";
 
-export { OBJECT_QUERY_MAX_FILTERS, OBJECT_QUERY_MAX_LIMIT };
+export {
+  OBJECT_QUERY_MAX_FILTERS,
+  OBJECT_QUERY_MAX_LIMIT,
+  OBJECT_QUERY_SORT_FIELDS,
+  type ObjectQuerySortField,
+};
 export const OBJECT_QUERY_DEFAULT_LIMIT = 50;
 export const OBJECT_QUERY_MAX_OR_BRANCHES = 16;
 export const OBJECT_QUERY_MAX_AND_LEAVES = 16;
@@ -72,21 +82,6 @@ export const OBJECT_QUERY_SCALAR_FIELDS = [
 export type ObjectQueryScalarField = (typeof OBJECT_QUERY_SCALAR_FIELDS)[number];
 const SCALAR_FIELD_SET: ReadonlySet<string> = new Set(OBJECT_QUERY_SCALAR_FIELDS);
 
-export const OBJECT_QUERY_SORT_FIELDS = [
-  "updated_at",
-  "created_at",
-  "title",
-  "id",
-  "order_key",
-  "due_date",
-  "scheduled_date",
-  "pinned",
-  "task_key",
-] as const;
-
-export type ObjectQuerySortField = (typeof OBJECT_QUERY_SORT_FIELDS)[number];
-const SORT_FIELD_SET: ReadonlySet<string> = new Set(OBJECT_QUERY_SORT_FIELDS);
-
 export type PropertyFilterField = `property:${string}`;
 export type ObjectQueryFilterField = ObjectQueryScalarField | PropertyFilterField;
 
@@ -102,7 +97,7 @@ export function isScalarFilterField(field: string): field is ObjectQueryScalarFi
 }
 
 export function isAllowedSortField(field: string): field is ObjectQuerySortField {
-  return SORT_FIELD_SET.has(field);
+  return OBJECT_QUERY_SORT_FIELDS.is(field);
 }
 
 export function parsePropertyFilterField(field: string): string | null {

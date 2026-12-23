@@ -9,6 +9,7 @@ import {
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
+import { MCP_TOOLSETS } from "../toolsets.ts";
 
 const DECISIONS_LABEL = AUDIT_DECISIONS.values.map((d) => `'${d}'`).join("|");
 const TRANSPORTS_LABEL = AUDIT_TRANSPORTS.values.map((t) => `'${t}'`).join("|");
@@ -17,7 +18,7 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = {
   get_audit_logs: defineToolDefinition({
     mcpName: "get_audit_logs",
     title: "Inspect Audit Logs",
-    toolset: "admin",
+    toolset: MCP_TOOLSETS.byKey.Admin,
     description: "Inspect agent/token audit logs, denials, and reversible batches across all entities (admin only).",
     whenToUse: "Audit activity or find `batchId` values for rollback.",
     requiredPermission: "admin",

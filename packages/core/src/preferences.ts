@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   ACCENT_PRESETS,
+  AGENDA_COLOR_MODES,
   cloneDefaultUserPreferences,
   makeEnumGuard,
   mergeUserPreferences,
@@ -206,9 +207,7 @@ export const AGENDA_SLOT_DENSITIES = ["compact", "standard", "comfortable"] as c
 export const agendaSlotDensitySchema = z.enum(AGENDA_SLOT_DENSITIES);
 export type AgendaSlotDensity = z.infer<typeof agendaSlotDensitySchema>;
 
-export const AGENDA_COLOR_MODES = ["space", "project", "priority"] as const;
-export const agendaColorModeSchema = z.enum(AGENDA_COLOR_MODES);
-export type AgendaColorMode = z.infer<typeof agendaColorModeSchema>;
+export const agendaColorModeSchema = z.enum(AGENDA_COLOR_MODES.values);
 
 /** Local wall-clock `HH:mm` used by agenda working hours (24h, no seconds). */
 export const AGENDA_WALL_CLOCK_REGEX = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
@@ -235,7 +234,7 @@ export function normalizeDailyViewMode(value: unknown): DailyViewMode | undefine
   return parsed.success ? parsed.data : undefined;
 }
 
-export const librarySortBySchema = z.enum([...LIBRARY_SORT_FIELDS, "space"]);
+export const librarySortBySchema = z.enum([...LIBRARY_SORT_FIELDS.values, "space"]);
 export type LibrarySortByPref = z.infer<typeof librarySortBySchema>;
 
 export const threadsViewModeSchema = z.enum(["status", "conflicts"]);

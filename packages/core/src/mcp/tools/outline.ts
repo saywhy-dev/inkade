@@ -16,7 +16,7 @@ import {
 } from "../../types/index.ts";
 import { mcpGenericRecordSchema } from "../schemas.ts";
 import { defineToolDefinition } from "../tool-builder.ts";
-import { mcpResponseFormatSchema } from "../toolsets.ts";
+import { MCP_TOOLSETS, mcpResponseFormatSchema } from "../toolsets.ts";
 
 // MCP calls are immediate server-side writes; a local replica baseline does not apply, so the
 // field-baseline envelope is excluded to keep the tool contract compact.
@@ -31,7 +31,7 @@ export const OUTLINE_MCP_TOOL_DEFINITIONS = {
   get_daily_outline: defineToolDefinition({
     mcpName: "get_daily_outline",
     title: "Get Daily Outline",
-    toolset: "outline",
+    toolset: MCP_TOOLSETS.byKey.Outline,
     description:
       "Read the Daily outline and nodes for `YYYY-MM-DD` (defaults to today); never creates a document.",
     whenToUse:
@@ -55,7 +55,7 @@ export const OUTLINE_MCP_TOOL_DEFINITIONS = {
   append_outline_node: defineToolDefinition({
     mcpName: "append_outline_node",
     title: "Append Outline Node / Reply",
-    toolset: "outline",
+    toolset: MCP_TOOLSETS.byKey.Outline,
     description:
       "Append a bullet, checklist item, embedded entity card, or child reply (`parentNodeId`) into an outline without overwriting siblings.",
     whenToUse:
@@ -103,7 +103,7 @@ export const OUTLINE_MCP_TOOL_DEFINITIONS = {
   batch_mutate_outline: defineToolDefinition({
     mcpName: "batch_mutate_outline",
     title: "Mutate Outline Nodes",
-    toolset: "outline",
+    toolset: MCP_TOOLSETS.byKey.Outline,
     description:
       "Atomically apply 1–500 create (with tempId), update, move, or delete ops on an outline document.",
     whenToUse:

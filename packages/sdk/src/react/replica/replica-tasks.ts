@@ -21,6 +21,7 @@ import {
   normalizeTagKey,
   OBJECT_QUERY_MAX_FILTERS,
   OBJECT_QUERY_MAX_LIMIT,
+  OBJECT_QUERY_SORT_FIELDS,
   stripTagPrefix,
   TASK_SCHEDULED_STATES,
   WORKFLOW_STATE_CATEGORIES,
@@ -42,8 +43,8 @@ function sortReplicaTasks(tasks: readonly TaskRecord[]): TaskRecord[] {
 
 const MAX_IN_VALUES = 100;
 const TASK_AST_SORT: ObjectQueryAST["sort"] = [
-  { field: "order_key", dir: "asc" },
-  { field: "id", dir: "asc" },
+  { field: OBJECT_QUERY_SORT_FIELDS.byKey.OrderKey, dir: "asc" },
+  { field: OBJECT_QUERY_SORT_FIELDS.byKey.Id, dir: "asc" },
 ];
 
 interface BuiltTaskReplicaAst {

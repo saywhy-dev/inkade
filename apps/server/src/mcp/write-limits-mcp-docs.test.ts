@@ -33,7 +33,7 @@ describe("R6 MCP merged final-state document write limits", () => {
     const handlers = createMcpToolHandlers({
       services: instance.services,
       kernel: instance.kernel,
-      activeToolsets: [...MCP_TOOLSETS],
+      activeToolsets: [...MCP_TOOLSETS.values],
     });
     const spaceId = DEFAULT_SPACE_IDS.research;
 

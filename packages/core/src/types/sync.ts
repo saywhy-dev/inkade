@@ -7,7 +7,7 @@ import {
   SYNC_CHECKSUM_BUCKET_COUNT,
 } from "../protocol-lite.ts";
 import type { SyncMutationOp } from "./sync-ops.ts";
-import { defineLiteralSet } from "../domain-literals.ts";
+import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
 import { SYNC_MUTATION_STATUSES, type SyncMutationStatus } from "../domain-constants-pure.ts";
 
 export * from "./sync-ops.ts";
@@ -71,6 +71,18 @@ export const SYNC_PULL_MODES = /*#__PURE__*/ defineLiteralSet([
   "cvr_reconcile",
 ]);
 export type SyncPullMode = (typeof SYNC_PULL_MODES.values)[number];
+
+export const SYNC_BOOTSTRAP_PULL_MODES = /*#__PURE__*/ defineLiteralSubset(SYNC_PULL_MODES, [
+  "bootstrap_hot",
+  "bootstrap_full",
+]);
+export type SyncBootstrapPullMode = (typeof SYNC_BOOTSTRAP_PULL_MODES.values)[number];
+
+export const SYNC_INCREMENTAL_PULL_MODES = /*#__PURE__*/ defineLiteralSubset(SYNC_PULL_MODES, [
+  "delta",
+  "cvr_reconcile",
+]);
+export type SyncIncrementalPullMode = (typeof SYNC_INCREMENTAL_PULL_MODES.values)[number];
 
 export interface SyncMutationEnvelope {
   readonly mutationId: string;
@@ -227,7 +239,7 @@ export interface SyncPullBucketFilter {
 export type SyncPullCursor =
   | {
       readonly kind: "bootstrap";
-      readonly mode: "bootstrap_hot" | "bootstrap_full";
+      readonly mode: SyncBootstrapPullMode;
       readonly snapshotSeq: number;
       readonly syncEpoch: string;
       readonly offset: number;
