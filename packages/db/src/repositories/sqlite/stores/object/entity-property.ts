@@ -242,16 +242,15 @@ function writeEntityPropertyRowsSync(ctx: SqliteRepoContext, workspaceId: Worksp
   }
 }
 
-/** Indexes a `custom:*` object's `data_json` through the same 4-scope property schema resolver. */
-export function indexCustomObjectPropertiesSync(
+interface WorkspacePropertyIndexContext {
+  readonly schemaRows: readonly EntityPropertySchema[];
+  readonly spaceById: ReadonlyMap<string, typeof spaces.$inferSelect>;
+}
+
+function loadWorkspacePropertyIndexContext(
   ctx: SqliteRepoContext,
   workspaceId: WorkspaceId,
-  spaceId: SpaceId | null,
-  entityType: OpenEntityType,
-  entityId: string,
-  data: Record<string, unknown>,
-  updatedAt: string,
-): number {
+): WorkspacePropertyIndexContext {
   const schemaRows = ctx.db
     .select()
     .from(entityPropertySchemas)
@@ -259,9 +258,28 @@ export function indexCustomObjectPropertiesSync(
     .all()
     .map(mapEntityPropertySchemaRow);
   const spaceById = new Map(
-    ctx.db.select().from(spaces).where(eq(spaces.workspaceId, workspaceId)).all().map((s) => [s.id, s]),
+    ctx.db
+      .select()
+      .from(spaces)
+      .where(eq(spaces.workspaceId, workspaceId))
+      .all()
+      .map((s) => [s.id, s]),
   );
+  return { schemaRows, spaceById };
+}
+
+function indexCustomObjectPropertiesWithContextSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  spaceId: SpaceId | null,
+  entityType: OpenEntityType,
+  entityId: string,
+  data: Record<string, unknown>,
+  updatedAt: string,
+  preloaded?: WorkspacePropertyIndexContext,
+): number {
   if (!spaceId) return 0;
+  const { schemaRows, spaceById } = preloaded ?? loadWorkspacePropertyIndexContext(ctx, workspaceId);
   const { fields, schemaVersion } = resolveEntitySchemaFields(
     schemaRows,
     spaceById,
@@ -282,9 +300,30 @@ export function indexCustomObjectPropertiesSync(
   return rows.length;
 }
 
+/** Indexes a `custom:*` object's `data_json` through the same 4-scope property schema resolver. */
+export function indexCustomObjectPropertiesSync(
+  ctx: SqliteRepoContext,
+  workspaceId: WorkspaceId,
+  spaceId: SpaceId | null,
+  entityType: OpenEntityType,
+  entityId: string,
+  data: Record<string, unknown>,
+  updatedAt: string,
+): number {
+  return indexCustomObjectPropertiesWithContextSync(
+    ctx,
+    workspaceId,
+    spaceId,
+    entityType,
+    entityId,
+    data,
+    updatedAt,
+  );
+}
+
 function reindexWorkspaceSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId): number {
-  const schemaRows = ctx.db.select().from(entityPropertySchemas).where(eq(entityPropertySchemas.workspaceId, workspaceId)).all().map(mapEntityPropertySchemaRow);
-  const spaceById = new Map(ctx.db.select().from(spaces).where(eq(spaces.workspaceId, workspaceId)).all().map((s) => [s.id, s]));
+  const preloaded = loadWorkspacePropertyIndexContext(ctx, workspaceId);
+  const { schemaRows, spaceById } = preloaded;
 
   let totalIndexed = 0;
   const indexEntity = (entityType: OpenEntityType, entityId: string, spaceId: string, rawPropsJson: string | null, updatedAt: string, projectId?: string | null): void => {
@@ -323,7 +362,7 @@ function reindexWorkspaceSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId):
   for (const obj of customRows) {
     if (!isCustomEntityType(obj.typeId)) continue;
     const data = parseJsonWithSchema(obj.dataJson, jsonRecordSchema, {});
-    totalIndexed += indexCustomObjectPropertiesSync(
+    totalIndexed += indexCustomObjectPropertiesWithContextSync(
       ctx,
       workspaceId,
       obj.spaceId ? asSpaceId(obj.spaceId) : null,
@@ -331,6 +370,7 @@ function reindexWorkspaceSync(ctx: SqliteRepoContext, workspaceId: WorkspaceId):
       obj.id,
       data,
       obj.updatedAt,
+      preloaded,
     );
   }
   return totalIndexed;

@@ -598,10 +598,12 @@ function prepareCompileScope(
   }
   const ast = parseObjectQueryAst(rawAst);
   const scopeFilter = parseObjectQueryScopeFilter(rawScopeFilter);
-  if (profile === "server" && (!scopeFilter.workspaceId || scopeFilter.workspaceId.trim().length === 0)) {
+  const hasWorkspaceId = Boolean(scopeFilter.workspaceId && scopeFilter.workspaceId.trim().length > 0);
+  const hasFtsQuery = ast.q !== undefined && ast.q.trim().length > 0;
+  if (profile === "server" && !hasWorkspaceId && !hasFtsQuery) {
     throw new InkadeError("VALIDATION_ERROR", 'Server profile requires a non-empty "scopeFilter.workspaceId"');
   }
-  if (ast.q !== undefined && ast.q.trim().length > 0 && options?.supportsFts === false) {
+  if (hasFtsQuery && options?.supportsFts === false) {
     throw new InkadeError("VALIDATION_ERROR", 'Full-text query "q" is not supported on this backend');
   }
   const effectiveSort: readonly ObjectQuerySortClause[] =
@@ -609,7 +611,7 @@ function prepareCompileScope(
       ? ast.sort
       : [{ field: OBJECT_QUERY_SORT_FIELDS.byKey.UpdatedAt, dir: SORT_DIRECTIONS.byKey.Desc }];
   validateCursorMatchesSort(ast.cursor, effectiveSort);
-  if (hasEmptyScopeOrAstAllowSlice(ast, scopeFilter)) {
+  if ((profile === "server" && !hasWorkspaceId) || hasEmptyScopeOrAstAllowSlice(ast, scopeFilter)) {
     return { failClosed: true, ast, scopeFilter, effectiveSort, effectiveTypes: [], effectiveSpaceIds: undefined };
   }
   const effectiveTypes =
@@ -657,6 +659,52 @@ function appendPrimaryWhereClauses(
   return appendTrustTierScopeClauses(ctx, whereClauses, params, ast, scopeFilter);
 }
 
+interface ServerFtsCteClause {
+  readonly cteSql: string;
+  readonly fromSql: string;
+  readonly params: readonly SqlBindParam[];
+}
+
+function formatMaterializedCte(name: string, bodySql: string): string {
+  return `${name} AS MATERIALIZED (${bodySql})`;
+}
+
+function buildServerFtsCteClause(
+  ctx: TableBindingContext,
+  workspaceId: string,
+  ftsExpr: string,
+): ServerFtsCteClause {
+  const basePrefix = `${ctx.targetTable} e`;
+  const trailingJoinsSql = ctx.fromSql.slice(basePrefix.length);
+  if (ctx.targetTable === "documents") {
+    const idsBody =
+      "SELECT DISTINCT CASE WHEN entity_type = 'outline_node' THEN scope_root_id ELSE entity_id END AS target_id FROM search_fts WHERE workspace_id = ? AND entity_type IN ('document', 'outline_node') AND search_fts MATCH ?";
+    return {
+      cteSql: `WITH ${formatMaterializedCte("fts_ids", idsBody)} `,
+      fromSql: `fts_ids f CROSS JOIN documents e ON e.id = f.target_id${trailingJoinsSql}`,
+      params: [workspaceId, ftsExpr],
+    };
+  }
+  if (ctx.targetTable === "tasks") {
+    const idsBody =
+      "SELECT DISTINCT entity_id AS target_id FROM search_fts WHERE workspace_id = ? AND entity_type = 'task' AND search_fts MATCH ?";
+    return {
+      cteSql: `WITH ${formatMaterializedCte("fts_ids", idsBody)} `,
+      fromSql: `fts_ids f CROSS JOIN tasks e ON e.id = f.target_id${trailingJoinsSql}`,
+      params: [workspaceId, ftsExpr],
+    };
+  }
+  const rawBody =
+    "SELECT entity_type, entity_id, scope_root_id FROM search_fts WHERE workspace_id = ? AND search_fts MATCH ?";
+  const idsBody =
+    "SELECT entity_type AS target_type, entity_id AS target_id FROM fts_raw UNION SELECT 'document' AS target_type, scope_root_id AS target_id FROM fts_raw WHERE entity_type = 'outline_node'";
+  return {
+    cteSql: `WITH ${formatMaterializedCte("fts_raw", rawBody)}, ${formatMaterializedCte("fts_ids", idsBody)} `,
+    fromSql: `fts_ids f CROSS JOIN objects e ON e.type_id = f.target_type AND e.id = f.target_id${trailingJoinsSql}`,
+    params: [workspaceId, ftsExpr],
+  };
+}
+
 function appendTagFtsAndFilterClauses(
   ctx: TableBindingContext,
   ast: ObjectQueryAST,
@@ -665,14 +713,14 @@ function appendTagFtsAndFilterClauses(
   options: CompileObjectQueryOptions | undefined,
   whereClauses: string[],
   params: SqlBindParam[],
-): boolean {
+): { readonly ok: boolean; readonly ftsCte: ServerFtsCteClause | null } {
   if (scopeFilter.tagAllowlist !== undefined) {
     appendTagExistsClause(ctx, whereClauses, params, scopeFilter.workspaceId, scopeFilter.tagAllowlist);
   }
   if (ast.tags !== undefined) {
     if (ast.tagMode === "all") {
       const cleanTags = normalizeQueryTags(ast.tags);
-      if (cleanTags.length === 0) return false;
+      if (cleanTags.length === 0) return { ok: false, ftsCte: null };
       for (const singleTag of cleanTags) {
         appendTagExistsClause(ctx, whereClauses, params, scopeFilter.workspaceId, [singleTag]);
       }
@@ -683,7 +731,7 @@ function appendTagFtsAndFilterClauses(
   if (ast.tagPrefixes !== undefined) {
     if (ast.tagMode === "all") {
       const cleanPrefixes = normalizeQueryTagPrefixes(ast.tagPrefixes);
-      if (cleanPrefixes.length === 0) return false;
+      if (cleanPrefixes.length === 0) return { ok: false, ftsCte: null };
       for (const singlePrefix of cleanPrefixes) {
         appendTagPrefixExistsClause(ctx, whereClauses, params, scopeFilter.workspaceId, [singlePrefix]);
       }
@@ -694,23 +742,24 @@ function appendTagFtsAndFilterClauses(
   if (ast.excludeTags !== undefined && ast.excludeTags.length > 0) {
     appendTagExistsClause(ctx, whereClauses, params, scopeFilter.workspaceId, ast.excludeTags, true);
   }
+  let ftsCte: ServerFtsCteClause | null = null;
   if (ast.q !== undefined && ast.q.trim().length > 0) {
     const ftsExpr = options?.buildFtsMatchExpr ? options.buildFtsMatchExpr(ast.q) : buildFtsMatchQuery(ast.q);
-    if (!ftsExpr) return false;
+    if (!ftsExpr) return { ok: false, ftsCte: null };
     if (profile === "replica") {
       whereClauses.push(`EXISTS (SELECT 1 FROM local_replica_fts WHERE local_replica_fts.doc_id = ${ctx.idCol} AND local_replica_fts MATCH ?)`);
       params.push(ftsExpr);
-    } else if (scopeFilter.workspaceId) {
-      whereClauses.push(
-        `EXISTS (SELECT 1 FROM search_fts WHERE search_fts.workspace_id = ? AND ((search_fts.entity_type = ${ctx.entityTypeExpr} AND search_fts.entity_id = ${ctx.idCol}) OR (${ctx.entityTypeExpr} = 'document' AND search_fts.entity_type = 'outline_node' AND search_fts.scope_root_id = ${ctx.idCol})) AND search_fts MATCH ?)`,
-      );
-      params.push(scopeFilter.workspaceId, ftsExpr);
+    } else {
+      if (!scopeFilter.workspaceId) return { ok: false, ftsCte: null };
+      const workspaceId = scopeFilter.workspaceId.trim();
+      if (!workspaceId) return { ok: false, ftsCte: null };
+      ftsCte = buildServerFtsCteClause(ctx, workspaceId, ftsExpr);
     }
   }
   for (const clause of ast.filters ?? []) {
     whereClauses.push(compileFilterClause(ctx, clause, scopeFilter.workspaceId, params));
   }
-  return true;
+  return { ok: true, ftsCte };
 }
 
 export function compileObjectQueryToSql(
@@ -727,22 +776,25 @@ export function compileObjectQueryToSql(
       : resolveTableContext(profile, effectiveTypes, ast, scopeFilter, effectiveSort);
   const whereClauses: string[] = [];
   const params: SqlBindParam[] = [];
-  if (
-    !ctx ||
-    !appendPrimaryWhereClauses(ctx, prepared, profile, whereClauses, params) ||
-    !appendTagFtsAndFilterClauses(ctx, ast, scopeFilter, profile, options, whereClauses, params)
-  ) {
+  if (!ctx || !appendPrimaryWhereClauses(ctx, prepared, profile, whereClauses, params)) {
     return buildFailClosedResult(profile, ast, effectiveSort);
   }
+  const tail = appendTagFtsAndFilterClauses(ctx, ast, scopeFilter, profile, options, whereClauses, params);
+  if (!tail.ok) {
+    return buildFailClosedResult(profile, ast, effectiveSort);
+  }
+  const ctePrefix = tail.ftsCte ? tail.ftsCte.cteSql : "";
+  const fromSql = tail.ftsCte ? tail.ftsCte.fromSql : ctx.fromSql;
+  const cteParams = tail.ftsCte ? tail.ftsCte.params : [];
   const baseWhereSql = whereClauses.length > 0 ? whereClauses.join(" AND ") : "1 = 1";
-  const countParams = [...params];
-  const countSql = `SELECT COUNT(*) AS total FROM ${ctx.fromSql} WHERE ${baseWhereSql}`;
-  const queryParams = [...params];
+  const countParams = [...cteParams, ...params];
+  const countSql = `${ctePrefix}SELECT COUNT(*) AS total FROM ${fromSql} WHERE ${baseWhereSql}`;
+  const queryParams = [...cteParams, ...params];
   const { orderBySql, keysetSql } = buildOrderAndKeysetSql(ctx, effectiveSort, ast.cursor, queryParams);
   const fullWhereSql = keysetSql ? `${baseWhereSql} AND ${keysetSql}` : baseWhereSql;
   queryParams.push(ast.limit + (options?.overfetchOne ? 1 : 0));
   return {
-    sql: `SELECT ${ctx.selectColsSql} FROM ${ctx.fromSql} WHERE ${fullWhereSql} ORDER BY ${orderBySql} LIMIT ?`,
+    sql: `${ctePrefix}SELECT ${ctx.selectColsSql} FROM ${fromSql} WHERE ${fullWhereSql} ORDER BY ${orderBySql} LIMIT ?`,
     countSql,
     params: queryParams,
     countParams,

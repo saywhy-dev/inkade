@@ -1329,4 +1329,125 @@ describe("V3.2 open-object store mutations", () => {
       expect(listedUpper.objects.map((o) => o.id)).toEqual([taggedObj.id]);
     });
   });
+
+  test("reindexAllProperties preloads schemas and spaces once across many custom:* objects (zero N+1)", async () => {
+    await withTestDb(async (ctx) => {
+      const store = createObjectStore({ sqlite: ctx.sqlite, db: ctx.db, tx: ctx.kernel.tx });
+      const spaceId = asSpaceId("spc_research");
+      await store.createObjectType(ctx.workspace.id, {
+        typeId: "custom:bulk_asset",
+        name: "Bulk Asset",
+        pluralName: "Bulk Assets",
+        capabilities: ["customProperties"],
+      });
+      await store.upsertPropertySchema(ctx.workspace.id, {
+        entityType: "custom:bulk_asset",
+        scopeType: "workspace",
+        scopeId: null,
+        fields: [
+          {
+            key: "rank",
+            label: "Rank",
+            type: "number",
+            options: [],
+            showInTable: true,
+            showInCard: true,
+            requiredByAgent: false,
+          },
+          {
+            key: "label",
+            label: "Label",
+            type: "text",
+            options: [],
+            showInTable: true,
+            showInCard: true,
+            requiredByAgent: false,
+          },
+        ],
+      });
+      await store.upsertPropertySchema(ctx.workspace.id, {
+        entityType: "custom:bulk_asset",
+        scopeType: "space",
+        scopeId: spaceId,
+        fields: [
+          {
+            key: "space_note",
+            label: "Space Note",
+            type: "text",
+            options: [],
+            showInTable: true,
+            showInCard: true,
+            requiredByAgent: false,
+          },
+        ],
+      });
+
+      const objectCount = 25;
+      const createdIds: string[] = [];
+      for (let i = 0; i < objectCount; i += 1) {
+        const obj = await store.createObject(ctx.workspace.id, {
+          typeId: "custom:bulk_asset",
+          spaceId,
+          title: `Asset ${i}`,
+          data: { rank: i + 1, label: `L-${i}`, space_note: `SN-${i}` },
+        });
+        createdIds.push(obj.id);
+      }
+
+      ctx.sqlite.run("DELETE FROM entity_property_index");
+
+      let schemaSelectCalls = 0;
+      let spaceSelectCalls = 0;
+      const schemaTableName = "entity_property_schemas";
+      const spacesTableName = "spaces";
+      const origSelect = ctx.db.select.bind(ctx.db);
+      const countingDb = new Proxy(ctx.db, {
+        get(target, prop, receiver) {
+          if (prop === "select") {
+            return (...args: Parameters<typeof target.select>) => {
+              const builder = origSelect(...args);
+              const origFrom = builder.from.bind(builder);
+              return new Proxy(builder, {
+                get(bTarget, bProp, bReceiver) {
+                  if (bProp === "from") {
+                    return (table: unknown) => {
+                      const rawName =
+                        typeof table === "object" && table !== null
+                          ? (table as Record<symbol, unknown>)[Symbol.for("drizzle:Name")]
+                          : undefined;
+                      const tableName = typeof rawName === "string" ? rawName : "";
+                      if (tableName === schemaTableName) schemaSelectCalls += 1;
+                      if (tableName === spacesTableName) spaceSelectCalls += 1;
+                      return origFrom(table as Parameters<typeof origFrom>[0]);
+                    };
+                  }
+                  const bVal = Reflect.get(bTarget, bProp, bReceiver) as unknown;
+                  return typeof bVal === "function" ? (bVal as () => unknown).bind(bTarget) : bVal;
+                },
+              });
+            };
+          }
+          const val = Reflect.get(target, prop, receiver) as unknown;
+          return typeof val === "function" ? (val as () => unknown).bind(target) : val;
+        },
+      });
+      const countingStore = createObjectStore({ sqlite: ctx.sqlite, db: countingDb, tx: ctx.kernel.tx });
+
+      const reindexed = await countingStore.reindexAllProperties(ctx.workspace.id);
+      expect(reindexed).toBe(objectCount * 3);
+      expect(schemaSelectCalls).toBe(1);
+      expect(spaceSelectCalls).toBe(1);
+
+      const rankRows = await store.queryPropertyIndex(ctx.workspace.id, {
+        entityType: "custom:bulk_asset",
+        fieldKey: "rank",
+      });
+      expect(rankRows.map((r) => r.entityId).sort()).toEqual([...createdIds].sort());
+      const spaceNoteRows = await store.queryPropertyIndex(ctx.workspace.id, {
+        entityType: "custom:bulk_asset",
+        fieldKey: "space_note",
+      });
+      expect(spaceNoteRows).toHaveLength(objectCount);
+    });
+  });
 });

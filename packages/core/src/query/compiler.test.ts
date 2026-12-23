@@ -479,4 +479,92 @@ describe("Server Profile EXPLAIN QUERY PLAN & Real Execution", () => {
       db.close();
     }
   });
+
+  test("emits structured materialized FTS CTE recipes consistently across sql and countSql with workspace fail-closed", () => {
+    const scope: ObjectQueryScopeFilter = { workspaceId: "ws_1" };
+
+    // Single-table documents (with satellite LEFT JOIN objects o_sat preserved after ON)
+    const docsFts = compileObjectQueryToSql(
+      { entityTypes: ["document"], q: "alpha", parentId: null, limit: 15 },
+      scope,
+      "server",
+    );
+    expect(docsFts.sql).toContain(
+      "WITH fts_ids AS MATERIALIZED (SELECT DISTINCT CASE WHEN entity_type = 'outline_node' THEN scope_root_id ELSE entity_id END AS target_id FROM search_fts WHERE workspace_id = ? AND entity_type IN ('document', 'outline_node') AND search_fts MATCH ?) ",
+    );
+    expect(docsFts.sql).toContain(
+      "FROM fts_ids f CROSS JOIN documents e ON e.id = f.target_id LEFT JOIN objects o_sat",
+    );
+    expect(docsFts.countSql).toContain(
+      "FROM fts_ids f CROSS JOIN documents e ON e.id = f.target_id LEFT JOIN objects o_sat",
+    );
+    expect(docsFts.countParams.slice(0, 2)).toEqual(["ws_1", docsFts.params[1]!]);
+    expect(docsFts.params.slice(0, 2)).toEqual(["ws_1", docsFts.countParams[1]!]);
+
+    // Single-table tasks (with satellite LEFT JOIN objects o_sat preserved after ON)
+    const tasksFts = compileObjectQueryToSql(
+      { entityTypes: ["task"], q: "alpha", parentId: "obj_p", limit: 15 },
+      scope,
+      "server",
+    );
+    expect(tasksFts.sql).toContain(
+      "WITH fts_ids AS MATERIALIZED (SELECT DISTINCT entity_id AS target_id FROM search_fts WHERE workspace_id = ? AND entity_type = 'task' AND search_fts MATCH ?) ",
+    );
+    expect(tasksFts.sql).toContain(
+      "FROM fts_ids f CROSS JOIN tasks e ON e.id = f.target_id LEFT JOIN objects o_sat",
+    );
+    expect(tasksFts.countSql).toContain(
+      "FROM fts_ids f CROSS JOIN tasks e ON e.id = f.target_id LEFT JOIN objects o_sat",
+    );
+    expect(tasksFts.countParams[0]).toBe("ws_1");
+    expect(tasksFts.params[0]).toBe("ws_1");
+
+    // Multi-type objects (single fts_raw scan + UNION preserving outline_node and zero fanout)
+    const objectsFts = compileObjectQueryToSql(
+      { entityTypes: ["*"], q: "alpha", limit: 15 },
+      scope,
+      "server",
+    );
+    expect(objectsFts.sql).toContain(
+      "WITH fts_raw AS MATERIALIZED (SELECT entity_type, entity_id, scope_root_id FROM search_fts WHERE workspace_id = ? AND search_fts MATCH ?), fts_ids AS MATERIALIZED (SELECT entity_type AS target_type, entity_id AS target_id FROM fts_raw UNION SELECT 'document' AS target_type, scope_root_id AS target_id FROM fts_raw WHERE entity_type = 'outline_node') ",
+    );
+    expect(objectsFts.sql).toContain(
+      "FROM fts_ids f CROSS JOIN objects e ON e.type_id = f.target_type AND e.id = f.target_id",
+    );
+    expect(objectsFts.countSql).toContain(
+      "WITH fts_raw AS MATERIALIZED (",
+    );
+    expect(objectsFts.countSql).toContain(
+      "FROM fts_ids f CROSS JOIN objects e ON e.type_id = f.target_type AND e.id = f.target_id",
+    );
+    expect(objectsFts.countParams[0]).toBe("ws_1");
+    expect(objectsFts.params[0]).toBe("ws_1");
+
+    // Server mode with q and missing workspaceId fails closed to WHERE 0 = 1; blank workspaceId fails validation
+    const closed = compileObjectQueryToSql(
+      { entityTypes: ["document"], q: "alpha", limit: 10 },
+      {},
+      "server",
+    );
+    expect(closed.isEmpty).toBe(true);
+    expect(closed.sql).toContain("WHERE 0 = 1");
+    expect(closed.countSql).toContain("WHERE 0 = 1");
+    expect(() =>
+      compileObjectQueryToSql(
+        { entityTypes: ["document"], q: "alpha", limit: 10 },
+        { workspaceId: "   " },
+        "server",
+      ),
+    ).toThrow(InkadeError);
+
+    // Replica mode continues to use local_replica_fts without server CTE
+    const replicaFts = compileObjectQueryToSql(
+      { entityTypes: ["document"], q: "alpha", limit: 10 },
+      {},
+      "replica",
+    );
+    expect(replicaFts.sql).toContain("local_replica_fts MATCH ?");
+    expect(replicaFts.sql).not.toContain("MATERIALIZED");
+    expect(replicaFts.sql).not.toContain("search_fts");
+  });
 });

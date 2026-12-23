@@ -28,7 +28,7 @@ import {
   upsertSearchIndexAndFtsSync,
   type SqliteRepoContext,
 } from "../../helpers/index.ts";
-import { deleteSearchIndexByScopeRootAndTypeSync } from "../../helpers/fts.ts";
+import { buildFtsBm25Sql, deleteSearchIndexByScopeRootAndTypeSync } from "../../helpers/fts.ts";
 import { buildSqlEntityScopePushdown } from "../../scope-pushdown.ts";
 import {
   hasPendingIndexJobsForWorkspaceSync,
@@ -41,6 +41,7 @@ const SNIPPET_LEADING_CONTEXT_CHARS = 80;
 const SNIPPET_WINDOW_CHARS = 220;
 const SNIPPET_HEAD_PROBE_CHARS = 4_096;
 const SNIPPET_HEAD_FAST_CHARS = 65_536;
+const SNIPPET_BATCH_CHUNK_SIZE = 50;
 const SNIPPET_YIELD_BUDGET_MS = 8;
 const MAX_HIGHLIGHT_MARKS = 8;
 
@@ -263,10 +264,10 @@ function countUnicodeCodePoints(text: string): number {
 }
 
 const FTS_ROW_SCOPE_GUARD_SQL = `
-  WHERE search_fts.rowid = ?
-    AND search_fts.entity_key = ?
+  WHERE search_fts.rowid = exp.fts_rowid
+    AND search_fts.entity_key = exp.entity_key
     AND search_fts.workspace_id = ?
-    AND search_fts.space_id = ?
+    AND search_fts.space_id = exp.space_id
     AND EXISTS (
       SELECT 1
       FROM search_index si
@@ -276,7 +277,7 @@ const FTS_ROW_SCOPE_GUARD_SQL = `
       WHERE si.entity_key = search_fts.entity_key
         AND si.workspace_id = search_fts.workspace_id
         AND si.space_id = search_fts.space_id
-        AND si.trust_tier = ?
+        AND si.trust_tier = exp.trust_tier
         AND si.trashed_at IS NULL
         AND er.trashed_at IS NULL
         AND (? = 1 OR (
@@ -295,15 +296,46 @@ function formatFromFullWindow(fullWin: RawSnippetWindowRow, terms: readonly stri
   );
 }
 
-function resolveRowSnippet(
+function loadSnippetColumnBatch(
   ctx: SqliteRepoContext,
-  row: RawSearchFtsRow,
   workspaceId: WorkspaceId,
   includeSystemFlag: number,
+  batchRows: readonly RawSearchFtsRow[],
+  valueExpr: string,
+): Map<number, string> {
+  const result = new Map<number, string>();
+  if (batchRows.length === 0) return result;
+  const valuesPlaceholders = batchRows.map(() => "(?, ?, ?, ?)").join(", ");
+  const params: Array<string | number> = [];
+  for (const row of batchRows) {
+    params.push(row.fts_rowid, row.entity_key, row.space_id, row.trust_tier);
+  }
+  params.push(workspaceId, includeSystemFlag);
+  const fetched = ctx.sqlite
+    .query<{ fts_rowid: number; val: string }, Array<string | number>>(
+      `WITH expected(fts_rowid, entity_key, space_id, trust_tier) AS (
+         VALUES ${valuesPlaceholders}
+       )
+       SELECT search_fts.rowid AS fts_rowid, ${valueExpr} AS val
+       FROM expected exp
+       INNER JOIN search_fts ON search_fts.rowid = exp.fts_rowid${FTS_ROW_SCOPE_GUARD_SQL}`,
+    )
+    .all(...params);
+  for (const row of fetched) {
+    result.set(row.fts_rowid, row.val);
+  }
+  return result;
+}
+
+type ProbeSnippetOutcome =
+  | { readonly kind: "done"; readonly snippet: string }
+  | { readonly kind: "needs_full_body"; readonly hitIndex0: number };
+
+function resolveProbeOnlySnippet(
   probeText: string,
   terms: readonly string[],
   lowerTerms: readonly string[],
-): string | null {
+): ProbeSnippetOutcome {
   const hasMoreBody = countUnicodeCodePoints(probeText) > SNIPPET_HEAD_PROBE_CHARS;
   const hitIndex0 =
     lowerTerms.length > 0 ? findFirstTermIndex(probeText.toLowerCase(), lowerTerms) : -1;
@@ -312,45 +344,75 @@ function resolveRowSnippet(
     const startPos0 = Math.max(0, hitIndex0 - SNIPPET_LEADING_CONTEXT_CHARS);
     const windowEnd0 = startPos0 + SNIPPET_WINDOW_CHARS;
     if (!hasMoreBody || windowEnd0 < probeText.length) {
-      return formatBoundedHighlightedSnippet(
-        probeText.slice(startPos0, windowEnd0),
-        startPos0 > 0,
-        windowEnd0 < probeText.length,
-        terms,
-      );
+      return {
+        kind: "done",
+        snippet: formatBoundedHighlightedSnippet(
+          probeText.slice(startPos0, windowEnd0),
+          startPos0 > 0,
+          windowEnd0 < probeText.length,
+          terms,
+        ),
+      };
     }
-    const fullRow = ctx.sqlite
-      .query<{ body: string }, [number, string, string, string, string, number]>(
-        `SELECT search_fts.body AS body FROM search_fts${FTS_ROW_SCOPE_GUARD_SQL}`,
-      )
-      .get(row.fts_rowid, row.entity_key, workspaceId, row.space_id, row.trust_tier, includeSystemFlag);
-    if (!fullRow) return null;
-    if (!fullRow.body) return "";
-    return formatFromFullWindow(buildWindowFromFullText(fullRow.body, hitIndex0), terms);
+    return { kind: "needs_full_body", hitIndex0 };
   }
 
   if (hasMoreBody && lowerTerms.length > 0) {
-    const fullRow = ctx.sqlite
-      .query<{ body: string }, [number, string, string, string, string, number]>(
-        `SELECT search_fts.body AS body FROM search_fts${FTS_ROW_SCOPE_GUARD_SQL}`,
-      )
-      .get(row.fts_rowid, row.entity_key, workspaceId, row.space_id, row.trust_tier, includeSystemFlag);
-    if (!fullRow) return null;
-    const startAfterProbe = Math.max(0, probeText.length - computeSliceOverlap(lowerTerms));
-    const fullWin = fullRow.body
-      ? findTermWindowInTextSlices(fullRow.body, lowerTerms, startAfterProbe)
-      : null;
-    if (fullWin) {
-      return formatFromFullWindow(fullWin, terms);
-    }
+    return { kind: "needs_full_body", hitIndex0: -1 };
   }
 
+  return {
+    kind: "done",
+    snippet: formatBoundedHighlightedSnippet(
+      probeText.slice(0, SNIPPET_WINDOW_CHARS),
+      false,
+      probeText.length > SNIPPET_WINDOW_CHARS,
+      terms,
+    ),
+  };
+}
+
+function resolveFullBodySnippet(
+  fullBody: string,
+  probeText: string,
+  hitIndex0: number,
+  terms: readonly string[],
+  lowerTerms: readonly string[],
+): string {
+  if (!fullBody) return "";
+  if (hitIndex0 >= 0) {
+    return formatFromFullWindow(buildWindowFromFullText(fullBody, hitIndex0), terms);
+  }
+  const startAfterProbe = Math.max(0, probeText.length - computeSliceOverlap(lowerTerms));
+  const fullWin = findTermWindowInTextSlices(fullBody, lowerTerms, startAfterProbe);
+  if (fullWin) {
+    return formatFromFullWindow(fullWin, terms);
+  }
   return formatBoundedHighlightedSnippet(
     probeText.slice(0, SNIPPET_WINDOW_CHARS),
     false,
     probeText.length > SNIPPET_WINDOW_CHARS,
     terms,
   );
+}
+
+interface PendingFullBodyItem {
+  readonly row: RawSearchFtsRow;
+  readonly probeText: string;
+  readonly hitIndex0: number;
+}
+
+async function yieldIfBudgetExceeded(
+  ctx: SqliteRepoContext,
+  sliceStart: number,
+): Promise<{ readonly yielded: boolean; readonly nextSliceStart: number }> {
+  const canYieldNow = !ctx.tx.isInTransaction() && !ctx.sqlite.inTransaction;
+  if (!canYieldNow || performance.now() - sliceStart < SNIPPET_YIELD_BUDGET_MS) {
+    return { yielded: false, nextSliceStart: sliceStart };
+  }
+  await yieldMacrotask();
+  await ctx.tx.waitForActiveTransactionToSettle();
+  return { yielded: true, nextSliceStart: performance.now() };
 }
 
 async function loadBoundedSnippetsForRows(
@@ -365,47 +427,61 @@ async function loadBoundedSnippetsForRows(
   const terms = extractFtsSearchTerms(rawQuery);
   const lowerTerms = terms.map((t) => t.toLowerCase());
   const includeSystemFlag = includeSystem ? 1 : 0;
-  const probeQuery = ctx.sqlite.query<
-    { probe_text: string },
-    [number, string, string, string, string, number]
-  >(
-    `SELECT substr(search_fts.body, 1, ${SNIPPET_HEAD_PROBE_CHARS + 1}) AS probe_text FROM search_fts${FTS_ROW_SCOPE_GUARD_SQL}`,
-  );
+  const probeExpr = `substr(search_fts.body, 1, ${SNIPPET_HEAD_PROBE_CHARS + 1})`;
   let sliceStart = performance.now();
 
-  for (let i = 0; i < rows.length; i += 1) {
-    const canYieldNow = !ctx.tx.isInTransaction() && !ctx.sqlite.inTransaction;
-    if (i > 0 && canYieldNow && performance.now() - sliceStart >= SNIPPET_YIELD_BUDGET_MS) {
-      await yieldMacrotask();
-      await ctx.tx.waitForActiveTransactionToSettle();
-      sliceStart = performance.now();
+  for (let chunkStart = 0; chunkStart < rows.length; chunkStart += SNIPPET_BATCH_CHUNK_SIZE) {
+    const chunk = rows.slice(chunkStart, chunkStart + SNIPPET_BATCH_CHUNK_SIZE);
+    let probeByRowid = loadSnippetColumnBatch(ctx, workspaceId, includeSystemFlag, chunk, probeExpr);
+    const pendingFullBody: PendingFullBodyItem[] = [];
+
+    for (let idx = 0; idx < chunk.length; idx += 1) {
+      if (chunkStart > 0 || idx > 0) {
+        const yieldRes = await yieldIfBudgetExceeded(ctx, sliceStart);
+        sliceStart = yieldRes.nextSliceStart;
+        if (yieldRes.yielded) {
+          probeByRowid = loadSnippetColumnBatch(
+            ctx,
+            workspaceId,
+            includeSystemFlag,
+            chunk.slice(idx),
+            probeExpr,
+          );
+        }
+      }
+      const row = chunk[idx];
+      if (!row) continue;
+      const probeText = probeByRowid.get(row.fts_rowid);
+      if (probeText === undefined) continue;
+      if (!probeText) {
+        snippets.set(row.fts_rowid, "");
+        continue;
+      }
+      const outcome = resolveProbeOnlySnippet(probeText, terms, lowerTerms);
+      if (outcome.kind === "done") {
+        snippets.set(row.fts_rowid, outcome.snippet);
+      } else {
+        pendingFullBody.push({ row, probeText, hitIndex0: outcome.hitIndex0 });
+      }
     }
-    const row = rows[i];
-    if (!row) continue;
-    const probeRow = probeQuery.get(
-      row.fts_rowid,
-      row.entity_key,
-      workspaceId,
-      row.space_id,
-      row.trust_tier,
-      includeSystemFlag,
-    );
-    if (!probeRow) continue;
-    if (!probeRow.probe_text) {
-      snippets.set(row.fts_rowid, "");
-      continue;
-    }
-    const resolved = resolveRowSnippet(
+
+    if (pendingFullBody.length === 0) continue;
+    const preFullYield = await yieldIfBudgetExceeded(ctx, sliceStart);
+    sliceStart = preFullYield.nextSliceStart;
+    const fullBodyByRowid = loadSnippetColumnBatch(
       ctx,
-      row,
       workspaceId,
       includeSystemFlag,
-      probeRow.probe_text,
-      terms,
-      lowerTerms,
+      pendingFullBody.map((item) => item.row),
+      "search_fts.body",
     );
-    if (resolved !== null) {
-      snippets.set(row.fts_rowid, resolved);
+    for (const item of pendingFullBody) {
+      const fullBody = fullBodyByRowid.get(item.row.fts_rowid);
+      if (fullBody === undefined) continue;
+      snippets.set(
+        item.row.fts_rowid,
+        resolveFullBodySnippet(fullBody, item.probeText, item.hitIndex0, terms, lowerTerms),
+      );
     }
   }
   return snippets;
@@ -698,7 +774,7 @@ async function runPaginatedSearch(
                  WHEN instr(lower(search_fts.title), ?) > 0 THEN -50.0
                  ELSE 0.0
                END) +
-               bm25(search_fts, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0, 1.0, 2.0)) AS rank
+               ${buildFtsBm25Sql("search_fts")}) AS rank
            FROM search_fts
            INNER JOIN search_index si ON si.entity_key = search_fts.entity_key
            INNER JOIN objects er ON er.type_id = si.entity_type AND er.id = si.entity_id
