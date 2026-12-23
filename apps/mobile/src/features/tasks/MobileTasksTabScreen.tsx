@@ -119,9 +119,7 @@ export function MobileTasksTabScreen(): React.ReactElement {
       handledDeepLinkRef.current = null;
       return;
     }
-    const commentPart = initialCommentId ? initialCommentId : "";
-    const projectPart = paramProjectId ? paramProjectId : "";
-    const sig = `${initialTaskId}:${commentPart}:${projectPart}`;
+    const sig = JSON.stringify([initialTaskId, initialCommentId, paramProjectId]);
     if (handledDeepLinkRef.current === sig) return;
     handledDeepLinkRef.current = sig;
     router.setParams({ taskId: undefined, commentId: undefined });

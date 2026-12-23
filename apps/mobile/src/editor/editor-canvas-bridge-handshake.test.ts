@@ -34,6 +34,22 @@ describe("Bridge v2 native session token and flush_ack", () => {
     expect(second).not.toBe(first);
   });
 
+  test("EXT-21: fails closed when crypto.getRandomValues is unavailable", () => {
+    const originalCrypto = globalThis.crypto;
+    Object.defineProperty(globalThis, "crypto", {
+      value: undefined,
+      configurable: true,
+    });
+    try {
+      expect(() => createMobileBridgeSessionToken()).toThrow(/CSPRNG unavailable/);
+    } finally {
+      Object.defineProperty(globalThis, "crypto", {
+        value: originalCrypto,
+        configurable: true,
+      });
+    }
+  });
+
   test("appends the session token to the canvas URL without dropping existing query params", () => {
     const base = buildMobileEditorUrl("https://appassets.androidplatform.net", "doc_1", theme);
     const withToken = appendMobileBridgeSessionToken(base, "session_token_1234567890");

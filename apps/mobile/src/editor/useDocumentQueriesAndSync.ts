@@ -78,27 +78,21 @@ function useDerivedDocumentMetadata(
   return { taskCounts, displayTitle, quickSummary };
 }
 
-/**
- * Fetches all document detail queries using paginated `useInfiniteInkadeDocuments` (zero 300-doc
- * truncation) and registers the active mobile editor's non-destructive `SyncEngine` rebase handler.
- */
-export function useDocumentQueriesAndSync({
-  documentId,
-  isConnected,
-  isOnline,
-  relationsQueriesEnabled = false,
-  workspaceDocsPoolEnabled = false,
-  canvasRef,
-  latestDraftMarkdownRef,
-  onRebaseApplied,
-}: UseDocumentQueriesAndSyncParams) {
-  const queryClient = useQueryClient();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const localVaultSession = useOptionalLocalVaultSession();
-  const remoteEnabled = !isLocalOnly && isConnected;
+function isAccessDeniedDocumentError(isLocalOnly: boolean, document: DocumentRecord | undefined, error: unknown): boolean {
+  if (isLocalOnly || document || !isInkadeApiError(error)) return false;
+  return (
+    error.status === 403 ||
+    error.status === 404 ||
+    error.code === "FORBIDDEN" ||
+    error.code === "NOT_FOUND"
+  );
+}
+
+function useResolvedDocumentId(documentId: DocumentId | undefined): DocumentId | undefined {
   const replicaController = useOptionalMobileObjectReplicaController();
   const subscribeReplica = useCallback(
-    (listener: () => void) => (replicaController ? replicaController.subscribe(listener) : () => undefined),
+    (listener: () => void) =>
+      replicaController ? replicaController.subscribe(listener) : () => undefined,
     [replicaController],
   );
   const getReplicaSnapshot = useCallback(
@@ -110,14 +104,52 @@ export function useDocumentQueriesAndSync({
     getReplicaSnapshot,
     getReplicaSnapshot,
   );
+  if (!documentId || !replicaSnapshot) return documentId;
   const mappedDocId =
-    documentId && replicaSnapshot
-      ? (replicaController?.resolveEntityId("document", documentId) ??
-        replicaSnapshot.canonicalRedirects[`document:${documentId}`] ??
-        documentId)
-      : documentId;
-  const resolvedDocumentId = mappedDocId ? asDocumentId(mappedDocId) : undefined;
+    replicaController?.resolveEntityId("document", documentId) ??
+    replicaSnapshot.canonicalRedirects[`document:${documentId}`] ??
+    documentId;
+  return mappedDocId ? asDocumentId(mappedDocId) : undefined;
+}
 
+function usePendingOutlineHydration(
+  pendingCreate: boolean,
+  resolvedDocumentId: DocumentId | undefined,
+  documentKind: DocumentRecord["kind"] | undefined,
+): void {
+  const queryClient = useQueryClient();
+  const syncCtx = useOptionalSyncEngine();
+  useEffect(() => {
+    if (!pendingCreate || !resolvedDocumentId || documentKind !== DOCUMENT_KINDS.byKey.Outline) {
+      return;
+    }
+    const replicaStore = syncCtx?.replicaStore;
+    if (!replicaStore) return;
+    const queryKey = inkadeQueryKeys.outlineNodes(resolvedDocumentId);
+    if (queryClient.getQueryData(queryKey) !== undefined) return;
+    let active = true;
+    void readReplicaOutlineNodes(replicaStore, resolvedDocumentId)
+      .then((nodes) => {
+        if (!active || nodes.length === 0) return;
+        if (queryClient.getQueryData(queryKey) === undefined) {
+          queryClient.setQueryData(queryKey, nodes);
+        }
+      })
+      .catch((error) => {
+        console.warn("[mobile-editor] failed to hydrate pending outline nodes from replica", error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [documentKind, pendingCreate, queryClient, resolvedDocumentId, syncCtx?.replicaStore]);
+}
+
+function useDocumentRecordQuery(
+  resolvedDocumentId: DocumentId | undefined,
+  isLocalOnly: boolean,
+  remoteEnabled: boolean,
+) {
+  const localVaultSession = useOptionalLocalVaultSession();
   const localDocDetail = useLocalVaultDocumentDetail(
     localVaultSession,
     isLocalOnly,
@@ -146,41 +178,39 @@ export function useDocumentQueriesAndSync({
       refetch: () => localDocDetail.refetch(),
     };
   }, [isLocalOnly, localDocDetail, remoteDocQuery]);
+  return { docQuery, localDocDetail };
+}
+
+/**
+ * Fetches all document detail queries using paginated `useInfiniteInkadeDocuments` (zero 300-doc
+ * truncation) and registers the active mobile editor's non-destructive `SyncEngine` rebase handler.
+ */
+export function useDocumentQueriesAndSync({
+  documentId,
+  isConnected,
+  isOnline,
+  relationsQueriesEnabled = false,
+  workspaceDocsPoolEnabled = false,
+  canvasRef,
+  latestDraftMarkdownRef,
+  onRebaseApplied,
+}: UseDocumentQueriesAndSyncParams) {
+  const queryClient = useQueryClient();
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const remoteEnabled = !isLocalOnly && isConnected;
+  const resolvedDocumentId = useResolvedDocumentId(documentId);
+  const { docQuery, localDocDetail } = useDocumentRecordQuery(
+    resolvedDocumentId,
+    isLocalOnly,
+    remoteEnabled,
+  );
   const document = docQuery.data;
-  const isAccessDeniedError =
-    !isLocalOnly &&
-    !document &&
-    isInkadeApiError(docQuery.error) &&
-    (docQuery.error.status === 403 ||
-      docQuery.error.status === 404 ||
-      docQuery.error.code === "FORBIDDEN" ||
-      docQuery.error.code === "NOT_FOUND");
-  const syncCtx = useOptionalSyncEngine();
+  const isAccessDeniedError = isAccessDeniedDocumentError(isLocalOnly, document, docQuery.error);
   const pendingCreate = usePendingCreateEntity(resolvedDocumentId);
   const secondaryQueriesEnabled =
     remoteEnabled && Boolean(resolvedDocumentId) && !pendingCreate && !isAccessDeniedError;
 
-  useEffect(() => {
-    if (!pendingCreate || !resolvedDocumentId || document?.kind !== DOCUMENT_KINDS.byKey.Outline) return;
-    const replicaStore = syncCtx?.replicaStore;
-    if (!replicaStore) return;
-    const queryKey = inkadeQueryKeys.outlineNodes(resolvedDocumentId);
-    if (queryClient.getQueryData(queryKey) !== undefined) return;
-    let active = true;
-    void readReplicaOutlineNodes(replicaStore, resolvedDocumentId)
-      .then((nodes) => {
-        if (!active || nodes.length === 0) return;
-        if (queryClient.getQueryData(queryKey) === undefined) {
-          queryClient.setQueryData(queryKey, nodes);
-        }
-      })
-      .catch((error) => {
-        console.warn("[mobile-editor] failed to hydrate pending outline nodes from replica", error);
-      });
-    return () => {
-      active = false;
-    };
-  }, [document?.kind, pendingCreate, queryClient, resolvedDocumentId, syncCtx?.replicaStore]);
+  usePendingOutlineHydration(pendingCreate, resolvedDocumentId, document?.kind);
 
   const remoteOutlineQuery = useInkadeOutlineNodes(resolvedDocumentId, {
     enabled: secondaryQueriesEnabled && document?.kind === DOCUMENT_KINDS.byKey.Outline,

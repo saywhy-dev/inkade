@@ -1,10 +1,12 @@
-import type {
-  ProjectId,
-  ProjectMilestoneId,
-  SpaceId,
-  TaskPriority,
-  TaskRecord,
-  WorkflowStateId,
+import {
+  createClientDeterministicId,
+  ID_PREFIXES,
+  type ProjectId,
+  type ProjectMilestoneId,
+  type SpaceId,
+  type TaskPriority,
+  type TaskRecord,
+  type WorkflowStateId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
@@ -16,6 +18,7 @@ import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
 import { ensureLocalVaultDefaultSpace } from "../../shell/local-vault-queries.ts";
+import type { LocalVaultTaskInput } from "../../storage/local-vault-store.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import type { AgendaSchedulePatch } from "./agenda/agenda-geometry.ts";
 import { computeTomorrowIsoDate, normalizeTaskSchedulePatch } from "./task-helpers.ts";
@@ -93,6 +96,61 @@ async function executeToggleTaskDone(
 
 type TaskUpdatePatch = Parameters<UseLocalFirstTaskMutationsResult["update"]["mutateAsync"]>[0]["patch"];
 
+/**
+ * Merges a partial task update patch onto the full existing `TaskRecord` for `local_only`
+ * persistence, preserving every field (including explicit `null` clears).
+ */
+export function buildLocalVaultTaskUpsertInput(
+  task: TaskRecord,
+  patch: Partial<TaskUpdatePatch> = {},
+): LocalVaultTaskInput {
+  const scheduledEndDate =
+    patch.scheduledEndDate !== undefined
+      ? patch.scheduledEndDate
+      : (task.scheduledEndDate ?? null);
+  let canceledAt = task.canceledAt;
+  if (patch.canceled === true) {
+    canceledAt = task.canceledAt ?? new Date().toISOString();
+  } else if (patch.canceled === false) {
+    canceledAt = null;
+  }
+  return {
+    id: task.id,
+    spaceId: patch.spaceId ?? task.spaceId,
+    title: patch.title ?? task.title,
+    statusId: patch.statusId ?? task.statusId,
+    projectId: patch.projectId !== undefined ? patch.projectId : task.projectId,
+    milestoneId: patch.milestoneId !== undefined ? patch.milestoneId : task.milestoneId,
+    parentTaskId: patch.parentTaskId !== undefined ? patch.parentTaskId : task.parentTaskId,
+    dueDate: patch.dueDate !== undefined ? patch.dueDate : task.dueDate,
+    dueTimeMin: patch.dueTimeMin !== undefined ? patch.dueTimeMin : task.dueTimeMin,
+    scheduledDate: patch.scheduledDate !== undefined ? patch.scheduledDate : task.scheduledDate,
+    scheduledEndDate,
+    scheduledSlot: patch.scheduledSlot !== undefined ? patch.scheduledSlot : task.scheduledSlot,
+    scheduledStartMin:
+      patch.scheduledStartMin !== undefined ? patch.scheduledStartMin : task.scheduledStartMin,
+    durationMin: patch.durationMin !== undefined ? patch.durationMin : task.durationMin,
+    timezone: patch.timezone ?? task.timezone,
+    recurrenceRule:
+      patch.recurrenceRule !== undefined ? patch.recurrenceRule : task.recurrenceRule,
+    recurrenceMode: patch.recurrenceMode ?? task.recurrenceMode,
+    estimate: patch.estimate !== undefined ? patch.estimate : task.estimate,
+    assigneeId: patch.assigneeId !== undefined ? patch.assigneeId : task.assigneeId,
+    sourceKind: task.sourceKind,
+    priority: patch.priority ?? task.priority,
+    orderKey: patch.orderKey ?? task.orderKey,
+    descriptionMarkdown:
+      patch.descriptionMarkdown !== undefined
+        ? patch.descriptionMarkdown
+        : task.descriptionMarkdown,
+    properties: patch.properties !== undefined ? patch.properties : task.properties,
+    tags: patch.tags !== undefined ? patch.tags : task.tags,
+    completedAt: task.completedAt,
+    canceledAt,
+    trashedAt: task.trashedAt,
+  };
+}
+
 interface TaskUndoableUpdateSpec {
   readonly task: TaskRecord;
   readonly patch: TaskUpdatePatch;
@@ -115,18 +173,9 @@ async function runTaskUpdateWithUndo(
   void triggerImpactHaptic(ctx.hapticsEnabled, spec.haptic ?? "light");
   try {
     if (ctx.isLocalOnly && ctx.localVaultSession) {
-      await ctx.localVaultSession.writer.upsertTask({
-        id: task.id,
-        spaceId: spec.patch.spaceId ?? task.spaceId,
-        title: spec.patch.title ?? task.title,
-        statusId: spec.patch.statusId ?? task.statusId,
-        projectId: spec.patch.projectId !== undefined ? spec.patch.projectId : task.projectId,
-        dueDate: spec.patch.dueDate !== undefined ? spec.patch.dueDate : task.dueDate,
-        scheduledDate:
-          spec.patch.scheduledDate !== undefined ? spec.patch.scheduledDate : task.scheduledDate,
-        priority: spec.patch.priority ?? task.priority,
-        descriptionMarkdown: spec.patch.descriptionMarkdown ?? task.descriptionMarkdown,
-      });
+      await ctx.localVaultSession.writer.upsertTask(
+        buildLocalVaultTaskUpsertInput(task, spec.patch),
+      );
       ctx.showToast({ message: spec.successMessage, tone: spec.successTone ?? "success", haptic: "none" });
       return true;
     }
@@ -386,16 +435,28 @@ export function useMobileTaskActions() {
           ? { id: input.spaceId }
           : await ensureLocalVaultDefaultSpace(localVaultSession, t("mobile.localVault.defaultSpaceName"));
         await localVaultSession.writer.upsertTask({
-          id: `tsk_local_${Date.now().toString(36)}_${Math.floor(Math.random() * 0xffff).toString(16)}`,
+          id: createClientDeterministicId(ID_PREFIXES.task),
           spaceId: space.id,
           title: input.title,
-          descriptionMarkdown: input.descriptionMarkdown ? input.descriptionMarkdown : "",
-          projectId: input.projectId ?? null,
-          priority: input.priority ?? "none",
-          dueDate: input.dueDate ?? null,
-          scheduledDate: input.scheduledDate ?? null,
-          tags: input.tags ? input.tags : [],
+          descriptionMarkdown: input.descriptionMarkdown,
+          projectId: input.projectId,
+          milestoneId: input.milestoneId ?? null,
+          parentTaskId: null,
+          priority: input.priority,
+          dueDate: input.dueDate,
+          dueTimeMin: input.dueTimeMin,
+          scheduledDate: input.scheduledDate,
+          scheduledEndDate: null,
+          scheduledSlot: input.scheduledSlot,
+          scheduledStartMin: input.scheduledStartMin,
+          durationMin: input.durationMin,
+          ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
+          recurrenceRule: input.recurrenceRule,
+          tags: input.tags,
           statusId: "todo",
+          completedAt: null,
+          canceledAt: null,
+          trashedAt: null,
         });
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         showToast({ message: t("mobile.capture.createdTaskToast"), tone: "success" });

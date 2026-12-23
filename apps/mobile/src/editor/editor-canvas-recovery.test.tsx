@@ -679,6 +679,45 @@ describe("EditorCanvasWebView bounded auth-mismatch and flush-timeout recovery",
     ).toBe(false);
   });
 
+  test("EXT-25: persistRecoveryDraftSnapshot isolates local_only drafts under local::<vaultId>", async () => {
+    const kv = createMemoryKv();
+    const controller = createMobileDraftSafetyController({
+      storage: (await import("../storage/draft-safety-store.ts")).createMobileCrashDraftStorageAdapter(kv),
+      debounceMs: 5000,
+    });
+    setMobileDraftSafetyControllerForTesting(controller);
+    const prevConn = useAppStore.getState().connection;
+    const prevMode = useAppStore.getState().sessionMode;
+    const prevVault = useAppStore.getState().activeLocalVaultId;
+    const vaultId = (await import("../storage/local-vault-id.ts")).createLocalVaultId();
+    useAppStore.getState().setLocalVaultSession(vaultId);
+    try {
+      const doc = makeDoc("doc_local_ext25", "Local Note", "# Base", 1);
+      expect(
+        persistRecoveryDraftSnapshot({
+          document: doc,
+          latestMarkdown: "# Local Dirty Draft",
+          isDirty: true,
+          controller,
+        }),
+      ).toBe(true);
+      await controller.flushNow("manual");
+      const expectedOwnerKey = `local::${vaultId}`;
+      const expectedKey = buildMobileCrashDraftKvKey(doc.id, expectedOwnerKey);
+      const stored = kv.map.get(expectedKey);
+      expect(stored).toBeDefined();
+      const parsed = JSON.parse(stored ?? "{}") as { ownerKey?: string; markdown?: string };
+      expect(parsed.ownerKey).toBe(expectedOwnerKey);
+      expect(parsed.markdown).toBe("# Local Dirty Draft");
+    } finally {
+      useAppStore.setState({
+        connection: prevConn,
+        sessionMode: prevMode,
+        activeLocalVaultId: prevVault,
+      });
+    }
+  });
+
   test("rapid docA(dirty) -> docB(clean) -> docC(clean) switch keeps docA draft across flush timeout", async () => {
     const origSetTimeout = globalThis.setTimeout;
     const origClearTimeout = globalThis.clearTimeout;

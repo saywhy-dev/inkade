@@ -460,4 +460,47 @@ describe("Mobile DocumentRevisionsSheet selective hunk review", () => {
     await flushUi();
     expect(restoreBodies).toEqual([{ expectedVersion: 7 }]);
   });
+
+  test("L5-P2-9: aborts restore and surfaces error toast when precheck returns 403/500 instead of treating as offline", async () => {
+    const doc = makeDoc({ version: 5 });
+    const restoreBodies: Array<Record<string, unknown>> = [];
+    const forbiddenFetch: FetchLike = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/revisions/") && url.includes("/restore")) {
+        restoreBodies.push({ restored: true });
+        return Promise.resolve(new Response(JSON.stringify({ document: doc }), { status: 200 }));
+      }
+      if (url.includes("/revisions")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ revisions: REVISIONS }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.includes(`/api/v1/documents/${doc.id}`) && (!init?.method || init.method === "GET")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: "FORBIDDEN", message: "Denied" } }), {
+            status: 403,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    };
+    const client = createInkadeClient({ baseUrl: "http://inkade.test", fetch: forbiddenFetch });
+    activeScreen = await renderMobileScreen(
+      <InkadeSdkProvider client={client}>
+        <DocumentRevisionsSheet visible document={doc} onClose={() => undefined} />
+      </InkadeSdkProvider>,
+      { connected: true, isOnline: true, locale: "en-US" },
+    );
+    await flushUi();
+    await activeScreen.press(activeScreen.getByTestId("doc-revision-row-v2"));
+    await flushUi();
+    await activeScreen.press(activeScreen.getByTestId("doc-revision-restore-btn"));
+    await flushUi();
+    expect(restoreBodies).toHaveLength(0);
+    expect(useAppStore.getState().toasts.at(-1)?.tone).toBe("error");
+  });
 });

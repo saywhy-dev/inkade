@@ -120,7 +120,7 @@ export async function shareMarkdownAsText(input: {
     if (isAbortLikeError(error)) {
       return { status: "cancelled" };
     }
-    ignoreExpectedError(error, "unsupported_platform");
+    console.warn("[export-markdown] share sheet failed", error);
     return { status: "failed" };
   }
 }
@@ -141,11 +141,7 @@ async function tryWriteLocalMarkdownFile(
   }
   const file = new fs.File(targetDir, filename);
   if (typeof file.create === "function") {
-    try {
-      file.create({ overwrite: true, intermediates: true });
-    } catch (error) {
-      ignoreExpectedError(error, "unsupported_platform");
-    }
+    file.create({ overwrite: true, intermediates: true });
   }
   if (typeof file.write !== "function") {
     return null;
@@ -164,11 +160,99 @@ async function tryWriteLocalMarkdownFile(
   };
 }
 
+async function tryAndroidSafExport(
+  fs: MarkdownFileSystemLike,
+  filename: string,
+  markdown: string,
+): Promise<ExportMarkdownFileResult | null> {
+  const saf = fs.StorageAccessFramework;
+  if (
+    typeof saf?.requestDirectoryPermissionsAsync !== "function" ||
+    typeof saf?.createFileAsync !== "function" ||
+    typeof fs.writeAsStringAsync !== "function"
+  ) {
+    return null;
+  }
+  try {
+    const permission = await saf.requestDirectoryPermissionsAsync();
+    if (!permission.granted || !permission.directoryUri) {
+      return { status: "cancelled", filename };
+    }
+    const safUri = await saf.createFileAsync(permission.directoryUri, filename, "text/markdown");
+    await fs.writeAsStringAsync(safUri, markdown);
+    return { status: "exported", filename, fileUri: safUri };
+  } catch (error) {
+    if (isAbortLikeError(error)) {
+      return { status: "cancelled", filename };
+    }
+    console.warn("[export-markdown] Android SAF export failed", error);
+    return { status: "failed", filename };
+  }
+}
+
+async function resolveActiveSharingModule(
+  sharingLoader: (() => Promise<OptionalSharingModule | null>) | undefined,
+): Promise<OptionalSharingModule | null> {
+  if (!sharingLoader) return null;
+  try {
+    const sharing = await sharingLoader();
+    if (!sharing || typeof sharing.shareAsync !== "function") return null;
+    const available =
+      typeof sharing.isAvailableAsync === "function" ? await sharing.isAvailableAsync() : true;
+    return available ? sharing : null;
+  } catch (error) {
+    ignoreExpectedError(error, "unsupported_platform");
+    return null;
+  }
+}
+
+async function shareWrittenMarkdownFile(input: {
+  readonly writtenFile: WrittenLocalMarkdownFile;
+  readonly filename: string;
+  readonly activeSharing: OptionalSharingModule | null;
+  readonly shareApi: ShareTextApi | null | undefined;
+  readonly canShareViaIosSheet: boolean;
+}): Promise<ExportMarkdownFileResult> {
+  const { writtenFile, filename, activeSharing, shareApi, canShareViaIosSheet } = input;
+  if (activeSharing && typeof activeSharing.shareAsync === "function") {
+    try {
+      await activeSharing.shareAsync(writtenFile.uri, {
+        mimeType: "text/markdown",
+        dialogTitle: filename,
+        UTI: "net.daringfireball.markdown",
+      });
+      return { status: "exported", filename, fileUri: writtenFile.uri };
+    } catch (error) {
+      writtenFile.cleanup();
+      if (isAbortLikeError(error)) return { status: "cancelled", filename };
+      console.warn("[export-markdown] native sharing failed", error);
+      return { status: "failed", filename };
+    }
+  }
+  if (canShareViaIosSheet && shareApi?.share) {
+    try {
+      const result = await shareApi.share({ url: writtenFile.uri, title: filename });
+      if (isDismissedShareResult(result, shareApi.dismissedAction)) {
+        writtenFile.cleanup();
+        return { status: "cancelled", filename };
+      }
+      return { status: "exported", filename, fileUri: writtenFile.uri };
+    } catch (error) {
+      writtenFile.cleanup();
+      if (isAbortLikeError(error)) return { status: "cancelled", filename };
+      console.warn("[export-markdown] iOS file share sheet failed", error);
+      return { status: "failed", filename };
+    }
+  }
+  writtenFile.cleanup();
+  return { status: "unsupported", filename };
+}
+
 /**
  * Writes a real `.md` file through Expo FileSystem, then exports it via Android SAF,
  * an optional native Sharing adapter, or iOS file URL Share. Never touches the clipboard,
- * verifies a real export channel exists before writing local files, and never reports
- * success on cancel/dismiss or when the runtime lacks file export capability.
+ * verifies a real export channel exists before writing local files, surfaces real I/O failures,
+ * and never reports success on cancel/dismiss or when the runtime lacks file export capability.
  */
 export async function exportMarkdownAsLocalFile(input: {
   readonly title: string;
@@ -187,53 +271,14 @@ export async function exportMarkdownAsLocalFile(input: {
     return { status: "unsupported", filename };
   }
 
-  // Android StorageAccessFramework writes directly to a user-chosen `.md` document.
-  const saf = fs.StorageAccessFramework;
-  if (
-    input.platformOs === "android" &&
-    typeof saf?.requestDirectoryPermissionsAsync === "function" &&
-    typeof saf?.createFileAsync === "function" &&
-    typeof fs.writeAsStringAsync === "function"
-  ) {
-    try {
-      const permission = await saf.requestDirectoryPermissionsAsync();
-      if (!permission.granted || !permission.directoryUri) {
-        return { status: "cancelled", filename };
-      }
-      const safUri = await saf.createFileAsync(permission.directoryUri, filename, "text/markdown");
-      await fs.writeAsStringAsync(safUri, input.markdown);
-      return { status: "exported", filename, fileUri: safUri };
-    } catch (error) {
-      if (isAbortLikeError(error)) {
-        return { status: "cancelled", filename };
-      }
-      ignoreExpectedError(error, "unsupported_platform");
-      return { status: "failed", filename };
-    }
+  if (input.platformOs === "android") {
+    const safResult = await tryAndroidSafExport(fs, filename, input.markdown);
+    if (safResult !== null) return safResult;
   }
 
-  // Pre-verify an export channel BEFORE writing any local sandbox file so unsupported
-  // platforms never leave orphaned `.md` files behind.
-  let activeSharing: OptionalSharingModule | null = null;
-  if (input.sharingLoader) {
-    try {
-      const sharing = await input.sharingLoader();
-      if (sharing && typeof sharing.shareAsync === "function") {
-        const available =
-          typeof sharing.isAvailableAsync === "function"
-            ? await sharing.isAvailableAsync()
-            : true;
-        if (available) {
-          activeSharing = sharing;
-        }
-      }
-    } catch (error) {
-      ignoreExpectedError(error, "unsupported_platform");
-    }
-  }
+  const activeSharing = await resolveActiveSharingModule(input.sharingLoader);
   const canShareViaIosSheet =
     input.platformOs === "ios" && typeof input.shareApi?.share === "function";
-
   if (!activeSharing && !canShareViaIosSheet) {
     return { status: "unsupported", filename };
   }
@@ -242,49 +287,18 @@ export async function exportMarkdownAsLocalFile(input: {
   try {
     writtenFile = await tryWriteLocalMarkdownFile(fs, filename, input.markdown);
   } catch (error) {
-    ignoreExpectedError(error, "unsupported_platform");
+    console.warn("[export-markdown] failed writing local markdown file", error);
     return { status: "failed", filename };
   }
   if (!writtenFile) {
     return { status: "unsupported", filename };
   }
 
-  if (activeSharing && typeof activeSharing.shareAsync === "function") {
-    try {
-      await activeSharing.shareAsync(writtenFile.uri, {
-        mimeType: "text/markdown",
-        dialogTitle: filename,
-        UTI: "net.daringfireball.markdown",
-      });
-      return { status: "exported", filename, fileUri: writtenFile.uri };
-    } catch (error) {
-      writtenFile.cleanup();
-      if (isAbortLikeError(error)) {
-        return { status: "cancelled", filename };
-      }
-      ignoreExpectedError(error, "unsupported_platform");
-      return { status: "failed", filename };
-    }
-  }
-
-  if (canShareViaIosSheet && input.shareApi?.share) {
-    try {
-      const result = await input.shareApi.share({ url: writtenFile.uri, title: filename });
-      if (isDismissedShareResult(result, input.shareApi.dismissedAction)) {
-        writtenFile.cleanup();
-        return { status: "cancelled", filename };
-      }
-      return { status: "exported", filename, fileUri: writtenFile.uri };
-    } catch (error) {
-      writtenFile.cleanup();
-      if (isAbortLikeError(error)) {
-        return { status: "cancelled", filename };
-      }
-      ignoreExpectedError(error, "unsupported_platform");
-      return { status: "failed", filename };
-    }
-  }
-
-  writtenFile.cleanup();
-  return { status: "unsupported", filename };
+  return shareWrittenMarkdownFile({
+    writtenFile,
+    filename,
+    activeSharing,
+    shareApi: input.shareApi,
+    canShareViaIosSheet,
+  });
 }

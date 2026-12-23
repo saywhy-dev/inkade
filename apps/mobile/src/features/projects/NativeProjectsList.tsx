@@ -219,12 +219,9 @@ export function NativeProjectsList({
     return spaceById ? [...spaceById.values()] : [];
   }, [isLocalOnly, localSpaces.data, spaceById, spacesQuery.data]);
 
-  let canCreateProject = false;
-  if (!isLocalOnly) {
-    canCreateProject = spaceId
-      ? writeAccess.canWriteInSpace(spaceId)
-      : activeSpaces.some((space) => writeAccess.canWriteInSpace(space.id));
-  }
+  const canCreateProject = spaceId
+    ? writeAccess.canWriteInSpace(spaceId)
+    : activeSpaces.some((space) => writeAccess.canWriteInSpace(space.id));
 
   const models = useMemo(
     () => buildProjectSummaryModels(isLocalOnly ? localProjects.data : (projectsQuery.data ?? [])),

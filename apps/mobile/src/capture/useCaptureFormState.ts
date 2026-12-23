@@ -29,7 +29,10 @@ export interface CaptureInput {
 }
 
 export function useCaptureFormState(params: CaptureIncomingParams, initial: CaptureInput | null) {
-  const shareHandle = typeof params.shareHandle === "string" ? params.shareHandle.trim() : "";
+  let shareHandle = "";
+  if (typeof params.shareHandle === "string") {
+    shareHandle = params.shareHandle.trim();
+  }
   const hasShareHandle = shareHandle.length > 0;
   const paramsKey = `${params.target ?? ""}\0${params.url ?? ""}\0${params.text ?? ""}\0${params.title ?? ""}\0${params.spaceId ?? ""}\0${shareHandle}`;
   const parsedIncoming = useMemo(
@@ -56,8 +59,7 @@ export function useCaptureFormState(params: CaptureIncomingParams, initial: Capt
   const [stagedShareAttachment, setStagedShareAttachment] = useState<StagedShareAttachment | null>(
     null,
   );
-  const stagedShareAttachmentName =
-    stagedShareAttachment && stagedShareAttachment.name ? stagedShareAttachment.name : null;
+  const stagedShareAttachmentName = stagedShareAttachment?.name ?? null;
   const lastParamsKeyRef = useRef(paramsKey);
 
   useEffect(() => {

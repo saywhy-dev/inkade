@@ -33,6 +33,7 @@ import {
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
+import { truncateUtf16Safe } from "../../lib/staged-share-intent.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -120,7 +121,7 @@ function CommentFeedCard({
   const { theme } = useMobileTheme();
   const palette = theme.colors.commentColors[item.color] ?? theme.colors.commentColors.amber;
   const docTitle = resolveDocumentDisplayTitle(
-    { title: item.targetTitle ? item.targetTitle : "" },
+    { title: item.targetTitle },
     t("document.untitledPlaceholder"),
   );
   const relativeTime = formatRelativeTime(item.createdAt, { locale });
@@ -269,7 +270,8 @@ function deriveTaskTitleFromHighlight(item: EntityCommentListItem, fallback: str
   const source = quote.length > 0 ? quote : item.bodyMarkdown.trim();
   if (!source) return fallback;
   const singleLine = source.replace(/\s+/g, " ").trim();
-  return singleLine.length > 80 ? `${singleLine.slice(0, 77)}…` : singleLine;
+  if (singleLine.length <= 80) return singleLine;
+  return `${truncateUtf16Safe(singleLine, 77)}…`;
 }
 
 export function LibraryHighlightsFeed({
@@ -305,7 +307,7 @@ export function LibraryHighlightsFeed({
       setConvertingIds((prev) => new Set(prev).add(item.id));
       try {
         const docTitle = resolveDocumentDisplayTitle(
-          { title: item.targetTitle ? item.targetTitle : "" },
+          { title: item.targetTitle },
           t("document.untitledPlaceholder"),
         );
         const quote = item.anchor?.quote ? item.anchor.quote.trim() : "";

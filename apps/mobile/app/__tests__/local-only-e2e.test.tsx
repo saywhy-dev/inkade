@@ -1088,4 +1088,189 @@ describe("S4.3-fix-mobile-ui: local_only end-to-end main screens, capture, and z
       globalThis.fetch = prevFetch;
     }
   });
+
+  test("L5-P1-1/2/3 & L5-P2-8: local_only enables writeAccess, SpaceHub, ProjectFormSheet create/edit/archive, and full-field task fidelity with zero HTTP", async () => {
+    const prevFetch = globalThis.fetch;
+    let httpCallCount = 0;
+    globalThis.fetch = Object.assign(
+      () => {
+        httpCallCount += 1;
+        return Promise.reject(new Error("Unexpected HTTP call in Wave 3B local_only regression"));
+      },
+      { preconnect: () => undefined },
+    );
+    try {
+      const { resolveMobileWriteAccess } = await import("../../src/lib/useMobileWriteAccess.ts");
+      const { MobileSpaceHubScreen } = await import("../../src/features/spaces/MobileSpaceHubScreen.tsx");
+      const { NativeProjectsList } = await import("../../src/features/projects/NativeProjectsList.tsx");
+      const { buildLocalVaultTaskUpsertInput } = await import("../../src/features/tasks/useMobileTaskActions.ts");
+      const { TaskDetailMetaSection } = await import("../../src/features/tasks/TaskDetailMetaSection.tsx");
+      const { asProjectMilestoneId, asUserId, asWorkflowStateId, isClientDeterministicId, ID_PREFIXES } = await import("@inkade/core");
+
+      // L5-P1-1: pure resolveMobileWriteAccess in local_only writable vs read-only
+      const writableAccess = resolveMobileWriteAccess({
+        connection: { status: "unconfigured" },
+        isOnline: false,
+        sessionMode: "local_only",
+        localVaultWritable: true,
+      });
+      expect(writableAccess.canWrite).toBe(true);
+      expect(writableAccess.canAppend).toBe(true);
+      expect(writableAccess.canHardDelete).toBe(true);
+      expect(writableAccess.canWriteInSpace("spc_any")).toBe(true);
+      const readonlyAccess = resolveMobileWriteAccess({
+        connection: { status: "unconfigured" },
+        isOnline: false,
+        sessionMode: "local_only",
+        localVaultWritable: false,
+      });
+      expect(readonlyAccess.canWrite).toBe(false);
+      expect(readonlyAccess.canWriteInSpace("spc_any")).toBe(false);
+
+      const vaultId = createLocalVaultId();
+      const db = new Database(":memory:");
+      activeDb = db;
+      const handle = await openLocalVaultStore(vaultId, { executor: createBunSqliteExecutor(db) });
+      const session = await createLocalVaultSession({
+        vaultId,
+        storeHandle: handle,
+        blobFs: createInMemoryBlobFs(),
+      });
+      activeSession = session;
+
+      const spaceId = asSpaceId("spc_hub_w3b");
+      await session.writer.upsertSpace({ id: spaceId, slug: "hub", name: "Local Hub" });
+      await session.writer.upsertDocument({
+        id: asDocumentId("doc_hub_w3b"),
+        spaceId,
+        kind: "article",
+        title: "Hub Field Note",
+        contentMarkdown: "Body in local hub.",
+      });
+      await session.writer.upsertProject({
+        id: asProjectId("prj_hub_w3b"),
+        spaceId,
+        name: "Hub Project",
+        keyPrefix: "HUB",
+      });
+      await session.writer.upsertTask({
+        id: asTaskId("tsk_hub_w3b"),
+        spaceId,
+        projectId: asProjectId("prj_hub_w3b"),
+        milestoneId: asProjectMilestoneId("mls_local_keep"),
+        parentTaskId: asTaskId("tsk_parent_keep"),
+        title: "Hub Task",
+        statusId: "todo",
+        dueTimeMin: 600,
+        scheduledEndDate: "2026-12-30",
+        scheduledSlot: "morning",
+        scheduledStartMin: 540,
+        durationMin: 45,
+        timezone: "Asia/Shanghai",
+        recurrenceRule: "FREQ=DAILY",
+        recurrenceMode: "schedule",
+        estimate: 2,
+        assigneeId: asUserId("usr_local_1"),
+        sourceKind: "native",
+        properties: { customKey: "keep" },
+      });
+
+      const taskEntity = await session.observedReplicaStore.getEntity(
+        CORE_ENTITY_TYPES.byKey.Task,
+        asTaskId("tsk_hub_w3b"),
+      );
+      const { normalizeLocalVaultTask } = await import("../../src/shell/local-vault-queries.ts");
+      const fullTask = normalizeLocalVaultTask(taskEntity!.data, 1)!;
+
+      // L5-P1-3: full-field fidelity + explicit null clear
+      const upsertPayload = buildLocalVaultTaskUpsertInput(fullTask, {
+        title: "Hub Task Renamed",
+        dueDate: null,
+        scheduledSlot: null,
+      });
+      expect(upsertPayload.milestoneId).toBe(asProjectMilestoneId("mls_local_keep"));
+      expect(upsertPayload.parentTaskId).toBe(asTaskId("tsk_parent_keep"));
+      expect(upsertPayload.dueTimeMin).toBe(600);
+      expect(upsertPayload.scheduledEndDate).toBe("2026-12-30");
+      expect(upsertPayload.scheduledSlot).toBeNull();
+      expect(upsertPayload.scheduledStartMin).toBe(540);
+      expect(upsertPayload.durationMin).toBe(45);
+      expect(upsertPayload.timezone).toBe("Asia/Shanghai");
+      expect(upsertPayload.recurrenceRule).toBe("FREQ=DAILY");
+      expect(upsertPayload.recurrenceMode).toBe("schedule");
+      expect(upsertPayload.estimate).toBe(2);
+      expect(upsertPayload.assigneeId).toBe(asUserId("usr_local_1"));
+      expect(upsertPayload.properties).toEqual({ customKey: "keep" });
+      expect(upsertPayload.dueDate).toBeNull();
+
+      // L5-P1-2: MobileSpaceHubScreen renders local docs/tasks/projects and toggles task
+      // L5-P1-1: NativeProjectsList enables Create button and persists project via localVaultSession
+      // L5-P2-8: TaskDetailMetaSection shows honest local milestone unavailable message
+      useAppStore.getState().setLocalVaultSession(vaultId);
+      const screen = await renderMobileScreen(
+        <MobileSdkSyncProvider localVaultSession={session} queryClient={new QueryClient()}>
+          <MobileSpaceHubScreen spaceId={spaceId} />
+          <NativeProjectsList spaceId={spaceId} />
+          <TaskDetailMetaSection
+            task={{ ...fullTask, statusId: asWorkflowStateId("todo") }}
+            todayIso={todayLocalDateString()}
+            isCompleted={false}
+            onDeferTomorrow={() => undefined}
+            onChangePriority={() => undefined}
+          />
+        </MobileSdkSyncProvider>,
+        { connected: false, locale: "en-US" },
+      );
+      activeScreen = screen;
+      act(() => {
+        useAppStore.getState().setLocalVaultSession(vaultId);
+      });
+
+      await screen.waitFor(() => screen.queryByTestId("space-hub-doc-doc_hub_w3b"));
+      expect(screen.getByTestId("space-hub-header").textContent).toContain("Local Hub");
+
+      // Honest milestone status (never fake "No milestone")
+      const milestoneRow = await screen.waitFor(() => screen.queryByTestId("task-detail-milestone-row"));
+      expect(milestoneRow.textContent).toContain("mls_local_keep");
+      expect(milestoneRow.textContent).not.toContain(enUS.tasks.noMilestoneOption);
+
+      // Toggle task in Space Hub
+      await screen.press(screen.getByTestId("space-hub-tab-tasks"));
+      await screen.waitFor(() => screen.queryByTestId("space-hub-task-tsk_hub_w3b"));
+      await screen.press(screen.getByAriaLabel(enUS.tasks.toggleTaskAria.replace("{{title}}", "Hub Task")));
+      await screen.waitFor(async () => {
+        const updated = await session.observedReplicaStore.getEntity(
+          CORE_ENTITY_TYPES.byKey.Task,
+          asTaskId("tsk_hub_w3b"),
+        );
+        return (updated?.data as Record<string, unknown> | undefined)?.["completedAt"] ? true : null;
+      });
+
+      // Create project locally via NativeProjectsList + ProjectFormSheet
+      const createBtn = await screen.waitFor(() => screen.queryByTestId("projects-create-btn"));
+      await screen.press(createBtn);
+      await screen.waitFor(() => screen.queryByTestId("project-form-sheet"));
+      await screen.changeText(
+        screen.getByTestId("project-form-name-input") as HTMLInputElement,
+        "Local Vault Alpha",
+      );
+      await screen.press(screen.getByTestId("project-form-submit-btn"));
+      await screen.waitFor(async () => {
+        const projects = await session.observedReplicaStore.listEntities(CORE_ENTITY_TYPES.byKey.Project);
+        return projects.find((p) => (p.data as Record<string, unknown>)["name"] === "Local Vault Alpha") ?? null;
+      });
+      const allProjects = await session.observedReplicaStore.listEntities(CORE_ENTITY_TYPES.byKey.Project);
+      const createdProj = allProjects.find(
+        (p) => (p.data as Record<string, unknown>)["name"] === "Local Vault Alpha",
+      );
+      expect(isClientDeterministicId(ID_PREFIXES.project, createdProj?.entityId)).toBe(true);
+      expect(httpCallCount).toBe(0);
+    } finally {
+      if (activeScreen) {
+        await activeScreen.unmount();
+        activeScreen = null;
+      }
+      globalThis.fetch = prevFetch;
+    }
+  });
 });

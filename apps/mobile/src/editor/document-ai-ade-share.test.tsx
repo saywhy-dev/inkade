@@ -2,7 +2,7 @@ import { asDocumentId, type AdeThreadBinding, type ShareLink } from "@inkade/cor
 import { enUS } from "@inkade/i18n";
 import { InkadeClient } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import React, { act } from "react";
 import { ensureRnModuleMocks } from "../test-utils/rn-module-mocks.ts";
 import {
@@ -599,5 +599,67 @@ describe("Wave 3.3 Calibrated Inline AI, ADE Dispatch, Public Share & Markdown E
     });
     expect(result).toEqual({ applied: false, error: "DOCUMENT_MISMATCH" });
     expect(screen.queryByText(enUS.mobile.doc.aiRewriteApplied)).toBeNull();
+  });
+
+  test("L5-P2-4: surfaces clipboard failure toast without pretending share link succeeded", async () => {
+    const { useAppStore } = await import("../store/app-store.ts");
+    let shareCreated = false;
+    const baseFetch = createMockInkadeFetch(createMobileSeedState());
+    const shareFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (new URL(url, "http://127.0.0.1:3456").pathname === "/api/v1/share-links") {
+        shareCreated = true;
+        return new Response(
+          JSON.stringify({
+            shareLink: {
+              id: "shr_clip_fail",
+              workspaceId: "wks_1",
+              documentId: "doc_article_1",
+              token: "tok_clip_fail",
+              expiresAt: null,
+              revokedAt: null,
+              createdAt: "2026-01-01T00:00:00.000Z",
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return baseFetch(input, init);
+    };
+    const customClient = new InkadeClient({ baseUrl: "http://127.0.0.1:3456", fetch: shareFetch });
+    let probeCtrl: Controller | null = null;
+    function Probe(): React.ReactElement {
+      const ctrl = useDocumentDetailControllerHook(asDocumentId("doc_article_1"), "read");
+      probeCtrl = ctrl;
+      return ctrl.document ? (
+        <div>
+          <DocumentCanvasSurface ctrl={ctrl} document={ctrl.document} canvasMarginBottom={0} readHiddenBottomClearance={0} />
+          <DocumentSheetsHost ctrl={ctrl} document={ctrl.document} />
+        </div>
+      ) : (
+        <div />
+      );
+    }
+    const screen = await renderMobileScreen(
+      <InkadeSdkProvider client={customClient}>
+        <Probe />
+      </InkadeSdkProvider>,
+    );
+    activeScreen = screen;
+    await screen.waitFor(() => probeCtrl?.document);
+    const clipSpy = spyOn(Clipboard, "setStringAsync").mockRejectedValueOnce(
+      new Error("clipboard denied"),
+    );
+    try {
+      await act(async () => {
+        await probeCtrl?.handleCreateShareLink();
+      });
+      expect(shareCreated).toBe(true);
+      const toasts = useAppStore.getState().toasts;
+      expect(toasts.some((toast) => toast.message === enUS.mobile.doc.shareLinkCopyFailed)).toBe(true);
+      expect(toasts.some((toast) => toast.message === enUS.mobile.doc.shareLinkCreated)).toBe(false);
+    } finally {
+      clipSpy.mockRestore();
+    }
   });
 });

@@ -42,7 +42,7 @@ export function useTabsStatusModel() {
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const viewerUserId = useAppStore((s) => {
     if (s.connection.status !== "connected") return null;
-    return s.connection.whoami.userId ? s.connection.whoami.userId : null;
+    return s.connection.whoami.userId ?? null;
   });
   const isOnline = useAppStore((s) => s.isOnline);
   const isSyncingQueue = useAppStore((s) => s.isSyncingQueue);

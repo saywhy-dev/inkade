@@ -148,8 +148,8 @@ function escapeBridgeInlineJson(value: unknown): string {
 }
 
 /**
- * Generates a 32-byte hex session token for one WebView mount. Native uses OS-backed
- * `crypto.getRandomValues` when available (Hermes polyfill) and degrades to Math.random.
+ * Generates a CSPRNG 32-byte hex session token for one WebView mount.
+ * Fails closed when `crypto.getRandomValues` is unavailable instead of degrading to `Math.random()`.
  */
 export function createMobileBridgeSessionToken(): string {
   const bytes = new Uint8Array(32);
@@ -158,13 +158,12 @@ export function createMobileBridgeSessionToken(): string {
       crypto?: { getRandomValues?: (array: Uint8Array) => Uint8Array };
     }
   ).crypto;
-  if (typeof cryptoSource?.getRandomValues === "function") {
-    cryptoSource.getRandomValues(bytes);
-  } else {
-    for (let index = 0; index < bytes.length; index += 1) {
-      bytes[index] = Math.floor(Math.random() * 256);
-    }
+  if (typeof cryptoSource?.getRandomValues !== "function") {
+    throw new Error(
+      "CSPRNG unavailable: crypto.getRandomValues is required to generate a mobile bridge session token",
+    );
   }
+  cryptoSource.getRandomValues(bytes);
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 

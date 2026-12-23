@@ -33,11 +33,20 @@ import {
   MobileEmptyState,
   MobileRow,
 } from "../components/native/index.ts";
+import { formatErrorMessage } from "../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import { clearCrashDraft, resolveMobileCrashDraftOwnerKey } from "./crash-drafts.ts";
 import { DocumentRevisionDiffView } from "./DocumentRevisionDiffView.tsx";
+
+function isNetworkOfflineError(error: unknown, isOnline: boolean): boolean {
+  if (!isOnline) return true;
+  if (isInkadeApiError(error)) return false;
+  if (!(error instanceof Error)) return false;
+  if (error.name === "TypeError" || error.name === "AbortError") return true;
+  return /network|fetch|offline|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout/i.test(error.message);
+}
 
 export interface DocumentRevisionsSheetProps {
   readonly visible: boolean;
@@ -351,7 +360,7 @@ export function DocumentRevisionsSheet({
     async (
       targetVersion: number,
       action: "restore" | "applyHunks",
-    ): Promise<"proceed" | "conflict" | "stale"> => {
+    ): Promise<"proceed" | "conflict" | "stale" | "error"> => {
       if (precheckInFlightRef.current) return "stale";
       if (!sdkCtx?.client || !isOnline || !isConnected) return "proceed";
       const startedDocId = document.id;
@@ -384,18 +393,27 @@ export function DocumentRevisionsSheet({
           return "conflict";
         }
       } catch (err) {
-        // Proceed when pre-check cannot reach server; server-side expectedVersion guard still applies.
-        ignoreExpectedError(err, "network_offline");
         const current = activeContextRef.current;
         if (!current.visible || current.docId !== startedDocId || current.version !== startedVersion) {
           return "stale";
         }
+        if (isNetworkOfflineError(err, isOnline)) {
+          // Proceed only when truly offline/unreachable; server-side expectedVersion guard still applies.
+          ignoreExpectedError(err, "network_offline");
+          return "proceed";
+        }
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        showToast({
+          message: formatErrorMessage(err, t, "inspector.restoreRevisionFailed"),
+          tone: "error",
+        });
+        return "error";
       } finally {
         precheckInFlightRef.current = false;
       }
       return "proceed";
     },
-    [document.id, document.version, isConnected, isOnline, sdkCtx?.client, showToast, t],
+    [document.id, document.version, hapticsEnabled, isConnected, isOnline, sdkCtx?.client, showToast, t],
   );
 
   const handleApplyHunks = useCallback((): void => {
@@ -430,10 +448,23 @@ export function DocumentRevisionsSheet({
     };
     void checkRemoteVersionConflict(activeSelectedRevision.version, "applyHunks")
       .then((outcome) => {
-        if (outcome === "proceed") submit();
+        if (outcome === "proceed") {
+          submit();
+          return;
+        }
+        if (outcome === "stale") {
+          showToast({ message: t("mobile.doc.revisionCheckStaleToast"), tone: "warning" });
+        }
       })
       .catch((err: unknown) => {
-        ignoreExpectedError(err, "network_offline");
+        if (isNetworkOfflineError(err, isOnline)) {
+          ignoreExpectedError(err, "network_offline");
+          return;
+        }
+        showToast({
+          message: formatErrorMessage(err, t, "mobile.doc.revisionHunkApplyFailedToast"),
+          tone: "error",
+        });
       });
   }, [
     activeSelectedRevision,
@@ -445,6 +476,7 @@ export function DocumentRevisionsSheet({
     inlineReviewModel,
     isConnected,
     isOnline,
+    showToast,
     t,
   ]);
 
@@ -611,10 +643,24 @@ export function DocumentRevisionsSheet({
                         version: rev.version,
                         expectedVersion: document.version,
                       });
+                      return;
+                    }
+                    if (outcome === "stale") {
+                      showToast({
+                        message: t("mobile.doc.revisionCheckStaleToast"),
+                        tone: "warning",
+                      });
                     }
                   })
                   .catch((err: unknown) => {
-                    ignoreExpectedError(err, "network_offline");
+                    if (isNetworkOfflineError(err, isOnline)) {
+                      ignoreExpectedError(err, "network_offline");
+                      return;
+                    }
+                    showToast({
+                      message: formatErrorMessage(err, t, "inspector.restoreRevisionFailed"),
+                      tone: "error",
+                    });
                   });
               }}
               onRollbackBatch={

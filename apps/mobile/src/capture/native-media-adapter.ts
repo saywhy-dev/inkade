@@ -1,3 +1,4 @@
+import { createClientDeterministicId, ID_PREFIXES } from "@inkade/core";
 import type * as ExpoAudioTypes from "expo-audio";
 import type * as ExpoDocumentPickerTypes from "expo-document-picker";
 import type * as ExpoFileSystemTypes from "expo-file-system";
@@ -215,8 +216,10 @@ function buildPhotoJpegFilename(rawName: string | null | undefined): string {
 
 function buildPersistedVoiceFilename(): string {
   const stamp = Date.now();
-  const suffix = Math.random().toString(36).slice(2, 8);
-  return `voice-memo-${stamp}-${suffix}.m4a`;
+  const token = createClientDeterministicId(ID_PREFIXES.attachment)
+    .slice(ID_PREFIXES.attachment.length + 1)
+    .toLowerCase();
+  return `voice-memo-${stamp}-${token}.m4a`;
 }
 
 async function persistVoiceRecordingToSandbox(

@@ -1,6 +1,5 @@
 import {
   buildScheduleTaskForTodayPatch,
-  ignoreExpectedError,
   isValidDailyDate,
   projectYesterdayRolloverTasks,
   type DocumentId,
@@ -40,6 +39,7 @@ import {
 import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useInfiniteMobileTasks } from "../tasks/useInfiniteMobileTasks.ts";
+import { buildLocalVaultTaskUpsertInput } from "../tasks/useMobileTaskActions.ts";
 import { useTodayLocalIso } from "../tasks/useTodayLocalIso.ts";
 import {
   appendDailyOriginBacklink,
@@ -123,17 +123,9 @@ function useDailyRolloverTasks(opts: UseDailyRolloverTasksOptions) {
       try {
         if (isLocalOnly) {
           if (!localVaultSession) return;
-          await localVaultSession.writer.upsertTask({
-            id: task.id,
-            spaceId: task.spaceId,
-            title: task.title,
-            statusId: task.statusId,
-            projectId: task.projectId,
-            dueDate: task.dueDate,
-            scheduledDate: patch.scheduledDate,
-            priority: task.priority,
-            descriptionMarkdown: task.descriptionMarkdown,
-          });
+          await localVaultSession.writer.upsertTask(
+            buildLocalVaultTaskUpsertInput(task, patch),
+          );
         } else {
           await taskMutations.update.mutateAsync({
             taskId: task.id,
@@ -220,156 +212,34 @@ function firstParam(raw: string | string[] | undefined): string | undefined {
   return Array.isArray(raw) ? raw[0] : raw;
 }
 
-export interface DailyTabStateOptions {
-  /**
-   * Backgrounded tab screens pass `false` so a tab-level FAB signal can never open the dock while
-   * another screen owns the keyboard and first responder.
-   */
-  readonly quickAppendEnabled?: boolean | undefined;
+interface RolloverMutationResult {
+  readonly rolled: Awaited<ReturnType<NonNullable<ReturnType<typeof useOptionalInkadeSdkContext>>["client"]["outlineNodes"]["rollover"]>>;
+  readonly backlinkFailed: boolean;
 }
 
-export function useDailyTabState(
-  rawDateParam: string | string[] | undefined,
-  options: DailyTabStateOptions = {},
-) {
-  const quickAppendEnabled = options.quickAppendEnabled ?? true;
-  const { t, i18n } = useInkadeTranslation();
-  const locale = i18n.language || "en-US";
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const isConnected = useAppStore((s) => s.connection.status === "connected");
-  const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
-  const remoteEnabled = !isLocalOnly && isConnected;
-  const localVaultSession = useOptionalLocalVaultSession();
-  const isOnline = useAppStore((s) => s.isOnline);
-  const isSyncingQueue = useAppStore((s) => s.isSyncingQueue);
-  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
-  const showToast = useAppStore((s) => s.showToast);
-
-  const paramDate = firstParam(rawDateParam)?.trim();
-  const validParamDate = paramDate && isValidDailyDate(paramDate) ? paramDate : undefined;
-
-  const todayIso = useTodayLocalIso();
-  const [selectedDate, setSelectedDate] = useState<string>(() => validParamDate ?? todayIso);
-  const [pickerVisible, setPickerVisible] = useState(false);
-  const [draftText, setDraftText] = useState("");
-  const [refreshing, setRefreshing] = useState(false);
-  const [quickAppendOpen, setQuickAppendOpen] = useState(false);
-  const prevSelectedDateRef = useRef(selectedDate);
-
-  useEffect(() => {
-    if (validParamDate) setSelectedDate(validParamDate);
-  }, [validParamDate]);
-
-  useEffect(() => {
-    if (prevSelectedDateRef.current === selectedDate) return;
-    prevSelectedDateRef.current = selectedDate;
-    setDraftText("");
-    setQuickAppendOpen(false);
-  }, [selectedDate]);
-
-  const closeQuickAppend = useCallback(() => {
-    setQuickAppendOpen(false);
-  }, []);
-
-  const sdkCtx = useOptionalInkadeSdkContext();
-  const queryClient = useQueryClient();
-  const syncState = useSyncEngineState();
-  const dailyQuery = useInkadeDailyOutline(selectedDate, { enabled: remoteEnabled });
-  const workspaceDocsQuery = useInfiniteInkadeDocuments({}, { enabled: remoteEnabled });
-  const templatesQuery = useInkadeTemplates("outline", { enabled: remoteEnabled });
-  const dailyAppend = useLocalFirstDailyAppend();
-  const isViewingToday = selectedDate === todayIso;
-  const rolloverTasksState = useDailyRolloverTasks({
+function useDailyRolloverAndTemplateMutations(opts: {
+  readonly selectedDate: string;
+  readonly isDailyDocCurrent: boolean;
+  readonly dailyDoc: { readonly id: DocumentId; readonly dailyDate: string | null } | undefined;
+  readonly prevOutlineDoc: { readonly id: DocumentId; readonly dailyDate: string } | null;
+  readonly defaultDailyTemplate: { readonly id: TemplateId } | null;
+  readonly canWriteOutline: boolean;
+  readonly hapticsEnabled: boolean;
+  readonly showToast: ReturnType<typeof useAppStore.getState>["showToast"];
+}) {
+  const {
     selectedDate,
-    todayIso,
-    isViewingToday,
-    isLocalOnly,
-    isQueryEnabled,
-    remoteEnabled,
-    localVaultSession,
+    isDailyDocCurrent,
+    dailyDoc,
+    prevOutlineDoc,
+    defaultDailyTemplate,
+    canWriteOutline,
     hapticsEnabled,
     showToast,
-  });
-
-  const localDailyReader = useCallback(
-    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
-      readLocalVaultDailyOutline(replica, selectedDate),
-    [selectedDate],
-  );
-  const localDocsReader = useCallback(
-    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
-      readLocalVaultDocuments(replica, { trashedOnly: false }),
-    [],
-  );
-  const localDaily = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled,
-    localDailyReader,
-    null,
-    selectedDate,
-  );
-  const localDocs = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled,
-    localDocsReader,
-    [],
-    "daily-workspace-docs",
-  );
-
-  const rawDailyDoc = isLocalOnly ? localDaily.data?.document : dailyQuery.data?.document;
-  const isDailyDocCurrent = isLocalOnly
-    ? Boolean(rawDailyDoc && rawDailyDoc.dailyDate === selectedDate)
-    : Boolean(
-        !dailyQuery.isPlaceholderData &&
-          rawDailyDoc &&
-          rawDailyDoc.dailyDate === selectedDate,
-      );
-  const dailyDoc = isDailyDocCurrent ? rawDailyDoc : undefined;
-  let dailyNodes = EMPTY_DAILY_NODES;
-  if (isDailyDocCurrent) {
-    dailyNodes = isLocalOnly
-      ? (localDaily.data?.nodes ?? EMPTY_DAILY_NODES)
-      : (dailyQuery.data?.nodes ?? EMPTY_DAILY_NODES);
-  }
-  const dailyLoading = isLocalOnly
-    ? localDaily.isPending
-    : dailyQuery.isLoading ||
-      Boolean(dailyQuery.isPlaceholderData) ||
-      Boolean(rawDailyDoc && rawDailyDoc.dailyDate !== selectedDate);
-  const writeAccess = useMobileWriteAccess({
-    spaceId: dailyDoc?.spaceId,
-    entityType: "document",
-  });
-  const canQuickAppend = isLocalOnly
-    ? Boolean(localVaultSession?.principal.canWrite)
-    : writeAccess.canAppend;
-  const canWriteOutline = isLocalOnly
-    ? Boolean(localVaultSession?.principal.canWrite)
-    : writeAccess.canWrite;
-
-  useEffect(() => {
-    if (!quickAppendEnabled || !canQuickAppend) {
-      setQuickAppendOpen(false);
-      return;
-    }
-    return subscribeDailyQuickAppendOpen(() => setQuickAppendOpen(true));
-  }, [canQuickAppend, quickAppendEnabled]);
-
-  const workspaceDocs = useWorkspaceDocumentPool(
-    isLocalOnly ? localDocs.data : workspaceDocsQuery.documents,
-  );
-
-  const formattedDateLabel = useMemo(
-    () => formatDailyHeaderDate(selectedDate, locale),
-    [locale, selectedDate],
-  );
-  const prevOutlineDoc = useMemo(
-    () => (isViewingToday ? findPreviousDailyOutlineDoc(workspaceDocs, selectedDate) : null),
-    [isViewingToday, selectedDate, workspaceDocs],
-  );
-  const prevNodesQuery = useInkadeOutlineNodes(prevOutlineDoc?.id, {
-    enabled: remoteEnabled && isViewingToday && Boolean(prevOutlineDoc?.id),
-  });
+  } = opts;
+  const { t } = useInkadeTranslation();
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const queryClient = useQueryClient();
   const [dismissedRolloverDocIds, setDismissedRolloverDocIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -377,42 +247,12 @@ export function useDailyTabState(
     () => new Set(),
   );
 
-  const rolloverTodos = useMemo(() => {
-    if (!canWriteOutline || !isViewingToday || !isDailyDocCurrent || !dailyDoc || !prevOutlineDoc) {
-      return EMPTY_DAILY_NODES;
-    }
-    if (dismissedRolloverDocIds.has(dailyDoc.id)) return EMPTY_DAILY_NODES;
-    return selectRolloverTodoNodes(prevNodesQuery.data ?? EMPTY_DAILY_NODES);
-  }, [
-    canWriteOutline,
-    dailyDoc,
-    dismissedRolloverDocIds,
-    isDailyDocCurrent,
-    isViewingToday,
-    prevNodesQuery.data,
-    prevOutlineDoc,
-  ]);
-
-  const defaultDailyTemplate = useMemo(
-    () => (templatesQuery.data ?? []).find((tpl) => tpl.isDefaultDaily) ?? null,
-    [templatesQuery.data],
-  );
-  const showTemplateBanner = Boolean(
-    canWriteOutline &&
-      isDailyDocCurrent &&
-      dailyDoc &&
-      defaultDailyTemplate &&
-      !dailyLoading &&
-      dailyNodes.length === 0 &&
-      !dismissedTemplateDocIds.has(dailyDoc.id),
-  );
-
   const rolloverMutation = useMutation({
     mutationFn: async (vars: {
       readonly prevDocId: DocumentId;
       readonly prevDate: string;
       readonly dailyDocId: DocumentId;
-    }) => {
+    }): Promise<RolloverMutationResult> => {
       if (!sdkCtx?.client) {
         throw new Error("Inkade client is not connected");
       }
@@ -425,6 +265,7 @@ export function useDailyTabState(
           if (nextMarkdown === node.contentMarkdown) return [];
           return [{ op: "update" as const, nodeId: node.id, contentMarkdown: nextMarkdown }];
         });
+      let backlinkFailed = false;
       if (backlinkOps.length > 0) {
         try {
           await sdkCtx.client.outlineNodes.batch({
@@ -432,15 +273,24 @@ export function useDailyTabState(
             operations: backlinkOps,
           });
         } catch (err) {
-          ignoreExpectedError(err, "optimistic_secondary");
+          backlinkFailed = true;
+          console.warn("[mobile-daily] rollover backlink batch failed", err);
         }
       }
-      return rolled;
+      return { rolled, backlinkFailed };
     },
-    onSuccess: (rolled, vars) => {
-      setDismissedRolloverDocIds((prev) => new Set(prev).add(vars.dailyDocId));
+    onSuccess: ({ rolled, backlinkFailed }, vars) => {
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(vars.prevDocId) });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyPrefix() });
+      if (backlinkFailed) {
+        void triggerOutcomeHaptic(hapticsEnabled, "warning");
+        showToast({
+          message: t("mobile.daily.rolloverBacklinkPartialWarning", { count: rolled.length }),
+          tone: "warning",
+        });
+        return;
+      }
+      setDismissedRolloverDocIds((prev) => new Set(prev).add(vars.dailyDocId));
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({
         message: t("mobile.daily.rolloverSuccess", { count: rolled.length }),
@@ -542,6 +392,235 @@ export function useDailyTabState(
     if (!isDailyDocCurrent || !dailyDoc) return;
     setDismissedTemplateDocIds((prev) => new Set(prev).add(dailyDoc.id));
   }, [dailyDoc, isDailyDocCurrent]);
+
+  return {
+    dismissedRolloverDocIds,
+    dismissedTemplateDocIds,
+    rolloverPending: rolloverMutation.isPending,
+    applyTemplatePending: applyTemplateMutation.isPending,
+    handleRollover,
+    dismissRollover,
+    handleApplyTemplate,
+    dismissTemplateBanner,
+  };
+}
+
+function resolveDailyDocView(params: {
+  readonly isLocalOnly: boolean;
+  readonly selectedDate: string;
+  readonly localDailyData: DailyOutlineResponse | null;
+  readonly localDailyPending: boolean;
+  readonly remoteDailyData: DailyOutlineResponse | undefined;
+  readonly remoteDailyLoading: boolean;
+  readonly remoteIsPlaceholder: boolean;
+}) {
+  const rawDailyDoc = params.isLocalOnly
+    ? params.localDailyData?.document
+    : params.remoteDailyData?.document;
+  const isDailyDocCurrent = params.isLocalOnly
+    ? Boolean(rawDailyDoc && rawDailyDoc.dailyDate === params.selectedDate)
+    : Boolean(
+        !params.remoteIsPlaceholder &&
+          rawDailyDoc &&
+          rawDailyDoc.dailyDate === params.selectedDate,
+      );
+  const dailyDoc = isDailyDocCurrent ? rawDailyDoc : undefined;
+  let dailyNodes = EMPTY_DAILY_NODES;
+  if (isDailyDocCurrent) {
+    dailyNodes = params.isLocalOnly
+      ? (params.localDailyData?.nodes ?? EMPTY_DAILY_NODES)
+      : (params.remoteDailyData?.nodes ?? EMPTY_DAILY_NODES);
+  }
+  const dailyLoading = params.isLocalOnly
+    ? params.localDailyPending
+    : params.remoteDailyLoading ||
+      params.remoteIsPlaceholder ||
+      Boolean(rawDailyDoc && rawDailyDoc.dailyDate !== params.selectedDate);
+  return { isDailyDocCurrent, dailyDoc, dailyNodes, dailyLoading };
+}
+
+export interface DailyTabStateOptions {
+  /**
+   * Backgrounded tab screens pass `false` so a tab-level FAB signal can never open the dock while
+   * another screen owns the keyboard and first responder.
+   */
+  readonly quickAppendEnabled?: boolean | undefined;
+}
+
+export function useDailyTabState(
+  rawDateParam: string | string[] | undefined,
+  options: DailyTabStateOptions = {},
+) {
+  const quickAppendEnabled = options.quickAppendEnabled ?? true;
+  const { t, i18n } = useInkadeTranslation();
+  const locale = i18n.language || "en-US";
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
+  const remoteEnabled = !isLocalOnly && isConnected;
+  const localVaultSession = useOptionalLocalVaultSession();
+  const isOnline = useAppStore((s) => s.isOnline);
+  const isSyncingQueue = useAppStore((s) => s.isSyncingQueue);
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const showToast = useAppStore((s) => s.showToast);
+
+  const paramDate = firstParam(rawDateParam)?.trim();
+  const validParamDate = paramDate && isValidDailyDate(paramDate) ? paramDate : undefined;
+
+  const todayIso = useTodayLocalIso();
+  const [selectedDate, setSelectedDate] = useState<string>(() => validParamDate ?? todayIso);
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const [draftText, setDraftText] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [quickAppendOpen, setQuickAppendOpen] = useState(false);
+  const prevSelectedDateRef = useRef(selectedDate);
+
+  useEffect(() => {
+    if (validParamDate) setSelectedDate(validParamDate);
+  }, [validParamDate]);
+
+  useEffect(() => {
+    if (prevSelectedDateRef.current === selectedDate) return;
+    prevSelectedDateRef.current = selectedDate;
+    setDraftText("");
+    setQuickAppendOpen(false);
+  }, [selectedDate]);
+
+  const closeQuickAppend = useCallback(() => {
+    setQuickAppendOpen(false);
+  }, []);
+
+  const syncState = useSyncEngineState();
+  const dailyQuery = useInkadeDailyOutline(selectedDate, { enabled: remoteEnabled });
+  const workspaceDocsQuery = useInfiniteInkadeDocuments({}, { enabled: remoteEnabled });
+  const templatesQuery = useInkadeTemplates("outline", { enabled: remoteEnabled });
+  const dailyAppend = useLocalFirstDailyAppend();
+  const isViewingToday = selectedDate === todayIso;
+  const rolloverTasksState = useDailyRolloverTasks({
+    selectedDate,
+    todayIso,
+    isViewingToday,
+    isLocalOnly,
+    isQueryEnabled,
+    remoteEnabled,
+    localVaultSession,
+    hapticsEnabled,
+    showToast,
+  });
+
+  const localDailyReader = useCallback(
+    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
+      readLocalVaultDailyOutline(replica, selectedDate),
+    [selectedDate],
+  );
+  const localDocsReader = useCallback(
+    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
+      readLocalVaultDocuments(replica, { trashedOnly: false }),
+    [],
+  );
+  const localDaily = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localDailyReader,
+    null,
+    selectedDate,
+  );
+  const localDocs = useLocalVaultReplicaValue(
+    localVaultSession,
+    isLocalOnly && isQueryEnabled,
+    localDocsReader,
+    [],
+    "daily-workspace-docs",
+  );
+
+  const { isDailyDocCurrent, dailyDoc, dailyNodes, dailyLoading } = resolveDailyDocView({
+    isLocalOnly,
+    selectedDate,
+    localDailyData: localDaily.data,
+    localDailyPending: localDaily.isPending,
+    remoteDailyData: dailyQuery.data,
+    remoteDailyLoading: dailyQuery.isLoading,
+    remoteIsPlaceholder: Boolean(dailyQuery.isPlaceholderData),
+  });
+  const writeAccess = useMobileWriteAccess({
+    spaceId: dailyDoc?.spaceId,
+    entityType: "document",
+  });
+  const canQuickAppend = writeAccess.canAppend;
+  const canWriteOutline = writeAccess.canWrite;
+
+  useEffect(() => {
+    if (!quickAppendEnabled || !canQuickAppend) {
+      setQuickAppendOpen(false);
+      return;
+    }
+    return subscribeDailyQuickAppendOpen(() => setQuickAppendOpen(true));
+  }, [canQuickAppend, quickAppendEnabled]);
+
+  const workspaceDocs = useWorkspaceDocumentPool(
+    isLocalOnly ? localDocs.data : workspaceDocsQuery.documents,
+  );
+
+  const formattedDateLabel = useMemo(
+    () => formatDailyHeaderDate(selectedDate, locale),
+    [locale, selectedDate],
+  );
+  const prevOutlineDoc = useMemo(
+    () => (isViewingToday ? findPreviousDailyOutlineDoc(workspaceDocs, selectedDate) : null),
+    [isViewingToday, selectedDate, workspaceDocs],
+  );
+  const prevNodesQuery = useInkadeOutlineNodes(prevOutlineDoc?.id, {
+    enabled: remoteEnabled && isViewingToday && Boolean(prevOutlineDoc?.id),
+  });
+  const defaultDailyTemplate = useMemo(
+    () => (templatesQuery.data ?? []).find((tpl) => tpl.isDefaultDaily) ?? null,
+    [templatesQuery.data],
+  );
+  const {
+    dismissedRolloverDocIds,
+    dismissedTemplateDocIds,
+    rolloverPending,
+    applyTemplatePending,
+    handleRollover,
+    dismissRollover,
+    handleApplyTemplate,
+    dismissTemplateBanner,
+  } = useDailyRolloverAndTemplateMutations({
+    selectedDate,
+    isDailyDocCurrent,
+    dailyDoc,
+    prevOutlineDoc,
+    defaultDailyTemplate,
+    canWriteOutline,
+    hapticsEnabled,
+    showToast,
+  });
+
+  const rolloverTodos = useMemo(() => {
+    if (!canWriteOutline || !isViewingToday || !isDailyDocCurrent || !dailyDoc || !prevOutlineDoc) {
+      return EMPTY_DAILY_NODES;
+    }
+    if (dismissedRolloverDocIds.has(dailyDoc.id)) return EMPTY_DAILY_NODES;
+    return selectRolloverTodoNodes(prevNodesQuery.data ?? EMPTY_DAILY_NODES);
+  }, [
+    canWriteOutline,
+    dailyDoc,
+    dismissedRolloverDocIds,
+    isDailyDocCurrent,
+    isViewingToday,
+    prevNodesQuery.data,
+    prevOutlineDoc,
+  ]);
+
+  const showTemplateBanner = Boolean(
+    canWriteOutline &&
+      isDailyDocCurrent &&
+      dailyDoc &&
+      defaultDailyTemplate &&
+      !dailyLoading &&
+      dailyNodes.length === 0 &&
+      !dismissedTemplateDocIds.has(dailyDoc.id),
+  );
   const stripDays = useMemo(
     () => buildSevenDayStrip(selectedDate, todayIso),
     [selectedDate, todayIso],
@@ -585,11 +664,18 @@ export function useDailyTabState(
           defaultSpaceName: t("mobile.localVault.defaultSpaceName"),
         });
       } else {
-        await dailyAppend.mutateAsync({
+        const appendArgs: {
+          date: string;
+          documentId?: DocumentId;
+          input: { contentMarkdown: string; checked: null };
+        } = {
           date: selectedDate,
-          ...(isDailyDocCurrent && dailyDoc?.id ? { documentId: dailyDoc.id } : {}),
           input: { contentMarkdown: clean, checked: null },
-        });
+        };
+        if (isDailyDocCurrent && dailyDoc?.id) {
+          appendArgs.documentId = dailyDoc.id;
+        }
+        await dailyAppend.mutateAsync(appendArgs);
       }
       setQuickAppendOpen(false);
       Keyboard.dismiss();
@@ -640,13 +726,13 @@ export function useDailyTabState(
     syncStatus,
     rolloverTodos,
     rolloverSourceDate: prevOutlineDoc?.dailyDate ?? null,
-    rolloverPending: rolloverMutation.isPending,
+    rolloverPending,
     handleRollover,
     dismissRollover,
     rolloverTasksState,
     defaultDailyTemplate,
     showTemplateBanner,
-    applyTemplatePending: applyTemplateMutation.isPending,
+    applyTemplatePending,
     handleApplyTemplate,
     dismissTemplateBanner,
     handleRefresh,

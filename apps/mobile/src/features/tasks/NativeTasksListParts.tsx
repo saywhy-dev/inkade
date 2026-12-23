@@ -401,7 +401,10 @@ export function NativeTasksListBody({
   );
   const renderRow = useCallback(
     ({ item: row }: { readonly item: MobileTaskListRow }) => {
-      const task = row.kind === "task" ? row.item : null;
+      let task: TaskRecord | null = null;
+      if (row.kind === "task") {
+        task = row.item;
+      }
       const canWriteRow = task ? effectiveWriteAccess.canWriteInSpace(task.spaceId) : false;
       return (
         <TaskListRowItem

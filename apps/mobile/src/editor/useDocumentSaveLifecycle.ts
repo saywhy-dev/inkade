@@ -253,6 +253,8 @@ function useDocumentSaveMutations(args: {
   const syncCtx = useOptionalSyncEngine();
   const mutationAck = useDocumentMutationAckTracker();
   const pendingSettlementsRef = useRef<Map<string, PendingCrashDraftSettlement>>(new Map());
+  const reconcilingRef = useRef(false);
+  const reconcileQueuedRef = useRef(false);
   const activeDocIdRef = useRef<string | null>(documentId ?? document?.id ?? null);
   useLayoutEffect(() => {
     activeDocIdRef.current = documentId ?? document?.id ?? null;
@@ -261,52 +263,70 @@ function useDocumentSaveMutations(args: {
   const reconcilePendingSettlements = useCallback(async (): Promise<void> => {
     const engine = syncCtx?.engine;
     if (!engine || pendingSettlementsRef.current.size === 0) return;
-    for (const entry of [...pendingSettlementsRef.current.values()]) {
-      const settlement = await engine.getMutationSettlement({
-        entityType: "document",
-        entityId: entry.documentId,
-        mutationId: entry.mutationId,
-      });
-      if (settlement.status === SYNC_MUTATION_STATUSES.byKey.Applied) {
-        pendingSettlementsRef.current.delete(entry.mutationId);
-        mutationAck.record(entry.documentId, {
-          sequence: entry.attemptSeq,
-          mutationId: entry.mutationId,
-          outcome: "applied",
-        });
-        if (
-          shouldClearCrashDraftAfterSaveSettlement({
-            ownerKey: entry.ownerKey,
-            savedDocumentId: entry.documentId,
-            activeDocumentId: activeDocIdRef.current,
-            savedMarkdown: entry.savedMarkdown,
-            latestDraftMarkdown: latestDraftMarkdownRef.current,
-            result: { mutationId: entry.mutationId, document: null },
-            settlementStatus: settlement.status,
-          })
-        ) {
-          cancelPendingCrashDraft();
-          clearCrashDraft(entry.documentId, entry.ownerKey);
+    if (reconcilingRef.current) {
+      reconcileQueuedRef.current = true;
+      return;
+    }
+    reconcilingRef.current = true;
+    try {
+      do {
+        reconcileQueuedRef.current = false;
+        for (const entry of [...pendingSettlementsRef.current.values()]) {
+          let settlement: Awaited<ReturnType<typeof engine.getMutationSettlement>>;
+          try {
+            settlement = await engine.getMutationSettlement({
+              entityType: "document",
+              entityId: entry.documentId,
+              mutationId: entry.mutationId,
+            });
+          } catch (error) {
+            console.warn("[mobile-document-save] failed checking mutation settlement", error);
+            continue;
+          }
+          if (settlement.status === SYNC_MUTATION_STATUSES.byKey.Applied) {
+            pendingSettlementsRef.current.delete(entry.mutationId);
+            mutationAck.record(entry.documentId, {
+              sequence: entry.attemptSeq,
+              mutationId: entry.mutationId,
+              outcome: "applied",
+            });
+            if (
+              shouldClearCrashDraftAfterSaveSettlement({
+                ownerKey: entry.ownerKey,
+                savedDocumentId: entry.documentId,
+                activeDocumentId: activeDocIdRef.current,
+                savedMarkdown: entry.savedMarkdown,
+                latestDraftMarkdown: latestDraftMarkdownRef.current,
+                result: { mutationId: entry.mutationId, document: null },
+                settlementStatus: settlement.status,
+              })
+            ) {
+              cancelPendingCrashDraft();
+              clearCrashDraft(entry.documentId, entry.ownerKey);
+            }
+            continue;
+          }
+          if (settlement.status === SYNC_MUTATION_STATUSES.byKey.Conflict) {
+            pendingSettlementsRef.current.delete(entry.mutationId);
+            mutationAck.record(entry.documentId, {
+              sequence: entry.attemptSeq,
+              mutationId: entry.mutationId,
+              outcome: "conflict",
+            });
+            continue;
+          }
+          if (settlement.status === "rejected" || settlement.status === "discarded") {
+            pendingSettlementsRef.current.delete(entry.mutationId);
+            mutationAck.record(entry.documentId, {
+              sequence: entry.attemptSeq,
+              mutationId: entry.mutationId,
+              outcome: "failed",
+            });
+          }
         }
-        continue;
-      }
-      if (settlement.status === SYNC_MUTATION_STATUSES.byKey.Conflict) {
-        pendingSettlementsRef.current.delete(entry.mutationId);
-        mutationAck.record(entry.documentId, {
-          sequence: entry.attemptSeq,
-          mutationId: entry.mutationId,
-          outcome: "conflict",
-        });
-        continue;
-      }
-      if (settlement.status === "rejected" || settlement.status === "discarded") {
-        pendingSettlementsRef.current.delete(entry.mutationId);
-        mutationAck.record(entry.documentId, {
-          sequence: entry.attemptSeq,
-          mutationId: entry.mutationId,
-          outcome: "failed",
-        });
-      }
+      } while (reconcileQueuedRef.current && pendingSettlementsRef.current.size > 0);
+    } finally {
+      reconcilingRef.current = false;
     }
   }, [cancelPendingCrashDraft, latestDraftMarkdownRef, mutationAck, syncCtx?.engine]);
 

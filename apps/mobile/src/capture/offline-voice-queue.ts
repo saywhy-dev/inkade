@@ -2,6 +2,8 @@ import {
   asSpaceId,
   AUDIO_TRANSCRIBE_MODES,
   AUDIT_PRINCIPAL_KINDS,
+  createClientDeterministicId,
+  ID_PREFIXES,
   isCaptureSource,
   isPlainRecord,
   isValidCaptureClient,
@@ -241,9 +243,14 @@ registerVoiceAssetCleanupChecker((asset) => {
   }
 });
 
+function normalizeOptionalTrimmed(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.trim();
+}
+
 function resolvePrincipalKey(whoami: WhoAmIResponse): string | null {
-  const userId = typeof whoami.userId === "string" ? whoami.userId.trim() : "";
-  const tokenId = typeof whoami.tokenId === "string" ? whoami.tokenId.trim() : "";
+  const userId = normalizeOptionalTrimmed(whoami.userId);
+  const tokenId = normalizeOptionalTrimmed(whoami.tokenId);
   if (whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User) {
     if (userId) return `user:${userId}`;
     if (tokenId) return `token:${tokenId}`;
@@ -352,20 +359,20 @@ function parseQueuedVoiceRecordItem(parsed: unknown): QueuedVoiceCaptureRecord |
   }
   const snapshot = parseQueuedSnapshot(parsed.snapshot);
   if (!snapshot) return null;
+  const assetPayload: QueuedVoiceCaptureRecord["asset"] = {
+    filename: parsed.asset.filename,
+    mimeType: parsed.asset.mimeType,
+    uri: parsed.asset.uri,
+    byteSize: parsed.asset.byteSize,
+  };
+  const persistedUri =
+    typeof parsed.asset.persistedUri === "string" ? parsed.asset.persistedUri : undefined;
   return {
     id: parsed.id,
     baseUrl: parsed.baseUrl,
     workspaceId: parsed.workspaceId,
     principalKey: parsed.principalKey,
-    asset: {
-      filename: parsed.asset.filename,
-      mimeType: parsed.asset.mimeType,
-      uri: parsed.asset.uri,
-      ...(typeof parsed.asset.persistedUri === "string"
-        ? { persistedUri: parsed.asset.persistedUri }
-        : {}),
-      byteSize: parsed.asset.byteSize,
-    },
+    asset: persistedUri !== undefined ? { ...assetPayload, persistedUri } : assetPayload,
     snapshot,
     createdAt: parsed.createdAt,
   };
@@ -411,7 +418,10 @@ function createNextQueueId(existing: readonly QueuedVoiceCaptureRecord[]): strin
   let candidate = "";
   do {
     queueIdSeq += 1;
-    candidate = `vq_${Date.now()}_${queueIdSeq}_${Math.random().toString(36).slice(2, 8)}`;
+    const token = createClientDeterministicId(ID_PREFIXES.attachment)
+      .slice(ID_PREFIXES.attachment.length + 1)
+      .toLowerCase();
+    candidate = `vq_${Date.now()}_${queueIdSeq}_${token}`;
   } while (used.has(candidate));
   return candidate;
 }

@@ -236,12 +236,13 @@ export async function handleMobileAuthLifecycleEvent(
       ? eventInput.generation
       : current.generation;
 
+  const eventCode = "code" in eventInput && typeof eventInput.code === "string" ? eventInput.code : undefined;
   const event: AuthLifecycleEvent =
     eventInput.kind === "token_revoked"
       ? {
           kind: "token_revoked",
           status: 401,
-          code: "code" in eventInput && eventInput.code ? eventInput.code : "TOKEN_REVOKED",
+          code: eventCode ?? "TOKEN_REVOKED",
           ...(eventInput.message ? { message: eventInput.message } : {}),
           generation: eventGen,
           identity:
@@ -254,7 +255,7 @@ export async function handleMobileAuthLifecycleEvent(
       : {
           kind: "session_expired",
           status: 401,
-          ...("code" in eventInput && eventInput.code ? { code: eventInput.code } : {}),
+          ...(eventCode ? { code: eventCode } : {}),
           ...(eventInput.message ? { message: eventInput.message } : {}),
           generation: eventGen,
           ...(eventIdentity ? { identity: eventIdentity } : {}),
@@ -297,7 +298,10 @@ export async function switchMobileWorkspaceWithLifecycle(
   },
 ): Promise<WorkspaceSwitchResult> {
   const state = useAppStore.getState();
-  const cleanTarget = typeof workspaceId === "string" ? workspaceId.trim() : "";
+  let cleanTarget = "";
+  if (typeof workspaceId === "string") {
+    cleanTarget = workspaceId.trim();
+  }
   if (state.connection.status !== "connected" || !cleanTarget) {
     return {
       switched: false,

@@ -39,6 +39,18 @@ type FreshnessOutcome =
   | { readonly ok: true; readonly version: number | null; readonly deleted?: boolean }
   | { readonly ok: false; readonly reason: "stale" | "drift" | "error" | "unsupported" | "deleted"; readonly message: string };
 
+function readNumericVersion(value: unknown): number | null {
+  if (typeof value === "number") return value;
+  return null;
+}
+
+function resolveConnectionBaseUrl(connection: ReturnType<typeof useAppStore.getState>["connection"]): string {
+  if (connection.status === "connected" || connection.status === "connecting") {
+    return connection.baseUrl;
+  }
+  return "";
+}
+
 function resolveConflictEntityType(record: OutboxMutationRecord | undefined): string {
   if (!record) return CORE_ENTITY_TYPES.byKey.Document;
   if (
@@ -71,8 +83,7 @@ export function ConflictResolutionContent({
   const isOnline = useAppStore((s) => s.isOnline);
   const showToast = useAppStore((s) => s.showToast);
   const connection = useAppStore((s) => s.connection);
-  const baseUrl =
-    connection.status === "connected" || connection.status === "connecting" ? connection.baseUrl : "";
+  const baseUrl = resolveConnectionBaseUrl(connection);
 
   const syncCtx = useOptionalSyncEngine();
   const replicaController = useOptionalMobileObjectReplicaController();
@@ -135,11 +146,11 @@ export function ConflictResolutionContent({
     try {
       if (entityType === CORE_ENTITY_TYPES.byKey.Document) {
         const latest = await sdkClient.documents.get(asDocumentId(entityId));
-        return { ok: true, version: typeof latest.version === "number" ? latest.version : null };
+        return { ok: true, version: readNumericVersion(latest.version) };
       }
       if (entityType === CORE_ENTITY_TYPES.byKey.Task) {
         const latest = await sdkClient.tasks.get(asTaskId(entityId));
-        return { ok: true, version: typeof latest.version === "number" ? latest.version : null };
+        return { ok: true, version: readNumericVersion(latest.version) };
       }
       return {
         ok: false,

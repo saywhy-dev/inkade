@@ -1,15 +1,10 @@
-import {
-  AUDIT_PRINCIPAL_KINDS,
-  ignoreExpectedError,
-  normalizeBaseUrl,
-  type DocumentRecord,
-} from "@inkade/core";
+import { ignoreExpectedError, type DocumentRecord } from "@inkade/core";
 import type { DraftSafetyController } from "@inkade/sdk";
 import {
   getMobileDraftSafetyController,
   type MobileSafetyDraftPayload,
 } from "../storage/draft-safety-store.ts";
-import { useAppStore } from "../store/app-store.ts";
+import { resolveMobileCrashDraftOwnerKey } from "./crash-drafts.ts";
 
 /** Reason emitted by the bounded foreground dirty-state liveness probe. */
 export const DIRTY_LIVENESS_PROBE_REASON = "dirty_probe" as const;
@@ -63,17 +58,6 @@ export function consumeRecoveryRebuildSlot(attempts: number): {
   return { allowed: false, nextAttempts: attempts };
 }
 
-function resolveMobileDraftOwnerKey(): string | undefined {
-  const conn = useAppStore.getState().connection;
-  if (conn.status !== "connected") return undefined;
-  const endpoint = normalizeBaseUrl(conn.baseUrl);
-  const accountId =
-    conn.whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User
-      ? `user:${conn.whoami.userId ?? ""}`
-      : `token:${conn.whoami.tokenId ?? ""}`;
-  return `${endpoint}::${accountId}`;
-}
-
 export interface RecoveryDraftSnapshot {
   readonly document: DocumentRecord;
   readonly latestMarkdown: string;
@@ -90,7 +74,7 @@ export interface RecoveryDraftSnapshot {
 export function persistRecoveryDraftSnapshot(input: RecoveryDraftSnapshot): boolean {
   const { document, latestMarkdown, isDirty } = input;
   if (!isDirty && latestMarkdown === document.contentMarkdown) return false;
-  const ownerKey = resolveMobileDraftOwnerKey();
+  const ownerKey = resolveMobileCrashDraftOwnerKey();
   if (!ownerKey) return false;
   const controller = input.controller ?? getMobileDraftSafetyController();
   const updatedAt = Math.max(1, Math.floor(input.now ?? Date.now()));

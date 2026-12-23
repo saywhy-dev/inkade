@@ -266,12 +266,17 @@ export function saveCrashDraft(
  * Inspects an owner-scoped persisted crash draft snapshot without deleting corrupt payloads.
  * Only validly parsed entries belonging to `options.ownerKey` and older than `maxAgeMs` are evicted.
  */
+function normalizeTrimmedString(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.trim();
+}
+
 export function inspectCrashDraft(
   docId: string,
   options: ReadCrashDraftOptions = {},
 ): CrashDraftInspection {
   const cleanDocId = docId.trim();
-  const cleanOwnerKey = typeof options.ownerKey === "string" ? options.ownerKey.trim() : "";
+  const cleanOwnerKey = normalizeTrimmedString(options.ownerKey);
   if (!cleanDocId || !cleanOwnerKey) return { status: "missing" };
   const kv = options.kv ?? DEFAULT_KV_ADAPTER;
   const key = buildCrashDraftKey(cleanDocId, cleanOwnerKey);
@@ -297,7 +302,7 @@ export function inspectCrashDraft(
     return { status: "corrupt", ...diagnostic };
   }
 
-  const envelopeOwnerKey = typeof parsed.value.ownerKey === "string" ? parsed.value.ownerKey.trim() : "";
+  const envelopeOwnerKey = normalizeTrimmedString(parsed.value.ownerKey);
   if (!envelopeOwnerKey || envelopeOwnerKey !== cleanOwnerKey) {
     const diagnostic: CorruptCrashDraftDiagnostic = {
       key,
@@ -342,7 +347,8 @@ export function readCrashDraft(
   options: ReadCrashDraftOptions = {},
 ): MobileCrashDraft | null {
   const inspection = inspectCrashDraft(docId, options);
-  return inspection.status === "ok" ? inspection.draft : null;
+  if (inspection.status !== "ok") return null;
+  return inspection.draft;
 }
 
 /**
@@ -385,7 +391,7 @@ export function clearCrashDraft(
   kv: CrashDraftKvAdapter = DEFAULT_KV_ADAPTER,
 ): void {
   const cleanDocId = docId.trim();
-  const cleanOwnerKey = typeof ownerKey === "string" ? ownerKey.trim() : "";
+  const cleanOwnerKey = normalizeTrimmedString(ownerKey);
   if (!cleanDocId || !cleanOwnerKey) return;
   kv.remove(buildCrashDraftKey(cleanDocId, cleanOwnerKey));
   if (kv === DEFAULT_KV_ADAPTER) {

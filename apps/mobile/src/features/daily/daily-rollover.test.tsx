@@ -399,4 +399,85 @@ describe("2A.1 Daily rollover, template banner, and helper contracts", () => {
     const scheduleBtn = screen.getByTestId(`daily-rollover-task-schedule-${readonlyTask.id}`);
     expect(scheduleBtn.getAttribute("aria-disabled")).toBe("true");
   });
+
+  test("EXT-8: keeps rollover banner visible and warns when origin backlink batch fails", async () => {
+    const todayIso = todayLocalDateString();
+    const yesterdayIso = formatLocalIsoDate(
+      shiftLocalCalendarDate(parseIsoToLocalCalendarDate(todayIso), -1),
+    );
+    const docToday = makeDailyDoc("doc_daily_today_ext8", todayIso);
+    const docYesterday = makeDailyDoc("doc_daily_yest_ext8", yesterdayIso);
+    const yOpen = makeTodoNode("nod_y_ext8", docYesterday.id, "Needs backlink", false);
+    const { InkadeClient } = await import("@inkade/sdk");
+    const { InkadeSdkProvider } = await import("@inkade/sdk/react");
+    const { createMockInkadeFetch, createMobileSeedState } = await import(
+      "../../test-utils/rn-mock-client.ts"
+    );
+    const { enUS } = await import("@inkade/i18n");
+    const { useAppStore } = await import("../../store/app-store.ts");
+    const baseSeed = createMobileSeedState({
+      documents: [docToday, docYesterday],
+      dailyNodesByDate: { [yesterdayIso]: [yOpen], [todayIso]: [] },
+    });
+    const baseFetch = createMockInkadeFetch(baseSeed);
+    const failBatchFetch: typeof baseFetch = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const pathname = new URL(url).pathname;
+      if (pathname === "/api/v1/outline-nodes/batch") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: "INTERNAL", message: "boom" } }), {
+            status: 500,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (
+        pathname === `/api/v1/documents/${docYesterday.id}/nodes` ||
+        pathname === `/api/v1/documents/${docYesterday.id}/outline-nodes`
+      ) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ nodes: [yOpen] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return baseFetch(input, init);
+    };
+    const client = new InkadeClient({
+      baseUrl: "https://mock.inkade.test",
+      token: "tok_ext8",
+      preferJsonAttachmentUpload: true,
+      fetch: failBatchFetch,
+    });
+    const origWarn = console.warn;
+    console.warn = () => undefined;
+    try {
+      const screen = await renderMobileScreen(
+        <InkadeSdkProvider client={client}>
+          <DailyScreen />
+        </InkadeSdkProvider>,
+        {
+          locale: "en-US",
+          seedData: {
+            documents: [docToday, docYesterday],
+            dailyNodesByDate: { [yesterdayIso]: [yOpen], [todayIso]: [] },
+          },
+        },
+      );
+      activeScreen = screen;
+      await screen.waitFor(() => screen.queryByTestId("daily-rollover-action-btn"));
+      await screen.press(screen.getByTestId("daily-rollover-action-btn"));
+      const expectedWarning = enUS.mobile.daily.rolloverBacklinkPartialWarning.replace(
+        "{{count}}",
+        "1",
+      );
+      await screen.waitFor(() =>
+        useAppStore.getState().toasts.some((toast) => toast.message === expectedWarning) ? true : null,
+      );
+      expect(screen.queryByTestId("daily-rollover-section")).toBeTruthy();
+    } finally {
+      console.warn = origWarn;
+    }
+  });
 });

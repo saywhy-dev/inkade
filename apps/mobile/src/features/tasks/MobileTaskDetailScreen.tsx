@@ -112,29 +112,39 @@ function SourceDocumentLinkRow({
   );
 }
 
-/**
- * Full-screen native detail page for cross-stack task drill-down (`/task/[taskId]`)
- * launched from Tasks List, Agenda, Space Hub, Project Detail, Inbox, Library Highlights,
- * or Search without unmounting or mutating the primary `/(tabs)/tasks` filter or scroll state.
- */
-export function MobileTaskDetailScreen({
-  taskId,
-  commentId,
-  projectId,
-}: MobileTaskDetailScreenProps): React.ReactElement {
-  const router = useRouter();
-  const { t } = useInkadeTranslation();
-  const { theme } = useMobileTheme();
-  const insets = useSafeAreaInsets();
+function resolveWorkspaceIdFromState(
+  activeWorkspaceId: ReturnType<typeof useAppStore.getState>["activeWorkspaceId"],
+  connection: ReturnType<typeof useAppStore.getState>["connection"],
+) {
+  if (activeWorkspaceId) return activeWorkspaceId;
+  if (connection.status === "connected") return connection.whoami.workspaceId;
+  return null;
+}
+
+function collectTaskSourceDocIds(
+  rawLinks: readonly { readonly dstType: string; readonly dstId: string | null }[] | undefined,
+): readonly DocumentId[] {
+  if (!rawLinks) return [];
+  const seen = new Set<DocumentId>();
+  const list: DocumentId[] = [];
+  for (const link of rawLinks) {
+    if (link.dstType !== CORE_ENTITY_TYPES.byKey.Document || !link.dstId) continue;
+    const docId = asDocumentId(link.dstId);
+    if (seen.has(docId)) continue;
+    seen.add(docId);
+    list.push(docId);
+  }
+  return list;
+}
+
+function useTaskDetailScreenData(taskId: string | undefined) {
   const connection = useAppStore((s) => s.connection);
   const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
   const localVaultSession = useOptionalLocalVaultSession();
   const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const isOnline = useAppStore((s) => s.isOnline);
-  const isConnected = connection.status === "connected";
-  const remoteEnabled = !isLocalOnly && isConnected;
-  const workspaceId =
-    activeWorkspaceId ?? (connection.status === "connected" ? connection.whoami.workspaceId : null);
+  const remoteEnabled = !isLocalOnly && connection.status === "connected";
+  const workspaceId = resolveWorkspaceIdFromState(activeWorkspaceId, connection);
 
   const remoteTaskDetail = useMobileTaskDetail(taskId, {
     enabled: remoteEnabled,
@@ -148,11 +158,8 @@ export function MobileTaskDetailScreen({
   const taskDetail = useMemo(() => {
     if (!isLocalOnly) return remoteTaskDetail;
     let status: typeof remoteTaskDetail.status = "not_found";
-    if (localTaskDetail.isPending) {
-      status = "loading";
-    } else if (localTaskDetail.data.task) {
-      status = "ready";
-    }
+    if (localTaskDetail.isPending) status = "loading";
+    else if (localTaskDetail.data.task) status = "ready";
     return {
       ...remoteTaskDetail,
       task: localTaskDetail.data.task ?? undefined,
@@ -169,10 +176,78 @@ export function MobileTaskDetailScreen({
   const membersQuery = useInkadeWorkspaceMembers(workspaceId ?? undefined, {
     enabled: remoteEnabled && isOnline,
   });
+  let sourceLinkTaskId = "";
+  if (taskId) sourceLinkTaskId = taskId;
   const sourceLinksQuery = useInkadeEntityLinks(
-    { srcType: "task", srcId: taskId ? taskId : "", dstType: "document" },
+    { srcType: "task", srcId: sourceLinkTaskId, dstType: "document" },
     { enabled: remoteEnabled && Boolean(taskId) },
   );
+
+  const projects = useMemo(
+    () => (isLocalOnly ? localTaskDetail.data.projects : (projectsQuery.data ?? [])),
+    [isLocalOnly, localTaskDetail.data.projects, projectsQuery.data],
+  );
+  const workflowStates = useMemo(() => workflowQuery.data ?? [], [workflowQuery.data]);
+  const spaces = useMemo(
+    () => (isLocalOnly ? localTaskDetail.data.spaces : (spacesQuery.data ?? [])),
+    [isLocalOnly, localTaskDetail.data.spaces, spacesQuery.data],
+  );
+  const bindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
+  const sourceDocIds = useMemo(
+    () =>
+      collectTaskSourceDocIds(
+        isLocalOnly ? localTaskDetail.data.sourceLinks : sourceLinksQuery.data,
+      ),
+    [isLocalOnly, localTaskDetail.data.sourceLinks, sourceLinksQuery.data],
+  );
+  const projectsById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const workflowStatesById = useMemo(
+    () => new Map(workflowStates.map((s) => [s.id, s])),
+    [workflowStates],
+  );
+  const bindingsById = useMemo(() => new Map(bindings.map((b) => [b.id, b])), [bindings]);
+  const memberNameById = useMemo(
+    () => new Map((membersQuery.data?.members ?? []).map((m) => [m.userId, m.name || m.email])),
+    [membersQuery.data],
+  );
+  return {
+    taskDetail,
+    projects,
+    workflowStates,
+    spaces,
+    sourceDocIds,
+    projectsById,
+    workflowStatesById,
+    bindingsById,
+    memberNameById,
+  };
+}
+
+/**
+ * Full-screen native detail page for cross-stack task drill-down (`/task/[taskId]`)
+ * launched from Tasks List, Agenda, Space Hub, Project Detail, Inbox, Library Highlights,
+ * or Search without unmounting or mutating the primary `/(tabs)/tasks` filter or scroll state.
+ */
+export function MobileTaskDetailScreen({
+  taskId,
+  commentId,
+  projectId,
+}: MobileTaskDetailScreenProps): React.ReactElement {
+  const router = useRouter();
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const insets = useSafeAreaInsets();
+  const {
+    taskDetail,
+    projects,
+    workflowStates,
+    spaces,
+    sourceDocIds,
+    projectsById,
+    workflowStatesById,
+    bindingsById,
+    memberNameById,
+  } = useTaskDetailScreenData(taskId);
   const actions = useMobileTaskActions();
   const todayIso = useTodayLocalIso();
 
@@ -215,49 +290,6 @@ export function MobileTaskDetailScreen({
   const canWrite = task ? writeAccess.canWriteInSpace(task.spaceId) : false;
 
   const fallbackRoute = projectId ? buildMobileProjectRoutePath(projectId) : "/(tabs)/tasks";
-
-  const projects = useMemo(
-    () => (isLocalOnly ? localTaskDetail.data.projects : (projectsQuery.data ?? [])),
-    [isLocalOnly, localTaskDetail.data.projects, projectsQuery.data],
-  );
-  const workflowStates = useMemo(() => workflowQuery.data ?? [], [workflowQuery.data]);
-  const spaces = useMemo(
-    () => (isLocalOnly ? localTaskDetail.data.spaces : (spacesQuery.data ?? [])),
-    [isLocalOnly, localTaskDetail.data.spaces, spacesQuery.data],
-  );
-  const bindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
-  const sourceDocIds = useMemo<readonly DocumentId[]>(() => {
-    const seen = new Set<DocumentId>();
-    const list: DocumentId[] = [];
-    const rawLinks = isLocalOnly ? localTaskDetail.data.sourceLinks : sourceLinksQuery.data;
-    if (!rawLinks) return list;
-    for (const link of rawLinks) {
-      if (link.dstType !== CORE_ENTITY_TYPES.byKey.Document || !link.dstId) continue;
-      const docId = asDocumentId(link.dstId);
-      if (seen.has(docId)) continue;
-      seen.add(docId);
-      list.push(docId);
-    }
-    return list;
-  }, [isLocalOnly, localTaskDetail.data.sourceLinks, sourceLinksQuery.data]);
-
-  const projectsById = useMemo(
-    () => new Map(projects.map((p) => [p.id, p])),
-    [projects],
-  );
-  const workflowStatesById = useMemo(
-    () => new Map(workflowStates.map((s) => [s.id, s])),
-    [workflowStates],
-  );
-  const bindingsById = useMemo(
-    () => new Map(bindings.map((b) => [b.id, b])),
-    [bindings],
-  );
-  const memberNameById = useMemo(
-    () => new Map((membersQuery.data?.members ?? []).map((m) => [m.userId, m.name || m.email])),
-    [membersQuery.data],
-  );
-
   const handleBack = useMobileBackAction(fallbackRoute);
 
   if (!taskId) {

@@ -320,7 +320,6 @@ function useTrashRestoreUndo(options: {
             onUndo: () => {
               const trashedDoc: DocumentSummary = {
                 ...doc,
-                trashGeneration: null,
                 trashedAt: doc.trashedAt ?? new Date().toISOString(),
               };
               updateInfiniteTrashedDocumentsCache(queryClient, trashedDoc, "prepend");

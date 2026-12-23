@@ -417,7 +417,7 @@ describe("useConnectFirstBindController (Wave 3A Lane 2)", () => {
       expect(
         useAppStore
           .getState()
-          .toasts.some((toast) => toast.message === enUS.mobile.connect.nonEmptyLoginOnlyToast),
+          .toasts.some((toast) => toast.message === enUS.mobile.connect.loginOnlySwitchSuccessToast),
       ).toBe(false);
 
       // With verifiedTarget, failure during dispose rolls back credentials, vault status, activeVaultId, and mode intent.

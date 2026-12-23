@@ -1,6 +1,9 @@
 import {
+  asWorkspaceId,
   canPerformHardDelete,
+  createClientDeterministicId,
   dailyDateSchema,
+  ID_PREFIXES,
   ignoreExpectedError,
   projectKeyPrefixSchema,
   type ProjectRecord,
@@ -32,6 +35,9 @@ import {
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
+import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
+import { ensureLocalVaultDefaultSpace } from "../../shell/local-vault-queries.ts";
+import { LOCAL_VAULT_WORKSPACE_PLACEHOLDER } from "../../shell/local-vault-normalizers.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { SPACE_COLOR_HEX } from "../../theme/tokens.ts";
@@ -55,6 +61,74 @@ export interface ProjectFormSheetProps {
 
 const COLOR_KEYS = Object.keys(SPACE_COLOR_HEX);
 
+type SpaceColorLabelKey =
+  | "mobile.projects.colorIndigo"
+  | "mobile.highlights.colorBlue"
+  | "mobile.projects.colorTeal"
+  | "mobile.highlights.colorEmerald"
+  | "mobile.highlights.colorAmber"
+  | "mobile.projects.colorOrange"
+  | "mobile.highlights.colorRose"
+  | "mobile.projects.colorPink"
+  | "mobile.comments.colorViolet"
+  | "mobile.comments.colorSlate";
+
+const SPACE_COLOR_LABEL_KEYS: Readonly<Record<string, SpaceColorLabelKey>> = {
+  indigo: "mobile.projects.colorIndigo",
+  blue: "mobile.highlights.colorBlue",
+  teal: "mobile.projects.colorTeal",
+  emerald: "mobile.highlights.colorEmerald",
+  amber: "mobile.highlights.colorAmber",
+  orange: "mobile.projects.colorOrange",
+  rose: "mobile.highlights.colorRose",
+  pink: "mobile.projects.colorPink",
+  violet: "mobile.comments.colorViolet",
+  slate: "mobile.comments.colorSlate",
+};
+
+function resolveSpaceColorLabelKey(colorKey: string): SpaceColorLabelKey {
+  return SPACE_COLOR_LABEL_KEYS[colorKey] ?? "mobile.projects.colorIndigo";
+}
+
+function buildLocalProjectRecordSnapshot(params: {
+  readonly id: ProjectRecord["id"];
+  readonly spaceId: SpaceId;
+  readonly name: string;
+  readonly keyPrefix: string;
+  readonly status: ProjectStatus;
+  readonly color: string;
+  readonly summary: string;
+  readonly targetDate: string | null;
+  readonly archivedAt: string | null;
+  readonly previous?: ProjectRecord | undefined;
+  readonly nowIso: string;
+}): ProjectRecord {
+  const prev = params.previous;
+  return {
+    id: params.id,
+    workspaceId: prev?.workspaceId ?? asWorkspaceId(LOCAL_VAULT_WORKSPACE_PLACEHOLDER),
+    spaceId: params.spaceId,
+    name: params.name,
+    slug: prev?.slug ?? params.id,
+    keyPrefix: params.keyPrefix,
+    summary: params.summary,
+    status: params.status,
+    leadId: prev?.leadId ?? null,
+    descriptionDocId: prev?.descriptionDocId ?? null,
+    guidanceDocId: prev?.guidanceDocId ?? null,
+    startDate: prev?.startDate ?? null,
+    targetDate: params.targetDate,
+    properties: prev?.properties ?? null,
+    icon: prev?.icon ?? null,
+    color: params.color,
+    sortOrder: prev?.sortOrder ?? 0,
+    version: (prev?.version ?? 0) + 1,
+    archivedAt: params.archivedAt,
+    createdAt: prev?.createdAt ?? params.nowIso,
+    updatedAt: params.nowIso,
+  };
+}
+
 export function ProjectFormSheet({
   visible,
   mode,
@@ -70,6 +144,8 @@ export function ProjectFormSheet({
   const { theme } = useMobileTheme();
   const queryClient = useQueryClient();
   const syncCtx = useOptionalSyncEngine();
+  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const localVaultSession = useOptionalLocalVaultSession();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
   const projectMutations = useLocalFirstProjectMutations();
@@ -79,6 +155,7 @@ export function ProjectFormSheet({
     entityType: "project",
   });
   const allowHardDelete =
+    !isLocalOnly &&
     mode === "edit" &&
     Boolean(project) &&
     writeAccess.canHardDelete &&
@@ -149,7 +226,9 @@ export function ProjectFormSheet({
     if (fallbackSpace) setSpaceId(fallbackSpace);
   }, [defaultSpaceId, mode, spaceId, spaces, visible]);
 
+  const [localSaving, setLocalSaving] = useState(false);
   const busy =
+    localSaving ||
     projectMutations.create.isPending ||
     projectMutations.update.isPending ||
     deleteProjectMutation.isPending;
@@ -166,6 +245,130 @@ export function ProjectFormSheet({
   }
   const activeSheet = useSerialSheetTransition(desiredSheet);
 
+  const persistLocalProject = async (args: {
+    readonly isCreate: boolean;
+    readonly id: ProjectRecord["id"];
+    readonly spaceId: SpaceId;
+    readonly name: string;
+    readonly keyPrefix: string;
+    readonly status: ProjectStatus;
+    readonly color: string;
+    readonly summary: string;
+    readonly targetDate: string | null;
+    readonly archivedAt: string | null;
+    readonly previous?: ProjectRecord | undefined;
+  }): Promise<void> => {
+    if (!localVaultSession) {
+      const msg = t("mobile.offline.errorPermissionDenied");
+      setErrorText(msg);
+      showToast({ message: msg, tone: "error" });
+      return;
+    }
+    setLocalSaving(true);
+    try {
+      const nowIso = new Date().toISOString();
+      await localVaultSession.writer.upsertProject({
+        id: args.id,
+        spaceId: args.spaceId,
+        name: args.name,
+        keyPrefix: args.keyPrefix,
+        status: args.status,
+        color: args.color,
+        summary: args.summary,
+        targetDate: args.targetDate,
+        archivedAt: args.archivedAt,
+        ...(args.isCreate ? { createdAt: nowIso } : {}),
+        updatedAt: nowIso,
+      });
+      const snapshot = buildLocalProjectRecordSnapshot({ ...args, nowIso });
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+      showToast({
+        message: t(args.isCreate ? "mobile.projects.createdToast" : "mobile.projects.updatedToast"),
+        tone: "success",
+        haptic: "none",
+      });
+      onClose();
+      if (args.isCreate) onCreated?.(snapshot);
+      else onUpdated?.(snapshot);
+    } catch (err) {
+      const msg = formatErrorMessage(
+        err,
+        t,
+        args.isCreate ? "mobile.projects.createFailed" : "mobile.projects.updateFailed",
+      );
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({ message: msg, tone: "error" });
+    } finally {
+      setLocalSaving(false);
+    }
+  };
+
+  const handleSubmitCreate = async (trimmedName: string, nextTargetDate: string | null): Promise<void> => {
+    const normalizedPrefix = keyPrefix.trim().toUpperCase();
+    if (!projectKeyPrefixSchema.safeParse(normalizedPrefix).success) {
+      setErrorText(t("projects.keyPrefixInvalid"));
+      return;
+    }
+    let targetSpaceId = spaceId ?? spaces[0]?.id;
+    if (!targetSpaceId && isLocalOnly && localVaultSession) {
+      const ensured = await ensureLocalVaultDefaultSpace(
+        localVaultSession,
+        t("mobile.localVault.defaultSpaceName"),
+      );
+      targetSpaceId = ensured.id;
+    }
+    if (!targetSpaceId) {
+      setErrorText(t("validation.required"));
+      return;
+    }
+    if (!writeAccess.canWriteInSpace(targetSpaceId)) {
+      const msg = writeAccess.sessionExpired
+        ? t("mobile.offline.errorSessionExpired")
+        : t("mobile.offline.errorPermissionDenied");
+      setErrorText(msg);
+      showToast({ message: msg, tone: "error" });
+      return;
+    }
+    setErrorText(null);
+    if (isLocalOnly) {
+      await persistLocalProject({
+        isCreate: true,
+        id: createClientDeterministicId(ID_PREFIXES.project),
+        spaceId: targetSpaceId,
+        name: trimmedName,
+        keyPrefix: keyTouched ? normalizedPrefix : deriveProjectKeyPrefix(trimmedName),
+        status,
+        color,
+        summary: summary.trim(),
+        targetDate: nextTargetDate,
+        archivedAt: null,
+      });
+      return;
+    }
+    try {
+      const res = await projectMutations.create.mutateAsync({
+        input: {
+          spaceId: targetSpaceId,
+          name: trimmedName,
+          ...(keyTouched ? { keyPrefix: normalizedPrefix } : {}),
+          status,
+          color,
+          summary: summary.trim(),
+          targetDate: nextTargetDate,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.projectsPrefix() });
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+      showToast({ message: t("mobile.projects.createdToast"), tone: "success", haptic: "none" });
+      onClose();
+      if (res.project) onCreated?.(res.project);
+    } catch (err) {
+      const msg = formatErrorMessage(err, t, "mobile.projects.createFailed");
+      void triggerOutcomeHaptic(hapticsEnabled, "error");
+      showToast({ message: msg, tone: "error" });
+    }
+  };
+
   const handleSubmit = async (): Promise<void> => {
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -178,52 +381,11 @@ export function ProjectFormSheet({
       return;
     }
     setTargetDateError(null);
-
+    const nextTargetDate = trimmedTargetDate || null;
     if (mode === "create") {
-      const normalizedPrefix = keyPrefix.trim().toUpperCase();
-      if (!projectKeyPrefixSchema.safeParse(normalizedPrefix).success) {
-        setErrorText(t("projects.keyPrefixInvalid"));
-        return;
-      }
-      const targetSpaceId = spaceId ?? spaces[0]?.id;
-      if (!targetSpaceId) {
-        setErrorText(t("validation.required"));
-        return;
-      }
-      if (!writeAccess.canWriteInSpace(targetSpaceId)) {
-        const msg = writeAccess.sessionExpired
-          ? t("mobile.offline.errorSessionExpired")
-          : t("mobile.offline.errorPermissionDenied");
-        setErrorText(msg);
-        showToast({ message: msg, tone: "error" });
-        return;
-      }
-      setErrorText(null);
-      try {
-        const res = await projectMutations.create.mutateAsync({
-          input: {
-            spaceId: targetSpaceId,
-            name: trimmedName,
-            ...(keyTouched ? { keyPrefix: normalizedPrefix } : {}),
-            status,
-            color,
-            summary: summary.trim(),
-            targetDate: trimmedTargetDate || null,
-          },
-        });
-        await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.projectsPrefix() });
-        void triggerOutcomeHaptic(hapticsEnabled, "success");
-        showToast({ message: t("mobile.projects.createdToast"), tone: "success", haptic: "none" });
-        onClose();
-        if (res.project) onCreated?.(res.project);
-      } catch (err) {
-        const msg = formatErrorMessage(err, t, "mobile.projects.createFailed");
-        void triggerOutcomeHaptic(hapticsEnabled, "error");
-        showToast({ message: msg, tone: "error" });
-      }
+      await handleSubmitCreate(trimmedName, nextTargetDate);
       return;
     }
-
     if (!project) return;
     if (!writeAccess.canWrite) {
       const msg = writeAccess.sessionExpired
@@ -234,6 +396,22 @@ export function ProjectFormSheet({
       return;
     }
     setErrorText(null);
+    if (isLocalOnly) {
+      await persistLocalProject({
+        isCreate: false,
+        id: project.id,
+        spaceId: project.spaceId,
+        name: trimmedName,
+        keyPrefix: project.keyPrefix,
+        status,
+        color,
+        summary: summary.trim(),
+        targetDate: nextTargetDate,
+        archivedAt: project.archivedAt,
+        previous: project,
+      });
+      return;
+    }
     try {
       const res = await projectMutations.update.mutateAsync({
         projectId: project.id,
@@ -243,7 +421,7 @@ export function ProjectFormSheet({
           status,
           color,
           summary: summary.trim(),
-          targetDate: trimmedTargetDate || null,
+          targetDate: nextTargetDate,
         },
       });
       await Promise.all([
@@ -264,6 +442,61 @@ export function ProjectFormSheet({
   const executeArchiveToggle = async (nextArchived: boolean): Promise<void> => {
     if (!project || !writeAccess.canWrite || busy) return;
     setArchiveError(null);
+    if (isLocalOnly) {
+      if (!localVaultSession) {
+        const msg = t("mobile.offline.errorPermissionDenied");
+        setArchiveError(msg);
+        showToast({ message: msg, tone: "error" });
+        return;
+      }
+      setLocalSaving(true);
+      try {
+        const nowIso = new Date().toISOString();
+        const nextArchivedAt = nextArchived ? nowIso : null;
+        await localVaultSession.writer.upsertProject({
+          id: project.id,
+          spaceId: project.spaceId,
+          name: project.name,
+          keyPrefix: project.keyPrefix,
+          status: project.status,
+          color: project.color,
+          summary: project.summary,
+          targetDate: project.targetDate,
+          archivedAt: nextArchivedAt,
+          updatedAt: nowIso,
+        });
+        const updated = buildLocalProjectRecordSnapshot({
+          id: project.id,
+          spaceId: project.spaceId,
+          name: project.name,
+          keyPrefix: project.keyPrefix,
+          status: project.status,
+          color: project.color,
+          summary: project.summary,
+          targetDate: project.targetDate,
+          archivedAt: nextArchivedAt,
+          previous: project,
+          nowIso,
+        });
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+        showToast({
+          message: t(nextArchived ? "projects.archivedToast" : "projects.unarchivedToast"),
+          tone: "success",
+          haptic: "none",
+        });
+        setArchiveConfirmOpen(false);
+        onClose();
+        onUpdated?.(updated);
+      } catch (err) {
+        const msg = formatErrorMessage(err, t, "mobile.projects.updateFailed");
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        setArchiveError(msg);
+        showToast({ message: msg, tone: "error" });
+      } finally {
+        setLocalSaving(false);
+      }
+      return;
+    }
     try {
       const res = await projectMutations.update.mutateAsync({
         projectId: project.id,
@@ -379,7 +612,17 @@ export function ProjectFormSheet({
               loading={busy}
               disabled={!writeAccess.canWrite}
               label={mode === "edit" ? t("mobile.projects.saveBtn") : t("mobile.projects.createBtn")}
-              onPress={() => void handleSubmit()}
+              onPress={() => {
+                void handleSubmit().catch((err: unknown) => {
+                  const msg = formatErrorMessage(
+                    err,
+                    t,
+                    mode === "edit" ? "mobile.projects.updateFailed" : "mobile.projects.createFailed",
+                  );
+                  void triggerOutcomeHaptic(hapticsEnabled, "error");
+                  showToast({ message: msg, tone: "error" });
+                });
+              }}
             />
             {mode === "edit" && project && writeAccess.canWrite ? (
               <MobileButton
@@ -500,7 +743,7 @@ export function ProjectFormSheet({
                 <MobileChip
                   key={colorKey}
                   testID={`project-form-color-${colorKey}`}
-                  label={colorKey}
+                  label={t(resolveSpaceColorLabelKey(colorKey))}
                   dotColor={SPACE_COLOR_HEX[colorKey]}
                   selected={color === colorKey}
                   onPress={() => setColor(colorKey)}

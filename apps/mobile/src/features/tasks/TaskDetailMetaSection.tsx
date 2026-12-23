@@ -210,6 +210,7 @@ function TaskDetailProjectRow({
 function TaskDetailMilestoneRow({
   task,
   canWrite,
+  isLocalOnly,
   milestones,
   currentMilestone,
   isPickerOpen,
@@ -218,6 +219,7 @@ function TaskDetailMilestoneRow({
 }: {
   readonly task: TaskRecord;
   readonly canWrite: boolean;
+  readonly isLocalOnly: boolean;
   readonly milestones: readonly ProjectMilestoneRecord[];
   readonly currentMilestone: ProjectMilestoneRecord | null;
   readonly isPickerOpen: boolean;
@@ -228,8 +230,20 @@ function TaskDetailMilestoneRow({
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  if (!task.projectId || (milestones.length === 0 && task.milestoneId === null)) return null;
-  const editable = canWrite && Boolean(onSelectMilestone) && milestones.length > 0;
+  const showLocalUnavailable = isLocalOnly && Boolean(task.projectId);
+  if (!task.projectId || (!showLocalUnavailable && milestones.length === 0 && task.milestoneId === null)) {
+    return null;
+  }
+  const editable =
+    !isLocalOnly && canWrite && Boolean(onSelectMilestone) && milestones.length > 0;
+  let subtitle: string;
+  if (showLocalUnavailable) {
+    subtitle = task.milestoneId
+      ? t("mobile.tasks.milestoneLocalUnavailableWithId", { id: task.milestoneId })
+      : t("mobile.tasks.milestoneLocalUnavailable");
+  } else {
+    subtitle = currentMilestone ? currentMilestone.name : t("tasks.noMilestoneOption");
+  }
   return (
     <>
       <MobileRow
@@ -238,7 +252,7 @@ function TaskDetailMilestoneRow({
         inset="none"
         showDivider={isPickerOpen}
         title={t("tasks.milestoneLabel")}
-        subtitle={currentMilestone ? currentMilestone.name : t("tasks.noMilestoneOption")}
+        subtitle={subtitle}
         leading={<FlagIcon size={16} color={theme.colors.statusIconForeground} />}
         trailing={
           editable ? <AltArrowRightIcon size={16} color={theme.colors.statusIconForeground} /> : undefined
@@ -279,6 +293,7 @@ function TaskDetailMilestoneRow({
 function TaskDetailStatusAndProjectSection({
   task,
   canWrite,
+  isLocalOnly,
   project,
   spaces,
   projects,
@@ -293,6 +308,7 @@ function TaskDetailStatusAndProjectSection({
 }: {
   readonly task: TaskRecord;
   readonly canWrite: boolean;
+  readonly isLocalOnly: boolean;
   readonly project?: ProjectRecord | null | undefined;
   readonly spaces: readonly Space[];
   readonly projects: readonly ProjectRecord[];
@@ -376,6 +392,7 @@ function TaskDetailStatusAndProjectSection({
         <TaskDetailMilestoneRow
           task={task}
           canWrite={canWrite}
+          isLocalOnly={isLocalOnly}
           milestones={milestones}
           currentMilestone={currentMilestone}
           isPickerOpen={editingField === "milestone_picker"}
@@ -554,6 +571,7 @@ export function TaskDetailMetaSection({
       <TaskDetailStatusAndProjectSection
         task={task}
         canWrite={canWrite}
+        isLocalOnly={isLocalOnly}
         project={project}
         spaces={spaces}
         projects={projects}

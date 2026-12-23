@@ -202,4 +202,57 @@ describe("exportMarkdownAsLocalFile", () => {
     });
     expect(written).toHaveLength(0);
   });
+
+  test("H1: surfaces real disk/SAF/share I/O failures as status failed instead of unsupported", async () => {
+    const origWarn = console.warn;
+    console.warn = () => undefined;
+    try {
+      class FailingCreateFile {
+        readonly uri = "file:///docs/Fail.md";
+        create(): void {
+          throw new Error("ENOSPC: disk full");
+        }
+        write(): void {
+          throw new Error("unreachable");
+        }
+      }
+      const diskFullResult = await exportMarkdownAsLocalFile({
+        title: "Fail",
+        markdown: "# Disk full",
+        platformOs: "ios",
+        fileSystemLoader: () =>
+          Promise.resolve({
+            Paths: { document: "file:///docs" },
+            File: FailingCreateFile,
+          }),
+        shareApi: { share: () => Promise.resolve({ action: "sharedAction" }) },
+      });
+      expect(diskFullResult).toEqual({ status: "failed", filename: "Fail.md" });
+
+      const safIoResult = await exportMarkdownAsLocalFile({
+        title: "SafFail",
+        markdown: "# SAF IO error",
+        platformOs: "android",
+        fileSystemLoader: () =>
+          Promise.resolve({
+            StorageAccessFramework: {
+              requestDirectoryPermissionsAsync: () =>
+                Promise.resolve({ granted: true, directoryUri: "content://tree/docs" }),
+              createFileAsync: () => Promise.resolve("content://tree/docs/SafFail.md"),
+            },
+            writeAsStringAsync: () => Promise.reject(new Error("EIO: write error")),
+          }),
+      });
+      expect(safIoResult).toEqual({ status: "failed", filename: "SafFail.md" });
+
+      const shareIoResult = await shareMarkdownAsText({
+        title: "ShareFail",
+        markdown: "# Boom",
+        shareApi: { share: () => Promise.reject(new Error("EACCES: share sheet crashed")) },
+      });
+      expect(shareIoResult).toEqual({ status: "failed" });
+    } finally {
+      console.warn = origWarn;
+    }
+  });
 });

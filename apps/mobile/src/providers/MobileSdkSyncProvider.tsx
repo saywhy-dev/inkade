@@ -330,7 +330,10 @@ function resolveReactNativeInteractionManager(): MobileInteractionManagerLike | 
       readonly InteractionManager?: MobileInteractionManagerLike | undefined;
     };
     const manager = rn?.InteractionManager;
-    return manager && typeof manager.runAfterInteractions === "function" ? manager : null;
+    if (!manager || typeof manager.runAfterInteractions !== "function") {
+      return null;
+    }
+    return manager;
   } catch {
     // intentional-fallback: Non-RN test environment degrades cleanly without InteractionManager.
     return null;
@@ -425,7 +428,10 @@ export function MobileSdkSyncProvider({
 
   const fallbackClient = useMemo(() => createDisconnectedInkadeClient(), []);
 
-  const connected = !isLocalOnly && connection.status === "connected" ? connection : null;
+  let connected: Extract<ConnectionState, { readonly status: "connected" }> | null = null;
+  if (!isLocalOnly && connection.status === "connected") {
+    connected = connection;
+  }
   const baseUrl = connected?.baseUrl ?? null;
   const authMode = connected?.authMode ?? null;
   const token = connected?.token ?? null;
@@ -520,13 +526,15 @@ export function MobileSdkSyncProvider({
 
   // Immediately hide any stale session from a previous server/account on the very first render
   // frame after disconnect or switch, before the async stop/reopen effect completes.
-  const activeSession =
+  let activeSession: ActiveMobileSyncSession | null = null;
+  if (
     !isLocalOnly &&
     rawSession !== null &&
     connectionKey !== null &&
     rawSession.connectionKey === connectionKey
-      ? rawSession
-      : null;
+  ) {
+    activeSession = rawSession;
+  }
 
   useEffect(() => {
     if (connectionKey === null) {

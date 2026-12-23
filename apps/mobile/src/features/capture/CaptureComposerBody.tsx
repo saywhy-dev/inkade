@@ -218,12 +218,14 @@ function resolveFailedItemMessage(
   return t("mobile.capture.mediaFileRetryLabel");
 }
 
+const EMPTY_FAILED_ITEMS: readonly CaptureFailedItem[] = [];
+
 function CaptureFailedItemsList({
-  failedItems,
+  failedItems = EMPTY_FAILED_ITEMS,
   onRetryFailedItem,
   onDismissFailedItem,
 }: {
-  readonly failedItems: readonly CaptureFailedItem[];
+  readonly failedItems?: readonly CaptureFailedItem[] | undefined;
   readonly onRetryFailedItem?: ((id: string) => void) | undefined;
   readonly onDismissFailedItem?: ((id: string) => void) | undefined;
 }): React.ReactElement | null {
@@ -521,7 +523,7 @@ export function CaptureComposerBody(props: CaptureComposerBodyProps): React.Reac
             onApplyClipboardUrl={props.onApplyClipboardUrl}
           />
           <CaptureFailedItemsList
-            failedItems={props.failedItems ? props.failedItems : []}
+            failedItems={props.failedItems}
             onRetryFailedItem={props.onRetryFailedItem}
             onDismissFailedItem={props.onDismissFailedItem}
           />
