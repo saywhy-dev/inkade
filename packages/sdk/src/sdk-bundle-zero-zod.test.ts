@@ -1,6 +1,30 @@
 import { describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
+
+async function runBunEvalToJson<T>(buildScript: (outPath: string) => string): Promise<T> {
+  const dir = mkdtempSync(join(tmpdir(), "inkade-sdk-bundle-"));
+  const outPath = join(dir, "out.json");
+  try {
+    const proc = Bun.spawn([process.execPath, "-e", buildScript(outPath)], {
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    const [stderr, exitCode] = await Promise.all([
+      Bun.readableStreamToText(proc.stderr),
+      proc.exited,
+    ]);
+    if (exitCode !== 0) {
+      throw new Error(`Subprocess eval failed (exit=${exitCode}): ${stderr}`);
+    }
+    const raw = await Bun.file(outPath).text();
+    return JSON.parse(raw) as T;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 const SDK_SRC_DIR = resolve(import.meta.dir);
 const REPO_ROOT = resolve(SDK_SRC_DIR, "../../..");
@@ -29,7 +53,8 @@ const FORBIDDEN_BUNDLE_PACKAGE_PATTERN =
 
 async function findCoreRootValueImports(): Promise<string[]> {
   // Run the TS AST import audit in a clean subprocess (matching packages/core/src/pure-subpaths.test.ts).
-  const script = `
+  return runBunEvalToJson<string[]>(
+    (outPath) => `
 import ts from "typescript";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -67,18 +92,9 @@ for (const dir of DIRS) {
     }
   }
 }
-process.stdout.write(JSON.stringify(offenders));
-`;
-  const proc = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, exitCode] = await Promise.all([
-    Bun.readableStreamToText(proc.stdout),
-    Bun.readableStreamToText(proc.stderr),
-    proc.exited,
-  ]);
-  if (exitCode !== 0) {
-    throw new Error(`AST root-import audit failed: ${stderr}`);
-  }
-  return JSON.parse(stdout) as string[];
+await Bun.write(${JSON.stringify(outPath)}, JSON.stringify(offenders));
+`,
+  );
 }
 
 async function bundleSdkEntry(
@@ -93,27 +109,13 @@ async function bundleSdkEntry(
   const entryPath = resolve(SDK_SRC_DIR, relEntry);
   // Run `Bun.build` in a clean subprocess so `bunfig.toml` test preload never alters bundling.
   // Never mark `zod` or heavy parsers external — the assertions below prove they are truly absent.
-  const proc = Bun.spawn(
-    [
-      process.execPath,
-      "-e",
-      `const r = await Bun.build({ entrypoints: [${JSON.stringify(entryPath)}], target: "browser", minify: true, format: "esm", external: ${JSON.stringify(external)}, metafile: true });
+  const parsed = await runBunEvalToJson<{ readonly code: string; readonly inputs: string[] }>(
+    (outPath) => `const r = await Bun.build({ entrypoints: [${JSON.stringify(entryPath)}], target: "browser", minify: true, format: "esm", external: ${JSON.stringify(external)}, metafile: true });
 if (!r.success) { console.error(JSON.stringify(r.logs)); process.exit(1); }
 const code = await r.outputs[0].text();
 const inputs = Object.keys(r.metafile?.inputs ?? {});
-process.stdout.write(JSON.stringify({ code, inputs }));`,
-    ],
-    { stdout: "pipe", stderr: "pipe" },
+await Bun.write(${JSON.stringify(outPath)}, JSON.stringify({ code, inputs }));`,
   );
-  const [stdout, stderr, exitCode] = await Promise.all([
-    Bun.readableStreamToText(proc.stdout),
-    Bun.readableStreamToText(proc.stderr),
-    proc.exited,
-  ]);
-  if (exitCode !== 0) {
-    throw new Error(`Bun.build failed for ${relEntry}: ${stderr}`);
-  }
-  const parsed = JSON.parse(stdout) as { readonly code: string; readonly inputs: string[] };
   return {
     code: parsed.code,
     rawBytes: Buffer.byteLength(parsed.code, "utf8"),
