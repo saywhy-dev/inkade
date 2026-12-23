@@ -3,18 +3,24 @@ import {
   asDocumentId,
   asSpaceId,
   ENTITY_TYPE_MANIFEST_HASH,
+  SYNC_MAX_PROTOCOL_VERSION,
   SYNC_WIRE_PROTOCOL_VERSION,
 } from "@inkade/core";
-import type { SyncWorkspaceStateRecord } from "@inkade/db";
+import type { SyncBootstrapCandidate, SyncWorkspaceStateRecord } from "@inkade/db";
 import { cleanupAllTestServers, createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "../../../test/harness.ts";
+import { pullCvrReconcileCore } from "./cvr.ts";
 import { buildRebootstrapResponse, indexHydratedPuts, packPlanItems } from "./helpers.ts";
+import { cvrPutTierRank, decodeCursor, encodeCursor } from "./scope.ts";
 import {
   buildBootstrapCacheKey,
   buildCvrCacheKey,
   compareEntityKey,
   findKeysetResumeIndex,
   isZeroSpaceScope,
+  type BootstrapCaches,
   type PullPlanItem,
+  type PullRequestContext,
+  type SyncPullServiceDeps,
 } from "./types.ts";
 
 afterEach(cleanupAllTestServers);
@@ -143,6 +149,293 @@ describe("sync pull keyset types and helpers", () => {
     expect(page2.entries.map((e) => `${e.op}:${e.entityId}`)).toEqual([
       "del:doc_deleted_1",
       `put:${doc2.id}`,
+    ]);
+  });
+
+  test("CVR keyset pagination sorts deterministically, resumes across cache miss & del->put boundary, and gates legacy offset cursors", async () => {
+    const owner = makeOwnerPrincipal();
+    const state: SyncWorkspaceStateRecord = {
+      workspaceId: owner.workspaceId,
+      syncEpoch: "ep_cvr_ks",
+      currentSeq: 50,
+      minRetainedSeq: 1,
+      schemaVersion: 4,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const ctx: PullRequestContext = {
+      protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,
+      serverInstanceId: "srv_cvr_ks",
+      scopeFilter: { allowedSpaceIds: "*", principalKey: owner.actorId },
+      scopeHash: "scope_cvr_ks",
+      maxBytes: 240,
+    };
+
+    const spc1 = asSpaceId("spc_b");
+    const docA = asDocumentId("doc_a");
+    const docB = asDocumentId("doc_b");
+    const docZ = asDocumentId("doc_z");
+
+    // Deliberately assign reversed syncSeq values so sorting by syncSeq would produce the wrong order.
+    let serverCandidates: SyncBootstrapCandidate[] = [
+      { entityType: "document", entityId: docZ, syncSeq: 1, scopeRootType: "document", scopeRootId: docZ, spaceId: spc1 },
+      { entityType: "document", entityId: docA, syncSeq: 99, scopeRootType: "document", scopeRootId: docA, spaceId: spc1 },
+      { entityType: "space", entityId: spc1, syncSeq: 50, scopeRootType: "space", scopeRootId: spc1, spaceId: spc1 },
+    ];
+    let serverRoots = [
+      { entityType: "document" as const, entityIds: [docZ, docA] },
+      { entityType: "space" as const, entityIds: [spc1] },
+    ];
+
+    const deps = {
+      getServerInstanceId: () => "srv_cvr_ks",
+      kernel: {
+        syncAudit: {
+          ensureWorkspaceState: () => Promise.resolve(state),
+          listVisibleRootIds: () => Promise.resolve({ spaceIds: [spc1], roots: serverRoots }),
+          getBootstrapSnapshot: () => Promise.resolve({ state, candidates: serverCandidates }),
+          hydrateEntitiesForSync: (_ws: unknown, _scope: unknown, items: readonly { entityType: string; entityId: string; syncSeq: number }[]) =>
+            Promise.resolve(
+              items.map((item) => ({
+                entityType: item.entityType,
+                entityId: item.entityId,
+                syncSeq: item.syncSeq,
+                scopeRootType: item.entityType,
+                scopeRootId: item.entityId,
+                spaceId: item.entityType === "space" ? asSpaceId(item.entityId) : spc1,
+                data: { id: item.entityId, title: "T".repeat(120) },
+              })),
+            ),
+        },
+      },
+    } as unknown as SyncPullServiceDeps;
+
+    const makeCaches = (): BootstrapCaches => ({
+      bootstrapCache: new Map(),
+      cvrPlanCache: new Map(),
+    });
+
+    // Pass revoked roots in scrambled order (document before space, IDs reversed) to assert global compareEntityKey order.
+    const cvrRoots = {
+      roots: [
+        { entityType: "document" as const, entityIds: ["doc_rev_b", "doc_rev_a"] },
+        { entityType: "space" as const, entityIds: ["spc_rev_z", "spc_rev_a"] },
+      ],
+    };
+
+    // 1. Collect full deterministic sequence using warm cache
+    const warmCaches = makeCaches();
+    const collectedWarm: string[] = [];
+    let cursor: string | null = null;
+    const emittedCursors: string[] = [];
+    for (let guard = 0; guard < 16; guard += 1) {
+      const page = await pullCvrReconcileCore(deps, warmCaches, owner, {
+        clientId: "cli_ks",
+        minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 10,
+        cursor,
+        cvrRoots,
+      }, ctx);
+      collectedWarm.push(...page.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`));
+      if (!page.hasMore) break;
+      expect(page.nextCursor).not.toBeNull();
+      emittedCursors.push(page.nextCursor!);
+      cursor = page.nextCursor;
+    }
+
+    // del globally sorted by (tier, entityType, entityId) -> space before document; put sorted by (tier, entityType, entityId) ignoring syncSeq!
+    expect(collectedWarm).toEqual([
+      "del:space:spc_rev_a",
+      "del:space:spc_rev_z",
+      "del:document:doc_rev_a",
+      "del:document:doc_rev_b",
+      `put:space:${spc1}`,
+      `put:document:${docA}`,
+      `put:document:${docZ}`,
+    ]);
+
+    // Check emitted cursor includes both offset and complete 4-tuple keyset anchor
+    const delCursorDecoded = decodeCursor(emittedCursors[0]!);
+    expect(delCursorDecoded.kind).toBe("cvr");
+    if (delCursorDecoded.kind === "cvr") {
+      expect(typeof delCursorDecoded.offset).toBe("number");
+      expect(delCursorDecoded.afterPhase).toBe("del");
+      expect(typeof delCursorDecoded.afterTier).toBe("number");
+      expect(delCursorDecoded.afterEntityType).toBeDefined();
+      expect(delCursorDecoded.afterEntityId).toBeDefined();
+    }
+
+    // 2. Cache miss across del -> put boundary + concurrent insert/delete shifting offsets before anchor
+    const boundaryCtx: PullRequestContext = { ...ctx, maxBytes: 1_000 };
+    const boundaryCaches = makeCaches();
+    const p1 = await pullCvrReconcileCore(deps, boundaryCaches, owner, {
+      clientId: "cli_ks_miss",
+      minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      mode: "cvr_reconcile",
+      lastSyncSeq: 10,
+      cvrRoots,
+    }, boundaryCtx);
+    expect(p1.hasMore).toBe(true);
+    const p1Cursor = decodeCursor(p1.nextCursor!);
+    expect(p1Cursor.kind).toBe("cvr");
+    const deliveredP1 = p1.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`);
+    // Ensure we have a del -> put transition or mid-put cursor test by forcing a single-entry page size
+    const singleCtx: PullRequestContext = { ...ctx, maxBytes: 16 };
+    const singleCaches = makeCaches();
+    let curDelToPut: string | null = null;
+    const beforeBoundary: string[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const page = await pullCvrReconcileCore(deps, singleCaches, owner, {
+        clientId: "cli_ks_bdry",
+        minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 10,
+        cursor: curDelToPut,
+        cvrRoots,
+      }, singleCtx);
+      beforeBoundary.push(...page.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`));
+      curDelToPut = page.nextCursor;
+    }
+    expect(beforeBoundary).toEqual([
+      "del:space:spc_rev_a",
+      "del:space:spc_rev_z",
+      "del:document:doc_rev_a",
+      "del:document:doc_rev_b",
+    ]);
+    expect(deliveredP1.length).toBeGreaterThan(0);
+
+    // Simulate cache eviction + concurrent insertion of an earlier revoked doc AND removal of an earlier revoked space AND insertion of docB between docA and docZ
+    const shiftedCvrRoots = {
+      roots: [
+        { entityType: "document" as const, entityIds: ["doc_rev_b", "doc_rev_a", "doc_rev_0"] },
+        { entityType: "space" as const, entityIds: ["spc_rev_z"] },
+      ],
+    };
+    serverRoots = [
+      { entityType: "document" as const, entityIds: [docZ, docB, docA] },
+      { entityType: "space" as const, entityIds: [spc1] },
+    ];
+    serverCandidates = [
+      { entityType: "document", entityId: docZ, syncSeq: 1, scopeRootType: "document", scopeRootId: docZ, spaceId: spc1 },
+      { entityType: "document", entityId: docB, syncSeq: 2, scopeRootType: "document", scopeRootId: docB, spaceId: spc1 },
+      { entityType: "document", entityId: docA, syncSeq: 99, scopeRootType: "document", scopeRootId: docA, spaceId: spc1 },
+      { entityType: "space", entityId: spc1, syncSeq: 50, scopeRootType: "space", scopeRootId: spc1, spaceId: spc1 },
+    ];
+
+    const coldCaches = makeCaches();
+    const afterBoundary = await pullCvrReconcileCore(deps, coldCaches, owner, {
+      clientId: "cli_ks_bdry",
+      minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      mode: "cvr_reconcile",
+      lastSyncSeq: 10,
+      cursor: curDelToPut,
+      cvrRoots: shiftedCvrRoots,
+    }, { ...ctx, maxBytes: 64 * 1024 });
+    // Anchor was last del (doc_rev_b); must resume cleanly at first put (space:spc_b), zero skipped puts and zero repeated dels!
+    expect(afterBoundary.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`)).toEqual([
+      `put:space:${spc1}`,
+      `put:document:${docA}`,
+      `put:document:${docB}`,
+      `put:document:${docZ}`,
+    ]);
+
+    // 3. Keyset resume inside put phase after anchor deletion + earlier insertion
+    const putAnchorCursor = encodeCursor({
+      kind: "cvr",
+      planId: "evt_put_anchor",
+      syncEpoch: state.syncEpoch,
+      snapshotSeq: state.currentSeq,
+      offset: 1, // deliberately stale offset!
+      afterPhase: "put",
+      afterTier: cvrPutTierRank("document"),
+      afterEntityType: "document",
+      afterEntityId: "doc_deleted_mid",
+    });
+    const putResumed = await pullCvrReconcileCore(deps, makeCaches(), owner, {
+      clientId: "cli_ks_put",
+      minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      mode: "cvr_reconcile",
+      lastSyncSeq: 10,
+      cursor: putAnchorCursor,
+      cvrRoots: shiftedCvrRoots,
+    }, { ...ctx, maxBytes: 64 * 1024 });
+    expect(putResumed.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`)).toEqual([
+      `put:document:${docZ}`,
+    ]);
+
+    // 4. Legacy offset-only cursor gate on cache miss:
+    //    - V4 client (maxProtocolVersion === SYNC_MAX_PROTOCOL_VERSION) keeps bare cursor.offset
+    //    - Forward-negotiating client (maxProtocolVersion > SYNC_MAX_PROTOCOL_VERSION) rescans from 0
+    //    - Partial anchor (missing afterTier) falls back to legacy gate
+    const legacyCursor = encodeCursor({
+      kind: "cvr",
+      planId: "evt_legacy",
+      syncEpoch: state.syncEpoch,
+      snapshotSeq: state.currentSeq,
+      offset: 5,
+    });
+    const legacyV4Page = await pullCvrReconcileCore(deps, makeCaches(), owner, {
+      clientId: "cli_legacy_v4",
+      minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      mode: "cvr_reconcile",
+      lastSyncSeq: 10,
+      cursor: legacyCursor,
+      cvrRoots,
+    }, { ...ctx, maxBytes: 64 * 1024 });
+    expect(legacyV4Page.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`)).toEqual([
+      `put:document:${docA}`,
+      `put:document:${docB}`,
+      `put:document:${docZ}`,
+    ]);
+
+    const gatedNewClientPage = await pullCvrReconcileCore(deps, makeCaches(), owner, {
+      clientId: "cli_next_proto",
+      minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION + 1,
+      mode: "cvr_reconcile",
+      lastSyncSeq: 10,
+      cursor: legacyCursor,
+      cvrRoots,
+    }, { ...ctx, maxBytes: 64 * 1024 });
+    expect(gatedNewClientPage.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`)).toEqual([
+      "del:space:spc_rev_a",
+      "del:space:spc_rev_z",
+      "del:document:doc_rev_a",
+      "del:document:doc_rev_b",
+      `put:space:${spc1}`,
+      `put:document:${docA}`,
+      `put:document:${docB}`,
+      `put:document:${docZ}`,
+    ]);
+
+    const partialAnchorCursor = encodeCursor({
+      kind: "cvr",
+      planId: "evt_partial",
+      syncEpoch: state.syncEpoch,
+      snapshotSeq: state.currentSeq,
+      offset: 6,
+      afterPhase: "del",
+      afterEntityType: "document",
+      afterEntityId: "doc_rev_a",
+    });
+    const partialV4Page = await pullCvrReconcileCore(deps, makeCaches(), owner, {
+      clientId: "cli_partial",
+      minProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      mode: "cvr_reconcile",
+      lastSyncSeq: 10,
+      cursor: partialAnchorCursor,
+      cvrRoots,
+    }, { ...ctx, maxBytes: 64 * 1024 });
+    expect(partialV4Page.entries.map((e) => `${e.op}:${e.entityType}:${e.entityId}`)).toEqual([
+      `put:document:${docB}`,
+      `put:document:${docZ}`,
     ]);
   });
 });

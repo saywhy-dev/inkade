@@ -1068,6 +1068,75 @@ describe("Sync V3 semantic coverage, protected fields, CVR, and manifest isolati
       }).success,
     ).toBe(false);
 
+    // CVR cursor retains required offset and supports optional keyset anchor fields
+    expect(
+      syncPullCursorSchema.parse({
+        kind: "cvr",
+        planId: "evt_cvr_1",
+        syncEpoch: "ep_1",
+        snapshotSeq: 12,
+        offset: 3,
+      }),
+    ).toEqual({
+      kind: "cvr",
+      planId: "evt_cvr_1",
+      syncEpoch: "ep_1",
+      snapshotSeq: 12,
+      offset: 3,
+    });
+    expect(
+      syncPullCursorSchema.parse({
+        kind: "cvr",
+        planId: "evt_cvr_1",
+        syncEpoch: "ep_1",
+        snapshotSeq: 12,
+        offset: 3,
+        afterPhase: "del",
+        afterTier: 2,
+        afterEntityType: "document",
+        afterEntityId: "doc_1",
+      }),
+    ).toEqual({
+      kind: "cvr",
+      planId: "evt_cvr_1",
+      syncEpoch: "ep_1",
+      snapshotSeq: 12,
+      offset: 3,
+      afterPhase: "del",
+      afterTier: 2,
+      afterEntityType: "document",
+      afterEntityId: "doc_1",
+    });
+    expect(
+      syncPullCursorSchema.safeParse({
+        kind: "cvr",
+        planId: "evt_cvr_1",
+        syncEpoch: "ep_1",
+        snapshotSeq: 12,
+        afterPhase: "put",
+      }).success,
+    ).toBe(false);
+    expect(
+      syncPullCursorSchema.safeParse({
+        kind: "cvr",
+        planId: "evt_cvr_1",
+        syncEpoch: "ep_1",
+        snapshotSeq: 12,
+        offset: 0,
+        afterPhase: "invalid_op",
+      }).success,
+    ).toBe(false);
+    expect(
+      syncPullCursorSchema.safeParse({
+        kind: "cvr",
+        planId: "evt_cvr_1",
+        syncEpoch: "ep_1",
+        snapshotSeq: 12,
+        offset: 0,
+        afterTier: 7,
+      }).success,
+    ).toBe(false);
+
     expect(
       syncPullResponseSchema.safeParse({
         protocolVersion: SYNC_WIRE_PROTOCOL_VERSION,

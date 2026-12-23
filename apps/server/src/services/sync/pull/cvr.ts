@@ -6,12 +6,14 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   ID_PREFIXES,
   InkadeError,
+  SYNC_CHANGELOG_OPS,
+  SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_PULL_MODES,
   type OpenEntityType,
   type SyncPullCvrRoots,
   type SyncPullRequest,
   type SyncPullResponse,
   type WorkspaceId,
-  SYNC_PULL_MODES,
 } from "@inkade/core";
 import type { SyncWorkspaceStateRecord } from "@inkade/db";
 import type { Principal } from "../../../types.ts";
@@ -19,9 +21,10 @@ import type {
   BootstrapCaches,
   PullPlanItem,
   PullRequestContext,
+  SyncPullCursor,
   SyncPullServiceDeps,
 } from "./types.ts";
-import { PLAN_TTL_MS, buildCvrCacheKey } from "./types.ts";
+import { PLAN_TTL_MS, buildCvrCacheKey, compareEntityKey } from "./types.ts";
 import {
   cvrPutTierRank,
   decodeCursor,
@@ -47,6 +50,68 @@ function buildRootIdMap(
   return byType;
 }
 
+interface CvrKeysetAnchor {
+  readonly phase: PullPlanItem["op"];
+  readonly tier: number;
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+}
+
+function cvrPhaseRank(phase: PullPlanItem["op"]): number {
+  return phase === SYNC_CHANGELOG_OPS.byKey.Del ? 0 : 1;
+}
+
+function compareCvrPlanKey(
+  a: { readonly phase: PullPlanItem["op"]; readonly tier?: number | undefined; readonly entityType: string; readonly entityId: string },
+  b: { readonly phase: PullPlanItem["op"]; readonly tier?: number | undefined; readonly entityType: string; readonly entityId: string },
+): number {
+  const phaseDiff = cvrPhaseRank(a.phase) - cvrPhaseRank(b.phase);
+  if (phaseDiff !== 0) return phaseDiff;
+  return compareEntityKey(a, b);
+}
+
+function extractCvrKeysetAnchor(
+  cursor: Extract<SyncPullCursor, { readonly kind: "cvr" }>,
+): CvrKeysetAnchor | null {
+  if (
+    cursor.afterPhase !== undefined &&
+    cursor.afterTier !== undefined &&
+    cursor.afterEntityType !== undefined &&
+    cursor.afterEntityId !== undefined
+  ) {
+    return {
+      phase: cursor.afterPhase,
+      tier: cursor.afterTier,
+      entityType: cursor.afterEntityType,
+      entityId: cursor.afterEntityId,
+    };
+  }
+  return null;
+}
+
+function findCvrKeysetResumeIndex(
+  sorted: readonly PullPlanItem[],
+  anchor: CvrKeysetAnchor,
+): number {
+  let lo = 0;
+  let hi = sorted.length;
+  for (; lo < hi; ) {
+    const mid = (lo + hi) >>> 1;
+    const cand = sorted[mid];
+    if (!cand) break;
+    const cmp = compareCvrPlanKey(
+      { phase: cand.op, entityType: cand.entityType, entityId: cand.entityId },
+      anchor,
+    );
+    if (cmp <= 0) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
 async function buildCvrPlanItemsCore(
   deps: SyncPullServiceDeps,
   wsId: WorkspaceId,
@@ -61,16 +126,16 @@ async function buildCvrPlanItemsCore(
   const clientByType = buildRootIdMap(cvrRoots.roots);
   const allRootTypes = new Set<OpenEntityType>([...serverByType.keys(), ...clientByType.keys()]);
 
-  const items: PullPlanItem[] = [];
+  const delItems: PullPlanItem[] = [];
   const addedByType = new Map<OpenEntityType, Set<string>>();
   let hasAnyAdded = false;
 
   for (const rootType of allRootTypes) {
     const serverSet = serverByType.get(rootType) ?? new Set<string>();
     const clientSet = clientByType.get(rootType) ?? new Set<string>();
-    const revokedIds = [...clientSet].filter((id) => !serverSet.has(id)).sort();
-    for (const entityId of revokedIds) {
-      items.push({
+    for (const entityId of clientSet) {
+      if (serverSet.has(entityId)) continue;
+      delItems.push({
         op: "del",
         entityType: rootType,
         entityId,
@@ -85,6 +150,8 @@ async function buildCvrPlanItemsCore(
     if (addedSet.size > 0) hasAnyAdded = true;
   }
 
+  delItems.sort(compareEntityKey);
+  const putItems: PullPlanItem[] = [];
   const addedSpaceSet = addedByType.get("space") ?? new Set<string>();
   if (hasAnyAdded) {
     const snapshot = await deps.kernel.syncAudit.getBootstrapSnapshot(wsId, scopeFilter, {
@@ -104,17 +171,12 @@ async function buildCvrPlanItemsCore(
         }
         return false;
       })
-      .sort((a, b) => {
-        const rankDiff = cvrPutTierRank(a.entityType) - cvrPutTierRank(b.entityType);
-        if (rankDiff !== 0) return rankDiff;
-        if (a.syncSeq !== b.syncSeq) return a.syncSeq - b.syncSeq;
-        return a.entityId.localeCompare(b.entityId);
-      });
+      .sort(compareEntityKey);
     for (const cand of addedCandidates) {
-      items.push({ op: "put", entityType: cand.entityType, entityId: cand.entityId, syncSeq: cand.syncSeq });
+      putItems.push({ op: "put", entityType: cand.entityType, entityId: cand.entityId, syncSeq: cand.syncSeq });
     }
   }
-  return items;
+  return [...delItems, ...putItems];
 }
 
 interface CvrPlanSetup {
@@ -175,6 +237,7 @@ async function resolveCvrPlan(
     caches.cvrPlanCache.delete(planCacheKey);
     return { planId: cursor.planId, planCacheKey, snapshotSeq: cursor.snapshotSeq, startOffset: 0, planItems: [], rebootstrap: true };
   }
+  const resumeAnchor = extractCvrKeysetAnchor(cursor);
   const cached = caches.cvrPlanCache.get(planCacheKey);
   if (
     cached &&
@@ -188,7 +251,10 @@ async function resolveCvrPlan(
       planId: cursor.planId,
       planCacheKey,
       snapshotSeq: cursor.snapshotSeq,
-      startOffset: cursor.offset,
+      startOffset:
+        resumeAnchor !== null
+          ? findCvrKeysetResumeIndex(cached.items, resumeAnchor)
+          : cursor.offset,
       planItems: cached.items,
       rebootstrap: false,
     };
@@ -196,12 +262,27 @@ async function resolveCvrPlan(
   if (!req.cvrRoots) {
     throw new InkadeError("VALIDATION_ERROR", "CVR pagination plan expired; retry without cursor");
   }
+  const rebuiltItems = await buildCvrPlanItemsCore(
+    deps,
+    wsId,
+    ctx.scopeFilter,
+    cursor.snapshotSeq,
+    req.cvrRoots,
+  );
+  // Protocol-gated legacy cursor handling: preserve bare offset semantics on cache miss for
+  // current V4 clients unless the caller explicitly advertises a newer protocol version.
+  let startOffset = cursor.offset;
+  if (resumeAnchor !== null) {
+    startOffset = findCvrKeysetResumeIndex(rebuiltItems, resumeAnchor);
+  } else if (req.maxProtocolVersion > SYNC_MAX_PROTOCOL_VERSION) {
+    startOffset = 0;
+  }
   return {
     planId: cursor.planId,
     planCacheKey,
     snapshotSeq: cursor.snapshotSeq,
-    startOffset: cursor.offset,
-    planItems: await buildCvrPlanItemsCore(deps, wsId, ctx.scopeFilter, cursor.snapshotSeq, req.cvrRoots),
+    startOffset,
+    planItems: rebuiltItems,
     rebootstrap: false,
   };
 }
@@ -250,6 +331,7 @@ export async function pullCvrReconcileCore(
       },
       nowMs,
     );
+    const lastConsumed = setup.planItems[packed.nextOffset - 1];
     return {
       protocolVersion: ctx.protocolVersion,
       entityTypeManifestHash: ENTITY_TYPE_MANIFEST_HASH,
@@ -269,6 +351,14 @@ export async function pullCvrReconcileCore(
         syncEpoch: state.syncEpoch,
         snapshotSeq: setup.snapshotSeq,
         offset: packed.nextOffset,
+        ...(lastConsumed !== undefined
+          ? {
+              afterPhase: lastConsumed.op,
+              afterTier: cvrPutTierRank(lastConsumed.entityType),
+              afterEntityType: lastConsumed.entityType,
+              afterEntityId: lastConsumed.entityId,
+            }
+          : {}),
       }),
       appliedSeq: req.lastSyncSeq,
     };

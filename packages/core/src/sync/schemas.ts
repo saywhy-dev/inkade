@@ -9,6 +9,7 @@ import {
 import { HUMAN_AGENT_ACTOR_TYPES } from "../types/common.ts";
 import { OUTLINE_CONCURRENT_FIELDS, type OutlineNode } from "../types/outline.ts";
 import {
+  SYNC_CHANGELOG_OPS,
   SYNC_CHECKSUM_BUCKET_COUNT,
   SYNC_CVR_MAX_SERIALIZED_BYTES,
   SYNC_CVR_MAX_TOTAL_ENTITY_IDS,
@@ -292,6 +293,10 @@ export const syncPullCursorSchema = z.discriminatedUnion("kind", [
     syncEpoch: z.string().min(1),
     snapshotSeq: z.number().int().min(0),
     offset: z.number().int().min(0),
+    afterPhase: z.enum(SYNC_CHANGELOG_OPS.values).optional(),
+    afterTier: z.number().int().min(0).max(6).optional(),
+    afterEntityType: syncEntityTypeSchema.optional(),
+    afterEntityId: z.string().min(1).max(200).optional(),
   }),
 ]);
 
