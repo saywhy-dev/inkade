@@ -63,7 +63,7 @@ export const step = (action, from, to) => {
   switch (action) {
     case "ServerRotateEpoch": return "server rotates sync epoch";
     case "ServerShrinkScope": return "admin narrows space scope";
-    case "ServerRevokeTagScope": return "admin revokes tagAllowlist scope";
+    case "ServerRevokeTagScope": return "admin revokes tagAllowlist scope (rebootstrap required)";
     case "ServerRevokeTrustScope": return "admin narrows allowedTrustTiers scope (rebootstrap required)";
     case "ServerCreateType": return "admin creates dynamic custom:* type (workspaceSchemaVersion++)";
     case "ServerDeleteType": return "admin deletes dynamic custom:* type (workspaceSchemaVersion++)";
@@ -96,7 +96,7 @@ export const step = (action, from, to) => {
       return "push commits (preserves local epoch on drift)";
     case "PullDeltaLive":
       if (to.cProtocolBlocked) return "delta pull hits protocol/schema mismatch, D5 blocked";
-      if (to.pc === "boot_hot") return "rebootstrap (epoch/trust/manifest) self-heal reset";
+      if (to.pc === "boot_hot") return "rebootstrap (epoch/tag/trust/manifest) self-heal reset";
       if (to.pc === "pull_cvr_p1") return "scope changed, start multi-page CVR";
       return "delta pull finishes, entering checksum verify";
     case "PullDeltaReceiveStale":
@@ -104,13 +104,13 @@ export const step = (action, from, to) => {
       return "delayed delta checked";
     case "PullCvrPage1":
       if (to.cProtocolBlocked) return "CVR page 1 hits protocol/schema mismatch, D5 blocked";
-      if (to.pc === "boot_hot") return "CVR page 1 hits epoch/trust/manifest mismatch, reset";
+      if (to.pc === "boot_hot") return "CVR page 1 hits epoch/tag/trust/manifest mismatch, reset";
       return "CVR page 1 purges space/project roots without committing scope";
     case "PullCvrAbortMidway":
       return "network disconnect aborts CVR before page 2 commits";
     case "PullCvrPage2":
       if (to.cProtocolBlocked) return "CVR page 2 hits protocol/schema mismatch, D5 blocked";
-      if (to.pc === "boot_hot") return "CVR page 2 detects epoch/scope/trust/manifest drift, reset";
+      if (to.pc === "boot_hot") return "CVR page 2 detects epoch/scope/tag/trust/manifest drift, reset";
       return to.pc === "idle"
         ? "CVR final page stops at bounded pull restart limit (3)"
         : "CVR final page restarts delta pull from authoritative watermark";

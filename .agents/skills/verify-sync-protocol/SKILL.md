@@ -9,7 +9,7 @@ Formally model-checks reachable interleavings of Inkade's Sync V4 offline sync s
 
 ## Sync Wire & Covered Code
 
-- **Wire protocol**: Sync V4 (`SYNC_MIN_PROTOCOL_VERSION = SYNC_MAX_PROTOCOL_VERSION = SYNC_SCHEMA_VERSION = PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 4`; local storage evolves independently via `LOCAL_SYNC_STORAGE_VERSION = 3` until storage migration).
+- **Wire protocol**: Sync V4 (`SYNC_MIN_PROTOCOL_VERSION = SYNC_MAX_PROTOCOL_VERSION = SYNC_SCHEMA_VERSION = PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 4`; local storage version is `LOCAL_SYNC_STORAGE_VERSION = 4`, with `LEGACY_LOCAL_SYNC_STORAGE_VERSION = 3` and `LEGACY_WIRE_PROTOCOL_VERSION = 3` retained for legacy compatibility/D5 guards).
 - **CI gate**: `.github/workflows/ci.yml` job `tlc-sync-protocol` runs `tla2tools.jar` (v1.7.4, SHA-256 verified) with deadlock checking enabled (never pass `-deadlock`).
 - **Spec files**:
   - Model: `.agents/skills/verify-sync-protocol/spec/SyncProtocol.tla`
@@ -30,7 +30,7 @@ Formally model-checks reachable interleavings of Inkade's Sync V4 offline sync s
 | Client hydrate/apply | `packages/sync-engine/src/core/engine-pull-apply.ts` | `hydratePullEntries`, `applyHydratedPullBatch` |
 | Client monotonic & cascade | `packages/sync-engine/src/core/replica-consistency.ts` | `shouldApplyIncomingReplicaEntity`, `isReplicaEntrySupersededByPullWatermark`, `collectCascadeDeleteKeys` |
 | Client store | `packages/sync-engine/src/core/memory-replica-store.ts` | `listEntities`, `applyEntriesMonotonic`, `deleteByRoot`, `selfHealReset` |
-| Server bootstrap/delta/CVR/push | `apps/server/src/services/sync/{sync-push-service,pull/bootstrap,pull/delta,pull/cvr}.ts` | `pullBootstrapCore`, `pullDeltaCore`, `pullCvrReconcileCore`, `SyncPushService.push` (Sync V4 discriminated unions, explicit `null` fields, D5 version gate) |
+| Server scope/bootstrap/delta/CVR/push | `apps/server/src/services/sync/{sync-push-service,pull/scope,pull/bootstrap,pull/delta,pull/cvr}.ts` | `shouldForceCvrRebootstrapForScope` (`tagAllowlist` / `allowedTrustTiers` forced CVR rebootstrap), `pullBootstrapCore`, `pullDeltaCore`, `pullCvrReconcileCore`, `SyncPushService.push` (Sync V4 discriminated unions, explicit `null` fields, D5 version gate) |
 
 ## Step 1: Check Whether Covered Code Changed
 
@@ -112,9 +112,9 @@ java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC \
 
 ## Latest Verified Run
 
-- **Spec commit baseline**: Sync V4 cutover (`MaxFaults = 2`, pairwise concurrent server/network/stale fault injections with un-gated recoveries and client queues)
-- **TLC version**: `TLC2 Version 2.19` (`-workers 1 -fp 0 -lncheck final` via `/statechart`)
-- **Result**: `268,123` states generated, `98,784` distinct states found, `0` states left on queue, depth `34`, `12s`
+- **Spec commit baseline**: Sync V4 / Slice 2.1b (`ScopeForcesCvrRebootstrap` and `ScopeRequiresCvrRebootstrap` aligned with `shouldForceCvrRebootstrapForScope` for both `tag_narrow` and `trust_narrow`; `MaxFaults = 2`, pairwise concurrent server/network/stale fault injections with un-gated recoveries and client queues)
+- **TLC version**: `TLC2 Version 2.19` (`-workers 1 -fp 0 -lncheck final` via `/statechart`, deadlock checking enabled)
+- **Result**: `241,304` states generated, `88,155` distinct states found, `0` states left on queue, depth `34`, `11s` (temporal checking across 3 branches finished in `01s`)
 - **Verdict**: `0` invariant violations, `0` temporal property violations, `0` deadlocks
 
 ## Telling a Real Bug From a Modeling Error
@@ -129,4 +129,4 @@ Whenever `/statechart` or TLC reports a broken invariant:
 ## Scope, Bounds, and Exclusions
 
 - **Verified bounds**: 1 client, 1 workspace, 2 server epochs (`{1, 2}`), 4 scopes (`"wide"`, `"space_narrow"`, `"tag_narrow"`, `"trust_narrow"`), 2 manifest versions (`{1, 2}`), `srvProtocolVersion \in {3, 4, 5}` (client expects `4`), `srvSchemaVersion \in 0..3` with once-only regression fault, `srvSeq \in 1..2`, `MaxFaults = 2` (bounding concurrent server/network/stale fault injections while keeping recoveries and client queues un-gated), 4 built-in CVR roots + `custom:item` across 2 CVR pages with mid-CVR disconnect and `MAX_PULL_CYCLE_RESTARTS = 3`, `<16 KiB` tiny HTTP 413 retry retention, and atomic `GROUP_ABORTED` rollback re-queue.
-- **Explicitly excluded**: Multi-client concurrent conflict auto-merge (`rebase-merge.ts`), multi-page pagination within a single delta stage, attachment blob uploads/GC, multi-tab leader election, and mid-transaction storage crashes.
+- **Explicitly excluded**: CVR keyset cursor pagination details (plan-cache miss resumption by `(phase, tier, entityType, entityId)` anchor and legacy offset-only cursor rescan from `0`), multi-mutation push batch bisection (`handleOversizedFrozenBatch` halving; the model represents a single push unit for `oversized` dead-letter and `<16 KiB` tiny HTTP 413 retry retention), restricted `allowedEntityTypes` scope forcing in `shouldForceCvrRebootstrapForScope` (only `tag_narrow` and `trust_narrow` are modeled among forced-rebootstrap scopes), IndexedDB transaction durability, `BrowserTabRpcHost` shutdown drain, Service Worker `namespaceEpoch` cache isolation, `v3->v4` local storage migration, multi-client concurrent conflict auto-merge (`rebase-merge.ts`), multi-page pagination within a single delta stage, attachment blob uploads/GC, multi-tab leader election, and mid-transaction storage crashes.

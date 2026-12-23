@@ -152,8 +152,14 @@ P2CvrCascadePurgeSet == {
   e \in cScopedReplica : RootTypeOf(e) \in ((CvrRootTypes \cap Page2CvrRoots) \cup CustomCvrRootTypes)
 }
 
-ScopeRequiresTrustRebootstrap(targetSrvScope, clientScope) ==
-  (targetSrvScope = "trust_narrow") /\ (clientScope /= "none") /\ (clientScope /= "trust_narrow")
+\* Mirrors apps/server/src/services/sync/pull/scope.ts shouldForceCvrRebootstrapForScope(scope):
+\* forces Mode C CVR to trigger a clean rebootstrap for tagAllowlist (tag_narrow) and
+\* allowedTrustTiers (trust_narrow); restricted allowedEntityTypes is outside this 4-scope model.
+ScopeForcesCvrRebootstrap(targetSrvScope) ==
+  targetSrvScope \in {"tag_narrow", "trust_narrow"}
+
+ScopeRequiresCvrRebootstrap(targetSrvScope, clientScope) ==
+  ScopeForcesCvrRebootstrap(targetSrvScope) /\ (clientScope /= "none") /\ (clientScope /= targetSrvScope)
 
 ProtocolOrSchemaMismatch ==
   (srvProtocolVersion /= ClientProtocolVersion) \/ (srvSchemaVersion < cSchemaVersion)
@@ -282,8 +288,7 @@ ServerRevokeTagScope ==
   /\ srvScope \in {"wide", "space_narrow"}
   /\ srvScope' = "tag_narrow"
   /\ faultsLeft' = faultsLeft - 1
-  /\ wasBootedOnCleanManifest' =
-       IF pc \in {"pull_cvr_p2", "checksum"} THEN FALSE ELSE wasBootedOnCleanManifest
+  /\ wasBootedOnCleanManifest' = FALSE
   /\ UNCHANGED <<srvEpoch, srvSeq, srvGapRevoked, srvManifest, srvSchemaVersion, srvDynamicTypeExists,
                  srvProtocolVersion, srvSchemaRegressed,
                  clientCoreVars, partVars, blockVars,
@@ -690,7 +695,7 @@ PullDeltaLive ==
      ELSE IF (srvManifest /= ClientManifest)
              \/ (cEpoch /= 0 /\ cEpoch /= srvEpoch)
              \/ (cLastSeq > srvSeq)
-             \/ ScopeRequiresTrustRebootstrap(srvScope, cScope)
+             \/ ScopeRequiresCvrRebootstrap(srvScope, cScope)
           THEN /\ SelfHealResetToBoot
                /\ UNCHANGED <<srvVars, cOutbox, partVars, blockVars, wasBootedOnCleanManifest, staleDelta>>
           ELSE IF cScope /= "none" /\ srvScope /= cScope
@@ -732,10 +737,12 @@ PullDeltaReceiveStale ==
      THEN IF ~cvrDone
           THEN /\ cvrDone' = TRUE
                /\ pc' = "pull_cvr_p1"
+               /\ wasBootedOnCleanManifest' =
+                    IF ScopeForcesCvrRebootstrap(srvScope) THEN FALSE ELSE wasBootedOnCleanManifest
                /\ UNCHANGED <<srvVars, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
                               cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc,
                               cSeenManifest, cSchemaVersion, cOutbox, partVars, blockVars,
-                              pullRestarts, everAdoptedE2, wasBootedOnCleanManifest, cCvrEpoch, cCvrScope>>
+                              pullRestarts, everAdoptedE2, cCvrEpoch, cCvrScope>>
           ELSE /\ RestartPullOrStop
                /\ UNCHANGED <<srvVars, cEpoch, cScope, cLastSeq, cBootStartSeq, cBootComplete,
                               cHasE1Phantom, cScopedReplica, cHasLowTrustComment, cHasGapDoc,
@@ -767,7 +774,7 @@ PullCvrPage1 ==
      THEN EnterProtocolBlocked
      ELSE IF (srvManifest /= ClientManifest)
              \/ (cEpoch /= 0 /\ cEpoch /= srvEpoch)
-             \/ ScopeRequiresTrustRebootstrap(srvScope, cScope)
+             \/ ScopeForcesCvrRebootstrap(srvScope)
           THEN /\ SelfHealResetToBoot
                /\ UNCHANGED <<srvVars, cOutbox, partVars, blockVars, wasBootedOnCleanManifest, staleDelta>>
           ELSE /\ cScopedReplica' = IF srvScope = "wide"
@@ -806,7 +813,7 @@ PullCvrPage2 ==
              \/ (cEpoch /= 0 /\ cEpoch /= srvEpoch)
              \/ (cCvrEpoch /= 0 /\ srvEpoch /= cCvrEpoch)
              \/ (cCvrScope /= "none" /\ srvScope /= cCvrScope)
-             \/ ScopeRequiresTrustRebootstrap(srvScope, cScope)
+             \/ ScopeForcesCvrRebootstrap(srvScope)
           THEN /\ SelfHealResetToBoot
                /\ UNCHANGED <<srvVars, cOutbox, partVars, blockVars, wasBootedOnCleanManifest, staleDelta>>
           ELSE /\ cScopedReplica' = IF srvScope = "wide"

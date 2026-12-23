@@ -228,6 +228,71 @@ module.exports = {
       },
     },
     {
+      name: "editor-dag-task-embed-boundary",
+      severity: "error",
+      comment:
+        "Unidirectional @inkade/editor DAG (Slice 3.4b): task-embed is a leaf spec depending only on core and must not import article, outline, reader, composer, render, or template.",
+      from: {
+        path: "^packages/editor/src/task-embed/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/editor/src/(article|outline|reader|composer|render|template)/",
+      },
+    },
+    {
+      name: "editor-dag-reader-boundary",
+      severity: "error",
+      comment:
+        "Unidirectional @inkade/editor DAG (Slice 3.4b): reader may use task-embed/render/core/markdown, but must not import article, outline, or composer.",
+      from: {
+        path: "^packages/editor/src/reader/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/editor/src/(article|outline|composer)/",
+      },
+    },
+    {
+      name: "editor-dag-outline-boundary",
+      severity: "error",
+      comment:
+        "Unidirectional @inkade/editor DAG (Slice 3.4b): outline must not reverse-import article or reader.",
+      from: {
+        path: "^packages/editor/src/outline/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/editor/src/(article|reader)/",
+      },
+    },
+    {
+      name: "ui-dag-lib-boundary",
+      severity: "error",
+      comment:
+        "Unidirectional @inkade/ui DAG (Slice 3.4b): lib must not import icons, control-ui, primitives, composites, or appearance.",
+      from: {
+        path: "^packages/ui/src/lib/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/ui/src/(icons|control-ui|primitives|composites|appearance)/",
+      },
+    },
+    {
+      name: "ui-dag-icons-boundary",
+      severity: "error",
+      comment:
+        "Unidirectional @inkade/ui DAG (Slice 3.4b): icons must not import control-ui, primitives, composites, or appearance.",
+      from: {
+        path: "^packages/ui/src/icons/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/ui/src/(control-ui|primitives|composites|appearance)/",
+      },
+    },
+    {
       name: "editor-extensions-no-node-views",
       severity: "error",
       comment:
@@ -308,6 +373,37 @@ module.exports = {
           "node_modules/(?:@journeyapps/wa-sqlite|dexie|minisearch)(?:/|$)",
           "^packages/sync-engine/src/browser",
         ],
+      },
+    },
+    {
+      name: "sync-engine-core-no-zod",
+      severity: "error",
+      comment:
+        "Slice 2.2b: packages/sync-engine/src/core production sources must never import zod (including type-only imports).",
+      from: {
+        path: "^packages/sync-engine/src/core/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^zod(?:/|$)",
+          "node_modules/zod(?:/|$)",
+        ],
+      },
+    },
+    {
+      name: "sync-engine-core-no-core-root-value-import",
+      severity: "error",
+      comment:
+        "Slice 2.2b: packages/sync-engine/src/core production sources must not value-import @inkade/core's root barrel (type-only root imports remain allowed), except the 10 verified adapter files matching pure-boundary.test.ts.",
+      from: {
+        path: "^packages/sync-engine/src/core/",
+        pathNot:
+          "(?:\\.(test|spec)\\.(ts|tsx)$|^packages/sync-engine/src/core/(?:sdk-transport|memory-query-evaluator|conflict-duplicate-projection|conflict-resolution-helpers|engine-baselines|engine-conflict-resolver|engine-helpers|rebase-merge|rebase-replica|rebase)\\.ts$)",
+      },
+      to: {
+        path: "^packages/core/src/index\\.ts$",
+        dependencyTypesNot: ["type-only"],
       },
     },
     {
