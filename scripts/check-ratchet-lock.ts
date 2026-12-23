@@ -5,6 +5,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { REPO_ROOT } from "./lib/exec-parallel.ts";
 import {
+  GATE_CONFIG_FILES,
+  lockGateConfigConstants,
+  type GateConfigSnapshot,
+} from "./lib/ratchet-config-lock.ts";
+import {
   auditNewKeyBudgetHistory,
   isFiniteNum,
   isRecord,
@@ -48,9 +53,10 @@ export const NEW_KEY_BUDGETS = {
   allowlistHits: 0,
 } as const;
 
-export type RatchetLockSnapshot = Partial<Record<Surface, string>> & {
-  readonly mutationRunner?: string | undefined;
-};
+export type RatchetLockSnapshot = Partial<Record<Surface, string>> &
+  GateConfigSnapshot & {
+    readonly mutationRunner?: string | undefined;
+  };
 
 export interface RatchetLockOptions {
   readonly repoRoot?: string | undefined;
@@ -67,6 +73,21 @@ const RETIRED_HEALTH_KEYS = new Set(["oversizedFiles", "oversizedFunctions", "ov
 const HEALTH_MONOTONIC_UPPER_CAPS = [
   "MAX_AS_NEVER_ESCAPES",
   "MAX_DOT_CATCH_EMPTY",
+  "MAX_EXPECTED_ERROR_CALLS",
+  "MAX_DOT_CATCH_UNRESOLVED",
+  "MAX_UNHANDLED_CATCHES",
+  "MAX_AS_ANY_ESCAPES",
+  "MAX_PAREN_AS_UNKNOWN_AS",
+  "MAX_TS_COMMENT_DIRECTIVES",
+  "MAX_WORKAROUND_TERNARIES",
+  "MAX_OR_EMPTY_COLLECTION_FALLBACKS",
+  "MAX_STRICT_NESTED_TERNARIES",
+  "MAX_CJK_TEMPLATE_LITERALS",
+  "MAX_HIGH_COMPLEXITY_INLINE_CALLBACKS",
+  "MAX_INLINE_CALLBACK_CC",
+  "MAX_FUNCTIONS_OVER_250_LINES",
+  "MAX_FORBIDDEN_MATH_RANDOM",
+  "MAX_INLINE_REPLICA_READERS",
   "HARD_CAP_LOGIC_FILE_LINES",
   "HARD_CAP_CC",
 ] as const;
@@ -333,6 +354,7 @@ export function auditRatchetLockSnapshots(
       }
     }
   }
+  lockGateConfigConstants(base, current, label, violations);
   return { passed: violations.length === 0, checkedFiles, violations };
 }
 
@@ -350,6 +372,13 @@ function readSnapshotFromRef(repoRoot: string, ref: string): RatchetLockSnapshot
     encoding: "utf8",
   });
   if (runnerProc.status === 0) snap.mutationRunner = runnerProc.stdout;
+  for (const [key, relPath] of Object.entries(GATE_CONFIG_FILES)) {
+    const proc = spawnSync("git", ["show", `${ref}:${relPath}`], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    if (proc.status === 0) snap[key] = proc.stdout;
+  }
   return snap;
 }
 
@@ -414,6 +443,10 @@ export function auditRatchetLock(
   }
   const runnerAbs = resolve(repoRoot, MUTATION_RUNNER_FILE);
   if (existsSync(runnerAbs)) current.mutationRunner = readFileSync(runnerAbs, "utf8");
+  for (const [key, relPath] of Object.entries(GATE_CONFIG_FILES)) {
+    const abs = resolve(repoRoot, relPath);
+    if (existsSync(abs)) current[key] = readFileSync(abs, "utf8");
+  }
   const lockAbs = resolve(repoRoot, RATCHET_LOCK_FILE);
   const currentLockSrc = existsSync(lockAbs) ? readFileSync(lockAbs, "utf8") : undefined;
   const violations: string[] = [];

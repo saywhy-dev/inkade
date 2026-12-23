@@ -31,6 +31,7 @@ import {
   reportHealthFailures,
   type Finding,
 } from "./lib/code-health-report.ts";
+import { auditMobileNativeSecurity } from "./lib/code-hygiene-guards.ts";
 import { scanCodeSmellRepo } from "./lib/code-smell-metrics.ts";
 
 export { EXPECTED_ERROR_REASON_CODES, cyclomaticComplexity };
@@ -39,7 +40,7 @@ export type { Finding };
 const REPO_ROOT = resolve(import.meta.dir, "..");
 export const WORKSPACE_ROOTS = ["packages", "apps"] as const;
 const SCAN_DIRS = [...WORKSPACE_ROOTS, "scripts"] as const;
-const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mjs", ".js"] as const;
+const SOURCE_EXTENSIONS = [".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".js", ".mts", ".cts"] as const;
 
 /**
  * No production file is exempt any more. Previously `dispatcher.ts` and
@@ -71,6 +72,33 @@ export const MAX_AS_NEVER_ESCAPES = 1;
  * the exact key set of both tables.
  */
 export const MAX_DOT_CATCH_EMPTY = 159;
+export const MAX_EXPECTED_ERROR_CALLS = 250;
+export const MAX_EXPECTED_ERROR_BY_REASON: Readonly<Record<string, number>> = {
+  abort_cancelled: 3,
+  cleanup_best_effort: 69,
+  network_offline: 9,
+  not_found: 8,
+  optimistic_secondary: 25,
+  parse_invalid: 68,
+  storage_quota: 1,
+  storage_unavailable: 20,
+  stream_closed: 30,
+  unsupported_platform: 17,
+} as const;
+export const MAX_DOT_CATCH_UNRESOLVED = 98;
+export const MAX_UNHANDLED_CATCHES = 513;
+export const MAX_AS_ANY_ESCAPES = 0;
+export const MAX_PAREN_AS_UNKNOWN_AS = 0;
+export const MAX_TS_COMMENT_DIRECTIVES = 0;
+export const MAX_WORKAROUND_TERNARIES = 170;
+export const MAX_OR_EMPTY_COLLECTION_FALLBACKS = 35;
+export const MAX_STRICT_NESTED_TERNARIES = 559;
+export const MAX_CJK_TEMPLATE_LITERALS = 32;
+export const MAX_HIGH_COMPLEXITY_INLINE_CALLBACKS = 14;
+export const MAX_INLINE_CALLBACK_CC = 72;
+export const MAX_FUNCTIONS_OVER_250_LINES = 125;
+export const MAX_FORBIDDEN_MATH_RANDOM = 0;
+export const MAX_INLINE_REPLICA_READERS = 0;
 export const MAX_MOBILE_ROUTE_SHELL_LINES = 220;
 export const MOBILE_ROUTE_SHELL_PREFIX = "apps/mobile/app/";
 
@@ -129,8 +157,8 @@ export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
   // decomposing all legacy high-CC functions (11 -> 0, max 40 -> 35).
   highComplexityFunctions: 0,
   maxCyclomaticComplexity: 35,
-  // Tightened with zero slack from 324 -> 260 (AST free-text fallback marker comments).
-  intentionalFallbackCatches: 260,
+  // Tightened with zero slack from 260 -> 251 (AST free-text fallback marker comments).
+  intentionalFallbackCatches: 251,
   // Live ceilings can tighten below the independent prep budgets (check-ratchet-lock.ts).
   jsonParseAs: 2,
   nestedTernaries: 434,
@@ -153,17 +181,34 @@ export interface HealthReport {
   readonly oversizedMobileRouteShells: readonly Finding[];
   readonly silentCatches: readonly Finding[];
   readonly intentionalFallbackCatches: readonly Finding[];
+  readonly expectedErrorCalls: readonly Finding[];
+  readonly expectedErrorByReason: Readonly<Record<string, number>>;
+  readonly dotCatchUnresolved: readonly Finding[];
+  readonly unhandledCatches: readonly Finding[];
   readonly hardcodedCjkStrings: readonly Finding[];
+  readonly cjkTemplateLiterals: readonly Finding[];
   readonly typeAssertionEscapes: readonly Finding[];
   readonly asNeverEscapes: readonly Finding[];
+  readonly asAnyEscapes: readonly Finding[];
+  readonly parenAsUnknownAs: readonly Finding[];
+  readonly tsCommentDirectives: readonly Finding[];
   /** Highest function cyclomatic score in the repo. */
   readonly maxCyclomaticComplexity: number;
   /** Functions above `MAX_FUNCTION_CYCLOMATIC_COMPLEXITY`; `lines` carries the score. */
   readonly highComplexityFunctions: readonly Finding[];
   /** Functions above `HARD_CAP_CC`; `lines` carries the score. */
   readonly hardCapComplexityFunctions: readonly Finding[];
+  readonly highComplexityInlineCallbacks: readonly Finding[];
+  readonly maxInlineCallbackComplexity: number;
+  readonly oversizedFunctions250: readonly Finding[];
+  readonly forbiddenMathRandom: readonly Finding[];
+  readonly inlineReplicaReaders: readonly Finding[];
+  readonly mobileNativeSecurityViolations: readonly Finding[];
   readonly jsonParseAs: readonly Finding[];
   readonly nestedTernaries: readonly Finding[];
+  readonly strictNestedTernaries: readonly Finding[];
+  readonly workaroundTernaries: readonly Finding[];
+  readonly orEmptyCollectionFallbacks: readonly Finding[];
   readonly domainFallbackHits: readonly Finding[];
   readonly displayFallbackHits: readonly Finding[];
   readonly residualFallbackHits: readonly Finding[];
@@ -223,12 +268,25 @@ export function buildHealthReport(
   const oversizedMobileRouteShells: Finding[] = [];
   const silentCatches: Finding[] = [];
   const intentionalFallbackCatches: Finding[] = [];
+  const expectedErrorCalls: Finding[] = [];
+  const expectedErrorByReason: Record<string, number> = {};
+  const dotCatchUnresolved: Finding[] = [];
+  const unhandledCatches: Finding[] = [];
   const hardcodedCjkStrings: Finding[] = [];
+  const cjkTemplateLiterals: Finding[] = [];
   const typeAssertionEscapes: Finding[] = [];
   const asNeverEscapes: Finding[] = [];
+  const asAnyEscapes: Finding[] = [];
+  const parenAsUnknownAs: Finding[] = [];
+  const tsCommentDirectives: Finding[] = [];
   const highComplexityFunctions: Finding[] = [];
   const hardCapComplexityFunctions: Finding[] = [];
+  const highComplexityInlineCallbacks: Finding[] = [];
+  const oversizedFunctions250: Finding[] = [];
+  const forbiddenMathRandom: Finding[] = [];
+  const inlineReplicaReaders: Finding[] = [];
   let maxCyclomaticComplexity = 1;
+  let maxInlineCallbackComplexity = 1;
   let sourceLines = 0;
 
   for (const file of files) {
@@ -255,22 +313,44 @@ export function buildHealthReport(
       const measured = measureHealthFile(relPath, text, repoRoot, MEASURE_THRESHOLDS);
       silentCatches.push(...measured.silentCatches);
       intentionalFallbackCatches.push(...measured.intentionalFallbackCatches);
+      expectedErrorCalls.push(...measured.expectedErrorCalls);
+      for (const call of measured.expectedErrorCalls) {
+        const reason = call.name ?? "unknown";
+        expectedErrorByReason[reason] = (expectedErrorByReason[reason] ?? 0) + 1;
+      }
+      dotCatchUnresolved.push(...measured.dotCatchUnresolved);
+      unhandledCatches.push(...measured.unhandledCatches);
       hardcodedCjkStrings.push(...measured.cjkStrings);
+      cjkTemplateLiterals.push(...measured.cjkTemplateLiterals);
       typeAssertionEscapes.push(...measured.assertionEscapes);
       asNeverEscapes.push(...measured.asNeverEscapes);
+      asAnyEscapes.push(...measured.asAnyEscapes);
+      parenAsUnknownAs.push(...measured.parenAsUnknownAs);
+      tsCommentDirectives.push(...measured.tsCommentDirectives);
       highComplexityFunctions.push(...measured.highComplexity);
       hardCapComplexityFunctions.push(...measured.hardCapComplexity);
+      highComplexityInlineCallbacks.push(...measured.highComplexityInlineCallbacks);
+      oversizedFunctions250.push(...measured.oversizedFunctions250);
+      forbiddenMathRandom.push(...measured.forbiddenMathRandom);
+      inlineReplicaReaders.push(...measured.inlineReplicaReaders);
       if (measured.maxComplexity > maxCyclomaticComplexity) {
         maxCyclomaticComplexity = measured.maxComplexity;
+      }
+      if (measured.maxInlineCallbackComplexity > maxInlineCallbackComplexity) {
+        maxInlineCallbackComplexity = measured.maxInlineCallbackComplexity;
       }
     }
   }
 
   const smellReport = scanCodeSmellRepo(repoRoot);
+  const mobileNativeSecurityViolations = auditMobileNativeSecurity(repoRoot);
   const toFindings = (hits: typeof smellReport.jsonParseAs): Finding[] =>
     hits
       .map((h) => ({ file: h.file, name: h.detail, lines: h.line, nodeFingerprint: h.nodeFingerprint }))
       .sort((a, b) => a.file.localeCompare(b.file) || a.lines - b.lines);
+
+  const sortFindings = (items: Finding[]): Finding[] =>
+    items.sort((a, b) => a.file.localeCompare(b.file) || a.lines - b.lines);
 
   return {
     sourceFiles: files.length,
@@ -280,22 +360,35 @@ export function buildHealthReport(
     giantLogicFiles: giantLogicFiles.sort((a, b) => b.lines - a.lines),
     hardCapLogicFiles: hardCapLogicFiles.sort((a, b) => b.lines - a.lines),
     oversizedMobileRouteShells: oversizedMobileRouteShells.sort((a, b) => b.lines - a.lines),
-    silentCatches: silentCatches.sort((a, b) => a.file.localeCompare(b.file) || a.lines - b.lines),
-    intentionalFallbackCatches: intentionalFallbackCatches.sort(
-      (a, b) => a.file.localeCompare(b.file) || a.lines - b.lines,
+    silentCatches: sortFindings(silentCatches),
+    intentionalFallbackCatches: sortFindings(intentionalFallbackCatches),
+    expectedErrorCalls: sortFindings(expectedErrorCalls),
+    expectedErrorByReason: Object.fromEntries(
+      Object.entries(expectedErrorByReason).sort(([a], [b]) => a.localeCompare(b)),
     ),
-    hardcodedCjkStrings: hardcodedCjkStrings.sort(
-      (a, b) => a.file.localeCompare(b.file) || a.lines - b.lines,
-    ),
-    typeAssertionEscapes: typeAssertionEscapes.sort(
-      (a, b) => a.file.localeCompare(b.file) || a.lines - b.lines,
-    ),
-    asNeverEscapes: asNeverEscapes.sort((a, b) => a.file.localeCompare(b.file) || a.lines - b.lines),
+    dotCatchUnresolved: sortFindings(dotCatchUnresolved),
+    unhandledCatches: sortFindings(unhandledCatches),
+    hardcodedCjkStrings: sortFindings(hardcodedCjkStrings),
+    cjkTemplateLiterals: sortFindings(cjkTemplateLiterals),
+    typeAssertionEscapes: sortFindings(typeAssertionEscapes),
+    asNeverEscapes: sortFindings(asNeverEscapes),
+    asAnyEscapes: sortFindings(asAnyEscapes),
+    parenAsUnknownAs: sortFindings(parenAsUnknownAs),
+    tsCommentDirectives: sortFindings(tsCommentDirectives),
     maxCyclomaticComplexity,
     highComplexityFunctions: highComplexityFunctions.sort((a, b) => b.lines - a.lines),
     hardCapComplexityFunctions: hardCapComplexityFunctions.sort((a, b) => b.lines - a.lines),
+    highComplexityInlineCallbacks: highComplexityInlineCallbacks.sort((a, b) => b.lines - a.lines),
+    maxInlineCallbackComplexity,
+    oversizedFunctions250: oversizedFunctions250.sort((a, b) => b.lines - a.lines),
+    forbiddenMathRandom: sortFindings(forbiddenMathRandom),
+    inlineReplicaReaders: sortFindings(inlineReplicaReaders),
+    mobileNativeSecurityViolations,
     jsonParseAs: toFindings(smellReport.jsonParseAs),
     nestedTernaries: toFindings(smellReport.nestedTernaries),
+    strictNestedTernaries: toFindings(smellReport.strictNestedTernaries),
+    workaroundTernaries: toFindings(smellReport.workaroundTernaries),
+    orEmptyCollectionFallbacks: toFindings(smellReport.orEmptyCollectionFallbacks),
     domainFallbackHits: toFindings(smellReport.domainFallbackHits),
     displayFallbackHits: toFindings(smellReport.displayFallbackHits),
     residualFallbackHits: toFindings(smellReport.residualFallbackHits),
@@ -380,6 +473,21 @@ function printSummary(report: HealthReport): void {
   console.log(ratchetLine("fallback hits (residual)", report.residualFallbackHits.length, HEALTH_RATCHET_CEILINGS.residualFallbackHits));
   console.log(ratchetLine("logged-only catches", report.loggedOnlyCatches.length, HEALTH_RATCHET_CEILINGS.loggedOnlyCatches));
   console.log(ratchetLine("empty .catch(() => …/[]/{}/0/false/\"\")", report.dotCatchEmpty, MAX_DOT_CATCH_EMPTY));
+  console.log(ratchetLine("ignoreExpectedError() calls", report.expectedErrorCalls.length, MAX_EXPECTED_ERROR_CALLS));
+  console.log(ratchetLine("unresolved .catch(...) handlers", report.dotCatchUnresolved.length, MAX_DOT_CATCH_UNRESOLVED));
+  console.log(ratchetLine("unhandled catch blocks", report.unhandledCatches.length, MAX_UNHANDLED_CATCHES));
+  console.log(ratchetLine("as any / <any> escapes", report.asAnyEscapes.length, MAX_AS_ANY_ESCAPES));
+  console.log(ratchetLine("(x as unknown) as T escapes", report.parenAsUnknownAs.length, MAX_PAREN_AS_UNKNOWN_AS));
+  console.log(ratchetLine("@ts-ignore/@ts-expect-error/@ts-nocheck", report.tsCommentDirectives.length, MAX_TS_COMMENT_DIRECTIVES));
+  console.log(ratchetLine("strict nested ternaries", report.strictNestedTernaries.length, MAX_STRICT_NESTED_TERNARIES));
+  console.log(ratchetLine("workaround ternaries (x?x:empty / typeof)", report.workaroundTernaries.length, MAX_WORKAROUND_TERNARIES));
+  console.log(ratchetLine("|| [] / || {} fallbacks", report.orEmptyCollectionFallbacks.length, MAX_OR_EMPTY_COLLECTION_FALLBACKS));
+  console.log(ratchetLine("hardcoded CJK template literals", report.cjkTemplateLiterals.length, MAX_CJK_TEMPLATE_LITERALS));
+  console.log(ratchetLine("inline callbacks with CC > 35", report.highComplexityInlineCallbacks.length, MAX_HIGH_COMPLEXITY_INLINE_CALLBACKS) + ` [max ${report.maxInlineCallbackComplexity}/${MAX_INLINE_CALLBACK_CC}]`);
+  console.log(ratchetLine("functions > 250 lines", report.oversizedFunctions250.length, MAX_FUNCTIONS_OVER_250_LINES));
+  console.log(ratchetLine("forbidden Math.random references", report.forbiddenMathRandom.length, MAX_FORBIDDEN_MATH_RANDOM));
+  console.log(ratchetLine("inline useLocalVaultReplicaValue readers", report.inlineReplicaReaders.length, MAX_INLINE_REPLICA_READERS));
+  console.log(ratchetLine("mobile native security violations", report.mobileNativeSecurityViolations.length, 0));
   console.log(ratchetLine("eslint-disable directives (non-test)", report.eslintDisableDirectives, HEALTH_RATCHET_CEILINGS.eslintDisableDirectives));
   console.log(ratchetLine("code-smell allowlist entries/hits", report.allowlistEntries, HEALTH_RATCHET_CEILINGS.allowlistEntries) + ` [hits ${report.allowlistHits}/${HEALTH_RATCHET_CEILINGS.allowlistHits}]`);
 }
@@ -578,6 +686,43 @@ export function auditHealthRatchet(
   if (report.dotCatchEmpty > MAX_DOT_CATCH_EMPTY) {
     ratchetDiagnostics.push(
       `dotCatchEmpty=${report.dotCatchEmpty} exceeds cap ${MAX_DOT_CATCH_EMPTY} (+${report.dotCatchEmpty - MAX_DOT_CATCH_EMPTY})`,
+    );
+  }
+  const standaloneCaps: readonly (readonly [string, number, number])[] = [
+    ["expectedErrorCalls", report.expectedErrorCalls.length, MAX_EXPECTED_ERROR_CALLS],
+    ["dotCatchUnresolved", report.dotCatchUnresolved.length, MAX_DOT_CATCH_UNRESOLVED],
+    ["unhandledCatches", report.unhandledCatches.length, MAX_UNHANDLED_CATCHES],
+    ["asAnyEscapes", report.asAnyEscapes.length, MAX_AS_ANY_ESCAPES],
+    ["parenAsUnknownAs", report.parenAsUnknownAs.length, MAX_PAREN_AS_UNKNOWN_AS],
+    ["tsCommentDirectives", report.tsCommentDirectives.length, MAX_TS_COMMENT_DIRECTIVES],
+    ["workaroundTernaries", report.workaroundTernaries.length, MAX_WORKAROUND_TERNARIES],
+    ["orEmptyCollectionFallbacks", report.orEmptyCollectionFallbacks.length, MAX_OR_EMPTY_COLLECTION_FALLBACKS],
+    ["strictNestedTernaries", report.strictNestedTernaries.length, MAX_STRICT_NESTED_TERNARIES],
+    ["cjkTemplateLiterals", report.cjkTemplateLiterals.length, MAX_CJK_TEMPLATE_LITERALS],
+    ["highComplexityInlineCallbacks", report.highComplexityInlineCallbacks.length, MAX_HIGH_COMPLEXITY_INLINE_CALLBACKS],
+    ["maxInlineCallbackComplexity", report.maxInlineCallbackComplexity, MAX_INLINE_CALLBACK_CC],
+    ["oversizedFunctions250", report.oversizedFunctions250.length, MAX_FUNCTIONS_OVER_250_LINES],
+    ["forbiddenMathRandom", report.forbiddenMathRandom.length, MAX_FORBIDDEN_MATH_RANDOM],
+    ["inlineReplicaReaders", report.inlineReplicaReaders.length, MAX_INLINE_REPLICA_READERS],
+  ];
+  for (const [label, value, cap] of standaloneCaps) {
+    if (value > cap) {
+      ratchetDiagnostics.push(`${label}=${value} exceeds cap ${cap} (+${value - cap})`);
+    }
+  }
+  for (const [reason, count] of Object.entries(report.expectedErrorByReason)) {
+    const cap = MAX_EXPECTED_ERROR_BY_REASON[reason];
+    if (cap === undefined) {
+      ratchetDiagnostics.push(`expectedErrorByReason.${reason}=${count} has no frozen budget.`);
+    } else if (count > cap) {
+      ratchetDiagnostics.push(
+        `expectedErrorByReason.${reason}=${count} exceeds cap ${cap} (+${count - cap})`,
+      );
+    }
+  }
+  for (const finding of report.mobileNativeSecurityViolations) {
+    zeroToleranceDiagnostics.push(
+      `[mobile-native-security:${finding.name ?? "violation"}] ${finding.file}:${finding.lines}`,
     );
   }
   const diagnostics = [...zeroToleranceDiagnostics, ...ratchetDiagnostics];

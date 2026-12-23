@@ -3,6 +3,7 @@ import { reportAndExitIfFailed, runParallelSteps, type CommandSpec } from "./lib
 export function buildStaticCheckSteps(
   skipRatchetLock = false,
   ciAuto = false,
+  requireDistinctBase = false,
 ): readonly CommandSpec[] {
   const testHygieneCmd = ciAuto
     ? ["bun", "run", "check:test-hygiene", "--", "--ci-auto"]
@@ -10,6 +11,12 @@ export function buildStaticCheckSteps(
   const drizzleImmutabilityCmd = ciAuto
     ? ["bun", "run", "check:drizzle-immutability", "--", "--ci-auto"]
     : ["bun", "run", "check:drizzle-immutability"];
+  let ratchetLockCmd: string[] = ["bun", "run", "check:ratchet-lock"];
+  if (ciAuto) {
+    ratchetLockCmd = ["bun", "run", "check:ratchet-lock", "--", "--ci-auto"];
+  } else if (requireDistinctBase) {
+    ratchetLockCmd = ["bun", "run", "check:ratchet-lock", "--", "--require-distinct-base"];
+  }
   const steps: CommandSpec[] = [
     { label: "check:licenses", cmd: ["bun", "run", "check:licenses"] },
     { label: "check:privacy-hygiene", cmd: ["bun", "run", "check:privacy-hygiene"] },
@@ -30,13 +37,14 @@ export function buildStaticCheckSteps(
     { label: "check:domain-literals", cmd: ["bun", "run", "check:domain-literals", "--", "--strict"] },
   ];
   if (!skipRatchetLock) {
-    steps.push({ label: "check:ratchet-lock", cmd: ["bun", "run", "check:ratchet-lock"] });
+    steps.push({ label: "check:ratchet-lock", cmd: ratchetLockCmd });
   }
   return steps;
 }
 
 if (import.meta.main) {
   const skipRatchetLock = process.argv.includes("--skip-ratchet-lock");
+  const requireDistinctBase = process.argv.includes("--require-distinct-base");
   const ciAuto =
     process.argv.includes("--ci-auto") ||
     process.env.CI === "true" ||
@@ -45,7 +53,9 @@ if (import.meta.main) {
     console.log("[check:static] skipping check:ratchet-lock (--skip-ratchet-lock)");
   }
   const startedAt = performance.now();
-  const results = await runParallelSteps(buildStaticCheckSteps(skipRatchetLock, ciAuto));
+  const results = await runParallelSteps(
+    buildStaticCheckSteps(skipRatchetLock, ciAuto, requireDistinctBase),
+  );
   const totalSec = ((performance.now() - startedAt) / 1000).toFixed(2);
   reportAndExitIfFailed(results, `[check:static] all ${results.length} static gates completed in ${totalSec}s`);
 }

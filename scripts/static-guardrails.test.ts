@@ -5,12 +5,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import tsParser from "@typescript-eslint/parser";
 import { ESLint } from "eslint";
+import * as ts from "typescript";
 import {
   auditCeilingRegression,
   auditHealthRatchet,
   auditStrictFrontendHealth,
   buildHealthReport,
   CEILING_METRICS,
+  cyclomaticComplexity,
   DECLARATIVE_DATA_FILE_RE,
   EXPECTED_ERROR_REASON_CODES,
   HARD_CAP_CC,
@@ -20,12 +22,15 @@ import {
   LEGACY_HIGH_COMPLEXITY_FREEZE_LIST,
   MAX_AS_NEVER_ESCAPES,
   MAX_DOT_CATCH_EMPTY,
+  MAX_EXPECTED_ERROR_BY_REASON,
   MAX_FUNCTION_CYCLOMATIC_COMPLEXITY,
   parseBaseHealthRatchetCeilingsFromSource,
   parseHealthRatchetCeilingsFromSource,
   SIZE_EXEMPT_FILES,
   type HealthRatchetCeilings,
 } from "./check-code-health.ts";
+import { auditMobileNativeSecurity } from "./lib/code-hygiene-guards.ts";
+import { measureCodeSmellFile, scanCodeSmellRepo } from "./lib/code-smell-metrics.ts";
 import {
   buildReferenceIndex,
   findUnusedKeys,
@@ -4375,5 +4380,365 @@ describe("Stage 1 closing negative probes (CI, AST health, ratchet lock, barrel 
       errors.some((e) => e.includes("control-ui.css must not statically @import non-default skin")),
     ).toBe(true);
     expect(errors.some((e) => e.includes("--inkade-missing-supports"))).toBe(true);
+  });
+
+  test("GATE-1: locks gate config constants monotonically and forwards ciAuto/requireDistinctBase to ratchet-lock", () => {
+    const ciSteps = buildStaticCheckSteps(false, true);
+    expect(ciSteps.find((s) => s.label === "check:ratchet-lock")?.cmd).toEqual([
+      "bun",
+      "run",
+      "check:ratchet-lock",
+      "--",
+      "--ci-auto",
+    ]);
+    const distinctSteps = buildStaticCheckSteps(false, false, true);
+    expect(distinctSteps.find((s) => s.label === "check:ratchet-lock")?.cmd).toEqual([
+      "bun",
+      "run",
+      "check:ratchet-lock",
+      "--",
+      "--require-distinct-base",
+    ]);
+    expect(buildStaticCheckSteps(false, false, false).find((s) => s.label === "check:ratchet-lock")?.cmd).toEqual([
+      "bun",
+      "run",
+      "check:ratchet-lock",
+    ]);
+
+    const base = {
+      health: `
+        export const WORKSPACE_ROOTS = ["packages", "apps"] as const;
+        const SCAN_DIRS = [...WORKSPACE_ROOTS, "scripts"] as const;
+        const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mjs", ".js"] as const;
+        export const SIZE_EXEMPT_FILES = new Set<string>();
+        export const CJK_BENIGN_TOKEN_ALLOWLIST = new Set<string>(["zh-CN"]);
+        export const hardMaxLogicFileLines = 1000;
+        export const MAX_MOBILE_ROUTE_SHELL_LINES = 220;
+        export const MAX_FUNCTION_CYCLOMATIC_COMPLEXITY = 35;
+        export const DECLARATIVE_DATA_FILE_RE = /(?:^|\\/)locales\\//;
+        export const MAX_EXPECTED_ERROR_BY_REASON = { not_found: 8, parse_invalid: 68 } as const;
+        export const HEALTH_RATCHET_CEILINGS = { giantLogicFiles: 0 } as const;
+      `,
+      codeSmellMetrics: `
+        const CODE_SMELL_SELF_SCAN_EXCLUDED_FILES = new Set<string>(["scripts/check-code-smell-report.ts"]);
+        const SCAN_ROOTS = ["packages", "apps", "scripts"] as const;
+        const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mjs", ".js"] as const;
+      `,
+      codeSmellPathClassification: `
+        const DOMAIN_PATH_PREFIXES = ["packages/core/src/"] as const;
+        const DOMAIN_EXACT_FILES = new Set<string>(["packages/sdk/src/client.ts"]);
+        const DISPLAY_PATH_PREFIXES = ["packages/ui/src/"] as const;
+        const DISPLAY_APP_TSX_PREFIXES = ["apps/web/src/"] as const;
+        const DISPLAY_FILENAME_RE = /presenter\\.ts$/i;
+      `,
+      codeSmellAllowlist: `export const CODE_SMELL_ALLOWLIST = [];\n`,
+      codeHealthReport: `const CJK_DICTIONARY_PATH_RE = /(?:^|\\/)locales\\//;\n`,
+      catchLoggingAudit: `
+        const CONSOLE_LOG_METHODS = new Set<string>(["log", "warn", "error", "info", "debug"]);
+        const LOGGER_METHODS = new Set<string>(["warn", "error", "info", "debug", "fatal"]);
+      `,
+      codeHygieneGuards: `const MATH_RANDOM_ALLOWLIST = new Set<string>(["packages/sdk/src/http-transport.ts"]);\n`,
+    };
+    expect(auditRatchetLockSnapshots(base, base).passed).toBe(true);
+
+    // Tightening configs is allowed.
+    const tightened = {
+      ...base,
+      health: base.health
+        .replace('".ts", ".tsx", ".mjs", ".js"', '".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".js", ".mts", ".cts"')
+        .replace("parse_invalid: 68", "parse_invalid: 60"),
+      codeSmellPathClassification: base.codeSmellPathClassification
+        .replace('"packages/core/src/"', '"packages/core/src/", "apps/server/src/"')
+        .replace('"packages/ui/src/"', ""),
+      codeHygieneGuards: `const MATH_RANDOM_ALLOWLIST = new Set<string>();\n`,
+    };
+    expect(auditRatchetLockSnapshots(base, tightened).passed).toBe(true);
+
+    // Weakening any config constant fails closed.
+    const weakened = {
+      health: base.health
+        .replace("hardMaxLogicFileLines = 1000", "hardMaxLogicFileLines = 1200")
+        .replace("MAX_MOBILE_ROUTE_SHELL_LINES = 220", "MAX_MOBILE_ROUTE_SHELL_LINES = 300")
+        .replace("MAX_FUNCTION_CYCLOMATIC_COMPLEXITY = 35", "MAX_FUNCTION_CYCLOMATIC_COMPLEXITY = 45")
+        .replace("new Set<string>()", 'new Set<string>(["apps/server/src/big.ts"])')
+        .replace('["zh-CN"]', '["zh-CN", "确定"]')
+        .replace('"packages", "apps"', '"packages"')
+        .replace('"scripts"', '"other"')
+        .replace('".js"', "")
+        .replace("/(?:^|\\/)locales\\//", "/.*/")
+        .replace("not_found: 8", "not_found: 9")
+        .replace("parse_invalid: 68", "parse_invalid: 68, custom_reason: 1"),
+      codeSmellMetrics: `
+        const CODE_SMELL_SELF_SCAN_EXCLUDED_RE = /^scripts\\//;
+        const CODE_SMELL_SELF_SCAN_EXCLUDED_FILES = new Set<string>(["scripts/check-code-smell-report.ts", "scripts/other.ts"]);
+        const SCAN_ROOTS = ["packages", "apps"] as const;
+        const SOURCE_EXTENSIONS = [".ts"] as const;
+      `,
+      codeSmellPathClassification: `
+        const DOMAIN_PATH_PREFIXES = [] as const;
+        const DOMAIN_EXACT_FILES = new Set<string>();
+        const DISPLAY_PATH_PREFIXES = ["packages/ui/src/", "apps/server/src/"] as const;
+        const DISPLAY_APP_TSX_PREFIXES = ["apps/web/src/", "apps/server/src/"] as const;
+        const DISPLAY_FILENAME_RE = /.*/;
+      `,
+      codeSmellAllowlist: `export const CODE_SMELL_ALLOWLIST = [{ rule: "jsonParseAs" }];\n`,
+      codeHealthReport: `const CJK_DICTIONARY_PATH_RE = /.*/;\n`,
+      catchLoggingAudit: `
+        const CONSOLE_LOG_METHODS = new Set<string>(["log", "warn", "error", "info", "debug", "table"]);
+        const LOGGER_METHODS = new Set<string>(["warn", "error", "info", "debug", "fatal", "noop"]);
+      `,
+      codeHygieneGuards: `const MATH_RANDOM_ALLOWLIST = new Set<string>(["packages/sdk/src/http-transport.ts", "apps/web/src/bad.ts"]);\n`,
+    };
+    const weakenedRes = auditRatchetLockSnapshots(base, weakened);
+    expect(weakenedRes.passed).toBe(false);
+    for (const needle of [
+      "hardMaxLogicFileLines",
+      "MAX_MOBILE_ROUTE_SHELL_LINES",
+      "MAX_FUNCTION_CYCLOMATIC_COMPLEXITY",
+      "SIZE_EXEMPT_FILES",
+      "CJK_BENIGN_TOKEN_ALLOWLIST",
+      "WORKSPACE_ROOTS",
+      "SCAN_DIRS",
+      "SOURCE_EXTENSIONS",
+      "DECLARATIVE_DATA_FILE_RE",
+      "MAX_EXPECTED_ERROR_BY_REASON.not_found",
+      "custom_reason",
+      "CODE_SMELL_SELF_SCAN_EXCLUDED_RE",
+      "CODE_SMELL_SELF_SCAN_EXCLUDED_FILES",
+      "SCAN_ROOTS",
+      "DOMAIN_PATH_PREFIXES",
+      "DOMAIN_EXACT_FILES",
+      "DISPLAY_PATH_PREFIXES",
+      "DISPLAY_APP_TSX_PREFIXES",
+      "DISPLAY_FILENAME_RE",
+      "CODE_SMELL_ALLOWLIST grew",
+      "CJK_DICTIONARY_PATH_RE",
+      "CONSOLE_LOG_METHODS",
+      "LOGGER_METHODS",
+      "MATH_RANDOM_ALLOWLIST",
+    ]) {
+      expect(weakenedRes.violations.some((v) => v.includes(needle))).toBe(true);
+    }
+  });
+
+  test("GATE-2 & GATE-3: enforces strict logger methods, unresolved .catch, unhandled catches, expectedError budgets, and blocks nested intentional-fallback bypasses", () => {
+    const repo = createTempRepo();
+    writeRepoFile(
+      repo,
+      "apps/web/src/features/gate2/cases.ts",
+      `import { ignoreExpectedError } from "@inkade/core";
+declare const logger: { noop: (e: unknown) => void; warn: (e: unknown) => void };
+declare const foo: { logger: { anything: (e: unknown) => void } };
+declare const deps: { logger: { error: (e: unknown) => void } };
+declare const p: Promise<void>;
+declare function doWork(e: unknown): void;
+declare function noop(): void;
+
+export function badCases() {
+  try { doWork(1); } catch (e) { logger.noop(e); }
+  try { doWork(2); } catch (e) { foo.logger.anything(e); }
+  try { doWork(3); } catch (e) { doWork(e); }
+  try {
+    doWork(4);
+  } catch {
+    const helper = () => {
+      // intentional-fallback: nested arrow must NOT exempt outer catch
+    };
+    void helper;
+  }
+  p.catch(() => { doWork(5); });
+  p.catch(noop);
+  p.catch((e) => { logger.noop(e); });
+}
+
+export function goodCases() {
+  try { doWork(1); } catch (e) { logger.warn(e); }
+  try { doWork(2); } catch (e) { deps.logger.error(e); }
+  try { doWork(3); } catch (e) { throw e; }
+  try { doWork(4); } catch (e) { ignoreExpectedError(e, "not_found"); }
+  try { doWork(5); } catch {
+    // intentional-fallback: direct outer comment
+    return;
+  }
+  p.catch((e) => { deps.logger.error(e); });
+  p.catch((e) => { throw e; });
+  p.catch((e) => { ignoreExpectedError(e, "cleanup_best_effort"); });
+}
+`,
+    );
+    const report = buildHealthReport(repo);
+    // badCases catch #4 (nested intentional-fallback) is silent; others call non-inert fns
+    expect(report.silentCatches).toHaveLength(1);
+    expect(report.silentCatches[0]?.lines).toBe(15);
+    // badCases catch #1 (logger.noop), #2 (foo.logger.anything), #3 (doWork), #4 (nested comment)
+    expect(report.unhandledCatches).toHaveLength(4);
+    expect(report.loggedOnlyCatches).toHaveLength(2);
+    expect(report.dotCatchUnresolved).toHaveLength(3);
+    expect(report.expectedErrorCalls).toHaveLength(2);
+    expect(report.expectedErrorByReason).toEqual({
+      cleanup_best_effort: 1,
+      not_found: 1,
+    });
+    expect(HEALTH_RATCHET_CEILINGS.intentionalFallbackCatches).toBeLessThanOrEqual(251);
+
+    // Budget enforcement catches unknown or exceeded reason codes.
+    const savedNotFound = MAX_EXPECTED_ERROR_BY_REASON.not_found;
+    expect(savedNotFound).toBeGreaterThanOrEqual(1);
+    const overReason = auditHealthRatchet({
+      ...report,
+      expectedErrorByReason: { ...report.expectedErrorByReason, invented_reason: 1 },
+    });
+    expect(overReason.ratchetDiagnostics.some((d) => d.includes("invented_reason"))).toBe(true);
+  });
+
+  test("GATE-4: catches as any, parenthesized (as unknown) as, @ts-* directives, globalThis.JSON.parse, workaround ternaries, || []/{}, and strict nested ternaries", () => {
+    const repo = createTempRepo();
+    writeRepoFile(
+      repo,
+      "apps/web/src/features/gate4/escapes.ts",
+      `// @ts-ignore legacy
+// @ts-expect-error -- still counted
+// @ts-nocheck
+export const a = (1 as any);
+export const b = <any>1;
+export const c = (1 as unknown) as string;
+export const d = <string>(<unknown>1);
+export const e = globalThis.JSON.parse("{}") as { ok: boolean };
+export const f = window.JSON.parse("{}") as { ok: boolean };
+export const g = self.JSON.parse("{}") as { ok: boolean };
+export const h = <{ ok: boolean }>JSON.parse("{}");
+export const safe = globalThis.JSON.parse("{}") as unknown;
+export const w1 = (x: string | null) => (x ? x : "");
+export const w2 = (x: unknown[]) => (x ? x : []);
+export const w3 = (x: object) => (x ? x : {});
+export const w4 = (x: string | null) => (x ? x : null);
+export const w5 = (x: unknown) => (typeof x === "string" ? x : "");
+export const w6 = (x: unknown) => (typeof x !== "string" ? "" : x);
+export const c1 = (x: string[] | undefined) => x || [];
+export const c2 = (x: Record<string, string> | undefined) => x || {};
+export const st1 = (ok: boolean, inner: boolean) => (ok ? fn(inner ? 1 : 2) : 3);
+export const st2 = (ok: boolean, inner: boolean) => (ok ? [inner ? 1 : 2] : []);
+export const st3 = (ok: boolean, inner: boolean) => (ok ? { k: inner ? 1 : 2 } : {});
+declare function fn(v: number): number;
+`,
+    );
+    const report = buildHealthReport(repo);
+    expect(report.asAnyEscapes).toHaveLength(2);
+    expect(report.parenAsUnknownAs).toHaveLength(2);
+    expect(report.tsCommentDirectives).toHaveLength(3);
+    expect(report.jsonParseAs).toHaveLength(4);
+    expect(report.workaroundTernaries).toHaveLength(6);
+    expect(report.orEmptyCollectionFallbacks).toHaveLength(2);
+    expect(report.nestedTernaries).toHaveLength(0);
+    expect(report.strictNestedTernaries).toHaveLength(3);
+    const smellFile = measureCodeSmellFile(
+      "apps/web/src/features/gate4/escapes.ts",
+      readFileSync(join(repo, "apps/web/src/features/gate4/escapes.ts"), "utf8"),
+    );
+    expect(smellFile.jsonParseAsUnknown).toBe(1);
+  });
+
+  test("GATE-5: catches CJK JsxText and TemplateExpression, logical-assignment CC, inline callback CC, and >250L functions", () => {
+    const repo = createTempRepo();
+    const inlineDecisions = Array.from({ length: 36 }, (_, i) => `  if (n > ${i}) n -= 1;`).join("\n");
+    const longBody = Array.from({ length: 250 }, (_, i) => `  total += ${i};`).join("\n");
+    writeRepoFile(
+      repo,
+      "apps/web/src/features/gate5/view.tsx",
+      `export function View({ count }: { count: number }) {
+  return <div>保存更改<span>{\`共 \${count} 条结果\`}</span></div>;
+}
+export function assignCc(a: number, b: number, c: number, d: number) {
+  a ||= b;
+  b &&= c;
+  c ??= d;
+  return a + b + c;
+}
+export function withHeavyInline(items: number[]) {
+  return items.map((n) => {
+${inlineDecisions}
+    return n;
+  });
+}
+export function oversizedFn() {
+  let total = 0;
+${longBody}
+  return total;
+}
+`,
+    );
+    const report = buildHealthReport(repo);
+    expect(report.hardcodedCjkStrings).toHaveLength(1);
+    expect(report.cjkTemplateLiterals).toHaveLength(1);
+    expect(report.highComplexityInlineCallbacks).toHaveLength(1);
+    expect(report.maxInlineCallbackComplexity).toBeGreaterThan(35);
+    expect(report.oversizedFunctions250).toHaveLength(1);
+    const srcText = readFileSync(join(repo, "apps/web/src/features/gate5/view.tsx"), "utf8");
+    const sf = ts.createSourceFile("view.tsx", srcText, ts.ScriptTarget.Latest, true);
+    let assignFnCc = 0;
+    for (const stmt of sf.statements) {
+      if (ts.isFunctionDeclaration(stmt) && stmt.name?.text === "assignCc") {
+        assignFnCc = cyclomaticComplexity(stmt);
+      }
+    }
+    expect(assignFnCc).toBe(4);
+  });
+
+  test("GATE-6: scans .jsx/.cjs/.mts/.cts, audits native mobile security, blocks Math.random outside allowlist, and blocks inline useLocalVaultReplicaValue readers", () => {
+    expect(auditMobileNativeSecurity(join(import.meta.dir, ".."))).toEqual([]);
+
+    const repo = createTempRepo();
+    writeRepoFile(repo, "apps/web/src/ext.jsx", "export const View = () => <div>确认提交</div>;\n");
+    writeRepoFile(repo, "scripts/helper.cjs", "module.exports = { id: Math.random() };\n");
+    writeRepoFile(repo, "packages/core/src/mod.mts", "export const r = globalThis.Math.random();\n");
+    writeRepoFile(repo, "packages/core/src/mod.cts", 'export const x = (1 as any); export const r = Math["random"]();\n');
+    writeRepoFile(repo, "packages/sdk/src/http-transport.ts", "export const jitter = () => Math.random();\n");
+    writeRepoFile(repo, "apps/server/src/services/worker/remote-worker-runner.ts", "export const j = () => Math.random();\n");
+    writeRepoFile(
+      repo,
+      "apps/mobile/src/BadHook.tsx",
+      `declare function useLocalVaultReplicaValue(a: unknown, b: boolean, r: () => unknown, d: unknown[], k: string): unknown;
+export function Screen({ s }: { s: unknown }) {
+  const bad1 = useLocalVaultReplicaValue(s, true, () => [], [], "k1");
+  const bad2 = useLocalVaultReplicaValue(s, true, function () { return []; }, [], "k2");
+  const reader = () => [];
+  const ok = useLocalVaultReplicaValue(s, true, reader, [], "k3");
+  return { bad1, bad2, ok };
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/mobile/modules/bad/Bad.swift",
+      `let _ = UserDefaults.standard\ntry? data.write(to: url, options: .atomic)\n`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/mobile/modules/bad/Bad.kt",
+      `sqlite3_bind_text(stmt, 1, ptr, -1, SQLITE_STATIC)\nval mime = contentResolver.getType(uri)\n`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/mobile/plugins/good.js",
+      `module.exports = 'val resolvedType = runCatching { contentResolver.getType(streamUri) }.getOrNull()';\n`,
+    );
+
+    const report = buildHealthReport(repo);
+    expect(report.sourceFiles).toBe(8);
+    expect(report.hardcodedCjkStrings.map((f) => f.file)).toContain("apps/web/src/ext.jsx");
+    expect(report.asAnyEscapes.map((f) => f.file)).toEqual(["packages/core/src/mod.cts"]);
+    expect(report.forbiddenMathRandom.map((f) => f.file).sort()).toEqual([
+      "packages/core/src/mod.cts",
+      "packages/core/src/mod.mts",
+      "scripts/helper.cjs",
+    ]);
+    expect(report.inlineReplicaReaders).toHaveLength(2);
+    expect(report.mobileNativeSecurityViolations.map((v) => v.name).sort()).toEqual([
+      "native-sqlite-static",
+      "native-swift-try-optional-write",
+      "native-unguarded-content-resolver-gettype",
+      "native-userdefaults-standard",
+    ]);
+    expect(scanCodeSmellRepo(repo).scannedFiles).toBe(8);
   });
 });

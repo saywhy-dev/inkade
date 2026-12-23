@@ -1,0 +1,338 @@
+/**
+ * Locks gate configuration constants themselves (scan roots, extensions, exempt sets,
+ * self-exclusion allowlist, path classification tables, allowlists, and per-reason
+ * expected-error budgets) so weakening a detector fails `check:ratchet-lock`.
+ */
+import {
+  isFiniteNum,
+  isRecord,
+  readConst,
+  readNumericBudgetMap,
+  readRegexLiteral,
+  readStringSet,
+} from "./ratchet-lock-helpers.ts";
+
+export interface GateConfigSnapshot {
+  readonly health?: string | undefined;
+  readonly codeSmellMetrics?: string | undefined;
+  readonly codeSmellPathClassification?: string | undefined;
+  readonly codeSmellAllowlist?: string | undefined;
+  readonly codeHealthReport?: string | undefined;
+  readonly catchLoggingAudit?: string | undefined;
+  readonly codeHygieneGuards?: string | undefined;
+}
+
+export const GATE_CONFIG_FILES = {
+  codeSmellMetrics: "scripts/lib/code-smell-metrics.ts",
+  codeSmellPathClassification: "scripts/lib/code-smell-path-classification.ts",
+  codeSmellAllowlist: "scripts/lib/code-smell-allowlist.ts",
+  codeHealthReport: "scripts/lib/code-health-report.ts",
+  catchLoggingAudit: "scripts/lib/catch-logging-audit.ts",
+  codeHygieneGuards: "scripts/lib/code-hygiene-guards.ts",
+} as const;
+
+function readStringArray(source: string, name: string): readonly string[] | undefined {
+  const val = readConst(source, name);
+  if (!Array.isArray(val)) return undefined;
+  return val.every((item): item is string => typeof item === "string") ? val : undefined;
+}
+
+function lockSupersetList(
+  file: string,
+  constName: string,
+  baseSrc: string,
+  curSrc: string,
+  label: string,
+  violations: string[],
+  kind: "array" | "set",
+): void {
+  const reader = kind === "array" ? readStringArray : readStringSet;
+  const baseList = reader(baseSrc, constName);
+  if (baseList === undefined) return;
+  const curList = reader(curSrc, constName);
+  if (curList === undefined) {
+    violations.push(`[${label}] ${file}: ${constName} was removed or made unparseable.`);
+    return;
+  }
+  const curSet = new Set(curList);
+  for (const item of baseList) {
+    if (!curSet.has(item)) {
+      violations.push(`[${label}] ${file}: ${constName} removed required entry "${item}".`);
+    }
+  }
+}
+
+function lockSubsetList(
+  file: string,
+  constName: string,
+  baseSrc: string,
+  curSrc: string,
+  label: string,
+  violations: string[],
+  kind: "array" | "set",
+): void {
+  const reader = kind === "array" ? readStringArray : readStringSet;
+  const baseList = reader(baseSrc, constName);
+  if (baseList === undefined) return;
+  const curList = reader(curSrc, constName);
+  if (curList === undefined) {
+    violations.push(`[${label}] ${file}: ${constName} was removed or made unparseable.`);
+    return;
+  }
+  const baseSet = new Set(baseList);
+  for (const item of curList) {
+    if (!baseSet.has(item)) {
+      violations.push(`[${label}] ${file}: ${constName} added new entry "${item}".`);
+    }
+  }
+}
+
+function lockExactRegex(
+  file: string,
+  constName: string,
+  baseSrc: string,
+  curSrc: string,
+  label: string,
+  violations: string[],
+): void {
+  const baseRegex = readRegexLiteral(baseSrc, constName);
+  if (baseRegex === undefined) return;
+  const curRegex = readRegexLiteral(curSrc, constName);
+  if (curRegex === undefined) {
+    violations.push(`[${label}] ${file}: ${constName} was removed or made unparseable.`);
+    return;
+  }
+  if (curRegex !== baseRegex) {
+    violations.push(
+      `[${label}] ${file}: ${constName} changed (${baseRegex} -> ${curRegex}).`,
+    );
+  }
+}
+
+function lockMaxNumericConst(
+  file: string,
+  constName: string,
+  baseSrc: string,
+  curSrc: string,
+  label: string,
+  violations: string[],
+): void {
+  const baseVal = readConst(baseSrc, constName);
+  if (baseVal === undefined) return;
+  const curVal = readConst(curSrc, constName);
+  if (!isFiniteNum(baseVal)) {
+    violations.push(`[${label}] base ${file}: ${constName} is non-numeric.`);
+    return;
+  }
+  if (!isFiniteNum(curVal) || curVal > baseVal) {
+    violations.push(
+      `[${label}] ${file}: ${constName} increased or removed (${baseVal} -> ${String(curVal)}).`,
+    );
+  }
+}
+
+function lockBudgetMapConst(
+  file: string,
+  constName: string,
+  baseSrc: string | undefined,
+  curSrc: string,
+  label: string,
+  violations: string[],
+): void {
+  const curMap = readNumericBudgetMap(curSrc, constName);
+  const baseMap = baseSrc === undefined ? undefined : readNumericBudgetMap(baseSrc, constName);
+  if (baseMap === undefined) {
+    if (curSrc.includes(`const ${constName}`) && curMap === undefined) {
+      violations.push(`[${label}] ${file}: ${constName} could not be parsed as a numeric map.`);
+    }
+    return;
+  }
+  if (curMap === undefined) {
+    violations.push(`[${label}] ${file}: ${constName} was removed or made unparseable.`);
+    return;
+  }
+  for (const [key, value] of Object.entries(curMap)) {
+    const baseVal = baseMap[key];
+    if (baseVal === undefined) {
+      violations.push(`[${label}] ${file}: ${constName} added new reason "${key}" (${value}).`);
+    } else if (value > baseVal) {
+      violations.push(
+        `[${label}] ${file}: ${constName}.${key} increased (${baseVal} -> ${value}).`,
+      );
+    }
+  }
+  for (const key of Object.keys(baseMap)) {
+    if (!Object.hasOwn(curMap, key)) {
+      violations.push(`[${label}] ${file}: ${constName} removed reason "${key}".`);
+    }
+  }
+}
+
+function lockCodeHealthConfig(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  if (curSrc === undefined) return;
+  const file = "scripts/check-code-health.ts";
+  lockBudgetMapConst(file, "MAX_EXPECTED_ERROR_BY_REASON", baseSrc, curSrc, label, violations);
+  if (baseSrc === undefined) return;
+  lockMaxNumericConst(file, "hardMaxLogicFileLines", baseSrc, curSrc, label, violations);
+  lockMaxNumericConst(file, "MAX_MOBILE_ROUTE_SHELL_LINES", baseSrc, curSrc, label, violations);
+  lockMaxNumericConst(file, "MAX_FUNCTION_CYCLOMATIC_COMPLEXITY", baseSrc, curSrc, label, violations);
+  lockSubsetList(file, "SIZE_EXEMPT_FILES", baseSrc, curSrc, label, violations, "set");
+  lockSubsetList(file, "CJK_BENIGN_TOKEN_ALLOWLIST", baseSrc, curSrc, label, violations, "set");
+  lockSupersetList(file, "SCAN_DIRS", baseSrc, curSrc, label, violations, "array");
+  lockSupersetList(file, "WORKSPACE_ROOTS", baseSrc, curSrc, label, violations, "array");
+  lockSupersetList(file, "SOURCE_EXTENSIONS", baseSrc, curSrc, label, violations, "array");
+  lockExactRegex(file, "DECLARATIVE_DATA_FILE_RE", baseSrc, curSrc, label, violations);
+}
+
+function lockCodeSmellMetricsConfig(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  const file = GATE_CONFIG_FILES.codeSmellMetrics;
+  if (baseSrc !== undefined && curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  if (curSrc === undefined) return;
+  if (baseSrc !== undefined) {
+    lockSupersetList(file, "SCAN_ROOTS", baseSrc, curSrc, label, violations, "array");
+    lockSupersetList(file, "SOURCE_EXTENSIONS", baseSrc, curSrc, label, violations, "array");
+    lockSubsetList(
+      file,
+      "CODE_SMELL_SELF_SCAN_EXCLUDED_FILES",
+      baseSrc,
+      curSrc,
+      label,
+      violations,
+      "set",
+    );
+  }
+  if (readRegexLiteral(curSrc, "CODE_SMELL_SELF_SCAN_EXCLUDED_RE") !== undefined) {
+    violations.push(
+      `[${label}] ${file}: broad CODE_SMELL_SELF_SCAN_EXCLUDED_RE must stay replaced by exact CODE_SMELL_SELF_SCAN_EXCLUDED_FILES.`,
+    );
+  }
+}
+
+function lockCodeSmellPathClassConfig(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  const file = GATE_CONFIG_FILES.codeSmellPathClassification;
+  if (baseSrc !== undefined && curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  if (baseSrc === undefined || curSrc === undefined) return;
+  lockSupersetList(file, "DOMAIN_PATH_PREFIXES", baseSrc, curSrc, label, violations, "array");
+  lockSupersetList(file, "DOMAIN_EXACT_FILES", baseSrc, curSrc, label, violations, "set");
+  lockSubsetList(file, "DISPLAY_PATH_PREFIXES", baseSrc, curSrc, label, violations, "array");
+  lockSubsetList(file, "DISPLAY_APP_TSX_PREFIXES", baseSrc, curSrc, label, violations, "array");
+  lockExactRegex(file, "DISPLAY_FILENAME_RE", baseSrc, curSrc, label, violations);
+}
+
+function lockCodeSmellAllowlistConfig(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  const file = GATE_CONFIG_FILES.codeSmellAllowlist;
+  if (baseSrc !== undefined && curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  if (curSrc === undefined) return;
+  const curEntries = readConst(curSrc, "CODE_SMELL_ALLOWLIST");
+  if (!Array.isArray(curEntries)) {
+    violations.push(`[${label}] ${file}: CODE_SMELL_ALLOWLIST could not be parsed as an array.`);
+    return;
+  }
+  const baseEntries = baseSrc === undefined ? undefined : readConst(baseSrc, "CODE_SMELL_ALLOWLIST");
+  if (Array.isArray(baseEntries) && curEntries.length > baseEntries.length) {
+    violations.push(
+      `[${label}] ${file}: CODE_SMELL_ALLOWLIST grew (${baseEntries.length} -> ${curEntries.length}).`,
+    );
+  }
+  if (curEntries.some((entry) => !isRecord(entry))) {
+    violations.push(`[${label}] ${file}: CODE_SMELL_ALLOWLIST contains non-object entry.`);
+  }
+}
+
+export function lockGateConfigConstants(
+  base: GateConfigSnapshot,
+  current: GateConfigSnapshot,
+  label: string,
+  violations: string[],
+): void {
+  lockCodeHealthConfig(base.health, current.health, label, violations);
+  lockCodeSmellMetricsConfig(base.codeSmellMetrics, current.codeSmellMetrics, label, violations);
+  lockCodeSmellPathClassConfig(
+    base.codeSmellPathClassification,
+    current.codeSmellPathClassification,
+    label,
+    violations,
+  );
+  lockCodeSmellAllowlistConfig(
+    base.codeSmellAllowlist,
+    current.codeSmellAllowlist,
+    label,
+    violations,
+  );
+  if (base.codeHealthReport !== undefined && current.codeHealthReport === undefined) {
+    violations.push(`[${label}] ${GATE_CONFIG_FILES.codeHealthReport} was deleted.`);
+  } else if (base.codeHealthReport !== undefined && current.codeHealthReport !== undefined) {
+    lockExactRegex(
+      GATE_CONFIG_FILES.codeHealthReport,
+      "CJK_DICTIONARY_PATH_RE",
+      base.codeHealthReport,
+      current.codeHealthReport,
+      label,
+      violations,
+    );
+  }
+  if (base.catchLoggingAudit !== undefined && current.catchLoggingAudit === undefined) {
+    violations.push(`[${label}] ${GATE_CONFIG_FILES.catchLoggingAudit} was deleted.`);
+  } else if (base.catchLoggingAudit !== undefined && current.catchLoggingAudit !== undefined) {
+    lockSubsetList(
+      GATE_CONFIG_FILES.catchLoggingAudit,
+      "LOGGER_METHODS",
+      base.catchLoggingAudit,
+      current.catchLoggingAudit,
+      label,
+      violations,
+      "set",
+    );
+    lockSubsetList(
+      GATE_CONFIG_FILES.catchLoggingAudit,
+      "CONSOLE_LOG_METHODS",
+      base.catchLoggingAudit,
+      current.catchLoggingAudit,
+      label,
+      violations,
+      "set",
+    );
+  }
+  if (base.codeHygieneGuards !== undefined && current.codeHygieneGuards === undefined) {
+    violations.push(`[${label}] ${GATE_CONFIG_FILES.codeHygieneGuards} was deleted.`);
+  } else if (base.codeHygieneGuards !== undefined && current.codeHygieneGuards !== undefined) {
+    lockSubsetList(
+      GATE_CONFIG_FILES.codeHygieneGuards,
+      "MATH_RANDOM_ALLOWLIST",
+      base.codeHygieneGuards,
+      current.codeHygieneGuards,
+      label,
+      violations,
+      "set",
+    );
+  }
+}

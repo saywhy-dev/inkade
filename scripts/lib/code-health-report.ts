@@ -6,6 +6,19 @@ import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as ts from "typescript";
 import {
+  blockHasNonNestedCallMatch,
+  isFunctionBoundary,
+  isLoggingCallExpression,
+  isUnhandledCatchClause,
+  isUnresolvedDotCatchCall,
+  unwrapTsExprNode,
+} from "./catch-logging-audit.ts";
+import {
+  collectTsCommentDirectiveFindings,
+  isForbiddenMathRandom,
+  isInlineReplicaReaderCall,
+} from "./code-hygiene-guards.ts";
+import {
   collectExpectedErrorAuditContext,
   isInertExpectedErrorAliasDeclaration,
   isInvalidExpectedErrorCallExpr,
@@ -31,11 +44,23 @@ export interface HealthMeasureThresholds {
 export interface FileHealthMeasurement {
   readonly silentCatches: Finding[];
   readonly intentionalFallbackCatches: Finding[];
+  readonly expectedErrorCalls: Finding[];
+  readonly dotCatchUnresolved: Finding[];
+  readonly unhandledCatches: Finding[];
   readonly cjkStrings: Finding[];
+  readonly cjkTemplateLiterals: Finding[];
   readonly assertionEscapes: Finding[];
   readonly asNeverEscapes: Finding[];
+  readonly asAnyEscapes: Finding[];
+  readonly parenAsUnknownAs: Finding[];
+  readonly tsCommentDirectives: Finding[];
   readonly highComplexity: Finding[];
   readonly hardCapComplexity: Finding[];
+  readonly highComplexityInlineCallbacks: Finding[];
+  readonly maxInlineCallbackComplexity: number;
+  readonly oversizedFunctions250: Finding[];
+  readonly forbiddenMathRandom: Finding[];
+  readonly inlineReplicaReaders: Finding[];
   readonly maxComplexity: number;
 }
 
@@ -45,8 +70,8 @@ const CJK_COPY_RE = /[\u3040-\u30FF\u3400-\u9FFF\uF900-\uFAFF]/;
 /** Curated dictionaries/catalogs are data, not ad-hoc user-facing prompts. */
 const CJK_DICTIONARY_PATH_RE =
   /(?:^|\/)(?:locales|i18n|dictionar(?:y|ies)|catalogs?)(?:\/|$)|(?:^|\/)(?:registry|descriptors|presets|messages|labels|template-catalog)\.ts$/;
-const CONSOLE_LOG_METHODS: ReadonlySet<string> = new Set(["log", "warn", "error", "info", "debug"]);
 const INTENTIONAL_FALLBACK_RE = /intentional-fallback:/g;
+const FUNCTION_LINE_SOFT_WALL = 250;
 
 const CYCLOMATIC_DECISION_KINDS: ReadonlySet<ts.SyntaxKind> = new Set<ts.SyntaxKind>([
   ts.SyntaxKind.IfStatement,
@@ -61,6 +86,9 @@ const CYCLOMATIC_DECISION_KINDS: ReadonlySet<ts.SyntaxKind> = new Set<ts.SyntaxK
   ts.SyntaxKind.AmpersandAmpersandToken,
   ts.SyntaxKind.BarBarToken,
   ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.BarBarEqualsToken,
+  ts.SyntaxKind.AmpersandAmpersandEqualsToken,
+  ts.SyntaxKind.QuestionQuestionEqualsToken,
 ]);
 
 function functionName(node: ts.Node, sourceFile: ts.SourceFile): string {
@@ -80,19 +108,6 @@ function functionName(node: ts.Node, sourceFile: ts.SourceFile): string {
   return "<anonymous>";
 }
 
-function unwrapTsExprNode(expr: ts.Expression): ts.Expression {
-  let curr = expr;
-  while (
-    ts.isParenthesizedExpression(curr) ||
-    ts.isAsExpression(curr) ||
-    ts.isSatisfiesExpression(curr) ||
-    ts.isNonNullExpression(curr)
-  ) {
-    curr = curr.expression;
-  }
-  return curr;
-}
-
 function unwrapHealthConfigExpr(expr: ts.Expression): ts.Expression {
   let curr = expr;
   while (
@@ -105,81 +120,17 @@ function unwrapHealthConfigExpr(expr: ts.Expression): ts.Expression {
   return curr;
 }
 
-function getStaticPropertyAccess(
-  expr: ts.Expression,
-): { readonly target: ts.Expression; readonly name: string } | null {
-  const u = unwrapTsExprNode(expr);
-  if (ts.isPropertyAccessExpression(u)) {
-    return { target: unwrapTsExprNode(u.expression), name: u.name.text };
-  }
-  if (
-    ts.isElementAccessExpression(u) &&
-    (ts.isStringLiteral(u.argumentExpression) ||
-      ts.isNoSubstitutionTemplateLiteral(u.argumentExpression))
-  ) {
-    return { target: unwrapTsExprNode(u.expression), name: u.argumentExpression.text };
-  }
-  return null;
-}
-
-function isLoggingCallExpression(call: ts.CallExpression): boolean {
-  const member = getStaticPropertyAccess(call.expression);
-  if (!member) return false;
-  if (
-    ts.isIdentifier(member.target) &&
-    member.target.text === "console" &&
-    CONSOLE_LOG_METHODS.has(member.name)
-  ) {
-    return true;
-  }
-  if (ts.isIdentifier(member.target) && member.target.text === "logger") return true;
-  const targetMember = getStaticPropertyAccess(member.target);
-  return targetMember !== null && targetMember.name === "logger";
-}
-
-function isFunctionBoundary(node: ts.Node): boolean {
-  return (
-    ts.isFunctionDeclaration(node) ||
-    ts.isFunctionExpression(node) ||
-    ts.isArrowFunction(node) ||
-    ts.isMethodDeclaration(node) ||
-    ts.isConstructorDeclaration(node) ||
-    ts.isGetAccessorDeclaration(node) ||
-    ts.isSetAccessorDeclaration(node)
-  );
-}
-
-function blockHasNonNestedMatch(
-  block: ts.Block,
-  pred: (call: ts.CallExpression) => boolean,
-): boolean {
-  let found = false;
-  const visit = (curr: ts.Node): void => {
-    if (found || isFunctionBoundary(curr)) return;
-    if (ts.isCallExpression(curr) && pred(curr)) {
-      found = true;
-      return;
-    }
-    ts.forEachChild(curr, visit);
-  };
-  for (const stmt of block.statements) {
-    visit(stmt);
-    if (found) return true;
-  }
-  return false;
-}
-
 function hasExpectedErrorHelperCall(
   block: ts.Block,
   auditContext: ExpectedErrorAuditContext,
 ): boolean {
   if (auditContext.trustedNames.size === 0) return false;
-  return blockHasNonNestedMatch(block, (call) => isValidExpectedErrorCall(call, auditContext));
+  return blockHasNonNestedCallMatch(block, (call) => isValidExpectedErrorCall(call, auditContext));
 }
 
 function collectCalledLocalIdentifiers(block: ts.Block): Set<string> {
   const called = new Set<string>();
-  blockHasNonNestedMatch(block, (call) => {
+  blockHasNonNestedCallMatch(block, (call) => {
     const callee = unwrapTsExprNode(call.expression);
     if (ts.isIdentifier(callee)) called.add(callee.text);
     return false;
@@ -242,6 +193,7 @@ function forEachCommentInNode(
   sourceFile: ts.SourceFile,
   callback: (range: ts.CommentRange, commentText: string) => boolean | void,
   explicitBounds?: { readonly minPos: number; readonly maxEnd: number },
+  stopAtNestedFunction = false,
 ): void {
   let bounds = explicitBounds;
   if (!bounds) {
@@ -270,6 +222,7 @@ function forEachCommentInNode(
     if (stopped) return;
     inspectRanges(ts.getLeadingCommentRanges(text, curr.pos));
     inspectRanges(ts.getTrailingCommentRanges(text, curr.end));
+    if (stopAtNestedFunction && curr !== node && isFunctionBoundary(curr)) return;
     for (const child of curr.getChildren(sourceFile)) {
       visit(child);
       if (stopped) return;
@@ -320,20 +273,20 @@ function hasIntentionalFallbackComment(
       return false;
     },
     bounds,
+    true,
   );
   return found;
 }
 
 function isSilentCatch(
   node: ts.CatchClause,
-  text: string,
-  sourceFile: ts.SourceFile,
+  hasIntentionalFallback: boolean,
   auditContext: ExpectedErrorAuditContext,
 ): boolean {
   if (
     hasExpectedErrorHelperCall(node.block, auditContext) ||
-    hasIntentionalFallbackComment(node, text, sourceFile) ||
-    blockHasNonNestedMatch(node.block, isLoggingCallExpression)
+    hasIntentionalFallback ||
+    blockHasNonNestedCallMatch(node.block, isLoggingCallExpression)
   ) {
     return false;
   }
@@ -345,16 +298,22 @@ function isSilentCatch(
 }
 
 /**
- * CJK copy audit covers `.ts` **and** `.tsx` (DEF-11): the old `.ts`-only test ignored every
- * React component/prompt, which is exactly where hardcoded UI copy lives.
+ * CJK copy audit covers `.ts`, `.tsx`, `.jsx`, `.mts`, and `.cts` (DEF-11 + GATE-6):
+ * ignoring React components/JSX or module-typed TS files hides hardcoded UI copy.
  */
 export function isCjkAuditTargetForRoots(
   relPath: string,
   workspaceRoots: readonly string[],
 ): boolean {
+  const isTargetExt =
+    relPath.endsWith(".ts") ||
+    relPath.endsWith(".tsx") ||
+    relPath.endsWith(".jsx") ||
+    relPath.endsWith(".mts") ||
+    relPath.endsWith(".cts");
   return (
     workspaceRoots.some((root) => relPath.startsWith(`${root}/`)) &&
-    (relPath.endsWith(".ts") || relPath.endsWith(".tsx")) &&
+    isTargetExt &&
     !relPath.endsWith(".d.ts") &&
     !CJK_DICTIONARY_PATH_RE.test(relPath)
   );
@@ -393,12 +352,23 @@ interface MeasureAccumulator {
   readonly thresholds: HealthMeasureThresholds;
   readonly highComplexity: Finding[];
   readonly hardCapComplexity: Finding[];
+  readonly highComplexityInlineCallbacks: Finding[];
+  readonly oversizedFunctions250: Finding[];
   readonly silentCatches: Finding[];
+  readonly expectedErrorCalls: Finding[];
+  readonly dotCatchUnresolved: Finding[];
+  readonly unhandledCatches: Finding[];
   readonly cjkStrings: Finding[];
+  readonly cjkTemplateLiterals: Finding[];
   readonly assertionEscapes: Finding[];
   readonly asNeverEscapes: Finding[];
+  readonly asAnyEscapes: Finding[];
+  readonly parenAsUnknownAs: Finding[];
+  readonly forbiddenMathRandom: Finding[];
+  readonly inlineReplicaReaders: Finding[];
   readonly lineOf: (node: ts.Node) => number;
   maxComplexity: number;
+  maxInlineCallbackComplexity: number;
 }
 
 function isExportDefaultFunctionExpr(node: ts.Node): boolean {
@@ -440,45 +410,89 @@ function unwrapTypeNode(typeNode: ts.TypeNode): ts.TypeNode {
 }
 
 function collectFunctionComplexity(node: ts.Node, acc: MeasureAccumulator): void {
-  if (!isMeasuredFunctionNode(node)) return;
-  const score = cyclomaticComplexity(node);
-  if (score > acc.maxComplexity) acc.maxComplexity = score;
-  if (score > acc.thresholds.maxFunctionCyclomaticComplexity) {
-    acc.highComplexity.push({
-      file: acc.relPath,
-      name: functionName(node, acc.sourceFile),
-      lines: score,
-    });
+  const isNamedMeasured = isMeasuredFunctionNode(node);
+  const isInlineCallback = !isNamedMeasured && isFunctionBoundary(node);
+  if (isNamedMeasured) {
+    const score = cyclomaticComplexity(node);
+    if (score > acc.maxComplexity) acc.maxComplexity = score;
+    if (score > acc.thresholds.maxFunctionCyclomaticComplexity) {
+      acc.highComplexity.push({
+        file: acc.relPath,
+        name: functionName(node, acc.sourceFile),
+        lines: score,
+      });
+    }
+    if (score > acc.thresholds.hardCapCc) {
+      acc.hardCapComplexity.push({
+        file: acc.relPath,
+        name: functionName(node, acc.sourceFile),
+        lines: score,
+      });
+    }
+  } else if (isInlineCallback) {
+    const score = cyclomaticComplexity(node);
+    if (score > acc.maxInlineCallbackComplexity) acc.maxInlineCallbackComplexity = score;
+    if (score > acc.thresholds.maxFunctionCyclomaticComplexity) {
+      acc.highComplexityInlineCallbacks.push({
+        file: acc.relPath,
+        name: `<inline:${acc.lineOf(node)}>`,
+        lines: score,
+      });
+    }
   }
-  if (score > acc.thresholds.hardCapCc) {
-    acc.hardCapComplexity.push({
-      file: acc.relPath,
-      name: functionName(node, acc.sourceFile),
-      lines: score,
-    });
+  if (isFunctionBoundary(node)) {
+    const startLine = acc.lineOf(node);
+    const endLine =
+      acc.sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
+    const span = endLine - startLine + 1;
+    if (span > FUNCTION_LINE_SOFT_WALL) {
+      acc.oversizedFunctions250.push({
+        file: acc.relPath,
+        name: `L${startLine}-${endLine}`,
+        lines: span,
+      });
+    }
   }
 }
 
 function collectAssertionEscapes(node: ts.Node, acc: MeasureAccumulator): void {
-  if (
-    (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) &&
-    unwrapTypeNode(node.type).kind === ts.SyntaxKind.NeverKeyword
-  ) {
-    acc.asNeverEscapes.push({
-      file: acc.relPath,
-      name: ts.isTypeAssertionExpression(node) ? "<never>" : "as never",
-      lines: acc.lineOf(node),
-    });
-  } else if (
-    ts.isAsExpression(node) &&
-    unwrapTypeNode(node.type).kind === ts.SyntaxKind.UnknownKeyword &&
-    ts.isAsExpression(node.parent)
-  ) {
-    acc.assertionEscapes.push({
-      file: acc.relPath,
-      name: "as unknown as",
-      lines: acc.lineOf(node),
-    });
+  if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {
+    const targetKind = unwrapTypeNode(node.type).kind;
+    if (targetKind === ts.SyntaxKind.NeverKeyword) {
+      acc.asNeverEscapes.push({
+        file: acc.relPath,
+        name: ts.isTypeAssertionExpression(node) ? "<never>" : "as never",
+        lines: acc.lineOf(node),
+      });
+    } else if (targetKind === ts.SyntaxKind.AnyKeyword) {
+      acc.asAnyEscapes.push({
+        file: acc.relPath,
+        name: ts.isTypeAssertionExpression(node) ? "<any>" : "as any",
+        lines: acc.lineOf(node),
+      });
+    } else if (targetKind === ts.SyntaxKind.UnknownKeyword) {
+      let parent: ts.Node | undefined = node.parent;
+      let crossedParen = false;
+      while (parent && ts.isParenthesizedExpression(parent)) {
+        crossedParen = true;
+        parent = parent.parent;
+      }
+      if (parent && (ts.isAsExpression(parent) || ts.isTypeAssertionExpression(parent))) {
+        if (crossedParen) {
+          acc.parenAsUnknownAs.push({
+            file: acc.relPath,
+            name: "(as unknown) as",
+            lines: acc.lineOf(node),
+          });
+        } else if (ts.isAsExpression(node) && ts.isAsExpression(parent)) {
+          acc.assertionEscapes.push({
+            file: acc.relPath,
+            name: "as unknown as",
+            lines: acc.lineOf(node),
+          });
+        }
+      }
+    }
   } else if (ts.isNonNullExpression(node)) {
     acc.assertionEscapes.push({ file: acc.relPath, name: "non-null !", lines: acc.lineOf(node) });
   }
@@ -490,6 +504,15 @@ function isCjkCopyLiteral(
   allowlist: ReadonlySet<string>,
 ): boolean {
   if (!auditCjk) return false;
+  if (ts.isJsxText(node)) {
+    const trimmed = node.text.trim();
+    return (
+      trimmed.length > 0 &&
+      CJK_RE.test(trimmed) &&
+      CJK_COPY_RE.test(trimmed) &&
+      !allowlist.has(trimmed)
+    );
+  }
   if (!ts.isStringLiteral(node) && !ts.isNoSubstitutionTemplateLiteral(node)) return false;
   return (
     CJK_RE.test(node.text) &&
@@ -499,20 +522,50 @@ function isCjkCopyLiteral(
   );
 }
 
+function hasCjkTemplatePart(node: ts.TemplateExpression, allowlist: ReadonlySet<string>): boolean {
+  const parts = [node.head.text, ...node.templateSpans.map((span) => span.literal.text)];
+  return parts.some(
+    (part) => CJK_RE.test(part) && CJK_COPY_RE.test(part) && !allowlist.has(part.trim()),
+  );
+}
+
+function scriptKindForHealthPath(relPath: string): ts.ScriptKind {
+  if (relPath.endsWith(".tsx") || relPath.endsWith(".jsx")) return ts.ScriptKind.TSX;
+  if (relPath.endsWith(".js") || relPath.endsWith(".mjs") || relPath.endsWith(".cjs")) {
+    return ts.ScriptKind.JS;
+  }
+  return ts.ScriptKind.TS;
+}
+
 export function measureHealthFile(
   relPath: string,
   text: string,
   repoRoot: string,
   thresholds: HealthMeasureThresholds,
 ): FileHealthMeasurement {
-  const sourceKind = relPath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, sourceKind);
+  const sourceFile = ts.createSourceFile(
+    relPath,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKindForHealthPath(relPath),
+  );
   const highComplexity: Finding[] = [];
   const hardCapComplexity: Finding[] = [];
+  const highComplexityInlineCallbacks: Finding[] = [];
+  const oversizedFunctions250: Finding[] = [];
   const silentCatches: Finding[] = [];
+  const expectedErrorCalls: Finding[] = [];
+  const dotCatchUnresolved: Finding[] = [];
+  const unhandledCatches: Finding[] = [];
   const cjkStrings: Finding[] = [];
+  const cjkTemplateLiterals: Finding[] = [];
   const assertionEscapes: Finding[] = [];
   const asNeverEscapes: Finding[] = [];
+  const asAnyEscapes: Finding[] = [];
+  const parenAsUnknownAs: Finding[] = [];
+  const forbiddenMathRandom: Finding[] = [];
+  const inlineReplicaReaders: Finding[] = [];
   const auditCjk = isCjkAuditTargetForRoots(relPath, thresholds.workspaceRoots);
   const auditContext = collectExpectedErrorAuditContext(sourceFile, {
     filePath: relPath,
@@ -527,23 +580,93 @@ export function measureHealthFile(
     thresholds,
     highComplexity,
     hardCapComplexity,
+    highComplexityInlineCallbacks,
+    oversizedFunctions250,
     silentCatches,
+    expectedErrorCalls,
+    dotCatchUnresolved,
+    unhandledCatches,
     cjkStrings,
+    cjkTemplateLiterals,
     assertionEscapes,
     asNeverEscapes,
+    asAnyEscapes,
+    parenAsUnknownAs,
+    forbiddenMathRandom,
+    inlineReplicaReaders,
     lineOf,
     maxComplexity: 1,
+    maxInlineCallbackComplexity: 1,
+  };
+
+  const inspectCallExpr = (node: ts.CallExpression): void => {
+    const secondArg = node.arguments[1];
+    if (
+      secondArg !== undefined &&
+      auditContext.trustedNames.size > 0 &&
+      isValidExpectedErrorCall(node, auditContext)
+    ) {
+      const reasonArg = unwrapTsExprNode(secondArg);
+      const reason =
+        ts.isStringLiteral(reasonArg) || ts.isNoSubstitutionTemplateLiteral(reasonArg)
+          ? reasonArg.text
+          : "unknown";
+      expectedErrorCalls.push({ file: relPath, name: reason, lines: lineOf(node) });
+    }
+    if (isUnresolvedDotCatchCall(node, auditContext)) {
+      dotCatchUnresolved.push({
+        file: relPath,
+        name: "dot-catch-unresolved",
+        lines: lineOf(node),
+      });
+    }
+    if (isInlineReplicaReaderCall(node)) {
+      inlineReplicaReaders.push({
+        file: relPath,
+        name: "inline-replica-reader",
+        lines: lineOf(node),
+      });
+    }
+  };
+
+  const inspectCatch = (node: ts.CatchClause): void => {
+    const hasOuterIntentional = hasIntentionalFallbackComment(node, text, sourceFile);
+    if (isSilentCatch(node, hasOuterIntentional, auditContext)) {
+      silentCatches.push({ file: relPath, name: "silent-catch", lines: lineOf(node) });
+    }
+    if (isUnhandledCatchClause(node.block, auditContext, hasOuterIntentional)) {
+      unhandledCatches.push({ file: relPath, name: "unhandled-catch", lines: lineOf(node) });
+    }
+  };
+
+  const inspectCjkNode = (node: ts.Node): void => {
+    if (isCjkCopyLiteral(node, auditCjk, thresholds.cjkBenignTokenAllowlist)) {
+      cjkStrings.push({ file: relPath, name: "cjk-literal", lines: lineOf(node) });
+      return;
+    }
+    if (
+      auditCjk &&
+      ts.isTemplateExpression(node) &&
+      !isNonCopyStringPosition(node) &&
+      hasCjkTemplatePart(node, thresholds.cjkBenignTokenAllowlist)
+    ) {
+      cjkTemplateLiterals.push({ file: relPath, name: "cjk-template", lines: lineOf(node) });
+    }
   };
 
   const visit = (node: ts.Node) => {
     collectFunctionComplexity(node, acc);
-    if (ts.isCatchClause(node) && isSilentCatch(node, text, sourceFile, auditContext)) {
-      silentCatches.push({ file: relPath, name: "silent-catch", lines: lineOf(node) });
+    if (ts.isCatchClause(node)) inspectCatch(node);
+    if (ts.isCallExpression(node)) inspectCallExpr(node);
+    if (isForbiddenMathRandom(relPath, node)) {
+      forbiddenMathRandom.push({
+        file: relPath,
+        name: "math-random",
+        lines: lineOf(node),
+      });
     }
     collectAssertionEscapes(node, acc);
-    if (isCjkCopyLiteral(node, auditCjk, thresholds.cjkBenignTokenAllowlist)) {
-      cjkStrings.push({ file: relPath, name: "cjk-literal", lines: lineOf(node) });
-    }
+    inspectCjkNode(node);
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
@@ -551,11 +674,23 @@ export function measureHealthFile(
   return {
     silentCatches,
     intentionalFallbackCatches: collectIntentionalFallbackComments(relPath, text, sourceFile),
+    expectedErrorCalls,
+    dotCatchUnresolved,
+    unhandledCatches,
     cjkStrings,
+    cjkTemplateLiterals,
     assertionEscapes,
     asNeverEscapes,
+    asAnyEscapes,
+    parenAsUnknownAs,
+    tsCommentDirectives: collectTsCommentDirectiveFindings(relPath, text, sourceFile),
     highComplexity,
     hardCapComplexity,
+    highComplexityInlineCallbacks,
+    maxInlineCallbackComplexity: acc.maxInlineCallbackComplexity,
+    oversizedFunctions250,
+    forbiddenMathRandom,
+    inlineReplicaReaders,
     maxComplexity: acc.maxComplexity,
   };
 }

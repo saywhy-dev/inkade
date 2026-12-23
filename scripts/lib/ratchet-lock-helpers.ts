@@ -58,8 +58,19 @@ function evalAst(
     return isFiniteNum(inner) ? -inner : undefined;
   }
   if (ts.isArrayLiteralExpression(e)) {
-    const items = e.elements.map((el) => evalAst(el, consts, seen));
-    return items.includes(undefined) ? undefined : items;
+    const items: unknown[] = [];
+    for (const el of e.elements) {
+      if (ts.isSpreadElement(el)) {
+        const spread: unknown = evalAst(el.expression, consts, seen);
+        if (!Array.isArray(spread)) return undefined;
+        for (const entry of spread) items.push(entry);
+      } else {
+        const item = evalAst(el, consts, seen);
+        if (item === undefined) return undefined;
+        items.push(item);
+      }
+    }
+    return items;
   }
   if (ts.isNewExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === "Set") {
     const args = e.arguments ?? [];
@@ -96,13 +107,28 @@ export function readConst(source: string, name: string): unknown {
   return expr ? evalAst(expr, consts) : undefined;
 }
 
-function readStringSet(source: string, name: string): readonly string[] | undefined {
+export function readRegexLiteral(source: string, name: string): string | undefined {
+  const sf = ts.createSourceFile("ratchet-lock.ts", source, ts.ScriptTarget.Latest, true);
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const decl of stmt.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name) && decl.name.text === name && decl.initializer) {
+        const expr = unwrap(decl.initializer);
+        if (ts.isRegularExpressionLiteral(expr)) return expr.text;
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function readStringSet(source: string, name: string): readonly string[] | undefined {
   const value = readConst(source, name);
   if (!Array.isArray(value)) return undefined;
   return value.every((item): item is string => typeof item === "string") ? value : undefined;
 }
 
-function readNumericBudgetMap(
+export function readNumericBudgetMap(
   source: string,
   constName: string,
 ): Record<string, number> | undefined {
