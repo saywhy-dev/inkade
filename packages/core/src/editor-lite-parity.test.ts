@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, relative, resolve } from "node:path";
+import ts from "typescript";
 import {
   documentArtifactIdSchema,
   ID_PREFIXES,
@@ -64,58 +66,66 @@ const VALID_OUTLINE_NODE = {
 };
 
 describe("editor-lite and zero-zod mobile bridge parity", () => {
-  test("editor-lite.ts has zero transitive static value imports of zod or non-editor heavy deps", async () => {
-    const script = `
-import ts from "typescript";
-import { existsSync, readFileSync, writeSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
-
-const CORE_SRC_DIR = ${JSON.stringify(CORE_SRC_DIR)};
-const FORBIDDEN = new Set(["zod", "chrono-node", "rrule-temporal", "temporal-polyfill", "gpt-tokenizer", "node-diff3"]);
-
-function collect(filePath) {
-  const src = readFileSync(filePath, "utf8");
-  const sf = ts.createSourceFile(filePath, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const specs = [];
-  for (const stmt of sf.statements) {
-    if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
-      if (stmt.importClause?.isTypeOnly) continue;
-      if (stmt.importClause?.namedBindings && ts.isNamedImports(stmt.importClause.namedBindings) && !stmt.importClause.name && stmt.importClause.namedBindings.elements.every((el) => el.isTypeOnly)) continue;
-      specs.push(stmt.moduleSpecifier.text);
-    } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
-      if (stmt.isTypeOnly) continue;
-      if (stmt.exportClause && ts.isNamedExports(stmt.exportClause) && stmt.exportClause.elements.every((el) => el.isTypeOnly)) continue;
-      specs.push(stmt.moduleSpecifier.text);
-    }
-  }
-  return specs;
-}
-
-function walk(filePath, visited = new Set()) {
-  if (visited.has(filePath) || !existsSync(filePath)) return null;
-  visited.add(filePath);
-  for (const spec of collect(filePath)) {
-    if (FORBIDDEN.has(spec) || spec.startsWith("zod/")) return [relative(CORE_SRC_DIR, filePath), spec];
-    if (spec.startsWith(".")) {
-      const chain = walk(resolve(dirname(filePath), spec), visited);
-      if (chain) return [relative(CORE_SRC_DIR, filePath), ...chain];
-    }
-  }
-  return null;
-}
-
-writeSync(1, JSON.stringify(walk(resolve(CORE_SRC_DIR, "editor-lite.ts"))));
-`;
-    const proc = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
+  test("editor-lite.ts has zero transitive static value imports of zod or non-editor heavy deps", () => {
+    const forbidden = new Set([
+      "zod",
+      "chrono-node",
+      "rrule-temporal",
+      "temporal-polyfill",
+      "gpt-tokenizer",
+      "node-diff3",
     ]);
-    if (exitCode !== 0) {
-      throw new Error(`editor-lite import audit failed: ${stderr}`);
-    }
-    expect(JSON.parse(stdout)).toBeNull();
+
+    const collect = (filePath: string): string[] => {
+      const src = ts.sys.readFile(filePath);
+      if (src === undefined) {
+        throw new Error(`Failed to read source file: ${filePath}`);
+      }
+      const sf = ts.createSourceFile(filePath, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+      const specs: string[] = [];
+      for (const stmt of sf.statements) {
+        if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
+          if (stmt.importClause?.isTypeOnly) continue;
+          if (
+            stmt.importClause?.namedBindings &&
+            ts.isNamedImports(stmt.importClause.namedBindings) &&
+            !stmt.importClause.name &&
+            stmt.importClause.namedBindings.elements.every((el) => el.isTypeOnly)
+          ) {
+            continue;
+          }
+          specs.push(stmt.moduleSpecifier.text);
+        } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+          if (stmt.isTypeOnly) continue;
+          if (
+            stmt.exportClause &&
+            ts.isNamedExports(stmt.exportClause) &&
+            stmt.exportClause.elements.every((el) => el.isTypeOnly)
+          ) {
+            continue;
+          }
+          specs.push(stmt.moduleSpecifier.text);
+        }
+      }
+      return specs;
+    };
+
+    const walk = (filePath: string, visited = new Set<string>()): string[] | null => {
+      if (visited.has(filePath) || !existsSync(filePath)) return null;
+      visited.add(filePath);
+      for (const spec of collect(filePath)) {
+        if (forbidden.has(spec) || spec.startsWith("zod/")) {
+          return [relative(CORE_SRC_DIR, filePath), spec];
+        }
+        if (spec.startsWith(".")) {
+          const chain = walk(resolve(dirname(filePath), spec), visited);
+          if (chain) return [relative(CORE_SRC_DIR, filePath), ...chain];
+        }
+      }
+      return null;
+    };
+
+    expect(walk(resolve(CORE_SRC_DIR, "editor-lite.ts"))).toBeNull();
   });
 
   test("isBrandedId and isDocumentArtifactId match documentArtifactIdSchema on trimmed inputs", () => {
