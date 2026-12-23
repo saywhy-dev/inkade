@@ -458,6 +458,17 @@
     flex: 1 1 auto;
     gap: calc(var(--spacing) * 3);
   }
+
+  /* Support all 4 DrawerSurface variants instead of collapsing popover/sidebar onto background. */
+  [data-control-family="popup"][data-popup-kind="drawer"][data-popup-part="surface"][data-surface-variant="popover"] {
+    --cui-popup-background: var(--popover);
+    --cui-popup-foreground: var(--popover-foreground);
+  }
+
+  [data-control-family="popup"][data-popup-kind="drawer"][data-popup-part="surface"][data-surface-variant="sidebar"] {
+    --cui-popup-background: var(--sidebar);
+    --cui-popup-foreground: var(--sidebar-foreground);
+  }
 }
 
 /* Constrain DocumentKindIcon inside compact sm Badges to 12px so icons stay optically centered with CJK text. */

@@ -133,7 +133,7 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
     ).toEqual([]);
   });
 
-  test("all Control UI skins pass color-contrast, command palette active item & interactive ARIA gates in light and dark modes", async ({
+  test("all Control UI skins pass color-contrast, command palette active item & interactive ARIA gates across light, light-dimmed, dark, dark-dimmed, and sepia modes", async ({
     page,
     seeder,
   }) => {
@@ -153,7 +153,7 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
         "```",
       ].join("\n"),
     });
-    test.setTimeout(300_000);
+    test.setTimeout(420_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     const trigger = page.getByTestId("ui-skin-select-trigger");
     await gotoAndWaitReady(page, "/settings/appearance", trigger);
@@ -165,8 +165,33 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
       "minimal",
       "linear",
     ] as const;
+    const surfaceModes = [
+      { id: "light", dark: false, surface: "light", paper: "none" },
+      { id: "light-dimmed", dark: false, surface: "light-dimmed", paper: "none" },
+      { id: "dark", dark: true, surface: "dark", paper: "none" },
+      { id: "dark-dimmed", dark: true, surface: "dark-dimmed", paper: "none" },
+      { id: "sepia", dark: false, surface: "light", paper: "sepia" },
+    ] as const;
     const routes = ["/settings/appearance", "/library", `/docs/${doc.id}`] as const;
-    const failures: Array<{ skin: string; route: string; theme: string; violations: FormattedViolation[] }> = [];
+    const failures: Array<{ skin: string; route: string; surfaceMode: string; violations: FormattedViolation[] }> = [];
+
+    const applySurfaceMode = async (
+      mode: (typeof surfaceModes)[number],
+    ): Promise<void> => {
+      await setColorScheme(page, mode.dark);
+      await page.evaluate(
+        ({ surface, paper }) => {
+          document.documentElement.dataset.surface = surface;
+          if (paper === "sepia") {
+            document.documentElement.dataset.paper = "sepia";
+          } else {
+            document.documentElement.dataset.paper = "none";
+          }
+        },
+        { surface: mode.surface, paper: mode.paper },
+      );
+      await waitForVisualSettle(page);
+    };
 
     for (const skin of auditedSkins) {
       // Skin selection lives on /settings/appearance; the preference then persists
@@ -179,8 +204,8 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
         } else {
           await waitForVisualSettle(page);
         }
-        for (const dark of [false, true]) {
-          await setColorScheme(page, dark);
+        for (const mode of surfaceModes) {
+          await applySurfaceMode(mode);
           const results = await new AxeBuilder({ page })
             .withRules([
               "color-contrast",
@@ -199,12 +224,12 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
             failures.push({
               skin,
               route,
-              theme: dark ? "dark" : "light",
+              surfaceMode: mode.id,
               violations: summarizeViolations(severe),
             });
           }
 
-          // Audit opened Command Palette selected item highlight contrast on /library for every skin x theme
+          // Audit opened Command Palette selected item highlight contrast on /library for every skin x surface mode
           if (route === "/library") {
             const dialog = await openCommandPalette(page, MOD_KEY);
             const firstOption = dialog.locator("[role='option']").first();
@@ -220,7 +245,7 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
               failures.push({
                 skin,
                 route: `${route} (command-palette)`,
-                theme: dark ? "dark" : "light",
+                surfaceMode: mode.id,
                 violations: summarizeViolations(paletteSevere),
               });
             }
@@ -231,7 +256,7 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
       }
     }
 
-    await setColorScheme(page, false);
+    await applySurfaceMode(surfaceModes[0]);
     expect(
       failures,
       `Skin contrast/ARIA violations:\n${JSON.stringify(failures, null, 2)}`,

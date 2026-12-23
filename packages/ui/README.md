@@ -4,7 +4,7 @@ Pure MIT-licensed UI component and theme layer for Inkade (`apps/web`, `apps/cli
 
 ## Three-Layer Structure
 
-- **Control UI Facade (`src/control-ui/`)**: Channel 3 integration around `@ctrl-ui/react` (`@base-ui/react` + Tailwind CSS v4), on-demand CSS recipe bundles (`control-ui.css` for Web, lean `control-ui-clipper.css` for browser extensions), `<InkadeSkinBoundary>` (`data-skin` scoped to the content subtree, never `<html>`), and **10 switchable pure-CSS skins**: `inkade`, `refined`, `modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, and `windows-98`.
+- **Control UI Facade (`src/control-ui/`)**: Channel 3 integration around `@ctrl-ui/react` (`@base-ui/react` + Tailwind CSS v4), on-demand CSS recipe bundles (`control-ui.css` for Web, lean `control-ui-clipper.css` for browser extensions), `<InkadeSkinBoundary>` (`data-skin` scoped to the content subtree, never `<html>`), and **3 switchable pure-CSS skins**: `inkade`, `minimal`, and `linear`.
 - **Primitives (`@inkade/ui/primitives`)**: Lightweight barrel for extensions and thin hosts (buttons, inputs, dialogs, popovers, selects, badges, segmented controls, Solar Icons & brand icons — zero editor or heavy runtime dependencies).
 - **Composites (`@inkade/ui/composites`)**: 13 zero-business pure UI composites (including `OptionalSelect`, `BoardLane` / `BoardTrack`, `EditorPopoverSurface`, `MonoPreviewBlock`, and form helpers).
 

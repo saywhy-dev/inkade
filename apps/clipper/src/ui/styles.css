@@ -1,6 +1,6 @@
 @import "tailwindcss" source(none);
 @import "@inkade/ui/styles.css";
-@import "@inkade/ui/control-ui.css";
+@import "@inkade/ui/control-ui-clipper.css";
 @import "@inkade/ui/control-ui/all-skins.css";
 
 /* Explicit minimal @source closure for popup, sidepanel, and options (skins stay static via all-skins.css). */
@@ -24,7 +24,15 @@
     color-scheme: light dark;
   }
 
-  .dark {
+  :root[data-surface="light"],
+  :root[data-surface="light-dimmed"],
+  :root[data-paper="sepia"]:not(.dark) {
+    color-scheme: light;
+  }
+
+  .dark,
+  :root.dark[data-surface="dark-dimmed"],
+  :root.dark[data-paper="sepia"] {
     color-scheme: dark;
   }
 

@@ -132,6 +132,7 @@ export type DrawerPopupProps = Omit<CuDrawerContentProps, "side" | "surface" | "
   position?: DrawerPosition | undefined;
   surface?: DrawerSurface | undefined;
   variant?: DrawerVariant | undefined;
+  paperSepia?: boolean | undefined;
   showCloseButton?: boolean | undefined;
   showBar?: boolean | undefined;
 };
@@ -143,6 +144,7 @@ export function DrawerPopup({
   position,
   surface = "popover",
   variant = "default",
+  paperSepia,
   showCloseButton = false,
   showBar = false,
   style,
@@ -153,10 +155,10 @@ export function DrawerPopup({
   const drawerCtx = useContext(InkadeDrawerContext);
   const resolvedSide = side ?? position ?? drawerCtx.side;
   const resolvedVariant = variant === "inset" ? "floating" : "edge";
-  const resolvedSurface = surface === "card" ? "card" : "background";
+  const resolvedSurface: DrawerSurface = surface;
   const place = DRAWER_PLACEMENT[resolvedVariant][resolvedSide];
   const grabbable = resolvedSide === "bottom" || resolvedSide === "top";
-  const { scopeAttrs, modalDepth } = useInkadePortalScope();
+  const { scopeAttrs, modalDepth } = useInkadePortalScope({ paperSepia });
   const backdropBaseStyle = popupBackdropStyle(style);
   const stackedZ = getStackedModalZIndices(modalDepth);
   const backdropStyle = stackedZ

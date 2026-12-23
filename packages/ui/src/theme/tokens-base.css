@@ -150,23 +150,23 @@
   --typeset-flow: 1.05rem;
 
   /* Semantic Status Colors */
-  --destructive: var(--color-red-500);
+  --destructive: var(--color-red-600);
   --destructive-foreground: #ffffff;
   --destructive-text: var(--color-red-700);
   --destructive-border: color-mix(in oklab, var(--destructive) 30%, transparent);
   --destructive-subtle: color-mix(in oklab, var(--destructive) 10%, transparent);
-  --info: var(--color-blue-500);
+  --info: var(--color-blue-600);
   --info-foreground: #ffffff;
   --info-text: var(--color-blue-700);
   --info-border: color-mix(in oklab, var(--info) 30%, transparent);
   --info-subtle: color-mix(in oklab, var(--info) 10%, transparent);
   --success: var(--color-emerald-500);
-  --success-foreground: #ffffff;
+  --success-foreground: oklch(0.17 0 0);
   --success-text: var(--color-emerald-700);
   --success-border: color-mix(in oklab, var(--success) 30%, transparent);
   --success-subtle: color-mix(in oklab, var(--success) 10%, transparent);
   --warning: var(--color-amber-500);
-  --warning-foreground: #ffffff;
+  --warning-foreground: oklch(0.17 0 0);
   --warning-text: var(--color-amber-800);
   --warning-border: color-mix(in oklab, var(--warning) 35%, transparent);
   --warning-subtle: color-mix(in oklab, var(--warning) 10%, transparent);
@@ -190,22 +190,22 @@
   --specular-rim: inset 0 1px 0 rgba(255, 255, 255, 0.10);
 
   --destructive: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
-  --destructive-foreground: #ffffff;
+  --destructive-foreground: oklch(0.17 0 0);
   --destructive-text: var(--color-red-400);
   --destructive-border: color-mix(in oklab, var(--destructive) 40%, transparent);
   --destructive-subtle: color-mix(in oklab, var(--destructive) 15%, transparent);
   --info: var(--color-blue-500);
-  --info-foreground: #ffffff;
+  --info-foreground: oklch(0.17 0 0);
   --info-text: var(--color-blue-400);
   --info-border: color-mix(in oklab, var(--info) 40%, transparent);
   --info-subtle: color-mix(in oklab, var(--info) 15%, transparent);
   --success: var(--color-emerald-500);
-  --success-foreground: #ffffff;
+  --success-foreground: oklch(0.17 0 0);
   --success-text: var(--color-emerald-400);
   --success-border: color-mix(in oklab, var(--success) 40%, transparent);
   --success-subtle: color-mix(in oklab, var(--success) 15%, transparent);
   --warning: var(--color-amber-500);
-  --warning-foreground: #ffffff;
+  --warning-foreground: oklch(0.17 0 0);
   --warning-text: var(--color-amber-400);
   --warning-border: color-mix(in oklab, var(--warning) 40%, transparent);
   --warning-subtle: color-mix(in oklab, var(--warning) 15%, transparent);

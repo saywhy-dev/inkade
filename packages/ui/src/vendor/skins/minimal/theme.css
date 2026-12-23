@@ -48,13 +48,15 @@
   --primary-text: var(--inkade-accent-primary);
   --ring: var(--inkade-accent-ring);
   --scale-primary-seed: var(--inkade-accent-primary);
+  --destructive: var(--color-red-600);
   --destructive-foreground: #ffffff;
   --destructive-text: var(--color-red-700);
+  --info: var(--color-blue-600);
   --info-foreground: #ffffff;
   --info-text: var(--color-blue-700);
-  --success-foreground: #ffffff;
+  --success-foreground: oklch(0.17 0 0);
   --success-text: var(--color-emerald-700);
-  --warning-foreground: #ffffff;
+  --warning-foreground: oklch(0.17 0 0);
   --warning-text: var(--color-amber-800);
 }
 
@@ -63,13 +65,15 @@
   --muted: color-mix(in srgb, var(--foreground) 9%, var(--background));
   --accent: color-mix(in srgb, var(--foreground) 10%, var(--background));
   --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
-  --destructive-foreground: #ffffff;
+  --destructive: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
+  --destructive-foreground: oklch(0.17 0 0);
   --destructive-text: var(--color-red-400);
-  --info-foreground: #ffffff;
+  --info: var(--color-blue-500);
+  --info-foreground: oklch(0.17 0 0);
   --info-text: var(--color-blue-400);
-  --success-foreground: #ffffff;
+  --success-foreground: oklch(0.17 0 0);
   --success-text: var(--color-emerald-400);
-  --warning-foreground: #ffffff;
+  --warning-foreground: oklch(0.17 0 0);
   --warning-text: var(--color-amber-400);
 }
 

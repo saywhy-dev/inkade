@@ -212,9 +212,9 @@ async function buildClipperStyles(): Promise<void> {
     fallbackResolveFromDirs: [rootDir, packagesUiDir],
     aliases: {
       "@inkade/ui/styles.css": join(packagesUiDir, "src/theme/tokens.css"),
-      "@inkade/ui/control-ui.css": join(
+      "@inkade/ui/control-ui-clipper.css": join(
         packagesUiDir,
-        "src/control-ui/control-ui.css",
+        "src/control-ui/control-ui-clipper.css",
       ),
       "@inkade/ui/control-ui/all-skins.css": join(
         packagesUiDir,

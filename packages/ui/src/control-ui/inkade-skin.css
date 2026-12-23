@@ -95,30 +95,62 @@
 }
 
 /* Preserve Dimmed and Sepia surface modes cleanly inside the default Inkade skin. */
-:root[data-surface="light-dimmed"] [data-skin="inkade"][data-skin],
-:root[data-paper="sepia"] [data-skin="inkade"][data-skin] {
+:root[data-surface="light-dimmed"]:not(.dark) [data-skin="inkade"][data-skin],
+:root[data-paper="sepia"]:not(.dark) [data-skin="inkade"][data-skin] {
+  --studio-ground: var(--inkade-surface-studio-ground);
   --background: var(--inkade-surface-background);
   --foreground: var(--inkade-surface-foreground);
   --muted-foreground: var(--inkade-surface-muted-foreground);
   --card: var(--inkade-surface-card);
+  --card-foreground: var(--foreground);
   --popover: var(--inkade-surface-popover);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--inkade-surface-secondary);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--inkade-surface-muted);
+  --accent: var(--inkade-surface-accent);
+  --accent-foreground: var(--foreground);
+  --surface-active: var(--inkade-surface-surface-active);
   --canvas: var(--background);
   --sidebar: var(--inkade-surface-sidebar);
+  --sidebar-accent: var(--inkade-surface-sidebar-accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--inkade-surface-sidebar-border);
   --border: var(--inkade-surface-border);
+  --border-overlay: var(--inkade-surface-border-overlay);
+  --border-focus: var(--inkade-surface-border-focus);
   --input: var(--inkade-surface-input);
+  --code: var(--inkade-surface-code);
+  --code-highlight: var(--inkade-surface-code-highlight);
 }
 
 :root.dark[data-surface="dark-dimmed"] [data-skin="inkade"][data-skin],
 :root.dark[data-paper="sepia"] [data-skin="inkade"][data-skin] {
+  --studio-ground: var(--inkade-surface-studio-ground);
   --background: var(--inkade-surface-background);
   --foreground: var(--inkade-surface-foreground);
   --muted-foreground: var(--inkade-surface-muted-foreground);
   --card: var(--inkade-surface-card);
+  --card-foreground: var(--foreground);
   --popover: var(--inkade-surface-popover);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--inkade-surface-secondary);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--inkade-surface-muted);
+  --accent: var(--inkade-surface-accent);
+  --accent-foreground: var(--foreground);
+  --surface-active: var(--inkade-surface-surface-active);
   --canvas: var(--background);
   --sidebar: var(--inkade-surface-sidebar);
+  --sidebar-accent: var(--inkade-surface-sidebar-accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--inkade-surface-sidebar-border);
   --border: var(--inkade-surface-border);
+  --border-overlay: var(--inkade-surface-border-overlay);
+  --border-focus: var(--inkade-surface-border-focus);
   --input: var(--inkade-surface-input);
+  --code: var(--inkade-surface-code);
+  --code-highlight: var(--inkade-surface-code-highlight);
 }
 
 @media (min-resolution: 2dppx) {

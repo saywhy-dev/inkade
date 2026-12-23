@@ -5,6 +5,9 @@ import React, { useContext, useLayoutEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   getStackedPopupZStyle,
+  INKADE_PAPER_ATTR,
+  INKADE_PAPER_SEPIA_SCOPE_CLASS,
+  INKADE_PAPER_SEPIA_SURFACE_CLASS,
   INKADE_UI_OVERLAY_ATTR,
   type InkadeElementRefOrTarget,
   InkadeIconPackScopeContext,
@@ -48,7 +51,12 @@ export function useInkadePortalScope(
 
   const paperSepia =
     options.paperSepia ??
-    Boolean(paperScopeCtx || resolvedAnchor?.closest('.inkade-paper-sepia, [data-paper="sepia"]'));
+    Boolean(
+      paperScopeCtx ||
+        resolvedAnchor?.closest(
+          `.${INKADE_PAPER_SEPIA_SCOPE_CLASS}, .${INKADE_PAPER_SEPIA_SURFACE_CLASS}, [${INKADE_PAPER_ATTR}="sepia"]`,
+        ),
+    );
 
   const modalAncestorDepth = resolvedAnchor?.closest(MODAL_ANCESTOR_SELECTOR) ? 1 : 0;
   const modalDepth = Math.max(modalDepthCtx, modalAncestorDepth);
@@ -61,7 +69,14 @@ export function useInkadePortalScope(
       ...(fixedLight ? { "data-fixed-light": "true" as const } : {}),
       ...(iconPackId ? { "data-icon-pack": iconPackId } : {}),
       ...(overlayEnabled ? { [INKADE_UI_OVERLAY_ATTR]: "true" as const } : {}),
-      ...(paperSepia ? { className: "inkade-paper-sepia" } : {}),
+      ...(paperSepia
+        ? {
+            [INKADE_PAPER_ATTR]: "sepia" as const,
+            // Carry variable-only scope class so prose.css never paints unrounded square portal backgrounds;
+            // keep the legacy marker class alongside it for downstream DOM scope queries.
+            className: `${INKADE_PAPER_SEPIA_SCOPE_CLASS} ${INKADE_PAPER_SEPIA_SURFACE_CLASS}`,
+          }
+        : {}),
     }),
     [fixedLight, iconPackId, overlayEnabled, paperSepia, skinId],
   );
@@ -84,9 +99,9 @@ export function useInkadePortalScope(
 
 /**
  * Returns DOM-safe skin scope attributes (`data-skin`, `data-fixed-light`, `data-icon-pack`,
- * `data-inkade-ui-overlay`, and conditional `className="inkade-paper-sepia"`) so portaled or
+ * `data-paper="sepia"`, `data-inkade-ui-overlay`, and variable-only sepia scope classes) so portaled or
  * floating surfaces outside `<InkadeSkinBoundary>` keep full skin, contrast, icon pack, sepia,
- * and Escape/outside-dismissal contracts intact.
+ * and Escape/outside-dismissal contracts intact without painting unrounded portal backdrops.
  */
 export function useSkinScopeAttributes(
   options?: UseSkinScopeAttributesOptions,

@@ -57,7 +57,12 @@ import {
   useOverlayDismiss,
   useSkinScopeAttributes,
 } from "./overlay.ts";
-import { getStackedModalZIndices } from "./overlay-scope-core.tsx";
+import {
+  getStackedModalZIndices,
+  INKADE_PAPER_ATTR,
+  INKADE_PAPER_SEPIA_SCOPE_CLASS,
+  INKADE_PAPER_SEPIA_SURFACE_CLASS,
+} from "./overlay-scope-core.tsx";
 
 describe("useOverlayDismiss", () => {
   let dom: JSDOM;
@@ -403,8 +408,9 @@ describe("useOverlayDismiss", () => {
     expect(capturedAttrs).toEqual({
       "data-skin": "linear",
       "data-icon-pack": "lucide",
+      "data-paper": "sepia",
       "data-inkade-ui-overlay": "true",
-      className: "inkade-paper-sepia",
+      className: `${INKADE_PAPER_SEPIA_SCOPE_CLASS} ${INKADE_PAPER_SEPIA_SURFACE_CLASS}`,
     });
 
     const expectedOverlays = [
@@ -426,8 +432,10 @@ describe("useOverlayDismiss", () => {
       expect(node?.getAttribute("data-skin")).toBe("linear");
       expect(node?.getAttribute("data-fixed-light")).toBeNull();
       expect(node?.getAttribute("data-icon-pack")).toBe("lucide");
+      expect(node?.getAttribute(INKADE_PAPER_ATTR)).toBe("sepia");
       expect(node?.getAttribute("data-inkade-ui-overlay")).toBe("true");
-      expect(node?.classList.contains("inkade-paper-sepia")).toBe(true);
+      expect(node?.classList.contains(INKADE_PAPER_SEPIA_SCOPE_CLASS)).toBe(true);
+      expect(node?.classList.contains(INKADE_PAPER_SEPIA_SURFACE_CLASS)).toBe(true);
     }
 
     // Toast viewport must carry full scope attributes too (and never count as active popup menu)
@@ -435,7 +443,9 @@ describe("useOverlayDismiss", () => {
     expect(toastViewport?.getAttribute("data-skin")).toBe("linear");
     expect(toastViewport?.getAttribute("data-fixed-light")).toBeNull();
     expect(toastViewport?.getAttribute("data-icon-pack")).toBe("lucide");
-    expect(toastViewport?.classList.contains("inkade-paper-sepia")).toBe(true);
+    expect(toastViewport?.getAttribute(INKADE_PAPER_ATTR)).toBe("sepia");
+    expect(toastViewport?.classList.contains(INKADE_PAPER_SEPIA_SCOPE_CLASS)).toBe(true);
+    expect(toastViewport?.classList.contains(INKADE_PAPER_SEPIA_SURFACE_CLASS)).toBe(true);
     toastManager.close("non-existent");
 
     // CommandDialog delegates to adapted DialogPopup so [cmdk-root] sits inside scoped dialog surface
@@ -769,10 +779,42 @@ describe("useOverlayDismiss", () => {
 
       const controlledDialog = dom.window.document.querySelector('[data-testid="triggerless-dialog"]');
       expect(controlledDialog?.getAttribute("data-skin")).toBe("linear");
+      expect(controlledDialog?.getAttribute(INKADE_PAPER_ATTR)).toBe("sepia");
+      expect(controlledDialog?.classList.contains(INKADE_PAPER_SEPIA_SCOPE_CLASS)).toBe(true);
       expect(controlledDialog?.classList.contains("inkade-paper-sepia")).toBe(true);
       expect(controlledDialog?.className).not.toContain("top-[12vh]");
     } finally {
       sepiaAnchor.remove();
+    }
+  });
+
+  it("forwards DrawerPopup surface variants and explicit paperSepia scope without inheriting an outer provider", () => {
+    const container = dom.window.document.getElementById("root") as HTMLElement;
+    activeRoot = createRoot(container);
+    for (const surface of ["popover", "card", "background", "sidebar"] as const) {
+      act(() => {
+        activeRoot!.render(
+          <Drawer open position="right">
+            <DrawerPopup
+              data-testid={`drawer-${surface}`}
+              paperSepia={surface === "sidebar"}
+              surface={surface}
+            >
+              <DrawerPanel>Body</DrawerPanel>
+            </DrawerPopup>
+          </Drawer>,
+        );
+      });
+      const drawerEl = dom.window.document.querySelector(`[data-testid="drawer-${surface}"]`);
+      expect(drawerEl?.getAttribute("data-surface-variant")).toBe(surface);
+      if (surface === "sidebar") {
+        expect(drawerEl?.getAttribute(INKADE_PAPER_ATTR)).toBe("sepia");
+        expect(drawerEl?.classList.contains(INKADE_PAPER_SEPIA_SCOPE_CLASS)).toBe(true);
+        expect(drawerEl?.classList.contains(INKADE_PAPER_SEPIA_SURFACE_CLASS)).toBe(true);
+      } else {
+        expect(drawerEl?.getAttribute(INKADE_PAPER_ATTR)).toBeNull();
+        expect(drawerEl?.classList.contains(INKADE_PAPER_SEPIA_SCOPE_CLASS)).toBe(false);
+      }
     }
   });
 });

@@ -46,12 +46,17 @@
   --accent-foreground: oklch(0.2224 0 0);
   --destructive: oklch(0.5887 0.219 22.27);
   --destructive-foreground: oklch(1 0 0);
-  --destructive-text: oklch(0.58 0.219 22.27);
+  --destructive-text: oklch(0.53 0.219 22.27);
   --border: oklch(0.9124 0 0 / var(--ring-opacity));
   --input: oklch(0.8836 0 0);
-  --ring: oklch(0.6083 0.1404 276.29);
+  --ring: var(--inkade-accent-ring, oklch(0.6083 0.1404 276.29));
+  --studio-ground: oklch(0.9522 0.0013 282.73);
   --canvas: oklch(0.9522 0.0013 282.73);
+  --sidebar: oklch(0.962 0.0013 282.73);
+  --sidebar-foreground: color-mix(in srgb, var(--foreground) 76%, var(--sidebar));
   --sidebar-accent: oklch(0.928 0.0013 282.73);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: oklch(0.905 0.0015 282.73);
 
   --overlay-opacity: 0.25;
   --scroll-fade-size: 1.5rem;
@@ -120,14 +125,52 @@
   --destructive-text: oklch(0.6898 0.1676 22.48);
   --border: oklch(0.3 0.0045 270.8 / var(--ring-opacity));
   --input: oklch(0.404 0.0051 270.97);
-  --ring: oklch(0.5674 0.1585 275.21);
+  --ring: var(--inkade-accent-ring, oklch(0.5674 0.1585 275.21));
+  --studio-ground: oklch(0.1423 0.0022 270.9);
   --canvas: oklch(0.1423 0.0022 270.9);
+  --sidebar: oklch(0.16 0.002 271.1);
+  --sidebar-foreground: color-mix(in srgb, var(--foreground) 76%, var(--sidebar));
   --sidebar-accent: oklch(0.2176 0.0022 271.09);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: oklch(0.265 0.0045 270.8);
 
   --overlay-opacity: 0.4;
   --shadow-opacity: 1;
   --hover-fill: oklch(from var(--foreground) l c h / 0.07);
   --active-fill: oklch(from var(--foreground) l c h / 0.11);
+}
+
+/* Preserve Dimmed and Sepia surface modes inside Linear while standard Light/Dark stays cool-gray. */
+:root[data-surface="light-dimmed"]:not(.dark) [data-skin="linear"][data-skin],
+:root[data-paper="sepia"]:not(.dark) [data-skin="linear"][data-skin],
+:root.dark[data-surface="dark-dimmed"] [data-skin="linear"][data-skin],
+:root.dark[data-paper="sepia"] [data-skin="linear"][data-skin] {
+  --studio-ground: var(--inkade-surface-studio-ground);
+  --background: var(--inkade-surface-background);
+  --foreground: var(--inkade-surface-foreground);
+  --muted-foreground: var(--inkade-surface-muted-foreground);
+  --card: var(--inkade-surface-card);
+  --card-foreground: var(--foreground);
+  --popover: var(--inkade-surface-popover);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--inkade-surface-secondary);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--inkade-surface-muted);
+  --accent: var(--inkade-surface-accent);
+  --accent-foreground: var(--foreground);
+  --surface-active: var(--inkade-surface-surface-active);
+  --canvas: var(--inkade-surface-studio-ground);
+  --sidebar: var(--inkade-surface-sidebar);
+  --sidebar-foreground: color-mix(in srgb, var(--foreground) 76%, var(--sidebar));
+  --sidebar-accent: var(--inkade-surface-sidebar-accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--inkade-surface-sidebar-border);
+  --border: var(--inkade-surface-border);
+  --border-overlay: var(--inkade-surface-border-overlay);
+  --border-focus: var(--inkade-surface-border-focus);
+  --input: var(--inkade-surface-input);
+  --code: var(--inkade-surface-code);
+  --code-highlight: var(--inkade-surface-code-highlight);
 }
 
 @media (min-resolution: 2dppx) {

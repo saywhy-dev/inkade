@@ -79,7 +79,7 @@
 | **过程记忆防篡改** | **Owner-Attested 签署（5 个 SQLite 触发器）** | 无硬性溯源保护 | 无硬性溯源保护 |
 | **离线同步引擎** | **Sync V4 `wa-sqlite` / `expo-sqlite`（零 COOP/COEP，TLA+）** | 云端优先或闭源同步 | 第三方文件同步盘 |
 | **交互式 Artifact** | **零 Cookie `*.sandbox` 隔离域 + CSP + 主题同步** | 无或同源弱隔离 | 本地脚本 |
-| **外观定制** | **10 套纯 CSS 皮肤 × 5 套图标包（242 枚图标）** | 基础浅色 / 深色 | 社区 CSS 主题 |
+| **外观定制** | **3 套纯 CSS 皮肤 × 4 套图标包（242 枚图标）** | 基础浅色 / 深色 | 社区 CSS 主题 |
 
 ---
 
@@ -182,12 +182,12 @@ bun run scripts/seed-showcase.ts --url http://localhost:3456 --locale zh-CN
 
 <img alt="Inkade 16:9 演示模式与 Mermaid 流程图及隔离讲者备注抽屉" src="./docs/assets/showcase/zh-CN/presentation-mode.png" width="100%" />
 
-### 10 套纯 CSS 皮肤 × 5 套开源语义图标包
-在不改变 L1 布局几何、无需刷新页面的前提下实时换肤。将 **10 套纯 CSS 皮肤**（`inkade`、`minimal`、`modern-apple`、`linear`、`sketch`、`cuicui`、`mastra`、`rig`、`xp`、`windows-98`）与 **5 套语义图标包**（`Solar Linear`、`Solar Duotone`、`Lucide`、`Phosphor`、`Pixelarticons` —— **242 枚键对称语义图标**、皮肤自动联动、按需懒加载与悬停实时预览）正交组合。
+### 3 套纯 CSS 皮肤 × 4 套开源语义图标包
+在不改变 L1 布局几何、无需刷新页面的前提下实时换肤。将 **3 套纯 CSS 皮肤**（`inkade`、`minimal`、`linear`）与 **4 套语义图标包**（`Solar Linear`、`Solar Duotone`、`Lucide`、`Phosphor` —— **242 枚键对称语义图标**、皮肤自动联动、按需懒加载与悬停实时预览）正交组合。
 
 <img alt="Inkade 2×2 多皮肤与自动图标包实景对比" src="./docs/assets/showcase/zh-CN/multi-skin-themes.png" width="100%" />
 
-<img alt="Inkade 5 套可切换语义图标包与悬停实时预览实景对比" src="./docs/assets/showcase/zh-CN/icon-packs-showcase.png" width="100%" />
+<img alt="Inkade 4 套可切换语义图标包与悬停实时预览实景对比" src="./docs/assets/showcase/zh-CN/icon-packs-showcase.png" width="100%" />
 
 <details>
 <summary>展开查看 Dark 深色模式完整三栏首图</summary>
@@ -371,7 +371,7 @@ packages/sync-engine   Web/Mobile 统一 SQLite 双区 Sync V4 引擎（.、./sq
 packages/sdk           零 Zod 类型化客户端（.、./embed、./react）+ 零 DOM 生命周期控制器
 packages/ade-kit       宿主中立的项目→空间路由、线程状态同步与纠偏辅助
 packages/cli           配套 CLI（inkade mcp | hook | watch | profile | doctor | auth）
-packages/ui            Control UI + Base UI + Tailwind v4 + 10 套纯 CSS 皮肤 + 5 套语义图标包（242 枚图标）
+packages/ui            Control UI + Base UI + Tailwind v4 + 3 套纯 CSS 皮肤 + 4 套语义图标包（242 枚图标）
 packages/editor        单向 DAG Tiptap/ProseMirror 编辑器（含 ./task-embed、./katex-css）、Shiki、Mermaid、KaTeX 与 PDF
 packages/editor-host   独立零路由离线编辑器宿主（产物直接同步至 apps/mobile/assets/web-dist）
 

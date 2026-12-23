@@ -18,7 +18,8 @@
   color: var(--foreground);
 }
 
-/* Warm Paper / Sepia Reading Mode */
+/* Warm Paper / Sepia variable scope — safe on unrounded portals/popups (no opaque background paint). */
+.inkade-paper-sepia-scope,
 .inkade-paper-sepia,
 .inkade-prose[data-paper="sepia"] {
   --background: var(--paper-sepia);
@@ -34,9 +35,26 @@
   --accent: color-mix(in srgb, var(--paper-sepia-foreground) 7%, var(--paper-sepia));
   --accent-foreground: var(--paper-sepia-foreground);
   --border: var(--paper-sepia-border);
+  --border-focus: rgba(92, 70, 40, 0.54);
   --input: var(--paper-sepia-border);
   --code: var(--paper-sepia-code);
   --code-foreground: var(--paper-sepia-foreground);
+}
+
+.dark :is(.inkade-paper-sepia-scope, .inkade-paper-sepia, .inkade-prose[data-paper="sepia"]) {
+  --border-focus: rgba(230, 222, 200, 0.52);
+}
+
+/* Explicit canvas background paint for reading surfaces only — never paint unrounded portal wrappers. */
+.inkade-paper-sepia:not(
+    .inkade-paper-sepia-scope,
+    [data-inkade-portal="true"],
+    [data-base-ui-portal],
+    [data-control-family="popup"],
+    [data-slot="autocomplete-popup"],
+    [data-slot="viewport"]
+  ),
+.inkade-prose[data-paper="sepia"] {
   background-color: var(--paper-sepia);
   color: var(--paper-sepia-foreground);
 }
@@ -48,10 +66,15 @@
     color var(--duration-normal) var(--ease-out-strong);
 }
 
-:root[data-paper="sepia"] [data-slot="document-canvas"].inkade-paper-sepia,
-.dark[data-paper="sepia"] [data-slot="document-canvas"].inkade-paper-sepia {
+:root[data-paper="sepia"] :is(.inkade-paper-sepia-scope, .inkade-paper-sepia),
+.dark[data-paper="sepia"] :is(.inkade-paper-sepia-scope, .inkade-paper-sepia) {
   --card: var(--inkade-surface-card);
   --popover: var(--inkade-surface-popover);
+  --secondary: var(--inkade-surface-secondary);
+  --muted: var(--inkade-surface-muted);
+  --accent: var(--inkade-surface-accent);
+  --surface-active: var(--inkade-surface-surface-active);
+  --border-focus: var(--inkade-surface-border-focus);
 }
 
 .inkade-prose > * {

@@ -6,8 +6,8 @@
 @import "./linear-chat.css";
 
 [data-skin="linear"] {
-  --linear-text-quaternary: oklch(0.6954 0.0033 282.58);
-  --linear-placeholder: oklch(0.7071 0.0026 282.62);
+  --linear-text-quaternary: oklch(0.52 0.0033 282.58);
+  --linear-placeholder: oklch(0.52 0.0026 282.62);
   --linear-nav-foreground: oklch(0.4638 0.0033 282.46);
   --linear-nav-active: oklch(0.9099 0.0013 282.73);
   --linear-popup-border: oklch(0.9302 0 0);
@@ -41,8 +41,8 @@
 
 :where(.dark) [data-skin="linear"],
 .dark[data-skin="linear"] {
-  --linear-text-quaternary: oklch(0.4568 0.0032 271.25);
-  --linear-placeholder: oklch(0.4782 0.0038 271.21);
+  --linear-text-quaternary: oklch(0.66 0.0032 271.25);
+  --linear-placeholder: oklch(0.66 0.0038 271.21);
   --linear-nav-foreground: oklch(0.6607 0.0032 271.36);
   --linear-nav-active: oklch(0.2575 0.0034 270.93);
   --linear-popup-border: oklch(0.3596 0.0051 270.89);
@@ -74,4 +74,32 @@
   --linear-shadow-modal:
     0 4px 40px 0 oklch(0 0 0 / 0.1), 0 3px 20px 0 oklch(0 0 0 / 0.125), 0 3px 12px 0 oklch(0 0 0 / 0.125), 0 2px 8px 0 oklch(0 0 0 / 0.125),
     0 1px 1px 0 oklch(0 0 0 / 0.125);
+}
+
+/* Remap Linear surface vars to semantic tokens only under Dimmed and Sepia surface modes. */
+:root[data-surface="light-dimmed"]:not(.dark) [data-skin="linear"],
+:root[data-paper="sepia"]:not(.dark) [data-skin="linear"],
+:root.dark[data-surface="dark-dimmed"] [data-skin="linear"],
+:root.dark[data-paper="sepia"] [data-skin="linear"] {
+  --linear-text-quaternary: var(--muted-foreground);
+  --linear-placeholder: var(--muted-foreground);
+  --linear-nav-active: var(--sidebar-accent);
+  --linear-popup-border: var(--border-overlay);
+  --linear-chip-border: var(--border-overlay);
+  --linear-input-focus-border: var(--border-focus);
+  --linear-control-bg: var(--card);
+  --linear-control-hover: var(--accent);
+  --linear-control-selected: var(--surface-active);
+  --linear-field-hover: var(--muted);
+  --linear-segment-active: var(--card);
+  --linear-menu-highlight: var(--accent);
+  --linear-tooltip-bg: var(--popover);
+  --linear-tooltip-border: var(--border-overlay);
+  --linear-tooltip-foreground: var(--popover-foreground);
+  --linear-dialog-bg: var(--popover);
+  --linear-dialog-border: var(--border-overlay);
+  --linear-panel-border: var(--border);
+  --linear-calendar-today: var(--accent);
+  --linear-calendar-weekend: var(--muted);
+  --linear-tree-guide: var(--border);
 }

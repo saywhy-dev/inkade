@@ -72,9 +72,16 @@
   --inkade-surface-muted-foreground: #635f56;
   --inkade-surface-card: #f7f5f0;
   --inkade-surface-popover: #ffffff;
+  --inkade-surface-surface-active: #e5e1d8;
+  --inkade-surface-secondary: #f0eee8;
+  --inkade-surface-muted: #eeece5;
+  --inkade-surface-accent: #eae7df;
   --inkade-surface-code: #f5f3ed;
+  --inkade-surface-code-highlight: rgba(45, 40, 30, 0.055);
   --inkade-surface-border: rgba(45, 40, 30, 0.08);
   --inkade-surface-border-overlay: rgba(45, 40, 30, 0.10);
+  --inkade-surface-border-focus: rgba(45, 40, 30, 0.48);
+  --inkade-surface-sidebar-accent: #e8e5dc;
   --inkade-surface-sidebar-border: rgba(45, 40, 30, 0.075);
   --inkade-surface-input: rgba(45, 40, 30, 0.12);
 }
@@ -87,9 +94,16 @@
   --inkade-surface-muted-foreground: #969ca6;
   --inkade-surface-card: #1f2126;
   --inkade-surface-popover: #25282e;
+  --inkade-surface-surface-active: rgba(255, 255, 255, 0.09);
+  --inkade-surface-secondary: #22252b;
+  --inkade-surface-muted: #202328;
+  --inkade-surface-accent: #272a31;
   --inkade-surface-code: #15171b;
+  --inkade-surface-code-highlight: rgba(255, 255, 255, 0.055);
   --inkade-surface-border: rgba(255, 255, 255, 0.085);
   --inkade-surface-border-overlay: rgba(255, 255, 255, 0.12);
+  --inkade-surface-border-focus: rgba(238, 238, 239, 0.48);
+  --inkade-surface-sidebar-accent: #212429;
   --inkade-surface-sidebar-border: rgba(255, 255, 255, 0.075);
   --inkade-surface-input: rgba(255, 255, 255, 0.12);
 }
@@ -102,11 +116,13 @@
   --inkade-surface-muted-foreground: var(--paper-sepia-muted);
   --inkade-surface-card: #fdfaf3;
   --inkade-surface-popover: #fefcf7;
+  --inkade-surface-surface-active: #e6dac4;
   --inkade-surface-secondary: #f2ead9;
   --inkade-surface-muted: #efe7d6;
   --inkade-surface-accent: #ece2ce;
   --inkade-surface-border: var(--paper-sepia-border);
   --inkade-surface-border-overlay: rgba(120, 96, 62, 0.2);
+  --inkade-surface-border-focus: rgba(92, 70, 40, 0.54);
   --inkade-surface-input: rgba(120, 96, 62, 0.16);
   --inkade-surface-sidebar-accent: #eae0cc;
   --inkade-surface-sidebar-border: rgba(120, 96, 62, 0.12);
@@ -122,11 +138,13 @@
   --inkade-surface-muted-foreground: var(--paper-sepia-muted);
   --inkade-surface-card: #1b1814;
   --inkade-surface-popover: #221e19;
+  --inkade-surface-surface-active: #302a22;
   --inkade-surface-secondary: #201c16;
   --inkade-surface-muted: #211d17;
   --inkade-surface-accent: #28231c;
   --inkade-surface-border: var(--paper-sepia-border);
   --inkade-surface-border-overlay: rgba(230, 222, 200, 0.16);
+  --inkade-surface-border-focus: rgba(230, 222, 200, 0.52);
   --inkade-surface-input: rgba(230, 222, 200, 0.14);
   --inkade-surface-sidebar-accent: #242019;
   --inkade-surface-sidebar-border: rgba(230, 222, 200, 0.1);

@@ -900,4 +900,114 @@ describe("SEMANTIC_PALETTE chip contrast across remaining skins and surfaces", (
     expect(adeChipSrc).toContain("rounded-[var(--nest-radius,var(--pill-radius))]");
     expect(adeChipSrc).not.toContain("py-0.5 text-xs");
   });
+
+  it("binds full dimmed/sepia ladders across 3 skins, raises Linear placeholder AA contrast, aligns popup footer padding, and exports lean control-ui-clipper.css", () => {
+    const readUi = (rel: string): string => readFileSync(resolve(controlUiDir, "..", rel), "utf8");
+    const surfacesCss = readUi("theme/tokens-surfaces.css");
+    const requiredSurfaceTokens = [
+      "--inkade-surface-secondary",
+      "--inkade-surface-muted",
+      "--inkade-surface-accent",
+      "--inkade-surface-surface-active",
+      "--inkade-surface-sidebar-accent",
+      "--inkade-surface-border-focus",
+      "--inkade-surface-code-highlight",
+    ];
+    for (const pattern of [
+      /:root\[data-surface="light-dimmed"\]:not\(\.dark\)\s*\{([\s\S]*?)\n\}/,
+      /\.dark\[data-surface="dark-dimmed"\]\s*\{([\s\S]*?)\n\}/,
+      /:root\[data-paper="sepia"\]:not\(\.dark\)\s*\{([\s\S]*?)\n\}/,
+      /\.dark\[data-paper="sepia"\]\s*\{([\s\S]*?)\n\}/,
+    ]) {
+      const block = pattern.exec(surfacesCss)?.[1] ?? "";
+      expect(block).toBeTruthy();
+      for (const token of requiredSurfaceTokens) {
+        expect(block, `missing ${token}`).toContain(`${token}:`);
+      }
+    }
+
+    const inkadeCss = readUi("control-ui/inkade-skin.css");
+    for (const marker of [
+      ':root[data-surface="light-dimmed"]:not(.dark) [data-skin="inkade"][data-skin]',
+      ':root.dark[data-surface="dark-dimmed"] [data-skin="inkade"][data-skin]',
+    ]) {
+      const idx = inkadeCss.indexOf(marker);
+      expect(idx).toBeGreaterThan(-1);
+      const block = inkadeCss.slice(idx, inkadeCss.indexOf("\n}", idx));
+      for (const token of [
+        "--secondary: var(--inkade-surface-secondary);",
+        "--muted: var(--inkade-surface-muted);",
+        "--accent: var(--inkade-surface-accent);",
+        "--surface-active: var(--inkade-surface-surface-active);",
+        "--sidebar-accent: var(--inkade-surface-sidebar-accent);",
+        "--border-focus: var(--inkade-surface-border-focus);",
+      ]) {
+        expect(block).toContain(token);
+      }
+    }
+
+    // Linear keeps cool-gray light/dark with sidebar/studio-ground defined, follows accent ring,
+    // adopts --inkade-surface-* only in dimmed/sepia, meets >= 4.5:1 placeholder contrast, and aligns footer padding.
+    const linearTheme = readUi("vendor/skins/linear/theme.css");
+    const linearSkin = readUi("vendor/skins/linear/skin.css");
+    const linearPopups = readUi("vendor/skins/linear/linear-popups.css");
+    expect(linearTheme).toContain("--sidebar: oklch(0.962");
+    expect(linearTheme).toContain("--studio-ground: oklch(0.9522");
+    expect(linearTheme).toContain("--sidebar-border: oklch(0.905");
+    expect(linearTheme).toContain("--sidebar: oklch(0.16");
+    expect(linearTheme).toContain("--ring: var(--inkade-accent-ring,");
+    expect(linearTheme).toContain(':root[data-paper="sepia"]:not(.dark) [data-skin="linear"][data-skin]');
+    expect(linearSkin).toContain(':root[data-paper="sepia"]:not(.dark) [data-skin="linear"]');
+    expect(linearPopups).toContain("padding: 0 1.125rem 0.75rem;");
+
+    const lightPh = /\[data-skin="linear"\]\s*\{[\s\S]*?--linear-placeholder:\s*([^;]+);/.exec(linearSkin)?.[1]?.trim() ?? "";
+    const darkPh = /:where\(\.dark\)\s*\[data-skin="linear"\][\s\S]*?--linear-placeholder:\s*([^;]+);/.exec(linearSkin)?.[1]?.trim() ?? "";
+    expect(contrastRatio(relativeLuminance(oklchToLinearRgb(lightPh)), relativeLuminance(hexToLinearRgb("#ffffff")))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(relativeLuminance(oklchToLinearRgb(darkPh)), relativeLuminance(oklchToLinearRgb("oklch(0.2477 0.0022 271.15)")))).toBeGreaterThanOrEqual(4.5);
+
+    // Tier G1 required bridge declaration remains present and calibrated in control-ui.css & minimal/theme.css.
+    const controlUiCss = readUi("control-ui/control-ui.css");
+    const minimalTheme = readUi("vendor/skins/minimal/theme.css");
+    expect(controlUiCss).toContain("--destructive-foreground: oklch(0.17 0 0);");
+    expect(controlUiCss).toContain("--warning-foreground: oklch(0.17 0 0);");
+    expect(controlUiCss).toContain("--success-foreground: oklch(0.17 0 0);");
+    expect(minimalTheme).toContain("--destructive: var(--color-red-600);");
+    expect(minimalTheme).toContain("--destructive-foreground: oklch(0.17 0 0);");
+
+    // Clipper lean stylesheet exists, is exported by package.json, and excludes heavy Web-only recipes.
+    const uiPkg = JSON.parse(readFileSync(resolve(controlUiDir, "../..", "package.json"), "utf8")) as {
+      readonly exports: Record<string, string>;
+    };
+    expect(uiPkg.exports["./control-ui-clipper.css"]).toBe("./src/control-ui/control-ui-clipper.css");
+    const clipperCss = readUi("control-ui/control-ui-clipper.css");
+    expect(clipperCss).toContain('@import "./inkade-skin.css";');
+    expect(clipperCss).toContain('@import "./control-ui-base.css";');
+    for (const excluded of ["code-diff.css", "resizable.css", "timeline.css", "calendar.css", "table.css"]) {
+      expect(clipperCss).not.toContain(excluded);
+    }
+
+    // Sepia variable scope must not paint opaque square backgrounds on portals or popups,
+    // and DrawerPopup CSS must back popover and sidebar variants instead of collapsing to background.
+    const proseCss = readUi("theme/prose.css");
+    const baseCss = readUi("control-ui/control-ui-base.css");
+    const scopeBlockMatch = /\.inkade-paper-sepia-scope,\s*\.inkade-paper-sepia,\s*\.inkade-prose\[data-paper="sepia"\]\s*\{([\s\S]*?)\}/.exec(proseCss);
+    expect(scopeBlockMatch?.[1]).toBeTruthy();
+    expect(scopeBlockMatch?.[1]).toContain("--popover: var(--paper-sepia);");
+    expect(scopeBlockMatch?.[1]).toContain("--border-focus:");
+    expect(scopeBlockMatch?.[1]).not.toContain("background-color:");
+    for (const guard of [
+      ".inkade-paper-sepia-scope",
+      '[data-inkade-portal="true"]',
+      "[data-base-ui-portal]",
+      '[data-control-family="popup"]',
+      '[data-slot="autocomplete-popup"]',
+      '[data-slot="viewport"]',
+    ]) {
+      expect(proseCss).toContain(guard);
+    }
+    expect(baseCss).toContain('[data-surface-variant="popover"]');
+    expect(baseCss).toContain("--cui-popup-background: var(--popover);");
+    expect(baseCss).toContain('[data-surface-variant="sidebar"]');
+    expect(baseCss).toContain("--cui-popup-background: var(--sidebar);");
+  });
 });

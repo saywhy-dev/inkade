@@ -9,6 +9,11 @@ import React, {
 } from "react";
 
 export const INKADE_UI_OVERLAY_ATTR = "data-inkade-ui-overlay";
+export const INKADE_PAPER_ATTR = "data-paper";
+/** Variable-only sepia scope class safe for unrounded portal wrappers (no opaque background paint). */
+export const INKADE_PAPER_SEPIA_SCOPE_CLASS = "inkade-paper-sepia-scope";
+/** Reading-canvas sepia class (variable scope + canvas background paint when outside portals/popups). */
+export const INKADE_PAPER_SEPIA_SURFACE_CLASS = "inkade-paper-sepia";
 
 export interface InkadeSkinScopeValue {
   readonly skinId: string;
@@ -69,7 +74,7 @@ export function InkadeOverlayAnchorProvider({
 /**
  * Attaches an element callback ref to register an overlay trigger/anchor with the enclosing
  * `InkadeOverlayAnchorProvider`, allowing portaled popups/dialogs to inherit ancestor DOM scope
- * (`inkade-paper-sepia`, `data-skin`, modal depth) automatically even without an explicit `anchor`.
+ * (`inkade-paper-sepia-scope`, `data-paper="sepia"`, `data-skin`, modal depth) automatically even without an explicit `anchor`.
  */
 export function useRegisterOverlayTriggerRef<T extends HTMLElement = HTMLElement>(
   forwardedRef?: React.Ref<T>,
@@ -113,6 +118,7 @@ export interface InkadeSkinScopeAttributes {
   readonly "data-skin"?: string | undefined;
   readonly "data-fixed-light"?: "true" | undefined;
   readonly "data-icon-pack"?: string | undefined;
+  readonly "data-paper"?: "sepia" | undefined;
   readonly "data-inkade-ui-overlay"?: "true" | undefined;
   readonly className?: string | undefined;
 }
@@ -162,7 +168,8 @@ export interface InkadeSplitPortalScopeAttrs {
 
 /**
  * Splits `useInkadePortalScope().scopeAttrs` into portal-root props (without `data-inkade-ui-overlay`,
- * since Base UI portals span backdrop + surface) and surface `dataAttrs` + `sepiaClassName`.
+ * since Base UI portals span backdrop + surface) and surface `dataAttrs` + variable-only `sepiaClassName`
+ * (`inkade-paper-sepia-scope` + legacy `inkade-paper-sepia` marker excluded from painting on portals/popups).
  */
 export function splitInkadePortalScopeAttrs(
   scopeAttrs: InkadeSkinScopeAttributes,
