@@ -35,6 +35,7 @@ import {
 } from "../../../../schema/sqlite.ts";
 import { claimAttachmentRowSync } from "../../attachment-claim.ts";
 import {
+  deleteSearchIndexByPrefixSync,
   loadExtractedTextDerivativeMapSync,
   nowIso,
   syncToPromise,
@@ -332,6 +333,27 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
     });
   },
 
+  /** Counts live rows for one `storage_key` using `idx_blobs_ws_storage_key` without reading derivatives. */
+  countLiveAttachmentsByStorageKey(workspaceId: WorkspaceId, storageKey: string): Promise<number> {
+    return syncToPromise(() => remainingLiveRowsSync(ctx, workspaceId, storageKey));
+  },
+
+  /**
+   * Lists live attachment rows for one `storage_key` via `idx_blobs_ws_storage_key`.
+   * Intentionally skips `loadExtractedTextDerivativeMapSync` so unlink/rollback stays O(1).
+   */
+  listLiveAttachmentsByStorageKey(workspaceId: WorkspaceId, storageKey: string): Promise<readonly AttachmentRecord[]> {
+    return syncToPromise(() =>
+      ctx.db
+        .select()
+        .from(blobs)
+        .where(and(eq(blobs.workspaceId, workspaceId), eq(blobs.storageKey, storageKey), isNull(blobs.deletedAt)))
+        .orderBy(desc(blobs.createdAt))
+        .all()
+        .map((row) => mapAttachmentRow(row, null)),
+    );
+  },
+
   listAttachments(workspaceId: WorkspaceId, options?: ListAttachmentsOptions): Promise<readonly AttachmentRecord[]> {
     return syncToPromise(() => {
       const rows = options?.orphanOnly
@@ -405,11 +427,25 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
         if (!tombstoned) continue;
         clearCoverBlobSync(ctx, workspaceId, [tombstoned.id], nowIsoValue);
         emitAttachmentMetaSync(ctx, workspaceId, tombstoned.id, "del", nowIsoValue);
+        deleteSearchIndexByPrefixSync(ctx.sqlite, `att:${tombstoned.id}:`);
         reclaimed.push(mapAttachmentRow(tombstoned, derivatives.get(tombstoned.id) ?? null));
         if (!seenKeys.has(tombstoned.storageKey) && remainingLiveRowsSync(ctx, workspaceId, tombstoned.storageKey) === 0) {
           seenKeys.add(tombstoned.storageKey);
           releasableStorageKeys.push(tombstoned.storageKey);
           freedBytes += tombstoned.byteSize;
+          // Preserve any existing `.quarantine/*` ledger entry instead of overwriting it via DO UPDATE.
+          ctx.db
+            .insert(pendingBlobUnlinks)
+            .values({
+              storageKey: tombstoned.storageKey,
+              quarantinePath: tombstoned.storageKey,
+              workspaceId,
+              failedAt: nowIsoValue,
+              attempts: 1,
+              lastErrorCode: null,
+            })
+            .onConflictDoNothing({ target: pendingBlobUnlinks.storageKey })
+            .run();
         }
       }
       return {
@@ -478,6 +514,17 @@ export function createAttachmentOps(ctx: SqliteRepoContext) {
   listPendingBlobUnlinks(workspaceId: WorkspaceId): Promise<readonly { readonly storageKey: string; readonly quarantinePath: string; readonly failedAt: string; readonly attempts: number; readonly lastErrorCode: string | null }[]> {
     return syncToPromise(() =>
       ctx.db.select().from(pendingBlobUnlinks).where(eq(pendingBlobUnlinks.workspaceId, workspaceId)).orderBy(asc(pendingBlobUnlinks.failedAt)).all(),
+    );
+  },
+
+  listPendingBlobUnlinksByStorageKey(workspaceId: WorkspaceId, storageKey: string): Promise<readonly { readonly storageKey: string; readonly quarantinePath: string; readonly failedAt: string; readonly attempts: number; readonly lastErrorCode: string | null }[]> {
+    return syncToPromise(() =>
+      ctx.db
+        .select()
+        .from(pendingBlobUnlinks)
+        .where(and(eq(pendingBlobUnlinks.workspaceId, workspaceId), eq(pendingBlobUnlinks.storageKey, storageKey)))
+        .orderBy(asc(pendingBlobUnlinks.failedAt))
+        .all(),
     );
   },
 

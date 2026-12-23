@@ -76,6 +76,11 @@ export class WakeService {
   private sweepTimer: ReturnType<typeof setInterval> | null = null;
   private sweepInFlight: Promise<WakeMaintenanceSweepResult> | null = null;
   private sweepExitListener: (() => void) | null = null;
+  private sweepAbortController: AbortController | null = null;
+  private sweepExternalSignalCleanup: (() => void) | null = null;
+  private sweepWorkspaceIdsProvider:
+    | (() => readonly WorkspaceId[] | Promise<readonly WorkspaceId[]>)
+    | null = null;
   private disposed = false;
 
   constructor(
@@ -319,18 +324,19 @@ export class WakeService {
     });
   }
 
-  async runMaintenanceSweep(
+  runMaintenanceSweep(
     workspaceIds?: WorkspaceId | readonly WorkspaceId[],
     nowMs: number = Date.now(),
   ): Promise<WakeMaintenanceSweepResult> {
+    const emptyResult: WakeMaintenanceSweepResult = {
+      sweptWorkspaces: 0,
+      skippedTrashedCount: 0,
+      expiredPendingCount: 0,
+      forceReleasedBindings: 0,
+      revertedTasks: 0,
+    };
     if (this.disposed) {
-      return {
-        sweptWorkspaces: 0,
-        skippedTrashedCount: 0,
-        expiredPendingCount: 0,
-        forceReleasedBindings: 0,
-        revertedTasks: 0,
-      };
+      return Promise.resolve(emptyResult);
     }
     const explicit =
       workspaceIds === undefined
@@ -341,28 +347,36 @@ export class WakeService {
     for (const id of explicit) {
       this.trackWorkspace(id);
     }
-    const targetWorkspaceIds = [...new Set([...explicit, ...this.knownWorkspaceIds])];
-    if (targetWorkspaceIds.length === 0) {
-      return {
-        sweptWorkspaces: 0,
-        skippedTrashedCount: 0,
-        expiredPendingCount: 0,
-        forceReleasedBindings: 0,
-        revertedTasks: 0,
-      };
-    }
 
+    // Check and register the single-flight promise synchronously before awaiting any dynamic provider.
     if (this.sweepInFlight) {
       return this.sweepInFlight;
     }
 
-    const promise = runWakeMaintenanceSweepOp({
-      kernel: this.kernel,
-      sseHub: this.sseHub,
-      workspaceIds: targetWorkspaceIds,
-      cancelAckProfiles: this.options.cancelAckProfiles,
-      nowMs,
-    }).finally(() => {
+    const provider = this.sweepWorkspaceIdsProvider;
+    const controller = new AbortController();
+    this.sweepAbortController = controller;
+
+    const promise = (async (): Promise<WakeMaintenanceSweepResult> => {
+      const provided = provider ? await provider() : [];
+      if (this.disposed || controller.signal.aborted) {
+        return emptyResult;
+      }
+      const targetWorkspaceIds = [...new Set([...explicit, ...provided, ...this.knownWorkspaceIds])];
+      if (targetWorkspaceIds.length === 0) {
+        return emptyResult;
+      }
+      return runWakeMaintenanceSweepOp({
+        kernel: this.kernel,
+        sseHub: this.sseHub,
+        workspaceIds: targetWorkspaceIds,
+        cancelAckProfiles: this.options.cancelAckProfiles,
+        nowMs,
+      });
+    })().finally(() => {
+      if (this.sweepAbortController === controller) {
+        this.sweepAbortController = null;
+      }
       if (this.sweepInFlight === promise) {
         this.sweepInFlight = null;
       }
@@ -373,17 +387,34 @@ export class WakeService {
 
   startBackgroundSweep(options?: {
     readonly intervalMs?: number | undefined;
-    readonly workspaceIds?: readonly WorkspaceId[] | undefined;
+    readonly workspaceIds?:
+      | readonly WorkspaceId[]
+      | (() => readonly WorkspaceId[] | Promise<readonly WorkspaceId[]>)
+      | undefined;
+    readonly signal?: AbortSignal | undefined;
     readonly onError?: ((err: unknown) => void) | undefined;
   }): void {
-    if (this.disposed) return;
-    if (options?.workspaceIds) {
+    if (this.disposed || options?.signal?.aborted) return;
+    if (typeof options?.workspaceIds === "function") {
+      this.sweepWorkspaceIdsProvider = options.workspaceIds;
+    } else if (options?.workspaceIds) {
       for (const id of options.workspaceIds) {
         this.trackWorkspace(id);
       }
     }
     if (this.sweepTimer) {
       return;
+    }
+
+    if (options?.signal) {
+      const signal = options.signal;
+      const onAbort = () => {
+        this.stopBackgroundSweep();
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.sweepExternalSignalCleanup = () => {
+        signal.removeEventListener("abort", onAbort);
+      };
     }
 
     const intervalMs = Math.max(
@@ -421,6 +452,12 @@ export class WakeService {
       process.off("beforeExit", this.sweepExitListener);
       this.sweepExitListener = null;
     }
+    if (this.sweepExternalSignalCleanup) {
+      this.sweepExternalSignalCleanup();
+      this.sweepExternalSignalCleanup = null;
+    }
+    this.sweepAbortController?.abort();
+    this.sweepWorkspaceIdsProvider = null;
   }
 
   dispose(): void {

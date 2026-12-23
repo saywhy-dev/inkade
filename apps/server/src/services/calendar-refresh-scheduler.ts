@@ -38,8 +38,12 @@ export interface CalendarRefreshTickSummary {
   readonly missing: number;
 }
 
+export type CalendarRefreshWorkspaceIdsProvider =
+  | readonly WorkspaceId[]
+  | (() => readonly WorkspaceId[] | Promise<readonly WorkspaceId[]>);
+
 export interface CalendarRefreshSchedulerDeps {
-  readonly workspaceIds: readonly WorkspaceId[];
+  readonly workspaceIds: CalendarRefreshWorkspaceIdsProvider;
   readonly listEnabledSubscriptions: (
     workspaceId: WorkspaceId,
   ) => Promise<readonly CalendarRefreshSchedulerSubscription[]>;
@@ -50,6 +54,8 @@ export interface CalendarRefreshSchedulerDeps {
   readonly logger?: ServerLogger | undefined;
   /** Poll cadence in milliseconds (default `DEFAULT_CALENDAR_REFRESH_INTERVAL_MS`). */
   readonly intervalMs?: number | undefined;
+  /** Optional cancellation signal that stops the timer and aborts active ticks between steps. */
+  readonly signal?: AbortSignal | undefined;
   /** Injectable clock in epoch milliseconds, used for deterministic backoff tests. */
   readonly now?: (() => number) | undefined;
 }
@@ -100,6 +106,8 @@ export class CalendarRefreshScheduler {
   private cron: Cron | null = null;
   private running = false;
   private activeTick: Promise<CalendarRefreshTickSummary> | null = null;
+  private tickAbortController: AbortController | null = null;
+  private signalCleanup: (() => void) | null = null;
   private readonly failures = new Map<string, SubscriptionBackoffState>();
   private readonly intervalMs: number;
   private readonly now: () => number;
@@ -116,7 +124,17 @@ export class CalendarRefreshScheduler {
 
   /** Starts the background timer; a second call while running is a no-op. */
   start(): void {
-    if (this.cron) return;
+    if (this.cron || this.deps.signal?.aborted) return;
+    if (this.deps.signal) {
+      const signal = this.deps.signal;
+      const onAbort = () => {
+        this.stop();
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.signalCleanup = () => {
+        signal.removeEventListener("abort", onAbort);
+      };
+    }
     const expression = resolveCalendarRefreshCronExpression(this.intervalMs);
     this.cron = new Cron(expression, { timezone: "UTC", protect: true }, () => {
       void this.runTick().catch((error: unknown) => {
@@ -125,12 +143,17 @@ export class CalendarRefreshScheduler {
     });
   }
 
-  /** Stops the background timer and clears backoff state. Safe to call repeatedly. */
+  /** Stops the background timer, cancels any active tick, and clears backoff state. Safe to call repeatedly. */
   stop(): void {
     if (this.cron) {
       this.cron.stop();
       this.cron = null;
     }
+    if (this.signalCleanup) {
+      this.signalCleanup();
+      this.signalCleanup = null;
+    }
+    this.tickAbortController?.abort();
     this.failures.clear();
   }
 
@@ -151,7 +174,12 @@ export class CalendarRefreshScheduler {
     if (this.running) {
       return Promise.resolve({ ...EMPTY_TICK, reentrantSkipped: true });
     }
-    const run = this.runTickInternal();
+    if (this.deps.signal?.aborted) {
+      return Promise.resolve({ ...EMPTY_TICK, reentrantSkipped: false });
+    }
+    const controller = new AbortController();
+    this.tickAbortController = controller;
+    const run = this.runTickInternal(controller);
     this.activeTick = run;
     void run
       .then(
@@ -164,8 +192,19 @@ export class CalendarRefreshScheduler {
     return run;
   }
 
-  private async runTickInternal(): Promise<CalendarRefreshTickSummary> {
+  private async resolveWorkspaceIds(): Promise<readonly WorkspaceId[]> {
+    const source = this.deps.workspaceIds;
+    const resolved = typeof source === "function" ? await source() : source;
+    return [...new Set(resolved)];
+  }
+
+  private isTickCancelled(controller: AbortController): boolean {
+    return controller.signal.aborted || this.deps.signal?.aborted === true;
+  }
+
+  private async runTickInternal(controller: AbortController): Promise<CalendarRefreshTickSummary> {
     this.running = true;
+    let workspaces = 0;
     let attempted = 0;
     let refreshed = 0;
     let failed = 0;
@@ -174,7 +213,39 @@ export class CalendarRefreshScheduler {
     let missing = 0;
 
     try {
-      for (const workspaceId of this.deps.workspaceIds) {
+      let workspaceIds: readonly WorkspaceId[];
+      try {
+        workspaceIds = await this.resolveWorkspaceIds();
+      } catch (error) {
+        failed += 1;
+        this.deps.logger?.warn({ err: error }, "Calendar refresh could not list workspaces");
+        return {
+          reentrantSkipped: false,
+          workspaces: 0,
+          attempted,
+          refreshed,
+          failed,
+          backoffSkipped,
+          disabledSkipped,
+          missing,
+        };
+      }
+      workspaces = workspaceIds.length;
+      if (this.isTickCancelled(controller)) {
+        return {
+          reentrantSkipped: false,
+          workspaces,
+          attempted,
+          refreshed,
+          failed,
+          backoffSkipped,
+          disabledSkipped,
+          missing,
+        };
+      }
+
+      for (const workspaceId of workspaceIds) {
+        if (this.isTickCancelled(controller)) break;
         let subscriptions: readonly CalendarRefreshSchedulerSubscription[];
         try {
           subscriptions = await this.deps.listEnabledSubscriptions(workspaceId);
@@ -186,8 +257,10 @@ export class CalendarRefreshScheduler {
           );
           continue;
         }
+        if (this.isTickCancelled(controller)) break;
 
         for (const subscription of subscriptions) {
+          if (this.isTickCancelled(controller)) break;
           if (subscription.enabled === false) {
             disabledSkipped += 1;
             continue;
@@ -202,6 +275,7 @@ export class CalendarRefreshScheduler {
           attempted += 1;
           try {
             const outcome = await this.deps.refreshSubscription(workspaceId, subscription.id);
+            if (this.isTickCancelled(controller)) break;
             if (!outcome) {
               missing += 1;
               this.failures.delete(backoffKey);
@@ -215,6 +289,7 @@ export class CalendarRefreshScheduler {
             refreshed += 1;
             this.failures.delete(backoffKey);
           } catch (error) {
+            if (this.isTickCancelled(controller)) break;
             failed += 1;
             const message = error instanceof Error ? error.message : String(error);
             this.recordFailure(backoffKey, state, message, subscription);
@@ -222,12 +297,15 @@ export class CalendarRefreshScheduler {
         }
       }
     } finally {
+      if (this.tickAbortController === controller) {
+        this.tickAbortController = null;
+      }
       this.running = false;
     }
 
     return {
       reentrantSkipped: false,
-      workspaces: this.deps.workspaceIds.length,
+      workspaces,
       attempted,
       refreshed,
       failed,

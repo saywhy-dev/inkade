@@ -319,7 +319,8 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   });
 
   const calendarRefreshScheduler = new CalendarRefreshScheduler({
-    workspaceIds: [defaultWorkspaceId],
+    workspaceIds: () => kernel.workspaceAuth.listWorkspaceIds(),
+    signal: shutdownAbortController.signal,
     intervalMs: resolveCalendarRefreshIntervalMs(options.calendarRefreshIntervalMs),
     logger,
     listEnabledSubscriptions: (workspaceId) =>
@@ -412,7 +413,8 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     }
     if (!closed) {
       services.wake.startBackgroundSweep({
-        workspaceIds: [defaultWorkspaceId],
+        workspaceIds: () => kernel.workspaceAuth.listWorkspaceIds(),
+        signal: shutdownAbortController.signal,
         onError: (err) => logger.warn({ err }, "Wake background sweep failed"),
       });
       if (options.enableBriefingScheduler) {

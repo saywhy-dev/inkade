@@ -286,4 +286,164 @@ describe("services/blob/blob-unlink-ops", () => {
     expect(badPending?.attempts).toBe(2);
     expect(badPending?.lastErrorCode).toBe("INVALID_QUARANTINE_PATH");
   });
+
+  test("release and rollback paths use O(1) storageKey queries instead of workspace-wide list scans", async () => {
+    const harness = await createTestApp({ prefix: "inkade-unlink-o1-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+    const attachmentsRoot = blobWorkspaceLock.resolveAttachmentsRoot(harness.dataDir);
+    const deps = {
+      kernel: harness.instance.kernel,
+      blobStore: createLocalBlobObjectStore(attachmentsRoot),
+      attachmentsRoot,
+      nowIso: () => "2026-12-23T00:00:00.000Z",
+    };
+
+    const uploaded = await harness.instance.services.attachment.uploadAttachment(owner, {
+      filename: "o1-draft.txt",
+      mimeType: "text/plain",
+      bytes: new TextEncoder().encode("o1-draft-payload"),
+    });
+    await harness.instance.kernel.blob.recordPendingBlobUnlink(
+      owner.workspaceId,
+      uploaded.attachment.storageKey,
+      uploaded.attachment.storageKey,
+      "2026-12-23T00:00:00.000Z",
+      "PRE_COMMIT_INTENT",
+    );
+
+    const listAttachmentsSpy = spyOn(harness.instance.kernel.blob, "listAttachments");
+    const listPendingSpy = spyOn(harness.instance.kernel.blob, "listPendingBlobUnlinks");
+    const countLiveSpy = spyOn(harness.instance.kernel.blob, "countLiveAttachmentsByStorageKey");
+    const listLiveByKeySpy = spyOn(harness.instance.kernel.blob, "listLiveAttachmentsByStorageKey");
+    const listPendingByKeySpy = spyOn(
+      harness.instance.kernel.blob,
+      "listPendingBlobUnlinksByStorageKey",
+    );
+    try {
+      // Empty attachmentIds selector must not scan live rows even when actorKey is provided.
+      await deleteBlobsByStorageKeysOp(deps, [uploaded.attachment.storageKey], {
+        attachmentIds: [],
+        actorKey: uploaded.attachment.uploadedByActorKey ?? owner.actorId,
+      });
+      expect(listLiveByKeySpy).toHaveBeenCalledTimes(0);
+      expect(countLiveSpy).toHaveBeenCalledTimes(1);
+      expect(listPendingByKeySpy).toHaveBeenCalledTimes(1);
+
+      // Re-record pre-commit intent, then delete the draft by exact attachmentId.
+      await harness.instance.kernel.blob.recordPendingBlobUnlink(
+        owner.workspaceId,
+        uploaded.attachment.storageKey,
+        uploaded.attachment.storageKey,
+        "2026-12-23T00:01:00.000Z",
+        "PRE_COMMIT_INTENT",
+      );
+      await deleteBlobsByStorageKeysOp(deps, [uploaded.attachment.storageKey], {
+        attachmentIds: [uploaded.attachment.id],
+      });
+      expect(listLiveByKeySpy).toHaveBeenCalledTimes(1);
+      expect(countLiveSpy).toHaveBeenCalledTimes(2);
+      expect(listAttachmentsSpy).toHaveBeenCalledTimes(0);
+      expect(listPendingSpy).toHaveBeenCalledTimes(0);
+      expect(existsSync(join(attachmentsRoot, uploaded.attachment.storageKey))).toBe(false);
+    } finally {
+      listAttachmentsSpy.mockRestore();
+      listPendingSpy.mockRestore();
+      countLiveSpy.mockRestore();
+      listLiveByKeySpy.mockRestore();
+      listPendingByKeySpy.mockRestore();
+    }
+
+    expect(await harness.instance.kernel.blob.listPendingBlobUnlinks(owner.workspaceId)).toEqual([]);
+  });
+
+  test("preserves .quarantine rows when live, records errno vs fallback codes, and rethrows under retryPendingBlobUnlinksWithIntent", async () => {
+    const harness = await createTestApp({ prefix: "inkade-unlink-mutants-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+    const attachmentsRoot = blobWorkspaceLock.resolveAttachmentsRoot(harness.dataDir);
+    const localStore = createLocalBlobObjectStore(attachmentsRoot);
+    const localDeps = {
+      kernel: harness.instance.kernel,
+      blobStore: localStore,
+      attachmentsRoot,
+      nowIso: () => "2026-12-23T01:00:00.000Z",
+    };
+
+    // Live row with a .quarantine/* pending ledger entry must NOT be cancelled.
+    const uploaded = await harness.instance.services.attachment.uploadAttachment(owner, {
+      filename: "quar-live.txt",
+      mimeType: "text/plain",
+      bytes: new TextEncoder().encode("quar-live-payload"),
+    });
+    await harness.instance.kernel.blob.recordPendingBlobUnlink(
+      owner.workspaceId,
+      uploaded.attachment.storageKey,
+      ".quarantine/keep-me",
+      "2026-12-23T00:50:00.000Z",
+      "EACCES",
+    );
+    await releaseBlobIfUnreferenced(localDeps, owner.workspaceId, uploaded.attachment.storageKey);
+    const kept = await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(
+      owner.workspaceId,
+      uploaded.attachment.storageKey,
+    );
+    expect(kept).toHaveLength(1);
+    expect(kept[0]?.quarantinePath).toBe(".quarantine/keep-me");
+
+    // Local quarantineAndUnlinkBlob throws: test explicit errno, empty errno, and onFailure=rethrow.
+    const wsId = asWorkspaceId("ws_default");
+    const errKey = `${wsId}/sha256/cc/throw.bin`;
+    const errSpy = spyOn(blobWorkspaceLock, "quarantineAndUnlinkBlob");
+    try {
+      errSpy.mockRejectedValueOnce(Object.assign(new Error("cross device"), { code: "EXDEV" }));
+      await releaseBlobIfUnreferenced(localDeps, wsId, errKey);
+      expect(
+        (await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, errKey))[0]
+          ?.lastErrorCode,
+      ).toBe("EXDEV");
+
+      errSpy.mockRejectedValueOnce(Object.assign(new Error("empty code"), { code: "" }));
+      await releaseBlobIfUnreferenced(localDeps, wsId, errKey);
+      expect(
+        (await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, errKey))[0]
+          ?.lastErrorCode,
+      ).toBe("UNLINK_FAILED");
+
+      // Under retryPendingBlobUnlinksWithIntent (onFailure: "rethrow"), throw increments attempts.
+      errSpy.mockRejectedValueOnce(Object.assign(new Error("perm"), { code: "EPERM" }));
+      await retryPendingBlobUnlinksWithIntent(localDeps, wsId, "2026-12-23T01:05:00.000Z");
+      const afterLocalRetry =
+        await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, errKey);
+      expect(afterLocalRetry[0]?.attempts).toBe(2);
+      expect(afterLocalRetry[0]?.lastErrorCode).toBe("EPERM");
+    } finally {
+      errSpy.mockRestore();
+    }
+
+    // Non-local deleteObject throw under retryPendingBlobUnlinksWithIntent rethrows and increments attempts.
+    const s3Key = `${wsId}/sha256/dd/s3fail.bin`;
+    await harness.instance.kernel.blob.recordPendingBlobUnlink(
+      wsId,
+      s3Key,
+      s3Key,
+      "2026-12-23T01:00:00.000Z",
+      "PRE_COMMIT_INTENT",
+    );
+    const failingS3Store: BlobObjectStore = {
+      driver: "s3",
+      putIfAbsent: (k, bytes, contentType) => localStore.putIfAbsent(k, bytes, contentType),
+      getBytes: (k, max) => localStore.getBytes(k, max),
+      openReadStream: (k, range) => localStore.openReadStream(k, range),
+      head: (k) => localStore.head(k),
+      deleteObject: () => Promise.reject(Object.assign(new Error("s3 boom"), { code: "EIO" })),
+    };
+    await retryPendingBlobUnlinksWithIntent(
+      { ...localDeps, blobStore: failingS3Store },
+      wsId,
+      "2026-12-23T01:10:00.000Z",
+    );
+    const afterS3Retry =
+      await harness.instance.kernel.blob.listPendingBlobUnlinksByStorageKey(wsId, s3Key);
+    expect(afterS3Retry[0]?.attempts).toBe(2);
+    expect(afterS3Retry[0]?.lastErrorCode).toBe("EIO");
+  });
 });

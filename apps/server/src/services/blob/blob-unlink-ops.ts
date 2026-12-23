@@ -33,7 +33,7 @@ export async function cancelLiveIntentPendingUnlinks(
   workspaceId: WorkspaceId,
   storageKey: string,
 ): Promise<void> {
-  const pending = await kernel.blob.listPendingBlobUnlinks(workspaceId);
+  const pending = await kernel.blob.listPendingBlobUnlinksByStorageKey(workspaceId, storageKey);
   if (
     pending.some(
       (entry) => entry.storageKey === storageKey && entry.quarantinePath === storageKey,
@@ -121,11 +121,8 @@ export async function releaseBlobIfUnreferencedLocked(
   options?: { readonly onFailure?: ReleaseFailureMode | undefined },
 ): Promise<void> {
   const normalized = normalizeAndValidateStorageKey(storageKey, workspaceId);
-  const liveRows = await deps.kernel.blob.listAttachments(workspaceId);
-  const stillLive = liveRows.some(
-    (row) => row.storageKey === normalized && row.deletedAt === null,
-  );
-  if (stillLive) {
+  const liveCount = await deps.kernel.blob.countLiveAttachmentsByStorageKey(workspaceId, normalized);
+  if (liveCount > 0) {
     await cancelLiveIntentPendingUnlinks(deps.kernel, workspaceId, normalized);
     return;
   }
@@ -207,23 +204,21 @@ export async function deleteBlobsByStorageKeysOp(
     }
     const workspaceId = asWorkspaceId(rawWorkspaceId);
     await withWorkspaceBlobLock(workspaceId, async () => {
-      const allRows = await deps.kernel.blob.listAttachments(workspaceId);
-      const matching = allRows.filter(
-        (row) => row.storageKey === normalized && row.deletedAt === null,
-      );
-      for (const draft of matching) {
-        if (draft.draftLeaseExpiresAt === null) continue;
-        if (targetIds !== undefined) {
-          if (!targetIds.has(draft.id)) continue;
-          if (options?.actorKey && draft.uploadedByActorKey !== options.actorKey) continue;
-        } else if (options?.actorKey) {
-          if (draft.uploadedByActorKey !== options.actorKey) continue;
-        } else {
-          continue;
-        }
-        await deps.kernel.tx.runInTx(() =>
-          deps.kernel.blob.deleteAttachment(workspaceId, draft.id),
+      const hasDraftSelector =
+        targetIds !== undefined ? targetIds.size > 0 : Boolean(options?.actorKey);
+      if (hasDraftSelector) {
+        const matching = await deps.kernel.blob.listLiveAttachmentsByStorageKey(
+          workspaceId,
+          normalized,
         );
+        for (const draft of matching) {
+          if (draft.draftLeaseExpiresAt === null) continue;
+          if (targetIds !== undefined && !targetIds.has(draft.id)) continue;
+          if (options?.actorKey && draft.uploadedByActorKey !== options.actorKey) continue;
+          await deps.kernel.tx.runInTx(() =>
+            deps.kernel.blob.deleteAttachment(workspaceId, draft.id),
+          );
+        }
       }
       await releaseBlobIfUnreferencedLocked(deps, workspaceId, normalized);
     });

@@ -157,8 +157,9 @@ export async function renewAttachmentDraftLease(
 }
 
 /**
- * Two-phase transactional orphan reclamation: re-verifies candidates inside the write tx before
- * tombstoning, then removes backing blobs and FTS fragments after commit.
+ * Two-phase transactional orphan reclamation: re-verifies candidates, tombstones rows, removes
+ * FTS entries, and records durable `DO NOTHING` unlink intents inside one write tx before
+ * removing backing blobs post-commit.
  *
  * When the caller runs inside a `CommandPipeline` (`execCtx.postCommit` present) the disk unlinks
  * are queued as a named cleanup: a rolled-back sweep deletes zero files, so nothing that a failed
@@ -187,11 +188,8 @@ export async function executeTransactionalOrphanCleanup(
           ctx.kernel.blob.reclaimOrphanCandidates(principal.workspaceId, nowIso, candidateIds),
         );
 
-  const deletedIds: AttachmentId[] = [];
-  for (const attachment of reclaimed.reclaimed) {
-    await ctx.kernel.searchRag.deleteFtsByEntityKeyPrefix(`att:${attachment.id}:`);
-    deletedIds.push(attachment.id);
-  }
+  // FTS cleanup and durable `DO NOTHING` unlink intents already committed inside `reclaimOrphanCandidates`.
+  const deletedIds = reclaimed.reclaimed.map((attachment) => attachment.id);
   const reclaimedStorageKeys = reclaimed.releasableStorageKeys;
   const freedBytes = reclaimed.freedBytes;
 

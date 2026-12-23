@@ -31,11 +31,15 @@ import {
 } from "../contract-route.ts";
 import { restWriteCommand } from "./write-command.ts";
 
+/** Upper bound on live SSE events buffered while a reconnecting stream finishes history replay. */
+export const MAX_STAGED_REPLAY_EVENTS = 500;
+
 export interface RealtimeRouteDeps {
   readonly sseHub: SseHub;
   readonly kernel: Pick<InkadeDbKernel, "workspaceAuth">;
   readonly embedTickets?: EmbedTicketManager | undefined;
   readonly services: InkadeServices;
+  readonly maxStagedReplayEvents?: number | undefined;
 }
 
 export function registerRealtimeRoutes(
@@ -222,15 +226,18 @@ export function registerRealtimeRoutes(
       await stream.writeln(": connected\n");
       if (closed) return;
 
-      // Replay ordering contract: subscribe FIRST into a per-connection staging queue, then read +
-      // filter history from a live replay window, then flush the staged events deduplicated by seq.
-      // This closes the async window where an event published between `getEventsSince()` and
-      // `subscribe()` was neither in the snapshot nor in the subscriber list and got lost forever.
+      // Replay ordering contract: subscribe FIRST into a bounded per-connection staging queue,
+      // then read + filter history from a live replay window, then flush staged events deduplicated
+      // by unique eventId (transient events reuse seq, so deduping by seq can drop live frames).
+      const maxStagedEvents = Math.max(
+        1,
+        deps.maxStagedReplayEvents ?? MAX_STAGED_REPLAY_EVENTS,
+      );
       let replaying = lastSeq !== null;
-      // Seq ids are only unique for replayable (non-transient) events, so dedupe strictly between
-      // the replayed history and the staged live queue instead of filtering every write by seq.
-      const replayedSeqs = new Set<number>();
+      const replayedEventIds = new Set<string>();
       const staged: InkadeEvent[] = [];
+      let stagedOverflowed = false;
+      let stagedOverflowFromSeq: number | null = null;
 
       const writeEvent = async (envelope: InkadeEvent): Promise<void> => {
         if (closed) return;
@@ -238,6 +245,19 @@ export function registerRealtimeRoutes(
           id: String(envelope.seq),
           event: envelope.type,
           data: JSON.stringify(envelope),
+        });
+      };
+
+      const writeSyncGap = async (fromSeq: number): Promise<void> => {
+        if (closed) return;
+        await stream.writeSSE({
+          event: "sync.gap",
+          data: JSON.stringify({
+            type: "sync.gap",
+            workspaceId: principal.workspaceId,
+            fromSeq,
+            currentSeq: deps.sseHub.currentSeq,
+          }),
         });
       };
 
@@ -263,6 +283,13 @@ export function registerRealtimeRoutes(
         send: async (envelope) => {
           if (closed) return;
           if (replaying) {
+            if (stagedOverflowed) return;
+            if (staged.length >= maxStagedEvents) {
+              stagedOverflowed = true;
+              stagedOverflowFromSeq = staged[0]?.seq ?? envelope.seq;
+              staged.length = 0;
+              return;
+            }
             staged.push(envelope);
             return;
           }
@@ -286,20 +313,12 @@ export function registerRealtimeRoutes(
         return;
       }
 
-      if (replayWindow) {
+      if (replayWindow && lastSeq !== null) {
         try {
           if (replayWindow.gapFromSeq !== null) {
             // Explicit gap signal: events before this seq were evicted from the workspace ring
             // buffer, so the client must reconcile through a delta pull / checksum sweep.
-            await stream.writeSSE({
-              event: "sync.gap",
-              data: JSON.stringify({
-                type: "sync.gap",
-                workspaceId: principal.workspaceId,
-                fromSeq: replayWindow.gapFromSeq,
-                currentSeq: deps.sseHub.currentSeq,
-              }),
-            });
+            await writeSyncGap(replayWindow.gapFromSeq);
           }
           const visibleMissed = await deps.sseHub.filterEventsForScope(
             replayWindow.events,
@@ -309,16 +328,21 @@ export function registerRealtimeRoutes(
           );
           for (const evt of visibleMissed) {
             if (closed) break;
-            replayedSeqs.add(evt.seq);
+            replayedEventIds.add(evt.eventId);
             await writeEvent(evt);
           }
           replaying = false;
-          for (const evt of staged.splice(0)) {
-            if (closed) break;
-            if (replayedSeqs.has(evt.seq)) continue;
-            await writeEvent(evt);
+          if (stagedOverflowed) {
+            await writeSyncGap(stagedOverflowFromSeq ?? lastSeq + 1);
+          } else {
+            for (const evt of staged.splice(0)) {
+              if (closed) break;
+              if (replayedEventIds.has(evt.eventId)) continue;
+              replayedEventIds.add(evt.eventId);
+              await writeEvent(evt);
+            }
           }
-          replayedSeqs.clear();
+          replayedEventIds.clear();
         } catch (error) {
           // A throwing scope filter / write must never leave a replay window or subscriber behind.
           unsubscribeOnce();
