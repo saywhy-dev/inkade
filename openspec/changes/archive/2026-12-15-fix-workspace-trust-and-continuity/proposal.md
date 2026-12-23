@@ -45,4 +45,4 @@
   - `packages/i18n`：`zh-CN` / `en-US` 100% 对称更新文案（无硬编码中英文）。
 - **Explicit Non-Goals（零撞车边界）**：
   - **不改动数据库 DDL（`0000_enterprise_kernel.sql`）或 Sync 协议版本**；复杂离线 5 态批量 Saga 留待 V3.3 + V3.4a。
-  - 不做 M3 全站 12 屏视觉大翻新、不做 E/F/G/X1–X6（已拆分至 [`docs/WORKSPACE-TRUST-CONTINUITY-ROADMAP.md`](../../../docs/WORKSPACE-TRUST-CONTINUITY-ROADMAP.md) 后续批次或决策账本）、不引入新第三方依赖。
+  - 不做 M3 全站 12 屏视觉大翻新、不做 E/F/G/X1–X6（已拆分至 [`docs/archive/WORKSPACE-TRUST-CONTINUITY-ROADMAP.md`](../../../../docs/archive/WORKSPACE-TRUST-CONTINUITY-ROADMAP.md) 后续批次或决策账本）、不引入新第三方依赖。

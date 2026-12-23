@@ -2,7 +2,7 @@
 
 ## Context
 
-背景与端分层定调见 [proposal.md](./proposal.md) 与 [路线图 v2](../../../docs/WORKSPACE-TRUST-CONTINUITY-ROADMAP.md)。本设计完全基于源码红队审计（独立只读审计）核实的现役代码现状，**零服务端改动、零 DB DDL 改动、零 Sync 协议改动**，不依赖主分支 V3.2 合入。
+背景与端分层定调见 [proposal.md](./proposal.md) 与 [路线图 v2](../../../../docs/archive/WORKSPACE-TRUST-CONTINUITY-ROADMAP.md)。本设计完全基于源码红队审计（独立只读审计）核实的现役代码现状，**零服务端改动、零 DB DDL 改动、零 Sync 协议改动**，不依赖主分支 V3.2 合入。
 
 ## Goals / Non-Goals
 

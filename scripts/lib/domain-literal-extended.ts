@@ -518,6 +518,7 @@ export interface DomainLiteralCheckerCaches {
   readonly jsxAttrTypeByTagSym: WeakMap<ts.Symbol, Map<string, ts.Type | null>>;
   readonly intrinsicJsxAttrType: Map<string, ts.Type | null>;
   readonly nonGenericTagCacheable: WeakMap<ts.Symbol, boolean>;
+  readonly jsxNamespaceKeyByFile: WeakMap<ts.SourceFile, string>;
 }
 
 export function createDomainLiteralCheckerCaches(): DomainLiteralCheckerCaches {
@@ -525,7 +526,51 @@ export function createDomainLiteralCheckerCaches(): DomainLiteralCheckerCaches {
     jsxAttrTypeByTagSym: new WeakMap(),
     intrinsicJsxAttrType: new Map(),
     nonGenericTagCacheable: new WeakMap(),
+    jsxNamespaceKeyByFile: new WeakMap(),
   };
+}
+
+const JSX_IMPORT_SOURCE_PRAGMA_RE = /@jsxImportSource\s+(\S+)/;
+const JSX_PRAGMA_RE = /@jsx\s+(\S+)/;
+const JSX_RUNTIME_PRAGMA_RE = /@jsxRuntime\s+(\S+)/;
+
+function getJsxNamespaceCacheKey(
+  opening: ts.JsxOpeningLikeElement,
+  caches: DomainLiteralCheckerCaches,
+): string {
+  const sourceFile = opening.getSourceFile();
+  const cached = caches.jsxNamespaceKeyByFile.get(sourceFile);
+  if (cached !== undefined) return cached;
+  const headerEnd = sourceFile.statements[0]?.getStart(sourceFile) ?? sourceFile.text.length;
+  const header = sourceFile.text.slice(0, headerEnd);
+  const importSource = JSX_IMPORT_SOURCE_PRAGMA_RE.exec(header)?.[1];
+  const jsxFactory = JSX_PRAGMA_RE.exec(header)?.[1];
+  const jsxRuntime = JSX_RUNTIME_PRAGMA_RE.exec(header)?.[1];
+  const parts: string[] = [];
+  if (importSource) parts.push(`importSource=${importSource}`);
+  if (jsxFactory) parts.push(`jsx=${jsxFactory}`);
+  if (jsxRuntime) parts.push(`runtime=${jsxRuntime}`);
+  const key = parts.length > 0 ? parts.join("|") : "React";
+  caches.jsxNamespaceKeyByFile.set(sourceFile, key);
+  return key;
+}
+
+function isUnsafeCacheablePropsType(
+  type: ts.Type,
+  seen: Set<ts.Type> = new Set(),
+): boolean {
+  if (seen.has(type)) return false;
+  seen.add(type);
+  if (
+    (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Conditional)) !== 0
+  ) {
+    return true;
+  }
+  if (type.isUnion()) return true;
+  if (type.isIntersection()) {
+    return type.types.some((member) => isUnsafeCacheablePropsType(member, seen));
+  }
+  return false;
 }
 
 function isCacheableComponentSymbol(
@@ -539,13 +584,24 @@ function isCacheableComponentSymbol(
   const tagType = checker.getTypeAtLocation(tagNode);
   const callSigs = checker.getSignaturesOfType(tagType, ts.SignatureKind.Call);
   const constructSigs = checker.getSignaturesOfType(tagType, ts.SignatureKind.Construct);
+  let singleSig: ts.Signature | undefined;
+  if (callSigs.length === 1 && constructSigs.length === 0) {
+    singleSig = callSigs[0];
+  } else if (callSigs.length === 0 && constructSigs.length === 1) {
+    singleSig = constructSigs[0];
+  }
   let cacheable = false;
-  if (callSigs.length === 1 && constructSigs.length === 0 && callSigs[0]) {
-    const typeParams = callSigs[0].getTypeParameters();
-    cacheable = !typeParams || typeParams.length === 0;
-  } else if (callSigs.length === 0 && constructSigs.length === 1 && constructSigs[0]) {
-    const typeParams = constructSigs[0].getTypeParameters();
-    cacheable = !typeParams || typeParams.length === 0;
+  if (singleSig) {
+    const typeParams = singleSig.getTypeParameters();
+    const hasGenerics = typeParams !== undefined && typeParams.length > 0;
+    const propsParam = singleSig.parameters[0];
+    if (!hasGenerics && propsParam) {
+      const propsType = checker.getTypeOfSymbolAtLocation(
+        propsParam,
+        propsParam.valueDeclaration ?? tagNode,
+      );
+      cacheable = !isUnsafeCacheablePropsType(propsType);
+    }
   }
   caches.nonGenericTagCacheable.set(tagSym, cacheable);
   return cacheable;
@@ -567,7 +623,8 @@ function resolveJsxAttributeExpectedType(
     ) {
       const attrName = attr.name.getText();
       if (ts.isIdentifier(opening.tagName) && /^[a-z]/.test(opening.tagName.text)) {
-        const key = `${opening.tagName.text}\0${attrName}`;
+        const jsxNsKey = getJsxNamespaceCacheKey(opening, caches);
+        const key = `${jsxNsKey}\0${opening.tagName.text}\0${attrName}`;
         if (caches.intrinsicJsxAttrType.has(key)) {
           return caches.intrinsicJsxAttrType.get(key) ?? null;
         }

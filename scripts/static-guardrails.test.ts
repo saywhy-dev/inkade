@@ -4905,4 +4905,263 @@ export function Screen({ s }: { s: unknown }) {
       ).passed,
     ).toBe(false);
   });
+
+  test("Review #13 P1-1: rejects spoofed/shadowed rethrowAsResourceNotFound, recordDiagnostic, and appendDiagnostic while accepting canonical bindings", () => {
+    const repo = createTempRepo();
+    writeRepoFile(
+      repo,
+      "apps/server/src/services/scope-guard.ts",
+      `export function rethrowAsResourceNotFound(err: unknown, message: string): never {
+  void message;
+  throw err;
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/server/src/routes/v1/rethrow-good.ts",
+      `import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
+import { rethrowAsResourceNotFound as rethrowNotFound } from "../../services/scope-guard.ts";
+import * as scopeGuard from "../../services/scope-guard.ts";
+declare const p: Promise<void>;
+declare function run(): void;
+
+export function ok() {
+  try { run(); } catch (err) { rethrowAsResourceNotFound(err, "missing"); }
+  try { run(); } catch (err) { rethrowNotFound(err, "missing"); }
+  try { run(); } catch (err) { scopeGuard.rethrowAsResourceNotFound(err, "missing"); }
+  p.catch((err) => { rethrowAsResourceNotFound(err, "missing"); });
+  p.catch((err) => { rethrowNotFound(err, "missing"); });
+  p.catch((err) => { scopeGuard.rethrowAsResourceNotFound(err, "missing"); });
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/server/src/routes/v1/rethrow-bad.ts",
+      `declare const p: Promise<void>;
+declare const fake: { rethrowAsResourceNotFound: (err: unknown) => void };
+declare function run(): void;
+
+function rethrowAsResourceNotFound(err: unknown) {
+  void err;
+}
+
+export function badLocal() {
+  try { run(); } catch (err) { rethrowAsResourceNotFound(err); }
+  try { run(); } catch (err) { fake.rethrowAsResourceNotFound(err); }
+  p.catch((err) => { rethrowAsResourceNotFound(err); });
+  p.catch((err) => { fake.rethrowAsResourceNotFound(err); });
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/server/src/routes/v1/rethrow-fake-import.ts",
+      `import { rethrowAsResourceNotFound } from "./fake-scope-guard.ts";
+declare const p: Promise<void>;
+declare function run(): void;
+
+export function badImport() {
+  try { run(); } catch (err) { rethrowAsResourceNotFound(err); }
+  p.catch((err) => { rethrowAsResourceNotFound(err); });
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/server/src/routes/v1/rethrow-shadow.ts",
+      `import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
+declare const p: Promise<void>;
+declare function run(): void;
+
+export function badShadow() {
+  const rethrowAsResourceNotFound = (err: unknown) => { void err; };
+  try { run(); } catch (err) { rethrowAsResourceNotFound(err); }
+  p.catch((err) => { rethrowAsResourceNotFound(err); });
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/server/src/routes/v1/rethrow-zero-arg.ts",
+      `import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
+declare const p: Promise<void>;
+declare function run(): void;
+
+export function badZeroArg() {
+  try { run(); } catch { (rethrowAsResourceNotFound as () => void)(); }
+  p.catch(() => { (rethrowAsResourceNotFound as () => void)(); });
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "packages/sync-engine/src/core/engine-types.ts",
+      `export interface EngineRuntimeContext {
+  recordDiagnostic(level: string, phase: string, message: string): Promise<void>;
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "packages/sync-engine/src/core/diag-good.ts",
+      `import type { EngineRuntimeContext } from "./engine-types.ts";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+
+export async function ok(ctx: EngineRuntimeContext) {
+  try { await run(); } catch (err) { await ctx.recordDiagnostic("warn", "pull", String(err)); }
+  p.catch((err) => { void ctx.recordDiagnostic("error", "storage", String(err)); });
+}
+
+export class EngineRunner {
+  constructor(private readonly ctx: EngineRuntimeContext) {}
+  async tick() {
+    try { await run(); } catch (err) { void this.ctx.recordDiagnostic("warn", "pull", String(err)); }
+    p.catch((err) => { void this.ctx.recordDiagnostic("warn", "push", String(err)); });
+  }
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "packages/sync-engine/src/core/diag-bad.ts",
+      `declare const p: Promise<void>;
+declare const fake: { recordDiagnostic: (...args: unknown[]) => void };
+declare function run(): void;
+
+export function badFake() {
+  const ctx = { recordDiagnostic: (...args: unknown[]) => { void args; } };
+  try { run(); } catch (err) { void fake.recordDiagnostic("warn", "pull", String(err)); }
+  try { run(); } catch (err) { void ctx.recordDiagnostic("warn", "pull", String(err)); }
+  p.catch((err) => { void fake.recordDiagnostic("warn", "pull", String(err)); });
+  p.catch((err) => { void ctx.recordDiagnostic("warn", "pull", String(err)); });
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "packages/sync-engine/src/core/diag-fake-interface.ts",
+      `interface EngineRuntimeContext {
+  recordDiagnostic(level: string, phase: string, message: string): Promise<void>;
+}
+declare const p: Promise<void>;
+declare function run(): void;
+
+export function badInterface(ctx: EngineRuntimeContext) {
+  try { run(); } catch (err) { void ctx.recordDiagnostic("warn", "pull", String(err)); }
+  p.catch((err) => { void ctx.recordDiagnostic("warn", "pull", String(err)); });
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/web/src/lib/sync-runtime/outbox-diag-good.ts",
+      `import type { LocalOutboxStore } from "@inkade/sync-engine";
+declare const p: Promise<void>;
+declare function run(): Promise<void>;
+
+export async function ok(outboxStore: LocalOutboxStore) {
+  try { await run(); } catch (err) { await outboxStore.appendDiagnostic({ message: String(err) }); }
+  p.catch((err) => { void outboxStore.appendDiagnostic({ message: String(err) }); });
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/web/src/lib/sync-runtime/outbox-diag-bad.ts",
+      `declare const p: Promise<void>;
+declare function run(): void;
+
+export function badOutboxFake() {
+  const fake = { appendDiagnostic: (err: unknown) => { void err; } };
+  const outboxStore = { appendDiagnostic: (err: unknown) => { void err; } };
+  try { run(); } catch (err) { void fake.appendDiagnostic(err); }
+  try { run(); } catch (err) { void outboxStore.appendDiagnostic(err); }
+  p.catch((err) => { void fake.appendDiagnostic(err); });
+  p.catch((err) => { void outboxStore.appendDiagnostic(err); });
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "apps/server/src/outbox-diag-wrong-domain.ts",
+      `import type { LocalOutboxStore } from "@inkade/sync-engine";
+declare const p: Promise<void>;
+declare function run(): void;
+
+export function wrongDomain(outboxStore: LocalOutboxStore) {
+  try { run(); } catch (err) { void outboxStore.appendDiagnostic({ message: String(err) }); }
+  p.catch((err) => { void outboxStore.appendDiagnostic({ message: String(err) }); });
+}
+`,
+    );
+
+    const report = buildHealthReport(repo);
+    const unhandledByFile = new Map<string, number>();
+    for (const f of report.unhandledCatches) {
+      unhandledByFile.set(f.file, (unhandledByFile.get(f.file) ?? 0) + 1);
+    }
+    const dotCatchByFile = new Map<string, number>();
+    for (const f of report.dotCatchUnresolved) {
+      dotCatchByFile.set(f.file, (dotCatchByFile.get(f.file) ?? 0) + 1);
+    }
+
+    // Positive files must report 0 unhandled catches and 0 unresolved .catch handlers.
+    for (const good of [
+      "apps/server/src/routes/v1/rethrow-good.ts",
+      "packages/sync-engine/src/core/diag-good.ts",
+      "apps/web/src/lib/sync-runtime/outbox-diag-good.ts",
+    ]) {
+      expect(unhandledByFile.get(good) ?? 0, `unexpected unhandled in ${good}`).toBe(0);
+      expect(dotCatchByFile.get(good) ?? 0, `unexpected dotCatch in ${good}`).toBe(0);
+    }
+
+    // Every spoofed/shadowed/wrong-domain/zero-arg site must be caught.
+    expect(unhandledByFile.get("apps/server/src/routes/v1/rethrow-bad.ts")).toBe(2);
+    expect(dotCatchByFile.get("apps/server/src/routes/v1/rethrow-bad.ts")).toBe(2);
+    expect(unhandledByFile.get("apps/server/src/routes/v1/rethrow-fake-import.ts")).toBe(1);
+    expect(dotCatchByFile.get("apps/server/src/routes/v1/rethrow-fake-import.ts")).toBe(1);
+    expect(unhandledByFile.get("apps/server/src/routes/v1/rethrow-shadow.ts")).toBe(1);
+    expect(dotCatchByFile.get("apps/server/src/routes/v1/rethrow-shadow.ts")).toBe(1);
+    expect(unhandledByFile.get("apps/server/src/routes/v1/rethrow-zero-arg.ts")).toBe(1);
+    expect(dotCatchByFile.get("apps/server/src/routes/v1/rethrow-zero-arg.ts")).toBe(1);
+    expect(unhandledByFile.get("packages/sync-engine/src/core/diag-bad.ts")).toBe(2);
+    expect(dotCatchByFile.get("packages/sync-engine/src/core/diag-bad.ts")).toBe(2);
+    expect(unhandledByFile.get("packages/sync-engine/src/core/diag-fake-interface.ts")).toBe(1);
+    expect(dotCatchByFile.get("packages/sync-engine/src/core/diag-fake-interface.ts")).toBe(1);
+    expect(unhandledByFile.get("apps/web/src/lib/sync-runtime/outbox-diag-bad.ts")).toBe(2);
+    expect(dotCatchByFile.get("apps/web/src/lib/sync-runtime/outbox-diag-bad.ts")).toBe(2);
+    expect(unhandledByFile.get("apps/server/src/outbox-diag-wrong-domain.ts")).toBe(1);
+    expect(dotCatchByFile.get("apps/server/src/outbox-diag-wrong-domain.ts")).toBe(1);
+
+    // Non-`never` scope-guard.ts must fail closed even when imported from the canonical path.
+    const badGuardRepo = createTempRepo();
+    writeRepoFile(
+      badGuardRepo,
+      "apps/server/src/services/scope-guard.ts",
+      `export function rethrowAsResourceNotFound(err: unknown, message: string): void {
+  void err;
+  void message;
+}
+`,
+    );
+    writeRepoFile(
+      badGuardRepo,
+      "apps/server/src/routes/v1/rethrow-void-guard.ts",
+      `import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
+declare const p: Promise<void>;
+declare function run(): void;
+
+export function badVoidGuard() {
+  try { run(); } catch (err) { rethrowAsResourceNotFound(err, "missing"); }
+  p.catch((err) => { rethrowAsResourceNotFound(err, "missing"); });
+}
+`,
+    );
+    const badGuardReport = buildHealthReport(badGuardRepo);
+    expect(badGuardReport.unhandledCatches).toHaveLength(1);
+    expect(badGuardReport.dotCatchUnresolved).toHaveLength(1);
+  });
 });

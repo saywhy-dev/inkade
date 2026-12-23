@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import * as ts from "typescript";
 import {
   blockHasNonNestedCallMatch,
+  collectCatchAuditContext,
   isFunctionBoundary,
   isLoggingCallExpression,
   isUnhandledCatchClause,
@@ -613,6 +614,10 @@ export function measureHealthFile(
     filePath: relPath,
     repoRoot,
   });
+  const catchAuditContext = collectCatchAuditContext(sourceFile, {
+    filePath: relPath,
+    repoRoot,
+  });
   const lineOf = (node: ts.Node): number =>
     sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
   const acc: MeasureAccumulator = {
@@ -651,7 +656,7 @@ export function measureHealthFile(
       const reason = resolveExpectedErrorReasonLiteral(secondArg, auditContext) ?? "unknown";
       expectedErrorCalls.push({ file: relPath, name: reason, lines: lineOf(node) });
     }
-    if (isUnresolvedDotCatchCall(node, auditContext)) {
+    if (isUnresolvedDotCatchCall(node, auditContext, catchAuditContext)) {
       dotCatchUnresolved.push({
         file: relPath,
         name: "dot-catch-unresolved",
@@ -672,7 +677,7 @@ export function measureHealthFile(
     if (isSilentCatch(node, hasOuterIntentional, auditContext)) {
       silentCatches.push({ file: relPath, name: "silent-catch", lines: lineOf(node) });
     }
-    if (isUnhandledCatchClause(node.block, auditContext, hasOuterIntentional)) {
+    if (isUnhandledCatchClause(node.block, auditContext, hasOuterIntentional, catchAuditContext)) {
       unhandledCatches.push({ file: relPath, name: "unhandled-catch", lines: lineOf(node) });
     }
   };
