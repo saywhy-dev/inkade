@@ -59,6 +59,11 @@ import {
 } from "./scope-guard.ts";
 import type { InkadeWorkspaceSpaceManifestEntry } from "./import/types.ts";
 import { buildStandaloneObjectExport } from "./export/standalone-objects.ts";
+import {
+  buildWorkspaceTasksAndRelationsExport,
+  INKADE_RELATIONS_EXPORT_PATH,
+  INKADE_TASKS_EXPORT_PATH,
+} from "./export/tasks-and-relations.ts";
 
 const INKADE_DOCUMENT_SCHEMAS_PATH = "_inkade/document-schemas.json";
 const INKADE_DOCUMENT_ASSETS_PATH = "_inkade/document-assets.json";
@@ -810,6 +815,24 @@ export class ExportService {
     files[INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH] = encoder.encode(
       JSON.stringify(standalone.manifest, null, 2),
     );
+
+    const documentPathBySourceId: Record<string, string> = {};
+    for (const planned of plannedDocs) {
+      documentPathBySourceId[planned.documentId] = planned.candidatePath;
+    }
+    const tasksAndRelations = await buildWorkspaceTasksAndRelationsExport({
+      kernel: this.kernel,
+      principal,
+      allSpaces,
+      documentPathBySourceId,
+    });
+    for (const spaceId of tasksAndRelations.spaceIds) exportedSpaceIds.add(spaceId);
+    if (tasksAndRelations.tasksManifestJson) {
+      files[INKADE_TASKS_EXPORT_PATH] = encoder.encode(tasksAndRelations.tasksManifestJson);
+    }
+    if (tasksAndRelations.relationsManifestJson) {
+      files[INKADE_RELATIONS_EXPORT_PATH] = encoder.encode(tasksAndRelations.relationsManifestJson);
+    }
 
     const spaceManifest = buildAuthorizedSpaceManifest(
       principal,

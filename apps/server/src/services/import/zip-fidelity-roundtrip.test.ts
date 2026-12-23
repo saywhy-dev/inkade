@@ -840,4 +840,120 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
       ),
     ).toBe(true);
   });
+
+  test("S6.4 D10-6: full workspace ZIP exports & restores projects, tasks, and task-document links while failing closed on restricted scope", async () => {
+    const src = await createTestApp();
+    const owner = makeOwnerPrincipal();
+    const privateSpace = await src.instance.services.space.createSpace(owner, {
+      name: "Vault Private",
+      slug: "vault-private",
+    });
+
+    const docAllowed = await src.instance.services.document.createDocument(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "clip",
+      title: "WAL Backup Clip",
+      contentMarkdown: "Key excerpt for backup restore.",
+    });
+    const docPrivate = await src.instance.services.document.createDocument(owner, {
+      spaceId: privateSpace.id,
+      kind: "article",
+      title: "SECRET_OUT_OF_SCOPE_DOC",
+      contentMarkdown: "Private body.",
+    });
+    const project = await src.instance.services.project.createProject(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      name: "Backup Fidelity Project",
+    });
+    const taskAllowed = await src.instance.services.task.createTask(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      projectId: project.id,
+      title: "Verify restored task due date",
+      dueDate: "2026-12-30",
+      dueTimeMin: 1020,
+      parseQuickSyntax: false,
+    });
+    await src.instance.services.task.createTask(owner, {
+      spaceId: privateSpace.id,
+      title: "SECRET_OUT_OF_SCOPE_TASK",
+      parseQuickSyntax: false,
+    });
+    await src.instance.services.entityLink.createLink(owner, {
+      srcType: "task",
+      srcId: taskAllowed.id,
+      dstType: "document",
+      dstId: docAllowed.id,
+      relationKind: "derived_from",
+      anchor: { quote: "Key excerpt for backup restore." },
+    });
+    await src.instance.services.entityLink.createLink(owner, {
+      srcType: "task",
+      srcId: taskAllowed.id,
+      dstType: "document",
+      dstId: docPrivate.id,
+      relationKind: "relates_to",
+    });
+
+    // 1. Restricted token export must exclude private space tasks, docs, and cross-space links.
+    const restrictedPrincipal: Principal = {
+      kind: "token",
+      tokenId: asApiTokenId("tok_d10_restricted"),
+      tokenName: "d10-space-reader",
+      workspaceId: owner.workspaceId,
+      actorType: "agent",
+      actorId: asApiTokenId("tok_d10_restricted"),
+      scope: {
+        permission: "read",
+        spaceIds: [asSpaceId(DEFAULT_SPACE_IDS.research)],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    };
+    const scopedZip = await src.instance.services.export.exportWorkspaceZip(restrictedPrincipal);
+    const scopedEntries = unzipSync(scopedZip.bytes);
+    expect(scopedZip.completeness).toBe("partial");
+    const scopedTasksText = scopedEntries["_inkade/tasks.json"]
+      ? new TextDecoder().decode(scopedEntries["_inkade/tasks.json"])
+      : "";
+    const scopedRelText = scopedEntries["_inkade/relations.json"]
+      ? new TextDecoder().decode(scopedEntries["_inkade/relations.json"])
+      : "";
+    expect(scopedTasksText).toContain("Verify restored task due date");
+    expect(scopedTasksText).not.toContain("SECRET_OUT_OF_SCOPE_TASK");
+    expect(scopedRelText).not.toContain(docPrivate.id);
+
+    // 2. Owner export restores projects, tasks (with dueDate/dueTimeMin), and derived_from backlink into empty DB.
+    const fullZip = await src.instance.services.export.exportWorkspaceZip(owner);
+    const emptyDst = await createTestApp();
+    const dstOwner = makeOwnerPrincipal();
+    await emptyDst.instance.services.importHub.commitImport(dstOwner, {
+      format: "obsidian",
+      filename: fullZip.filename,
+      payloadBase64: Buffer.from(fullZip.bytes).toString("base64"),
+      conflictPolicy: "rename",
+    });
+
+    const restoredProjects = await emptyDst.instance.services.project.listProjects(dstOwner);
+    expect(restoredProjects.some((p) => p.name === "Backup Fidelity Project")).toBe(true);
+    const restoredTasks = await emptyDst.instance.services.task.listTasks(dstOwner, {
+      includeCompleted: true,
+      limit: 50,
+    });
+    const restoredTask = restoredTasks.find((t) => t.title === "Verify restored task due date");
+    expect(restoredTask).toBeDefined();
+    expect(restoredTask?.dueDate).toBe("2026-12-30");
+    expect(restoredTask?.dueTimeMin).toBe(1020);
+    const restoredDocs = await emptyDst.instance.services.document.listDocuments(dstOwner, { limit: 50 });
+    const restoredClip = restoredDocs.find((d) => d.title === "WAL Backup Clip");
+    expect(restoredClip).toBeDefined();
+    const restoredLinks = await emptyDst.instance.services.entityLink.listLinks(dstOwner, {
+      srcType: "task",
+      srcId: restoredTask!.id,
+    });
+    expect(
+      restoredLinks.some(
+        (l) => l.dstType === "document" && l.dstId === restoredClip!.id && l.relationKind === "derived_from",
+      ),
+    ).toBe(true);
+  });
 });
