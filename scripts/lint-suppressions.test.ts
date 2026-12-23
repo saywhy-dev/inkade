@@ -3,8 +3,6 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { ESLint } from "eslint";
-import tseslint from "typescript-eslint";
 import { auditProtectedPaths } from "./check-protected-paths.ts";
 import {
   buildFullRepoLintShards,
@@ -64,31 +62,58 @@ function createTempRepo(files: Readonly<Record<string, string>>): {
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const ESLINT_BIN = resolve(REPO_ROOT, "node_modules/eslint/bin/eslint.js");
 
-async function lintVirtualRepoFiles(
-  entries: readonly { readonly relPath: string; readonly code: string }[],
-): Promise<readonly string[]> {
-  const eslint = new ESLint({
-    cwd: REPO_ROOT,
-    overrideConfigFile: resolve(REPO_ROOT, "eslint.config.mjs"),
-    overrideConfig: [
-      {
-        files: ["**/*.{ts,tsx,mts,cts}"],
-        ...tseslint.configs.disableTypeChecked,
-      },
-    ],
+const VIRTUAL_LINT_RUNNER_SCRIPT = `
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { ESLint } from "eslint";
+import tseslint from "typescript-eslint";
+
+const repoRoot = process.cwd();
+const entries = JSON.parse(readFileSync(0, "utf8"));
+const eslint = new ESLint({
+  cwd: repoRoot,
+  overrideConfigFile: resolve(repoRoot, "eslint.config.mjs"),
+  overrideConfig: [
+    {
+      files: ["**/*.{ts,tsx,mts,cts}"],
+      ...tseslint.configs.disableTypeChecked,
+    },
+  ],
+});
+const ruleIds = [];
+for (const entry of entries) {
+  const results = await eslint.lintText(entry.code, {
+    filePath: resolve(repoRoot, entry.relPath),
   });
-  const ruleIds: string[] = [];
-  for (const entry of entries) {
-    const results = await eslint.lintText(entry.code, {
-      filePath: resolve(REPO_ROOT, entry.relPath),
-    });
-    for (const result of results) {
-      for (const message of result.messages) {
-        ruleIds.push(message.ruleId ?? `fatal:${message.message}`);
-      }
+  for (const result of results) {
+    for (const message of result.messages) {
+      ruleIds.push(message.ruleId ?? \`fatal:\${message.message}\`);
     }
   }
-  return ruleIds;
+}
+process.stdout.write(JSON.stringify(ruleIds));
+`;
+
+/**
+ * Runs ESLint's full `eslint.config.mjs` graph in a short-lived Bun subprocess so Bun's test-runner
+ * module FD cache does not accumulate ~8,500 open descriptors in a shared parallel shard (crossing
+ * macOS's 10,240 pipe ceiling silently breaks subsequent `Bun.spawn` stdout/stderr pipes).
+ */
+function lintVirtualRepoFiles(
+  entries: readonly { readonly relPath: string; readonly code: string }[],
+): readonly string[] {
+  const proc = spawnSync(process.execPath, ["-e", VIRTUAL_LINT_RUNNER_SCRIPT], {
+    cwd: REPO_ROOT,
+    input: JSON.stringify(entries),
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (proc.status !== 0) {
+    throw new Error(
+      `lintVirtualRepoFiles subprocess exited ${String(proc.status)}: ${proc.stderr}`,
+    );
+  }
+  return JSON.parse(proc.stdout) as readonly string[];
 }
 
 describe("lint shard routing and bulk suppressions", () => {
@@ -155,8 +180,8 @@ describe("lint shard routing and bulk suppressions", () => {
     expect(appsGrouped.get("apps-other-root")).toContain("apps/mobile");
   });
 
-  test("production @ts-expect-error fails while described test directive passes", async () => {
-    const ruleIds = await lintVirtualRepoFiles([
+  test("production @ts-expect-error fails while described test directive passes", () => {
+    const ruleIds = lintVirtualRepoFiles([
       {
         relPath: "scripts/lint-suppressions-probe-prod.ts",
         code: "// @ts-expect-error production directives are banned\nexport const value = 1;\n",
@@ -170,7 +195,7 @@ describe("lint shard routing and bulk suppressions", () => {
     expect(ruleIds.filter((id) => id === "@typescript-eslint/ban-ts-comment")).toHaveLength(1);
   });
 
-  test("new production file trips all six shared-helper and nested-ternary rules", async () => {
+  test("new production file trips all six shared-helper and nested-ternary rules", () => {
     const longBody = Array.from({ length: 255 }, (_, index) => `  total += ${index};`).join("\n");
     const code = `declare function useLocalVaultReplicaValue(a: unknown, b: boolean, c: () => unknown): unknown;
 export const nested = (a: boolean, b: boolean, c: number, d: number) => (a ? c : (b ? d : 0));
@@ -184,7 +209,7 @@ ${longBody}
   return total;
 }
 `;
-    const ruleIds = await lintVirtualRepoFiles([
+    const ruleIds = lintVirtualRepoFiles([
       { relPath: "scripts/lint-suppressions-probe-rules.ts", code },
     ]);
     for (const expectedRule of [
