@@ -14,7 +14,7 @@ import {
 import { objectTypes } from "../../../../schema/sqlite.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
 import { mapObjectTypeRow } from "../../mappers/entities.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
+import { recordSyncChangeSync } from "../../sync-tracker.ts";
 
 export interface CreateObjectTypeRepoInput {
   readonly typeId: OpenEntityType;

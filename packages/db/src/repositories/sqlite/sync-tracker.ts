@@ -93,7 +93,10 @@ export function ensureSyncWorkspaceStateSync(
        FROM sync_workspace_state
        WHERE workspace_id = ?`,
     )
-    .get(workspaceId)!;
+    .get(workspaceId);
+  if (!created) {
+    throw new Error(`sync_workspace_state row for workspace "${workspaceId}" not found after creation`);
+  }
 
   return {
     workspaceId: asWorkspaceId(created.workspace_id),

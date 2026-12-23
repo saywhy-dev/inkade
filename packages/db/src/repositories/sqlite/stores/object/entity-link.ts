@@ -7,7 +7,7 @@ import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/com
 import { resolveSameSpacePendingLinksSync, syncOutgoingEntityLinksSync } from "../../helpers/links.ts";
 import { mapEntityLinkRow } from "../../mappers/entities.ts";
 import { buildSqlEntityScopePushdown, type EntityScopePushdownFilter } from "../../scope-pushdown.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
+import { recordSyncChangeSync } from "../../sync-tracker.ts";
 
 const LINK_SELECT_ALIASES = `
   el.id, el.workspace_id AS workspaceId, el.src_type AS srcType, el.src_id AS srcId,

@@ -4,7 +4,7 @@ import { adeThreadBindings, objects, outlineNodes } from "../../../../schema/sql
 import type { ListThreadBindingsOptions } from "../object.store.ts";
 import { escapeSqlLike, loadThreadTokenScopeSummariesSync, nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/index.ts";
 import { mapThreadBindingRow } from "../../mappers/automation.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
+import { recordSyncChangeSync } from "../../sync-tracker.ts";
 
 const activityArraySchema = agentActivityItemSchema.array();
 

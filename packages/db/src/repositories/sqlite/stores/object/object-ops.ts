@@ -38,7 +38,7 @@ import {
 import { mapObjectRow } from "../../mappers/entities.ts";
 import { buildEntityScopeConditions, type EntityScopePushdownFilter } from "../../scope-pushdown.ts";
 import { indexCustomObjectPropertiesSync } from "./entity-property.ts";
-import { deleteScopeRootChildChecksumsSync, recordSyncChangeSync } from "./sync-tracker.ts";
+import { deleteScopeRootChildChecksumsSync, recordSyncChangeSync } from "../../sync-tracker.ts";
 
 export interface CreateObjectRepoInput {
   readonly id?: string | undefined;

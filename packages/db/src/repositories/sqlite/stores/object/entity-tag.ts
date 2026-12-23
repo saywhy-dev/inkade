@@ -6,7 +6,7 @@ import { ensureEntityTagIndexedSync, loadTagsForEntitiesSync, replaceEntityTagsS
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
 import { mapEntityTagRow } from "../../mappers/entities.ts";
 import { buildTagScopePushdown, TAG_COUNT_FROM_SQL } from "../../helpers/tag-sql.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
+import { recordSyncChangeSync } from "../../sync-tracker.ts";
 
 function toSyncScopeRootType(entityType: OpenEntityType): OpenEntityType | null {
   return entityType === CORE_ENTITY_TYPES.byKey.EntityPropertyIndex ? null : entityType;

@@ -4,7 +4,7 @@ import { savedViews } from "../../../../schema/sqlite.ts";
 import type { ListSavedViewsOptions } from "../object.store.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
 import { mapSavedViewRow } from "../../mappers/workspace.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
+import { recordSyncChangeSync } from "../../sync-tracker.ts";
 
 function encodeNullableJsonPatch<T>(
   patch: T | null | undefined,

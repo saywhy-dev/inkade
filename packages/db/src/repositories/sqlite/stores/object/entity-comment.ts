@@ -6,7 +6,7 @@ import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
 import { nowIso, syncToPromise, toSqlLikePattern, type SqliteRepoContext } from "../../helpers/common.ts";
 import { mapEntityCommentRow } from "../../mappers/entities.ts";
 import { buildSqlEntityScopePushdown, type EntityScopePushdownFilter } from "../../scope-pushdown.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
+import { recordSyncChangeSync } from "../../sync-tracker.ts";
 
 type CommentSqliteRow = typeof entityComments.$inferSelect & { readonly targetTitle: string | null };
 

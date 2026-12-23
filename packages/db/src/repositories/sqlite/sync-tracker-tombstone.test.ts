@@ -5,7 +5,7 @@ import { createSqliteDatabase } from "../../client.ts";
 import { createInkadeDbKernel } from "../../index.ts";
 import { documents, spaces, workspaces } from "../../schema/sqlite.ts";
 import { upsertObjectRootSync } from "./helpers/objects-root.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
+import { ensureSyncWorkspaceStateSync, recordSyncChangeSync } from "./sync-tracker.ts";
 
 const TS = "2026-12-10T00:00:00.000Z";
 const WS_ID = asWorkspaceId("ws_default");
@@ -211,6 +211,24 @@ describe("sync changelog previous-space, subtype, and cumulative tag tracking", 
       expect(
         sqlite.query<{ cnt: number }, [string, string]>("SELECT count(*) AS cnt FROM sync_entity_checksums WHERE scope_root_id = ? OR entity_id = ?").get(doc.id, doc.id)?.cnt,
       ).toBe(0);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("ensureSyncWorkspaceStateSync throws when workspace state row is still missing after insert", () => {
+    const { sqlite } = createSqliteDatabase(":memory:");
+    try {
+      sqlite.exec(`
+        CREATE TRIGGER block_sync_workspace_state_insert
+        BEFORE INSERT ON sync_workspace_state
+        BEGIN
+          SELECT RAISE(IGNORE);
+        END;
+      `);
+      expect(() => ensureSyncWorkspaceStateSync(sqlite, "ws_missing", TS)).toThrow(
+        'sync_workspace_state row for workspace "ws_missing" not found after creation',
+      );
     } finally {
       sqlite.close();
     }

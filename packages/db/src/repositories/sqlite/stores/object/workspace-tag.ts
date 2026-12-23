@@ -7,7 +7,7 @@ import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/com
 import { buildTagScopePushdown, TAG_COUNT_FROM_SQL, TAG_USER_VISIBILITY_SQL } from "../../helpers/tag-sql.ts";
 import { mapWorkspaceTagRow } from "../../mappers/entities.ts";
 import type { EntityScopePushdownFilter } from "../../scope-pushdown.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
+import { recordSyncChangeSync } from "../../sync-tracker.ts";
 import { rewriteAllTagReferenceSitesSync } from "./tag-doc-mutation.ts";
 
 function tagAllowedByAllowlist(tagKey: string, allowlist?: readonly string[]): boolean {

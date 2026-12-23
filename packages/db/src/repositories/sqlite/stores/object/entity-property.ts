@@ -10,7 +10,7 @@ interface OpenEntityRef {
 import { IN_ARRAY_CHUNK_SIZE, nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
 import { mapEntityPropertyIndexRow, mapEntityPropertySchemaRow } from "../../mappers/entities.ts";
 import { buildEntityScopeConditions } from "../../scope-pushdown.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
+import { recordSyncChangeSync } from "../../sync-tracker.ts";
 
 function buildSpaceChain(spaceId: string, spaceById: ReadonlyMap<string, typeof spaces.$inferSelect>): string[] {
   const chain: string[] = [];

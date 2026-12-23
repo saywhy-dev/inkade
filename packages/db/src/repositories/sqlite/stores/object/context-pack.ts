@@ -3,7 +3,7 @@ import { asContextPackId, contextPackRulesSchema, createId, ID_PREFIXES, InkadeE
 import { contextPacks } from "../../../../schema/sqlite.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "../../helpers/common.ts";
 import { mapContextPackRow } from "../../mappers/workspace.ts";
-import { recordSyncChangeSync } from "./sync-tracker.ts";
+import { recordSyncChangeSync } from "../../sync-tracker.ts";
 
 export function createContextPackStore(ctx: SqliteRepoContext) {
   return {
