@@ -56,7 +56,7 @@
       #root .inkade-boot-lines span:nth-child(2) { width: 72%; }
       #root .inkade-boot-lines span:nth-child(3) { width: 48%; }
       @media (prefers-color-scheme: dark) {
-        #root .inkade-boot-shell { background: #141414; color: #6b7280; }
+        html:not([data-theme-preference="light"]) #root .inkade-boot-shell { background: #141414; color: #6b7280; }
       }
       html.dark #root .inkade-boot-shell { background: #141414; color: #6b7280; }
     </style>

@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, ScrollArea, Skeleton } from "@inkade/ui";
 import { BotIcon, ClockIcon, UserIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { formatVersionSummaryLabel } from "../../shared/version-label.ts";
 import { formatInspectorTimestamp } from "../inspector/helpers.ts";
 
 export interface VersionTimelinePanelProps {
@@ -39,6 +40,7 @@ function RevisionRow({
   const isFrom = rev.version === fromVersion;
   const isTo = rev.version === toVersion;
   const isAiBatch = Boolean(rev.batchId);
+  const localizedSummary = formatVersionSummaryLabel(rev.changeSummary, t);
 
   return (
     <div
@@ -73,8 +75,8 @@ function RevisionRow({
           {rev.batchId.slice(0, 14)}
         </span>
       )}
-      {rev.changeSummary && (
-        <p className="line-clamp-2 text-[11px] text-muted-foreground">{rev.changeSummary}</p>
+      {localizedSummary && (
+        <p className="line-clamp-2 text-[11px] text-muted-foreground">{localizedSummary}</p>
       )}
 
       <div className="flex items-center gap-1">

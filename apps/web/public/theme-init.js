@@ -18,8 +18,11 @@
       (pref === "system" &&
         window.matchMedia &&
         window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.themePreference = pref;
     if (isDark) {
       document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
     }
     if (persisted && persisted.shellStyle) {
       document.documentElement.dataset.shell = persisted.shellStyle;

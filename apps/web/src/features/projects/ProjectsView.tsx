@@ -106,7 +106,7 @@ function ProjectListCard({
           </Badge>
           <span className="truncate text-sm font-semibold text-foreground">{project.name}</span>
         </div>
-        <Badge className={cn("shrink-0 gap-1", statusStyle.badgeClass)} size="sm">
+        <Badge className={cn("shrink-0 gap-1", statusStyle.badgeClass)} size="sm" variant="outline">
           <StatusDot className={statusStyle.dotClass} size="xs" />
           {t(getProjectStatusLabelKey(project.status))}
         </Badge>

@@ -586,6 +586,43 @@ describe("Session isolation & CSP enforcement", () => {
     expect(env.harness.document.documentElement.classList.contains("dark")).toBe(true);
     expect(env.harness.document.documentElement.dataset.shell).toBe("inset");
     expect(env.harness.document.documentElement.dataset.accent).toBe("indigo");
+    expect(env.harness.document.documentElement.dataset.themePreference).toBe("dark");
+
+    // W1-06: OS dark + persisted explicit light must stamp data-theme-preference="light",
+    // clear any stale .dark class, and be excluded by index.html's prefers-color-scheme boot rule.
+    expect(indexHtml).toContain('html:not([data-theme-preference="light"]) #root .inkade-boot-shell');
+    env.localStorage.setItem(
+      "inkade:preferences:v1",
+      JSON.stringify({ state: { themePreference: "light", surfaceTheme: "light-dimmed" } }),
+    );
+    env.harness.document.documentElement.classList.add("dark");
+    const darkOsWindow = {
+      location: { search: "" },
+      matchMedia: (query: string) => ({ matches: query === "(prefers-color-scheme: dark)" }),
+    };
+    runInNewContext(themeInitSource, {
+      localStorage: env.localStorage,
+      URLSearchParams,
+      window: darkOsWindow,
+      document: env.harness.document,
+    });
+    expect(env.harness.document.documentElement.dataset.themePreference).toBe("light");
+    expect(env.harness.document.documentElement.classList.contains("dark")).toBe(false);
+    expect(env.harness.document.documentElement.dataset.surface).toBe("light-dimmed");
+
+    // OS dark + persisted system must stamp data-theme-preference="system" and add .dark.
+    env.localStorage.setItem(
+      "inkade:preferences:v1",
+      JSON.stringify({ state: { themePreference: "system" } }),
+    );
+    runInNewContext(themeInitSource, {
+      localStorage: env.localStorage,
+      URLSearchParams,
+      window: darkOsWindow,
+      document: env.harness.document,
+    });
+    expect(env.harness.document.documentElement.dataset.themePreference).toBe("system");
+    expect(env.harness.document.documentElement.classList.contains("dark")).toBe(true);
   });
 
   test("clearUserScopedLocalStorage clears inkade:preferences:v1, inkade:workspace-tabs, and desktop markdown-mirror-config", async () => {

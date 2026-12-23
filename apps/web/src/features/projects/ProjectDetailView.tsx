@@ -123,7 +123,7 @@ function ProjectCampaignHeader({
       <SpaceColorBadge color={project.color} size="sm" />
       <Badge className="font-mono text-muted-foreground" size="sm" variant="secondary">{project.keyPrefix}</Badge>
       <h1 className="min-w-0 max-w-64 truncate text-sm font-semibold text-foreground">{project.name}</h1>
-      <Badge className={statusStyle.badgeClass} size="sm">{t(getProjectStatusLabelKey(project.status))}</Badge>
+      <Badge className={statusStyle.badgeClass} size="sm" variant="outline">{t(getProjectStatusLabelKey(project.status))}</Badge>
       <div className="flex min-w-32 flex-1 items-center gap-2" data-testid="project-progress">
         <div className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-muted">
           <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${progressPercent}%` }} />

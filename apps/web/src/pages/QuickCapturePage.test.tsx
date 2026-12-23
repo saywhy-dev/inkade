@@ -23,6 +23,10 @@ import {
   readProtocolMismatchFlag,
   writeProtocolMismatchFlag,
 } from "../lib/protocol-mismatch-storage.ts";
+import {
+  USER_PREFERENCES_STORAGE_KEY,
+  usePreferencesStore,
+} from "../features/shell/preferences-store.ts";
 import { QuickCapturePage } from "./QuickCapturePage.tsx";
 
 interface RecordedRequest {
@@ -674,5 +678,90 @@ describe("QuickCapturePage — Desktop Local Standalone Sidecar (no Bearer token
     for (const stored of storedValues) {
       expect(stored).not.toContain(SIDECAR_SECRET);
     }
+  });
+});
+
+describe("QuickCapturePage theme sync and cold-start light flash guard (W1-06)", () => {
+  const originalFetch = globalThis.fetch;
+  let harness: WebDomHarness | null = null;
+  let root: Root | null = null;
+
+  beforeEach(() => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    window.localStorage.setItem(DESKTOP_SERVER_URL_KEY, "http://localhost:3456");
+    window.localStorage.setItem(DESKTOP_TOKEN_STORAGE_KEY, "ink_qc_theme_token");
+    usePreferencesStore.setState({
+      themePreference: "light",
+      surfaceTheme: "light",
+      preferredLightSurface: "light",
+      preferredDarkSurface: "dark",
+      accentPreset: "mono",
+    });
+    document.documentElement.classList.remove("dark");
+    delete document.documentElement.dataset.themePreference;
+    globalThis.fetch = (() => Promise.resolve(jsonResponse({ ok: true }))) as unknown as typeof fetch;
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root!.unmount();
+        await Promise.resolve();
+      });
+      root = null;
+    }
+    globalThis.fetch = originalFetch;
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("syncs standalone QuickCapturePage document theme/surface/accent on storage and store changes", async () => {
+    root = createRoot(harness!.container);
+    await act(async () => {
+      root!.render(
+        <InkadeI18nProvider locale="en-US">
+          <QuickCapturePage chromeless />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    expect(document.documentElement.dataset.themePreference).toBe("light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+
+    const darkPayload = JSON.stringify({
+      state: {
+        themePreference: "dark",
+        surfaceTheme: "dark-dimmed",
+        preferredDarkSurface: "dark-dimmed",
+        accentPreset: "indigo",
+      },
+      version: 1,
+    });
+    window.localStorage.setItem(USER_PREFERENCES_STORAGE_KEY, darkPayload);
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: USER_PREFERENCES_STORAGE_KEY,
+          newValue: darkPayload,
+        }),
+      );
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    expect(document.documentElement.dataset.themePreference).toBe("dark");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(document.documentElement.dataset.surface).toBe("dark-dimmed");
+    expect(document.documentElement.dataset.accent).toBe("indigo");
+
+    await act(async () => {
+      usePreferencesStore.getState().setSurfaceTheme("light-dimmed");
+      await Promise.resolve();
+    });
+    expect(document.documentElement.dataset.themePreference).toBe("light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(document.documentElement.dataset.surface).toBe("light-dimmed");
   });
 });

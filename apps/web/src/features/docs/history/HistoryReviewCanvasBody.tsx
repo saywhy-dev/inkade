@@ -5,6 +5,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, InlineCallout, Skeleton } from "@inkade/ui";
 import { RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { formatVersionSummaryLabel } from "../../shared/version-label.ts";
 
 export interface HistoryReviewCanvasBodyProps {
   readonly isOutline: boolean;
@@ -36,6 +37,7 @@ function RevisionSnapshotView({
   readonly changeSummary?: string | null | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const localizedSummary = formatVersionSummaryLabel(changeSummary, t);
   return (
     <div
       className="flex w-full flex-col gap-2 rounded-xl border bg-card text-card-foreground"
@@ -48,8 +50,8 @@ function RevisionSnapshotView({
           <span className="font-mono font-medium text-foreground">
             {t("common.version", { version })}
           </span>
-          {changeSummary && (
-            <span className="line-clamp-1 min-w-0 text-muted-foreground">{changeSummary}</span>
+          {localizedSummary && (
+            <span className="line-clamp-1 min-w-0 text-muted-foreground">{localizedSummary}</span>
           )}
         </div>
       </div>
@@ -90,7 +92,7 @@ function OutlineSnapshotBody({
       </InlineCallout>
       {canCompare && diff ? (
         <DiffViewer
-          changeSummary={toRevision?.changeSummary}
+          changeSummary={formatVersionSummaryLabel(toRevision?.changeSummary, t)}
           diff={diff}
           newLabel={t("common.version", { version: toVersion })}
           oldLabel={t("common.version", { version: fromVersion })}
@@ -202,7 +204,7 @@ export function HistoryReviewCanvasBody({
       <InlineTrackChangesViewer
         applying={applying}
         applyLabel={applying ? t("diff.applyingChanges") : t("diff.applySelected")}
-        changeSummary={toRevision.changeSummary}
+        changeSummary={formatVersionSummaryLabel(toRevision.changeSummary, t)}
         newLabel={t("common.version", { version: toVersion })}
         newMarkdown={toRevision.contentMarkdown}
         oldLabel={t("common.version", { version: fromVersion })}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asOutlineNodeId, asTaskId } from "@inkade/core";
+import { asDocumentId, asOutlineNodeId, asTaskId, CANONICAL_SURFACE_PALETTES } from "@inkade/core";
 import { enUS, zhCN } from "@inkade/i18n";
 import type { OutboxMutationRecord, SyncConflictDetail } from "@inkade/sync-engine";
 import {
@@ -50,10 +50,19 @@ describe("settings-helpers appearance swatches and paper labels", () => {
     );
     expect(new Set(nonSystemPrimaries).size).toBe(4);
 
+    const lightDimmedCanonical = CANONICAL_SURFACE_PALETTES["light-dimmed"];
     const lightDimmedDot = resolveSurfaceSwatchDot("light-dimmed");
-    expect(lightDimmedDot.primary).toBe("#EDE4D0");
-    expect(lightDimmedDot.border).toBe("#B8A484");
+    expect(lightDimmedDot.primary).toBe(lightDimmedCanonical.ground);
+    expect(lightDimmedDot.border).toBe(lightDimmedCanonical.border);
     expect(lightDimmedDot.primary).not.toBe(resolveSurfaceSwatchDot("light").primary);
+
+    const lightDimmedPreview = resolveSurfacePreviewTokens("light-dimmed");
+    expect(lightDimmedPreview).toEqual({
+      ground: lightDimmedCanonical.ground,
+      card: lightDimmedCanonical.card,
+      foreground: lightDimmedCanonical.foreground,
+      border: lightDimmedCanonical.border,
+    });
 
     const zhHapticsDesc = resolveKey(zhCN, "mobile.settings.hapticsDesc");
     const enHapticsDesc = resolveKey(enUS, "mobile.settings.hapticsDesc");

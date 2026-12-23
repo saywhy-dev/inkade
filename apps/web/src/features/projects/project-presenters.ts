@@ -5,6 +5,7 @@ import {
   type ProjectStatus,
   type TaskRecord,
 } from "@inkade/core";
+import { SEMANTIC_PALETTE } from "@inkade/ui";
 
 export const PROJECT_STATUS_ORDER: readonly ProjectStatus[] = [
   PROJECT_STATUSES.byKey.InProgress,
@@ -22,28 +23,28 @@ export interface ProjectStatusStyleSpec {
 
 const PROJECT_STATUS_STYLES: Readonly<Record<ProjectStatus, ProjectStatusStyleSpec>> = {
   backlog: {
-    dotClass: "bg-slate-400 dark:bg-slate-500",
-    badgeClass: "bg-muted/70 text-muted-foreground",
+    dotClass: SEMANTIC_PALETTE.slate.optionDotClass,
+    badgeClass: SEMANTIC_PALETTE.slate.optionBadgeClass,
   },
   planned: {
-    dotClass: "bg-sky-500",
-    badgeClass: "bg-sky-500/10 text-sky-700 dark:bg-sky-500/15 dark:text-sky-400",
+    dotClass: SEMANTIC_PALETTE.blue.optionDotClass,
+    badgeClass: SEMANTIC_PALETTE.blue.optionBadgeClass,
   },
   in_progress: {
-    dotClass: "bg-indigo-500",
-    badgeClass: "bg-indigo-500/10 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-400",
+    dotClass: SEMANTIC_PALETTE.indigo.optionDotClass,
+    badgeClass: SEMANTIC_PALETTE.indigo.optionBadgeClass,
   },
   paused: {
-    dotClass: "bg-amber-500",
-    badgeClass: "bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400",
+    dotClass: SEMANTIC_PALETTE.amber.optionDotClass,
+    badgeClass: SEMANTIC_PALETTE.amber.optionBadgeClass,
   },
   completed: {
-    dotClass: "bg-emerald-500",
-    badgeClass: "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400",
+    dotClass: SEMANTIC_PALETTE.emerald.optionDotClass,
+    badgeClass: SEMANTIC_PALETTE.emerald.optionBadgeClass,
   },
   canceled: {
-    dotClass: "bg-rose-400",
-    badgeClass: "bg-rose-500/10 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400",
+    dotClass: SEMANTIC_PALETTE.rose.optionDotClass,
+    badgeClass: SEMANTIC_PALETTE.rose.optionBadgeClass,
   },
 };
 

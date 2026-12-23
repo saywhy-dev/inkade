@@ -15,6 +15,7 @@ import { ArchiveIcon, CheckIcon, GitDiffIcon, RotateCcwIcon } from "@inkade/ui/i
 import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useShortcutDisplayFormatter } from "../../lib/hotkey-display.tsx";
+import { formatVersionSummaryLabel } from "../shared/version-label.ts";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
 import { InboxUndoBatchConflictBanner } from "./InboxDocumentActions.tsx";
 import { formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
@@ -109,10 +110,8 @@ function InboxDigestProminentActionsBar(
   const canOpenDiff = Boolean(props.onOpenDocumentDiff);
   if (!canUndoBatch && !canOpenDiff) return null;
   const summaryText =
-    props.latestReviewRevision?.changeSummary === "Initial version"
-      ? t("inbox.initialVersion")
-      : (props.latestReviewRevision?.changeSummary ??
-        formatLocalizedBriefingSummary(props.item.batchSummary, "", t));
+    formatVersionSummaryLabel(props.latestReviewRevision?.changeSummary, t) ??
+    formatLocalizedBriefingSummary(props.item.batchSummary, "", t);
 
   return (
     <div
@@ -174,11 +173,7 @@ function InboxDigestDiffBody(props: InboxDigestDetailViewProps): React.ReactElem
     return (
       <InlineTrackChangesViewer
         applying={props.applyReviewPending}
-        changeSummary={
-          props.latestReviewRevision?.changeSummary === "Initial version"
-            ? t("inbox.initialVersion")
-            : props.latestReviewRevision?.changeSummary
-        }
+        changeSummary={formatVersionSummaryLabel(props.latestReviewRevision?.changeSummary, t)}
         enableKeyboardShortcuts={props.hasReviewDiff && props.shortcutsAllowed}
         navigationKeys="brackets"
         newLabel={t("document.agentVersionLabel", { version: fullDoc.version })}
@@ -189,16 +184,12 @@ function InboxDigestDiffBody(props: InboxDigestDetailViewProps): React.ReactElem
       />
     );
   }
+  const fallbackSummary =
+    formatVersionSummaryLabel(props.latestReviewRevision?.changeSummary, t) ??
+    formatLocalizedBriefingSummary(props.item.batchSummary, props.item.batchSummary ?? "", t);
   return (
     <div className="flex flex-col gap-2 border-b border-[var(--inkade-divider)] pb-3 text-xs text-muted-foreground">
-      {(props.latestReviewRevision?.changeSummary || props.item.batchSummary) && (
-        <p className="font-medium text-foreground">
-          {props.latestReviewRevision?.changeSummary === "Initial version"
-            ? t("inbox.initialVersion")
-            : (props.latestReviewRevision?.changeSummary ??
-              formatLocalizedBriefingSummary(props.item.batchSummary, props.item.batchSummary ?? "", t))}
-        </p>
-      )}
+      {fallbackSummary && <p className="font-medium text-foreground">{fallbackSummary}</p>}
       <p>{t("reviewCenter.noDiffPreviewHint")}</p>
     </div>
   );

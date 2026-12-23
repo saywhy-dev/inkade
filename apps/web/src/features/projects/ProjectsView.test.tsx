@@ -159,6 +159,12 @@ describe("Projects V2 domain", () => {
     );
     expect(card.textContent).toContain("Kernel V2");
     expect(card.textContent).toContain("1/2 tasks");
+    const statusBadge = Array.from(card.querySelectorAll('[data-control-ui="badge"]')).find((el) =>
+      el.textContent?.includes("In Progress"),
+    );
+    expect(statusBadge).toBeDefined();
+    expect(statusBadge?.getAttribute("data-variant")).toBe("outline");
+    expect(statusBadge?.getAttribute("data-color")).not.toBe("primary");
 
     clickEl(harness.container.querySelector('[data-testid="projects-create-btn"]'));
     const nameInput = await waitForCondition(
@@ -343,6 +349,17 @@ describe("Projects V2 domain", () => {
     expect(
       harness.container.querySelector('[data-testid="project-detail-authoritative-count"]')?.textContent,
     ).toContain("0/1 tasks");
+    const detailHeader = harness.container.querySelector('[data-testid="project-detail-header"]');
+    const detailBadges = Array.from(
+      detailHeader?.querySelectorAll('[data-control-ui="badge"]') ?? [],
+    );
+    expect(detailBadges.length).toBeGreaterThanOrEqual(2);
+    for (const badge of detailBadges) {
+      expect(badge.getAttribute("data-color")).not.toBe("primary");
+    }
+    const detailStatusBadge = detailBadges.find((badge) => badge.textContent?.trim() !== project.keyPrefix);
+    expect(detailStatusBadge).toBeDefined();
+    expect(detailStatusBadge?.getAttribute("data-variant")).toBe("outline");
 
     clickEl(harness.document.body.querySelector('[data-testid="project-guidance-attest-btn"]'));
     await waitForCondition(() => attestedDocCalls === 1, { label: "attestOwner invoked" });

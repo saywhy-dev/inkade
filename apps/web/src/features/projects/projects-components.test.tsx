@@ -20,6 +20,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { SEMANTIC_PALETTE } from "@inkade/ui";
 import { act } from "react";
 import {
   installWebDomHarness,
@@ -43,7 +44,12 @@ import { ProjectMainDocumentSection } from "./ProjectMainDocumentSection.tsx";
 import { ProjectMilestonesSection } from "./ProjectMilestonesSection.tsx";
 import { ProjectRelatedDocumentsSection } from "./ProjectRelatedDocumentsSection.tsx";
 import { ProjectTasksSection } from "./ProjectTasksSection.tsx";
-import { computeProjectTaskStats, deriveProjectKeyPrefix } from "./project-presenters.ts";
+import {
+  computeProjectTaskStats,
+  deriveProjectKeyPrefix,
+  getProjectStatusStyle,
+  PROJECT_STATUS_ORDER,
+} from "./project-presenters.ts";
 
 function installDom(): WebDomHarness {
   const domHarness = installWebDomHarness({ locale: "en-US" });
@@ -576,6 +582,57 @@ describe("Projects V2 presenters and components", () => {
       expect(headerRow.querySelector('[data-testid="project-milestone-filter"]')).not.toBeNull();
     } finally {
       await app.unmount();
+    }
+  });
+
+  it("pairs SEMANTIC_PALETTE border-* classes on all 6 project statuses and renders outline badges in ProjectTasksSection", async () => {
+    const expectedHues = {
+      backlog: "slate",
+      planned: "blue",
+      in_progress: "indigo",
+      paused: "amber",
+      completed: "emerald",
+      canceled: "rose",
+    } as const;
+
+    expect(PROJECT_STATUS_ORDER).toHaveLength(6);
+    for (const status of PROJECT_STATUS_ORDER) {
+      const style = getProjectStatusStyle(status);
+      const entry = SEMANTIC_PALETTE[expectedHues[status]];
+      expect(style.badgeClass).toBe(entry.optionBadgeClass);
+      expect(style.dotClass).toBe(entry.optionDotClass);
+      expect(style.badgeClass).toMatch(/\bborder-[a-z]+-\d+\/\d+\b/);
+    }
+
+    harness = installDom();
+    const project = makeTestProject({ id: asProjectId("prj_badge_sec"), name: "Badge Check" });
+    const wf = makeTestWorkflowState({ id: asWorkflowStateId("wfs_started"), name: "In Progress", category: "started" });
+    const task = makeTestTask({
+      id: asTaskId("tsk_badge_1"),
+      projectId: project.id,
+      statusId: wf.id,
+      priority: "p2",
+      title: "Verify outline badges",
+    });
+    const client = createTestInkadeClient();
+    client.tasks.list = () => Promise.resolve([task]);
+    client.tasks.listPage = () => Promise.resolve({ tasks: [task], total: 1, hasMore: false });
+    client.workflows.listStates = () => Promise.resolve([wf]);
+
+    const router = mountRouter(<ProjectTasksSection project={project} readonly={false} />);
+    rendered = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    const row = await waitForCondition(
+      () => harness!.container.querySelector(`[data-testid="project-task-${task.id}"]`),
+      { label: "project task row rendered" },
+    );
+    const badges = Array.from(row.querySelectorAll('[data-control-ui="badge"]'));
+    expect(badges.length).toBeGreaterThanOrEqual(2);
+    for (const badge of badges) {
+      expect(badge.getAttribute("data-variant")).toBe("outline");
+      expect(badge.getAttribute("data-color")).not.toBe("primary");
     }
   });
 });

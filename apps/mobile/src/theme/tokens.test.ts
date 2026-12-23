@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
   CANONICAL_ACCENT_PALETTES,
+  CANONICAL_SURFACE_PALETTES,
   type MobileAccentPreset,
   type MobileSurfaceTheme,
 } from "@inkade/core";
-import { buildMobileTheme, resolveNativeColorSchemeOverride } from "./tokens.ts";
+import {
+  buildMobileTheme,
+  LIGHT_DIMMED_SWATCH_TOKENS,
+  resolveNativeColorSchemeOverride,
+} from "./tokens.ts";
 
 function parseHexRgb(hex: string): readonly [number, number, number] {
   const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
@@ -322,5 +327,14 @@ describe("Mobile recessedForeground token & system appearance override", () => {
         expect(contrastRatio(colors.ade.expired.text, expiredBg)).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+
+  test("LIGHT_DIMMED_SWATCH_TOKENS derives directly from CANONICAL_SURFACE_PALETTES['light-dimmed']", () => {
+    const canonical = CANONICAL_SURFACE_PALETTES["light-dimmed"];
+    expect(LIGHT_DIMMED_SWATCH_TOKENS).toEqual({
+      primary: canonical.ground,
+      card: canonical.card,
+      border: canonical.border,
+    });
   });
 });

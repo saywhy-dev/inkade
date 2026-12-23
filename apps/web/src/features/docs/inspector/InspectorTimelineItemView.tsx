@@ -5,6 +5,7 @@ import { Badge, TimelineContent, TimelineIndicator, TimelineItem, TimelineSepara
 import { BotIcon, ClockIcon, GitDiffIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { getAdeStatusLabel } from "../../agents/ade-status-labels.ts";
+import { formatVersionSummaryLabel } from "../../shared/version-label.ts";
 import { formatInspectorTimestamp } from "./helpers.ts";
 import { ACTOR_TYPES, ADE_THREAD_STATUSES } from "@inkade/core";
 
@@ -29,6 +30,7 @@ function RevisionTimelineItem({
   const { t } = useInkadeTranslation();
   const isCurrent = rev.version === docVersion;
   const isAiBatch = Boolean(rev.batchId);
+  const localizedSummary = formatVersionSummaryLabel(rev.changeSummary, t);
 
   return (
     <TimelineItem state={isCurrent ? "success" : "neutral"}>
@@ -57,9 +59,9 @@ function RevisionTimelineItem({
           {isAiBatch && rev.batchId && (
             <span className="truncate font-mono text-[11px] text-muted-foreground">{rev.batchId.slice(0, 12)}</span>
           )}
-          {rev.changeSummary && (
+          {localizedSummary && (
             <p className="line-clamp-2 text-xs text-muted-foreground">
-              <InkadeInlineMarkdown interactive={false} text={rev.changeSummary} />
+              <InkadeInlineMarkdown interactive={false} text={localizedSummary} />
             </p>
           )}
           {!isCurrent && !isReadOnly && (

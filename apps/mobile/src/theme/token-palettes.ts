@@ -73,9 +73,9 @@ export const SPACE_COLOR_HEX: Readonly<Record<string, string>> = {
 };
 
 export const LIGHT_DIMMED_SWATCH_TOKENS = {
-  primary: "#EDE4D0",
-  card: "#FBF7EE",
-  border: "#B8A484",
+  primary: CANONICAL_SURFACE_PALETTES["light-dimmed"].ground,
+  card: CANONICAL_SURFACE_PALETTES["light-dimmed"].card,
+  border: CANONICAL_SURFACE_PALETTES["light-dimmed"].border,
 } as const;
 
 export const SURFACE_SWATCH_BORDER_TOKENS = {

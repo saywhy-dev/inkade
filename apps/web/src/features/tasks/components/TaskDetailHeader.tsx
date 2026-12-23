@@ -251,7 +251,7 @@ export function TaskDetailHeader({
             </Badge>
           ) : null}
           {workflowState ? (
-            <Badge className={cn("gap-1 font-medium", wfStyle.pillClass)} size="sm">
+            <Badge className={cn("gap-1 font-medium", wfStyle.pillClass)} size="sm" variant="outline">
               <StatusDot className={wfStyle.dotClass} size="xs" />
               <span>{workflowState.name}</span>
             </Badge>
