@@ -2,6 +2,7 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   asAttachmentId,
+  asBridgeSessionId,
   asDocumentAssetId,
   asDocumentId,
   asEntityCommentId,
@@ -1291,9 +1292,28 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       expect(textarea.placeholder).toBe(expectedNeutralPlaceholder);
       expect(textarea.placeholder).not.toBe(enUS.document.addDiscussionPlaceholder);
 
-      // Seed active binding -> placeholder flips to Agent copy and @ triggers candidate menu
+      // Offline active binding keeps neutral placeholder; matching online session flips to Agent prompt.
       act(() => {
         queryClient.setQueryData(inkadeQueryKeys.threadBindings({ targetType: "document", targetId: docId }), [binding]);
+      });
+      expect(textarea.placeholder).toBe(expectedNeutralPlaceholder);
+
+      act(() => {
+        queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), [
+          {
+            id: asBridgeSessionId("brs_inspector_1"),
+            workspaceId: asWorkspaceId("ws_default"),
+            harnessName: binding.adeKind,
+            adeKind: binding.adeKind,
+            externalThreadId: binding.externalThreadId,
+            workspacePath: null,
+            pid: null,
+            capabilities: {},
+            status: "online",
+            lastSeenAt: WEB_TEST_ISO,
+            createdAt: WEB_TEST_ISO,
+          },
+        ]);
       });
       await waitForCondition(() => textarea.placeholder === enUS.document.addDiscussionPlaceholder, {
         label: "discussion placeholder flips to agent prompt",

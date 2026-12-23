@@ -6,6 +6,7 @@ import type {
   OutlineNode,
   Space,
 } from "@inkade/core";
+import { isBindingActiveForAgentMention } from "@inkade/editor/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeAttachments,
@@ -259,9 +260,13 @@ export function useDocumentSecondaryQueries({
     () => partitionEntityComments(commentsQuery.data ?? EMPTY_COMMENTS),
     [commentsQuery.data],
   );
+  const hasActiveDocumentBinding = useMemo(
+    () => (bindingsQuery.data ?? []).some((binding) => isBindingActiveForAgentMention(binding)),
+    [bindingsQuery.data],
+  );
   const bridgeSessionsQuery = useInkadeBridgeSessions(
     { status: BRIDGE_SESSION_STATUSES.byKey.Online },
-    { enabled: !isReadOnly && bridgeSessionsEnabled },
+    { enabled: !isReadOnly && (bridgeSessionsEnabled || hasActiveDocumentBinding) },
   );
   const attachmentFilter = documentId ? { entityType: "document" as const, entityId: documentId } : {};
   const attachmentsQuery = useInkadeAttachments(attachmentFilter, { enabled: targetEnabled });

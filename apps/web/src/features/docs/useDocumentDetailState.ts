@@ -248,7 +248,11 @@ function computeDetailSecondaryFlags(params: {
       Boolean(ui.undoBatchConflict) ||
       hasReviewRequest,
     templatesEnabled: showStarterStrip || ui.showFormatBar,
-    bridgeSessionsEnabled: !params.isReadOnly && Boolean(effectiveDocumentId),
+    bridgeSessionsEnabled:
+      ui.activeCommentId !== null ||
+      ui.showAgentDiff ||
+      ui.historyReviewOpen ||
+      ui.dispatchTarget !== null,
     docsListEnabled:
       ui.presentationOpen ||
       ui.backlinksExpanded ||
