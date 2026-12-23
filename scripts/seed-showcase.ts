@@ -103,7 +103,7 @@ async function ensureDocument(
   existingDocs: DocumentSummary[],
   input: CreateDocumentInput,
 ): Promise<DocumentSummary> {
-  const titleLower = (input.title ?? "").toLowerCase();
+  const titleLower = typeof input.title === "string" ? input.title.toLowerCase() : "";
   const match = existingDocs.find((d) => d.title.toLowerCase() === titleLower);
   if (match) return match;
   const created = await client.documents.create(input);
@@ -236,6 +236,105 @@ async function seedDailyAndRoadmap(
   return dailyDocId;
 }
 
+async function seedShowcaseProjectsAndMilestones(
+  client: InkadeClient,
+  projects: ShowcaseManifest["projects"],
+  docsByKey: Readonly<Record<string, DocumentSummary>>,
+  requireSpace: (key: string) => Space,
+  now: Date,
+): Promise<{
+  readonly projectByKey: Readonly<Record<string, ProjectWithTaskStats>>;
+  readonly milestonesByProjectKey: Readonly<Record<string, readonly ProjectMilestoneId[]>>;
+}> {
+  const existingProjects = [...(await client.projects.list({ includeArchived: true }))];
+  const projectByKey: Record<string, ProjectWithTaskStats> = {};
+  const milestonesByProjectKey: Record<string, ProjectMilestoneId[]> = {};
+  if (!projects) {
+    return { projectByKey, milestonesByProjectKey };
+  }
+  for (const projSpec of projects) {
+    let proj = existingProjects.find((p) => p.keyPrefix === projSpec.keyPrefix || p.name === projSpec.name);
+    if (!proj) {
+      const created = await client.projects.create({
+        spaceId: requireSpace(projSpec.spaceKey).id,
+        keyPrefix: projSpec.keyPrefix,
+        name: projSpec.name,
+        summary: projSpec.summary,
+        color: projSpec.color,
+        status: projSpec.status,
+        descriptionDocId: projSpec.key === "kernelGa" ? docsByKey.releaseDoc?.id : docsByKey.mcpModel?.id,
+        targetDate: typeof projSpec.targetDateOffset === "number" ? formatLocalIsoDate(shiftLocalCalendarDate(now, projSpec.targetDateOffset)) : null,
+      });
+      proj = await client.projects.get(created.id);
+      existingProjects.push(proj);
+    }
+    projectByKey[projSpec.key] = proj;
+    const existingMilestones = [...(await client.projects.listMilestones(proj.id))];
+    const milestoneIds: ProjectMilestoneId[] = [];
+    for (const [idx, mSpec] of projSpec.milestones.entries()) {
+      let milestone = existingMilestones.find((m) => m.name === mSpec.name);
+      if (!milestone) {
+        milestone = await client.projects.createMilestone(proj.id, {
+          name: mSpec.name,
+          description: mSpec.description,
+          targetDate: typeof mSpec.targetDateOffset === "number" ? formatLocalIsoDate(shiftLocalCalendarDate(now, mSpec.targetDateOffset)) : null,
+          sortOrder: idx,
+        });
+        if (mSpec.completed) {
+          milestone = await client.projects.updateMilestone(milestone.id, { completed: true });
+        }
+        existingMilestones.push(milestone);
+      }
+      milestoneIds.push(milestone.id);
+    }
+    milestonesByProjectKey[projSpec.key] = milestoneIds;
+  }
+  return { projectByKey, milestonesByProjectKey };
+}
+
+async function seedShowcaseTasks(
+  client: InkadeClient,
+  kanbanTasks: ShowcaseManifest["kanbanTasks"],
+  projectByKey: Readonly<Record<string, ProjectWithTaskStats>>,
+  milestonesByProjectKey: Readonly<Record<string, readonly ProjectMilestoneId[]>>,
+  requireSpace: (key: string) => Space,
+  now: Date,
+  todayIso: string,
+): Promise<void> {
+  const existingTasks = await client.tasks.list();
+  const existingTaskTitles = new Set(existingTasks.map((t) => t.title));
+  for (const item of kanbanTasks) {
+    const cleanTitle = item.title.replace(/\s+#\S+/g, "").trim();
+    if (existingTaskTitles.has(cleanTitle) || existingTaskTitles.has(item.title)) continue;
+    const project = item.projectKey ? projectByKey[item.projectKey] : undefined;
+    const milestoneId =
+      item.projectKey && item.milestoneIndex !== undefined
+        ? milestonesByProjectKey[item.projectKey]?.[item.milestoneIndex]
+        : undefined;
+    const createdTask = await client.tasks.create({
+      title: item.title,
+      spaceId: requireSpace(item.spaceKey).id,
+      ...(project ? { projectId: project.id } : {}),
+      ...(milestoneId ? { milestoneId } : {}),
+      scheduledDate: item.dayOffset === null ? null : formatLocalIsoDate(shiftLocalCalendarDate(now, item.dayOffset)),
+      priority: item.priority,
+      durationMin: item.durationMin,
+      parseQuickSyntax: true,
+      referenceDate: todayIso,
+    });
+    if (item.delegate) {
+      await client.tasks.delegate(createdTask.id, {
+        adeKind: item.delegate.adeKind,
+        externalThreadId: item.delegate.externalThreadId,
+        title: item.delegate.title,
+      });
+    }
+    if (item.completed) {
+      await client.tasks.complete(createdTask.id, true);
+    }
+  }
+}
+
 export async function seedShowcase(options: { readonly baseUrl: string; readonly token?: string | undefined; readonly workspacePath: string; readonly locale?: "en-US" | "zh-CN" | undefined }): Promise<Record<string, unknown>> {
   const fixturesDir = options.locale === "zh-CN" ? join(FIXTURES_DIR, "zh-CN") : FIXTURES_DIR;
   const manifest = SHOWCASE_MANIFEST_SCHEMA.parse(JSON.parse(readFileSync(join(fixturesDir, "showcase-manifest.json"), "utf8")));
@@ -248,12 +347,14 @@ export async function seedShowcase(options: { readonly baseUrl: string; readonly
     if (!found) throw new Error(`Missing required root space "${slug}"`);
     return found;
   };
-  for (const [slug, name] of Object.entries(manifest.rootSpaceNames ?? {})) {
-    const space = allSpaces.find((s) => s.slug === slug);
-    if (space && space.name !== name) {
-      const updated = await client.spaces.update(space.id, { name });
-      const index = allSpaces.findIndex((s) => s.id === updated.id);
-      if (index >= 0) allSpaces[index] = updated;
+  if (manifest.rootSpaceNames) {
+    for (const [slug, name] of Object.entries(manifest.rootSpaceNames)) {
+      const space = allSpaces.find((s) => s.slug === slug);
+      if (space && space.name !== name) {
+        const updated = await client.spaces.update(space.id, { name });
+        const index = allSpaces.findIndex((s) => s.id === updated.id);
+        if (index >= 0) allSpaces[index] = updated;
+      }
     }
   }
   const researchSpace = findSpace("research", "spc_research");
@@ -319,79 +420,22 @@ export async function seedShowcase(options: { readonly baseUrl: string; readonly
   const todayIso = formatLocalIsoDate(now);
   const dailyDocId = await seedDailyAndRoadmap(client, existingDocs, projectsSpace.id, todayIso, manifest.dailySections, manifest);
 
-  const existingProjects = [...(await client.projects.list({ includeArchived: true }))];
-  const projectByKey: Record<string, ProjectWithTaskStats> = {};
-  const milestonesByProjectKey: Record<string, ProjectMilestoneId[]> = {};
-  for (const projSpec of manifest.projects ?? []) {
-    let proj = existingProjects.find((p) => p.keyPrefix === projSpec.keyPrefix || p.name === projSpec.name);
-    if (!proj) {
-      const created = await client.projects.create({
-        spaceId: requireSpace(projSpec.spaceKey).id,
-        keyPrefix: projSpec.keyPrefix,
-        name: projSpec.name,
-        summary: projSpec.summary,
-        color: projSpec.color,
-        status: projSpec.status,
-        descriptionDocId: projSpec.key === "kernelGa" ? docsByKey.releaseDoc?.id : docsByKey.mcpModel?.id,
-        targetDate: typeof projSpec.targetDateOffset === "number" ? formatLocalIsoDate(shiftLocalCalendarDate(now, projSpec.targetDateOffset)) : null,
-      });
-      proj = await client.projects.get(created.id);
-      existingProjects.push(proj);
-    }
-    projectByKey[projSpec.key] = proj;
-    const existingMilestones = [...(await client.projects.listMilestones(proj.id))];
-    const milestoneIds: ProjectMilestoneId[] = [];
-    for (const [idx, mSpec] of projSpec.milestones.entries()) {
-      let milestone = existingMilestones.find((m) => m.name === mSpec.name);
-      if (!milestone) {
-        milestone = await client.projects.createMilestone(proj.id, {
-          name: mSpec.name,
-          description: mSpec.description,
-          targetDate: typeof mSpec.targetDateOffset === "number" ? formatLocalIsoDate(shiftLocalCalendarDate(now, mSpec.targetDateOffset)) : null,
-          sortOrder: idx,
-        });
-        if (mSpec.completed) {
-          milestone = await client.projects.updateMilestone(milestone.id, { completed: true });
-        }
-        existingMilestones.push(milestone);
-      }
-      milestoneIds.push(milestone.id);
-    }
-    milestonesByProjectKey[projSpec.key] = milestoneIds;
-  }
-
-  const existingTasks = await client.tasks.list();
-  const existingTaskTitles = new Set(existingTasks.map((t) => t.title));
-  for (const item of manifest.kanbanTasks) {
-    const cleanTitle = item.title.replace(/\s+#\S+/g, "").trim();
-    if (existingTaskTitles.has(cleanTitle) || existingTaskTitles.has(item.title)) continue;
-    const project = item.projectKey ? projectByKey[item.projectKey] : undefined;
-    const milestoneId =
-      item.projectKey && item.milestoneIndex !== undefined
-        ? milestonesByProjectKey[item.projectKey]?.[item.milestoneIndex]
-        : undefined;
-    const createdTask = await client.tasks.create({
-      title: item.title,
-      spaceId: requireSpace(item.spaceKey).id,
-      ...(project ? { projectId: project.id } : {}),
-      ...(milestoneId ? { milestoneId } : {}),
-      scheduledDate: item.dayOffset === null ? null : formatLocalIsoDate(shiftLocalCalendarDate(now, item.dayOffset)),
-      priority: item.priority,
-      durationMin: item.durationMin,
-      parseQuickSyntax: true,
-      referenceDate: todayIso,
-    });
-    if (item.delegate) {
-      await client.tasks.delegate(createdTask.id, {
-        adeKind: item.delegate.adeKind,
-        externalThreadId: item.delegate.externalThreadId,
-        title: item.delegate.title,
-      });
-    }
-    if (item.completed) {
-      await client.tasks.complete(createdTask.id, true);
-    }
-  }
+  const { projectByKey, milestonesByProjectKey } = await seedShowcaseProjectsAndMilestones(
+    client,
+    manifest.projects,
+    docsByKey,
+    requireSpace,
+    now,
+  );
+  await seedShowcaseTasks(
+    client,
+    manifest.kanbanTasks,
+    projectByKey,
+    milestonesByProjectKey,
+    requireSpace,
+    now,
+    todayIso,
+  );
   const docIds: Record<string, string> = { hero: heroDoc.id };
   for (const [key, doc] of Object.entries(docsByKey)) docIds[key] = doc.id;
   const projectIds: Record<string, string> = {};

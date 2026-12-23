@@ -35,6 +35,7 @@
     "verify:native-plugins": "bun run apps/mobile/scripts/verify-native-plugins.ts",
     "report:entropy-gc": "bun run scripts/report-entropy-gc.ts",
     "capture:showcase": "bun run scripts/capture-showcase.ts",
+    "capture:mobile-showcase": "bun run scripts/capture-mobile-showcase.ts",
     "lint": "bun run scripts/run-lint.ts",
     "lint:fast": "bun run scripts/run-lint.ts --fast",
     "lint:changed": "bun run scripts/run-lint.ts --changed",

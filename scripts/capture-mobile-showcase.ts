@@ -197,19 +197,13 @@ async function startSeededServer(locale: ShowcaseLocale): Promise<EphemeralServe
 
   const stop = async (): Promise<void> => {
     if (proc.exitCode === null) {
-      try {
+      if (!proc.killed) {
         proc.kill("SIGTERM");
-      } catch {
-        // Already exited
       }
       await new Promise<void>((resolveExit) => {
         const timer = setTimeout(() => {
-          if (proc.exitCode === null) {
-            try {
-              proc.kill("SIGKILL");
-            } catch {
-              // Ignore
-            }
+          if (proc.exitCode === null && !proc.killed) {
+            proc.kill("SIGKILL");
           }
           resolveExit();
         }, 4000);
@@ -299,7 +293,23 @@ function capturePngFromDevice(serial: string, outPath: string): void {
   writeFileSync(outPath, proc.stdout);
 }
 
-function enterDemoMode(runner: AdbRunner, serial: string): void {
+function runAdbBestEffort(
+  serial: string,
+  args: readonly string[],
+  timeoutMs: number,
+): { readonly ok: boolean; readonly stderr: string } {
+  const proc = Bun.spawnSync([resolveAdbBinary(), "-s", serial, ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: timeoutMs,
+  });
+  return {
+    ok: proc.exitCode === 0,
+    stderr: proc.stderr.toString("utf8").trim(),
+  };
+}
+
+function enterDemoMode(serial: string): void {
   const cmds: readonly (readonly string[])[] = [
     ["shell", "settings", "put", "global", "sysui_demo_allowed", "1"],
     ["shell", "am", "broadcast", "-a", "com.android.systemui.demo", "-e", "command", "enter"],
@@ -310,21 +320,20 @@ function enterDemoMode(runner: AdbRunner, serial: string): void {
     ["shell", "am", "broadcast", "-a", "com.android.systemui.demo", "-e", "command", "status", "-e", "volume", "hide", "-e", "alarm", "hide", "-e", "bluetooth", "hide", "-e", "mute", "hide", "-e", "speakerphone", "hide"],
   ];
   for (const args of cmds) {
-    try {
-      runner.run(serial, args, 10_000);
-    } catch (err) {
-      log(`demo mode hint (${args.slice(3, 6).join(" ")}): ${err instanceof Error ? err.message : String(err)}`);
+    const res = runAdbBestEffort(serial, args, 10_000);
+    if (!res.ok) {
+      log(`demo mode hint (${args.slice(3, 6).join(" ")}): ${res.stderr}`);
     }
   }
 }
 
-function exitDemoMode(runner: AdbRunner, serial: string): void {
-  try {
-    runner.run(serial, ["shell", "am", "broadcast", "-a", "com.android.systemui.demo", "-e", "command", "exit"], 8_000);
-    runner.run(serial, ["shell", "settings", "put", "global", "sysui_demo_allowed", "0"], 8_000);
-  } catch {
-    // Device may already be stopping
-  }
+function exitDemoMode(serial: string): void {
+  runAdbBestEffort(
+    serial,
+    ["shell", "am", "broadcast", "-a", "com.android.systemui.demo", "-e", "command", "exit"],
+    8_000,
+  );
+  runAdbBestEffort(serial, ["shell", "settings", "put", "global", "sysui_demo_allowed", "0"], 8_000);
 }
 
 function dismissAutofillIfPresent(actions: ReturnType<typeof createMobileDeviceActions>, nodes: readonly UiNode[]): void {
@@ -371,7 +380,8 @@ async function connectAppToServer(
       await actions.sleep(450);
       const typed = actions.dumpUiNodes().find((n) => hasNodeId(n, "connect-server-url-input"));
       if (typed && typed.text.includes("127.0.0.1")) break;
-      log(`connect URL input retry #${attempt + 1} (got=${JSON.stringify(typed?.text ?? "")})`);
+      const gotText = typed ? typed.text : "(missing)";
+      log(`connect URL input retry #${attempt + 1} (got=${JSON.stringify(gotText)})`);
     }
     actions.pressKey("KEYCODE_BACK");
     await actions.sleep(350);
@@ -502,10 +512,13 @@ async function captureLocaleShots(params: {
     actions.clearAppData();
     // Always bootstrap the app locale as en-US first so Android's CJK IME never converts ASCII
     // URL characters into full-width punctuation during Connect, then switch in-app via Settings.
-    try {
-      runner.run(serial, ["shell", "cmd", "locale", "set-app-locales", MOBILE_APP_ID, "--locales", "en-US"], 10_000);
-    } catch (err) {
-      log(`set-app-locales warning: ${err instanceof Error ? err.message : String(err)}`);
+    const localeRes = runAdbBestEffort(
+      serial,
+      ["shell", "cmd", "locale", "set-app-locales", MOBILE_APP_ID, "--locales", "en-US"],
+      10_000,
+    );
+    if (!localeRes.ok) {
+      log(`set-app-locales warning: ${localeRes.stderr}`);
     }
     actions.launchApp();
     await connectAppToServer(actions, server.baseUrl, locale);
@@ -583,11 +596,7 @@ async function captureLocaleShots(params: {
     capturePngFromDevice(serial, join(outDir, "reader.png"));
   } finally {
     if (reverseMapped) {
-      try {
-        runner.run(serial, ["reverse", "--remove", `tcp:${server.port}`], 8_000);
-      } catch {
-        // Ignore cleanup errors
-      }
+      runAdbBestEffort(serial, ["reverse", "--remove", `tcp:${server.port}`], 8_000);
     }
     await server.stop();
   }
@@ -845,7 +854,8 @@ async function main(): Promise<void> {
   try {
     const reportedAvd = runner.run(serial, ["emu", "avd", "name"], 10_000).split(/\r?\n/, 1)[0]?.trim();
     if (reportedAvd !== avdName) {
-      throw new Error(`Expected AVD "${avdName}" on ${serial}, got "${reportedAvd ?? ""}"`);
+      const actualAvd = reportedAvd ?? "(empty)";
+      throw new Error(`Expected AVD "${avdName}" on ${serial}, got "${actualAvd}"`);
     }
     const booted = runner.run(serial, ["shell", "getprop", "sys.boot_completed"], 10_000);
     if (booted !== "1") {
@@ -858,21 +868,17 @@ async function main(): Promise<void> {
       throw new Error(`APK install failed: ${installOut.slice(-180)}`);
     }
 
-    enterDemoMode(runner, serial);
+    enterDemoMode(serial);
     for (const loc of locales) {
       await captureLocaleShots({ runner, serial, locale: loc, apkPath });
       await composeMobileShowcase(loc);
     }
   } finally {
     clearTimeout(watchdog);
-    exitDemoMode(runner, serial);
+    exitDemoMode(serial);
     if (values["kill-emulator"] && !values["keep-emulator"]) {
       log(`stopping isolated emulator ${serial}`);
-      try {
-        runner.run(serial, ["emu", "kill"], 10_000);
-      } catch {
-        // Ignore if already stopped
-      }
+      runAdbBestEffort(serial, ["emu", "kill"], 10_000);
     }
   }
 }
