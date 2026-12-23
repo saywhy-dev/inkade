@@ -155,7 +155,7 @@ describe("packages/core theme/appearance-tokens parity with @inkade/ui tokens-su
     }
   });
 
-  it("maps all 10 UI_SKIN_IDS cleanly and honors mobile typography ergonomics floors", () => {
+  it("maps all 6 UI_SKIN_IDS cleanly and honors mobile typography ergonomics floors", () => {
     expect(Object.keys(CANONICAL_SKIN_TOKENS).sort()).toEqual([...UI_SKIN_IDS.values].sort());
 
     for (const skinId of UI_SKIN_IDS.values) {
@@ -169,11 +169,6 @@ describe("packages/core theme/appearance-tokens parity with @inkade/ui tokens-su
       expect(resolvedLight.background.length).toBeGreaterThan(0);
       expect(resolvedDark.background.length).toBeGreaterThan(0);
     }
-
-    // windows-98 locks classic light polarity even when app surface is dark
-    const win98FromDark = resolveCanonicalSurfaceWithSkin("dark", "windows-98");
-    expect(win98FromDark.isDark).toBe(false);
-    expect(win98FromDark.ground).toBe("#c0c0c0");
 
     // Default inkade skin preserves dimmed surfaces without overriding
     expect(resolveCanonicalSurfaceWithSkin("light-dimmed", "inkade")).toEqual(

@@ -9,7 +9,6 @@ import {
 const VIRTUAL_IDS: MobileEditorVirtualIds = {
   omittedShiki: "\0mobile:omitted-shiki",
   noopSkin: "\0mobile:noop-skin",
-  noopSketchRuntime: "\0mobile:noop-sketch",
   noopReaderMarginalia: "\0mobile:noop-marginalia",
   omittedMermaidLayout: "\0mobile:omitted-mermaid-layout",
   omittedMermaidDiagram: "\0mobile:omitted-mermaid-diagram",
@@ -31,14 +30,6 @@ describe("mobile-editor-vite-shims", () => {
         VIRTUAL_IDS,
       ),
     ).toBe(VIRTUAL_IDS.noopSkin);
-
-    expect(
-      resolveMobileEditorVirtualId(
-        "./sketch-stroke-runtime.ts",
-        "/repo/packages/ui/src/foo.tsx",
-        VIRTUAL_IDS,
-      ),
-    ).toBe(VIRTUAL_IDS.noopSketchRuntime);
 
     expect(
       resolveMobileEditorVirtualId("./article-reader/ReaderMarginaliaSlot.tsx", undefined, VIRTUAL_IDS),
@@ -83,9 +74,6 @@ describe("mobile-editor-vite-shims", () => {
       "Shiki grammar omitted",
     );
     expect(loadMobileEditorVirtualModule(VIRTUAL_IDS.noopSkin, VIRTUAL_IDS)).toBe("export {};");
-    expect(loadMobileEditorVirtualModule(VIRTUAL_IDS.noopSketchRuntime, VIRTUAL_IDS)).toContain(
-      "SketchStrokeRuntime",
-    );
     expect(loadMobileEditorVirtualModule(VIRTUAL_IDS.noopReaderMarginalia, VIRTUAL_IDS)).toContain(
       "ReaderInlineMarginaliaLayer",
     );

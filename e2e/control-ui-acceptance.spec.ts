@@ -16,12 +16,8 @@ const SKINS = [
   "minimal",
   "modern-apple",
   "linear",
-  "sketch",
-  "cuicui",
   "mastra",
   "rig",
-  "xp",
-  "windows-98",
 ] as const;
 
 const ACCENT_INHERITING_SKINS = [
@@ -29,14 +25,11 @@ const ACCENT_INHERITING_SKINS = [
   "minimal",
   "modern-apple",
   "linear",
-  "sketch",
-  "cuicui",
   "mastra",
   "rig",
-  "xp",
 ] as const;
 
-const ZERO_RADIUS_SKINS = new Set<string>(["rig", "windows-98"]);
+const ZERO_RADIUS_SKINS = new Set<string>(["rig"]);
 
 const FORBIDDEN_ENGLISH = [
   "No results found",
@@ -286,7 +279,7 @@ test.describe("Control UI real-browser acceptance", () => {
     expect(box!.x + box!.width).toBeLessThanOrEqual(391);
   });
 
-  test("all ten skins keep radius seeds, CJK fonts, dark stability, portal scope and contrast", async ({
+  test("all skins keep radius seeds, CJK fonts, dark stability, portal scope and contrast", async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -575,10 +568,6 @@ test.describe("Control UI real-browser acceptance", () => {
       expect(indigoPrimary, `${skin} accent did not follow indigo`).toBe(indigoInkade);
       expect(indigoPrimary, `${skin} primary is not indigo`).toBe("rgb(79, 70, 229)");
     }
-
-    await selectSkin(page, "windows-98");
-    const [winPrimary, winInkade] = (await readPrimary()).split("|");
-    expect(winPrimary).not.toBe(winInkade);
 
     await selectSkin(page, "inkade");
     await selectAccentPreset(page, "石墨纯素 Mono");
@@ -901,10 +890,10 @@ test.describe("Control UI real-browser acceptance", () => {
     const popup = page.getByTestId("ui-skin-select-popup");
     await expect(popup).toBeVisible();
 
-    const sketchOpt = popup.locator('[data-skin-option="sketch"]');
-    await sketchOpt.scrollIntoViewIfNeeded();
-    await sketchOpt.hover();
-    await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", "sketch");
+    const previewOpt = popup.locator('[data-skin-option="linear"]');
+    await previewOpt.scrollIntoViewIfNeeded();
+    await previewOpt.hover();
+    await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", "linear");
     await expect(page.getByTestId("ui-skin-preview-badge")).toBeVisible();
 
     const storedBeforeCommit = await page.evaluate(() => {
@@ -913,10 +902,10 @@ test.describe("Control UI real-browser acceptance", () => {
     });
     expect(storedBeforeCommit).toBe("inkade");
 
-    const xpOpt = popup.locator('[data-skin-option="xp"]');
-    await xpOpt.scrollIntoViewIfNeeded();
-    await xpOpt.hover();
-    await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", "xp");
+    const secondOpt = popup.locator('[data-skin-option="minimal"]');
+    await secondOpt.scrollIntoViewIfNeeded();
+    await secondOpt.hover();
+    await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", "minimal");
 
     // Closing with Escape reverts live preview back to persisted inkade without committing
     await page.keyboard.press("Escape");
@@ -925,9 +914,9 @@ test.describe("Control UI real-browser acceptance", () => {
     await expect(page.getByTestId("ui-skin-preview-badge")).toHaveCount(0);
 
     // Explicit click commits and survives reload
-    await selectSkin(page, "sketch");
+    await selectSkin(page, "linear");
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", "sketch");
+    await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", "linear");
     await waitForVisualSettle(page);
     await selectSkin(page, "inkade");
 
@@ -1023,18 +1012,16 @@ test.describe("Control UI real-browser acceptance", () => {
     await expect(boundary).toHaveAttribute("data-icon-pack", "solar-linear");
     await expect(iconTrigger.locator("svg.inkade-icon--solar-linear").first()).toBeVisible();
 
-    // 1. Auto mode tracks skin switches: linear -> lucide, windows-98 -> pixel
+    // 1. Auto mode tracks skin switches: linear -> lucide, minimal -> lucide
     await selectSkin(page, "linear");
     await expect(boundary).toHaveAttribute("data-skin", "linear");
     await expect(boundary).toHaveAttribute("data-icon-pack", "lucide");
     await expect(iconTrigger.locator("svg.inkade-icon--lucide").first()).toBeVisible();
 
-    await selectSkin(page, "windows-98");
-    await expect(boundary).toHaveAttribute("data-skin", "windows-98");
-    await expect(boundary).toHaveAttribute("data-icon-pack", "pixel");
-    await expect(
-      iconTrigger.locator('svg.inkade-icon--pixel[shape-rendering="crispEdges"]').first(),
-    ).toBeVisible();
+    await selectSkin(page, "minimal");
+    await expect(boundary).toHaveAttribute("data-skin", "minimal");
+    await expect(boundary).toHaveAttribute("data-icon-pack", "lucide");
+    await expect(iconTrigger.locator("svg.inkade-icon--lucide").first()).toBeVisible();
 
     // 2. Open icon pack dropdown, hover to preview Phosphor live, then lock Solar Duotone explicitly
     await iconTrigger.click();
@@ -1051,22 +1038,22 @@ test.describe("Control UI real-browser acceptance", () => {
     await expect(boundary).toHaveAttribute("data-icon-pack", "solar-duotone");
     await expect(page.locator("main svg.inkade-icon--solar-duotone").first()).toBeVisible();
 
-    // 3. Reload persists manual override even while windows-98 skin is active
+    // 3. Reload persists manual override even while minimal skin is active
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(iconTrigger).toBeVisible();
-    await expect(boundary).toHaveAttribute("data-skin", "windows-98");
+    await expect(boundary).toHaveAttribute("data-skin", "minimal");
     await expect(boundary).toHaveAttribute("data-icon-pack", "solar-duotone");
     await expect(page.locator("main svg.inkade-icon--solar-duotone").first()).toBeVisible();
 
     // 4. Restore auto + inkade default
     await iconTrigger.click();
     await page.getByTestId("icon-pack-select-popup").locator('[data-icon-pack-option="auto"]').click();
-    await expect(boundary).toHaveAttribute("data-icon-pack", "pixel");
+    await expect(boundary).toHaveAttribute("data-icon-pack", "lucide");
     await selectSkin(page, "inkade");
     await expect(boundary).toHaveAttribute("data-icon-pack", "solar-linear");
   });
 
-  test("multi-skin computed --pill-radius and Badge heights stay aligned (inkade 18/20/24, xp/windows-98 sm 16)", async ({
+  test("multi-skin computed --pill-radius and Badge heights stay aligned (18/20/24)", async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -1081,12 +1068,8 @@ test.describe("Control UI real-browser acceptance", () => {
       readonly [typeof SKINS[number], number, readonly [number, number, number]]
     > = [
       ["inkade", 10, [18, 20, 24]],
-      ["cuicui", 9999, [18, 20, 24]],
       ["linear", 9999, [18, 20, 24]],
       ["mastra", 7, [18, 20, 24]],
-      ["sketch", 4, [18, 20, 24]],
-      ["xp", 2, [16, 20, 24]],
-      ["windows-98", 0, [16, 20, 24]],
       ["rig", 0, [18, 20, 24]],
     ];
 

@@ -867,7 +867,7 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
       return (
         <InkadeI18nProvider locale="en-US">
           <IconPackProvider packId="pixel">
-            <SkinProvider skin={createInkadeSkin({ id: "windows-98" })}>
+            <SkinProvider skin={createInkadeSkin({ id: "linear" })}>
               <InkadePaperScopeProvider>
                 <TagChipsInput
                   onChange={(next) => {
@@ -899,8 +899,8 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
     const portaledListbox = document.body.querySelector('[role="listbox"]');
     expect(portaledListbox).not.toBeNull();
     const portalSurface = portaledListbox?.closest<HTMLElement>('[data-inkade-portal="true"]');
-    expect(portalSurface?.getAttribute("data-skin")).toBe("windows-98");
-    expect(portalSurface?.getAttribute("data-fixed-light")).toBe("true");
+    expect(portalSurface?.getAttribute("data-skin")).toBe("linear");
+    expect(portalSurface?.getAttribute("data-fixed-light")).toBeNull();
     expect(portalSurface?.getAttribute("data-icon-pack")).toBe("pixel");
     expect(portalSurface?.getAttribute("data-inkade-ui-overlay")).toBe("true");
     expect(portalSurface?.classList.contains("inkade-paper-sepia")).toBe(true);

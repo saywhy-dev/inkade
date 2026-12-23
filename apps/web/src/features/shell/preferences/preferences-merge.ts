@@ -10,7 +10,11 @@ import {
   SURFACE_THEMES,
   type UserPreferencesPatch,
 } from "@inkade/core";
-import { isInkadeIconPackPreference, isInkadeSkinId } from "@inkade/ui";
+import {
+  DEFAULT_INKADE_SKIN_ID,
+  isInkadeIconPackPreference,
+  isInkadeSkinId,
+} from "@inkade/ui";
 import { validateHotkey, type Hotkey } from "@tanstack/react-hotkeys";
 import { isAppHotkeyId } from "../app-hotkeys.ts";
 import type {
@@ -178,7 +182,7 @@ export function mergePersistedPreferencesState(
     accentPreset: isAccentPreset(raw.accentPreset)
       ? raw.accentPreset
       : currentState.accentPreset,
-    uiSkinId: isInkadeSkinId(raw.uiSkinId) ? raw.uiSkinId : currentState.uiSkinId,
+    uiSkinId: isInkadeSkinId(raw.uiSkinId) ? raw.uiSkinId : DEFAULT_INKADE_SKIN_ID,
     iconPackPreference: isInkadeIconPackPreference(raw.iconPackPreference)
       ? raw.iconPackPreference
       : currentState.iconPackPreference,

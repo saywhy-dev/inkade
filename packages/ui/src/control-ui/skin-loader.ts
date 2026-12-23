@@ -32,23 +32,11 @@ async function importSkinStylesheet(skinId: InkadeSkinId): Promise<void> {
     case "linear":
       await import("./skins/linear.ts");
       return;
-    case "sketch":
-      await import("./skins/sketch.ts");
-      return;
-    case "cuicui":
-      await import("./skins/cuicui.ts");
-      return;
     case "mastra":
       await import("./skins/mastra.ts");
       return;
     case "rig":
       await import("./skins/rig.ts");
-      return;
-    case "xp":
-      await import("./skins/xp.ts");
-      return;
-    case "windows-98":
-      await import("./skins/windows-98.ts");
       return;
   }
 }

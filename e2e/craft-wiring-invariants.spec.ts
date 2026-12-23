@@ -31,7 +31,7 @@ async function measureContrast(loc: Locator) {
   });
 }
 
-async function setAppearance(page: Page, surface: "亮色" | "深色", skin: "inkade" | "windows-98") {
+async function setAppearance(page: Page, surface: "亮色" | "深色", skin: "inkade" | "linear") {
   await go(page, "/settings/appearance");
   await page.getByRole("combobox", { name: "四阶明暗外观" }).click();
   await page.getByRole("option", { name: surface, exact: true }).click();
@@ -103,7 +103,7 @@ test.describe("Web Fullstack Craft & Wiring Invariants (W4)", () => {
     expect(taskRes.status).toBe(201);
     seeder.trackTask(taskRes.body.task.id);
 
-    for (const [surface, skin, dark, fixed] of [["亮色", "inkade", false, false], ["深色", "inkade", true, false], ["深色", "windows-98", true, true]] as const) {
+    for (const [surface, skin, dark, fixed] of [["亮色", "inkade", false, false], ["深色", "inkade", true, false], ["深色", "linear", true, false]] as const) {
       await setAppearance(page, surface, skin);
       await page.getByTestId("ui-skin-select-trigger").click();
       await assertOverlayContrast(page.getByTestId("ui-skin-select-popup"), skin, fixed);
@@ -263,7 +263,7 @@ test.describe("Web Fullstack Craft & Wiring Invariants (W4)", () => {
       await go(page, "/daily");
       const wsMenuBtn = await signUpUser(page, page, "Alice Clean", `alice-${suffix}@example.com`, "AlicePass123!", /创建工作区并进入|Create Workspace & Enter/i);
       await page.evaluate(() => localStorage.setItem("inkade:workspace-tabs", JSON.stringify({ state: { tabs: [{ id: "tab_a", routeKind: "daily", path: "/daily", title: "Daily A" }], activeTabId: "tab_a", closedTabs: [], splitOpen: true, splitMode: "daily", splitDocId: null, splitPrimaryRatio: 62 }, version: 0 })));
-      await setAppearance(page, "深色", "windows-98");
+      await setAppearance(page, "深色", "linear");
 
       const wsRes = await ctx.request.post(`${server.baseUrl}/api/v1/workspaces`, { data: { name: `WS Beta ${suffix}` } });
       expect(wsRes.status()).toBe(201);
@@ -286,7 +286,7 @@ test.describe("Web Fullstack Craft & Wiring Invariants (W4)", () => {
 
       await page.getByRole("tab", { name: /注册|Sign up/i }).click();
       await signUpUser(page.getByRole("tabpanel", { name: /注册|Sign up/i }), page, "Bob Clean", `bob-${suffix}@example.com`, "BobPass123!", /创建账号并登录|Create account & Sign in/i);
-      expect(await page.locator("[data-skin]").first().getAttribute("data-skin")).not.toBe("windows-98");
+      expect(await page.locator("[data-skin]").first().getAttribute("data-skin")).not.toBe("linear");
       await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
     } finally { await ctx.close(); await server.stop(); }
   });

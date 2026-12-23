@@ -84,22 +84,12 @@ import {
   VolumeIcon,
   WidgetIcon,
 } from "../icons/index.ts";
-import {
-  InkadeSkinScopeContext,
-  registerInkadeFixedLightSkinResolver,
-} from "../lib/overlay-scope-core.tsx";
-import { SketchStrokeRuntime } from "../vendor/skins/sketch/sketch-stroke-runtime.tsx";
+import { InkadeSkinScopeContext } from "../lib/overlay-scope-core.tsx";
 import {
   DEFAULT_INKADE_SKIN_ID,
-  isFixedLightInkadeSkin,
-  isInkadeSkinId,
   type InkadeSkinId,
 } from "./skin-ids.ts";
 import { isControlUiSkinLoaded, loadControlUiSkinCss } from "./skin-loader.ts";
-
-registerInkadeFixedLightSkinResolver(
-  (skinId) => isInkadeSkinId(skinId) && isFixedLightInkadeSkin(skinId),
-);
 
 export { DEFAULT_INKADE_SKIN_ID, INKADE_SKIN_IDS, isInkadeSkinId, type InkadeSkinId } from "./skin-ids.ts";
 
@@ -260,7 +250,7 @@ export const inkadeSkin: InkadeSkin = createInkadeSkin();
  * Keeps `data-skin` on the last skin whose stylesheet actually exists.
  *
  * `data-skin` used to be applied on the very first render while the lazy CSS chunk was still in
- * flight, so a persisted `xp`/`sketch`/`windows-98` workspace painted the unbranded @ctrl-ui base
+ * flight, so a persisted non-default workspace painted the unbranded @ctrl-ui base
  * palette and then visibly flipped to the real skin (two colour flashes on every cold load).
  * The previous loaded skin stays active until the target chunk resolves.
  */
@@ -303,26 +293,22 @@ export function InkadeSkinBoundary({
 }): React.ReactElement {
   const { packId } = useIconPack();
   const activeSkinId = useLoadedSkinId(skin.id);
-  const fixedLight = isFixedLightInkadeSkin(activeSkinId);
   const scopeContextValue = useMemo(
     () => ({
       skinId: activeSkinId,
-      fixedLight,
       iconPackId: packId,
     }),
-    [activeSkinId, fixedLight, packId],
+    [activeSkinId, packId],
   );
   return (
     <SkinProvider skin={skin}>
       <InkadeSkinScopeContext value={scopeContextValue}>
         <div
           className="contents"
-          data-fixed-light={fixedLight ? "true" : undefined}
           data-icon-pack={packId}
           data-inkade-skin-boundary="true"
           data-skin={activeSkinId}
         >
-          {activeSkinId === "sketch" ? <SketchStrokeRuntime /> : null}
           {children}
         </div>
       </InkadeSkinScopeContext>

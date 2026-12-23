@@ -25,12 +25,8 @@ export const SKIN_DEFAULT_ICON_PACKS = {
   minimal: "lucide",
   "modern-apple": "solar-duotone",
   linear: "lucide",
-  sketch: "phosphor",
-  cuicui: "solar-duotone",
   mastra: "lucide",
   rig: "lucide",
-  xp: "pixel",
-  "windows-98": "pixel",
 } as const satisfies Readonly<Record<string, InkadeIconPackId>>;
 
 export function isInkadeIconPackId(value: unknown): value is InkadeIconPackId {

@@ -12,7 +12,6 @@ export const INKADE_UI_OVERLAY_ATTR = "data-inkade-ui-overlay";
 
 export interface InkadeSkinScopeValue {
   readonly skinId: string;
-  readonly fixedLight: boolean;
   readonly iconPackId: string;
 }
 
@@ -31,20 +30,6 @@ export interface InkadeOverlayAnchorContextValue {
 export const InkadeOverlayAnchorContext = createContext<InkadeOverlayAnchorContextValue | null>(
   null,
 );
-
-let fixedLightSkinResolver: ((skinId: string) => boolean) | null = null;
-
-/**
- * Allows the Control UI skin layer to register fixed-light skin classification without
- * introducing an upward `lib -> control-ui` import edge.
- */
-export function registerInkadeFixedLightSkinResolver(resolver: (skinId: string) => boolean): void {
-  fixedLightSkinResolver = resolver;
-}
-
-export function isRegisteredFixedLightSkin(skinId: string): boolean {
-  return fixedLightSkinResolver ? fixedLightSkinResolver(skinId) : false;
-}
 
 export type InkadeElementRefOrTarget =
   | HTMLElement

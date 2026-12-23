@@ -1681,8 +1681,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
 
       const skinExpectations = [
         { skin: "inkade", expectedGutterPx: 8, expectedScrollbarPx: 6, isRetro: false },
-        { skin: "windows-98", expectedGutterPx: 18, expectedScrollbarPx: 16, isRetro: true },
-        { skin: "xp", expectedGutterPx: 19, expectedScrollbarPx: 17, isRetro: true },
+        { skin: "linear", expectedGutterPx: 8, expectedScrollbarPx: 6, isRetro: false },
       ] as const;
 
       for (const { skin, expectedGutterPx, expectedScrollbarPx, isRetro } of skinExpectations) {

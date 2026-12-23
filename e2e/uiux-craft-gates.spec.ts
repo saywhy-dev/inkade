@@ -12,12 +12,8 @@ const ALL_SKINS = [
   "minimal",
   "modern-apple",
   "linear",
-  "sketch",
-  "cuicui",
   "mastra",
   "rig",
-  "xp",
-  "windows-98",
 ] as const;
 
 interface WindowWithClsTracking extends Window {
@@ -29,7 +25,7 @@ interface WindowWithClsTracking extends Window {
 }
 
 test.describe("UI/UX Craft & Anti-Regression Gates", () => {
-  test("1. 10-skin Card border integrity, single-layer padding, and linear Token Badge contrast", async ({
+  test("1. Card border integrity, single-layer padding, and linear Token Badge contrast", async ({
     page,
     seeder,
   }) => {
@@ -56,7 +52,7 @@ test.describe("UI/UX Craft & Anti-Regression Gates", () => {
 
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    // Verify all 10 Control UI skins render visible Card boundary without double padding on /library?view=grid
+    // Verify all active Control UI skins render visible Card boundary without double padding on /library?view=grid
     for (const skin of ALL_SKINS) {
       await gotoAndWaitReady(
         page,

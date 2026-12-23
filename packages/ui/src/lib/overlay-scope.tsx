@@ -14,7 +14,6 @@ import {
   type InkadeResolvedPortalScope,
   type InkadeSkinScopeAttributes,
   InkadeSkinScopeContext,
-  isRegisteredFixedLightSkin,
   MODAL_ANCESTOR_SELECTOR,
   resolveElementTarget,
   type UseSkinScopeAttributesOptions,
@@ -40,11 +39,7 @@ export function useInkadePortalScope(
   const skinId = anchorSkin ?? skinScopeCtx?.skinId ?? (skin.id || undefined);
 
   const anchorFixedLightEl = resolvedAnchor?.closest('[data-fixed-light="true"]') ?? null;
-  const fixedLight = Boolean(
-    anchorFixedLightEl ||
-      skinScopeCtx?.fixedLight ||
-      (skinId ? isRegisteredFixedLightSkin(skinId) : false),
-  );
+  const fixedLight = Boolean(anchorFixedLightEl);
 
   const anchorIconPack =
     resolvedAnchor?.closest("[data-icon-pack]")?.getAttribute("data-icon-pack") ?? undefined;

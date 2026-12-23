@@ -68,12 +68,8 @@ export const UI_SKIN_IDS = /*#__PURE__*/ defineLiteralSet([
   "minimal",
   "modern-apple",
   "linear",
-  "sketch",
-  "cuicui",
   "mastra",
   "rig",
-  "xp",
-  "windows-98",
 ]);
 export type UiSkinIdPref = (typeof UI_SKIN_IDS.values)[number];
 

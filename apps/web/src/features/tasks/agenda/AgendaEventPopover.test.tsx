@@ -368,11 +368,11 @@ describe("AgendaEventPopover title editing guard", () => {
 
   it("propagates InkadePortal skin scope onto AgendaAnchoredPopover and includes pl-1.5 on AgendaEventCard", async () => {
     const harness = installWebDomHarness({ locale: "en-US" });
-    const win98Skin = createInkadeSkin({ id: "windows-98" });
+    const linearSkin = createInkadeSkin({ id: "linear" });
     const handle = await renderWithApp(
-      <InkadeSkinBoundary skin={win98Skin}>
+      <InkadeSkinBoundary skin={linearSkin}>
         <InkadePaperScopeProvider sepia>
-          <div data-fixed-light="true" data-icon-pack="pixel" data-skin="windows-98">
+          <div data-icon-pack="pixel" data-skin="linear">
             <button data-testid="skin-anchor-btn" type="button">
               Anchor
             </button>
@@ -401,9 +401,9 @@ describe("AgendaEventPopover title editing guard", () => {
       )!;
 
       await handle.rerender(
-        <InkadeSkinBoundary skin={win98Skin}>
+        <InkadeSkinBoundary skin={linearSkin}>
           <InkadePaperScopeProvider sepia>
-            <div data-fixed-light="true" data-icon-pack="pixel" data-skin="windows-98">
+            <div data-icon-pack="pixel" data-skin="linear">
               <button data-testid="skin-anchor-btn" type="button">
                 Anchor
               </button>
@@ -431,8 +431,8 @@ describe("AgendaEventPopover title editing guard", () => {
       expect(popover).not.toBeNull();
       const portalHost = popover!.closest<HTMLElement>('[data-inkade-portal="true"]');
       expect(portalHost).not.toBeNull();
-      expect(portalHost?.getAttribute("data-skin")).toBe("windows-98");
-      expect(portalHost?.getAttribute("data-fixed-light")).toBe("true");
+      expect(portalHost?.getAttribute("data-skin")).toBe("linear");
+      expect(portalHost?.getAttribute("data-fixed-light")).toBeNull();
       expect(portalHost?.getAttribute("data-icon-pack")).toBe("pixel");
       expect(portalHost?.classList.contains("inkade-paper-sepia")).toBe(true);
       expect(portalHost?.getAttribute("data-inkade-ui-overlay")).toBe("true");

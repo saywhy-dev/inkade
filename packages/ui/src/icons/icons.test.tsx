@@ -41,10 +41,9 @@ describe("Inkade switchable icon pack engine", () => {
     expect(resolveEffectiveIconPackId("auto", "minimal")).toBe("lucide");
     expect(resolveEffectiveIconPackId("auto", "linear")).toBe("lucide");
     expect(resolveEffectiveIconPackId("auto", "modern-apple")).toBe("solar-duotone");
-    expect(resolveEffectiveIconPackId("auto", "sketch")).toBe("phosphor");
-    expect(resolveEffectiveIconPackId("auto", "windows-98")).toBe("pixel");
+    expect(resolveEffectiveIconPackId("auto", "mastra")).toBe("lucide");
     expect(resolveEffectiveIconPackId("pixel", "linear")).toBe("pixel");
-    expect(resolveEffectiveIconPackId("lucide", "windows-98")).toBe("lucide");
+    expect(resolveEffectiveIconPackId("lucide", "rig")).toBe("lucide");
   });
 
   it("falls back to solar-linear without a provider and switches semantic + Control UI icons synchronously across all 5 packs", async () => {

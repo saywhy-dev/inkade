@@ -21,11 +21,10 @@ import {
   preloadControlUiSkinCss,
   resetControlUiSkinLoaderForTests,
 } from "./skin-loader.ts";
-import { INKADE_FIXED_LIGHT_SKIN_IDS, isFixedLightInkadeSkin } from "./skin-ids.ts";
 import { Tabs, TabsList, TabsTab } from "./adapters/inkade-tabs.tsx";
 import { CopyButton } from "../primitives/copy-button.tsx";
 import { SegmentedControl, SegmentedControlItem } from "../primitives/segmented-control.tsx";
-import { SEMANTIC_HUES, SEMANTIC_PALETTE, type SemanticPaletteEntry } from "../theme/semantic-palette.ts";
+import { SEMANTIC_HUES, SEMANTIC_PALETTE } from "../theme/semantic-palette.ts";
 
 const controlUiDir = resolve(import.meta.dir);
 const distUiDir = join(controlUiDir, "../../node_modules/@ctrl-ui/react/dist/ui");
@@ -67,12 +66,8 @@ describe("Control UI skin contract", () => {
       "minimal",
       "modern-apple",
       "linear",
-      "sketch",
-      "cuicui",
       "mastra",
       "rig",
-      "xp",
-      "windows-98",
     ]);
   });
 
@@ -104,7 +99,7 @@ function readResolvedStylesheet(file: string): string {
 }
 
 describe("Control UI closed stylesheet", () => {
-  it("control-ui.css imports only core recipes + default inkade skin while all-skins.css aggregates the 9 lazy skins", () => {
+  it("control-ui.css imports only core recipes + default inkade skin while all-skins.css aggregates the 5 lazy skins", () => {
     const rawCss = readFileSync(join(controlUiDir, "control-ui.css"), "utf8");
     const allSkinsCss = readFileSync(join(controlUiDir, "all-skins.css"), "utf8");
     const css = readResolvedStylesheet("control-ui.css");
@@ -159,7 +154,6 @@ describe("Control UI closed stylesheet", () => {
     }
     expect(css).toContain("pointer-events: none");
     expect(css).toContain("[data-ending-style]");
-    expect(css).toContain('[data-skin="cuicui"][data-skin]');
     expect(css).toContain('[data-skin="modern-apple"][data-skin]');
     expect(skinBlock).toContain("--cui-field-shadow: none;");
     expect(skinBlock).not.toContain("--cui-field-shadow: 0 0 0 1px");
@@ -213,14 +207,14 @@ describe("InkadeSkinBoundary first-paint skin gating", () => {
     }
   });
 
-  it("keeps the bundled skin until the lazy stylesheet lands, then applies the target skin and its fixed-light marker", async () => {
+  it("keeps the bundled skin until the lazy stylesheet lands, then applies the target skin", async () => {
     const container = gatingDom.window.document.getElementById("root") as HTMLElement;
     const root = gatingCreateRoot(container);
-    expect(isControlUiSkinLoaded("windows-98")).toBe(false);
+    expect(isControlUiSkinLoaded("linear")).toBe(false);
 
     act(() => {
       root.render(
-        <InkadeSkinBoundary skin={createInkadeSkin({ id: "windows-98" })}>
+        <InkadeSkinBoundary skin={createInkadeSkin({ id: "linear" })}>
           <span data-testid="child">content</span>
         </InkadeSkinBoundary>,
       );
@@ -232,13 +226,13 @@ describe("InkadeSkinBoundary first-paint skin gating", () => {
     expect(gatingDom.window.document.documentElement.hasAttribute("data-skin")).toBe(false);
 
     await act(async () => {
-      await loadControlUiSkinCss("windows-98");
+      await loadControlUiSkinCss("linear");
     });
 
-    expect(isControlUiSkinLoaded("windows-98")).toBe(true);
-    expect(boundaryAttributes(container)).toEqual({ skin: "windows-98", fixedLight: "true" });
+    expect(isControlUiSkinLoaded("linear")).toBe(true);
+    expect(boundaryAttributes(container)).toEqual({ skin: "linear", fixedLight: null });
 
-    // Switching to another unloaded, non-fixed-light skin keeps the previous skin active…
+    // Switching to another unloaded skin keeps the previous skin active…
     act(() => {
       root.render(
         <InkadeSkinBoundary skin={createInkadeSkin({ id: "minimal" })}>
@@ -246,7 +240,7 @@ describe("InkadeSkinBoundary first-paint skin gating", () => {
         </InkadeSkinBoundary>,
       );
     });
-    expect(boundaryAttributes(container)).toEqual({ skin: "windows-98", fixedLight: "true" });
+    expect(boundaryAttributes(container)).toEqual({ skin: "linear", fixedLight: null });
 
     await act(async () => {
       await loadControlUiSkinCss("minimal");
@@ -296,11 +290,11 @@ describe("Control UI lazy skin loader", () => {
   });
 
   it("preloads skins on demand without throwing and loads every registered skin cleanly", async () => {
-    preloadControlUiSkinCss("cuicui");
-    await loadControlUiSkinCss("cuicui");
-    expect(isControlUiSkinLoaded("cuicui")).toBe(true);
+    preloadControlUiSkinCss("mastra");
+    await loadControlUiSkinCss("mastra");
+    expect(isControlUiSkinLoaded("mastra")).toBe(true);
 
-    for (const skinId of ["minimal", "modern-apple", "xp", "windows-98"] as const) {
+    for (const skinId of ["minimal", "modern-apple", "linear", "rig"] as const) {
       await loadControlUiSkinCss(skinId);
       expect(isControlUiSkinLoaded(skinId)).toBe(true);
     }
@@ -362,14 +356,14 @@ describe("InkadeSkinBoundary DOM scope", () => {
     });
   });
 
-  it("renders expressive sketch skin cleanly in jsdom and auto-loads non-default skins on mount and switch", async () => {
+  it("auto-loads non-default skins on mount and switch", async () => {
     const container = dom.window.document.getElementById("root") as HTMLElement;
     const root = createRoot(container);
     expect(isControlUiSkinLoaded("mastra")).toBe(false);
     expect(isControlUiSkinLoaded("rig")).toBe(false);
-    expect(isControlUiSkinLoaded("sketch")).toBe(false);
+    expect(isControlUiSkinLoaded("linear")).toBe(false);
 
-    const flushSkinLoad = async (skinId: "mastra" | "rig" | "sketch"): Promise<void> => {
+    const flushSkinLoad = async (skinId: "mastra" | "rig" | "linear"): Promise<void> => {
       for (let i = 0; i < 20 && !isControlUiSkinLoaded(skinId); i += 1) {
         await new Promise((resolveTick) => setTimeout(resolveTick, 5));
       }
@@ -403,19 +397,19 @@ describe("InkadeSkinBoundary DOM scope", () => {
 
     act(() => {
       root.render(
-        <InkadeSkinBoundary skin={createInkadeSkin({ id: "sketch" })}>
-          <span data-testid="sketch-child">sketch-ready</span>
+        <InkadeSkinBoundary skin={createInkadeSkin({ id: "linear" })}>
+          <span data-testid="linear-child">linear-ready</span>
         </InkadeSkinBoundary>,
       );
     });
     await act(async () => {
-      await flushSkinLoad("sketch");
+      await flushSkinLoad("linear");
     });
 
-    expect(isControlUiSkinLoaded("sketch")).toBe(true);
+    expect(isControlUiSkinLoaded("linear")).toBe(true);
     expect(dom.window.document.documentElement.hasAttribute("data-skin")).toBe(false);
-    expect(container.querySelector("[data-skin]")?.getAttribute("data-skin")).toBe("sketch");
-    expect(container.querySelector('[data-testid="sketch-child"]')?.textContent).toBe("sketch-ready");
+    expect(container.querySelector("[data-skin]")?.getAttribute("data-skin")).toBe("linear");
+    expect(container.querySelector('[data-testid="linear-child"]')?.textContent).toBe("linear-ready");
 
     act(() => {
       root.unmount();
@@ -523,20 +517,8 @@ describe("Control UI touch targets", () => {
   });
 });
 
-/* -------------------------------------------------------------------------------------------------
- * Fixed-light skin palette contrast
- *
- * `windows-98` always paints a classic light window on a #c0c0c0 face. `dark:text-*-300` variants
- * used to still apply under `html.dark` (1.00-1.26:1), and the light `text-*-700/800` shades measured
- * 2.8-4.3:1 on the tinted face.
- * ---------------------------------------------------------------------------------------------- */
 const repoRoot = resolve(controlUiDir, "../../../..");
-const windows98ThemeCss = readFileSync(
-  join(repoRoot, "packages/ui/src/vendor/skins/windows-98/theme.css"),
-  "utf8",
-);
 const tokensCss = readFileSync(join(repoRoot, "packages/ui/src/theme/tokens.css"), "utf8");
-const WINDOWS_98_FACE = "#c0c0c0";
 const tailwindThemeCss = readFileSync(
   createRequire(import.meta.url).resolve("tailwindcss/theme.css", {
     paths: [join(repoRoot, "apps/web/package.json")],
@@ -594,105 +576,14 @@ function relativeLuminance({ r, g, b }: LinearRgb): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function tintOnFace(over: LinearRgb, alpha: number): LinearRgb {
-  const base = hexToLinearRgb(WINDOWS_98_FACE);
-  return {
-    r: base.r * (1 - alpha) + over.r * alpha,
-    g: base.g * (1 - alpha) + over.g * alpha,
-    b: base.b * (1 - alpha) + over.b * alpha,
-  };
-}
-
 function contrastRatio(a: number, b: number): number {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-function readWindows98ShadeOverrides(): ReadonlyMap<string, string> {
-  const overrides = new Map<string, string>();
-  const pattern = /--color-([a-z]+)-(\d{3}):\s*var\(--color-\1-(\d{3})\);/g;
-  for (const match of windows98ThemeCss.matchAll(pattern)) {
-    overrides.set(`${match[1]}-${match[2]}`, `${match[1]}-${match[3]}`);
-  }
-  return overrides;
-}
-
-interface PaletteTextShade {
-  readonly field: keyof SemanticPaletteEntry;
-  readonly hue: string;
-  readonly shade: string;
-}
-
-const PALETTE_TEXT_FIELDS = [
-  "chipText",
-  "optionBadgeClass",
-  "hostBadgeClass",
-  "hostPillClass",
-] as const satisfies readonly (keyof SemanticPaletteEntry)[];
-
-function readPaletteTextShades(dark: boolean): PaletteTextShade[] {
-  const shades: PaletteTextShade[] = [];
-  for (const hue of SEMANTIC_HUES) {
-    for (const field of PALETTE_TEXT_FIELDS) {
-      const classString = SEMANTIC_PALETTE[hue][field];
-      const pattern = dark
-        ? /dark:text-([a-z]+)-(\d{3})/g
-        : /(?<!dark:)text-([a-z]+)-(\d{3})/g;
-      for (const match of classString.matchAll(pattern)) {
-        const [, hue, shade] = match;
-        if (hue && shade) shades.push({ field, hue, shade });
-      }
-    }
-  }
-  return shades;
-}
-
-describe("fixed-light skin palette contrast", () => {
-  it("keeps every semantic badge/pill text shade at WCAG AA on the Win98 silver face", () => {
-    const overrides = readWindows98ShadeOverrides();
-    const shades = readPaletteTextShades(false);
-    expect(shades.length).toBeGreaterThanOrEqual(SEMANTIC_HUES.length);
-
-    for (const { field, hue, shade } of shades) {
-      const effective = overrides.get(`${hue}-${shade}`) ?? `${hue}-${shade}`;
-      const [effectiveHue, effectiveShade] = effective.split("-");
-      const foreground = relativeLuminance(
-        oklchToLinearRgb(resolveTailwindColor(`${effectiveHue}-${effectiveShade}`)),
-      );
-      // Worst case: the pill's own hue tint (hostPillClass uses 12%) darkens the face behind dark text.
-      const tintedFace = tintOnFace(
-        oklchToLinearRgb(resolveTailwindColor(`${effectiveHue}-500`)),
-        0.12,
-      );
-      const ratio = contrastRatio(foreground, relativeLuminance(tintedFace));
-      expect({ hue, field, effective, pass: ratio >= 4.5 }).toEqual({
-        hue,
-        field,
-        effective,
-        pass: true,
-      });
-    }
-  });
-
-  it("documents the dark-only shades that must stay excluded from fixed-light subtrees", () => {
-    const darkShades = readPaletteTextShades(true);
-    expect(darkShades.length).toBeGreaterThan(0);
-    const ratioByKey = new Map<string, number>();
-    for (const { hue, shade } of darkShades) {
-      const foreground = relativeLuminance(oklchToLinearRgb(resolveTailwindColor(`${hue}-${shade}`)));
-      ratioByKey.set(`${hue}-${shade}`, contrastRatio(foreground, relativeLuminance(hexToLinearRgb(WINDOWS_98_FACE))));
-    }
-    // These dark-surface text shades measure 1.00-1.26:1 on the silver face (the reported P2).
-    for (const [key, ratio] of ratioByKey) {
-      expect({ key, belowAaFloor: ratio < 3 }).toEqual({ key, belowAaFloor: true });
-    }
-    expect(Number(ratioByKey.get("indigo-300")?.toFixed(2))).toBeCloseTo(1.1, 1);
-  });
-
-  it("gates the `dark` utility variant on the fixed-light marker and marks those skins", () => {
-    // Without this guard in BOTH tokens.css and control-ui.css (after @ctrl-ui/react/styles/theme.css),
-    // `html.dark` activates `dark:text-*-200` inside the fixed-light windows-98 skin (1.11:1 on light tints).
+describe("dark variant fixed-light guard", () => {
+  it("gates the `dark` utility variant on explicit [data-fixed-light] subtrees only", () => {
     const darkVariantGuard =
-      "@custom-variant dark (&:is(.dark *):not([data-fixed-light], [data-fixed-light] *, [data-skin=\"windows-98\"], [data-skin=\"windows-98\"] *));";
+      "@custom-variant dark (&:is(.dark *):not([data-fixed-light], [data-fixed-light] *));";
     const controlUiCss = readFileSync(
       join(repoRoot, "packages/ui/src/control-ui/control-ui.css"),
       "utf8",
@@ -702,24 +593,8 @@ describe("fixed-light skin palette contrast", () => {
     expect(controlUiCss.indexOf(darkVariantGuard)).toBeGreaterThan(
       controlUiCss.indexOf('@import "@ctrl-ui/react/styles/theme.css";'),
     );
-    expect([...INKADE_FIXED_LIGHT_SKIN_IDS]).toEqual(["windows-98"]);
-    expect(isFixedLightInkadeSkin("windows-98")).toBe(true);
-    expect(isFixedLightInkadeSkin("xp")).toBe(false);
-    expect(isFixedLightInkadeSkin("inkade")).toBe(false);
-    expect(windows98ThemeCss).toContain("color-scheme: light;");
-    // Every palette hue must be re-pointed, otherwise one hue keeps its 2.8-4.3:1 shade.
-    for (const hue of SEMANTIC_HUES) {
-      expect(windows98ThemeCss).toContain(`--color-${hue}-700: var(--color-${hue}-900);`);
-      expect(windows98ThemeCss).toContain(`--color-${hue}-800: var(--color-${hue}-900);`);
-    }
   });
 });
-
-function replaceOklchLightness(oklchValue: string, nextLightness: number): string {
-  const match = /oklch\(\s*[\d.]+%?\s+([\d.]+)\s+([\d.]+)\s*\)/.exec(oklchValue);
-  if (!match) throw new Error(`Expected oklch(L C H) colour, got "${oklchValue}"`);
-  return `oklch(${nextLightness} ${match[1]} ${match[2]})`;
-}
 
 describe("Wave 0.1 skin, contrast, and motion token contracts", () => {
   const readUiFile = (relPath: string): string =>
@@ -731,7 +606,6 @@ describe("Wave 0.1 skin, contrast, and motion token contracts", () => {
       "control-ui/inkade-skin.css",
       "vendor/skins/linear/linear-surfaces.css",
       "vendor/skins/mastra/skin.css",
-      "vendor/skins/sketch/skin.css",
       "vendor/skins/modern-apple/modern-apple-surfaces.css",
     ];
     for (const file of cardSkinFiles) {
@@ -745,7 +619,7 @@ describe("Wave 0.1 skin, contrast, and motion token contracts", () => {
     expect(inkadeSkinCss).toContain('[data-control-family="card"][data-slot="root"][data-elevation="raised"]');
     expect(inkadeSkinCss).toContain("--cui-card-shadow: var(--skin-elevation-shadow);");
     expect(inkadeSkinCss).not.toMatch(/\[data-control-family="card"\]\[data-slot="root"\]\s*\{[^}]*--skin-surface-shadow/);
-    for (const file of cardSkinFiles.slice(1, 4)) {
+    for (const file of cardSkinFiles.slice(1, 3)) {
       expect(readUiFile(file)).toMatch(/--cui-card-border-width\s*:\s*var\(--control-rim-width/);
     }
 
@@ -764,7 +638,7 @@ describe("Wave 0.1 skin, contrast, and motion token contracts", () => {
     expect(lightnessOf("muted")).toBeLessThan(lightnessOf("popover"));
   });
 
-  it("prevents linear badge white-on-white override and secures sketch active nav + win98/xp semantic badge contrast", () => {
+  it("prevents linear badge white-on-white override", () => {
     const linearSurfacesCss = readUiFile("vendor/skins/linear/linear-surfaces.css");
     expect(linearSurfacesCss).not.toMatch(
       /\[data-control-family="badge"\]\[data-slot="root"\]\[data-variant="default"\]\)/,
@@ -772,51 +646,6 @@ describe("Wave 0.1 skin, contrast, and motion token contracts", () => {
     expect(linearSurfacesCss).toContain('[data-color="neutral"][data-variant="default"]');
     expect(linearSurfacesCss).toContain('[data-color="primary"][data-variant="default"]');
     expect(linearSurfacesCss).toContain("--cui-badge-foreground: var(--primary-foreground);");
-
-    const sketchSkinCss = readUiFile("vendor/skins/sketch/skin.css");
-    expect(sketchSkinCss).toContain('[aria-current="page"]');
-    expect(sketchSkinCss).toContain(".bg-surface-active");
-
-    const win98SkinCss = readUiFile("vendor/skins/windows-98/skin.css");
-    const xpSkinCss = readUiFile("vendor/skins/xp/skin.css");
-    const xpCornersCss = readUiFile("vendor/skins/xp/xp-corners.css");
-    const xpThemeCss = readUiFile("vendor/skins/xp/theme.css");
-
-    expect(xpCornersCss).toContain(
-      '[data-skin="xp"] [data-control-family="app-shell-corner"][data-slot="corner"] :where([data-control-family="badge"][data-slot="root"])',
-    );
-    for (const color of ["neutral", "primary", "red", "orange", "yellow", "green", "blue", "purple", "pink"]) {
-      expect(win98SkinCss).toContain(
-        `[data-skin="windows-98"] :where([data-control-family="badge"][data-slot="root"][data-color="${color}"][data-variant="default"])`,
-      );
-      expect(xpSkinCss).toContain(
-        `[data-skin="xp"] :where([data-control-family="badge"][data-slot="root"][data-color="${color}"][data-variant="default"])`,
-      );
-    }
-
-    const win98FaceLum = relativeLuminance(hexToLinearRgb(WINDOWS_98_FACE));
-    const xpLightSecondaryLum = relativeLuminance(oklchToLinearRgb("oklch(0.9318 0.0228 98.65)"));
-    const xpDarkCardLum = relativeLuminance(oklchToLinearRgb("oklch(0.2795 0.0085 255.574)"));
-    for (const hue of ["red", "orange", "yellow", "green", "blue", "purple", "pink"] as const) {
-      expect(windows98ThemeCss).toContain(
-        `--badge-${hue}-foreground: oklch(from var(--color-${hue}-800) 0.34 c h);`,
-      );
-      expect(xpThemeCss).toContain(
-        `--badge-${hue}-foreground: oklch(from var(--color-${hue}-800) 0.34 c h);`,
-      );
-      expect(xpThemeCss).toContain(
-        `--badge-${hue}-foreground: oklch(from var(--color-${hue}-300) 0.92 c h);`,
-      );
-      const lightFgLum = relativeLuminance(
-        oklchToLinearRgb(replaceOklchLightness(resolveTailwindColor(`${hue}-800`), 0.34)),
-      );
-      const darkFgLum = relativeLuminance(
-        oklchToLinearRgb(replaceOklchLightness(resolveTailwindColor(`${hue}-300`), 0.92)),
-      );
-      expect(contrastRatio(lightFgLum, win98FaceLum)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(lightFgLum, xpLightSecondaryLum)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(darkFgLum, xpDarkCardLum)).toBeGreaterThanOrEqual(4.5);
-    }
   });
 
   it("keeps motion duration tokens, bounce overshoot, touch hover guard, and scroll-fade utility intact", () => {
@@ -883,8 +712,8 @@ function parseChipTextToken(cls: string, dark: boolean): string {
   return m[1];
 }
 
-describe("SEMANTIC_PALETTE chip contrast across 10 skins and surfaces", () => {
-  it("meets >= 4.5:1 WCAG AA for all 10 hues across 10 skins, light, dark, light-dimmed, sepia, and modern-apple dark popover", () => {
+describe("SEMANTIC_PALETTE chip contrast across remaining skins and surfaces", () => {
+  it("meets >= 4.5:1 WCAG AA for all 10 hues across 6 skins, light, dark, light-dimmed, sepia, and modern-apple dark popover", () => {
     const surfacesCss = readFileSync(join(repoRoot, "packages/ui/src/theme/tokens-surfaces.css"), "utf8");
     const rootBlock = /^:root\s*\{([\s\S]*?)\n\}/m.exec(surfacesCss)?.[1] ?? "";
     const darkBlock = /^\.dark\s*\{([\s\S]*?)\n\}/m.exec(surfacesCss)?.[1] ?? "";
@@ -895,12 +724,10 @@ describe("SEMANTIC_PALETTE chip contrast across 10 skins and surfaces", () => {
 
     const baseLight = parseCssVars(rootBlock);
     const baseDark = parseCssVars(darkBlock);
-    const win98Overrides = readWindows98ShadeOverrides();
 
     interface SurfaceCase {
       readonly label: string;
       readonly dark: boolean;
-      readonly skinId: string;
       readonly rgb: LinearRgb;
     }
     const cases: SurfaceCase[] = [];
@@ -918,20 +745,16 @@ describe("SEMANTIC_PALETTE chip contrast across 10 skins and surfaces", () => {
         cases.push({
           label: `${skinId}:light:${token}`,
           dark: false,
-          skinId,
           rgb: resolveCssColor(token, [lightVars, baseLight]),
         });
       }
-      if (!isFixedLightInkadeSkin(skinId)) {
-        const darkVars = darkIdx >= 0 ? parseCssVars(css.slice(darkIdx)) : new Map<string, string>();
-        for (const token of ["--background", "--card", "--popover"] as const) {
-          cases.push({
-            label: `${skinId}:dark:${token}`,
-            dark: true,
-            skinId,
-            rgb: resolveCssColor(token, [darkVars, lightVars, baseDark]),
-          });
-        }
+      const darkVars = darkIdx >= 0 ? parseCssVars(css.slice(darkIdx)) : new Map<string, string>();
+      for (const token of ["--background", "--card", "--popover"] as const) {
+        cases.push({
+          label: `${skinId}:dark:${token}`,
+          dark: true,
+          rgb: resolveCssColor(token, [darkVars, lightVars, baseDark]),
+        });
       }
     }
 
@@ -943,7 +766,7 @@ describe("SEMANTIC_PALETTE chip contrast across 10 skins and surfaces", () => {
     ] as const) {
       const vars = parseCssVars(block);
       for (const token of ["--inkade-surface-background", "--inkade-surface-card", "--inkade-surface-popover"] as const) {
-        cases.push({ label: `${preset}:${token}`, dark, skinId: "inkade", rgb: resolveCssColor(token, [vars, base]) });
+        cases.push({ label: `${preset}:${token}`, dark, rgb: resolveCssColor(token, [vars, base]) });
       }
     }
 
@@ -953,10 +776,9 @@ describe("SEMANTIC_PALETTE chip contrast across 10 skins and surfaces", () => {
 
     for (const hue of SEMANTIC_HUES) {
       const entry = SEMANTIC_PALETTE[hue];
-      for (const { label, dark, skinId, rgb } of cases) {
+      for (const { label, dark, rgb } of cases) {
         const bgSpec = parseChipBgToken(entry.chipBg, dark);
-        const rawFg = parseChipTextToken(entry.chipText, dark);
-        const fgToken = skinId === "windows-98" ? (win98Overrides.get(rawFg) ?? rawFg) : rawFg;
+        const fgToken = parseChipTextToken(entry.chipText, dark);
         const compositeBg = blendOver(rgb, oklchToLinearRgb(resolveTailwindColor(bgSpec.color)), bgSpec.alpha);
         const fgLum = relativeLuminance(oklchToLinearRgb(resolveTailwindColor(fgToken)));
         const ratio = contrastRatio(fgLum, relativeLuminance(compositeBg));
@@ -995,15 +817,12 @@ describe("SEMANTIC_PALETTE chip contrast across 10 skins and surfaces", () => {
     expect(baseCss).not.toContain(
       ':where([data-control-family="button"][data-control="true"][data-variant="surface"]:not([data-tone="danger"])[data-inkade-variant="secondary"])',
     );
-    expect(baseCss).toContain('[data-skin="windows-98"] *');
-    expect(baseCss).toContain('[data-skin="xp"] *');
-    expect(baseCss).toContain('[data-skin="sketch"] *');
     expect(baseCss).toContain('[data-skin="rig"] *');
     expect(baseCss).toContain('[data-variant="inverse"][data-control-family="toolbar"] *');
     expect(baseCss).toContain("--cui-button-border-width: 0px;");
   });
 
-  it("enforces L1 pill scale, semantic boundary tokens, same-layer --pill-radius across all 7 skins, and scoped Button/Input heights", () => {
+  it("enforces L1 pill scale, semantic boundary tokens, same-layer --pill-radius across remaining skins, and scoped Button/Input heights", () => {
     const readUi = (rel: string): string => readFileSync(resolve(controlUiDir, "..", rel), "utf8");
     const extractComponentsLayer = (css: string): string => {
       const blocks: string[] = [];
@@ -1087,29 +906,14 @@ describe("SEMANTIC_PALETTE chip contrast across 10 skins and surfaces", () => {
     expect(baseLayer).toContain('[data-skin="inkade"] :where([data-control-family="field"]');
 
     const expectedSkins: ReadonlyArray<readonly [string, string]> = [
-      ["vendor/skins/cuicui/skin.css", "9999px"],
       ["vendor/skins/linear/linear-surfaces.css", "9999px"],
       ["vendor/skins/mastra/skin.css", "calc(var(--radius) * 1.75)"],
-      ["vendor/skins/sketch/skin.css", "4px"],
-      ["vendor/skins/xp/skin.css", "2px"],
-      ["vendor/skins/windows-98/skin.css", "0px"],
       ["vendor/skins/rig/skin.css", "0px"],
     ];
     for (const [rel, expectedVal] of expectedSkins) {
       const layer = extractComponentsLayer(readUi(rel));
       const decls = [...layer.matchAll(/--pill-radius:\s*([^;]+);/g)].map((m) => m[1]?.trim());
       expect(decls, `${rel} should declare one layered --pill-radius`).toEqual([expectedVal]);
-    }
-
-    for (const [skin, rel] of [
-      ["xp", "vendor/skins/xp/skin.css"],
-      ["windows-98", "vendor/skins/windows-98/skin.css"],
-    ] as const) {
-      const layer = extractComponentsLayer(readUi(rel));
-      expect(layer).toContain(
-        `[data-skin="${skin}"] :where([data-control-family="badge"][data-slot="root"][data-inkade-size="sm"])`,
-      );
-      expect(layer).toContain("--cui-badge-height: 1rem;");
     }
 
     const adeChipSrc = readFileSync(

@@ -252,8 +252,6 @@ export interface CanonicalSkinToken {
   readonly radiusScale: number;
   /** Hairline/structural border width in logical points. */
   readonly borderWidth: number;
-  /** True when the skin uses a fixed classic light polarity regardless of OS/app dark mode. */
-  readonly forceLightMode?: boolean | undefined;
   /** Optional light-surface overrides derived from `packages/ui/src/vendor/skins/<id>/theme.css`. */
   readonly light?: CanonicalSkinSurfaceOverride | undefined;
   /** Optional dark-surface overrides derived from `packages/ui/src/vendor/skins/<id>/theme.css`. */
@@ -313,48 +311,6 @@ export const CANONICAL_SKIN_TOKENS: Readonly<Record<UiSkinIdPref, CanonicalSkinT
       border: "#2d2e30",
     },
   },
-  sketch: {
-    id: UI_SKIN_IDS.byKey.Sketch,
-    radiusScale: 0.55,
-    borderWidth: 1.5,
-    light: {
-      ground: "#f8f8f8",
-      background: "#fcfcfc",
-      card: "#ffffff",
-      foreground: "#2b2b2b",
-      mutedForeground: "#636363",
-      border: "#5b5b5b",
-    },
-    dark: {
-      ground: "#141414",
-      background: "#171717",
-      card: "#1d1d1d",
-      foreground: "#ebebeb",
-      mutedForeground: "#a4a4a4",
-      border: "rgba(180, 180, 180, 0.45)",
-    },
-  },
-  cuicui: {
-    id: UI_SKIN_IDS.byKey.Cuicui,
-    radiusScale: 1.1,
-    borderWidth: 1,
-    light: {
-      ground: "#fafafa",
-      background: "#fafafa",
-      card: "#ffffff",
-      foreground: "#262626",
-      mutedForeground: "#666666",
-      border: "rgba(161, 161, 161, 0.22)",
-    },
-    dark: {
-      ground: "#0a0a0a",
-      background: "#0a0a0a",
-      card: "#171717",
-      foreground: "#fafafa",
-      mutedForeground: "#a1a1a1",
-      border: "rgba(161, 161, 161, 0.16)",
-    },
-  },
   mastra: {
     id: UI_SKIN_IDS.byKey.Mastra,
     radiusScale: 1,
@@ -397,55 +353,18 @@ export const CANONICAL_SKIN_TOKENS: Readonly<Record<UiSkinIdPref, CanonicalSkinT
       border: "#352f28",
     },
   },
-  xp: {
-    id: UI_SKIN_IDS.byKey.Xp,
-    radiusScale: 0.3,
-    borderWidth: 1,
-    light: {
-      ground: "#ece9d8",
-      background: "#ffffff",
-      card: "#ffffff",
-      foreground: "#1a1a1a",
-      mutedForeground: "#5e5b4c",
-      border: "#919b9c",
-    },
-    dark: {
-      ground: "#0f1113",
-      background: "#1e2124",
-      card: "#26292d",
-      foreground: "#e6e4df",
-      mutedForeground: "#9aa0a6",
-      border: "#3f444b",
-    },
-  },
-  "windows-98": {
-    id: UI_SKIN_IDS.byKey.Windows98,
-    radiusScale: 0,
-    borderWidth: 1,
-    forceLightMode: true,
-    light: {
-      ground: "#c0c0c0",
-      background: "#ffffff",
-      card: "#c0c0c0",
-      popover: "#c0c0c0",
-      foreground: "#222222",
-      mutedForeground: "#2e2e2e",
-      border: "#808080",
-    },
-  },
 };
 
 /**
  * Applies a Control UI skin's semantic surface overrides onto a canonical surface palette
- * while preserving dimmed surface warmth for default/minimal skins and light lock for `windows-98`.
+ * while preserving dimmed surface warmth for default/minimal skins.
  */
 export function resolveCanonicalSurfaceWithSkin(
   surface: SurfaceTheme,
   skinId: UiSkinIdPref = UI_SKIN_IDS.byKey.Inkade,
 ): CanonicalSurfacePalette {
   const skin = CANONICAL_SKIN_TOKENS[skinId];
-  const baseSurface: SurfaceTheme = skin.forceLightMode ? "light" : surface;
-  const base = CANONICAL_SURFACE_PALETTES[baseSurface];
+  const base = CANONICAL_SURFACE_PALETTES[surface];
   const override = base.isDark ? skin.dark : skin.light;
   if (!override) return base;
   return {

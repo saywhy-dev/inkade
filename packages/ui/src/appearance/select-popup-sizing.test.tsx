@@ -107,6 +107,6 @@ describe("Appearance select popup sizing contract", () => {
     ) as HTMLElement;
     const options = Array.from(popup.querySelectorAll("[data-skin-option]"));
     expect(options[0]?.getAttribute("data-skin-option")).toBe("inkade");
-    expect(options.length).toBeGreaterThanOrEqual(10);
+    expect(options.length).toBeGreaterThanOrEqual(6);
   });
 });

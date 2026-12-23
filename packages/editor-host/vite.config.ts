@@ -17,7 +17,6 @@ const EDITOR_RESOLVE_ANCHOR = resolve(HOST_ROOT, "../../packages/editor/src/inde
 
 const VIRTUAL_OMITTED_SHIKI = "\0inkade-mobile-omitted-shiki";
 const VIRTUAL_NOOP_SKIN = "\0inkade-mobile-noop-skin";
-const VIRTUAL_NOOP_SKETCH_RUNTIME = "\0inkade-mobile-noop-sketch-runtime";
 const VIRTUAL_NOOP_READER_MARGINALIA = "\0inkade-mobile-noop-reader-marginalia";
 const VIRTUAL_OMITTED_MERMAID_LAYOUT = "\0inkade-mobile-omitted-mermaid-layout";
 const VIRTUAL_OMITTED_MERMAID_DIAGRAM = "\0inkade-mobile-omitted-mermaid-diagram";
@@ -26,7 +25,6 @@ const VIRTUAL_NOOP_TASK_EMBED = "\0inkade-mobile-noop-task-embed";
 const MOBILE_EDITOR_VIRTUAL_IDS: MobileEditorVirtualIds = {
   omittedShiki: VIRTUAL_OMITTED_SHIKI,
   noopSkin: VIRTUAL_NOOP_SKIN,
-  noopSketchRuntime: VIRTUAL_NOOP_SKETCH_RUNTIME,
   noopReaderMarginalia: VIRTUAL_NOOP_READER_MARGINALIA,
   omittedMermaidLayout: VIRTUAL_OMITTED_MERMAID_LAYOUT,
   omittedMermaidDiagram: VIRTUAL_OMITTED_MERMAID_DIAGRAM,

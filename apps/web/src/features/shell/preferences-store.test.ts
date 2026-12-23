@@ -230,6 +230,24 @@ describe("apps/web unified Zustand preferences store", () => {
     expect(state.iconPackPreference).toBe("auto");
   });
 
+  test("rehydrate falls back removed W1-03a skin IDs to inkade even when in-memory skin is linear", async () => {
+    const { store } = installMemoryDom(false);
+    for (const removedSkin of ["sketch", "xp", "windows-98", "cuicui"] as const) {
+      resetPreferencesStoreForTests();
+      usePreferencesStore.getState().setUiSkinId("linear");
+      expect(usePreferencesStore.getState().uiSkinId).toBe("linear");
+      store.set(
+        USER_PREFERENCES_STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          state: { uiSkinId: removedSkin },
+        }),
+      );
+      await usePreferencesStore.persist.rehydrate();
+      expect(usePreferencesStore.getState().uiSkinId).toBe("inkade");
+    }
+  });
+
   test("persists iconPackPreference and falls back to auto on invalid stored values", async () => {
     const { store } = installMemoryDom(false);
 

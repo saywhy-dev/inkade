@@ -6,7 +6,7 @@
 @import "./shiki.css";
 @import "./fullcalendar.css";
 
-@custom-variant dark (&:is(.dark *):not([data-fixed-light], [data-fixed-light] *, [data-skin="windows-98"], [data-skin="windows-98"] *));
+@custom-variant dark (&:is(.dark *):not([data-fixed-light], [data-fixed-light] *));
 
 /* L1 Layout Geometry & Layering Contract (framework-owned; skins MUST NOT declare --inkade-*) */
 :root {
@@ -57,7 +57,7 @@
 }
 
 /* Container-scoped concentric --nest-radius contract for bounded panels/cards/callouts and embedded children.
-   Outer panels expose `--inkade-nest-radius`; `--nest-radius` resolves on embedded surfaces so Linear/Win98
+   Outer panels expose `--inkade-nest-radius`; `--nest-radius` resolves on embedded surfaces so Linear
    buttons at container level preserve their own signature radii. */
 :where(
   [data-inkade-surface="standalone"],

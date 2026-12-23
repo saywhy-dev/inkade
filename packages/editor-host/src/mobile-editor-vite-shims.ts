@@ -1,7 +1,6 @@
 export interface MobileEditorVirtualIds {
   readonly omittedShiki: string;
   readonly noopSkin: string;
-  readonly noopSketchRuntime: string;
   readonly noopReaderMarginalia: string;
   readonly omittedMermaidLayout: string;
   readonly omittedMermaidDiagram: string;
@@ -54,9 +53,6 @@ export function resolveMobileEditorVirtualId(
     normalizedSource.startsWith("./skins/")
   ) {
     return ids.noopSkin;
-  }
-  if (normalizedSource.includes("sketch-stroke-runtime")) {
-    return ids.noopSketchRuntime;
   }
   if (
     normalizedSource.endsWith("/ReaderMarginaliaSlot.tsx") ||
@@ -184,9 +180,6 @@ export function loadMobileEditorVirtualModule(
   }
   if (id === ids.noopSkin) {
     return "export {};";
-  }
-  if (id === ids.noopSketchRuntime) {
-    return "export function SketchStrokeRuntime() { return null; }";
   }
   if (id === ids.noopReaderMarginalia) {
     return [

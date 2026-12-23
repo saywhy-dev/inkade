@@ -59,7 +59,7 @@
 @import "./control-ui-base.css";
 
 /* Re-apply fixed-light dark guard after `@ctrl-ui/react/styles/theme.css`, which redeclares `@custom-variant dark (&:is(.dark *));`. */
-@custom-variant dark (&:is(.dark *):not([data-fixed-light], [data-fixed-light] *, [data-skin="windows-98"], [data-skin="windows-98"] *));
+@custom-variant dark (&:is(.dark *):not([data-fixed-light], [data-fixed-light] *));
 
 /* Scan the hoisted package dist (packages/ui/node_modules) for CU utility classes. */
 @source "../../node_modules/@ctrl-ui/react/dist";
@@ -136,26 +136,9 @@
   --warning-subtle: color-mix(in oklab, var(--warning) 15%, transparent);
 }
 
-/* Fixed-light windows-98 keeps light overlay shadow and light segmented control surfaces even when html carries .dark. */
-.dark [data-skin="windows-98"] {
-  --inkade-shadow-overlay: 0 4px 14px rgba(0, 0, 0, 0.12);
-}
-
-.dark [data-skin="windows-98"] [data-slot="segmented-control"] {
-  background-color: var(--muted);
-  border-color: var(--border);
-}
-
-.dark [data-skin="windows-98"] [data-slot="segmented-control-indicator"],
-.dark [data-skin="windows-98"] [data-slot="segmented-control-item"]:is([data-pressed], [aria-pressed="true"], [aria-current="page"]) {
-  background-color: var(--background);
-  border-color: var(--border);
-  color: var(--foreground);
-}
-
 /* Highlighted popup/command/menu/select items must force descendant utility text colors
    (.text-foreground, .text-muted-foreground, .text-primary) to inherit the skin's highlight foreground
-   so skins that paint highlighted rows with var(--primary) (xp, modern-apple, windows-98) keep WCAG AA contrast. */
+   so skins that paint highlighted rows with var(--primary) (modern-apple) keep WCAG AA contrast. */
 [data-skin]
   [data-control-family="popup"][data-popup-part="item"]:is(
     [data-highlighted],
@@ -289,13 +272,6 @@
 
 /* Subtle Web sidebar surface separation for skins whose upstream sidebar equals background/transparent.
  * Tripled [data-skin] specificity stays load-order-independent when skin CSS chunks load lazily. */
-[data-skin="cuicui"][data-skin][data-skin] {
-  --sidebar: color-mix(in oklab, var(--foreground) 3%, var(--background));
-}
-.dark [data-skin="cuicui"][data-skin][data-skin] {
-  --sidebar: color-mix(in oklab, var(--foreground) 4.5%, var(--background));
-}
-
 [data-skin="modern-apple"][data-skin][data-skin] {
   --sidebar: color-mix(in oklab, var(--foreground) 3.5%, var(--background));
 }

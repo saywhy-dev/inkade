@@ -308,11 +308,11 @@ describe("useOverlayDismiss", () => {
     expect(closeCount).toBe(3);
   });
 
-  it("propagates data-skin, data-fixed-light, data-icon-pack, data-inkade-ui-overlay, inkade-paper-sepia, and modal-safe z-index through InkadePortal, useSkinScopeAttributes, and all Control UI overlay adapters", async () => {
+  it("propagates data-skin, data-icon-pack, data-inkade-ui-overlay, inkade-paper-sepia, and modal-safe z-index through InkadePortal, useSkinScopeAttributes, and all Control UI overlay adapters", async () => {
     await loadIconPack("pixel");
     const container = dom.window.document.getElementById("root") as HTMLElement;
     activeRoot = createRoot(container);
-    const win98Skin = createInkadeSkin({ id: "windows-98" });
+    const linearSkin = createInkadeSkin({ id: "linear" });
     let capturedAttrs: Record<string, unknown> = {};
 
     function ScopeReader(): React.ReactElement {
@@ -323,7 +323,7 @@ describe("useOverlayDismiss", () => {
     act(() => {
       activeRoot!.render(
         <IconPackProvider packId="pixel">
-          <SkinProvider skin={win98Skin}>
+          <SkinProvider skin={linearSkin}>
             <InkadePaperScopeProvider>
               <ScopeReader />
               <InkadePortal testId="inkade-portal-el">
@@ -401,8 +401,7 @@ describe("useOverlayDismiss", () => {
     });
 
     expect(capturedAttrs).toEqual({
-      "data-skin": "windows-98",
-      "data-fixed-light": "true",
+      "data-skin": "linear",
       "data-icon-pack": "pixel",
       "data-inkade-ui-overlay": "true",
       className: "inkade-paper-sepia",
@@ -424,8 +423,8 @@ describe("useOverlayDismiss", () => {
     for (const id of expectedOverlays) {
       const node = dom.window.document.querySelector(`[data-testid="${id}"]`);
       expect(node).not.toBeNull();
-      expect(node?.getAttribute("data-skin")).toBe("windows-98");
-      expect(node?.getAttribute("data-fixed-light")).toBe("true");
+      expect(node?.getAttribute("data-skin")).toBe("linear");
+      expect(node?.getAttribute("data-fixed-light")).toBeNull();
       expect(node?.getAttribute("data-icon-pack")).toBe("pixel");
       expect(node?.getAttribute("data-inkade-ui-overlay")).toBe("true");
       expect(node?.classList.contains("inkade-paper-sepia")).toBe(true);
@@ -433,15 +432,15 @@ describe("useOverlayDismiss", () => {
 
     // Toast viewport must carry full scope attributes too (and never count as active popup menu)
     const toastViewport = dom.window.document.querySelector('[data-popup-kind="toast"][data-slot="viewport"]');
-    expect(toastViewport?.getAttribute("data-skin")).toBe("windows-98");
-    expect(toastViewport?.getAttribute("data-fixed-light")).toBe("true");
+    expect(toastViewport?.getAttribute("data-skin")).toBe("linear");
+    expect(toastViewport?.getAttribute("data-fixed-light")).toBeNull();
     expect(toastViewport?.getAttribute("data-icon-pack")).toBe("pixel");
     expect(toastViewport?.classList.contains("inkade-paper-sepia")).toBe(true);
     toastManager.close("non-existent");
 
     // CommandDialog delegates to adapted DialogPopup so [cmdk-root] sits inside scoped dialog surface
     const cmdRoot = dom.window.document.querySelector("[cmdk-root]");
-    expect(cmdRoot?.closest('[data-popup-kind="dialog"]')?.getAttribute("data-skin")).toBe("windows-98");
+    expect(cmdRoot?.closest('[data-popup-kind="dialog"]')?.getAttribute("data-skin")).toBe("linear");
 
     // Popover & Select inside Dialog lift --z-popup above modal layer
     const nestedPopoverPos = dom.window.document
@@ -663,10 +662,10 @@ describe("useOverlayDismiss", () => {
 
   it("propagates TooltipPrimitive.Portal attrs, defaults MenuSubPopup inline-end & MenuPopup start, and scopes triggerless dialogs via anchor/provider", async () => {
     const iconPack = await loadIconPack("pixel");
-    const win98 = createInkadeSkin({ id: "windows-98" });
+    const linearSkin = createInkadeSkin({ id: "linear" });
     const sepiaAnchor = dom.window.document.createElement("div");
     sepiaAnchor.className = "inkade-paper-sepia";
-    sepiaAnchor.setAttribute("data-skin", "windows-98");
+    sepiaAnchor.setAttribute("data-skin", "linear");
     sepiaAnchor.setAttribute("data-fixed-light", "true");
     sepiaAnchor.setAttribute("data-icon-pack", "pixel");
     dom.window.document.body.appendChild(sepiaAnchor);
@@ -678,7 +677,7 @@ describe("useOverlayDismiss", () => {
       act(() => {
         activeRoot!.render(
           <IconPackProvider initialPack={iconPack} packId="pixel">
-            <SkinProvider skin={win98}>
+            <SkinProvider skin={linearSkin}>
               <InkadePaperScopeProvider sepia>
                 <TooltipProvider>
                   <Tooltip open>
@@ -731,8 +730,8 @@ describe("useOverlayDismiss", () => {
       const tooltipPopup = dom.window.document.querySelector('[data-testid="scoped-tooltip"]');
       const tooltipPositioner = tooltipPopup?.closest('[data-slot="positioner"]');
       const tooltipPortal = tooltipPositioner?.parentElement;
-      expect(tooltipPortal?.getAttribute("data-skin")).toBe("windows-98");
-      expect(tooltipPortal?.getAttribute("data-fixed-light")).toBe("true");
+      expect(tooltipPortal?.getAttribute("data-skin")).toBe("linear");
+      expect(tooltipPortal?.getAttribute("data-fixed-light")).toBeNull();
       expect(tooltipPortal?.getAttribute("data-icon-pack")).toBe("pixel");
       expect(tooltipPortal?.classList.contains("inkade-paper-sepia")).toBe(true);
 
@@ -745,7 +744,7 @@ describe("useOverlayDismiss", () => {
       act(() => {
         activeRoot!.render(
           <IconPackProvider initialPack={iconPack} packId="pixel">
-            <SkinProvider skin={win98}>
+            <SkinProvider skin={linearSkin}>
               <ConfirmActionDialog
                 anchor={sepiaAnchor}
                 onConfirm={() => {}}
@@ -765,11 +764,11 @@ describe("useOverlayDismiss", () => {
       });
 
       const confirmPopup = dom.window.document.querySelector('[data-testid="triggerless-confirm"]');
-      expect(confirmPopup?.getAttribute("data-skin")).toBe("windows-98");
+      expect(confirmPopup?.getAttribute("data-skin")).toBe("linear");
       expect(confirmPopup?.classList.contains("inkade-paper-sepia")).toBe(true);
 
       const controlledDialog = dom.window.document.querySelector('[data-testid="triggerless-dialog"]');
-      expect(controlledDialog?.getAttribute("data-skin")).toBe("windows-98");
+      expect(controlledDialog?.getAttribute("data-skin")).toBe("linear");
       expect(controlledDialog?.classList.contains("inkade-paper-sepia")).toBe(true);
       expect(controlledDialog?.className).not.toContain("top-[12vh]");
     } finally {

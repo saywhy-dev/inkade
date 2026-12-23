@@ -45,12 +45,8 @@ const STANDARD_SKIN_IDS: readonly InkadeSkinId[] = [
 ];
 
 const EXPRESSIVE_SKIN_IDS: readonly InkadeSkinId[] = [
-  "sketch",
-  "cuicui",
   "mastra",
   "rig",
-  "xp",
-  "windows-98",
 ];
 
 type SettingsKey =
@@ -62,18 +58,10 @@ type SettingsKey =
   | "settings.uiSkinTagModernApple"
   | "settings.uiSkinLinear"
   | "settings.uiSkinTagLinear"
-  | "settings.uiSkinSketch"
-  | "settings.uiSkinTagSketch"
-  | "settings.uiSkinCuicui"
-  | "settings.uiSkinTagCuicui"
   | "settings.uiSkinMastra"
   | "settings.uiSkinTagMastra"
   | "settings.uiSkinRig"
-  | "settings.uiSkinTagRig"
-  | "settings.uiSkinXp"
-  | "settings.uiSkinTagXp"
-  | "settings.uiSkinWindows98"
-  | "settings.uiSkinTagWindows98";
+  | "settings.uiSkinTagRig";
 
 export interface SkinMetaEntry {
   readonly labelKey: SettingsKey;
@@ -102,16 +90,6 @@ export const INKADE_SKIN_META: Readonly<Record<InkadeSkinId, SkinMetaEntry>> = {
     tagKey: "settings.uiSkinTagLinear",
     swatch: { backgroundColor: "#5e6ad2" },
   },
-  sketch: {
-    labelKey: "settings.uiSkinSketch",
-    tagKey: "settings.uiSkinTagSketch",
-    swatch: { background: "repeating-linear-gradient(-45deg, #334155 0 2px, #f8fafc 2px 4px)" },
-  },
-  cuicui: {
-    labelKey: "settings.uiSkinCuicui",
-    tagKey: "settings.uiSkinTagCuicui",
-    swatch: { background: "linear-gradient(135deg, #38bdf8, #a855f7, #fb7185, #fb923c)" },
-  },
   mastra: {
     labelKey: "settings.uiSkinMastra",
     tagKey: "settings.uiSkinTagMastra",
@@ -121,16 +99,6 @@ export const INKADE_SKIN_META: Readonly<Record<InkadeSkinId, SkinMetaEntry>> = {
     labelKey: "settings.uiSkinRig",
     tagKey: "settings.uiSkinTagRig",
     swatch: { backgroundColor: "#ea580c", borderRadius: "2px" },
-  },
-  xp: {
-    labelKey: "settings.uiSkinXp",
-    tagKey: "settings.uiSkinTagXp",
-    swatch: { background: "linear-gradient(180deg, #245edb 50%, #3d9a3e 50%)" },
-  },
-  "windows-98": {
-    labelKey: "settings.uiSkinWindows98",
-    tagKey: "settings.uiSkinTagWindows98",
-    swatch: { background: "linear-gradient(135deg, #000080 55%, #008080 55%)", borderRadius: "0px" },
   },
 };
 
