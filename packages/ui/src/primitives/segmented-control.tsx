@@ -52,7 +52,7 @@ export function SegmentedControl({
       </>
     ),
     className: cn(
-      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-[var(--radius-control)] border border-border/80 bg-[color-mix(in_srgb,var(--foreground)_7.5%,var(--muted))] p-px [--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:1px]",
+      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-[var(--radius-control)] border border-border/80 bg-[color-mix(in_srgb,var(--foreground)_5.5%,var(--muted))] p-px [--inkade-touch-expand-block-pad:8px] [--inkade-touch-expand-inline-pad:1px]",
       className,
     ),
     "data-size": size,
@@ -101,7 +101,7 @@ export function SegmentedControlItem({
 
   const defaultProps = {
     className: cn(
-      "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center whitespace-nowrap rounded-[max(2px,calc(var(--radius-control)-2px))] border border-transparent font-medium text-[13px] text-muted-foreground outline-none transition-[color,background-color,border-color] hover:bg-transparent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:pointer-events-none disabled:opacity-64 data-disabled:pointer-events-none data-disabled:opacity-64",
+      "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center whitespace-nowrap rounded-[max(2px,calc(var(--radius-control)-2px))] border border-transparent font-medium text-[13px] text-foreground/78 outline-none transition-[color,background-color,border-color] hover:bg-transparent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:pointer-events-none disabled:opacity-64 data-disabled:pointer-events-none data-disabled:opacity-64",
       "data-pressed:border-foreground/18 data-pressed:bg-background data-pressed:font-semibold data-pressed:text-foreground data-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.09),0_1px_3px_rgba(0,0,0,0.05)] dark:data-pressed:border-foreground/22 dark:data-pressed:bg-popover dark:data-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.42),inset_0_1px_0_color-mix(in_srgb,var(--foreground)_8%,transparent)]",
       "aria-[pressed=true]:border-foreground/18 aria-[pressed=true]:bg-background aria-[pressed=true]:font-semibold aria-[pressed=true]:text-foreground aria-[pressed=true]:shadow-[0_1px_2px_rgba(0,0,0,0.09),0_1px_3px_rgba(0,0,0,0.05)] dark:aria-[pressed=true]:border-foreground/22 dark:aria-[pressed=true]:bg-popover dark:aria-[pressed=true]:shadow-[0_1px_2px_rgba(0,0,0,0.42),inset_0_1px_0_color-mix(in_srgb,var(--foreground)_8%,transparent)]",
       "aria-[current=page]:border-foreground/18 aria-[current=page]:bg-background aria-[current=page]:font-semibold aria-[current=page]:text-foreground aria-[current=page]:shadow-[0_1px_2px_rgba(0,0,0,0.09),0_1px_3px_rgba(0,0,0,0.05)] dark:aria-[current=page]:border-foreground/22 dark:aria-[current=page]:bg-popover dark:aria-[current=page]:shadow-[0_1px_2px_rgba(0,0,0,0.42),inset_0_1px_0_color-mix(in_srgb,var(--foreground)_8%,transparent)]",

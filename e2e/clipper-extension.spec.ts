@@ -296,7 +296,11 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
         "false",
       );
       await expect(popupPage.getByTestId("clip-body-tabs")).toHaveCount(0);
-      await popupPage.getByRole("button", { name: /剪藏整页到 Inkade|Clip Page to Inkade/ }).click();
+      const submitBtn = popupPage.getByRole("button", {
+        name: /剪藏整页到 Inkade|Clip Page to Inkade/,
+      });
+      const submitBtnBox = await submitBtn.boundingBox();
+      await submitBtn.click();
       const toastRoot = popupPage
         .locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]')
         .first();
@@ -308,9 +312,6 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
           .evaluate((el) => getComputedStyle(el).marginTop),
       ).toBe("0px");
       const toastBox = await toastRoot.boundingBox();
-      const submitBtnBox = await popupPage
-        .getByRole("button", { name: /剪藏整页到 Inkade|Clip Page to Inkade/ })
-        .boundingBox();
       expect(toastBox).not.toBeNull();
       expect(submitBtnBox).not.toBeNull();
       if (toastBox && submitBtnBox) {
@@ -406,16 +407,21 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       ).toBeVisible({ timeout: 12_000 });
       await expect(sidePanelPage.locator(".ink-quote-preview")).toContainText(highlightQuote);
 
-      await sidePanelPage.getByRole("tab", { name: /外部 AI|External AI/ }).click();
+      await sidePanelPage.getByTestId("sidepanel-handoff-trigger").click();
+      await expect(sidePanelPage.getByTestId("sidepanel-handoff-drawer")).toBeVisible();
       const adeEditor = sidePanelPage.locator('[data-testid="sp-ade-prompt"] .ProseMirror');
       await adeEditor.click();
       await adeEditor.fill(`Inspect clipped doc ${suffix}`);
-      await sidePanelPage.getByRole("button", { name: /发送到待处理队列|Send to Queue/ }).click();
+      await sidePanelPage.getByTestId("sidepanel-handoff-send-btn").click();
+      await expect(sidePanelPage.getByTestId("outbound-confirm-dialog")).toBeVisible();
+      await sidePanelPage.getByTestId("outbound-confirm-submit").click();
       await expect(
         sidePanelPage
           .locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]')
           .first(),
       ).toBeVisible({ timeout: 12_000 });
+      await sidePanelPage.keyboard.press("Escape");
+      await expect(sidePanelPage.getByTestId("sidepanel-handoff-drawer")).toBeHidden();
 
       // Verify Recall tab shows search box and excludes self docId
       await sidePanelPage.getByRole("tab", { name: /知识回忆|Recall/ }).click();
@@ -449,7 +455,7 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       ).toContainText("defuddle/full");
       // Type tag without pressing Enter to prove flushPending() commits pending tag draft on submit
       await popupRevisit.locator("#clip-tags").fill(`e2e-chip-${suffix}`);
-      await popupRevisit.getByRole("button", { name: /仅更新标签与标题|Update Tags & Title/ }).click();
+      await popupRevisit.locator("#clip-update-meta-submit").click();
       const metaToast = popupRevisit
         .locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]')
         .first();

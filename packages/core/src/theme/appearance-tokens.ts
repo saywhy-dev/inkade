@@ -219,7 +219,7 @@ export const CANONICAL_PAPER_SEPIA: Readonly<{
     card: "#fdfaf3",
     popover: "#fefcf7",
     foreground: "#2b251e",
-    mutedForeground: "#6e6254",
+    mutedForeground: "#625648",
     border: "rgba(120, 96, 62, 0.14)",
     code: "#f4efe4",
   },

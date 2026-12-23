@@ -83,7 +83,7 @@ const MERMAID_FALLBACK_PALETTES = {
     card: "#fdfaf3",
     muted: "#efe7d6",
     fg: "#2b251e",
-    mutedFg: "#6e6254",
+    mutedFg: "#625648",
     border: "#e0d5c3",
     primary: "#2b251e",
   },

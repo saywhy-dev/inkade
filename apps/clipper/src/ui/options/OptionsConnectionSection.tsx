@@ -55,38 +55,11 @@ export function OptionsConnectionSection({
     <div className="flex flex-col gap-5">
       <SettingsSectionHeader
         actions={
-          <div className="flex flex-wrap items-center gap-1.5">
-            {form.formState.isDirty ? (
-              <Badge size="sm" variant="warning">
-                {t("clipper.unsavedChangesBadge")}
-              </Badge>
-            ) : null}
-            <Button
-              disabled={probing}
-              onClick={onProbeLocalServer}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              <WifiIcon className="size-3" />
-              <span>{probing ? t("clipper.probingLocal") : t("clipper.probeLocalBtn")}</span>
-            </Button>
-            <Button
-              onClick={() =>
-                void launchClipperPairingFlow({
-                  serverUrl: watchedServerUrl,
-                  webAppUrl: watchedWebAppUrl,
-                  probeLocal: true,
-                })
-              }
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              <PlugIcon className="size-3" />
-              <span>{t("clipper.oneClickPairBtn")}</span>
-            </Button>
-          </div>
+          form.formState.isDirty ? (
+            <Badge size="sm" variant="warning">
+              {t("clipper.unsavedChangesBadge")}
+            </Badge>
+          ) : undefined
         }
         description={t("clipper.setupPromptDesc")}
         title={t("clipper.optionsSectionConnection")}

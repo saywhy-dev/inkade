@@ -82,7 +82,7 @@ export function buildSandboxThemePayload(theme: EffectiveTheme, paper: ReaderPap
       tokens: {
         bg: "#fbf8f1",
         fg: "#2b251e",
-        muted: "#6e6254",
+        muted: "#625648",
         border: "rgba(120, 96, 62, 0.16)",
         surface: "#f4efe4",
         accent: "#5c4a32",
