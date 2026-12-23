@@ -1,0 +1,226 @@
+import { describe, expect, test } from "bun:test";
+import {
+  SingleFlightSaveQueue,
+  shouldClearDraftAfterSettlement,
+} from "./single-flight-save-queue.ts";
+
+function createDeferred<T = void>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("SingleFlightSaveQueue", () => {
+  test("coalesces concurrent enqueues and executes the latest payload serially", async () => {
+    const first = createDeferred<string>();
+    const second = createDeferred<string>();
+    const calls: string[] = [];
+
+    const queue = new SingleFlightSaveQueue<string, string>({
+      initialKey: "doc_1",
+      execute: (payload) => {
+        calls.push(payload);
+        return calls.length === 1 ? first.promise : second.promise;
+      },
+      isEquivalent: (current, pending) => current === pending,
+    });
+
+    const p1 = queue.enqueue("v1");
+    const p2 = queue.enqueue("v2");
+    const p3 = queue.enqueue("v3");
+
+    expect(calls).toEqual(["v1"]);
+    expect(p2).toBe(p1);
+    expect(p3).toBe(p1);
+    expect(queue.getState()).toMatchObject({
+      key: "doc_1",
+      inFlight: true,
+      hasPending: true,
+      pendingPayload: "v3",
+    });
+
+    first.resolve("ack-1");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual(["v1", "v3"]);
+
+    second.resolve("ack-3");
+    const results = await Promise.all([p1, p2, p3]);
+    expect(results).toEqual([
+      { ok: true, status: "succeeded", value: "ack-3" },
+      { ok: true, status: "succeeded", value: "ack-3" },
+      { ok: true, status: "succeeded", value: "ack-3" },
+    ]);
+    expect(queue.getState()).toMatchObject({ inFlight: false, hasPending: false, pendingPayload: null });
+  });
+
+  test("retains custom merged pending payload across coalesced calls and skips equivalent trailing write", async () => {
+    const first = createDeferred<number>();
+    const calls: Array<{ readonly text: string; readonly silent: boolean }> = [];
+
+    const queue = new SingleFlightSaveQueue<{ readonly text: string; readonly silent: boolean }, number>({
+      initialKey: "doc_merge",
+      execute: (payload) => {
+        calls.push(payload);
+        return first.promise;
+      },
+      mergePending: (existing, incoming) => ({
+        text: incoming.text,
+        silent: existing.silent && incoming.silent,
+      }),
+      isEquivalent: (current, pending) => current.text === pending.text,
+    });
+
+    const p1 = queue.enqueue({ text: "same", silent: true });
+    const p2 = queue.enqueue({ text: "mid", silent: false });
+    const p3 = queue.enqueue({ text: "same", silent: true });
+
+    expect(queue.getState().pendingPayload).toEqual({ text: "same", silent: false });
+    first.resolve(2);
+    const res = await Promise.all([p1, p2, p3]);
+    expect(calls).toEqual([{ text: "same", silent: true }]);
+    expect(res[0]).toEqual({ ok: true, status: "succeeded", value: 2 });
+    expect(queue.getState().hasPending).toBe(false);
+  });
+
+  test("preserves pending dirty payload when in-flight save fails and allows flush retry", async () => {
+    const first = createDeferred<string>();
+    const calls: string[] = [];
+    const errors: unknown[] = [];
+
+    const queue = new SingleFlightSaveQueue<string, string>({
+      initialKey: "doc_fail",
+      execute: (payload) => {
+        calls.push(payload);
+        if (calls.length === 1) return first.promise;
+        return Promise.resolve(`ack:${payload}`);
+      },
+      onError: (err) => errors.push(err),
+    });
+
+    const p1 = queue.enqueue("draft-1");
+    void queue.enqueue("draft-2-dirty");
+
+    first.reject(new Error("network down"));
+    const failed = await p1;
+    expect(failed.ok).toBe(false);
+    expect(failed.status).toBe("failed");
+    expect(errors).toHaveLength(1);
+    expect(queue.getState()).toMatchObject({
+      inFlight: false,
+      hasPending: true,
+      pendingPayload: "draft-2-dirty",
+    });
+
+    const flushed = await queue.flush();
+    expect(flushed).toEqual({ ok: true, status: "succeeded", value: "ack:draft-2-dirty" });
+    expect(calls).toEqual(["draft-1", "draft-2-dirty"]);
+    expect(queue.getState().hasPending).toBe(false);
+  });
+
+  test("flush returns idle when queue is empty and waits for active flight otherwise", async () => {
+    const gate = createDeferred<string>();
+    const queue = new SingleFlightSaveQueue<string, string>({
+      initialKey: "doc_flush",
+      execute: () => gate.promise,
+    });
+
+    expect(await queue.flush()).toEqual({ ok: true, status: "idle" });
+
+    const active = queue.enqueue("a");
+    const flushing = queue.flush();
+    expect(flushing).toBe(active);
+    gate.resolve("done");
+    expect(await flushing).toEqual({ ok: true, status: "succeeded", value: "done" });
+  });
+
+  test("cancel and reset prevent stale completions from mutating state or running follow-ups", async () => {
+    const first = createDeferred<string>();
+    const second = createDeferred<string>();
+    const calls: string[] = [];
+    const settled: Array<string | null> = [];
+
+    const queue = new SingleFlightSaveQueue<string, string>({
+      initialKey: "doc_a",
+      execute: (payload) => {
+        calls.push(payload);
+        return calls.length === 1 ? first.promise : second.promise;
+      },
+      onSettled: (key) => settled.push(key),
+    });
+
+    const pCancelled = queue.enqueue("a1");
+    void queue.enqueue("a2");
+    queue.cancel();
+    expect(queue.getState()).toMatchObject({ inFlight: false, hasPending: false, key: "doc_a" });
+    first.resolve("late-a1");
+    expect(await pCancelled).toEqual({ ok: false, status: "cancelled" });
+    expect(calls).toEqual(["a1"]);
+    expect(settled).toEqual([]);
+
+    const pSuperseded = queue.enqueue("a3");
+    queue.reset("doc_b");
+    expect(queue.getState()).toMatchObject({ key: "doc_b", inFlight: false, hasPending: false });
+    second.resolve("late-a3");
+    expect(await pSuperseded).toEqual({ ok: false, status: "superseded" });
+    expect(settled).toEqual([]);
+
+    queue.dispose();
+    expect(await queue.enqueue("b1")).toEqual({ ok: false, status: "cancelled" });
+    expect(await queue.flush()).toEqual({ ok: false, status: "cancelled" });
+    queue.activate();
+    expect(queue.getState().disposed).toBe(false);
+  });
+
+  test("clearPending drops queued payload without aborting active flight", async () => {
+    const gate = createDeferred<string>();
+    const calls: string[] = [];
+    const queue = new SingleFlightSaveQueue<string, string>({
+      initialKey: "doc_clear",
+      execute: (payload) => {
+        calls.push(payload);
+        return gate.promise;
+      },
+    });
+
+    const p1 = queue.enqueue("keep");
+    void queue.enqueue("discard");
+    queue.clearPending();
+    expect(queue.getState()).toMatchObject({ inFlight: true, hasPending: false });
+
+    gate.resolve("saved-keep");
+    expect(await p1).toEqual({ ok: true, status: "succeeded", value: "saved-keep" });
+    expect(calls).toEqual(["keep"]);
+  });
+});
+
+describe("shouldClearDraftAfterSettlement", () => {
+  test("clears draft only on acknowledged, non-conflicted, matching latest content", () => {
+    const base = {
+      succeeded: true,
+      queued: false,
+      superseded: false,
+      cancelled: false,
+      hasConflict: false,
+      sameScope: true,
+      savedContent: "hello",
+      latestContent: "hello",
+      draftContent: "hello",
+    };
+
+    expect(shouldClearDraftAfterSettlement(base)).toBe(true);
+    expect(shouldClearDraftAfterSettlement({ ...base, succeeded: false })).toBe(false);
+    expect(shouldClearDraftAfterSettlement({ ...base, queued: true })).toBe(false);
+    expect(shouldClearDraftAfterSettlement({ ...base, superseded: true })).toBe(false);
+    expect(shouldClearDraftAfterSettlement({ ...base, cancelled: true })).toBe(false);
+    expect(shouldClearDraftAfterSettlement({ ...base, hasConflict: true })).toBe(false);
+    expect(shouldClearDraftAfterSettlement({ ...base, sameScope: false })).toBe(false);
+    expect(shouldClearDraftAfterSettlement({ ...base, latestContent: "hello world" })).toBe(false);
+    expect(shouldClearDraftAfterSettlement({ ...base, draftContent: "drifted" })).toBe(false);
+    expect(shouldClearDraftAfterSettlement({ ...base, draftContent: undefined })).toBe(true);
+  });
+});

@@ -2,7 +2,12 @@ import type { DocumentId, DocumentRecord, DocumentAutosaveStatus } from "@inkade
 import type { ArticleEditorHandle } from "@inkade/editor";
 import type { DraftSafetyController, InkadeClient, PlatformSuspendReason } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
-import { useOptionalSyncEngine } from "@inkade/client-runtime";
+import {
+  shouldClearDraftAfterSettlement,
+  SingleFlightSaveQueue,
+  useOptionalSyncEngine,
+  type SingleFlightSaveResult,
+} from "@inkade/client-runtime";
 import type { SyncEngine } from "@inkade/sync-engine";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
@@ -31,7 +36,12 @@ import {
   scheduleConflictResolutionUi,
   writeConflictedEmergencyDraftMarker,
 } from "./emergency-draft-markers.ts";
-import { dispatchArticleUnloadBackup, replayEmergencyDraftOnline } from "./emergency-draft-replay.ts";
+import {
+  dispatchArticleUnloadBackup,
+  replayEmergencyDraftOnline,
+  type EmergencyDraftReplayOutcome,
+} from "./emergency-draft-replay.ts";
+import type { SavePayload } from "./document-autosave-flight.ts";
 import type { DocumentConflictState } from "./useDocumentSaveAndOutlineMutations.ts";
 import type { useDocumentDetailMutations } from "./useDocumentDetailMutations.ts";
 import { DOCUMENT_KINDS } from "@inkade/core";
@@ -122,6 +132,9 @@ export interface UseDocumentEmergencyDraftLifecycleOptions {
     React.SetStateAction<DocumentAutosaveStatus>
   >;
   readonly saveMutation: ReturnType<typeof useDocumentDetailMutations>["saveMutation"];
+  readonly enqueueSingleFlightSave?:
+    | ((payload: SavePayload) => Promise<SingleFlightSaveResult<DocumentRecord>>)
+    | undefined;
   readonly cancelDebouncedAutosave: () => void;
 }
 
@@ -239,6 +252,48 @@ function applyEmergencyDraftSnapshot(args: {
   setDraftMarkdown(canonicalEditorBody);
 }
 
+function settleEmergencyDraftRecovery(args: {
+  readonly outcome: EmergencyDraftReplayOutcome["outcome"];
+  readonly result?: SingleFlightSaveResult<DocumentRecord> | undefined;
+  readonly syncedBody: string;
+  readonly workspaceScope: string;
+  readonly documentId: DocumentId;
+  readonly emergency: StoredEmergencyArticleDraft;
+  readonly wroteEmergencyThisMountRef: React.MutableRefObject<boolean>;
+  readonly activeDocIdRef: React.MutableRefObject<DocumentId | undefined>;
+  readonly hasConflictRef: React.MutableRefObject<boolean>;
+  readonly latestDraftRef: React.MutableRefObject<string>;
+  readonly markSynced: (body: string) => void;
+  readonly resetRecovery: () => void;
+}): void {
+  const {
+    outcome, result, syncedBody, workspaceScope, documentId, emergency,
+    wroteEmergencyThisMountRef, activeDocIdRef, hasConflictRef, latestDraftRef,
+    markSynced, resetRecovery,
+  } = args;
+  const succeeded = outcome === "already_synced" || outcome === "saved";
+  const cancelledOrSuperseded =
+    result?.status === "cancelled" || result?.status === "superseded";
+  const shouldClear = shouldClearDraftAfterSettlement({
+    succeeded,
+    queued: outcome === "queued",
+    superseded: wroteEmergencyThisMountRef.current || activeDocIdRef.current !== documentId,
+    cancelled: cancelledOrSuperseded,
+    hasConflict: hasConflictRef.current,
+    savedContent: emergency.contentMarkdown,
+    latestContent: latestDraftRef.current,
+  });
+  if (!shouldClear) {
+    resetRecovery();
+    return;
+  }
+  const cleared = clearWebArticleEmergencyDraftIfUnchanged(workspaceScope, documentId, emergency);
+  if (cleared) {
+    clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
+  }
+  markSynced(syncedBody);
+}
+
 function replayPersistedEmergencyDraft(args: {
   readonly documentId: DocumentId | undefined;
   readonly doc: DocumentRecord | null;
@@ -260,17 +315,20 @@ function replayPersistedEmergencyDraft(args: {
   readonly recoveredCommittedMarkdownRef: React.MutableRefObject<string | null>;
   readonly evaluatedReplayMountKeyRef: React.MutableRefObject<string | null>;
   readonly wroteEmergencyThisMountRef: React.MutableRefObject<boolean>;
+  readonly activeDocIdRef: React.MutableRefObject<DocumentId | undefined>;
+  readonly hasConflictRef: React.MutableRefObject<boolean>;
   readonly engine: SyncEngine | null | undefined;
   readonly client: InkadeClient;
   readonly queryClient: QueryClient;
-  readonly saveMutation: ReturnType<typeof useDocumentDetailMutations>["saveMutation"];
+  readonly enqueueSave: (payload: SavePayload) => Promise<SingleFlightSaveResult<DocumentRecord>>;
 }): void {
   const {
     documentId, doc, isReadOnly, isDirty, hasConflict, canonicalEditorBody, activeSession,
     latestDraftRef, lastCleanServerBodyRef, editorRef,
     setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus,
-    workspaceScope, recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, evaluatedReplayMountKeyRef, wroteEmergencyThisMountRef,
-    engine, client, queryClient, saveMutation,
+    workspaceScope, recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, evaluatedReplayMountKeyRef,
+    wroteEmergencyThisMountRef, activeDocIdRef, hasConflictRef,
+    engine, client, queryClient, enqueueSave,
   } = args;
 
   if (!doc || doc.kind === DOCUMENT_KINDS.byKey.Outline || !documentId || isReadOnly || !activeSession || wroteEmergencyThisMountRef.current) return;
@@ -326,22 +384,35 @@ function replayPersistedEmergencyDraft(args: {
     recoveredEmergencyKeyRef.current = null;
     recoveredCommittedMarkdownRef.current = null;
   };
+  const settle = (
+    outcome: EmergencyDraftReplayOutcome["outcome"],
+    syncedBody: string,
+    result?: SingleFlightSaveResult<DocumentRecord>,
+  ) =>
+    settleEmergencyDraftRecovery({
+      outcome, result, syncedBody, workspaceScope, documentId, emergency,
+      wroteEmergencyThisMountRef, activeDocIdRef, hasConflictRef, latestDraftRef,
+      markSynced, resetRecovery,
+    });
 
   if (isSyncOfflineNow(engine)) {
     if (!engine) return;
     evaluatedReplayMountKeyRef.current = mountReplayKey;
     recoveredEmergencyKeyRef.current = recoveryKey;
     recoveredCommittedMarkdownRef.current = emergency.contentMarkdown;
-    void saveMutation
-      .mutateAsync({ targetDocId: documentId, markdown: emergency.contentMarkdown, expectedVersion: doc.version, silent: true })
-      .then(async () => {
-        await engine.flushLocalDraftsNow();
-        if (wroteEmergencyThisMountRef.current) return;
-        const cleared = clearWebArticleEmergencyDraftIfUnchanged(workspaceScope, documentId, emergency);
-        if (cleared) {
-          clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
+    void enqueueSave({
+      targetDocId: documentId,
+      markdown: emergency.contentMarkdown,
+      expectedVersion: doc.version,
+      silent: true,
+    })
+      .then(async (result) => {
+        if (!result.ok) {
+          settle("failed", emergency.contentMarkdown, result);
+          return;
         }
-        markSynced(emergency.contentMarkdown);
+        await engine.flushLocalDraftsNow();
+        settle("saved", emergency.contentMarkdown, result);
       })
       .catch(resetRecovery);
     return;
@@ -350,18 +421,15 @@ function replayPersistedEmergencyDraft(args: {
   evaluatedReplayMountKeyRef.current = mountReplayKey;
   recoveredEmergencyKeyRef.current = recoveryKey;
   recoveredCommittedMarkdownRef.current = emergency.contentMarkdown;
-  void replayEmergencyDraftOnline({
-    client, queryClient, workspaceScope, documentId, doc, emergency,
-    saveMutateAsync: saveMutation.mutateAsync, onMarkSynced: markSynced,
-  })
-    .then(() => {
-      // Only discard the recoverable local copy after the server accepted the replay and no newer
-      // emergency snapshot superseded it. A failed replay keeps both the draft and conflict marker.
-      if (wroteEmergencyThisMountRef.current) return;
-      const cleared = clearWebArticleEmergencyDraftIfUnchanged(workspaceScope, documentId, emergency);
-      if (cleared) {
-        clearConflictedEmergencyDraftMarker(workspaceScope, documentId);
+  void replayEmergencyDraftOnline({ client, queryClient, documentId, doc, emergency, enqueueSave })
+    .then((replayResult) => {
+      // Only discard the recoverable local copy after an acknowledged save and when no newer
+      // draft or conflict superseded it; failed, queued, or drifted recoveries keep local state.
+      if (replayResult.outcome === "already_synced") {
+        settle("already_synced", replayResult.serverBody);
+        return;
       }
+      settle(replayResult.outcome, emergency.contentMarkdown, replayResult.result);
     })
     .catch(resetRecovery);
 }
@@ -377,14 +445,18 @@ function useEmergencyDraftRecoveryEffects(args: {
   readonly recoveredCommittedMarkdownRef: React.MutableRefObject<string | null>;
   readonly evaluatedReplayMountKeyRef: React.MutableRefObject<string | null>;
   readonly wroteEmergencyThisMountRef: React.MutableRefObject<boolean>;
+  readonly activeDocIdRef: React.MutableRefObject<DocumentId | undefined>;
+  readonly hasConflictRef: React.MutableRefObject<boolean>;
+  readonly enqueueSave: (payload: SavePayload) => Promise<SingleFlightSaveResult<DocumentRecord>>;
 }): void {
   const {
     options, activeSession, client, engine, queryClient, workspaceScope,
-    recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, evaluatedReplayMountKeyRef, wroteEmergencyThisMountRef,
+    recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, evaluatedReplayMountKeyRef,
+    wroteEmergencyThisMountRef, activeDocIdRef, hasConflictRef, enqueueSave,
   } = args;
   const {
     documentId, doc, isReadOnly, isDirty, hasConflict, canonicalEditorBody,
-    latestDraftRef, lastCleanServerBodyRef, getLatestAckVersion, editorRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus, saveMutation,
+    latestDraftRef, lastCleanServerBodyRef, getLatestAckVersion, editorRef, setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus,
   } = options;
 
   useEffect(() => {
@@ -401,10 +473,11 @@ function useEmergencyDraftRecoveryEffects(args: {
       documentId, doc, isReadOnly, isDirty, hasConflict, canonicalEditorBody, activeSession,
       latestDraftRef, lastCleanServerBodyRef, editorRef,
       setDraftMarkdown, setIsDirty, setConflict, setAutosaveStatus,
-      workspaceScope, recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, evaluatedReplayMountKeyRef, wroteEmergencyThisMountRef,
-      engine, client, queryClient, saveMutation,
+      workspaceScope, recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, evaluatedReplayMountKeyRef,
+      wroteEmergencyThisMountRef, activeDocIdRef, hasConflictRef,
+      engine, client, queryClient, enqueueSave,
     });
-  }, [activeSession, canonicalEditorBody, client, doc, documentId, editorRef, engine, evaluatedReplayMountKeyRef, hasConflict, isDirty, isReadOnly, lastCleanServerBodyRef, latestDraftRef, queryClient, recoveredCommittedMarkdownRef, recoveredEmergencyKeyRef, saveMutation, setAutosaveStatus, setConflict, setDraftMarkdown, setIsDirty, workspaceScope, wroteEmergencyThisMountRef]);
+  }, [activeDocIdRef, activeSession, canonicalEditorBody, client, doc, documentId, editorRef, engine, enqueueSave, evaluatedReplayMountKeyRef, hasConflict, hasConflictRef, isDirty, isReadOnly, lastCleanServerBodyRef, latestDraftRef, queryClient, recoveredCommittedMarkdownRef, recoveredEmergencyKeyRef, setAutosaveStatus, setConflict, setDraftMarkdown, setIsDirty, workspaceScope, wroteEmergencyThisMountRef]);
 }
 
 function flushDepartingEmergencyDraft(args: {
@@ -568,6 +641,52 @@ function useDebouncedEmergencyDraftPersistence(args: {
   }, [activeSession, canonicalEditorBody, clearLargeThrottleTimer, controller, doc, documentId, draftMarkdown, hasConflict, isDirty, isReadOnly, largeThrottleTimerRef, lastCleanServerBodyRef, lastDraftPersistAtRef, lastScheduledDraftSignatureRef, pendingLargeDraftRef, recoveredCommittedMarkdownRef]);
 }
 
+function useEmergencyRecoverySaveQueue(args: {
+  readonly documentId: DocumentId | undefined;
+  readonly hasConflict: boolean;
+  readonly saveMutateAsync: UseDocumentEmergencyDraftLifecycleOptions["saveMutation"]["mutateAsync"];
+  readonly externalEnqueueSave: UseDocumentEmergencyDraftLifecycleOptions["enqueueSingleFlightSave"];
+}) {
+  const { documentId, hasConflict, saveMutateAsync, externalEnqueueSave } = args;
+  const activeDocIdRef = useRef<DocumentId | undefined>(documentId);
+  const hasConflictRef = useRef(hasConflict);
+  const saveMutateAsyncRef = useRef(saveMutateAsync);
+  const fallbackQueueRef = useRef<SingleFlightSaveQueue<SavePayload, DocumentRecord, DocumentId> | null>(null);
+
+  const ensureFallbackQueue = useCallback(() => {
+    if (fallbackQueueRef.current === null) {
+      fallbackQueueRef.current = new SingleFlightSaveQueue<SavePayload, DocumentRecord, DocumentId>({
+        initialKey: activeDocIdRef.current ?? null,
+        isEquivalent: (current, pending) => current.markdown === pending.markdown,
+        execute: (payload) => saveMutateAsyncRef.current(payload),
+      });
+    }
+    return fallbackQueueRef.current;
+  }, []);
+
+  const enqueueSave = useCallback(
+    (payload: SavePayload): Promise<SingleFlightSaveResult<DocumentRecord>> =>
+      externalEnqueueSave ? externalEnqueueSave(payload) : ensureFallbackQueue().enqueue(payload),
+    [ensureFallbackQueue, externalEnqueueSave],
+  );
+
+  useLayoutEffect(() => {
+    activeDocIdRef.current = documentId;
+    hasConflictRef.current = hasConflict;
+    saveMutateAsyncRef.current = saveMutateAsync;
+  }, [documentId, hasConflict, saveMutateAsync]);
+
+  useEffect(() => {
+    const queue = ensureFallbackQueue();
+    queue.activate();
+    return () => {
+      queue.dispose();
+    };
+  }, [ensureFallbackQueue]);
+
+  return { activeDocIdRef, hasConflictRef, fallbackQueueRef, enqueueSave };
+}
+
 export function useDocumentEmergencyDraftLifecycle(
   options: UseDocumentEmergencyDraftLifecycleOptions,
 ): void {
@@ -581,6 +700,12 @@ export function useDocumentEmergencyDraftLifecycle(
   const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
 
   const renderedDocIdRef = useRef<DocumentId | undefined>(documentId);
+  const { activeDocIdRef, hasConflictRef, fallbackQueueRef, enqueueSave } = useEmergencyRecoverySaveQueue({
+    documentId,
+    hasConflict,
+    saveMutateAsync: options.saveMutation.mutateAsync,
+    externalEnqueueSave: options.enqueueSingleFlightSave,
+  });
   useInsertionEffect(() => {
     renderedDocIdRef.current = documentId;
   }, [documentId]);
@@ -666,6 +791,7 @@ export function useDocumentEmergencyDraftLifecycle(
   useEffect(() => {
     if (lastActiveDocIdRef.current === documentId) return;
     lastActiveDocIdRef.current = documentId;
+    fallbackQueueRef.current?.reset(documentId ?? null);
     lastUnloadFlushSignatureRef.current = null;
     lastScheduledDraftSignatureRef.current = null;
     lastDraftPersistAtRef.current = 0;
@@ -673,7 +799,7 @@ export function useDocumentEmergencyDraftLifecycle(
     recoveredCommittedMarkdownRef.current = null;
     evaluatedReplayMountKeyRef.current = null;
     wroteEmergencyThisMountRef.current = false;
-  }, [documentId]);
+  }, [documentId, fallbackQueueRef]);
 
   useLayoutEffect(() => {
     if (!documentId) return;
@@ -712,7 +838,8 @@ export function useDocumentEmergencyDraftLifecycle(
 
   useEmergencyDraftRecoveryEffects({
     options, activeSession, client, engine: syncCtx?.engine, queryClient, workspaceScope,
-    recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, evaluatedReplayMountKeyRef, wroteEmergencyThisMountRef,
+    recoveredEmergencyKeyRef, recoveredCommittedMarkdownRef, evaluatedReplayMountKeyRef,
+    wroteEmergencyThisMountRef, activeDocIdRef, hasConflictRef, enqueueSave,
   });
 
   const flushArticleDraftOnUnload = useCallback((suspendReason: PlatformSuspendReason = "pagehide"): void => {
