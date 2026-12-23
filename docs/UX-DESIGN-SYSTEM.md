@@ -162,7 +162,7 @@ packages/ui/src/
   - 现行 `inkade` 皮肤圆角体系：`--radius: 0.625rem`（10px）种子派生 `--radius-control: 10px` / `--radius-field: 12px` / `--radius-panel: 16px` / `--radius-scene: 18px` / `--radius-popup-item: 8px`（即 `10/10/12/16/18px` 活跃圆角阶梯）；`Card` 与 `Empty` 原语默认保持扁平单框与单层内边距，禁用多套嵌套双框与重装饰外框；
   - **`TagPill` 与 `Badge` 柔和语义着色**：`TagPill`（`packages/ui/src/primitives/tag-pill.tsx`）默认采用 `tone="tinted"` 轻量柔和底色配合 `#` 前缀或 `TAGCON_RULES` 语义小图标；`Badge` 默认柔和无重框，任务行与卡片避免重装饰左侧彩条，顶栏与导航铬保持静态可读计数；
   - **统一设置语法与搜索自展开（`SettingRow.tsx`）**：全站设置分组统一使用 `SettingsGroup`（支持右上角 `action` 动作槽位）与 `SettingsDisclosure`（基于 `GridDisclosure` + `useSettingsDisclosureAutoExpand`，声明式搜索高亮自动展开折叠区）；
-  - 静态结构守卫：L1 `--inkade-*` 布局令牌隔离由 `bun run check:css-tokens` 强制校验（禁止皮肤覆写壳层几何）；`SegmentedControlItem` 禁止传无效 `data-checked`（由 `inkade-arch/no-segmented-data-checked` 守卫）；split-pane 禁止消费 `workspaceCanvasWidth`（由 `inkade-arch/no-canvas-width-on-split` 守卫）；Clipper 按 Runtime Split 隔离宿主注入脚本与扩展本地页（由 `apps/clipper/scripts/verify-bundles.ts` 守卫）。
+  - 静态结构守卫：L1 `--inkade-*` 布局令牌隔离由 `bun run check:css-tokens` 强制校验（禁止皮肤覆写壳层几何）；`SegmentedControlItem` 禁止传无效 `data-checked`（由 `inkade-arch/no-segmented-data-checked` 守卫，必须用 `pressed={boolean}`）；split-pane 禁止消费 `workspaceCanvasWidth`（由 `inkade-arch/no-canvas-width-on-split` 守卫）；其余编码卫生（禁渲染期 ref 写入、禁裸 `localStorage`/clipper 键、禁静默 catch、禁深层嵌套三元、禁内联 `.toISOString().slice(0, 10)`、禁不稳定依赖数组；循环依赖统一交 `.dependency-cruiser.cjs` `no-circular`）由 ESLint `inkade-arch/*` 与 E2E `layout-craft-gates.spec.ts` 执行；Clipper 按 Runtime Split 隔离宿主注入脚本与扩展本地页（由 `apps/clipper/scripts/verify-bundles.ts` 守卫）。
   - 暗色模式绝不使用刺眼纯黑 `#000`，采用 `coss` 柔暖炭灰（`color-mix(in srgb, neutral-950 95%, white)`）配 `--alpha(white / 6%)` 边框，保护长时间代码与长文阅读体验。
 - **语义色克制（仅用于状态与信号）**：
   - `queued` → Neutral 灰；

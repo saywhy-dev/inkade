@@ -30,7 +30,8 @@ export {
 };
 
 /**
- * Web Bundle & PWA Dynamic Budget Audit (see AGENTS.md "Web Bundle & Caching Policy").
+ * Web Bundle & PWA Dynamic Budget Audit
+ * (see `docs/DEVELOPMENT-STANDARDS.md` §1.7 & §2, and `apps/web/vite.config.ts`).
  */
 
 function normalizeDistRelativePath(rawRef: string): string {

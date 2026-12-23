@@ -25,7 +25,7 @@
    - `TokenScope` 以 `allowedEntityTypes`（`EntityTypePattern[]`：精确实体类型 / `"*"` / `"custom:*"`）、`spaceIds`（子空间继承）、`tagAllowlist`、`allowedTrustTiers`、`permission`（`read | append | write | admin`）与 `denyHardDelete` 为统一权限边界；
    - 由 `packages/db/src/repositories/sqlite/scope-pushdown.ts` 的 `buildEntityScopeConditions` / `buildSqlEntityScopePushdown` 在 **REST、`/mcp`、SSE `/api/v1/events`、Sync V4 Pull（bootstrap/delta/cvr）、`search_index` + FTS5 以及 `entity_chunks` 向量检索（`RagIndexRepo.listEntityChunkVectors`）** 6 处入口统一执行 SQL 下推，并由统一查询编译器 `compileObjectQueryToSql`（`packages/core/src/query/`）对结构化列表查询强制 `scopeFilter`（空允许集 fail-closed 为 `0 = 1`）；空空间、空实体模式集或空标签集一律 fail-closed 拒访问，绝不在内存分页裁剪权限。
 4. **全栈 TypeScript 单仓统一实体注册表与真源（SSOT）**：
-   - `packages/core` 收敛完整领域语义：**`ENTITY_REGISTRY`（27 种 `EntityType`：18 Class A + 8 Class B + 1 Derived，计算 `ENTITY_TYPE_MANIFEST_HASH` 并经 `assertRegistryComplete()` 自举校验）**、**49 个 `ID_PREFIXES`**（`ids-pure.ts`）、**零 Zod 子入口 `@inkade/core/pure`、`@inkade/core/protocol-lite`**（`PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 4`、`PROTOCOL_LITE_MANIFEST_HASH`）与 `@inkade/core/worker-safe`、多工作区 RBAC、`CanonicalFilterRule`、`ObjectQueryAST` 统一查询编译器、**12 变体判别联合 `InkadeEventPayloadMap`**（含 `sync.poke`）、**`inkade.wake.v2` 防环路由与 7 宿主优雅中断超时矩阵**、以及单一来源 **MCP V2.5 契约层（40 工具 × 10 Toolsets × 5 Profiles × 7 注册资源端点 × 3 Prompts）**。
+   - `packages/core` 收敛完整领域语义：**`ENTITY_REGISTRY`（27 种 `EntityType`：18 Class A + 8 Class B + 1 Derived，计算 `ENTITY_TYPE_MANIFEST_HASH` 并经 `assertRegistryComplete()` 自举校验）**、**49 个 `ID_PREFIXES`**（`ids-pure.ts`）、**零 Zod 子入口 `@inkade/core/pure`、`@inkade/core/protocol-lite`**（`PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 4`、`PROTOCOL_LITE_MANIFEST_HASH`）、`@inkade/core/worker-safe`、`@inkade/core/clipper-lite`、`@inkade/core/editor-lite` 与测试专用 `@inkade/core/parity`（`ENTITY_FIELD_MATRIX`），以及多工作区 RBAC、`CanonicalFilterRule`、`ObjectQueryAST` 统一查询编译器、**12 变体判别联合 `InkadeEventPayloadMap`**（含 `sync.poke`）、**`inkade.wake.v2` 防环路由与 7 宿主优雅中断超时矩阵**、以及单一来源 **MCP V2.5 契约层（40 工具 × 10 Toolsets × 5 Profiles × 7 注册资源端点 × 3 Prompts）**。
 5. **五层严格单向依赖与零 Shim 减法**：`L0 (@inkade/core + @inkade/i18n)` → `L1 (@inkade/db | @inkade/sync-engine)` → `L2 (@inkade/sdk [3 子入口 `.`/`./embed`/`./react` + 零 DOM 生命周期控制器，已退役 `./offline`] + @inkade/ade-kit + @inkade/cli)` → `L3 (@inkade/ui [10 皮肤 + 5 图标包] | @inkade/editor [含 ./task-embed 与 ./katex-css] | @inkade/editor-host [依赖 core+editor+ui+i18n，零 SDK/apps；Vite dist 直接同步 apps/mobile/assets/web-dist])` → `L4 (apps/web, apps/desktop, apps/clipper, apps/mobile)`；已退役 `apps/web/dist-mobile-editor` 与旧 `apps/web/src/features/mobile-editor` 历史路径，彻底零兼容垫片。
 6. **AI-Native 可审计透明信任边界**：用可验证文档与 `owner_attested_hash` 过程记忆替代黑盒记忆；全实体注入 5 级 `trust_tier` 防间接提示词注入；1-hop `ContextPack` 逐跳重鉴权；全实体共享可逆审计 `auditUndoPayloadSchema`（`batchId` 跨实体原子回滚）。
 
@@ -45,7 +45,7 @@
                    │                                      │
                    ▼                                      ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│  L2–L3 Shared Client/UI/Editor (严格单向 DAG，18 静态门禁 + ESLint/架构)│
+│  L2–L3 Shared Client/UI/Editor (严格单向 DAG，21 项静态门禁 + 架构测试) │
 │  • packages/clipper-core (defuddle + turndown + liquidjs shared core)   │
 │  • packages/editor  (core/render/composer/template/task-embed/article/  │
 │                      outline/reader/katex-css; 严格内部单向 DAG)        │
@@ -74,6 +74,7 @@
 │  packages/db (InkadeDbKernel + 7 领域 Stores) + packages/core           │
 │  • Frozen GA Migrations: 0000_enterprise_kernel.sql (64 表 + 5 触发器)  │
 │    + 0001_fts5.sql (search_fts 10 列虚表) + 0002_index_jobs.sql         │
+│    + 增量 0003_worker_jobs_and_fts_leases.sql (idx >= 3 仅允许末尾追加)  │
 │  • Storage: SQLite (WAL + FTS5 + temp_store=MEMORY, bounded cache_size) │
 │  • Blobs:   Local FS [Self-Host]                   -> S3 / R2  [SaaS]   │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -100,7 +101,7 @@
    - 服务装配只保留单一组合根 `apps/server/src/services/create-services.ts`（`createInkadeServices({ kernel, ... })` → `InkadeServices`，含 `commandPipeline`），注入 `InkadeDbKernel` 而非逐端口 cherry-picking；
    - 全部外部与内部写入口（REST、`/mcp`、Import Hub Pass 1/2、Sync V4 Push，以及 Briefing / Calendar / Ingest / PDF / AuditRollback 后台写入）收敛到去中心化 `CommandPipeline`（`apps/server/src/application/command-pipeline.ts`）：`run` / `runGroup` / `runBulkChunked`（`DEFAULT_BULK_CHUNK_SIZE = 50` + `setImmediate` 让出 + 外层 `PostCommitQueue` 合并一次 poke）；`pre-write-guards.ts` 承担 6 口 scope、属性 schema、内联 `#tag` 与 trustTier 校验，`post-commit.ts` 按 `(workspaceId, reason)` 合并 `sync.poke` 并保留 `reason`（`rest_write` 受限 Token 抑制不变）；
    - Drizzle Schema 清洁模块化于 `packages/db/src/schema/sqlite/*.ts`（8 个域模块由 `sqlite.ts` 统一导出：`workspace-auth`, `documents`, `entities-kernel`, `agent-collab`, `document-intel`, `sync-ops`, `extensions`, `work-items`）及 `packages/db/src/schema/auth-sqlite.ts`；
-   - 数据库结构由已冻结 GA 基线迁移 `packages/db/drizzle/0000_enterprise_kernel.sql`（**64 张业务/内核/同步/认证表 + 5 个指导信任触发器**）、`0001_fts5.sql`（`search_fts` 10 列虚表）与增量迁移 `0002_index_jobs.sql`（异步 FTS5 索引作业表）组成，由 `bun run check:drizzle-immutability` 强制不可变。
+   - 数据库结构由已冻结 GA 基线迁移 `packages/db/drizzle/0000_enterprise_kernel.sql`（**64 张业务/内核/同步/认证表 + 5 个指导信任触发器**）、`0001_fts5.sql`（`search_fts` 10 列虚表）、`0002_index_jobs.sql`（异步 FTS5 索引作业表）与已提交增量迁移 `0003_worker_jobs_and_fts_leases.sql` 组成，由 `bun run check:drizzle-immutability` 强制不可变。
 
 ### 2.2 前端状态、工作台架构与多端适配
 
@@ -120,11 +121,46 @@
 | **1. 模块与包依赖视图** | `L0 (@inkade/core [含零 Zod ./pure, ./protocol-lite, ./worker-safe] + @inkade/i18n)` → `L1 (@inkade/db | @inkade/sync-engine)` → `L2 (@inkade/sdk [零 Zod, 零 DOM controllers] + @inkade/ade-kit + @inkade/cli)` → `L3 (@inkade/ui | @inkade/editor | @inkade/editor-host)` → `L4 (apps/*)`；`@inkade/core/pure` 取代物理拆出 `@inkade/contracts` 包（详见 `docs/TECH-STACK.md` ADR-013） | `.dependency-cruiser.cjs`、`check:deps`、`tsconfig.react-headless.json` |
 | **2. 运行期数据流与客户端状态职责视图（`I6`）** | 服务端是最终确认态；客户端六类状态严格单一归属，无双源争夺：<br>• **Replica**（SQLite 副本表）：已确认远端副本<br>• **Outbox**（SQLite Outbox + `local_rpc_dedup`）：待提交变更意图<br>• **Projection**：由 Replica + Outbox 确定性派生<br>• **DraftSafety**（Web 单例 / Mobile）：未提交草稿与归属隔离<br>• **DocumentSession**：独占当前编辑与冲突状态机（已移除 `lastAckedServerVersionRef` 等重复镜像）<br>• **React Query Cache**：纯可重建视图缓存（非 RMW 读优先走 Replica-First，活跃/非活跃失效以 `SYNCED_ENTITY_CACHE_REGISTRY` 为单一事实源） | `SyncRuntimeCoordinator`（`apps-sync-via-runtime-coordinator`）、`projection-parity.test.ts`、`release:gate` `R3` |
 | **3. 安全与服务端 Scope 下推视图** | `PrincipalResolver` 解析统一主体；`TokenScope`（`spaceIds` / `tagAllowlist` / `allowedEntityTypes` / `allowedTrustTiers` / `permission` / `denyHardDelete`）在 REST、`/mcp`、`/events`、Sync V4 `/api/v1/sync/*`、FTS5 `search_fts`、`RagIndexRepo` 向量检索与 `compileObjectQueryToSql`（空允许集 fail-closed 为 `0 = 1`）统一 SQL 下推 | `scope-pushdown.ts`、ESLint `server-routes-and-mcp-no-drizzle`、`check:mcp-ssot`、`permission-matrix.test.ts` |
-| **4. 存储与多端部署视图** | 服务端 SQLite WAL + `0000_enterprise_kernel.sql`（64 表）+ `0001_fts5.sql` + `0002_index_jobs.sql`；Web 端 Worker `@journeyapps/wa-sqlite`（`OPFSCoopSyncVFS` + 隐私模式 `IDBBatchAtomicVFS`）+ >1 MiB 外部 Blob 侧车 + SW `CacheStorage`；Mobile 端 `expo-sqlite` + 离线 `@inkade/editor-host`（`packages/editor-host/dist` → `apps/mobile/assets/web-dist`）；Desktop 端 Tauri v2 + `markdown-mirror.ts`（sha256/journal 校验，不另建可写 ledger，见 ADR-012）；Clipper 零 Zod `background.js` / `protocol-lite` 注入脚本 | `check:drizzle-immutability`、`check:orphans`、`check:fts-schema`、`verify:mobile-editor`、`check:artifacts`、`verify-bundles.ts` |
+| **4. 存储与多端部署视图** | 服务端 SQLite WAL + 冻结基线 `0000_enterprise_kernel.sql`（64 表）+ `0001_fts5.sql` + `0002_index_jobs.sql` + 增量 `0003_worker_jobs_and_fts_leases.sql`；Web 端 Worker `@journeyapps/wa-sqlite`（`OPFSCoopSyncVFS` + 隐私模式 `IDBBatchAtomicVFS`）+ >1 MiB 外部 Blob 侧车 + SW `CacheStorage`；Mobile 端 `expo-sqlite` + 离线 `@inkade/editor-host`（`packages/editor-host/dist` → `apps/mobile/assets/web-dist`）；Desktop 端 Tauri v2 + `markdown-mirror.ts`（sha256/journal 校验，不另建可写 ledger，见 ADR-012）；Clipper 零 Zod `background.js` / `protocol-lite` 注入脚本 | `check:drizzle-immutability`、`check:orphans`、`check:fts-schema`、`verify:mobile-editor`、`check:artifacts`、`verify-bundles.ts` |
 
 **Stage C/D 关键收敛里程碑**：
 - **Stage C**：服务端通过 `0002_index_jobs.sql` 实现异步 FTS5 + I5 RYOW 并压降 RSS 平台；客户端限制 SQLite / QueryClient / Offscreen PDF Canvas 缓存；新增零 Zod `@inkade/core/pure` 子入口并将 `@inkade/sdk`（`.` / `./embed` / `./react`）与 `apps/clipper` `background.js` 从 Zod 与 `remark` 解耦。
 - **Stage D**：Web 收敛 DraftSafety 单例、移除 `lastAckedServerVersionRef` 并走 Replica-First 读路径；收敛 `jsonParseAs` 至 `2`、`asNeverEscapes` 至 `1`、必填化 `ArticleEditorHandle` 全部 13 个方法；拆解 9 个历史高圈复杂度函数（`highComplexityFunctions: 20 -> 11`，`maxCyclomaticComplexity: 49 -> 40`），并将全量健康棘轮、关键变异靶标与 LCOV 覆盖率桶单调收紧。
+
+### 2.4 包依赖拓扑与目录地图
+
+```text
+packages/core         (零内部依赖、零 IO；导出 .、./pure、./contracts、./validators、./clipper-lite、./editor-lite、./protocol-lite、./worker-safe、./parity[test-only])
+packages/i18n         (零内部依赖；i18next + react-i18next；zh-CN/en-US 对称)
+packages/clipper-core (抽取 + Markdown + liquidjs；clipper 与 server 共用)
+  ├── packages/db           (core + drizzle)
+  ├── packages/sync-engine  (core；导出 .、./sqlite-adapter、./browser [wa-sqlite])
+  ├── packages/sdk          (core + sync-engine + fetch/SSE + 零 DOM controllers & react hooks)
+  ├── packages/ade-kit      (仅 core；不得引用 @inkade/sdk)
+  ├── packages/cli          (core + sdk + ade-kit)
+  ├── packages/ui           (i18n + Base UI + Tailwind v4 纯原语；不依赖 core/sdk)
+  ├── packages/editor       (core + i18n + ui + tiptap + shiki + mermaid；含 ./katex-css、./task-embed 等子入口)
+  └── packages/editor-host  (core + editor + ui + i18n；零 SDK/apps；dist 直接同步 apps/mobile/assets/web-dist)
+        ├── apps/server     (core + clipper-core + db)
+        ├── apps/web        (core + desktop + editor + editor-host + i18n + sdk + ui + ade-kit)
+        ├── apps/desktop    (core；Tauri v2 薄壳 + bridge)
+        ├── apps/clipper    (core + clipper-core + editor 子路径 + i18n + sdk + ui)
+        ├── apps/mobile     (core + i18n + sdk)
+        └── 外部宿主        (/mcp、Web embed、ade-kit + sdk/react)
+```
+
+`packages/*` 禁止 import `apps/*`。
+
+- `packages/core`：`entity-registry.ts`、`query/`（统一查询编译器 `ObjectQueryAST -> SQLite SQL`、keyset 游标、`[custom:, custom;)`）、`sync/`（Sync V4 `protocolVersion=4`、`LOCAL_SYNC_STORAGE_VERSION=4`）、`contracts/parity/`（`@inkade/core/parity` 测试专用矩阵）与 `mcp/tools/*`。
+- `packages/i18n`：`locales/{zh-CN,en-US}.ts` 单一文案源。
+- `packages/db`：Drizzle 迁移、`InkadeDbKernel` + 领域 Stores、scope pushdown、FTS5。
+- `packages/sync-engine`：统一 Web & Mobile SQLite 双区引擎（exports: `.`、`./sqlite-adapter`、`./browser`）；Outbox Zone（含 `local_rpc_dedup`）、Replica Zone（热列 + `local_replica_property_index` / `local_replica_tags` / `local_replica_fts` + `local_replica_fts_rowid_map`）、`@journeyapps/wa-sqlite` 分包同步 `wa-sqlite.wasm`（`OPFSCoopSyncVFS`）+ 隐私模式懒加载 `wa-sqlite-async.wasm`（`IDBBatchAtomicVFS`）、`ExternalBlobStorage` >1 MiB 侧车溢出（OPFS `inkade-blobs/${ns}/` / IDB `inkade-blobs-${ns}`）、SW `CacheStorage("inkade-att-${ns}")`、`memory-query-evaluator.ts`、D5 fail-closed 协议失配护栏、冲突与校验和。
+- `packages/sdk`：fetch/SSE transport、embed、零 DOM `controllers/{session-lifecycle,draft-safety,object-replica}.ts` 与 `./react` hooks（受 `tsconfig.react-headless.json` + `.dependency-cruiser.cjs` 约束）。
+- `packages/ui`：`control-ui/`（canonical `control-ui.css` + `InkadeSkinBoundary`）、`appearance/`、`primitives/`、`composites/`、`icons/`（语义图标多包对称，由 `check:icons` 守护）、`vendor/skins/`。`data-skin` 仅作用于 app 子树，skin 对象不得含 `colorScheme`/`motion`。
+- `packages/editor`：`article/`、`outline/`、`core/`（含 `katex-css.ts`）、`task-embed/`、`render/`；`@inkade/editor/*` 子路径按需加载。
+- `packages/editor-host`：独立零路由嵌入式编辑器宿主（依赖 `core + editor + ui + i18n`，零 SDK/apps；产物 `packages/editor-host/dist` 直接同步 `apps/mobile/assets/web-dist`；安全加固 `src/bridge-contract.ts`、无条件 `sessionToken`、冷启动 KaTeX 动态水合）。
+- `apps/server`：`routes/v1/**`（含 `routes/v1/objects.ts` 通用开放对象 REST）、`mcp/**`、`application/**`（`CommandPipeline` / `PostCommitQueue` / `pre-write-guards`）、`services/**`（`create-services.ts` 单组合根；`services/object/` 开放对象服务、`services/blob/processor-registry.ts` 无锁 `BlobProcessorRegistry`、单 SQL 零正文扫描隔离 GC）、`auth/**`、`realtime/**`。
+- `apps/web` / `apps/clipper` / `apps/desktop` / `apps/mobile`：宿主壳；Clipper 注入脚本保持 lean（包体预算由 `apps/clipper/scripts/verify-bundles.ts` / `check:artifacts` 守护），本地页面共享 `@inkade/ui/appearance` 与语义图标包。
 
 ---
 
@@ -170,7 +206,7 @@
 
 ## 4. Sync V4 断代协议、统一查询编译器与多端状态机
 
-同步引擎 wire 协议已演进为 **Breaking Sync V4**：硬拒绝任何 V1/V2/V3 握手（`SYNC_MIN_PROTOCOL_VERSION = 4`、`SYNC_MAX_PROTOCOL_VERSION = 4`、`SYNC_SCHEMA_VERSION = 4`、`PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 4`），客户端请求与服务端响应严格绑定 `protocolVersion: 4`；自 `B9e` 起本地持久化版本已正式切换为 **`LOCAL_SYNC_STORAGE_VERSION = 4`**（`LEGACY_LOCAL_SYNC_STORAGE_VERSION = 3` 与 `LEGACY_WIRE_PROTOCOL_VERSION = 3` 冻结留存至 GA+1，供五端单向一次性 `v3 -> v4` 原子迁移器使用）。本地读取启用严格 v4 校验：可重建副本（`replica-reader-primitives.ts`）拒绝缺显式 null 键/非法领域值的旧行并上报去重诊断，不可重建存储（Outbox / Tab RPC / Fence / Drafts / Clipper queue）严格 fail-closed 并保留逃生导出。Drizzle 基线（`0000_enterprise_kernel.sql`、`0001_fts5.sql`、`0002_index_jobs.sql`、`meta/0000_snapshot.json`）自 `B9e` 起永久冻结，仅允许追加 `idx >= 3` 增量迁移（由 `bun run check:drizzle-immutability` CI 门禁守护）；GA 后 Sync 线协议维护 `[N-1, N]` 兼容窗口（`< N-1` 仍走 D5 fail-closed）。全工作区 ZIP 导出必含 `_inkade/backup-manifest.json`（`manifestVersion`、`syncProtocolVersion`、`dbSchemaJournalIdx`、`exportedAt`、`completeness`），导入校验版本与完整性并拒绝静默降级。`SyncPushMutationResult` 采用五分支判别联合（`rejected` 严禁携带 `entity`/`idempotentReplay`），`SyncPushResponse.workspaceSchemaVersion` 与 `SyncPullEntityRecord.spaceId: SpaceId | null` 均为必填，`SyncPullResponse` 按 `rebootstrapRequired` 判别并显式返回 `bootstrapStartSeq: number | null`；客户端由引擎四阶段 Zod-free 双向校验与主线程 `sdk-transport.ts` 响应 schema 双层守护。全部写操作收敛为 **7 大判别操作家族**（`SyncMutationOp`：`object.upsert`、`object.patch`、`object.lifecycle`、`relation.mutate`、`prose.patch`、`outline.batch`、`daily.append`），由 `SYNC_PROTECTED_SERVER_FIELDS`（21 个服务端主权字段）在 Schema 与 Push 服务层双重拦截。当结构注册表哈希（`entityTypeManifestHash`）失配时下发 `"manifest_mismatch"` 触发干净重水合；而动态 `custom:*` `object_type` DDL 仅推进 `workspaceSchemaVersion`（`sync_workspace_state.schema_version`），不重置客户端副本。
+同步引擎 wire 协议已演进为 **Breaking Sync V4**：硬拒绝任何 V1/V2/V3 握手（`SYNC_MIN_PROTOCOL_VERSION = 4`、`SYNC_MAX_PROTOCOL_VERSION = 4`、`SYNC_SCHEMA_VERSION = 4`、`PROTOCOL_LITE_SYNC_PROTOCOL_VERSION = 4`），客户端请求与服务端响应严格绑定 `protocolVersion: 4`；自 `B9e` 起本地持久化版本已正式切换为 **`LOCAL_SYNC_STORAGE_VERSION = 4`**（`LEGACY_LOCAL_SYNC_STORAGE_VERSION = 3` 与 `LEGACY_WIRE_PROTOCOL_VERSION = 3` 冻结留存至 GA+1，供五端单向一次性 `v3 -> v4` 原子迁移器使用）。本地读取启用严格 v4 校验：可重建副本（`replica-reader-primitives.ts`）拒绝缺显式 null 键/非法领域值的旧行并上报去重诊断，不可重建存储（Outbox / Tab RPC / Fence / Drafts / Clipper queue）严格 fail-closed 并保留逃生导出。Drizzle 基线（`0000_enterprise_kernel.sql`、`0001_fts5.sql`、`0002_index_jobs.sql`、`meta/0000_snapshot.json`）自 `B9e` 起永久冻结，仅允许末尾追加连续 `idx >= 3` 增量迁移（现已提交 `0003_worker_jobs_and_fts_leases.sql`，由 `bun run check:drizzle-immutability` CI 门禁守护）；GA 后 Sync 线协议维护 `[N-1, N]` 兼容窗口（`< N-1` 仍走 D5 fail-closed）。全工作区 ZIP 导出必含 `_inkade/backup-manifest.json`（`manifestVersion`、`syncProtocolVersion`、`dbSchemaJournalIdx`、`exportedAt`、`completeness`），导入校验版本与完整性并拒绝静默降级。`SyncPushMutationResult` 采用五分支判别联合（`rejected` 严禁携带 `entity`/`idempotentReplay`），`SyncPushResponse.workspaceSchemaVersion` 与 `SyncPullEntityRecord.spaceId: SpaceId | null` 均为必填，`SyncPullResponse` 按 `rebootstrapRequired` 判别并显式返回 `bootstrapStartSeq: number | null`；客户端由引擎四阶段 Zod-free 双向校验与主线程 `sdk-transport.ts` 响应 schema 双层守护。全部写操作收敛为 **7 大判别操作家族**（`SyncMutationOp`：`object.upsert`、`object.patch`、`object.lifecycle`、`relation.mutate`、`prose.patch`、`outline.batch`、`daily.append`），由 `SYNC_PROTECTED_SERVER_FIELDS`（21 个服务端主权字段）在 Schema 与 Push 服务层双重拦截。当结构注册表哈希（`entityTypeManifestHash`）失配时下发 `"manifest_mismatch"` 触发干净重水合；而动态 `custom:*` `object_type` DDL 仅推进 `workspaceSchemaVersion`（`sync_workspace_state.schema_version`），不重置客户端副本。
 
 ### 4.1 27 类实体分级（18 Class A / 8 Class B / 1 Derived）
 
@@ -296,6 +332,6 @@
 
 ## 7. 开放生态与多端部署演进
 
-技术选型细节见 [`docs/TECH-STACK.md`](./TECH-STACK.md)，工程标准与 18 项静态防回潮门禁见 [`docs/DEVELOPMENT-STANDARDS.md`](./DEVELOPMENT-STANDARDS.md)，架构收口与垂直切片台账见 [`docs/CODE-HYGIENE-LIVING-SPEC.md`](./CODE-HYGIENE-LIVING-SPEC.md)，自托管与部署方案见 [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md)，Native-First 移动端规划见 [`docs/MOBILE-NATIVE-ARCHITECTURE-PLAN.md`](./MOBILE-NATIVE-ARCHITECTURE-PLAN.md)。
+技术选型细节见 [`docs/TECH-STACK.md`](./TECH-STACK.md)，工程标准与 21 项静态防回潮门禁见 [`docs/DEVELOPMENT-STANDARDS.md`](./DEVELOPMENT-STANDARDS.md)，架构收口与垂直切片台账见 [`docs/CODE-HYGIENE-LIVING-SPEC.md`](./CODE-HYGIENE-LIVING-SPEC.md)，自托管与部署方案见 [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md)，Native-First 移动端规划见 [`docs/MOBILE-NATIVE-ARCHITECTURE-PLAN.md`](./MOBILE-NATIVE-ARCHITECTURE-PLAN.md)。
 
-单仓原生涵盖 `apps/server`（SQLite WAL + FTS5 + `0002_index_jobs.sql` + Enterprise Kernel V2 + `/api/v1/sync/*` V4）、`apps/web`（React 19 PWA + Web Worker `@journeyapps/wa-sqlite` [`OPFSCoopSyncVFS` / `IDBBatchAtomicVFS`] + SW `CacheStorage("inkade-att-${ns}")` + 全部一等任务/项目/图谱/Ask AI 工作台）、`apps/clipper`（MV3 严控注入脚本边界、零 Zod `background.js` 与 `@inkade/core/protocol-lite`）、`apps/desktop`（Tauri v2 + Sidecar + `markdown-mirror.ts` 严格校验镜像 + 18 Class A 全拓扑迁移对账引擎）与 `apps/mobile`（Native-First React Native + 一等 `/tasks` & 只读 `NativeProjectsList` + `expo-sqlite` V4 + `@inkade/editor-host` 产物 `packages/editor-host/dist` 直接同步 `apps/mobile/assets/web-dist`，`7.00 MiB advisory / 8.50 MiB hard ceiling`）。
+单仓原生涵盖 `apps/server`（SQLite WAL + FTS5 + `0002_index_jobs.sql` + `0003_worker_jobs_and_fts_leases.sql` + Enterprise Kernel V2 + `/api/v1/sync/*` V4）、`apps/web`（React 19 PWA + Web Worker `@journeyapps/wa-sqlite` [`OPFSCoopSyncVFS` / `IDBBatchAtomicVFS`] + SW `CacheStorage("inkade-att-${ns}")` + 全部一等任务/项目/图谱/Ask AI 工作台）、`apps/clipper`（MV3 严控注入脚本边界、零 Zod `background.js` 与 `@inkade/core/protocol-lite`）、`apps/desktop`（Tauri v2 + Sidecar + `markdown-mirror.ts` 严格校验镜像 + 18 Class A 全拓扑迁移对账引擎）与 `apps/mobile`（Native-First React Native + 一等 `/tasks` & 只读 `NativeProjectsList` + `expo-sqlite` V4 + `@inkade/editor-host` 产物 `packages/editor-host/dist` 直接同步 `apps/mobile/assets/web-dist`，`7.00 MiB advisory / 8.50 MiB hard ceiling`）。

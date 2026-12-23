@@ -7,8 +7,13 @@ import { auditPrivacyHygiene } from "./check-privacy-hygiene.ts";
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
 describe("privacy hygiene guard (P0-07)", () => {
-  test("repository docs and shipped skill prompts contain zero private references", () => {
+  test("repository docs, shipped skill prompts, and all AGENTS.md files contain zero private references", () => {
     const result = auditPrivacyHygiene(REPO_ROOT);
+    expect(result.agentsFiles).toEqual([
+      "AGENTS.md",
+      "apps/clipper/AGENTS.md",
+      "apps/mobile/AGENTS.md",
+    ]);
     expect(result.violations).toEqual([]);
     expect(result.passed).toBe(true);
   });
@@ -64,6 +69,52 @@ describe("privacy hygiene guard (P0-07)", () => {
         "GATES.md",
         "openspec/changes/archive/demo/design.md",
         "openspec/changes/archive/demo/design.md",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("recursively discovers nested AGENTS.md files while skipping build and vendor directories", () => {
+    const root = mkdtempSync(join(tmpdir(), "inkade-privacy-agents-"));
+    try {
+      mkdirSync(join(root, "apps/mobile"), { recursive: true });
+      mkdirSync(join(root, "packages/core/sub"), { recursive: true });
+      mkdirSync(join(root, "node_modules/some-pkg"), { recursive: true });
+      mkdirSync(join(root, "apps/web/dist"), { recursive: true });
+      mkdirSync(join(root, ".git/hooks"), { recursive: true });
+      mkdirSync(join(root, "apps/mobile/assets/web-dist"), { recursive: true });
+      writeFileSync(join(root, "AGENTS.md"), "# Root\n");
+      writeFileSync(
+        join(root, "apps/mobile/AGENTS.md"),
+        "Leaked /Users/someone/private and @thread:thr_nested99\n",
+      );
+      writeFileSync(join(root, "packages/core/sub/AGENTS.md"), "Clean nested guide.\n");
+      writeFileSync(join(root, "node_modules/some-pkg/AGENTS.md"), "/Users/ignored/vendor\n");
+      writeFileSync(join(root, "apps/web/dist/AGENTS.md"), "thr_ignored123\n");
+      writeFileSync(join(root, ".git/hooks/AGENTS.md"), "/Users/ignored/git\n");
+      writeFileSync(join(root, "apps/mobile/assets/web-dist/AGENTS.md"), "/Users/ignored/webdist\n");
+
+      const result = auditPrivacyHygiene(root);
+      expect(result.passed).toBe(false);
+      expect(result.agentsFiles).toEqual([
+        "AGENTS.md",
+        "apps/mobile/AGENTS.md",
+        "packages/core/sub/AGENTS.md",
+      ]);
+      expect(result.violations).toEqual([
+        {
+          file: "apps/mobile/AGENTS.md",
+          line: 1,
+          ruleId: "personal-home-path",
+          match: "/Users/someone",
+        },
+        {
+          file: "apps/mobile/AGENTS.md",
+          line: 1,
+          ruleId: "thread-reference",
+          match: "@thread:thr_nested99",
+        },
       ]);
     } finally {
       rmSync(root, { recursive: true, force: true });

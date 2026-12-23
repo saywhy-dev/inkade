@@ -21,6 +21,7 @@ export interface PrivacyViolation {
 export interface PrivacyAuditResult {
   readonly passed: boolean;
   readonly scannedFiles: number;
+  readonly agentsFiles: readonly string[];
   readonly violations: readonly PrivacyViolation[];
 }
 
@@ -76,8 +77,23 @@ export const DEFAULT_PRIVACY_SCAN_ROOTS: readonly string[] = [
 ] as const;
 
 const TEXT_FILE_RE = /\.(?:md|mdx|txt|ya?ml|json|ts|tsx|js|mjs|rs|toml|css|html)$/i;
+const AGENTS_FILENAME = "AGENTS.md";
+const SKIP_AGENTS_DISCOVERY_DIRS = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  "target",
+  ".expo",
+  ".expo-export",
+  ".build-stage",
+  "coverage",
+  "web-dist",
+  ".cache",
+  "data",
+]);
 
-function collectFiles(root: string, absPath: string): string[] {
+function collectFiles(absPath: string): string[] {
   if (!existsSync(absPath)) return [];
   const info = statSync(absPath);
   if (info.isFile()) return [absPath];
@@ -87,7 +103,7 @@ function collectFiles(root: string, absPath: string): string[] {
     if (entry.name === "node_modules" || entry.name === ".git" || entry.name === "dist") continue;
     const child = join(absPath, entry.name);
     if (entry.isDirectory()) {
-      out.push(...collectFiles(root, child));
+      out.push(...collectFiles(child));
     } else if (TEXT_FILE_RE.test(entry.name)) {
       out.push(child);
     }
@@ -95,7 +111,25 @@ function collectFiles(root: string, absPath: string): string[] {
   return out;
 }
 
-/** Scans the configured roots for private paths, internal thread IDs, and private hosts. */
+function collectNestedAgentsFiles(absDir: string): string[] {
+  if (!existsSync(absDir)) return [];
+  const out: string[] = [];
+  for (const entry of readdirSync(absDir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (SKIP_AGENTS_DISCOVERY_DIRS.has(entry.name)) continue;
+      out.push(...collectNestedAgentsFiles(join(absDir, entry.name)));
+    } else if (entry.isFile() && entry.name === AGENTS_FILENAME) {
+      out.push(join(absDir, entry.name));
+    }
+  }
+  return out;
+}
+
+/**
+ * Scans the configured roots (plus recursively discovered `**\/AGENTS.md` when using default
+ * roots, skipping `node_modules`/`.git`/build output dirs) for private paths, internal thread
+ * IDs, and private hosts.
+ */
 export function auditPrivacyHygiene(
   repoRoot: string = REPO_ROOT,
   roots: readonly string[] = DEFAULT_PRIVACY_SCAN_ROOTS,
@@ -103,12 +137,21 @@ export function auditPrivacyHygiene(
   const resolvedRoot = resolve(repoRoot);
   const files = new Set<string>();
   for (const root of roots) {
-    for (const file of collectFiles(resolvedRoot, resolve(resolvedRoot, root))) {
+    for (const file of collectFiles(resolve(resolvedRoot, root))) {
       files.add(file);
     }
   }
+  if (roots === DEFAULT_PRIVACY_SCAN_ROOTS) {
+    for (const agentsFile of collectNestedAgentsFiles(resolvedRoot)) {
+      files.add(agentsFile);
+    }
+  }
+  const sortedFiles = [...files].sort();
+  const agentsFiles = sortedFiles
+    .map((file) => relative(resolvedRoot, file).replace(/\\/g, "/"))
+    .filter((rel) => rel === AGENTS_FILENAME || rel.endsWith(`/${AGENTS_FILENAME}`));
   const violations: PrivacyViolation[] = [];
-  for (const file of [...files].sort()) {
+  for (const file of sortedFiles) {
     let content: string;
     try {
       content = readFileSync(file, "utf8");
@@ -132,7 +175,7 @@ export function auditPrivacyHygiene(
       }
     }
   }
-  return { passed: violations.length === 0, scannedFiles: files.size, violations };
+  return { passed: violations.length === 0, scannedFiles: files.size, agentsFiles, violations };
 }
 
 function main(): void {
@@ -149,7 +192,7 @@ function main(): void {
     process.exit(1);
   }
   console.log(
-    `[check:privacy-hygiene] PASS: 0 private references across ${result.scannedFiles} tracked doc/skill file(s).`,
+    `[check:privacy-hygiene] PASS: 0 private references across ${result.scannedFiles} tracked doc/skill file(s) (AGENTS.md: ${result.agentsFiles.length} [${result.agentsFiles.join(", ")}]).`,
   );
 }
 

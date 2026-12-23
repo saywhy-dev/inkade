@@ -34,8 +34,8 @@ const FORBIDDEN_PATTERNS = [
 ];
 
 /**
- * Explicit human-approved dev/build/test-only MPL-2.0 exceptions per AGENTS.md rule #1
- * ("file-level MPL-2.0 requires explicit human approval").
+ * Explicit human-approved dev/build/test-only MPL-2.0 exceptions per AGENTS.md #1 and
+ * `docs/DEVELOPMENT-STANDARDS.md` §1.10 (file-level MPL-2.0 requires manual approval).
  * - `lightningcss`: direct transitive dependency of `@expo/metro-config` / `@expo/cli`
  *   used strictly at Metro bundler/CLI time and never bundled into mobile runtime binaries.
  * - `axe-core` / `@axe-core/playwright`: explicit human-approved E2E accessibility gate tools
@@ -50,7 +50,8 @@ const APPROVED_MPL_BUILD_ONLY_PACKAGES: readonly RegExp[] = [
 
 /**
  * Explicit human-approved MPL-2.0 Rust crates locked in `apps/desktop/src-tauri/Cargo.lock`
- * per AGENTS.md rule #1 ("file-level MPL-2.0 requires explicit human approval"). They are
+ * per AGENTS.md #1 and `docs/DEVELOPMENT-STANDARDS.md` §1.10 (file-level MPL-2.0 requires
+ * manual approval). They are
  * transitive Tauri CSS/selector parser crates shipped in the desktop shell only; no other
  * Rust crate in the lockfile may carry MPL-2.0.
  */
