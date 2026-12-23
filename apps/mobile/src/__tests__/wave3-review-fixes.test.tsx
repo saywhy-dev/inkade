@@ -474,13 +474,14 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
       await toastBeforeUndo?.onUndo?.();
     });
     await screen.waitFor(() => (recordedOps.length >= 2 ? true : null));
-    expect(recordedOps[1]?.expectedVersion).toBe(6);
+    expect(recordedOps[0]?.expectedVersion).toBe(6);
+    expect(recordedOps[1]?.expectedVersion).toBe(7);
     expect(recordedOps[1]?.patch).toEqual({
       descriptionMarkdown: staleTaskProp.descriptionMarkdown,
     });
     expect("title" in (recordedOps[1]?.patch ?? {})).toBe(false);
 
-    // toggleTaskDone also passes updated replica version (6) directly to Undo (NOT stale task.version + 1 = 2).
+    // toggleTaskDone advances replica version 8 -> 9 and passes 9 to Undo (NOT stale task.version + 1 = 2).
     await act(async () => {
       await actions.toggleTaskDone(staleTaskProp, false);
     });
@@ -489,9 +490,10 @@ describe("Wave 3 review fixes regression coverage (Core/Mobile)", () => {
       await toggleUndo?.onUndo?.();
     });
     await screen.waitFor(() => (recordedOps.length >= 4 ? true : null));
+    expect(recordedOps[2]?.expectedVersion).toBe(8);
     expect(recordedOps[3]?.op).toBe("object.patch");
     expect(recordedOps[3]?.entityType).toBe("task");
-    expect(recordedOps[3]?.expectedVersion).toBe(6);
+    expect(recordedOps[3]?.expectedVersion).toBe(9);
 
     // Rapid double priority click on the same taskId executes only 1 mutation while locked in flight.
     const slowMutTask: TaskRecord = { ...replicaTask, id: asTaskId("tsk_priority_mutex"), priority: "p1" };
