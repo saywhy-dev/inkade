@@ -556,4 +556,36 @@ describe("local vault ZIP backup export (S4.2 · K08/K09)", () => {
       await session.dispose();
     }
   });
+
+  test("EXT-45: exports valid trustTier in mobile document frontmatter", async () => {
+    const vaultId = createLocalVaultId();
+    const memFs = createMemoryFs();
+    const session = await createLocalVaultSession({ vaultId, blobFs: memFs.fs });
+    try {
+      await session.writer.upsertSpace({ id: "spc_t", slug: "notes", name: "Notes" });
+      await session.writer.upsertDocument({
+        id: "doc_clip_no_url",
+        spaceId: "spc_t",
+        kind: "article",
+        title: "Local Clip",
+      });
+      await session.stores.executor.run(
+        "UPDATE local_replica_entities SET data_json = json_set(data_json, '$.trustTier', 'external_clip') WHERE entity_key = 'document:doc_clip_no_url'",
+      );
+
+      const exported = await exportLocalVaultBackupZip({
+        vaultId,
+        stores: session.stores,
+        blobs: session.blobs,
+      });
+      const unzipped = mobileZipArchiveCodec.unzip(exported.bytes);
+      const relations = readJsonEntry(unzipped, "_inkade/relations.json") as {
+        readonly documentPathBySourceId: Readonly<Record<string, string>>;
+      };
+      const md = decoder.decode(unzipped[relations.documentPathBySourceId["doc_clip_no_url"]!]);
+      expect(md).toContain("trustTier: external_clip");
+    } finally {
+      await session.dispose();
+    }
+  });
 });

@@ -97,6 +97,14 @@ describe("V2 Core Domain Contracts", () => {
     };
     expect(legacyShape.entityType).toBeUndefined();
     expect(legacyShape.nodeId).toBeUndefined();
+    const taskBinding: WorkspaceAttachmentBinding = {
+      entityType: "task",
+      entityId: "tsk_12345678",
+      source: "entity_attachment",
+      role: "inline",
+    };
+    expect(taskBinding.entityType).toBe("task");
+    expect(taskBinding.entityId).toBe("tsk_12345678");
   });
 
   it("supports document icon and docStatus in schemas and frontmatter roundtrip", () => {

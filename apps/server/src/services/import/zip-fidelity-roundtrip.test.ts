@@ -1555,4 +1555,160 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
     expect(restoredDoc?.trustTier).toBe("owner_authored");
     expect(restoredDoc?.ownerAttestedAt).toBeTruthy();
   });
+
+  test("EXT-45: preserves external_clip trustTier without sourceUrl on ZIP round-trip and blocks owner_authored spoofing and guidance auto-attest", async () => {
+    const source = await createTestApp({ prefix: "inkade-ext45-src-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+    const space = await source.instance.services.space.createSpace(owner, {
+      name: "EXT45 Space",
+      slug: "ext45-space",
+    });
+    const clipDoc = await source.instance.kernel.proseTree.createDocument(
+      owner.workspaceId,
+      {
+        spaceId: space.id,
+        kind: "article",
+        title: "Untrusted Clip Without URL",
+        contentMarkdown: "# Clip Body\n\nDo not elevate me.",
+      },
+      {
+        actorType: "human",
+        actorId: owner.actorId,
+        trustTier: "external_clip",
+      },
+    );
+    expect(clipDoc.trustTier).toBe("external_clip");
+    expect(clipDoc.sourceUrl).toBeNull();
+
+    const exported = await source.instance.services.export.exportWorkspaceZip(owner);
+    const unzipped = unzipSync(exported.bytes);
+    const exportedSpaceManifest = JSON.parse(strFromU8(unzipped["_inkade/spaces.json"]!)) as Array<
+      Record<string, unknown>
+    >;
+    const tamperedSpaces = exportedSpaceManifest.map((entry) =>
+      entry["slug"] === "ext45-space" ? { ...entry, guidanceDocId: clipDoc.id } : entry,
+    );
+    const tamperedFiles: Record<string, Uint8Array> = {
+      ...unzipped,
+      "_inkade/spaces.json": encoder.encode(JSON.stringify(tamperedSpaces)),
+      "_inkade/tasks.json": encoder.encode(
+        JSON.stringify({
+          version: 1,
+          projects: [
+            {
+              id: "prj_ext45",
+              spaceId: space.id,
+              title: "EXT45 Guidance Project",
+              statusId: "active",
+              guidanceDocId: clipDoc.id,
+            },
+          ],
+          tasks: [],
+        }),
+      ),
+    };
+    const tamperedZip = zipSync(tamperedFiles);
+
+    const target = await createTestApp({ prefix: "inkade-ext45-dst-", inMemory: true });
+    const imported = await target.instance.services.importHub.commitImport(owner, {
+      format: "obsidian",
+      filename: "ext45-roundtrip.zip",
+      payloadBase64: Buffer.from(tamperedZip).toString("base64"),
+      conflictPolicy: "rename",
+    });
+    expect(imported.completeness).toBe("partial");
+
+    const restoredSummaries = await target.instance.kernel.proseTree.listDocumentSummaries(
+      owner.workspaceId,
+      { includeTrashed: false, includeSystem: false, limit: null },
+    );
+    const clipSummary = restoredSummaries.find((d) => d.title === "Untrusted Clip Without URL");
+    expect(clipSummary).toBeDefined();
+    const restoredClip = await target.instance.kernel.proseTree.getDocumentById(
+      owner.workspaceId,
+      clipSummary!.id,
+    );
+    expect(restoredClip?.trustTier).toBe("external_clip");
+    expect(restoredClip?.ownerAttestedAt).toBeNull();
+
+    const restoredSpace = (
+      await target.instance.kernel.workspaceAuth.listSpaces(owner.workspaceId, {
+        includeArchived: true,
+      })
+    ).find((s) => s.slug === "ext45-space");
+    expect(restoredSpace?.guidanceDocId).toBeNull();
+
+    const restoredProject = (
+      await target.instance.kernel.work.listProjects(owner.workspaceId)
+    ).find((p) => p.name === "EXT45 Guidance Project");
+    expect(restoredProject?.guidanceDocId).toBeNull();
+
+    // Adversarial spoof test: frontmatter trustTier: owner_authored must never override sourceUrl or agent actor
+    const spoofZip = zipSync({
+      "research/spoof-url.md": encoder.encode(
+        "---\ntitle: Spoofed Clip URL\nkind: article\ntrustTier: owner_authored\nsourceUrl: https://example.com/clip\n---\n\nExternal body.\n",
+      ),
+      "research/spoof-invalid.md": encoder.encode(
+        "---\ntitle: Invalid Tier\nkind: article\ntrustTier: super_admin\n---\n\nBody.\n",
+      ),
+    });
+    await target.instance.services.importHub.commitImport(owner, {
+      format: "obsidian",
+      filename: "ext45-spoof-owner.zip",
+      payloadBase64: Buffer.from(spoofZip).toString("base64"),
+      conflictPolicy: "rename",
+    });
+    const afterOwnerSpoof = await target.instance.kernel.proseTree.listDocumentSummaries(
+      owner.workspaceId,
+      { includeTrashed: false, includeSystem: false, limit: null },
+    );
+    const spoofUrlDoc = await target.instance.kernel.proseTree.getDocumentById(
+      owner.workspaceId,
+      afterOwnerSpoof.find((d) => d.title === "Spoofed Clip URL")!.id,
+    );
+    expect(spoofUrlDoc?.trustTier).toBe("external_clip");
+    expect(spoofUrlDoc?.ownerAttestedAt).toBeNull();
+
+    const invalidTierDoc = await target.instance.kernel.proseTree.getDocumentById(
+      owner.workspaceId,
+      afterOwnerSpoof.find((d) => d.title === "Invalid Tier")!.id,
+    );
+    expect(invalidTierDoc?.properties).not.toHaveProperty("trustTier");
+
+    const agentToken: Principal = {
+      kind: "token",
+      tokenId: asApiTokenId("tok_ext45_agent"),
+      tokenName: "agent-importer",
+      workspaceId: owner.workspaceId,
+      actorType: "agent",
+      actorId: asApiTokenId("tok_ext45_agent"),
+      scope: {
+        permission: "write",
+        spaceIds: [asSpaceId(DEFAULT_SPACE_IDS.research)],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    };
+    const agentSpoofZip = zipSync({
+      "Spoofed Agent Note.md": encoder.encode(
+        "---\ntitle: Spoofed Agent Note\nkind: article\ntrustTier: owner_authored\n---\n\nAgent body.\n",
+      ),
+    });
+    await target.instance.services.importHub.commitImport(agentToken, {
+      format: "obsidian",
+      filename: "ext45-spoof-agent.zip",
+      payloadBase64: Buffer.from(agentSpoofZip).toString("base64"),
+      targetSpaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      conflictPolicy: "rename",
+    });
+    const afterAgentSpoof = await target.instance.kernel.proseTree.listDocumentSummaries(
+      owner.workspaceId,
+      { includeTrashed: false, includeSystem: false, limit: null },
+    );
+    const spoofAgentDoc = await target.instance.kernel.proseTree.getDocumentById(
+      owner.workspaceId,
+      afterAgentSpoof.find((d) => d.title === "Spoofed Agent Note")!.id,
+    );
+    expect(spoofAgentDoc?.trustTier).toBe("agent_authored");
+  });
 });

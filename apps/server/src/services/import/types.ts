@@ -78,6 +78,7 @@ export interface ParsedImportDocCandidate {
   readonly aliases: readonly string[];
   readonly properties: Record<string, unknown>;
   readonly sourceUrl?: string | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
   readonly sourceMeta?: Record<string, unknown> | undefined;
   readonly contentFingerprint: string;
   readonly rawWikilinksCount: number;

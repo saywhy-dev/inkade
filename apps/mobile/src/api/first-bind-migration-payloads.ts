@@ -423,7 +423,7 @@ export function collectDeferredLifecycleActions(
   actions.sort((a, b) => {
     const rankDiff = DEFERRED_LIFECYCLE_ORDER[a.kind] - DEFERRED_LIFECYCLE_ORDER[b.kind];
     if (rankDiff !== 0) return rankDiff;
-    if (a.kind === "archive_space") return b.topoIndex - a.topoIndex;
+    if (a.kind === "archive_space" || a.kind === "trash_task") return b.topoIndex - a.topoIndex;
     return a.topoIndex - b.topoIndex;
   });
   return actions.map(({ topoIndex: _topoIndex, ...action }) => action);

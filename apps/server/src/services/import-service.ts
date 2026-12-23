@@ -32,6 +32,7 @@ import { recordImportDiagnostic, resolveImportCompleteness } from "./import/diag
 import { collectPayloadEntries } from "./import/payload.ts";
 import {
   restoreImportedAttachmentBindings,
+  restoreImportedTaskAttachmentBindings,
   uploadImportedAttachments,
 } from "./import/commit/attachments.ts";
 import type { ImportCommitProgress } from "./import/commit/commands.ts";
@@ -349,6 +350,7 @@ export class ImportService {
       commitCtx,
       standalone ? new Map(Object.entries(standalone.objectIdMap)) : null,
     );
+    await restoreImportedTaskAttachmentBindings(commitCtx);
     await applyImportedSpaceMetadata(
       commitCtx,
       spaceTree.createdManifestSpaces,

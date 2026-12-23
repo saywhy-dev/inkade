@@ -936,4 +936,72 @@ describe("S5.3 public boundary adversarial invariants (W13-W15)", () => {
     expect(shareJson.document.excerpt).not.toContain(secondPrivateTitle);
     expect(shareJson.document.contentMarkdown).not.toContain("[[");
   });
+
+  test("EXT-46 unbalanced malformed wikilink brackets fail closed across body, excerpt, RSS, static HTML export, and public share", async () => {
+    const { baseUrl } = await startTestServer();
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const privateTitle = "Secret Plan";
+    await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: privateTitle,
+      contentMarkdown: "PRIVATE_EXT46_BODY",
+    });
+    await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Public Doc",
+      contentMarkdown: "Safe public destination.",
+    });
+    const hostDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "EXT46 Malformed Bracket Host",
+      contentMarkdown: [
+        `[[${privateTitle}|see [unclosed]]`,
+        `[[${privateTitle}|see [note]]`,
+        `[[${privateTitle}|see [note]] and [[Public Doc]]`,
+        `[[${privateTitle}|see [note]]]`,
+        `[[${privateTitle}|[[Public Doc]]]]`,
+        "[[Public Doc]]",
+      ].join("\n\n"),
+    });
+
+    const site = await adminSdk.publicSites.create({
+      slug: "ext46-garden",
+      title: "EXT46 Garden",
+      subtitle: "",
+      sourceType: "space",
+      sourceId: DEFAULT_SPACE_IDS.research,
+      exposedFields: [],
+      enableRss: true,
+      enabled: true,
+    });
+    const shareLink = await adminSdk.shareLinks.create({ documentId: hostDoc.id });
+
+    const siteText = await (await fetch(`${baseUrl}/api/v1/public/sites/ext46-garden`)).text();
+    const docText = await (
+      await fetch(`${baseUrl}/api/v1/public/sites/ext46-garden/docs/${hostDoc.slug}`)
+    ).text();
+    const feedText = await (await fetch(`${baseUrl}/site/ext46-garden/feed.xml`)).text();
+    const shareText = await (await fetch(`${baseUrl}/api/v1/public/shares/${shareLink.token}`)).text();
+    const zipBytes = await adminSdk.publicSites.exportZip(site.id);
+    const archive = unzipSync(zipBytes);
+    const zipHtmls = Object.values(archive).map((bytes) => strFromU8(bytes));
+
+    for (const payload of [siteText, docText, feedText, shareText, ...zipHtmls]) {
+      expect(payload).not.toContain(privateTitle);
+    }
+    expect(docText).toContain("Public Doc");
+    expect(feedText).toContain("Public Doc");
+    const shareJson = JSON.parse(shareText) as {
+      document: { contentMarkdown: string; excerpt: string };
+    };
+    expect(shareJson.document.excerpt).not.toContain(privateTitle);
+    expect(shareJson.document.contentMarkdown).not.toContain(privateTitle);
+    expect(shareJson.document.contentMarkdown).toContain("see [unclosed");
+    expect(shareJson.document.contentMarkdown).toContain("see [note]");
+    expect(shareJson.document.contentMarkdown).not.toContain("[[");
+  });
 });

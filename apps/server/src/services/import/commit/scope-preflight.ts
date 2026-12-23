@@ -27,6 +27,7 @@ import {
   assertPlannedOutlineInlineTags,
   planImportedOutline,
   planImportOverwriteWrite,
+  resolveRestoredDocumentTrustTier,
   serializeImportedCreateMarkdown,
 } from "./commands.ts";
 import type { ValidatedStandaloneArchive } from "../standalone-object-zip.ts";
@@ -197,7 +198,7 @@ export async function assertImportCommitScope(
       effectiveCandidate.folderSegments.join("/"),
     );
     if (hasMissingSegments) assertCanCreateChildSpace(ctx, parent);
-    const trustTier = deriveDocumentTrustTier(
+    const derivedTrustTier = deriveDocumentTrustTier(
       {
         entityType: "document",
         kind: effectiveCandidate.kind,
@@ -207,6 +208,10 @@ export async function assertImportCommitScope(
         lastEditedByType: ctx.principal.actorType,
       },
       { isWorkspaceOwner: isWorkspaceOwnerPrincipal(ctx.principal) },
+    );
+    const trustTier = resolveRestoredDocumentTrustTier(
+      derivedTrustTier,
+      effectiveCandidate.trustTier,
     );
     assertScope(
       ctx.principal.scope,

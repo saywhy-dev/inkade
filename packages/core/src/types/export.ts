@@ -49,7 +49,7 @@ export const workspaceMissingAttachmentReasonSchema = z.enum(
 export type WorkspaceAttachmentMissingReason =
   (typeof WORKSPACE_ATTACHMENT_MISSING_REASONS.values)[number];
 
-export interface WorkspaceAttachmentBinding {
+export interface WorkspaceDocumentAttachmentBinding {
   /** ZIP-relative Markdown entry that owns (or references) this attachment. */
   readonly documentPath: string;
   /** Original workspace document id, provided for audit/lineage only; restore maps by path. */
@@ -58,10 +58,22 @@ export interface WorkspaceAttachmentBinding {
   readonly role?: string | undefined;
   readonly assetKind?: string | undefined;
   /** Owning entity kind; outline-node bindings carry `"outline_node"` alongside `nodeId`. */
-  readonly entityType?: OpenEntityType | undefined;
+  readonly entityType?: Exclude<OpenEntityType, "task"> | undefined;
   /** Original outline node id so import can rebind attachments to the restored node. */
   readonly nodeId?: OutlineNodeId | undefined;
 }
+
+export interface WorkspaceTaskAttachmentBinding {
+  readonly entityType: "task";
+  /** Original workspace task id; restore maps through `importedTaskIdBySourceId`. */
+  readonly entityId: string;
+  readonly source: "entity_attachment";
+  readonly role?: string | undefined;
+}
+
+export type WorkspaceAttachmentBinding =
+  | WorkspaceDocumentAttachmentBinding
+  | WorkspaceTaskAttachmentBinding;
 
 export interface WorkspaceAttachmentEntry {
   readonly attachmentId: string;

@@ -1537,4 +1537,44 @@ describe("first-bind-migration-adapter", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  test("EXT-44: collectDeferredLifecycleActions orders trash_task strictly child before parent", async () => {
+    const { collectDeferredLifecycleActions } = await import("./first-bind-migration-payloads.ts");
+    const makeTask = (id: string, parentTaskId: string | null) => ({
+      key: `task:${id}`,
+      entityType: CORE_ENTITY_TYPES.byKey.Task,
+      entityId: id,
+      spaceId: asSpaceId("spc_ext44"),
+      scopeRootType: CORE_ENTITY_TYPES.byKey.Task,
+      scopeRootId: id,
+      syncSeq: 1,
+      version: 1,
+      updatedAt: "2026-12-23T00:00:00.000Z",
+      data: {
+        id,
+        spaceId: "spc_ext44",
+        title: id,
+        parentTaskId,
+        trashedAt: "2026-12-22T00:00:00.000Z",
+      },
+    });
+    const entityIdMap = new Map([
+      ["task:tsk_a_root", "rem_root"],
+      ["task:tsk_m_parent", "rem_parent"],
+      ["task:tsk_z_child", "rem_child"],
+    ]);
+    const actions = collectDeferredLifecycleActions(
+      [
+        makeTask("tsk_a_root", null),
+        makeTask("tsk_m_parent", "tsk_a_root"),
+        makeTask("tsk_z_child", "tsk_m_parent"),
+      ],
+      entityIdMap,
+    );
+    expect(actions.map((a) => `${a.kind}:${a.localId}`)).toEqual([
+      "trash_task:tsk_z_child",
+      "trash_task:tsk_m_parent",
+      "trash_task:tsk_a_root",
+    ]);
+  });
 });

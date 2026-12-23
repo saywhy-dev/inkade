@@ -969,6 +969,7 @@ function toObsidianDoc(
     ...(imported.slug ? { slug: imported.slug } : {}),
     ...(imported.dailyDate ? { dailyDate: imported.dailyDate } : {}),
     ...(imported.sourceUrl ? { sourceUrl: imported.sourceUrl } : {}),
+    ...(imported.trustTier ? { trustTier: imported.trustTier } : {}),
     createdAt: imported.createdAt,
     ...(imported.updatedAt ? { updatedAt: imported.updatedAt } : {}),
     ...(outlineNodeIds ? { outlineNodeIds } : {}),

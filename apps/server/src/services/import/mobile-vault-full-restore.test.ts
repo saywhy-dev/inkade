@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, test } from "bun:test";
 import { zipSync } from "fflate";
 import {
+  asApiTokenId,
   INKADE_STANDALONE_BLOB_PATH_PREFIX,
   INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
   INKADE_WORKSPACE_BACKUP_MANIFEST_PATH,
@@ -11,6 +12,13 @@ import {
   workspaceBackupManifestSchema,
 } from "@inkade/core";
 import { INLINE_MIGRATION_JOURNAL } from "@inkade/db";
+import { createExecutionContext } from "../../application/execution-context.ts";
+import { createPostCommitQueue } from "../../application/post-commit.ts";
+import { SseHub } from "../../realtime/sse-hub.ts";
+import type { Principal } from "../../types.ts";
+import { restoreImportedTaskAttachmentBindings } from "./commit/attachments.ts";
+import { createImportCommitContext } from "./commit/context.ts";
+import { parseObsidianBundle } from "./parsers/obsidian.ts";
 import {
   cleanupAllTestServers,
   createTestApp,
@@ -485,5 +493,237 @@ describe("S4.3a ImportService mobile local-vault full restore (K08/K09)", () => 
     for (const warning of spaceWarnings) {
       expect(warning).not.toContain(unknownSpaceId);
     }
+  });
+
+  test("EXT-43: restores mobile ZIP task attachment bindings completely and fails closed on missing or unauthorized task bindings", async () => {
+    const taskAttachmentBytes = encoder.encode("ext43-task-attachment-roundtrip-bytes");
+    const taskAttachmentSha = sha256(taskAttachmentBytes);
+    const currentJournalIdx =
+      INLINE_MIGRATION_JOURNAL.entries[INLINE_MIGRATION_JOURNAL.entries.length - 1]?.idx ?? 3;
+    const manifest = workspaceBackupManifestSchema.strict().parse({
+      manifestVersion: 1,
+      syncProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+      dbSchemaJournalIdx: currentJournalIdx,
+      exportedAt: "2026-12-23T01:00:00.000Z",
+      completeness: "complete",
+    });
+
+    const buildTaskAttZip = (targetTaskId: string): Uint8Array =>
+      zipSync({
+        "_inkade/spaces.json": encoder.encode(
+          JSON.stringify([{ id: "spc_ext43", slugPath: "tasks", name: "Tasks", slug: "tasks" }]),
+        ),
+        "_inkade/tasks.json": encoder.encode(
+          JSON.stringify({
+            version: 1,
+            projects: [],
+            tasks: [
+              {
+                id: "tsk_ext43_real",
+                spaceId: "spc_ext43",
+                title: "Task With Bound Zip Blob",
+                descriptionMarkdown: "Carry attachment",
+                statusId: "todo",
+                tags: ["ops"],
+              },
+            ],
+          }),
+        ),
+        [`${INKADE_STANDALONE_BLOB_PATH_PREFIX}${taskAttachmentSha}`]: taskAttachmentBytes,
+        [INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH]: encoder.encode(
+          JSON.stringify({
+            version: 1,
+            completeness: "complete",
+            attachments: [
+              {
+                attachmentId: "att_ext43_task",
+                entryPath: `${INKADE_STANDALONE_BLOB_PATH_PREFIX}${taskAttachmentSha}`,
+                filename: "task-spec.txt",
+                mimeType: "text/plain",
+                byteSize: taskAttachmentBytes.byteLength,
+                sha256: taskAttachmentSha,
+                bindings: [
+                  {
+                    entityType: "task",
+                    entityId: targetTaskId,
+                    source: "entity_attachment",
+                  },
+                ],
+              },
+            ],
+            missingAttachments: [],
+          }),
+        ),
+        [INKADE_WORKSPACE_OBJECTS_MANIFEST_PATH]: encoder.encode(
+          JSON.stringify({
+            version: 1,
+            completeness: "complete",
+            objectTypes: [],
+            objects: [],
+            objectLinks: [],
+            missingFiles: [],
+          }),
+        ),
+        [INKADE_WORKSPACE_BACKUP_MANIFEST_PATH]: encoder.encode(JSON.stringify(manifest)),
+      });
+
+    // 1. Happy path: complete restore, zero diagnostics, attachment bound & downloadable with matching bytes
+    const happyApp = await createTestApp({ prefix: "inkade-ext43-ok-", inMemory: true });
+    const owner = makeOwnerPrincipal();
+    const okZip = buildTaskAttZip("tsk_ext43_real");
+    const okResult = await happyApp.instance.services.importHub.commitImport(owner, {
+      format: "obsidian",
+      filename: "ext43-ok.zip",
+      payloadBase64: Buffer.from(okZip).toString("base64"),
+      conflictPolicy: "rename",
+    });
+    expect(okResult.manifestDiagnostics ?? []).toEqual([]);
+    expect(okResult.completeness).toBe("complete");
+
+    const okTasks = (
+      await happyApp.instance.kernel.work.listTasks(owner.workspaceId, {
+        includeCompleted: true,
+        includeTrashed: true,
+        limit: 20,
+      })
+    ).tasks;
+    const restoredTask = okTasks.find((t) => t.title === "Task With Bound Zip Blob");
+    expect(restoredTask).toBeDefined();
+    const taskBindings = await happyApp.instance.kernel.blob.listBindingsForEntity(
+      owner.workspaceId,
+      { entityType: "task", entityId: restoredTask!.id },
+    );
+    expect(taskBindings).toHaveLength(1);
+    const downloaded = await happyApp.instance.services.attachment.downloadAttachment(
+      owner,
+      taskBindings[0]!.attachmentId,
+    );
+    expect(sha256(downloaded.bytes)).toBe(taskAttachmentSha);
+
+    // 2. Negative path: missing task mapping triggers error diagnostic and completeness === "partial"
+    const missingApp = await createTestApp({ prefix: "inkade-ext43-miss-", inMemory: true });
+    const missingZip = buildTaskAttZip("tsk_ext43_missing");
+    const missingResult = await missingApp.instance.services.importHub.commitImport(owner, {
+      format: "obsidian",
+      filename: "ext43-missing.zip",
+      payloadBase64: Buffer.from(missingZip).toString("base64"),
+      conflictPolicy: "rename",
+    });
+    expect(missingResult.completeness).toBe("partial");
+    const missingDiag = (missingResult.manifestDiagnostics ?? []).find(
+      (d) =>
+        d.manifestPath === INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH &&
+        d.severity === "error",
+    );
+    expect(missingDiag).toBeDefined();
+
+    // 3. Scope-denied path: restricted principal lacking task write scope fails closed with denied_link diagnostic
+    const allSpaces = await happyApp.instance.kernel.workspaceAuth.listSpaces(owner.workspaceId, {
+      includeArchived: true,
+    });
+    const rootSpace = allSpaces.find((s) => s.id === restoredTask!.spaceId)!;
+    const uploadedSecond = await happyApp.instance.services.attachment.uploadAttachment(owner, {
+      filename: "denied.txt",
+      mimeType: "text/plain",
+      bytes: encoder.encode("denied-task-binding"),
+    });
+    const restrictedPrincipal: Principal = {
+      kind: "token",
+      tokenId: asApiTokenId("tok_ext43_ro"),
+      tokenName: "read-only-token",
+      workspaceId: owner.workspaceId,
+      actorType: "agent",
+      actorId: asApiTokenId("tok_ext43_ro"),
+      scope: {
+        permission: "read",
+        spaceIds: [restoredTask!.spaceId],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    };
+    const bundle = parseObsidianBundle(
+      [
+        {
+          path: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+          bytes: encoder.encode(
+            JSON.stringify({
+              version: 1,
+              completeness: "complete",
+              attachments: [
+                {
+                  attachmentId: "att_ext43_denied",
+                  entryPath: `${INKADE_STANDALONE_BLOB_PATH_PREFIX}${taskAttachmentSha}`,
+                  filename: "denied.txt",
+                  mimeType: "text/plain",
+                  byteSize: taskAttachmentBytes.byteLength,
+                  sha256: taskAttachmentSha,
+                  bindings: [
+                    {
+                      entityType: "task",
+                      entityId: "tsk_ext43_real",
+                      source: "entity_attachment",
+                    },
+                  ],
+                },
+              ],
+              missingAttachments: [],
+            }),
+          ),
+        },
+      ],
+      [],
+    );
+    const postCommit = createPostCommitQueue();
+    const commitCtx = createImportCommitContext({
+      deps: {
+        kernel: happyApp.instance.kernel,
+        documentService: happyApp.instance.services.document,
+        attachmentService: happyApp.instance.services.attachment,
+        auditService: happyApp.instance.services.audit,
+        sseHub: new SseHub({ spaces: happyApp.instance.kernel }),
+      },
+      principal: restrictedPrincipal,
+      input: {
+        format: "obsidian",
+        filename: "denied.zip",
+        payloadBase64: "",
+      },
+      batchId: okResult.batchId,
+      transport: "system",
+      policy: "rename",
+      titleOverride: undefined,
+      bundle,
+      execCtx: createExecutionContext({
+        transport: "system",
+        batchId: okResult.batchId,
+        executionMode: "autonomous",
+        commandTransport: "import",
+        postCommit,
+      }),
+      postCommit,
+      commandPipeline: happyApp.instance.services.commandPipeline,
+      rootSpace,
+      allSpaces,
+      existingDocs: [],
+    });
+    commitCtx.attachmentIdBySourceId.set("att_ext43_denied", uploadedSecond.attachment.id);
+    commitCtx.authorizedAttachmentIds.add(uploadedSecond.attachment.id);
+    commitCtx.importedTaskIdBySourceId.set("tsk_ext43_real", restoredTask!.id);
+
+    const boundCount = await restoreImportedTaskAttachmentBindings(commitCtx);
+    expect(boundCount).toBe(0);
+    expect(
+      commitCtx.manifestDiagnostics.some(
+        (d) =>
+          d.manifestPath === INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH &&
+          d.severity === "error" &&
+          d.code === "denied_link",
+      ),
+    ).toBe(true);
+    const bindingsAfterDenied = await happyApp.instance.kernel.blob.listBindingsForEntity(
+      owner.workspaceId,
+      { entityType: "task", entityId: restoredTask!.id },
+    );
+    expect(bindingsAfterDenied.some((b) => b.attachmentId === uploadedSecond.attachment.id)).toBe(false);
   });
 });

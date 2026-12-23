@@ -45,6 +45,8 @@ import {
 } from "../../../application/pre-write-guards.ts";
 import { buildImportedOutlineCreateOps } from "../../../lib/outline-markdown.ts";
 import type { Principal } from "../../../types.ts";
+import { assertScope, assertTrustTierAllowedForWrite } from "../../scope-guard.ts";
+import { pickMinimumTrustTier } from "../../task/types.ts";
 import { findExistingMatch, type FingerprintMatcher } from "../matching.ts";
 import type { ImportedDocument, ParsedImportDocCandidate } from "../types.ts";
 import type { ImportCommitContext } from "./context.ts";
@@ -272,6 +274,19 @@ export function serializeImportedCreateMarkdown(
       });
 }
 
+/**
+ * Resolves the trust tier of a restored document conservatively: exported metadata can downgrade
+ * trust (e.g. preserving `external_clip` when `sourceUrl` is absent), never elevate it above the
+ * server-derived tier.
+ */
+export function resolveRestoredDocumentTrustTier(
+  derivedTier: ContentTrustTier,
+  candidateTrustTier?: ContentTrustTier,
+): ContentTrustTier {
+  if (!candidateTrustTier) return derivedTier;
+  return pickMinimumTrustTier(derivedTier, candidateTrustTier);
+}
+
 async function planImportCreate(
   ctx: ImportCommitContext,
   kernel: InkadeDbKernel,
@@ -297,10 +312,25 @@ async function planImportCreate(
     sourceMeta: candidate.sourceMeta,
     allSpaces: ctx.allSpaces,
   });
+  const trustTier = resolveRestoredDocumentTrustTier(guarded.trustTier, candidate.trustTier);
+  if (trustTier !== guarded.trustTier) {
+    assertScope(
+      principal.scope,
+      "write",
+      {
+        entityType: "document",
+        spaceId: input.targetSpaceId,
+        tags: guarded.effectiveTags,
+        trustTier,
+      },
+      ctx.allSpaces,
+    );
+    assertTrustTierAllowedForWrite(principal.scope, "document", trustTier);
+  }
   assertOutlineTags(ctx, principal, outline, {
     spaceId: input.targetSpaceId,
     tags: [...candidate.tags],
-    trustTier: guarded.trustTier,
+    trustTier,
   });
   const properties = nonEmptyProperties(guarded.properties);
   const markdown =
@@ -328,7 +358,7 @@ async function planImportCreate(
     matched,
     markdown,
     properties,
-    trustTier: guarded.trustTier,
+    trustTier,
     parsedDocument:
       markdown === input.markdownBody
         ? guarded.parsedDocument

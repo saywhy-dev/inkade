@@ -9,8 +9,10 @@ import {
 } from "./markdown/view-block.ts";
 import { stripTagPrefix } from "./normalizers.ts";
 import {
+  contentTrustTierSchema,
   documentKindSchema,
   documentStatusSchema,
+  type ContentTrustTier,
   type DocumentKind,
   type DocumentRecord,
   type DocumentStatus,
@@ -33,6 +35,7 @@ export const SYSTEM_FRONTMATTER_KEYS = [
   "dailyDate",
   "tags",
   "sourceUrl",
+  "trustTier",
   "version",
   "createdAt",
   "updatedAt",
@@ -283,7 +286,7 @@ export function buildDocumentExportFrontmatter(
     | "version"
     | "createdAt"
     | "updatedAt"
-  >,
+  > & { readonly trustTier?: ContentTrustTier | undefined },
   spacePath: string,
   schemaFields: readonly PropertyFieldDefinition[] = [],
 ): {
@@ -311,6 +314,9 @@ export function buildDocumentExportFrontmatter(
   }
   if (doc.sourceUrl) {
     frontmatter.sourceUrl = doc.sourceUrl;
+  }
+  if (doc.trustTier !== undefined) {
+    frontmatter.trustTier = doc.trustTier;
   }
 
   const schemaKeys = schemaFields.map((f) => f.key);
@@ -346,6 +352,7 @@ export function buildDocumentExportFrontmatter(
     "dailyDate",
     "tags",
     "sourceUrl",
+    "trustTier",
     ...schemaKeys,
     ...customKeys.sort(),
     "version",
@@ -368,6 +375,7 @@ export interface ImportedMarkdownDocumentData {
   readonly updatedAt?: string | undefined;
   readonly tags: readonly string[];
   readonly sourceUrl?: string | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
   readonly properties: Record<string, unknown>;
   readonly bodyMarkdown: string;
   readonly rawYaml: string | null;
@@ -439,11 +447,19 @@ export function importMarkdownWithFrontmatter(rawMarkdown: string): ImportedMark
     ? parsedDocStatus.data
     : undefined;
 
+  const parsedTrustTier = contentTrustTierSchema.safeParse(
+    readOptionalTrimmedString(fm.trustTier)?.toLowerCase(),
+  );
+  const trustTier: ContentTrustTier | undefined = parsedTrustTier.success
+    ? parsedTrustTier.data
+    : undefined;
+
   return {
     title: readOptionalTrimmedString(fm.title),
     kind,
     ...(icon !== undefined ? { icon } : {}),
     ...(docStatus !== undefined ? { docStatus } : {}),
+    ...(trustTier !== undefined ? { trustTier } : {}),
     createdAt: normalizeImportedIsoTimestamp(fm.createdAt),
     updatedAt: normalizeImportedIsoTimestamp(fm.updatedAt),
     space: readOptionalTrimmedString(fm.space),

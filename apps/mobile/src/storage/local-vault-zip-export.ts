@@ -1,4 +1,5 @@
 import {
+  contentTrustTierSchema,
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
@@ -237,6 +238,10 @@ function buildDocumentFrontmatter(
   const sourceUrl = readStr(data, "sourceUrl");
   const trashedAt = readStr(data, "trashedAt");
   const visibility = readStr(data, "visibility") ?? DOCUMENT_VISIBILITIES.byKey.User;
+  const rawTrustTier = readStr(data, "trustTier");
+  const parsedTrustTier = rawTrustTier
+    ? contentTrustTierSchema.safeParse(rawTrustTier.toLowerCase())
+    : null;
   const properties = isPlainRecord(data["properties"]) ? data["properties"] : null;
   const sourceMeta = isPlainRecord(data["sourceMeta"]) ? data["sourceMeta"] : null;
   return {
@@ -246,6 +251,7 @@ function buildDocumentFrontmatter(
     ...(icon ? { icon } : {}),
     pinned: data["pinned"] === true,
     visibility,
+    ...(parsedTrustTier?.success ? { trustTier: parsedTrustTier.data } : {}),
     tags: readStrArray(data, "tags"),
     aliases: readStrArray(data, "aliases"),
     ...(docStatus ? { docStatus } : {}),
@@ -318,25 +324,6 @@ function packageDocuments(
   return { docPathById, outlineNodesManifest };
 }
 
-interface LocalVaultTaskAttachmentBinding {
-  readonly entityType: "task";
-  readonly entityId: string;
-  readonly source: "entity_attachment";
-}
-
-type LocalVaultExportAttachmentBinding =
-  | WorkspaceAttachmentBinding
-  | LocalVaultTaskAttachmentBinding;
-
-interface LocalVaultExportAttachmentEntry extends Omit<WorkspaceAttachmentEntry, "bindings"> {
-  readonly bindings: readonly LocalVaultExportAttachmentBinding[];
-}
-
-interface LocalVaultExportAttachmentManifest
-  extends Omit<WorkspaceAttachmentManifest, "attachments"> {
-  readonly attachments: readonly LocalVaultExportAttachmentEntry[];
-}
-
 async function packageBlobs(
   collector: ZipFileCollector,
   blobRecords: readonly LocalVaultBlobRecord[],
@@ -345,10 +332,10 @@ async function packageBlobs(
   taskIdSet: ReadonlySet<string>,
   warnings: string[],
 ): Promise<{
-  readonly manifest: LocalVaultExportAttachmentManifest;
+  readonly manifest: WorkspaceAttachmentManifest;
   readonly missingBlobIds: readonly string[];
 }> {
-  const entries: LocalVaultExportAttachmentEntry[] = [];
+  const entries: WorkspaceAttachmentEntry[] = [];
   const missing: WorkspaceMissingAttachment[] = [];
   const missingBlobIds: string[] = [];
   const packedShaSet = new Set<string>();
@@ -362,7 +349,7 @@ async function packageBlobs(
         packedShaSet.add(verified.record.sha256);
       }
       const targetEntityType = inferLocalVaultBlobEntityType(record.entityType, record.documentId);
-      let bindings: LocalVaultExportAttachmentBinding[] = [];
+      let bindings: WorkspaceAttachmentBinding[] = [];
       if (
         record.documentId &&
         targetEntityType === CORE_ENTITY_TYPES.byKey.Task &&

@@ -3,6 +3,7 @@ import { zipSync, type Zippable } from "fflate";
 import {
   asAttachmentId,
   buildDocumentExportFrontmatter,
+  CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   formatUtcIsoDate,
   IMPORT_ARCHIVE_MAX_COMPRESSED_BYTES,
@@ -37,6 +38,7 @@ import {
   type WorkspaceAttachmentMissingReason,
   type WorkspaceAttachmentSource,
   type WorkspaceBackupManifest,
+  type WorkspaceDocumentAttachmentBinding,
   type WorkspaceMissingAttachment,
 } from "@inkade/core";
 import { INLINE_MIGRATION_JOURNAL, type InkadeDbKernel } from "@inkade/db";
@@ -245,7 +247,7 @@ function groupExportAttachmentBindings(
         ...(candidate.role ? { role: candidate.role } : {}),
         ...(candidate.assetKind ? { assetKind: candidate.assetKind } : {}),
         ...(candidate.entityType ? { entityType: candidate.entityType } : {}),
-        ...(candidate.nodeId ? { nodeId: candidate.nodeId as WorkspaceAttachmentBinding["nodeId"] } : {}),
+        ...(candidate.nodeId ? { nodeId: candidate.nodeId as WorkspaceDocumentAttachmentBinding["nodeId"] } : {}),
       };
       const key = bindingKey(candidate.attachmentId, binding);
       if (seenBindingKeys.has(key)) continue;
@@ -553,6 +555,9 @@ function bindingKey(
   attachmentId: string,
   binding: WorkspaceAttachmentBinding,
 ): string {
+  if (binding.entityType === CORE_ENTITY_TYPES.byKey.Task) {
+    return `${attachmentId}\u0000task\u0000${binding.entityId}\u0000${binding.source}\u0000${binding.role ?? ""}`;
+  }
   return `${attachmentId}\u0000${binding.documentPath}\u0000${binding.documentId}\u0000${binding.source}\u0000${binding.role ?? ""}\u0000${binding.assetKind ?? ""}\u0000${binding.entityType ?? ""}\u0000${binding.nodeId ?? ""}`;
 }
 

@@ -9,9 +9,11 @@ import {
   type DocumentId,
   type ObjectBlobRole,
   type OpenEntityType,
+  type WorkspaceTaskAttachmentBinding,
 } from "@inkade/core";
 import type { ImportCommitContext } from "./context.ts";
 import { prepareInlineBlobRefs } from "../../inline-blob-refs.ts";
+import { hasScopeAccess } from "../../scope-guard.ts";
 import { recordImportDiagnostic } from "../diagnostics.ts";
 import type {
   AttachmentDownload,
@@ -112,6 +114,10 @@ export async function restoreImportedAttachmentBindings(
       if (binding.source !== "entity_attachment" && binding.source !== "document_asset") {
         continue;
       }
+      // Task bindings are restored after `commitImportedTasksAndRelations` populates task ID maps.
+      if (binding.entityType === CORE_ENTITY_TYPES.byKey.Task) {
+        continue;
+      }
       const imported = docBySourcePath.get(binding.documentPath);
       if (!imported) {
         recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
@@ -185,6 +191,118 @@ export async function restoreImportedAttachmentBindings(
             : {}),
         });
       }
+      restored += 1;
+    }
+  }
+  return restored;
+}
+
+/**
+ * Restores task-level `object_blobs` bindings after `commitImportedTasksAndRelations` has
+ * populated `importedTaskIdBySourceId`, enforcing fail-closed write scope checks on each task.
+ */
+export async function restoreImportedTaskAttachmentBindings(
+  ctx: ImportCommitContext,
+): Promise<number> {
+  const manifest = ctx.bundle.attachmentManifest;
+  if (!manifest) return 0;
+
+  let restored = 0;
+  const seen = new Set<string>();
+  const taskEntityType = CORE_ENTITY_TYPES.byKey.Task;
+
+  for (const item of manifest.attachments) {
+    const taskBindings = item.bindings.filter(
+      (binding): binding is WorkspaceTaskAttachmentBinding =>
+        binding.entityType === taskEntityType && binding.source === "entity_attachment",
+    );
+    if (taskBindings.length === 0) continue;
+
+    const newAttachmentId = ctx.attachmentIdBySourceId.get(item.attachmentId);
+    if (!newAttachmentId || !ctx.authorizedAttachmentIds.has(newAttachmentId)) {
+      const alreadyReported = ctx.manifestDiagnostics.some(
+        (diag) =>
+          diag.manifestPath === INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH &&
+          diag.code === "missing_attachment" &&
+          diag.itemId === item.attachmentId,
+      );
+      if (!alreadyReported) {
+        recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
+          manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+          severity: "error",
+          code: "missing_attachment",
+          entryPath: item.entryPath,
+          itemId: item.attachmentId,
+          message: `Attachment "${item.attachmentId}" could not be bound to a task because its uploaded blob is unavailable.`,
+        });
+      }
+      continue;
+    }
+
+    for (const binding of taskBindings) {
+      const sourceTaskId = typeof binding.entityId === "string" ? binding.entityId.trim() : "";
+      const mappedTaskId = sourceTaskId ? ctx.importedTaskIdBySourceId.get(sourceTaskId) : undefined;
+      if (!mappedTaskId) {
+        recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
+          manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: item.entryPath,
+          itemId: sourceTaskId || item.attachmentId,
+          message: `Attachment "${item.attachmentId}" binding references missing task "${sourceTaskId || "unknown"}".`,
+        });
+        continue;
+      }
+
+      const task = await ctx.deps.kernel.work.getTaskById(ctx.principal.workspaceId, mappedTaskId);
+      if (!task) {
+        recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
+          manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+          severity: "error",
+          code: "invalid_entry",
+          entryPath: item.entryPath,
+          itemId: sourceTaskId,
+          message: `Attachment "${item.attachmentId}" binding references unavailable task "${sourceTaskId}".`,
+        });
+        continue;
+      }
+
+      if (
+        !hasScopeAccess(
+          ctx.principal.scope,
+          "write",
+          {
+            entityType: taskEntityType,
+            spaceId: task.spaceId,
+            tags: task.tags,
+            trustTier: task.trustTier,
+          },
+          ctx.allSpaces,
+        )
+      ) {
+        recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
+          manifestPath: INKADE_WORKSPACE_ATTACHMENTS_MANIFEST_PATH,
+          severity: "error",
+          code: "denied_link",
+          entryPath: item.entryPath,
+          itemId: sourceTaskId,
+          message: `Attachment "${item.attachmentId}" could not be bound to task "${sourceTaskId}" due to insufficient scope permissions.`,
+        });
+        continue;
+      }
+
+      const role = isAttachmentRole(binding.role) ? binding.role : "inline";
+      const key = `${taskEntityType}:${task.id}\u0000${newAttachmentId}\u0000${role}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      await ctx.deps.kernel.blob.bindEntityAttachment(ctx.principal.workspaceId, {
+        spaceId: task.spaceId,
+        entityType: taskEntityType,
+        entityId: task.id,
+        attachmentId: newAttachmentId,
+        role,
+      });
       restored += 1;
     }
   }

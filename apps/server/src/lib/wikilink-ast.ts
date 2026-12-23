@@ -140,11 +140,8 @@ export function splitObsidianWikiLinkTokens(text: string): readonly ObsidianWiki
       cursor = nextNl + 1;
       continue;
     }
-    const closeIdx = findBalancedWikiLinkClose(text, openIdx + 2);
-    if (closeIdx < 0) {
-      cursor = openIdx + 2;
-      continue;
-    }
+    const balancedCloseIdx = findBalancedWikiLinkClose(text, openIdx + 2);
+    const closeIdx = balancedCloseIdx >= 0 ? balancedCloseIdx : nextClose;
     const isEmbed = openIdx > lastIndex && text.charCodeAt(openIdx - 1) === 33 /* ! */;
     const startOffset = isEmbed ? openIdx - 1 : openIdx;
     const endOffset = closeIdx + 2;

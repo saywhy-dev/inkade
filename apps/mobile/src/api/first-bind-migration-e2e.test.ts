@@ -352,4 +352,98 @@ describe("EXT-34 / EXT-35 real Hono + SQLite first-bind migration E2E", () => {
       await close();
     }
   });
+
+  test("EXT-44: trashed three-level task tree migrates child-before-parent with zero 404s and all remote tasks trashed", async () => {
+    const { server, fetchImpl, statusLog } = await createRealHonoFetch();
+    activeServer = server;
+    const fixture = await openTempVaultFixture(tmpDir);
+    const { vaultId, migDb, makeExecutor, handle, writer, blobs, readKey, writeKey, close } = fixture;
+    const migStore = await migStoreModule.openFirstBindMigrationStore(vaultId, {
+      executor: makeExecutor(migDb),
+    });
+    const openSpy = spyOn(migStoreModule, "openFirstBindMigrationStore").mockResolvedValue(migStore);
+
+    try {
+      await writer.upsertSpace({ id: "spc_ext44", slug: "ext44-space", name: "Task Tree Trash Space" });
+      await writer.upsertTask({
+        id: "tsk_a_root",
+        spaceId: "spc_ext44",
+        title: "Trashed Root Task",
+        trashedAt: "2026-12-20T00:00:00.000Z",
+      });
+      await writer.upsertTask({
+        id: "tsk_m_parent",
+        spaceId: "spc_ext44",
+        parentTaskId: "tsk_a_root",
+        title: "Trashed Middle Task",
+        trashedAt: "2026-12-21T00:00:00.000Z",
+      });
+      await writer.upsertTask({
+        id: "tsk_z_leaf",
+        spaceId: "spc_ext44",
+        parentTaskId: "tsk_m_parent",
+        title: "Trashed Leaf Task",
+        trashedAt: "2026-12-22T00:00:00.000Z",
+      });
+
+      const probed = await probeFirstBindMigrationTarget({
+        baseUrl: server.baseUrl,
+        authHeaders: {},
+        fetchImpl,
+      });
+      const result = await executeFirstBindMigrationAdapter("start", {
+        runId: "run_ext44_e2e",
+        baseUrl: server.baseUrl,
+        authHeaders: {},
+        expectedBinding: probed.binding,
+        sourceVaultId: vaultId,
+        sourceHandle: handle,
+        blobs,
+        fetchImpl,
+        confirmPurgePristineSeeds: true,
+        backupStorage: {
+          writeBackup: () => Promise.resolve(),
+          readBackupSha256: () => Promise.resolve(null),
+        },
+        readKey,
+        writeKey,
+      });
+
+      expect({ phase: result.phase, errorCode: result.errorCode, errorMessage: result.errorMessage }).toEqual({
+        phase: "completed",
+        errorCode: undefined,
+        errorMessage: undefined,
+      });
+      expect(statusLog.filter((entry) => entry.status === 404)).toEqual([]);
+
+      const tasksJson = (await (
+        await fetchImpl(`${server.baseUrl}/api/v1/tasks?limit=50&includeCompleted=true&includeTrashed=true`)
+      ).json()) as {
+        readonly tasks: readonly {
+          readonly id: string;
+          readonly title: string;
+          readonly trashedAt: string | null;
+        }[];
+      };
+      const rootTask = tasksJson.tasks.find((t) => t.title === "Trashed Root Task");
+      const midTask = tasksJson.tasks.find((t) => t.title === "Trashed Middle Task");
+      const leafTask = tasksJson.tasks.find((t) => t.title === "Trashed Leaf Task");
+      expect(rootTask?.trashedAt).not.toBeNull();
+      expect(midTask?.trashedAt).not.toBeNull();
+      expect(leafTask?.trashedAt).not.toBeNull();
+
+      const patchOrder = statusLog
+        .filter((entry) => entry.method === "PATCH" && entry.path.startsWith("/api/v1/tasks/"))
+        .map((entry) => entry.path);
+      expect(patchOrder).toEqual([
+        `/api/v1/tasks/${encodeURIComponent(leafTask!.id)}`,
+        `/api/v1/tasks/${encodeURIComponent(midTask!.id)}`,
+        `/api/v1/tasks/${encodeURIComponent(rootTask!.id)}`,
+      ]);
+    } finally {
+      openSpy.mockRestore();
+      await migStore.close();
+      await close();
+    }
+  });
 });
