@@ -26,13 +26,13 @@ import type { InkadeClient } from "@inkade/sdk";
 import { buildInitialQueueError } from "./offline-queue-policy.ts";
 import { consumeAttemptedSyncMeta } from "./sync-protocol.ts";
 import {
-  clearOfflineQueue,
-  enqueueOfflineAction,
-  removeOfflineQueueItem,
+  clearOfflineQueueWithSnapshot,
+  enqueueOfflineActionWithSnapshot,
+  removeOfflineQueueItemWithSnapshot,
 } from "./offline-queue/storage.ts";
 import {
-  flushOfflineQueue,
-  retryOfflineQueueItem,
+  flushOfflineQueueWithSnapshot,
+  retryOfflineQueueItemWithSnapshot,
   type ExtendedOfflineFlushResult,
   type ExtendedOfflineRetryItemResult,
   type RetryOfflineQueueItemOptions,
@@ -40,7 +40,6 @@ import {
 import {
   type ClipperQueueSnapshot,
   parseClipperQueueSnapshot,
-  readClipperQueueSnapshot,
 } from "./offline-queue/snapshot.ts";
 
 interface BackgroundQueueAck {
@@ -133,12 +132,12 @@ export async function enqueueOfflineActionViaBackground(
     if (ack.ok !== true) throw new Error(ack.error || "Failed to enqueue offline action");
     return parseClipperQueueSnapshot(ack.snapshot);
   }
-  await enqueueOfflineAction({
+  const { snapshot } = await enqueueOfflineActionWithSnapshot({
     ...input,
     initialError: request.initialError,
     ...(request.syncMeta ? { syncMeta: request.syncMeta } : {}),
   });
-  return readClipperQueueSnapshot();
+  return snapshot;
 }
 
 /**
@@ -153,8 +152,8 @@ export async function flushOfflineQueueViaBackground(
   });
   if (ack === null) {
     // Only when no background worker is reachable at all may the UI realm replay the queue.
-    const result = await flushOfflineQueue(client);
-    return { ...result, snapshot: await readClipperQueueSnapshot() };
+    const { result, snapshot } = await flushOfflineQueueWithSnapshot(client);
+    return { ...result, snapshot };
   }
   if (ack.ok !== true) {
     // A concrete worker failure may have performed partial side effects; never replay in UI.
@@ -184,8 +183,7 @@ export async function clearOfflineQueueViaBackground(): Promise<ClipperQueueSnap
     if (ack.ok !== true) throw new Error(ack.error || "Failed to clear offline queue");
     return parseClipperQueueSnapshot(ack.snapshot);
   }
-  await clearOfflineQueue();
-  return readClipperQueueSnapshot();
+  return clearOfflineQueueWithSnapshot();
 }
 
 /**
@@ -203,8 +201,7 @@ export async function removeOfflineQueueItemViaBackground(
     if (ack.ok !== true) throw new Error(ack.error || "Failed to remove offline queue item");
     return parseClipperQueueSnapshot(ack.snapshot);
   }
-  await removeOfflineQueueItem(id);
-  return readClipperQueueSnapshot();
+  return (await removeOfflineQueueItemWithSnapshot(id)).snapshot;
 }
 
 /**
@@ -233,9 +230,9 @@ export async function retryOfflineQueueItemViaBackground(
       snapshot: parseClipperQueueSnapshot(ack.snapshot),
     };
   }
-  const result = await retryOfflineQueueItem(client, id, {
+  const { result, snapshot } = await retryOfflineQueueItemWithSnapshot(client, id, {
     resetDeadLetter: true,
     ...options,
   });
-  return { ...result, snapshot: await readClipperQueueSnapshot() };
+  return { ...result, snapshot };
 }

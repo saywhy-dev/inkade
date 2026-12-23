@@ -510,6 +510,12 @@ function assertServiceWorkerBootsWithoutDom(targetName: string, bgPath: string):
         onStartup: { addListener: () => {} },
       },
       storage: { onChanged: { addListener: () => {} } },
+      alarms: {
+        create: () => {},
+        clear: async () => true,
+        get: async () => undefined,
+        onAlarm: { addListener: () => {} },
+      },
       contextMenus: { onClicked: { addListener: () => {} }, removeAll: async () => {}, create: () => {} },
       commands: { onCommand: { addListener: () => {} } },
     };

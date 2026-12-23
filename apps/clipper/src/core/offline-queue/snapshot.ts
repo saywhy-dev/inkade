@@ -5,13 +5,17 @@ import {
   writeStored,
 } from "../../shared/storage/area.ts";
 import { loadOfflineQueueItems, saveOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
-import { loadActiveClipperScopeKey } from "../../shared/storage/scope.ts";
+import {
+  loadActiveClipperScopeKey,
+  matchesClipperQueueScope,
+} from "../../shared/storage/scope.ts";
 import type {
   ClipperOfflineQueueItem,
   SaveOfflineQueueResult,
 } from "../../shared/storage/types.ts";
 import { getOfflineQueueBadgeCount, updateOfflineBadge } from "../offline-queue-policy.ts";
 import { withOfflineQueueLock } from "./lock.ts";
+import { syncOfflineQueueRetryAlarm } from "./retry-alarm.ts";
 
 /**
  * Authoritative, scope-filtered projection of the offline queue.
@@ -36,12 +40,12 @@ export interface ClipperQueueSnapshotCounts {
   readonly total: number;
 }
 
-/** Queue items belong to the active connection scope; unscoped items were captured before pairing. */
+/** Queue items belong solely to their scope; unscoped items are hidden when a real scope is active. */
 function isScopeVisibleQueueItem(
   item: ClipperOfflineQueueItem,
   scopeKey: string | null,
 ): boolean {
-  return item.targetScope === undefined || item.targetScope === scopeKey;
+  return matchesClipperQueueScope(item.targetScope, scopeKey);
 }
 
 function summarizeClipperQueueItems(
@@ -88,7 +92,7 @@ export async function bumpClipperQueueRevision(): Promise<number> {
 }
 
 /** Reads the authoritative snapshot. Must run inside `withOfflineQueueLock`. */
-async function readClipperQueueSnapshotLocked(): Promise<ClipperQueueSnapshot> {
+export async function readClipperQueueSnapshotLocked(): Promise<ClipperQueueSnapshot> {
   const [scopeKey, items, revision] = await Promise.all([
     loadActiveClipperScopeKey(),
     loadOfflineQueueItems(),
@@ -118,7 +122,11 @@ export async function commitClipperQueueItemsLocked(
     await bumpClipperQueueRevision();
     await updateOfflineBadge(getOfflineQueueBadgeCount(next));
   }
-  return { save, snapshot: await readClipperQueueSnapshotLocked() };
+  const snapshot = await readClipperQueueSnapshotLocked();
+  if (save.ok) {
+    await syncOfflineQueueRetryAlarm(snapshot.items);
+  }
+  return { save, snapshot };
 }
 
 /**

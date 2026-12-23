@@ -13,7 +13,10 @@ import {
   readStored,
   writeStored,
 } from "../shared/storage/area.ts";
-import { CLIPPER_UNCONFIGURED_SCOPE_KEY } from "../shared/storage/scope.ts";
+import {
+  CLIPPER_UNCONFIGURED_SCOPE_KEY,
+  matchesClipperQueueScope,
+} from "../shared/storage/scope.ts";
 import {
   type AdeDraftSnapshotEntry,
   type PopupDraftSnapshotEntry,
@@ -373,14 +376,13 @@ async function persistQueueItems(next: readonly ClipperOfflineQueueItem[]): Prom
 }
 
 /**
- * Collects every live artifact that belongs to `scopeKey` (unscoped items captured before pairing
- * are included: they were produced under the same connection and must never reach a new identity).
+ * Collects every live artifact that belongs to `scopeKey` using the unified queue scope rule.
  */
 export async function collectScopeArtifacts(
   scopeKey: string | null,
 ): Promise<ClipperScopeArtifacts> {
-  const queue = (await loadOfflineQueueItems()).filter(
-    (item) => item.targetScope === undefined || item.targetScope === scopeKey,
+  const queue = (await loadOfflineQueueItems()).filter((item) =>
+    matchesClipperQueueScope(item.targetScope, scopeKey),
   );
   const drafts = await snapshotPopupDrafts();
   const adeDrafts = await snapshotAdeDrafts();

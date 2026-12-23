@@ -1,9 +1,7 @@
-import { enqueueOfflineAction, type EnqueueOfflineActionInput } from "./offline-queue.ts";
+import { type EnqueueOfflineActionInput } from "./offline-queue.ts";
+import { enqueueOfflineActionWithSnapshot as persistOfflineActionWithSnapshot } from "./offline-queue/storage.ts";
 import { isRetryableNetworkError } from "./offline-queue-policy.ts";
-import {
-  type ClipperQueueSnapshot,
-  readClipperQueueSnapshot,
-} from "./offline-queue/snapshot.ts";
+import { type ClipperQueueSnapshot } from "./offline-queue/snapshot.ts";
 
 /**
  * Writer used to persist a queued action; UI realms pass the background-backed single writer.
@@ -14,12 +12,11 @@ export type OfflineEnqueueWriter = (
   input: EnqueueOfflineActionInput,
 ) => Promise<ClipperQueueSnapshot | null>;
 
-/** Default writer: the background realm is itself the single writer, so a local write is final. */
+/** Default writer: the background realm is itself the single writer, so reuse its commit snapshot. */
 async function enqueueOfflineActionWithSnapshot(
   input: EnqueueOfflineActionInput,
 ): Promise<ClipperQueueSnapshot> {
-  await enqueueOfflineAction(input);
-  return readClipperQueueSnapshot();
+  return (await persistOfflineActionWithSnapshot(input)).snapshot;
 }
 
 /**

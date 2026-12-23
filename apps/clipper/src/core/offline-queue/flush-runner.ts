@@ -36,7 +36,11 @@ import {
   inspectClipperMigrationQuarantine,
 } from "./storage-migration.ts";
 import { flushSyncEligibleRun } from "./flush.ts";
-import { commitClipperQueueItemsLocked } from "./snapshot.ts";
+import {
+  commitClipperQueueItemsLocked,
+  readClipperQueueSnapshotLocked,
+  type ClipperQueueSnapshot,
+} from "./snapshot.ts";
 import {
   isForeignScopeQueueItem,
   resolveClientFlushScopeKey,
@@ -84,11 +88,14 @@ export interface ExtendedOfflineFlushResult extends OfflineFlushResult {
   readonly skippedUnconfirmedCount?: number | undefined;
 }
 
-export async function retryOfflineQueueItem(
+export async function retryOfflineQueueItemWithSnapshot(
   client: InkadeClient,
   id: string,
   options?: RetryOfflineQueueItemOptions,
-): Promise<ExtendedOfflineRetryItemResult> {
+): Promise<{
+  readonly result: ExtendedOfflineRetryItemResult;
+  readonly snapshot: ClipperQueueSnapshot;
+}> {
   await ensureClipperStorageMigrated();
   return withOfflineQueueLock(async () => {
     const items = await loadOfflineQueueItems();
@@ -96,29 +103,42 @@ export async function retryOfflineQueueItem(
     if (quarantine.blockedByQuarantine) {
       const counts = countClipperQueueBuckets(items);
       return {
-        synced: false,
-        remaining: counts.activeCount,
-        deadLetterCount: counts.deadLetterCount,
-        blockedByQuarantine: true,
-        error: `Offline queue blocked by ${quarantine.quarantinedCount} quarantined migration item(s)`,
+        result: {
+          synced: false,
+          remaining: counts.activeCount,
+          deadLetterCount: counts.deadLetterCount,
+          blockedByQuarantine: true,
+          error: `Offline queue blocked by ${quarantine.quarantinedCount} quarantined migration item(s)`,
+        },
+        snapshot: await readClipperQueueSnapshotLocked(),
       };
     }
     const expectedRevision = await readQueueRevisionForFence();
     const rawTarget = items.find((item) => item.id === id);
     if (!rawTarget) {
       const counts = countClipperQueueBuckets(items);
-      return { synced: false, remaining: counts.activeCount, deadLetterCount: counts.deadLetterCount };
+      return {
+        result: {
+          synced: false,
+          remaining: counts.activeCount,
+          deadLetterCount: counts.deadLetterCount,
+        },
+        snapshot: await readClipperQueueSnapshotLocked(),
+      };
     }
 
     const activeScope = await resolveClientFlushScopeKey(client);
     if (isForeignScopeQueueItem(rawTarget, activeScope)) {
       const counts = countClipperQueueBuckets(items);
       return {
-        synced: false,
-        remaining: counts.activeCount,
-        deadLetterCount: counts.deadLetterCount,
-        status: rawTarget.status,
-        error: "Queued item belongs to a different Inkade server or account",
+        result: {
+          synced: false,
+          remaining: counts.activeCount,
+          deadLetterCount: counts.deadLetterCount,
+          status: rawTarget.status,
+          error: "Queued item belongs to a different Inkade server or account",
+        },
+        snapshot: await readClipperQueueSnapshotLocked(),
       };
     }
 
@@ -126,23 +146,29 @@ export async function retryOfflineQueueItem(
     if (targetIssue) {
       const counts = countClipperQueueBuckets(items);
       return {
-        synced: false,
-        remaining: counts.activeCount,
-        deadLetterCount: counts.deadLetterCount,
-        status: rawTarget.status,
-        error: targetIssue,
+        result: {
+          synced: false,
+          remaining: counts.activeCount,
+          deadLetterCount: counts.deadLetterCount,
+          status: rawTarget.status,
+          error: targetIssue,
+        },
+        snapshot: await readClipperQueueSnapshotLocked(),
       };
     }
 
     if (requiresOutboundConfirmation(rawTarget) && !options?.confirmOutbound) {
       const counts = countClipperQueueBuckets(items);
       return {
-        synced: false,
-        remaining: counts.activeCount,
-        deadLetterCount: counts.deadLetterCount,
-        status: rawTarget.status,
-        awaitingConfirmation: true,
-        error: "Outbound action requires explicit confirmation before sending",
+        result: {
+          synced: false,
+          remaining: counts.activeCount,
+          deadLetterCount: counts.deadLetterCount,
+          status: rawTarget.status,
+          awaitingConfirmation: true,
+          error: "Outbound action requires explicit confirmation before sending",
+        },
+        snapshot: await readClipperQueueSnapshotLocked(),
       };
     }
 
@@ -203,17 +229,28 @@ export async function retryOfflineQueueItem(
     if (expectedRevision !== null) {
       await assertClipperQueueRevisionCurrent(expectedRevision);
     }
-    const { save } = await commitClipperQueueItemsLocked(next);
+    const { save, snapshot } = await commitClipperQueueItemsLocked(next);
     const summary = finalizeQueueSave(items, next, save);
     const combinedErr = combineQueueErrors(errMsg, summary.storageError);
     return {
-      synced: summary.saved && synced,
-      remaining: summary.remaining,
-      deadLetterCount: summary.deadLetterCount,
-      ...(status ? { status } : {}),
-      ...(combinedErr ? { error: combinedErr } : {}),
+      result: {
+        synced: summary.saved && synced,
+        remaining: summary.remaining,
+        deadLetterCount: summary.deadLetterCount,
+        ...(status ? { status } : {}),
+        ...(combinedErr ? { error: combinedErr } : {}),
+      },
+      snapshot,
     };
   });
+}
+
+export async function retryOfflineQueueItem(
+  client: InkadeClient,
+  id: string,
+  options?: RetryOfflineQueueItemOptions,
+): Promise<ExtendedOfflineRetryItemResult> {
+  return (await retryOfflineQueueItemWithSnapshot(client, id, options)).result;
 }
 
 function collectSyncEligibleRun(
@@ -253,10 +290,13 @@ function shouldDeferToBackoff(
   return Number.isFinite(retryAtMs) && retryAtMs > nowMs;
 }
 
-export async function flushOfflineQueue(
+export async function flushOfflineQueueWithSnapshot(
   client: InkadeClient,
   options?: OfflineFlushOptions,
-): Promise<ExtendedOfflineFlushResult> {
+): Promise<{
+  readonly result: ExtendedOfflineFlushResult;
+  readonly snapshot: ClipperQueueSnapshot;
+}> {
   await ensureClipperStorageMigrated();
   return withOfflineQueueLock(async () => {
     const items = await loadOfflineQueueItems();
@@ -264,17 +304,23 @@ export async function flushOfflineQueue(
     if (quarantine.blockedByQuarantine) {
       const counts = countClipperQueueBuckets(items);
       return {
-        synced: 0,
-        remaining: counts.activeCount,
-        deadLetterCount: counts.deadLetterCount,
-        blockedByQuarantine: true,
-        quarantinedCount: quarantine.quarantinedCount,
-        lastError: `Offline queue blocked by ${quarantine.quarantinedCount} quarantined migration item(s)`,
+        result: {
+          synced: 0,
+          remaining: counts.activeCount,
+          deadLetterCount: counts.deadLetterCount,
+          blockedByQuarantine: true,
+          quarantinedCount: quarantine.quarantinedCount,
+          lastError: `Offline queue blocked by ${quarantine.quarantinedCount} quarantined migration item(s)`,
+        },
+        snapshot: await readClipperQueueSnapshotLocked(),
       };
     }
     if (items.length === 0) {
       await updateOfflineBadge(0);
-      return { synced: 0, remaining: 0 };
+      return {
+        result: { synced: 0, remaining: 0 },
+        snapshot: await readClipperQueueSnapshotLocked(),
+      };
     }
     const expectedRevision = await readQueueRevisionForFence();
     const nowMs = options?.now ?? Date.now();
@@ -367,15 +413,25 @@ export async function flushOfflineQueue(
       await assertClipperQueueRevisionCurrent(expectedRevision);
     }
     const capped = capClipperQueueItems(remaining, maxDeadLetterItems);
-    const { save } = await commitClipperQueueItemsLocked(capped);
+    const { save, snapshot } = await commitClipperQueueItemsLocked(capped);
     const summary = finalizeQueueSave(items, capped, save);
     const combinedErr = combineQueueErrors(lastError, summary.storageError);
     return {
-      synced,
-      remaining: summary.remaining,
-      ...(summary.deadLetterCount > 0 ? { deadLetterCount: summary.deadLetterCount } : {}),
-      ...(skippedUnconfirmedCount > 0 ? { skippedUnconfirmedCount } : {}),
-      ...(combinedErr ? { lastError: combinedErr } : {}),
+      result: {
+        synced,
+        remaining: summary.remaining,
+        ...(summary.deadLetterCount > 0 ? { deadLetterCount: summary.deadLetterCount } : {}),
+        ...(skippedUnconfirmedCount > 0 ? { skippedUnconfirmedCount } : {}),
+        ...(combinedErr ? { lastError: combinedErr } : {}),
+      },
+      snapshot,
     };
   });
+}
+
+export async function flushOfflineQueue(
+  client: InkadeClient,
+  options?: OfflineFlushOptions,
+): Promise<ExtendedOfflineFlushResult> {
+  return (await flushOfflineQueueWithSnapshot(client, options)).result;
 }

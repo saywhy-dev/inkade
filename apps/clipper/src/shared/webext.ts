@@ -182,6 +182,7 @@ export interface WebExtApi {
   readonly alarms?: {
     create(name: string, alarmInfo: { readonly when?: number; readonly delayInMinutes?: number }): Promise<void> | void;
     clear(name: string): Promise<boolean> | void;
+    get?(name: string): Promise<{ readonly name: string; readonly scheduledTime?: number } | undefined> | undefined;
     readonly onAlarm?: {
       addListener(listener: (alarm: { readonly name: string }) => void): void;
       removeListener?(listener: (alarm: { readonly name: string }) => void): void;

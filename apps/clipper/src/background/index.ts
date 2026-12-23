@@ -1,5 +1,6 @@
 import { installImageRefererRules } from "../core/dnr-rules.ts";
 import { reconcileClipperScopeState } from "../core/connection-gate.ts";
+import { OFFLINE_QUEUE_RETRY_ALARM_NAME } from "../core/offline-queue/retry-alarm.ts";
 import { ensureClipperStorageMigrated } from "../core/offline-queue/storage-migration.ts";
 import { CLIPPER_STORAGE_KEY } from "../shared/storage/area.ts";
 import { getWebExt, isRestrictedTabUrl } from "../shared/webext.ts";
@@ -79,6 +80,10 @@ function bootstrapBackground(): void {
   });
 
   ext.alarms?.onAlarm?.addListener((alarm) => {
+    if (alarm.name === OFFLINE_QUEUE_RETRY_ALARM_NAME) {
+      trackBackgroundTask(tryFlushOfflineQueue());
+      return;
+    }
     trackBackgroundTask(handleBadgeRestoreAlarm(alarm.name));
   });
 

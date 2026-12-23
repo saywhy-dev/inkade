@@ -36,6 +36,21 @@ const NORMALIZED_DEFAULT_SERVER_URL = normalizeClipperScopeServerUrl(DEFAULT_SER
 export const CLIPPER_UNCONFIGURED_SCOPE_KEY = "inkade-unconfigured";
 
 /**
+ * Single source of truth for offline queue scope visibility, replay ownership, and quarantine
+ * collection. Unscoped / unconfigured items belong solely to the unconfigured (`null`) scope and
+ * are fail-closed as foreign whenever a real `(serverUrl, token)` connection is active.
+ */
+export function matchesClipperQueueScope(
+  targetScope: string | undefined,
+  activeScope: string | null,
+): boolean {
+  if (targetScope === undefined || targetScope === CLIPPER_UNCONFIGURED_SCOPE_KEY) {
+    return activeScope === null;
+  }
+  return targetScope === activeScope;
+}
+
+/**
  * Computes a deterministic, non-secret fingerprint binding Clipper local state (offline queue,
  * cached tags, drafts) to one `(serverUrl, token)` principal pair.
  */

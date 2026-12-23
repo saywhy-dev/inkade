@@ -14,17 +14,54 @@ private let inkadeShareStagingDirName = "inkade-share-staging"
 private let inkadeShareStagingTtlMs: Double = 24 * 60 * 60 * 1000
 private let inkadeWidgetSnapshotKey = "inkade_widget_snapshot_v1"
 private let maxNativeHttpResponseBytes = 16 * 1024 * 1024
-private let shareHandleRegex = try? NSRegularExpression(
-  pattern: "^[A-Za-z0-9_-]{8,64}$",
-  options: []
+private func makeStaticRegex(_ pattern: String, label: String) -> NSRegularExpression? {
+  do {
+    return try NSRegularExpression(pattern: pattern, options: [])
+  } catch let error as NSError {
+    logNativeError("regex.compile:\(label)", path: nil, error: error)
+    return nil
+  }
+}
+
+private func isFileNotFoundError(_ error: NSError) -> Bool {
+  return error.domain == NSCocoaErrorDomain &&
+    (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError)
+}
+
+private func logNativeError(_ operation: String, path: String?, error: NSError) {
+  let pathSuffix = path.map { " path=\($0)" } ?? ""
+  NSLog(
+    "[InkadeOfflineShell] %@ failed domain=%@ code=%ld%@ message=%@",
+    operation,
+    error.domain,
+    error.code,
+    pathSuffix,
+    error.localizedDescription
+  )
+}
+
+private func wrapNativeError(code: Int, operation: String, underlying: NSError) -> NSError {
+  return NSError(
+    domain: "InkadeOfflineShell",
+    code: code,
+    userInfo: [
+      NSLocalizedDescriptionKey: "\(operation) failed: \(underlying.localizedDescription)",
+      NSUnderlyingErrorKey: underlying,
+      "inkadeOperation": operation,
+      "inkadeErrorDomain": underlying.domain,
+      "inkadeErrorCode": underlying.code,
+    ]
+  )
+}
+
+private let shareHandleRegex = makeStaticRegex("^[A-Za-z0-9_-]{8,64}$", label: "shareHandle")
+private let shareAttachmentBasenameRegex = makeStaticRegex(
+  "^[A-Za-z0-9._-]{1,255}$",
+  label: "shareAttachmentBasename"
 )
-private let shareAttachmentBasenameRegex = try? NSRegularExpression(
-  pattern: "^[A-Za-z0-9._-]{1,255}$",
-  options: []
-)
-private let attachmentDownloadRegex = try? NSRegularExpression(
-  pattern: "^/api/v1/attachments/([A-Za-z0-9_-]+)/download$",
-  options: []
+private let attachmentDownloadRegex = makeStaticRegex(
+  "^/api/v1/attachments/([A-Za-z0-9_-]+)/download$",
+  label: "attachmentDownload"
 )
 
 private func mimeTypeForPath(_ path: String) -> String {
@@ -178,7 +215,17 @@ public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
       }
       if fileManager.fileExists(atPath: resolvedCandidate) {
         if resolvedCandidate != basePath {
-          try? fileManager.removeItem(atPath: resolvedCandidate)
+          do {
+            try fileManager.removeItem(atPath: resolvedCandidate)
+          } catch let error as NSError {
+            if !isFileNotFoundError(error) {
+              logNativeError(
+                "verifyDatabaseFilesRemoved.removeSidecar",
+                path: resolvedCandidate,
+                error: error
+              )
+            }
+          }
         }
         if fileManager.fileExists(atPath: resolvedCandidate) {
           remaining.append(resolvedCandidate)
@@ -265,8 +312,16 @@ public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
       targetURL = rootURL.appendingPathComponent("index.html").standardizedFileURL
     }
 
-    guard let rawData = try? Data(contentsOf: targetURL) else {
-      finishWithErrorResponse(task: task, url: url, status: 404, message: "Failed to read bundled asset")
+    let rawData: Data
+    do {
+      rawData = try Data(contentsOf: targetURL)
+    } catch let error as NSError {
+      if isFileNotFoundError(error) {
+        finishWithErrorResponse(task: task, url: url, status: 404, message: "Bundled asset not found")
+      } else {
+        logNativeError("serveBundledStaticAsset.read", path: targetURL.path, error: error)
+        finishWithErrorResponse(task: task, url: url, status: 500, message: "Failed to read bundled asset")
+      }
       return
     }
 
@@ -307,17 +362,23 @@ public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
       let canonicalRoot = dir.resolvingSymlinksInPath().standardizedFileURL.path
       let rootPrefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
       let cachedFile = dir.appendingPathComponent(attachmentId).resolvingSymlinksInPath().standardizedFileURL
-      if cachedFile.path.hasPrefix(rootPrefix),
-         let data = try? Data(contentsOf: cachedFile) {
-        let headers: [String: String] = [
-          "Content-Type": "application/octet-stream",
-          "Content-Length": "\(data.count)",
-          "X-Content-Type-Options": "nosniff",
-          "Content-Security-Policy": "default-src 'none'; sandbox",
-          "Cache-Control": "no-store"
-        ]
-        finishWithDataResponse(task: task, url: url, status: 200, headers: headers, data: headOnly ? Data() : data)
-        return
+      if cachedFile.path.hasPrefix(rootPrefix) {
+        do {
+          let data = try Data(contentsOf: cachedFile)
+          let headers: [String: String] = [
+            "Content-Type": "application/octet-stream",
+            "Content-Length": "\(data.count)",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cache-Control": "no-store"
+          ]
+          finishWithDataResponse(task: task, url: url, status: 200, headers: headers, data: headOnly ? Data() : data)
+          return
+        } catch let error as NSError {
+          if !isFileNotFoundError(error) {
+            logNativeError("serveAttachment.readCachedFile", path: cachedFile.path, error: error)
+          }
+        }
       }
     }
 
@@ -478,6 +539,45 @@ public class InkadeOfflineShellModule: Module {
     return false
   }
 
+  private func readJsonObject(at fileURL: URL, operation: String) throws -> (Data, [String: Any])? {
+    let data: Data
+    do {
+      data = try Data(contentsOf: fileURL)
+    } catch let error as NSError {
+      if isFileNotFoundError(error) {
+        return nil
+      }
+      logNativeError("\(operation).readFile", path: fileURL.path, error: error)
+      throw wrapNativeError(code: 500, operation: "\(operation).readFile", underlying: error)
+    }
+    do {
+      let decoded = try JSONSerialization.jsonObject(with: data)
+      guard let obj = decoded as? [String: Any] else {
+        throw NSError(
+          domain: "InkadeOfflineShell",
+          code: 422,
+          userInfo: [NSLocalizedDescriptionKey: "\(operation) expected JSON object"]
+        )
+      }
+      return (data, obj)
+    } catch let error as NSError {
+      logNativeError("\(operation).parseJson", path: fileURL.path, error: error)
+      throw wrapNativeError(code: 422, operation: "\(operation).parseJson", underlying: error)
+    }
+  }
+
+  private func removeFileIfPresent(at fileURL: URL, operation: String) -> Bool {
+    do {
+      try FileManager.default.removeItem(at: fileURL)
+      return true
+    } catch let error as NSError {
+      if !isFileNotFoundError(error) {
+        logNativeError(operation, path: fileURL.path, error: error)
+      }
+      return false
+    }
+  }
+
   public func definition() -> ModuleDefinition {
     Name("InkadeOfflineShellModule")
 
@@ -530,9 +630,13 @@ public class InkadeOfflineShellModule: Module {
       self.shareStagingLock.lock()
       defer { self.shareStagingLock.unlock() }
       guard let fileURL = self.resolveStagedShareURL(handle: handle),
-            FileManager.default.fileExists(atPath: fileURL.path),
-            let data = try? Data(contentsOf: fileURL),
-            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            FileManager.default.fileExists(atPath: fileURL.path) else {
+        return nil
+      }
+      guard let (data, obj) = try self.readJsonObject(
+        at: fileURL,
+        operation: "readStagedShareIntent"
+      ) else {
         return nil
       }
       if (obj["consumed"] as? Bool) == true {
@@ -541,7 +645,7 @@ public class InkadeOfflineShellModule: Module {
       let nowMs = Date().timeIntervalSince1970 * 1000
       let createdAt = (obj["createdAt"] as? NSNumber)?.doubleValue ?? 0
       if createdAt <= 0 || nowMs - createdAt > inkadeShareStagingTtlMs {
-        try? FileManager.default.removeItem(at: fileURL)
+        _ = self.removeFileIfPresent(at: fileURL, operation: "readStagedShareIntent.removeExpired")
         return nil
       }
       return String(data: data, encoding: .utf8)
@@ -556,9 +660,13 @@ public class InkadeOfflineShellModule: Module {
             nameRegex.firstMatch(in: name, options: [], range: NSRange(location: 0, length: name.utf16.count)) != nil,
             let dir = self.shareStagingDirectory(),
             let jsonURL = self.resolveStagedShareURL(handle: handle),
-            FileManager.default.fileExists(atPath: jsonURL.path),
-            let jsonData = try? Data(contentsOf: jsonURL),
-            let obj = (try? JSONSerialization.jsonObject(with: jsonData)) as? [String: Any] else {
+            FileManager.default.fileExists(atPath: jsonURL.path) else {
+        return nil
+      }
+      guard let (_, obj) = try self.readJsonObject(
+        at: jsonURL,
+        operation: "readStagedShareAttachmentBase64"
+      ) else {
         return nil
       }
       if (obj["consumed"] as? Bool) == true {
@@ -567,7 +675,10 @@ public class InkadeOfflineShellModule: Module {
       let nowMs = Date().timeIntervalSince1970 * 1000
       let createdAt = (obj["createdAt"] as? NSNumber)?.doubleValue ?? 0
       if createdAt <= 0 || nowMs - createdAt > inkadeShareStagingTtlMs {
-        try? FileManager.default.removeItem(at: jsonURL)
+        _ = self.removeFileIfPresent(
+          at: jsonURL,
+          operation: "readStagedShareAttachmentBase64.removeExpired"
+        )
         return nil
       }
       guard let attachment = obj["attachment"] as? [String: Any],
@@ -588,9 +699,24 @@ public class InkadeOfflineShellModule: Module {
       let prefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
       let fileURL = dir.appendingPathComponent(attachmentUri).resolvingSymlinksInPath().standardizedFileURL
       guard fileURL.path.hasPrefix(prefix),
-            FileManager.default.fileExists(atPath: fileURL.path),
-            let data = try? Data(contentsOf: fileURL),
-            data.count <= 10 * 1024 * 1024 else {
+            FileManager.default.fileExists(atPath: fileURL.path) else {
+        return nil
+      }
+      let data: Data
+      do {
+        data = try Data(contentsOf: fileURL)
+      } catch let error as NSError {
+        if isFileNotFoundError(error) {
+          return nil
+        }
+        logNativeError("readStagedShareAttachmentBase64.readAttachment", path: fileURL.path, error: error)
+        throw wrapNativeError(
+          code: 500,
+          operation: "readStagedShareAttachmentBase64.readAttachment",
+          underlying: error
+        )
+      }
+      guard data.count <= 10 * 1024 * 1024 else {
         return nil
       }
       return data.base64EncodedString()
@@ -600,40 +726,71 @@ public class InkadeOfflineShellModule: Module {
       self.shareStagingLock.lock()
       defer { self.shareStagingLock.unlock() }
       guard let fileURL = self.resolveStagedShareURL(handle: handle),
-            FileManager.default.fileExists(atPath: fileURL.path),
-            let data = try? Data(contentsOf: fileURL),
-            var obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            FileManager.default.fileExists(atPath: fileURL.path) else {
         return false
       }
+      guard let (_, loadedObj) = try self.readJsonObject(
+        at: fileURL,
+        operation: "consumeStagedShareIntent"
+      ) else {
+        return false
+      }
+      var obj = loadedObj
       if (obj["consumed"] as? Bool) == true {
         return false
       }
       obj["consumed"] = true
       obj["consumedAt"] = Int64(Date().timeIntervalSince1970 * 1000)
-      guard let updated = try? JSONSerialization.data(withJSONObject: obj, options: []) else {
-        return false
+      let updated: Data
+      do {
+        updated = try JSONSerialization.data(withJSONObject: obj, options: [])
+      } catch let error as NSError {
+        logNativeError("consumeStagedShareIntent.serializeJson", path: fileURL.path, error: error)
+        throw wrapNativeError(
+          code: 500,
+          operation: "consumeStagedShareIntent.serializeJson",
+          underlying: error
+        )
       }
       do {
         try updated.write(to: fileURL, options: .atomic)
         return true
-      } catch {
-        return false
+      } catch let error as NSError {
+        logNativeError("consumeStagedShareIntent.writeFile", path: fileURL.path, error: error)
+        throw wrapNativeError(
+          code: 500,
+          operation: "consumeStagedShareIntent.writeFile",
+          underlying: error
+        )
       }
     }
 
     AsyncFunction("purgeStagedShareIntents") { () -> Int in
       self.shareStagingLock.lock()
       defer { self.shareStagingLock.unlock() }
-      guard let dir = self.shareStagingDirectory(),
-            let items = try? FileManager.default.contentsOfDirectory(
-              at: dir,
-              includingPropertiesForKeys: nil
-            ) else {
+      guard let dir = self.shareStagingDirectory() else {
         return 0
+      }
+      let items: [URL]
+      do {
+        items = try FileManager.default.contentsOfDirectory(
+          at: dir,
+          includingPropertiesForKeys: nil
+        )
+      } catch let error as NSError {
+        if isFileNotFoundError(error) {
+          return 0
+        }
+        logNativeError("purgeStagedShareIntents.listDirectory", path: dir.path, error: error)
+        throw wrapNativeError(
+          code: 500,
+          operation: "purgeStagedShareIntents.listDirectory",
+          underlying: error
+        )
       }
       var removed = 0
       for item in items {
-        if (try? FileManager.default.removeItem(at: item)) != nil {
+        if self.removeFileIfPresent(at: item, operation: "purgeStagedShareIntents.removeItem") {
           removed += 1
         }
       }
