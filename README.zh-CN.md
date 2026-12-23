@@ -28,15 +28,15 @@
   &nbsp;·&nbsp;
   <a href="#mobile">移动端</a>
   &nbsp;·&nbsp;
-  <a href="#架构全景">系统架构</a>
+  <a href="#architecture">系统架构</a>
   &nbsp;·&nbsp;
-  <a href="#安全与透明信任边界">安全模型</a>
+  <a href="#security-and-trust-boundaries">安全模型</a>
   &nbsp;·&nbsp;
-  <a href="#本地优先-sync-v4">Sync V4</a>
+  <a href="#local-first-sync-v4">Sync V4</a>
   &nbsp;·&nbsp;
-  <a href="#mcp-与开放集成">MCP 集成</a>
+  <a href="#mcp-and-integration">MCP 集成</a>
   &nbsp;·&nbsp;
-  <a href="#多端生态">多端生态</a>
+  <a href="#ecosystem">多端生态</a>
 </p>
 
 <br />
@@ -199,13 +199,53 @@ bun run scripts/seed-showcase.ts --url http://localhost:3456 --locale zh-CN
 
 <a id="mobile"></a>
 
-<!-- MOBILE_SECTION_SLOT:START -->
-## 移动端（Native-First）
+## 原生移动伴侣（`apps/mobile`）
 
-Inkade 提供基于 **Native-First React Native（`apps/mobile`）** 的移动端客户端，底层复用共享 `@inkade/sync-engine/sqlite-adapter` **Sync V4** 双区引擎与 `expo-sqlite`，并通过独立零路由 **`@inkade/editor-host`** 提供离线富文本与大纲编辑（产物 `packages/editor-host/dist` 直接同步至 `apps/mobile/assets/web-dist`）。
+**拒绝整站套壳 WebView —— 真正的 Native-First 原生移动工作空间，底座直连离线 `expo-sqlite` Sync V4 引擎与独立隔离的离线 `@inkade/editor-host` 画布。**
 
-_完整移动端特性介绍与隔离 Android 模拟器高清实拍截图由移动端并行分支交付，将在合流阶段嵌入本槽位。_
-<!-- MOBILE_SECTION_SLOT:END -->
+<p align="center">
+  <img alt="Inkade 移动端 Android 15 五屏实景：今日焦点与大纲记录流、原生任务工作台、收件箱剪藏与左滑分拣、资料库空间与文档、离线阅读器画布" src="./docs/assets/showcase/zh-CN/mobile-showcase.png" width="100%" />
+</p>
+
+<p align="center">
+  <sub><em>Android 15 ARM64 Release APK 真机模拟器实拍（1080×2400，Demo Mode 09:41）：今日大纲 · 原生任务 · 统一收件箱 · 资料库 · 离线 <code>@inkade/editor-host</code> 阅读器。</em></sub>
+</p>
+
+- **Native-First 原生壳，告别桌面缩微套壳**：基于 **Expo 58 / React Native 0.88 (Fabric) / Expo Router** 构建 **4 个原生主 Tab**（`今日`、`待办`、`收件箱`、`资料库`）+ 拇指区全局 `+` 速记入口（`formSheet`）、`0ms` 本地 SQLite FTS5 全文检索与模块化设置（外观、阅读、同步、冲突、工作区）。原独立 `threads` Tab 已正式退役，统一收敛至 `收件箱` 审批/异常分拣与文档协同入口。
+- **独立离线编辑画布（严守 App Store 2.5.2 / 4.7.2 合规）**：富文本阅读与双引擎 `Article` / `Outline` 编辑下沉至零路由静态产物（`packages/editor-host/dist` → `apps/mobile/assets/web-dist`，当前实测 **`7.20 MiB` / `75` 文件**，`7.00 MiB` 软基线 / `8.50 MiB` 硬天花板）。零远程 HTML/JS 热更新、零 PWA Service Worker，并彻底剥离 `pdf` / `graph` / `calendar` / `datepicker` / `temporal` 等桌面重包。
+- **Local-First `expo-sqlite` Sync V4 与纯离线 `local_only` 本地库**：与 Web 端共享 `@inkade/sync-engine/sqlite-adapter` 双区模型（`local_outbox_*` + `local_replica_*` + `local_replica_fts` FTS5）。新装支持直接进入纯离线 `local_only` 模式，内建 **7 项远程受限能力矩阵**（`cloud_transcription`、`web_clip_ingest`、`share_links`、`remote_permissions`、`remote_ai_briefing`、`realtime_sse`、`workspace_switch`）遇限弹出友好引导前往应用内 `/connect` 连接页，绝不抛出 401；同时支持阅读字体、字号与纸张模式的无损双向 `UserPreferences` 同步。
+- **移动端纵深安全与物理擦除**：Scoped Token 仅存 **Keychain / Keystore**（`expo-secure-store`，拒绝明文 SQLite KV 回退）；**Bridge v2** 强制同源 `event.origin` 校验、无条件 `sessionToken` 验证与切文档 `rotate_session_token` 轮换；登出或吊销时调用原生 `InkadeOfflineShellModule.releaseSqliteDbPath()` 执行 **5 步物理擦除**并核验 `.db` / `.db-wal` / `.db-shm` 彻底清除；Expo 原生插件默认 **fail-closed**（缺正式 upload keystore 抛 `GradleException` 拒绝签名、`network_security_config.xml` 默认 HTTPS-only 且禁通配明文与 `allowBackup="false"`、剥离 `SYSTEM_ALERT_WINDOW` 权限）。
+- **原生系统集成与当代玻璃质感**：内置 **Android `ACTION_SEND` v2 暂存分享**（私密缓存目录、24 小时 TTL、上限 64 文件 / 10 MiB，正文绝不进入 URL query）、**Android `InkadeTodayWidgetProvider` 桌面小组件**、**iOS `InkadeShareExtension` + `InkadeTodayWidget` WidgetKit**（App Group `group.app.inkade.mobile`），按平台自动启用原生玻璃材质（**iOS 26+ `expo-glass-effect`**、**iOS `< 26` `expo-blur`**、**Android 12+ 自研 `modules/inkade-glass` GPU `RenderEffect`**），完整适配触感反馈、大字体、横竖屏 Safe Area 与 `en-US` / `zh-CN` 双语对称。
+
+<details>
+<summary><strong>展开查看 5 张 1080×2400 单屏原图</strong></summary>
+<br />
+<table>
+  <tr>
+    <td width="20%" align="center"><a href="./docs/assets/showcase/zh-CN/mobile/daily.png"><img src="./docs/assets/showcase/zh-CN/mobile/daily.png" width="100%" alt="今日" /></a><br /><sub><strong>今日</strong></sub></td>
+    <td width="20%" align="center"><a href="./docs/assets/showcase/zh-CN/mobile/tasks.png"><img src="./docs/assets/showcase/zh-CN/mobile/tasks.png" width="100%" alt="待办" /></a><br /><sub><strong>待办</strong></sub></td>
+    <td width="20%" align="center"><a href="./docs/assets/showcase/zh-CN/mobile/inbox.png"><img src="./docs/assets/showcase/zh-CN/mobile/inbox.png" width="100%" alt="收件箱" /></a><br /><sub><strong>收件箱（剪藏）</strong></sub></td>
+    <td width="20%" align="center"><a href="./docs/assets/showcase/zh-CN/mobile/library.png"><img src="./docs/assets/showcase/zh-CN/mobile/library.png" width="100%" alt="资料库" /></a><br /><sub><strong>资料库</strong></sub></td>
+    <td width="20%" align="center"><a href="./docs/assets/showcase/zh-CN/mobile/reader.png"><img src="./docs/assets/showcase/zh-CN/mobile/reader.png" width="100%" alt="离线阅读器" /></a><br /><sub><strong>离线阅读器</strong></sub></td>
+  </tr>
+</table>
+</details>
+
+```bash
+# 构建、同步并校验独立离线编辑画布静态包（SHA-256 双向一致 + 体积预算）
+bun run prepare:mobile-editor
+
+# 校验 Expo 原生插件（14 份内存渲染产物 + Swift try? 单调白名单）
+bun run verify:native-plugins
+
+# 校验 prebuild 生成的 Android 工程（fail-closed 签名 + HTTPS-only 网络策略）
+bun run --cwd apps/mobile verify:android-security
+
+# 运行移动端单测、字段对等与 local_only 能力矩阵测试
+bun run --cwd apps/mobile test
+```
+
+> **提示**：可在隔离非 5554 端口模拟器上一键复现本组双语截图：`bun run scripts/capture-mobile-showcase.ts --device emulator-5556 --avd InkadeA1 --apk <path-to-release.apk> --locale both`（内置 fail-closed 拦截，严禁操作 `emulator-5554`，退出时自动恢复系统状态栏）。
 
 ---
 
@@ -255,7 +295,7 @@ flowchart LR
 
 ## 本地优先 Sync V4（`wa-sqlite` · 零 COOP/COEP · TLA+）
 
-Inkade 的离线同步引擎通过 `@inkade/sync-engine/sqlite-adapter` 在 Web 与 Mobile 复用同一套 SQLite 双区 Schema（无 Dexie、无 MiniSearch、无双套客户端库）：
+Inkade 的离线同步引擎通过 `@inkade/sync-engine/sqlite-adapter` 在 Web 与 Mobile 复用同一套 SQLite 双区 Schema 与 FTS5 全文索引，无需维护两套割裂的客户端数据库：
 
 - **零 COOP/COEP 浏览器持久化**：Web 默认在 Dedicated Worker 内加载同步 `wa-sqlite.wasm`（`OPFSCoopSyncVFS`），不依赖 `SharedArrayBuffer`，免除跨源嵌入响应头负担；隐私模式或 OPFS 受限时按需懒加载异步 `wa-sqlite-async.wasm`（`IDBBatchAtomicVFS`）。
 - **双区故障隔离**：**Outbox Zone**（`local_outbox_mutations`、`local_dead_letters`、`local_pending_blobs`、`local_rpc_dedup`）在副本重建时原封保留；**Replica Zone**（`local_replica_entities`、`local_replica_fts`、`local_replica_property_index`、`local_replica_tags`）可在 Schema/Scope/Epoch 变化时干净重建。
@@ -366,7 +406,7 @@ bun run test:e2e                 # Playwright E2E（含离线 SQLite 混沌、En
 
 ## 文档与开源许可
 
-- [系统架构蓝图](./docs/ARCHITECTURE.md) · [技术选型与 ADR](./docs/TECH-STACK.md) · [部署运维手册](./docs/DEPLOYMENT.md) · [宿主集成指南](./docs/INTEGRATION-GUIDE.md) · [设计系统规范](./docs/UX-DESIGN-SYSTEM.md) · [剪藏扩展架构](./docs/CLIPPER-ARCHITECTURE.md)
+- [系统架构蓝图](./docs/ARCHITECTURE.md) · [技术选型与 ADR](./docs/TECH-STACK.md) · [部署运维手册](./docs/DEPLOYMENT.md) · [宿主集成指南](./docs/INTEGRATION-GUIDE.md) · [设计系统规范](./docs/UX-DESIGN-SYSTEM.md) · [移动端架构](./docs/MOBILE-ARCHITECTURE.md) · [剪藏扩展架构](./docs/CLIPPER-ARCHITECTURE.md)
 - [工程开发标准](./docs/DEVELOPMENT-STANDARDS.md) · [代码洁癖活规范](./docs/CODE-HYGIENE-LIVING-SPEC.md) · [门禁账本](./GATES.md) · [安全策略](./SECURITY.md) · [更新日志](./CHANGELOG.md) · [第三方声明](./THIRD-PARTY-NOTICES.md)
 
 本项目基于 **[MIT License](./LICENSE)** 开源，依赖树严格限制为宽松许可（MIT / Apache-2.0 / BSD / ISC / CC0-1.0），零 AGPL / GPL / BSL 运行时依赖（由 `bun run check:licenses` 自动守护）。

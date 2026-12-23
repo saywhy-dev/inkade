@@ -199,13 +199,53 @@ Switch visual identity live with zero page reloads and strict L1 layout invarian
 
 <a id="mobile"></a>
 
-<!-- MOBILE_SECTION_SLOT:START -->
-## Mobile (Native-First)
+## Native Mobile Companion (`apps/mobile`)
 
-Inkade ships a **Native-First React Native (`apps/mobile`)** client powered by `expo-sqlite` over the shared `@inkade/sync-engine/sqlite-adapter` **Sync V4** dual-zone engine and the standalone offline **`@inkade/editor-host`** canvas (`packages/editor-host/dist` synced directly into `apps/mobile/assets/web-dist`).
+**A true Native-First mobile workspace — not a shrunken WebView wrapper — backed by an offline `expo-sqlite` Sync V4 engine and a strictly isolated offline `@inkade/editor-host` canvas.**
 
-_Full mobile walkthrough and isolated Android emulator screenshots are staged in the parallel mobile showcase branch and will be merged into this slot._
-<!-- MOBILE_SECTION_SLOT:END -->
+<p align="center">
+  <img alt="Inkade Mobile 5-screen showcase on Android 15: Daily Focus & Outline Stream, Native Tasks, Inbox Clips & Swipe Triage, Library Spaces & Documents, and Offline Reader Canvas" src="./docs/assets/showcase/mobile-showcase.png" width="100%" />
+</p>
+
+<p align="center">
+  <sub><em>Real Android 15 ARM64 Release APK screenshots (1080×2400, Demo Mode 09:41): Daily Outline · Native Tasks · Unified Inbox · Library · Offline <code>@inkade/editor-host</code> Reader.</em></sub>
+</p>
+
+- **Native-First shell, zero desktop-wrapper compromise**: Built with **Expo 58 / React Native 0.88 (Fabric) / Expo Router** across **4 native tabs** (`Daily`, `Tasks`, `Inbox`, `Library`) plus a thumb-zone `+` Quick Capture button (`formSheet`), `0ms` local SQLite FTS5 Search, and modular Settings (`appearance`, `reading`, `sync`, `conflicts`, `workspace`). Legacy standalone `threads` navigation is retired and unified directly into `Inbox` triage & document collaboration.
+- **Standalone offline editor canvas (App Store 2.5.2 / 4.7.2 safe)**: Rich-text reading and dual-engine `Article` / `Outline` editing run inside a dedicated zero-route static bundle (`packages/editor-host/dist` → `apps/mobile/assets/web-dist`, currently **`7.20 MiB` / `75` files** against a `7.00 MiB` advisory / `8.50 MiB` hard ceiling). Zero remote HTML/JS hot-updates, zero PWA service workers, and zero desktop-heavy chunks (`pdf`, `graph`, `calendar`, `datepicker`, `temporal`).
+- **Local-First `expo-sqlite` Sync V4 & standalone `local_only` vault**: Shares `@inkade/sync-engine/sqlite-adapter` with the Web app (`local_outbox_*` + `local_replica_*` + `local_replica_fts` FTS5). Fresh installs can run offline in `local_only` mode with an explicit **7-capability remote guard matrix** (`cloud_transcription`, `web_clip_ingest`, `share_links`, `remote_permissions`, `remote_ai_briefing`, `realtime_sse`, `workspace_switch`) that guides users to the in-app `/connect` setup instead of throwing 401 errors — plus lossless bidirectional `UserPreferences` sync for reader font, size, and paper mode.
+- **Defense-in-depth mobile security & physical wipe**: Scoped tokens are stored exclusively in **Keychain / Keystore** (`expo-secure-store`, refusing plaintext SQLite KV fallback). **Bridge v2** enforces exact same-origin `event.origin` validation, unconditional per-session `sessionToken` checks, and `rotate_session_token` on document reuse. Sign-out/revocation runs a **5-step physical wipe** via `InkadeOfflineShellModule.releaseSqliteDbPath()` and verifies `.db` / `.db-wal` / `.db-shm` removal before updating the namespace registry. Expo config plugins are **fail-closed** (`GradleException` on missing release upload keystore, HTTPS-only `network_security_config.xml` with `allowBackup="false"`, and `SYSTEM_ALERT_WINDOW` stripped).
+- **OS-native integrations & tactile materiality**: Ships **Android staged `ACTION_SEND` sharing** (private cache staging, 24h TTL, 64 files / 10 MiB cap, never leaking body text in deep-link queries), **Android `InkadeTodayWidgetProvider`**, **iOS `InkadeShareExtension` + `InkadeTodayWidget` WidgetKit** (App Group `group.app.inkade.mobile`), native glass materiality (**iOS 26+ `expo-glass-effect`**, **iOS `< 26` `expo-blur`**, **Android 12+ local `modules/inkade-glass` GPU `RenderEffect`**), haptics, Dynamic Type / safe-area adaptation, and 100% `en-US` / `zh-CN` parity.
+
+<details>
+<summary><strong>Inspect individual 1080×2400 mobile screenshots</strong></summary>
+<br />
+<table>
+  <tr>
+    <td width="20%" align="center"><a href="./docs/assets/showcase/mobile/daily.png"><img src="./docs/assets/showcase/mobile/daily.png" width="100%" alt="Daily" /></a><br /><sub><strong>Daily</strong></sub></td>
+    <td width="20%" align="center"><a href="./docs/assets/showcase/mobile/tasks.png"><img src="./docs/assets/showcase/mobile/tasks.png" width="100%" alt="Tasks" /></a><br /><sub><strong>Tasks</strong></sub></td>
+    <td width="20%" align="center"><a href="./docs/assets/showcase/mobile/inbox.png"><img src="./docs/assets/showcase/mobile/inbox.png" width="100%" alt="Inbox" /></a><br /><sub><strong>Inbox (Clips)</strong></sub></td>
+    <td width="20%" align="center"><a href="./docs/assets/showcase/mobile/library.png"><img src="./docs/assets/showcase/mobile/library.png" width="100%" alt="Library" /></a><br /><sub><strong>Library</strong></sub></td>
+    <td width="20%" align="center"><a href="./docs/assets/showcase/mobile/reader.png"><img src="./docs/assets/showcase/mobile/reader.png" width="100%" alt="Offline Reader" /></a><br /><sub><strong>Offline Reader</strong></sub></td>
+  </tr>
+</table>
+</details>
+
+```bash
+# Build, sync, and verify the standalone offline editor bundle (SHA-256 parity + budget check)
+bun run prepare:mobile-editor
+
+# Audit Expo native plugins (14 rendered artifacts + Swift try? monotonicity)
+bun run verify:native-plugins
+
+# Audit generated Android project (fail-closed release signing + HTTPS-only config)
+bun run --cwd apps/mobile verify:android-security
+
+# Run mobile unit, parity, and local_only capability matrix tests
+bun run --cwd apps/mobile test
+```
+
+> **Tip**: Re-generate these isolated Android showcase captures with `bun run scripts/capture-mobile-showcase.ts --device emulator-5556 --avd InkadeA1 --apk <path-to-release.apk> --locale both` (strictly refuses `emulator-5554` and cleans up Demo Mode on exit).
 
 ---
 
@@ -255,7 +295,7 @@ System prompts are not a security boundary. Inkade enforces isolation at the SQL
 
 ## Local-First Sync V4 (`wa-sqlite` · Zero COOP/COEP · TLA+)
 
-Inkade's offline engine runs the **same dual-zone SQLite adapter** (`@inkade/sync-engine/sqlite-adapter`) across Web and Mobile — no Dexie, no MiniSearch, no duplicate client databases:
+Inkade's offline engine runs the **same dual-zone SQLite adapter** (`@inkade/sync-engine/sqlite-adapter`) across Web and Mobile — a single SQLite + FTS5 model with zero duplicate client databases:
 
 - **Zero COOP/COEP browser storage**: Web loads synchronous `wa-sqlite.wasm` (`OPFSCoopSyncVFS`) inside a Dedicated Worker — no `SharedArrayBuffer` required, keeping cross-origin embeds frictionless. Under private browsing or restricted OPFS, it lazily falls back to `wa-sqlite-async.wasm` (`IDBBatchAtomicVFS`).
 - **Dual-zone isolation**: **Outbox Zone** (`local_outbox_mutations`, `local_dead_letters`, `local_pending_blobs`, `local_rpc_dedup`) survives replica resets untouched; **Replica Zone** (`local_replica_entities`, `local_replica_fts`, `local_replica_property_index`, `local_replica_tags`) rebuilds cleanly on schema/scope/epoch shifts.
@@ -366,7 +406,7 @@ bun run test:e2e                 # Playwright E2E (incl. offline SQLite chaos, E
 
 ## Documentation & License
 
-- [Architecture Blueprint](./docs/ARCHITECTURE.md) · [Tech Stack & ADRs](./docs/TECH-STACK.md) · [Deployment Guide](./docs/DEPLOYMENT.md) · [Host Integration Guide](./docs/INTEGRATION-GUIDE.md) · [UX Design System](./docs/UX-DESIGN-SYSTEM.md) · [Web Clipper Architecture](./docs/CLIPPER-ARCHITECTURE.md)
+- [Architecture Blueprint](./docs/ARCHITECTURE.md) · [Tech Stack & ADRs](./docs/TECH-STACK.md) · [Deployment Guide](./docs/DEPLOYMENT.md) · [Host Integration Guide](./docs/INTEGRATION-GUIDE.md) · [UX Design System](./docs/UX-DESIGN-SYSTEM.md) · [Mobile Architecture](./docs/MOBILE-ARCHITECTURE.md) · [Web Clipper Architecture](./docs/CLIPPER-ARCHITECTURE.md)
 - [Development Standards](./docs/DEVELOPMENT-STANDARDS.md) · [Code Hygiene Spec](./docs/CODE-HYGIENE-LIVING-SPEC.md) · [Gate Ledger](./GATES.md) · [Security Policy](./SECURITY.md) · [Changelog](./CHANGELOG.md) · [Third-Party Notices](./THIRD-PARTY-NOTICES.md)
 
 Licensed under the **[MIT License](./LICENSE)** — strictly permissive dependencies (MIT / Apache-2.0 / BSD / ISC / CC0-1.0); zero AGPL, GPL, or BSL code anywhere in the runtime graph (enforced by `bun run check:licenses`).
