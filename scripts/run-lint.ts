@@ -29,8 +29,10 @@ export type LintShardLabel = (typeof LINT_SHARD_LABELS)[number];
 const CORE_PACKAGE_SHARD = new Set([
   "ade-kit",
   "cli",
+  "client-runtime",
   "core",
   "db",
+  "migration-core",
   "sdk",
   "sync-engine",
 ]);

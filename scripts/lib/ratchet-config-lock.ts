@@ -48,6 +48,33 @@ export const GATE_CONFIG_FILES = {
   verifyNativePlugins: "apps/mobile/scripts/verify-native-plugins.ts",
 } as const;
 
+/**
+ * Deterministic static 1:1 package-migration path remaps for Slice 3.1a.
+ * Kept static inside this Tier G1 module (no PR-only governance env checks) so both PR
+ * checks and post-merge push CI evaluate migrations identically.
+ */
+export const PACKAGE_PATH_REMAPS: Readonly<Record<string, string>> = {
+  "packages/sdk/src/react/sync/": "packages/client-runtime/src/sync/",
+  "packages/sdk/src/react/replica/": "packages/client-runtime/src/replica/",
+  "packages/sdk/src/react/replica/replica-cache-sync.ts":
+    "packages/client-runtime/src/replica/replica-cache-sync.ts",
+};
+
+function buildReversePathRemaps(
+  remaps: Readonly<Record<string, string>>,
+): ReadonlyMap<string, readonly string[]> {
+  const reverse = new Map<string, string[]>();
+  for (const [oldPath, newPath] of Object.entries(remaps)) {
+    const existing = reverse.get(newPath);
+    if (existing) {
+      existing.push(oldPath);
+    } else {
+      reverse.set(newPath, [oldPath]);
+    }
+  }
+  return reverse;
+}
+
 function readStringArray(source: string, name: string): readonly string[] | undefined {
   const val = readConst(source, name);
   if (!Array.isArray(val)) return undefined;
@@ -62,6 +89,7 @@ function lockSupersetList(
   label: string,
   violations: string[],
   kind: "array" | "set",
+  remaps?: Readonly<Record<string, string>>,
 ): void {
   const reader = kind === "array" ? readStringArray : readStringSet;
   const baseList = reader(baseSrc, constName);
@@ -72,10 +100,22 @@ function lockSupersetList(
     return;
   }
   const curSet = new Set(curList);
+  const reverseRemaps = remaps ? buildReversePathRemaps(remaps) : null;
+  const claimedTargets = new Set<string>();
   for (const item of baseList) {
-    if (!curSet.has(item)) {
-      violations.push(`[${label}] ${file}: ${constName} removed required entry "${item}".`);
+    if (curSet.has(item)) continue;
+    const mapped = remaps && Object.hasOwn(remaps, item) ? remaps[item] : undefined;
+    const sources = mapped !== undefined && reverseRemaps ? reverseRemaps.get(mapped) : undefined;
+    if (
+      mapped !== undefined &&
+      sources?.length === 1 &&
+      curSet.has(mapped) &&
+      !claimedTargets.has(mapped)
+    ) {
+      claimedTargets.add(mapped);
+      continue;
     }
+    violations.push(`[${label}] ${file}: ${constName} removed required entry "${item}".`);
   }
 }
 
@@ -138,6 +178,54 @@ function registryEntryKey(entry: RegistryEntryRecord): string {
   return JSON.stringify([entry.file, entry.symbol, entry.literal]);
 }
 
+function countRegistryEntries(entries: readonly RegistryEntryRecord[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const entry of entries) {
+    const key = registryEntryKey(entry);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function getUniqueRemappedOldKey(
+  entry: RegistryEntryRecord,
+  remaps: Readonly<Record<string, string>>,
+  reverseRemaps: ReadonlyMap<string, readonly string[]>,
+): string | undefined {
+  const oldPaths = reverseRemaps.get(entry.file);
+  if (oldPaths?.length !== 1) return undefined;
+  const oldPath = oldPaths[0];
+  if (oldPath === undefined || !Object.hasOwn(remaps, oldPath) || remaps[oldPath] !== entry.file) {
+    return undefined;
+  }
+  return registryEntryKey({
+    file: oldPath,
+    symbol: entry.symbol,
+    literal: entry.literal,
+  });
+}
+
+function tryConsumeRemappedEntry(
+  entry: RegistryEntryRecord,
+  deficit: number,
+  baseCounts: ReadonlyMap<string, number>,
+  curCounts: ReadonlyMap<string, number>,
+  remaps: Readonly<Record<string, string>>,
+  reverseRemaps: ReadonlyMap<string, readonly string[]>,
+  consumedOldKeys: Map<string, number>,
+): number {
+  const oldKey = getUniqueRemappedOldKey(entry, remaps, reverseRemaps);
+  if (oldKey === undefined) return 0;
+  const baseOldCount = baseCounts.get(oldKey) ?? 0;
+  const curOldCount = curCounts.get(oldKey) ?? 0;
+  if (baseOldCount === 0 || curOldCount !== 0) return 0;
+  const alreadyUsed = consumedOldKeys.get(oldKey) ?? 0;
+  const available = Math.max(0, baseOldCount - alreadyUsed);
+  const matched = Math.min(deficit, available);
+  if (matched > 0) consumedOldKeys.set(oldKey, alreadyUsed + matched);
+  return matched;
+}
+
 export function lockRegistryEntriesMonotonic(
   file: string,
   constName: string,
@@ -145,6 +233,7 @@ export function lockRegistryEntriesMonotonic(
   curSrc: string | undefined,
   label: string,
   violations: string[],
+  remaps?: Readonly<Record<string, string>>,
 ): void {
   if (baseSrc === undefined) return;
   if (curSrc === undefined) {
@@ -158,27 +247,47 @@ export function lockRegistryEntriesMonotonic(
     violations.push(`[${label}] ${file}: ${constName} was removed or made unparseable.`);
     return;
   }
-  const baseCounts = new Map<string, number>();
-  for (const entry of baseEntries) {
-    const key = registryEntryKey(entry);
-    baseCounts.set(key, (baseCounts.get(key) ?? 0) + 1);
-  }
-  const curCounts = new Map<string, number>();
-  for (const entry of curEntries) {
-    const key = registryEntryKey(entry);
-    curCounts.set(key, (curCounts.get(key) ?? 0) + 1);
-  }
+  const baseCounts = countRegistryEntries(baseEntries);
+  const curCounts = countRegistryEntries(curEntries);
   const entryByKey = new Map<string, RegistryEntryRecord>();
   for (const entry of curEntries) entryByKey.set(registryEntryKey(entry), entry);
+
+  const reverseRemaps = remaps ? buildReversePathRemaps(remaps) : null;
+  const consumedOldKeys = new Map<string, number>();
+  let usedRemap = false;
+
   for (const [key, count] of curCounts) {
     const baseCount = baseCounts.get(key) ?? 0;
-    if (count > baseCount) {
-      const entry = entryByKey.get(key);
+    if (count <= baseCount) continue;
+    let deficit = count - baseCount;
+    const entry = entryByKey.get(key);
+    if (entry && baseCount === 0 && remaps && reverseRemaps) {
+      const matched = tryConsumeRemappedEntry(
+        entry,
+        deficit,
+        baseCounts,
+        curCounts,
+        remaps,
+        reverseRemaps,
+        consumedOldKeys,
+      );
+      if (matched > 0) {
+        deficit -= matched;
+        usedRemap = true;
+      }
+    }
+    if (deficit > 0) {
       const suffix = entry?.literal ? ` (${entry.literal})` : "";
       violations.push(
         `[${label}] ${file}: ${constName} added new entry ${entry?.file ?? "unknown"}::${entry?.symbol ?? "unknown"}${suffix}.`,
       );
     }
+  }
+
+  if (usedRemap && curEntries.length > baseEntries.length) {
+    violations.push(
+      `[${label}] ${file}: ${constName} total entry count increased (${baseEntries.length} -> ${curEntries.length}).`,
+    );
   }
 }
 
@@ -353,7 +462,16 @@ function lockCodeSmellPathClassConfig(
     return;
   }
   if (baseSrc === undefined || curSrc === undefined) return;
-  lockSupersetList(file, "DOMAIN_PATH_PREFIXES", baseSrc, curSrc, label, violations, "array");
+  lockSupersetList(
+    file,
+    "DOMAIN_PATH_PREFIXES",
+    baseSrc,
+    curSrc,
+    label,
+    violations,
+    "array",
+    PACKAGE_PATH_REMAPS,
+  );
   lockSupersetList(file, "DOMAIN_EXACT_FILES", baseSrc, curSrc, label, violations, "set");
   lockSubsetList(file, "DISPLAY_PATH_PREFIXES", baseSrc, curSrc, label, violations, "array");
   lockSubsetList(file, "DISPLAY_APP_TSX_PREFIXES", baseSrc, curSrc, label, violations, "array");
@@ -452,7 +570,15 @@ function lockDomainLiteralOpenStringsConfig(
     violations.push(`[${label}] ${file} was deleted.`);
     return;
   }
-  lockRegistryEntriesMonotonic(file, "OPEN_STRING_REGISTRY", baseSrc, curSrc, label, violations);
+  lockRegistryEntriesMonotonic(
+    file,
+    "OPEN_STRING_REGISTRY",
+    baseSrc,
+    curSrc,
+    label,
+    violations,
+    PACKAGE_PATH_REMAPS,
+  );
 }
 
 function lockDomainLiteralsConfig(

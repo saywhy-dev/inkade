@@ -123,6 +123,8 @@ export default [
         { type: "db", pattern: "packages/db/**" },
         { type: "sdk", pattern: "packages/sdk/src/**" },
         { type: "sync-engine", pattern: "packages/sync-engine/src/**" },
+        { type: "migration-core", pattern: "packages/migration-core/**" },
+        { type: "client-runtime", pattern: "packages/client-runtime/**" },
         { type: "ade-kit", pattern: "packages/ade-kit/src/**" },
         { type: "cli", pattern: "packages/cli/src/**" },
         { type: "ui", pattern: "packages/ui/src/**" },
@@ -311,6 +313,35 @@ export default [
               },
             },
             {
+              from: { element: { type: "migration-core" } },
+              allow: {
+                to: {
+                  module: {
+                    origin: "external",
+                    source: ["@inkade/core", "@inkade/core/*"],
+                  },
+                },
+              },
+            },
+            {
+              from: { element: { type: "client-runtime" } },
+              allow: {
+                to: {
+                  module: {
+                    origin: "external",
+                    source: [
+                      "@inkade/core",
+                      "@inkade/core/*",
+                      "@inkade/sync-engine",
+                      "@inkade/sync-engine/*",
+                      "@inkade/sdk",
+                      "@inkade/sdk/*",
+                    ],
+                  },
+                },
+              },
+            },
+            {
               from: { element: { type: "ade-kit" } },
               allow: {
                 to: { module: { origin: "external", source: ["@inkade/core", "@inkade/sdk", "@inkade/sdk/*"] } },
@@ -467,6 +498,8 @@ export default [
                       "@inkade/sdk/*",
                       "@inkade/sync-engine",
                       "@inkade/sync-engine/*",
+                      "@inkade/client-runtime",
+                      "@inkade/client-runtime/*",
                       "@inkade/ade-kit",
                       "@inkade/ui",
                       "@inkade/ui/*",
@@ -533,6 +566,8 @@ export default [
                       "@inkade/sdk/*",
                       "@inkade/sync-engine",
                       "@inkade/sync-engine/*",
+                      "@inkade/client-runtime",
+                      "@inkade/client-runtime/*",
                     ],
                   },
                 },
@@ -775,6 +810,7 @@ export default [
   {
     files: [
       "packages/sdk/src/**/*.{ts,tsx}",
+      "packages/client-runtime/src/**/*.{ts,tsx}",
       "packages/editor/src/**/*.{ts,tsx}",
       "packages/editor-host/src/**/*.{ts,tsx}",
       "packages/ui/src/**/*.{ts,tsx}",
@@ -838,6 +874,7 @@ export default [
   {
     files: [
       "packages/core/src/**/*.{ts,tsx}",
+      "packages/migration-core/src/**/*.{ts,tsx}",
       "packages/cli/src/**/*.{ts,tsx}",
       "packages/clipper-core/src/**/*.{ts,tsx}",
       "packages/ade-kit/src/**/*.{ts,tsx}",

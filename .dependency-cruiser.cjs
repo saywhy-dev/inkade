@@ -504,6 +504,74 @@ module.exports = {
       },
     },
     {
+      name: "migration-core-only-core",
+      severity: "error",
+      comment:
+        "V5 DAG (L1.5): @inkade/migration-core may only depend on @inkade/core (forbids sync-engine, db, sdk, client-runtime, ui, editor, and apps/*).",
+      from: {
+        path: "^packages/migration-core/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^packages/(?!core/|migration-core/)",
+          "^apps/",
+          "^@inkade/(?!core(?:/|$)|migration-core(?:/|$))",
+          "node_modules/drizzle-orm(?:/|$)",
+        ],
+      },
+    },
+    {
+      name: "client-runtime-layer-purity",
+      severity: "error",
+      comment:
+        "V5 DAG (L2.5): @inkade/client-runtime may only depend on @inkade/core, @inkade/sync-engine, and @inkade/sdk (forbids db, ui, editor, editor-host, and apps/*).",
+      from: {
+        path: "^packages/client-runtime/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^packages/(?!core/|sync-engine/|sdk/|client-runtime/)",
+          "^apps/",
+          "^@inkade/(?!core(?:/|$)|sync-engine(?:/|$)|sdk(?:/|$)|client-runtime(?:/|$))",
+          "node_modules/drizzle-orm(?:/|$)",
+        ],
+      },
+    },
+    {
+      name: "non-client-layers-no-client-runtime",
+      severity: "error",
+      comment:
+        "V5 DAG (L2.5): only apps/web and apps/mobile may import @inkade/client-runtime; all other packages and apps/server, apps/desktop, apps/clipper must not import it.",
+      from: {
+        path: "^(?:packages/(?!client-runtime/)|apps/(?:server|desktop|clipper)/)",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^packages/client-runtime/",
+          "^@inkade/client-runtime(?:/|$)",
+        ],
+      },
+    },
+    {
+      name: "desktop-no-sdk-sync-engine-or-client-runtime",
+      severity: "error",
+      comment:
+        "V5 DAG (L4): apps/desktop must not depend on @inkade/sdk, @inkade/sync-engine, or @inkade/client-runtime.",
+      from: {
+        path: "^apps/desktop/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^packages/(?:sdk|sync-engine|client-runtime)/",
+          "^@inkade/(?:sdk|sync-engine|client-runtime)(?:/|$)",
+        ],
+      },
+    },
+    {
       name: "parity-test-only",
       severity: "error",
       comment:
