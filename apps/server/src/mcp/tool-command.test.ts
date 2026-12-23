@@ -117,7 +117,7 @@ describe("MCP write-plan classification", () => {
       mutatesSync: false,
     });
     expect(
-      resolveMcpToolWritePlan("get_thread_binding", { consumeSteering: true }, false),
+      resolveMcpToolWritePlan("manage_thread_binding", { action: "consume_steering" }, true),
     ).toMatchObject({ throughPipeline: true, mutating: true, mutatesSync: true });
 
     expect(
@@ -245,9 +245,9 @@ describe("MCP lock-free prepare/commit split hands pipeline context and commits 
   test("withMcpSyncMutationFlag suppresses sync.poke when a dynamic write made zero changelog rows", async () => {
     const f = await fixtures.next();
     const execCtx = createExecutionContext({ transport: "mcp" });
-    const command = createMcpToolCommand<{ readonly bindingId: string; readonly consumeSteering: boolean }>({
-      toolName: "get_thread_binding",
-      plan: resolveMcpToolWritePlan("get_thread_binding", { consumeSteering: true }, false),
+    const command = createMcpToolCommand<{ readonly action: "consume_steering"; readonly bindingId: string }>({
+      toolName: "manage_thread_binding",
+      plan: resolveMcpToolWritePlan("manage_thread_binding", { action: "consume_steering" }, true),
       auditTarget: { spaceId: null, documentId: null, artifactId: null },
       invoke: () => Promise.resolve(withMcpSyncMutationFlag({ binding: { id: "tb_empty" } }, false)),
     });
@@ -255,7 +255,7 @@ describe("MCP lock-free prepare/commit split hands pipeline context and commits 
     const result = await f.pipeline.run(
       command,
       f.principal,
-      { bindingId: "tb_empty", consumeSteering: true },
+      { action: "consume_steering", bindingId: "tb_empty" },
       execCtx,
     );
 
@@ -563,7 +563,7 @@ describe("MCP lock-free prepare/commit split hands pipeline context and commits 
     }
   });
 
-  test("MCP get_thread_binding suppresses sync.poke on empty consumeSteering and emits entity.changed outside tx", async () => {
+  test("MCP manage_thread_binding(consume_steering) suppresses sync.poke on empty queue and emits entity.changed outside tx", async () => {
     const harness = await createTestApp({ prefix: "inkade-mcp-binding-poke-", inMemory: true });
     const { kernel, services, sseHub } = harness.instance;
     const owner = makeOwnerPrincipal();
@@ -594,33 +594,33 @@ describe("MCP lock-free prepare/commit split hands pipeline context and commits 
       }
     };
 
-    const runMcpGet = async (consumeSteering: boolean) => {
+    const runMcpConsume = async () => {
       const execCtx = createExecutionContext({ transport: "mcp", commandTransport: "mcp" });
-      const args = { bindingId: binding.id, consumeSteering };
+      const args = { action: "consume_steering" as const, bindingId: binding.id };
       const command = createMcpToolCommand<typeof args>({
-        toolName: "get_thread_binding",
-        plan: resolveMcpToolWritePlan("get_thread_binding", args, false),
+        toolName: "manage_thread_binding",
+        plan: resolveMcpToolWritePlan("manage_thread_binding", args, true),
         auditTarget: { spaceId: doc.spaceId, documentId: doc.id, artifactId: null },
-        invoke: (input, ctx) => handlers.get_thread_binding(owner, input, ctx),
+        invoke: (input, ctx) => handlers.manage_thread_binding(owner, input, ctx),
       });
       return services.commandPipeline.run(command, owner, args, execCtx);
     };
 
-    // Empty consumeSteering=true -> 0 sync.poke, 0 entity.changed, no internal keys leaked
-    const emptyResult = await runMcpGet(true);
+    // Empty consume_steering -> 0 sync.poke, 0 entity.changed, no internal keys leaked
+    const emptyResult = await runMcpConsume();
     expect(Object.keys(emptyResult)).toEqual(["binding"]);
     await flushPokes();
     expect(events.filter((e) => e.event.type === "sync.poke")).toHaveLength(0);
     expect(events.filter((e) => e.event.type === "entity.changed")).toHaveLength(0);
 
-    // Steering queued -> consumeSteering=true emits 1 sync.poke and entity.changed strictly outside tx
+    // Steering queued -> consume_steering emits 1 sync.poke and entity.changed strictly outside tx
     await services.threadBinding.steerBinding(owner, binding.id, {
       text: "Check post-commit SSE",
       mode: "queued",
     });
     events.length = 0;
 
-    const consumedResult = await runMcpGet(true);
+    const consumedResult = await runMcpConsume();
     expect(Object.keys(consumedResult)).toEqual(["binding"]);
     await flushPokes();
     const pokes = events.filter((e) => e.event.type === "sync.poke");

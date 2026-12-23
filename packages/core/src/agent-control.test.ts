@@ -11,6 +11,7 @@ import {
   steerThreadBindingInputSchema,
 } from "./agent-control.ts";
 import { buildCompactDiffPreview } from "./diff.ts";
+import { agentSteeringListSchema } from "./json.ts";
 import {
   asApiTokenId,
   asAuditLogId,
@@ -18,6 +19,7 @@ import {
   asOutlineNodeId,
   asRevisionId,
   asSpaceId,
+  asSteeringNoteId,
   asTaskId,
   asThreadBindingId,
   asWorkspaceId,
@@ -186,6 +188,40 @@ describe("Enterprise Kernel V2 — agent control, conflict detection & entity re
     expect(() =>
       steerThreadBindingInputSchema.parse({ text: "   ", mode: "queued" }),
     ).toThrow();
+
+    expect(
+      agentSteeringListSchema.parse([
+        {
+          id: "stn_legacy_1",
+          text: "Legacy interrupt note",
+          mode: "interrupt",
+          createdAt: "2026-12-11T10:05:00.000Z",
+          deliveredAt: null,
+        },
+        {
+          id: "stn_queued_2",
+          text: "Queued note",
+          mode: "queued",
+          createdAt: "2026-12-11T10:06:00.000Z",
+          deliveredAt: null,
+        },
+      ]),
+    ).toEqual([
+      {
+        id: asSteeringNoteId("stn_legacy_1"),
+        text: "Legacy interrupt note",
+        mode: "queued",
+        createdAt: "2026-12-11T10:05:00.000Z",
+        deliveredAt: null,
+      },
+      {
+        id: asSteeringNoteId("stn_queued_2"),
+        text: "Queued note",
+        mode: "queued",
+        createdAt: "2026-12-11T10:06:00.000Z",
+        deliveredAt: null,
+      },
+    ]);
   });
 
   test("detectBindingConflicts groups by entityKey and detects delegate_race, node, selection, document, and entity concurrency", () => {

@@ -703,7 +703,7 @@ async function seedThreads(ctx: SeedCtx): Promise<void> {
               text: note.text,
               mode: note.mode,
               createdAt: isoAgo(note.minutesAgo),
-              deliveredAt: null,
+              deliveredAt: threadSpec.status === "completed" ? isoAgo(Math.max(0, note.minutesAgo - 1)) : null,
             })),
           }
         : {}),
@@ -711,20 +711,8 @@ async function seedThreads(ctx: SeedCtx): Promise<void> {
     const binding = await client.threadBindings.upsert(bindingInput as unknown as Parameters<InkadeClient["threadBindings"]["upsert"]>[0]);
     maps.threads[threadSpec.key] = binding.id;
   }
-  for (const session of spec.bridgeSessions) {
-    try {
-      await client.threadBindings.heartbeatBridgeSession({
-        harnessName: session.harnessName,
-        adeKind: session.adeKind,
-        externalThreadId: session.externalThreadId,
-        workspacePath: session.workspacePath ?? null,
-        pid: session.pid ?? null,
-        capabilities: session.capabilities,
-      });
-    } catch (error) {
-      warnings.push(`bridge ${session.externalThreadId}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
+  // Demo seed never heartbeats fake online BridgeSession rows; live presence requires a real process.
+  void warnings;
 }
 
 async function seedTemplates(ctx: SeedCtx): Promise<void> {

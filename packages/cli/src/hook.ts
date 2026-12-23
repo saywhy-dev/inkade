@@ -212,10 +212,11 @@ async function runHookHeartbeat(params: {
   readonly sessionId: string;
   readonly adeKind: ReturnType<typeof normalizeHostKind>;
   readonly workspacePath: string | undefined;
+  readonly status: typeof BRIDGE_SESSION_STATUSES.byKey.Online | typeof BRIDGE_SESSION_STATUSES.byKey.Offline;
   readonly composed: ComposedDeadlineSignal;
   readonly remainingMs: () => number;
 }): Promise<{ readonly status: HookHeartbeatStatus; readonly degradedReason?: HookDegradedReason }> {
-  const { options, sessionId, adeKind, workspacePath, composed, remainingMs } = params;
+  const { options, sessionId, adeKind, workspacePath, status, composed, remainingMs } = params;
   if (composed.signal.aborted || remainingMs() <= 0) {
     return {
       status: "skipped",
@@ -235,7 +236,7 @@ async function runHookHeartbeat(params: {
             hookDialect: options.profile.hookDialect ?? null,
             wakesIdle: options.profile.wakesIdle,
           },
-          status: BRIDGE_SESSION_STATUSES.byKey.Online,
+          status,
         },
         { signal: composed.signal, timeoutMs: Math.max(1, remainingMs()) },
       ),
@@ -305,6 +306,32 @@ async function runHookAcks(params: {
   return { outcomes, ...(firstReason ? { degradedReason: firstReason } : {}) };
 }
 
+function buildEmptyHookResult(params: {
+  readonly output: HookDialectResponse;
+  readonly sessionId?: string | undefined;
+  readonly workspacePath?: string | undefined;
+  readonly status: "ok" | "degraded";
+  readonly heartbeatStatus: HookHeartbeatStatus;
+  readonly degradedReason?: HookDegradedReason | undefined;
+  readonly degradedStage?: HookDegradedStage | undefined;
+  readonly timeoutMs: number;
+  readonly critical: boolean;
+}): ExecuteHookResult {
+  return {
+    wakes: [],
+    output: params.output,
+    ...(params.sessionId ? { sessionId: params.sessionId } : {}),
+    ...(params.workspacePath ? { workspacePath: params.workspacePath } : {}),
+    status: params.status,
+    heartbeatStatus: params.heartbeatStatus,
+    ackOutcomes: [],
+    ...(params.degradedReason !== undefined ? { degradedReason: params.degradedReason } : {}),
+    ...(params.degradedStage !== undefined ? { degradedStage: params.degradedStage } : {}),
+    timeoutMs: params.timeoutMs,
+    critical: params.critical,
+  };
+}
+
 export async function executeHook(options: ExecuteHookOptions): Promise<ExecuteHookResult> {
   const timeoutMs = resolveInternalHookTimeoutMs(options.timeoutMs, DEFAULT_HOOK_TIMEOUT_MS);
   const critical = options.critical === true;
@@ -321,22 +348,21 @@ export async function executeHook(options: ExecuteHookOptions): Promise<ExecuteH
   const workspacePath = options.explicitWorkspacePath?.trim() || stdinCwd || options.cwd;
   const adeKind = normalizeHostKind(options.profile.name);
   const dialect: BuiltinHookDialect = options.profile.hookDialect ?? "claude-code";
+  const isSessionEnd = options.eventName.trim().toLowerCase() === "sessionend";
   const emptyOutput = formatHookDialectResponse(dialect, options.eventName, []);
 
   if (timeoutMs <= 0 || options.signal?.aborted) {
-    return {
-      wakes: [],
+    return buildEmptyHookResult({
       output: emptyOutput,
-      ...(sessionId ? { sessionId } : {}),
-      ...(workspacePath ? { workspacePath } : {}),
+      sessionId,
+      workspacePath,
       status: "degraded",
       heartbeatStatus: "skipped",
-      ackOutcomes: [],
       degradedReason: resolvePreStartDegradedReason(options.signal),
       degradedStage: "poll",
       timeoutMs,
       critical,
-    };
+    });
   }
 
   const deadlineAt = Date.now() + timeoutMs;
@@ -357,6 +383,9 @@ export async function executeHook(options: ExecuteHookOptions): Promise<ExecuteH
         sessionId,
         adeKind,
         workspacePath,
+        status: isSessionEnd
+          ? BRIDGE_SESSION_STATUSES.byKey.Offline
+          : BRIDGE_SESSION_STATUSES.byKey.Online,
         composed,
         remainingMs,
       });
@@ -367,22 +396,32 @@ export async function executeHook(options: ExecuteHookOptions): Promise<ExecuteH
       }
     }
 
-    if (composed.signal.aborted || remainingMs() <= 0) {
-      degradedReason ??= composed.didTimeout() ? "timeout" : "aborted";
-      degradedStage ??= "poll";
-      return {
-        wakes: [],
+    if (isSessionEnd) {
+      return buildEmptyHookResult({
         output: emptyOutput,
-        ...(sessionId ? { sessionId } : {}),
-        ...(workspacePath ? { workspacePath } : {}),
-        status: "degraded",
+        sessionId,
+        workspacePath,
+        status: degradedReason !== undefined ? "degraded" : "ok",
         heartbeatStatus,
-        ackOutcomes: [],
         degradedReason,
         degradedStage,
         timeoutMs,
         critical,
-      };
+      });
+    }
+
+    if (composed.signal.aborted || remainingMs() <= 0) {
+      return buildEmptyHookResult({
+        output: emptyOutput,
+        sessionId,
+        workspacePath,
+        status: "degraded",
+        heartbeatStatus,
+        degradedReason: degradedReason ?? (composed.didTimeout() ? "timeout" : "aborted"),
+        degradedStage: degradedStage ?? "poll",
+        timeoutMs,
+        critical,
+      });
     }
 
     let wakes: readonly WakeEnvelope[];
@@ -402,26 +441,24 @@ export async function executeHook(options: ExecuteHookOptions): Promise<ExecuteH
       );
     } catch (pollErr) {
       options.onNonFatalError?.(pollErr);
-      degradedReason ??= classifyHookDegradedReason(
-        pollErr,
-        composed,
-        Boolean(options.signal?.aborted),
-        options.signal?.reason,
-      );
-      degradedStage ??= "poll";
-      return {
-        wakes: [],
+      return buildEmptyHookResult({
         output: emptyOutput,
-        ...(sessionId ? { sessionId } : {}),
-        ...(workspacePath ? { workspacePath } : {}),
+        sessionId,
+        workspacePath,
         status: "degraded",
         heartbeatStatus,
-        ackOutcomes: [],
-        degradedReason,
-        degradedStage,
+        degradedReason:
+          degradedReason ??
+          classifyHookDegradedReason(
+            pollErr,
+            composed,
+            Boolean(options.signal?.aborted),
+            options.signal?.reason,
+          ),
+        degradedStage: degradedStage ?? "poll",
         timeoutMs,
         critical,
-      };
+      });
     }
 
     const output = formatHookDialectResponse(dialect, options.eventName, wakes);

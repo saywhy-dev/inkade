@@ -792,18 +792,18 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
 
       // Consuming undelivered steering appends thread_binding sync_changelog rows and pokes once.
       const steered = await mcp.callTool({
-        name: "get_thread_binding",
-        arguments: { bindingId: binding.id, consumeSteering: true },
+        name: "manage_thread_binding",
+        arguments: { action: "consume_steering", bindingId: binding.id },
       });
       expect(steered.isError).toBeFalsy();
       await ownerSse.waitForPokeCount(1);
       expect(pokes()).toHaveLength(1);
       expect(syncPokeReasons(ownerSse.events)).toEqual(["mcp_write"]);
 
-      // Re-reading with consumeSteering=true when nothing is undelivered emits no extra poke.
+      // Re-reading with consume_steering when nothing is undelivered emits no extra poke.
       const emptySteered = await mcp.callTool({
-        name: "get_thread_binding",
-        arguments: { bindingId: binding.id, consumeSteering: true },
+        name: "manage_thread_binding",
+        arguments: { action: "consume_steering", bindingId: binding.id },
       });
       expect(emptySteered.isError).toBeFalsy();
       await Bun.sleep(60);

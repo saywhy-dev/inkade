@@ -244,6 +244,22 @@ describe("MCP action strict discriminated union schemas", () => {
   });
 
   test("manage_thread_binding and upsert_document_artifact strict schemas reject drift", () => {
+    expect(INKADE_TOOL_DEFINITIONS_BY_NAME.get_thread_binding.requiredPermission).toBe("read");
+    expect(INKADE_TOOL_DEFINITIONS_BY_NAME.get_thread_binding.mutating).toBe(false);
+    expect("consumeSteering" in INKADE_TOOL_DEFINITIONS_BY_NAME.get_thread_binding.inputShape).toBe(
+      false,
+    );
+    expect(
+      manageThreadBindingStrictSchema.safeParse({
+        action: "consume_steering",
+        bindingId: "bnd_1",
+      }).success,
+    ).toBe(true);
+    expect(
+      manageThreadBindingStrictSchema.safeParse({
+        action: "consume_steering",
+      }).success,
+    ).toBe(false);
     expect(
       manageThreadBindingStrictSchema.safeParse({
         action: "bind",

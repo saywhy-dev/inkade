@@ -167,15 +167,47 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
       expect(claimParsed.binding.adeKind).toBe("cursor");
       expect(claimParsed.binding.externalThreadId).toBe("cur_thread_42");
 
-      const getRes = await mcpConn.client.callTool({
-        name: "get_thread_binding",
-        arguments: {
-          bindingId: pending.id,
-          consumeSteering: true,
+      const readToken = await adminClient.tokens.create({
+        name: "Read-only Binding Inspector",
+        scope: {
+          permission: "read",
+          spaceIds: [DEFAULT_SPACE_IDS.research],
+          includeDescendants: true,
+          denyHardDelete: true,
         },
       });
-      expect(getRes.isError).toBeFalsy();
-      const getParsed = JSON.parse(readMcpToolText(getRes)) as {
+      const readMcpConn = await connectMcpClient(baseUrl, {
+        name: "phase2-read-client",
+        token: readToken.rawToken,
+      });
+      try {
+        const readTools = await readMcpConn.client.listTools();
+        expect(readTools.tools.some((tool) => tool.name === "get_thread_binding")).toBe(true);
+        expect(readTools.tools.some((tool) => tool.name === "manage_thread_binding")).toBe(false);
+        const readGetRes = await readMcpConn.client.callTool({
+          name: "get_thread_binding",
+          arguments: { bindingId: pending.id },
+        });
+        expect(readGetRes.isError).toBeFalsy();
+        const readParsed = JSON.parse(readMcpToolText(readGetRes)) as {
+          binding: { steeringQueue?: Array<{ mode: string; deliveredAt: string | null }> };
+        };
+        expect(readParsed.binding.steeringQueue?.length).toBe(1);
+        expect(readParsed.binding.steeringQueue?.[0]?.mode).toBe("queued");
+        expect(readParsed.binding.steeringQueue?.[0]?.deliveredAt).toBeNull();
+      } finally {
+        await readMcpConn.close();
+      }
+
+      const consumeRes = await mcpConn.client.callTool({
+        name: "manage_thread_binding",
+        arguments: {
+          action: "consume_steering",
+          bindingId: pending.id,
+        },
+      });
+      expect(consumeRes.isError).toBeFalsy();
+      const getParsed = JSON.parse(readMcpToolText(consumeRes)) as {
         binding: { steeringQueue?: Array<{ deliveredAt: string | null }> };
       };
       expect(getParsed.binding.steeringQueue?.length).toBe(1);

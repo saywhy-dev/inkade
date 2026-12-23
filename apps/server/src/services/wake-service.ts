@@ -39,7 +39,11 @@ import {
   enqueueWakeOp,
   publishWakeEnqueuedEvent,
 } from "./wake/enqueue.ts";
-import { heartbeatBridgeSessionOp, listVisibleBridgeSessionsOp } from "./wake/sessions.ts";
+import {
+  heartbeatBridgeSessionOp,
+  listVisibleBridgeSessionsOp,
+  touchBridgeSessionOp,
+} from "./wake/sessions.ts";
 import { runWakeMaintenanceSweepOp } from "./wake/sweep.ts";
 import {
   readHeaderValue,
@@ -209,9 +213,18 @@ export class WakeService {
   listBridgeSessions(
     principal: Principal,
     options?: ListBridgeSessionsInput,
+    nowMs?: number,
   ): Promise<readonly BridgeSessionRecord[]> {
     this.trackWorkspace(principal.workspaceId);
-    return listVisibleBridgeSessionsOp(this.kernel, principal, options);
+    return listVisibleBridgeSessionsOp(this.kernel, principal, options, nowMs);
+  }
+
+  touchBridgeSession(
+    principal: Principal,
+    bridgeContext: BridgeRequestContext | undefined,
+  ): Promise<boolean> {
+    this.trackWorkspace(principal.workspaceId);
+    return touchBridgeSessionOp(this.kernel, principal, bridgeContext);
   }
 
   pollWakeEvents(

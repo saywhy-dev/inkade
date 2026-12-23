@@ -55,32 +55,7 @@
       ]
     }
   ],
-  "bridgeSessions": [
-    {
-      "harnessName": "claude-code",
-      "adeKind": "claude-code",
-      "externalThreadId": "claude_code_arch_review_01",
-      "capabilities": { "wake": true, "nudge": false, "monitor": true }
-    },
-    {
-      "harnessName": "claude-code",
-      "adeKind": "claude-code",
-      "externalThreadId": "claude_code_scope_audit_04",
-      "capabilities": { "wake": true, "nudge": true, "monitor": true }
-    },
-    {
-      "harnessName": "codex",
-      "adeKind": "codex",
-      "externalThreadId": "codex_proxy_audit_02",
-      "capabilities": { "wake": true, "nudge": true, "monitor": false }
-    },
-    {
-      "harnessName": "codex",
-      "adeKind": "codex",
-      "externalThreadId": "codex_sandbox_audit_03",
-      "capabilities": { "wake": true, "nudge": true, "monitor": true }
-    }
-  ],
+  "bridgeSessions": [],
   "documents": [
     {
       "key": "rfcScope",
@@ -250,11 +225,11 @@
       "adeKind": "claude-code",
       "externalThreadId": "claude_code_scope_audit_04",
       "title": "Claude Code · Six-Mouth Scope & CSP Audit",
-      "status": "running",
+      "status": "completed",
       "selectionAnchor": {
         "quote": "6-mouth fail-closed SQL Scope Pushdown"
       },
-      "lastSummary": "Auditing SQLite FTS5/RAG scope pushdown, Owner-Attested Guidance triggers, and `*.sandbox` zero-cookie CSP."
+      "lastSummary": "Audited SQLite FTS5/RAG scope pushdown, Owner-Attested Guidance triggers, and `*.sandbox` zero-cookie CSP."
     }
   ],
   "dailySections": [
@@ -295,8 +270,8 @@
             "adeKind": "claude-code",
             "externalThreadId": "claude_code_arch_review_01",
             "title": "Claude Code · Reversible Audit Rollback Check",
-            "status": "running",
-            "lastSummary": "Testing optimistic version conflict checks during cross-entity `batchId` rollback."
+            "status": "completed",
+            "lastSummary": "Tested optimistic version conflict checks during cross-entity `batchId` rollback."
           }
         }
       ]

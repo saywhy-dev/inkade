@@ -111,16 +111,13 @@ export function createAdeWakeHandlers(
     },
 
     get_thread_binding: async (principal, args, ctx) => {
-      const { binding, mutatedSync } = await services.threadBinding.getBinding(
+      const { binding } = await services.threadBinding.getBinding(
         principal,
         args.bindingId,
-        { consumeSteering: args.consumeSteering },
+        undefined,
         ctx,
       );
-      return withMcpSyncMutationFlag(
-        { binding: projectThreadBindingForMcp(binding, "detailed") },
-        mutatedSync,
-      );
+      return { binding: projectThreadBindingForMcp(binding, "detailed") };
     },
 
     manage_thread_binding: async (principal, args, ctx) => {
@@ -205,6 +202,18 @@ export function createAdeWakeHandlers(
             ctx,
           );
           return { binding: projectThreadBindingForMcp(binding, "detailed") };
+        }
+        case "consume_steering": {
+          const { binding, mutatedSync } = await services.threadBinding.getBinding(
+            principal,
+            args.bindingId,
+            { consumeSteering: true },
+            ctx,
+          );
+          return withMcpSyncMutationFlag(
+            { binding: projectThreadBindingForMcp(binding, "detailed") },
+            mutatedSync,
+          );
         }
         default:
           return assertNever(args, "manage_thread_binding");

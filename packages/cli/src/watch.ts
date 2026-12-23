@@ -27,6 +27,7 @@ import { buildSidecarSecretFetch } from "./local-discovery.ts";
 import { executeNudge } from "./nudge.ts";
 
 const DEFAULT_WATCH_HEARTBEAT_TIMEOUT_MS = 10_000;
+const DEFAULT_WATCH_OFFLINE_HEARTBEAT_TIMEOUT_MS = 1_500;
 const DEFAULT_WATCH_ACK_TIMEOUT_MS = 10_000;
 const DEFAULT_WATCH_NUDGE_TIMEOUT_MS = 15_000;
 
@@ -214,6 +215,7 @@ export interface RunWatchCommandOptions {
   readonly signal?: AbortSignal | undefined;
   readonly output?: NodeJS.WritableStream | undefined;
   readonly heartbeatIntervalMs?: number | undefined;
+  readonly offlineHeartbeatTimeoutMs?: number | undefined;
   readonly onNonFatalError?: ((error: unknown) => void) | undefined;
   readonly fetchImpl?: FetchLike | undefined;
 }
@@ -353,7 +355,39 @@ export function startWatchBridge(options: RunWatchCommandOptions): {
     }
     activeWakeControllers.clear();
     sub.unsubscribe();
-    resolveDone();
+    if (!options.sessionId) {
+      resolveDone();
+      return;
+    }
+    const offlineTimeoutMs =
+      options.offlineHeartbeatTimeoutMs ?? DEFAULT_WATCH_OFFLINE_HEARTBEAT_TIMEOUT_MS;
+    const offlineController = new AbortController();
+    const offlineTimer = setTimeout(() => {
+      offlineController.abort(createAbortError("watch offline heartbeat timed out"));
+    }, offlineTimeoutMs);
+    offlineTimer.unref?.();
+    void client.threadBindings
+      .heartbeatBridgeSession(
+        {
+          harnessName: options.profile.name,
+          adeKind,
+          externalThreadId: options.sessionId,
+          workspacePath: options.workspacePath ?? null,
+          pid: process.ppid ?? process.pid,
+          capabilities: {
+            hookDialect: options.profile.hookDialect ?? null,
+            wakesIdle: options.profile.wakesIdle,
+            watch: true,
+          },
+          status: BRIDGE_SESSION_STATUSES.byKey.Offline,
+        },
+        { signal: offlineController.signal, timeoutMs: offlineTimeoutMs },
+      )
+      .catch((hbErr) => options.onNonFatalError?.(hbErr))
+      .finally(() => {
+        clearTimeout(offlineTimer);
+        resolveDone();
+      });
   };
 
   if (options.signal) {

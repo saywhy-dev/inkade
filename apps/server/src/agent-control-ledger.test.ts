@@ -142,7 +142,8 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
         mode: "interrupt",
       });
       expect(steered.steeringQueue).toHaveLength(1);
-      expect(steered.steeringQueue?.[0]?.mode).toBe("interrupt");
+      // Legacy `"interrupt"` steering notes normalize to `"queued"` on read.
+      expect(steered.steeringQueue?.[0]?.mode).toBe("queued");
       expect(steered.steeringQueue?.[0]?.deliveredAt).toBeNull();
 
       // Admin approves with adjustment note -> status becomes running & decision persisted

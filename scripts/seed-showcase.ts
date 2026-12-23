@@ -129,7 +129,8 @@ async function ensureHeroBindings(
       adeKind: spec.adeKind,
       externalThreadId: spec.externalThreadId,
       title: spec.title,
-      status: spec.status,
+      // Seed historical records only; never fabricate live `running` sessions without a real process.
+      status: "completed",
       ...(spec.selectionAnchor ? { selectionAnchor: spec.selectionAnchor } : {}),
       lastSummary: spec.lastSummary,
       unreadResult: false,
@@ -224,6 +225,7 @@ async function seedDailyAndRoadmap(
         const binding = await client.threadBindings.upsert({
           target: { entityType: "outline_node", entityId: node.id },
           ...item.binding,
+          status: "completed",
           unreadResult: false,
         });
         if (item.agentFollowUpMarkdown) {
@@ -402,9 +404,8 @@ export async function seedShowcase(options: { readonly baseUrl: string; readonly
       denyHardDelete: true,
     },
   });
-  for (const session of manifest.bridgeSessions) {
-    await client.threadBindings.heartbeatBridgeSession({ ...session, workspacePath: options.workspacePath });
-  }
+  // Showcase seeding never heartbeats fake online BridgeSession rows; live presence requires a real process.
+  void options.workspacePath;
 
   const existingDocs = [...(await client.documents.list({ limit: 100 }))];
   const docsByKey: Record<string, DocumentSummary> = {};

@@ -512,7 +512,8 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
   });
 
   test("supports bridge heartbeats, long-poll wait with AbortSignal, ACK, SSE, and Scope isolation", async () => {
-    const { baseUrl } = await startPhase48Server();
+    const { baseUrl, instance } = await startPhase48Server();
+    const ownerPrincipal = makeOwnerPrincipal();
     const ownerSdk = createInkadeClient({ baseUrl });
 
     const researchDoc = await ownerSdk.documents.create({
@@ -557,6 +558,40 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
       harnessName: "codex",
     });
     expect(listedSessions.some((s) => s.id === session.id)).toBe(true);
+
+    // Three-tier liveness: hook 6m silence stays online, watch >3m goes offline, MCP touch refreshes lastSeenAt
+    const hookSession = await instance.services.wake.heartbeatBridgeSession(ownerPrincipal, {
+      harnessName: "claude-code",
+      adeKind: "claude-code",
+      externalThreadId: "hook_standby_6m",
+      capabilities: { hookDialect: "claude-code", wakesIdle: true },
+      status: "online",
+    });
+    const watchSession = await instance.services.wake.heartbeatBridgeSession(ownerPrincipal, {
+      harnessName: "codex",
+      adeKind: "codex",
+      externalThreadId: "watch_stale_4m",
+      capabilities: { hookDialect: "claude-code", wakesIdle: true, watch: true },
+      status: "online",
+    });
+    const sixMinLaterMs = Date.now() + 6 * 60 * 1_000;
+    const onlineAt6m = await instance.services.wake.listBridgeSessions(
+      ownerPrincipal,
+      { status: "online" },
+      sixMinLaterMs,
+    );
+    expect(onlineAt6m.some((s) => s.id === hookSession.session.id)).toBe(true);
+    expect(onlineAt6m.some((s) => s.id === watchSession.session.id)).toBe(false);
+
+    const touched = await instance.services.wake.touchBridgeSession(ownerPrincipal, {
+      host: "codex",
+      sessionId: "watch_stale_4m",
+    });
+    expect(touched).toBe(true);
+    const refreshedNow = await instance.services.wake.listBridgeSessions(ownerPrincipal, {
+      status: "online",
+    });
+    expect(refreshedNow.some((s) => s.id === watchSession.session.id)).toBe(true);
 
     const researchOnlyToken = await ownerSdk.tokens.create({
       name: "Research Scoped Bridge",

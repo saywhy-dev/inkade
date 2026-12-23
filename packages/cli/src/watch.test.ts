@@ -93,15 +93,22 @@ describe("@inkade/cli watch & nudge cancellation", () => {
 
     let heartbeatSignal: AbortSignal | undefined;
     let sseSignal: AbortSignal | undefined;
+    let offlineStatusReported: string | undefined;
     const watcher = startWatchBridge({
       baseUrl: "http://127.0.0.1:1",
       profile,
       sessionId: "thr_watch_1",
       signal: trackedSignal,
       heartbeatIntervalMs: 60_000,
+      offlineHeartbeatTimeoutMs: 200,
       fetchImpl: (input, init) => {
         const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
         if (url.includes("/sessions/heartbeat")) {
+          const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { status?: string }) : {};
+          if (body.status === "offline") {
+            offlineStatusReported = body.status;
+            return Promise.resolve(new Response(JSON.stringify({ session: { status: "offline" } }), { status: 200 }));
+          }
           heartbeatSignal = init?.signal ?? undefined;
         } else if (url.includes("/events")) {
           sseSignal = init?.signal ?? undefined;
@@ -124,6 +131,7 @@ describe("@inkade/cli watch & nudge cancellation", () => {
     expect(listeners.size).toBe(0);
     expect(heartbeatSignal?.aborted).toBe(true);
     expect(sseSignal?.aborted).toBe(true);
+    expect(offlineStatusReported).toBe("offline");
   });
 
   test("executeNudge and processWatchWakeEvent propagate AbortSignal without sending post-abort ack", async () => {

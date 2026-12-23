@@ -155,13 +155,12 @@ function threads(locale: DatasetLocale): readonly DatasetThreadSpec[] {
   return [
     {
       key: "launchWarRoom", target: { kind: "project", key: "launch" }, adeKind: "claude-code", externalThreadId: "claude_code_launch_war_room_10",
-      title: pick(locale, "Claude Code · v1.0 Launch War Room", "Claude Code · v1.0 发布作战室"), status: "running",
-      lastSummary: pick(locale, "Comparing release checklist owners and drafting the final migration guide pass.", "核对发布清单负责人并起草最终迁移指南。"),
-      runningMinutesAgo: 34, leaseMinutesFromNow: 95,
+      title: pick(locale, "Claude Code · v1.0 Launch War Room", "Claude Code · v1.0 发布作战室"), status: "completed",
+      lastSummary: pick(locale, "Compared release checklist owners and drafted the final migration guide pass.", "已核对发布清单负责人并起草最终迁移指南。"),
       steps: [
         { id: "lw-1", label: pick(locale, "Read launch plan and release notes", "阅读发布计划与发布说明"), status: "completed", durationMs: 5100 },
         { id: "lw-2", label: pick(locale, "Verify Docker compose smoke test steps", "核对 Docker Compose 冒烟步骤"), status: "completed", durationMs: 12800 },
-        { id: "lw-3", label: pick(locale, "Draft migration guide caveats", "起草迁移指南注意事项"), status: "running" },
+        { id: "lw-3", label: pick(locale, "Draft migration guide caveats", "起草迁移指南注意事项"), status: "completed", durationMs: 8400 },
       ],
       activities: [
         { id: "la-1", kind: "plan", summary: pick(locale, "Split launch readiness into docs, image and announcement tracks.", "把发布就绪拆成文档、镜像与公告三条线。"), minutesAgo: 34 },
@@ -207,9 +206,9 @@ function threads(locale: DatasetLocale): readonly DatasetThreadSpec[] {
     },
     {
       key: "clipperAudit", target: { kind: "task", key: "clipperFix" }, adeKind: "claude-code", externalThreadId: "claude_code_clipper_dom_16",
-      title: pick(locale, "Claude Code · Clipper Shadow DOM Audit", "Claude Code · 剪藏 Shadow DOM 审计"), status: "running",
-      lastSummary: pick(locale, "Comparing shadow root style isolation across dark-mode sites.", "对比暗色站点中的 shadow root 样式隔离。"), runningMinutesAgo: 12,
-      steps: [{ id: "cl-1", label: pick(locale, "Reproduce on three dark sites", "在三个暗色站点复现"), status: "completed" }, { id: "cl-2", label: pick(locale, "Patch shared style tokens", "修复共享样式令牌"), status: "running" }],
+      title: pick(locale, "Claude Code · Clipper Shadow DOM Audit", "Claude Code · 剪藏 Shadow DOM 审计"), status: "completed",
+      lastSummary: pick(locale, "Compared shadow root style isolation across dark-mode sites.", "已对比暗色站点中的 shadow root 样式隔离。"),
+      steps: [{ id: "cl-1", label: pick(locale, "Reproduce on three dark sites", "在三个暗色站点复现"), status: "completed" }, { id: "cl-2", label: pick(locale, "Patch shared style tokens", "修复共享样式令牌"), status: "completed" }],
     },
   ];
 }
@@ -332,11 +331,8 @@ export function buildRichExtrasPart(locale: DatasetLocale): RichExtrasPart {
   return {
     artifacts: artifacts(locale), attachments: attachments(locale), objectTypes: objectTypes(locale), objects: objects(locale),
     links: links(), comments: comments(locale), threads: threads(locale),
-    bridgeSessions: [
-      { harnessName: "cursor", adeKind: "cursor", externalThreadId: "cursor_context_pack_draft_09", capabilities: { wake: true, nudge: true, monitor: true }, workspacePath: "/Users/euanguo/Documents/projects/personal/inkade", pid: 41234 },
-      { harnessName: "antigravity", adeKind: "antigravity", externalThreadId: "antigravity_link_hop_experiment_14", capabilities: { wake: true, nudge: false, monitor: true }, workspacePath: null, pid: null },
-      { harnessName: "opencode", adeKind: "opencode", externalThreadId: "opencode_docs_sync_15", capabilities: { wake: false, nudge: true, monitor: true }, workspacePath: null, pid: null },
-    ],
+    // Demo datasets must not fabricate online BridgeSession heartbeats for non-existent processes.
+    bridgeSessions: [],
     templates: templates(locale), savedViews: savedViews(locale), contextPacks: contextPacks(locale), publicSites: publicSites(locale),
     tokens: tokens(locale), scopeRules: scopeRules(locale), webhooks: webhooks(locale), importNotes: importNotes(locale), pdf: pdf(locale), tagMeta: tagMeta(locale),
   };

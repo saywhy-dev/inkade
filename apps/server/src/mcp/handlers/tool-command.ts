@@ -33,8 +33,8 @@ export function withMcpSyncMutationFlag<T extends Record<string, unknown>>(
 /**
  * Mutating tools that commit without a workspace-wide `sync.poke`. Wake delivery only advances
  * per-binding control-plane bookkeeping, and poking on every wake poll would flood every replica
- * for state that the owning session hydrates on its next pull. `get_thread_binding` with
- * `consumeSteering: true` writes `thread_binding` `sync_changelog` rows only when undelivered
+ * for state that the owning session hydrates on its next pull. `manage_thread_binding` with
+ * `action: "consume_steering"` writes `thread_binding` `sync_changelog` rows only when undelivered
  * steering exists, so the handler reports the actual outcome via `withMcpSyncMutationFlag`.
  */
 const NON_SYNC_WRITING_TOOLS: ReadonlySet<InkadeMcpToolName> = new Set([

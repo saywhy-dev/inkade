@@ -31,6 +31,49 @@ describe("mcp/handlers/ade-wake unit boundaries", () => {
     expect(waits).toBe(1);
   });
 
+  test("get_thread_binding stays pure read-only while manage_thread_binding(consume_steering) consumes steering", async () => {
+    const getOptions: Array<Record<string, unknown> | undefined> = [];
+    const fakeBinding = {
+      id: asThreadBindingId("bnd_1"),
+      workspaceId: "ws_default",
+      target: { entityType: "document", entityId: "doc_1" },
+      spaceId: asSpaceId("spc_research"),
+      adeKind: "codex",
+      externalThreadId: "ext_1",
+      status: "running",
+      unreadResult: false,
+      steeringQueue: [],
+      createdAt: "2026-12-22T00:00:00.000Z",
+      lastSyncedAt: "2026-12-22T00:00:00.000Z",
+    };
+    const deps = {
+      services: {
+        threadBinding: {
+          getBinding: (
+            _p: unknown,
+            _id: string,
+            options?: Record<string, unknown>,
+          ) => {
+            getOptions.push(options);
+            return Promise.resolve({ binding: fakeBinding, mutatedSync: false });
+          },
+        },
+      },
+    } as unknown as McpToolExecutionDeps;
+    const handlers = createAdeWakeHandlers(deps);
+    const principal = makeOwnerPrincipal();
+    const ctx = createExecutionContext({ transport: "mcp" });
+
+    await handlers.get_thread_binding(principal, { bindingId: asThreadBindingId("bnd_1") }, ctx);
+    await handlers.manage_thread_binding(
+      principal,
+      { action: "consume_steering", bindingId: asThreadBindingId("bnd_1") },
+      ctx,
+    );
+    expect(getOptions[0]).toBeUndefined();
+    expect(getOptions[1]).toEqual({ consumeSteering: true });
+  });
+
   test("list_bound_threads, manage_thread_binding update, and request_human_decision forward only defined optional keys", async () => {
     const capturedListFilters: Array<Record<string, unknown>> = [];
     const capturedUpdates: Array<Record<string, unknown>> = [];

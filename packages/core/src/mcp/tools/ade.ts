@@ -76,6 +76,10 @@ export const manageThreadBindingStrictSchema = z.discriminatedUnion("action", [
     cancelRequestedAt: isoTimestampSchema.nullable().optional(),
     lastSummary: z.string().nullable().optional(),
   }),
+  z.object({
+    action: z.literal("consume_steering"),
+    bindingId: threadBindingIdSchema,
+  }),
 ]);
 export type ManageThreadBindingStrictInput = z.infer<typeof manageThreadBindingStrictSchema>;
 
@@ -112,15 +116,14 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     mcpName: "get_thread_binding",
     title: "Get Thread Binding",
     toolset: MCP_TOOLSETS.byKey.Ade,
-    description: "Read a bound thread's approval state and steering notes, optionally marking steering delivered.",
-    whenToUse: "Poll human decisions or steering queue for an active binding.",
+    description: "Read a bound thread's approval state and steering notes without modifying state.",
+    whenToUse: "Poll human decisions or inspect queued steering notes with read-only access.",
     requiredPermission: TOKEN_PERMISSIONS.byKey.Read,
     actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Read,
     mutating: false,
     openWorldHint: false,
     inputShape: {
       bindingId: threadBindingIdSchema.describe(`Binding ID (${ID_PREFIXES.threadBinding}_*).`),
-      consumeSteering: z.boolean().optional().describe("Mark steering notes delivered."),
     },
     outputShape: {
       binding: mcpGenericRecordSchema,
@@ -129,11 +132,11 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
 
   manage_thread_binding: defineToolDefinition({
     mcpName: "manage_thread_binding",
-    title: "Bind, Claim, Update, or Cancel Thread",
+    title: "Bind, Claim, Update, Cancel, or Consume Steering",
     toolset: MCP_TOOLSETS.byKey.Ade,
     description:
-      "Bind a session (`action:'bind'`), claim a queued binding (`action:'claim'`), sync progress (`action:'update'`), or request/ack cancel (`action:'cancel'`).",
-    whenToUse: "Manage entity-agnostic ADE thread binding lifecycle, steps, activities, and approvals.",
+      "Bind (`'bind'`), claim (`'claim'`), update (`'update'`), cancel (`'cancel'`), or mark steering delivered (`'consume_steering'`).",
+    whenToUse: "Manage entity-agnostic ADE thread binding lifecycle, steps, activities, approvals, and steering consumption.",
     requiredPermission: TOKEN_PERMISSIONS.byKey.Append,
     actionCategory: INKADE_TOOL_ACTION_CATEGORIES.byKey.Write,
     mutating: true,
@@ -141,32 +144,34 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
     openWorldHint: false,
     strictInputSchema: manageThreadBindingStrictSchema,
     inputShape: {
-      action: z.enum(["bind", "claim", "update", "cancel"]).describe("'bind', 'claim', 'update', or 'cancel'."),
+      action: z
+        .enum(["bind", "claim", "update", "cancel", "consume_steering"])
+        .describe("'bind','claim','update','cancel','consume_steering'."),
       bindingId: threadBindingIdSchema
         .optional()
-        .describe(`Binding ID (${ID_PREFIXES.threadBinding}_*); required for claim/update/cancel.`),
-      targetType: entityTypeSchema.optional().describe("Target EntityType (required for bind)."),
+        .describe(`Binding ID (${ID_PREFIXES.threadBinding}_*).`),
+      targetType: entityTypeSchema.optional().describe("Target EntityType (bind)."),
       targetId: z
         .string()
         .trim()
         .min(1)
         .max(160)
         .optional()
-        .describe(targetEntityIdDescription("Target entity ID; required for bind")),
-      anchor: mcpGenericRecordSchema.nullable().optional().describe("Optional selection/node anchor metadata on bind."),
+        .describe(targetEntityIdDescription("Target entity ID (bind)")),
+      anchor: mcpGenericRecordSchema.nullable().optional().describe("Anchor metadata (bind)."),
       adeKind: adeKindSchema.optional().describe("Host slug (e.g. 'claude-code', 'codex', 'any')."),
       externalWorkspaceId: z.string().min(1).nullable().optional().describe("Host workspace ID."),
-      externalThreadId: z.string().min(1).optional().describe("External session ID; required for bind/claim."),
+      externalThreadId: z.string().min(1).optional().describe("Session ID (bind/claim)."),
       deepLink: z.string().min(1).nullable().optional().describe("Deep link URL."),
-      title: z.string().trim().min(1).max(300).optional().describe("Thread title; required for bind."),
+      title: z.string().trim().min(1).max(300).optional().describe("Title (bind)."),
       status: adeThreadStatusSchema.optional().describe("Thread status."),
-      lastSummary: z.string().nullable().optional().describe("Latest progress/result summary."),
+      lastSummary: z.string().nullable().optional().describe("Progress summary."),
       parentBindingId: threadBindingIdSchema
         .nullable()
         .optional()
         .describe(`Parent binding ID (${ID_PREFIXES.threadBinding}_*).`),
-      progressSteps: z.array(agentStepItemSchema).max(100).optional().describe("Progress steps list."),
-      activities: z.array(threadActivityWireSchema).max(200).optional().describe("Structured session activity stream."),
+      progressSteps: z.array(agentStepItemSchema).max(100).optional().describe("Progress steps."),
+      activities: z.array(threadActivityWireSchema).max(200).optional().describe("Activity stream."),
       pendingApproval: agentPendingApprovalSchema.nullable().optional().describe("Pending approval or null."),
       cancelRequestedAt: z
         .string()
@@ -175,7 +180,7 @@ export const ADE_MCP_TOOL_DEFINITIONS = {
         .max(64)
         .nullable()
         .optional()
-        .describe("Cancel request ISO timestamp or null."),
+        .describe("Cancel ISO timestamp."),
     },
     outputShape: {
       binding: mcpGenericRecordSchema,

@@ -75,6 +75,7 @@ export function mapThreadBindingRow(
   const pendingApproval = row.pendingApprovalJson
     ? parseJsonWithSchema(row.pendingApprovalJson, nullablePendingApprovalSchema, null)
     : null;
+  // `agentSteeringListSchema` maps legacy `"interrupt"` entries to `"queued"` instead of dropping the queue.
   const steeringQueue = row.steeringQueueJson
     ? parseJsonWithSchema(row.steeringQueueJson, agentSteeringListSchema, [])
     : [];

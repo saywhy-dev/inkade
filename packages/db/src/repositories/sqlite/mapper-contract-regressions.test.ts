@@ -4,6 +4,7 @@ import {
   asAttachmentId,
   asOutlineNodeId,
   asSpaceId,
+  asSteeringNoteId,
   asUserId,
   asWorkspaceId,
   summarizeThreadTokenScope,
@@ -327,6 +328,43 @@ describe("tightened DB mapper contracts", () => {
 
       expect(mapThreadBindingRow(row!, null)).toEqual(mapThreadBindingRow(row!, new Map()));
       expect(mapThreadBindingRow(row!, null).tokenScopeSummary).toBeNull();
+
+      // Legacy SQLite JSON containing `"mode":"interrupt"` must be preserved and normalized to `"queued"` (never `[]`).
+      const legacySteeringRow = {
+        ...row!,
+        steeringQueueJson: JSON.stringify([
+          {
+            id: "stn_legacy_1",
+            text: "Keep me after interrupt deprecation",
+            mode: "interrupt",
+            createdAt: TS,
+            deliveredAt: null,
+          },
+          {
+            id: "stn_queued_2",
+            text: "Already queued",
+            mode: "queued",
+            createdAt: TS,
+            deliveredAt: TS,
+          },
+        ]),
+      };
+      expect(mapThreadBindingRow(legacySteeringRow, null).steeringQueue).toEqual([
+        {
+          id: asSteeringNoteId("stn_legacy_1"),
+          text: "Keep me after interrupt deprecation",
+          mode: "queued",
+          createdAt: TS,
+          deliveredAt: null,
+        },
+        {
+          id: asSteeringNoteId("stn_queued_2"),
+          text: "Already queued",
+          mode: "queued",
+          createdAt: TS,
+          deliveredAt: TS,
+        },
+      ]);
 
       // A token-bearing row resolves its summary only when a summary map supplies it.
       const tokenRow = { ...row!, createdByTokenId: "tok_mapper_scope" };

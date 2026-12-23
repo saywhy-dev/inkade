@@ -92,6 +92,20 @@ export interface InkadeMcpHttpHandlerDeps {
   readonly trustProxy?: boolean | undefined;
 }
 
+async function refreshMcpBridgeSession(
+  services: InkadeServices,
+  principal: Context<InkadeAppEnv>["var"]["principal"],
+  method: string,
+  bridgeContext: ReturnType<InkadeServices["wake"]["parseBridgeHeaders"]>,
+  logger: ServerLogger | undefined,
+): Promise<void> {
+  if (!bridgeContext?.sessionId || method === "DELETE") return;
+  await services.wake.touchBridgeSession(principal, bridgeContext).catch((err: unknown) => {
+    logger?.warn({ err }, "Failed to refresh MCP bridge session heartbeat");
+    return false;
+  });
+}
+
 /**
  * Creates the Streamable HTTP `/mcp` route handler with:
  * - Per-session capability & `?toolsets=` / `X-Inkade-Toolsets` persistence
@@ -251,6 +265,7 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
       services.audit.resolveRequestBatchHeader(c.req.header("x-inkade-batch-id")) ??
       services.audit.resolveRequestBatchHeader(reqMcpSessionId);
     const bridgeContext = services.wake.parseBridgeHeaders(c.req.raw.headers);
+    await refreshMcpBridgeSession(services, principal, c.req.method, bridgeContext, deps.logger);
 
     const visibleToolPartition = selectVisibleMcpTools(
       principal.scope,

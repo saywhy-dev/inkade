@@ -396,4 +396,35 @@ describe("@inkade/cli hook timeout, stdin cleanup, and unknown write outcomes", 
       rmSync(xdgDir, { recursive: true, force: true });
     }
   });
+
+  test("executeHook sends offline heartbeat and skips wake polling on SessionEnd", async () => {
+    const profile = SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME["claude-code"]!;
+    const reportedStatuses: Array<string | undefined> = [];
+    let pollCalls = 0;
+
+    const res = await executeHook({
+      eventName: "SessionEnd",
+      profile,
+      stdinRaw: JSON.stringify({ session_id: "sess_end_1" }),
+      timeoutMs: 500,
+      client: {
+        threadBindings: {
+          heartbeatBridgeSession: (input: { readonly status?: string }) => {
+            reportedStatuses.push(input.status);
+            return Promise.resolve({ status: input.status ?? "offline" });
+          },
+          pollWakeEvents: () => {
+            pollCalls += 1;
+            return Promise.resolve([]);
+          },
+          ackWakeEvent: () => Promise.resolve(makeWake("unused")),
+        } as unknown as InkadeClient["threadBindings"],
+      },
+    });
+
+    expect(res.status).toBe("ok");
+    expect(res.heartbeatStatus).toBe("ok");
+    expect(reportedStatuses).toEqual(["offline"]);
+    expect(pollCalls).toBe(0);
+  });
 });

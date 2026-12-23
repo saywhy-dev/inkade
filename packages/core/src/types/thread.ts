@@ -115,7 +115,11 @@ export const agentSteeringModeSchema = z.enum(AGENT_STEERING_MODES.values);
 export const agentSteeringNoteSchema = z.object({
   id: idSchema(ID_PREFIXES.steeringNote, { enforcePrefix: false, maxLength: 120 }),
   text: z.string().trim().min(1).max(4000),
-  mode: agentSteeringModeSchema,
+  // Normalize legacy `"interrupt"` notes to `"queued"` on read so old queues never fail to `[]`.
+  mode: agentSteeringModeSchema.transform(
+    (mode): AgentSteeringMode =>
+      mode === AGENT_STEERING_MODES.byKey.Interrupt ? AGENT_STEERING_MODES.byKey.Queued : mode,
+  ),
   createdAt: isoTimestampSchema,
   deliveredAt: isoTimestampSchema.nullable().optional(),
 });

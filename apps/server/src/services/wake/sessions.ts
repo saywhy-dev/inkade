@@ -1,9 +1,11 @@
 import {
   AUDIT_PRINCIPAL_KINDS,
+  BRIDGE_SESSION_STATUSES,
   ID_PREFIXES,
   InkadeError,
   type ApiTokenId,
   type BridgeSessionRecord,
+  type BridgeSessionStatus,
   type EntityRef,
   type HeartbeatBridgeSessionInput,
   type ListBridgeSessionsInput,
@@ -11,7 +13,7 @@ import {
 } from "@inkade/core";
 import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
-import type { ExecutionContext } from "../../application/execution-context.ts";
+import type { BridgeRequestContext, ExecutionContext } from "../../application/execution-context.ts";
 import { getAllWorkspaceSpaces } from "../scope-guard.ts";
 import {
   batchLoadEntityTargets,
@@ -19,6 +21,49 @@ import {
   formatEntityRefKey,
 } from "../entity-target-auth.ts";
 import { BRIDGE_TOKEN_CAPABILITY_KEY, type WakeServiceKernel } from "./types.ts";
+
+/** Watch daemons send heartbeats every 30s; mark stale after 3 minutes. */
+export const WATCH_BRIDGE_SESSION_TTL_MS = 3 * 60 * 1_000;
+/** Request-driven MCP sessions refresh `lastSeenAt` on each valid `/mcp` request. */
+export const MCP_BRIDGE_SESSION_TTL_MS = 15 * 60 * 1_000;
+/** Event-driven hook sessions have no background keepalive daemon, so keep a 60m standby window. */
+export const HOOK_BRIDGE_SESSION_TTL_MS = 60 * 60 * 1_000;
+
+/**
+ * Evaluates a bridge session's effective online/offline status according to its transport tier:
+ * - `capabilities.watch === true`: strict 3m heartbeat TTL
+ * - `capabilities.hookDialect` (without watch): 60m standby grace window until `SessionEnd`
+ * - otherwise (MCP/request-driven): 15m TTL refreshed by valid MCP requests
+ */
+export function resolveBridgeSessionEffectiveStatus(
+  session: BridgeSessionRecord,
+  nowMs: number = Date.now(),
+): BridgeSessionStatus {
+  if (session.status !== BRIDGE_SESSION_STATUSES.byKey.Online) {
+    return BRIDGE_SESSION_STATUSES.byKey.Offline;
+  }
+  const lastSeenMs = Date.parse(session.lastSeenAt);
+  if (!Number.isFinite(lastSeenMs)) {
+    return BRIDGE_SESSION_STATUSES.byKey.Offline;
+  }
+  const ageMs = Math.max(0, nowMs - lastSeenMs);
+  if (session.capabilities.watch === true) {
+    return ageMs > WATCH_BRIDGE_SESSION_TTL_MS
+      ? BRIDGE_SESSION_STATUSES.byKey.Offline
+      : BRIDGE_SESSION_STATUSES.byKey.Online;
+  }
+  const hasHookDialect =
+    typeof session.capabilities.hookDialect === "string" &&
+    session.capabilities.hookDialect.trim().length > 0;
+  if (hasHookDialect) {
+    return ageMs > HOOK_BRIDGE_SESSION_TTL_MS
+      ? BRIDGE_SESSION_STATUSES.byKey.Offline
+      : BRIDGE_SESSION_STATUSES.byKey.Online;
+  }
+  return ageMs > MCP_BRIDGE_SESSION_TTL_MS
+    ? BRIDGE_SESSION_STATUSES.byKey.Offline
+    : BRIDGE_SESSION_STATUSES.byKey.Online;
+}
 
 /** The token that registered a bridge session owns every wake addressed to that thread. */
 export function ownerTokenIdOfSession(
@@ -84,9 +129,24 @@ export async function listVisibleBridgeSessionsOp(
   kernel: WakeServiceKernel,
   principal: Principal,
   options?: ListBridgeSessionsInput,
+  nowMs: number = Date.now(),
 ): Promise<readonly BridgeSessionRecord[]> {
-  const sessions = await kernel.object.listBridgeSessions(principal.workspaceId, options);
-  if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.Token || sessions.length === 0) return sessions;
+  const rawSessions = await kernel.object.listBridgeSessions(principal.workspaceId, {
+    ...(options?.harnessName !== undefined ? { harnessName: options.harnessName } : {}),
+    ...(options?.adeKind !== undefined ? { adeKind: options.adeKind } : {}),
+    includeOffline: true,
+  });
+  const projected = rawSessions
+    .map((session): BridgeSessionRecord => {
+      const effectiveStatus = resolveBridgeSessionEffectiveStatus(session, nowMs);
+      return effectiveStatus === session.status ? session : { ...session, status: effectiveStatus };
+    })
+    .filter((session) => {
+      if (options?.status) return session.status === options.status;
+      if (options?.includeOffline === false) return session.status === BRIDGE_SESSION_STATUSES.byKey.Online;
+      return true;
+    });
+  if (principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.Token || projected.length === 0) return projected;
 
   const bindings = await kernel.object.listThreadBindings(principal.workspaceId);
   const boundTargetByThreadKey = new Map<string, EntityRef>();
@@ -99,7 +159,7 @@ export async function listVisibleBridgeSessionsOp(
     ...boundTargetByThreadKey.values(),
   ]);
 
-  return sessions.filter((session) => {
+  return projected.filter((session) => {
     const ownerTokenId = ownerTokenIdOfSession(session);
     if (ownerTokenId === principal.tokenId) return true;
     const boundTarget = boundTargetByThreadKey.get(
@@ -110,6 +170,38 @@ export async function listVisibleBridgeSessionsOp(
     const loaded = targetCache.get(formatEntityRefKey(boundTarget));
     return evaluateLoadedTargetAccess(principal, loaded, "read", allSpaces);
   });
+}
+
+/**
+ * Refreshes `lastSeenAt` for an existing bridge session on valid MCP requests without creating
+ * phantom rows or overriding another token's ownership.
+ */
+export async function touchBridgeSessionOp(
+  kernel: Pick<WakeServiceKernel, "object">,
+  principal: Principal,
+  bridgeContext: BridgeRequestContext | undefined,
+): Promise<boolean> {
+  const sessionId = bridgeContext?.sessionId?.trim();
+  if (!sessionId) return false;
+  const existing = await findRegisteredSessionOp(kernel, principal.workspaceId, sessionId);
+  if (!existing) return false;
+  const ownerTokenId = ownerTokenIdOfSession(existing);
+  if (
+    ownerTokenId !== null &&
+    principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token &&
+    ownerTokenId !== principal.tokenId
+  ) {
+    return false;
+  }
+  await kernel.object.upsertBridgeSession(principal.workspaceId, {
+    harnessName: existing.harnessName,
+    adeKind: existing.adeKind,
+    externalThreadId: existing.externalThreadId,
+    ...(bridgeContext?.workspacePath !== undefined ? { workspacePath: bridgeContext.workspacePath } : {}),
+    capabilities: existing.capabilities,
+    status: BRIDGE_SESSION_STATUSES.byKey.Online,
+  });
+  return true;
 }
 
 export async function heartbeatBridgeSessionOp(
