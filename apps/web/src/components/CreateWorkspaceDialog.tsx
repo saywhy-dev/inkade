@@ -27,6 +27,7 @@ import { z } from "zod";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { setActiveWorkspaceId } from "../lib/api.ts";
 import { isImeReactKeyEvent } from "../lib/shortcuts.ts";
+import { DraftDiscardCallout, useDraftCloseGuard } from "./quick-capture/quick-capture-surface.tsx";
 
 export interface CreateWorkspaceDialogProps {
   readonly open: boolean;
@@ -93,6 +94,20 @@ export function CreateWorkspaceDialog({
     },
   });
 
+  const guard = useDraftCloseGuard(
+    open && form.formState.isDirty,
+    onOpenChange,
+    {
+      open,
+      persistDraft: false,
+      busy: createMutation.isPending,
+      onDiscard: () => {
+        slugEditedRef.current = false;
+        form.reset({ name: "", slug: "" });
+      },
+    },
+  );
+
   const handleSubmit = form.handleSubmit((values) => {
     const cleanSlug = values.slug.trim();
     createMutation.mutate({
@@ -102,8 +117,12 @@ export function CreateWorkspaceDialog({
   });
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup>
+    <Dialog onOpenChange={guard.handleOpenChange} open={open}>
+      <DialogPopup
+        onKeyDownCapture={(event) => {
+          if (event.key === "Escape") guard.markEscape();
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <LayersIcon className="size-4 text-primary" />
@@ -176,8 +195,14 @@ export function CreateWorkspaceDialog({
               />
             </DialogPanel>
 
+            <DraftDiscardCallout
+              className="mx-6"
+              guard={guard}
+              testId="create-workspace-discard-callout"
+            />
+
             <DialogFooter>
-              <Button onClick={() => onOpenChange(false)} type="button" variant="outline">
+              <Button disabled={guard.busy} onClick={() => guard.handleOpenChange(false)} type="button" variant="outline">
                 {t("common.cancel")}
               </Button>
               <Button loading={createMutation.isPending} type="submit">

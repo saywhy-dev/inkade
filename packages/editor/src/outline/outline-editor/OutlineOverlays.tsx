@@ -80,6 +80,8 @@ export interface OutlineOverlaysProps {
   readonly executeToggleTodo: (itemPos: number, nodeId?: string | null) => void;
   readonly hasDeferHandler: boolean;
   readonly hasMirrorHandler: boolean;
+  readonly hasDispatchHandler?: boolean | undefined;
+  readonly hasPromoteHandler?: boolean | undefined;
   readonly onMarkBindingRead?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenDate?: ((date: string) => void) | undefined;
@@ -152,6 +154,8 @@ export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement
     executeToggleTodo,
     hasDeferHandler,
     hasMirrorHandler,
+    hasDispatchHandler = false,
+    hasPromoteHandler = false,
     onMarkBindingRead,
     onOpenBinding,
     onOpenDate,
@@ -198,7 +202,9 @@ export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement
           floatingRef={nodeMenuFloatingRef}
           hasChildren={hasChildren}
           hasDeferHandler={hasDeferHandler}
+          hasDispatchHandler={hasDispatchHandler}
           hasMirrorHandler={hasMirrorHandler}
+          hasPromoteHandler={hasPromoteHandler}
           nextMondayPreviewDate={nextMondayPreviewDate}
           nodeMenu={nodeMenu}
           onAddOrFocusNote={executeAddOrFocusNote}

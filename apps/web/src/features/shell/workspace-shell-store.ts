@@ -223,6 +223,7 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
   quickCapturePrefill: null,
   contextPackExportDraft: null,
   spaceDialog: { open: false },
+  spaceSchemaDialog: { open: false },
   gardenDialog: { open: false },
   dispatchDialogTarget: null,
   peekStack: [],
@@ -411,6 +412,23 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
     set((state) => ({
       spaceDialog: { ...state.spaceDialog, open },
     })),
+
+  openSpaceSchemaDialog: (spaceId, options) =>
+    set({
+      spaceSchemaDialog: {
+        open: true,
+        spaceId,
+        ...(options?.defaultEntityType !== undefined
+          ? { defaultEntityType: options.defaultEntityType }
+          : {}),
+        ...(options?.lockEntityType !== undefined
+          ? { lockEntityType: options.lockEntityType }
+          : {}),
+        ...(options?.projectId !== undefined ? { projectId: options.projectId } : {}),
+      },
+    }),
+
+  closeSpaceSchemaDialog: () => set({ spaceSchemaDialog: { open: false } }),
 
   openGardenDialog: (presetSource) =>
     set({

@@ -70,7 +70,7 @@ function clickEl(el: Element | null | undefined): void {
   });
 }
 
-function setInputVal(input: HTMLInputElement | null, value: string): void {
+function setInputVal(input: HTMLInputElement | HTMLTextAreaElement | null, value: string): void {
   if (!input) throw new Error("Expected input");
   const proto = Object.getPrototypeOf(input) as object;
   const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
@@ -695,5 +695,77 @@ describe("Projects V2 presenters and components", () => {
       expect(badge.getAttribute("data-variant")).toBe("outline");
       expect(badge.getAttribute("data-color")).not.toBe("primary");
     }
+  });
+
+  it("renders a single space picker in CreateProjectDialog, guards color/space changes, and omits collapsed advanced fields on submit", async () => {
+    harness = installDom();
+    const spaceA = makeTestSpace({ id: asSpaceId("spc_alpha"), name: "Alpha" });
+    const spaceB = makeTestSpace({ id: asSpaceId("spc_beta"), name: "Beta" });
+    let capturedInput: Parameters<typeof client.projects.create>[0] | null = null;
+    const client = createTestInkadeClient();
+    client.projects.create = (input) => {
+      capturedInput = input;
+      return Promise.resolve(makeTestProject({ id: asProjectId("prj_single_spc"), name: input.name, spaceId: input.spaceId }));
+    };
+
+    const changes: boolean[] = [];
+    rendered = await renderWithApp(
+      <CreateProjectDialog
+        defaultSpaceId={spaceA.id}
+        onOpenChange={(next) => changes.push(next)}
+        open
+        spaces={[spaceA, spaceB]}
+      />,
+      { container: harness.container, client },
+    );
+
+    const toggle = await waitForCondition(
+      () => harness!.document.body.querySelector<HTMLButtonElement>('[data-testid="create-project-advanced-toggle"]'),
+      { label: "advanced toggle" },
+    );
+    expect(harness.document.body.querySelectorAll('[data-testid="create-project-space"]')).toHaveLength(1);
+    expect(harness.document.body.querySelector('[data-testid="create-project-advanced"]')).toBeNull();
+
+    clickEl(toggle);
+    await waitForCondition(
+      () => harness!.document.body.querySelector('[data-testid="create-project-advanced"]'),
+      { label: "advanced panel opened" },
+    );
+    expect(harness.document.body.querySelectorAll('[data-testid="create-project-space"]')).toHaveLength(1);
+
+    const roseBtn = harness.document.body.querySelector<HTMLButtonElement>('[data-color="rose"]');
+    expect(roseBtn).not.toBeNull();
+    clickEl(roseBtn);
+
+    const summaryInput = harness.document.body.querySelector<HTMLTextAreaElement>('[data-testid="create-project-summary"]');
+    expect(summaryInput).not.toBeNull();
+    setInputVal(summaryInput, "Hidden when collapsed");
+
+    // Color edit triggers discard guard on close
+    const cancelBtn = [...harness.document.body.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.trim() === "Cancel",
+    );
+    clickEl(cancelBtn);
+    const discardCallout = await waitForCondition(
+      () => harness!.document.body.querySelector('[data-testid="create-project-discard-callout"]'),
+      { label: "discard guard after color change" },
+    );
+    expect(changes).toEqual([]);
+    clickEl(discardCallout.querySelector('[data-testid="create-project-discard-callout-continue"]'));
+
+    // Collapse advanced fields, enter name, submit -> collapsed fields must NOT be submitted
+    clickEl(toggle);
+    setInputVal(harness.document.body.querySelector<HTMLInputElement>('[data-testid="create-project-name"]'), "Lean Project");
+    clickEl(harness.document.body.querySelector('[data-testid="create-project-submit"]'));
+    await waitForCondition(() => capturedInput !== null, { label: "lean project submitted" });
+    expect(capturedInput).toMatchObject({
+      spaceId: spaceA.id,
+      name: "Lean Project",
+      status: "planned",
+      color: "indigo",
+      summary: "",
+      startDate: null,
+      targetDate: null,
+    });
   });
 });

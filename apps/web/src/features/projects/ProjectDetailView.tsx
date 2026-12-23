@@ -51,7 +51,7 @@ import {
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { ProjectDetailSkeleton } from "../shell/ViewSkeletons.tsx";
-import { SpaceEntitySchemaDialog } from "../spaces/SpaceEntitySchemaDialog.tsx";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { TasksViewBody } from "../tasks/TasksView.tsx";
 import type { TasksViewUrlState } from "../tasks/types.ts";
 import { ProjectMainDocumentSection } from "./ProjectMainDocumentSection.tsx";
@@ -324,7 +324,7 @@ export function ProjectDetailView({
     onTabChange?.(nextTab);
   };
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
+  const openSpaceSchemaDialog = useWorkspaceShellStore((s) => s.openSpaceSchemaDialog);
   const { createMainDocument, creatingMainDoc } = useCreateProjectMainDocument({
     createDocumentMutation,
     linkMutations,
@@ -445,22 +445,18 @@ export function ProjectDetailView({
             />
           </div>
         )}
-        {!isReadOnly && space ? (
-          <SpaceEntitySchemaDialog
-            defaultEntityType={CORE_ENTITY_TYPES.byKey.Project}
-            lockEntityType
-            onOpenChange={setSchemaDialogOpen}
-            open={schemaDialogOpen}
-            projectId={project.id}
-            spaceId={space.id}
-            spaceName={space.name}
-          />
-        ) : null}
         {!isReadOnly ? (
           <ProjectSettingsDrawer
             onDeleted={() => navigation.openProjects()}
             onOpenChange={setSettingsOpen}
-            onOpenSchemaDialog={() => setSchemaDialogOpen(true)}
+            onOpenSchemaDialog={() => {
+              if (!space) return;
+              openSpaceSchemaDialog(space.id, {
+                defaultEntityType: CORE_ENTITY_TYPES.byKey.Project,
+                lockEntityType: true,
+                projectId: project.id,
+              });
+            }}
             onPatchProject={patchProject}
             open={settingsOpen}
             project={project}

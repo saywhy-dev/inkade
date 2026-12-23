@@ -30,7 +30,7 @@ import {
 import { CopyIcon, DownloadIcon, ExternalLinkIcon } from "@inkade/ui/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ContextPackExportPreview } from "./ContextPackExportPreview.tsx";
@@ -189,6 +189,16 @@ export function ContextPackExportDialog({ open }: ContextPackExportDialogProps):
   const [preset, setPreset] = useState<ContextPackAdhocPromptPreset>("none");
   const [customInstruction, setCustomInstruction] = useState("");
   const [maxTokens, setMaxTokens] = useState<number>(DEFAULT_ADHOC_CONTEXT_MAX_TOKENS);
+  const draftResetKey = draft
+    ? `${draft.source}:${draft.title}:${(draft.input.documentIds ?? []).join(",")}`
+    : "";
+
+  useEffect(() => {
+    if (!open) return;
+    setPreset("none");
+    setCustomInstruction("");
+    setMaxTokens(DEFAULT_ADHOC_CONTEXT_MAX_TOKENS);
+  }, [draftResetKey, open]);
 
   const scopeFingerprint = useMemo(() => {
     const summary = whoamiQuery.data?.effectiveSummary;

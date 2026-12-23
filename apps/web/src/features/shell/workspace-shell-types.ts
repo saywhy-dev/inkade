@@ -1,4 +1,5 @@
 import type {
+  CORE_ENTITY_TYPES,
   DocumentId,
   DocumentKind,
   EntityCommentId,
@@ -127,6 +128,22 @@ export interface ResolvedUnsavedBlocker extends UnsavedBlockerRegistration {
   readonly owner: UnsavedBlockerOwner | null;
 }
 
+export type SpaceSchemaDialogEntityType =
+  | typeof CORE_ENTITY_TYPES.byKey.Document
+  | typeof CORE_ENTITY_TYPES.byKey.Task
+  | typeof CORE_ENTITY_TYPES.byKey.Project;
+
+export interface SpaceSchemaDialogOptions {
+  readonly defaultEntityType?: SpaceSchemaDialogEntityType | undefined;
+  readonly lockEntityType?: boolean | undefined;
+  readonly projectId?: ProjectId | undefined;
+}
+
+export interface SpaceSchemaDialogState extends SpaceSchemaDialogOptions {
+  readonly open: boolean;
+  readonly spaceId?: SpaceId | null | undefined;
+}
+
 export interface WorkspaceShellState {
   readonly unsavedBlockers: Readonly<Partial<Record<UnsavedBlockerOwner, UnsavedBlockerRegistration>>>;
   readonly pendingDraftMaterializePath: string | null;
@@ -168,6 +185,7 @@ export interface WorkspaceShellState {
     readonly editingSpace?: Space | null | undefined;
     readonly defaultParentId?: SpaceId | null | undefined;
   };
+  readonly spaceSchemaDialog: SpaceSchemaDialogState;
   readonly gardenDialog: {
     readonly open: boolean;
     readonly presetSource?: ShellGardenPresetSource | null | undefined;
@@ -234,6 +252,11 @@ export interface WorkspaceShellState {
   }) => void;
   readonly openEditSpaceDialog: (space: Space | null) => void;
   readonly setSpaceDialogOpen: (open: boolean) => void;
+  readonly openSpaceSchemaDialog: (
+    spaceId: SpaceId,
+    options?: SpaceSchemaDialogOptions,
+  ) => void;
+  readonly closeSpaceSchemaDialog: () => void;
   readonly openGardenDialog: (presetSource?: ShellGardenPresetSource | null) => void;
   readonly setGardenDialogOpen: (open: boolean) => void;
   readonly openDispatchAdeDialog: (target: DispatchThreadTarget | null) => void;

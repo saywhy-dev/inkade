@@ -290,7 +290,7 @@ function SavedViewFormFields({
           {advancedOpen ? (
             <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-muted/20 p-3">
               <SavedViewColorSwatches
-                onSelect={(color) => form.setValue("color", color)}
+                onSelect={(color) => form.setValue("color", color, { shouldDirty: true })}
                 selectedColor={svColor}
               />
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

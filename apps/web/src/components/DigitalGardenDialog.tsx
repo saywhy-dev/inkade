@@ -107,6 +107,38 @@ function GardenScopePreviewCard({
   const sampleDocs = preview ? preview.documents.slice(0, 6) : [];
   const overflowCount = Math.max(0, totalCount - sampleDocs.length);
 
+  let previewContent: React.ReactElement;
+  if (isPending) {
+    previewContent = <p className="text-xs text-muted-foreground">{t("garden.previewLoading")}</p>;
+  } else if (isError) {
+    previewContent = (
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-destructive-text">{t("gardenPreview.loadFailed")}</p>
+        <Button onClick={onRetry} size="xs" type="button" variant="outline">
+          {t("common.retry")}
+        </Button>
+      </div>
+    );
+  } else if (totalCount === 0) {
+    previewContent = <p className="text-xs text-muted-foreground">{t("garden.previewEmptyDocs")}</p>;
+  } else {
+    previewContent = (
+      <ul className="flex flex-col gap-1 text-xs text-foreground/90">
+        {sampleDocs.map((doc) => (
+          <li className="flex items-center justify-between gap-2 truncate" key={doc.id}>
+            <span className="truncate">{doc.title || t("common.untitled")}</span>
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{doc.kind}</span>
+          </li>
+        ))}
+        {overflowCount > 0 ? (
+          <li className="text-[11px] text-muted-foreground">
+            {t("garden.previewMoreDocs", { count: overflowCount })}
+          </li>
+        ) : null}
+      </ul>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-2.5 rounded-lg border bg-muted/20 p-3" data-testid="garden-scope-preview">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -122,32 +154,7 @@ function GardenScopePreviewCard({
           ) : null}
         </div>
       </div>
-      {isPending ? (
-        <p className="text-xs text-muted-foreground">{t("garden.previewLoading")}</p>
-      ) : isError ? (
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs text-destructive-text">{t("gardenPreview.loadFailed")}</p>
-          <Button onClick={onRetry} size="xs" type="button" variant="outline">
-            {t("common.retry")}
-          </Button>
-        </div>
-      ) : totalCount === 0 ? (
-        <p className="text-xs text-muted-foreground">{t("garden.previewEmptyDocs")}</p>
-      ) : (
-        <ul className="flex flex-col gap-1 text-xs text-foreground/90">
-          {sampleDocs.map((doc) => (
-            <li className="flex items-center justify-between gap-2 truncate" key={doc.id}>
-              <span className="truncate">{doc.title || t("common.untitled")}</span>
-              <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{doc.kind}</span>
-            </li>
-          ))}
-          {overflowCount > 0 ? (
-            <li className="text-[11px] text-muted-foreground">
-              {t("garden.previewMoreDocs", { count: overflowCount })}
-            </li>
-          ) : null}
-        </ul>
-      )}
+      {previewContent}
       <InlineCallout
         icon={<GlobeIcon className="size-3.5" />}
         title={t("garden.previewDynamicWarningTitle")}
@@ -276,12 +283,20 @@ export function DigitalGardenDialog({
   const handleSwitchSourceType = (nextType: PublicSiteSourceType): void => {
     const first = nextType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space ? activeSpaces[0] : savedViews[0];
     setBoundaryConfirmed(false);
-    setFormState((prev) => ({
-      ...prev,
-      sourceType: nextType,
-      sourceId: first?.id ?? "",
-      title: !matchedExistingSite && !prev.title && first ? first.name : prev.title,
-    }));
+    setFormState((prev) => {
+      let nextSlug = prev.slug;
+      if (!matchedExistingSite && !prev.slugTouched) {
+        nextSlug = first ? slugifyTitle(first.name) : "";
+      }
+      return {
+        ...prev,
+        sourceType: nextType,
+        sourceId: first?.id ?? "",
+        title: matchedExistingSite ? prev.title : (first?.name ?? ""),
+        slug: nextSlug,
+        exposedFields: matchedExistingSite ? prev.exposedFields : [],
+      };
+    });
   };
 
   const handleSubmit = (event: React.FormEvent): void => {

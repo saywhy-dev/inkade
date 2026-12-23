@@ -251,7 +251,12 @@ export function useIntelligenceSettings() {
       return false;
     }
   }, [aiForm, t, updateAiMutation]);
-  const permission = whoamiQuery.data?.scope.permission ?? "admin";
+  // Fail-closed UI guard: never advertise admin controls while whoami is loading or failed.
+  const permission = whoamiQuery.data?.scope.permission ?? TOKEN_PERMISSIONS.byKey.Read;
+  const permissionLabel =
+    whoamiQuery.isPending && !whoamiQuery.data
+      ? t("common.loading")
+      : getPermissionLabel(permission, t);
   const bucketSegments = useStorageBucketSegments(bucketsQuery.data);
   const derived = useMemo(
     () =>
@@ -277,7 +282,7 @@ export function useIntelligenceSettings() {
     bucketsData: bucketsQuery.data,
     bucketSegments,
     summaryPending: summaryQuery.isPending,
-    permissionLabel: getPermissionLabel(permission, t),
+    permissionLabel,
     canReindex: permission === TOKEN_PERMISSIONS.byKey.Admin,
     lastResult,
     lastEmbTest,

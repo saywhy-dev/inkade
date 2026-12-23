@@ -192,17 +192,21 @@ describe("Outline editor regression guards", () => {
     }
   });
 
-  it("excludes /mirror slash command unless hasMirrorHandler is enabled", () => {
+  it("excludes /mirror, /dispatch, and /promote slash commands unless handlers are enabled", () => {
     const env = setupOutlineDom();
     const container = env.document.getElementById("outline-root")!;
     const root = createRoot(container);
-    let withoutMirror: readonly string[] = [];
-    let withMirror: readonly string[] = [];
+    let withoutHandlers: readonly string[] = [];
+    let withHandlers: readonly string[] = [];
 
     function Probe() {
       const { t } = useInkadeTranslation();
-      withoutMirror = buildOutlineSlashCommands(t).map((c) => c.id);
-      withMirror = buildOutlineSlashCommands(t, { hasMirrorHandler: true }).map((c) => c.id);
+      withoutHandlers = buildOutlineSlashCommands(t).map((c) => c.id);
+      withHandlers = buildOutlineSlashCommands(t, {
+        hasMirrorHandler: true,
+        hasDispatchHandler: true,
+        hasPromoteHandler: true,
+      }).map((c) => c.id);
       return null;
     }
 
@@ -210,8 +214,12 @@ describe("Outline editor regression guards", () => {
       act(() => {
         root.render(<Probe />);
       });
-      expect(withoutMirror).not.toContain("mirror");
-      expect(withMirror).toContain("mirror");
+      expect(withoutHandlers).not.toContain("mirror");
+      expect(withoutHandlers).not.toContain("dispatch");
+      expect(withoutHandlers).not.toContain("promote");
+      expect(withHandlers).toContain("mirror");
+      expect(withHandlers).toContain("dispatch");
+      expect(withHandlers).toContain("promote");
     } finally {
       act(() => {
         root.unmount();

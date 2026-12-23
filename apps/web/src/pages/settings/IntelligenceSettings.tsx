@@ -101,7 +101,6 @@ export function IntelligenceSettings(): React.ReactElement {
             isLlmConfigured={s.isLlmConfigured}
             onProviderChange={s.onProviderChange}
             onToggleAiEnabled={s.onToggleAiEnabled}
-            permissionLabel={s.permissionLabel}
             saveAiPending={s.saveAiPending}
           />
           <EmbeddingConfigSection
@@ -113,9 +112,34 @@ export function IntelligenceSettings(): React.ReactElement {
             lastEmbTest={s.lastEmbTest}
             onEmbeddingProviderChange={s.onEmbeddingProviderChange}
             onTestEmbedding={s.onTestEmbedding}
-            saveAiPending={s.saveAiPending}
             testEmbPending={s.testEmbPending}
           />
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 px-4 py-3 sm:px-5"
+            data-testid="intelligence-unified-save-bar"
+          >
+            {!s.canReindex ? (
+              <p className="text-xs text-warning-text">{t("settings.aiAdminOnlyHint", { permission: s.permissionLabel })}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">{t("settings.aiSecurityProxyNote")}</p>
+            )}
+            <div className="flex items-center gap-1.5">
+              {s.aiForm.formState.isDirty ? (
+                <Button
+                  disabled={!s.canReindex || s.saveAiPending}
+                  onClick={() => s.aiForm.reset()}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  {t("settings.aiDiscardChangesAction")}
+                </Button>
+              ) : null}
+              <Button disabled={!s.canReindex || !s.aiForm.formState.isDirty} loading={s.saveAiPending} size="sm" type="submit">
+                <span>{s.saveAiPending ? t("settings.aiSavingAction") : t("settings.aiSaveAction")}</span>
+              </Button>
+            </div>
+          </div>
         </form>
       </Form>
 

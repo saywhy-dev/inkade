@@ -105,8 +105,8 @@ function CreateSpaceFormFields({
         colorLabels={colorLabels}
         icon={watchedIcon}
         iconLabel={t("dialogs.spaceIconLabel")}
-        onColorChange={(next) => form.setValue("color", next)}
-        onIconChange={(next) => form.setValue("icon", next)}
+        onColorChange={(next) => form.setValue("color", next, { shouldDirty: true })}
+        onIconChange={(next) => form.setValue("icon", next, { shouldDirty: true })}
       />
       <FormField
         control={form.control}

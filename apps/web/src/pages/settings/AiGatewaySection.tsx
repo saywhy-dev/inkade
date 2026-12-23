@@ -7,7 +7,6 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
-  Button,
   FormControl,
   FormField,
   FormItem,
@@ -32,7 +31,6 @@ import { MaskedSecretField } from "./shared/MaskedSecretField.tsx";
 export interface AiGatewaySectionProps {
   readonly form: UseFormReturn<AiFormValues>;
   readonly canReindex: boolean;
-  readonly permissionLabel: string;
   readonly aiEnabled: boolean;
   readonly aiProvider: AiProviderPreset;
   readonly aiClearKey: boolean;
@@ -46,13 +44,11 @@ export interface AiGatewaySectionProps {
 function AiGatewayCredentialsRow({
   form,
   canReindex,
-  permissionLabel,
   aiClearKey,
   aiSettings,
-  saveAiPending,
 }: Pick<
   AiGatewaySectionProps,
-  "form" | "canReindex" | "permissionLabel" | "aiClearKey" | "aiSettings" | "saveAiPending"
+  "form" | "canReindex" | "aiClearKey" | "aiSettings"
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
@@ -92,30 +88,6 @@ function AiGatewayCredentialsRow({
             </FormItem>
           )}
         />
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        {!canReindex ? (
-          <p className="text-xs text-warning-text">{t("settings.aiAdminOnlyHint", { permission: permissionLabel })}</p>
-        ) : (
-          <p className="text-xs text-muted-foreground">{t("settings.aiSecurityProxyNote")}</p>
-        )}
-        <div className="flex items-center gap-1.5">
-          {form.formState.isDirty ? (
-            <Button
-              disabled={!canReindex || saveAiPending}
-              onClick={() => form.reset()}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t("settings.aiDiscardChangesAction")}
-            </Button>
-          ) : null}
-          <Button disabled={!canReindex || !form.formState.isDirty} loading={saveAiPending} size="sm" type="submit">
-            <span>{saveAiPending ? t("settings.aiSavingAction") : t("settings.aiSaveAction")}</span>
-          </Button>
-        </div>
       </div>
     </SettingRow>
   );

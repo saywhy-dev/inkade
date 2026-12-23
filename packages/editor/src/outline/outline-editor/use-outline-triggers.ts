@@ -30,6 +30,11 @@ export interface UseOutlineTriggersOptions {
   readonly workspaceDocs: readonly ProseMirrorWorkspaceDocSummary[];
   readonly allKnownTags: readonly string[];
   readonly hasMirrorHandler?: boolean | undefined;
+  readonly hasDispatchHandler?: boolean | undefined;
+  readonly hasPromoteHandler?: boolean | undefined;
+  readonly ensurePersistedNode?:
+    | ((itemPos: number, knownNodeId?: string | null) => Promise<OutlineNode | null>)
+    | undefined;
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
 }
 
@@ -56,6 +61,9 @@ export function useOutlineTriggers({
   workspaceDocs,
   allKnownTags,
   hasMirrorHandler = false,
+  hasDispatchHandler = false,
+  hasPromoteHandler = false,
+  ensurePersistedNode,
   t,
 }: UseOutlineTriggersOptions) {
   const [activeTrigger, setActiveTrigger] = useState<ActiveTrigger | null>(null);
@@ -63,8 +71,13 @@ export function useOutlineTriggers({
   const activeTriggerRef = useRef<ActiveTrigger | null>(null);
 
   const slashCommands = useMemo(
-    () => buildOutlineSlashCommands(t, { hasMirrorHandler }),
-    [t, hasMirrorHandler],
+    () =>
+      buildOutlineSlashCommands(t, {
+        hasMirrorHandler,
+        hasDispatchHandler,
+        hasPromoteHandler,
+      }),
+    [t, hasMirrorHandler, hasDispatchHandler, hasPromoteHandler],
   );
 
   const updateTriggerFromView = useCallback(
@@ -216,9 +229,19 @@ export function useOutlineTriggers({
         const nodeId = itemNode ? getOutlineItemAttrs(itemNode.attrs).nodeId : null;
         view.dispatch(view.state.tr.delete(from, to));
         setActiveTrigger(null);
-        if (nodeId) {
-          const node = latestRef.current.activeById.get(asOutlineNodeId(nodeId));
-          if (node) latestRef.current.onDispatchToAde?.(node);
+        const existingNode = nodeId
+          ? latestRef.current.activeById.get(asOutlineNodeId(nodeId))
+          : undefined;
+        if (existingNode) {
+          latestRef.current.onDispatchToAde?.(existingNode);
+          return;
+        }
+        if (ensurePersistedNode) {
+          void ensurePersistedNode(trig.itemPos, nodeId)
+            .then((persisted) => {
+              if (persisted) latestRef.current.onDispatchToAde?.(persisted);
+            })
+            .catch((err) => console.error("[use-outline-triggers] ensurePersistedNode failed:", err));
         }
         return;
       }
@@ -247,10 +270,11 @@ export function useOutlineTriggers({
         to,
         latest: latestRef.current,
         hasMirrorHandler,
+        ensurePersistedNode,
         onClearTrigger: () => setActiveTrigger(null),
       });
     },
-    [filteredTriggerItems, hasMirrorHandler, latestRef, viewRef],
+    [ensurePersistedNode, filteredTriggerItems, hasMirrorHandler, latestRef, viewRef],
   );
 
   useLayoutEffect(() => {

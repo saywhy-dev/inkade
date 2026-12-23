@@ -38,7 +38,6 @@ export interface EmbeddingConfigSectionProps {
   readonly embProvider: EmbeddingProviderPreset;
   readonly embClearKey: boolean;
   readonly aiSettings: AiSettingsRecord | undefined;
-  readonly saveAiPending: boolean;
   readonly testEmbPending: boolean;
   readonly lastEmbTest: TestEmbeddingResult | null;
   readonly onEmbeddingProviderChange: (next: EmbeddingProviderPreset) => void;
@@ -101,20 +100,14 @@ function EmbeddingEndpointInputs({
 
 function EmbeddingFooterBar({
   canReindex,
-  isDirty,
   testEmbPending,
-  saveAiPending,
   lastEmbTest,
   onTestEmbedding,
-  onDiscard,
 }: {
   readonly canReindex: boolean;
-  readonly isDirty: boolean;
   readonly testEmbPending: boolean;
-  readonly saveAiPending: boolean;
   readonly lastEmbTest: TestEmbeddingResult | null;
   readonly onTestEmbedding: () => void;
-  readonly onDiscard: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const resolvedEmbError =
@@ -182,23 +175,6 @@ function EmbeddingFooterBar({
           )
         ) : null}
       </div>
-
-      {isDirty ? (
-        <div className="flex items-center gap-1.5">
-          <Button
-            disabled={!canReindex || testEmbPending || saveAiPending}
-            onClick={onDiscard}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            {t("settings.aiDiscardChangesAction")}
-          </Button>
-          <Button disabled={!canReindex} loading={saveAiPending} size="sm" type="submit">
-            {t("common.save")}
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -212,7 +188,6 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
     embProvider,
     embClearKey,
     aiSettings,
-    saveAiPending,
     testEmbPending,
     lastEmbTest,
     onEmbeddingProviderChange,
@@ -294,11 +269,8 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
 
       <EmbeddingFooterBar
         canReindex={canReindex}
-        isDirty={form.formState.isDirty}
         lastEmbTest={lastEmbTest}
-        onDiscard={() => form.reset()}
         onTestEmbedding={onTestEmbedding}
-        saveAiPending={saveAiPending}
         testEmbPending={testEmbPending}
       />
     </SettingsGroup>

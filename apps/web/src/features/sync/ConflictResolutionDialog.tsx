@@ -38,6 +38,7 @@ import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
 interface ConflictResolutionFooterProps {
   readonly mutationId: string;
   readonly manualMode: boolean;
+  readonly hasUnsavedDraft: boolean;
   readonly mergedDraft: string;
   readonly busy: boolean;
   readonly allowDuplicate: boolean;
@@ -52,6 +53,7 @@ interface ConflictResolutionFooterProps {
 function ConflictResolutionFooter({
   mutationId,
   manualMode,
+  hasUnsavedDraft,
   mergedDraft,
   busy,
   allowDuplicate,
@@ -67,6 +69,11 @@ function ConflictResolutionFooter({
   if (manualMode) {
     return (
       <DialogFooter className="flex flex-wrap items-center justify-end gap-2 overflow-x-hidden">
+        {hasUnsavedDraft ? (
+          <span className="mr-auto text-[11px] font-medium text-warning-text" data-testid="conflict-unsaved-draft-hint">
+            {t("common.unsavedChangesTitle")}
+          </span>
+        ) : null}
         <Button disabled={busy} onClick={onToggleManual} size="sm" variant="ghost">
           <span>{t("sync.conflictActionCancelManual")}</span>
         </Button>
@@ -131,6 +138,10 @@ interface ConflictResolutionBodyProps {
   readonly activeIndex: number;
   readonly identity?: ConflictDocumentIdentity | undefined;
   readonly busy: boolean;
+  readonly manualMode: boolean;
+  readonly storedDraft: string | undefined;
+  readonly onToggleManualMode: (nextManual: boolean, initialDraft: string) => void;
+  readonly onDraftChange: (nextDraft: string) => void;
   readonly onPrev: () => void;
   readonly onNext: () => void;
   readonly onKeepLocal: (mutationId: string) => void | Promise<void>;
@@ -195,6 +206,10 @@ function ConflictResolutionBody({
   activeIndex,
   identity,
   busy,
+  manualMode,
+  storedDraft,
+  onToggleManualMode,
+  onDraftChange,
   onPrev,
   onNext,
   onKeepLocal,
@@ -222,18 +237,15 @@ function ConflictResolutionBody({
     if (genericObjectPatchConflict) return formatGenericObjectPatchSides(conflict, t);
     return null;
   }, [conflict, documentPatchConflict, genericObjectPatchConflict, t]);
-  const [manualMode, setManualMode] = useState(false);
-  const [mergedDraft, setMergedDraft] = useState(() =>
-    buildManualMergeTemplate(detail.localContentMarkdown, detail.serverContentMarkdown, t),
+  const templateDraft = useMemo(
+    () => buildManualMergeTemplate(detail.localContentMarkdown, detail.serverContentMarkdown, t),
+    [detail.localContentMarkdown, detail.serverContentMarkdown, t],
   );
+  const mergedDraft = storedDraft ?? templateDraft;
+  const hasUnsavedDraft = storedDraft !== undefined && storedDraft !== templateDraft;
 
   const handleToggleManual = (): void => {
-    if (!manualMode) {
-      setMergedDraft(
-        buildManualMergeTemplate(detail.localContentMarkdown, detail.serverContentMarkdown, t),
-      );
-    }
-    setManualMode((prev) => !prev);
+    onToggleManualMode(!manualMode, storedDraft ?? templateDraft);
   };
 
   return (
@@ -258,7 +270,7 @@ function ConflictResolutionBody({
               aria-label={t("sync.conflictManualEditorAria")}
               className="min-h-64 w-full min-w-0 font-mono text-xs"
               data-testid="conflict-manual-textarea"
-              onChange={(event) => setMergedDraft(event.target.value)}
+              onChange={(event) => onDraftChange(event.target.value)}
               value={mergedDraft}
             />
           </div>
@@ -289,6 +301,7 @@ function ConflictResolutionBody({
         allowDuplicate={!outlineConflict && !nonProseConflict}
         allowManualMerge={!nonProseConflict}
         busy={busy}
+        hasUnsavedDraft={hasUnsavedDraft}
         manualMode={manualMode}
         mergedDraft={mergedDraft}
         mutationId={conflict.mutationId}
@@ -329,14 +342,37 @@ export function ConflictResolutionDialog({
 }: ConflictResolutionDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [manualModeByMutationId, setManualModeByMutationId] = useState<Readonly<Record<string, boolean>>>({});
+  const [draftsByMutationId, setDraftsByMutationId] = useState<Readonly<Record<string, string>>>({});
 
   const conflictItems = useMemo(() => selectConflictItems(conflicts), [conflicts]);
+  useEffect(() => {
+    if (!open) {
+      setManualModeByMutationId({});
+      setDraftsByMutationId({});
+    }
+  }, [open]);
   useEffect(() => {
     const index = focusedMutationId ? conflictItems.findIndex((item) => item.mutationId === focusedMutationId) : -1;
     if (index >= 0) setSelectedIndex(index);
   }, [conflictItems, focusedMutationId]);
   const safeIndex = Math.min(selectedIndex, Math.max(0, conflictItems.length - 1));
   const activeConflict = conflictItems[safeIndex] ?? null;
+
+  const clearConflictDraft = (mutationId: string): void => {
+    setManualModeByMutationId((prev) => {
+      if (!(mutationId in prev)) return prev;
+      const next = { ...prev };
+      delete next[mutationId];
+      return next;
+    });
+    setDraftsByMutationId((prev) => {
+      if (!(mutationId in prev)) return prev;
+      const next = { ...prev };
+      delete next[mutationId];
+      return next;
+    });
+  };
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
@@ -352,14 +388,41 @@ export function ConflictResolutionDialog({
             conflict={activeConflict}
             identity={documentIdentities?.[activeConflict.mutationId]}
             key={activeConflict.mutationId}
-            onAcceptServer={onAcceptServer}
-            onDuplicateAsNew={onDuplicateAsNew}
-            onKeepLocal={onKeepLocal}
-            onManualMerge={onManualMerge}
+            manualMode={Boolean(manualModeByMutationId[activeConflict.mutationId])}
+            onAcceptServer={async (id) => {
+              await onAcceptServer(id);
+              clearConflictDraft(id);
+            }}
+            onDraftChange={(nextDraft) => {
+              const id = activeConflict.mutationId;
+              setDraftsByMutationId((prev) => ({ ...prev, [id]: nextDraft }));
+            }}
+            onDuplicateAsNew={async (id) => {
+              await onDuplicateAsNew(id);
+              clearConflictDraft(id);
+            }}
+            onKeepLocal={async (id) => {
+              await onKeepLocal(id);
+              clearConflictDraft(id);
+            }}
+            onManualMerge={async (id, mergedMarkdown) => {
+              await onManualMerge(id, mergedMarkdown);
+              clearConflictDraft(id);
+            }}
             onNext={() =>
               setSelectedIndex((prev) => Math.min(conflictItems.length - 1, prev + 1))
             }
             onPrev={() => setSelectedIndex((prev) => Math.max(0, prev - 1))}
+            onToggleManualMode={(nextManual, initialDraft) => {
+              const id = activeConflict.mutationId;
+              setManualModeByMutationId((prev) => ({ ...prev, [id]: nextManual }));
+              if (nextManual) {
+                setDraftsByMutationId((prev) =>
+                  prev[id] !== undefined ? prev : { ...prev, [id]: initialDraft },
+                );
+              }
+            }}
+            storedDraft={draftsByMutationId[activeConflict.mutationId]}
             totalCount={conflictItems.length}
           />
         ) : (

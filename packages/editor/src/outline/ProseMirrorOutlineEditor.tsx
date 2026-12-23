@@ -149,8 +149,17 @@ export const ProseMirrorOutlineEditor = forwardRef<
   }, [initialFocusRootId, requestFocusRootChange]);
 
   const triggers = useOutlineTriggers({
-    viewRef, latestRef, documentId, activeNodes: indexes.activeNodes, workspaceDocs,
-    allKnownTags: indexes.allKnownTags, hasMirrorHandler: Boolean(props.onCreateMirror), t,
+    viewRef,
+    latestRef,
+    documentId,
+    activeNodes: indexes.activeNodes,
+    workspaceDocs,
+    allKnownTags: indexes.allKnownTags,
+    hasMirrorHandler: Boolean(props.onCreateMirror),
+    hasDispatchHandler: Boolean(props.onDispatchToAde),
+    hasPromoteHandler: Boolean(props.onPromoteToArticle),
+    ensurePersistedNode: sync.ensurePersistedNode,
+    t,
   });
 
   const nodeMenuCoords = useAnchoredFloatingPosition(nodeMenu?.rect ?? null, nodeMenuFloatingRef);
@@ -334,7 +343,9 @@ export const ProseMirrorOutlineEditor = forwardRef<
         focusRootId={focusRootId}
         handleConfirmProtectedDelete={sync.handleConfirmProtectedDelete}
         hasDeferHandler={Boolean(props.onDeferNode)}
+        hasDispatchHandler={Boolean(props.onDispatchToAde)}
         hasMirrorHandler={Boolean(props.onCreateMirror)}
+        hasPromoteHandler={Boolean(props.onPromoteToArticle)}
         hoverPreview={hoverPreview}
         hoverPreviewCoords={hoverPreviewCoords}
         hoverPreviewFloatingRef={hoverPreviewFloatingRef}

@@ -1,4 +1,5 @@
 import { asOutlineNodeId, collectSubtreeIds } from "@inkade/core/pure";
+import type { OutlineNode } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
@@ -140,6 +141,7 @@ const OUTLINE_SLASH_COMMAND_DEFS = [
     labelKey: "outline.slashDispatchLabel",
     descriptionKey: "outline.slashDispatchDesc",
     keywords: "ade agent dispatch 派单 发送 分配 pd fs fp",
+    requiresDispatchHandler: true,
     renderIcon: () => <SendIcon className="size-3.5" />,
   },
   {
@@ -147,6 +149,7 @@ const OUTLINE_SLASH_COMMAND_DEFS = [
     labelKey: "outline.slashPromoteLabel",
     descriptionKey: "outline.slashPromoteDesc",
     keywords: "promote article 升格 转为文章 提取 长文 sg zwwz tq cw",
+    requiresPromoteHandler: true,
     renderIcon: () => <ExportIcon className="size-3.5" />,
   },
   {
@@ -183,12 +186,21 @@ const SLASH_SNIPPET_BY_ID: Partial<Record<SlashCommandId, string>> = Object.from
 
 export function buildOutlineSlashCommands(
   t: ReturnType<typeof useInkadeTranslation>["t"],
-  options?: { readonly hasMirrorHandler?: boolean | undefined },
+  options?: {
+    readonly hasMirrorHandler?: boolean | undefined;
+    readonly hasDispatchHandler?: boolean | undefined;
+    readonly hasPromoteHandler?: boolean | undefined;
+  },
 ): readonly SlashCommandOption[] {
   const hasMirror = Boolean(options?.hasMirrorHandler);
-  return OUTLINE_SLASH_COMMAND_DEFS.filter(
-    (def) => !("requiresMirrorHandler" in def && def.requiresMirrorHandler) || hasMirror,
-  ).map((def) => ({
+  const hasDispatch = Boolean(options?.hasDispatchHandler);
+  const hasPromote = Boolean(options?.hasPromoteHandler);
+  return OUTLINE_SLASH_COMMAND_DEFS.filter((def) => {
+    if ("requiresMirrorHandler" in def && def.requiresMirrorHandler && !hasMirror) return false;
+    if ("requiresDispatchHandler" in def && def.requiresDispatchHandler && !hasDispatch) return false;
+    if ("requiresPromoteHandler" in def && def.requiresPromoteHandler && !hasPromote) return false;
+    return true;
+  }).map((def) => ({
     id: def.id,
     label: t(def.labelKey),
     description: t(def.descriptionKey),
@@ -205,9 +217,12 @@ export function executeOutlineSlashCommand(params: {
   readonly to: number;
   readonly latest: OutlineLatestState;
   readonly hasMirrorHandler: boolean;
+  readonly ensurePersistedNode?:
+    | ((itemPos: number, knownNodeId?: string | null) => Promise<OutlineNode | null>)
+    | undefined;
   readonly onClearTrigger: () => void;
 }): void {
-  const { cmd, view, trigger, from, to, latest, hasMirrorHandler, onClearTrigger } = params;
+  const { cmd, view, trigger, from, to, latest, hasMirrorHandler, ensurePersistedNode, onClearTrigger } = params;
 
   if (cmd === "link" || cmd === "blockref") {
     view.dispatch(view.state.tr.insertText(cmd === "link" ? "[[" : "((", from, to));
@@ -284,14 +299,28 @@ export function executeOutlineSlashCommand(params: {
     return;
   }
 
-  if (!itemAttrs?.nodeId) return;
-  const node = latest.activeById.get(asOutlineNodeId(itemAttrs.nodeId));
-  if (!node) return;
-  if (cmd === "dispatch") {
-    latest.onDispatchToAde?.(node);
-  } else if (cmd === "promote") {
-    const subtreeIds = new Set(collectSubtreeIds(latest.activeNodes, node.id, { activeOnly: true }));
-    const subtree = latest.activeNodes.filter((n) => subtreeIds.has(n.id));
-    latest.onPromoteToArticle?.(node, subtree);
+  const runNodeAction = (node: OutlineNode): void => {
+    if (cmd === "dispatch") {
+      latest.onDispatchToAde?.(node);
+    } else if (cmd === "promote") {
+      const subtreeIds = new Set(collectSubtreeIds(latest.activeNodes, node.id, { activeOnly: true }));
+      const subtree = latest.activeNodes.filter((n) => subtreeIds.has(n.id));
+      latest.onPromoteToArticle?.(node, subtree);
+    }
+  };
+
+  const existingNode = itemAttrs?.nodeId
+    ? latest.activeById.get(asOutlineNodeId(itemAttrs.nodeId))
+    : undefined;
+  if (existingNode) {
+    runNodeAction(existingNode);
+    return;
+  }
+  if ((cmd === "dispatch" || cmd === "promote") && ensurePersistedNode) {
+    void ensurePersistedNode(trigger.itemPos, itemAttrs?.nodeId ?? null)
+      .then((persisted) => {
+        if (persisted) runNodeAction(persisted);
+      })
+      .catch((err) => console.error("[outline-slash-registry] ensurePersistedNode failed:", err));
   }
 }

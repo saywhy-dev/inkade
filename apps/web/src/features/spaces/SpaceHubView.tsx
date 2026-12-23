@@ -1,4 +1,9 @@
-import { QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS, SPACE_HUB_TABS } from "@inkade/core";
+import {
+  CORE_ENTITY_TYPES,
+  QUICK_CAPTURE_DESTINATIONS,
+  QUICK_CAPTURE_INTENTS,
+  SPACE_HUB_TABS,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeProjects, useInkadeSpaces, useInkadeSpaceSummary } from "@inkade/sdk/react";
 import { Button, Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
@@ -14,10 +19,12 @@ import { useAppNavigation } from "../shell/navigation.ts";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { ViewLoadErrorCard } from "../shell/ViewLoadErrorCard.tsx";
 import { LibraryListSkeleton, TasksListSkeleton } from "../shell/ViewSkeletons.tsx";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import {
+  useWorkspaceShellStore,
+  type SpaceSchemaDialogEntityType,
+} from "../shell/workspace-shell-store.ts";
 import type { TasksViewUrlState } from "../tasks/types.ts";
 import { SpaceCollaborationTab } from "./SpaceCollaborationTab.tsx";
-import { SpaceEntitySchemaDialog } from "./SpaceEntitySchemaDialog.tsx";
 import { SpaceHubHeader } from "./SpaceHubHeader.tsx";
 import { SpaceOverviewDrawer } from "./SpaceOverviewDrawer.tsx";
 import { SpaceProjectsTab } from "./SpaceProjectsTab.tsx";
@@ -262,7 +269,7 @@ export function SpaceHubView({
   const projectsQuery = useInkadeProjects(spaceProjectListParams(spaceId));
   const [localTab, setLocalTab] = useState<SpaceHubTab>("docs");
   const [overviewOpen, setOverviewOpen] = useState(false);
-  const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
+  const openSpaceSchemaDialog = useWorkspaceShellStore((s) => s.openSpaceSchemaDialog);
   const { effectiveTaskUrlState, handleTaskUrlStateChange } = useSpaceHubTaskFilters(spaceId);
 
   const activeTab: SpaceHubTab = tab ?? localTab;
@@ -337,29 +344,22 @@ export function SpaceHubView({
       <SpaceOverviewDrawer
         isReadOnly={isReadOnly}
         onOpenChange={setOverviewOpen}
-        onOpenSchemaDialog={() => setSchemaDialogOpen(true)}
+        onOpenSchemaDialog={() => {
+          if (!currentSpace) return;
+          let defaultEntityType: SpaceSchemaDialogEntityType = CORE_ENTITY_TYPES.byKey.Document;
+          if (activeTab === SPACE_HUB_TABS.byKey.Projects) {
+            defaultEntityType = CORE_ENTITY_TYPES.byKey.Project;
+          } else if (activeTab === SPACE_HUB_TABS.byKey.Tasks) {
+            defaultEntityType = CORE_ENTITY_TYPES.byKey.Task;
+          }
+          openSpaceSchemaDialog(currentSpace.id, { defaultEntityType });
+        }}
         onSelectTab={handleTabChange}
         open={overviewOpen}
         projectsCount={projectsCount}
         space={currentSpace}
         summary={summary}
       />
-
-      {!isReadOnly && currentSpace ? (
-        <SpaceEntitySchemaDialog
-          defaultEntityType={
-            activeTab === SPACE_HUB_TABS.byKey.Projects
-              ? "project"
-              : activeTab === SPACE_HUB_TABS.byKey.Tasks
-                ? "task"
-                : "document"
-          }
-          onOpenChange={setSchemaDialogOpen}
-          open={schemaDialogOpen}
-          spaceId={currentSpace.id}
-          spaceName={currentSpace.name}
-        />
-      ) : null}
     </div>
   );
 }

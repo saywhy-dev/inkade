@@ -150,13 +150,6 @@ export function ProjectSettingsDrawer({
             ) : null}
           </div>
 
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-foreground">{t("projects.customSchemaTitle")}</span>
-            <Button disabled={readonly || !space} onClick={onOpenSchemaDialog} size="sm" type="button" variant="outline">
-              {t("projects.customSchemaManage")}
-            </Button>
-          </div>
-
           <div className="border-t border-border/60 pt-3">
             <ProjectCustomPropertiesSection
               onOpenSchemaDialog={onOpenSchemaDialog}

@@ -85,13 +85,17 @@ function buildInitialDraft(spaceId: string): CreateProjectDraft {
   };
 }
 
-function hasProjectDraftContent(draft: CreateProjectDraft): boolean {
+function hasProjectDraftContent(
+  draft: CreateProjectDraft,
+  initialSpaceId: string,
+): boolean {
   return Boolean(
     draft.name.trim() ||
       draft.summary.trim() ||
       draft.startDate ||
       draft.targetDate ||
       draft.keyTouched ||
+      draft.spaceId !== initialSpaceId ||
       draft.color !== PROPERTY_OPTION_COLORS.byKey.Indigo ||
       draft.status !== PROJECT_STATUSES.byKey.Planned,
   );
@@ -99,20 +103,16 @@ function hasProjectDraftContent(draft: CreateProjectDraft): boolean {
 
 function AdvancedProjectSettings({
   draft,
-  activeSpaces,
-  spaceLocked,
   open,
   onPatch,
 }: {
   readonly draft: CreateProjectDraft;
-  readonly activeSpaces: readonly Space[];
-  readonly spaceLocked: boolean;
   readonly open: boolean;
   readonly onPatch: (patch: Partial<CreateProjectDraft>) => void;
-}): React.ReactElement {
+}): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const colorLabels = useMemo(() => getSpaceColorLabels(t), [t]);
-  if (!open) return <div hidden data-testid="create-project-advanced" />;
+  if (!open) return null;
   return (
     <div className="flex flex-col gap-3" data-testid="create-project-advanced">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -130,20 +130,6 @@ function AdvancedProjectSettings({
           </Select>
         </div>
       </div>
-      {!spaceLocked ? (
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-foreground">{t("projects.spaceLabel")}</span>
-          <SpacePicker
-            ariaLabel={t("projects.spaceLabel")}
-            className="w-full"
-            onChange={(nextSpaceId) => onPatch({ spaceId: nextSpaceId })}
-            size="sm"
-            spaces={activeSpaces}
-            testId="create-project-space"
-            value={draft.spaceId ? asSpaceId(draft.spaceId) : null}
-          />
-        </div>
-      ) : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-foreground">{t("projects.startDateLabel")}</span>
@@ -235,11 +221,9 @@ function CreateProjectForm({
               <ChevronDownIcon className={cn("size-3 transition-transform", advancedOpen && "rotate-180")} />
             </Button>
             <AdvancedProjectSettings
-              activeSpaces={activeSpaces}
               draft={draft}
               onPatch={onPatch}
               open={advancedOpen}
-              spaceLocked={spaceLocked}
             />
           </DialogPanel>
   );
@@ -256,17 +240,18 @@ export function CreateProjectDialog({
   const { t } = useInkadeTranslation();
   const projectMutations = useLocalFirstProjectMutations();
   const activeSpaces = useMemo(() => spaces.filter((s) => s.archivedAt === null), [spaces]);
+  const initialSpaceId = defaultSpaceId ?? activeSpaces[0]?.id ?? "";
   const [draft, setDraft] = useState<CreateProjectDraft>(() =>
-    buildInitialDraft(defaultSpaceId ?? activeSpaces[0]?.id ?? ""),
+    buildInitialDraft(initialSpaceId),
   );
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const prevOpenRef = useRef(false);
   const resetProjectDraft = (): void => {
-    setDraft(buildInitialDraft(defaultSpaceId ?? activeSpaces[0]?.id ?? ""));
+    setDraft(buildInitialDraft(initialSpaceId));
     setAdvancedOpen(false);
   };
   const guard = useDraftCloseGuard(
-    open && hasProjectDraftContent(draft),
+    open && hasProjectDraftContent(draft, initialSpaceId),
     onOpenChange,
     {
       open,
@@ -280,10 +265,10 @@ export function CreateProjectDialog({
     const justOpened = open && !prevOpenRef.current;
     prevOpenRef.current = open;
     if (justOpened) {
-      setDraft(buildInitialDraft(defaultSpaceId ?? activeSpaces[0]?.id ?? ""));
+      setDraft(buildInitialDraft(initialSpaceId));
       setAdvancedOpen(false);
     }
-  }, [activeSpaces, defaultSpaceId, open]);
+  }, [initialSpaceId, open]);
 
   const patchDraft = (patch: Partial<CreateProjectDraft>): void => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -296,7 +281,7 @@ export function CreateProjectDialog({
       patchDraft({ errorText: t("validation.required") });
       return;
     }
-    if (draft.keyTouched) {
+    if (advancedOpen && draft.keyTouched) {
       const prefixRes = projectKeyPrefixSchema.safeParse(draft.keyPrefix);
       if (!prefixRes.success) {
         patchDraft({ errorText: t("projects.keyPrefixInvalid") });
@@ -314,12 +299,12 @@ export function CreateProjectDialog({
         input: {
           spaceId: targetSpace.id,
           name: trimmedName,
-          ...(draft.keyTouched ? { keyPrefix: draft.keyPrefix } : {}),
-          status: draft.status,
-          color: draft.color,
-          summary: draft.summary.trim(),
-          startDate: draft.startDate.trim() || null,
-          targetDate: draft.targetDate.trim() || null,
+          ...(advancedOpen && draft.keyTouched ? { keyPrefix: draft.keyPrefix } : {}),
+          status: advancedOpen ? draft.status : PROJECT_STATUSES.byKey.Planned,
+          color: advancedOpen ? draft.color : PROPERTY_OPTION_COLORS.byKey.Indigo,
+          summary: advancedOpen ? draft.summary.trim() : "",
+          startDate: advancedOpen ? draft.startDate.trim() || null : null,
+          targetDate: advancedOpen ? draft.targetDate.trim() || null : null,
         },
       });
       inkadeNotifier.success(t("projects.createdToast", { name: trimmedName }));

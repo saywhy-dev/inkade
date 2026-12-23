@@ -207,7 +207,7 @@ describe("useIntelligenceSettings instant AI toggle", () => {
     options: Parameters<typeof makeFetch>[1] = {},
   ): Promise<HTMLElement> {
     const fetchImpl = makeFetch(requests, options);
-    globalThis.fetch = fetchImpl as unknown as typeof fetch;
+    globalThis.fetch = Object.assign(fetchImpl, { preconnect: originalFetch.preconnect });
     resetInkadeClient();
     const client = createTestInkadeClient(fetchImpl);
     const container = document.createElement("div");
@@ -389,10 +389,11 @@ describe("useIntelligenceSettings instant AI toggle", () => {
       container.querySelectorAll<HTMLElement>('[data-slot="grid-disclosure"]'),
     );
     expect(updatedDisclosures[1]?.getAttribute("data-open")).toBe("true");
-    const embSaveBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-      (btn) => btn.textContent?.trim() === "Save",
+    const submitBtns = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-testid="intelligence-unified-save-bar"] button[type="submit"]'),
     );
-    expect(embSaveBtn).toBeDefined();
+    expect(submitBtns).toHaveLength(1);
+    expect(submitBtns[0]?.disabled).toBe(false);
   });
 
   it("shows error toast and alert banner when embedding test resolves with ok=false instead of fake success", async () => {
@@ -479,5 +480,31 @@ describe("useIntelligenceSettings instant AI toggle", () => {
     } finally {
       toastManager.add = origAdd;
     }
+  });
+
+  it("renders a single unified save bar and fails closed when whoami request fails", async () => {
+    const requests: RecordedFetch[] = [];
+    const baseFetch = makeFetch(requests, {});
+    const fetchImpl = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(jsonResponse({ error: { message: "unavailable" } }, 500));
+      }
+      return baseFetch(input, init);
+    };
+    globalThis.fetch = Object.assign(fetchImpl, { preconnect: originalFetch.preconnect });
+    resetInkadeClient();
+    const client = createTestInkadeClient(fetchImpl);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(<IntelligenceSettings />, { container, client });
+    await flushUi(10);
+
+    const saveBars = container.querySelectorAll('[data-testid="intelligence-unified-save-bar"]');
+    expect(saveBars).toHaveLength(1);
+    const submitBtns = container.querySelectorAll('form button[type="submit"]');
+    expect(submitBtns).toHaveLength(1);
+    expect((submitBtns[0] as HTMLButtonElement).disabled).toBe(true);
+    expect(findSwitch(container).disabled).toBe(true);
   });
 });

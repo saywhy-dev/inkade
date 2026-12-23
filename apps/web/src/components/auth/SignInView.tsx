@@ -386,6 +386,7 @@ export function SignInView({
   const selectTab = (next: SignInTab): void => {
     form.setValue("tab", next);
     form.clearErrors();
+    authMutation.reset();
     setTokenPanelOpen(next === "token");
   };
 

@@ -56,6 +56,7 @@ interface ContextPackEditorState {
   readonly open: boolean;
   readonly editingPack: ContextPack | null;
   readonly draft: ContextPackDraft;
+  readonly slugTouched: boolean;
 }
 
 function useContextPackMutations(onSaved: (slug: string) => void) {
@@ -105,6 +106,7 @@ function ContextPackDialog({
   saving,
   onOpenChange,
   onPatchDraft,
+  onChangeSlug,
   onSubmit,
 }: {
   readonly editorState: ContextPackEditorState;
@@ -115,6 +117,7 @@ function ContextPackDialog({
   readonly saving: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onPatchDraft: (patch: Partial<ContextPackDraft>) => void;
+  readonly onChangeSlug: (slug: string) => void;
   readonly onSubmit: (e: React.FormEvent) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -137,11 +140,13 @@ function ContextPackDialog({
             onPatchDraft({
               name,
               slug:
-                !editorState.editingPack && !draft.slug ? slugifyContextPackName(name) : draft.slug,
+                !editorState.editingPack && !editorState.slugTouched
+                  ? slugifyContextPackName(name)
+                  : draft.slug,
             })
           }
           onChangeRecentDays={(recentDays) => onPatchDraft({ recentDays })}
-          onChangeSlug={(slug) => onPatchDraft({ slug })}
+          onChangeSlug={onChangeSlug}
           onChangeTagsText={(tagsText) => onPatchDraft({ tagsText })}
           onSubmit={onSubmit}
           onToggleEntityType={(entityType) =>
@@ -190,6 +195,9 @@ function ContextPackDialog({
 
 interface ContextPackSectionBodyProps {
   readonly packs: readonly ContextPack[];
+  readonly packsPending: boolean;
+  readonly packsError: boolean;
+  readonly onRetryPacks: () => void;
   readonly selectedPackSlug: string | undefined;
   readonly preview: RenderedContextPack | null | undefined;
   readonly previewFetching: boolean;
@@ -240,6 +248,9 @@ function ContextPackSectionActions({
 /** Saved packs + live render preview; the ephemeral export lives in the group header action. */
 function ContextPackSectionBody({
   packs,
+  packsPending,
+  packsError,
+  onRetryPacks,
   selectedPackSlug,
   preview,
   previewFetching,
@@ -253,6 +264,23 @@ function ContextPackSectionBody({
   onToggleEntityMode,
 }: ContextPackSectionBodyProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  if (packsPending) {
+    return (
+      <div className="px-4 py-3.5 text-xs text-muted-foreground sm:px-5">
+        {t("common.loading")}
+      </div>
+    );
+  }
+  if (packsError) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-xs text-destructive-text sm:px-5">
+        <span>{t("common.unknownError")}</span>
+        <Button onClick={onRetryPacks} size="xs" type="button" variant="outline">
+          {t("common.retry")}
+        </Button>
+      </div>
+    );
+  }
   if (packs.length === 0) {
     return (
       <div className="px-4 py-3.5 text-xs text-muted-foreground sm:px-5">
@@ -300,6 +328,7 @@ export function ContextPackSection({
     open: false,
     editingPack: null,
     draft: EMPTY_CONTEXT_PACK_DRAFT,
+    slugTouched: false,
   });
 
   useEffect(() => {
@@ -338,7 +367,12 @@ export function ContextPackSection({
           <ContextPackSectionActions
             isAdmin={isAdmin}
             onCreatePack={() =>
-              setEditorState({ open: true, editingPack: null, draft: EMPTY_CONTEXT_PACK_DRAFT })
+              setEditorState({
+                open: true,
+                editingPack: null,
+                draft: EMPTY_CONTEXT_PACK_DRAFT,
+                slugTouched: false,
+              })
             }
           />
         }
@@ -350,8 +384,14 @@ export function ContextPackSection({
           isAdmin={isAdmin}
           onDeletePack={(packId) => deletePackMutation.mutateAsync(packId)}
           onEditPack={(pack) =>
-            setEditorState({ open: true, editingPack: pack, draft: draftFromContextPack(pack) })
+            setEditorState({
+              open: true,
+              editingPack: pack,
+              draft: draftFromContextPack(pack),
+              slugTouched: true,
+            })
           }
+          onRetryPacks={() => void packsQuery.refetch()}
           onSelectPack={setSelectedPackSlug}
           onToggleEntityMode={(pack, target, action) =>
             updatePackMutation.mutate({
@@ -360,6 +400,8 @@ export function ContextPackSection({
             })
           }
           packs={packs}
+          packsError={packsQuery.isError}
+          packsPending={packsQuery.isPending && !packsQuery.data}
           preview={renderedPackQuery.data}
           previewError={renderedPackQuery.isError}
           previewFetching={renderedPackQuery.isFetching}
@@ -371,6 +413,13 @@ export function ContextPackSection({
       <ContextPackDialog
         docs={docs}
         editorState={editorState}
+        onChangeSlug={(slug) =>
+          setEditorState((prev) => ({
+            ...prev,
+            slugTouched: slug.trim().length > 0,
+            draft: { ...prev.draft, slug },
+          }))
+        }
         onOpenChange={(open) => setEditorState((prev) => ({ ...prev, open }))}
         onPatchDraft={patchDraft}
         onSubmit={handleSavePack}

@@ -32,6 +32,7 @@ import { SidebarSpacesAndPinnedSection } from "./SidebarSpacesAndPinnedSection.t
 import { SpaceTreeChildren } from "./space-tree/space-tree-row.tsx";
 import { SidebarViewsAndTagsSection } from "./SidebarTagTree.tsx";
 import { SidebarWorkspaceMenu } from "./SidebarWorkspaceMenu.tsx";
+import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 
 const SPACE = makeTestSpace({ id: asSpaceId("spc_sidebar"), name: "Sidebar Space", color: "indigo", icon: "book" });
 const DOC = makeTestDoc({ id: asDocumentId("doc_sidebar"), title: "Pinned Document" });
@@ -379,6 +380,11 @@ describe("workspace sidebar sections", () => {
       );
       click(schemaItem);
       expect(calls).toContain("close");
+      expect(useWorkspaceShellStore.getState().spaceSchemaDialog).toMatchObject({
+        open: true,
+        spaceId: SPACE.id,
+      });
+      useWorkspaceShellStore.getState().closeSpaceSchemaDialog();
     } finally {
       await handle.unmount();
     }

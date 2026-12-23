@@ -190,6 +190,9 @@ export function DigitalGardenFormFields({
                   chosen && !matchedExistingSite && !formState.slugTouched
                     ? slugifyTitle(chosen.name)
                     : formState.slug,
+                ...(matchedExistingSite || nextSpaceId === formState.sourceId
+                  ? {}
+                  : { exposedFields: [] }),
               });
             }}
             spaces={spaces}
@@ -207,6 +210,9 @@ export function DigitalGardenFormFields({
                   chosen && !matchedExistingSite && !formState.slugTouched
                     ? slugifyTitle(chosen.name)
                     : formState.slug,
+                ...(matchedExistingSite || next === formState.sourceId
+                  ? {}
+                  : { exposedFields: [] }),
               });
             }}
             value={formState.sourceId}

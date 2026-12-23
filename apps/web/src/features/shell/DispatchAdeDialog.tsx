@@ -320,6 +320,7 @@ export function DispatchAdeDialog({
   useEffect(() => {
     if (!target) return;
     resetDispatchForm({ title: resolveThreadDispatchDefaultTitle(target), deepLink: "" });
+    setAdeKind(DEFAULT_HOST_KIND);
     setComposerDraft(null);
     setCopied(false);
   }, [target, resetDispatchForm]);

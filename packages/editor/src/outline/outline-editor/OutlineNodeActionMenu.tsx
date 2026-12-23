@@ -27,6 +27,8 @@ export interface OutlineNodeActionMenuProps {
   readonly coords: { readonly x: number; readonly y: number } | null;
   readonly hasDeferHandler: boolean;
   readonly hasMirrorHandler?: boolean | undefined;
+  readonly hasDispatchHandler?: boolean | undefined;
+  readonly hasPromoteHandler?: boolean | undefined;
   readonly hasChildren?: boolean | undefined;
   readonly collapsed?: boolean | undefined;
   readonly tomorrowPreviewDate: string;
@@ -69,35 +71,53 @@ interface NodeActionDescriptor {
   readonly execute: (target: NodeActionMenuState) => void;
 }
 
-export function OutlineNodeActionMenu({
-  nodeMenu,
-  floatingRef,
-  coords,
-  hasDeferHandler,
-  hasMirrorHandler = false,
-  hasChildren = false,
-  collapsed = false,
-  tomorrowPreviewDate,
-  nextMondayPreviewDate,
-  onToggleTodo,
-  onAddOrFocusNote,
-  onToggleCollapse,
-  onIndentNode,
-  onOutdentNode,
-  onDefer,
-  onDispatchToAde,
-  onPromoteToArticle,
-  onCreateMirror,
-  onCopyBlockLink,
-  onZoomIntoNode,
-  onDeleteNode,
-  onClose,
-}: OutlineNodeActionMenuProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const [filterQuery, setFilterQuery] = useState("");
-  const normalizedFilter = filterQuery.trim().toLowerCase();
-
-  const descriptors: readonly NodeActionDescriptor[] = [
+function buildNodeActionDescriptors(params: {
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+  readonly collapsed: boolean;
+  readonly hasChildren: boolean;
+  readonly hasDeferHandler: boolean;
+  readonly hasMirrorHandler: boolean;
+  readonly hasDispatchHandler: boolean;
+  readonly hasPromoteHandler: boolean;
+  readonly tomorrowPreviewDate: string;
+  readonly nextMondayPreviewDate: string;
+  readonly onToggleTodo: OutlineNodeActionMenuProps["onToggleTodo"];
+  readonly onAddOrFocusNote: OutlineNodeActionMenuProps["onAddOrFocusNote"];
+  readonly onToggleCollapse: OutlineNodeActionMenuProps["onToggleCollapse"];
+  readonly onIndentNode: OutlineNodeActionMenuProps["onIndentNode"];
+  readonly onOutdentNode: OutlineNodeActionMenuProps["onOutdentNode"];
+  readonly onDefer: OutlineNodeActionMenuProps["onDefer"];
+  readonly onDispatchToAde: OutlineNodeActionMenuProps["onDispatchToAde"];
+  readonly onPromoteToArticle: OutlineNodeActionMenuProps["onPromoteToArticle"];
+  readonly onCreateMirror: OutlineNodeActionMenuProps["onCreateMirror"];
+  readonly onCopyBlockLink: OutlineNodeActionMenuProps["onCopyBlockLink"];
+  readonly onZoomIntoNode: OutlineNodeActionMenuProps["onZoomIntoNode"];
+  readonly onDeleteNode: OutlineNodeActionMenuProps["onDeleteNode"];
+}): readonly NodeActionDescriptor[] {
+  const {
+    t,
+    collapsed,
+    hasChildren,
+    hasDeferHandler,
+    hasMirrorHandler,
+    hasDispatchHandler,
+    hasPromoteHandler,
+    tomorrowPreviewDate,
+    nextMondayPreviewDate,
+    onToggleTodo,
+    onAddOrFocusNote,
+    onToggleCollapse,
+    onIndentNode,
+    onOutdentNode,
+    onDefer,
+    onDispatchToAde,
+    onPromoteToArticle,
+    onCreateMirror,
+    onCopyBlockLink,
+    onZoomIntoNode,
+    onDeleteNode,
+  } = params;
+  return [
     {
       id: "toggle-todo",
       group: "edit",
@@ -177,7 +197,7 @@ export function OutlineNodeActionMenu({
       label: t("outline.dispatchNode"),
       keywords: "ade dispatch agent 派单",
       icon: <SendIcon className="size-3.5 text-muted-foreground" />,
-      visible: true,
+      visible: hasDispatchHandler,
       execute: (target) => onDispatchToAde(target.itemPos, target.nodeId),
     },
     {
@@ -186,7 +206,7 @@ export function OutlineNodeActionMenu({
       label: t("outline.promoteToArticle"),
       keywords: "promote article extract 升格",
       icon: <ExportIcon className="size-3.5 text-muted-foreground" />,
-      visible: true,
+      visible: hasPromoteHandler,
       execute: (target) => onPromoteToArticle(target.itemPos, target.nodeId),
     },
     {
@@ -227,6 +247,61 @@ export function OutlineNodeActionMenu({
       execute: (target) => onDeleteNode(target.itemPos, target.nodeId, target.sourceBindingId),
     },
   ];
+}
+
+export function OutlineNodeActionMenu({
+  nodeMenu,
+  floatingRef,
+  coords,
+  hasDeferHandler,
+  hasMirrorHandler = false,
+  hasDispatchHandler = false,
+  hasPromoteHandler = false,
+  hasChildren = false,
+  collapsed = false,
+  tomorrowPreviewDate,
+  nextMondayPreviewDate,
+  onToggleTodo,
+  onAddOrFocusNote,
+  onToggleCollapse,
+  onIndentNode,
+  onOutdentNode,
+  onDefer,
+  onDispatchToAde,
+  onPromoteToArticle,
+  onCreateMirror,
+  onCopyBlockLink,
+  onZoomIntoNode,
+  onDeleteNode,
+  onClose,
+}: OutlineNodeActionMenuProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [filterQuery, setFilterQuery] = useState("");
+  const normalizedFilter = filterQuery.trim().toLowerCase();
+
+  const descriptors = buildNodeActionDescriptors({
+    t,
+    collapsed,
+    hasChildren,
+    hasDeferHandler,
+    hasMirrorHandler,
+    hasDispatchHandler,
+    hasPromoteHandler,
+    tomorrowPreviewDate,
+    nextMondayPreviewDate,
+    onToggleTodo,
+    onAddOrFocusNote,
+    onToggleCollapse,
+    onIndentNode,
+    onOutdentNode,
+    onDefer,
+    onDispatchToAde,
+    onPromoteToArticle,
+    onCreateMirror,
+    onCopyBlockLink,
+    onZoomIntoNode,
+    onDeleteNode,
+  });
 
   const visibleActions = descriptors.filter(
     (action) =>

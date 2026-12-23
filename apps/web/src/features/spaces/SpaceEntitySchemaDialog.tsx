@@ -141,6 +141,7 @@ export function SpaceEntitySchemaDialog({
 
           <SpaceSchemaEditor
             fields={currentFields}
+            key={`${entityType}:${scopeType}:${scopeId}`}
             onSave={async (nextFields) => {
               try {
                 await upsertMutation.mutateAsync({

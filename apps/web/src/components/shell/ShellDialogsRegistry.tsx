@@ -24,6 +24,7 @@ import type React from "react";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { buildWorkspaceContextPackExportRequest } from "../../features/context-pack/context-pack-export-requests.ts";
+import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../../features/shell/navigation.ts";
 import { SessionExitGuardHost } from "../../features/sync/SessionExitGuardHost.tsx";
 import { useThemePreference } from "../../features/shell/preferences-store.ts";
@@ -41,6 +42,10 @@ const LazySettingsModal = lazyNamed(() => import("../SettingsModal.tsx"), "Setti
 const LazyGlobalCommandPalette = lazyNamed(() => import("../GlobalCommandPalette.tsx"), "GlobalCommandPalette");
 const LazyQuickCaptureDrawer = lazyNamed(() => import("../QuickCaptureDrawer.tsx"), "QuickCaptureDrawer");
 const LazyCreateSpaceDialog = lazyNamed(() => import("../CreateSpaceDialog.tsx"), "CreateSpaceDialog");
+const LazySpaceEntitySchemaDialog = lazyNamed(
+  () => import("../../features/spaces/SpaceEntitySchemaDialog.tsx"),
+  "SpaceEntitySchemaDialog",
+);
 const LazySavedViewCreateDialog = lazyNamed(() => import("../SavedViewCreateDialog.tsx"), "SavedViewCreateDialog");
 const LazyDigitalGardenDialog = lazyNamed(() => import("../DigitalGardenDialog.tsx"), "DigitalGardenDialog");
 const LazyGlobalShortcutsDrawer = lazyNamed(() => import("../GlobalShortcutsDrawer.tsx"), "GlobalShortcutsDrawer");
@@ -163,6 +168,7 @@ export function ShellDialogsRegistry({
 }: ShellDialogsRegistryProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
+  const isReadOnly = useReadOnlyMode();
   const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
   const { effectiveTheme, toggleLightDark } = useThemePreference();
 
@@ -174,6 +180,8 @@ export function ShellDialogsRegistry({
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
   const spaceDialog = useWorkspaceShellStore((s) => s.spaceDialog);
   const setSpaceDialogOpen = useWorkspaceShellStore((s) => s.setSpaceDialogOpen);
+  const spaceSchemaDialog = useWorkspaceShellStore((s) => s.spaceSchemaDialog);
+  const closeSpaceSchemaDialog = useWorkspaceShellStore((s) => s.closeSpaceSchemaDialog);
   const savedViewDialogOpen = useWorkspaceShellStore((s) => s.savedViewDialogOpen);
   const savedViewDialogDraft = useWorkspaceShellStore((s) => s.savedViewDialogDraft);
   const setSavedViewDialogOpen = useWorkspaceShellStore((s) => s.setSavedViewDialogOpen);
@@ -194,6 +202,13 @@ export function ShellDialogsRegistry({
   const spacesQuery = useInkadeSpaces();
   const savedViewsQuery = useInkadeSavedViews();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
+  const activeSchemaSpace = useMemo(
+    () =>
+      spaceSchemaDialog.spaceId
+        ? spaces.find((space) => space.id === spaceSchemaDialog.spaceId) ?? null
+        : null,
+    [spaceSchemaDialog.spaceId, spaces],
+  );
   const savedViewsCount = useMemo(() => (savedViewsQuery.data ?? []).filter(isDocumentSavedView).length, [savedViewsQuery.data]);
 
   const handleExportContextPack = (): void => {
@@ -214,6 +229,22 @@ export function ShellDialogsRegistry({
       </LazyDialogGate>
       <LazyDialogGate open={spaceDialog.open}>
         <LazyCreateSpaceDialog defaultParentId={spaceDialog.defaultParentId} editingSpace={spaceDialog.editingSpace} onOpenChange={setSpaceDialogOpen} open={spaceDialog.open} spaces={spaces} />
+      </LazyDialogGate>
+      <LazyDialogGate open={spaceSchemaDialog.open && Boolean(activeSchemaSpace)}>
+        {activeSchemaSpace ? (
+          <LazySpaceEntitySchemaDialog
+            defaultEntityType={spaceSchemaDialog.defaultEntityType}
+            lockEntityType={spaceSchemaDialog.lockEntityType}
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) closeSpaceSchemaDialog();
+            }}
+            open={spaceSchemaDialog.open}
+            projectId={spaceSchemaDialog.projectId}
+            readOnly={isReadOnly}
+            spaceId={activeSchemaSpace.id}
+            spaceName={activeSchemaSpace.name}
+          />
+        ) : null}
       </LazyDialogGate>
       <LazyDialogGate open={savedViewDialogOpen}>
         <LazySavedViewCreateDialog

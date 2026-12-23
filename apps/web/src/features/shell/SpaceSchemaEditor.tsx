@@ -61,15 +61,19 @@ function useSpaceSchemaDraftController(
   );
   const [rowErrors, setRowErrors] = useState<Readonly<Record<string, string>>>({});
   const touchedKeyIdsRef = useRef<Set<string>>(new Set());
-  const prevFieldsRef = useRef<readonly PropertyFieldDefinition[]>(fields);
+  const isDirtyRef = useRef(false);
+  const fieldsSignature = useMemo(() => JSON.stringify(fields), [fields]);
+  const prevSignatureRef = useRef(fieldsSignature);
 
   useEffect(() => {
-    if (prevFieldsRef.current === fields) return;
-    prevFieldsRef.current = fields;
+    if (prevSignatureRef.current === fieldsSignature) return;
+    // Preserve unsaved local edits when background refetches deliver a new fields array.
+    if (isDirtyRef.current) return;
+    prevSignatureRef.current = fieldsSignature;
     setDrafts(fields.map((f, idx) => toDraft(f, idx)));
     setRowErrors({});
     touchedKeyIdsRef.current.clear();
-  }, [fields]);
+  }, [fields, fieldsSignature]);
 
   const clearRowError = (localId: string): void => {
     setRowErrors((prev) => {
@@ -81,6 +85,7 @@ function useSpaceSchemaDraftController(
   };
 
   const handleReorder = (fromIdx: number, toIdx: number): void => {
+    isDirtyRef.current = true;
     setDrafts((prev) => {
       const next = [...prev];
       const [moved] = next.splice(fromIdx, 1);
@@ -100,17 +105,20 @@ function useSpaceSchemaDraftController(
     ) {
       resolved = { ...resolved, key: trySanitizeFieldKey(resolved.label) };
     }
+    isDirtyRef.current = true;
     clearRowError(prevDraft.localId);
     setDrafts((prev) => prev.map((item, i) => (i === idx ? resolved : item)));
   };
 
   const handleRemoveDraft = (idx: number, localId: string): void => {
+    isDirtyRef.current = true;
     touchedKeyIdsRef.current.delete(localId);
     clearRowError(localId);
     setDrafts((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleAddField = (): void => {
+    isDirtyRef.current = true;
     setDrafts((prev) => [...prev, createEmptyFieldDraft(prev.length)]);
   };
 
@@ -122,7 +130,10 @@ function useSpaceSchemaDraftController(
     }
     setRowErrors({});
     try {
-      await onSave(drafts.map((d, idx) => toFieldDefinition(d, idx)));
+      const nextFields = drafts.map((d, idx) => toFieldDefinition(d, idx));
+      await onSave(nextFields);
+      isDirtyRef.current = false;
+      prevSignatureRef.current = JSON.stringify(nextFields);
     } catch {
       // Failure toast is handled by the caller's mutation onError handler.
     }
@@ -258,7 +269,7 @@ export function SpaceSchemaDialog({
   if (templateId) {
     scopeType = PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template;
     scopeId = templateId;
-  } else if (projectId) {
+  } else if (projectId && entityType === CORE_ENTITY_TYPES.byKey.Project) {
     scopeType = PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Project;
     scopeId = projectId;
   }
@@ -312,6 +323,7 @@ export function SpaceSchemaDialog({
           ) : null}
           <SpaceSchemaEditor
             fields={currentFields}
+            key={`${entityType}:${scopeType}:${scopeId}`}
             onSave={async (nextFields) => {
               try {
                 await upsertMutation.mutateAsync({

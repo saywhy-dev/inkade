@@ -3,8 +3,8 @@ import { GlideHighlight } from "@inkade/ui";
 import type React from "react";
 import { useMemo } from "react";
 import type { NewDocumentNavigationOptions } from "../../features/shell/navigation.ts";
-import { useAppNavigation } from "../../features/shell/navigation.ts";
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
+import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { buildSpaceHierarchy } from "../../features/shell/space-hierarchy.ts";
 import { useSpaceTreeInteraction } from "../../features/shell/space-tree/useSpaceTreeInteraction.ts";
 import type { SpaceContextMenuHandlers } from "../../features/shell/EntityContextMenus.tsx";
@@ -41,7 +41,7 @@ export function SidebarSpaceTree({
   onSelectSpace,
 }: SidebarSpaceTreeProps): React.ReactElement {
   const isReadOnly = useReadOnlyMode();
-  const navigation = useAppNavigation();
+  const openSpaceSchemaDialog = useWorkspaceShellStore((s) => s.openSpaceSchemaDialog);
   const { expandedSpaceIds, dragSpaceState, dropTargetSpace, callbacks } = useSpaceTreeInteraction({
     isReadOnly,
     onSelectSpace: () => onSelectSpace?.(),
@@ -73,7 +73,7 @@ export function SidebarSpaceTree({
     onEditSpace: () => onOpenSpaceDialog({ editingSpace: space }),
     onOpenFieldSchema: () => {
       onCloseDrawers();
-      navigation.openSpace(space.id);
+      openSpaceSchemaDialog(space.id);
     },
     onPublishGarden: () => {
       onCloseDrawers();
