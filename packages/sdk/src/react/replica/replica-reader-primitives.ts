@@ -90,15 +90,322 @@ export interface CorruptReplicaEntityDiagnostic {
 
 export type CorruptReplicaEntityHandler = (diagnostic: CorruptReplicaEntityDiagnostic) => void;
 
+export type ReplicaFieldValidationKind =
+  | "string"
+  | "explicit"
+  | "array"
+  | "checked"
+  | "unvalidated";
+
+export type EntityFieldValidationSpec<TRecord extends object> = {
+  readonly [K in keyof Required<TRecord>]: ReplicaFieldValidationKind;
+};
+
+type StoredEntityFieldMatrixShape = {
+  readonly [K in StoredReplicaEntityType]: EntityFieldValidationSpec<StoredReplicaEntityMap[K]>;
+};
+
+/**
+ * Compile-time exhaustive field registration across all 16 `StoredReplicaEntityMap` records.
+ * Uses pure `type`-only `keyof Required<TRecord>` checks with zero runtime dependency on
+ * `@inkade/core/parity` so adding or removing a field on any core record fails compilation here.
+ */
+export const STORED_ENTITY_FIELD_SPECS = {
+  document: {
+    id: "string",
+    workspaceId: "unvalidated",
+    spaceId: "string",
+    kind: "string",
+    visibility: "checked",
+    trustTier: "checked",
+    ownerAttestedAt: "explicit",
+    ownerAttestedBy: "explicit",
+    ownerAttestedHash: "explicit",
+    triage: "checked",
+    title: "string",
+    icon: "explicit",
+    docStatus: "explicit",
+    slug: "unvalidated",
+    dailyDate: "unvalidated",
+    excerpt: "unvalidated",
+    tags: "unvalidated",
+    sourceUrl: "explicit",
+    sourceMeta: "explicit",
+    properties: "explicit",
+    readingMinutes: "unvalidated",
+    version: "unvalidated",
+    pinned: "unvalidated",
+    unreadAgentUpdate: "unvalidated",
+    lastEditedByType: "unvalidated",
+    trashedAt: "unvalidated",
+    trashGeneration: "explicit",
+    createdAt: "unvalidated",
+    updatedAt: "unvalidated",
+    contentMarkdown: "unvalidated",
+    contentText: "unvalidated",
+  },
+  outline_node: {
+    id: "string",
+    documentId: "string",
+    parentNodeId: "unvalidated",
+    orderKey: "string",
+    contentMarkdown: "unvalidated",
+    contentText: "unvalidated",
+    noteMarkdown: "string",
+    noteText: "string",
+    checked: "unvalidated",
+    collapsed: "unvalidated",
+    authorType: "unvalidated",
+    authorId: "unvalidated",
+    sourceBindingId: "unvalidated",
+    mirrorOfNodeId: "explicit",
+    mirrorCount: "explicit",
+    rolledOverToDocId: "explicit",
+    embeddedEntity: "explicit",
+    createdAt: "unvalidated",
+    updatedAt: "unvalidated",
+    deletedAt: "unvalidated",
+  },
+  task: {
+    id: "string",
+    workspaceId: "unvalidated",
+    spaceId: "string",
+    projectId: "unvalidated",
+    milestoneId: "unvalidated",
+    parentTaskId: "unvalidated",
+    treeDepth: "unvalidated",
+    sequenceNumber: "unvalidated",
+    taskKey: "unvalidated",
+    orderKey: "unvalidated",
+    title: "string",
+    descriptionMarkdown: "unvalidated",
+    descriptionText: "unvalidated",
+    statusId: "string",
+    cancelRevertStatusId: "unvalidated",
+    priority: "unvalidated",
+    assigneeId: "unvalidated",
+    delegatedBindingId: "unvalidated",
+    reporterId: "unvalidated",
+    estimate: "unvalidated",
+    scheduledDate: "unvalidated",
+    scheduledEndDate: "unvalidated",
+    scheduledSlot: "unvalidated",
+    scheduledStartMin: "unvalidated",
+    durationMin: "unvalidated",
+    dueDate: "unvalidated",
+    dueTimeMin: "unvalidated",
+    timezone: "unvalidated",
+    recurrenceRule: "unvalidated",
+    recurrenceMode: "unvalidated",
+    spawnedNextTaskId: "unvalidated",
+    sourceKind: "unvalidated",
+    trustTier: "unvalidated",
+    properties: "unvalidated",
+    tags: "unvalidated",
+    version: "unvalidated",
+    completedAt: "unvalidated",
+    canceledAt: "unvalidated",
+    trashedAt: "unvalidated",
+    createdAt: "unvalidated",
+    updatedAt: "unvalidated",
+  },
+  project: {
+    id: "string",
+    workspaceId: "unvalidated",
+    spaceId: "string",
+    slug: "unvalidated",
+    keyPrefix: "string",
+    name: "string",
+    summary: "unvalidated",
+    icon: "unvalidated",
+    color: "unvalidated",
+    status: "unvalidated",
+    leadId: "unvalidated",
+    descriptionDocId: "unvalidated",
+    guidanceDocId: "unvalidated",
+    startDate: "unvalidated",
+    targetDate: "unvalidated",
+    properties: "unvalidated",
+    sortOrder: "unvalidated",
+    version: "unvalidated",
+    archivedAt: "unvalidated",
+    createdAt: "unvalidated",
+    updatedAt: "unvalidated",
+  },
+  project_milestone: {
+    id: "string",
+    workspaceId: "unvalidated",
+    projectId: "string",
+    name: "string",
+    description: "unvalidated",
+    targetDate: "unvalidated",
+    sortOrder: "unvalidated",
+    completedAt: "unvalidated",
+    version: "unvalidated",
+    createdAt: "unvalidated",
+    updatedAt: "unvalidated",
+  },
+  workflow_state: {
+    id: "string",
+    workspaceId: "unvalidated",
+    scopeType: "unvalidated",
+    scopeId: "unvalidated",
+    name: "string",
+    category: "string",
+    color: "unvalidated",
+    position: "unvalidated",
+    isDefault: "unvalidated",
+    createdAt: "unvalidated",
+    updatedAt: "unvalidated",
+  },
+  entity_comment: {
+    id: "string",
+    workspaceId: "unvalidated",
+    spaceId: "unvalidated",
+    targetType: "string",
+    targetId: "string",
+    parentId: "unvalidated",
+    anchorKind: "string",
+    color: "unvalidated",
+    anchor: "unvalidated",
+    bodyMarkdown: "unvalidated",
+    status: "unvalidated",
+    trustTier: "unvalidated",
+    authorType: "unvalidated",
+    authorId: "unvalidated",
+    authorName: "unvalidated",
+    bindingId: "unvalidated",
+    wakeEventId: "unvalidated",
+    sentToAgentAt: "unvalidated",
+    resolvedAt: "unvalidated",
+    resolvedByType: "unvalidated",
+    version: "unvalidated",
+    createdAt: "unvalidated",
+    updatedAt: "unvalidated",
+    deletedAt: "unvalidated",
+  },
+  entity_link: {
+    id: "string",
+    workspaceId: "unvalidated",
+    srcType: "string",
+    srcId: "string",
+    srcSpaceId: "unvalidated",
+    dstType: "string",
+    dstId: "unvalidated",
+    dstSpaceId: "unvalidated",
+    dstUnresolvedKey: "unvalidated",
+    relationKind: "unvalidated",
+    anchor: "unvalidated",
+    reanchorStatus: "unvalidated",
+    version: "unvalidated",
+    createdAt: "unvalidated",
+    updatedAt: "unvalidated",
+  },
+  object_blob: {
+    id: "string",
+    workspaceId: "unvalidated",
+    spaceId: "unvalidated",
+    objectType: "string",
+    objectId: "string",
+    blobId: "string",
+    role: "unvalidated",
+    source: "unvalidated",
+    sourceRefId: "unvalidated",
+    createdAt: "unvalidated",
+    deletedAt: "unvalidated",
+  },
+  attachment_meta: {
+    id: "string",
+    workspaceId: "unvalidated",
+    mimeType: "string",
+    byteSize: "unvalidated",
+    sha256: "unvalidated",
+    storageKey: "unvalidated",
+    filename: "string",
+    extractedText: "explicit",
+    extractionStatus: "checked",
+    uploadedByActorKey: "explicit",
+    createdAt: "unvalidated",
+    draftLeaseExpiresAt: "explicit",
+    deletedAt: "explicit",
+  },
+  entity_tag: {
+    id: "string",
+    workspaceId: "unvalidated",
+    spaceId: "unvalidated",
+    entityType: "string",
+    entityId: "string",
+    tagKey: "string",
+    createdAt: "unvalidated",
+    deletedAt: "unvalidated",
+  },
+  entity_property_schema: {
+    id: "string",
+    workspaceId: "unvalidated",
+    spaceId: "unvalidated",
+    entityType: "string",
+    scopeType: "string",
+    scopeId: "unvalidated",
+    fields: "array",
+    schemaVersion: "unvalidated",
+    updatedAt: "unvalidated",
+  },
+  space: {
+    id: "string",
+    workspaceId: "unvalidated",
+    parentId: "unvalidated",
+    slug: "unvalidated",
+    name: "string",
+    icon: "explicit",
+    color: "explicit",
+    defaultKind: "explicit",
+    guidanceDocId: "explicit",
+    sortOrder: "unvalidated",
+    archivedAt: "unvalidated",
+    createdAt: "unvalidated",
+    updatedAt: "unvalidated",
+  },
+  saved_view: {
+    id: "string",
+    workspaceId: "unvalidated",
+    targetEntityType: "unvalidated",
+    name: "string",
+    icon: "unvalidated",
+    color: "unvalidated",
+    filter: "unvalidated",
+    displayMode: "unvalidated",
+    groupByField: "unvalidated",
+    visibleColumns: "unvalidated",
+    columnWidths: "unvalidated",
+    sortRules: "unvalidated",
+    sortOrder: "unvalidated",
+    createdAt: "unvalidated",
+    updatedAt: "unvalidated",
+  },
+  document_template: {
+    id: "string",
+    workspaceId: "unvalidated",
+    name: "string",
+    kind: "string",
+    description: "unvalidated",
+    contentMarkdown: "unvalidated",
+    isDefaultDaily: "unvalidated",
+    createdAt: "unvalidated",
+    updatedAt: "unvalidated",
+  },
+  workspace_tag: {
+    workspaceId: "string",
+    tagKey: "string",
+    displayName: "string",
+    color: "unvalidated",
+    icon: "unvalidated",
+    description: "unvalidated",
+    createdAt: "unvalidated",
+    updatedAt: "unvalidated",
+  },
+} as const satisfies StoredEntityFieldMatrixShape;
+
 type EntityFieldValidator = (record: Record<string, unknown>) => boolean;
-
-function hasStringFields(record: Record<string, unknown>, fields: readonly string[]): boolean {
-  return fields.every((field) => typeof record[field] === "string");
-}
-
-function hasExplicitFields(record: Record<string, unknown>, fields: readonly string[]): boolean {
-  return fields.every((field) => record[field] !== undefined);
-}
 
 const VALID_DOCUMENT_VISIBILITIES: ReadonlySet<string> = new Set(DOCUMENT_VISIBILITIES.values);
 const VALID_CONTENT_TRUST_TIERS: ReadonlySet<string> = new Set(CONTENT_TRUST_TIERS.values);
@@ -106,80 +413,62 @@ const VALID_EXTRACTION_STATUSES: ReadonlySet<string> = new Set(
   ATTACHMENT_EXTRACTION_STATUSES.values,
 );
 
-const DOCUMENT_EXPLICIT_NULLABLE_KEYS = [
-  "ownerAttestedAt",
-  "ownerAttestedBy",
-  "ownerAttestedHash",
-  "triage",
-  "icon",
-  "docStatus",
-  "sourceUrl",
-  "sourceMeta",
-  "properties",
-  "trashGeneration",
-] as const;
+function buildSpecValidator(
+  spec: Readonly<Record<string, ReplicaFieldValidationKind>>,
+  extraCheck?: EntityFieldValidator,
+): EntityFieldValidator {
+  const entries = Object.entries(spec);
+  return (record: Record<string, unknown>): boolean => {
+    for (const [field, kind] of entries) {
+      if (kind === "string" && typeof record[field] !== "string") return false;
+      if (kind === "explicit" && record[field] === undefined) return false;
+      if (kind === "array" && !Array.isArray(record[field])) return false;
+    }
+    return extraCheck ? extraCheck(record) : true;
+  };
+}
 
-const OUTLINE_NODE_EXPLICIT_NULLABLE_KEYS = [
-  "mirrorOfNodeId",
-  "mirrorCount",
-  "rolledOverToDocId",
-  "embeddedEntity",
-] as const;
-
-const SPACE_EXPLICIT_NULLABLE_KEYS = [
-  "icon",
-  "color",
-  "defaultKind",
-  "guidanceDocId",
-] as const;
-
-const ATTACHMENT_META_EXPLICIT_NULLABLE_KEYS = [
-  "extractedText",
-  "uploadedByActorKey",
-  "draftLeaseExpiresAt",
-  "deletedAt",
-] as const;
-
-function isValidDocumentRow(r: Record<string, unknown>): boolean {
-  if (!hasStringFields(r, ["id", "spaceId", "kind", "title"])) return false;
+function checkDocumentDomainFields(r: Record<string, unknown>): boolean {
   if (typeof r.visibility !== "string" || !VALID_DOCUMENT_VISIBILITIES.has(r.visibility)) {
     return false;
   }
   if (typeof r.trustTier !== "string" || !VALID_CONTENT_TRUST_TIERS.has(r.trustTier)) {
     return false;
   }
-  if (!hasExplicitFields(r, DOCUMENT_EXPLICIT_NULLABLE_KEYS)) return false;
-  if (r.triage !== null) {
-    if (!isPlainRecord(r.triage) || r.triage.noteMarkdown === undefined) return false;
+  if (r.triage === undefined) return false;
+  if (r.triage !== null && (!isPlainRecord(r.triage) || r.triage.noteMarkdown === undefined)) {
+    return false;
   }
   return true;
 }
 
-const STORED_ENTITY_VALIDATORS: Readonly<Record<StoredReplicaEntityType, EntityFieldValidator>> = {
-  document: isValidDocumentRow,
-  outline_node: (r) =>
-    hasStringFields(r, ["id", "documentId", "orderKey", "noteMarkdown", "noteText"]) &&
-    hasExplicitFields(r, OUTLINE_NODE_EXPLICIT_NULLABLE_KEYS),
-  task: (r) => hasStringFields(r, ["id", "spaceId", "statusId", "title"]),
-  project: (r) => hasStringFields(r, ["id", "spaceId", "name", "keyPrefix"]),
-  project_milestone: (r) => hasStringFields(r, ["id", "projectId", "name"]),
-  workflow_state: (r) => hasStringFields(r, ["id", "name", "category"]),
-  entity_comment: (r) => hasStringFields(r, ["id", "targetType", "targetId", "anchorKind"]),
-  entity_link: (r) => hasStringFields(r, ["id", "srcType", "srcId", "dstType"]),
-  object_blob: (r) => hasStringFields(r, ["id", "blobId", "objectType", "objectId"]),
-  attachment_meta: (r) =>
-    hasStringFields(r, ["id", "filename", "mimeType"]) &&
+function checkAttachmentMetaDomainFields(r: Record<string, unknown>): boolean {
+  return (
     typeof r.extractionStatus === "string" &&
-    VALID_EXTRACTION_STATUSES.has(r.extractionStatus) &&
-    hasExplicitFields(r, ATTACHMENT_META_EXPLICIT_NULLABLE_KEYS),
-  entity_tag: (r) => hasStringFields(r, ["id", "entityType", "entityId", "tagKey"]),
-  entity_property_schema: (r) =>
-    hasStringFields(r, ["id", "entityType", "scopeType"]) && Array.isArray(r.fields),
-  space: (r) =>
-    hasStringFields(r, ["id", "name"]) && hasExplicitFields(r, SPACE_EXPLICIT_NULLABLE_KEYS),
-  saved_view: (r) => hasStringFields(r, ["id", "name"]),
-  document_template: (r) => hasStringFields(r, ["id", "name", "kind"]),
-  workspace_tag: (r) => hasStringFields(r, ["tagKey", "workspaceId", "displayName"]),
+    VALID_EXTRACTION_STATUSES.has(r.extractionStatus)
+  );
+}
+
+const STORED_ENTITY_VALIDATORS: Readonly<Record<StoredReplicaEntityType, EntityFieldValidator>> = {
+  document: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.document, checkDocumentDomainFields),
+  outline_node: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.outline_node),
+  task: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.task),
+  project: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.project),
+  project_milestone: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.project_milestone),
+  workflow_state: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.workflow_state),
+  entity_comment: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.entity_comment),
+  entity_link: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.entity_link),
+  object_blob: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.object_blob),
+  attachment_meta: buildSpecValidator(
+    STORED_ENTITY_FIELD_SPECS.attachment_meta,
+    checkAttachmentMetaDomainFields,
+  ),
+  entity_tag: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.entity_tag),
+  entity_property_schema: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.entity_property_schema),
+  space: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.space),
+  saved_view: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.saved_view),
+  document_template: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.document_template),
+  workspace_tag: buildSpecValidator(STORED_ENTITY_FIELD_SPECS.workspace_tag),
 };
 
 const MAX_REPORTED_CORRUPT_KEYS = 512;

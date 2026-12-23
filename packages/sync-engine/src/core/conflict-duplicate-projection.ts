@@ -1,19 +1,21 @@
 import {
+  extractExcerpt,
+  markdownToPlainText,
+  type DocumentId,
+  type SyncMutationOp,
+} from "@inkade/core";
+import {
   asDocumentId,
   CONTENT_TRUST_TIERS,
   CORE_ENTITY_TYPES,
   DOCUMENT_VISIBILITIES,
-  extractExcerpt,
   ID_PREFIXES,
   ignoreExpectedError,
   isPlainRecord,
-  markdownToPlainText,
   sha256Hex,
   slugifyTitle,
   SYNC_OP_NAMES,
-  type DocumentId,
-  type SyncMutationOp,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { OutboxMutationRecord } from "../types/index.ts";
 import { buildSearchDocInputFromRecord, extractErrorMessage } from "./engine-helpers.ts";
 import type { EngineRuntimeContext } from "./engine-types.ts";

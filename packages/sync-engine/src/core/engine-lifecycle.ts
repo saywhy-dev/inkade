@@ -1,10 +1,12 @@
+import type {
+  AppliedMutationObservation,
+  OpenEntityType,
+  SyncMutationOp,
+} from "@inkade/core";
 import {
   LOCAL_SYNC_STORAGE_VERSION,
   SYNC_MAX_PUSH_BATCH_SIZE,
-  type AppliedMutationObservation,
-  type OpenEntityType,
-  type SyncMutationOp,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type {
   EntityDeleteRef,
   LeaderElectionEvent,

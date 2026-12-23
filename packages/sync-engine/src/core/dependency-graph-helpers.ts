@@ -1,3 +1,13 @@
+import type {
+  DocumentId,
+  ObjectLifecycleOp,
+  ObjectPatchOp,
+  ObjectUpsertOp,
+  OpenEntityType,
+  RelationMutateOp,
+  SpaceId,
+  SyncMutationOp,
+} from "@inkade/core";
 import {
   CORE_ENTITY_TYPES,
   isCustomEntityType,
@@ -6,15 +16,7 @@ import {
   SYNC_OP_NAMES,
   SYNC_WRITABLE_UPSERT_ENTITY_TYPES,
   WORKFLOW_SCOPE_TYPES,
-  type DocumentId,
-  type ObjectLifecycleOp,
-  type ObjectPatchOp,
-  type ObjectUpsertOp,
-  type OpenEntityType,
-  type RelationMutateOp,
-  type SpaceId,
-  type SyncMutationOp,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { OutboxMutationRecord } from "../types/index.ts";
 
 const WRITABLE_UPSERT_TYPES: ReadonlySet<string> = new Set(SYNC_WRITABLE_UPSERT_ENTITY_TYPES.values);

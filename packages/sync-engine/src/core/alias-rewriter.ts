@@ -1,8 +1,5 @@
-import {
-  resolveSyncOpMetadata,
-  type OpenEntityType,
-  type SyncMutationOp,
-} from "@inkade/core";
+import type { OpenEntityType, SyncMutationOp } from "@inkade/core";
+import { resolveSyncOpMetadata } from "@inkade/core/pure";
 import { rewriteDocOrOutlineOp, type DocOrOutlineOp } from "./alias-rewriter-helpers.ts";
 import {
   rewriteCollabOrTagOp,

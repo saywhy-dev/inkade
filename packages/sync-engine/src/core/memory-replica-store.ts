@@ -1,14 +1,16 @@
+import type {
+  EntityRef,
+  ObjectQueryAST,
+  ObjectQueryScopeFilter,
+  OpenEntityType,
+  SpaceId,
+  SyncChecksumBucket,
+} from "@inkade/core";
 import {
   computeSyncEntityChecksum,
   CORE_ENTITY_TYPES,
   LOCAL_SYNC_STORAGE_VERSION,
-  type EntityRef,
-  type ObjectQueryAST,
-  type ObjectQueryScopeFilter,
-  type OpenEntityType,
-  type SpaceId,
-  type SyncChecksumBucket,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type {
   ApplyEntriesMonotonicResult,
   EntityDeleteRef,

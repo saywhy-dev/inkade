@@ -1,3 +1,4 @@
+import type { SyncMutationEnvelope } from "@inkade/core";
 import {
   asDocumentId,
   CORE_ENTITY_TYPES,
@@ -7,8 +8,7 @@ import {
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_OP_NAMES,
-  type SyncMutationEnvelope,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { OutboxMutationRecord } from "../types/index.ts";
 import {
   computePushBackoffMs,

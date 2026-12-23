@@ -1,3 +1,15 @@
+import type {
+  DailyAppendOp,
+  EntityRef,
+  ObjectLifecycleOp,
+  ObjectPatchOp,
+  ObjectUpsertOp,
+  OpenEntityType,
+  OutlineBatchOp,
+  ProsePatchOp,
+  SyncMutationOp,
+  SyncOutlineBatchOperation,
+} from "@inkade/core";
 import {
   asAttachmentId,
   asDocumentAssetId,
@@ -7,17 +19,7 @@ import {
   asSpaceId,
   CORE_ENTITY_TYPES,
   SYNC_OP_NAMES,
-  type DailyAppendOp,
-  type EntityRef,
-  type ObjectLifecycleOp,
-  type ObjectPatchOp,
-  type ObjectUpsertOp,
-  type OpenEntityType,
-  type OutlineBatchOp,
-  type ProsePatchOp,
-  type SyncMutationOp,
-  type SyncOutlineBatchOperation,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { ClientAliasMapping } from "../types/index.ts";
 
 export function buildAliasMap(aliases: readonly ClientAliasMapping[]): Map<string, string> {

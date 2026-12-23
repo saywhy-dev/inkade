@@ -1,12 +1,12 @@
+import type { SyncPullResponse } from "@inkade/core";
 import {
   ENTITY_TYPE_MANIFEST_HASH,
   LOCAL_SYNC_STORAGE_VERSION,
   PROTOCOL_VERSION_MISMATCH,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
-  type SyncPullResponse,
   SYNC_PULL_MODES,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { ReplicaSyncMeta } from "../types/index.ts";
 import {
   blockEngineForProtocolVersionMismatch,

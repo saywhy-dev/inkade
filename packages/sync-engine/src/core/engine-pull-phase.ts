@@ -1,3 +1,10 @@
+import type {
+  OpenEntityType,
+  SyncIncrementalPullMode,
+  SyncPullCvrRootSlice,
+  SyncPullCvrRoots,
+  SyncPullResponse,
+} from "@inkade/core";
 import {
   CVR_ROOT_ENTITY_TYPES,
   ENTITY_TYPE_MANIFEST_HASH,
@@ -6,13 +13,8 @@ import {
   PROTOCOL_VERSION_MISMATCH,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
-  type OpenEntityType,
-  type SyncIncrementalPullMode,
-  type SyncPullCvrRootSlice,
-  type SyncPullCvrRoots,
-  type SyncPullResponse,
   SYNC_PULL_MODES,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { ReplicaSyncMeta } from "../types/index.ts";
 import { runTwoStageBootstrap } from "./engine-bootstrap.ts";
 import {

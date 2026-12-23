@@ -1,14 +1,16 @@
+import type {
+  AppliedMutationObservation,
+  DocumentId,
+  LocalFirstMutationSettlement,
+  OpenEntityType,
+  SyncMutationOp,
+} from "@inkade/core";
 import {
   resolveLocalFirstMutationSettlement,
   resolveSyncOpMetadata,
   sha256Hex,
   SYNC_MUTATION_STATUSES,
-  type AppliedMutationObservation,
-  type DocumentId,
-  type LocalFirstMutationSettlement,
-  type OpenEntityType,
-  type SyncMutationOp,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type {
   AutoMergeReviewRecord,
   EnqueueGroupWithProjectionResult,

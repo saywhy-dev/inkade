@@ -1,3 +1,8 @@
+import type {
+  OpenEntityType,
+  SyncMutationOp,
+  SyncPushMutationResult,
+} from "@inkade/core";
 import {
   CORE_ENTITY_TYPES,
   isPermanentSyncRejectionCode,
@@ -5,10 +10,7 @@ import {
   sha256Hex,
   SYNC_OP_NAMES,
   SYNC_PUSH_ERROR_CODES,
-  type OpenEntityType,
-  type SyncMutationOp,
-  type SyncPushMutationResult,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
 import { inferSyncEntityTypeFromOp, rewriteOpWithAliases } from "./alias-rewriter.ts";
 import { derivePartitionKey } from "./partitioner.ts";

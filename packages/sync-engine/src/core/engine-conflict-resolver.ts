@@ -1,18 +1,20 @@
 import {
-  asSpaceId,
-  CORE_ENTITY_TYPES,
-  isPlainRecord,
   markdownToPlainText,
-  outlineBaselineFromNode,
-  resolveSyncOpMetadata,
-  sha256Hex,
-  SYNC_OP_NAMES,
   type DocumentId,
   type OpenEntityType,
   type OutlineBatchConflict,
   type OutlineNode,
   type SyncMutationOp,
 } from "@inkade/core";
+import {
+  asSpaceId,
+  CORE_ENTITY_TYPES,
+  isPlainRecord,
+  outlineBaselineFromNode,
+  resolveSyncOpMetadata,
+  sha256Hex,
+  SYNC_OP_NAMES,
+} from "@inkade/core/pure";
 import type {
   OutboxMutationRecord,
   OutboxTxContext,

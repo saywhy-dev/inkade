@@ -1,4 +1,5 @@
-import { LOCAL_SYNC_STORAGE_VERSION, sha256Hex, type WorkspaceId } from "@inkade/core";
+import type { WorkspaceId } from "@inkade/core";
+import { LOCAL_SYNC_STORAGE_VERSION, sha256Hex } from "@inkade/core/pure";
 import type {
   LocalOutboxStore,
   SyncNamespaceInput,

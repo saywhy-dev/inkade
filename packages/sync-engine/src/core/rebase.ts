@@ -1,12 +1,11 @@
 import {
   markdownToPlainText,
-  SYNC_MUTATION_STATUSES,
-  SYNC_OP_NAMES,
   type DocumentId,
   type OpenEntityType,
   type SyncMutationOp,
   type SyncPushMutationResult,
 } from "@inkade/core";
+import { SYNC_MUTATION_STATUSES, SYNC_OP_NAMES } from "@inkade/core/pure";
 import type {
   ActiveEditorRebaseEvent,
   LocalOutboxStore,

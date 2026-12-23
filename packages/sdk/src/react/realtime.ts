@@ -26,7 +26,7 @@ import {
   type ActiveAgentToolCall,
   type RecentAgentToolFailure,
 } from "./realtime-tools.ts";
-import { isSyncV3CoveredEntityKind } from "./replica/synced-entity-registry.ts";
+import { isSyncCoveredEntityKind } from "./replica/synced-entity-registry.ts";
 import { useOptionalSyncEngine } from "./sync-provider.tsx";
 
 export { asSyncGapSignal, type SyncGapSignal } from "./realtime-sync-gap.ts";
@@ -264,7 +264,7 @@ export function startInkadeRealtimeSyncSubscription({
           const engineActive =
             typeof hasSyncEngine === "function" ? hasSyncEngine() : Boolean(hasSyncEngine);
           onDomainMutation?.(event);
-          if (engineActive && isSyncV3CoveredEntityKind(event.payload.entity)) {
+          if (engineActive && isSyncCoveredEntityKind(event.payload.entity)) {
             // Covered Sync V3 mutations replicate through coalesced `SyncEngine.triggerPoke()`
             // -> Delta active-observer hydration + `refetchType: "none"` staleness without
             // triggering redundant 24-key coarse HTTP invalidation storms.

@@ -1,3 +1,8 @@
+import type {
+  SyncMutationEnvelope,
+  SyncMutationOp,
+  SyncOpTier,
+} from "@inkade/core";
 import {
   evaluateStagedUploadBudget,
   evaluateSyncPushRequestBudget,
@@ -9,14 +14,11 @@ import {
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_OP_NAMES,
   utf8ByteLength,
-  type SyncMutationEnvelope,
-  type SyncMutationOp,
-  type SyncOpTier,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { OutboxMutationRecord } from "../types/index.ts";
 
-export { utf8ByteLength, type SyncOpTier } from "@inkade/core";
-export { derivePartitionKey } from "@inkade/core/pure";
+export type { SyncOpTier } from "@inkade/core";
+export { derivePartitionKey, utf8ByteLength } from "@inkade/core/pure";
 
 export interface PackPushBatchOptions {
   readonly now: number;

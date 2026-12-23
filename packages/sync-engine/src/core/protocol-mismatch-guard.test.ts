@@ -9,7 +9,7 @@ import { MemoryOutboxStore } from "./memory-outbox-store.ts";
 import { MemoryReplicaStore } from "./memory-replica-store.ts";
 import {
   discardIncompatibleWorkInNamespaceAfterConfirmation,
-  isCompatibleSyncV3Op,
+  isCompatibleSyncOp,
   scanPersistedNamespacesForProtocolMismatch,
   type PersistedNamespaceSnapshotSource,
 } from "./protocol-mismatch-guard.ts";
@@ -86,12 +86,12 @@ function makeMeta(overrides?: Partial<ReplicaSyncMeta>): ReplicaSyncMeta {
 }
 
 describe("protocol-mismatch-guard unit coverage", () => {
-  test("isCompatibleSyncV3Op rejects non-plain records, legacy .kind ops, and malformed V3 ops", () => {
-    expect(isCompatibleSyncV3Op(null)).toBe(false);
-    expect(isCompatibleSyncV3Op("object.patch")).toBe(false);
-    expect(isCompatibleSyncV3Op([])).toBe(false);
+  test("isCompatibleSyncOp rejects non-plain records, legacy .kind ops, and malformed V3 ops", () => {
+    expect(isCompatibleSyncOp(null)).toBe(false);
+    expect(isCompatibleSyncOp("object.patch")).toBe(false);
+    expect(isCompatibleSyncOp([])).toBe(false);
     expect(
-      isCompatibleSyncV3Op({
+      isCompatibleSyncOp({
         kind: "document.update_content",
         op: "object.patch",
         entityType: "document",
@@ -100,7 +100,7 @@ describe("protocol-mismatch-guard unit coverage", () => {
       }),
     ).toBe(false);
     expect(
-      isCompatibleSyncV3Op({
+      isCompatibleSyncOp({
         op: "object.patch",
         entityType: "document",
         entityId: DOC_ID,
@@ -108,7 +108,7 @@ describe("protocol-mismatch-guard unit coverage", () => {
       }),
     ).toBe(true);
     expect(
-      isCompatibleSyncV3Op({
+      isCompatibleSyncOp({
         op: "object.upsert",
         entityType: "workspace",
         entityId: "ws_1",

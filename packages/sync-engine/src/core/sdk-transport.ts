@@ -1,8 +1,4 @@
 import {
-  AUDIT_PRINCIPAL_KINDS,
-  isPlainRecord,
-  SYNC_MAX_PROTOCOL_VERSION,
-  SYNC_MIN_PROTOCOL_VERSION,
   syncChecksumsResponseSchema,
   syncPullResponseSchema,
   syncPushResponseSchema,
@@ -22,6 +18,12 @@ import {
   type UserId,
   type WorkspaceId,
 } from "@inkade/core";
+import {
+  AUDIT_PRINCIPAL_KINDS,
+  isPlainRecord,
+  SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MIN_PROTOCOL_VERSION,
+} from "@inkade/core/pure";
 import { SyncEngineOperationError } from "../errors.ts";
 import type {
   SyncOversizeEntityPayload,

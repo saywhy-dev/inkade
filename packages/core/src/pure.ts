@@ -149,13 +149,82 @@ export {
 export {
   OUTLINE_BATCH_MAX_OPS,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_JSON_BODY_MAX_BYTES,
   SYNC_MAX_BATCH_BYTES,
   SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_OVERSIZE_ENTITY_BYTES,
   assertValidSyncGroupId,
+  evaluateStagedUploadBudget,
+  evaluateSyncPushRequestBudget,
+  measureSyncPushHeaderBaseBytes,
+  measureSyncPushRequestUtf8Bytes,
+  projectSyncOpForWire,
 } from "./sync/budgets.ts";
-export { SYNC_PUSH_ERROR_CODES } from "./sync/protocol.ts";
-export { SYNC_MAX_PROTOCOL_VERSION } from "./types/sync.ts";
+export {
+  PROTOCOL_VERSION_MISMATCH,
+  SYNC_PUSH_ERROR_CODES,
+  isPermanentSyncRejectionCode,
+} from "./sync/protocol.ts";
+export {
+  MARKDOWN_MERGE3_STATUSES,
+  SYNC_CHANGELOG_OPS,
+  SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MIN_PROTOCOL_VERSION,
+  SYNC_PULL_MODES,
+} from "./types/sync.ts";
+export { SYNC_WRITABLE_UPSERT_ENTITY_TYPES } from "./types/sync-ops.ts";
+export { encodeUtf8, utf8ByteLength } from "./sync/utf8.ts";
+export {
+  ALL_TAG_REFERENCE_SITES,
+  CVR_ROOT_ENTITY_TYPES,
+  ENTITY_REGISTRY,
+  ENTITY_SYNC_CLASSES,
+  ENTITY_TYPE_MANIFEST_HASH,
+  SPACE_SCOPED_ENTITY_TYPES,
+  WORKSPACE_SCOPED_ENTITY_TYPES,
+  getEntityDescriptor,
+  getEntitySyncMetadata,
+  isKnownSyncEntityType,
+  type EntityCascadeRule,
+  type EntityDependencyTier,
+  type EntityModuleDescriptor,
+  type EntitySyncClass,
+  type EntitySyncMetadata,
+  type EntityTagReferenceSite,
+} from "./entity-registry-pure.ts";
+export {
+  TRUST_TIER_ENTITY_TYPES,
+  canonicalizeEntityTypePatterns,
+  intersectEntityTypePatterns,
+  isEntityTypePattern,
+  isTrustTierScopedEntityType,
+  matchesEntityTypePattern,
+} from "./scope-pure.ts";
+export {
+  buildFtsMatchQuery,
+  tokenizeForSearch,
+} from "./cjk.ts";
+export {
+  SYNC_PROTECTED_SERVER_FIELD_SET,
+  SYNC_PROTECTED_SERVER_FIELDS,
+  findProtectedServerFields,
+} from "./sync/protected-fields.ts";
+export {
+  ALLOWED_LIFECYCLE_TRANSITIONS,
+  OUTLINE_NODE_MAX_MARKDOWN_LENGTH,
+  checkStrictAllowedKeys,
+  isSingleOutlineFieldPayloadTooLarge,
+  validateExclusiveProseBody,
+  validateLifecycleParams,
+  validateRawProtectedFields,
+  validateSyncMutationEnvelopePure,
+  validateSyncMutationOpPure,
+  validateSyncPullCvrRoots,
+  type LifecycleValidationInput,
+  type RefinementIssueSink,
+  type SyncPureValidationResult,
+  type SyncRuleIssue,
+} from "./sync/schemas-ops-rules.ts";
 export { todayLocalDateString } from "./dates.ts";
 export { DEFAULT_SERVER_URL } from "./hosts-pure.ts";
 export {
@@ -183,8 +252,10 @@ export {
   type OutlineNodeBaselineSnapshot,
 } from "./sync/outline-baseline.ts";
 export {
+  classifyPushBatchAcks,
   resolveLocalFirstMutationSettlement,
   type AppliedMutationObservation,
+  type ClassifiedPushBatchAcks,
   type LocalFirstAppliedOutcome,
   type LocalFirstMutationSettlement,
   type LocalFirstMutationSettlementStatus,

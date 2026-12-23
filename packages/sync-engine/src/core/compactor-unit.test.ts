@@ -14,7 +14,7 @@ import {
   type SyncMutationOp,
 } from "@inkade/core";
 import {
-  assertValidSyncV3MutationOp,
+  assertValidSyncMutationOp,
   enqueueGroupWithCompaction,
   enqueueWithCompaction,
 } from "./compactor.ts";
@@ -98,30 +98,30 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
     expect(await store.listMutations()).toEqual(before);
   });
 
-  test("assertValidSyncV3MutationOp enforces V3 invariants and boundary conditions", () => {
+  test("assertValidSyncMutationOp enforces V3 invariants and boundary conditions", () => {
     // baseVersion = 0 is valid; < 0 or float or missing sha or dual/neither prose body fails
     expect(() =>
-      assertValidSyncV3MutationOp(makeProsePatch("doc_0", { baseVersion: 0 })),
+      assertValidSyncMutationOp(makeProsePatch("doc_0", { baseVersion: 0 })),
     ).not.toThrow();
 
     expect(() =>
-      assertValidSyncV3MutationOp({ kind: "legacy.op" } as never),
+      assertValidSyncMutationOp({ kind: "legacy.op" } as never),
     ).toThrow(/legacy format/i);
 
     expect(() =>
-      assertValidSyncV3MutationOp(makeProsePatch("doc_neg", { baseVersion: -1 })),
+      assertValidSyncMutationOp(makeProsePatch("doc_neg", { baseVersion: -1 })),
     ).toThrow(/baseVersion/i);
 
     expect(() =>
-      assertValidSyncV3MutationOp(makeProsePatch("doc_float", { baseVersion: 1.5 })),
+      assertValidSyncMutationOp(makeProsePatch("doc_float", { baseVersion: 1.5 })),
     ).toThrow(/baseVersion/i);
 
     expect(() =>
-      assertValidSyncV3MutationOp(makeProsePatch("doc_blank_sha", { baseContentSha256: "   " })),
+      assertValidSyncMutationOp(makeProsePatch("doc_blank_sha", { baseContentSha256: "   " })),
     ).toThrow(/baseContentSha256/i);
 
     expect(() =>
-      assertValidSyncV3MutationOp({
+      assertValidSyncMutationOp({
         op: "prose.patch",
         documentId: asDocumentId("doc_dual"),
         baseVersion: 1,
@@ -133,7 +133,7 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
     ).toThrow(/mutually exclusive/i);
 
     expect(() =>
-      assertValidSyncV3MutationOp({
+      assertValidSyncMutationOp({
         op: "prose.patch",
         documentId: asDocumentId("doc_neither"),
         baseVersion: 1,
@@ -143,7 +143,7 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
     ).toThrow(/mutually exclusive/i);
 
     expect(() =>
-      assertValidSyncV3MutationOp({
+      assertValidSyncMutationOp({
         op: "object.upsert",
         entityType: "document",
         entityId: asDocumentId("doc_up_neither"),
@@ -152,7 +152,7 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
     ).toThrow(/mutually exclusive/i);
 
     expect(() =>
-      assertValidSyncV3MutationOp({
+      assertValidSyncMutationOp({
         op: "object.upsert",
         entityType: "document",
         entityId: asDocumentId("doc_up_dual"),
@@ -167,13 +167,13 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
     ).toThrow(/mutually exclusive/i);
 
     expect(() =>
-      assertValidSyncV3MutationOp({
+      assertValidSyncMutationOp({
         op: "object.lifecycle",
         entityType: "document",
         entityId: asDocumentId("doc_bad_tr"),
         transition: "nonexistent_transition" as never,
       }),
-    ).toThrow(/Invalid Sync V3/i);
+    ).toThrow(/Invalid Sync/i);
   });
 
   test("folds prose.patch into pending create, coalesces pending prose.patch without leaking undefined contentSha256, and chains onto in_flight create/update", async () => {
@@ -721,5 +721,116 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
     });
     expect(custChained.derivedFromMutationId).toBe(custPending.mutationId);
     expect(custChained.dependsOn).toContain(custPending.mutationId);
+  });
+
+  test("isolates unrelated pending/in_flight mutations and blocks document patch coalescing on restore and hard_delete", async () => {
+    const outbox = new MemoryOutboxStore("ns_comp_barriers");
+    const docRestoreId = asDocumentId("doc_barrier_restore");
+    const docHardDelId = asDocumentId("doc_barrier_hdel");
+    const docOtherId = asDocumentId("doc_other_inflight");
+    const userId = asUserId("usr_pref_iso");
+
+    // Unrelated pending task ahead of user_preferences & in_flight create isolation
+    await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 1,
+      op: {
+        op: "object.upsert",
+        entityType: "task",
+        entityId: asTaskId("tsk_noise"),
+        payload: { spaceId: SPC_ID, title: "Noise", statusId: asWorkflowStateId("wst_1") },
+      },
+    });
+    const otherCreate = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 2,
+      op: {
+        op: "object.upsert",
+        entityType: "document",
+        entityId: docOtherId,
+        payload: { spaceId: SPC_ID, kind: "article", title: "Other", contentMarkdown: "x" },
+      },
+    });
+    await outbox.updateMutation(otherCreate.mutationId, (m) => ({ ...m, status: "in_flight" }));
+    const unrelatedProse = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 3,
+      op: makeProsePatch("doc_unrelated_prose", { baseVersion: 1, contentMarkdown: "standalone" }),
+    });
+    expect(unrelatedProse.derivedFromMutationId).toBeNull();
+
+    // Non-matching pending doc patch ahead of first user_preferences patch must not coalesce
+    const prefFirst = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 4,
+      op: {
+        op: "object.patch",
+        entityType: "user_preferences",
+        entityId: userId,
+        patch: { daily: { viewMode: "outline" } },
+      },
+    });
+    expect(prefFirst.op.op === "object.patch" && prefFirst.op.entityType === "user_preferences").toBe(true);
+
+    // Intervening restore blocks document patch coalescing
+    const r1 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 5,
+      op: { op: "object.patch", entityType: "document", entityId: docRestoreId, patch: { title: "BeforeRestore" } },
+    });
+    await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 6,
+      op: { op: "object.lifecycle", entityType: "document", entityId: docRestoreId, transition: "restore" },
+    });
+    const r2 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 7,
+      op: { op: "object.patch", entityType: "document", entityId: docRestoreId, patch: { pinned: true } },
+    });
+    expect(r2.mutationId).not.toBe(r1.mutationId);
+
+    // Intervening hard_delete blocks document patch coalescing
+    const h1 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 8,
+      op: { op: "object.patch", entityType: "document", entityId: docHardDelId, patch: { title: "BeforeHardDel" } },
+    });
+    await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 9,
+      op: {
+        op: "object.lifecycle",
+        entityType: "document",
+        entityId: docHardDelId,
+        transition: "hard_delete",
+        transitionParams: { expectedTrashGeneration: "30a8082f-42be-44f2-8ef6-761aa38baac2" },
+      },
+    });
+    const h2 = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 10,
+      op: { op: "object.patch", entityType: "document", entityId: docHardDelId, patch: { pinned: false } },
+    });
+    expect(h2.mutationId).not.toBe(h1.mutationId);
+
+    // Unrelated pending document patch ahead of prose.patch does not interfere with same-doc metadata coalesce
+    const docMetaA = await enqueueWithCompaction(outbox, {
+      clientId: "c1",
+      nowIso: NOW_ISO,
+      nowMs: 11,
+      op: { op: "object.patch", entityType: "document", entityId: docRestoreId, patch: { title: "MetaA" } },
+    });
+    expect(docMetaA.mutationId).toBe(r2.mutationId);
   });
 });

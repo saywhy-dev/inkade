@@ -1,11 +1,10 @@
+import type { DocumentId, SyncPushMutationResult } from "@inkade/core";
 import {
   CORE_ENTITY_TYPES,
   isPlainRecord,
   SYNC_MUTATION_STATUSES,
   SYNC_OP_NAMES,
-  type DocumentId,
-  type SyncPushMutationResult,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { OutboxMutationRecord } from "../types/index.ts";
 import {
   buildConfirmedEntityFromPushResult,

@@ -1,4 +1,13 @@
 import {
+  extractExcerpt,
+  markdownToPlainText,
+  type DocumentId,
+  type EntityRef,
+  type OpenEntityType,
+  type SyncMutationOp,
+  type SyncPushMutationResult,
+} from "@inkade/core";
+import {
   asDocumentId,
   asSpaceId,
   ATTACHMENT_EXTRACTION_STATUSES,
@@ -7,20 +16,13 @@ import {
   CORE_ENTITY_TYPES,
   deduplicateTags,
   DOCUMENT_VISIBILITIES,
-  extractExcerpt,
   isKnownSyncEntityType,
   isPlainRecord,
-  markdownToPlainText,
   resolveSyncOpMetadata,
   sha256Hex,
   SYNC_LIFECYCLE_TRANSITIONS,
   SYNC_OP_NAMES,
-  type DocumentId,
-  type EntityRef,
-  type OpenEntityType,
-  type SyncMutationOp,
-  type SyncPushMutationResult,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type {
   AtomicReplicaProjection,
   LocalReplicaStore,

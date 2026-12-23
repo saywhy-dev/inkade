@@ -11,7 +11,6 @@ import { OUTLINE_CONCURRENT_FIELDS, type OutlineNode } from "../types/outline.ts
 import {
   SYNC_CHANGELOG_OPS,
   SYNC_CHECKSUM_BUCKET_COUNT,
-  SYNC_CVR_MAX_SERIALIZED_BYTES,
   SYNC_CVR_MAX_TOTAL_ENTITY_IDS,
   SYNC_MAX_BATCH_BYTES,
   SYNC_MAX_PROTOCOL_VERSION,
@@ -30,7 +29,7 @@ import {
   syncPullModeSchema,
 } from "./schemas-ops.ts";
 import { isValidSyncGroupId, SYNC_BLOB_MAX_CHUNKS } from "./budgets.ts";
-import { encodeUtf8 } from "./utf8.ts";
+import { validateSyncPullCvrRoots } from "./schemas-ops-rules.ts";
 
 export {
   syncEntityTypeSchema,
@@ -241,28 +240,7 @@ export const syncPullCvrRootsSchema = z
     totalPages: z.number().int().min(1).optional(),
     hasMore: z.boolean().optional(),
   })
-  .superRefine((val, ctx) => {
-    let totalIds = 0;
-    for (const slice of val.roots) {
-      totalIds += slice.entityIds.length;
-      if (totalIds > SYNC_CVR_MAX_TOTAL_ENTITY_IDS) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["roots"],
-          message: `CVR roots exceed total entity ID cap (${SYNC_CVR_MAX_TOTAL_ENTITY_IDS})`,
-        });
-        return;
-      }
-    }
-    const bytes = encodeUtf8(JSON.stringify(val)).byteLength;
-    if (bytes > SYNC_CVR_MAX_SERIALIZED_BYTES) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["roots"],
-        message: `CVR roots payload (${bytes} bytes) exceeds ${SYNC_CVR_MAX_SERIALIZED_BYTES} byte limit`,
-      });
-    }
-  });
+  .superRefine(validateSyncPullCvrRoots);
 
 export const syncPullCursorSchema = z.discriminatedUnion("kind", [
   z.object({

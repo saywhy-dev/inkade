@@ -1,8 +1,8 @@
 import {
   isPlainRecord,
   LOCAL_SYNC_STORAGE_VERSION,
-  syncMutationOpSchema,
-} from "@inkade/core";
+  validateSyncMutationOpPure,
+} from "@inkade/core/pure";
 import type {
   LocalOutboxStore,
   LocalPendingBlobSummary,
@@ -85,16 +85,16 @@ function hasLegacyKindProperty(op: Record<string, unknown>): boolean {
 }
 
 /**
- * Validates that a persisted outbox operation belongs to Sync V3 and carries no legacy `.kind` tag.
+ * Validates that a persisted outbox operation belongs to the active Sync protocol and carries no legacy `.kind` tag.
  */
-export function isCompatibleSyncV3Op(op: unknown): boolean {
+export function isCompatibleSyncOp(op: unknown): boolean {
   if (!isPlainRecord(op)) {
     return false;
   }
   if (hasLegacyKindProperty(op)) {
     return false;
   }
-  return syncMutationOpSchema.safeParse(op).success;
+  return validateSyncMutationOpPure(op).ok;
 }
 
 function isUncommittedDraftIncompatible(
@@ -139,7 +139,7 @@ function countIncompatibleMutations(
   let incompatibleMutationCount = 0;
   let incompatibleConflictCount = 0;
   for (const mutation of mutations) {
-    const incompatible = forceVersionMismatch || !isCompatibleSyncV3Op(mutation.op);
+    const incompatible = forceVersionMismatch || !isCompatibleSyncOp(mutation.op);
     if (!incompatible) {
       continue;
     }
@@ -385,7 +385,7 @@ export async function discardIncompatibleWorkInNamespaceAfterConfirmation(input:
     const all = await tx.getAllMutations();
     let dropped = 0;
     for (const mutation of all) {
-      if (forceVersionMismatch || !isCompatibleSyncV3Op(mutation.op)) {
+      if (forceVersionMismatch || !isCompatibleSyncOp(mutation.op)) {
         await tx.deleteMutation(mutation.mutationId);
         dropped += 1;
       }

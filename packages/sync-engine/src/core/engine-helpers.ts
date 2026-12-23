@@ -1,13 +1,5 @@
 import {
-  asDocumentId,
-  asSpaceId,
-  createClientDeterministicId,
-  ID_PREFIXES,
-  isCustomEntityType,
-  LOCAL_SYNC_STORAGE_VERSION,
   markdownToPlainText,
-  PROTOCOL_VERSION_MISMATCH,
-  SYNC_OP_NAMES,
   type CustomObjectLifecycleOp,
   type CustomObjectPatchOp,
   type CustomObjectUpsertOp,
@@ -15,7 +7,17 @@ import {
   type SyncChecksumBucket,
   type SyncMutationOp,
 } from "@inkade/core";
-import { DOCUMENT_VISIBILITIES } from "@inkade/core/pure";
+import {
+  asDocumentId,
+  asSpaceId,
+  createClientDeterministicId,
+  DOCUMENT_VISIBILITIES,
+  ID_PREFIXES,
+  isCustomEntityType,
+  LOCAL_SYNC_STORAGE_VERSION,
+  PROTOCOL_VERSION_MISMATCH,
+  SYNC_OP_NAMES,
+} from "@inkade/core/pure";
 import type {
   ReplicaSyncMeta,
   SyncEngineState,

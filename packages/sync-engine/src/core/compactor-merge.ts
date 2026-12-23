@@ -1,3 +1,4 @@
+import type { AttachmentId, SyncMutationOp } from "@inkade/core";
 import {
   CORE_ENTITY_TYPES,
   createClientDeterministicId,
@@ -5,9 +6,7 @@ import {
   isPlainRecord,
   SYNC_LIFECYCLE_TRANSITIONS,
   SYNC_OP_NAMES,
-  type AttachmentId,
-  type SyncMutationOp,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { OutboxMutationRecord, OutboxTxContext } from "../types/index.ts";
 
 export type DocumentUpsertOp = Extract<SyncMutationOp, { op: "object.upsert" }> & {

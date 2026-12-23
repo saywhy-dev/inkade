@@ -1,13 +1,11 @@
-import { assertNever, defineLiteralSubset } from "./domain-literals.ts";
+import { assertNever } from "./domain-literals.ts";
 import { InkadeError } from "./errors.ts";
 import type { SpaceId } from "./ids.ts";
 import { normalizeTagKey } from "./normalizers-pure.ts";
-import { CUSTOM_ENTITY_TYPE_RE } from "./open-objects/custom-entity-type-pure.ts";
 import {
   CORE_ENTITY_TYPES,
   TOKEN_PERMISSIONS,
   TOKEN_SCOPE_FIELDS,
-  entityTypePatternSchema,
   tokenScopeSchema,
   type ContentTrustTier,
   type EntityTypePattern,
@@ -28,8 +26,24 @@ import { AUDIT_PRINCIPAL_KINDS, type AuditPrincipalKind } from "./types/common-p
 import { EXECUTION_MODES, SCOPE_ACTIONS } from "./types/common.ts";
 import { WORKSPACE_ROLES } from "./types/workspace-saas.ts";
 import { PERMISSION_RANK } from "./scope-primitives-pure.ts";
+import {
+  TRUST_TIER_ENTITY_TYPES,
+  canonicalizeEntityTypePatterns,
+  intersectEntityTypePatterns,
+  isEntityTypePattern,
+  isTrustTierScopedEntityType,
+  matchesEntityTypePattern,
+} from "./scope-pure.ts";
 
-export { PERMISSION_RANK };
+export {
+  PERMISSION_RANK,
+  TRUST_TIER_ENTITY_TYPES,
+  canonicalizeEntityTypePatterns,
+  intersectEntityTypePatterns,
+  isEntityTypePattern,
+  isTrustTierScopedEntityType,
+  matchesEntityTypePattern,
+};
 
 /**
  * Exhaustive compile-time guard ensuring every field of `TokenScope` is registered and handled
@@ -55,106 +69,8 @@ type _AssertScopeFieldsExact = Exclude<keyof TokenScope, TokenScopeField> extend
 const _SCOPE_FIELDS_EXACT: _AssertScopeFieldsExact = true;
 void _SCOPE_FIELDS_EXACT;
 
-const CORE_ENTITY_TYPE_SET: ReadonlySet<string> = new Set<string>(CORE_ENTITY_TYPES.values);
-const SCOPE_GOVERNANCE_ENTITY_TYPE_SET: ReadonlySet<string> = new Set<string>(
-  SCOPE_GOVERNANCE_ENTITY_TYPES,
-);
-
 export const GOVERNANCE_MUTATION_ENTITY_TYPES: ReadonlySet<ScopeTargetEntityType> =
   new Set<ScopeTargetEntityType>(["workspace", ...SCOPE_GOVERNANCE_ENTITY_TYPES]);
-
-function isValidConcreteEntityType(value: string): boolean {
-  return (
-    CORE_ENTITY_TYPE_SET.has(value) ||
-    CUSTOM_ENTITY_TYPE_RE.test(value) ||
-    SCOPE_GOVERNANCE_ENTITY_TYPE_SET.has(value)
-  );
-}
-
-/**
- * Evaluates whether a concrete entity type (`"document"`, `"task"`, `"custom:invoice"`, etc.)
- * satisfies a single `EntityTypePattern` (`"*"`, `"custom:*"`, exact core type, or `"custom:<slug>"`).
- * Fails closed on unrecognized or malformed entity type / pattern strings.
- */
-export function matchesEntityTypePattern(
-  entityType: string,
-  pattern: EntityTypePattern,
-): boolean {
-  if (!isValidConcreteEntityType(entityType)) {
-    return false;
-  }
-  if (!entityTypePatternSchema.safeParse(pattern).success) {
-    return false;
-  }
-  if (pattern === "*") {
-    return true;
-  }
-  if (pattern === "custom:*") {
-    return CUSTOM_ENTITY_TYPE_RE.test(entityType);
-  }
-  return entityType === pattern;
-}
-
-function intersectPatternPair(
-  a: EntityTypePattern,
-  b: EntityTypePattern,
-): EntityTypePattern | null {
-  if (a === "*") return b;
-  if (b === "*") return a;
-  if (a === b) return a;
-  if (a === "custom:*" && CUSTOM_ENTITY_TYPE_RE.test(b)) return b;
-  if (b === "custom:*" && CUSTOM_ENTITY_TYPE_RE.test(a)) return a;
-  return null;
-}
-
-export function canonicalizeEntityTypePatterns(
-  patterns: readonly EntityTypePattern[],
-): EntityTypePattern[] {
-  const valid = new Set<EntityTypePattern>();
-  for (const pattern of patterns) {
-    if (entityTypePatternSchema.safeParse(pattern).success) {
-      valid.add(pattern);
-    }
-  }
-  if (valid.has("*")) {
-    return ["*"];
-  }
-  const hasCustomWildcard = valid.has("custom:*");
-  const normalized: EntityTypePattern[] = [];
-  for (const pattern of valid) {
-    if (hasCustomWildcard && pattern !== "custom:*" && pattern.startsWith("custom:")) {
-      continue;
-    }
-    normalized.push(pattern);
-  }
-  return normalized.sort();
-}
-
-/**
- * Computes the canonical intersection of two `EntityTypePattern` lists, supporting wildcards
- * (`"*" ∩ X = X`, `"custom:*" ∩ "custom:invoice" = ["custom:invoice"]`, `"custom:*" ∩ "task" = []`).
- * An empty result array represents strict deny-all.
- */
-export function intersectEntityTypePatterns(
-  a: readonly EntityTypePattern[],
-  b: readonly EntityTypePattern[],
-): EntityTypePattern[] {
-  if (a.length === 0 || b.length === 0) {
-    return [];
-  }
-  const combined: EntityTypePattern[] = [];
-  for (const pa of a) {
-    if (!entityTypePatternSchema.safeParse(pa).success) continue;
-    for (const pb of b) {
-      if (!entityTypePatternSchema.safeParse(pb).success) continue;
-      const match = intersectPatternPair(pa, pb);
-      if (match !== null) {
-        combined.push(match);
-      }
-    }
-  }
-  return canonicalizeEntityTypePatterns(combined);
-}
 
 /**
  * Fail-closed decoder for persisted or deserialized `TokenScope` payloads.
@@ -361,16 +277,6 @@ function checkScopeTagAllowlist(
     };
   }
   return null;
-}
-
-/** Entity classes whose content carries a trust tier and must be trust-filtered. */
-export const TRUST_TIER_ENTITY_TYPES: ReadonlySet<string> = /*#__PURE__*/ defineLiteralSubset(
-  CORE_ENTITY_TYPES,
-  ["document", "outline_node", "task", "entity_comment"],
-).set;
-
-export function isTrustTierScopedEntityType(entityType: string): boolean {
-  return TRUST_TIER_ENTITY_TYPES.has(entityType) || CUSTOM_ENTITY_TYPE_RE.test(entityType);
 }
 
 function checkScopeAllowedTrustTiers(

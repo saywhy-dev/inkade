@@ -1,3 +1,9 @@
+import type {
+  DocumentId,
+  EntityRef,
+  OpenEntityType,
+  SyncMutationOp,
+} from "@inkade/core";
 import {
   asDocumentId,
   assertValidSyncGroupId,
@@ -6,11 +12,7 @@ import {
   isPlainRecord,
   sha256Hex,
   SYNC_OP_NAMES,
-  type DocumentId,
-  type EntityRef,
-  type OpenEntityType,
-  type SyncMutationOp,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type {
   AtomicReplicaProjection,
   EnqueueGroupWithProjectionResult,

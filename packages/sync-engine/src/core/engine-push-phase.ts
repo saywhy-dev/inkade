@@ -1,3 +1,9 @@
+import type {
+  DocumentId,
+  LocalFirstAppliedOutcome,
+  SyncPushMutationResult,
+  SyncPushResponse,
+} from "@inkade/core";
 import {
   classifyPushBatchAcks,
   CORE_ENTITY_TYPES,
@@ -14,11 +20,7 @@ import {
   SYNC_MIN_PROTOCOL_VERSION,
   SYNC_MUTATION_STATUSES,
   SYNC_PUSH_ERROR_CODES,
-  type DocumentId,
-  type LocalFirstAppliedOutcome,
-  type SyncPushMutationResult,
-  type SyncPushResponse,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { OutboxMutationRecord } from "../types/index.ts";
 import { runTwoStageBootstrap } from "./engine-bootstrap.ts";
 import {

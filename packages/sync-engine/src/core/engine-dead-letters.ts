@@ -1,3 +1,4 @@
+import type { OpenEntityType, SyncMutationOp } from "@inkade/core";
 import {
   CORE_ENTITY_TYPES,
   isPlainRecord,
@@ -5,9 +6,7 @@ import {
   sha256Hex,
   SYNC_OP_NAMES,
   SYNC_PUSH_ERROR_CODES,
-  type OpenEntityType,
-  type SyncMutationOp,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { DeadLetterRecord, OutboxMutationRecord } from "../types/index.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import { projectDocumentMarkdownToReplicaAndSearch } from "./conflict-resolution-helpers.ts";

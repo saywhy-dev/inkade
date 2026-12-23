@@ -1,3 +1,4 @@
+import type { DocumentId, OpenEntityType, SyncPullResponse } from "@inkade/core";
 import {
   asDocumentId,
   computeSyncEntityChecksum,
@@ -7,11 +8,8 @@ import {
   SYNC_CHANGELOG_OPS,
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
-  type DocumentId,
-  type OpenEntityType,
-  type SyncPullResponse,
   SYNC_PULL_MODES,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { EntityDeleteRef, ReplicaSyncMeta } from "../types/index.ts";
 import {
   blockEngineForProtocolVersionMismatch,

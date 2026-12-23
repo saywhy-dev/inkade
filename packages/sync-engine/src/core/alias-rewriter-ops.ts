@@ -1,3 +1,19 @@
+import type {
+  CustomObjectLifecycleOp,
+  CustomObjectPatchOp,
+  CustomObjectUpsertOp,
+  DocumentId,
+  ObjectLifecycleOp,
+  ObjectPatchOp,
+  ObjectUpsertOp,
+  ProjectId,
+  ProjectMilestoneId,
+  RelationMutateOp,
+  SpaceId,
+  SyncMutationOp,
+  TaskId,
+  WorkflowStateId,
+} from "@inkade/core";
 import {
   asAttachmentId,
   asDocumentId,
@@ -17,21 +33,7 @@ import {
   asWorkflowStateId,
   CORE_ENTITY_TYPES,
   SYNC_OP_NAMES,
-  type CustomObjectLifecycleOp,
-  type CustomObjectPatchOp,
-  type CustomObjectUpsertOp,
-  type DocumentId,
-  type ObjectLifecycleOp,
-  type ObjectPatchOp,
-  type ObjectUpsertOp,
-  type ProjectId,
-  type ProjectMilestoneId,
-  type RelationMutateOp,
-  type SpaceId,
-  type SyncMutationOp,
-  type TaskId,
-  type WorkflowStateId,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import {
   resolveAliasedString,
   resolveEntityRefAlias,

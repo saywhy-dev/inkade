@@ -1,3 +1,4 @@
+import type { OutlineBatchOp, SyncMutationOp } from "@inkade/core";
 import {
   assertValidSyncGroupId,
   CORE_ENTITY_TYPES,
@@ -6,12 +7,10 @@ import {
   SYNC_JSON_BODY_MAX_BYTES,
   SYNC_LIFECYCLE_TRANSITIONS,
   SYNC_OP_NAMES,
-  syncMutationEnvelopeSchema,
-  syncMutationOpSchema,
   utf8ByteLength,
-  type OutlineBatchOp,
-  type SyncMutationOp,
-} from "@inkade/core";
+  validateSyncMutationEnvelopePure,
+  validateSyncMutationOpPure,
+} from "@inkade/core/pure";
 import type {
   LocalOutboxStore,
   MutationBatchAtomicity,
@@ -79,13 +78,13 @@ function hasNeitherProseBody(payload: {
 }
 
 /**
- * Validates Sync V3 operation invariants (protects against missing `prose.patch` bases,
+ * Validates Sync operation invariants (protects against missing `prose.patch` bases,
  * dual inline/staged prose bodies, legacy `.kind` operations, and malformed schemas) before writing.
  */
-export function assertValidSyncV3MutationOp(op: SyncMutationOp): void {
+export function assertValidSyncMutationOp(op: SyncMutationOp): void {
   const opName = op.op;
   if (!isPlainRecord(op) || "kind" in op) {
-    throw new Error("Invalid Sync V3 mutation operation: unrecognized or legacy format");
+    throw new Error("Invalid Sync mutation operation: unrecognized or legacy format");
   }
   if (op.op === SYNC_OP_NAMES.byKey.ProsePatch) {
     if (typeof op.baseVersion !== "number" || !Number.isInteger(op.baseVersion) || op.baseVersion < 0) {
@@ -106,15 +105,11 @@ export function assertValidSyncV3MutationOp(op: SyncMutationOp): void {
       );
     }
   }
-  const parsed = syncMutationOpSchema.safeParse(op);
-  if (!parsed.success) {
-    const firstIssue = parsed.error.issues[0];
-    const message = `Invalid Sync V3 mutation operation (${opName}): ${firstIssue?.message ?? "schema validation failed"}`;
-    const isSingleOutlineFieldTooBig =
-      opName === SYNC_OP_NAMES.byKey.OutlineBatch &&
-      firstIssue?.code === "too_big" &&
-      firstIssue.origin === "string";
-    if (isSingleOutlineFieldTooBig) {
+  const parsed = validateSyncMutationOpPure(op);
+  if (!parsed.ok) {
+    const firstIssue = parsed.issues[0];
+    const message = `Invalid Sync mutation operation (${opName}): ${firstIssue?.message ?? "schema validation failed"}`;
+    if (parsed.isPayloadTooLarge) {
       throw new SyncEngineOperationError("PAYLOAD_TOO_LARGE", message);
     }
     throw new Error(message);
@@ -541,7 +536,7 @@ export async function enqueueWithCompaction(
   input: EnqueueWithCompactionInput,
 ): Promise<OutboxMutationRecord> {
   assertValidSyncGroupId(input.groupId, "Atomic mutation groupId");
-  assertValidSyncV3MutationOp(input.op);
+  assertValidSyncMutationOp(input.op);
   const [aliases, allocatedSeq] = await Promise.all([
     outbox.listAliases(),
     outbox.nextClientSeq(),
@@ -673,7 +668,7 @@ function fitOutlinePrefix(
     const dependsOn = mergeDependsOn(envelope.dependsOn, deriveMutationDependencies(op, existing));
     const candidate = { ...envelope, op, dependsOn };
     if (evaluatePushUnitFeasibility([candidate]).ok &&
-        syncMutationEnvelopeSchema.safeParse(toSyncMutationEnvelope(candidate)).success) {
+        validateSyncMutationEnvelopePure(toSyncMutationEnvelope(candidate)).ok) {
       best = candidate;
       low = end + 1;
     } else {
@@ -747,7 +742,7 @@ export async function enqueueGroupWithCompaction(
   assertValidSyncGroupId(input.groupId, "Atomic mutation groupId");
   if (input.ops.length === 0) return [];
   for (const op of input.ops) {
-    assertValidSyncV3MutationOp(op);
+    assertValidSyncMutationOp(op);
   }
   const groupId = atomicity === "atomic" ? (input.groupId ?? createDeterministicGroupId()) : undefined;
   const aliases = buildAliasMap(await outbox.listAliases());

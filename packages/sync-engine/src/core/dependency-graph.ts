@@ -1,9 +1,9 @@
+import type { SyncMutationOp } from "@inkade/core";
 import {
   CORE_ENTITY_TYPES,
   resolveSyncOpMetadata,
   SYNC_OP_NAMES,
-  type SyncMutationOp,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { OutboxMutationRecord } from "../types/index.ts";
 import {
   isCustomObjectLifecycleOp,

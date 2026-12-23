@@ -396,7 +396,7 @@ const ALL_SYNCED_COLLECTION_TOKENS: ReadonlySet<string> = new Set([
  * Returns `true` when `entityType` is covered by Sync V4 replication (either a registered built-in
  * `ReplicaFirstSyncedEntityType` or a `custom:*` open object type).
  */
-export function isSyncV3CoveredEntityKind(entityType: string): boolean {
+export function isSyncCoveredEntityKind(entityType: string): boolean {
   if (isCustomEntityType(entityType)) {
     return true;
   }

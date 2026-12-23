@@ -12,7 +12,7 @@ import {
   collectAllReferencedAttachmentIds,
   collectReferencedAttachmentIdsForDocument,
 } from "./attachment-refs.ts";
-import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core";
+import { CORE_ENTITY_TYPES, SYNC_OP_NAMES } from "@inkade/core/pure";
 
 export const DEFAULT_ORPHAN_BLOB_GRACE_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_ORPHAN_SIDECAR_GRACE_MS = 15 * 60 * 1000;

@@ -1,13 +1,15 @@
 import {
-  CORE_ENTITY_TYPES,
-  DOCUMENT_KINDS,
   extractExcerpt,
-  isPlainRecord,
   markdownToPlainText,
-  sha256Hex,
-  SYNC_OP_NAMES,
   type DocumentId,
 } from "@inkade/core";
+import {
+  CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  isPlainRecord,
+  sha256Hex,
+  SYNC_OP_NAMES,
+} from "@inkade/core/pure";
 import type {
   OutboxMutationRecord,
   OutboxTxContext,

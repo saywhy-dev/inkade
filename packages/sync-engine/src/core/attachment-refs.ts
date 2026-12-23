@@ -1,13 +1,11 @@
+import type { AttachmentId, DocumentId, SyncMutationOp } from "@inkade/core";
 import {
   CORE_ENTITY_TYPES,
+  extractReferencedAttachmentIds,
   isPlainRecord,
   SYNC_LIFECYCLE_TRANSITIONS,
   SYNC_OP_NAMES,
-  type AttachmentId,
-  type DocumentId,
-  type SyncMutationOp,
-} from "@inkade/core";
-import { extractReferencedAttachmentIds } from "@inkade/core/pure";
+} from "@inkade/core/pure";
 import type { LocalReplicaStore, OutboxMutationRecord } from "../types/index.ts";
 import { isCustomObjectPatchOp, isCustomObjectUpsertOp } from "./engine-helpers.ts";
 

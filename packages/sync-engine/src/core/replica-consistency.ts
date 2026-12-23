@@ -1,10 +1,10 @@
+import type { OpenEntityType } from "@inkade/core";
 import {
   CORE_ENTITY_TYPES,
   getEntitySyncMetadata,
   isCustomEntityType,
   isPlainRecord,
-  type OpenEntityType,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type { EntityDeleteRef, StoredSyncEntity } from "../types/index.ts";
 
 /**

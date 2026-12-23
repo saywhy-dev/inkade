@@ -1,6 +1,11 @@
 import { z } from "zod";
-import { defineLiteralSubset } from "../domain-literals.ts";
-import { isKnownSyncEntityType } from "../entity-registry.ts";
+import {
+  checkStrictAllowedKeys,
+  isKnownSyncEntityType,
+  validateExclusiveProseBody,
+  validateLifecycleParams,
+  validateRawProtectedFields,
+} from "./schemas-ops-rules.ts";
 import {
   attachmentIdSchema,
   documentAssetIdSchema,
@@ -38,10 +43,9 @@ import {
 } from "../open-objects/types.ts";
 import { userPreferencesPatchSchema } from "../preferences.ts";
 import {
-  CORE_ENTITY_TYPES,
-  dailyDateSchema,
   documentKindSchema,
   entityRefSchema,
+  dailyDateSchema,
 } from "../types/common.ts";
 import {
   createDocumentInputSchema,
@@ -93,7 +97,6 @@ import {
   SYNC_LIFECYCLE_TRANSITIONS,
   SYNC_MUTATION_STATUSES,
   SYNC_PULL_MODES,
-  type SyncLifecycleTransition,
   type SyncMutationOp,
   type SyncOutlineBatchOperation,
 } from "../types/sync.ts";
@@ -113,7 +116,6 @@ import {
 } from "../types/workflow.ts";
 import { isPlainRecord } from "../utils/object.ts";
 import { OUTLINE_BATCH_MAX_OPS } from "./budgets.ts";
-import { addProtectedServerFieldIssues } from "./protected-fields.ts";
 
 export const syncEntityTypeSchema = z
   .string()
@@ -135,16 +137,7 @@ function strictWithAllowedKeys<T extends z.ZodType>(
   return z
     .unknown()
     .superRefine((raw, ctx) => {
-      if (!isPlainRecord(raw)) return;
-      for (const key of Object.keys(raw)) {
-        if (!allowedKeys.has(key)) {
-          ctx.addIssue({
-            code: "custom",
-            path: [key],
-            message: `Unrecognized key "${key}" in strict sync payload`,
-          });
-        }
-      }
+      checkStrictAllowedKeys(raw, allowedKeys, ctx);
     })
     .pipe(schema);
 }
@@ -219,15 +212,7 @@ const syncDocumentUpsertPayloadSchema = z
   })
   .strict()
   .superRefine((val, ctx) => {
-    const hasMarkdown = val.contentMarkdown !== undefined;
-    const hasBlob = val.contentBlobSha256 !== undefined;
-    if (hasMarkdown === hasBlob) {
-      ctx.addIssue({
-        code: "custom",
-        path: [hasMarkdown ? "contentBlobSha256" : "contentMarkdown"],
-        message: "Document upsert requires exactly one of contentMarkdown or contentBlobSha256",
-      });
-    }
+    validateExclusiveProseBody(val, "Document upsert", ctx);
   });
 
 const syncDocumentMetaPatchSchema = z
@@ -469,53 +454,6 @@ const customObjectPatchOpSchema = z
   })
   .strict();
 
-const LIFECYCLE_ENTITY_ID_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
-  object_type: openEntityTypeSchema,
-  space: spaceIdSchema,
-  workflow_state: workflowStateIdSchema,
-  project: projectIdSchema,
-  project_milestone: projectMilestoneIdSchema,
-  document: documentIdSchema,
-  task: taskIdSchema,
-  document_template: templateIdSchema,
-  saved_view: savedViewIdSchema,
-  document_asset: documentAssetIdSchema,
-};
-
-const LIFECYCLE_DELETE_ONLY = /*#__PURE__*/ defineLiteralSubset(SYNC_LIFECYCLE_TRANSITIONS, [
-  "delete",
-]).set;
-const LIFECYCLE_ARCHIVE_DELETE_HARD = /*#__PURE__*/ defineLiteralSubset(
-  SYNC_LIFECYCLE_TRANSITIONS,
-  ["archive", "delete", "hard_delete"],
-).set;
-const LIFECYCLE_PROJECT_TRANSITIONS = /*#__PURE__*/ defineLiteralSubset(
-  SYNC_LIFECYCLE_TRANSITIONS,
-  ["archive", "restore", "delete", "hard_delete"],
-).set;
-const LIFECYCLE_TRASH_RESTORE_HARD = /*#__PURE__*/ defineLiteralSubset(
-  SYNC_LIFECYCLE_TRANSITIONS,
-  ["trash", "restore", "hard_delete"],
-).set;
-const LIFECYCLE_TASK_TRANSITIONS = /*#__PURE__*/ defineLiteralSubset(
-  SYNC_LIFECYCLE_TRANSITIONS,
-  ["trash", "restore", "delete", "hard_delete"],
-).set;
-
-const ALLOWED_LIFECYCLE_TRANSITIONS: Readonly<Record<string, ReadonlySet<SyncLifecycleTransition>>> = {
-  object_type: LIFECYCLE_DELETE_ONLY,
-  space: LIFECYCLE_ARCHIVE_DELETE_HARD,
-  workflow_state: LIFECYCLE_DELETE_ONLY,
-  project: LIFECYCLE_PROJECT_TRANSITIONS,
-  project_milestone: LIFECYCLE_DELETE_ONLY,
-  document: LIFECYCLE_TRASH_RESTORE_HARD,
-  task: LIFECYCLE_TASK_TRANSITIONS,
-  document_template: LIFECYCLE_DELETE_ONLY,
-  saved_view: LIFECYCLE_DELETE_ONLY,
-  document_asset: LIFECYCLE_DELETE_ONLY,
-  custom: LIFECYCLE_TRASH_RESTORE_HARD,
-};
-
 const syncLifecycleTransitionParamsSchema = z
   .object({
     fallbackStateId: workflowStateIdSchema.optional(),
@@ -540,69 +478,6 @@ const objectLifecycleBaseSchema = z
     transitionParams: syncLifecycleTransitionParamsSchema.optional(),
   })
   .strict();
-
-function validateLifecycleParams(
-  val: z.infer<typeof objectLifecycleBaseSchema>,
-  ctx: z.RefinementCtx,
-): void {
-  const isCustom = isCustomEntityType(val.entityType);
-  const idSchema = isCustom ? objectIdSchema : LIFECYCLE_ENTITY_ID_SCHEMAS[val.entityType];
-  if (!idSchema || !idSchema.safeParse(val.entityId).success) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["entityId"],
-      message: `Invalid entityId "${val.entityId}" for lifecycle entityType "${val.entityType}"`,
-    });
-  }
-  const allowed = ALLOWED_LIFECYCLE_TRANSITIONS[isCustom ? "custom" : val.entityType];
-  if (!allowed?.has(val.transition)) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["transition"],
-      message: `Lifecycle transition "${val.transition}" is not supported for "${val.entityType}"`,
-    });
-  }
-  if (val.entityType === CORE_ENTITY_TYPES.byKey.WorkflowState && !val.transitionParams?.fallbackStateId) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["transitionParams", "fallbackStateId"],
-      message: "workflow_state delete requires transitionParams.fallbackStateId",
-    });
-  }
-  if (val.entityType === CORE_ENTITY_TYPES.byKey.ProjectMilestone && !val.transitionParams?.projectId) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["transitionParams", "projectId"],
-      message: "project_milestone delete requires transitionParams.projectId",
-    });
-  }
-  if (
-    val.entityType === CORE_ENTITY_TYPES.byKey.DocumentAsset &&
-    (!val.transitionParams?.annotationId || !val.transitionParams?.documentId)
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["transitionParams"],
-      message: "document_asset annotation delete requires transitionParams.annotationId and documentId",
-    });
-  }
-  const hasExpectedTrashGeneration = val.transitionParams?.expectedTrashGeneration !== undefined;
-  if (val.entityType === CORE_ENTITY_TYPES.byKey.Document && val.transition === SYNC_LIFECYCLE_TRANSITIONS.byKey.HardDelete) {
-    if (!val.transitionParams?.expectedTrashGeneration) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["transitionParams", "expectedTrashGeneration"],
-        message: "document hard_delete requires transitionParams.expectedTrashGeneration",
-      });
-    }
-  } else if (hasExpectedTrashGeneration) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["transitionParams", "expectedTrashGeneration"],
-      message: "transitionParams.expectedTrashGeneration is only allowed for document hard_delete",
-    });
-  }
-}
 
 const objectLifecycleOpSchema = objectLifecycleBaseSchema.superRefine(validateLifecycleParams);
 
@@ -771,15 +646,7 @@ const prosePatchOpSchema = z
   })
   .strict()
   .superRefine((val, ctx) => {
-    const hasMarkdown = val.contentMarkdown !== undefined;
-    const hasBlob = val.contentBlobSha256 !== undefined;
-    if (hasMarkdown === hasBlob) {
-      ctx.addIssue({
-        code: "custom",
-        path: [hasMarkdown ? "contentBlobSha256" : "contentMarkdown"],
-        message: "prose.patch requires exactly one of contentMarkdown or contentBlobSha256",
-      });
-    }
+    validateExclusiveProseBody(val, "prose.patch", ctx);
   });
 
 const outlineBatchOpSchema = z
@@ -801,17 +668,6 @@ const dailyAppendOpSchema = z
     input: syncDailyAppendInputSchema,
   })
   .strict();
-
-function validateRawProtectedFields(raw: Record<string, unknown>, ctx: z.RefinementCtx): boolean {
-  const before = ctx.issues.length;
-  addProtectedServerFieldIssues(raw, ctx);
-  for (const nestedKey of ["payload", "patch", "input", "transitionParams"] as const) {
-    if (nestedKey in raw) {
-      addProtectedServerFieldIssues(raw[nestedKey], ctx, [nestedKey]);
-    }
-  }
-  return ctx.issues.length === before;
-}
 
 function resolveMutationSchema(raw: Record<string, unknown>): z.ZodType | null {
   switch (raw.op) {

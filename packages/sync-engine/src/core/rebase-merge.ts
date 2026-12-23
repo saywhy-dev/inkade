@@ -1,16 +1,18 @@
 import {
+  mergeMarkdownSafely,
+  type SyncMutationOp,
+  type SyncPushMutationResult,
+} from "@inkade/core";
+import {
   asDocumentId,
   CORE_ENTITY_TYPES,
   createClientDeterministicId,
   ID_PREFIXES,
   isPlainRecord,
   MARKDOWN_MERGE3_STATUSES,
-  mergeMarkdownSafely,
   sha256Hex,
   SYNC_OP_NAMES,
-  type SyncMutationOp,
-  type SyncPushMutationResult,
-} from "@inkade/core";
+} from "@inkade/core/pure";
 import type {
   ActiveEditorRebaseEvent,
   AutoMergeReviewRecord,

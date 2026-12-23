@@ -1,16 +1,15 @@
+import type { DocumentId, SyncPullEntityRecord } from "@inkade/core";
 import {
   asAttachmentId,
   asDocumentId,
   asSpaceId,
   CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
   isKnownSyncEntityType,
   isPlainRecord,
   sha256Hex,
   SYNC_CHANGELOG_OPS,
-  type DocumentId,
-  type SyncPullEntityRecord,
-} from "@inkade/core";
-import { DOCUMENT_KINDS } from "@inkade/core/pure";
+} from "@inkade/core/pure";
 import type {
   EntityDeleteRef,
   ReplicaSyncMeta,
