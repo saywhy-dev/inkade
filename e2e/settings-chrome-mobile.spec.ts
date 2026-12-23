@@ -18,10 +18,10 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await expect(settingsModal).toBeVisible();
     const modalNav = settingsModal.locator('aside[aria-label="设置导航"]');
     await expect(modalNav).toBeVisible();
-    await expect(modalNav.getByRole("button", { name: "通用", exact: true })).toBeVisible();
-    await expect(modalNav.getByRole("button", { name: "外观与主题", exact: true })).toBeVisible();
-    await expect(modalNav.getByRole("button", { name: "行为与侧栏", exact: true })).toBeVisible();
-    await expect(modalNav.getByRole("button", { name: "账号与当前权限", exact: true })).toBeVisible();
+    await expect(modalNav.getByRole("button", { name: "通用 个人", exact: true })).toBeVisible();
+    await expect(modalNav.getByRole("button", { name: "外观与主题 本设备", exact: true })).toBeVisible();
+    await expect(modalNav.getByRole("button", { name: "行为与侧栏 个人", exact: true })).toBeVisible();
+    await expect(modalNav.getByRole("button", { name: "账号与当前权限 个人", exact: true })).toBeVisible();
     // Workspace governance never leaks into the personal modal
     await expect(modalNav.getByRole("button", { name: "令牌与作用域" })).toHaveCount(0);
 
@@ -74,7 +74,13 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await expect(page.locator("html")).not.toHaveClass(/dark/);
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light");
 
-    // Accent presets: sage -> terracotta -> indigo -> mono
+    // Accent presets live under the collapsed per-device appearance disclosure (S02)
+    const customizeDisclosure = page.locator('[data-setting-id="appearance-customize"]');
+    await expect(customizeDisclosure).toBeVisible();
+    if ((await customizeDisclosure.getAttribute("data-open")) !== "true") {
+      await customizeDisclosure.locator("button[aria-expanded]").first().click();
+      await expect(customizeDisclosure).toHaveAttribute("data-open", "true");
+    }
     await pickOption("品牌强调色", "森绿 Sage");
     await expect(page.locator("html")).toHaveAttribute("data-accent", "sage");
     await pickOption("品牌强调色", "暖陶 Terracotta");
@@ -110,13 +116,21 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
 
     const tokenName = `e2e-ui-token-${suffix}`;
     await page.getByRole("button", { name: "创建 Token" }).click();
-    const tokenNameInput = page.getByPlaceholder("例如：Cursor Agent - Research Only");
+    const createTokenDialog = page.getByRole("dialog");
+    const tokenNameInput = createTokenDialog.getByPlaceholder("例如：Cursor Agent - Research Only");
     await tokenNameInput.fill(tokenName);
+    // S5.1: default spaceIds=[] blocks submission until an explicit space is selected
+    await expect(createTokenDialog.getByTestId("create-token-empty-space-warning")).toBeVisible();
+    await createTokenDialog
+      .locator("label", { hasText: "Research" })
+      .first()
+      .getByRole("checkbox")
+      .click();
     const [createTokenRes] = await Promise.all([
       page.waitForResponse(
         (res) => res.url().endsWith("/api/v1/tokens") && res.request().method() === "POST",
       ),
-      tokenNameInput.press("Enter"),
+      createTokenDialog.locator('button[type="submit"]').click(),
     ]);
     expect(createTokenRes.status()).toBe(201);
     const createdTokenJson = (await createTokenRes.json()) as {
@@ -126,7 +140,12 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
       seeder.trackToken(createdTokenJson.token.id);
     }
     await expect(page.getByText(`Token 已创建：${tokenName}`)).toBeVisible();
-    await page.getByRole("button", { name: "我已保存" }).click();
+    // S5.1: one-time secret reveal requires explicit saved confirmation before closing
+    const revealCloseBtn = page.getByTestId("token-reveal-close-btn");
+    await expect(revealCloseBtn).toBeDisabled();
+    await page.getByTestId("token-reveal-saved-confirm").click();
+    await expect(revealCloseBtn).toBeEnabled();
+    await revealCloseBtn.click();
     await expect(page.getByText(tokenName).first()).toBeVisible();
 
     // 3. Scope rules live on the same page, with the match tester behind its collapsible section
@@ -208,7 +227,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     for (const [route, readyLocator] of [
       ["/daily", page.locator(".inkade-pm-outliner")],
       ["/inbox", page.locator('nav[aria-label="当前位置面包屑"]', { hasText: "收件箱" })],
-      ["/library", page.getByRole("heading", { name: "知识库" })],
+      ["/library", page.getByRole("heading", { name: "资料库" })],
       ["/tasks", page.getByRole("heading", { name: "待办", exact: true })],
       ["/settings/appearance", page.getByRole("heading", { name: "外观与主题" })],
     ] as const) {
@@ -223,7 +242,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await expect(mobileNav.getByText("今日")).toBeVisible();
     await expect(mobileNav.getByText("待办")).toBeVisible();
     await expect(mobileNav.getByText("收件箱")).toBeVisible();
-    await expect(mobileNav.getByText("知识库")).toBeVisible();
+    await expect(mobileNav.getByText("资料库")).toBeVisible();
 
     // Floating Quick Capture button opens Quick Capture drawer/dialog cleanly
     const fab = page.getByRole("button", { name: "快速记录" });

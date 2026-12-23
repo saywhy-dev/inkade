@@ -64,6 +64,15 @@ export async function setColorScheme(page: Page, dark: boolean): Promise<void> {
  */
 export async function selectSkin(page: Page, skinId: string): Promise<void> {
   const trigger = page.getByTestId("ui-skin-select-trigger");
+  await expect(trigger).toBeAttached();
+  const customizeDisclosure = page.locator('[data-setting-id="appearance-customize"]');
+  if ((await customizeDisclosure.count()) > 0) {
+    const isOpen = await customizeDisclosure.getAttribute("data-open");
+    if (isOpen !== "true") {
+      await customizeDisclosure.locator("button[aria-expanded]").first().click();
+      await expect(customizeDisclosure).toHaveAttribute("data-open", "true");
+    }
+  }
   await expect(trigger).toBeVisible();
   await trigger.click();
   const popup = page.getByTestId("ui-skin-select-popup");
