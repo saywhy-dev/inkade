@@ -211,4 +211,58 @@ describe("inline blob ref preparation", () => {
     const afterNoMarker = await kernel.blob.listObjectBlobs(ws, "custom:inline_host", host.id);
     expect(afterNoMarker).toHaveLength(1);
   });
+
+  test("prepare rethrows infrastructure errors and leaves existing inline bindings untouched", async () => {
+    const harness = await createTestApp({ prefix: "inkade-inline-infra-", inMemory: true });
+    const { kernel, services } = harness.instance;
+    const owner = makeOwnerPrincipal();
+    const ws = owner.workspaceId;
+    const spaces = await kernel.getCachedWorkspaceSpaces(ws);
+    const uploaded = await services.attachment.uploadAttachment(owner, {
+      filename: "infra.png",
+      mimeType: "image/png",
+      bytes: new Uint8Array([4, 5, 6]),
+    });
+    const blobId = uploaded.attachment.id;
+    await kernel.object.createObjectType(ws, {
+      typeId: "custom:inline_infra_host",
+      name: "Inline infra host",
+      pluralName: "Inline infra hosts",
+      capabilities: ["attachments"],
+    });
+    const host = await kernel.object.createObject(ws, {
+      typeId: "custom:inline_infra_host",
+      title: "Inline infra host",
+      spaceId: asSpaceId("spc_research"),
+    });
+    const prepared = await prepareInlineBlobRefs(kernel, owner, [], spaces, [blobId]);
+    await applyInlineBlobRefs(kernel, {
+      workspaceId: ws,
+      objectType: "custom:inline_infra_host",
+      objectId: host.id,
+      prepared,
+      sourceRefId: "cmt_infra_host",
+    });
+    const originalGetAttachment = kernel.blob.getAttachmentById.bind(kernel.blob);
+    kernel.blob.getAttachmentById = async (workspaceId, attachmentId, options) => {
+      if (attachmentId === blobId) throw new Error("simulated database failure");
+      return originalGetAttachment(workspaceId, attachmentId, options);
+    };
+    try {
+      let caught: unknown = null;
+      try {
+        await prepareInlineBlobRefs(kernel, owner, [`attachment:${blobId}`], spaces);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).toBe("simulated database failure");
+    } finally {
+      kernel.blob.getAttachmentById = originalGetAttachment;
+    }
+    const stillBound = await kernel.blob.listObjectBlobs(ws, "custom:inline_infra_host", host.id, {
+      sourceRefId: "cmt_infra_host",
+    });
+    expect(stillBound.map((binding) => binding.blobId)).toEqual([blobId]);
+  });
 });

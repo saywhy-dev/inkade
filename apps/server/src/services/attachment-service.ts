@@ -771,6 +771,13 @@ export class AttachmentService {
       readonly orphanOnly?: boolean | undefined;
     },
   ): Promise<readonly AttachmentRecord[]> {
+    const hasEntityFilter = options?.entityType !== undefined || options?.entityId !== undefined;
+    if ((options?.entityType !== undefined) !== (options?.entityId !== undefined)) {
+      throw new InkadeError("VALIDATION_ERROR", "entityType and entityId must be provided together");
+    }
+    if (options?.orphanOnly === true && hasEntityFilter) {
+      throw new InkadeError("VALIDATION_ERROR", "orphanOnly cannot be combined with entity filters");
+    }
     if (options?.entityType && options?.entityId) {
       const { allSpaces, spaceId, tags } = await this.authorizeEntity(
         principal,

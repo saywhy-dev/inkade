@@ -11,6 +11,7 @@ import {
   dailyViewModeSchema,
   mergeUserPreferences,
   normalizeDailyViewMode,
+  normalizePersonalPromptTemplates,
   parseUserPreferences,
   primaryNavItemIdSchema,
   userPreferencesPatchSchema,
@@ -348,5 +349,16 @@ describe("UserPreferences domain schema & helpers", () => {
     expect(userPreferencesPatchSchema.parse({ layout: { showAiShortcuts: false } })).toEqual({
       layout: { showAiShortcuts: false },
     });
+  });
+
+  test("normalizePersonalPromptTemplates slices ids before deduplication", () => {
+    const longPrefix = "p".repeat(64);
+    const normalized = normalizePersonalPromptTemplates([
+      { id: `${longPrefix}-one`, title: "First", prompt: "First prompt" },
+      { id: `${longPrefix}-two`, title: "Second", prompt: "Second prompt" },
+    ]);
+    expect(normalized).toHaveLength(1);
+    expect(normalized[0]?.id).toBe(longPrefix);
+    expect(normalized[0]?.title).toBe("First");
   });
 });

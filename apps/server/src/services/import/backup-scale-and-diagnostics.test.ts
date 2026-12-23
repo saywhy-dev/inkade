@@ -363,6 +363,13 @@ describe("Backup/import scale closure (#6) and manifest diagnostics", () => {
         JSON.stringify([
           { id: "spc_bad", slugPath: "", name: "" },
           { id: "spc_orphan", slugPath: "missing-root/child", name: "Orphan", slug: "child" },
+          {
+            id: "spc_bad_kind",
+            slugPath: "bad-kind",
+            name: "Bad Kind",
+            slug: "bad-kind",
+            defaultKind: "not-a-kind",
+          },
         ]),
       ),
       "_inkade/document-schemas.json": encoder.encode(
@@ -414,6 +421,14 @@ describe("Backup/import scale closure (#6) and manifest diagnostics", () => {
     expect(hasDiag("_inkade/attachments.json", "malformed_manifest")).toBe(true);
     expect(hasDiag("_inkade/spaces.json", "invalid_entry")).toBe(true);
     expect(hasDiag("_inkade/spaces.json", "missing_parent_space")).toBe(true);
+    expect(
+      diags1.some(
+        (d) =>
+          d.manifestPath === "_inkade/spaces.json" &&
+          d.code === "invalid_entry" &&
+          d.message.includes("defaultKind"),
+      ),
+    ).toBe(true);
     expect(
       diags1.filter(
         (d) =>
@@ -516,6 +531,15 @@ describe("Backup/import scale closure (#6) and manifest diagnostics", () => {
     expect(hasDiag2("hash_mismatch")).toBe(true);
     expect(hasDiag2("missing_document")).toBe(true);
     expect(hasDiag2("missing_outline_node")).toBe(true);
+    const missingReasons = new Map(
+      (res2.body.attachmentRestore?.missingAttachments ?? []).map((item) => [
+        item.attachmentId,
+        item.reason,
+      ]),
+    );
+    expect(missingReasons.get("att_size")).toBe("byte_size_mismatch");
+    expect(missingReasons.get("att_hash")).toBe("hash_mismatch");
+    expect(missingReasons.get("att_missing")).toBe("missing_file");
     expect(owner.workspaceId).toBe(DEFAULT_WORKSPACE_ID);
 
     // Denied link in `_inkade/objects.json` must also mark restore partial with an itemized diagnostic.

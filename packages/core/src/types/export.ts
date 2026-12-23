@@ -40,8 +40,12 @@ export type WorkspaceAttachmentSource = "entity_attachment" | "markdown_ref" | "
 const WORKSPACE_ATTACHMENT_MISSING_REASONS = /*#__PURE__*/ defineLiteralSet([
   "missing_file",
   "hash_mismatch",
+  "byte_size_mismatch",
   "read_error",
 ]);
+export const workspaceMissingAttachmentReasonSchema = z.enum(
+  WORKSPACE_ATTACHMENT_MISSING_REASONS.values,
+);
 export type WorkspaceAttachmentMissingReason =
   (typeof WORKSPACE_ATTACHMENT_MISSING_REASONS.values)[number];
 

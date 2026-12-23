@@ -744,4 +744,119 @@ describe("S5.3 public boundary adversarial invariants (W13-W15)", () => {
       savedViewSpy.mockRestore();
     }
   });
+
+  test("EXT-24: malformed saved_view filter_json fails closed for public sites instead of publishing all documents", async () => {
+    const { baseUrl, instance } = await startTestServer();
+    const adminSdk = createInkadeClient({ baseUrl });
+    const doc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Public View Doc",
+      tags: ["public-view"],
+      contentMarkdown: "body",
+    });
+    const view = await adminSdk.savedViews.create({
+      name: "Broken Filter View",
+      filter: { tag: "public-view" },
+    });
+    await adminSdk.publicSites.create({
+      slug: "broken-filter-site",
+      title: "Broken Filter Site",
+      subtitle: "",
+      sourceType: "saved_view",
+      sourceId: view.id,
+      exposedFields: [],
+      enableRss: false,
+      enabled: true,
+    });
+    const before = (await (await fetch(`${baseUrl}/api/v1/public/sites/broken-filter-site`)).json()) as {
+      documents: Array<{ id: string }>;
+    };
+    expect(before.documents.some((item) => item.id === doc.id)).toBe(true);
+
+    instance.kernel.sqlite
+      .query("UPDATE saved_views SET filter_json = ? WHERE id = ?")
+      .run("{\"rules\":\"not-an-array\"", view.id);
+    const stored = await instance.kernel.object.getSavedViewById(doc.workspaceId, view.id);
+    expect(stored?.filter.rules?.length).toBe(1);
+    const afterRes = await fetch(`${baseUrl}/api/v1/public/sites/broken-filter-site`);
+    expect(afterRes.status).toBe(200);
+    const afterBody = (await afterRes.json()) as { documents: Array<{ id: string }> };
+    expect(afterBody.documents).toEqual([]);
+  });
+
+  test("public site and share wikilink key sets cache/invalidate with document changes and avoid full summary scans on warm reads", async () => {
+    const { baseUrl, instance } = await startTestServer();
+    const adminSdk = createInkadeClient({ baseUrl });
+    const publicA = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Cached Public A",
+      tags: ["cached-public"],
+      contentMarkdown: "See [[Later Secret]] here.",
+    });
+    const publicB = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Cached Public B",
+      tags: ["cached-public"],
+      contentMarkdown: "Second doc body.",
+    });
+    await adminSdk.publicSites.create({
+      slug: "cached-key-site",
+      title: "Cached Key Site",
+      subtitle: "",
+      sourceType: "space",
+      sourceId: DEFAULT_SPACE_IDS.research,
+      exposedFields: [],
+      enableRss: false,
+      enabled: true,
+    });
+    const share = await adminSdk.shareLinks.create({ documentId: publicA.id });
+
+    const originalList = instance.kernel.proseTree.listDocumentSummaries.bind(
+      instance.kernel.proseTree,
+    );
+    const calls: Array<{ readonly limit?: number | null | undefined }> = [];
+    instance.kernel.proseTree.listDocumentSummaries = (ws, opts) => {
+      calls.push({ limit: opts?.limit });
+      return originalList(ws, opts);
+    };
+    try {
+      const firstDocA = (await (
+        await fetch(`${baseUrl}/api/v1/public/sites/cached-key-site/docs/${publicA.slug}`)
+      ).json()) as { document: { contentMarkdown: string } };
+      expect(firstDocA.document.contentMarkdown).toContain("Later Secret");
+
+      calls.length = 0;
+      const docB = await fetch(
+        `${baseUrl}/api/v1/public/sites/cached-key-site/docs/${publicB.slug}`,
+      );
+      expect(docB.status).toBe(200);
+      expect(calls.filter((call) => call.limit === null)).toHaveLength(0);
+
+      const firstShare = await instance.services.share.getPublicShare(share.token);
+      expect(firstShare.document.contentMarkdown).toContain("Later Secret");
+      calls.length = 0;
+      const secondShare = await instance.services.share.getPublicShare(share.token);
+      expect(secondShare.document.contentMarkdown).toContain("Later Secret");
+      expect(calls.every((call) => call.limit === 50)).toBe(true);
+
+      await adminSdk.documents.create({
+        spaceId: DEFAULT_SPACE_IDS.inbox,
+        kind: "article",
+        title: "Later Secret",
+        contentMarkdown: "private body",
+      });
+
+      const afterPrivateDoc = (await (
+        await fetch(`${baseUrl}/api/v1/public/sites/cached-key-site/docs/${publicA.slug}`)
+      ).json()) as { document: { contentMarkdown: string } };
+      expect(afterPrivateDoc.document.contentMarkdown).not.toContain("Later Secret");
+      const shareAfter = await instance.services.share.getPublicShare(share.token);
+      expect(shareAfter.document.contentMarkdown).not.toContain("Later Secret");
+    } finally {
+      instance.kernel.proseTree.listDocumentSummaries = originalList;
+    }
+  });
 });

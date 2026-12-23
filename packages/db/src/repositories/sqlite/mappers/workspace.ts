@@ -15,6 +15,7 @@ import {
   asWorkspaceInvitationId,
   columnWidthsSchema,
   contextPackRulesSchema,
+  FILTER_RULE_OPERATORS,
   parseJsonWithSchema,
   savedViewFilterSchema,
   savedViewSortRuleSchema,
@@ -27,6 +28,7 @@ import {
   type PublicSite,
   type RssFeedRecord,
   type SavedView,
+  type SavedViewFilter,
   type ShareLink,
   type Space,
   type Workspace,
@@ -49,6 +51,20 @@ import type {
 } from "../../../schema/sqlite.ts";
 
 const savedViewSortRulesArraySchema = savedViewSortRuleSchema.array();
+
+/**
+ * Malformed persisted `filter_json` must never degrade to `{}` ("match every document"): use an
+ * explicit unsatisfiable rule so public gardens/preview fail closed until the stored view is fixed.
+ */
+const MALFORMED_SAVED_VIEW_FILTER: SavedViewFilter = {
+  rules: [
+    {
+      dimId: "kind",
+      operator: FILTER_RULE_OPERATORS.byKey.IsAnyOf,
+      values: ["__inkade_malformed_saved_view_filter__"],
+    },
+  ],
+};
 
 export function mapWorkspaceRow(row: typeof workspaces.$inferSelect): Workspace {
   return {
@@ -131,7 +147,7 @@ export function mapSavedViewRow(row: typeof savedViews.$inferSelect): SavedView 
     name: row.name,
     icon: row.icon ?? undefined,
     color: row.color ?? undefined,
-    filter: parseJsonWithSchema(row.filterJson, savedViewFilterSchema, {}),
+    filter: parseJsonWithSchema(row.filterJson, savedViewFilterSchema, MALFORMED_SAVED_VIEW_FILTER),
     displayMode: row.displayMode,
     groupByField: row.groupByField ?? null,
     visibleColumns: row.visibleColumnsJson

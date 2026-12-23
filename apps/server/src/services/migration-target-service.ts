@@ -56,15 +56,37 @@ export class MigrationTargetService {
       });
     }
 
-    const userVisibleDocumentCount = await document.countDocumentSummaries(workspaceId);
+    const userVisibleDocumentCount = await document.countDocumentSummaries(workspaceId, {
+      includeTrashed: true,
+    });
     const userDocumentCount = Math.max(0, userVisibleDocumentCount - pristineIds.size);
-    const tasks = await this.kernel.work.listTasks(workspaceId, { limit: 1 });
+    const tasks = await this.kernel.work.listTasks(workspaceId, {
+      limit: 1,
+      includeCompleted: true,
+      includeTrashed: true,
+    });
     const userTaskCount = tasks.total;
-    const projects = await this.kernel.work.listProjects(workspaceId);
-    const userProjectCount = projects.filter((projectRow) => projectRow.archivedAt === null).length;
+    const projects = await this.kernel.work.listProjects(workspaceId, { includeArchived: true });
+    const userProjectCount = projects.length;
+    let userCustomObjectCount = 0;
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await this.kernel.object.listObjects(workspaceId, {
+        includeTrashed: true,
+        includeSystem: false,
+        limit: 500,
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+      userCustomObjectCount += page.objects.length;
+      if (page.nextCursor === null) break;
+      cursor = page.nextCursor;
+    }
 
     const state =
-      userDocumentCount > 0 || userTaskCount > 0 || userProjectCount > 0
+      userDocumentCount > 0 ||
+      userTaskCount > 0 ||
+      userProjectCount > 0 ||
+      userCustomObjectCount > 0
         ? "has_user_content"
         : pristineSeedDocuments.length > 0
           ? "pristine_seeded_only"

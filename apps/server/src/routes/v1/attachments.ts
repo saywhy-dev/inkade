@@ -1,6 +1,9 @@
 import type { Hono } from "hono";
 import {
   asAttachmentId,
+  asEntityAttachmentId,
+  asSpaceId,
+  asWorkspaceId,
   attachmentExtractTextBodySchema,
   attachmentIdParamSchema,
   bindEntityAttachmentInputSchema,
@@ -14,6 +17,7 @@ import {
   unbindEntityAttachmentInputSchema,
   type BindEntityAttachmentInput,
   type DocumentId,
+  type EntityAttachmentRecord,
   type ObjectBlobRole,
   type OpenEntityType,
 } from "@inkade/core";
@@ -208,6 +212,38 @@ export async function buildAttachmentStreamResponse(
   }
 }
 
+
+function parseStoredAttachmentBinding(value: unknown): EntityAttachmentRecord | undefined {
+  if (!isPlainRecord(value)) return undefined;
+  const target = bindEntityAttachmentInputSchema.safeParse({
+    entityType: value.entityType,
+    entityId: value.entityId,
+    role: value.role,
+  });
+  if (!target.success) return undefined;
+  if (
+    typeof value.id !== "string" ||
+    typeof value.workspaceId !== "string" ||
+    typeof value.spaceId !== "string" ||
+    typeof value.attachmentId !== "string" ||
+    typeof value.createdAt !== "string" ||
+    (value.deletedAt !== null && typeof value.deletedAt !== "string")
+  ) {
+    return undefined;
+  }
+  return {
+    id: asEntityAttachmentId(value.id),
+    workspaceId: asWorkspaceId(value.workspaceId),
+    spaceId: asSpaceId(value.spaceId),
+    entityType: target.data.entityType,
+    entityId: target.data.entityId,
+    attachmentId: asAttachmentId(value.attachmentId),
+    role: target.data.role,
+    createdAt: value.createdAt,
+    deletedAt: value.deletedAt,
+  };
+}
+
 export function registerAttachmentRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
@@ -380,6 +416,7 @@ export function registerAttachmentRoutes(
         serializeResponse: (value) => ({
           resourceId: value.attachment.id,
           downloadUrl: value.downloadUrl,
+          binding: value.binding ?? null,
         }),
         create: async () => {
           const created = await services.attachment.uploadAttachment(
@@ -410,10 +447,31 @@ export function registerAttachmentRoutes(
           stored && typeof stored["downloadUrl"] === "string"
             ? stored["downloadUrl"]
             : `/api/v1/attachments/${existing.id}/download`;
+        let replayBinding = stored
+          ? parseStoredAttachmentBinding(stored["binding"])
+          : undefined;
+        const uploadBindTarget = upload.bindTarget;
+        if (!replayBinding && uploadBindTarget) {
+          const bindings = await replayOrNull(() =>
+            services.attachment.listEntityAttachments(principal, {
+              attachmentId: existing.id,
+            }),
+          );
+          replayBinding = bindings?.find(
+            (binding) =>
+              binding.entityType === uploadBindTarget.entityType &&
+              binding.entityId === uploadBindTarget.entityId &&
+              binding.role === uploadBindTarget.role,
+          );
+        }
         return contractJson(
           c,
           POST_ATTACHMENTS_UPLOAD_ENDPOINT,
-          { attachment: existing, downloadUrl },
+          {
+            attachment: existing,
+            downloadUrl,
+            ...(replayBinding ? { binding: replayBinding } : {}),
+          },
           200,
         );
       }

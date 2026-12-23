@@ -1,11 +1,15 @@
 import {
+  asSpaceId,
   evaluateScopeAccess,
   normalizeTagKey,
+  type ScopeTarget,
   type SavedView,
   type SavedViewFilter,
   type Space,
+  type TokenScope,
   type WorkspaceTagImpactResponse,
 } from "@inkade/core";
+import { tagMatchesHierarchyFilter } from "@inkade/core/pure";
 import type { InkadeDbKernel } from "@inkade/db";
 import type { Principal } from "../types.ts";
 import { buildScopeFilter, getAllWorkspaceSpaces, isUnrestrictedAdmin } from "./scope-guard.ts";
@@ -13,6 +17,16 @@ import { buildScopeFilter, getAllWorkspaceSpaces, isUnrestrictedAdmin } from "./
 function arrayContainsTag(values: readonly string[] | undefined, normalizedTag: string): boolean {
   if (!values || values.length === 0) return false;
   return values.some((item) => normalizeTagKey(item) === normalizedTag);
+}
+
+/**
+ * Saved view tag filters match hierarchically (`eng` matches `eng/search`); reuse the shared core
+ * matcher so impact counts agree with actual view evaluation.
+ */
+function savedViewFilterTagMatches(referenceTag: string, normalizedImpactTag: string): boolean {
+  const normalizedReference = normalizeTagKey(referenceTag);
+  if (!normalizedReference) return false;
+  return tagMatchesHierarchyFilter(normalizedImpactTag, normalizedReference);
 }
 
 interface TagFilterNode {
@@ -34,7 +48,10 @@ function filterNodeMatchesTag(
   normalizedTag: string,
 ): boolean {
   if (!node) return false;
-  if (typeof node.tag === "string" && normalizeTagKey(node.tag) === normalizedTag) {
+  if (
+    typeof node.tag === "string" &&
+    savedViewFilterTagMatches(node.tag, normalizedTag)
+  ) {
     return true;
   }
   const rules = node.rules;
@@ -43,7 +60,7 @@ function filterNodeMatchesTag(
     (rule) =>
       rule.dimId === "tag" &&
       rule.values !== undefined &&
-      arrayContainsTag(rule.values, normalizedTag),
+      rule.values.some((value) => savedViewFilterTagMatches(value, normalizedTag)),
   );
 }
 
@@ -56,19 +73,34 @@ function savedViewMatchesTag(filter: SavedViewFilter, normalizedTag: string): bo
   return false;
 }
 
+/**
+ * Saved views are workspace config wrappers, not tagged entities. Evaluating them with the raw
+ * scope fails closed whenever `tagAllowlist` (or `allowedTrustTiers`) is set because a view has
+ * no tags/trustTier of its own; keep permission/space/entity-type constraints only.
+ */
+function savedViewVisibilityScope(scope: TokenScope): TokenScope {
+  const { tagAllowlist: _tagAllowlist, allowedTrustTiers: _allowedTrustTiers, ...rest } = scope;
+  return rest;
+}
+
 function isSavedViewVisibleToPrincipal(
   principal: Principal,
   view: SavedView,
   allSpaces: readonly Space[],
 ): boolean {
-  const spaceId = view.filter.spaceId;
+  const visibilityScope = savedViewVisibilityScope(principal.scope);
+  const targetForSpace = (spaceId: string): ScopeTarget => ({
+    entityType: view.targetEntityType,
+    spaceId: asSpaceId(spaceId),
+  });
+  const spaceId = view.filter.spaceId ?? view.filter.taskFilter?.spaceId;
   if (!spaceId) {
     return allSpaces.some(
       (space) =>
         evaluateScopeAccess(
-          principal.scope,
+          visibilityScope,
           "read",
-          { entityType: view.targetEntityType, spaceId: space.id },
+          targetForSpace(space.id),
           allSpaces,
         ).allowed,
     );
@@ -77,9 +109,9 @@ function isSavedViewVisibleToPrincipal(
     return false;
   }
   return evaluateScopeAccess(
-    principal.scope,
+    visibilityScope,
     "read",
-    { entityType: view.targetEntityType, spaceId },
+    targetForSpace(spaceId),
     allSpaces,
   ).allowed;
 }

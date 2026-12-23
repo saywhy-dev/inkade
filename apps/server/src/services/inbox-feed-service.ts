@@ -176,6 +176,8 @@ function filterAccessibleDocsMap(
   return visible;
 }
 
+type DocOrTaskTrustTier = DocumentSummary["trustTier"];
+
 interface ResolvedOutlineNodeMeta {
   readonly docId: DocumentId | null;
   readonly deleted: boolean;
@@ -193,13 +195,18 @@ export class InboxFeedService {
     tasksById: ReadonlyMap<string, TaskRecord | null>,
     projectsById: ReadonlyMap<string, ProjectRecord | null>,
     outlineNodesById: ReadonlyMap<string, ResolvedOutlineNodeMeta>,
-  ): Promise<{ readonly spaceId: SpaceId | null; readonly tags: readonly string[]; readonly targetTitle: string } | null> {
+  ): Promise<{
+    readonly spaceId: SpaceId | null;
+    readonly tags: readonly string[];
+    readonly trustTier: DocOrTaskTrustTier | undefined;
+    readonly targetTitle: string;
+  } | null> {
     const { entityType, entityId } = binding.target;
     if (entityType === CORE_ENTITY_TYPES.byKey.Document) {
       const doc = visibleDocsById.get(entityId) ?? extraDocsById.get(entityId) ?? null;
       return !doc || doc.trashedAt !== null || doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User
         ? null
-        : { spaceId: doc.spaceId, tags: doc.tags, targetTitle: doc.title };
+        : { spaceId: doc.spaceId, tags: doc.tags, trustTier: doc.trustTier, targetTitle: doc.title };
     }
     if (entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
       const nodeMeta = outlineNodesById.get(entityId);
@@ -207,20 +214,32 @@ export class InboxFeedService {
       const doc = visibleDocsById.get(nodeMeta.docId) ?? extraDocsById.get(nodeMeta.docId) ?? null;
       return !doc || doc.trashedAt !== null || doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User
         ? null
-        : { spaceId: doc.spaceId, tags: doc.tags, targetTitle: nodeMeta.title || doc.title };
+        : {
+            spaceId: doc.spaceId,
+            tags: doc.tags,
+            trustTier: doc.trustTier,
+            targetTitle: nodeMeta.title || doc.title,
+          };
     }
     if (entityType === CORE_ENTITY_TYPES.byKey.Task) {
       const task = tasksById.get(entityId) ?? null;
-      return !task || task.trashedAt !== null ? null : { spaceId: task.spaceId, tags: task.tags, targetTitle: task.title };
+      return !task || task.trashedAt !== null
+        ? null
+        : {
+            spaceId: task.spaceId,
+            tags: task.tags,
+            trustTier: task.trustTier,
+            targetTitle: task.title,
+          };
     }
     if (entityType === CORE_ENTITY_TYPES.byKey.Project) {
       const project = projectsById.get(entityId) ?? null;
       if (!project || project.archivedAt !== null) return null;
       const tags = await this.kernel.object.listTagsForEntity(principal.workspaceId, "project", project.id);
-      return { spaceId: project.spaceId, tags, targetTitle: project.name };
+      return { spaceId: project.spaceId, tags, trustTier: undefined, targetTitle: project.name };
     }
     const tags = await this.kernel.object.listTagsForEntity(principal.workspaceId, entityType, entityId);
-    return { spaceId: binding.spaceId ?? null, tags, targetTitle: binding.title };
+    return { spaceId: binding.spaceId ?? null, tags, trustTier: undefined, targetTitle: binding.title };
   }
 
   private async resolveWaitingBindingMeta(
@@ -238,7 +257,15 @@ export class InboxFeedService {
     );
     if (!details || !details.spaceId) return null;
     const allowed = evaluateScopeAccess(
-      principal.scope, "read", { entityType: resolveWaitingTargetScopeEntityType(binding.target.entityType), spaceId: details.spaceId, tags: details.tags }, allSpaces,
+      principal.scope,
+      "read",
+      {
+        entityType: resolveWaitingTargetScopeEntityType(binding.target.entityType),
+        spaceId: details.spaceId,
+        tags: details.tags,
+        ...(details.trustTier !== undefined ? { trustTier: details.trustTier } : {}),
+      },
+      allSpaces,
     ).allowed;
     return allowed ? { spaceId: details.spaceId, targetTitle: details.targetTitle } : null;
   }

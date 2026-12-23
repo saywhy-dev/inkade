@@ -179,11 +179,21 @@ describe("tag service target authorization and post-commit effects", () => {
         documents: 1,
         tasks: 1,
         totalEntityCount: 2,
+        savedViews: 2,
         apiTokens: 0,
         contextPacks: 0,
         webhooks: 0,
         briefings: 0,
         includesWorkspaceConfigs: false,
+      });
+
+      // Hierarchical tag filters: a view filtering "impact-alpha" affects "impact-alpha/nested".
+      const hierarchicalImpact = await adminSdk.tags.impact(`${targetTag}/nested`);
+      expect(hierarchicalImpact).toMatchObject({
+        tag: `${targetTag}/nested`,
+        documents: 0,
+        tasks: 0,
+        savedViews: 2,
       });
 
       // Tag outside allowlist fails closed to all zeros.

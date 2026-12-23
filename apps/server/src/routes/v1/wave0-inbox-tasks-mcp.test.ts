@@ -741,4 +741,63 @@ describe("Wave 0A routes & MCP: document highlights, task provenance/docId, and 
     const combinedIds = [...page1.items, ...page2.items].map((i) => i.id);
     expect(new Set(combinedIds).size).toBe(combinedIds.length);
   });
+
+  test("thread_waiting passes document/outline/task trustTier through scope checks under allowedTrustTiers", async () => {
+    const harness = await startTestServer({ prefix: "inkade-inbox-trust-", inMemory: true });
+    const owner = createInkadeClient({ baseUrl: harness.baseUrl });
+    const scopedToken = await owner.tokens.create({
+      name: "trust-scoped-inbox",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        allowedTrustTiers: ["owner_authored"],
+      },
+    });
+    const doc = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Waiting Doc",
+      contentMarkdown: "body",
+    });
+    const outlineDoc = await owner.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Waiting Outline",
+      contentMarkdown: "",
+    });
+    const node = await owner.outlineNodes.create({
+      documentId: outlineDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Waiting node",
+    });
+    const task = await owner.tasks.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Waiting Task",
+      parseQuickSyntax: false,
+    });
+    for (const target of [
+      { entityType: "document" as const, entityId: doc.id },
+      { entityType: "outline_node" as const, entityId: node.id },
+      { entityType: "task" as const, entityId: task.id },
+    ]) {
+      await owner.threadBindings.upsert({
+        target,
+        title: `Waiting ${target.entityType}`,
+        adeKind: "codex",
+        externalThreadId: `ext_wait_${target.entityType}_${target.entityId}`,
+        status: "waiting_input",
+      });
+    }
+    const scoped = createInkadeClient({ baseUrl: harness.baseUrl, token: scopedToken.rawToken });
+    const feed = await scoped.inbox.feed({ kind: "thread_waiting", includeRead: true });
+    expect(feed.counts.thread_waiting).toBe(3);
+    expect(
+      new Set(
+        feed.items
+          .filter((item) => item.kind === "thread_waiting")
+          .map((item) => item.target.entityType),
+      ),
+    ).toEqual(new Set(["document", "outline_node", "task"]));
+  });
 });

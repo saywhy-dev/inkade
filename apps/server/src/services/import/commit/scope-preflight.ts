@@ -37,12 +37,38 @@ import {
   assertCanCreateChildSpace,
   assertCanCreateChildSpaceIn,
   findSpaceBySlugPath,
-  projectManifestSpacesForPreflight,
+  isImportSpaceIdCandidate,
+  projectImportSpacesForPreflight,
   resolveImportRootSpace,
 } from "./space-tree.ts";
 
 /** No real Space carries this id; it disables title matching for folders the import will create. */
 const NO_EXISTING_TARGET_SPACE = asSpaceId("space_import_preflight_pending");
+
+/**
+ * Ids declared by a workspace space manifest may collide with a space in another workspace because
+ * `spaces.id` is globally unique. The commit remaps those collisions; pre-flight must exclude them
+ * from projected reuse so both paths authorize the same target space.
+ */
+async function collectTakenManifestSpaceIds(ctx: ImportCommitContext): Promise<ReadonlySet<string>> {
+  const manifest = ctx.bundle.spaceManifest;
+  if (!manifest || manifest.length === 0) return new Set<string>();
+  const candidates = [
+    ...new Set(
+      manifest
+        .map((entry) => entry.id)
+        .filter((id): id is string => typeof id === "string" && isImportSpaceIdCandidate(id)),
+    ),
+  ];
+  const taken = new Set<string>();
+  await Promise.all(
+    candidates.map(async (id) => {
+      if (ctx.allSpaces.some((space) => space.id === id)) return;
+      if (await ctx.deps.kernel.workspaceAuth.spaceIdExists(id)) taken.add(id);
+    }),
+  );
+  return taken;
+}
 
 /**
  * Checks caller authorization for every row the commit would create before any mutation begins.
@@ -83,7 +109,10 @@ export async function assertImportCommitScope(
     });
   }
 
-  const projectedSpaces = projectManifestSpacesForPreflight(ctx);
+  const takenManifestSpaceIds = await collectTakenManifestSpaceIds(ctx);
+  const projectedSpaces = [
+    ...projectImportSpacesForPreflight(ctx, takenManifestSpaceIds).spaces,
+  ];
   let syntheticFolderCounter = 0;
   for (const schemaPlan of ctx.bundle.schemas) {
     if (schemaPlan.scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace) {
@@ -249,7 +278,10 @@ export async function assertImportCommitScope(
       outline,
     });
   }
-  assertImportTasksPreflightScope(ctx);
+  // Relations are intentionally resolved after docs/projects/tasks/objects exist: their target ids
+  // only exist post-mapping, and the commit stage fails closed per link (denied/missing endpoints
+  // are skipped with a structured diagnostic instead of aborting the whole restore).
+  assertImportTasksPreflightScope(ctx, takenManifestSpaceIds);
 }
 
 /**

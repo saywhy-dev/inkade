@@ -11,7 +11,10 @@ import type { ImportCommitContext } from "./context.ts";
 import { publishSpaceEntityChanged } from "../../../realtime/entity-events.ts";
 import { assertAdminPrincipal, assertScope } from "../../scope-guard.ts";
 import { recordImportDiagnostic } from "../diagnostics.ts";
-import type { ParsedImportDocCandidate } from "../types.ts";
+import type {
+  InkadeWorkspaceSpaceManifestEntry,
+  ParsedImportDocCandidate,
+} from "../types.ts";
 
 /**
  * Builds (and caches) the nested Space tree an import targets: every folder path of the bundle is
@@ -122,28 +125,49 @@ async function materializeManifestSpaces(
 }
 
 /**
- * Pure projection of the manifest space tree (existing + would-be-created spaces) used by the
- * commit pre-flight so schema scope checks see the exact target hierarchy before any mutation.
+ * Pure projection of the manifest space tree (existing + would-be-created spaces) AND the exact
+ * source-space-id -> target-space-id remapping the commit will materialize. Pre-flight scope
+ * checks and the commit `resolveProjectedImportSpace` share this single projection so tasks and
+ * projects are authorized against the same target space they will actually be written into.
  */
-export function projectManifestSpacesForPreflight(ctx: ImportCommitContext): Space[] {
-  const manifest = ctx.bundle.spaceManifest;
-  const spaces: Space[] = [...ctx.allSpaces];
-  if (!manifest || manifest.length === 0) return spaces;
+export interface ImportSpaceProjection {
+  readonly spaces: readonly Space[];
+  readonly bySlugPath: ReadonlyMap<string, Space>;
+  readonly importedSpaceIdBySourceId: ReadonlyMap<string, SpaceId>;
+}
+
+export interface ProjectImportSpaceTreeInput {
+  readonly initialSpaces: readonly Space[];
+  readonly workspaceId: Space["workspaceId"];
+  readonly manifest: readonly InkadeWorkspaceSpaceManifestEntry[] | undefined;
+  /** Ids already owned globally by another workspace; commit remaps those instead of reusing. */
+  readonly takenSpaceIds?: ReadonlySet<string> | undefined;
+}
+
+export function isImportSpaceIdCandidate(value: string): boolean {
+  return IMPORT_SPACE_ID_RE.test(value);
+}
+
+function projectImportSpaceTree(input: ProjectImportSpaceTreeInput): ImportSpaceProjection {
+  const spaces: Space[] = [...input.initialSpaces];
+  const bySlugPath = new Map<string, Space>();
+  const importedSpaceIdBySourceId = new Map<string, SpaceId>();
+  const manifest = input.manifest;
+  if (!manifest || manifest.length === 0) {
+    return { spaces, bySlugPath, importedSpaceIdBySourceId };
+  }
   const sorted = [...manifest].sort((a, b) => {
     const depthDiff =
       a.slugPath.split("/").filter(Boolean).length - b.slugPath.split("/").filter(Boolean).length;
     return depthDiff !== 0 ? depthDiff : a.slugPath.localeCompare(b.slugPath);
   });
-  const bySlugPath = new Map<string, Space>();
   let syntheticCounter = 0;
   for (const entry of sorted) {
     const segments = entry.slugPath.split("/").filter(Boolean);
     if (segments.length === 0) continue;
     const parentPath = segments.slice(0, -1).join("/").toLowerCase();
     const parent = parentPath ? bySlugPath.get(parentPath) : undefined;
-    if (parentPath && !parent) {
-      continue;
-    }
+    if (parentPath && !parent) continue;
     const parentId = parent?.id ?? null;
     const slug = entry.slug.trim() || slugifyTitle(entry.name);
     const existingById = entry.id ? spaces.find((space) => space.id === entry.id) : undefined;
@@ -157,17 +181,18 @@ export function projectManifestSpacesForPreflight(ctx: ImportCommitContext): Spa
             space.name.trim().toLowerCase() === entry.name.trim().toLowerCase()),
       );
     if (existingByPath) {
+      if (entry.id) importedSpaceIdBySourceId.set(entry.id, existingByPath.id);
       bySlugPath.set(entry.slugPath.toLowerCase(), existingByPath);
       continue;
     }
     syntheticCounter += 1;
-    const projectedId =
-      entry.id && IMPORT_SPACE_ID_RE.test(entry.id)
+    const requestedId =
+      entry.id && IMPORT_SPACE_ID_RE.test(entry.id) && !input.takenSpaceIds?.has(entry.id)
         ? asSpaceId(entry.id)
         : asSpaceId(`spc_preflight_${syntheticCounter}`);
     const projected: Space = {
-      id: projectedId,
-      workspaceId: ctx.principal.workspaceId,
+      id: requestedId,
+      workspaceId: input.workspaceId,
       parentId,
       slug,
       name: entry.name,
@@ -181,9 +206,41 @@ export function projectManifestSpacesForPreflight(ctx: ImportCommitContext): Spa
       updatedAt: "",
     };
     spaces.push(projected);
+    if (entry.id) importedSpaceIdBySourceId.set(entry.id, projected.id);
     bySlugPath.set(entry.slugPath.toLowerCase(), projected);
   }
-  return spaces;
+  return { spaces, bySlugPath, importedSpaceIdBySourceId };
+}
+
+export function projectImportSpacesForPreflight(
+  ctx: ImportCommitContext,
+  takenSpaceIds?: ReadonlySet<string>,
+): ImportSpaceProjection {
+  return projectImportSpaceTree({
+    initialSpaces: ctx.allSpaces,
+    workspaceId: ctx.principal.workspaceId,
+    manifest: ctx.bundle.spaceManifest,
+    ...(takenSpaceIds !== undefined ? { takenSpaceIds } : {}),
+  });
+}
+
+/** Shared source-space resolver used by both pre-flight projection and commit materialization. */
+export function resolveProjectedImportSpace(
+  sourceSpaceId: string | null,
+  spaces: readonly Space[],
+  importedSpaceIdBySourceId: ReadonlyMap<string, SpaceId>,
+  rootSpaceId: SpaceId,
+): { readonly spaceId: SpaceId; readonly fellBackToRoot: boolean } {
+  if (sourceSpaceId) {
+    const mapped = importedSpaceIdBySourceId.get(sourceSpaceId);
+    if (mapped && spaces.some((s) => s.id === mapped && s.archivedAt === null)) {
+      return { spaceId: mapped, fellBackToRoot: false };
+    }
+    const direct = spaces.find((s) => s.id === sourceSpaceId && s.archivedAt === null);
+    if (direct) return { spaceId: direct.id, fellBackToRoot: false };
+    return { spaceId: rootSpaceId, fellBackToRoot: true };
+  }
+  return { spaceId: rootSpaceId, fellBackToRoot: false };
 }
 
 export function findSpaceBySlugPath(

@@ -7,7 +7,7 @@ import {
   COMMENT_STATUSES,
   CORE_ENTITY_TYPES,
   createEntityChangedPayload,
-  createEntityCommentInputSchema,
+  createEntityCommentHttpInputSchema,
   dispatchEntityCommentInputSchema,
   INKADE_ERROR_CODES,
   InkadeError,
@@ -19,7 +19,7 @@ import {
   type CommentAuthorType,
   type CommentStatus,
   type ContentTrustTier,
-  type CreateEntityCommentInput,
+  type CreateEntityCommentHttpInput,
   type DispatchEntityCommentInput,
   type EntityCommentId,
   type EntityCommentRecord,
@@ -395,13 +395,13 @@ export class EntityCommentService {
 
   async createComment(
     principal: Principal,
-    rawInput: CreateEntityCommentInput & {
+    rawInput: CreateEntityCommentHttpInput & {
       readonly mentionBindingId?: ThreadBindingId | null | undefined;
     },
     ctx?: ExecutionContext,
   ): Promise<EntityCommentRecord> {
     assertNonEmptyWritePrincipal(principal, "create comment");
-    const parsed = createEntityCommentInputSchema.parse(rawInput);
+    const parsed = createEntityCommentHttpInputSchema.parse(rawInput);
     const mentionBindingId =
       rawInput.mentionBindingId !== undefined ? rawInput.mentionBindingId : parsed.bindingId;
     const bridgeSessionId = rawInput.bridgeSessionId ?? parsed.bridgeSessionId;
@@ -442,6 +442,7 @@ export class EntityCommentService {
 
     let created = await this.deps.kernel.withTx(async () => {
       const comment = await this.deps.kernel.object.createComment(principal.workspaceId, {
+        ...(parsed.id !== undefined ? { id: parsed.id } : {}),
         spaceId: target.spaceId,
         targetType: parsed.targetType,
         targetId: parsed.targetId,

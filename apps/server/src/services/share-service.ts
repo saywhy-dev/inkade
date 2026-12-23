@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import {
   DOCUMENT_KINDS,
   evaluateScopeAccess,
+  fnv1a32,
   InkadeError,
   isSystemInternalDocument,
   parseMarkdownWithFrontmatter,
@@ -24,6 +25,7 @@ import type { InkadeDbKernel } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
+import { BoundedLruCache } from "../lib/bounded-cache.ts";
 import {
   buildPublicWikilinkKeySet,
   degradeArtifactBlocksInMarkdown,
@@ -35,6 +37,7 @@ import {
   rewritePublicAttachmentUrls,
   sanitizePublicDocumentProperties,
   sanitizePublicWikilinksInText,
+  type PublicWikilinkKeySet,
 } from "./public-view-renderer.ts";
 import {
   assertPrincipalGovernanceAllowed,
@@ -52,7 +55,28 @@ import type { ResolvedBlobHandle } from "./blob/object-store.ts";
 import { assertActivePublicAttachmentBinding } from "./public-attachment-binding.ts";
 import { resolvePublicBasePath } from "./public-site/types.ts";
 
+const SHARE_SUMMARY_CACHE_MAX_ENTRIES = 128;
+const SHARE_SUMMARY_SAMPLE_SIZE = 50;
+
+interface CachedShareWorkspaceSummaries {
+  readonly watermark: string;
+  readonly docs: readonly DocumentSummary[];
+}
+
+interface CachedShareWikilinkKeys {
+  readonly watermark: string;
+  readonly keySet: PublicWikilinkKeySet;
+}
+
 export class ShareService {
+  private readonly workspaceSummariesCache = new BoundedLruCache<
+    string,
+    CachedShareWorkspaceSummaries
+  >({ maxEntries: 32 });
+  private readonly wikilinkKeyCache = new BoundedLruCache<string, CachedShareWikilinkKeys>({
+    maxEntries: SHARE_SUMMARY_CACHE_MAX_ENTRIES,
+  });
+
   constructor(
     private readonly kernel: InkadeDbKernel,
     private readonly sseHub: SseHub,
@@ -248,6 +272,61 @@ export class ShareService {
     return allDocs;
   }
 
+  private async computeWorkspaceSummariesWatermark(
+    workspaceId: DocumentRecord["workspaceId"],
+  ): Promise<string> {
+    const [recentDocs, docCount] = await Promise.all([
+      this.kernel.proseTree.listDocumentSummaries(workspaceId, {
+        includeTrashed: true,
+        includeSystem: true,
+        limit: SHARE_SUMMARY_SAMPLE_SIZE,
+      }),
+      this.kernel.proseTree.countDocumentSummaries(workspaceId, {
+        includeTrashed: true,
+        includeSystem: true,
+      }),
+    ]);
+    let maxUpdatedAt = "";
+    let versionSum = 0;
+    let digest = 0x811c9dc5;
+    for (const doc of recentDocs) {
+      if (doc.updatedAt > maxUpdatedAt) maxUpdatedAt = doc.updatedAt;
+      versionSum += doc.version;
+      digest =
+        (digest ^
+          fnv1a32(`${doc.id}:${doc.version}:${doc.updatedAt}:${doc.title}:${doc.slug}`)) >>>
+        0;
+    }
+    return `${docCount}:${recentDocs.length}:${maxUpdatedAt}:${versionSum}:${digest.toString(36)}`;
+  }
+
+  private async loadWorkspaceDocumentSummariesCached(
+    workspaceId: DocumentRecord["workspaceId"],
+  ): Promise<{ readonly docs: readonly DocumentSummary[]; readonly watermark: string }> {
+    const watermark = await this.computeWorkspaceSummariesWatermark(workspaceId);
+    const cached = this.workspaceSummariesCache.get(workspaceId);
+    if (cached && cached.watermark === watermark) {
+      return { docs: cached.docs, watermark };
+    }
+    const docs = await this.loadWorkspaceDocumentSummariesBounded(workspaceId);
+    this.workspaceSummariesCache.set(workspaceId, { watermark, docs });
+    return { docs, watermark };
+  }
+
+  private resolveShareWikilinkKeySet(
+    workspaceId: DocumentRecord["workspaceId"],
+    doc: DocumentRecord,
+    allWorkspaceDocs: readonly DocumentSummary[],
+    watermark: string,
+  ): PublicWikilinkKeySet {
+    const cacheKey = `${workspaceId}:${doc.id}`;
+    const cached = this.wikilinkKeyCache.get(cacheKey);
+    if (cached && cached.watermark === watermark) return cached.keySet;
+    const keySet = buildPublicWikilinkKeySet([doc], allWorkspaceDocs);
+    this.wikilinkKeyCache.set(cacheKey, { watermark, keySet });
+    return keySet;
+  }
+
   async getPublicShare(
     token: string,
     options?: { readonly basePath?: string | null | undefined },
@@ -257,8 +336,8 @@ export class ShareService {
     const buildPublicAttachmentUrl = (attachmentId: string): string =>
       `${basePath}/api/v1/public/shares/${encodeURIComponent(token)}/attachments/${encodeURIComponent(attachmentId)}`;
 
-    const [allWorkspaceDocs, degradedMarkdown] = await Promise.all([
-      this.loadWorkspaceDocumentSummariesBounded(shareLink.workspaceId),
+    const [{ docs: allWorkspaceDocs, watermark }, degradedMarkdown] = await Promise.all([
+      this.loadWorkspaceDocumentSummariesCached(shareLink.workspaceId),
       degradeArtifactBlocksInMarkdown(
         this.kernel.blob,
         shareLink.workspaceId,
@@ -271,7 +350,12 @@ export class ShareService {
       doc,
       allWorkspaceDocs,
     );
-    const wikilinkKeySet = buildPublicWikilinkKeySet([doc], allWorkspaceDocs);
+    const wikilinkKeySet = this.resolveShareWikilinkKeySet(
+      shareLink.workspaceId,
+      doc,
+      allWorkspaceDocs,
+      watermark,
+    );
     const sanitizeShareText = (text: string): string =>
       sanitizePublicWikilinksInText(text, wikilinkKeySet, { preservePublicWikilink: false });
 
@@ -347,7 +431,7 @@ export class ShareService {
       getAllWorkspaceSpaces(this.kernel, workspaceId),
       preloadedWorkspaceDocs
         ? Promise.resolve(preloadedWorkspaceDocs)
-        : this.loadWorkspaceDocumentSummariesBounded(workspaceId),
+        : this.loadWorkspaceDocumentSummariesCached(workspaceId).then((cached) => cached.docs),
     ]);
 
     const allowedShareSpaceIds = collectSpaceSubtreeIds(doc.spaceId, allSpaces, {
@@ -363,27 +447,19 @@ export class ShareService {
 
     const rawPublicCandidates: DocumentSummary[] = [];
     if (tokenByDocId.size > 0) {
-      const matchedDocIds = new Set<DocumentId>();
-      for await (const batch of iterateDocumentSummaryBatches(this.kernel.proseTree, workspaceId, {
-        spaceIds: [...allowedShareSpaceIds],
-        includeTrashed: false,
-        includeSystem: false,
-      })) {
-        for (const candidate of batch) {
-          if (
-            candidate.trashedAt !== null ||
-            isSystemInternalDocument(candidate) ||
-            !allowedShareSpaceIds.has(candidate.spaceId) ||
-            !tokenByDocId.has(candidate.id)
-          ) {
-            continue;
-          }
-          matchedDocIds.add(candidate.id);
-          rawPublicCandidates.push(candidate);
+      const seenIds = new Set<DocumentId>();
+      for (const candidate of allWorkspaceDocs) {
+        if (
+          candidate.trashedAt !== null ||
+          isSystemInternalDocument(candidate) ||
+          !allowedShareSpaceIds.has(candidate.spaceId) ||
+          !tokenByDocId.has(candidate.id) ||
+          seenIds.has(candidate.id)
+        ) {
+          continue;
         }
-        if (matchedDocIds.size >= tokenByDocId.size) {
-          break;
-        }
+        seenIds.add(candidate.id);
+        rawPublicCandidates.push(candidate);
       }
     }
 

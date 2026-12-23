@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asSpaceId } from "@inkade/core";
+import { asEntityCommentId, asSpaceId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { registerAutoCleanup, startTestServer } from "../../test/harness.ts";
@@ -366,5 +366,188 @@ describe("S4.3a entity create Idempotency-Key coverage (K09)", () => {
       "idem-attachment-key-001",
     );
     expect(mismatch.status).toBe(409);
+  });
+
+  test("comments create/reply enforce Idempotency-Key and validated deterministic cmt_* ids", async () => {
+    const server = await startTestServer({ prefix: "inkade-comment-idem-", inMemory: true });
+    const client = createInkadeClient({ baseUrl: server.baseUrl });
+    const doc = await client.documents.create({
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "Comment Idempotency Host",
+      contentMarkdown: "body",
+    });
+    const post = (path: string, body: unknown, key?: string) =>
+      server.instance.app.request(`${server.baseUrl}${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(key ? { "Idempotency-Key": key } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+
+    const commentBody = {
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Root comment",
+    };
+    const first = await post("/api/v1/comments", commentBody, "idem-comment-key-001");
+    expect(first.status).toBe(201);
+    const created = (await first.json()) as { comment: { id: string } };
+    const replay = await post("/api/v1/comments", commentBody, "idem-comment-key-001");
+    expect(replay.status).toBe(200);
+    expect(((await replay.json()) as { comment: { id: string } }).comment.id).toBe(
+      created.comment.id,
+    );
+    const mismatch = await post(
+      "/api/v1/comments",
+      { ...commentBody, bodyMarkdown: "Changed" },
+      "idem-comment-key-001",
+    );
+    expect(mismatch.status).toBe(409);
+
+    const replyBody = { bodyMarkdown: "Reply text" };
+    const replyPath = `/api/v1/comments/${created.comment.id}/replies`;
+    const reply1 = await post(replyPath, replyBody, "idem-reply-key-001");
+    expect(reply1.status).toBe(201);
+    const createdReply = (await reply1.json()) as { comment: { id: string; parentId: string } };
+    expect(createdReply.comment.parentId).toBe(created.comment.id);
+    const reply2 = await post(replyPath, replyBody, "idem-reply-key-001");
+    expect(reply2.status).toBe(200);
+    expect(((await reply2.json()) as { comment: { id: string } }).comment.id).toBe(
+      createdReply.comment.id,
+    );
+    const replyMismatch = await post(
+      replyPath,
+      { bodyMarkdown: "Changed reply" },
+      "idem-reply-key-001",
+    );
+    expect(replyMismatch.status).toBe(409);
+
+    const deterministicId = "cmt_deterministic_001";
+    const deterministic = await client.comments.create({
+      id: asEntityCommentId(deterministicId),
+      targetType: "document",
+      targetId: doc.id,
+      anchorKind: "entity",
+      bodyMarkdown: "Deterministic",
+    });
+    expect(deterministic.id).toBe(asEntityCommentId(deterministicId));
+    const invalidDeterministic = await post("/api/v1/comments", {
+      ...commentBody,
+      id: "cmt_short",
+    });
+    expect(invalidDeterministic.status).toBe(400);
+
+    const sdk1 = await client.comments.create(
+      {
+        targetType: "document",
+        targetId: doc.id,
+        anchorKind: "entity",
+        bodyMarkdown: "SDK keyed",
+      },
+      { idempotencyKey: "sdk-comment-key-001" },
+    );
+    const sdk2 = await client.comments.create(
+      {
+        targetType: "document",
+        targetId: doc.id,
+        anchorKind: "entity",
+        bodyMarkdown: "SDK keyed",
+      },
+      { idempotencyKey: "sdk-comment-key-001" },
+    );
+    expect(sdk2.id).toBe(sdk1.id);
+  });
+
+  test("attachment idempotent replay restores the binding field of the first upload", async () => {
+    const server = await startTestServer({ prefix: "inkade-att-binding-replay-", inMemory: true });
+    const client = createInkadeClient({ baseUrl: server.baseUrl });
+    const doc = await client.documents.create({
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "Attachment Binding Replay Host",
+      contentMarkdown: "body",
+    });
+    const uploadBody = {
+      filename: "bound.txt",
+      mimeType: "text/plain",
+      contentBase64: Buffer.from("bound-bytes").toString("base64"),
+      entityType: "document",
+      entityId: doc.id,
+    };
+    const postUpload = () =>
+      server.instance.app.request(`${server.baseUrl}/api/v1/attachments`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "Idempotency-Key": "idem-bound-attachment-001",
+        },
+        body: JSON.stringify(uploadBody),
+      });
+    const first = await postUpload();
+    expect(first.status).toBe(201);
+    const firstJson = (await first.json()) as {
+      attachment: { id: string };
+      binding?: { id: string; entityId: string; role: string };
+    };
+    expect(firstJson.binding?.entityId).toBe(doc.id);
+    const replay = await postUpload();
+    expect(replay.status).toBe(200);
+    const replayJson = (await replay.json()) as {
+      attachment: { id: string };
+      binding?: { id: string; entityId: string; role: string };
+    };
+    expect(replayJson.attachment.id).toBe(firstJson.attachment.id);
+    expect(replayJson.binding).toEqual(firstJson.binding);
+  });
+
+  test("outline batch replay checks pure update survival and propagates infrastructure errors", async () => {
+    const server = await startTestServer({ prefix: "inkade-outline-replay-edge-", inMemory: true });
+    const client = createInkadeClient({ baseUrl: server.baseUrl });
+    const doc = await client.documents.create({
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "outline",
+      title: "Pure Update Outline",
+      contentMarkdown: "",
+    });
+    const node = await client.outlineNodes.create({
+      documentId: doc.id,
+      parentNodeId: null,
+      contentMarkdown: "Original",
+    });
+    const batchBody = {
+      documentId: doc.id,
+      operations: [{ op: "update", nodeId: node.id, contentMarkdown: "Updated" }],
+    };
+    const sendBatch = (key: string) =>
+      server.instance.app.request(`${server.baseUrl}/api/v1/outline-nodes/batch`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "Idempotency-Key": key },
+        body: JSON.stringify(batchBody),
+      });
+    expect((await sendBatch("idem-pure-update-001")).status).toBe(200);
+    expect((await sendBatch("idem-pure-update-001")).status).toBe(200);
+
+    const originalListNodes = server.instance.services.outline.listNodes.bind(
+      server.instance.services.outline,
+    );
+    server.instance.services.outline.listNodes = () =>
+      Promise.reject(new Error("simulated infrastructure failure"));
+    try {
+      const infra = await sendBatch("idem-pure-update-001");
+      expect(infra.status).toBe(500);
+    } finally {
+      server.instance.services.outline.listNodes = originalListNodes;
+    }
+
+    const del = await server.instance.app.request(
+      `${server.baseUrl}/api/v1/outline-nodes/${node.id}`,
+      { method: "DELETE" },
+    );
+    expect(del.status).toBe(200);
+    expect((await sendBatch("idem-pure-update-001")).status).toBe(409);
   });
 });

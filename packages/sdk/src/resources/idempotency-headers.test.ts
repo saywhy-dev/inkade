@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asProjectId, asSpaceId } from "@inkade/core";
+import { asDocumentId, asEntityCommentId, asProjectId, asSpaceId } from "@inkade/core";
 import { InkadeClient } from "../client.ts";
 import type { FetchLike } from "../http-transport.ts";
 import { jsonResponse } from "../test-helpers.ts";
@@ -27,6 +27,7 @@ function createCapturingClient(): {
     if (url.includes("/projects")) return Promise.resolve(jsonResponse({ project: { id: "prj_1" } }, 201));
     if (url.includes("/objects")) return Promise.resolve(jsonResponse({ object: { id: "obj_1" } }, 201));
     if (url.includes("/entity-links")) return Promise.resolve(jsonResponse({ link: { id: "lnk_1" } }, 201));
+    if (url.includes("/comments")) return Promise.resolve(jsonResponse({ comment: { id: "cmt_1" } }, 201));
     return Promise.resolve(jsonResponse({}, 200));
   };
   return {
@@ -89,5 +90,35 @@ describe("SDK create() Idempotency-Key header forwarding", () => {
     });
 
     expect(calls.every((call) => call.idempotencyKey === null)).toBe(true);
+  });
+
+  test("forwards Idempotency-Key for comments.create and comments.reply without adding root core values", async () => {
+    const { client, calls } = createCapturingClient();
+    await client.comments.create(
+      {
+        targetType: "document",
+        targetId: "doc_1",
+        anchorKind: "entity",
+        bodyMarkdown: "keyed",
+      },
+      { idempotencyKey: "idem-sdk-comment-1" },
+    );
+    await client.comments.reply(
+      asEntityCommentId("cmt_1"),
+      { bodyMarkdown: "reply" },
+      { idempotencyKey: "idem-sdk-reply-1" },
+    );
+    expect(calls).toEqual([
+      {
+        url: "http://localhost/api/v1/comments",
+        method: "POST",
+        idempotencyKey: "idem-sdk-comment-1",
+      },
+      {
+        url: "http://localhost/api/v1/comments/cmt_1/replies",
+        method: "POST",
+        idempotencyKey: "idem-sdk-reply-1",
+      },
+    ]);
   });
 });

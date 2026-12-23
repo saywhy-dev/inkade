@@ -440,4 +440,138 @@ describe("S5.1 blind-review adversarial security & preview parity regressions", 
       expect((err as InkadeError).code).toBe("NOT_FOUND");
     }
   });
+
+  test("historical entry.spaceId authorization blocks task rollback after a space move and redacts hidden Conflict entries", async () => {
+    const { kernel, documentService, auditService, rollbackService, owner, spaceA, spaceB, makeToken } =
+      await setupFixture();
+
+    const task = await kernel.work.createTask(DEFAULT_WORKSPACE_ID, {
+      spaceId: spaceB.id,
+      title: "Moved task",
+    });
+    const updatedTask = await kernel.work.updateTask(DEFAULT_WORKSPACE_ID, task.id, {
+      title: "Updated in B",
+    });
+    const taskBatch = asAuditBatchId(`bat_task_move_${Date.now()}`);
+    await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "task.update",
+      resource: `task:${task.id}`,
+      spaceId: spaceB.id,
+      entityType: "task",
+      entityId: task.id,
+      entityVersionBefore: task.version,
+      entityVersionAfter: updatedTask.version,
+      batchId: taskBatch,
+      decision: "allowed",
+      reversible: true,
+      undoPayload: {
+        kind: "task_restore",
+        taskId: task.id,
+        spaceId: spaceB.id,
+        priorTrashedAt: null,
+        priorFields: { title: task.title },
+      },
+    });
+    await kernel.work.updateTask(DEFAULT_WORKSPACE_ID, task.id, { spaceId: spaceA.id });
+    const writeA = makeToken("tok_hist_write_a", [spaceA.id], "write");
+    let previewErr: unknown;
+    try {
+      await rollbackService.previewBatchRollback(writeA, taskBatch);
+    } catch (err) {
+      previewErr = err;
+    }
+    expect(previewErr).toBeInstanceOf(InkadeError);
+    expect((previewErr as InkadeError).code).toBe("NOT_FOUND");
+    let rollbackErr: unknown;
+    try {
+      await rollbackService.rollbackBatch(writeA, taskBatch);
+    } catch (err) {
+      rollbackErr = err;
+    }
+    expect(rollbackErr).toBeInstanceOf(InkadeError);
+    expect((rollbackErr as InkadeError).code).toBe("NOT_FOUND");
+
+    const docA = await documentService.createDocument(owner, {
+      spaceId: spaceA.id,
+      kind: "article",
+      title: "Visible Doc A",
+      contentMarkdown: "body A",
+    });
+    const docB = await kernel.proseTree.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: spaceA.id,
+      kind: "article",
+      title: "Comment host A",
+      contentMarkdown: "body",
+    });
+    const comment = await kernel.object.createComment(DEFAULT_WORKSPACE_ID, {
+      targetType: "document",
+      targetId: docB.id,
+      spaceId: spaceA.id,
+      bodyMarkdown: "soft-deleted owner comment",
+      authorType: "human",
+      authorId: "usr_local_owner",
+      authorName: "Owner",
+    });
+    await kernel.object.deleteComment(DEFAULT_WORKSPACE_ID, comment.id);
+    const conflictBatch = asAuditBatchId(`bat_conflict_redact_${Date.now()}`);
+    const ctx = createExecutionContext({
+      transport: "mcp",
+      batchId: conflictBatch,
+      executionMode: "autonomous",
+    });
+    await auditService.recordCapturedEvent(
+      owner,
+      {
+        action: "document.create",
+        resource: `document:${docA.id}`,
+        spaceId: spaceA.id,
+        documentId: docA.id,
+        entityType: "document",
+        entityId: docA.id,
+        entityVersionBefore: null,
+        entityVersionAfter: docA.version,
+        reversible: true,
+        summary: "Visible A",
+      },
+      ctx,
+    );
+    await kernel.syncAudit.createAuditLog(DEFAULT_WORKSPACE_ID, {
+      principalKind: "user",
+      transport: "rest",
+      action: "entity_comment.create",
+      resource: `entity_comment:${comment.id}`,
+      spaceId: spaceA.id,
+      entityType: "entity_comment",
+      entityId: comment.id,
+      batchId: conflictBatch,
+      decision: "allowed",
+      reversible: true,
+      undoPayload: {
+        kind: "entity_comment_restore",
+        commentId: comment.id,
+        spaceId: spaceA.id,
+        targetType: "document",
+        targetId: docB.id,
+        parentId: null,
+        anchorKind: comment.anchorKind,
+        color: comment.color,
+        bodyMarkdown: comment.bodyMarkdown,
+        status: "open",
+        version: comment.version,
+      },
+    });
+    const trustScoped: Principal = {
+      ...writeA,
+      scope: { ...writeA.scope, allowedTrustTiers: ["owner_authored"] },
+    };
+    const preview = await rollbackService.previewBatchRollback(trustScoped, conflictBatch);
+    expect(preview.redactedCount).toBeGreaterThanOrEqual(1);
+    expect(
+      preview.irreversible.some(
+        (item) => item.reasonCode === "ENTITY_TRASHED" && item.target?.entityId === comment.id,
+      ),
+    ).toBe(false);
+  });
 });

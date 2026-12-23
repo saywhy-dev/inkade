@@ -11,6 +11,7 @@ import {
   type InkadeErrorCategory,
   type InkadeErrorCode,
 } from "@inkade/core";
+import { createServerLogger } from "../logger.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { Principal } from "../types.ts";
 
@@ -168,6 +169,56 @@ export function mcpFailure(error: unknown, extra?: McpFailureExtra) {
   };
 }
 
+export interface McpConflictSnapshotLogger {
+  warn(obj: Record<string, unknown>, msg: string): void;
+}
+
+let defaultConflictSnapshotLogger: McpConflictSnapshotLogger | null = null;
+
+function resolveConflictSnapshotLogger(
+  logger?: McpConflictSnapshotLogger,
+): McpConflictSnapshotLogger {
+  if (logger) return logger;
+  if (defaultConflictSnapshotLogger === null) {
+    const created = createServerLogger();
+    defaultConflictSnapshotLogger = {
+      warn: (obj, msg) => created.warn(obj, msg),
+    };
+  }
+  return defaultConflictSnapshotLogger;
+}
+
+function isExpectedConflictSnapshotMiss(err: unknown): boolean {
+  return (
+    isInkadeError(err) &&
+    (err.code === INKADE_ERROR_CODES.byKey.NotFound ||
+      err.code === INKADE_ERROR_CODES.byKey.Forbidden)
+  );
+}
+
+async function loadConflictSnapshotOrNull<T>(
+  label: string,
+  load: () => Promise<T | null>,
+  logger: McpConflictSnapshotLogger,
+): Promise<T | null> {
+  try {
+    return await load();
+  } catch (err) {
+    if (isExpectedConflictSnapshotMiss(err)) {
+      // Only 404/403 are expected resource-visibility misses for conflict context enrichment.
+      ignoreExpectedError(err, "not_found");
+      return null;
+    }
+    // 5xx / database / infrastructure failures are not "not found": log them instead of silently
+    // classifying them as expected misses.
+    logger.warn(
+      { err, snapshot: label },
+      "Failed to resolve MCP conflict snapshot after unexpected error",
+    );
+    return null;
+  }
+}
+
 async function resolveConflictCurrentSnapshot(
   services: InkadeServices,
   principal: Principal,
@@ -177,17 +228,18 @@ async function resolveConflictCurrentSnapshot(
     readonly artifactId: DocumentArtifactId | null;
     readonly objectId?: string | null | undefined;
   },
+  logger: McpConflictSnapshotLogger,
 ): Promise<unknown> {
   if (error.code !== INKADE_ERROR_CODES.byKey.VersionConflict && error.code !== INKADE_ERROR_CODES.byKey.Conflict) {
     return undefined;
   }
   if (targets.artifactId) {
-    const latestArtifact = await services.artifact
-      .getArtifact(principal, targets.artifactId)
-      .catch((err: unknown) => {
-        ignoreExpectedError(err, "not_found");
-        return null;
-      });
+    const artifactId = targets.artifactId;
+    const latestArtifact = await loadConflictSnapshotOrNull(
+      "artifact",
+      () => services.artifact.getArtifact(principal, artifactId),
+      logger,
+    );
     if (!latestArtifact) return undefined;
     return {
       artifactId: latestArtifact.id,
@@ -201,12 +253,12 @@ async function resolveConflictCurrentSnapshot(
     };
   }
   if (targets.documentId) {
-    const latestDoc = await services.document
-      .getDocument(principal, targets.documentId)
-      .catch((err: unknown) => {
-        ignoreExpectedError(err, "not_found");
-        return null;
-      });
+    const documentId = targets.documentId;
+    const latestDoc = await loadConflictSnapshotOrNull(
+      "document",
+      () => services.document.getDocument(principal, documentId),
+      logger,
+    );
     if (!latestDoc) return undefined;
     const isPendingConflict = error.details?.reason === "PENDING_BLOCK_NOT_FOUND";
     return {
@@ -231,12 +283,12 @@ async function resolveConflictCurrentSnapshot(
     };
   }
   if (targets.objectId) {
-    const latestObject = await services.objects
-      .getObject(principal, targets.objectId)
-      .catch((err: unknown) => {
-        ignoreExpectedError(err, "not_found");
-        return null;
-      });
+    const objectId = targets.objectId;
+    const latestObject = await loadConflictSnapshotOrNull(
+      "object",
+      () => services.objects.getObject(principal, objectId),
+      logger,
+    );
     if (!latestObject) return undefined;
     return {
       objectId: latestObject.id,
@@ -260,6 +312,7 @@ export async function resolveMcpConflictContext(
     readonly artifactId: DocumentArtifactId | null;
     readonly objectId?: string | null | undefined;
   },
+  logger?: McpConflictSnapshotLogger,
 ): Promise<ConflictErrorContext> {
   if (!isInkadeError(error) || isHiddenResourceNotFoundError(error)) {
     return {};
@@ -269,6 +322,7 @@ export async function resolveMcpConflictContext(
     principal,
     error,
     targets,
+    resolveConflictSnapshotLogger(logger),
   );
   const pendingFix =
     error.details?.reason === "PENDING_BLOCK_NOT_FOUND"

@@ -29,7 +29,10 @@ import {
   resolveAuditEntryTarget,
   type AuditRollbackServiceDeps,
 } from "./contracts.ts";
-import { inspectAndAuthorizeEntityUndo } from "./entity-restore.ts";
+import {
+  hasHistoricalAuditEntrySpaceAccess,
+  inspectAndAuthorizeEntityUndo,
+} from "./entity-inspect.ts";
 import { computeTargetEntityCascade } from "./ledger.ts";
 import { resolveSpaceIdForAuditEntry } from "./space-entries.ts";
 
@@ -201,16 +204,8 @@ async function previewDocumentEntry(
     return buildRedactedPermissionItem(entry);
   }
   // Align with batch-plan & single-rollback: authorize every historical space the doc passed through.
-  for (const histEntry of ordered) {
-    if (histEntry.spaceId && histEntry.spaceId !== rawDoc.spaceId) {
-      const histTarget = { entityType: "space" as const, spaceId: histEntry.spaceId };
-      if (
-        !hasScopeAccess(principal.scope, "read", histTarget, allSpaces) ||
-        !hasScopeAccess(principal.scope, "write", histTarget, allSpaces)
-      ) {
-        return buildRedactedPermissionItem(entry);
-      }
-    }
+  if (!hasHistoricalAuditEntrySpaceAccess(principal, ordered, rawDoc.spaceId, allSpaces)) {
+    return buildRedactedPermissionItem(entry);
   }
   if (!hasScopeAccess(principal.scope, "write", scopeTarget, allSpaces)) {
     return buildRedactedPermissionItem(entry);
@@ -360,6 +355,9 @@ async function previewEntityEntry(
 ): Promise<BatchRollbackPreviewItem> {
   try {
     const inspected = await inspectAndAuthorizeEntityUndo(deps, principal, entry, allSpaces);
+    if (!hasHistoricalAuditEntrySpaceAccess(principal, groupEntries, inspected.spaceId, allSpaces)) {
+      return buildRedactedPermissionItem(entry);
+    }
     const ordered = [...groupEntries].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const earliestEntry = ordered[0] ?? entry;
     const latestEntry = ordered[ordered.length - 1] ?? entry;
@@ -433,6 +431,9 @@ async function previewEntityEntry(
         return buildRedactedPermissionItem(entry);
       }
       if (err.code === INKADE_ERROR_CODES.byKey.Conflict) {
+        if (!canReadEntrySpace(principal, entry, allSpaces)) {
+          return buildRedactedPermissionItem(entry);
+        }
         return buildIrreversibleItem(entry, {
           target,
           targetTitle: null,
@@ -505,6 +506,32 @@ async function resolveUnsupportedPreviewItem(
   });
 }
 
+function groupReversibleBatchEntries(batchEntries: readonly AuditLogRecord[]): {
+  readonly docEntriesById: Map<DocumentId, AuditLogRecord[]>;
+  readonly entityEntriesByKey: Map<string, AuditLogRecord[]>;
+} {
+  const docEntriesById = new Map<DocumentId, AuditLogRecord[]>();
+  const entityEntriesByKey = new Map<string, AuditLogRecord[]>();
+  for (const entry of batchEntries) {
+    if (!isReversibleEntityRollbackEntry(entry) || isReversibleSpaceCreationEntry(entry)) continue;
+    const target = resolveAuditEntryTarget(entry);
+    if (!target) continue;
+    if (target.entityType === CORE_ENTITY_TYPES.byKey.Document && !entry.undoPayload) {
+      const docId = entry.documentId ?? asDocumentId(target.entityId);
+      const existing = docEntriesById.get(docId);
+      if (existing) existing.push(entry);
+      else docEntriesById.set(docId, [entry]);
+      continue;
+    }
+    if (!entry.undoPayload) continue;
+    const key = `${target.entityType}:${target.entityId}`;
+    const existing = entityEntriesByKey.get(key);
+    if (existing) existing.push(entry);
+    else entityEntriesByKey.set(key, [entry]);
+  }
+  return { docEntriesById, entityEntriesByKey };
+}
+
 export async function previewBatchRollback(
   deps: AuditRollbackServiceDeps,
   principal: Principal,
@@ -528,33 +555,7 @@ export async function previewBatchRollback(
       throw new InkadeError("NOT_FOUND", `Audit batch "${batchId}" not found`);
     }
   }
-  const docEntriesById = new Map<DocumentId, AuditLogRecord[]>();
-  const entityEntriesByKey = new Map<string, AuditLogRecord[]>();
-
-  for (const entry of batchEntries) {
-    if (!isReversibleEntityRollbackEntry(entry) || isReversibleSpaceCreationEntry(entry)) continue;
-    const target = resolveAuditEntryTarget(entry);
-    if (!target) continue;
-    if (target.entityType === CORE_ENTITY_TYPES.byKey.Document && !entry.undoPayload) {
-      const docId = entry.documentId ?? asDocumentId(target.entityId);
-      let list = docEntriesById.get(docId);
-      if (!list) {
-        list = [];
-        docEntriesById.set(docId, list);
-      }
-      list.push(entry);
-      continue;
-    }
-    if (entry.undoPayload) {
-      const key = `${target.entityType}:${target.entityId}`;
-      let list = entityEntriesByKey.get(key);
-      if (!list) {
-        list = [];
-        entityEntriesByKey.set(key, list);
-      }
-      list.push(entry);
-    }
-  }
+  const { docEntriesById, entityEntriesByKey } = groupReversibleBatchEntries(batchEntries);
 
   const reversible: BatchRollbackPreviewItem[] = [];
   const needsComparison: BatchRollbackPreviewItem[] = [];

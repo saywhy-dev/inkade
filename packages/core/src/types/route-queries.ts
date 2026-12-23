@@ -187,11 +187,30 @@ export const attachmentExtractTextBodySchema = z.object({
   extractedText: z.string().max(200_000),
 });
 
-export const listAttachmentsQuerySchema = z.object({
-  entityType: openEntityTypeSchema.optional(),
-  entityId: z.string().trim().min(1).max(160).optional(),
-  orphanOnly: optionalBooleanQuerySchema,
-});
+export const listAttachmentsQuerySchema = z
+  .object({
+    entityType: openEntityTypeSchema.optional(),
+    entityId: z.string().trim().min(1).max(160).optional(),
+    orphanOnly: optionalBooleanQuerySchema,
+  })
+  .superRefine((data, ctx) => {
+    const hasEntityType = data.entityType !== undefined;
+    const hasEntityId = data.entityId !== undefined;
+    if (hasEntityType !== hasEntityId) {
+      ctx.addIssue({
+        code: "custom",
+        path: [hasEntityType ? "entityId" : "entityType"],
+        message: "entityType and entityId must be provided together",
+      });
+    }
+    if (data.orphanOnly === true && (hasEntityType || hasEntityId)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["orphanOnly"],
+        message: "orphanOnly cannot be combined with entityType/entityId filters",
+      });
+    }
+  });
 
 export const cleanupOrphansBodySchema = z.object({
   attachmentIds: z.array(attachmentIdSchema).max(500).optional(),

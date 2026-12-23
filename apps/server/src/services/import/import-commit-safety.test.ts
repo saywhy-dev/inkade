@@ -65,6 +65,13 @@ function markdownFile(frontmatter: string, body: string): Uint8Array {
 
 interface ImportEnvelope {
   readonly error?: { readonly code?: string; readonly message?: string };
+  readonly createdDocumentIds?: readonly string[];
+  readonly restoredLinks?: number;
+  readonly manifestDiagnostics?: readonly {
+    readonly manifestPath: string;
+    readonly code: string;
+    readonly severity: string;
+  }[];
 }
 
 async function postImportPacket(input: {
@@ -590,6 +597,124 @@ describe("Cross-workspace import identity collisions", () => {
           schema.scopeType === "space" &&
           schema.scopeId === importedSpace!.id &&
           schema.fields.some((field) => field.key === "remapped_field"),
+      ),
+    ).toBe(true);
+  });
+
+  test("tasks/projects preflight uses the same projected space remapping as commit and fails before any document write", async () => {
+    const server = await startTestServer({ prefix: "inkade-import-space-projection-" });
+    const existingImported = await createSpace(server.baseUrl, "Imported");
+    const token = await createScopedToken(server.baseUrl, {
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      includeDescendants: true,
+      denyHardDelete: true,
+    });
+    const before = await listLiveDocuments(server.baseUrl);
+    const files = {
+      "_inkade/spaces.json": encoder.encode(
+        JSON.stringify([
+          { id: "spc_manifest_old", slugPath: "Imported", name: "Imported", slug: "imported" },
+        ]),
+      ),
+      "note.md": markdownFile("title: Projected Note\nkind: article", "body"),
+      "_inkade/tasks.json": encoder.encode(
+        JSON.stringify({
+          version: 1,
+          projects: [
+            {
+              id: "prj_projected",
+              spaceId: "spc_manifest_old",
+              title: "Projected Project",
+              statusId: "active",
+            },
+          ],
+          tasks: [
+            {
+              id: "tsk_projected",
+              spaceId: "spc_manifest_old",
+              projectId: "prj_projected",
+              title: "Projected Task",
+              statusId: "todo",
+            },
+          ],
+        }),
+      ),
+    };
+    const result = await postImportPacket({
+      baseUrl: server.baseUrl,
+      token,
+      targetSpaceId: DEFAULT_SPACE_IDS.research,
+      files,
+      conflictPolicy: "rename",
+    });
+    expect(result.status).toBe(404);
+    expect(result.body.error?.code).toBe("NOT_FOUND");
+    expect(await listLiveDocuments(server.baseUrl)).toHaveLength(before.length);
+    const spaces = await server.instance.kernel.workspaceAuth.listSpaces(DEFAULT_WORKSPACE_ID, {
+      includeArchived: true,
+    });
+    expect(spaces.find((space) => space.id === existingImported)?.name).toBe("Imported");
+  });
+
+  test("relations are resolved post-mapping and fail closed per link with a diagnostic instead of aborting the import", async () => {
+    const server = await startTestServer({ prefix: "inkade-import-relation-boundary-" });
+    const token = await createScopedToken(server.baseUrl, {
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      includeDescendants: true,
+      allowedEntityTypes: ["document", "space", "project"],
+      denyHardDelete: true,
+    });
+    const files = {
+      "plain.md": markdownFile("title: Relation Boundary Doc\nkind: article", "body"),
+      "_inkade/tasks.json": encoder.encode(
+        JSON.stringify({
+          version: 1,
+          projects: [
+            {
+              id: "prj_relation_boundary",
+              spaceId: DEFAULT_SPACE_IDS.research,
+              title: "Relation Boundary Project",
+              statusId: "active",
+            },
+          ],
+          tasks: [],
+        }),
+      ),
+      "_inkade/relations.json": encoder.encode(
+        JSON.stringify({
+          version: 1,
+          documentPathBySourceId: { doc_relation_src: "plain.md" },
+          links: [
+            {
+              id: "lnk_relation_boundary",
+              srcType: "document",
+              srcId: "doc_relation_src",
+              dstType: "project",
+              dstId: "prj_relation_boundary",
+              relationKind: "relates_to",
+            },
+          ],
+        }),
+      ),
+    };
+    const result = await postImportPacket({
+      baseUrl: server.baseUrl,
+      token,
+      targetSpaceId: DEFAULT_SPACE_IDS.research,
+      files,
+      conflictPolicy: "rename",
+    });
+    expect(result.status).toBe(201);
+    expect(result.body.createdDocumentIds?.length ?? 0).toBeGreaterThanOrEqual(1);
+    expect(result.body.restoredLinks ?? 0).toBe(0);
+    expect(
+      (result.body.manifestDiagnostics ?? []).some(
+        (diag) =>
+          diag.manifestPath === "_inkade/relations.json" &&
+          diag.code === "denied_link" &&
+          diag.severity === "error",
       ),
     ).toBe(true);
   });

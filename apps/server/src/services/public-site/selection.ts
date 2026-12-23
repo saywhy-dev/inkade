@@ -54,6 +54,12 @@ import {
 /** How many recent/pinned summaries back the cheap garden-selection invalidation key. */
 const GARDEN_SELECTION_SAMPLE_SIZE = 50;
 
+/**
+ * Wikilink key sets are cached alongside the `selectionCache` entry object and invalidated whenever
+ * a new selection is computed (its `docsWatermark` includes the full workspace-summary digest).
+ */
+const wikilinkKeySetBySelection = new WeakMap<GardenDocsSelection, PublicWikilinkKeySet>();
+
 function normalizeRuleLookupValue(value: unknown): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value.trim().toLowerCase();
@@ -185,6 +191,17 @@ function matchesSavedViewFilter(
   return evaluated.totalCount > 0;
 }
 
+async function loadAllWorkspaceSummaries(
+  kernel: PublicSiteServiceKernel,
+  workspaceId: PublicSite["workspaceId"],
+): Promise<readonly DocumentSummary[]> {
+  return kernel.proseTree.listDocumentSummaries(workspaceId, {
+    includeTrashed: true,
+    includeSystem: true,
+    limit: null,
+  });
+}
+
 async function selectGardenDocsOp(
   kernel: PublicSiteServiceKernel,
   site: PublicSite,
@@ -196,6 +213,7 @@ async function selectGardenDocsOp(
 
   let schemas: GardenDocsSelection["schemas"] = null;
   let matchingDocs: DocumentSummary[] = [];
+  const allWorkspaceDocs = await loadAllWorkspaceSummaries(kernel, site.workspaceId);
 
   if (site.sourceType === PUBLIC_SITE_SOURCE_TYPES.byKey.Space) {
     const targetSpaceExists = activeSpaces.some((s) => s.id === site.sourceId);
@@ -217,20 +235,15 @@ async function selectGardenDocsOp(
       );
     }
   } else {
-    const [loadedSchemas, workspaceDocs, savedView] = await Promise.all([
+    const [loadedSchemas, savedView] = await Promise.all([
       kernel.object.listPropertySchemas(site.workspaceId, "document"),
-      kernel.proseTree.listDocumentSummaries(site.workspaceId, {
-        includeTrashed: false,
-        includeSystem: false,
-        limit: null,
-      }),
       kernel.object.getSavedViewById(site.workspaceId, site.sourceId),
     ]);
     schemas = loadedSchemas;
     if (savedView && isDocumentSavedView(savedView)) {
       const allSchemaFields = loadedSchemas.flatMap((s) => s.fields);
       const activeSpaceIds = new Set(activeSpaces.map((space) => space.id));
-      matchingDocs = workspaceDocs.filter(
+      matchingDocs = allWorkspaceDocs.filter(
         (doc) =>
           doc.trashedAt === null &&
           !isSystemInternalDocument(doc) &&
@@ -254,18 +267,42 @@ async function selectGardenDocsOp(
     versionSum += doc.version;
     docsDigest = (docsDigest ^ fnv1a32(`${doc.id}:${doc.version}:${doc.updatedAt}`)) >>> 0;
   }
+  let workspaceDocsDigest = 0x811c9dc5;
+  let workspaceVersionSum = 0;
+  let workspaceMaxUpdatedAt = "";
+  for (const doc of allWorkspaceDocs) {
+    if (doc.updatedAt > workspaceMaxUpdatedAt) workspaceMaxUpdatedAt = doc.updatedAt;
+    workspaceVersionSum += doc.version;
+    workspaceDocsDigest =
+      (workspaceDocsDigest ^ fnv1a32(`${doc.id}:${doc.version}:${doc.updatedAt}:${doc.title}:${doc.slug}`)) >>> 0;
+  }
   let spaceDigest = 0x811c9dc5;
   for (const space of activeSpaces) {
     spaceDigest = (spaceDigest ^ fnv1a32(`${space.id}:${space.name}:${space.slug}:${space.updatedAt}`)) >>> 0;
   }
-  const docsWatermark = `${matchingDocs.length}:${maxUpdatedAt}:${versionSum}:${docsDigest.toString(36)}:${spaceDigest.toString(36)}`;
+  const docsWatermark = [
+    matchingDocs.length,
+    maxUpdatedAt,
+    versionSum,
+    docsDigest.toString(36),
+    spaceDigest.toString(36),
+    allWorkspaceDocs.length,
+    workspaceMaxUpdatedAt,
+    workspaceVersionSum,
+    workspaceDocsDigest.toString(36),
+  ].join(":");
 
-  return {
+  const selection: GardenDocsSelection = {
     activeSpaces,
     schemas,
     matchingDocs,
     docsWatermark,
   };
+  wikilinkKeySetBySelection.set(
+    selection,
+    buildPublicWikilinkKeySet(matchingDocs, allWorkspaceDocs),
+  );
+  return selection;
 }
 
 /**
@@ -390,15 +427,12 @@ export async function resolveGardenContextOp(
     allowedFieldSet,
   );
 
-  const allWorkspaceDocs = await kernel.proseTree.listDocumentSummaries(site.workspaceId, {
-    includeTrashed: true,
-    includeSystem: true,
-    limit: null,
-  });
-  const wikilinkKeySet: PublicWikilinkKeySet = buildPublicWikilinkKeySet(
-    matchingDocs,
-    allWorkspaceDocs,
-  );
+  let wikilinkKeySet = wikilinkKeySetBySelection.get(selection);
+  if (wikilinkKeySet === undefined) {
+    const allWorkspaceDocs = await loadAllWorkspaceSummaries(kernel, site.workspaceId);
+    wikilinkKeySet = buildPublicWikilinkKeySet(matchingDocs, allWorkspaceDocs);
+    wikilinkKeySetBySelection.set(selection, wikilinkKeySet);
+  }
 
   const sanitizedSummaryDocs: DocumentSummary[] = [];
   const visibleSummaries: PublicSiteDocSummary[] = await Promise.all(

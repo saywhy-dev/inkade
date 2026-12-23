@@ -44,43 +44,53 @@ import type {
   ParsedImportTaskCandidate,
 } from "../types.ts";
 import type { ImportCommitContext } from "./context.ts";
-import { projectManifestSpacesForPreflight } from "./space-tree.ts";
+import {
+  projectImportSpacesForPreflight,
+  resolveProjectedImportSpace,
+} from "./space-tree.ts";
 
 function resolveTargetSpaceWithFallback(
   ctx: ImportCommitContext,
   sourceSpaceId: string | null,
   spaces: readonly Space[],
+  importedSpaceIdBySourceId: ReadonlyMap<string, SpaceId> = ctx.importedSpaceIdBySourceId,
 ): { readonly spaceId: SpaceId; readonly fellBackToRoot: boolean } {
-  if (sourceSpaceId) {
-    const mapped = ctx.importedSpaceIdBySourceId.get(sourceSpaceId);
-    if (mapped && spaces.some((s) => s.id === mapped && s.archivedAt === null)) {
-      return { spaceId: mapped, fellBackToRoot: false };
-    }
-    const direct = spaces.find((s) => s.id === sourceSpaceId && s.archivedAt === null);
-    if (direct) return { spaceId: direct.id, fellBackToRoot: false };
-    return { spaceId: ctx.rootSpace.id, fellBackToRoot: true };
-  }
-  return { spaceId: ctx.rootSpace.id, fellBackToRoot: false };
+  return resolveProjectedImportSpace(
+    sourceSpaceId,
+    spaces,
+    importedSpaceIdBySourceId,
+    ctx.rootSpace.id,
+  );
 }
 
 function resolveTargetSpaceId(
   ctx: ImportCommitContext,
   sourceSpaceId: string | null,
   spaces: readonly Space[],
+  importedSpaceIdBySourceId?: ReadonlyMap<string, SpaceId>,
 ): SpaceId {
-  return resolveTargetSpaceWithFallback(ctx, sourceSpaceId, spaces).spaceId;
+  return resolveTargetSpaceWithFallback(ctx, sourceSpaceId, spaces, importedSpaceIdBySourceId).spaceId;
 }
 
 /**
  * Preflight scope authorization for `_inkade/tasks.json` so a restricted caller fails closed
  * before any space, blob, or document mutation begins.
  */
-export function assertImportTasksPreflightScope(ctx: ImportCommitContext): void {
+export function assertImportTasksPreflightScope(
+  ctx: ImportCommitContext,
+  takenSpaceIds?: ReadonlySet<string>,
+): void {
   const bundle = ctx.bundle.tasksBundle;
   if (!bundle) return;
-  const projectedSpaces = projectManifestSpacesForPreflight(ctx);
+  const projection = projectImportSpacesForPreflight(ctx, takenSpaceIds);
+  const projectedSpaces = projection.spaces;
   for (const project of bundle.projects) {
-    const spaceId = resolveTargetSpaceId(ctx, project.sourceSpaceId, projectedSpaces);
+    const spaceId = resolveTargetSpaceId(
+      ctx,
+      project.sourceSpaceId,
+      projectedSpaces,
+      projection.importedSpaceIdBySourceId,
+    );
     assertScope(
       ctx.principal.scope,
       "write",
@@ -89,7 +99,12 @@ export function assertImportTasksPreflightScope(ctx: ImportCommitContext): void 
     );
   }
   for (const task of bundle.tasks) {
-    const spaceId = resolveTargetSpaceId(ctx, task.sourceSpaceId, projectedSpaces);
+    const spaceId = resolveTargetSpaceId(
+      ctx,
+      task.sourceSpaceId,
+      projectedSpaces,
+      projection.importedSpaceIdBySourceId,
+    );
     const trustTier = resolveRestoredTaskTrustTier(ctx.principal, task.trustTier);
     assertScope(
       ctx.principal.scope,

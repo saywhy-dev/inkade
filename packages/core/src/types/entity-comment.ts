@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { isClientDeterministicId } from "../sync/deterministic-ids.ts";
 import {
   bridgeSessionIdSchema,
   entityCommentIdSchema,
+  ID_PREFIXES,
   outlineNodeIdSchema,
   spaceIdSchema,
   threadBindingIdSchema,
@@ -150,6 +152,27 @@ export const createEntityCommentInputSchema = z
   });
 export type CreateEntityCommentInput = z.input<typeof createEntityCommentInputSchema>;
 export type ParsedCreateEntityCommentInput = z.infer<typeof createEntityCommentInputSchema>;
+
+/**
+ * REST/HTTP create input additionally accepts a client-generated deterministic `cmt_*` id
+ * (e.g. offline-first sync replay) after validating its prefix/suffix entropy floor.
+ */
+export const createEntityCommentHttpInputSchema = createEntityCommentInputSchema
+  .extend({ id: entityCommentIdSchema.optional() })
+  .superRefine((data, ctx) => {
+    if (
+      data.id !== undefined &&
+      !isClientDeterministicId(ID_PREFIXES.entityComment, data.id)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["id"],
+        message:
+          'id must be a deterministic "cmt_<12 or 16+ chars>" identifier when provided',
+      });
+    }
+  });
+export type CreateEntityCommentHttpInput = z.input<typeof createEntityCommentHttpInputSchema>;
 
 export const updateEntityCommentInputSchema = z.object({
   color: commentColorSchema.optional(),

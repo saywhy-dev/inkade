@@ -28,6 +28,10 @@ import type { InkadeHttpTransport } from "../http-transport.ts";
 export type ReplyEntityCommentInput = ReplyEntityCommentBodyInput;
 export type DispatchEntityCommentResponse = CoreDispatchEntityCommentResponse;
 
+export interface EntityCommentWriteOptions {
+  readonly idempotencyKey?: string | undefined;
+}
+
 export interface EntityCommentsResource {
   list(params?: EntityCommentsListQuery): Promise<readonly EntityCommentListItem[]>;
   listPage(params?: EntityCommentsListQuery): Promise<PaginatedEntityCommentsResponse>;
@@ -37,8 +41,15 @@ export interface EntityCommentsResource {
     status?: CommentStatus | "all",
   ): Promise<readonly EntityCommentThread[]>;
   get(commentId: EntityCommentId): Promise<EntityCommentRecord>;
-  create(input: CreateEntityCommentBodyInput): Promise<EntityCommentRecord>;
-  reply(commentId: EntityCommentId, input: ReplyEntityCommentInput): Promise<EntityCommentRecord>;
+  create(
+    input: CreateEntityCommentBodyInput,
+    options?: EntityCommentWriteOptions,
+  ): Promise<EntityCommentRecord>;
+  reply(
+    commentId: EntityCommentId,
+    input: ReplyEntityCommentInput,
+    options?: EntityCommentWriteOptions,
+  ): Promise<EntityCommentRecord>;
   update(commentId: EntityCommentId, input: UpdateEntityCommentBodyInput): Promise<EntityCommentRecord>;
   resolve(commentId: EntityCommentId): Promise<EntityCommentRecord>;
   reopen(commentId: EntityCommentId): Promise<EntityCommentRecord>;
@@ -87,18 +98,28 @@ export function createEntityCommentsResource(
       return res.comment;
     },
 
-    async create(input) {
-      const res = await transport.requestContract(ENTITY_COMMENTS_CREATE_ENDPOINT, {
-        body: input,
-      });
+    async create(input, options) {
+      const res = await transport.requestContract(
+        ENTITY_COMMENTS_CREATE_ENDPOINT,
+        { body: input },
+        options?.idempotencyKey
+          ? { headers: { "Idempotency-Key": options.idempotencyKey } }
+          : undefined,
+      );
       return res.comment;
     },
 
-    async reply(commentId, input) {
-      const res = await transport.requestContract(ENTITY_COMMENT_REPLIES_CREATE_ENDPOINT, {
-        params: { id: commentId },
-        body: input,
-      });
+    async reply(commentId, input, options) {
+      const res = await transport.requestContract(
+        ENTITY_COMMENT_REPLIES_CREATE_ENDPOINT,
+        {
+          params: { id: commentId },
+          body: input,
+        },
+        options?.idempotencyKey
+          ? { headers: { "Idempotency-Key": options.idempotencyKey } }
+          : undefined,
+      );
       return res.comment;
     },
 

@@ -223,4 +223,35 @@ describe("MCP structured error projection", () => {
     );
     expect(objCtx.current).toMatchObject({ objectId: "obj_1", version: 5, details: { expectedVersion: 1 } });
   });
+
+  test("resolveMcpConflictContext logs unexpected database errors instead of classifying them as expected misses", async () => {
+    const warnings: Array<{ readonly obj: Record<string, unknown>; readonly msg: string }> = [];
+    const logger = {
+      warn: (obj: Record<string, unknown>, msg: string) => {
+        warnings.push({ obj, msg });
+      },
+    };
+    const services = {
+      artifact: { getArtifact: () => Promise.resolve(null) },
+      document: {
+        getDocument: () => Promise.reject(new Error("SQLITE_BUSY database failure")),
+      },
+      objects: {
+        getObject: () => Promise.reject(new InkadeError("NOT_FOUND", "missing")),
+      },
+    } as unknown as InkadeServices;
+    const principal = { workspaceId: "ws_1" } as unknown as Principal;
+    const result = await resolveMcpConflictContext(
+      services,
+      principal,
+      new InkadeError("VERSION_CONFLICT", "stale"),
+      { documentId: asDocumentId("doc_1"), artifactId: null, objectId: "obj_1" },
+      logger,
+    );
+    expect(result).toEqual({});
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.msg).toContain("unexpected error");
+    expect(warnings[0]?.obj.snapshot).toBe("document");
+    expect((warnings[0]?.obj.err as Error).message).toContain("SQLITE_BUSY");
+  });
 });

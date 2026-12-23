@@ -7,6 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { randomBytes } from "node:crypto";
 import { createClientDeterministicId, ID_PREFIXES } from "@inkade/core";
 
 const SERVER_INSTANCE_ID_FILENAME = "server-instance-id" as const;
@@ -69,7 +70,7 @@ export function resolveOrCreateServerInstanceId(dataDir: string): string {
   const candidate = generateServerInstanceId();
   const tmpPath = join(
     resolvedDir,
-    `.${SERVER_INSTANCE_ID_FILENAME}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`,
+    `.${SERVER_INSTANCE_ID_FILENAME}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`,
   );
 
   try {

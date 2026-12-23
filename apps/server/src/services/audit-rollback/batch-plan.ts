@@ -29,6 +29,7 @@ import {
   type BatchEntityRollbackItem,
   type BatchRollbackPlan,
 } from "./contracts.ts";
+import { assertHistoricalAuditEntrySpaceAccess } from "./entity-inspect.ts";
 import { inspectAndAuthorizeEntityUndo } from "./entity-restore.ts";
 import { computeTargetEntityCascade } from "./ledger.ts";
 import { authorizeSpaceRollbackEntries, resolveSpaceIdForAuditEntry } from "./space-entries.ts";
@@ -106,15 +107,13 @@ async function resolveDocRollbackContext(
     throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
   }
   // Authorize every historical space the document passed through in this batch (aligns with single-rollback).
-  for (const histEntry of ordered) {
-    if (histEntry.spaceId && histEntry.spaceId !== rawDoc.spaceId) {
-      const histTarget = { entityType: "space" as const, spaceId: histEntry.spaceId };
-      if (!hasScopeAccess(principal.scope, "read", histTarget, allSpaces)) {
-        throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
-      }
-      assertScope(principal.scope, "write", histTarget, allSpaces);
-    }
-  }
+  assertHistoricalAuditEntrySpaceAccess(
+    principal,
+    ordered,
+    rawDoc.spaceId,
+    allSpaces,
+    `Document "${docId}" not found`,
+  );
   if (isCreatedImport && purgeCreated) {
     assertScope(principal.scope, "hard_delete", scopeTarget, allSpaces);
   }

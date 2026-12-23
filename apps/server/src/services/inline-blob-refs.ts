@@ -1,5 +1,5 @@
 import {
-  ignoreExpectedError,
+  INKADE_ERROR_CODES,
   InkadeError,
   type AttachmentId,
   type ObjectBlobRole,
@@ -63,8 +63,17 @@ export async function prepareInlineBlobRefs(
       );
       authorized.push(attachmentId);
     } catch (err) {
-      // Unknown or out-of-scope: strip from the whitelist without an existence oracle.
-      ignoreExpectedError(err, "not_found");
+      if (
+        err instanceof InkadeError &&
+        (err.code === INKADE_ERROR_CODES.byKey.NotFound ||
+          err.code === INKADE_ERROR_CODES.byKey.Forbidden)
+      ) {
+        // Unknown or out-of-scope attachment: strip from the whitelist without an existence oracle.
+        continue;
+      }
+      // Database/infrastructure failures must abort the write instead of silently truncating the
+      // whitelist (which would make reconcile retire existing inline bindings).
+      throw err;
     }
   }
   return { authorizedBlobIds: authorized, hasBlobMarker };

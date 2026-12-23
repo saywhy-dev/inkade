@@ -32,7 +32,7 @@ import type {
   CommentAnchorKind,
   CommentAuthorType,
   CommentColor,
-  CreateEntityCommentInput,
+  CreateEntityCommentHttpInput,
   DispatchEntityCommentInput,
   EntityCommentRecord,
   EntityCommentThread,
@@ -342,7 +342,7 @@ export interface ListCommentThreadsQueryInput {
   readonly status?: "open" | "resolved" | "all" | undefined;
 }
 
-export type CreateEntityCommentBodyInput = CreateEntityCommentInput;
+export type CreateEntityCommentBodyInput = CreateEntityCommentHttpInput;
 export type UpdateEntityCommentBodyInput = UpdateEntityCommentInput;
 
 export interface ReplyEntityCommentBodyInput {
@@ -548,10 +548,10 @@ export const WORKFLOW_STATES_DELETE_ENDPOINT = descriptor<"DELETE", "/api/v1/wor
 export const ENTITY_COMMENTS_LIST_ENDPOINT = descriptor<"GET", "/api/v1/comments", EntityCommentsListQuery, undefined, PaginatedEntityCommentsResponse>("GET", "/api/v1/comments", OK);
 export const ENTITY_COMMENT_THREADS_LIST_ENDPOINT = descriptor<"GET", "/api/v1/comments/threads", ListCommentThreadsQueryInput, undefined, { readonly threads: readonly EntityCommentThread[] }>("GET", "/api/v1/comments/threads", OK);
 export const ENTITY_COMMENTS_GET_ENDPOINT = descriptor<"GET", "/api/v1/comments/:id", NoInput, undefined, CommentWireBody>("GET", "/api/v1/comments/:id", OK);
-export const ENTITY_COMMENTS_CREATE_ENDPOINT = descriptor<"POST", "/api/v1/comments", NoInput, CreateEntityCommentBodyInput, CommentWireBody, readonly [201]>("POST", "/api/v1/comments", CREATED);
+export const ENTITY_COMMENTS_CREATE_ENDPOINT = descriptor<"POST", "/api/v1/comments", NoInput, CreateEntityCommentBodyInput, CommentWireBody, readonly [200, 201]>("POST", "/api/v1/comments", OK_CREATED);
 export const ENTITY_COMMENTS_UPDATE_ENDPOINT = descriptor<"PATCH", "/api/v1/comments/:id", NoInput, UpdateEntityCommentBodyInput, CommentWireBody>("PATCH", "/api/v1/comments/:id", OK);
 export const ENTITY_COMMENTS_DELETE_ENDPOINT = descriptor<"DELETE", "/api/v1/comments/:id", NoInput, undefined, { readonly deleted: true; readonly id: EntityCommentId }>("DELETE", "/api/v1/comments/:id", OK);
-export const ENTITY_COMMENT_REPLIES_CREATE_ENDPOINT = descriptor<"POST", "/api/v1/comments/:id/replies", NoInput, ReplyEntityCommentBodyInput, CommentWireBody, readonly [201]>("POST", "/api/v1/comments/:id/replies", CREATED);
+export const ENTITY_COMMENT_REPLIES_CREATE_ENDPOINT = descriptor<"POST", "/api/v1/comments/:id/replies", NoInput, ReplyEntityCommentBodyInput, CommentWireBody, readonly [200, 201]>("POST", "/api/v1/comments/:id/replies", OK_CREATED);
 export const ENTITY_COMMENT_DISPATCH_ENDPOINT = descriptor<"POST", "/api/v1/comments/:id/dispatch", NoInput, DispatchEntityCommentBodyInput, DispatchEntityCommentResponse>("POST", "/api/v1/comments/:id/dispatch", OK);
 
 // ---------------------------------------------------------------------------

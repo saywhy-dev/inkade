@@ -305,4 +305,39 @@ describe("P1-15 orphan listing and cleanup through the real HTTP route and SDK",
       code: "NOT_FOUND",
     });
   });
+
+  test("GET /api/v1/attachments rejects unpaired entity filters and orphanOnly combined with entity filters", async () => {
+    const harness = await startTestServer({ prefix: "inkade-att-filter-contract-", inMemory: true });
+    const owner = createInkadeClient({ baseUrl: harness.baseUrl });
+    await expectInkadeError(owner.attachments.list({ entityType: "document" }), {
+      status: 400,
+      code: "VALIDATION_ERROR",
+    });
+    await expectInkadeError(owner.attachments.list({ entityId: "doc_1" }), {
+      status: 400,
+      code: "VALIDATION_ERROR",
+    });
+    await expectInkadeError(
+      owner.attachments.list({
+        entityType: "document",
+        entityId: "doc_1",
+        orphanOnly: true,
+      }),
+      { status: 400, code: "VALIDATION_ERROR" },
+    );
+
+    const attSvc = harness.instance.services.attachment;
+    await expectInkadeError(
+      attSvc.listAttachments(makeOwnerPrincipal(), { entityType: "document" }),
+      { status: 400, code: "VALIDATION_ERROR" },
+    );
+    await expectInkadeError(
+      attSvc.listAttachments(makeOwnerPrincipal(), {
+        entityType: "document",
+        entityId: "doc_1",
+        orphanOnly: true,
+      }),
+      { status: 400, code: "VALIDATION_ERROR" },
+    );
+  });
 });

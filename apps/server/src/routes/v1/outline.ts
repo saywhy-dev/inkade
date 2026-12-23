@@ -1,5 +1,12 @@
 import type { Hono } from "hono";
 import {
+  asDocumentId,
+  INKADE_ERROR_CODES,
+  isInkadeError,
+  isPlainRecord,
+  type OutlineNode,
+} from "@inkade/core";
+import {
   BATCH_OUTLINE_NODES_ENDPOINT,
   CREATE_OUTLINE_NODE_ENDPOINT,
   DELETE_OUTLINE_NODE_ENDPOINT,
@@ -34,7 +41,7 @@ import {
   validateContractParam,
   validateContractQuery,
 } from "../contract-route.ts";
-import { replayOrNull, restWriteCommand } from "./write-command.ts";
+import { restWriteCommand } from "./write-command.ts";
 
 interface OutlineCreateRestInput {
   readonly input: Parameters<InkadeServices["outline"]["createNode"]>[1];
@@ -60,19 +67,66 @@ interface OutlineBatchOutcome {
   readonly replayed: boolean;
 }
 
-function isStoredBatchResult(value: unknown): value is OutlineBatchResult {
-  if (!value || typeof value !== "object") return false;
-  const rec = value as Record<string, unknown>;
+function isStoredOutlineNode(value: unknown): value is OutlineNode {
+  if (!isPlainRecord(value)) return false;
   return (
-    typeof rec.documentId === "string" &&
-    typeof rec.tempIdMap === "object" &&
-    rec.tempIdMap !== null &&
-    Array.isArray(rec.created) &&
-    Array.isArray(rec.updated) &&
-    Array.isArray(rec.moved) &&
-    Array.isArray(rec.deletedIds) &&
-    Array.isArray(rec.nodes)
+    typeof value.id === "string" &&
+    value.id.length > 0 &&
+    typeof value.documentId === "string" &&
+    value.documentId.length > 0 &&
+    typeof value.orderKey === "string" &&
+    typeof value.contentMarkdown === "string" &&
+    (value.deletedAt === null || typeof value.deletedAt === "string")
   );
+}
+
+function isStoredBatchResult(value: unknown): value is OutlineBatchResult {
+  if (!isPlainRecord(value)) return false;
+  if (typeof value.documentId !== "string" || value.documentId.length === 0) return false;
+  if (!isPlainRecord(value.tempIdMap)) return false;
+  if (
+    !Object.values(value.tempIdMap).every(
+      (mappedId) => typeof mappedId === "string" && mappedId.length > 0,
+    )
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(value.created) ||
+    !value.created.every(isStoredOutlineNode) ||
+    !Array.isArray(value.updated) ||
+    !value.updated.every(isStoredOutlineNode) ||
+    !Array.isArray(value.moved) ||
+    !value.moved.every(isStoredOutlineNode) ||
+    !Array.isArray(value.nodes) ||
+    !value.nodes.every(isStoredOutlineNode) ||
+    !Array.isArray(value.deletedIds) ||
+    !value.deletedIds.every((id) => typeof id === "string" && id.length > 0)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/** Only resource-level misses/denials map to the idempotency CONFLICT path; infra errors propagate. */
+async function loadOutlineReplayNodes(
+  outline: InkadeServices["outline"],
+  principal: Parameters<InkadeServices["outline"]["listNodes"]>[0],
+  documentId: string,
+): Promise<readonly OutlineNode[] | null> {
+  try {
+    return await outline.listNodes(principal, asDocumentId(documentId));
+  } catch (err) {
+    if (
+      isInkadeError(err) &&
+      (err.code === INKADE_ERROR_CODES.byKey.NotFound ||
+        err.code === INKADE_ERROR_CODES.byKey.Forbidden ||
+        err.code === INKADE_ERROR_CODES.byKey.Conflict)
+    ) {
+      return null;
+    }
+    throw err;
+  }
 }
 
 /**
@@ -101,8 +155,10 @@ function createOutlineRouteCommands(services: InkadeServices) {
           replay: async (record: { readonly resourceId: string | null }) => {
             const resourceId = record.resourceId;
             if (resourceId === null) return null;
-            const nodes = await replayOrNull(() =>
-              outline.listNodes(principal, input.input.documentId),
+            const nodes = await loadOutlineReplayNodes(
+              outline,
+              principal,
+              input.input.documentId,
             );
             const existing =
               nodes?.find((node) => node.id === resourceId && node.deletedAt === null) ?? null;
@@ -144,26 +200,27 @@ function createOutlineRouteCommands(services: InkadeServices) {
                 ? (record.response as { readonly result?: unknown }).result
                 : undefined;
             if (!isStoredBatchResult(stored)) return null;
-            const visibleNodes = await replayOrNull(() =>
-              outline.listNodes(principal, stored.documentId),
+            const visibleNodes = await loadOutlineReplayNodes(
+              outline,
+              principal,
+              stored.documentId,
             );
             if (visibleNodes === null) return null;
             const liveNodeIds = new Set<string>(
               visibleNodes.filter((node) => node.deletedAt === null).map((node) => node.id),
             );
             const batchDeletedIds = new Set<string>(stored.deletedIds);
-            const createdNodeIds = new Set<string>();
-            for (const node of stored.created) {
-              if (node && typeof node === "object" && "id" in node && typeof node.id === "string") {
-                createdNodeIds.add(node.id);
-              }
+            for (const deletedId of batchDeletedIds) {
+              if (liveNodeIds.has(deletedId)) return null;
             }
+            const requiredLiveIds = new Set<string>();
+            for (const node of stored.created) requiredLiveIds.add(node.id);
+            for (const node of stored.updated) requiredLiveIds.add(node.id);
+            for (const node of stored.moved) requiredLiveIds.add(node.id);
             for (const mappedId of Object.values(stored.tempIdMap)) {
-              if (typeof mappedId === "string" && mappedId.length > 0) {
-                createdNodeIds.add(mappedId);
-              }
+              requiredLiveIds.add(mappedId);
             }
-            for (const nodeId of createdNodeIds) {
+            for (const nodeId of requiredLiveIds) {
               if (!batchDeletedIds.has(nodeId) && !liveNodeIds.has(nodeId)) {
                 return null;
               }

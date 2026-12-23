@@ -30,6 +30,43 @@ export interface InspectedEntityUndoTarget {
   readonly undoPayload: AuditUndoPayload;
 }
 
+/**
+ * Historical audit entries may point at spaces the target entity moved out of during the batch.
+ * Rollback must hold both read visibility (no existence oracle) and write permission on each such
+ * space before mutating the entity or replaying the undo payload.
+ */
+export function hasHistoricalAuditEntrySpaceAccess(
+  principal: Principal,
+  entries: readonly AuditLogRecord[],
+  currentSpaceId: SpaceId | null,
+  allSpaces: readonly Space[],
+): boolean {
+  for (const entry of entries) {
+    if (!entry.spaceId || entry.spaceId === currentSpaceId) continue;
+    const target = { entityType: "space" as const, spaceId: entry.spaceId };
+    if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) return false;
+    if (!hasScopeAccess(principal.scope, "write", target, allSpaces)) return false;
+  }
+  return true;
+}
+
+export function assertHistoricalAuditEntrySpaceAccess(
+  principal: Principal,
+  entries: readonly AuditLogRecord[],
+  currentSpaceId: SpaceId | null,
+  allSpaces: readonly Space[],
+  notFoundMessage: string,
+): void {
+  for (const entry of entries) {
+    if (!entry.spaceId || entry.spaceId === currentSpaceId) continue;
+    const target = { entityType: "space" as const, spaceId: entry.spaceId };
+    if (!hasScopeAccess(principal.scope, "read", target, allSpaces)) {
+      throw new InkadeError("NOT_FOUND", notFoundMessage);
+    }
+    assertScope(principal.scope, "write", target, allSpaces);
+  }
+}
+
 async function authorizeWorkflowOrSchemaScope(
   kernel: Pick<AuditRollbackServiceDeps, "kernel">["kernel"],
   principal: Principal,
@@ -72,6 +109,13 @@ async function inspectTaskUndo(
     action,
     { allowTrashed: true, allSpaces },
   );
+  assertHistoricalAuditEntrySpaceAccess(
+    principal,
+    [record],
+    task.spaceId,
+    allSpaces,
+    `Task "${payload.taskId}" not found`,
+  );
   return {
     record,
     target: { entityType: "task", entityId: task.id },
@@ -97,6 +141,13 @@ async function inspectProjectUndo(
     payload.projectId,
     action,
     { allSpaces },
+  );
+  assertHistoricalAuditEntrySpaceAccess(
+    principal,
+    [record],
+    project.spaceId,
+    allSpaces,
+    `Project "${payload.projectId}" not found`,
   );
   const tags = await deps.kernel.object.listTagsForEntity(
     principal.workspaceId,
@@ -138,6 +189,13 @@ async function inspectWorkflowStateUndo(
     "workflow_state",
     allSpaces,
   );
+  assertHistoricalAuditEntrySpaceAccess(
+    principal,
+    [record],
+    spaceId,
+    allSpaces,
+    `Workflow state "${payload.stateId}" not found`,
+  );
   return {
     record,
     target: { entityType: "workflow_state", entityId: payload.stateId },
@@ -174,6 +232,13 @@ async function inspectCommentUndo(
   } else {
     assertAdminPrincipal(principal, allSpaces);
   }
+  assertHistoricalAuditEntrySpaceAccess(
+    principal,
+    [record],
+    spaceId,
+    allSpaces,
+    `Comment "${payload.commentId}" not found`,
+  );
   if (payload.kind === "entity_comment_delete" && !existing) {
     throw new InkadeError("NOT_FOUND", `Comment "${payload.commentId}" not found`);
   }
@@ -212,6 +277,13 @@ async function inspectLinkUndo(
     existing?.srcSpaceId ?? (payload.kind === "entity_link_restore" ? payload.srcSpaceId : record.spaceId);
   if (spaceId) assertScope(principal.scope, "write", { entityType: "entity_link", spaceId }, allSpaces);
   else assertAdminPrincipal(principal, allSpaces);
+  assertHistoricalAuditEntrySpaceAccess(
+    principal,
+    [record],
+    spaceId,
+    allSpaces,
+    `Entity link "${payload.linkId}" not found`,
+  );
   return {
     record,
     target: { entityType: "entity_link", entityId: payload.linkId },
@@ -237,6 +309,13 @@ async function inspectSchemaUndo(
     payload.scopeId,
     "entity_property_schema",
     allSpaces,
+  );
+  assertHistoricalAuditEntrySpaceAccess(
+    principal,
+    [record],
+    spaceId,
+    allSpaces,
+    `Entity property schema "${payload.schemaId}" not found`,
   );
   const currentSchema = await deps.kernel.object.getPropertySchema(principal.workspaceId, {
     entityType: payload.entityType,

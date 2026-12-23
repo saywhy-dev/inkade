@@ -128,10 +128,11 @@ export function normalizePersonalPromptTemplates(raw: unknown): PersonalPromptTe
     const rawId = typeof record.id === "string" ? record.id.trim() : "";
     const rawTitle = typeof record.title === "string" ? record.title.trim() : "";
     const rawPrompt = typeof record.prompt === "string" ? record.prompt.trim() : "";
-    if (!rawId || !rawTitle || !rawPrompt || seen.has(rawId)) continue;
-    seen.add(rawId);
+    const id = rawId.slice(0, 64);
+    if (!id || !rawTitle || !rawPrompt || seen.has(id)) continue;
+    seen.add(id);
     const entry: PersonalPromptTemplate = {
-      id: rawId.slice(0, 64),
+      id,
       title: rawTitle.slice(0, PERSONAL_PROMPT_TEMPLATE_MAX_TITLE_LENGTH),
       prompt: rawPrompt.slice(0, PERSONAL_PROMPT_TEMPLATE_MAX_PROMPT_LENGTH),
       ...(isBuiltInPromptKey(record.builtInKey) ? { builtInKey: record.builtInKey } : {}),

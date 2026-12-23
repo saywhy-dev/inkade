@@ -6,6 +6,7 @@ import {
   ADMIN_USER_SCOPE,
   asUserId,
 } from "@inkade/core";
+import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeApp, type InkadeAppInstance } from "../app.ts";
 import type { Principal } from "../types.ts";
 import { MigrationTargetService } from "./migration-target-service.ts";
@@ -101,5 +102,69 @@ describe("P1-17 server-authoritative migration target preflight", () => {
     expect(
       (await app.kernel.proseTree.listDocuments(PRINCIPAL.workspaceId, { limit: null })).length,
     ).toBe(2);
+  });
+
+  test("preflight detects completed/trashed tasks, archived projects, trashed documents, and custom objects", async () => {
+    process.env.INKADE_SKIP_SEED = "true";
+
+    const completedTaskApp = startApp();
+    await completedTaskApp.ready;
+    const task = await completedTaskApp.services.task.createTask(PRINCIPAL, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Completed task",
+      parseQuickSyntax: false,
+    });
+    await completedTaskApp.services.task.completeTask(PRINCIPAL, task.id, true);
+    const completedTaskPreflight = await new MigrationTargetService(
+      completedTaskApp.kernel,
+    ).preflight(PRINCIPAL);
+    expect(completedTaskPreflight.state).toBe("has_user_content");
+    expect(completedTaskPreflight.userTaskCount).toBe(1);
+
+    const archivedProjectApp = startApp();
+    await archivedProjectApp.ready;
+    const project = await archivedProjectApp.services.project.createProject(PRINCIPAL, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      name: "Archived project",
+    });
+    await archivedProjectApp.services.project.archiveProject(PRINCIPAL, project.id);
+    const archivedProjectPreflight = await new MigrationTargetService(
+      archivedProjectApp.kernel,
+    ).preflight(PRINCIPAL);
+    expect(archivedProjectPreflight.state).toBe("has_user_content");
+    expect(archivedProjectPreflight.userProjectCount).toBe(1);
+
+    const trashedDocApp = startApp();
+    await trashedDocApp.ready;
+    const doc = await trashedDocApp.services.document.createDocument(PRINCIPAL, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Trashed doc",
+      contentMarkdown: "body",
+    });
+    await trashedDocApp.kernel.proseTree.trashDocument(PRINCIPAL.workspaceId, doc.id);
+    const trashedDocPreflight = await new MigrationTargetService(
+      trashedDocApp.kernel,
+    ).preflight(PRINCIPAL);
+    expect(trashedDocPreflight.state).toBe("has_user_content");
+    expect(trashedDocPreflight.userDocumentCount).toBe(1);
+
+    const customObjectApp = startApp();
+    await customObjectApp.ready;
+    await customObjectApp.kernel.object.createObjectType(PRINCIPAL.workspaceId, {
+      typeId: "custom:migration_item",
+      name: "Migration Item",
+      pluralName: "Migration Items",
+      capabilities: [],
+    });
+    await customObjectApp.kernel.object.createObject(PRINCIPAL.workspaceId, {
+      typeId: "custom:migration_item",
+      title: "Custom object",
+      spaceId: DEFAULT_SPACE_IDS.research,
+    });
+    const customObjectPreflight = await new MigrationTargetService(
+      customObjectApp.kernel,
+    ).preflight(PRINCIPAL);
+    expect(customObjectPreflight.state).toBe("has_user_content");
   });
 });
