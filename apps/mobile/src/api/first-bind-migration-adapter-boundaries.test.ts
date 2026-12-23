@@ -340,7 +340,10 @@ describe("first-bind-migration-adapter boundary coverage", () => {
           if (url.pathname === "/api/v1/workflow-states") {
             return new Response(
               JSON.stringify({
-                states: [{ id: "wst_done", name: "Done", category: "completed" }],
+                states: [
+                  { id: "wst_todo", name: "Todo", category: "unstarted" },
+                  { id: "wst_done", name: "Done", category: "completed" },
+                ],
               }),
             );
           }
@@ -1040,7 +1043,7 @@ describe("first-bind-migration-adapter boundary coverage", () => {
             nodeSeq += 1;
             return new Response(JSON.stringify({ node: { id: `nod_dfs_${nodeSeq}` } }), { status: 201 });
           }
-          if (url.pathname === "/api/v1/workflow-states") return new Response(JSON.stringify({ states: [{ id: "wst_done", name: "Done", category: "completed" }] }));
+          if (url.pathname === "/api/v1/workflow-states") return new Response(JSON.stringify({ states: [{ id: "wst_todo", name: "Todo", category: "unstarted" }, { id: "wst_done", name: "Done", category: "completed" }] }));
           if (method === "POST" && url.pathname === "/api/v1/tasks") return new Response(JSON.stringify({ task: { id: "tsk_dfs", completedAt: null } }), { status: 201 });
           if (method === "PATCH" && url.pathname === "/api/v1/spaces/spc_dfs") return new Response(JSON.stringify({ space: { id: "spc_dfs" } }));
           if (url.pathname === "/api/v1/documents/doc_dfs/nodes") return new Response(JSON.stringify({ nodes: [{ id: "n1" }, { id: "n2" }] }));

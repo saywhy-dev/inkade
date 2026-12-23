@@ -4,10 +4,15 @@ import {
   DOCUMENT_VISIBILITIES,
   isPlainRecord,
   PROJECT_STATUSES,
+  WORKFLOW_SCOPE_TYPES,
   WORKFLOW_STATE_CATEGORIES,
   type ProjectStatus,
   type WorkflowStateRecord,
 } from "@inkade/core";
+import {
+  resolveSyncPushConflictRemap,
+  SYNC_LOCAL_INBOX_SPACE_ID,
+} from "@inkade/core/pure";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
 import {
   isSameMigrationBindingTuple,
@@ -29,7 +34,65 @@ import {
 /** Server workspaces may carry up to the 4 built-in default spaces (`spc_daily`/`spc_inbox`/`spc_research`/`spc_projects`). */
 const DEFAULT_SERVER_SPACE_ALLOWANCE = 4;
 
-export type MigrationWorkflowState = Pick<WorkflowStateRecord, "id" | "name" | "category">;
+export type MigrationWorkflowState = Pick<WorkflowStateRecord, "id" | "name" | "category"> & {
+  readonly scopeType?: string | undefined;
+  readonly scopeId?: string | null | undefined;
+};
+
+const CANONICAL_INBOX_SPACE_ID = "spc_inbox";
+
+export function resolveTargetInboxSpaceId(
+  spaces: readonly { readonly id: string; readonly slug?: string | null | undefined }[],
+): string | null {
+  const exact = spaces.find((s) => s.id === CANONICAL_INBOX_SPACE_ID);
+  if (exact) return exact.id;
+  const bySlug = spaces.find((s) => s.slug === "inbox");
+  return bySlug ? bySlug.id : null;
+}
+
+function valueContainsLocalInbox(value: unknown, depth: number): boolean {
+  if (depth > 8) return false;
+  if (value === SYNC_LOCAL_INBOX_SPACE_ID) return true;
+  if (Array.isArray(value)) return value.some((item) => valueContainsLocalInbox(item, depth + 1));
+  if (!isPlainRecord(value)) return false;
+  return Object.values(value).some((entry) => valueContainsLocalInbox(entry, depth + 1));
+}
+
+export function entitiesReferenceLocalInboxSpace(entities: readonly StoredSyncEntity[]): boolean {
+  return entities.some(
+    (entity) =>
+      (entity.entityType === CORE_ENTITY_TYPES.byKey.Space &&
+        entity.entityId === SYNC_LOCAL_INBOX_SPACE_ID) ||
+      entity.spaceId === SYNC_LOCAL_INBOX_SPACE_ID ||
+      valueContainsLocalInbox(entity.data, 0),
+  );
+}
+
+export function resolveRemappedLocalInboxSpaceId(targetInboxSpaceId: string | null): string | null {
+  if (!targetInboxSpaceId) return null;
+  const resolved = resolveSyncPushConflictRemap({
+    entityType: CORE_ENTITY_TYPES.byKey.Space,
+    localEntityId: SYNC_LOCAL_INBOX_SPACE_ID,
+    targetInboxSpaceId,
+    localInboxSpaceId: SYNC_LOCAL_INBOX_SPACE_ID,
+  });
+  return resolved.remapped ? resolved.resolvedEntityId : null;
+}
+
+export function buildEffectiveEntityIdMap(
+  baseMap: ReadonlyMap<string, string>,
+  localEntities: readonly StoredSyncEntity[],
+  targetInboxSpaceId: string | null,
+): ReadonlyMap<string, string> {
+  const inboxKey = mapEntityKey(CORE_ENTITY_TYPES.byKey.Space, SYNC_LOCAL_INBOX_SPACE_ID);
+  const remapped = resolveRemappedLocalInboxSpaceId(targetInboxSpaceId);
+  if (!remapped || baseMap.has(inboxKey) || !entitiesReferenceLocalInboxSpace(localEntities)) {
+    return baseMap;
+  }
+  const next = new Map(baseMap);
+  next.set(inboxKey, remapped);
+  return next;
+}
 
 export interface MigrationEntityCounts {
   readonly spaces: number;
@@ -146,10 +209,10 @@ const TOPOLOGICAL_ORDER_RANK: Readonly<Record<string, number>> = {
   [CORE_ENTITY_TYPES.byKey.EntityLink]: 6,
 };
 
-const PARENT_FIELD_BY_ENTITY_TYPE: Readonly<Record<string, string>> = {
-  [CORE_ENTITY_TYPES.byKey.Space]: "parentId",
-  [CORE_ENTITY_TYPES.byKey.OutlineNode]: "parentNodeId",
-  [CORE_ENTITY_TYPES.byKey.Task]: "parentTaskId",
+const PARENT_FIELDS_BY_ENTITY_TYPE: Readonly<Record<string, readonly string[]>> = {
+  [CORE_ENTITY_TYPES.byKey.Space]: ["parentId"],
+  [CORE_ENTITY_TYPES.byKey.OutlineNode]: ["parentNodeId", "mirrorOfNodeId"],
+  [CORE_ENTITY_TYPES.byKey.Task]: ["parentTaskId"],
 };
 
 function getEntityTopoRank(entityType: string): number {
@@ -158,12 +221,16 @@ function getEntityTopoRank(entityType: string): number {
   return entityType.startsWith("custom:") ? 5 : 7;
 }
 
-function readParentEntityId(entity: StoredSyncEntity, parentField: string): string | null {
-  if (!isPlainRecord(entity.data)) return null;
-  const raw = entity.data[parentField];
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : null;
+function readDependencyIds(entity: StoredSyncEntity, depFields: readonly string[]): string[] {
+  if (!isPlainRecord(entity.data)) return [];
+  const deps = new Set<string>();
+  for (const field of depFields) {
+    const raw = entity.data[field];
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (trimmed.length > 0) deps.add(trimmed);
+  }
+  return [...deps];
 }
 
 function insertSortedById(queue: StoredSyncEntity[], entity: StoredSyncEntity): void {
@@ -180,8 +247,8 @@ function topoSortSameTypeGroup(
   entityType: string,
   group: readonly StoredSyncEntity[],
 ): StoredSyncEntity[] {
-  const parentField = PARENT_FIELD_BY_ENTITY_TYPE[entityType];
-  if (!parentField || group.length <= 1) {
+  const depFields = PARENT_FIELDS_BY_ENTITY_TYPE[entityType];
+  if (!depFields || group.length <= 1) {
     return [...group].sort((a, b) => a.entityId.localeCompare(b.entityId));
   }
 
@@ -193,20 +260,21 @@ function topoSortSameTypeGroup(
   const inDegree = new Map<string, number>();
   const childrenByParent = new Map<string, StoredSyncEntity[]>();
   for (const entity of group) {
-    const parentId = readParentEntityId(entity, parentField);
-    if (parentId && parentId === entity.entityId) {
+    const deps = readDependencyIds(entity, depFields);
+    if (deps.includes(entity.entityId)) {
       throw new Error(
-        `Cyclic parent dependency detected in ${entityType}: "${entity.entityId}" references itself via ${parentField}`,
+        `Cyclic parent dependency detected in ${entityType}: "${entity.entityId}" references itself via ${depFields.join("/")}`,
       );
     }
-    if (parentId && byId.has(parentId)) {
-      inDegree.set(entity.entityId, 1);
-      const list = childrenByParent.get(parentId);
+    let degree = 0;
+    for (const depId of deps) {
+      if (!byId.has(depId)) continue;
+      degree += 1;
+      const list = childrenByParent.get(depId);
       if (list) list.push(entity);
-      else childrenByParent.set(parentId, [entity]);
-    } else {
-      inDegree.set(entity.entityId, 0);
+      else childrenByParent.set(depId, [entity]);
     }
+    inDegree.set(entity.entityId, degree);
   }
 
   const ready: StoredSyncEntity[] = [];
@@ -238,7 +306,7 @@ function topoSortSameTypeGroup(
       .map((entity) => entity.entityId)
       .sort((a, b) => a.localeCompare(b));
     throw new Error(
-      `Cyclic parent dependency detected in ${entityType} (${parentField}): ${stuckIds.join(", ")}`,
+      `Cyclic parent dependency detected in ${entityType} (${depFields.join("/")}): ${stuckIds.join(", ")}`,
     );
   }
   return ordered;
@@ -357,7 +425,7 @@ export function isIrreversibleRunState(
 export interface LossyFirstBindField {
   readonly entityType: string;
   readonly entityId: string;
-  readonly field: "aliases" | "tags" | "visibility" | "archivedAt" | "trashedAt" | "canceledAt" | "completedAt";
+  readonly field: "aliases" | "visibility" | "archivedAt" | "trashedAt" | "canceledAt" | "completedAt";
   readonly reason: string;
 }
 
@@ -377,13 +445,9 @@ export interface UnsupportedFirstBindField {
   readonly entityType: string;
   readonly entityId: string;
   readonly field:
-    | "collapsed"
     | "authorType"
     | "authorId"
     | "sourceBindingId"
-    | "mirrorOfNodeId"
-    | "rolledOverToDocId"
-    | "embeddedEntity"
     | "cancelRevertStatusId"
     | "delegatedBindingId"
     | "reporterId"
@@ -394,8 +458,6 @@ export interface UnsupportedFirstBindField {
 const UNSUPPORTED_OUTLINE_STRING_FIELDS = [
   "authorId",
   "sourceBindingId",
-  "mirrorOfNodeId",
-  "rolledOverToDocId",
 ] as const;
 
 const UNSUPPORTED_TASK_STRING_FIELDS = [
@@ -413,9 +475,6 @@ function appendUnsupportedOutlineFields(
   const push = (field: UnsupportedFirstBindField["field"], reason: string): void => {
     findings.push({ entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId, field, reason });
   };
-  if (data["collapsed"] === true) {
-    push("collapsed", "OutlineNode.collapsed is not supported by first-bind REST create");
-  }
   const authorType = data["authorType"];
   if (
     typeof authorType === "string" &&
@@ -428,9 +487,6 @@ function appendUnsupportedOutlineFields(
     if (hasNonEmptyStringField(data, field)) {
       push(field, `OutlineNode.${field} is not supported by first-bind REST create`);
     }
-  }
-  if (data["embeddedEntity"] !== null && data["embeddedEntity"] !== undefined) {
-    push("embeddedEntity", "OutlineNode.embeddedEntity is not supported by first-bind REST create");
   }
 }
 
@@ -488,12 +544,6 @@ export function detectLossyFirstBindFields(
     };
     if (Array.isArray(data["aliases"]) && data["aliases"].length > 0) {
       push("aliases", "Document aliases are not preserved by the REST create endpoint");
-    }
-    if (entity.entityType === CORE_ENTITY_TYPES.byKey.Project) {
-      const tags = data["tags"];
-      if (Array.isArray(tags) && tags.length > 0) {
-        push("tags", "Project tags are not preserved by the REST create endpoint");
-      }
     }
     if (data["visibility"] === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
       push("visibility", "system_hidden visibility is not preserved by the REST create endpoint");
@@ -739,48 +789,76 @@ export function resolveMigrationProjectStatus(
   return undefined;
 }
 
+function workflowStateCategoryForToken(lower: string): MigrationWorkflowState["category"] | undefined {
+  if (WORKFLOW_STATE_CATEGORIES.is(lower)) return lower;
+  if (lower === "todo") return WORKFLOW_STATE_CATEGORIES.byKey.Unstarted;
+  if (lower === "in_progress" || lower === "in-progress" || lower === "active" || lower === "doing") {
+    return WORKFLOW_STATE_CATEGORIES.byKey.Started;
+  }
+  if (lower === "done" || lower === "complete") return WORKFLOW_STATE_CATEGORIES.byKey.Completed;
+  if (lower === "cancelled") return WORKFLOW_STATE_CATEGORIES.byKey.Canceled;
+  return undefined;
+}
+
+function rankWorkflowStateScope(
+  state: MigrationWorkflowState,
+  scope?: { readonly spaceId?: string | null | undefined; readonly projectId?: string | null | undefined },
+): number {
+  if (!state.scopeType || state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) return 1;
+  if (scope?.projectId && state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && state.scopeId === scope.projectId) {
+    return 3;
+  }
+  if (scope?.spaceId && state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && state.scopeId === scope.spaceId) {
+    return 2;
+  }
+  return 0;
+}
+
 export function resolveMigrationWorkflowState(
   states: readonly MigrationWorkflowState[],
   rawStatusId: string | undefined,
   completedAt: string | undefined,
   canceledAt: string | undefined,
+  scope?: { readonly spaceId?: string | null | undefined; readonly projectId?: string | null | undefined },
 ): MigrationWorkflowState | undefined {
+  const ordered = [...states].sort((a, b) => rankWorkflowStateScope(b, scope) - rankWorkflowStateScope(a, scope));
   if (rawStatusId) {
-    const exact = states.find((s) => s.id === rawStatusId);
+    const exact = ordered.find((s) => s.id === rawStatusId);
     if (exact) return exact;
     const lower = rawStatusId.toLowerCase();
-    const byName = states.find((s) => s.name.trim().toLowerCase() === lower);
+    const byName = ordered.find((s) => s.name.trim().toLowerCase() === lower);
     if (byName) return byName;
-    if (lower === "todo" || lower === "unstarted") {
-      return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Unstarted);
-    }
-    if (lower === "backlog") {
-      return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Backlog);
-    }
-    if (lower === "in_progress" || lower === "active" || lower === "doing" || lower === "started") {
-      return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Started);
-    }
-    if (lower === "done" || lower === "completed") {
-      return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed);
-    }
-    if (lower === "canceled" || lower === "cancelled") {
-      return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled);
+    const category = workflowStateCategoryForToken(lower);
+    if (category) {
+      const byCategory = ordered.find((s) => s.category === category);
+      if (byCategory) return byCategory;
     }
   }
   if (completedAt) {
-    return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed);
+    return ordered.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed);
   }
   if (canceledAt) {
-    return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled);
+    return ordered.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled);
   }
   return undefined;
 }
 
 const DEFERRED_LIFECYCLE_KV_PREFIX = "inkade.mobile.firstBind.deferred.";
 
+export interface ReconciledTaskAssignedFields {
+  readonly sequenceNumber: number | null;
+  readonly taskKey: string | null;
+}
+
 export interface DeferredLifecycleProgress {
   readonly completedActions: string[];
   readonly completedGuidanceSpaces: string[];
+  readonly completedGuidanceProjects: string[];
+  readonly attestedDocumentIds: string[];
+  readonly completedProjectTags: string[];
+  readonly completedOutlinePatches: string[];
+  readonly boundAttachmentKeys: string[];
+  readonly assignedTaskFields: Record<string, ReconciledTaskAssignedFields>;
   readonly verifiedOutlineNodeCounts: Record<string, number>;
   readonly verifiedBlobIds: string[];
 }
@@ -789,9 +867,38 @@ function emptyDeferredLifecycleProgress(): DeferredLifecycleProgress {
   return {
     completedActions: [],
     completedGuidanceSpaces: [],
+    completedGuidanceProjects: [],
+    attestedDocumentIds: [],
+    completedProjectTags: [],
+    completedOutlinePatches: [],
+    boundAttachmentKeys: [],
+    assignedTaskFields: {},
     verifiedOutlineNodeCounts: {},
     verifiedBlobIds: [],
   };
+}
+
+function readNonNegIntOrNull(value: unknown): number | null {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value;
+  return null;
+}
+
+function readNonEmptyStrOrNull(value: unknown): string | null {
+  if (typeof value === "string" && value.trim().length > 0) return value;
+  return null;
+}
+
+function readAssignedTaskFieldsRecord(value: unknown): Record<string, ReconciledTaskAssignedFields> {
+  const out: Record<string, ReconciledTaskAssignedFields> = {};
+  if (!isPlainRecord(value)) return out;
+  for (const [key, entry] of Object.entries(value)) {
+    if (!isPlainRecord(entry)) continue;
+    out[key] = {
+      sequenceNumber: readNonNegIntOrNull(entry["sequenceNumber"]),
+      taskKey: readNonEmptyStrOrNull(entry["taskKey"]),
+    };
+  }
+  return out;
 }
 
 function readStringList(value: unknown): string[] {
@@ -822,9 +929,22 @@ export function readDeferredLifecycleProgress(
   return {
     completedActions: readStringList(parsed["completedActions"]),
     completedGuidanceSpaces: readStringList(parsed["completedGuidanceSpaces"]),
+    completedGuidanceProjects: readStringList(parsed["completedGuidanceProjects"]),
+    attestedDocumentIds: readStringList(parsed["attestedDocumentIds"]),
+    completedProjectTags: readStringList(parsed["completedProjectTags"]),
+    completedOutlinePatches: readStringList(parsed["completedOutlinePatches"]),
+    boundAttachmentKeys: readStringList(parsed["boundAttachmentKeys"]),
+    assignedTaskFields: readAssignedTaskFieldsRecord(parsed["assignedTaskFields"]),
     verifiedOutlineNodeCounts: readCountRecord(parsed["verifiedOutlineNodeCounts"]),
     verifiedBlobIds: readStringList(parsed["verifiedBlobIds"]),
   };
+}
+
+export function readAssignedTaskFields(
+  runId: string,
+  readKey: (key: string) => string | null = readKvString,
+): Readonly<Record<string, ReconciledTaskAssignedFields>> {
+  return readDeferredLifecycleProgress(runId, readKey).assignedTaskFields;
 }
 
 export function writeDeferredLifecycleProgress(

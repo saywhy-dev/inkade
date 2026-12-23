@@ -405,7 +405,6 @@ describe("first-bind-migration-adapter", () => {
       "document:doc_lossy:trashedAt",
       "document:doc_lossy:visibility",
       "project:prj_lossy:archivedAt",
-      "project:prj_lossy:tags",
       "task:tsk_lossy:canceledAt",
       "task:tsk_lossy:completedAt",
     ]);
@@ -764,7 +763,7 @@ describe("first-bind-migration-adapter", () => {
         expect(lossyKeys).toContain("document:doc_loc_full:aliases");
         expect(lossyKeys).toContain("document:doc_loc_full:visibility");
         expect(lossyKeys).toContain("document:doc_loc_full:trashedAt");
-        expect(lossyKeys).toContain("project:prj_loc_full:tags");
+        expect(lossyKeys).not.toContain("project:prj_loc_full:tags");
         expect(lossyKeys).toContain("project:prj_loc_full:archivedAt");
         expect(lossyKeys).toContain("task:tsk_loc_full:completedAt");
         expect(lossyKeys).toContain("task:tsk_loc_full:canceledAt");
@@ -843,11 +842,30 @@ describe("first-bind-migration-adapter", () => {
           properties: { p: 1 },
           leadId: "usr_lead",
           descriptionDocId: "doc_remote_full",
-          guidanceDocId: "doc_remote_bad",
         });
-        expect(findRequests("PATCH", "/api/v1/projects/prj_remote_full")[0]?.body).toEqual({
-          archived: true,
+        expect(projectCreate?.body).not.toHaveProperty("guidanceDocId");
+        expect(findRequests("PUT", "/api/v1/entity-tags/replace")[0]?.body).toEqual({
+          targetType: "project",
+          targetId: "prj_remote_full",
+          tags: ["legacy-project-tag"],
         });
+        const attestFullIdx = requests.findIndex(
+          (req) => req.method === "POST" && req.pathname === "/api/v1/documents/doc_remote_full/attest",
+        );
+        const attestBadIdx = requests.findIndex(
+          (req) => req.method === "POST" && req.pathname === "/api/v1/documents/doc_remote_bad/attest",
+        );
+        const prjGuidanceIdx = requests.findIndex(
+          (req) => req.method === "PATCH" && req.pathname === "/api/v1/projects/prj_remote_full" && req.body?.["guidanceDocId"] === "doc_remote_bad",
+        );
+        const prjArchiveIdx = requests.findIndex(
+          (req) => req.method === "PATCH" && req.pathname === "/api/v1/projects/prj_remote_full" && req.body?.["archived"] === true,
+        );
+        expect(attestFullIdx).toBeGreaterThan(-1);
+        expect(guidanceIndex).toBeGreaterThan(attestFullIdx);
+        expect(attestBadIdx).toBeGreaterThan(-1);
+        expect(prjGuidanceIdx).toBeGreaterThan(attestBadIdx);
+        expect(prjArchiveIdx).toBeGreaterThan(prjGuidanceIdx);
 
         const taskCreate = findRequests("POST", "/api/v1/tasks")[0];
         expect(taskCreate?.body).toMatchObject({

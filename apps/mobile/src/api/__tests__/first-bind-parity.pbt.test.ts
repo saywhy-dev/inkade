@@ -87,16 +87,17 @@ function getFieldsByFirstBindDisposition(
     .sort();
 }
 
+const NOW_SUPPORTED_OUTLINE_FIELDS = [
+  "OutlineNode.collapsed",
+  "OutlineNode.embeddedEntity",
+  "OutlineNode.mirrorOfNodeId",
+  "OutlineNode.rolledOverToDocId",
+] as const;
+
 const NON_DEFAULT_UNSUPPORTED_FIXTURES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
-  "OutlineNode.collapsed": { collapsed: true },
   "OutlineNode.authorType": { authorType: "agent" },
   "OutlineNode.authorId": { authorId: "usr_agent_1" },
   "OutlineNode.sourceBindingId": { sourceBindingId: "bnd_1" },
-  "OutlineNode.mirrorOfNodeId": { mirrorOfNodeId: "onode_orig" },
-  "OutlineNode.rolledOverToDocId": { rolledOverToDocId: "doc_roll" },
-  "OutlineNode.embeddedEntity": {
-    embeddedEntity: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: "tsk_1" },
-  },
   "Task.cancelRevertStatusId": { cancelRevertStatusId: "wst_prev" },
   "Task.delegatedBindingId": { delegatedBindingId: "bnd_del" },
   "Task.reporterId": { reporterId: "usr_rep" },
@@ -218,13 +219,24 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
             contentMarkdown: "Parent node",
             noteMarkdown: "Note text",
             checked: true,
-            collapsed: false,
+            collapsed: true,
             authorType: "human",
             authorId: null,
             sourceBindingId: null,
             mirrorOfNodeId: null,
-            rolledOverToDocId: null,
-            embeddedEntity: null,
+            rolledOverToDocId: "doc_p",
+            embeddedEntity: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: "tsk_p" },
+          },
+        },
+        {
+          op: "upsert",
+          node: {
+            id: "onode_a_mirror",
+            parentNodeId: null,
+            orderKey: "a1",
+            contentMarkdown: "Mirror node",
+            collapsed: false,
+            mirrorOfNodeId: "onode_p1",
           },
         },
       ]);
@@ -243,6 +255,7 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
         startDate: "2026-12-01",
         targetDate: "2026-12-31",
         properties: { tier: "gold" },
+        tags: ["proj-alpha"],
         sortOrder: 4,
       });
       await writer.upsertTask({
@@ -357,9 +370,17 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
       const nodesJson = (await (
         await fetchImpl(`${server.baseUrl}/api/v1/documents/${String(remoteOutlineSummary!["id"])}/nodes`)
       ).json()) as { readonly nodes: readonly Record<string, unknown>[] };
-      expect(nodesJson.nodes).toHaveLength(1);
+      expect(nodesJson.nodes).toHaveLength(2);
+      const sourceNode = nodesJson.nodes.find((n) => n["mirrorOfNodeId"] === null);
+      const mirrorNode = nodesJson.nodes.find((n) => n["mirrorOfNodeId"] !== null);
+      expect(sourceNode).toBeDefined();
+      expect(mirrorNode).toBeDefined();
+      expect(sourceNode?.["collapsed"]).toBe(true);
+      expect(sourceNode?.["rolledOverToDocId"]).toBe(remoteDoc["id"]);
+      expect(mirrorNode?.["mirrorOfNodeId"]).toBe(sourceNode?.["id"]);
+      expect(mirrorNode?.["contentMarkdown"]).toBe(sourceNode?.["contentMarkdown"]);
       for (const field of getFieldsByFirstBindDisposition("OutlineNode", "roundtrip")) {
-        expect(nodesJson.nodes[0]?.[field], `OutlineNode.${field}`).toBeDefined();
+        expect(sourceNode?.[field], `OutlineNode.${field}`).toBeDefined();
       }
 
       const projectsJson = (await (await fetchImpl(`${server.baseUrl}/api/v1/projects`)).json()) as {
@@ -367,6 +388,12 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
       };
       const remoteProject = projectsJson.projects.find((p) => p["name"] === "Parity Project");
       expect(remoteProject).toBeDefined();
+      const projectTagsJson = (await (
+        await fetchImpl(
+          `${server.baseUrl}/api/v1/entity-tags?entityType=project&entityId=${encodeURIComponent(String(remoteProject!["id"]))}`,
+        )
+      ).json()) as { readonly tags: readonly { readonly tagKey: string }[] };
+      expect(projectTagsJson.tags.map((t) => t.tagKey)).toEqual(["proj-alpha"]);
       for (const field of getFieldsByFirstBindDisposition("Project", "roundtrip")) {
         expect(remoteProject?.[field], `Project.${field}`).toBeDefined();
       }
@@ -376,6 +403,10 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
       ).json()) as { readonly tasks: readonly Record<string, unknown>[] };
       const remoteTask = tasksJson.tasks.find((t) => t["title"] === "Parity Task");
       expect(remoteTask).toBeDefined();
+      expect(sourceNode?.["embeddedEntity"]).toEqual({
+        entityType: CORE_ENTITY_TYPES.byKey.Task,
+        entityId: remoteTask?.["id"],
+      });
       for (const field of getFieldsByFirstBindDisposition("Task", "roundtrip")) {
         expect(remoteTask?.[field], `Task.${field}`).toBeDefined();
       }
@@ -397,14 +428,17 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
     }
   });
 
-  test("bi-directional unsupported_block_migration: every non-default blocker fails preflight with zero writes", async () => {
-    const blockerKeys: string[] = [];
+  test("bi-directional unsupported_block_migration: remaining 7 non-default blockers fail preflight while 4 promoted OutlineNode fields pass", async () => {
+    const matrixBlockers: string[] = [];
     for (const entity of PARITY_ENTITIES.values) {
       for (const field of getFieldsByFirstBindDisposition(entity, "unsupported_block_migration")) {
-        blockerKeys.push(`${entity}.${field}`);
+        matrixBlockers.push(`${entity}.${field}`);
       }
     }
-    expect(blockerKeys.sort()).toEqual(Object.keys(NON_DEFAULT_UNSUPPORTED_FIXTURES).sort());
+    const blockerKeys = Object.keys(NON_DEFAULT_UNSUPPORTED_FIXTURES).sort();
+    expect(matrixBlockers.sort()).toEqual(
+      [...blockerKeys, ...NOW_SUPPORTED_OUTLINE_FIELDS].sort(),
+    );
 
     for (const blockerKey of blockerKeys) {
       const subDir = mkdtempSync(join(tmpdir(), "inkade-fbm-blk-"));
