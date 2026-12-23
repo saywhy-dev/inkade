@@ -414,6 +414,10 @@ function createInMemoryIdbFactory(options?: {
   readonly failDeleteFor?: ReadonlySet<string>;
   readonly blockDeleteFor?: ReadonlySet<string>;
   readonly failOpenFor?: ReadonlySet<string>;
+  readonly txAbortAfterSuccess?: () => DOMException | null;
+  readonly txErrorAfterSuccess?: () => DOMException | null;
+  readonly onDbClose?: () => void;
+  readonly onTxComplete?: () => void;
 }): {
   readonly idbFactory: IDBFactory;
   readonly hasDatabase: (name: string) => boolean;
@@ -459,7 +463,11 @@ function createInMemoryIdbFactory(options?: {
       },
       transaction: (storeName: string | string[]) => {
         const resolvedName = Array.isArray(storeName) ? (storeName[0] ?? "") : storeName;
-        return {
+        const tx = {
+          error: null as DOMException | null,
+          oncomplete: null as ((ev: Event) => unknown) | null,
+          onerror: null as ((ev: Event) => unknown) | null,
+          onabort: null as ((ev: Event) => unknown) | null,
           objectStore: (requestedName: string) => {
             const store = stores.get(requestedName || resolvedName);
             if (!store) {
@@ -467,6 +475,24 @@ function createInMemoryIdbFactory(options?: {
             }
             const keyText = (k: IDBValidKey): string =>
               typeof k === "string" || typeof k === "number" ? String(k) : JSON.stringify(k);
+            const finalizeTxAfterSuccess = (): void => {
+              queueMicrotask(() => {
+                const abortErr = options?.txAbortAfterSuccess?.() ?? null;
+                if (abortErr) {
+                  tx.error = abortErr;
+                  tx.onabort?.(new Event("abort"));
+                  return;
+                }
+                const txErr = options?.txErrorAfterSuccess?.() ?? null;
+                if (txErr) {
+                  tx.error = txErr;
+                  tx.onerror?.(new Event("error"));
+                  return;
+                }
+                options?.onTxComplete?.();
+                tx.oncomplete?.(new Event("complete"));
+              });
+            };
             return {
               put: (value: unknown, key?: IDBValidKey) =>
                 createRequest<IDBValidKey>((req) => {
@@ -476,6 +502,7 @@ function createInMemoryIdbFactory(options?: {
                   store.set(strKey, storedVal);
                   (req as unknown as { result: IDBValidKey }).result = strKey;
                   req.onsuccess?.(new Event("success"));
+                  finalizeTxAfterSuccess();
                 }),
               get: (key: IDBValidKey) =>
                 createRequest<unknown>((req) => {
@@ -483,29 +510,36 @@ function createInMemoryIdbFactory(options?: {
                   (req as unknown as { result: unknown }).result =
                     val instanceof Uint8Array ? new Uint8Array(val) : val;
                   req.onsuccess?.(new Event("success"));
+                  finalizeTxAfterSuccess();
                 }),
               getAllKeys: () =>
                 createRequest<IDBValidKey[]>((req) => {
                   (req as unknown as { result: IDBValidKey[] }).result = Array.from(store.keys());
                   req.onsuccess?.(new Event("success"));
+                  finalizeTxAfterSuccess();
                 }),
               delete: (key: IDBValidKey) =>
                 createRequest<undefined>((req) => {
                   store.delete(keyText(key));
                   (req as unknown as { result: undefined }).result = undefined;
                   req.onsuccess?.(new Event("success"));
+                  finalizeTxAfterSuccess();
                 }),
               clear: () =>
                 createRequest<undefined>((req) => {
                   store.clear();
                   (req as unknown as { result: undefined }).result = undefined;
                   req.onsuccess?.(new Event("success"));
+                  finalizeTxAfterSuccess();
                 }),
             } as unknown as IDBObjectStore;
           },
-        } as unknown as IDBTransaction;
+        };
+        return tx as unknown as IDBTransaction;
       },
-      close: () => undefined,
+      close: () => {
+        options?.onDbClose?.();
+      },
     } as unknown as IDBDatabase;
   }
 
@@ -4597,5 +4631,41 @@ describe("Task 2.1 Web Worker double-layer batch, rollback, 100-doc RPC budget &
       executor.dispose();
       detach();
     }
+  });
+
+  test("createIdbExternalBlobStorage waits for tx.oncomplete before closing db and rejects on post-success tx abort/error", async () => {
+    const events: string[] = [];
+    let abortErr: DOMException | null = null;
+    let txErr: DOMException | null = null;
+    const { idbFactory } = createInMemoryIdbFactory({
+      txAbortAfterSuccess: () => abortErr,
+      txErrorAfterSuccess: () => txErr,
+      onTxComplete: () => events.push("tx:complete"),
+      onDbClose: () => events.push("db:close"),
+    });
+    const idb = createIdbExternalBlobStorage({ idbFactory });
+    const ref = await idb.put("ns_tx_dur", asAttachmentId("att_tx_1"), new Uint8Array([1, 2, 3]));
+    expect(events).toEqual(["tx:complete", "db:close"]);
+
+    abortErr = new DOMException("Disk full on commit", "QuotaExceededError");
+    const putAbort = await expectRejectedError(
+      idb.put("ns_tx_dur", asAttachmentId("att_tx_2"), new Uint8Array([4, 5])),
+    );
+    expect((putAbort as DOMException).name).toBe("QuotaExceededError");
+    const deleteAbort = await expectRejectedError(idb.delete(ref));
+    expect((deleteAbort as DOMException).name).toBe("QuotaExceededError");
+    const clearAbort = await expectRejectedError(idb.clearNamespace("ns_tx_dur"));
+    expect((clearAbort as DOMException).name).toBe("QuotaExceededError");
+
+    abortErr = null;
+    txErr = new DOMException("Commit I/O error", "UnknownError");
+    const putTxErr = await expectRejectedError(
+      idb.put("ns_tx_dur", asAttachmentId("att_tx_3"), new Uint8Array([6])),
+    );
+    expect((putTxErr as DOMException).message).toContain("Commit I/O error");
+    const deleteTxErr = await expectRejectedError(idb.delete(ref));
+    expect((deleteTxErr as DOMException).message).toContain("Commit I/O error");
+    const clearTxErr = await expectRejectedError(idb.clearNamespace("ns_tx_dur"));
+    expect((clearTxErr as DOMException).message).toContain("Commit I/O error");
   });
 });

@@ -295,6 +295,7 @@ export class BrowserTabRpcHost {
   private lastDedupPruneAtMs = Number.NEGATIVE_INFINITY;
   private pruneInFlight = false;
   private activePrunePromise: Promise<void> | null = null;
+  private readonly activeMutationPromises = new Set<Promise<void>>();
 
   constructor(options: BrowserTabRpcHostOptions) {
     this.namespace = options.namespace;
@@ -425,6 +426,9 @@ export class BrowserTabRpcHost {
     if (this.activePrunePromise) {
       await this.activePrunePromise;
     }
+    while (this.activeMutationPromises.size > 0) {
+      await Promise.allSettled([...this.activeMutationPromises]);
+    }
     if (this.listenersAttached && this.lifecycleTarget) {
       this.lifecycleTarget.removeEventListener("pagehide", this.handlePageHide);
       this.lifecycleTarget.removeEventListener("pageshow", this.handlePageShow);
@@ -495,8 +499,55 @@ export class BrowserTabRpcHost {
     });
   }
 
+  private async executeMutationRequest(raw: TabMutationRpcRequest): Promise<void> {
+    try {
+      const outcome = await runWithRpcDedup(this.executor, {
+        requestId: raw.requestId,
+        sessionGeneration: raw.sessionGeneration,
+        sentAtMs: raw.sentAtMs,
+        activeSessionGeneration: this.activeGeneration,
+        retentionMs: this.dedupRetentionMs,
+        nowMs: this.now(),
+        execute: (tx) => this.handleMutation(tx, raw),
+      });
+      if (!outcome.replayed && this.onMutationCommitted) {
+        try {
+          this.onMutationCommitted({
+            request: raw,
+            result: outcome.result,
+            replayed: outcome.replayed,
+          });
+        } catch (err) {
+          this.onError?.(err);
+        }
+      }
+      this.postReply({
+        kind: "rpc_mutation_response",
+        requestId: raw.requestId,
+        ok: true,
+        replayed: outcome.replayed,
+        result: outcome.result,
+      });
+      if (!outcome.replayed) {
+        this.scheduleExpiredDedupPrune(false);
+      }
+    } catch (err) {
+      this.replyError(raw.requestId, err);
+    }
+  }
+
   private async onChannelMessage(raw: unknown): Promise<void> {
     if (!this.isLeaderFn() || this.suspended || !isTabRpcRequest(raw)) {
+      return;
+    }
+    if (!this.started) {
+      this.postReply({
+        kind: "rpc_error_response",
+        requestId: raw.requestId,
+        ok: false,
+        errorCode: "RPC_HOST_UNAVAILABLE",
+        errorMessage: "Tab RPC host is stopping",
+      });
       return;
     }
     if (
@@ -517,35 +568,12 @@ export class BrowserTabRpcHost {
 
     try {
       if (raw.kind === "rpc_mutation_request") {
-        const outcome = await runWithRpcDedup(this.executor, {
-          requestId: raw.requestId,
-          sessionGeneration: raw.sessionGeneration,
-          sentAtMs: raw.sentAtMs,
-          activeSessionGeneration: this.activeGeneration,
-          retentionMs: this.dedupRetentionMs,
-          nowMs: this.now(),
-          execute: (tx) => this.handleMutation(tx, raw),
-        });
-        if (!outcome.replayed && this.onMutationCommitted) {
-          try {
-            this.onMutationCommitted({
-              request: raw,
-              result: outcome.result,
-              replayed: outcome.replayed,
-            });
-          } catch (err) {
-            this.onError?.(err);
-          }
-        }
-        this.postReply({
-          kind: "rpc_mutation_response",
-          requestId: raw.requestId,
-          ok: true,
-          replayed: outcome.replayed,
-          result: outcome.result,
-        });
-        if (!outcome.replayed) {
-          this.scheduleExpiredDedupPrune(false);
+        const mutationTask = this.executeMutationRequest(raw);
+        this.activeMutationPromises.add(mutationTask);
+        try {
+          await mutationTask;
+        } finally {
+          this.activeMutationPromises.delete(mutationTask);
         }
         return;
       }

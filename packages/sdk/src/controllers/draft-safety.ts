@@ -74,6 +74,7 @@ export interface DraftFlushEntryResult {
   readonly key: string;
   readonly persisted: boolean;
   readonly revision: number;
+  readonly superseded?: boolean | undefined;
   readonly error?: string | undefined;
 }
 
@@ -363,6 +364,8 @@ export class DraftSafetyController<T = unknown> {
     for (const res of results) {
       if (res.persisted) {
         persisted += 1;
+      } else if (res.superseded) {
+        // Superseded by markClean or dispose during save; not a persistence failure.
       } else {
         failed += 1;
         errors.push({ key: res.key, error: res.error ?? "Draft flush failed" });
@@ -376,7 +379,11 @@ export class DraftSafetyController<T = unknown> {
       errors,
     };
     this.lastFlush = summary;
-    this.lastError = errors.length > 0 ? errors.map((e) => `${e.key}: ${e.error}`).join("; ") : null;
+    if (errors.length > 0) {
+      this.lastError = errors.map((e) => `${e.key}: ${e.error}`).join("; ");
+    } else if (persisted > 0) {
+      this.lastError = null;
+    }
     this.emit();
     return summary;
   }
@@ -563,7 +570,7 @@ export class DraftSafetyController<T = unknown> {
             entry.ownerKey,
           );
         }
-        return { key: entry.key, persisted: false, revision: record.revision, error: "Superseded" };
+        return { key: entry.key, persisted: false, revision: record.revision, superseded: true };
       }
       if (record.revision > entry.acknowledgedRevision) {
         entry.acknowledgedRevision = record.revision;

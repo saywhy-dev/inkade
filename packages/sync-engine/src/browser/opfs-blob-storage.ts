@@ -283,6 +283,59 @@ export function runIdbRequest<T>(request: IDBRequest<T>, label: string): Promise
   });
 }
 
+export function awaitIdbTransaction<T>(
+  tx: IDBTransaction,
+  requestPromise: Promise<T>,
+  label: string,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let requestResolved = false;
+    let txCompleted = false;
+    let requestValue!: T;
+
+    const clearHandlers = (): void => {
+      tx.oncomplete = null;
+      tx.onerror = null;
+      tx.onabort = null;
+    };
+    const fail = (err: unknown): void => {
+      if (settled) return;
+      settled = true;
+      clearHandlers();
+      reject(err instanceof Error ? err : new Error(String(err)));
+    };
+    const succeedIfReady = (): void => {
+      if (settled || !requestResolved || !txCompleted) return;
+      settled = true;
+      clearHandlers();
+      resolve(requestValue);
+    };
+
+    tx.oncomplete = () => {
+      txCompleted = true;
+      succeedIfReady();
+    };
+    tx.onerror = () => {
+      fail(tx.error ?? new Error(`IDB transaction failed: ${label}`));
+    };
+    tx.onabort = () => {
+      fail(tx.error ?? new Error(`IDB transaction aborted: ${label}`));
+    };
+
+    void requestPromise.then(
+      (value) => {
+        requestValue = value;
+        requestResolved = true;
+        succeedIfReady();
+      },
+      (err: unknown) => {
+        fail(err);
+      },
+    );
+  });
+}
+
 export function deleteIdbDatabaseExplicit(
   idbFactory: IDBFactory,
   dbName: string,
@@ -332,7 +385,11 @@ export function createIdbExternalBlobStorage(
       try {
         const tx = db.transaction(IDB_BLOB_STORE_NAME, "readwrite");
         const store = tx.objectStore(IDB_BLOB_STORE_NAME);
-        await runIdbRequest(store.put(new Uint8Array(bytes), safeId), `put(${safeId})`);
+        await awaitIdbTransaction(
+          tx,
+          runIdbRequest(store.put(new Uint8Array(bytes), safeId), `put(${safeId})`),
+          `put(${safeId})`,
+        );
         return `${IDB_REF_PREFIX}${safeNs}/${safeId}`;
       } finally {
         db.close();
@@ -360,7 +417,11 @@ export function createIdbExternalBlobStorage(
       try {
         const tx = db.transaction(IDB_BLOB_STORE_NAME, "readwrite");
         const store = tx.objectStore(IDB_BLOB_STORE_NAME);
-        await runIdbRequest(store.delete(attachmentId), `delete(${attachmentId})`);
+        await awaitIdbTransaction(
+          tx,
+          runIdbRequest(store.delete(attachmentId), `delete(${attachmentId})`),
+          `delete(${attachmentId})`,
+        );
       } finally {
         db.close();
       }
@@ -373,7 +434,11 @@ export function createIdbExternalBlobStorage(
       try {
         const tx = db.transaction(IDB_BLOB_STORE_NAME, "readwrite");
         const store = tx.objectStore(IDB_BLOB_STORE_NAME);
-        await runIdbRequest(store.clear(), `clearNamespace(${safeNs})`);
+        await awaitIdbTransaction(
+          tx,
+          runIdbRequest(store.clear(), `clearNamespace(${safeNs})`),
+          `clearNamespace(${safeNs})`,
+        );
       } finally {
         db.close();
       }

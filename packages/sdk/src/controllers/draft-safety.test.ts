@@ -751,4 +751,54 @@ describe("DraftSafetyController (Task 1.2)", () => {
     expect(controller.getEntityState("document", "doc_partial_att", "owner_a").status).toBe("clean");
     controller.dispose();
   });
+
+  test("treats markClean-superseded in-flight saves as non-failures without overwriting lastError", async () => {
+    const clock = new FakeDraftClock();
+    const storage = new MemoryDraftStorage();
+    const controller = new DraftSafetyController({ storage, debounceMs: 50, clock });
+
+    // Seed a real lastError first so we verify a subsequent superseded flush neither replaces nor wipes it.
+    storage.failSaveError = new Error("real disk failure");
+    controller.markDirty({
+      entityType: "document",
+      entityId: "doc_err",
+      ownerKey: "owner_a",
+      payload: { markdown: "will fail" },
+    });
+    const failedSummary = await controller.flushNow("manual");
+    expect(failedSummary.failed).toBe(1);
+    expect(controller.getSnapshot().lastError).toContain("real disk failure");
+
+    // Clear failing doc, then trigger a save that is superseded by markClean mid-flight.
+    await controller.markClean("document", "doc_err", "owner_a");
+    storage.failSaveError = null;
+    storage.deferSave = true;
+    controller.markDirty({
+      entityType: "document",
+      entityId: "doc_sup",
+      ownerKey: "owner_a",
+      payload: { markdown: "superseded payload" },
+    });
+    const flushPromise = controller.flushNow("manual");
+    const entityFlushPromise = controller.flushEntityNow("document", "doc_sup", "manual", "owner_a");
+    await controller.markClean("document", "doc_sup", "owner_a");
+    storage.pendingGate?.resolve();
+
+    const [entryResult, summary] = await Promise.all([entityFlushPromise, flushPromise]);
+    expect(entryResult).toEqual({
+      key: makeDraftStorageKey("document", "doc_sup", "owner_a"),
+      persisted: false,
+      revision: 1,
+      superseded: true,
+    });
+    expect(summary).toEqual({
+      reason: "manual",
+      attempted: 1,
+      persisted: 0,
+      failed: 0,
+      errors: [],
+    });
+    expect(controller.getSnapshot().lastError).toContain("real disk failure");
+    controller.dispose();
+  });
 });

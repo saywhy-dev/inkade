@@ -436,4 +436,92 @@ describe("BrowserTabRpcHost & outbox-dedup fail-closed validation", () => {
     );
     expect(Number(meta?.value_text)).toBe(nowMs - retentionMs);
   });
+
+  it("drains in-flight mutations on stop() and rejects new inbound requests during shutdown", async () => {
+    const db = new Database(":memory:");
+    cleanups.push(() => db.close());
+    const exec = createBunExecutor(db);
+    await initializeSqliteSyncSchema(exec);
+
+    let releaseMutation!: () => void;
+    let mutationStarted!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      mutationStarted = resolve;
+    });
+    const gatePromise = new Promise<void>((resolve) => {
+      releaseMutation = resolve;
+    });
+    const calls: string[] = [];
+    const replies: Array<{ readonly requestId?: string; readonly ok?: boolean; readonly errorCode?: string }> = [];
+
+    const bus = createInMemoryBus();
+    const host = new BrowserTabRpcHost({
+      namespace: "ns_rpc_drain",
+      executor: exec,
+      replicaStore: {
+        queryEntityIdsByAst: () =>
+          Promise.resolve({ entityKeys: [], totalCount: 0, hasMore: false, nextCursor: null }),
+        getEntitiesByKeys: () => Promise.resolve([]),
+      },
+      sessionGeneration: 1,
+      broadcastChannelFactory: bus.factory,
+      lifecycleTarget: null,
+      handleMutation: (_tx, req) => {
+        calls.push(req.requestId);
+        if (req.requestId === "req_inflight") {
+          mutationStarted();
+          return gatePromise.then(() => ({ ok: true }));
+        }
+        return { ok: true };
+      },
+    });
+    const probe = bus.factory(host.channelName);
+    probe.onmessage = (ev) => {
+      replies.push(ev.data as { readonly requestId?: string; readonly ok?: boolean; readonly errorCode?: string });
+    };
+    host.start();
+    cleanups.push(() => {
+      probe.close();
+    });
+
+    probe.postMessage({
+      kind: "rpc_mutation_request",
+      requestId: "req_inflight",
+      sessionGeneration: 1,
+      op: "sync.enqueue_mutation",
+      sentAtMs: Date.now(),
+      payload: {},
+      senderTabId: "tab_1",
+    });
+    await startedPromise;
+
+    let stopResolved = false;
+    const stopPromise = host.stop().then(() => {
+      stopResolved = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    expect(stopResolved).toBe(false);
+
+    // Inbound request arriving while stop() is draining must be rejected without running handleMutation.
+    probe.postMessage({
+      kind: "rpc_mutation_request",
+      requestId: "req_during_stop",
+      sessionGeneration: 1,
+      op: "sync.enqueue_mutation",
+      sentAtMs: Date.now(),
+      payload: {},
+      senderTabId: "tab_2",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    expect(stopResolved).toBe(false);
+    expect(calls).toEqual(["req_inflight"]);
+    expect(
+      replies.find((r) => r.requestId === "req_during_stop"),
+    ).toMatchObject({ ok: false, errorCode: "RPC_HOST_UNAVAILABLE" });
+
+    releaseMutation();
+    await stopPromise;
+    expect(stopResolved).toBe(true);
+    expect(replies.find((r) => r.requestId === "req_inflight")).toMatchObject({ ok: true });
+  });
 });

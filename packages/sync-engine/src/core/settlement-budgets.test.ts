@@ -1092,4 +1092,264 @@ describe("A2a sync settlement & budget invariants", () => {
       ),
     ).toBe(false);
   });
+
+  test("runPushPhase bisects oversized multi-op batches and dead-letters solo/atomic-group oversizes on frozenFeasibility and finalWireBudget", async () => {
+    const HUGE = "z".repeat(3 * 1024 * 1024 + 1024);
+    const MID = "m".repeat(300 * 1024);
+
+    // 1. frozenFeasibility: batch of 2 (normal + oversized) bisects to 1, delivers normal, dead-letters oversized without 8x starvation
+    const nsFrozen = "ns_frozen_bisect";
+    const fOutbox = new MemoryOutboxStore(nsFrozen);
+    const fReplica = new MemoryReplicaStore(nsFrozen);
+    await fReplica.putMeta(makeReadyMeta());
+    let fExpand = false;
+    let fSawInFlight = false;
+    const fOk = makeRecord("fb_ok", 1, {
+      op: "object.patch",
+      entityType: "task",
+      entityId: asTaskId("tsk_fb_ok"),
+      patch: { title: "ok" },
+    });
+    const fHugePayload = {
+      title: "huge",
+      toJSON: () => (fExpand ? HUGE : "tiny"),
+    };
+    const fHuge = makeRecord("fb_huge", 2, {
+      op: "object.patch",
+      entityType: "task",
+      entityId: asTaskId("tsk_fb_huge"),
+      patch: fHugePayload as unknown as Record<string, unknown>,
+    });
+    await fOutbox.enqueue(fOk);
+    await fOutbox.enqueue(fHuge);
+    const fOutboxWrapped = Object.assign(Object.create(fOutbox) as MemoryOutboxStore, {
+      listMutations: () => {
+        fExpand = false;
+        return fOutbox.listMutations();
+      },
+      runAtomicOutboxTx: (fn: Parameters<MemoryOutboxStore["runAtomicOutboxTx"]>[0]) =>
+        fOutbox.runAtomicOutboxTx(async (tx) => {
+          const wrappedTx = {
+            ...tx,
+            putMutation: async (m: OutboxMutationRecord) => {
+              if (m.status === "in_flight" && m.mutationId === "fb_huge") {
+                fSawInFlight = true;
+              }
+              await tx.putMutation(m);
+            },
+          };
+          const res = await fn(wrappedTx);
+          if (fSawInFlight) {
+            fExpand = true;
+            fSawInFlight = false;
+          }
+          return res;
+        }),
+    });
+    const fSent: string[] = [];
+    const baseTransport = makeTransport();
+    const fCtx = createEngineContext(
+      {
+        namespace: nsFrozen,
+        outboxStore: fOutboxWrapped,
+        replicaStore: fReplica,
+        transport: makeTransport({
+          push: (req) => {
+            fSent.push(...req.mutations.map((m) => m.mutationId));
+            return baseTransport.push(req);
+          },
+        }),
+        initialOnline: true,
+        now: () => 10_000,
+      },
+      new EngineTimerController(),
+      {
+        serializeOutboxOp: (fn) => fn(),
+        refreshState: () => Promise.resolve(),
+        flushLocalDraftsNow: () => Promise.resolve(),
+        enqueueMutation: () => Promise.reject(new Error("unused")),
+        syncNow: () => Promise.resolve(),
+        getLocalDraftCompatibilityInfos: () => [],
+      },
+    );
+    let fLoops = 0;
+    await runPushPhase({ ...fCtx, canHitNetwork: () => ++fLoops <= 10 });
+    expect(fSent).toEqual(["fb_ok"]);
+    expect(fLoops).toBeLessThan(8);
+    expect(await fOutbox.listMutations()).toHaveLength(0);
+    const fDlq = await fOutbox.listDeadLetters();
+    expect(fDlq.map((d) => ({ id: d.mutationId, code: d.errorCode }))).toEqual([
+      { id: "fb_huge", code: "PAYLOAD_TOO_LARGE" },
+    ]);
+
+    // 2. finalWireBudget: 2 medium ops (>512 KiB combined, <3 MiB solo) bisect & both succeed; 1 >3 MiB op dead-letters
+    const nsWire = "ns_final_wire_bisect";
+    const wOutbox = new MemoryOutboxStore(nsWire);
+    const wReplica = new MemoryReplicaStore(nsWire);
+    await wReplica.putMeta(makeReadyMeta());
+    const makeWireCountingPatch = (label: string, wireValue: string) => {
+      let calls = 0;
+      const patch = {
+        title: label,
+        toJSON: () => {
+          calls += 1;
+          // Call 1: packPushBatch, Call 2: frozenFeasibility, Call 3+: measureSyncPushRequestUtf8Bytes
+          return calls >= 3 ? wireValue : "s";
+        },
+        reset: () => {
+          calls = 0;
+        },
+      };
+      return patch;
+    };
+    const pW1 = makeWireCountingPatch("w1", MID);
+    const pW2 = makeWireCountingPatch("w2", MID);
+    const pW3 = makeWireCountingPatch("w3", HUGE);
+    const w1 = makeRecord("fw_1", 1, {
+      op: "object.patch",
+      entityType: "task",
+      entityId: asTaskId("tsk_fw_1"),
+      patch: pW1 as unknown as Record<string, unknown>,
+    });
+    const w2 = makeRecord("fw_2", 2, {
+      op: "object.patch",
+      entityType: "task",
+      entityId: asTaskId("tsk_fw_2"),
+      patch: pW2 as unknown as Record<string, unknown>,
+    });
+    const w3 = makeRecord("fw_3", 3, {
+      op: "object.patch",
+      entityType: "task",
+      entityId: asTaskId("tsk_fw_3"),
+      patch: pW3 as unknown as Record<string, unknown>,
+    });
+    await wOutbox.enqueue(w1);
+    await wOutbox.enqueue(w2);
+    await wOutbox.enqueue(w3);
+    const wOutboxWrapped = Object.assign(Object.create(wOutbox) as MemoryOutboxStore, {
+      listMutations: () => {
+        pW1.reset();
+        pW2.reset();
+        pW3.reset();
+        return wOutbox.listMutations();
+      },
+    });
+    const wSent: string[] = [];
+    const wDiags: string[] = [];
+    const wCtx = createEngineContext(
+      {
+        namespace: nsWire,
+        outboxStore: wOutboxWrapped,
+        replicaStore: wReplica,
+        transport: makeTransport({
+          push: (req) => {
+            wSent.push(...req.mutations.map((m) => m.mutationId));
+            return baseTransport.push(req);
+          },
+        }),
+        initialOnline: true,
+        now: () => 20_000,
+      },
+      new EngineTimerController(),
+      {
+        serializeOutboxOp: (fn) => fn(),
+        refreshState: () => Promise.resolve(),
+        flushLocalDraftsNow: () => Promise.resolve(),
+        enqueueMutation: () => Promise.reject(new Error("unused")),
+        syncNow: () => Promise.resolve(),
+        getLocalDraftCompatibilityInfos: () => [],
+      },
+    );
+    const origRecordDiag = wCtx.recordDiagnostic.bind(wCtx);
+    wCtx.recordDiagnostic = async (level, scope, message, details) => {
+      wDiags.push(message);
+      await origRecordDiag(level, scope, message, details);
+    };
+    let wLoops = 0;
+    await runPushPhase({ ...wCtx, canHitNetwork: () => ++wLoops <= 10 });
+    expect(wDiags.some((m) => m.includes("final_wire_budget"))).toBe(true);
+    expect(wSent.toSorted()).toEqual(["fw_1", "fw_2"]);
+    expect(wLoops).toBeLessThan(8);
+    expect(await wOutbox.listMutations()).toHaveLength(0);
+    const wDlq = await wOutbox.listDeadLetters();
+    expect(wDlq.map((d) => ({ id: d.mutationId, code: d.errorCode }))).toEqual([
+      { id: "fw_3", code: "PAYLOAD_TOO_LARGE" },
+    ]);
+
+    // 3. Single oversized atomic group at frozenFeasibility dead-letters atomically without infinite loop
+    const nsGrp = "ns_frozen_group_over";
+    const gOutbox = new MemoryOutboxStore(nsGrp);
+    const gReplica = new MemoryReplicaStore(nsGrp);
+    await gReplica.putMeta(makeReadyMeta());
+    let gExpand = false;
+    let gSawInFlight = false;
+    const g1 = makeRecord("fg_o1", 1, {
+      op: "object.patch",
+      entityType: "task",
+      entityId: asTaskId("tsk_fgo_1"),
+      patch: { title: "g1", toJSON: () => (gExpand ? HUGE : "tiny") } as unknown as Record<string, unknown>,
+    }, { groupId: "grp_frozen_over" });
+    const g2 = makeRecord("fg_o2", 2, {
+      op: "object.patch",
+      entityType: "task",
+      entityId: asTaskId("tsk_fgo_2"),
+      patch: { title: "g2" },
+    }, { groupId: "grp_frozen_over" });
+    await gOutbox.enqueue(g1);
+    await gOutbox.enqueue(g2);
+    const gOutboxWrapped = Object.assign(Object.create(gOutbox) as MemoryOutboxStore, {
+      listMutations: () => {
+        gExpand = false;
+        return gOutbox.listMutations();
+      },
+      runAtomicOutboxTx: (fn: Parameters<MemoryOutboxStore["runAtomicOutboxTx"]>[0]) =>
+        gOutbox.runAtomicOutboxTx(async (tx) => {
+          const wrappedTx = {
+            ...tx,
+            putMutation: async (m: OutboxMutationRecord) => {
+              if (m.status === "in_flight" && m.mutationId === "fg_o1") {
+                gSawInFlight = true;
+              }
+              await tx.putMutation(m);
+            },
+          };
+          const res = await fn(wrappedTx);
+          if (gSawInFlight) {
+            gExpand = true;
+            gSawInFlight = false;
+          }
+          return res;
+        }),
+    });
+    const gCtx = createEngineContext(
+      {
+        namespace: nsGrp,
+        outboxStore: gOutboxWrapped,
+        replicaStore: gReplica,
+        transport: makeTransport(),
+        initialOnline: true,
+        now: () => 30_000,
+      },
+      new EngineTimerController(),
+      {
+        serializeOutboxOp: (fn) => fn(),
+        refreshState: () => Promise.resolve(),
+        flushLocalDraftsNow: () => Promise.resolve(),
+        enqueueMutation: () => Promise.reject(new Error("unused")),
+        syncNow: () => Promise.resolve(),
+        getLocalDraftCompatibilityInfos: () => [],
+      },
+    );
+    let gLoops = 0;
+    await runPushPhase({ ...gCtx, canHitNetwork: () => ++gLoops <= 5 });
+    expect(gLoops).toBeLessThan(4);
+    const gRemaining = await gOutbox.listMutations();
+    expect(gRemaining.map((m) => ({ id: m.mutationId, status: m.status, code: m.lastErrorCode }))).toEqual([
+      { id: "fg_o2", status: "blocked_by_dependency", code: "DEPENDENCY_DEAD_LETTERED" },
+    ]);
+    const gDlq = await gOutbox.listDeadLetters();
+    expect(gDlq.map((d) => ({ id: d.mutationId, code: d.errorCode }))).toEqual([
+      { id: "fg_o1", code: "PAYLOAD_TOO_LARGE" },
+    ]);
+  });
 });

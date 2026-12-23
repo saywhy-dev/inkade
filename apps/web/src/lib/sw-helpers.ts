@@ -49,10 +49,15 @@ function withSandboxAttachmentHeaders(response: Response): Response {
   });
 }
 
+const namespaceEpochByReader = new WeakMap<() => Promise<string | null>, () => number>();
+
 export function createSwNamespaceController(swSelf: SwGlobalScope) {
   let inMemoryNamespace: string | null | undefined = undefined;
+  let namespaceEpoch = 0;
   const getMetaRequestUrl = (): string =>
     new URL(ACTIVE_NAMESPACE_META_KEY, swSelf.registration.scope).href;
+
+  const getNamespaceEpoch = (): number => namespaceEpoch;
 
   const readPersistedNamespace = async (): Promise<string | null> => {
     if (inMemoryNamespace !== undefined) return inMemoryNamespace;
@@ -71,9 +76,13 @@ export function createSwNamespaceController(swSelf: SwGlobalScope) {
       return null;
     }
   };
+  namespaceEpochByReader.set(readPersistedNamespace, getNamespaceEpoch);
 
   const persistActiveNamespace = async (namespace: string): Promise<void> => {
     if (!isValidNamespace(namespace)) return;
+    if (inMemoryNamespace !== namespace) {
+      namespaceEpoch += 1;
+    }
     inMemoryNamespace = namespace;
     try {
       const cache = await swSelf.caches.open(SW_META_CACHE);
@@ -90,6 +99,7 @@ export function createSwNamespaceController(swSelf: SwGlobalScope) {
 
   const purgeNamespaceBucket = async (namespace: string): Promise<void> => {
     if (!isValidNamespace(namespace)) return;
+    namespaceEpoch += 1;
     await swSelf.caches.delete(getAttachmentCacheName(namespace));
     const current = await readPersistedNamespace();
     if (inMemoryNamespace === namespace || current === namespace) {
@@ -99,14 +109,22 @@ export function createSwNamespaceController(swSelf: SwGlobalScope) {
     }
   };
 
-  return { readPersistedNamespace, persistActiveNamespace, purgeNamespaceBucket };
+  return {
+    readPersistedNamespace,
+    persistActiveNamespace,
+    purgeNamespaceBucket,
+    getNamespaceEpoch,
+  };
 }
 
 export async function handleSwAttachmentDownload(
   swSelf: SwGlobalScope,
   readPersistedNamespace: () => Promise<string | null>,
   request: Request,
+  getNamespaceEpoch?: () => number,
 ): Promise<Response> {
+  const readEpoch = getNamespaceEpoch ?? namespaceEpochByReader.get(readPersistedNamespace);
+  const epochBefore = readEpoch ? readEpoch() : undefined;
   const namespace = await readPersistedNamespace();
   let cacheUnavailable = false;
 
@@ -137,8 +155,21 @@ export async function handleSwAttachmentDownload(
   }
 
   if (!cacheUnavailable && networkResponse.ok && networkResponse.status === 200 && namespace !== null) {
+    if (epochBefore !== undefined && readEpoch && readEpoch() !== epochBefore) {
+      return networkResponse;
+    }
+    const activeNamespaceAfter = await readPersistedNamespace();
+    if (
+      activeNamespaceAfter !== namespace ||
+      (epochBefore !== undefined && readEpoch && readEpoch() !== epochBefore)
+    ) {
+      return networkResponse;
+    }
     try {
       const attCache = await swSelf.caches.open(getAttachmentCacheName(namespace));
+      if (epochBefore !== undefined && readEpoch && readEpoch() !== epochBefore) {
+        return networkResponse;
+      }
       await attCache.put(request.url, withSandboxAttachmentHeaders(networkResponse.clone()));
     } catch (err) {
       console.warn("[sw-helpers] failed to cache attachment response:", request.url, err);

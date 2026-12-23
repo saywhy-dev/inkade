@@ -541,4 +541,73 @@ describe("Web V3.4b Service Worker CacheStorage attachment & WASM lazy-asset bou
       globalThis.fetch = prevFetch;
     }
   });
+
+  it("skips CacheStorage put when namespace is purged or switched while attachment fetch is in flight", async () => {
+    const memoryCaches = createInMemoryCacheStorage();
+    const { swSelf } = makeSwScope(memoryCaches);
+    const nsCtrl = createSwNamespaceController(swSelf);
+    const prevFetch = globalThis.fetch;
+
+    const runRace = async (
+      duringFetch: () => Promise<void>,
+      url: string,
+    ): Promise<Response> => {
+      let releaseFetch!: () => void;
+      let fetchStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        fetchStarted = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        releaseFetch = resolve;
+      });
+      globalThis.fetch = (() => {
+        fetchStarted();
+        return gate.then(
+          () =>
+            new Response(new Uint8Array([1, 2, 3, 4]), {
+              status: 200,
+              headers: { "content-type": "image/png" },
+            }),
+        );
+      }) as unknown as typeof fetch;
+      const downloadPromise = handleSwAttachmentDownload(
+        swSelf,
+        nsCtrl.readPersistedNamespace,
+        new Request(url),
+      );
+      await started;
+      await duringFetch();
+      releaseFetch();
+      return downloadPromise;
+    };
+
+    try {
+      // 1. Purge during in-flight fetch must not repopulate the purged namespace bucket.
+      const urlPurge = "https://app.inkade.test/api/v1/attachments/att_race_purge/download";
+      await nsCtrl.persistActiveNamespace("ns_epoch_a");
+      const purgeResp = await runRace(() => nsCtrl.purgeNamespaceBucket("ns_epoch_a"), urlPurge);
+      expect(purgeResp.status).toBe(200);
+      expect(await (await memoryCaches.open(getNamespaceAttachmentCacheName("ns_epoch_a"))).match(urlPurge)).toBeUndefined();
+
+      // 2. Switch A -> B during in-flight fetch must not write to either A or B.
+      const urlSwitch = "https://app.inkade.test/api/v1/attachments/att_race_switch/download";
+      await nsCtrl.persistActiveNamespace("ns_epoch_a");
+      const switchResp = await runRace(() => nsCtrl.persistActiveNamespace("ns_epoch_b"), urlSwitch);
+      expect(switchResp.status).toBe(200);
+      expect(await (await memoryCaches.open(getNamespaceAttachmentCacheName("ns_epoch_a"))).match(urlSwitch)).toBeUndefined();
+      expect(await (await memoryCaches.open(getNamespaceAttachmentCacheName("ns_epoch_b"))).match(urlSwitch)).toBeUndefined();
+
+      // 3. Switch A -> B -> A (ABA) during in-flight fetch must still be rejected by namespaceEpoch.
+      const urlAba = "https://app.inkade.test/api/v1/attachments/att_race_aba/download";
+      await nsCtrl.persistActiveNamespace("ns_epoch_a");
+      const abaResp = await runRace(async () => {
+        await nsCtrl.persistActiveNamespace("ns_epoch_b");
+        await nsCtrl.persistActiveNamespace("ns_epoch_a");
+      }, urlAba);
+      expect(abaResp.status).toBe(200);
+      expect(await (await memoryCaches.open(getNamespaceAttachmentCacheName("ns_epoch_a"))).match(urlAba)).toBeUndefined();
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
 });
