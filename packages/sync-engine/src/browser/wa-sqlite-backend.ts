@@ -409,6 +409,19 @@ export function createWaSqliteExecutor(sqlite3: SQLiteAPI, db: number): SqliteEx
   };
 }
 
+let opfsProbeSequence = 0;
+
+function createOpfsProbeName(): string {
+  opfsProbeSequence += 1;
+  const suffix = new Uint8Array(4);
+  const cryptoObj = globalThis.crypto;
+  if (typeof cryptoObj?.getRandomValues === "function") {
+    cryptoObj.getRandomValues(suffix);
+  }
+  const randomPart = Array.from(suffix, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `.inkade-opfs-probe-${Date.now()}-${opfsProbeSequence.toString(36)}${randomPart}`;
+}
+
 export async function defaultProbeOpfsSync(
   getOpfsRoot?: () => Promise<OpfsDirectoryHandleLike>,
 ): Promise<OpfsSyncProbeResult> {
@@ -426,7 +439,7 @@ export async function defaultProbeOpfsSync(
       }
       root = await navigator.storage.getDirectory();
     }
-    const probeName = `.inkade-opfs-probe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const probeName = createOpfsProbeName();
     const fileHandle = await root.getFileHandle(probeName, { create: true });
     if (typeof fileHandle.createSyncAccessHandle !== "function") {
       await root.removeEntry(probeName).catch((err) => {

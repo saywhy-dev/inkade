@@ -5,6 +5,7 @@ import {
   asDocumentId,
   asOutlineNodeId,
   MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
+  parseMobileHostMessage,
   type MobileCanvasToHostMessage,
 } from "@inkade/core";
 import {
@@ -497,5 +498,167 @@ describe("Bridge v2 canvas integration (rewrite, scroll anchor, PDF toggle)", ()
           m.error === "DELIVERY_FAILED",
       ),
     ).toBe(true);
+  });
+
+  test("parses explicit apply_rewrite expectedVersion end-to-end and rejects stale versions without saving", async () => {
+    const harness = installEditorHostDomHarness({ locale: "en-US", url: TEST_BRIDGE_URL });
+    activeHarness = harness;
+    const posted: MobileCanvasToHostMessage[] = [];
+    window.ReactNativeWebView = {
+      postMessage: (raw: string) => {
+        posted.push(JSON.parse(raw) as MobileCanvasToHostMessage);
+      },
+    };
+    const root = createRoot(harness.container);
+    activeRoot = root;
+    await act(async () => {
+      root.render(
+        wrapWithInkadeI18n(
+          React.createElement(MobileEditorCanvasPage, { docId: MOBILE_PRELOAD_DOC_ID }),
+        ),
+      );
+      await Promise.resolve();
+    });
+    await act(async () => {
+      receiveCanvas({
+        kind: "init",
+        documentId: "doc_rewrite_version",
+        title: "Versioned",
+        documentKind: "article",
+        markdown: "Alpha draft sentence.",
+        version: 3,
+        theme: {
+          surface: "light",
+          accent: "indigo",
+          paperMode: "default",
+          readerFont: "sans",
+          fontSize: "base",
+          fontScale: 1,
+        },
+        mode: "edit",
+        bindings: [],
+        comments: [],
+      });
+      await Promise.resolve();
+    });
+
+    const parsed = parseMobileHostMessage(
+      JSON.stringify({
+        kind: "apply_rewrite",
+        documentId: "doc_rewrite_version",
+        originalText: "draft",
+        rewrittenText: "final",
+        expectedVersion: 2,
+        requestId: "req_stale_version",
+      }),
+    );
+    expect(parsed?.kind).toBe("apply_rewrite");
+    if (parsed?.kind !== "apply_rewrite") throw new Error("expected parsed apply_rewrite");
+    expect(parsed.expectedVersion).toBe(2);
+
+    await act(async () => {
+      expect(receiveCanvas(parsed)).toBe(true);
+      await Promise.resolve();
+    });
+    expect(
+      posted.some(
+        (m) =>
+          m.kind === "rewrite_applied" &&
+          m.requestId === "req_stale_version" &&
+          m.applied === false &&
+          m.error === "VERSION_MISMATCH",
+      ),
+    ).toBe(true);
+    expect(posted.some((m) => m.kind === "save_markdown")).toBe(false);
+
+    expect(
+      parseMobileHostMessage({
+        kind: "apply_rewrite",
+        documentId: "doc_rewrite_version",
+        originalText: "draft",
+        rewrittenText: "final",
+        expectedVersion: 0,
+      }),
+    ).toBeNull();
+  });
+
+  test("edit-mode DELIVERY_FAILED rolls back via inverse replacement without dispatching undo", async () => {
+    const harness = installEditorHostDomHarness({ locale: "en-US", url: TEST_BRIDGE_URL });
+    activeHarness = harness;
+    const posted: MobileCanvasToHostMessage[] = [];
+    let failSave = true;
+    window.ReactNativeWebView = {
+      postMessage: (raw: string) => {
+        const parsed = JSON.parse(raw) as MobileCanvasToHostMessage;
+        if (parsed.kind === "save_markdown" && failSave) {
+          throw new Error("simulated save transport failure");
+        }
+        posted.push(parsed);
+      },
+    };
+    const root = createRoot(harness.container);
+    activeRoot = root;
+    await act(async () => {
+      root.render(
+        wrapWithInkadeI18n(
+          React.createElement(MobileEditorCanvasPage, { docId: MOBILE_PRELOAD_DOC_ID }),
+        ),
+      );
+      await Promise.resolve();
+    });
+    await act(async () => {
+      receiveCanvas({
+        kind: "init",
+        documentId: "doc_rewrite_delivery_fail",
+        title: "Delivery Fail",
+        documentKind: "article",
+        markdown: "Hello draft world.",
+        version: 1,
+        theme: {
+          surface: "light",
+          accent: "indigo",
+          paperMode: "default",
+          readerFont: "sans",
+          fontSize: "base",
+          fontScale: 1,
+        },
+        mode: "edit",
+        bindings: [],
+        comments: [],
+      });
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      receiveCanvas({
+        kind: "apply_rewrite",
+        documentId: "doc_rewrite_delivery_fail",
+        originalText: "draft",
+        rewrittenText: "polished",
+        expectedVersion: 1,
+        requestId: "req_delivery_fail",
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(
+      posted.some(
+        (m) =>
+          m.kind === "rewrite_applied" &&
+          m.requestId === "req_delivery_fail" &&
+          m.applied === false &&
+          m.error === "DELIVERY_FAILED",
+      ),
+    ).toBe(true);
+    expect(harness.container.textContent).toContain("Hello draft world.");
+    expect(harness.container.textContent).not.toContain("polished");
+
+    // After transport recovers, the restored document can be saved cleanly.
+    failSave = false;
+    await act(async () => {
+      receiveCanvas({ kind: "exec_command", command: "focus" });
+      await Promise.resolve();
+    });
   });
 });

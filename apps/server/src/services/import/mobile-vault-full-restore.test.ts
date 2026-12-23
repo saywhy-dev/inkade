@@ -239,8 +239,12 @@ describe("S4.3a ImportService mobile local-vault full restore (K08/K09)", () => 
       conflictPolicy: "rename",
     });
 
-    expect((result.manifestDiagnostics ?? []).filter((d) => d.severity === "error")).toEqual([]);
-    expect(result.completeness).toBe("complete");
+    const relationErrors = (result.manifestDiagnostics ?? []).filter(
+      (d) => d.manifestPath === "_inkade/relations.json" && d.severity === "error",
+    );
+    expect(relationErrors.length).toBeGreaterThanOrEqual(1);
+    expect(relationErrors.every((d) => !d.message.includes("doc_does_not_exist"))).toBe(true);
+    expect(result.completeness).toBe("partial");
     expect(pipelineKinds).toContain("import.project.create");
     expect(pipelineKinds).toContain("import.task.create");
     expect(pipelineKinds).toContain("import.relation.create");

@@ -262,6 +262,15 @@ function collectPresentTaskIds(data: unknown): Set<TaskId> {
   return ids;
 }
 
+function resolveClearedOrPatched<T>(
+  clearingSchedule: boolean,
+  patchValue: T | undefined,
+  currentValue: T,
+): T | null {
+  if (clearingSchedule) return null;
+  return patchValue !== undefined ? patchValue : currentValue;
+}
+
 function patchCalendarOverviewItem(
   item: CalendarScheduledTaskItem,
   patch: UpdateTaskInput,
@@ -284,35 +293,31 @@ function patchCalendarOverviewItem(
   }
 
   const clearingSchedule = patch.scheduledDate === null;
-  const nextScheduledDate =
-    patch.scheduledDate !== undefined ? patch.scheduledDate : item.scheduledDate;
-  let nextScheduledEndDate: string | null;
-  if (nextScheduledDate === null) {
-    nextScheduledEndDate = null;
-  } else if (patch.scheduledEndDate !== undefined) {
-    nextScheduledEndDate = patch.scheduledEndDate;
-  } else {
-    nextScheduledEndDate = item.scheduledEndDate ?? null;
-  }
-
-  let nextScheduledSlot = item.scheduledSlot;
-  if (patch.scheduledSlot !== undefined) {
-    nextScheduledSlot = patch.scheduledSlot;
-  } else if (clearingSchedule) {
-    nextScheduledSlot = null;
-  }
-  let nextScheduledStartMin = item.scheduledStartMin;
-  if (patch.scheduledStartMin !== undefined) {
-    nextScheduledStartMin = patch.scheduledStartMin;
-  } else if (clearingSchedule) {
-    nextScheduledStartMin = null;
-  }
-  let nextDurationMin = item.durationMin;
-  if (patch.durationMin !== undefined) {
-    nextDurationMin = patch.durationMin;
-  } else if (clearingSchedule) {
-    nextDurationMin = null;
-  }
+  const nextScheduledDate = resolveClearedOrPatched(
+    clearingSchedule,
+    patch.scheduledDate,
+    item.scheduledDate,
+  );
+  const nextScheduledEndDate = resolveClearedOrPatched(
+    clearingSchedule || nextScheduledDate === null,
+    patch.scheduledEndDate,
+    item.scheduledEndDate ?? null,
+  );
+  const nextScheduledSlot = resolveClearedOrPatched(
+    clearingSchedule,
+    patch.scheduledSlot,
+    item.scheduledSlot,
+  );
+  const nextScheduledStartMin = resolveClearedOrPatched(
+    clearingSchedule,
+    patch.scheduledStartMin,
+    item.scheduledStartMin,
+  );
+  const nextDurationMin = resolveClearedOrPatched(
+    clearingSchedule,
+    patch.durationMin,
+    item.durationMin,
+  );
 
   return {
     ...item,

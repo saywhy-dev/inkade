@@ -161,6 +161,7 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
         sourceDocumentId: targetDoc.id,
         sourceSpaceId: targetDoc.spaceId,
         relationKind: "derived_from",
+        fallbackTitle: t("common.untitled"),
         input: {
           spaceId: targetDoc.spaceId,
           title,
@@ -187,6 +188,7 @@ export function useDocumentTaskEmbedHandlers(state: DocumentDetailState, doc: Do
         sourceDocumentId: targetDoc.id,
         sourceSpaceId: targetDoc.spaceId,
         relationKind: "embeds",
+        fallbackTitle: t("common.untitled"),
         input: {
           spaceId: targetDoc.spaceId,
           title,

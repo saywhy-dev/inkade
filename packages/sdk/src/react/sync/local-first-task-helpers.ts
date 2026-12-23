@@ -17,6 +17,7 @@ import type {
 } from "@inkade/core";
 import {
   asUserId,
+  buildClearTaskSchedulePatch,
   deduplicateTags,
   isPlainRecord,
   normalizeTaskScheduleUpdate,
@@ -242,13 +243,22 @@ export function normalizeUpdateTaskPatch(
   existing: TaskRecord | null | undefined,
   patch: UpdateTaskInput,
 ): UpdateTaskInput {
+  if (!existing) {
+    // Without the persisted task we cannot validate partial span edits locally; only an explicit
+    // unschedule is safe to normalize here, while every other partial patch is forwarded intact
+    // for the server to normalize against the authoritative record.
+    if (patch.scheduledDate === null) {
+      return { ...patch, ...buildClearTaskSchedulePatch() };
+    }
+    return patch;
+  }
   const normalizedSchedule = normalizeTaskScheduleUpdate(
     {
-      scheduledDate: existing?.scheduledDate ?? null,
-      scheduledEndDate: existing?.scheduledEndDate ?? null,
-      scheduledSlot: existing?.scheduledSlot ?? null,
-      scheduledStartMin: existing?.scheduledStartMin ?? null,
-      durationMin: existing?.durationMin ?? null,
+      scheduledDate: existing.scheduledDate ?? null,
+      scheduledEndDate: existing.scheduledEndDate ?? null,
+      scheduledSlot: existing.scheduledSlot ?? null,
+      scheduledStartMin: existing.scheduledStartMin ?? null,
+      durationMin: existing.durationMin ?? null,
     },
     patch,
   );
@@ -259,6 +269,7 @@ export function normalizeUpdateTaskPatch(
 }
 
 export interface PromoteIntentLike {
+  readonly requestId?: string | undefined;
   readonly sourceDocumentId: DocumentId;
   readonly sourceSpaceId?: SpaceId | null | undefined;
   readonly sourceRef?: string | null | undefined;
@@ -284,56 +295,80 @@ interface PendingPromoteIntentRecord {
   readonly createdAtMs: number;
 }
 
-const pendingPromoteIntentsByKey = new Map<string, PendingPromoteIntentRecord>();
+const pendingPromoteIntentsByQueryClient = new WeakMap<
+  QueryClient,
+  Map<string, PendingPromoteIntentRecord>
+>();
+
+function getPendingPromoteIntentMap(queryClient: QueryClient): Map<string, PendingPromoteIntentRecord> {
+  let map = pendingPromoteIntentsByQueryClient.get(queryClient);
+  if (!map) {
+    map = new Map();
+    pendingPromoteIntentsByQueryClient.set(queryClient, map);
+  }
+  return map;
+}
+
+function resolvePromoteAnchorKey(vars: PromoteIntentLike): string | null {
+  if (vars.outlineNodeId) return vars.outlineNodeId;
+  if (vars.anchor?.nodeId) return vars.anchor.nodeId;
+  if (vars.anchor?.blockKey) return vars.anchor.blockKey;
+  return null;
+}
+
+export function hasExplicitPromoteIntentIdentity(vars: PromoteIntentLike): boolean {
+  const requestId = vars.requestId?.trim();
+  return Boolean(requestId) || resolvePromoteAnchorKey(vars) !== null;
+}
 
 function derivePromoteIntentKey(vars: PromoteIntentLike): string {
-  let anchorKey = "";
-  if (vars.outlineNodeId) anchorKey = vars.outlineNodeId;
-  else if (vars.anchor?.nodeId) anchorKey = vars.anchor.nodeId;
-  else if (vars.anchor?.blockKey) anchorKey = vars.anchor.blockKey;
-  else if (vars.anchor?.quote) anchorKey = vars.anchor.quote;
+  const requestId = vars.requestId?.trim();
+  if (requestId) return `request::${requestId}`;
   const rel = vars.relationKind !== undefined ? vars.relationKind : "derived_from";
-  return [
-    vars.sourceDocumentId,
-    rel,
-    anchorKey,
-    vars.input.spaceId,
-    vars.input.title.trim(),
-  ].join("::");
+  const anchorKey = resolvePromoteAnchorKey(vars);
+  if (anchorKey !== null) {
+    return ["anchor", vars.sourceDocumentId, rel, anchorKey, vars.input.spaceId, vars.input.title.trim()].join("::");
+  }
+  return ["title", vars.sourceDocumentId, rel, vars.input.spaceId, vars.input.title.trim()].join("::");
 }
 
 export function readPendingPromoteIntent(
+  queryClient: QueryClient,
   vars: PromoteIntentLike,
   nowMs: number = Date.now(),
 ): PendingPromoteIntentRecord | undefined {
   if (vars.existingTask || vars.existingTaskId) return undefined;
+  const map = pendingPromoteIntentsByQueryClient.get(queryClient);
+  if (!map) return undefined;
   const key = derivePromoteIntentKey(vars);
-  const hit = pendingPromoteIntentsByKey.get(key);
+  const hit = map.get(key);
   if (!hit) return undefined;
   if (nowMs - hit.createdAtMs > PROMOTE_INTENT_TTL_MS) {
-    pendingPromoteIntentsByKey.delete(key);
+    map.delete(key);
     return undefined;
   }
   return hit;
 }
 
 export function recordPendingPromoteIntent(
+  queryClient: QueryClient,
   vars: PromoteIntentLike,
   record: Omit<PendingPromoteIntentRecord, "createdAtMs">,
 ): void {
+  const map = getPendingPromoteIntentMap(queryClient);
   const key = derivePromoteIntentKey(vars);
-  if (
-    pendingPromoteIntentsByKey.size >= MAX_PENDING_PROMOTE_INTENTS &&
-    !pendingPromoteIntentsByKey.has(key)
-  ) {
-    const oldestKey = pendingPromoteIntentsByKey.keys().next().value;
-    if (oldestKey !== undefined) pendingPromoteIntentsByKey.delete(oldestKey);
+  if (map.size >= MAX_PENDING_PROMOTE_INTENTS && !map.has(key)) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
   }
-  pendingPromoteIntentsByKey.set(key, { ...record, createdAtMs: Date.now() });
+  map.set(key, { ...record, createdAtMs: Date.now() });
 }
 
-export function clearPendingPromoteIntentByKey(vars: PromoteIntentLike): void {
-  pendingPromoteIntentsByKey.delete(derivePromoteIntentKey(vars));
+export function clearPendingPromoteIntentByKey(
+  queryClient: QueryClient,
+  vars: PromoteIntentLike,
+): void {
+  pendingPromoteIntentsByQueryClient.get(queryClient)?.delete(derivePromoteIntentKey(vars));
 }
 
 export class PartialTaskLinkError extends Error {

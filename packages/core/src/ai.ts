@@ -25,7 +25,10 @@ import {
   type EntityRef,
 } from "./types/index.ts";
 import type { AgentStepItem } from "./types/thread.ts";
+import { AI_REWRITE_MODES, type AiRewriteMode } from "./domain-constants-pure.ts";
 import { defineLiteralSet } from "./domain-literals.ts";
+
+export type { AiRewriteMode };
 
 export const AI_PROVIDER_PRESETS = /*#__PURE__*/ defineLiteralSet([
   "openai",
@@ -125,6 +128,7 @@ export const AI_REWRITE_ACTIONS = /*#__PURE__*/ defineLiteralSet([
 ]);
 export type AiRewriteAction = (typeof AI_REWRITE_ACTIONS.values)[number];
 export const aiRewriteActionSchema = z.enum(AI_REWRITE_ACTIONS.values);
+export const aiRewriteModeSchema = z.enum(AI_REWRITE_MODES.values);
 
 /**
  * Masks an API key so plaintext secrets are never returned over REST or to browser clients.
@@ -193,6 +197,7 @@ export interface TestEmbeddingResult {
 
 export const aiRewriteStreamInputSchema = z.object({
   documentId: documentIdSchema.optional(),
+  mode: aiRewriteModeSchema.default("rewrite"),
   action: aiRewriteActionSchema.default("polish"),
   prompt: z.string().trim().max(4000).optional(),
   selectedText: z.string().min(1).max(40000),

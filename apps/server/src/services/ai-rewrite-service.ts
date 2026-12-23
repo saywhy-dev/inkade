@@ -2,6 +2,7 @@ import {
   AI_PROVIDER_DEFAULTS,
   AI_PROVIDER_PRESETS,
   AI_REWRITE_ACTIONS,
+  AI_REWRITE_MODES,
   EMBEDDING_PROVIDER_DEFAULTS,
   EMBEDDING_PROVIDER_PRESETS,
   InkadeError,
@@ -42,7 +43,6 @@ import {
 const DEFAULT_AI_REWRITE_RATE_LIMIT_MAX_PER_MIN = 30;
 const DEFAULT_AI_REWRITE_RATE_LIMIT_WINDOW_MS = 60_000;
 const MAX_REWRITE_CONTEXT_CHARS = 1200;
-const READ_ONLY_LOOKUP_PROMPT_PREFIX = "[INKADE_LOOKUP_READ_ONLY]";
 
 export interface AiRewritePreparedContext {
   readonly provider: AiProviderPreset;
@@ -83,12 +83,8 @@ function buildRewritePrompts(input: AiRewriteStreamInput): {
   const rawPrompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
   const resolvedAction =
     input.action === undefined ? AI_REWRITE_ACTIONS.byKey.Polish : input.action;
-  const isReadOnlyLookup =
-    resolvedAction === AI_REWRITE_ACTIONS.byKey.Custom &&
-    rawPrompt.startsWith(READ_ONLY_LOOKUP_PROMPT_PREFIX);
-  const effectivePrompt = isReadOnlyLookup
-    ? rawPrompt.slice(READ_ONLY_LOOKUP_PROMPT_PREFIX.length).trim()
-    : rawPrompt;
+  const isReadOnlyLookup = input.mode === AI_REWRITE_MODES.byKey.Lookup;
+  const effectivePrompt = rawPrompt;
 
   const systemLines = isReadOnlyLookup
     ? [

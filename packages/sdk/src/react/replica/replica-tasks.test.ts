@@ -42,6 +42,7 @@ import { inkadeQueryKeys } from "../../query-keys.ts";
 import { FIXED_TEST_ISO, makeTestTask } from "../../test-helpers.ts";
 import { resolveTaskScopeRoot } from "../sync/local-first-task-helpers.ts";
 import { syncTaskCachesFromReplica } from "./replica-cache-sync.ts";
+import { applyOptimisticPatchToTaskCaches } from "./task-cache-optimism.ts";
 import { queryAllReplicaEntitiesByAst, queryReplicaSinglePageByAst } from "./replica-ast-query.ts";
 import {
   buildReplicaEntityRecord,
@@ -2344,5 +2345,69 @@ describe("V2 replica entity readers", () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe("task cache optimism calendar schedule clearing", () => {
+  test("clearing scheduledDate nullifies calendar slot/start/duration even when the patch supplies them", () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    const taskId = asTaskId("tsk_calendar_clear_fallback");
+    const calendarKey = inkadeQueryKeys.calendarEvents({
+      start: "2026-12-01",
+      end: "2026-12-31",
+    });
+    qc.setQueryData<CalendarScheduleOverview>(calendarKey, {
+      events: [],
+      tasks: [
+        {
+          taskId,
+          taskKey: null,
+          spaceId: asSpaceId("spc_calendar_clear"),
+          projectId: null,
+          statusId: asWorkflowStateId("wst_open"),
+          priority: "none",
+          title: "Calendar fallback task",
+          scheduledDate: "2026-12-20",
+          scheduledEndDate: "2026-12-22",
+          scheduledSlot: "morning",
+          scheduledStartMin: 540,
+          durationMin: 60,
+          dueDate: "2026-12-31",
+          dueTimeMin: 1080,
+          recurrenceRule: null,
+          completedAt: null,
+          canceledAt: null,
+        },
+      ],
+    });
+
+    applyOptimisticPatchToTaskCaches(
+      qc,
+      [
+        {
+          taskId,
+          patch: {
+            scheduledDate: null,
+            scheduledSlot: "afternoon",
+            scheduledStartMin: 840,
+            durationMin: 90,
+          },
+        },
+      ],
+      FIXED_TEST_ISO,
+    );
+
+    const patched = qc.getQueryData<CalendarScheduleOverview>(calendarKey)?.tasks[0];
+    expect(patched).toMatchObject({
+      scheduledDate: null,
+      scheduledEndDate: null,
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
+      dueDate: "2026-12-31",
+      dueTimeMin: 1080,
+    });
   });
 });

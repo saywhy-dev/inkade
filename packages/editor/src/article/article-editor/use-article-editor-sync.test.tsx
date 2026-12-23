@@ -105,6 +105,7 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, dirty replay
         },
         triggerMatchRef,
         setAiSelectionRange: () => {},
+        setLookupSelectionRange: () => {},
       });
 
       return null;
@@ -241,6 +242,7 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, dirty replay
         },
         triggerMatchRef,
         setAiSelectionRange,
+        setLookupSelectionRange: () => {},
       });
       return <div data-testid="draft">{sourceDraft}</div>;
     }
@@ -322,6 +324,7 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, dirty replay
         },
         triggerMatchRef,
         setAiSelectionRange,
+        setLookupSelectionRange: () => {},
       });
 
       latestUploading = uploading;

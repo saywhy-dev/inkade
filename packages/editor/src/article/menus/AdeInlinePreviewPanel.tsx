@@ -1,7 +1,6 @@
 "use client";
 
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-import { ignoreExpectedError } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, InlineCallout, ScrollArea, StreamText } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
@@ -15,7 +14,9 @@ import {
 } from "../../core/UserFacingErrorNotice.tsx";
 import {
   applyInlineRewriteSingleTransaction,
+  revertInlineRewriteTransaction,
   type InlineRewriteContextSnapshot,
+  type InlineRewriteInversePlan,
   type InlineRewriteValidationFailureReason,
 } from "./inline-rewrite-transaction.ts";
 
@@ -158,8 +159,11 @@ export function useAdeRewriteRunner({
     (payload: {
       readonly action: IntentId;
       readonly instruction: string;
+      readonly appliedFrom?: number | undefined;
+      readonly appliedTo?: number | undefined;
       readonly originalText: string;
       readonly replacementText: string;
+      readonly inversePlan?: InlineRewriteInversePlan | undefined;
     }) => {
       setRequestState({ phase: "applied", ...payload });
     },
@@ -219,8 +223,11 @@ export type AiActionRequestState =
       readonly phase: "applied";
       readonly action: IntentId;
       readonly instruction: string;
+      readonly appliedFrom?: number | undefined;
+      readonly appliedTo?: number | undefined;
       readonly originalText: string;
       readonly replacementText: string;
+      readonly inversePlan?: InlineRewriteInversePlan | undefined;
     }
   | {
       readonly phase: "conflict";
@@ -326,14 +333,20 @@ function resolveConflictMessage(
       return t("editor.aiConflictDesc");
     case "EMPTY_REPLACEMENT":
       return t("editor.aiConflictEmptyReplacement");
+    case "INLINE_ATOM_PROTECTED":
+      return t("editor.aiConflictInlineAtomProtected");
   }
 }
 
-function copyTextBestEffort(text: string, onCopied: () => void): void {
-  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
-  void navigator.clipboard.writeText(text).then(onCopied).catch((err: unknown) => {
-    ignoreExpectedError(err, "unsupported_platform");
-  });
+function copyTextBestEffort(text: string, onResult: (ok: boolean) => void): void {
+  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+    onResult(false);
+    return;
+  }
+  void navigator.clipboard
+    .writeText(text)
+    .then(() => onResult(true))
+    .catch(() => onResult(false));
 }
 
 function AppliedRewriteNotice({
@@ -398,7 +411,13 @@ function ConflictRewriteNotice({
   readonly onDiscard: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  let copyLabel = t("editor.aiCopyCandidate");
+  if (copyState === "copied") {
+    copyLabel = t("editor.aiCandidateCopied");
+  } else if (copyState === "failed") {
+    copyLabel = t("editor.aiCopyCandidateFailed");
+  }
 
   return (
     <InlineCallout
@@ -422,14 +441,22 @@ function ConflictRewriteNotice({
       </ScrollArea>
       <div className="flex flex-wrap items-center justify-end gap-1.5">
         <Button
+          aria-live="polite"
           data-testid="ai-rewrite-copy-candidate-btn"
-          onClick={() => copyTextBestEffort(candidateText, () => setCopied(true))}
+          onClick={() => {
+            setCopyState("idle");
+            copyTextBestEffort(candidateText, (ok) =>
+              setCopyState(ok ? "copied" : "failed"),
+            );
+          }}
           size="xs"
           type="button"
           variant="outline"
         >
-          {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
-          <span>{copied ? t("editor.aiCandidateCopied") : t("editor.aiCopyCandidate")}</span>
+          {copyState === "copied" ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+          <span className={copyState === "failed" ? "text-destructive" : undefined}>
+            {copyLabel}
+          </span>
         </Button>
         <Button onClick={onRetry} size="xs" type="button" variant="ghost">
           <RotateCwIcon className="size-3" />
@@ -471,8 +498,11 @@ export function AdeInlineResultBody({
   readonly onApplied?: ((payload: {
     readonly action: IntentId;
     readonly instruction: string;
+    readonly appliedFrom?: number | undefined;
+    readonly appliedTo?: number | undefined;
     readonly originalText: string;
     readonly replacementText: string;
+    readonly inversePlan?: InlineRewriteInversePlan | undefined;
   }) => void) | undefined;
   readonly onConflict?: ((payload: {
     readonly action: IntentId;
@@ -485,6 +515,10 @@ export function AdeInlineResultBody({
   readonly onClose: () => void;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const [undoConflict, setUndoConflict] = useState<{
+    readonly reason: InlineRewriteValidationFailureReason;
+    readonly candidateText: string;
+  } | null>(null);
 
   if (requestState.phase === "error") {
     return (
@@ -516,21 +550,55 @@ export function AdeInlineResultBody({
   }
 
   if (requestState.phase === "applied") {
+    const handleUndoApplied = (): void => {
+      const appliedFrom = requestState.appliedFrom ?? selectionRange.from;
+      const appliedTo = requestState.appliedTo ?? selectionRange.to;
+      const revertResult = revertInlineRewriteTransaction(
+        editor,
+        {
+          appliedFrom,
+          appliedTo,
+          originalText: requestState.originalText,
+          replacementText: requestState.replacementText,
+          inversePlan: requestState.inversePlan,
+        },
+        requestState.inversePlan,
+      );
+      if (!revertResult.reverted) {
+        setUndoConflict({
+          reason: revertResult.reason,
+          candidateText: requestState.replacementText,
+        });
+        onConflict?.({
+          action: requestState.action,
+          instruction: requestState.instruction,
+          candidateText: requestState.replacementText,
+          reason: revertResult.reason,
+        });
+        return;
+      }
+      setUndoConflict(null);
+      if (onUndoApplied) {
+        onUndoApplied();
+      } else {
+        onClose();
+      }
+    };
     return (
-      <AppliedRewriteNotice
-        onClose={onClose}
-        onRetry={() => onRegenerate(requestState.action, requestState.instruction)}
-        onUndo={() => {
-          if (onUndoApplied) {
-            onUndoApplied();
-          } else {
-            editor.commands.undo();
-            onClose();
-          }
-        }}
-        originalText={requestState.originalText}
-        replacementText={requestState.replacementText}
-      />
+      <>
+        {undoConflict && !onConflict ? (
+          <InlineCallout className="px-2.5 py-2 text-xs" role="alert" tone="warning">
+            {resolveConflictMessage(undoConflict.reason, t)}
+          </InlineCallout>
+        ) : null}
+        <AppliedRewriteNotice
+          onClose={onClose}
+          onRetry={() => onRegenerate(requestState.action, requestState.instruction)}
+          onUndo={handleUndoApplied}
+          originalText={requestState.originalText}
+          replacementText={requestState.replacementText}
+        />
+      </>
     );
   }
 
@@ -574,6 +642,7 @@ export function AdeInlineResultBody({
   };
 
   const acceptReplacePreview = (): void => {
+    setUndoConflict(null);
     const safeInitialContext = initialContext !== undefined ? initialContext : {};
     const safeCurrentContext = currentContext !== undefined ? currentContext : safeInitialContext;
     const result = applyInlineRewriteSingleTransaction(
@@ -600,8 +669,11 @@ export function AdeInlineResultBody({
       onApplied({
         action: requestState.action,
         instruction: requestState.instruction,
+        appliedFrom: result.appliedFrom,
+        appliedTo: result.appliedTo,
         originalText: result.originalText,
         replacementText: result.replacementText,
+        inversePlan: result.inversePlan,
       });
       return;
     }

@@ -1,5 +1,6 @@
 import type {
   DocumentSummary,
+  InboxFeedCounts,
   InboxFeedItem,
   InboxFeedQuery,
   InboxFeedResponse,
@@ -114,6 +115,119 @@ function toTriageFeedItem(doc: DocumentSummary, nowMs: number): InboxFeedTriageI
   };
 }
 
+interface InboxFeedCountsDelta {
+  total: number;
+  unread: number;
+  triage: number;
+  agent_update: number;
+  thread_waiting: number;
+  comment_reply: number;
+  commentUnread: number;
+  actionableCount: number;
+}
+
+function createInboxFeedCountsDelta(): InboxFeedCountsDelta {
+  return {
+    total: 0,
+    unread: 0,
+    triage: 0,
+    agent_update: 0,
+    thread_waiting: 0,
+    comment_reply: 0,
+    commentUnread: 0,
+    actionableCount: 0,
+  };
+}
+
+function accumulateInboxFeedCountsDelta(
+  target: InboxFeedCountsDelta,
+  delta: InboxFeedCountsDelta,
+): void {
+  target.total += delta.total;
+  target.unread += delta.unread;
+  target.triage += delta.triage;
+  target.agent_update += delta.agent_update;
+  target.thread_waiting += delta.thread_waiting;
+  target.comment_reply += delta.comment_reply;
+  target.commentUnread += delta.commentUnread;
+  target.actionableCount += delta.actionableCount;
+}
+
+function hasInboxFeedCountsDelta(delta: InboxFeedCountsDelta): boolean {
+  return (
+    delta.total !== 0 ||
+    delta.unread !== 0 ||
+    delta.triage !== 0 ||
+    delta.agent_update !== 0 ||
+    delta.thread_waiting !== 0 ||
+    delta.comment_reply !== 0 ||
+    delta.commentUnread !== 0 ||
+    delta.actionableCount !== 0
+  );
+}
+
+function removeInboxFeedItemFromCounts(
+  delta: InboxFeedCountsDelta,
+  item: InboxFeedItem,
+): void {
+  delta.total -= 1;
+  const unread = !item.isRead;
+  if (unread) {
+    delta.unread -= 1;
+    delta.actionableCount -= 1;
+  }
+  switch (item.kind) {
+    case INBOX_FEED_KINDS.byKey.CommentReply:
+      delta.comment_reply -= 1;
+      if (unread) delta.commentUnread -= 1;
+      break;
+    case INBOX_FEED_KINDS.byKey.Triage:
+      delta.triage -= 1;
+      break;
+    case INBOX_FEED_KINDS.byKey.AgentUpdate:
+      delta.agent_update -= 1;
+      break;
+    case INBOX_FEED_KINDS.byKey.ThreadWaiting:
+      delta.thread_waiting -= 1;
+      break;
+  }
+}
+
+function adjustInboxFeedCountsForReadFlip(
+  delta: InboxFeedCountsDelta,
+  item: InboxFeedItem,
+  nextIsRead: boolean,
+): void {
+  if (item.isRead === nextIsRead) return;
+  const change = nextIsRead ? -1 : 1;
+  delta.unread += change;
+  delta.actionableCount += change;
+  if (item.kind === INBOX_FEED_KINDS.byKey.CommentReply) {
+    delta.commentUnread += change;
+  }
+}
+
+function applyInboxFeedCountsDelta(
+  counts: InboxFeedCounts,
+  delta: InboxFeedCountsDelta,
+): InboxFeedCounts {
+  return {
+    ...counts,
+    total: Math.max(0, counts.total + delta.total),
+    unread: Math.max(0, counts.unread + delta.unread),
+    triage: Math.max(0, counts.triage + delta.triage),
+    agent_update: Math.max(0, counts.agent_update + delta.agent_update),
+    thread_waiting: Math.max(0, counts.thread_waiting + delta.thread_waiting),
+    comment_reply: Math.max(0, counts.comment_reply + delta.comment_reply),
+    ...(counts.actionableCount !== undefined
+      ? { actionableCount: Math.max(0, counts.actionableCount + delta.actionableCount) }
+      : {}),
+    ...(counts.commentUnread !== undefined
+      ? { commentUnread: Math.max(0, counts.commentUnread + delta.commentUnread) }
+      : {}),
+  };
+}
+
 function patchFeedPageFromReplica(params: {
   readonly page: InboxFeedResponse;
   readonly docsById: ReadonlyMap<string, DocumentSummary>;
@@ -127,7 +241,11 @@ function patchFeedPageFromReplica(params: {
   readonly serverAuthoritativeIds?: ReadonlySet<string> | undefined;
   readonly hasBootstrap?: boolean | undefined;
   readonly viewerUserId?: string | null | undefined;
-}): { readonly changed: boolean; readonly page: InboxFeedResponse } {
+}): {
+  readonly changed: boolean;
+  readonly page: InboxFeedResponse;
+  readonly countsDelta: InboxFeedCountsDelta;
+} {
   const {
     page,
     docsById,
@@ -143,6 +261,7 @@ function patchFeedPageFromReplica(params: {
     viewerUserId,
   } = params;
   let changed = prependItems.length > 0;
+  const countsDelta = createInboxFeedCountsDelta();
   const nextItems: InboxFeedItem[] = prependItems.length > 0 ? [...prependItems] : [];
 
   for (const item of page.items) {
@@ -151,6 +270,7 @@ function patchFeedPageFromReplica(params: {
       viewerUserId &&
       isSelfAuthoredInboxComment(item, viewerUserId)
     ) {
+      removeInboxFeedItemFromCounts(countsDelta, item);
       changed = true;
       continue;
     }
@@ -159,6 +279,7 @@ function patchFeedPageFromReplica(params: {
       continue;
     }
     if (deletedDocumentIds?.has(item.documentId)) {
+      removeInboxFeedItemFromCounts(countsDelta, item);
       changed = true;
       continue;
     }
@@ -193,12 +314,17 @@ function patchFeedPageFromReplica(params: {
 
     changed = true;
     if (replicaDoc.trashedAt !== null || isSystemInternalDocument(replicaDoc)) {
+      removeInboxFeedItemFromCounts(countsDelta, item);
       continue;
     }
     if (item.kind === INBOX_FEED_KINDS.byKey.Triage) {
       const archivedOrSnoozed =
         isInboxArchivedDocument(replicaDoc) || isInboxSnoozeActive(replicaDoc.triage?.snoozedUntil, nowMs);
-      if (archivedOrSnoozed && filter.includeRead === false) continue;
+      if (archivedOrSnoozed && filter.includeRead === false) {
+        removeInboxFeedItemFromCounts(countsDelta, item);
+        continue;
+      }
+      adjustInboxFeedCountsForReadFlip(countsDelta, item, archivedOrSnoozed);
       nextItems.push({
         ...item,
         title: replicaDoc.title,
@@ -210,19 +336,25 @@ function patchFeedPageFromReplica(params: {
       continue;
     }
     if (!replicaDoc.unreadAgentUpdate && filter.includeRead === false && replicaDoc.lastEditedByType !== ACTOR_TYPES.byKey.Agent) {
+      removeInboxFeedItemFromCounts(countsDelta, item);
       continue;
     }
+    const nextIsRead = !replicaDoc.unreadAgentUpdate;
+    adjustInboxFeedCountsForReadFlip(countsDelta, item, nextIsRead);
     nextItems.push({
       ...item,
       title: replicaDoc.title,
       spaceId: replicaDoc.spaceId,
       updatedAt: replicaDoc.updatedAt,
-      isRead: !replicaDoc.unreadAgentUpdate,
+      isRead: nextIsRead,
       document: replicaDoc,
     });
   }
 
-  return changed ? { changed: true, page: { ...page, items: nextItems } } : { changed: false, page };
+  if (hasInboxFeedCountsDelta(countsDelta)) changed = true;
+  return changed
+    ? { changed: true, page: { ...page, items: nextItems }, countsDelta }
+    : { changed: false, page, countsDelta };
 }
 
 function collectMissingActiveTriageItems(params: {
@@ -255,6 +387,66 @@ function collectMissingActiveTriageItems(params: {
     added.push(toTriageFeedItem(doc, nowMs));
   }
   return added;
+}
+
+interface InboxViewerSyncWatcher {
+  replicaStore: LocalReplicaStore;
+  online: boolean;
+  lastViewerUserId: string | null;
+}
+
+const inboxViewerSyncWatchers = new WeakMap<QueryClient, InboxViewerSyncWatcher>();
+
+function isAuthViewerQueryKey(queryKey: unknown): boolean {
+  if (!Array.isArray(queryKey)) return false;
+  return (
+    queryKey[0] === inkadeQueryKeys.all[0] &&
+    (queryKey[1] === "whoami" || queryKey[1] === "session-boot")
+  );
+}
+
+function triggerInboxViewerSyncIfReady(
+  queryClient: QueryClient,
+  watcher: InboxViewerSyncWatcher,
+): void {
+  const viewerUserId = readCachedViewerUserId(queryClient);
+  if (!viewerUserId || viewerUserId === watcher.lastViewerUserId) return;
+  watcher.lastViewerUserId = viewerUserId;
+  void syncInboxFeedCachesFromReplica(queryClient, watcher.replicaStore, {
+    online: watcher.online,
+    viewerUserId,
+  });
+}
+
+/**
+ * Re-runs the Inbox feed viewer filter once whoami/sessionBoot reveal the current user ID, so a
+ * cold-start sync that ran before auth arrived cannot leave self-authored comments behind.
+ */
+export function watchInboxFeedViewerSync(
+  queryClient: QueryClient,
+  replicaStore: LocalReplicaStore,
+  options?: { readonly online?: boolean | undefined },
+): void {
+  const existing = inboxViewerSyncWatchers.get(queryClient);
+  if (existing) {
+    existing.replicaStore = replicaStore;
+    if (options?.online !== undefined) existing.online = options.online;
+    triggerInboxViewerSyncIfReady(queryClient, existing);
+    return;
+  }
+  const watcher: InboxViewerSyncWatcher = {
+    replicaStore,
+    online: options?.online === true,
+    lastViewerUserId: null,
+  };
+  queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" && event.type !== "added") return;
+    const queryKey: unknown = event.query.queryKey;
+    if (!isAuthViewerQueryKey(queryKey)) return;
+    triggerInboxViewerSyncIfReady(queryClient, watcher);
+  });
+  inboxViewerSyncWatchers.set(queryClient, watcher);
+  triggerInboxViewerSyncIfReady(queryClient, watcher);
 }
 
 /**
@@ -304,7 +496,18 @@ export async function syncInboxFeedCachesFromReplica(
   const inboxSpaceId = resolveInboxSpaceId(spaces);
   const nowMs = Date.now();
 
-  const resolvedViewerUserId = options?.viewerUserId ?? readCachedViewerUserId(queryClient);
+  const resolvedViewerUserId =
+    options?.viewerUserId !== undefined
+      ? options.viewerUserId
+      : readCachedViewerUserId(queryClient);
+  const existingWatcher = inboxViewerSyncWatchers.get(queryClient);
+  if (existingWatcher) {
+    existingWatcher.replicaStore = replicaStore;
+    if (resolvedViewerUserId !== null) existingWatcher.lastViewerUserId = resolvedViewerUserId;
+  }
+  if (resolvedViewerUserId === null && options?.viewerUserId === undefined) {
+    watchInboxFeedViewerSync(queryClient, replicaStore, { online: options?.online });
+  }
 
   for (const query of cachedQueries) {
     const filter = isPlainRecord(query.queryKey[2]) ? (query.queryKey[2] as InboxFeedQuery) : {};
@@ -319,7 +522,8 @@ export async function syncInboxFeedCachesFromReplica(
             nowMs,
           });
       let anyPageChanged = false;
-      const nextPages = query.state.data.pages.map((page, idx) => {
+      const aggregatedDelta = createInboxFeedCountsDelta();
+      const patchedPages = query.state.data.pages.map((page, idx) => {
         const patched = patchFeedPageFromReplica({
           page,
           docsById,
@@ -334,10 +538,15 @@ export async function syncInboxFeedCachesFromReplica(
           hasBootstrap,
           viewerUserId: resolvedViewerUserId,
         });
+        accumulateInboxFeedCountsDelta(aggregatedDelta, patched.countsDelta);
         if (patched.changed) anyPageChanged = true;
         return patched.page;
       });
       if (anyPageChanged) {
+        const nextPages = patchedPages.map((page) => ({
+          ...page,
+          counts: applyInboxFeedCountsDelta(page.counts, aggregatedDelta),
+        }));
         queryClient.setQueryData(
           query.queryKey,
           { ...query.state.data, pages: nextPages },
@@ -372,7 +581,11 @@ export async function syncInboxFeedCachesFromReplica(
         viewerUserId: resolvedViewerUserId,
       });
       if (patched.changed) {
-        queryClient.setQueryData(query.queryKey, patched.page, setDataOpts);
+        const nextPage = {
+          ...patched.page,
+          counts: applyInboxFeedCountsDelta(patched.page.counts, patched.countsDelta),
+        };
+        queryClient.setQueryData(query.queryKey, nextPage, setDataOpts);
       }
     }
   }

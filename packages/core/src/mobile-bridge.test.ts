@@ -644,6 +644,7 @@ describe("packages/core mobile-bridge", () => {
       requestId: "rw_1",
       originalText: "draft sentence",
       rewrittenText: "refined sentence",
+      expectedVersion: 4,
       prefixContext: "Intro ",
       suffixContext: " outro",
     };
@@ -662,6 +663,24 @@ describe("packages/core mobile-bridge", () => {
         documentId: "",
         originalText: "a",
         rewrittenText: "b",
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileHostMessage({
+        kind: "apply_rewrite",
+        documentId: "doc_1",
+        originalText: "a",
+        rewrittenText: "b",
+        expectedVersion: 0,
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileHostMessage({
+        kind: "apply_rewrite",
+        documentId: "doc_1",
+        originalText: "a",
+        rewrittenText: "b",
+        expectedVersion: "4",
       }),
     ).toBeNull();
 

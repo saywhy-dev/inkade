@@ -249,6 +249,7 @@ export type MobileHostToCanvasMessage =
       documentId: string;
       originalText: string;
       rewrittenText: string;
+      expectedVersion?: number | undefined;
       prefixContext?: string | undefined;
       suffixContext?: string | undefined;
       requestId?: string | undefined;
@@ -732,16 +733,25 @@ function parseApplyRewriteMessage(record: Record<string, unknown>): MobileHostTo
   ) {
     return null;
   }
+  const expectedVersion = optInt(record, "expectedVersion", 1);
   const prefixContext = optStr(record, "prefixContext", 0, 1_000);
   const suffixContext = optStr(record, "suffixContext", 0, 1_000);
   const requestId = optStr(record, "requestId", 1, 128);
-  if (prefixContext === INVALID || suffixContext === INVALID || requestId === INVALID) return null;
+  if (
+    expectedVersion === INVALID ||
+    prefixContext === INVALID ||
+    suffixContext === INVALID ||
+    requestId === INVALID
+  ) {
+    return null;
+  }
   const out: Extract<MobileHostToCanvasMessage, { kind: "apply_rewrite" }> = {
     kind: "apply_rewrite",
     documentId: record.documentId,
     originalText: record.originalText,
     rewrittenText: record.rewrittenText,
   };
+  assignIfDefined(out, "expectedVersion", expectedVersion);
   assignIfDefined(out, "prefixContext", prefixContext);
   assignIfDefined(out, "suffixContext", suffixContext);
   assignIfDefined(out, "requestId", requestId);

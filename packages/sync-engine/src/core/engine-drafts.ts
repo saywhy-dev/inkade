@@ -3,7 +3,6 @@ import {
   assertValidSyncGroupId,
   createClientDeterministicId,
   ID_PREFIXES,
-  ignoreExpectedError,
   isPlainRecord,
   sha256Hex,
   SYNC_OP_NAMES,
@@ -18,10 +17,16 @@ import type {
   EnqueueWithProjectionResult,
   OutboxMutationRecord,
 } from "../types/index.ts";
+import {
+  DEFAULT_RPC_DEDUP_RETENTION_MS,
+  executeWithRpcDedupLedger,
+  type RpcDedupLedger,
+} from "../sqlite/outbox-dedup.ts";
 import { buildAliasMap } from "./alias-rewriter.ts";
 import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
 import { enqueueGroupWithCompaction, enqueueWithCompaction } from "./compactor.ts";
 import { extractErrorMessage } from "./engine-helpers.ts";
+import { parseOutboxMutationStatus } from "./local-codecs.ts";
 import type { EngineTimerController } from "./engine-timers.ts";
 import type {
   EnqueueDraftContentInput,
@@ -105,8 +110,6 @@ export function rebaseFollowUpEnqueueInput(
   };
 }
 
-const DIRECT_REQUEST_DEDUP_RETENTION_MS = 5 * 60 * 1000;
-
 function isValidEntityRefList(value: unknown): value is readonly EntityRef[] {
   return (
     Array.isArray(value) &&
@@ -119,59 +122,94 @@ function isValidEntityRefList(value: unknown): value is readonly EntityRef[] {
   );
 }
 
+const CACHED_OUTBOX_STATUSES: ReadonlySet<string> = new Set<string>([
+  "pending",
+  "in_flight",
+  "conflict",
+  "blocked_by_dependency",
+  "acked",
+  "conflicted",
+  "rejected",
+  "discarded",
+  "blocked",
+]);
+
+function isValidCachedOutboxStatus(value: unknown): boolean {
+  return (
+    parseOutboxMutationStatus(value) ||
+    (typeof value === "string" && CACHED_OUTBOX_STATUSES.has(value))
+  );
+}
+
 function isValidOutboxRecord(value: unknown): value is OutboxMutationRecord {
   return (
     isPlainRecord(value) &&
     typeof value.mutationId === "string" &&
     typeof value.clientSeq === "number" &&
     typeof value.partitionKey === "string" &&
-    typeof value.status === "string" &&
-    isPlainRecord(value.op)
+    isValidCachedOutboxStatus(value.status) &&
+    isPlainRecord(value.op) &&
+    SYNC_OP_NAMES.is(value.op.op)
   );
 }
 
-function tryDecodeCachedSingleResult(rawJson: string): EnqueueWithProjectionResult | null {
-  try {
-    const parsed: unknown = JSON.parse(rawJson);
-    if (!isPlainRecord(parsed)) return null;
-    if (
-      !isValidOutboxRecord(parsed.record) ||
-      !isValidEntityRefList(parsed.appliedEntities) ||
-      !isValidEntityRefList(parsed.deletedEntities)
-    ) {
-      return null;
-    }
-    return {
-      record: parsed.record,
-      appliedEntities: parsed.appliedEntities,
-      deletedEntities: parsed.deletedEntities,
-    };
-  } catch (error) {
-    ignoreExpectedError(error, "parse_invalid");
-    return null;
+function decodeCachedSingleResult(raw: unknown): EnqueueWithProjectionResult {
+  if (
+    !isPlainRecord(raw) ||
+    !isValidOutboxRecord(raw.record) ||
+    !isValidEntityRefList(raw.appliedEntities) ||
+    !isValidEntityRefList(raw.deletedEntities)
+  ) {
+    throw new Error("Invalid cached EnqueueWithProjectionResult in RPC dedup ledger");
   }
+  return {
+    record: raw.record,
+    appliedEntities: raw.appliedEntities,
+    deletedEntities: raw.deletedEntities,
+  };
 }
 
-function tryDecodeCachedGroupResult(rawJson: string): EnqueueGroupWithProjectionResult | null {
-  try {
-    const parsed: unknown = JSON.parse(rawJson);
-    if (!isPlainRecord(parsed) || !Array.isArray(parsed.records)) return null;
-    if (
-      !parsed.records.every(isValidOutboxRecord) ||
-      !isValidEntityRefList(parsed.appliedEntities) ||
-      !isValidEntityRefList(parsed.deletedEntities)
-    ) {
-      return null;
-    }
-    return {
-      records: parsed.records,
-      appliedEntities: parsed.appliedEntities,
-      deletedEntities: parsed.deletedEntities,
-    };
-  } catch (error) {
-    ignoreExpectedError(error, "parse_invalid");
-    return null;
+function decodeCachedGroupResult(raw: unknown): EnqueueGroupWithProjectionResult {
+  if (
+    !isPlainRecord(raw) ||
+    !Array.isArray(raw.records) ||
+    !raw.records.every(isValidOutboxRecord) ||
+    !isValidEntityRefList(raw.appliedEntities) ||
+    !isValidEntityRefList(raw.deletedEntities)
+  ) {
+    throw new Error("Invalid cached EnqueueGroupWithProjectionResult in RPC dedup ledger");
   }
+  return {
+    records: raw.records,
+    appliedEntities: raw.appliedEntities,
+    deletedEntities: raw.deletedEntities,
+  };
+}
+
+async function runDirectRpcDedup<T>(
+  ledger: RpcDedupLedger,
+  input: {
+    readonly requestId?: string | undefined;
+    readonly sessionGeneration?: number | undefined;
+    readonly sentAtMs?: number | undefined;
+  },
+  nowMs: number,
+  execute: () => Promise<T>,
+  decodeResult: (raw: unknown) => T,
+): Promise<T> {
+  if (!input.requestId) {
+    return execute();
+  }
+  const outcome = await executeWithRpcDedupLedger(ledger, {
+    requestId: input.requestId,
+    sessionGeneration: input.sessionGeneration ?? 0,
+    sentAtMs: input.sentAtMs ?? nowMs,
+    retentionMs: DEFAULT_RPC_DEDUP_RETENTION_MS,
+    nowMs,
+    decodeResult,
+    execute,
+  });
+  return outcome.result;
 }
 
 export async function enqueueSingleMutationWithProjectionForContext(
@@ -181,7 +219,7 @@ export async function enqueueSingleMutationWithProjectionForContext(
   const nowIso = ctx.nowIso();
   const nowMs = ctx.now();
   if (!ctx.state.isLeader && ctx.tabRpcForwarder) {
-    return ctx.tabRpcForwarder.enqueueMutationWithProjection({
+    const forwarded = {
       clientId: ctx.clientId,
       op: input.op,
       projection: input.projection,
@@ -190,87 +228,75 @@ export async function enqueueSingleMutationWithProjectionForContext(
       nowMs,
       requestId: input.requestId,
       ...(input.followUpMutationId ? { followUpMutationId: input.followUpMutationId } : {}),
-    });
+      ...(input.sessionGeneration !== undefined
+        ? { sessionGeneration: input.sessionGeneration }
+        : {}),
+      ...(input.sentAtMs !== undefined ? { sentAtMs: input.sentAtMs } : {}),
+    };
+    return ctx.tabRpcForwarder.enqueueMutationWithProjection(forwarded);
   }
   const hasProj = hasAtomicReplicaProjection(input.projection);
   if (ctx.runAtomicWriteTx) {
-    return ctx.runAtomicWriteTx(async (tx) => {
-      if (input.requestId && tx.outbox.getRpcDedup) {
-        const existing = await tx.outbox.getRpcDedup(input.requestId);
-        if (existing && nowMs - existing.createdAt <= DIRECT_REQUEST_DEDUP_RETENTION_MS) {
-          const decoded = tryDecodeCachedSingleResult(existing.resultJson);
-          if (decoded) return decoded;
-        }
-      }
-      const record = await enqueueWithCompaction(tx.outbox, {
+    return ctx.runAtomicWriteTx(async (tx) =>
+      runDirectRpcDedup(
+        tx.outbox,
+        input,
+        nowMs,
+        async (): Promise<EnqueueWithProjectionResult> => {
+          const record = await enqueueWithCompaction(tx.outbox, {
+            clientId: ctx.clientId,
+            op: input.op,
+            nowIso,
+            nowMs,
+            groupId: input.groupId,
+          });
+          if (!hasProj) return { record, appliedEntities: [], deletedEntities: [] };
+          const applyRes = await tx.replica.applyEntriesMonotonic(
+            input.projection.puts ?? [],
+            input.projection.deletes,
+            input.projection.metaUpdate,
+          );
+          return {
+            record,
+            appliedEntities: applyRes.appliedEntities,
+            deletedEntities: applyRes.deletedEntities,
+          };
+        },
+        decodeCachedSingleResult,
+      ),
+    );
+  }
+
+  // Non-atomic fallback: hosts that do not provide `runAtomicWriteTx` cannot join the Replica
+  // projection and Outbox write in one transaction. Dedup lookup/recording still fails closed
+  // before any mutation is enqueued, and `enqueueWithCompaction` keeps its own Outbox transaction.
+  return runDirectRpcDedup(
+    ctx.outboxStore,
+    input,
+    nowMs,
+    async (): Promise<EnqueueWithProjectionResult> => {
+      const record = await enqueueWithCompaction(ctx.outboxStore, {
         clientId: ctx.clientId,
         op: input.op,
         nowIso,
         nowMs,
         groupId: input.groupId,
       });
-      const finalResult: EnqueueWithProjectionResult = hasProj
-        ? await tx.replica
-            .applyEntriesMonotonic(
-              input.projection.puts ?? [],
-              input.projection.deletes,
-              input.projection.metaUpdate,
-            )
-            .then((applyRes) => ({
-              record,
-              appliedEntities: applyRes.appliedEntities,
-              deletedEntities: applyRes.deletedEntities,
-            }))
-        : { record, appliedEntities: [], deletedEntities: [] };
-      if (input.requestId && tx.outbox.putRpcDedup) {
-        await tx.outbox.putRpcDedup({
-          requestId: input.requestId,
-          sessionGeneration: 0,
-          resultJson: JSON.stringify(finalResult),
-          createdAt: nowMs,
-        });
-      }
-      return finalResult;
-    });
-  }
-
-  if (input.requestId && ctx.outboxStore.getRpcDedup) {
-    const existing = await ctx.outboxStore.getRpcDedup(input.requestId);
-    if (existing && nowMs - existing.createdAt <= DIRECT_REQUEST_DEDUP_RETENTION_MS) {
-      const decoded = tryDecodeCachedSingleResult(existing.resultJson);
-      if (decoded) return decoded;
-    }
-  }
-  const record = await enqueueWithCompaction(ctx.outboxStore, {
-    clientId: ctx.clientId,
-    op: input.op,
-    nowIso,
-    nowMs,
-    groupId: input.groupId,
-  });
-  let finalResult: EnqueueWithProjectionResult = { record, appliedEntities: [], deletedEntities: [] };
-  if (hasProj) {
-    const targetReplica = ctx.rawReplicaStore ?? ctx.replicaStore;
-    const applyRes = await targetReplica.applyEntriesMonotonic(
-      input.projection.puts ?? [],
-      input.projection.deletes,
-      input.projection.metaUpdate,
-    );
-    finalResult = {
-      record,
-      appliedEntities: applyRes.appliedEntities,
-      deletedEntities: applyRes.deletedEntities,
-    };
-  }
-  if (input.requestId && ctx.outboxStore.putRpcDedup) {
-    await ctx.outboxStore.putRpcDedup({
-      requestId: input.requestId,
-      sessionGeneration: 0,
-      resultJson: JSON.stringify(finalResult),
-      createdAt: nowMs,
-    });
-  }
-  return finalResult;
+      if (!hasProj) return { record, appliedEntities: [], deletedEntities: [] };
+      const targetReplica = ctx.rawReplicaStore ?? ctx.replicaStore;
+      const applyRes = await targetReplica.applyEntriesMonotonic(
+        input.projection.puts ?? [],
+        input.projection.deletes,
+        input.projection.metaUpdate,
+      );
+      return {
+        record,
+        appliedEntities: applyRes.appliedEntities,
+        deletedEntities: applyRes.deletedEntities,
+      };
+    },
+    decodeCachedSingleResult,
+  );
 }
 
 export async function enqueueMutationGroupWithProjectionForContext(
@@ -292,7 +318,7 @@ export async function enqueueMutationGroupWithProjectionForContext(
   const nowIso = ctx.nowIso();
   const nowMs = ctx.now();
   if (!ctx.state.isLeader && ctx.tabRpcForwarder) {
-    return ctx.tabRpcForwarder.enqueueMutationGroupWithProjection({
+    const forwarded = {
       clientId: ctx.clientId,
       ops: input.ops,
       atomicity,
@@ -301,20 +327,57 @@ export async function enqueueMutationGroupWithProjectionForContext(
       nowIso,
       nowMs,
       requestId: input.requestId,
-    });
+      ...(input.sessionGeneration !== undefined
+        ? { sessionGeneration: input.sessionGeneration }
+        : {}),
+      ...(input.sentAtMs !== undefined ? { sentAtMs: input.sentAtMs } : {}),
+    };
+    return ctx.tabRpcForwarder.enqueueMutationGroupWithProjection(forwarded);
   }
   if (ctx.runAtomicWriteTx) {
-    return ctx.runAtomicWriteTx(async (tx) => {
-      if (input.requestId && tx.outbox.getRpcDedup) {
-        const existing = await tx.outbox.getRpcDedup(input.requestId);
-        if (existing && nowMs - existing.createdAt <= DIRECT_REQUEST_DEDUP_RETENTION_MS) {
-          const decoded = tryDecodeCachedGroupResult(existing.resultJson);
-          if (decoded) return decoded;
-        }
-      }
+    return ctx.runAtomicWriteTx(async (tx) =>
+      runDirectRpcDedup(
+        tx.outbox,
+        input,
+        nowMs,
+        async (): Promise<EnqueueGroupWithProjectionResult> => {
+          const records =
+            input.ops.length > 0
+              ? await enqueueGroupWithCompaction(tx.outbox, {
+                  clientId: ctx.clientId,
+                  ops: input.ops,
+                  atomicity,
+                  groupId: input.groupId,
+                  nowIso,
+                  nowMs,
+                })
+              : [];
+          if (!hasProj) return { records, appliedEntities: [], deletedEntities: [] };
+          const applyRes = await tx.replica.applyEntriesMonotonic(
+            input.projection.puts ?? [],
+            input.projection.deletes,
+            input.projection.metaUpdate,
+          );
+          return {
+            records,
+            appliedEntities: applyRes.appliedEntities,
+            deletedEntities: applyRes.deletedEntities,
+          };
+        },
+        decodeCachedGroupResult,
+      ),
+    );
+  }
+
+  // Non-atomic fallback boundary: see the single-mutation counterpart above.
+  return runDirectRpcDedup(
+    ctx.outboxStore,
+    input,
+    nowMs,
+    async (): Promise<EnqueueGroupWithProjectionResult> => {
       const records =
         input.ops.length > 0
-          ? await enqueueGroupWithCompaction(tx.outbox, {
+          ? await enqueueGroupWithCompaction(ctx.outboxStore, {
               clientId: ctx.clientId,
               ops: input.ops,
               atomicity,
@@ -323,76 +386,21 @@ export async function enqueueMutationGroupWithProjectionForContext(
               nowMs,
             })
           : [];
-      const finalResult: EnqueueGroupWithProjectionResult = hasProj
-        ? await tx.replica
-            .applyEntriesMonotonic(
-              input.projection.puts ?? [],
-              input.projection.deletes,
-              input.projection.metaUpdate,
-            )
-            .then((applyRes) => ({
-              records,
-              appliedEntities: applyRes.appliedEntities,
-              deletedEntities: applyRes.deletedEntities,
-            }))
-        : { records, appliedEntities: [], deletedEntities: [] };
-      if (input.requestId && tx.outbox.putRpcDedup) {
-        await tx.outbox.putRpcDedup({
-          requestId: input.requestId,
-          sessionGeneration: 0,
-          resultJson: JSON.stringify(finalResult),
-          createdAt: nowMs,
-        });
-      }
-      return finalResult;
-    });
-  }
-
-  if (input.requestId && ctx.outboxStore.getRpcDedup) {
-    const existing = await ctx.outboxStore.getRpcDedup(input.requestId);
-    if (existing && nowMs - existing.createdAt <= DIRECT_REQUEST_DEDUP_RETENTION_MS) {
-      const decoded = tryDecodeCachedGroupResult(existing.resultJson);
-      if (decoded) return decoded;
-    }
-  }
-  const records =
-    input.ops.length > 0
-      ? await enqueueGroupWithCompaction(ctx.outboxStore, {
-          clientId: ctx.clientId,
-          ops: input.ops,
-          atomicity,
-          groupId: input.groupId,
-          nowIso,
-          nowMs,
-        })
-      : [];
-  let finalResult: EnqueueGroupWithProjectionResult = {
-    records,
-    appliedEntities: [],
-    deletedEntities: [],
-  };
-  if (hasProj) {
-    const targetReplica = ctx.rawReplicaStore ?? ctx.replicaStore;
-    const applyRes = await targetReplica.applyEntriesMonotonic(
-      input.projection.puts ?? [],
-      input.projection.deletes,
-      input.projection.metaUpdate,
-    );
-    finalResult = {
-      records,
-      appliedEntities: applyRes.appliedEntities,
-      deletedEntities: applyRes.deletedEntities,
-    };
-  }
-  if (input.requestId && ctx.outboxStore.putRpcDedup) {
-    await ctx.outboxStore.putRpcDedup({
-      requestId: input.requestId,
-      sessionGeneration: 0,
-      resultJson: JSON.stringify(finalResult),
-      createdAt: nowMs,
-    });
-  }
-  return finalResult;
+      if (!hasProj) return { records, appliedEntities: [], deletedEntities: [] };
+      const targetReplica = ctx.rawReplicaStore ?? ctx.replicaStore;
+      const applyRes = await targetReplica.applyEntriesMonotonic(
+        input.projection.puts ?? [],
+        input.projection.deletes,
+        input.projection.metaUpdate,
+      );
+      return {
+        records,
+        appliedEntities: applyRes.appliedEntities,
+        deletedEntities: applyRes.deletedEntities,
+      };
+    },
+    decodeCachedGroupResult,
+  );
 }
 
 export async function enqueueSingleMutationForContext(
@@ -401,19 +409,26 @@ export async function enqueueSingleMutationForContext(
     readonly op: SyncMutationOp;
     readonly groupId?: string | undefined;
     readonly requestId?: string | undefined;
+    readonly sessionGeneration?: number | undefined;
+    readonly sentAtMs?: number | undefined;
   },
 ): Promise<OutboxMutationRecord> {
   const nowIso = ctx.nowIso();
   const nowMs = ctx.now();
   if (!ctx.state.isLeader && ctx.tabRpcForwarder) {
-    return ctx.tabRpcForwarder.enqueueMutation({
+    const forwarded = {
       clientId: ctx.clientId,
       op: input.op,
       groupId: input.groupId,
       nowIso,
       nowMs,
       requestId: input.requestId,
-    });
+      ...(input.sessionGeneration !== undefined
+        ? { sessionGeneration: input.sessionGeneration }
+        : {}),
+      ...(input.sentAtMs !== undefined ? { sentAtMs: input.sentAtMs } : {}),
+    };
+    return ctx.tabRpcForwarder.enqueueMutation(forwarded);
   }
   return enqueueWithCompaction(ctx.outboxStore, {
     clientId: ctx.clientId,

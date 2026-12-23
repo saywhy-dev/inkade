@@ -28,6 +28,29 @@ export interface MobileSaveDeliveryReport {
   readonly failure: MobileSaveDeliveryFailure | null;
 }
 
+export type MobileOutlineBatchMutateStatus = "applied" | "version_mismatch" | "delivery_failed";
+
+export interface MobileOutlineBatchMutateResult extends BatchOutlineNodesResult {
+  readonly status: MobileOutlineBatchMutateStatus;
+}
+
+function buildOutlineMutationFailureResult(
+  documentId: DocumentId,
+  nodes: readonly OutlineNode[],
+  status: Exclude<MobileOutlineBatchMutateStatus, "applied">,
+): MobileOutlineBatchMutateResult {
+  return {
+    status,
+    documentId,
+    tempIdMap: {},
+    created: [],
+    updated: [],
+    moved: [],
+    deletedIds: [],
+    nodes,
+  };
+}
+
 function deliverArticleMarkdown(payload: {
   readonly documentId: string;
   readonly markdown: string;
@@ -86,7 +109,7 @@ function mutateOutlineBatchLocally(
   params: UseMobileEditorSaveActionsParams,
   operations: readonly OutlineBatchOperation[],
   options?: { readonly expectedVersion?: number | undefined },
-): Promise<BatchOutlineNodesResult | void> {
+): Promise<MobileOutlineBatchMutateResult | void> {
   const { state: current } = params.latestRef.current;
   if (
     operations.length === 0 ||
@@ -95,10 +118,16 @@ function mutateOutlineBatchLocally(
   ) {
     return Promise.resolve();
   }
-  if (options?.expectedVersion !== undefined && current.version !== options.expectedVersion) {
-    return Promise.resolve();
-  }
   const docId: DocumentId = asDocumentId(current.documentId);
+  if (options?.expectedVersion !== undefined && current.version !== options.expectedVersion) {
+    return Promise.resolve(
+      buildOutlineMutationFailureResult(
+        docId,
+        params.localOutlineNodesRef.current,
+        "version_mismatch",
+      ),
+    );
+  }
   const localResult = applyOutlineBatchOpsLocally(
     docId,
     params.localOutlineNodesRef.current,
@@ -114,12 +143,12 @@ function mutateOutlineBatchLocally(
   if (!delivered) {
     params.emitDirtyState(current.documentId, true);
     params.reportSaveDelivery({ documentId: current.documentId, failure: "delivery_failed" });
-    return Promise.resolve();
+    return Promise.resolve({ ...localResult, status: "delivery_failed" });
   }
   params.reportSaveDelivery({ documentId: current.documentId, failure: null });
   params.emitDirtyState(current.documentId, false);
   params.scheduleSelectionAndTriggerEmit();
-  return Promise.resolve(localResult);
+  return Promise.resolve({ ...localResult, status: "applied" });
 }
 
 function useMobileOutlineSaveActions(params: UseMobileEditorSaveActionsParams) {
@@ -141,7 +170,7 @@ function useMobileOutlineSaveActions(params: UseMobileEditorSaveActionsParams) {
     (
       operations: readonly OutlineBatchOperation[],
       options?: { readonly expectedVersion?: number | undefined },
-    ): Promise<BatchOutlineNodesResult | void> =>
+    ): Promise<MobileOutlineBatchMutateResult | void> =>
       mutateOutlineBatchLocally(
         {
           latestRef,

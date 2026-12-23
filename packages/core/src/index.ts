@@ -17,6 +17,7 @@ export {
   type StorageMigrationRecord,
   type StorageMigrationSurface,
 } from "./local-codecs-pure.ts";
+export { AI_REWRITE_MODES, type AiRewriteMode } from "./domain-constants-pure.ts";
 export * from "./entity-registry.ts";
 export * from "./contracts/index.ts";
 export * from "./interaction-contracts.ts";

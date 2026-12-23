@@ -5,6 +5,7 @@ import {
   asSpaceId,
   asTaskId,
   asWorkflowStateId,
+  asWorkspaceId,
   type EntityLinkRecord,
   type TaskRecord,
 } from "@inkade/core";
@@ -24,7 +25,17 @@ import { FIXED_TEST_ISO, jsonResponse, makeTestDocument, makeTestTask } from "..
 import { InkadeSdkProvider } from "../provider.tsx";
 import { buildReplicaEntityRecord } from "../replica/replica-readers.ts";
 import { SyncEngineProvider } from "../sync-provider.tsx";
-import { applyOptimisticTaskPatch } from "./local-first-task-helpers.ts";
+import {
+  executeDocumentWriteWithAttachments,
+  useLocalFirstSaveDocumentContent,
+} from "./local-first-documents.ts";
+import {
+  applyOptimisticTaskPatch,
+  normalizeUpdateTaskPatch,
+  readPendingPromoteIntent,
+  recordPendingPromoteIntent,
+  sanitizePromoteTaskInput,
+} from "./local-first-task-helpers.ts";
 import {
   useLocalFirstTaskMutations,
   type LocalFirstPromoteChecklistInput,
@@ -490,5 +501,251 @@ describe("Local-first task K05 hardening & P2 retry invariants", () => {
       scheduledStartMin: null,
       durationMin: null,
     });
+  });
+
+  test("normalizeUpdateTaskPatch forwards partial schedule patches when no local task exists", () => {
+    expect(normalizeUpdateTaskPatch(null, { scheduledEndDate: "2026-01-05" })).toEqual({
+      scheduledEndDate: "2026-01-05",
+    });
+    expect(normalizeUpdateTaskPatch(undefined, { scheduledSlot: "morning" })).toEqual({
+      scheduledSlot: "morning",
+    });
+    expect(
+      normalizeUpdateTaskPatch(null, {
+        scheduledDate: null,
+        scheduledEndDate: "2026-01-05",
+        scheduledSlot: "morning",
+        scheduledStartMin: 540,
+        durationMin: 60,
+        dueDate: "2026-01-10",
+      }),
+    ).toEqual({
+      scheduledDate: null,
+      scheduledEndDate: null,
+      scheduledSlot: null,
+      scheduledStartMin: null,
+      durationMin: null,
+      dueDate: "2026-01-10",
+    });
+  });
+
+  test("anchorless same-title promotes stay independent across queries and consecutive calls while links use stable idempotency keys", async () => {
+    const docId = asDocumentId("doc_independent_promotes");
+    const spcId = asSpaceId("spc_independent_promotes");
+    const taskKeys: Array<string | null> = [];
+    const linkKeys: Array<string | null> = [];
+    const createdTaskIds: string[] = [];
+    const createdLinkIds: string[] = [];
+    let taskSeq = 0;
+    let linkSeq = 0;
+    const fetchMock: FetchLike = (input, init) => {
+      const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url = new URL(rawUrl);
+      const headers = new Headers(init?.headers);
+      if (url.pathname === "/api/v1/tasks" && init?.method === "POST") {
+        taskSeq += 1;
+        taskKeys.push(headers.get("Idempotency-Key"));
+        const task = makeTestTask({
+          id: asTaskId(`tsk_independent_${taskSeq}`),
+          spaceId: spcId,
+          title: "Same Title Task",
+        });
+        createdTaskIds.push(task.id);
+        return Promise.resolve(jsonResponse({ task }, 201));
+      }
+      if (url.pathname === "/api/v1/entity-links" && init?.method === "POST") {
+        linkSeq += 1;
+        linkKeys.push(headers.get("Idempotency-Key"));
+        const rawBody = typeof init?.body === "string" ? init.body : "{}";
+        const parsedBody = JSON.parse(rawBody) as {
+          readonly srcId?: string;
+          readonly dstId?: string;
+          readonly relationKind?: EntityLinkRecord["relationKind"];
+        };
+        const link: EntityLinkRecord = {
+          id: asLinkId(`lnk_independent_${linkSeq}`),
+          workspaceId: asWorkspaceId("ws_default"),
+          srcType: "task",
+          srcId: asTaskId(parsedBody.srcId ?? "tsk_missing"),
+          srcSpaceId: spcId,
+          dstType: "document",
+          dstId: asDocumentId(parsedBody.dstId ?? docId),
+          dstSpaceId: spcId,
+          dstUnresolvedKey: null,
+          relationKind: parsedBody.relationKind ?? "derived_from",
+          anchor: null,
+          reanchorStatus: "anchored",
+          version: 1,
+          createdAt: FIXED_TEST_ISO,
+          updatedAt: FIXED_TEST_ISO,
+        };
+        createdLinkIds.push(link.id);
+        return Promise.resolve(jsonResponse({ link }, 201));
+      }
+      return Promise.resolve(jsonResponse([], 200));
+    };
+
+    const qc = makeQueryClient();
+    const client = createInkadeClient({ baseUrl: "http://127.0.0.1:4512", fetch: fetchMock });
+    let hook!: ReturnType<typeof useLocalFirstTaskMutations>;
+    function Probe(): null {
+      hook = useLocalFirstTaskMutations();
+      return null;
+    }
+    await mountComponent(
+      <QueryClientProvider client={qc}>
+        <InkadeSdkProvider client={client}>
+          <Probe />
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+
+    const makeVars = (): LocalFirstPromoteChecklistInput => ({
+      sourceDocumentId: docId,
+      sourceSpaceId: spcId,
+      input: { spaceId: spcId, title: "Same Title Task" },
+    });
+
+    let firstResult!: Awaited<ReturnType<typeof hook.promoteChecklistWithLink.mutateAsync>>;
+    let secondResult!: Awaited<ReturnType<typeof hook.promoteChecklistWithLink.mutateAsync>>;
+    await act(async () => {
+      [firstResult, secondResult] = await Promise.all([
+        hook.promoteChecklistWithLink.mutateAsync(makeVars()),
+        hook.promoteChecklistWithLink.mutateAsync(makeVars()),
+      ]);
+    });
+    expect(taskSeq).toBe(2);
+    expect(linkSeq).toBe(2);
+    expect(new Set([firstResult.task.id, secondResult.task.id]).size).toBe(2);
+    expect(new Set([firstResult.link.id, secondResult.link.id]).size).toBe(2);
+    expect(new Set(taskKeys).size).toBe(2);
+    expect(new Set(linkKeys).size).toBe(2);
+    expect(linkKeys.every((key) => key !== null && key.length > 0)).toBe(true);
+
+    let sequentialResult!: Awaited<ReturnType<typeof hook.promoteChecklistWithLink.mutateAsync>>;
+    await act(async () => {
+      sequentialResult = await hook.promoteChecklistWithLink.mutateAsync(makeVars());
+    });
+    expect(taskSeq).toBe(3);
+    expect(createdTaskIds).toEqual(["tsk_independent_1", "tsk_independent_2", sequentialResult.task.id]);
+
+    const otherQc = makeQueryClient();
+    const intentVars = makeVars();
+    recordPendingPromoteIntent(qc, intentVars, {
+      taskId: asTaskId("tsk_isolated_intent"),
+      linkId: asLinkId("lnk_isolated_intent"),
+      requestId: "req_isolated_intent",
+    });
+    expect(readPendingPromoteIntent(qc, intentVars)?.taskId).toBe(asTaskId("tsk_isolated_intent"));
+    expect(readPendingPromoteIntent(otherQc, intentVars)).toBeUndefined();
+  });
+
+  test("executeDocumentWriteWithAttachments repeated retries on an old receipt observe the latest upload state", async () => {
+    let bodyPersistCalls = 0;
+    let draftClearCalls = 0;
+    let failOnce = true;
+    const uploadedIds: string[] = [];
+    const receipt = await executeDocumentWriteWithAttachments({
+      persistBody: () => {
+        bodyPersistCalls += 1;
+        return Promise.resolve({
+          document: makeTestDocument({ id: asDocumentId("doc_retry_latest") }),
+          mutationId: null,
+          requestId: "req_retry_latest",
+        });
+      },
+      attachments: [
+        { id: "att_a", filename: "a.png" },
+        { id: "att_b", filename: "b.png" },
+      ],
+      uploadAttachment: (_documentId, item) => {
+        uploadedIds.push(item.id);
+        if (item.id === "att_b" && failOnce) {
+          failOnce = false;
+          return Promise.reject(new Error("transient upload failure"));
+        }
+        return Promise.resolve({ url: `/api/v1/attachments/${item.id}`, filename: item.filename });
+      },
+      onDraftClearAllowed: () => {
+        draftClearCalls += 1;
+      },
+    });
+    expect(bodyPersistCalls).toBe(1);
+    expect(receipt.failedAttachments.map((item) => item.id)).toEqual(["att_b"]);
+    expect(uploadedIds).toEqual(["att_a", "att_b"]);
+
+    const firstRetry = await receipt.retryFailedAttachments();
+    expect(firstRetry.canClearDraft).toBe(true);
+    expect(firstRetry.failedAttachments).toEqual([]);
+    expect(uploadedIds).toEqual(["att_a", "att_b", "att_b"]);
+    expect(draftClearCalls).toBe(1);
+
+    const staleReceiptRetry = await receipt.retryFailedAttachments();
+    expect(staleReceiptRetry.canClearDraft).toBe(true);
+    expect(staleReceiptRetry.attachmentResults).toEqual(firstRetry.attachmentResults);
+    expect(uploadedIds).toEqual(["att_a", "att_b", "att_b"]);
+    expect(draftClearCalls).toBe(1);
+  });
+
+  test("debounced document save reports null requestId while immediate save keeps the generated requestId", async () => {
+    const replica = new MemoryReplicaStore("sdk_save_request_id_contract");
+    const { engine, outboxStore } = createOfflineEngine("sdk_save_request_id_contract", replica);
+    const qc = makeQueryClient();
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:9998",
+      fetch: () => Promise.reject(new TypeError("offline")),
+    });
+    let hook!: ReturnType<typeof useLocalFirstSaveDocumentContent>;
+    function Probe(): null {
+      hook = useLocalFirstSaveDocumentContent();
+      return null;
+    }
+    await mountComponent(
+      <QueryClientProvider client={qc}>
+        <InkadeSdkProvider client={client}>
+          <SyncEngineProvider engine={engine} replicaStore={replica} outboxStore={outboxStore}>
+            <Probe />
+          </SyncEngineProvider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+
+    const documentId = asDocumentId("doc_save_request_contract");
+    await act(async () => {
+      const debounced = await hook.mutateAsync({
+        documentId,
+        contentMarkdown: "Debounced draft",
+        immediate: false,
+      });
+      expect(debounced.requestId).toBeNull();
+      expect(debounced.mutationId).toBeNull();
+    });
+    await act(async () => {
+      const immediate = await hook.mutateAsync({
+        documentId,
+        contentMarkdown: "Immediate save",
+        immediate: true,
+      });
+      expect(immediate.requestId).toBeTruthy();
+      expect(immediate.mutationId).toBeTruthy();
+    });
+    await engine.stop();
+  });
+
+  test("sanitizePromoteTaskInput uses the localized fallbackTitle for redacted cross-space titles", () => {
+    const sanitized = sanitizePromoteTaskInput(
+      {
+        spaceId: asSpaceId("spc_public"),
+        title: "Private checklist title",
+        descriptionMarkdown: "> Private quote",
+      },
+      asSpaceId("spc_private"),
+      {
+        sourceDocumentId: asDocumentId("doc_private_fallback"),
+        fallbackTitle: "未命名",
+      },
+    );
+    expect(sanitized.title).toBe("未命名");
+    expect(sanitized.descriptionMarkdown).toBe("");
   });
 });

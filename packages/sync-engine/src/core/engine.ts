@@ -470,7 +470,12 @@ export class SyncEngine {
    */
   async enqueueMutation(
     op: SyncMutationOp,
-    options?: { readonly groupId?: string | undefined; readonly requestId?: string | undefined },
+    options?: {
+      readonly groupId?: string | undefined;
+      readonly requestId?: string | undefined;
+      readonly sessionGeneration?: number | undefined;
+      readonly sentAtMs?: number | undefined;
+    },
   ): Promise<OutboxMutationRecord> {
     if (this.activeStartPromise !== null) {
       await this.activeStartPromise.catch(() => undefined);
@@ -481,6 +486,8 @@ export class SyncEngine {
         op,
         groupId: options?.groupId,
         requestId: options?.requestId,
+        sessionGeneration: options?.sessionGeneration,
+        sentAtMs: options?.sentAtMs,
       }),
     );
     await this.ctx.refreshState();
@@ -495,7 +502,11 @@ export class SyncEngine {
   async enqueueMutationGroup(
     ops: readonly SyncMutationOp[],
     groupId?: string,
-    options?: { readonly requestId?: string | undefined },
+    options?: {
+      readonly requestId?: string | undefined;
+      readonly sessionGeneration?: number | undefined;
+      readonly sentAtMs?: number | undefined;
+    },
   ): Promise<readonly OutboxMutationRecord[]> {
     if (this.activeStartPromise !== null) {
       await this.activeStartPromise.catch(() => undefined);
@@ -505,14 +516,19 @@ export class SyncEngine {
       const nowIso = this.ctx.nowIso();
       const nowMs = this.ctx.now();
       if (!this.ctx.state.isLeader && this.ctx.tabRpcForwarder) {
-        return this.ctx.tabRpcForwarder.enqueueMutationGroup({
+        const forwarded = {
           clientId: this.ctx.clientId,
           ops,
           groupId,
           nowIso,
           nowMs,
           requestId: options?.requestId,
-        });
+          ...(options?.sessionGeneration !== undefined
+            ? { sessionGeneration: options.sessionGeneration }
+            : {}),
+          ...(options?.sentAtMs !== undefined ? { sentAtMs: options.sentAtMs } : {}),
+        };
+        return this.ctx.tabRpcForwarder.enqueueMutationGroup(forwarded);
       }
       return enqueueGroupWithCompaction(this.ctx.outboxStore, {
         clientId: this.ctx.clientId,

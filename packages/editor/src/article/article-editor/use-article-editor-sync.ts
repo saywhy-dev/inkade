@@ -37,6 +37,7 @@ export interface UseArticleEditorSyncOptions {
   readonly clearTrigger: () => void;
   readonly triggerMatchRef: React.RefObject<TriggerMatch | null>;
   readonly setAiSelectionRange: (next: AdeInlineActionSelection | null) => void;
+  readonly setLookupSelectionRange: (next: AdeInlineActionSelection | null) => void;
 }
 
 export function useArticleEditorSync({
@@ -61,6 +62,7 @@ export function useArticleEditorSync({
   clearTrigger,
   triggerMatchRef,
   setAiSelectionRange,
+  setLookupSelectionRange,
 }: UseArticleEditorSyncOptions) {
   const [uploading, setUploading] = useState(false);
 
@@ -285,6 +287,7 @@ export function useArticleEditorSync({
       triggerMatchRef.current = null;
       clearTrigger();
       setAiSelectionRange(null);
+      setLookupSelectionRange(null);
       if (editor && !editor.isDestroyed) {
         editor.commands.setContent(incomingMarkdown, {
           contentType: "markdown",
@@ -370,6 +373,7 @@ export function useArticleEditorSync({
     markdownEmitter,
     serverSyncToken,
     setAiSelectionRange,
+    setLookupSelectionRange,
     setSourceDraft,
     triggerMatchRef,
   ]);

@@ -292,6 +292,9 @@ export class ImportService {
       completeness,
       manifestDiagnostics: commitCtx.manifestDiagnostics,
       objectImport: committed.standalone,
+      restoredProjects: committed.tasksAndRelations.restoredProjects,
+      restoredTasks: committed.tasksAndRelations.restoredTasks,
+      restoredLinks: committed.tasksAndRelations.restoredLinks,
       ...(attachmentRestore ? { attachmentRestore } : {}),
     };
   }
@@ -313,6 +316,11 @@ export class ImportService {
     readonly docs: ImportedDocumentWriteResult;
     readonly wikilinksReboundCount: number;
     readonly standalone: StandaloneObjectImportReport | null;
+    readonly tasksAndRelations: {
+      readonly restoredProjects: number;
+      readonly restoredTasks: number;
+      readonly restoredLinks: number;
+    };
   }> {
     const spaceTree = await createSpaceTree(commitCtx);
     const folderSpaces = await prewarmImportFolderSpaces(commitCtx, spaceTree.ensureFolderSpace);
@@ -333,13 +341,13 @@ export class ImportService {
           writtenStorageKeys,
         })
       : null;
-    await commitImportedTasksAndRelations(
+    const tasksAndRelations = await commitImportedTasksAndRelations(
       commitCtx,
       standalone ? new Map(Object.entries(standalone.objectIdMap)) : null,
     );
     // One coalesced `import.committed` poke, published only after pass 2 made the rebinds durable.
     await commitCtx.postCommit.flush(flushDeps);
-    return { spaceTree, attachmentIds, docs, wikilinksReboundCount, standalone };
+    return { spaceTree, attachmentIds, docs, wikilinksReboundCount, standalone, tasksAndRelations };
   }
 
   private publishCommitted(

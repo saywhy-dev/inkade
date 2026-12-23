@@ -1,13 +1,11 @@
 import { ignoreExpectedError } from "@inkade/core/pure";
+import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Fragment } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 
-/**
- * Shared prefix recognized by `AiRewriteService` to force strictly read-only inline lookup mode.
- */
-export const INLINE_LOOKUP_PROMPT_PREFIX = "[INKADE_LOOKUP_READ_ONLY]";
+export const INLINE_ATOM_PLACEHOLDER = "\ufffc";
 
 export interface InlineRewriteContextSnapshot {
   readonly workspaceId?: string | undefined;
@@ -27,7 +25,23 @@ export type InlineRewriteValidationFailureReason =
   | "VERSION_MISMATCH"
   | "RANGE_INVALID"
   | "TEXT_CHANGED"
-  | "EMPTY_REPLACEMENT";
+  | "EMPTY_REPLACEMENT"
+  | "INLINE_ATOM_PROTECTED";
+
+export interface InlineRewriteInversePlan {
+  readonly inverseFrom: number;
+  readonly inverseTo: number;
+  readonly originalFragment: Fragment;
+  readonly expectedRegionText: string;
+}
+
+export interface InlineRewriteAppliedRange {
+  readonly appliedFrom: number;
+  readonly appliedTo: number;
+  readonly originalText: string;
+  readonly replacementText: string;
+  readonly inversePlan?: InlineRewriteInversePlan | undefined;
+}
 
 export type InlineRewriteValidationResult =
   | { readonly ok: true; readonly from: number; readonly to: number }
@@ -38,18 +52,41 @@ export type InlineRewriteValidationResult =
     };
 
 export type InlineRewriteApplyResult =
-  | {
-      readonly applied: true;
-      readonly from: number;
-      readonly to: number;
-      readonly originalText: string;
-      readonly replacementText: string;
-    }
+  | ({ readonly applied: true } & InlineRewriteAppliedRange)
   | {
       readonly applied: false;
       readonly reason: InlineRewriteValidationFailureReason;
       readonly currentText?: string | undefined;
     };
+
+export type InlineRewriteRevertResult =
+  | { readonly reverted: true }
+  | {
+      readonly reverted: false;
+      readonly reason: InlineRewriteValidationFailureReason;
+      readonly currentText?: string | undefined;
+    };
+
+function rangeContainsInlineAtom(
+  doc: ProseMirrorNode,
+  from: number,
+  to: number,
+): boolean {
+  if (to <= from) return false;
+  let found = false;
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (found) return false;
+    if (node.isAtom && !node.isText && node.type.name !== "hardBreak") {
+      const nodeEnd = pos + node.nodeSize;
+      if (pos < to && nodeEnd > from) {
+        found = true;
+        return false;
+      }
+    }
+    return true;
+  });
+  return found;
+}
 
 /**
  * Runs the 5-point safety check before applying an AI rewrite to a ProseMirror document:
@@ -98,8 +135,17 @@ export function validateInlineRewriteTarget(
     return { ok: false, reason: "RANGE_INVALID" };
   }
 
+  if (rangeContainsInlineAtom(doc, anchor.from, anchor.to)) {
+    return { ok: false, reason: "INLINE_ATOM_PROTECTED" };
+  }
+
   if (anchor.originalText !== undefined) {
-    const currentText = doc.textBetween(anchor.from, anchor.to, "\n");
+    const currentText = doc.textBetween(
+      anchor.from,
+      anchor.to,
+      "\n",
+      INLINE_ATOM_PLACEHOLDER,
+    );
     if (currentText !== anchor.originalText) {
       return { ok: false, reason: "TEXT_CHANGED", currentText };
     }
@@ -174,7 +220,9 @@ function buildBlockReplacementInTextblock(
   readonly replaceFrom: number;
   readonly replaceTo: number;
   readonly fragment: Fragment;
-  readonly cursorOffset: number;
+  readonly beforeBlockSize: number;
+  readonly blockFragmentSize: number;
+  readonly originalFragment: Fragment;
 } | null {
   try {
     const $from = doc.resolve(from);
@@ -205,7 +253,9 @@ function buildBlockReplacementInTextblock(
       replaceFrom,
       replaceTo,
       fragment: Fragment.fromArray(nodes),
-      cursorOffset: replaceFrom + beforeBlockSize + blockFragment.size,
+      beforeBlockSize,
+      blockFragmentSize: blockFragment.size,
+      originalFragment: Fragment.from($from.parent),
     };
   } catch (err) {
     ignoreExpectedError(err, "parse_invalid");
@@ -222,6 +272,23 @@ function isRangeInsideSingleTextblock(doc: ProseMirrorNode, from: number, to: nu
     ignoreExpectedError(err, "parse_invalid");
     return false;
   }
+}
+
+function captureOriginalRangeFragment(
+  doc: ProseMirrorNode,
+  from: number,
+  to: number,
+): Fragment {
+  try {
+    const $from = doc.resolve(from);
+    const $to = doc.resolve(to);
+    if ($from.parent.isTextblock && $from.sameParent($to)) {
+      return $from.parent.content.cut(from - $from.start(), to - $from.start());
+    }
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
+  }
+  return doc.slice(from, to).content;
 }
 
 /**
@@ -253,7 +320,8 @@ export function applyInlineRewriteSingleTransaction(
   }
 
   const originalText =
-    anchor.originalText ?? state.doc.textBetween(validation.from, validation.to, "\n");
+    anchor.originalText ??
+    state.doc.textBetween(validation.from, validation.to, "\n", INLINE_ATOM_PLACEHOLDER);
   const insideSingleTextblock = isRangeInsideSingleTextblock(
     state.doc,
     validation.from,
@@ -271,22 +339,167 @@ export function applyInlineRewriteSingleTransaction(
   const replaceFrom = blockPlan ? blockPlan.replaceFrom : validation.from;
   const replaceTo = blockPlan ? blockPlan.replaceTo : validation.to;
   const replaceFragment = blockPlan ? blockPlan.fragment : fragment;
-  const tr = state.tr
-    .replaceWith(replaceFrom, replaceTo, replaceFragment)
-    .setMeta("inkadeInlineRewrite", true);
-  const rawCursor = blockPlan ? blockPlan.cursorOffset : validation.from + fragment.size;
-  const clampedNextTo = Math.min(Math.max(replaceFrom, rawCursor), tr.doc.content.size);
+  const originalFragment = blockPlan
+    ? blockPlan.originalFragment
+    : captureOriginalRangeFragment(state.doc, validation.from, validation.to);
+  const tr = closeHistory(
+    state.tr
+      .replaceWith(replaceFrom, replaceTo, replaceFragment)
+      .setMeta("inkadeInlineRewrite", true),
+  );
+  const mappedRegionFrom = tr.mapping.map(replaceFrom, 1);
+  const mappedRegionTo = tr.mapping.map(replaceTo, -1);
+  const appliedFrom = blockPlan
+    ? mappedRegionFrom + blockPlan.beforeBlockSize
+    : mappedRegionFrom;
+  const appliedTo = blockPlan
+    ? Math.min(appliedFrom + blockPlan.blockFragmentSize, tr.doc.content.size)
+    : mappedRegionTo;
+  const clampedNextTo = Math.min(
+    Math.max(mappedRegionFrom, appliedTo),
+    tr.doc.content.size,
+  );
   tr.setSelection(TextSelection.near(tr.doc.resolve(clampedNextTo))).scrollIntoView();
   view.dispatch(tr);
   view.focus();
 
-  return {
-    applied: true,
-    from: replaceFrom,
-    to: clampedNextTo,
+  const docAfter = view.state.doc;
+  let inverseTo = mappedRegionTo;
+  // Tiptap's TrailingNode plugin may append an empty paragraph after a block rewrite that ends
+  // with a non-paragraph block (e.g. a bullet list). Include that auto-appended tail in the
+  // inverse region so reverting restores the exact original document shape.
+  if (
+    replaceTo === state.doc.content.size &&
+    inverseTo < docAfter.content.size
+  ) {
+    let onlyEmptyTrailingParagraphs = true;
+    docAfter.nodesBetween(inverseTo, docAfter.content.size, (node) => {
+      if (node.isTextblock && node.content.size > 0) {
+        onlyEmptyTrailingParagraphs = false;
+        return false;
+      }
+      if (!node.isTextblock && node.isLeaf) {
+        onlyEmptyTrailingParagraphs = false;
+        return false;
+      }
+      return true;
+    });
+    if (onlyEmptyTrailingParagraphs) {
+      inverseTo = docAfter.content.size;
+    }
+  }
+  const inversePlan: InlineRewriteInversePlan = {
+    inverseFrom: mappedRegionFrom,
+    inverseTo,
+    originalFragment,
+    expectedRegionText: docAfter.textBetween(
+      mappedRegionFrom,
+      inverseTo,
+      "\n",
+      INLINE_ATOM_PLACEHOLDER,
+    ),
+  };
+
+  const appliedResult = {
+    applied: true as const,
+    appliedFrom,
+    appliedTo,
     originalText,
     replacementText,
   };
+  Object.defineProperty(appliedResult, "inversePlan", {
+    value: inversePlan,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  return appliedResult;
+}
+
+export function revertInlineRewriteTransaction(
+  editor: Editor,
+  applied: InlineRewriteAppliedRange,
+  explicitPlan?: InlineRewriteInversePlan,
+): InlineRewriteRevertResult {
+  if (editor.isDestroyed) {
+    return { reverted: false, reason: "DOCUMENT_MISMATCH" };
+  }
+  const { state, view } = editor;
+  const maxPos = state.doc.content.size;
+  const plan = explicitPlan ?? applied.inversePlan;
+  if (!plan) {
+    if (
+      !Number.isInteger(applied.appliedFrom) ||
+      !Number.isInteger(applied.appliedTo) ||
+      applied.appliedFrom < 0 ||
+      applied.appliedTo < applied.appliedFrom ||
+      applied.appliedTo > maxPos
+    ) {
+      return { reverted: false, reason: "RANGE_INVALID" };
+    }
+    const currentText = state.doc.textBetween(
+      applied.appliedFrom,
+      applied.appliedTo,
+      "\n",
+      INLINE_ATOM_PLACEHOLDER,
+    );
+    if (currentText !== applied.replacementText) {
+      return { reverted: false, reason: "TEXT_CHANGED", currentText };
+    }
+    if (applied.originalText.length === 0) {
+      return { reverted: false, reason: "EMPTY_REPLACEMENT" };
+    }
+    const fallbackTr = closeHistory(
+      state.tr
+        .replaceWith(
+          applied.appliedFrom,
+          applied.appliedTo,
+          state.schema.text(applied.originalText),
+        )
+        .setMeta("inkadeInlineRewriteRevert", true),
+    );
+    const fallbackCursor = Math.min(
+      applied.appliedFrom + applied.originalText.length,
+      fallbackTr.doc.content.size,
+    );
+    fallbackTr.setSelection(TextSelection.near(fallbackTr.doc.resolve(fallbackCursor))).scrollIntoView();
+    view.dispatch(fallbackTr);
+    view.focus();
+    return { reverted: true };
+  }
+
+  if (
+    !Number.isInteger(plan.inverseFrom) ||
+    !Number.isInteger(plan.inverseTo) ||
+    plan.inverseFrom < 0 ||
+    plan.inverseTo < plan.inverseFrom ||
+    plan.inverseTo > maxPos
+  ) {
+    return { reverted: false, reason: "RANGE_INVALID" };
+  }
+  const currentRegionText = state.doc.textBetween(
+    plan.inverseFrom,
+    plan.inverseTo,
+    "\n",
+    INLINE_ATOM_PLACEHOLDER,
+  );
+  if (currentRegionText !== plan.expectedRegionText) {
+    return { reverted: false, reason: "TEXT_CHANGED", currentText: currentRegionText };
+  }
+  const tr = closeHistory(
+    state.tr
+      .replaceWith(plan.inverseFrom, plan.inverseTo, plan.originalFragment)
+      .setMeta("inkadeInlineRewrite", true)
+      .setMeta("inkadeInlineRewriteRevert", true),
+  );
+  const cursor = Math.min(
+    plan.inverseFrom + plan.originalFragment.size,
+    tr.doc.content.size,
+  );
+  tr.setSelection(TextSelection.near(tr.doc.resolve(cursor))).scrollIntoView();
+  view.dispatch(tr);
+  view.focus();
+  return { reverted: true };
 }
 
 interface TextSegment {
@@ -320,6 +533,9 @@ function collectLinearizedDocumentText(doc: ProseMirrorNode): {
         offset += child.text.length;
       } else if (child.type.name === "hardBreak") {
         parts.push("\n");
+        offset += 1;
+      } else if (child.isAtom && !child.isText) {
+        parts.push(INLINE_ATOM_PLACEHOLDER);
         offset += 1;
       }
     });
@@ -396,6 +612,49 @@ function findUniqueTextRange(
  * Finds a unique exact occurrence inside a live TipTap editor and replaces it in one single
  * ProseMirror transaction so undo reverts the entire rewrite atomically.
  */
+export type ExactTextRewriteApplyResult =
+  | {
+      readonly applied: true;
+      readonly appliedFrom?: number | undefined;
+      readonly appliedTo?: number | undefined;
+      readonly originalText?: string | undefined;
+      readonly replacementText?: string | undefined;
+      readonly revert?: (() => InlineRewriteRevertResult) | undefined;
+    }
+  | {
+      readonly applied: false;
+      readonly error: "MATCH_NOT_FOUND" | "AMBIGUOUS_MATCH" | "EMPTY_REPLACEMENT";
+    };
+
+function buildHiddenExactAppliedResult(
+  editor: Editor,
+  applied: Extract<InlineRewriteApplyResult, { readonly applied: true }>,
+): ExactTextRewriteApplyResult {
+  const result = { applied: true } as {
+    readonly applied: true;
+    readonly appliedFrom?: number | undefined;
+    readonly appliedTo?: number | undefined;
+    readonly originalText?: string | undefined;
+    readonly replacementText?: string | undefined;
+    readonly revert?: (() => InlineRewriteRevertResult) | undefined;
+  };
+  Object.defineProperties(result, {
+    appliedFrom: { value: applied.appliedFrom, enumerable: false },
+    appliedTo: { value: applied.appliedTo, enumerable: false },
+    originalText: { value: applied.originalText, enumerable: false },
+    replacementText: { value: applied.replacementText, enumerable: false },
+    revert: {
+      value: () => revertInlineRewriteTransaction(editor, applied),
+      enumerable: false,
+    },
+  });
+  return result;
+}
+
+/**
+ * Finds a unique exact occurrence inside a live TipTap editor and replaces it in one single
+ * ProseMirror transaction so undo reverts the entire rewrite atomically.
+ */
 export function applyExactTextRewriteSingleTx(
   editor: Editor | null,
   params: {
@@ -404,12 +663,7 @@ export function applyExactTextRewriteSingleTx(
     readonly prefixContext?: string | undefined;
     readonly suffixContext?: string | undefined;
   },
-):
-  | { readonly applied: true }
-  | {
-      readonly applied: false;
-      readonly error: "MATCH_NOT_FOUND" | "AMBIGUOUS_MATCH" | "EMPTY_REPLACEMENT";
-    } {
+): ExactTextRewriteApplyResult {
   if (!editor || editor.isDestroyed || !params.originalText) {
     return { applied: false, error: "MATCH_NOT_FOUND" };
   }
@@ -433,10 +687,19 @@ export function applyExactTextRewriteSingleTx(
   }
   const result = applyInlineRewriteSingleTransaction(
     editor,
-    { from, to, originalText: editor.state.doc.textBetween(from, to, "\n") },
+    {
+      from,
+      to,
+      originalText: editor.state.doc.textBetween(
+        from,
+        to,
+        "\n",
+        INLINE_ATOM_PLACEHOLDER,
+      ),
+    },
     params.rewrittenText,
   );
-  if (result.applied) return { applied: true };
+  if (result.applied) return buildHiddenExactAppliedResult(editor, result);
   return {
     applied: false,
     error: result.reason === "EMPTY_REPLACEMENT" ? "EMPTY_REPLACEMENT" : "MATCH_NOT_FOUND",

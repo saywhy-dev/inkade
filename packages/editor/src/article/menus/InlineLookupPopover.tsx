@@ -12,10 +12,10 @@ import { EditorPortal } from "../../core/EditorPortal.tsx";
 import { resolveEditorError } from "../../core/UserFacingErrorNotice.tsx";
 import { useFloatingSelectionMenuCoords } from "./AdeInlinePreviewPanel.tsx";
 import { resolveEditorDomAnchor } from "./floating-menu-helpers.ts";
-import { INLINE_LOOKUP_PROMPT_PREFIX } from "./inline-rewrite-transaction.ts";
 
 export interface InlineLookupPopoverProps {
   readonly editor: Editor;
+  readonly documentId?: string | undefined;
   readonly selectionRange: { readonly from: number; readonly to: number; readonly text: string };
   readonly onLookupStream: (payload: {
     readonly selectedText: string;
@@ -81,7 +81,11 @@ function restoreEditorSelectionAndScroll(editor: Editor, snapshot: SavedRestoreS
       editor.view.dispatch(tr);
       editor.view.focus();
     } catch (err) {
-      ignoreExpectedError(err, "unsupported_platform");
+      if (err instanceof RangeError) {
+        ignoreExpectedError(err, "not_found");
+      } else {
+        ignoreExpectedError(err, "cleanup_best_effort");
+      }
     }
   }
   if (snapshot.scrollParent) {
@@ -98,17 +102,41 @@ function restoreEditorSelectionAndScroll(editor: Editor, snapshot: SavedRestoreS
  */
 export function InlineLookupPopover({
   editor,
+  documentId,
   selectionRange,
   onLookupStream,
   onClose,
 }: InlineLookupPopoverProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const onLookupStreamRef = useRef(onLookupStream);
+  const tRef = useRef(t);
+  useEffect(() => {
+    onLookupStreamRef.current = onLookupStream;
+  }, [onLookupStream]);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
   const floatingRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const restoreSnapshotRef = useRef<SavedRestoreSnapshot | null>(null);
   const restoredRef = useRef(false);
+  const initialDocumentIdRef = useRef<string | undefined>(documentId);
   const [state, setState] = useState<LookupState>({ phase: "loading", text: "" });
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+
+  useEffect(() => {
+    if (documentId === undefined) return;
+    if (initialDocumentIdRef.current === undefined) {
+      initialDocumentIdRef.current = documentId;
+      return;
+    }
+    if (initialDocumentIdRef.current !== documentId) {
+      initialDocumentIdRef.current = documentId;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      onClose();
+    }
+  }, [documentId, onClose]);
 
   useLayoutEffect(() => {
     if (restoreSnapshotRef.current === null) {
@@ -144,23 +172,28 @@ export function InlineLookupPopover({
 
   const handleCopy = useCallback(() => {
     if (state.phase === "error" || !state.text.trim()) return;
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(state.text).then(() => setCopied(true)).catch((err: unknown) => {
-        ignoreExpectedError(err, "unsupported_platform");
-      });
+    setCopyState("idle");
+    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+      setCopyState("failed");
+      return;
     }
+    void navigator.clipboard
+      .writeText(state.text)
+      .then(() => setCopyState("copied"))
+      .catch(() => setCopyState("failed"));
   }, [state]);
 
   useEffect(() => {
     const controller = new AbortController();
     abortRef.current = controller;
     setState({ phase: "loading", text: "" });
+    setCopyState("idle");
 
     void (async () => {
       try {
-        const result = await onLookupStream({
+        const result = await onLookupStreamRef.current({
           selectedText: selectionRange.text,
-          prompt: `${INLINE_LOOKUP_PROMPT_PREFIX} Explain the selected word or phrase concisely with meaning, background, and brief examples.`,
+          prompt: tRef.current("editor.inlineLookupPrompt"),
           fullMarkdown: editor.getMarkdown(),
           signal: controller.signal,
           onDelta: (_chunk, accumulated) => {
@@ -174,7 +207,7 @@ export function InlineLookupPopover({
         }
       } catch (err) {
         if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
-        const resolved = resolveEditorError(err, t("editor.inlineLookupFailed"));
+        const resolved = resolveEditorError(err, tRef.current("editor.inlineLookupFailed"));
         setState({ phase: "error", message: resolved.message });
       } finally {
         if (abortRef.current === controller) {
@@ -189,7 +222,7 @@ export function InlineLookupPopover({
         abortRef.current = null;
       }
     };
-  }, [editor, onLookupStream, selectionRange.text, t]);
+  }, [editor, selectionRange.text]);
 
   const coords = useFloatingSelectionMenuCoords(
     floatingRef,
@@ -200,6 +233,12 @@ export function InlineLookupPopover({
 
   const isLoading = state.phase === "loading";
   const hasText = state.phase !== "error" && state.text.trim().length > 0;
+  let copyLabel = t("editor.inlineLookupCopy");
+  if (copyState === "copied") {
+    copyLabel = t("editor.inlineLookupCopied");
+  } else if (copyState === "failed") {
+    copyLabel = t("editor.inlineLookupCopyFailed");
+  }
 
   return (
     <EditorPortal anchor={resolveEditorDomAnchor(editor)}>
@@ -279,14 +318,17 @@ export function InlineLookupPopover({
           </span>
           {hasText && (
             <Button
+              aria-live="polite"
               data-testid="inline-lookup-copy-btn"
               onClick={handleCopy}
               size="xs"
               type="button"
               variant="outline"
             >
-              {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
-              <span>{copied ? t("editor.inlineLookupCopied") : t("editor.inlineLookupCopy")}</span>
+              {copyState === "copied" ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+              <span className={copyState === "failed" ? "text-destructive" : undefined}>
+                {copyLabel}
+              </span>
             </Button>
           )}
         </div>

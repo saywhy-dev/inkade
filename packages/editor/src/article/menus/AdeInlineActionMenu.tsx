@@ -118,11 +118,11 @@ export function AdeInlineActionMenu({
       dispatchToAde(label);
       return;
     }
+    initialContextRef.current = currentContext;
     void runner.runAction(action, label);
   };
 
   const handleUndoApplied = (): void => {
-    editor.commands.undo();
     runner.resetRequestState();
     handleClose();
   };

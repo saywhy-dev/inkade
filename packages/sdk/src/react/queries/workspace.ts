@@ -1,4 +1,10 @@
-import { queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import { useEffect } from "react";
 import type {
   DocumentKind,
   DocumentTemplate,
@@ -26,6 +32,7 @@ import {
   usePrimeQueryFromReplica,
   useRealtimeReplicaFresh,
 } from "../replica/replica-fallback.ts";
+import { watchInboxFeedViewerSync } from "../replica/replica-inbox-feed-sync.ts";
 import {
   readReplicaSavedViews,
   readReplicaSpaces,
@@ -136,8 +143,19 @@ export function useInkadeBootstrap(options?: BaseQueryOptions): UseQueryResult<B
   return useQuery({ ...workspaceQueryOptions.bootstrap(client), ...applyBaseOptions(options) });
 }
 
+function useInboxFeedViewerSync(): void {
+  const queryClient = useQueryClient();
+  const syncCtx = useOptionalSyncEngine();
+  const replicaStore = syncCtx?.replicaStore ?? null;
+  useEffect(() => {
+    if (!replicaStore) return;
+    watchInboxFeedViewerSync(queryClient, replicaStore, { online: true });
+  }, [queryClient, replicaStore]);
+}
+
 export function useInkadeWhoami(options?: BaseQueryOptions): UseQueryResult<WhoAmIScopeResponse> {
   const client = useInkadeClient();
+  useInboxFeedViewerSync();
   return useQuery({ ...workspaceQueryOptions.whoami(client), ...applyBaseOptions(options) });
 }
 
@@ -300,6 +318,7 @@ export function useInkadeInboxFeed(
   options?: BaseQueryOptions,
 ): UseQueryResult<InboxFeedResponse> {
   const client = useInkadeClient();
+  useInboxFeedViewerSync();
   return useQuery({
     ...workspaceQueryOptions.inboxFeed(client, query),
     ...applyBaseOptions(options),

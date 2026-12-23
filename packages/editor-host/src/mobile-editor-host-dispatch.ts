@@ -1,6 +1,5 @@
 import { asDocumentId, DOCUMENT_KINDS, MOBILE_CANVAS_MODES } from "@inkade/core/pure";
 import type {
-  BatchOutlineNodesResult,
   MobileCanvasMode,
   MobileCanvasThemePayload,
   MobileCanvasTrigger,
@@ -39,6 +38,9 @@ import {
   validateRewriteExpectedVersions,
 } from "./mobile-editor-rewrite.ts";
 import { captureScrollAnchor } from "./mobile-editor-scroll-anchor.ts";
+import type {
+  MobileOutlineBatchMutateResult,
+} from "./useMobileEditorSaveActions.ts";
 
 export interface HostMessageDispatchContext {
   readonly state: MobileCanvasDocumentState;
@@ -65,7 +67,7 @@ export interface HostMessageDispatchContext {
   readonly handleOutlineBatchMutate: (
     operations: readonly OutlineBatchOperation[],
     options?: { readonly expectedVersion?: number | undefined },
-  ) => Promise<BatchOutlineNodesResult | void>;
+  ) => Promise<MobileOutlineBatchMutateResult | void>;
   readonly scheduleScrollAnchorRestore: (
     targetMode: MobileCanvasMode,
     anchor: MobileScrollAnchor,
@@ -380,24 +382,50 @@ async function handleApplyRewriteMessage(
       postRewriteApplied(msg, { applied: false, error: "DELIVERY_FAILED" });
       return;
     }
+    if (batchResult.status === "version_mismatch") {
+      postRewriteApplied(msg, { applied: false, error: "VERSION_MISMATCH" });
+      return;
+    }
+    if (batchResult.status === "delivery_failed") {
+      postRewriteApplied(msg, { applied: false, error: "DELIVERY_FAILED" });
+      return;
+    }
     postRewriteApplied(msg, { applied: true });
     return;
   }
 
-  // In edit mode, prefer a single ProseMirror transaction so one `exec_command: "undo"`
-  // atomically reverts the entire rewrite with zero partial history writes.
+  // In edit mode, prefer a single ProseMirror transaction so a single history-isolated
+  // replacement can be reverted in place without touching unrelated undo history.
   if (ctx.state.mode === MOBILE_CANVAS_MODES.byKey.Edit && ctx.articleHandle?.replaceExactTextSingleTx) {
     const txResult = ctx.articleHandle.replaceExactTextSingleTx({
       originalText: msg.originalText,
       rewrittenText: msg.rewrittenText,
       prefixContext: msg.prefixContext,
       suffixContext: msg.suffixContext,
-    });
+    }) as
+      | {
+          readonly applied: true;
+          readonly appliedFrom?: number | undefined;
+          readonly appliedTo?: number | undefined;
+          readonly originalText?: string | undefined;
+          readonly replacementText?: string | undefined;
+          readonly revert?: (() => { readonly reverted: boolean }) | undefined;
+        }
+      | { readonly applied: false; readonly error: string };
     if (txResult.applied) {
       const nextMarkdown = ctx.articleHandle.flushMarkdown();
       const delivered = ctx.handleArticleSave(nextMarkdown, versionCheck.expectedVersion);
       if (!delivered) {
-        ctx.articleHandle.executeCommand("undo");
+        const revertResult = txResult.revert?.() ?? { reverted: false };
+        if (!revertResult.reverted) {
+          postRewriteApplied(msg, { applied: false, error: "ROLLBACK_FAILED" });
+          return;
+        }
+        const restoredMarkdown = ctx.articleHandle.flushMarkdown();
+        ctx.setLatestMarkdown(restoredMarkdown);
+        ctx.setLiveMarkdown(restoredMarkdown);
+        ctx.dirtySaveGuard.recordDraft(restoredMarkdown);
+        ctx.setState((prev) => ({ ...prev, markdown: restoredMarkdown }));
         postRewriteApplied(msg, { applied: false, error: "DELIVERY_FAILED" });
         return;
       }

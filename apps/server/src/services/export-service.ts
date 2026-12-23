@@ -331,10 +331,7 @@ function buildExportedDocumentSchemas(
   spacePaths: ReadonlyMap<SpaceId, string>,
   exportedSpaceIds: ReadonlySet<SpaceId>,
 ): ExportedDocumentSchemaEntry[] {
-  const includeAllDocumentSchemas =
-    principal.scope.spaceIds === "*" &&
-    principal.scope.tagAllowlist === undefined &&
-    principal.scope.allowedEntityTypes === undefined;
+  const includeAllDocumentSchemas = hasUnrestrictedEntityReadScope(principal);
   const exportedSchemas: ExportedDocumentSchemaEntry[] = [];
   for (const schema of docSchemas) {
     if (schema.fields.length === 0) continue;
@@ -360,8 +357,6 @@ async function countExportWarningEntities(
 ): Promise<readonly (readonly [string, number])[]> {
   const workspaceId = principal.workspaceId;
   const unrestricted = isUnrestrictedAdmin(principal);
-  const taskScope = buildEntityScopePushdown(principal, allSpaces, "task");
-  const projectScope = buildEntityScopePushdown(principal, allSpaces, "project");
   const commentScope = buildEntityScopePushdown(principal, allSpaces, "entity_comment");
   const savedViewScope = buildEntityScopePushdown(principal, allSpaces, "saved_view");
   const canCountSavedViews =
@@ -369,33 +364,6 @@ async function countExportWarningEntities(
     (!savedViewScope.isEmpty &&
       principal.scope.spaceIds === "*" &&
       principal.scope.tagAllowlist === undefined);
-
-  const countTasks = async (): Promise<number> => {
-    if (unrestricted) {
-      return (await kernel.work.listTasks(workspaceId, { limit: 1, includeCompleted: true })).total;
-    }
-    if (taskScope.isEmpty) return 0;
-    return (
-      await kernel.work.listTasks(workspaceId, {
-        limit: 1,
-        includeCompleted: true,
-        scope: taskScope.filter,
-      })
-    ).total;
-  };
-
-  const countProjects = async (): Promise<number> => {
-    if (unrestricted) {
-      return (await kernel.work.listProjects(workspaceId, { includeArchived: true })).length;
-    }
-    if (projectScope.isEmpty) return 0;
-    return (
-      await kernel.work.listProjects(workspaceId, {
-        includeArchived: true,
-        scope: projectScope.filter,
-      })
-    ).length;
-  };
 
   const countComments = async (): Promise<number> => {
     if (unrestricted) {
@@ -418,35 +386,44 @@ async function countExportWarningEntities(
     return (await kernel.object.listSavedViews(workspaceId)).length;
   };
 
-  const [taskCount, projectCount, commentCount, savedViewCount] = await Promise.all([
-    countTasks(),
-    countProjects(),
+  const [commentCount, savedViewCount] = await Promise.all([
     countComments(),
     countSavedViews(),
   ]);
   return [
-    ["task", taskCount],
-    ["project", projectCount],
     ["comment", commentCount],
     ["saved view", savedViewCount],
   ];
+}
+
+interface WorkspaceExportWarningSummary {
+  readonly warnings: readonly string[];
+  readonly hasUnexportedBuiltIns: boolean;
 }
 
 async function collectWorkspaceExportWarnings(
   kernel: InkadeDbKernel,
   principal: Principal,
   allSpaces: readonly Space[],
-): Promise<string[]> {
+  tasksTruncated: boolean,
+): Promise<WorkspaceExportWarningSummary> {
   const warnings: string[] = [];
   const entries = await countExportWarningEntities(kernel, principal, allSpaces);
+  let hasUnexportedBuiltIns = false;
   for (const [label, count] of entries) {
     if (count > 0) {
+      hasUnexportedBuiltIns = true;
       warnings.push(
         `Workspace ZIP export does not include ${count} built-in ${label}(s); use the SQLite database backup for full disaster recovery.`,
       );
     }
   }
-  return warnings;
+  if (tasksTruncated) {
+    warnings.push(
+      "Workspace ZIP export truncated tasks or relations at the export pagination limit; use the SQLite database backup for full disaster recovery.",
+    );
+  }
+  return { warnings, hasUnexportedBuiltIns };
 }
 
 /**
@@ -531,10 +508,7 @@ function buildAuthorizedSpaceManifest(
   spacePaths: ReadonlyMap<SpaceId, string>,
   exportedSpaceIds: ReadonlySet<SpaceId>,
 ): readonly InkadeWorkspaceSpaceManifestEntry[] {
-  const isUnrestrictedScope =
-    principal.scope.spaceIds === "*" &&
-    principal.scope.tagAllowlist === undefined &&
-    principal.scope.allowedEntityTypes === undefined;
+  const isUnrestrictedScope = hasUnrestrictedEntityReadScope(principal);
   const allowedSpaceIds = isUnrestrictedScope ? "*" : resolveAllowedSpaceIds(principal.scope, allSpaces);
   return allSpaces
     .filter((s) => isUnrestrictedScope || (exportedSpaceIds.has(s.id) && (allowedSpaceIds === "*" || allowedSpaceIds.has(s.id))))
@@ -872,11 +846,13 @@ export class ExportService {
       );
     }
 
-    const exportWarnings = await collectWorkspaceExportWarnings(
+    const warningSummary = await collectWorkspaceExportWarnings(
       this.kernel,
       principal,
       allSpaces,
+      tasksAndRelations.truncated,
     );
+    const exportWarnings = [...warningSummary.warnings];
     const isRestrictedScope = !hasUnrestrictedEntityReadScope(principal);
     if (isRestrictedScope) {
       exportWarnings.push(
@@ -890,7 +866,9 @@ export class ExportService {
     const overallCompleteness =
       isRestrictedScope ||
       attachmentManifest.completeness === "partial" ||
-      standalone.manifest.completeness === "partial"
+      standalone.manifest.completeness === "partial" ||
+      warningSummary.hasUnexportedBuiltIns ||
+      tasksAndRelations.truncated
         ? "partial"
         : "complete";
     const backupManifest: WorkspaceBackupManifest = {

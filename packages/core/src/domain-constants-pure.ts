@@ -206,6 +206,9 @@ export type FilterRuleOperator = (typeof FILTER_RULE_OPERATORS.values)[number];
 export const SORT_DIRECTIONS = /*#__PURE__*/ defineLiteralSet(["asc", "desc"]);
 export type SortDirection = (typeof SORT_DIRECTIONS.values)[number];
 
+export const AI_REWRITE_MODES = /*#__PURE__*/ defineLiteralSet(["rewrite", "lookup"]);
+export type AiRewriteMode = (typeof AI_REWRITE_MODES.values)[number];
+
 export const TOKEN_PERMISSIONS = /*#__PURE__*/ defineLiteralSet(["read", "append", "write", "admin"]);
 export type TokenPermission = (typeof TOKEN_PERMISSIONS.values)[number];
 

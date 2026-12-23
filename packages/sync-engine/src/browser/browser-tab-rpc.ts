@@ -159,11 +159,36 @@ function resolveDefaultTabLifecycleTarget(): LifecycleTargetLike | null {
   return null;
 }
 
-function createRpcRequestId(prefix: string): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `${prefix}_${crypto.randomUUID()}`;
+let rpcFallbackSequence = 0;
+
+function createRandomToken(): string {
+  const cryptoObj = globalThis.crypto;
+  if (typeof cryptoObj?.getRandomValues === "function") {
+    const bytes = new Uint8Array(8);
+    cryptoObj.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   }
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  rpcFallbackSequence += 1;
+  return `${Date.now().toString(36)}_${rpcFallbackSequence.toString(36)}`;
+}
+
+function createRpcRequestId(prefix: string): string {
+  const cryptoObj = globalThis.crypto;
+  if (typeof cryptoObj?.randomUUID === "function") {
+    return `${prefix}_${cryptoObj.randomUUID()}`;
+  }
+  return `${prefix}_${createRandomToken()}`;
+}
+
+function toSqliteRpcError(errorCode: string, errorMessage: string): SqliteRpcError | null {
+  if (
+    errorCode === "RPC_REQUEST_EXPIRED" ||
+    errorCode === "RPC_STALE_GENERATION" ||
+    errorCode === "RPC_DEDUP_CACHE_CORRUPT"
+  ) {
+    return new SqliteRpcError(errorCode, errorMessage);
+  }
+  return null;
 }
 
 class TabRpcSelfPromotedError extends Error {
@@ -179,10 +204,21 @@ function isTabRpcRequest(
   return parseTabRpcRequest(value) !== null;
 }
 
+function isDedupCacheCorruptErrorReply(value: unknown): value is TabRpcResponseMessage {
+  if (typeof value !== "object" || value === null) return false;
+  if (!("kind" in value) || value.kind !== "rpc_error_response") return false;
+  if (!("requestId" in value) || typeof value.requestId !== "string" || value.requestId.length === 0) {
+    return false;
+  }
+  if (!("ok" in value) || value.ok !== false) return false;
+  if (!("errorCode" in value) || value.errorCode !== "RPC_DEDUP_CACHE_CORRUPT") return false;
+  return "errorMessage" in value && typeof value.errorMessage === "string";
+}
+
 function isTabRpcResponseOrSignal(
   value: unknown,
 ): value is TabRpcResponseMessage | TabRpcLifecycleBroadcast {
-  return isValidTabRpcResponseOrSignal(value);
+  return isValidTabRpcResponseOrSignal(value) || isDedupCacheCorruptErrorReply(value);
 }
 
 function isEntityRefArray(value: unknown): value is readonly EntityRef[] {
@@ -731,14 +767,18 @@ export class BrowserTabRpcClient {
   async mutate<TPayload = unknown, TResult = unknown>(
     op: string,
     payload: TPayload,
-    options?: { readonly requestId?: string | undefined; readonly sentAtMs?: number | undefined },
+    options?: {
+      readonly requestId?: string | undefined;
+      readonly sessionGeneration?: number | undefined;
+      readonly sentAtMs?: number | undefined;
+    },
   ): Promise<{ readonly replayed: boolean; readonly result: TResult }> {
     const requestId = options?.requestId ?? createRpcRequestId("rpc");
     const sentAtMs = options?.sentAtMs ?? this.now();
     const request: TabMutationRpcRequest<TPayload> = {
       kind: "rpc_mutation_request",
       requestId,
-      sessionGeneration: this.sessionGeneration,
+      sessionGeneration: options?.sessionGeneration ?? this.sessionGeneration,
       op,
       sentAtMs,
       payload,
@@ -753,12 +793,8 @@ export class BrowserTabRpcClient {
           if (reply.errorCode === "PAYLOAD_TOO_LARGE") {
             throw new SyncEngineOperationError(reply.errorCode, reply.errorMessage);
           }
-          if (
-            reply.errorCode === "RPC_REQUEST_EXPIRED" ||
-            reply.errorCode === "RPC_STALE_GENERATION"
-          ) {
-            throw new SqliteRpcError(reply.errorCode, reply.errorMessage);
-          }
+          const rpcError = toSqliteRpcError(reply.errorCode, reply.errorMessage);
+          if (rpcError) throw rpcError;
           throw new Error(`${reply.errorCode}: ${reply.errorMessage}`);
         }
         if (reply.kind !== "rpc_mutation_response") {
@@ -799,12 +835,8 @@ export class BrowserTabRpcClient {
       senderTabId: this.tabId,
     });
     if (!reply.ok) {
-      if (
-        reply.errorCode === "RPC_REQUEST_EXPIRED" ||
-        reply.errorCode === "RPC_STALE_GENERATION"
-      ) {
-        throw new SqliteRpcError(reply.errorCode, reply.errorMessage);
-      }
+      const rpcError = toSqliteRpcError(reply.errorCode, reply.errorMessage);
+      if (rpcError) throw rpcError;
       throw new Error(`${reply.errorCode}: ${reply.errorMessage}`);
     }
     if (reply.kind !== "rpc_query_ids_response") {
@@ -825,12 +857,8 @@ export class BrowserTabRpcClient {
       senderTabId: this.tabId,
     });
     if (!reply.ok) {
-      if (
-        reply.errorCode === "RPC_REQUEST_EXPIRED" ||
-        reply.errorCode === "RPC_STALE_GENERATION"
-      ) {
-        throw new SqliteRpcError(reply.errorCode, reply.errorMessage);
-      }
+      const rpcError = toSqliteRpcError(reply.errorCode, reply.errorMessage);
+      if (rpcError) throw rpcError;
       throw new Error(`${reply.errorCode}: ${reply.errorMessage}`);
     }
     if (reply.kind !== "rpc_hydrate_entities_response") {

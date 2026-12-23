@@ -41,6 +41,8 @@ export const IMPORT_MANIFEST_PATHS = [
   "_inkade/document-schemas.json",
   "_inkade/document-assets.json",
   "_inkade/outline-nodes.json",
+  "_inkade/tasks.json",
+  "_inkade/relations.json",
   "_inkade/warnings.json",
 ] as const;
 export type ImportManifestPath = (typeof IMPORT_MANIFEST_PATHS)[number];
@@ -136,4 +138,7 @@ export interface ImportCommitResult {
   readonly completeness?: ImportCompleteness | undefined;
   readonly manifestDiagnostics?: readonly ImportManifestDiagnostic[] | undefined;
   readonly attachmentRestore?: WorkspaceAttachmentRestoreReport | undefined;
+  readonly restoredProjects?: number | undefined;
+  readonly restoredTasks?: number | undefined;
+  readonly restoredLinks?: number | undefined;
 }

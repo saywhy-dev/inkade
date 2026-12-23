@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync, zipSync } from "fflate";
-import { asApiTokenId, asSpaceId, type PdfAnnotation } from "@inkade/core";
+import { asApiTokenId, asSpaceId, asUserId, type PdfAnnotation } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, INLINE_MIGRATION_JOURNAL } from "@inkade/db";
 import type { Principal } from "../../types.ts";
+import { resolveRestoredTaskTrustTier } from "./commit/tasks-and-relations.ts";
 import {
   buildMinimalPdfBytes,
   cleanupAllTestServers,
@@ -225,8 +226,8 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
 
     const exported = await services.export.exportWorkspaceZip(sourceOwner);
     const warningText = exported.warnings.join("\n");
-    expect(warningText).toMatch(/task/i);
-    expect(warningText).toMatch(/project/i);
+    expect(warningText).not.toMatch(/built-in task/i);
+    expect(warningText).not.toMatch(/built-in project/i);
     expect(warningText).toMatch(/comment/i);
     expect(warningText).toMatch(/saved view/i);
     const exportedEntries = unzipSync(exported.bytes);
@@ -264,8 +265,8 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
       conflictPolicy: "rename",
     });
     const importedWarningText = imported.warnings.join("\n");
-    expect(importedWarningText).toMatch(/task/i);
-    expect(importedWarningText).toMatch(/project/i);
+    expect(importedWarningText).not.toMatch(/built-in task/i);
+    expect(importedWarningText).not.toMatch(/built-in project/i);
     expect(importedWarningText).toMatch(/comment/i);
     expect(importedWarningText).toMatch(/saved view/i);
 
@@ -442,12 +443,7 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
     };
     const spaceExport = await services.export.exportWorkspaceZip(spaceToken);
     expect(spaceExport.completeness).toBe("partial");
-    expect(spaceExport.warnings).toContain(
-      "Workspace ZIP export does not include 2 built-in task(s); use the SQLite database backup for full disaster recovery.",
-    );
-    expect(spaceExport.warnings).toContain(
-      "Workspace ZIP export does not include 1 built-in project(s); use the SQLite database backup for full disaster recovery.",
-    );
+    expect(spaceExport.warnings.some((w) => /built-in (task|project)/i.test(w))).toBe(false);
     expect(spaceExport.warnings).toContain(
       "Workspace ZIP export does not include 1 built-in comment(s); use the SQLite database backup for full disaster recovery.",
     );
@@ -490,9 +486,7 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
     };
     const tagExport = await services.export.exportWorkspaceZip(tagToken);
     expect(tagExport.completeness).toBe("partial");
-    expect(tagExport.warnings).toContain(
-      "Workspace ZIP export does not include 1 built-in task(s); use the SQLite database backup for full disaster recovery.",
-    );
+    expect(tagExport.warnings.some((w) => /built-in (task|project)/i.test(w))).toBe(false);
     expect(tagExport.warnings).toContain(
       "Workspace ZIP export does not include 1 built-in comment(s); use the SQLite database backup for full disaster recovery.",
     );
@@ -668,7 +662,8 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
     );
     expect(Number.isNaN(Date.parse(manifest.exportedAt))).toBe(false);
     expect(manifest.completeness).toBe("complete");
-    expect(exported.warnings.some((w) => /2 built-in task\(s\)/i.test(w))).toBe(true);
+    expect(exported.warnings.some((w) => /built-in task\(s\)/i.test(w))).toBe(false);
+    expect(zipEntries["_inkade/tasks.json"]).toBeDefined();
 
     // Restore into a completely isolated empty SQLite database via CommandPipeline.
     const target = await createTestApp({
@@ -696,7 +691,8 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
       (imported.manifestDiagnostics ?? []).filter((d) => d.severity === "error"),
     ).toEqual([]);
     expect(imported.completeness).toBe("complete");
-    expect(imported.warnings.some((w) => /2 built-in task\(s\)/i.test(w))).toBe(true);
+    expect(imported.warnings.some((w) => /built-in task\(s\)/i.test(w))).toBe(false);
+    expect(imported.restoredTasks).toBeGreaterThanOrEqual(2);
 
     const dstKernel = target.instance.kernel;
     const dstServices = target.instance.services;
@@ -955,5 +951,429 @@ describe("Wave 1B workspace ZIP fidelity round-trip", () => {
         (l) => l.dstType === "document" && l.dstId === restoredClip!.id && l.relationKind === "derived_from",
       ),
     ).toBe(true);
+  });
+  test("resolveRestoredTaskTrustTier never escalates lower backup trust tiers", () => {
+    const owner = makeOwnerPrincipal();
+    expect(resolveRestoredTaskTrustTier(owner, "agent_authored")).toBe("agent_authored");
+    expect(resolveRestoredTaskTrustTier(owner, "external_clip")).toBe("external_clip");
+    expect(resolveRestoredTaskTrustTier(owner, "external_ingest")).toBe("external_ingest");
+    expect(resolveRestoredTaskTrustTier(owner, "collaborator_input")).toBe("collaborator_input");
+    expect(resolveRestoredTaskTrustTier(owner, "owner_authored")).toBe("owner_authored");
+  });
+
+  test("EXT-2: tagAllowlist token exports and restores tagged projects without zero-filtering", async () => {
+    const source = await createTestApp({
+      prefix: "inkade-ext2-source-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const services = source.instance.services;
+    const kernel = source.instance.kernel;
+    const taggedProject = await services.project.createProject(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      name: "Tagged Public Project",
+      keyPrefix: "TGP",
+    });
+    await kernel.object.replaceTagsForEntity(
+      owner.workspaceId,
+      taggedProject.spaceId,
+      { entityType: "project", entityId: taggedProject.id },
+      ["public"],
+    );
+    await services.project.createProject(owner, {
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      name: "Untagged Secret Project",
+      keyPrefix: "USP",
+    });
+
+    const tagToken: Principal = {
+      kind: "token",
+      tokenId: asApiTokenId("tok_ext2_tag_allowlist"),
+      tokenName: "tag-allowlist-reader",
+      workspaceId: owner.workspaceId,
+      actorType: "agent",
+      actorId: asApiTokenId("tok_ext2_tag_allowlist"),
+      scope: {
+        permission: "read",
+        spaceIds: "*",
+        tagAllowlist: ["public"],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    };
+    const exported = await services.export.exportWorkspaceZip(tagToken);
+    expect(exported.completeness).toBe("partial");
+    const entries = unzipSync(exported.bytes);
+    const tasksJsonText = entries["_inkade/tasks.json"]
+      ? strFromU8(entries["_inkade/tasks.json"])
+      : "";
+    expect(tasksJsonText).toContain("Tagged Public Project");
+    expect(tasksJsonText).not.toContain("Untagged Secret Project");
+
+    const target = await createTestApp({
+      prefix: "inkade-ext2-target-",
+      inMemory: true,
+    });
+    const targetOwner = makeOwnerPrincipal();
+    const imported = await target.instance.services.importHub.commitImport(targetOwner, {
+      format: "obsidian",
+      filename: "ext2-tag-allowlist.zip",
+      payloadBase64: Buffer.from(exported.bytes).toString("base64"),
+      conflictPolicy: "rename",
+    });
+    expect(imported.restoredProjects).toBe(1);
+    const restoredProjects = await target.instance.kernel.work.listProjects(
+      targetOwner.workspaceId,
+      { includeArchived: true },
+    );
+    expect(restoredProjects.some((project) => project.name === "Tagged Public Project")).toBe(true);
+    expect(restoredProjects.some((project) => project.name === "Untagged Secret Project")).toBe(false);
+  });
+
+  test("L1-P1-3 + EXT-3: round-trips trashed/timestamped tasks, anti-escalates trustTier, preserves project refs/archive, reanchorStatus, and >1000 links", async () => {
+    const source = await createTestApp({
+      prefix: "inkade-p13-ext3-source-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const services = source.instance.services;
+    const kernel = source.instance.kernel;
+    const spaceId = asSpaceId(DEFAULT_SPACE_IDS.research);
+
+    const descriptionDoc = await services.document.createDocument(owner, {
+      spaceId,
+      kind: "article",
+      title: "Project Description",
+      contentMarkdown: "# Project Description\n",
+    });
+    const guidanceDoc = await services.document.createDocument(owner, {
+      spaceId,
+      kind: "article",
+      title: "Project Guidance",
+      contentMarkdown: "# Project Guidance\n",
+    });
+    await services.document.attestOwnerDocument(owner, guidanceDoc.id);
+    const linkTargetDoc = await services.document.createDocument(owner, {
+      spaceId,
+      kind: "article",
+      title: "Link Target Doc",
+      contentMarkdown: "# Link Target\n",
+    });
+
+    const project = await services.project.createProject(owner, {
+      spaceId,
+      name: "Fidelity EXT3 Project",
+      keyPrefix: "EX3",
+      leadId: asUserId("usr_fidelity_lead"),
+      descriptionDocId: descriptionDoc.id,
+      guidanceDocId: guidanceDoc.id,
+    });
+    const archivedAt = "2024-05-06T07:08:09.000Z";
+    await services.project.archiveProject(owner, project.id);
+    kernel.sqlite
+      .query("UPDATE projects SET archived_at = ? WHERE id = ?")
+      .run(archivedAt, project.id);
+    kernel.sqlite
+      .query("UPDATE objects SET trashed_at = ? WHERE id = ?")
+      .run(archivedAt, project.id);
+
+    const projectLink = await kernel.object.createLink(owner.workspaceId, {
+      srcType: "project",
+      srcId: project.id,
+      srcSpaceId: spaceId,
+      dstType: "document",
+      dstId: descriptionDoc.id,
+      dstSpaceId: spaceId,
+      relationKind: "relates_to",
+    });
+    await kernel.object.updateReanchorStatus(owner.workspaceId, projectLink.id, "orphaned");
+
+    const completedAt = "2025-01-02T03:04:05.000Z";
+    const canceledAt = "2025-02-03T04:05:06.000Z";
+    const trashedAt = "2025-03-04T05:06:07.000Z";
+    const completedTask = await services.task.createTask(owner, {
+      spaceId,
+      title: "Completed Agent Task",
+      parseQuickSyntax: false,
+      sourceKind: "markdown_mirror",
+      assigneeId: asUserId("usr_fidelity_assignee"),
+    });
+    await kernel.work.updateTask(
+      owner.workspaceId,
+      completedTask.id,
+      {},
+      { completedAt, trustTier: "agent_authored" },
+    );
+    const canceledTask = await services.task.createTask(owner, {
+      spaceId,
+      title: "Canceled External Task",
+      parseQuickSyntax: false,
+    });
+    await kernel.work.updateTask(
+      owner.workspaceId,
+      canceledTask.id,
+      {},
+      { canceledAt, trustTier: "external_clip" },
+    );
+    const trashedTask = await services.task.createTask(owner, {
+      spaceId,
+      title: "Trashed Ingest Task",
+      parseQuickSyntax: false,
+    });
+    await kernel.work.updateTask(
+      owner.workspaceId,
+      trashedTask.id,
+      {},
+      { trustTier: "external_ingest" },
+    );
+    await kernel.work.trashTaskTree(owner.workspaceId, trashedTask.id, trashedAt);
+
+    const LINK_BULK_COUNT = 1005;
+    for (let i = 0; i < LINK_BULK_COUNT; i += 1) {
+      await kernel.object.createLink(owner.workspaceId, {
+        srcType: "document",
+        srcId: descriptionDoc.id,
+        srcSpaceId: spaceId,
+        dstType: "document",
+        dstId: linkTargetDoc.id,
+        dstSpaceId: spaceId,
+        relationKind: "relates_to",
+        anchor: { anchorText: `page-link-${i}` },
+      });
+    }
+
+    const exported = await services.export.exportWorkspaceZip(owner);
+    const entries = unzipSync(exported.bytes);
+    const tasksManifestRaw = entries["_inkade/tasks.json"];
+    if (!tasksManifestRaw) throw new Error("missing _inkade/tasks.json");
+    const tasksManifest = JSON.parse(strFromU8(tasksManifestRaw)) as {
+      readonly projects: readonly Record<string, unknown>[];
+      readonly tasks: readonly Record<string, unknown>[];
+    };
+    expect(
+      tasksManifest.projects.some(
+        (entry) =>
+          entry["name"] === "Fidelity EXT3 Project" &&
+          entry["leadId"] === "usr_fidelity_lead" &&
+          entry["descriptionDocId"] === descriptionDoc.id &&
+          entry["guidanceDocId"] === guidanceDoc.id &&
+          entry["archivedAt"] === archivedAt,
+      ),
+    ).toBe(true);
+    expect(
+      tasksManifest.tasks.some(
+        (entry) =>
+          entry["title"] === "Completed Agent Task" &&
+          entry["trustTier"] === "agent_authored" &&
+          entry["completedAt"] === completedAt &&
+          entry["sourceKind"] === "markdown_mirror" &&
+          entry["assigneeId"] === "usr_fidelity_assignee",
+      ),
+    ).toBe(true);
+    expect(
+      tasksManifest.tasks.some(
+        (entry) =>
+          entry["title"] === "Trashed Ingest Task" &&
+          entry["trashedAt"] === trashedAt &&
+          entry["trustTier"] === "external_ingest",
+      ),
+    ).toBe(true);
+
+    const relationsManifest = JSON.parse(strFromU8(entries["_inkade/relations.json"]!)) as {
+      readonly links: readonly Record<string, unknown>[];
+    };
+    expect(relationsManifest.links.length).toBeGreaterThanOrEqual(LINK_BULK_COUNT + 1);
+    expect(relationsManifest.links.some((link) => link["reanchorStatus"] === "orphaned")).toBe(true);
+
+    const target = await createTestApp({
+      prefix: "inkade-p13-ext3-target-",
+      inMemory: true,
+    });
+    const targetOwner = makeOwnerPrincipal();
+    const targetServices = target.instance.services;
+    const targetKernel = target.instance.kernel;
+    const imported = await targetServices.importHub.commitImport(targetOwner, {
+      format: "obsidian",
+      filename: "p13-ext3.zip",
+      payloadBase64: Buffer.from(exported.bytes).toString("base64"),
+      conflictPolicy: "rename",
+    });
+    expect(
+      (imported.manifestDiagnostics ?? []).filter((entry) => entry.severity === "error"),
+    ).toEqual([]);
+    expect(imported.completeness).toBe("complete");
+    expect(imported.restoredProjects).toBe(1);
+    expect(imported.restoredTasks).toBeGreaterThanOrEqual(3);
+    expect(imported.restoredLinks).toBeGreaterThanOrEqual(LINK_BULK_COUNT + 1);
+
+    const summaries = await targetKernel.proseTree.listDocumentSummaries(
+      targetOwner.workspaceId,
+      { includeTrashed: false, includeSystem: false, limit: null },
+    );
+    const restoredDescription = summaries.find((doc) => doc.title === "Project Description");
+    const restoredGuidance = summaries.find((doc) => doc.title === "Project Guidance");
+    const restoredLinkTarget = summaries.find((doc) => doc.title === "Link Target Doc");
+    expect(restoredDescription).toBeDefined();
+    expect(restoredGuidance).toBeDefined();
+    expect(restoredLinkTarget).toBeDefined();
+    const restoredGuidanceDoc = await targetKernel.proseTree.getDocumentById(
+      targetOwner.workspaceId,
+      restoredGuidance!.id,
+    );
+    expect(restoredGuidanceDoc?.ownerAttestedAt).toBeTruthy();
+    expect(restoredGuidanceDoc?.trustTier).toBe("owner_authored");
+
+    const restoredProjects = await targetKernel.work.listProjects(targetOwner.workspaceId, {
+      includeArchived: true,
+    });
+    const restoredProject = restoredProjects.find(
+      (entry) => entry.name === "Fidelity EXT3 Project",
+    );
+    expect(restoredProject).toBeDefined();
+    expect(restoredProject?.leadId).toBe(asUserId("usr_fidelity_lead"));
+    expect(restoredProject?.descriptionDocId).toBe(restoredDescription!.id);
+    expect(restoredProject?.guidanceDocId).toBe(restoredGuidance!.id);
+    expect(restoredProject?.archivedAt).toBe(archivedAt);
+
+    const restoredTasksPage = await targetKernel.work.listTasks(targetOwner.workspaceId, {
+      includeCompleted: true,
+      includeTrashed: true,
+      limit: 200,
+    });
+    const restoredTasks = restoredTasksPage.tasks;
+    const restoredCompleted = restoredTasks.find((task) => task.title === "Completed Agent Task");
+    const restoredCanceled = restoredTasks.find((task) => task.title === "Canceled External Task");
+    const restoredTrashed = restoredTasks.find((task) => task.title === "Trashed Ingest Task");
+    expect(restoredCompleted?.completedAt).toBe(completedAt);
+    expect(restoredCompleted?.trustTier).toBe("agent_authored");
+    expect(restoredCompleted?.sourceKind).toBe("markdown_mirror");
+    expect(restoredCompleted?.assigneeId).toBe(asUserId("usr_fidelity_assignee"));
+    expect(restoredCanceled?.canceledAt).toBe(canceledAt);
+    expect(restoredCanceled?.trustTier).toBe("external_clip");
+    expect(restoredTrashed?.trashedAt).toBe(trashedAt);
+    expect(restoredTrashed?.trustTier).toBe("external_ingest");
+
+    const restoredProjectLinks = await targetKernel.object.listLinks(targetOwner.workspaceId, {
+      srcType: "project",
+      srcId: restoredProject!.id,
+      scope: { includeTrashed: true },
+    });
+    expect(
+      restoredProjectLinks.some(
+        (link) =>
+          link.dstId === restoredDescription!.id &&
+          link.relationKind === "relates_to" &&
+          link.reanchorStatus === "orphaned",
+      ),
+    ).toBe(true);
+
+    const restoredBulkLinks: Awaited<
+      ReturnType<typeof targetKernel.object.listLinks>
+    >[number][] = [];
+    let before: { readonly updatedAt: string; readonly id: string } | undefined;
+    for (let page = 0; page < 5; page += 1) {
+      const batch = await targetKernel.object.listLinks(targetOwner.workspaceId, {
+        srcType: "document",
+        srcId: restoredDescription!.id,
+        dstType: "document",
+        dstId: restoredLinkTarget!.id,
+        limit: 1000,
+        ...(before ? { before } : {}),
+      });
+      restoredBulkLinks.push(...batch);
+      if (batch.length < 1000) break;
+      const last = batch[batch.length - 1]!;
+      before = { updatedAt: last.updatedAt, id: last.id };
+    }
+    expect(restoredBulkLinks).toHaveLength(LINK_BULK_COUNT);
+    expect(restoredBulkLinks.some((link) => link.anchor?.anchorText === "page-link-1004")).toBe(true);
+  });
+
+  test("L1-P1-4: malformed/unsupported task manifests and invalid entries emit strict real-path diagnostics driving partial completeness", async () => {
+    const currentJournalIdx =
+      INLINE_MIGRATION_JOURNAL.entries[INLINE_MIGRATION_JOURNAL.entries.length - 1]?.idx ?? 3;
+    const files = {
+      "_inkade/tasks.json": encoder.encode(
+        JSON.stringify({
+          version: 1,
+          projects: [
+            {
+              id: "prj_bad_status",
+              spaceId: DEFAULT_SPACE_IDS.research,
+              name: "Bad Status Project",
+              status: "not_a_real_status",
+            },
+          ],
+          tasks: [
+            {
+              id: "tsk_bad_fields",
+              spaceId: DEFAULT_SPACE_IDS.research,
+              title: "Bad Fields Task",
+              scheduledDate: "not-a-date",
+              scheduledSlot: "midnight",
+              priority: "p999",
+              recurrenceRule: "every other day",
+              tags: [],
+            },
+          ],
+        }),
+      ),
+      "_inkade/relations.json": encoder.encode(
+        JSON.stringify({
+          version: 99,
+          links: [
+            {
+              id: "lnk_bad",
+              srcType: "task",
+              srcId: "tsk_bad_fields",
+              dstType: "document",
+              dstId: "doc_missing",
+              relationKind: "relates_to",
+            },
+          ],
+        }),
+      ),
+      "_inkade/backup-manifest.json": encoder.encode(
+        JSON.stringify({
+          manifestVersion: 1,
+          syncProtocolVersion: 4,
+          dbSchemaJournalIdx: currentJournalIdx,
+          exportedAt: "2026-01-01T00:00:00.000Z",
+          completeness: "complete",
+        }),
+      ),
+    };
+    const target = await createTestApp({
+      prefix: "inkade-p14-diag-",
+      inMemory: true,
+    });
+    const owner = makeOwnerPrincipal();
+    const imported = await target.instance.services.importHub.commitImport(owner, {
+      format: "obsidian",
+      filename: "bad-tasks.zip",
+      payloadBase64: Buffer.from(zipSync(files)).toString("base64"),
+      conflictPolicy: "rename",
+    });
+    expect(imported.completeness).toBe("partial");
+    const diagnostics = imported.manifestDiagnostics ?? [];
+    const taskEntryErrors = diagnostics.filter(
+      (entry) =>
+        entry.manifestPath === "_inkade/tasks.json" &&
+        entry.severity === "error" &&
+        entry.code === "invalid_entry",
+    );
+    expect(taskEntryErrors.length).toBeGreaterThanOrEqual(5);
+    const unsupportedRelations = diagnostics.find(
+      (entry) =>
+        entry.manifestPath === "_inkade/relations.json" &&
+        entry.severity === "error" &&
+        entry.code === "unsupported_version",
+    );
+    expect(unsupportedRelations).toBeDefined();
+    expect(
+      diagnostics.some(
+        (entry) => entry.manifestPath === "_inkade/warnings.json" && entry.severity === "error",
+      ),
+    ).toBe(false);
   });
 });

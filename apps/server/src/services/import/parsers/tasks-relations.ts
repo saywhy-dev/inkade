@@ -1,8 +1,12 @@
 import {
+  CONTENT_TRUST_TIERS,
+  contentTrustTierSchema,
   dailyDateSchema,
   entityLinkAnchorSchema,
+  entityLinkReanchorStatusSchema,
   entityLinkRelationKindSchema,
   isPlainRecord,
+  isoTimestampSchema,
   isValidOrderKey,
   openEntityTypeSchema,
   PROJECT_STATUSES,
@@ -11,7 +15,9 @@ import {
   TASK_PRIORITIES,
   TASK_RECURRENCE_MODES,
   TASK_SCHEDULE_SLOTS,
+  TASK_SOURCE_KINDS,
   taskRecurrenceRuleSchema,
+  taskSourceKindSchema,
   type ImportManifestDiagnostic,
   type ProjectStatus,
   type TaskPriority,
@@ -26,11 +32,13 @@ import type {
   ZipEntryFile,
 } from "../types.ts";
 
-const INKADE_TASKS_MANIFEST_PATH = "_inkade/tasks.json";
-const INKADE_RELATIONS_MANIFEST_PATH = "_inkade/relations.json";
+const INKADE_TASKS_MANIFEST_PATH = "_inkade/tasks.json" as const;
+const INKADE_RELATIONS_MANIFEST_PATH = "_inkade/relations.json" as const;
 const EXPECTED_MANIFEST_VERSION = 1;
 
 const decoder = new TextDecoder();
+
+type InvalidEntryReporter = (message: string) => void;
 
 function readNonEmptyString(record: Record<string, unknown>, key: string): string | null {
   const val = record[key];
@@ -44,11 +52,48 @@ function readStringOrEmpty(record: Record<string, unknown>, key: string): string
   return typeof val === "string" ? val : "";
 }
 
-function readOptionalDate(record: Record<string, unknown>, key: string): string | undefined {
-  const raw = readNonEmptyString(record, key);
-  if (!raw) return undefined;
-  const parsed = dailyDateSchema.safeParse(raw);
-  return parsed.success ? parsed.data : undefined;
+function readPresentTrimmedString(
+  record: Record<string, unknown>,
+  key: string,
+): { readonly present: boolean; readonly value: string } {
+  const val = record[key];
+  if (val === undefined || val === null) return { present: false, value: "" };
+  return { present: true, value: typeof val === "string" ? val.trim() : "" };
+}
+
+function readOptionalDate(
+  record: Record<string, unknown>,
+  key: string,
+  reportInvalid: InvalidEntryReporter,
+  label: string,
+): string | undefined {
+  const raw = readPresentTrimmedString(record, key);
+  if (!raw.present) return undefined;
+  if (!raw.value) {
+    reportInvalid(`Ignored invalid ${label} date field "${key}" in manifest entry.`);
+    return undefined;
+  }
+  const parsed = dailyDateSchema.safeParse(raw.value);
+  if (parsed.success) return parsed.data;
+  reportInvalid(`Ignored invalid ${label} date field "${key}" in manifest entry.`);
+  return undefined;
+}
+
+function readOptionalTimestamp(
+  record: Record<string, unknown>,
+  key: string,
+  reportInvalid: InvalidEntryReporter,
+  label: string,
+): string | undefined {
+  const raw = readPresentTrimmedString(record, key);
+  if (!raw.present) return undefined;
+  if (!raw.value) {
+    reportInvalid(`Ignored invalid ${label} timestamp field "${key}" in manifest entry.`);
+    return undefined;
+  }
+  if (isoTimestampSchema.safeParse(raw.value).success) return raw.value;
+  reportInvalid(`Ignored invalid ${label} timestamp field "${key}" in manifest entry.`);
+  return undefined;
 }
 
 function readOptionalInt(
@@ -83,30 +128,58 @@ function readStringArray(record: Record<string, unknown>, key: string): string[]
   return [...new Set(out)];
 }
 
-function resolveProjectStatus(record: Record<string, unknown>): {
+const PROJECT_STATUS_SYNONYMS: Readonly<Record<string, ProjectStatus>> = {
+  active: "in_progress",
+  doing: "in_progress",
+  started: "in_progress",
+  done: "completed",
+  complete: "completed",
+  archived: "completed",
+  cancelled: "canceled",
+};
+
+function resolveProjectStatus(
+  record: Record<string, unknown>,
+  reportInvalid: InvalidEntryReporter,
+): {
   readonly status: ProjectStatus;
   readonly archived: boolean;
+  readonly archivedAt: string | undefined;
 } {
-  const raw = readNonEmptyString(record, "status") ?? readNonEmptyString(record, "statusId");
-  const archivedAt = readNonEmptyString(record, "archivedAt");
-  if (!raw) return { status: "planned", archived: Boolean(archivedAt) };
+  const statusField = readPresentTrimmedString(record, "status");
+  const statusIdField = readPresentTrimmedString(record, "statusId");
+  const raw = statusField.present ? statusField.value : statusIdField.value;
+  const archivedAt = readOptionalTimestamp(record, "archivedAt", reportInvalid, "project archivedAt");
+  const archived = archivedAt !== undefined;
+  if (!statusField.present && !statusIdField.present) {
+    return { status: "planned", archived, archivedAt };
+  }
   if (PROJECT_STATUSES.is(raw)) {
-    return { status: raw, archived: Boolean(archivedAt) };
+    return { status: raw, archived, archivedAt };
   }
   const lower = raw.toLowerCase();
-  if (lower === "active" || lower === "doing" || lower === "started") {
-    return { status: "in_progress", archived: Boolean(archivedAt) };
+  const mapped = PROJECT_STATUS_SYNONYMS[lower];
+  if (mapped) {
+    return { status: mapped, archived: archived || lower === "archived", archivedAt };
   }
-  if (lower === "done" || lower === "complete") {
-    return { status: "completed", archived: Boolean(archivedAt) };
-  }
-  if (lower === "archived") {
-    return { status: "completed", archived: true };
-  }
-  if (lower === "cancelled") {
-    return { status: "canceled", archived: Boolean(archivedAt) };
-  }
-  return { status: "planned", archived: Boolean(archivedAt) };
+  reportInvalid("Unknown project status in manifest entry; restored as planned.");
+  return { status: "planned", archived, archivedAt };
+}
+
+function reportInvalidEntry(
+  diagnostics: ImportManifestDiagnostic[],
+  warnings: string[],
+  manifestPath: typeof INKADE_TASKS_MANIFEST_PATH | typeof INKADE_RELATIONS_MANIFEST_PATH,
+  entryPath: string,
+  message: string,
+): void {
+  recordImportDiagnostic(diagnostics, warnings, {
+    manifestPath,
+    severity: "error",
+    code: "invalid_entry",
+    entryPath,
+    message,
+  });
 }
 
 function parseProjectEntry(
@@ -115,39 +188,39 @@ function parseProjectEntry(
   warnings: string[],
   diagnostics: ImportManifestDiagnostic[],
 ): ParsedImportProjectCandidate | null {
+  const entryPath = `${INKADE_TASKS_MANIFEST_PATH}#projects[${index}]`;
+  const reportInvalid: InvalidEntryReporter = (message) =>
+    reportInvalidEntry(diagnostics, warnings, INKADE_TASKS_MANIFEST_PATH, entryPath, message);
   if (!isPlainRecord(raw)) {
-    recordImportDiagnostic(diagnostics, warnings, {
-      manifestPath: "_inkade/warnings.json",
-      severity: "warning",
-      code: "export_warning",
-      entryPath: `${INKADE_TASKS_MANIFEST_PATH}#projects[${index}]`,
-      message: `Skipped invalid project entry at index ${index} in _inkade/tasks.json.`,
-    });
+    reportInvalid(`Skipped invalid project entry at index ${index} in _inkade/tasks.json.`);
     return null;
   }
   const sourceId = readNonEmptyString(raw, "id");
   const name = readNonEmptyString(raw, "name") ?? readNonEmptyString(raw, "title");
   if (!sourceId || !name) {
-    recordImportDiagnostic(diagnostics, warnings, {
-      manifestPath: "_inkade/warnings.json",
-      severity: "warning",
-      code: "export_warning",
-      entryPath: `${INKADE_TASKS_MANIFEST_PATH}#projects[${index}]`,
-      message: `Skipped project entry at index ${index} missing id or name/title.`,
-    });
+    reportInvalid(`Skipped project entry at index ${index} missing id or name/title.`);
     return null;
   }
-  const { status, archived } = resolveProjectStatus(raw);
+  const { status, archived, archivedAt } = resolveProjectStatus(raw, reportInvalid);
   const rawSlug = readNonEmptyString(raw, "slug");
   const slugParsed = rawSlug ? projectSlugSchema.safeParse(rawSlug) : null;
+  if (rawSlug && !slugParsed?.success) {
+    reportInvalid(`Ignored invalid project slug at index ${index} in _inkade/tasks.json.`);
+  }
   const rawPrefix = readNonEmptyString(raw, "keyPrefix");
   const prefixParsed = rawPrefix ? projectKeyPrefixSchema.safeParse(rawPrefix) : null;
+  if (rawPrefix && !prefixParsed?.success) {
+    reportInvalid(`Ignored invalid project keyPrefix at index ${index} in _inkade/tasks.json.`);
+  }
   const sortOrderRaw = raw["sortOrder"];
   const properties = isPlainRecord(raw["properties"]) ? raw["properties"] : undefined;
   const icon = readNonEmptyString(raw, "icon");
   const color = readNonEmptyString(raw, "color");
-  const startDate = readOptionalDate(raw, "startDate");
-  const targetDate = readOptionalDate(raw, "targetDate");
+  const startDate = readOptionalDate(raw, "startDate", reportInvalid, "project startDate");
+  const targetDate = readOptionalDate(raw, "targetDate", reportInvalid, "project targetDate");
+  const leadId = readNonEmptyString(raw, "leadId");
+  const descriptionDocId = readNonEmptyString(raw, "descriptionDocId");
+  const guidanceDocId = readNonEmptyString(raw, "guidanceDocId");
 
   return {
     sourceId,
@@ -156,6 +229,10 @@ function parseProjectEntry(
     summary: readStringOrEmpty(raw, "summary").slice(0, 4000),
     status,
     archived,
+    ...(archivedAt ? { archivedAt } : {}),
+    ...(leadId ? { leadId } : {}),
+    ...(descriptionDocId ? { descriptionDocId } : {}),
+    ...(guidanceDocId ? { guidanceDocId } : {}),
     ...(slugParsed?.success ? { slug: slugParsed.data } : {}),
     ...(prefixParsed?.success ? { keyPrefix: prefixParsed.data } : {}),
     ...(icon ? { icon } : {}),
@@ -167,25 +244,51 @@ function parseProjectEntry(
   };
 }
 
-function parseTaskScheduleFields(raw: Record<string, unknown>) {
-  const scheduledDate = readOptionalDate(raw, "scheduledDate");
-  const rawScheduledEnd = readOptionalDate(raw, "scheduledEndDate");
-  const scheduledEndDate =
-    scheduledDate && rawScheduledEnd && rawScheduledEnd >= scheduledDate
-      ? rawScheduledEnd
-      : undefined;
-  const rawSlot = readNonEmptyString(raw, "scheduledSlot");
-  const scheduledSlot: TaskScheduleSlot | undefined =
-    rawSlot && TASK_SCHEDULE_SLOTS.is(rawSlot) ? rawSlot : undefined;
+function parseTaskScheduleFields(
+  raw: Record<string, unknown>,
+  reportInvalid: InvalidEntryReporter,
+) {
+  const scheduledDate = readOptionalDate(raw, "scheduledDate", reportInvalid, "task scheduledDate");
+  const rawScheduledEnd = readOptionalDate(
+    raw,
+    "scheduledEndDate",
+    reportInvalid,
+    "task scheduledEndDate",
+  );
+  let scheduledEndDate = rawScheduledEnd;
+  if (scheduledDate && rawScheduledEnd && rawScheduledEnd < scheduledDate) {
+    reportInvalid("Ignored task scheduledEndDate earlier than scheduledDate in manifest entry.");
+    scheduledEndDate = undefined;
+  }
+  const slotField = readPresentTrimmedString(raw, "scheduledSlot");
+  let scheduledSlot: TaskScheduleSlot | undefined;
+  if (slotField.present) {
+    if (TASK_SCHEDULE_SLOTS.is(slotField.value)) {
+      scheduledSlot = slotField.value;
+    } else {
+      reportInvalid("Ignored invalid task scheduledSlot in manifest entry.");
+    }
+  }
   const scheduledStartMin = readOptionalInt(raw, "scheduledStartMin", 0, 1439);
   const durationMin = readOptionalInt(raw, "durationMin", 1, 1440);
-  const dueDate = readOptionalDate(raw, "dueDate");
+  const dueDate = readOptionalDate(raw, "dueDate", reportInvalid, "task dueDate");
   const dueTimeMin = readOptionalInt(raw, "dueTimeMin", 0, 1439);
-  const rawRule = readNonEmptyString(raw, "recurrenceRule");
-  const ruleParsed = rawRule ? taskRecurrenceRuleSchema.safeParse(rawRule) : null;
-  const rawMode = readNonEmptyString(raw, "recurrenceMode");
-  const recurrenceMode: TaskRecurrenceMode | undefined =
-    rawMode && TASK_RECURRENCE_MODES.is(rawMode) ? rawMode : undefined;
+  const ruleField = readPresentTrimmedString(raw, "recurrenceRule");
+  const ruleParsed = ruleField.present
+    ? taskRecurrenceRuleSchema.safeParse(ruleField.value)
+    : null;
+  if (ruleField.present && !ruleParsed?.success) {
+    reportInvalid("Ignored invalid task recurrenceRule in manifest entry.");
+  }
+  const modeField = readPresentTrimmedString(raw, "recurrenceMode");
+  let recurrenceMode: TaskRecurrenceMode | undefined;
+  if (modeField.present) {
+    if (TASK_RECURRENCE_MODES.is(modeField.value)) {
+      recurrenceMode = modeField.value;
+    } else {
+      reportInvalid("Ignored invalid task recurrenceMode in manifest entry.");
+    }
+  }
 
   return {
     ...(scheduledDate ? { scheduledDate } : {}),
@@ -200,43 +303,73 @@ function parseTaskScheduleFields(raw: Record<string, unknown>) {
   };
 }
 
+function parseTaskPriority(
+  raw: Record<string, unknown>,
+  reportInvalid: InvalidEntryReporter,
+): TaskPriority | undefined {
+  const field = readPresentTrimmedString(raw, "priority");
+  if (!field.present) return undefined;
+  if (TASK_PRIORITIES.is(field.value)) return field.value;
+  reportInvalid("Ignored invalid task priority in manifest entry.");
+  return undefined;
+}
+
+function parseTaskTrustTier(
+  raw: Record<string, unknown>,
+  reportInvalid: InvalidEntryReporter,
+) {
+  const field = readPresentTrimmedString(raw, "trustTier");
+  if (!field.present) return undefined;
+  if (CONTENT_TRUST_TIERS.is(field.value)) return contentTrustTierSchema.parse(field.value);
+  reportInvalid("Ignored invalid task trustTier in manifest entry.");
+  return undefined;
+}
+
+function parseTaskSourceKind(
+  raw: Record<string, unknown>,
+  reportInvalid: InvalidEntryReporter,
+) {
+  const field = readPresentTrimmedString(raw, "sourceKind");
+  if (!field.present) return undefined;
+  if (TASK_SOURCE_KINDS.is(field.value)) return taskSourceKindSchema.parse(field.value);
+  reportInvalid("Ignored invalid task sourceKind in manifest entry.");
+  return undefined;
+}
+
 function parseTaskEntry(
   raw: unknown,
   index: number,
   warnings: string[],
   diagnostics: ImportManifestDiagnostic[],
 ): ParsedImportTasksBundle["tasks"][number] | null {
+  const entryPath = `${INKADE_TASKS_MANIFEST_PATH}#tasks[${index}]`;
+  const reportInvalid: InvalidEntryReporter = (message) =>
+    reportInvalidEntry(diagnostics, warnings, INKADE_TASKS_MANIFEST_PATH, entryPath, message);
   if (!isPlainRecord(raw)) {
-    recordImportDiagnostic(diagnostics, warnings, {
-      manifestPath: "_inkade/warnings.json",
-      severity: "warning",
-      code: "export_warning",
-      entryPath: `${INKADE_TASKS_MANIFEST_PATH}#tasks[${index}]`,
-      message: `Skipped invalid task entry at index ${index} in _inkade/tasks.json.`,
-    });
+    reportInvalid(`Skipped invalid task entry at index ${index} in _inkade/tasks.json.`);
     return null;
   }
   const sourceId = readNonEmptyString(raw, "id");
   const title = readNonEmptyString(raw, "title");
   if (!sourceId || !title) {
-    recordImportDiagnostic(diagnostics, warnings, {
-      manifestPath: "_inkade/warnings.json",
-      severity: "warning",
-      code: "export_warning",
-      entryPath: `${INKADE_TASKS_MANIFEST_PATH}#tasks[${index}]`,
-      message: `Skipped task entry at index ${index} missing id or title.`,
-    });
+    reportInvalid(`Skipped task entry at index ${index} missing id or title.`);
     return null;
   }
-  const rawPriority = readNonEmptyString(raw, "priority");
-  const priority: TaskPriority | undefined =
-    rawPriority && TASK_PRIORITIES.is(rawPriority) ? rawPriority : undefined;
+  const priority = parseTaskPriority(raw, reportInvalid);
   const rawOrderKey = readNonEmptyString(raw, "orderKey");
   const orderKey = rawOrderKey && isValidOrderKey(rawOrderKey) ? rawOrderKey : undefined;
   const descriptionMarkdown = readStringOrEmpty(raw, "descriptionMarkdown");
   const estimate = readOptionalFiniteNumber(raw, "estimate", 0, 10_000);
   const timezone = readNonEmptyString(raw, "timezone");
   const properties = isPlainRecord(raw["properties"]) ? raw["properties"] : undefined;
+  const trustTier = parseTaskTrustTier(raw, reportInvalid);
+  const sourceKind = parseTaskSourceKind(raw, reportInvalid);
+  const assigneeId = readNonEmptyString(raw, "assigneeId");
+  const milestoneId = readNonEmptyString(raw, "milestoneId");
+  const reporterId = readNonEmptyString(raw, "reporterId");
+  const completedAt = readOptionalTimestamp(raw, "completedAt", reportInvalid, "task completedAt");
+  const canceledAt = readOptionalTimestamp(raw, "canceledAt", reportInvalid, "task canceledAt");
+  const trashedAt = readOptionalTimestamp(raw, "trashedAt", reportInvalid, "task trashedAt");
 
   return {
     sourceId,
@@ -248,15 +381,36 @@ function parseTaskEntry(
     statusId: readNonEmptyString(raw, "statusId"),
     ...(priority ? { priority } : {}),
     ...(orderKey ? { orderKey } : {}),
+    ...(trustTier ? { trustTier } : {}),
+    ...(sourceKind ? { sourceKind } : {}),
+    ...(assigneeId ? { assigneeId } : {}),
+    ...(milestoneId ? { milestoneId } : {}),
+    ...(reporterId ? { reporterId } : {}),
     ...(estimate !== undefined ? { estimate } : {}),
     ...(timezone ? { timezone: timezone.slice(0, 80) } : {}),
-    ...parseTaskScheduleFields(raw),
+    ...parseTaskScheduleFields(raw, reportInvalid),
     ...(properties ? { properties } : {}),
     tags: readStringArray(raw, "tags").slice(0, 100),
-    completedAt: readNonEmptyString(raw, "completedAt"),
-    canceledAt: readNonEmptyString(raw, "canceledAt"),
-    trashedAt: readNonEmptyString(raw, "trashedAt"),
+    completedAt: completedAt ?? null,
+    canceledAt: canceledAt ?? null,
+    trashedAt: trashedAt ?? null,
   };
+}
+
+function recordMalformedManifest(
+  diagnostics: ImportManifestDiagnostic[],
+  warnings: string[],
+  manifestPath: typeof INKADE_TASKS_MANIFEST_PATH | typeof INKADE_RELATIONS_MANIFEST_PATH,
+  code: "malformed_manifest" | "unsupported_version",
+  message: string,
+): void {
+  recordImportDiagnostic(diagnostics, warnings, {
+    manifestPath,
+    severity: "error",
+    code,
+    entryPath: manifestPath,
+    message,
+  });
 }
 
 /** Parses optional `_inkade/tasks.json` emitted by Inkade local-vault backups. */
@@ -267,35 +421,52 @@ export function readInkadeTasksManifest(
 ): ParsedImportTasksBundle | null {
   const bytes = entries.find((entry) => entry.path === INKADE_TASKS_MANIFEST_PATH)?.bytes;
   if (!bytes) return null;
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(decoder.decode(bytes));
-    if (!isPlainRecord(parsed)) throw new Error("expected an object");
-    if (parsed["version"] !== undefined && parsed["version"] !== EXPECTED_MANIFEST_VERSION) {
-      throw new Error(`unsupported tasks manifest version ${JSON.stringify(parsed["version"])}`);
-    }
-    const rawProjects = Array.isArray(parsed["projects"]) ? parsed["projects"] : [];
-    const rawTasks = Array.isArray(parsed["tasks"]) ? parsed["tasks"] : [];
-    const projects: ParsedImportProjectCandidate[] = [];
-    const tasks: ParsedImportTasksBundle["tasks"][number][] = [];
-    for (let i = 0; i < rawProjects.length; i += 1) {
-      const candidate = parseProjectEntry(rawProjects[i], i, warnings, diagnostics);
-      if (candidate) projects.push(candidate);
-    }
-    for (let i = 0; i < rawTasks.length; i += 1) {
-      const candidate = parseTaskEntry(rawTasks[i], i, warnings, diagnostics);
-      if (candidate) tasks.push(candidate);
-    }
-    return { projects, tasks };
+    parsed = JSON.parse(decoder.decode(bytes));
   } catch (err) {
-    recordImportDiagnostic(diagnostics, warnings, {
-      manifestPath: "_inkade/warnings.json",
-      severity: "warning",
-      code: "export_warning",
-      entryPath: INKADE_TASKS_MANIFEST_PATH,
-      message: `Ignored malformed _inkade/tasks.json: ${err instanceof Error ? err.message : String(err)}`,
-    });
+    recordMalformedManifest(
+      diagnostics,
+      warnings,
+      INKADE_TASKS_MANIFEST_PATH,
+      "malformed_manifest",
+      `Ignored malformed _inkade/tasks.json: ${err instanceof Error ? err.message : String(err)}`,
+    );
     return null;
   }
+  if (!isPlainRecord(parsed)) {
+    recordMalformedManifest(
+      diagnostics,
+      warnings,
+      INKADE_TASKS_MANIFEST_PATH,
+      "malformed_manifest",
+      "Ignored malformed _inkade/tasks.json: expected an object.",
+    );
+    return null;
+  }
+  if (parsed["version"] !== undefined && parsed["version"] !== EXPECTED_MANIFEST_VERSION) {
+    recordMalformedManifest(
+      diagnostics,
+      warnings,
+      INKADE_TASKS_MANIFEST_PATH,
+      "unsupported_version",
+      `Ignored unsupported _inkade/tasks.json version ${JSON.stringify(parsed["version"])}.`,
+    );
+    return null;
+  }
+  const rawProjects = Array.isArray(parsed["projects"]) ? parsed["projects"] : [];
+  const rawTasks = Array.isArray(parsed["tasks"]) ? parsed["tasks"] : [];
+  const projects: ParsedImportProjectCandidate[] = [];
+  const tasks: ParsedImportTasksBundle["tasks"][number][] = [];
+  for (let i = 0; i < rawProjects.length; i += 1) {
+    const candidate = parseProjectEntry(rawProjects[i], i, warnings, diagnostics);
+    if (candidate) projects.push(candidate);
+  }
+  for (let i = 0; i < rawTasks.length; i += 1) {
+    const candidate = parseTaskEntry(rawTasks[i], i, warnings, diagnostics);
+    if (candidate) tasks.push(candidate);
+  }
+  return { projects, tasks };
 }
 
 function parseRelationEntry(
@@ -304,14 +475,11 @@ function parseRelationEntry(
   warnings: string[],
   diagnostics: ImportManifestDiagnostic[],
 ): ParsedImportRelationCandidate | null {
+  const entryPath = `${INKADE_RELATIONS_MANIFEST_PATH}#links[${index}]`;
+  const reportInvalid: InvalidEntryReporter = (message) =>
+    reportInvalidEntry(diagnostics, warnings, INKADE_RELATIONS_MANIFEST_PATH, entryPath, message);
   if (!isPlainRecord(raw)) {
-    recordImportDiagnostic(diagnostics, warnings, {
-      manifestPath: "_inkade/warnings.json",
-      severity: "warning",
-      code: "export_warning",
-      entryPath: `${INKADE_RELATIONS_MANIFEST_PATH}#links[${index}]`,
-      message: `Skipped invalid relation entry at index ${index} in _inkade/relations.json.`,
-    });
+    reportInvalid(`Skipped invalid relation entry at index ${index} in _inkade/relations.json.`);
     return null;
   }
   const srcTypeParsed = openEntityTypeSchema.safeParse(raw["srcType"]);
@@ -320,14 +488,14 @@ function parseRelationEntry(
   const dstId = readNonEmptyString(raw, "dstId");
   const dstUnresolvedKey = readNonEmptyString(raw, "dstUnresolvedKey");
   const relParsed = entityLinkRelationKindSchema.safeParse(raw["relationKind"] ?? "relates_to");
-  if (!srcTypeParsed.success || !dstTypeParsed.success || !srcId || (!dstId && !dstUnresolvedKey) || !relParsed.success) {
-    recordImportDiagnostic(diagnostics, warnings, {
-      manifestPath: "_inkade/warnings.json",
-      severity: "warning",
-      code: "export_warning",
-      entryPath: `${INKADE_RELATIONS_MANIFEST_PATH}#links[${index}]`,
-      message: `Skipped invalid relation entry at index ${index} in _inkade/relations.json.`,
-    });
+  if (
+    !srcTypeParsed.success ||
+    !dstTypeParsed.success ||
+    !srcId ||
+    (!dstId && !dstUnresolvedKey) ||
+    !relParsed.success
+  ) {
+    reportInvalid(`Skipped invalid relation entry at index ${index} in _inkade/relations.json.`);
     return null;
   }
   const anchorRaw = raw["anchor"];
@@ -338,6 +506,13 @@ function parseRelationEntry(
     : label
       ? { anchorText: label.slice(0, 400) }
       : undefined;
+  const reanchorField = readPresentTrimmedString(raw, "reanchorStatus");
+  const reanchorParsed = reanchorField.present
+    ? entityLinkReanchorStatusSchema.safeParse(reanchorField.value)
+    : null;
+  if (reanchorField.present && !reanchorParsed?.success) {
+    reportInvalid(`Ignored invalid relation reanchorStatus at index ${index} in _inkade/relations.json.`);
+  }
 
   return {
     sourceId: readNonEmptyString(raw, "id") ?? `link_${index}`,
@@ -349,6 +524,7 @@ function parseRelationEntry(
     dstSpaceId: readNonEmptyString(raw, "dstSpaceId"),
     dstUnresolvedKey,
     relationKind: relParsed.data,
+    ...(reanchorParsed?.success ? { reanchorStatus: reanchorParsed.data } : {}),
     ...(anchor ? { anchor } : {}),
   };
 }
@@ -384,28 +560,45 @@ export function readInkadeRelationsManifest(
 ): ParsedInkadeRelationsManifest | null {
   const bytes = entries.find((entry) => entry.path === INKADE_RELATIONS_MANIFEST_PATH)?.bytes;
   if (!bytes) return null;
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(decoder.decode(bytes));
-    if (!isPlainRecord(parsed)) throw new Error("expected an object");
-    if (parsed["version"] !== undefined && parsed["version"] !== EXPECTED_MANIFEST_VERSION) {
-      throw new Error(`unsupported relations manifest version ${JSON.stringify(parsed["version"])}`);
-    }
-    const rawLinks = Array.isArray(parsed["links"]) ? parsed["links"] : [];
-    const links: ParsedImportRelationCandidate[] = [];
-    for (let i = 0; i < rawLinks.length; i += 1) {
-      const candidate = parseRelationEntry(rawLinks[i], i, warnings, diagnostics);
-      if (candidate) links.push(candidate);
-    }
-    const documentPathBySourceId = parseDocumentPathBySourceId(parsed["documentPathBySourceId"]);
-    return { links, documentPathBySourceId };
+    parsed = JSON.parse(decoder.decode(bytes));
   } catch (err) {
-    recordImportDiagnostic(diagnostics, warnings, {
-      manifestPath: "_inkade/warnings.json",
-      severity: "warning",
-      code: "export_warning",
-      entryPath: INKADE_RELATIONS_MANIFEST_PATH,
-      message: `Ignored malformed _inkade/relations.json: ${err instanceof Error ? err.message : String(err)}`,
-    });
+    recordMalformedManifest(
+      diagnostics,
+      warnings,
+      INKADE_RELATIONS_MANIFEST_PATH,
+      "malformed_manifest",
+      `Ignored malformed _inkade/relations.json: ${err instanceof Error ? err.message : String(err)}`,
+    );
     return null;
   }
+  if (!isPlainRecord(parsed)) {
+    recordMalformedManifest(
+      diagnostics,
+      warnings,
+      INKADE_RELATIONS_MANIFEST_PATH,
+      "malformed_manifest",
+      "Ignored malformed _inkade/relations.json: expected an object.",
+    );
+    return null;
+  }
+  if (parsed["version"] !== undefined && parsed["version"] !== EXPECTED_MANIFEST_VERSION) {
+    recordMalformedManifest(
+      diagnostics,
+      warnings,
+      INKADE_RELATIONS_MANIFEST_PATH,
+      "unsupported_version",
+      `Ignored unsupported _inkade/relations.json version ${JSON.stringify(parsed["version"])}.`,
+    );
+    return null;
+  }
+  const rawLinks = Array.isArray(parsed["links"]) ? parsed["links"] : [];
+  const links: ParsedImportRelationCandidate[] = [];
+  for (let i = 0; i < rawLinks.length; i += 1) {
+    const candidate = parseRelationEntry(rawLinks[i], i, warnings, diagnostics);
+    if (candidate) links.push(candidate);
+  }
+  const documentPathBySourceId = parseDocumentPathBySourceId(parsed["documentPathBySourceId"]);
+  return { links, documentPathBySourceId };
 }

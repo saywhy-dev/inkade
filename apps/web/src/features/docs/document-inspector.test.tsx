@@ -448,7 +448,7 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
   });
 
   it("buildOutboundRewriteContext omits full document by default and bounds opt-in excerpts", () => {
-    const fullDoc = `${"Intro ".repeat(300)}TARGET SENTENCE${" Outro".repeat(300)}`;
+    const fullDoc = `${"Intro ".repeat(300)}TARGET SENTENCE${" Outro ".repeat(300)}`;
     expect(buildOutboundRewriteContext(fullDoc, "TARGET SENTENCE", false)).toBeUndefined();
 
     const optedIn = buildOutboundRewriteContext(fullDoc, "TARGET SENTENCE", true);
@@ -456,6 +456,9 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
     expect(optedIn!).toContain("TARGET SENTENCE");
     expect(optedIn!.length).toBeLessThanOrEqual(800 + "TARGET SENTENCE".length);
     expect(optedIn!.length).toBeLessThan(fullDoc.length);
+
+    // A selection mismatch must never leak the document head as context.
+    expect(buildOutboundRewriteContext(fullDoc, "NOT IN DOCUMENT", true)).toBeUndefined();
   });
 
   it("InspectorAttachmentsAndShareSection renders attachment items and reacts to notifyAttachmentMetaReady", async () => {

@@ -194,7 +194,12 @@ export class ProjectOps {
     });
   }
 
-  updateProject(workspaceId: WorkspaceId, projectId: ProjectId, input: UpdateProjectInput): Promise<ProjectRecord> {
+  updateProject(
+    workspaceId: WorkspaceId,
+    projectId: ProjectId,
+    input: UpdateProjectInput,
+    options?: { readonly archivedAt?: string | undefined },
+  ): Promise<ProjectRecord> {
     return this.ctx.tx.runAtomic(() => {
       const current = requireProjectRowSync(this.ctx, workspaceId, projectId);
       if (input.expectedVersion !== undefined && input.expectedVersion !== current.version) {
@@ -209,7 +214,7 @@ export class ProjectOps {
 
       const ts = nowIso();
       let nextArchivedAt = current.archivedAt;
-      if (input.archived === true) nextArchivedAt = current.archivedAt ?? ts;
+      if (input.archived === true) nextArchivedAt = options?.archivedAt ?? current.archivedAt ?? ts;
       else if (input.archived === false) nextArchivedAt = null;
 
       const nextRow: typeof projects.$inferSelect = {
@@ -256,8 +261,17 @@ export class ProjectOps {
     });
   }
 
-  archiveProject(workspaceId: WorkspaceId, projectId: ProjectId): Promise<ProjectRecord> {
-    return this.updateProject(workspaceId, projectId, { archived: true });
+  archiveProject(
+    workspaceId: WorkspaceId,
+    projectId: ProjectId,
+    archivedAt?: string,
+  ): Promise<ProjectRecord> {
+    return this.updateProject(
+      workspaceId,
+      projectId,
+      { archived: true },
+      archivedAt !== undefined ? { archivedAt } : undefined,
+    );
   }
 
   deleteProject(workspaceId: WorkspaceId, projectId: ProjectId): Promise<void> {

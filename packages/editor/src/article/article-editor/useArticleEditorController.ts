@@ -7,6 +7,7 @@ import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTriggerNavigation } from "../../core/triggers/useTriggerNavigation.ts";
 import type { AdeInlineActionMenuProps, AdeInlineActionSelection } from "../menus/AdeInlineActionMenu.tsx";
+import { INLINE_ATOM_PLACEHOLDER } from "../menus/inline-rewrite-transaction.ts";
 import type { ArticleEditorHandle, ArticleEditorProps } from "../types.ts";
 import {
   useArticleEditorSync,
@@ -137,6 +138,7 @@ export function useArticleEditorController(
       setFindOpen: ui.setFindOpen,
       setShowToolbar: ui.setShowToolbar,
       setAiSelectionRange,
+      setLookupSelectionRange,
       onSwitchMode: (next) => modeSwitchRef.current(next),
       flushMarkdownRef,
       onChangeMarkdown: props.onChangeMarkdown,
@@ -169,6 +171,7 @@ export function useArticleEditorController(
     clearTrigger: navigation.clearTrigger,
     triggerMatchRef: navigation.triggerMatchRef,
     setAiSelectionRange,
+    setLookupSelectionRange,
   });
 
   const actions = useArticleEditorActions({
@@ -227,7 +230,12 @@ export function useArticleEditorController(
     const { from, to, empty, $from } = activeEditor.state.selection;
     const rangeFrom = empty ? $from.start() : from;
     const rangeTo = empty ? $from.end() : to;
-    const text = activeEditor.state.doc.textBetween(rangeFrom, rangeTo, "\n");
+    const text = activeEditor.state.doc.textBetween(
+      rangeFrom,
+      rangeTo,
+      "\n",
+      INLINE_ATOM_PLACEHOLDER,
+    );
     if (!text.trim()) return;
     setAiSelectionRange(null);
     setLookupSelectionRange({ from: rangeFrom, to: rangeTo, text });

@@ -2,6 +2,7 @@ import "./test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   asDocumentId,
+  asOutlineNodeId,
   MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH,
   registerMobileCanvasMessageSink,
   type MobileCanvasToHostMessage,
@@ -227,6 +228,85 @@ describe("useMobileEditorSaveActions delivery guard", () => {
     expect(guard.isDirty()).toBe(true);
     expect(dirtyStates.at(-1)).toEqual({ documentId: "doc_article", dirty: true });
     expect(deliveryReports.at(-1)?.failure).toBe("payload_too_large");
+
+    await rendered.unmount();
+  });
+
+  test("outline batch mutations return distinguishable applied / version_mismatch / delivery_failed statuses", async () => {
+    const posted: MobileCanvasToHostMessage[] = [];
+    let failDelivery = false;
+    registerMobileCanvasMessageSink({
+      postMessage: (payload) => {
+        if (failDelivery) throw new Error("bridge unavailable");
+        posted.push(JSON.parse(payload) as MobileCanvasToHostMessage);
+      },
+    });
+    const { params, deliveryReports } = createHarnessParams("Body");
+    const outlineNode: OutlineNode = {
+      id: asOutlineNodeId("nod_save_1"),
+      documentId: asDocumentId("doc_article"),
+      parentNodeId: null,
+      orderKey: "a0",
+      contentMarkdown: "Original item",
+      contentText: "Original item",
+      checked: null,
+      collapsed: false,
+      authorType: "human",
+      authorId: null,
+      sourceBindingId: null,
+      deletedAt: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      noteMarkdown: "",
+      noteText: "",
+      mirrorOfNodeId: null,
+      mirrorCount: null,
+      rolledOverToDocId: null,
+      embeddedEntity: null,
+    };
+    params.latestRef.current = {
+      ...params.latestRef.current,
+      state: {
+        ...params.latestRef.current.state,
+        documentKind: "outline",
+        version: 4,
+        outlineNodes: [outlineNode],
+      },
+    };
+    params.localOutlineNodesRef.current = [outlineNode];
+    const handle: { current: ReturnType<typeof useMobileEditorSaveActions> | null } = { current: null };
+    function Probe(): null {
+      handle.current = useMobileEditorSaveActions(params);
+      return null;
+    }
+    const rendered = await renderWithInkadeI18n(<Probe />);
+    const operations = [
+      {
+        op: "update" as const,
+        nodeId: outlineNode.id,
+        contentMarkdown: "Updated item",
+      },
+    ];
+
+    const mismatch = await handle.current!.handleOutlineBatchMutate(operations, {
+      expectedVersion: 3,
+    });
+    expect(mismatch && mismatch.status).toBe("version_mismatch");
+    expect(posted).toHaveLength(0);
+
+    const applied = await handle.current!.handleOutlineBatchMutate(operations, {
+      expectedVersion: 4,
+    });
+    expect(applied && applied.status).toBe("applied");
+    expect(posted.some((m) => m.kind === "outline_batch")).toBe(true);
+
+    failDelivery = true;
+    const failed = await handle.current!.handleOutlineBatchMutate(
+      [{ ...operations[0]!, contentMarkdown: "Second update" }],
+      { expectedVersion: 4 },
+    );
+    expect(failed && failed.status).toBe("delivery_failed");
+    expect(deliveryReports.at(-1)?.failure).toBe("delivery_failed");
 
     await rendered.unmount();
   });

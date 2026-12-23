@@ -17,7 +17,12 @@ import type {
   SqliteExecutor,
   SyncDiagnosticEntry,
 } from "../types/index.ts";
-import { getRpcDedupRecordSql, putRpcDedupRecordSql } from "./outbox-dedup.ts";
+import {
+  getRpcDedupPrunedBeforeMsSql,
+  getRpcDedupRecordSql,
+  pruneRpcDedupSql,
+  putRpcDedupRecordSql,
+} from "./outbox-dedup.ts";
 import { appendDiagnosticSql, listDiagnosticsSql } from "./outbox-diagnostics.ts";
 import {
   dismissMergeReviewInTx,
@@ -111,6 +116,7 @@ function createSqliteOutboxTxContext(executorTx: SqliteExecutor): OutboxTxContex
     },
     getRpcDedup: (requestId) => getRpcDedupRecordSql(executorTx, requestId),
     putRpcDedup: (record) => putRpcDedupRecordSql(executorTx, record),
+    getRpcDedupPrunedBeforeMs: () => getRpcDedupPrunedBeforeMsSql(executorTx),
   };
 }
 
@@ -135,7 +141,12 @@ export function createTxScopedOutboxStore(
   tx: SqliteExecutor,
 ): Pick<
   LocalOutboxStore,
-  "listAliases" | "nextClientSeq" | "runAtomicOutboxTx" | "getRpcDedup" | "putRpcDedup"
+  | "listAliases"
+  | "nextClientSeq"
+  | "runAtomicOutboxTx"
+  | "getRpcDedup"
+  | "putRpcDedup"
+  | "getRpcDedupPrunedBeforeMs"
 > {
   return {
     listAliases: () => listClientAliasesSql(tx),
@@ -144,6 +155,7 @@ export function createTxScopedOutboxStore(
       fn(createSqliteOutboxTxContext(tx)),
     getRpcDedup: (requestId) => getRpcDedupRecordSql(tx, requestId),
     putRpcDedup: (record) => putRpcDedupRecordSql(tx, record),
+    getRpcDedupPrunedBeforeMs: () => getRpcDedupPrunedBeforeMsSql(tx),
   };
 }
 
@@ -617,6 +629,16 @@ export class SqliteOutboxStore implements LocalOutboxStore {
   async putRpcDedup(record: RpcDedupRecord): Promise<void> {
     await ensureSqliteSyncSchema(this.executor);
     await putRpcDedupRecordSql(this.executor, record);
+  }
+
+  async getRpcDedupPrunedBeforeMs(): Promise<number | null> {
+    await ensureSqliteSyncSchema(this.executor);
+    return getRpcDedupPrunedBeforeMsSql(this.executor);
+  }
+
+  async pruneRpcDedup(cutoffMs: number): Promise<number> {
+    await ensureSqliteSyncSchema(this.executor);
+    return pruneRpcDedupSql(this.executor, cutoffMs);
   }
 
   async clearAll(): Promise<void> {

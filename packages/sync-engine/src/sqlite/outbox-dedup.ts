@@ -1,16 +1,16 @@
-import type { RpcDedupRecord, SqliteExecutor } from "../types/index.ts";
+import type { RpcDedupErrorCode, RpcDedupRecord, SqliteExecutor } from "../types/index.ts";
 import { parseJsonUnknown, runInSqliteTransaction } from "./tx.ts";
+
+export type { RpcDedupErrorCode };
 
 export const DEFAULT_RPC_DEDUP_RETENTION_MS = 5 * 60 * 1000;
 const RPC_DEDUP_PRUNED_BEFORE_META_KEY = "rpc_dedup_pruned_before_ms";
 
-export type RpcDedupErrorCode = "RPC_REQUEST_EXPIRED" | "RPC_STALE_GENERATION";
-
 export class SqliteRpcError extends Error {
   readonly code: RpcDedupErrorCode;
 
-  constructor(code: RpcDedupErrorCode, message: string) {
-    super(message);
+  constructor(code: RpcDedupErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "SqliteRpcError";
     this.code = code;
   }
@@ -23,18 +23,36 @@ interface RpcDedupRow {
   readonly created_at: number;
 }
 
-export interface RpcDedupExecuteOptions<T> {
+export interface RpcDedupDecisionOptions {
   readonly requestId: string;
   readonly sessionGeneration: number;
   readonly sentAtMs: number;
   readonly activeSessionGeneration?: number | undefined;
   readonly retentionMs?: number | undefined;
   readonly nowMs?: number | undefined;
+}
+
+export interface RpcDedupLedger {
+  getRpcDedup?(requestId: string): Promise<RpcDedupRecord | null>;
+  putRpcDedup?(record: RpcDedupRecord): Promise<void>;
+  getRpcDedupPrunedBeforeMs?(): Promise<number | null>;
+}
+
+export interface RpcDedupExecuteOptions<T> extends RpcDedupDecisionOptions {
   readonly execute: (tx: SqliteExecutor) => Promise<T> | T;
   readonly decodeResult?: ((raw: unknown) => T) | undefined;
 }
 
 export interface RpcDedupDecodedExecuteOptions<T> extends RpcDedupExecuteOptions<T> {
+  readonly decodeResult: (raw: unknown) => T;
+}
+
+export interface RpcDedupLedgerExecuteOptions<T> extends RpcDedupDecisionOptions {
+  readonly execute: () => Promise<T> | T;
+  readonly decodeResult?: ((raw: unknown) => T) | undefined;
+}
+
+export interface RpcDedupLedgerDecodedExecuteOptions<T> extends RpcDedupLedgerExecuteOptions<T> {
   readonly decodeResult: (raw: unknown) => T;
 }
 
@@ -77,7 +95,9 @@ export async function putRpcDedupRecordSql(
   );
 }
 
-async function getRpcDedupPrunedBeforeMsSql(executor: SqliteExecutor): Promise<number | null> {
+export async function getRpcDedupPrunedBeforeMsSql(
+  executor: SqliteExecutor,
+): Promise<number | null> {
   const row = await executor.get<{ readonly value_text: string }>(
     "SELECT value_text FROM local_outbox_meta WHERE key = ?",
     [RPC_DEDUP_PRUNED_BEFORE_META_KEY],
@@ -114,34 +134,136 @@ export async function pruneRpcDedupSql(
   return Number(res.changes ?? 0);
 }
 
+function isSafeNonNegativeInteger(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
 function validateGenerationAndWindow(
-  options: {
-    readonly requestId: string;
-    readonly sessionGeneration: number;
-    readonly sentAtMs: number;
-    readonly activeSessionGeneration?: number | undefined;
-  },
+  options: RpcDedupDecisionOptions,
   retentionMs: number,
   nowMs: number,
 ): void {
   const activeGen = options.activeSessionGeneration;
   if (
-    !Number.isSafeInteger(options.sessionGeneration) ||
-    options.sessionGeneration < 0 ||
+    !isSafeNonNegativeInteger(options.sessionGeneration) ||
     (activeGen !== undefined &&
-      !(Number.isSafeInteger(activeGen) && options.sessionGeneration >= activeGen))
+      (!isSafeNonNegativeInteger(activeGen) || options.sessionGeneration < activeGen))
   ) {
     throw new SqliteRpcError(
       "RPC_STALE_GENERATION",
       `Rejected stale RPC generation ${String(options.sessionGeneration)} (< active ${String(activeGen)}) for request ${options.requestId}`,
     );
   }
-  if (!Number.isFinite(options.sentAtMs) || nowMs - options.sentAtMs > retentionMs) {
+  if (
+    !Number.isFinite(options.sentAtMs) ||
+    !Number.isFinite(nowMs) ||
+    nowMs - options.sentAtMs > retentionMs
+  ) {
     throw new SqliteRpcError(
       "RPC_REQUEST_EXPIRED",
       `RPC request "${options.requestId}" exceeded dedup retention window (${retentionMs}ms)`,
     );
   }
+}
+
+function decodeCachedRpcResult(
+  existing: RpcDedupRecord,
+  decodeResult: ((raw: unknown) => unknown) | undefined,
+): unknown {
+  let parsed: unknown;
+  try {
+    parsed = parseJsonUnknown(existing.resultJson);
+  } catch (error) {
+    throw new SqliteRpcError(
+      "RPC_DEDUP_CACHE_CORRUPT",
+      `Corrupt RPC dedup cache JSON for request "${existing.requestId}"`,
+      { cause: error },
+    );
+  }
+  if (!decodeResult) return parsed;
+  try {
+    return decodeResult(parsed);
+  } catch (error) {
+    throw new SqliteRpcError(
+      "RPC_DEDUP_CACHE_CORRUPT",
+      `Invalid RPC dedup cache payload for request "${existing.requestId}"`,
+      { cause: error },
+    );
+  }
+}
+
+/**
+ * Single fail-closed RPC dedup decision engine shared by SQLite `local_rpc_dedup` and the
+ * engine's direct-request ledger (`MemoryOutboxStore` / `SqliteOutboxStore`).
+ * Replays hit results within the retention window, rejects stale generations and
+ * expired/pruned requests, and fails closed when a cached payload is corrupt.
+ */
+export async function executeWithRpcDedupLedger<T>(
+  ledger: RpcDedupLedger,
+  options: RpcDedupLedgerDecodedExecuteOptions<T>,
+): Promise<RpcDedupExecuteResult<T>>;
+export async function executeWithRpcDedupLedger<T>(
+  ledger: RpcDedupLedger,
+  options: RpcDedupLedgerExecuteOptions<T>,
+): Promise<RpcDedupExecuteResult<unknown>>;
+export async function executeWithRpcDedupLedger<T>(
+  ledger: RpcDedupLedger,
+  options: RpcDedupLedgerExecuteOptions<T>,
+): Promise<RpcDedupExecuteResult<unknown>> {
+  const retentionMs = options.retentionMs ?? DEFAULT_RPC_DEDUP_RETENTION_MS;
+  const nowMs = options.nowMs ?? Date.now();
+  validateGenerationAndWindow(options, retentionMs, nowMs);
+
+  const existing = ledger.getRpcDedup ? await ledger.getRpcDedup(options.requestId) : null;
+  if (existing) {
+    if (!Number.isFinite(existing.createdAt) || nowMs - existing.createdAt > retentionMs) {
+      throw new SqliteRpcError(
+        "RPC_REQUEST_EXPIRED",
+        `RPC request "${options.requestId}" dedup record expired after ${retentionMs}ms`,
+      );
+    }
+    if (
+      !isSafeNonNegativeInteger(existing.sessionGeneration) ||
+      existing.sessionGeneration !== options.sessionGeneration
+    ) {
+      throw new SqliteRpcError(
+        "RPC_STALE_GENERATION",
+        `RPC request "${options.requestId}" generation ${options.sessionGeneration} mismatched ledger generation ${existing.sessionGeneration}`,
+      );
+    }
+  }
+
+  const prunedBeforeMs = ledger.getRpcDedupPrunedBeforeMs
+    ? await ledger.getRpcDedupPrunedBeforeMs()
+    : null;
+  if (prunedBeforeMs !== null && options.sentAtMs <= prunedBeforeMs) {
+    throw new SqliteRpcError(
+      "RPC_REQUEST_EXPIRED",
+      `RPC request "${options.requestId}" sentAtMs=${options.sentAtMs} is at or before pruned dedup cutoff ${prunedBeforeMs}`,
+    );
+  }
+
+  if (existing) {
+    return {
+      replayed: true,
+      result: decodeCachedRpcResult(existing, options.decodeResult) as T,
+    };
+  }
+
+  const result = await options.execute();
+  if (ledger.putRpcDedup) {
+    await ledger.putRpcDedup({
+      requestId: options.requestId,
+      sessionGeneration: options.sessionGeneration,
+      resultJson: JSON.stringify(result ?? null),
+      createdAt: nowMs,
+    });
+  }
+
+  return {
+    replayed: false,
+    result,
+  };
 }
 
 /**
@@ -161,51 +283,17 @@ export async function executeWithRpcDedupInTx<T>(
   tx: SqliteExecutor,
   options: RpcDedupExecuteOptions<T>,
 ): Promise<RpcDedupExecuteResult<unknown>> {
-  const retentionMs = options.retentionMs ?? DEFAULT_RPC_DEDUP_RETENTION_MS;
-  const nowMs = options.nowMs ?? Date.now();
-  validateGenerationAndWindow(options, retentionMs, nowMs);
-
-  const existing = await getRpcDedupRecordSql(tx, options.requestId);
-  if (existing) {
-    if (nowMs - existing.createdAt > retentionMs) {
-      throw new SqliteRpcError(
-        "RPC_REQUEST_EXPIRED",
-        `RPC request "${options.requestId}" dedup record expired after ${retentionMs}ms`,
-      );
-    }
-    if (existing.sessionGeneration !== options.sessionGeneration) {
-      throw new SqliteRpcError(
-        "RPC_STALE_GENERATION",
-        `RPC request "${options.requestId}" generation ${options.sessionGeneration} mismatched ledger generation ${existing.sessionGeneration}`,
-      );
-    }
-    const parsedResult = parseJsonUnknown(existing.resultJson);
-    return {
-      replayed: true,
-      result: options.decodeResult ? options.decodeResult(parsedResult) : parsedResult,
-    };
-  }
-
-  const prunedBeforeMs = await getRpcDedupPrunedBeforeMsSql(tx);
-  if (prunedBeforeMs !== null && options.sentAtMs <= prunedBeforeMs) {
-    throw new SqliteRpcError(
-      "RPC_REQUEST_EXPIRED",
-      `RPC request "${options.requestId}" sentAtMs=${options.sentAtMs} is at or before pruned dedup cutoff ${prunedBeforeMs}`,
-    );
-  }
-
-  const result = await options.execute(tx);
-  await putRpcDedupRecordSql(tx, {
-    requestId: options.requestId,
-    sessionGeneration: options.sessionGeneration,
-    resultJson: JSON.stringify(result ?? null),
-    createdAt: nowMs,
-  });
-
-  return {
-    replayed: false,
-    result,
-  };
+  return executeWithRpcDedupLedger(
+    {
+      getRpcDedup: (requestId) => getRpcDedupRecordSql(tx, requestId),
+      putRpcDedup: (record) => putRpcDedupRecordSql(tx, record),
+      getRpcDedupPrunedBeforeMs: () => getRpcDedupPrunedBeforeMsSql(tx),
+    },
+    {
+      ...options,
+      execute: () => options.execute(tx),
+    },
+  );
 }
 
 export async function runWithRpcDedup<T>(

@@ -246,7 +246,12 @@ export interface AtomicReplicaProjection {
 export interface AtomicSyncWriteTxContext {
   readonly outbox: Pick<
     LocalOutboxStore,
-    "listAliases" | "nextClientSeq" | "runAtomicOutboxTx" | "getRpcDedup" | "putRpcDedup"
+    | "listAliases"
+    | "nextClientSeq"
+    | "runAtomicOutboxTx"
+    | "getRpcDedup"
+    | "putRpcDedup"
+    | "getRpcDedupPrunedBeforeMs"
   >;
   readonly replica: Pick<
     LocalReplicaStore,
@@ -360,6 +365,11 @@ export interface RpcDedupRecord {
   readonly createdAt: number;
 }
 
+export type RpcDedupErrorCode =
+  | "RPC_REQUEST_EXPIRED"
+  | "RPC_STALE_GENERATION"
+  | "RPC_DEDUP_CACHE_CORRUPT";
+
 export type SqliteJournalMode = "DELETE" | "WAL" | "TRUNCATE" | "PERSIST" | "MEMORY" | "OFF";
 export type SqliteSynchronousMode = "OFF" | "NORMAL" | "FULL" | "EXTRA";
 
@@ -397,6 +407,7 @@ export interface OutboxTxContext {
   putMergeReview(review: AutoMergeReviewRecord): Promise<void>;
   getRpcDedup?(requestId: string): Promise<RpcDedupRecord | null>;
   putRpcDedup?(record: RpcDedupRecord): Promise<void>;
+  getRpcDedupPrunedBeforeMs?(): Promise<number | null>;
 }
 
 export interface LocalOutboxStore {
@@ -445,6 +456,67 @@ export interface LocalOutboxStore {
   exportEscapeBundle(): Promise<OutboxEscapeBundle>;
   getRpcDedup?(requestId: string): Promise<RpcDedupRecord | null>;
   putRpcDedup?(record: RpcDedupRecord): Promise<void>;
+  getRpcDedupPrunedBeforeMs?(): Promise<number | null>;
+  pruneRpcDedup?(cutoffMs: number): Promise<number>;
   clearAll(): Promise<void>;
   close(): Promise<void>;
+}
+
+declare module "../core/engine-types.ts" {
+  interface EnqueueMutationWithProjectionInput {
+    readonly sessionGeneration?: number | undefined;
+    readonly sentAtMs?: number | undefined;
+  }
+
+  interface EnqueueMutationGroupWithProjectionInput {
+    readonly sessionGeneration?: number | undefined;
+    readonly sentAtMs?: number | undefined;
+  }
+
+  interface SyncTabRpcForwarder {
+    enqueueMutation(input: {
+      readonly clientId: string;
+      readonly op: SyncMutationOp;
+      readonly groupId?: string | undefined;
+      readonly nowIso: string;
+      readonly nowMs: number;
+      readonly requestId?: string | undefined;
+      readonly sessionGeneration?: number | undefined;
+      readonly sentAtMs?: number | undefined;
+    }): Promise<OutboxMutationRecord>;
+    enqueueMutationGroup(input: {
+      readonly clientId: string;
+      readonly ops: readonly SyncMutationOp[];
+      readonly groupId?: string | undefined;
+      readonly nowIso: string;
+      readonly nowMs: number;
+      readonly requestId?: string | undefined;
+      readonly sessionGeneration?: number | undefined;
+      readonly sentAtMs?: number | undefined;
+    }): Promise<readonly OutboxMutationRecord[]>;
+    enqueueMutationWithProjection(input: {
+      readonly clientId: string;
+      readonly op: SyncMutationOp;
+      readonly projection?: AtomicReplicaProjection | undefined;
+      readonly groupId?: string | undefined;
+      readonly nowIso: string;
+      readonly nowMs: number;
+      readonly requestId?: string | undefined;
+      readonly followUpMutationId?: string | null | undefined;
+      readonly sessionGeneration?: number | undefined;
+      readonly sentAtMs?: number | undefined;
+    }): Promise<EnqueueWithProjectionResult>;
+    enqueueMutationGroupWithProjection(input: {
+      readonly clientId: string;
+      readonly ops: readonly SyncMutationOp[];
+      readonly atomicity: MutationBatchAtomicity;
+      readonly projection?: AtomicReplicaProjection | undefined;
+      readonly groupId?: string | undefined;
+      readonly nowIso: string;
+      readonly nowMs: number;
+      readonly requestId?: string | undefined;
+      readonly sessionGeneration?: number | undefined;
+      readonly sentAtMs?: number | undefined;
+    }): Promise<EnqueueGroupWithProjectionResult>;
+  }
 }

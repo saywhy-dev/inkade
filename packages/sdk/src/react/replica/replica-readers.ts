@@ -94,7 +94,12 @@ function extractReplicaReadingMinutes(doc: DocumentRecord): number | undefined {
 }
 
 function buildDocumentSummary(doc: DocumentRecord): DocumentSummary {
-  const { contentMarkdown: _md, contentText: _txt, ...rest } = doc;
+  const {
+    contentMarkdown: _md,
+    contentText: _txt,
+    readingMinutes: _rawReadingMinutes,
+    ...rest
+  } = doc;
   const fallbackExcerpt =
     typeof doc.excerpt === "string" && doc.excerpt.length > 0
       ? doc.excerpt

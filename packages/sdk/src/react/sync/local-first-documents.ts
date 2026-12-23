@@ -93,11 +93,19 @@ export async function executeDocumentWriteWithAttachments<TAttachment extends Lo
   const body = await params.persistBody();
   await params.onBodyPersisted?.(body);
 
+  // Shared mutable latest state so repeated calls on an older receipt always observe the current
+  // attachment outcomes instead of replaying uploads that already succeeded.
+  let latestResults: LocalFirstAttachmentUploadResult<TAttachment>[] = [];
+  let latestFailed: TAttachment[] = [];
+  let latestReceipt: LocalFirstDocumentWriteReceipt<TAttachment> | null = null;
+  let inFlightRetry: Promise<LocalFirstDocumentWriteReceipt<TAttachment>> | null = null;
+
   const runUploads = async (
-    existingSucceeded: readonly LocalFirstAttachmentUploadResult<TAttachment>[],
     targets: readonly TAttachment[],
   ): Promise<LocalFirstDocumentWriteReceipt<TAttachment>> => {
-    const nextResults: LocalFirstAttachmentUploadResult<TAttachment>[] = [...existingSucceeded];
+    const nextResults: LocalFirstAttachmentUploadResult<TAttachment>[] = latestResults.filter(
+      (entry) => entry.ok,
+    );
     const failedAttachments: TAttachment[] = [];
 
     for (const item of targets) {
@@ -111,8 +119,9 @@ export async function executeDocumentWriteWithAttachments<TAttachment extends Lo
       }
     }
 
+    latestResults = nextResults;
+    latestFailed = failedAttachments;
     const canClearDraft = failedAttachments.length === 0;
-    let inFlightRetry: Promise<LocalFirstDocumentWriteReceipt<TAttachment>> | null = null;
     const receipt: LocalFirstDocumentWriteReceipt<TAttachment> = {
       document: body.document,
       mutationId: body.mutationId,
@@ -122,15 +131,17 @@ export async function executeDocumentWriteWithAttachments<TAttachment extends Lo
       failedAttachments,
       canClearDraft,
       retryFailedAttachments: () => {
-        if (failedAttachments.length === 0) return Promise.resolve(receipt);
+        if (latestFailed.length === 0) {
+          return Promise.resolve(latestReceipt ?? receipt);
+        }
         if (inFlightRetry) return inFlightRetry;
-        const succeeded = nextResults.filter((entry) => entry.ok);
-        inFlightRetry = runUploads(succeeded, failedAttachments).finally(() => {
+        inFlightRetry = runUploads(latestFailed).finally(() => {
           inFlightRetry = null;
         });
         return inFlightRetry;
       },
     };
+    latestReceipt = receipt;
 
     if (canClearDraft) {
       await params.onDraftClearAllowed?.(receipt);
@@ -138,7 +149,7 @@ export async function executeDocumentWriteWithAttachments<TAttachment extends Lo
     return receipt;
   };
 
-  return runUploads([], params.attachments);
+  return runUploads(params.attachments);
 }
 
 export interface LocalFirstCreateDocumentResult {
@@ -584,7 +595,13 @@ export function useLocalFirstSaveDocumentContent(
         }
       }
 
-      return { document: resultDoc, contentSha256, referencedAttachmentIds, mutationId, requestId };
+      return {
+        document: resultDoc,
+        contentSha256,
+        referencedAttachmentIds,
+        mutationId,
+        requestId: vars.immediate ? requestId : null,
+      };
     },
     onError: (error, vars, context, mutCtx) => {
       const ctx = context as

@@ -1,15 +1,24 @@
 import {
   ACTOR_TYPES,
+  AUDIT_PRINCIPAL_KINDS,
   asDocumentId,
   asOutlineNodeId,
   asProjectId,
   asTaskId,
+  asUserId,
   CORE_ENTITY_TYPES,
+  DOCUMENT_KINDS,
+  ENTITY_LINK_REANCHOR_STATUSES,
   evaluateScopeAccess,
+  computeGuidanceContentHash,
   InkadeError,
   isCustomEntityType,
+  validateGuidanceAttestation,
   WORKFLOW_STATE_CATEGORIES,
+  type ContentTrustTier,
+  type DocumentId,
   type EntityLinkRecord,
+  type ImportManifestDiagnostic,
   type OpenEntityType,
   type ProjectRecord,
   type Space,
@@ -18,14 +27,16 @@ import {
   type WorkflowStateId,
   type WorkflowStateRecord,
 } from "@inkade/core";
+import type { InkadeDbKernel } from "@inkade/db";
 import { defineCommand } from "../../../application/command-contract.ts";
+import type { Principal } from "../../../types.ts";
 import { loadEntityTargetRecord, toLoadedScopeTarget } from "../../entity-target-auth.ts";
 import {
   resolveUniqueProjectKeyPrefix,
   resolveUniqueProjectSlug,
 } from "../../project-helpers.ts";
-import { assertScope, hasScopeAccess } from "../../scope-guard.ts";
-import { resolveTaskAuthorTrustTier } from "../../task/types.ts";
+import { assertScope, hasScopeAccess, isWorkspaceOwnerPrincipal } from "../../scope-guard.ts";
+import { pickMinimumTrustTier, resolveTaskAuthorTrustTier } from "../../task/types.ts";
 import { recordImportDiagnostic } from "../diagnostics.ts";
 import type {
   ParsedImportProjectCandidate,
@@ -68,10 +79,6 @@ export function assertImportTasksPreflightScope(ctx: ImportCommitContext): void 
   const bundle = ctx.bundle.tasksBundle;
   if (!bundle) return;
   const projectedSpaces = projectManifestSpacesForPreflight(ctx);
-  const authorTier =
-    ctx.principal.actorType === ACTOR_TYPES.byKey.Agent
-      ? "agent_authored"
-      : resolveTaskAuthorTrustTier(ctx.principal);
   for (const project of bundle.projects) {
     const spaceId = resolveTargetSpaceId(ctx, project.sourceSpaceId, projectedSpaces);
     assertScope(
@@ -83,12 +90,153 @@ export function assertImportTasksPreflightScope(ctx: ImportCommitContext): void 
   }
   for (const task of bundle.tasks) {
     const spaceId = resolveTargetSpaceId(ctx, task.sourceSpaceId, projectedSpaces);
+    const trustTier = resolveRestoredTaskTrustTier(ctx.principal, task.trustTier);
     assertScope(
       ctx.principal.scope,
       "write",
-      { entityType: "task", spaceId, tags: [...task.tags], trustTier: authorTier },
+      { entityType: "task", spaceId, tags: [...task.tags], trustTier },
       projectedSpaces,
     );
+  }
+}
+
+export function resolveRestoredTaskTrustTier(
+  principal: Principal,
+  candidateTrustTier: ContentTrustTier | undefined,
+): ContentTrustTier {
+  const authorTier =
+    principal.actorType === ACTOR_TYPES.byKey.Agent
+      ? "agent_authored"
+      : resolveTaskAuthorTrustTier(principal);
+  if (!candidateTrustTier) return authorTier;
+  return pickMinimumTrustTier(authorTier, candidateTrustTier);
+}
+
+function recordTasksDiagnostic(
+  ctx: ImportCommitContext,
+  entryPath: string,
+  severity: ImportManifestDiagnostic["severity"],
+  code: ImportManifestDiagnostic["code"],
+  message: string,
+): void {
+  recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
+    manifestPath: "_inkade/tasks.json",
+    severity,
+    code,
+    entryPath,
+    message,
+  });
+}
+
+function recordRelationsError(
+  ctx: ImportCommitContext,
+  entryPath: string,
+  message: string,
+): void {
+  recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
+    manifestPath: "_inkade/relations.json",
+    severity: "error",
+    code: "denied_link",
+    entryPath,
+    message,
+  });
+}
+
+function resolveProjectDocumentRef(
+  ctx: ImportCommitContext,
+  rawDocId: string | undefined,
+  entryPath: string,
+  label: string,
+): DocumentId | undefined {
+  if (!rawDocId) return undefined;
+  const mapped = ctx.importedDocIdBySourceId.get(rawDocId);
+  if (mapped) return mapped;
+  recordTasksDiagnostic(
+    ctx,
+    entryPath,
+    "error",
+    "missing_document",
+    `Project referenced a ${label} document absent from this backup; restored without that link.`,
+  );
+  return undefined;
+}
+
+async function resolveProjectGuidanceDocRef(
+  kernel: InkadeDbKernel,
+  ctx: ImportCommitContext,
+  rawDocId: string | undefined,
+  entryPath: string,
+): Promise<DocumentId | undefined> {
+  if (!rawDocId) return undefined;
+  const mapped = ctx.importedDocIdBySourceId.get(rawDocId);
+  if (!mapped) {
+    recordTasksDiagnostic(
+      ctx,
+      entryPath,
+      "error",
+      "missing_document",
+      "Project referenced a guidance document absent from this backup; restored without that guidance link.",
+    );
+    return undefined;
+  }
+  const doc = await kernel.proseTree.getDocumentById(ctx.principal.workspaceId, mapped);
+  if (!doc || doc.trashedAt !== null || doc.kind !== DOCUMENT_KINDS.byKey.Article) {
+    recordTasksDiagnostic(
+      ctx,
+      entryPath,
+      "error",
+      "invalid_entry",
+      "Project guidance document is missing, trashed, or not an article; restored without that guidance link.",
+    );
+    return undefined;
+  }
+  const contentHash = computeGuidanceContentHash(doc.title, doc.contentMarkdown);
+  const rejection = validateGuidanceAttestation({
+    layerKind: "project",
+    scopeId: doc.id,
+    docId: doc.id,
+    title: doc.title,
+    contentMarkdown: doc.contentMarkdown,
+    contentHash,
+    trustTier: doc.trustTier,
+    ownerAttestedAt: doc.ownerAttestedAt ?? null,
+    ownerAttestedHash: doc.ownerAttestedHash ?? null,
+    trashedAt: doc.trashedAt,
+    documentKind: doc.kind,
+  });
+  if (!rejection) return mapped;
+  if (!isWorkspaceOwnerPrincipal(ctx.principal) || ctx.principal.kind !== AUDIT_PRINCIPAL_KINDS.byKey.User) {
+    recordTasksDiagnostic(
+      ctx,
+      entryPath,
+      "error",
+      "invalid_entry",
+      "Project guidance document is not owner-attested and cannot be attested by this importer; restored without that guidance link.",
+    );
+    return undefined;
+  }
+  try {
+    const previousUpdatedAt = doc.updatedAt;
+    await kernel.proseTree.attestDocumentOwner(ctx.principal.workspaceId, mapped, {
+      attestedBy: ctx.principal.userId,
+      attestedHash: contentHash,
+      attestedAt: previousUpdatedAt,
+    });
+    await kernel.proseTree.restoreDocumentUpdatedAt(
+      ctx.principal.workspaceId,
+      mapped,
+      previousUpdatedAt,
+    );
+    return mapped;
+  } catch (err) {
+    recordTasksDiagnostic(
+      ctx,
+      entryPath,
+      "error",
+      "invalid_entry",
+      `Project guidance document could not be restored: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return undefined;
   }
 }
 
@@ -154,7 +302,11 @@ function resolveWorkflowStatusId(
 
 function createProjectCommand(ctx: ImportCommitContext) {
   return defineCommand<
-    { readonly candidate: ParsedImportProjectCandidate; readonly spaceId: SpaceId },
+    {
+      readonly candidate: ParsedImportProjectCandidate;
+      readonly spaceId: SpaceId;
+      readonly entryPath: string;
+    },
     undefined,
     ProjectRecord
   >({
@@ -164,7 +316,7 @@ function createProjectCommand(ctx: ImportCommitContext) {
     pokeReason: "import.committed",
     auditTarget: ({ input }) => ({ spaceId: input.spaceId }),
     commit: async ({ kernel, principal, input }) => {
-      const { candidate, spaceId } = input;
+      const { candidate, spaceId, entryPath } = input;
       assertScope(principal.scope, "write", { entityType: "project", spaceId }, ctx.allSpaces);
       const slug = await resolveUniqueProjectSlug(
         kernel,
@@ -178,6 +330,18 @@ function createProjectCommand(ctx: ImportCommitContext) {
         candidate.name,
         candidate.keyPrefix,
       );
+      const descriptionDocId = resolveProjectDocumentRef(
+        ctx,
+        candidate.descriptionDocId,
+        entryPath,
+        "description",
+      );
+      const guidanceDocId = await resolveProjectGuidanceDocRef(
+        kernel,
+        ctx,
+        candidate.guidanceDocId,
+        entryPath,
+      );
       const created = await kernel.work.createProject(principal.workspaceId, {
         spaceId,
         slug,
@@ -188,16 +352,41 @@ function createProjectCommand(ctx: ImportCommitContext) {
         sortOrder: candidate.sortOrder,
         ...(candidate.icon ? { icon: candidate.icon } : {}),
         ...(candidate.color ? { color: candidate.color } : {}),
+        ...(candidate.leadId ? { leadId: candidate.leadId } : {}),
+        ...(descriptionDocId ? { descriptionDocId } : {}),
+        ...(guidanceDocId ? { guidanceDocId } : {}),
         ...(candidate.startDate ? { startDate: candidate.startDate } : {}),
         ...(candidate.targetDate ? { targetDate: candidate.targetDate } : {}),
         ...(candidate.properties ? { properties: candidate.properties } : {}),
       });
+      if (candidate.archivedAt) {
+        return kernel.work.archiveProject(principal.workspaceId, created.id, candidate.archivedAt);
+      }
       if (candidate.archived) {
         return kernel.work.archiveProject(principal.workspaceId, created.id);
       }
       return created;
     },
   });
+}
+
+async function restoreTaskTimestampsAndTrash(
+  kernel: InkadeDbKernel,
+  workspaceId: Principal["workspaceId"],
+  created: TaskRecord,
+  candidate: ParsedImportTaskCandidate,
+): Promise<TaskRecord> {
+  let latest = created;
+  if (candidate.completedAt || candidate.canceledAt) {
+    latest = await kernel.work.updateTask(workspaceId, created.id, {}, {
+      completedAt: candidate.completedAt,
+      canceledAt: candidate.canceledAt,
+    });
+  }
+  if (candidate.trashedAt) {
+    await kernel.work.trashTaskTree(workspaceId, created.id, candidate.trashedAt);
+  }
+  return latest;
 }
 
 function createTaskCommand(
@@ -221,10 +410,7 @@ function createTaskCommand(
     auditTarget: ({ input }) => ({ spaceId: input.spaceId }),
     commit: async ({ kernel, principal, input }) => {
       const { candidate, spaceId, projectId, parentTaskId } = input;
-      const trustTier =
-        principal.actorType === ACTOR_TYPES.byKey.Agent
-          ? "agent_authored"
-          : resolveTaskAuthorTrustTier(principal);
+      const trustTier = resolveRestoredTaskTrustTier(principal, candidate.trustTier);
       assertScope(
         principal.scope,
         "write",
@@ -250,6 +436,8 @@ function createTaskCommand(
           ...(statusId ? { statusId } : {}),
           ...(candidate.priority ? { priority: candidate.priority } : {}),
           ...(candidate.orderKey ? { orderKey: candidate.orderKey } : {}),
+          ...(candidate.sourceKind ? { sourceKind: candidate.sourceKind } : {}),
+          ...(candidate.assigneeId ? { assigneeId: candidate.assigneeId } : {}),
           ...(candidate.estimate !== undefined ? { estimate: candidate.estimate } : {}),
           ...(candidate.timezone ? { timezone: candidate.timezone } : {}),
           ...(candidate.scheduledDate ? { scheduledDate: candidate.scheduledDate } : {}),
@@ -265,12 +453,12 @@ function createTaskCommand(
           ...(candidate.recurrenceMode ? { recurrenceMode: candidate.recurrenceMode } : {}),
           ...(candidate.properties ? { properties: candidate.properties } : {}),
         },
-        { trustTier },
+        {
+          trustTier,
+          ...(candidate.reporterId ? { reporterId: asUserId(candidate.reporterId) } : {}),
+        },
       );
-      if (candidate.trashedAt) {
-        return kernel.work.updateTask(principal.workspaceId, created.id, { trashed: true });
-      }
-      return created;
+      return restoreTaskTimestampsAndTrash(kernel, principal.workspaceId, created, candidate);
     },
   });
 }
@@ -321,7 +509,8 @@ async function resolveRelationEndpoint(
   rawId: string,
   action: "read" | "write",
 ): Promise<ResolvedRelationEndpoint | null> {
-  const { mappedId } = mapSourceEntityId(ctx, objectIdMap, entityType, rawId);
+  const { mappedId, wasMapped } = mapSourceEntityId(ctx, objectIdMap, entityType, rawId);
+  if (!wasMapped) return null;
   if (entityType === CORE_ENTITY_TYPES.byKey.Space) {
     const space = ctx.allSpaces.find((s) => s.id === mappedId && s.archivedAt === null);
     if (!space) return null;
@@ -359,7 +548,7 @@ async function resolveRelationEndpoint(
       { entityType, entityId: normalizedId },
       "links",
     );
-    if (!loaded || loaded.trashed) return null;
+    if (!loaded) return null;
     const scopeTarget = toLoadedScopeTarget(loaded);
     if (!hasScopeAccess(ctx.principal.scope, action, scopeTarget, ctx.allSpaces)) return null;
     if (
@@ -402,7 +591,7 @@ function createRelationCommand(ctx: ImportCommitContext) {
         { entityType: "entity_link", spaceId: src.spaceId },
         ctx.allSpaces,
       );
-      return kernel.object.createLink(principal.workspaceId, {
+      const created = await kernel.object.createLink(principal.workspaceId, {
         srcType: src.entityType,
         srcId: src.entityId,
         srcSpaceId: src.spaceId,
@@ -415,21 +604,16 @@ function createRelationCommand(ctx: ImportCommitContext) {
         relationKind: candidate.relationKind,
         ...(candidate.anchor ? { anchor: candidate.anchor } : {}),
       });
+      if (candidate.reanchorStatus && candidate.reanchorStatus !== ENTITY_LINK_REANCHOR_STATUSES.byKey.Anchored) {
+        const updated = await kernel.object.updateReanchorStatus(
+          principal.workspaceId,
+          created.id,
+          candidate.reanchorStatus,
+        );
+        return updated ?? created;
+      }
+      return created;
     },
-  });
-}
-
-function recordSkippedWarning(
-  ctx: ImportCommitContext,
-  entryPath: string,
-  message: string,
-): void {
-  recordImportDiagnostic(ctx.manifestDiagnostics, ctx.warnings, {
-    manifestPath: "_inkade/warnings.json",
-    severity: "warning",
-    code: "export_warning",
-    entryPath,
-    message,
   });
 }
 
@@ -452,23 +636,26 @@ export async function commitImportedTasksAndRelations(
   const tasksBundle = ctx.bundle.tasksBundle;
   if (tasksBundle && (tasksBundle.projects.length > 0 || tasksBundle.tasks.length > 0)) {
     const projectCmd = createProjectCommand(ctx);
-    for (const candidate of tasksBundle.projects) {
+    for (const [index, candidate] of tasksBundle.projects.entries()) {
+      const entryPath = `_inkade/tasks.json#projects[${index}]`;
       const resolvedSpace = resolveTargetSpaceWithFallback(
         ctx,
         candidate.sourceSpaceId,
         ctx.allSpaces,
       );
       if (resolvedSpace.fellBackToRoot) {
-        recordSkippedWarning(
+        recordTasksDiagnostic(
           ctx,
-          "_inkade/tasks.json",
+          entryPath,
+          "warning",
+          "export_warning",
           "Project referenced an unknown or archived space and was restored into the target root space.",
         );
       }
       const created = await ctx.commandPipeline.run(
         projectCmd,
         ctx.principal,
-        { candidate, spaceId: resolvedSpace.spaceId },
+        { candidate, spaceId: resolvedSpace.spaceId, entryPath },
         ctx.execCtx,
       );
       ctx.importedProjectIdBySourceId.set(candidate.sourceId, created.id);
@@ -477,16 +664,22 @@ export async function commitImportedTasksAndRelations(
 
     const workflowStates = await ctx.deps.kernel.work.listWorkflowStates(ctx.principal.workspaceId);
     const taskCmd = createTaskCommand(ctx, workflowStates);
+    const taskIndexBySourceId = new Map(
+      tasksBundle.tasks.map((task, index) => [task.sourceId, index] as const),
+    );
     for (const candidate of orderTasksTopologically(tasksBundle.tasks)) {
+      const entryPath = `_inkade/tasks.json#tasks[${taskIndexBySourceId.get(candidate.sourceId) ?? 0}]`;
       const resolvedSpace = resolveTargetSpaceWithFallback(
         ctx,
         candidate.sourceSpaceId,
         ctx.allSpaces,
       );
       if (resolvedSpace.fellBackToRoot) {
-        recordSkippedWarning(
+        recordTasksDiagnostic(
           ctx,
-          "_inkade/tasks.json",
+          entryPath,
+          "warning",
+          "export_warning",
           "Task referenced an unknown or archived space and was restored into the target root space.",
         );
       }
@@ -497,9 +690,11 @@ export async function commitImportedTasksAndRelations(
         if (mappedProject) {
           projectId = mappedProject;
         } else {
-          recordSkippedWarning(
+          recordTasksDiagnostic(
             ctx,
-            "_inkade/tasks.json",
+            entryPath,
+            "error",
+            "invalid_entry",
             "Task referenced a project absent from this backup; restored without project link.",
           );
         }
@@ -510,9 +705,11 @@ export async function commitImportedTasksAndRelations(
         if (mappedParent) {
           parentTaskId = mappedParent;
         } else {
-          recordSkippedWarning(
+          recordTasksDiagnostic(
             ctx,
-            "_inkade/tasks.json",
+            entryPath,
+            "error",
+            "invalid_entry",
             "Task referenced a parent task absent from this backup; restored as top-level task.",
           );
         }
@@ -531,7 +728,8 @@ export async function commitImportedTasksAndRelations(
   const relations = ctx.bundle.relationsBundle;
   if (relations && relations.length > 0) {
     const relationCmd = createRelationCommand(ctx);
-    for (const candidate of relations) {
+    for (const [index, candidate] of relations.entries()) {
+      const entryPath = `_inkade/relations.json#links[${index}]`;
       const src = await resolveRelationEndpoint(
         ctx,
         objectIdMap,
@@ -540,9 +738,9 @@ export async function commitImportedTasksAndRelations(
         "write",
       );
       if (!src) {
-        recordSkippedWarning(
+        recordRelationsError(
           ctx,
-          "_inkade/relations.json",
+          entryPath,
           "Skipped relation link because its source endpoint is missing or outside the caller's scope.",
         );
         continue;
@@ -557,9 +755,9 @@ export async function commitImportedTasksAndRelations(
           "read",
         );
         if (!dst && !candidate.dstUnresolvedKey) {
-          recordSkippedWarning(
+          recordRelationsError(
             ctx,
-            "_inkade/relations.json",
+            entryPath,
             "Skipped relation link because its target endpoint is missing or outside the caller's scope.",
           );
           continue;

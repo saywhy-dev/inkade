@@ -16,7 +16,9 @@ export const INKADE_TASKS_EXPORT_PATH = "_inkade/tasks.json" as const;
 export const INKADE_RELATIONS_EXPORT_PATH = "_inkade/relations.json" as const;
 
 const TASK_EXPORT_PAGE_SIZE = 200;
+const MAX_TASK_EXPORT_PAGES = 500;
 const LINK_EXPORT_LIMIT = 1000;
+const MAX_LINK_EXPORT_PAGES = 100;
 
 export interface TasksAndRelationsExportInput {
   readonly kernel: InkadeDbKernel;
@@ -32,6 +34,7 @@ export interface TasksAndRelationsExportResult {
   readonly taskCount: number;
   readonly projectCount: number;
   readonly linkCount: number;
+  readonly truncated: boolean;
 }
 
 function serializeProjectForExport(project: ProjectRecord): Record<string, unknown> {
@@ -45,6 +48,9 @@ function serializeProjectForExport(project: ProjectRecord): Record<string, unkno
     status: project.status,
     icon: project.icon,
     color: project.color,
+    leadId: project.leadId,
+    descriptionDocId: project.descriptionDocId,
+    guidanceDocId: project.guidanceDocId,
     startDate: project.startDate,
     targetDate: project.targetDate,
     sortOrder: project.sortOrder,
@@ -64,6 +70,11 @@ function serializeTaskForExport(task: TaskRecord): Record<string, unknown> {
     statusId: task.statusId,
     priority: task.priority,
     orderKey: task.orderKey,
+    trustTier: task.trustTier,
+    sourceKind: task.sourceKind,
+    assigneeId: task.assigneeId,
+    milestoneId: task.milestoneId,
+    reporterId: task.reporterId,
     estimate: task.estimate,
     timezone: task.timezone,
     scheduledDate: task.scheduledDate,
@@ -94,6 +105,7 @@ function serializeLinkForExport(link: EntityLinkRecord): Record<string, unknown>
     dstSpaceId: link.dstSpaceId,
     dstUnresolvedKey: link.dstUnresolvedKey,
     relationKind: link.relationKind,
+    reanchorStatus: link.reanchorStatus,
     anchor: link.anchor,
   };
 }
@@ -109,31 +121,42 @@ async function listAuthorizedProjectsForExport(
     includeArchived: true,
     scope: pushdown.filter,
   });
-  return rows.filter(
-    (project) =>
-      evaluateScopeAccess(
+  const allowed = await Promise.all(
+    rows.map(async (project) => {
+      const tags =
+        principal.scope.tagAllowlist !== undefined
+          ? await kernel.object.listTagsForEntity(principal.workspaceId, "project", project.id)
+          : undefined;
+      return evaluateScopeAccess(
         principal.scope,
         "read",
-        { entityType: "project", spaceId: project.spaceId },
+        {
+          entityType: "project",
+          spaceId: project.spaceId,
+          ...(tags !== undefined ? { tags } : {}),
+        },
         allSpaces,
-      ).allowed,
+      ).allowed;
+    }),
   );
+  return rows.filter((_, index) => allowed[index]);
 }
 
 async function listAuthorizedTasksForExport(
   kernel: InkadeDbKernel,
   principal: Principal,
   allSpaces: readonly Space[],
-): Promise<TaskRecord[]> {
+): Promise<{ readonly tasks: TaskRecord[]; readonly truncated: boolean }> {
   const pushdown = buildEntityScopePushdown(principal, allSpaces, CORE_ENTITY_TYPES.byKey.Task);
-  if (pushdown.isEmpty) return [];
+  if (pushdown.isEmpty) return { tasks: [], truncated: false };
   const out: TaskRecord[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
-  for (let page = 0; page < 500; page += 1) {
+  let truncated = false;
+  for (let page = 0; page < MAX_TASK_EXPORT_PAGES; page += 1) {
     const res = await kernel.work.listTasks(principal.workspaceId, {
       includeCompleted: true,
-      includeTrashed: false,
+      includeTrashed: true,
       limit: TASK_EXPORT_PAGE_SIZE,
       ...(cursor ? { cursor } : {}),
       scope: pushdown.filter,
@@ -155,10 +178,50 @@ async function listAuthorizedTasksForExport(
       seen.add(task.id);
       out.push(task);
     }
-    if (!res.nextCursor || res.tasks.length === 0) break;
+    if (!res.nextCursor || res.tasks.length === 0) {
+      cursor = undefined;
+      break;
+    }
     cursor = res.nextCursor;
+    if (page === MAX_TASK_EXPORT_PAGES - 1) truncated = true;
   }
-  return out;
+  return { tasks: out, truncated };
+}
+
+async function listLinksForExport(
+  kernel: InkadeDbKernel,
+  workspaceId: Principal["workspaceId"],
+  scope: ScopedEntityPushdownFilter,
+): Promise<{ readonly links: EntityLinkRecord[]; readonly truncated: boolean }> {
+  const links: EntityLinkRecord[] = [];
+  const seen = new Set<string>();
+  let before: { readonly updatedAt: string; readonly id: string } | undefined;
+  for (let page = 0; page < MAX_LINK_EXPORT_PAGES; page += 1) {
+    const batch = await kernel.object.listLinks(workspaceId, {
+      includeUnresolved: true,
+      scope,
+      limit: LINK_EXPORT_LIMIT,
+      ...(before ? { before } : {}),
+    });
+    for (const link of batch) {
+      if (seen.has(link.id)) continue;
+      seen.add(link.id);
+      links.push(link);
+    }
+    const last = batch[batch.length - 1];
+    if (batch.length < LINK_EXPORT_LIMIT || !last) return { links, truncated: false };
+    before = { updatedAt: last.updatedAt, id: last.id };
+    if (page === MAX_LINK_EXPORT_PAGES - 1) {
+      const probe = await kernel.object.listLinks(workspaceId, {
+        includeUnresolved: true,
+        scope,
+        limit: 1,
+        before,
+      });
+      return { links, truncated: probe.length > 0 };
+    }
+  }
+  return { links, truncated: false };
 }
 
 /**
@@ -179,6 +242,7 @@ export async function buildWorkspaceTasksAndRelationsExport(
       taskCount: 0,
       projectCount: 0,
       linkCount: 0,
+      truncated: false,
     };
   }
   const linkScope: ScopedEntityPushdownFilter = {
@@ -190,17 +254,16 @@ export async function buildWorkspaceTasksAndRelationsExport(
     ...(baseScope.allowedTrustTiers !== undefined
       ? { allowedTrustTiers: baseScope.allowedTrustTiers }
       : {}),
+    includeTrashed: true,
   };
 
-  const [projects, tasks, rawLinks] = await Promise.all([
+  const [projects, taskResult, linkResult] = await Promise.all([
     listAuthorizedProjectsForExport(kernel, principal, allSpaces),
     listAuthorizedTasksForExport(kernel, principal, allSpaces),
-    kernel.object.listLinks(principal.workspaceId, {
-      includeUnresolved: true,
-      scope: linkScope,
-      limit: LINK_EXPORT_LIMIT,
-    }),
+    listLinksForExport(kernel, principal.workspaceId, linkScope),
   ]);
+  const tasks = taskResult.tasks;
+  const rawLinks = linkResult.links;
 
   const exportedDocIds = new Set<DocumentId>(
     Object.keys(documentPathBySourceId) as DocumentId[],
@@ -242,7 +305,7 @@ export async function buildWorkspaceTasksAndRelationsExport(
       : null;
 
   const relationsManifestJson =
-    links.length > 0
+    links.length > 0 || Object.keys(documentPathBySourceId).length > 0
       ? JSON.stringify(
           {
             version: 1,
@@ -261,5 +324,6 @@ export async function buildWorkspaceTasksAndRelationsExport(
     taskCount: tasks.length,
     projectCount: projects.length,
     linkCount: links.length,
+    truncated: taskResult.truncated || linkResult.truncated,
   };
 }

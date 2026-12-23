@@ -273,6 +273,7 @@ export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
     documentId: z.string().min(1),
     originalText: z.string().min(1).max(20_000),
     rewrittenText: z.string().max(40_000),
+    expectedVersion: z.number().int().positive().optional(),
     prefixContext: z.string().max(1_000).optional(),
     suffixContext: z.string().max(1_000).optional(),
     requestId: z.string().min(1).max(128).optional(),

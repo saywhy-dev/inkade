@@ -53,6 +53,7 @@ import {
   applyOptimisticTaskPatch,
   buildOptimisticTaskRecord,
   clearPendingPromoteIntentByKey,
+  hasExplicitPromoteIntentIdentity,
   loadExistingTask,
   normalizeUpdateTaskPatch,
   PartialTaskLinkError,
@@ -195,9 +196,12 @@ function clearPendingIntentState(vars: object): void {
   pendingCreatedTasks.delete(vars);
 }
 
-function clearPendingPromoteIntent(vars: LocalFirstPromoteChecklistInput): void {
+function clearPendingPromoteIntent(
+  queryClient: QueryClient,
+  vars: LocalFirstPromoteChecklistInput,
+): void {
   clearPendingIntentState(vars);
-  clearPendingPromoteIntentByKey(vars);
+  clearPendingPromoteIntentByKey(queryClient, vars);
 }
 
 async function runOnlinePromoteChecklistWithLink(
@@ -207,9 +211,10 @@ async function runOnlinePromoteChecklistWithLink(
   relationKind: EntityLinkRelationKind,
   anchor: EntityLinkAnchor | null,
   requestId: string,
+  linkId: LinkId,
 ): Promise<LocalFirstPromoteChecklistResult> {
   const client = requireInkadeClient(deps.client);
-  const stableIntent = readPendingPromoteIntent(vars);
+  const stableIntent = readPendingPromoteIntent(deps.queryClient, vars);
   let createdTask =
     vars.existingTask ??
     (vars.existingTaskId ? null : (pendingCreatedTasks.get(vars) ?? stableIntent?.createdTask ?? null));
@@ -224,26 +229,39 @@ async function runOnlinePromoteChecklistWithLink(
     });
     pendingCreatedTasks.set(vars, createdTask);
     pendingClientTaskIds.set(vars, createdTask.id);
-    recordPendingPromoteIntent(vars, {
-      taskId: createdTask.id,
-      linkId: getOrCreatePendingLinkId(vars, vars.linkId),
-      requestId,
-      createdTask,
-    });
+    if (hasExplicitPromoteIntentIdentity(vars)) {
+      recordPendingPromoteIntent(deps.queryClient, vars, {
+        taskId: createdTask.id,
+        linkId,
+        requestId,
+        createdTask,
+      });
+    }
     deps.queryClient.setQueryData(inkadeQueryKeys.task(createdTask.id), createdTask);
   }
   let createdLink: EntityLinkRecord;
   try {
-    createdLink = await client.links.create({
-      srcType: "task",
-      srcId: createdTask.id,
-      dstType: "document",
-      dstId: vars.sourceDocumentId,
-      relationKind,
-      anchor,
-    });
+    createdLink = await client.links.create(
+      {
+        srcType: "task",
+        srcId: createdTask.id,
+        dstType: "document",
+        dstId: vars.sourceDocumentId,
+        relationKind,
+        anchor,
+      },
+      { idempotencyKey: linkId },
+    );
   } catch (linkError) {
     deps.queryClient.setQueryData(inkadeQueryKeys.task(createdTask.id), createdTask);
+    if (!vars.existingTask && !vars.existingTaskId) {
+      recordPendingPromoteIntent(deps.queryClient, vars, {
+        taskId: createdTask.id,
+        linkId,
+        requestId,
+        createdTask,
+      });
+    }
     throw new PartialTaskLinkError(createdTask, vars.sourceDocumentId, linkError);
   }
   deps.queryClient.setQueryData(inkadeQueryKeys.task(createdTask.id), createdTask);
@@ -478,7 +496,7 @@ async function runPromoteChecklistWithLink(
 ): Promise<LocalFirstPromoteChecklistResult> {
   const relationKind = vars.relationKind ?? "derived_from";
   const anchor: EntityLinkAnchor | null = vars.anchor ?? (vars.outlineNodeId ? { nodeId: vars.outlineNodeId } : null);
-  const stableIntent = readPendingPromoteIntent(vars);
+  const stableIntent = readPendingPromoteIntent(deps.queryClient, vars);
   const existingRepairTask =
     vars.existingTask ??
     (vars.existingTaskId ? undefined : (pendingCreatedTasks.get(vars) ?? stableIntent?.createdTask));
@@ -492,8 +510,12 @@ async function runPromoteChecklistWithLink(
     vars.requestId ?? stableIntent?.requestId,
     `req_promote_${taskId}_${linkId}`,
   );
-  if (!vars.existingTask && !vars.existingTaskId) {
-    recordPendingPromoteIntent(vars, {
+  if (
+    !vars.existingTask &&
+    !vars.existingTaskId &&
+    hasExplicitPromoteIntentIdentity(vars)
+  ) {
+    recordPendingPromoteIntent(deps.queryClient, vars, {
       taskId,
       linkId,
       requestId,
@@ -507,7 +529,15 @@ async function runPromoteChecklistWithLink(
   );
   const safeInput = sanitizePromoteTaskInput(vars.input, knownSourceSpaceId, vars);
   if (!deps.syncCtx?.engine) {
-    return runOnlinePromoteChecklistWithLink(deps, vars, safeInput, relationKind, anchor, requestId);
+    return runOnlinePromoteChecklistWithLink(
+      deps,
+      vars,
+      safeInput,
+      relationKind,
+      anchor,
+      requestId,
+      linkId,
+    );
   }
 
   const replicaStore = deps.syncCtx.replicaStore;
@@ -900,7 +930,7 @@ export function useLocalFirstTaskMutations(
       LocalFirstPromoteChecklistInput
     >(deps, {
       applyOptimistic: (vars) => {
-        const stableIntent = readPendingPromoteIntent(vars);
+        const stableIntent = readPendingPromoteIntent(queryClient, vars);
         const existingTask =
           vars.existingTask ??
           (vars.existingTaskId ? undefined : (pendingCreatedTasks.get(vars) ?? stableIntent?.createdTask));
@@ -927,7 +957,7 @@ export function useLocalFirstTaskMutations(
         };
       },
       onSuccessInternal: ({ data, variables, tempId }) => {
-        clearPendingPromoteIntent(variables);
+        clearPendingPromoteIntent(queryClient, variables);
         reconcileCreatedTaskInCaches(queryClient, tempId, data.task);
       },
       options: options?.promoteChecklistWithLink,

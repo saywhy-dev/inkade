@@ -1,9 +1,11 @@
 import type {
   DocumentId,
   DocumentKind,
+  ContentTrustTier,
   DocumentRecord,
   DocumentStatus,
   EntityLinkAnchor,
+  EntityLinkReanchorStatus,
   EntityLinkRelationKind,
   ImportManifestDiagnostic,
   OpenEntityType,
@@ -15,6 +17,7 @@ import type {
   TaskRecurrenceMode,
   TaskRecurrenceRule,
   TaskScheduleSlot,
+  TaskSourceKind,
   WorkspaceAttachmentManifest,
   WorkspaceAttachmentRestoreReport,
 } from "@inkade/core";
@@ -140,6 +143,10 @@ export interface ParsedImportProjectCandidate {
   readonly summary: string;
   readonly status: ProjectStatus;
   readonly archived: boolean;
+  readonly archivedAt?: string | undefined;
+  readonly leadId?: string | undefined;
+  readonly descriptionDocId?: string | undefined;
+  readonly guidanceDocId?: string | undefined;
   readonly slug?: string | undefined;
   readonly keyPrefix?: string | undefined;
   readonly icon?: string | undefined;
@@ -173,6 +180,11 @@ export interface ParsedImportTaskCandidate {
   readonly recurrenceMode?: TaskRecurrenceMode | undefined;
   readonly properties?: Record<string, unknown> | undefined;
   readonly tags: readonly string[];
+  readonly trustTier?: ContentTrustTier | undefined;
+  readonly sourceKind?: TaskSourceKind | undefined;
+  readonly assigneeId?: string | undefined;
+  readonly milestoneId?: string | undefined;
+  readonly reporterId?: string | undefined;
   readonly completedAt: string | null;
   readonly canceledAt: string | null;
   readonly trashedAt: string | null;
@@ -193,6 +205,7 @@ export interface ParsedImportRelationCandidate {
   readonly dstSpaceId: string | null;
   readonly dstUnresolvedKey: string | null;
   readonly relationKind: EntityLinkRelationKind;
+  readonly reanchorStatus?: EntityLinkReanchorStatus | undefined;
   readonly anchor?: EntityLinkAnchor | undefined;
 }
 

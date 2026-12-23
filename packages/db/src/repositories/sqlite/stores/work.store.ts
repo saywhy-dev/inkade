@@ -63,7 +63,7 @@ export function createWorkStore(ctx: SqliteRepoContext): WorkStore {
     getProjectByKeyPrefix: (workspaceId, keyPrefix) => project.getProjectByKeyPrefix(workspaceId, keyPrefix),
     createProject: (workspaceId, input, options) => project.createProject(workspaceId, input, options),
     updateProject: (workspaceId, projectId, input) => project.updateProject(workspaceId, projectId, input),
-    archiveProject: (workspaceId, projectId) => project.archiveProject(workspaceId, projectId),
+    archiveProject: (workspaceId, projectId, archivedAt) => project.archiveProject(workspaceId, projectId, archivedAt),
     deleteProject: (workspaceId, projectId) => project.deleteProject(workspaceId, projectId),
     listMilestones: (workspaceId, projectId) => project.listMilestones(workspaceId, projectId),
     getMilestoneById: (workspaceId, milestoneId) => project.getMilestoneById(workspaceId, milestoneId),

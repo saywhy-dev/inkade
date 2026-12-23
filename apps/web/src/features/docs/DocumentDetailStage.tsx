@@ -54,7 +54,7 @@ export function buildOutboundRewriteContext(
   const trimmedSelected = selectedText.trim();
   if (!trimmedSelected || !fullMarkdown) return undefined;
   const idx = fullMarkdown.indexOf(trimmedSelected);
-  if (idx < 0) return fullMarkdown.slice(0, AI_REWRITE_CONTEXT_EXCERPT_CHARS);
+  if (idx < 0) return undefined;
   const half = Math.floor(AI_REWRITE_CONTEXT_EXCERPT_CHARS / 2);
   const start = Math.max(0, idx - half);
   const end = Math.min(fullMarkdown.length, idx + trimmedSelected.length + half);
@@ -160,6 +160,7 @@ function buildArticleEditBridgeActions({
       return client.ai.rewriteStream(
         {
           documentId: resolvedDoc.id,
+          mode: "lookup",
           docTitle: resolvedDoc.title,
           action: "custom",
           prompt,
@@ -180,6 +181,7 @@ function buildArticleEditBridgeActions({
       return client.ai.rewriteStream(
         {
           documentId: resolvedDoc.id,
+          mode: "rewrite",
           docTitle: resolvedDoc.title,
           action,
           ...(prompt ? { prompt } : {}),
@@ -425,7 +427,7 @@ export function DocumentDetailStage(props: DocumentDetailStageProps): React.Reac
   }
 
   if (stage.editing) {
-    return <DocumentArticleEditBridge {...props} doc={displayDoc} offlineEngine={offlineEngine} resolveTagColor={resolveTagColor} taskEmbed={taskEmbed} />;
+    return <DocumentArticleEditBridge key={doc.id} {...props} doc={displayDoc} offlineEngine={offlineEngine} resolveTagColor={resolveTagColor} taskEmbed={taskEmbed} />;
   }
 
   const ctx = buildSharedCommentContext(state, doc, annotationUi);

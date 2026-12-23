@@ -267,6 +267,34 @@ describe("replica-readers unit boundaries", () => {
     expect(docPage2?.hasMore).toBe(true);
   });
 
+  test("readReplicaDocuments summaries strip invalid or zero readingMinutes and keep valid positive values", async () => {
+    const backing = new MemoryReplicaStore("rep_docs_reading_minutes");
+    const zeroDoc = makeDoc("doc_rm_zero", { readingMinutes: 0 });
+    const negativeDoc = makeDoc("doc_rm_negative", { readingMinutes: -2 });
+    const validDoc = makeDoc("doc_rm_valid", { readingMinutes: 7 });
+    const sourceMetaDoc = makeDoc("doc_rm_source_meta", {
+      readingMinutes: 0,
+      sourceMeta: { readingMinutes: 5 },
+    });
+    await backing.applyEntriesMonotonic(
+      [zeroDoc, negativeDoc, validDoc, sourceMetaDoc].map((doc) =>
+        buildReplicaEntityRecord("document", doc.id, doc, {
+          spaceId: doc.spaceId,
+          scopeRootType: "document",
+          scopeRootId: doc.id,
+          updatedAt: doc.updatedAt,
+        }),
+      ),
+    );
+    const summaries = await readReplicaDocuments(backing, {});
+    const byId = new Map(summaries.map((summary) => [summary.id, summary]));
+    expect(byId.get(zeroDoc.id)?.readingMinutes).toBeUndefined();
+    expect(byId.get(negativeDoc.id)?.readingMinutes).toBeUndefined();
+    expect("readingMinutes" in (byId.get(zeroDoc.id) ?? {})).toBe(false);
+    expect(byId.get(validDoc.id)?.readingMinutes).toBe(7);
+    expect(byId.get(sourceMetaDoc.id)?.readingMinutes).toBe(5);
+  });
+
   test("readReplicaDocuments exercises SQLite AST fast-path vs full-scan boundaries", async () => {
     const db = new Database(":memory:");
     try {

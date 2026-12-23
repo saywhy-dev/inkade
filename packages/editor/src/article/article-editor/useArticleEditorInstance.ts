@@ -12,6 +12,7 @@ import {
   REFRESH_HIGHLIGHT_DECORATIONS_META,
 } from "../extensions/highlights-decoration.ts";
 import type { AdeInlineActionSelection } from "../menus/AdeInlineActionMenu.tsx";
+import { INLINE_ATOM_PLACEHOLDER } from "../menus/inline-rewrite-transaction.ts";
 import type { ArticleEditorHandle, ArticleImeSuppressionOptions } from "../types.ts";
 import { buildArticleEditorHandle } from "./article-editor-handle.ts";
 import {
@@ -63,6 +64,7 @@ export interface UseArticleEditorInstanceOptions {
   readonly setFindOpen: (next: boolean) => void;
   readonly setShowToolbar: (next: boolean | ((prev: boolean) => boolean)) => void;
   readonly setAiSelectionRange: (next: AdeInlineActionSelection | null) => void;
+  readonly setLookupSelectionRange: (next: AdeInlineActionSelection | null) => void;
   readonly onSwitchMode: (nextMode: "rich" | "source") => void;
   readonly flushMarkdownRef: React.RefObject<() => string>;
   readonly onChangeMarkdown?: ((markdown: string) => void) | undefined;
@@ -96,6 +98,7 @@ export function useArticleEditorInstance({
   setFindOpen,
   setShowToolbar,
   setAiSelectionRange,
+  setLookupSelectionRange,
   onSwitchMode,
   flushMarkdownRef,
   onChangeMarkdown,
@@ -161,9 +164,15 @@ export function useArticleEditorInstance({
     const { from, to, empty, $from } = activeEditor.state.selection;
     const rangeFrom = empty ? $from.start() : from;
     const rangeTo = empty ? $from.end() : to;
-    const selectedText = activeEditor.state.doc.textBetween(rangeFrom, rangeTo, "\n");
+    const selectedText = activeEditor.state.doc.textBetween(
+      rangeFrom,
+      rangeTo,
+      "\n",
+      INLINE_ATOM_PLACEHOLDER,
+    );
+    setLookupSelectionRange(null);
     setAiSelectionRange({ from: rangeFrom, to: rangeTo, text: selectedText });
-  }, [setAiSelectionRange]);
+  }, [setAiSelectionRange, setLookupSelectionRange]);
 
   const editor = useEditor(
     {

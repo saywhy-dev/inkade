@@ -17,6 +17,8 @@ import { AdeInlineActionMenu } from "./AdeInlineActionMenu.tsx";
 import {
   applyExactTextRewriteSingleTx,
   applyInlineRewriteSingleTransaction,
+  INLINE_ATOM_PLACEHOLDER,
+  revertInlineRewriteTransaction,
   validateInlineRewriteTarget,
 } from "./inline-rewrite-transaction.ts";
 import { InlineLookupPopover } from "./InlineLookupPopover.tsx";
@@ -455,5 +457,362 @@ describe("inline-rewrite-transaction & InlineLookupPopover", () => {
       btn.textContent?.includes(enUS.editor.bubbleAiRewrite),
     );
     expect(aiButtons.length).toBe(2);
+  });
+
+  it("isolates rewrite history from immediate typing and reverts via inverse transaction", () => {
+    const editorHost = domEnv!.document.createElement("div");
+    domEnv!.document.body.appendChild(editorHost);
+    editor = new Editor({
+      element: editorHost,
+      extensions: createInkadeBaseExtensions({ preset: "full" }),
+      content: "<p>Hello world.</p>",
+    });
+
+    // Type immediately before rewriting (<500ms): history must not merge the two edits.
+    editor.view.dispatch(editor.state.tr.insertText("X", 1));
+    expect(editor.getText()).toBe("XHello world.");
+    const applied = applyInlineRewriteSingleTransaction(
+      editor,
+      { from: 2, to: 7, originalText: "Hello" },
+      "Hi",
+    );
+    expect(applied.applied).toBe(true);
+    if (!applied.applied) throw new Error("expected applied");
+    expect(applied.appliedFrom).toBe(2);
+    expect(applied.appliedTo).toBe(4);
+    expect(applied.originalText).toBe("Hello");
+    expect(applied.replacementText).toBe("Hi");
+    expect(editor.getText()).toBe("XHi world.");
+
+    expect(editor.commands.undo()).toBe(true);
+    expect(editor.getText()).toBe("XHello world.");
+
+    const reapplied = applyInlineRewriteSingleTransaction(
+      editor,
+      { from: 2, to: 7, originalText: "Hello" },
+      "Hi",
+    );
+    expect(reapplied.applied).toBe(true);
+    if (!reapplied.applied) throw new Error("expected applied");
+    expect(revertInlineRewriteTransaction(editor, reapplied)).toEqual({ reverted: true });
+    expect(editor.getText()).toBe("XHello world.");
+
+    const third = applyInlineRewriteSingleTransaction(
+      editor,
+      { from: 2, to: 7, originalText: "Hello" },
+      "Hi",
+    );
+    if (!third.applied) throw new Error("expected applied");
+    // Manual edit inside the applied range must fail-closed instead of deleting user input.
+    editor.view.dispatch(editor.state.tr.insertText("MANUAL", 2, 4));
+    const conflict = revertInlineRewriteTransaction(editor, third);
+    expect(conflict.reverted).toBe(false);
+    if (conflict.reverted) throw new Error("expected conflict");
+    expect(conflict.reason).toBe("TEXT_CHANGED");
+    expect(editor.getText()).toBe("XMANUAL world.");
+  });
+
+  it("returns precise block replacement endpoints and restores original block via inverse transaction", () => {
+    const editorHost = domEnv!.document.createElement("div");
+    domEnv!.document.body.appendChild(editorHost);
+    editor = new Editor({
+      element: editorHost,
+      extensions: createInkadeBaseExtensions({ preset: "full" }),
+      content: "<p>Hello world.</p>",
+    });
+
+    const originalHtml = editor.getHTML();
+    const heading = applyInlineRewriteSingleTransaction(
+      editor,
+      { from: 1, to: 6, originalText: "Hello" },
+      "# Title",
+    );
+    expect(heading.applied).toBe(true);
+    if (!heading.applied) throw new Error("expected applied");
+    expect(
+      editor.state.doc.textBetween(
+        heading.appliedFrom,
+        heading.appliedTo,
+        "\n",
+        INLINE_ATOM_PLACEHOLDER,
+      ),
+    ).toBe("Title");
+    expect(heading.appliedTo).toBeLessThan(editor.state.doc.content.size);
+    expect(editor.getHTML()).toBe("<h1>Title</h1><p> world.</p>");
+
+    expect(revertInlineRewriteTransaction(editor, heading)).toEqual({ reverted: true });
+    expect(editor.getHTML()).toBe(originalHtml);
+
+    const list = applyInlineRewriteSingleTransaction(
+      editor,
+      { from: 7, to: 13, originalText: "world." },
+      "- one\n- two",
+    );
+    expect(list.applied).toBe(true);
+    if (!list.applied) throw new Error("expected applied");
+    expect(
+      editor.state.doc.textBetween(
+        list.appliedFrom,
+        list.appliedTo,
+        "\n",
+        INLINE_ATOM_PLACEHOLDER,
+      ),
+    ).toContain("one");
+    expect(editor.getHTML()).toContain("<ul>");
+    expect(revertInlineRewriteTransaction(editor, list)).toEqual({ reverted: true });
+    expect(editor.getHTML()).toBe(originalHtml);
+  });
+
+  it("protects inline atom nodes from single-transaction rewrite and keeps linearized offsets aligned", () => {
+    const editorHost = domEnv!.document.createElement("div");
+    domEnv!.document.body.appendChild(editorHost);
+    editor = new Editor({
+      element: editorHost,
+      extensions: createInkadeBaseExtensions({ preset: "full" }),
+      content: "<p>placeholder</p>",
+    });
+    editor.commands.setContent("Before [[Target]] after", { contentType: "markdown" });
+    const atomText = editor.state.doc.textBetween(
+      1,
+      editor.state.doc.content.size - 1,
+      "\n",
+      INLINE_ATOM_PLACEHOLDER,
+    );
+    expect(atomText).toBe(`Before ${INLINE_ATOM_PLACEHOLDER} after`);
+    const atomOffset = atomText.indexOf(INLINE_ATOM_PLACEHOLDER);
+    const from = 1 + atomOffset;
+
+    const rejected = applyInlineRewriteSingleTransaction(
+      editor,
+      { from, to: from + 1, originalText: INLINE_ATOM_PLACEHOLDER },
+      "replacement",
+    );
+    expect(rejected).toEqual({ applied: false, reason: "INLINE_ATOM_PROTECTED" });
+    expect(editor.getMarkdown()).toContain("[[Target]]");
+
+    const acrossAtom = applyExactTextRewriteSingleTx(editor, {
+      originalText: `Before ${INLINE_ATOM_PLACEHOLDER} after`,
+      rewrittenText: "broken",
+    });
+    expect(acrossAtom.applied).toBe(false);
+    expect(editor.getMarkdown()).toContain("[[Target]]");
+
+    const afterAtom = applyExactTextRewriteSingleTx(editor, {
+      originalText: "after",
+      rewrittenText: "later",
+    });
+    expect(afterAtom.applied).toBe(true);
+    expect(editor.getMarkdown()).toContain("later");
+    expect(editor.getMarkdown()).toContain("[[Target]]");
+  });
+
+  it("undo button uses inverse replacement and fails closed after a manual edit", async () => {
+    const editorHost = domEnv!.document.createElement("div");
+    domEnv!.document.body.appendChild(editorHost);
+    editor = new Editor({
+      element: editorHost,
+      extensions: createInkadeBaseExtensions({ preset: "full" }),
+      content: "<p>Hello draft world.</p>",
+    });
+    let mountRoot: Root = createRoot(domEnv!.container);
+    root = mountRoot;
+    let closed = 0;
+    const renderMenu = async () => {
+      await act(async () => {
+        mountRoot.render(
+          <InkadeI18nProvider locale="en-US">
+            <AdeInlineActionMenu
+              docTitle="Test"
+              documentId="doc_1"
+              editor={editor!}
+              expectedVersion={1}
+              onAiRewriteStream={({ onDelta }) => {
+                onDelta("polished world", "polished world");
+                return Promise.resolve("polished world");
+              }}
+              onClose={() => {
+                closed += 1;
+              }}
+              selectionRange={{ from: 7, to: 12, text: "draft" }}
+              workspaceId="ws_1"
+            />
+          </InkadeI18nProvider>,
+        );
+        await Promise.resolve();
+      });
+    };
+    await renderMenu();
+    await act(async () => {
+      findButtonByText(domEnv!.document.body, enUS.editor.aiPolish)?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      findButtonByText(domEnv!.document.body, enUS.editor.aiAcceptReplace)?.click();
+      await Promise.resolve();
+    });
+    expect(editor.getText()).toContain("polished world");
+    await act(async () => {
+      domEnv!.document.body
+        .querySelector<HTMLButtonElement>('[data-testid="ai-rewrite-undo-btn"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    expect(editor.getText()).toBe("Hello draft world.");
+    expect(closed).toBe(1);
+
+    // Second pass: manual edit inside rewritten range makes undo fail closed with conflict UI.
+    editor.commands.setContent("<p>Hello draft world.</p>", { contentType: "markdown" });
+    await act(async () => {
+      mountRoot.unmount();
+      await Promise.resolve();
+    });
+    mountRoot = createRoot(domEnv!.container);
+    root = mountRoot;
+    await renderMenu();
+    await act(async () => {
+      findButtonByText(domEnv!.document.body, enUS.editor.aiPolish)?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      findButtonByText(domEnv!.document.body, enUS.editor.aiAcceptReplace)?.click();
+      await Promise.resolve();
+    });
+    const replacedStart = editor.getText().indexOf("polished world");
+    editor.view.dispatch(
+      editor.state.tr.insertText("MANUAL", 1 + replacedStart, 1 + replacedStart + 3),
+    );
+    const manualText = editor.getText();
+    await act(async () => {
+      domEnv!.document.body
+        .querySelector<HTMLButtonElement>('[data-testid="ai-rewrite-undo-btn"]')
+        ?.click();
+      await Promise.resolve();
+    });
+    expect(editor.getText()).toBe(manualText);
+    expect(
+      domEnv!.document.body.querySelector('[data-testid="ai-rewrite-conflict-callout"]'),
+    ).not.toBeNull();
+  });
+
+  it("keeps lookup stream stable across callback rerenders, uses i18n prompt, and reports clipboard failure", async () => {
+    const editorHost = domEnv!.document.createElement("div");
+    domEnv!.document.body.appendChild(editorHost);
+    editor = new Editor({
+      element: editorHost,
+      extensions: createInkadeBaseExtensions({ preset: "full" }),
+      content: "<p>Glossary term inside article.</p>",
+    });
+    const mountRoot = createRoot(domEnv!.container);
+    root = mountRoot;
+    const prompts: string[] = [];
+    let streamCalls = 0;
+    const renderPopover = async (suffix: string) => {
+      await act(async () => {
+        mountRoot.render(
+          <InkadeI18nProvider locale="en-US">
+            <InlineLookupPopover
+              editor={editor!}
+              onClose={() => {}}
+              onLookupStream={(payload) => {
+                streamCalls += 1;
+                prompts.push(payload.prompt);
+                return Promise.resolve(`Definition ${suffix}`);
+              }}
+              selectionRange={{ from: 10, to: 14, text: "term" }}
+            />
+          </InkadeI18nProvider>,
+        );
+        await Promise.resolve();
+      });
+    };
+    await renderPopover("A");
+    expect(streamCalls).toBe(1);
+    expect(prompts[0]).toBe(enUS.editor.inlineLookupPrompt);
+    expect(prompts[0]).not.toContain("[INKADE_LOOKUP_READ_ONLY]");
+
+    await renderPopover("B");
+    expect(streamCalls).toBe(1);
+
+    Object.defineProperty(domEnv!.window.navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("denied")) },
+      configurable: true,
+    });
+    await act(async () => {
+      domEnv!.document.body
+        .querySelector<HTMLButtonElement>('[data-testid="inline-lookup-copy-btn"]')
+        ?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(domEnv!.document.body.textContent).toContain(enUS.editor.inlineLookupCopyFailed);
+  });
+
+  it("refreshes rewrite context baseline on retry so self-induced version progression does not false-conflict", async () => {
+    const editorHost = domEnv!.document.createElement("div");
+    domEnv!.document.body.appendChild(editorHost);
+    editor = new Editor({
+      element: editorHost,
+      extensions: createInkadeBaseExtensions({ preset: "full" }),
+      content: "<p>Hello draft world.</p>",
+    });
+    const mountRoot = createRoot(domEnv!.container);
+    root = mountRoot;
+    let streamCalls = 0;
+    const renderMenu = async (expectedVersion: number | undefined) => {
+      await act(async () => {
+        mountRoot.render(
+          <InkadeI18nProvider locale="en-US">
+            <AdeInlineActionMenu
+              docTitle="Test"
+              documentId="doc_retry"
+              editor={editor!}
+              expectedVersion={expectedVersion}
+              onAiRewriteStream={({ onDelta }) => {
+                streamCalls += 1;
+                onDelta("polished", "polished");
+                return Promise.resolve("polished");
+              }}
+              onClose={() => {}}
+              selectionRange={{ from: 7, to: 12, text: "draft" }}
+              workspaceId="ws_1"
+            />
+          </InkadeI18nProvider>,
+        );
+        await Promise.resolve();
+      });
+    };
+    await renderMenu(undefined);
+    await renderMenu(1);
+    await act(async () => {
+      findButtonByText(domEnv!.document.body, enUS.editor.aiPolish)?.click();
+      await Promise.resolve();
+    });
+    // Version becomes ready/advances while request is in flight -> must still guard.
+    await renderMenu(2);
+    await act(async () => {
+      findButtonByText(domEnv!.document.body, enUS.editor.aiAcceptReplace)?.click();
+      await Promise.resolve();
+    });
+    expect(
+      domEnv!.document.body.querySelector('[data-testid="ai-rewrite-conflict-callout"]'),
+    ).not.toBeNull();
+    expect(editor.getText()).toBe("Hello draft world.");
+
+    // Retry refreshes the initial context baseline to expectedVersion=2 and succeeds.
+    await act(async () => {
+      const retryBtn = [...domEnv!.document.body.querySelectorAll<HTMLButtonElement>("button")].find(
+        (btn) =>
+          btn.textContent?.includes(enUS.editor.aiRegenerate) &&
+          btn.closest('[data-testid="ai-rewrite-conflict-callout"]') !== null,
+      );
+      retryBtn?.click();
+      await Promise.resolve();
+    });
+    expect(streamCalls).toBe(2);
+    await act(async () => {
+      findButtonByText(domEnv!.document.body, enUS.editor.aiAcceptReplace)?.click();
+      await Promise.resolve();
+    });
+    expect(editor.getText()).toBe("Hello polished world.");
   });
 });

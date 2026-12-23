@@ -65,6 +65,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
   private mergeReviews = new Map<string, AutoMergeReviewRecord>();
   private aliases = new Map<string, ClientAliasMapping>();
   private rpcDedup = new Map<string, RpcDedupRecord>();
+  private rpcDedupPrunedBeforeMs: number | null = null;
   private seqCounter = 0;
   private txTail: Promise<void> = Promise.resolve();
 
@@ -117,6 +118,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
       const snapMergeReviews = new Map(this.mergeReviews);
       const snapAliases = new Map(this.aliases);
       const snapRpcDedup = new Map(this.rpcDedup);
+      const snapRpcDedupPrunedBeforeMs = this.rpcDedupPrunedBeforeMs;
 
       const tx: OutboxTxContext = {
         nextClientSeq: () => this.nextClientSeq(),
@@ -166,6 +168,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
           this.rpcDedup.set(record.requestId, { ...record });
           return Promise.resolve();
         },
+        getRpcDedupPrunedBeforeMs: () => Promise.resolve(this.rpcDedupPrunedBeforeMs),
       };
 
       try {
@@ -176,6 +179,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
         this.mergeReviews = snapMergeReviews;
         this.aliases = snapAliases;
         this.rpcDedup = snapRpcDedup;
+        this.rpcDedupPrunedBeforeMs = snapRpcDedupPrunedBeforeMs;
         throw err;
       }
     };
@@ -360,6 +364,27 @@ export class MemoryOutboxStore implements LocalOutboxStore {
     return Promise.resolve();
   }
 
+  getRpcDedupPrunedBeforeMs(): Promise<number | null> {
+    return Promise.resolve(this.rpcDedupPrunedBeforeMs);
+  }
+
+  pruneRpcDedup(cutoffMs: number): Promise<number> {
+    const safeCutoff = Math.floor(cutoffMs);
+    const nextCutoff =
+      this.rpcDedupPrunedBeforeMs !== null
+        ? Math.max(this.rpcDedupPrunedBeforeMs, safeCutoff)
+        : safeCutoff;
+    this.rpcDedupPrunedBeforeMs = nextCutoff;
+    let deleted = 0;
+    for (const [requestId, record] of this.rpcDedup) {
+      if (record.createdAt <= safeCutoff) {
+        this.rpcDedup.delete(requestId);
+        deleted += 1;
+      }
+    }
+    return Promise.resolve(deleted);
+  }
+
   clearAll(): Promise<void> {
     this.mutations.clear();
     this.deadLetters.clear();
@@ -368,6 +393,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
     this.mergeReviews.clear();
     this.aliases.clear();
     this.rpcDedup.clear();
+    this.rpcDedupPrunedBeforeMs = null;
     this.seqCounter = 0;
     return Promise.resolve();
   }
