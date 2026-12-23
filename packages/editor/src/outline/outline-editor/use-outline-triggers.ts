@@ -3,7 +3,7 @@ import type { DocumentId, OutlineNode } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import type { EditorView } from "@tiptap/pm/view";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { computeMentionDateCandidates } from "../../article/markdown-utils.ts";
+import { computeMentionDateCandidates } from "../../core/triggers/trigger-date-items.ts";
 import {
   filterAndSortCommands,
   rankObjectCandidates,

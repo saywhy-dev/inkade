@@ -1,5 +1,7 @@
 import type { DocumentRecord, SelectionAnchor } from "@inkade/core";
-import { isScrollAreaViewport } from "@inkade/ui";
+import { findScrollParent } from "../../core/dom-scroll-helpers.ts";
+
+export { findScrollParent };
 
 export type ReaderWorkspaceDoc = Pick<
   DocumentRecord,
@@ -26,22 +28,6 @@ export interface TextSegmentEntry {
   readonly node: Text;
   readonly start: number;
   readonly end: number;
-}
-
-export function findScrollParent(el: HTMLElement | null): HTMLElement | null {
-  if (typeof window === "undefined") return null;
-  let parent = el?.parentElement ?? null;
-  while (parent) {
-    if (isScrollAreaViewport(parent)) {
-      return parent;
-    }
-    const style = window.getComputedStyle(parent);
-    if (style.overflowY === "auto" || style.overflowY === "scroll") {
-      return parent;
-    }
-    parent = parent.parentElement;
-  }
-  return null;
 }
 
 export function scrollElementWithinScrollParent(

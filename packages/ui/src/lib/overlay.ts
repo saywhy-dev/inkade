@@ -79,12 +79,14 @@ export {
   INKADE_UI_OVERLAY_ATTR,
   InkadeOverlayAnchorProvider,
   InkadePaperScopeProvider,
-  InkadePortal,
   isInsideInkadeOverlay,
-  useSkinScopeAttributes,
-  type InkadePortalProps,
   type InkadeSkinScopeAttributes,
   type UseSkinScopeAttributesOptions,
+} from "./overlay-scope-core.tsx";
+export {
+  InkadePortal,
+  useSkinScopeAttributes,
+  type InkadePortalProps,
 } from "./overlay-scope.tsx";
 
 export interface UseOverlayDismissOptions {

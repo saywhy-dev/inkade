@@ -7,7 +7,7 @@ import { flushEditorTasks, installEditorDomEnv, type EditorDomEnv } from "../../
 import { createArticleEditorExtensions } from "../extensions/create-extensions.ts";
 import { buildArticleSlashCommands } from "../article-editor/slash-commands.tsx";
 import { resolveSelectionBubbleFlipOptions } from "./BubbleMenuDrawers.tsx";
-import { BubbleHighlightPanel } from "./editor-bubble-highlight-panel.tsx";
+import { BubbleHighlightPanel } from "../../core/BubbleHighlightPanel.tsx";
 import { BubbleMenuControls } from "./editor-bubble-menu-controls.tsx";
 import { EditorContextMenu, resolveContextMenuPlacement } from "./EditorContextMenu.tsx";
 import { resolveTableSubmenuPlacement } from "./editor-table-context-items.tsx";

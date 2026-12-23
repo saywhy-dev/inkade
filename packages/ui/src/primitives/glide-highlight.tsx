@@ -3,11 +3,10 @@
 import * as React from "react";
 import { useIsomorphicLayoutEffect } from "usehooks-ts";
 import { getTransformScale, isSameRect } from "../lib/dom-measure.ts";
+import { GLIDE_HIGHLIGHT_SUPPRESS_CLASS } from "../lib/glide-highlight-constants.ts";
 import { cn } from "../lib/utils.ts";
 
-/** Suppresses Base UI's default highlighted row background when GlideHighlight renders the active pill. */
-export const GLIDE_HIGHLIGHT_SUPPRESS_CLASS =
-  "in-data-[glide-visible=true]:data-highlighted:bg-transparent";
+export { GLIDE_HIGHLIGHT_SUPPRESS_CLASS };
 
 export interface GlideRect {
   readonly top: number;

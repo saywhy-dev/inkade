@@ -1,6 +1,6 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Decoration } from "@tiptap/pm/view";
-import { normalizeImageUrl } from "../../article/markdown-utils.ts";
+import { normalizeImageUrl } from "../../core/url-utils.ts";
 import {
   INKADE_BLOCK_REF_REGEX,
   INKADE_HIGHLIGHT_REGEX,

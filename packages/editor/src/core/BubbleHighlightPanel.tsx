@@ -15,9 +15,9 @@ import {
   AgentMentionInlineMenu,
   AgentMentionPickerTriggerButton,
   AgentMentionSelectedPill,
-} from "../../core/MarginaliaReplyParts.tsx";
-import { useAgentMentionComposer } from "../../core/useAgentMentionComposer.ts";
-import { COMMENT_COLOR_SPECS } from "../../core/marginalia-colors.ts";
+} from "./MarginaliaReplyParts.tsx";
+import { useAgentMentionComposer } from "./useAgentMentionComposer.ts";
+import { COMMENT_COLOR_SPECS } from "./marginalia-colors.ts";
 
 export interface BubbleHighlightPanelProps {
   readonly color: CommentColor;

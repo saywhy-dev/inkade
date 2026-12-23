@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { InkadeIconPackScopeContext } from "../lib/overlay-scope-core.tsx";
 import { IconPackContext } from "./context.tsx";
 import type {
   InkadeIconContextValue,
@@ -137,5 +138,11 @@ export function IconPackProvider({
     [resolvedPack, isLoading],
   );
 
-  return <IconPackContext.Provider value={contextValue}>{children}</IconPackContext.Provider>;
+  return (
+    <IconPackContext.Provider value={contextValue}>
+      <InkadeIconPackScopeContext value={contextValue.packId}>
+        {children}
+      </InkadeIconPackScopeContext>
+    </IconPackContext.Provider>
+  );
 }

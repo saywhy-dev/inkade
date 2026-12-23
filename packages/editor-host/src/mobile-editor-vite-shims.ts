@@ -77,48 +77,17 @@ export function resolveMobileEditorVirtualId(
   return null;
 }
 
-function buildTaskEmbedHelpersSource(): string {
+function buildLeanTaskEmbedModuleSource(): string {
   return `
 import React from "react";
-import { mergeAttributes, Node, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
+import { Node, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import {
-  formatInkadeTaskFence,
   INKADE_TASK_FENCE_LANG,
   normalizeTaskEmbedDisplay,
-  parseInkadeTaskPayload,
 } from "@inkade/core/editor-lite";
+import { readStringAttr } from "./core/extensions/markdown-node-helpers.ts";
+import { inkadeTaskNodeSpec } from "./task-embed/inkade-task-node-spec.ts";
 
-function readStrAttr(attrs, key) {
-  const val = attrs?.[key];
-  return typeof val === "string" ? val : "";
-}
-
-function readOptStrAttr(attrs, key) {
-  const val = attrs?.[key];
-  return typeof val === "string" && val.length > 0 ? val : undefined;
-}
-
-function readTokStr(token, key) {
-  const val = token?.[key];
-  return typeof val === "string" ? val : "";
-}
-
-function chooseTaskFallbackFence(rawBody) {
-  let maxRun = 2;
-  const runs = rawBody.match(/\`+/g);
-  if (runs) {
-    for (const run of runs) {
-      if (run.length > maxRun) maxRun = run.length;
-    }
-  }
-  const fence = "\`".repeat(Math.max(3, maxRun + 1));
-  return fence + INKADE_TASK_FENCE_LANG + "\\n" + rawBody.trimEnd() + "\\n" + fence;
-}
-`;
-}
-
-function buildTaskEmbedViewSource(): string {
-  return `
 export function InkadeTaskBlock(props) {
   const task = props?.task ?? null;
   const taskId = typeof props?.taskId === "string" ? props.taskId : "";
@@ -155,8 +124,8 @@ export function InkadeTaskBlock(props) {
 
 function MobileTaskNodeView(props) {
   const attrs = props?.node?.attrs ?? {};
-  const taskId = readStrAttr(attrs, "taskId");
-  const fallbackTitle = readStrAttr(attrs, "title");
+  const taskId = readStringAttr(attrs, "taskId");
+  const fallbackTitle = readStringAttr(attrs, "title");
   const display = normalizeTaskEmbedDisplay(attrs.display) ?? "card";
   const opts = props?.extension?.options ?? {};
   const resolvedTask = taskId && typeof opts.resolveTask === "function"
@@ -180,123 +149,9 @@ function MobileTaskNodeView(props) {
     }),
   );
 }
-`;
-}
 
-function buildTaskEmbedExtensionParseSource(): string {
-  return `
 export const InkadeTaskExtension = Node.create({
-  name: "inkadeTask",
-  group: "block",
-  atom: true,
-  selectable: true,
-  markdownTokenName: "inkadeTask",
-  addOptions() {
-    return {
-      resolveTask: undefined,
-      onToggleTaskComplete: undefined,
-      onOpenTask: undefined,
-      onOpenBinding: undefined,
-    };
-  },
-  addAttributes() {
-    return {
-      taskId: { default: "" },
-      title: { default: "" },
-      display: { default: undefined },
-      rawBody: { default: "" },
-    };
-  },
-  parseHTML() {
-    return [
-      {
-        tag: 'div[data-type="' + INKADE_TASK_FENCE_LANG + '"]',
-        getAttrs(el) {
-          if (typeof el === "string") return false;
-          return {
-            taskId: el.getAttribute("data-task-id") ?? el.getAttribute("data-id") ?? "",
-            title: el.getAttribute("data-title") ?? "",
-            display: normalizeTaskEmbedDisplay(el.getAttribute("data-display")),
-            rawBody: el.getAttribute("data-raw-body") ?? "",
-          };
-        },
-      },
-    ];
-  },
-  renderHTML({ HTMLAttributes }) {
-    const taskId = readStrAttr(HTMLAttributes, "taskId");
-    const title = readStrAttr(HTMLAttributes, "title");
-    const display = normalizeTaskEmbedDisplay(HTMLAttributes.display);
-    const rawBody = readOptStrAttr(HTMLAttributes, "rawBody");
-    return [
-      "div",
-      mergeAttributes(HTMLAttributes, {
-        "data-type": INKADE_TASK_FENCE_LANG,
-        "data-task-id": taskId,
-        ...(title ? { "data-title": title } : {}),
-        ...(display ? { "data-display": display } : {}),
-        ...(rawBody ? { "data-raw-body": rawBody } : {}),
-      }),
-    ];
-  },
-`;
-}
-
-function buildTaskEmbedExtensionMarkdownSource(): string {
-  return `
-  markdownTokenizer: {
-    name: "inkadeTask",
-    level: "block",
-    start(src) {
-      return src.search(/^\\\`{3,}inkade-task(?=[ \\t]*(?:\\r?\\n|$))/m);
-    },
-    tokenize(src) {
-      const nonEmptyMatch = /^(\\\`{3,})inkade-task[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n\\1[ \\t]*(?:\\r?\\n+|$)/.exec(src);
-      const emptyMatch = nonEmptyMatch
-        ? null
-        : /^(\\\`{3,})inkade-task[ \\t]*\\r?\\n\\1[ \\t]*(?:\\r?\\n+|$)/.exec(src);
-      const match = nonEmptyMatch ?? emptyMatch;
-      if (!match) return undefined;
-      const body = nonEmptyMatch ? (nonEmptyMatch[2] ?? "") : "";
-      const payload = parseInkadeTaskPayload(body);
-      return {
-        type: "inkadeTask",
-        raw: match[0],
-        taskId: payload.id,
-        title: payload.title ?? "",
-        display: payload.display,
-        rawBody: body.replace(/\\r?\\n$/, ""),
-        tokens: [],
-      };
-    },
-  },
-  parseMarkdown(token, helpers) {
-    return helpers.createNode("inkadeTask", {
-      taskId: readTokStr(token, "taskId"),
-      title: readTokStr(token, "title"),
-      display: normalizeTaskEmbedDisplay(readTokStr(token, "display")),
-      rawBody: readTokStr(token, "rawBody"),
-    });
-  },
-  renderMarkdown(node) {
-    const taskId = readStrAttr(node.attrs, "taskId").trim();
-    const title = readStrAttr(node.attrs, "title").trim();
-    const display = normalizeTaskEmbedDisplay(node.attrs?.display);
-    const rawBody = readStrAttr(node.attrs, "rawBody");
-    if (taskId) {
-      return formatInkadeTaskFence({
-        id: taskId,
-        ...(title ? { title } : {}),
-        ...(display ? { display } : {}),
-      });
-    }
-    if (rawBody.trim()) return chooseTaskFallbackFence(rawBody);
-    return formatInkadeTaskFence({
-      id: "",
-      ...(title ? { title } : {}),
-      ...(display ? { display } : {}),
-    });
-  },
+  ...inkadeTaskNodeSpec,
   addNodeView() {
     return ReactNodeViewRenderer(MobileTaskNodeView);
   },
@@ -347,12 +202,7 @@ export function loadMobileEditorVirtualModule(
     return 'throw new Error("Exotic Mermaid diagram omitted from lean mobile-editor bundle");';
   }
   if (id === ids.noopTaskEmbed) {
-    return (
-      buildTaskEmbedHelpersSource() +
-      buildTaskEmbedViewSource() +
-      buildTaskEmbedExtensionParseSource() +
-      buildTaskEmbedExtensionMarkdownSource()
-    );
+    return buildLeanTaskEmbedModuleSource();
   }
   return null;
 }

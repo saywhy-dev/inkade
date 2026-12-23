@@ -10,7 +10,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffec
 import { useMediaQuery } from "usehooks-ts";
 import { cn, INKADE_MEDIA_QUERIES, useOverlayDismiss } from "@inkade/ui";
 import { DocumentFindBar } from "../core/DocumentFindBar.tsx";
-import { getDocumentKindLabels } from "../reader/article-reader/reader-utils.ts";
+import { getDocumentKindLabelMap } from "../core/document-kind-labels.ts";
 import { isClientTempNodeId } from "./outline-diff-ops.ts";
 import "./outline-editor/outline-editor.css";
 import { resolveOutlineHoverPreview } from "./outline-editor/outline-dom-events.ts";
@@ -338,7 +338,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
         hoverPreview={hoverPreview}
         hoverPreviewCoords={hoverPreviewCoords}
         hoverPreviewFloatingRef={hoverPreviewFloatingRef}
-        kindLabels={getDocumentKindLabels(t)}
+        kindLabels={getDocumentKindLabelMap(t)}
         latestRef={latestRef}
         metaSlotEntries={sync.metaSlotEntries}
         mirrorDialogState={mirrorDialogState}

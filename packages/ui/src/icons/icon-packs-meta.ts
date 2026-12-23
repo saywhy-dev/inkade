@@ -1,4 +1,3 @@
-import type { InkadeSkinId } from "../control-ui/skin-ids.ts";
 import type { InkadeIconPackId, InkadeIconPackPreference } from "./icon-types.ts";
 
 export const INKADE_ICON_PACK_IDS = [
@@ -21,7 +20,7 @@ export const DEFAULT_INKADE_ICON_PACK_PREFERENCE: InkadeIconPackPreference = "au
 /**
  * Curated default icon pack paired with each Control UI skin when the user selects "auto".
  */
-export const SKIN_DEFAULT_ICON_PACKS: Readonly<Record<InkadeSkinId, InkadeIconPackId>> = {
+export const SKIN_DEFAULT_ICON_PACKS = {
   inkade: "solar-linear",
   minimal: "lucide",
   "modern-apple": "solar-duotone",
@@ -32,7 +31,7 @@ export const SKIN_DEFAULT_ICON_PACKS: Readonly<Record<InkadeSkinId, InkadeIconPa
   rig: "lucide",
   xp: "pixel",
   "windows-98": "pixel",
-};
+} as const satisfies Readonly<Record<string, InkadeIconPackId>>;
 
 export function isInkadeIconPackId(value: unknown): value is InkadeIconPackId {
   return (
@@ -47,7 +46,7 @@ export function isInkadeIconPackPreference(value: unknown): value is InkadeIconP
 
 export function resolveEffectiveIconPackId(
   preference: InkadeIconPackPreference,
-  skinId: InkadeSkinId,
+  skinId: keyof typeof SKIN_DEFAULT_ICON_PACKS,
 ): InkadeIconPackId {
   if (preference === "auto") {
     return SKIN_DEFAULT_ICON_PACKS[skinId];

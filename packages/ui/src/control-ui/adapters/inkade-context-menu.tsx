@@ -21,15 +21,15 @@ import {
 } from "@ctrl-ui/react/ui/context-menu";
 import { CheckIcon } from "../../icons/index.ts";
 import type React from "react";
+import { GLIDE_HIGHLIGHT_SUPPRESS_CLASS } from "../../lib/glide-highlight-constants.ts";
 import {
   DEFAULT_COLLISION_PADDING,
   InkadeOverlayAnchorProvider,
   splitInkadePortalScopeAttrs,
-  useInkadePortalScope,
   useRegisterOverlayTriggerRef,
-} from "../../lib/overlay-scope.tsx";
+} from "../../lib/overlay-scope-core.tsx";
+import { useInkadePortalScope } from "../../lib/overlay-scope.tsx";
 import { cn } from "../../lib/utils.ts";
-import { GLIDE_HIGHLIGHT_SUPPRESS_CLASS } from "../../primitives/glide-highlight.tsx";
 
 export function ContextMenu(
   props: React.ComponentProps<typeof CuContextMenu>,

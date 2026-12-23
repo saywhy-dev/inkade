@@ -84,10 +84,22 @@ import {
   VolumeIcon,
   WidgetIcon,
 } from "../icons/index.ts";
-import { InkadeSkinScopeContext } from "../lib/overlay-scope.tsx";
+import {
+  InkadeSkinScopeContext,
+  registerInkadeFixedLightSkinResolver,
+} from "../lib/overlay-scope-core.tsx";
 import { SketchStrokeRuntime } from "../vendor/skins/sketch/sketch-stroke-runtime.tsx";
-import { DEFAULT_INKADE_SKIN_ID, isFixedLightInkadeSkin, type InkadeSkinId } from "./skin-ids.ts";
+import {
+  DEFAULT_INKADE_SKIN_ID,
+  isFixedLightInkadeSkin,
+  isInkadeSkinId,
+  type InkadeSkinId,
+} from "./skin-ids.ts";
 import { isControlUiSkinLoaded, loadControlUiSkinCss } from "./skin-loader.ts";
+
+registerInkadeFixedLightSkinResolver(
+  (skinId) => isInkadeSkinId(skinId) && isFixedLightInkadeSkin(skinId),
+);
 
 export { DEFAULT_INKADE_SKIN_ID, INKADE_SKIN_IDS, isInkadeSkinId, type InkadeSkinId } from "./skin-ids.ts";
 

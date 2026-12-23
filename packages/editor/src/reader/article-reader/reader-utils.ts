@@ -3,17 +3,20 @@ import {
   CORE_ENTITY_TYPES,
   createNormalizedTextIndex,
   matchHighlightAnchorContextualWithIndex,
-  safeDecodeUriComponent,
 } from "@inkade/core/pure";
 import type {
   AdeThreadBinding,
   CommentColor,
-  DocumentKind,
   EntityCommentRecord,
   SelectionAnchor,
 } from "@inkade/core";
-import type { useInkadeTranslation } from "@inkade/i18n";
 import { readBindingQuote } from "../../core/ade-status.ts";
+import {
+  buildDocsByKeyIndex,
+  lookupDocByKey,
+  parseInternalDocHref,
+} from "../../core/doc-lookup-utils.ts";
+import { getDocumentKindLabelMap as getDocumentKindLabels } from "../../core/document-kind-labels.ts";
 import type { MarginaliaAnchorPosition } from "../../core/MarginaliaOverlay.tsx";
 import { computeSelectionAnchorRect } from "../../core/SelectionActionBar.tsx";
 import {
@@ -36,13 +39,12 @@ export type SelectionOverlayState =
       readonly noteColor: CommentColor;
     });
 
-export function parseInternalDocHref(href: string | undefined): string | null {
-  if (!href) return null;
-  const match = /^\/docs\/([^/?#]+)|^inkade:\/\/doc\/([^/?#]+)/i.exec(href);
-  if (!match) return null;
-  const docId = safeDecodeUriComponent(match[1] ?? match[2] ?? "");
-  return docId && docId !== "new" ? docId : null;
-}
+export {
+  buildDocsByKeyIndex,
+  getDocumentKindLabels,
+  lookupDocByKey,
+  parseInternalDocHref,
+};
 
 export function closestHtmlElement(
   target: EventTarget | null,
@@ -51,40 +53,6 @@ export function closestHtmlElement(
   if (!(target instanceof Element)) return null;
   const matched = target.closest(selector);
   return matched instanceof HTMLElement ? matched : null;
-}
-
-export function buildDocsByKeyIndex<
-  T extends { readonly id: string; readonly slug: string; readonly title: string },
->(docs: readonly T[]): Map<string, T> {
-  const map = new Map<string, T>();
-  for (const doc of docs) {
-    const titleKey = doc.title.trim().toLowerCase();
-    const slugKey = doc.slug.trim().toLowerCase();
-    const idKey = doc.id.trim().toLowerCase();
-    if (titleKey) map.set(titleKey, doc);
-    if (slugKey) map.set(slugKey, doc);
-    if (idKey) map.set(idKey, doc);
-  }
-  return map;
-}
-
-export function lookupDocByKey<T>(
-  docsByKey: ReadonlyMap<string, T> | undefined,
-  rawKey: string | null | undefined,
-): T | undefined {
-  if (!docsByKey || !rawKey) return undefined;
-  const normalized = rawKey.trim().toLowerCase();
-  return normalized ? docsByKey.get(normalized) : undefined;
-}
-
-export function getDocumentKindLabels(
-  t: ReturnType<typeof useInkadeTranslation>["t"],
-): Readonly<Record<DocumentKind, string>> {
-  return {
-    outline: t("common.kindOutline"),
-    article: t("common.kindArticle"),
-    clip: t("common.kindClip"),
-  };
 }
 
 export function formatWikilinkRef(docTitle: string, headingSlug?: string): string {

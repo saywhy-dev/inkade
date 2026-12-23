@@ -22,9 +22,9 @@ import {
   InkadeOverlayAnchorProvider,
   resolveStackedModalStyles,
   splitInkadePortalScopeAttrs,
-  useInkadePortalScope,
   useRegisterOverlayTriggerRef,
-} from "../../lib/overlay-scope.tsx";
+} from "../../lib/overlay-scope-core.tsx";
+import { useInkadePortalScope } from "../../lib/overlay-scope.tsx";
 import { cn } from "../../lib/utils.ts";
 import { useControlUiLabels } from "../labels.ts";
 import { popupSurfaceClassName } from "../popup-surface.ts";

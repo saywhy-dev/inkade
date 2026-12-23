@@ -10,7 +10,8 @@ import {
   InfoCircleIcon,
 } from "../../icons/index.ts";
 import type React from "react";
-import { splitInkadePortalScopeAttrs, useInkadePortalScope } from "../../lib/overlay-scope.tsx";
+import { splitInkadePortalScopeAttrs } from "../../lib/overlay-scope-core.tsx";
+import { useInkadePortalScope } from "../../lib/overlay-scope.tsx";
 import { cn } from "../../lib/utils.ts";
 import { useControlUiLabels } from "../labels.ts";
 import { Button } from "./inkade-button.tsx";

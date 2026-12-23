@@ -21,7 +21,7 @@ import {
   CLOSED_BUBBLE_DRAWER,
   useSelectionBubbleController,
 } from "./BubbleMenuDrawers.tsx";
-import { BubbleHighlightPanel } from "./editor-bubble-highlight-panel.tsx";
+import { BubbleHighlightPanel } from "../../core/BubbleHighlightPanel.tsx";
 import { BubbleMenuControls } from "./editor-bubble-menu-controls.tsx";
 import {
   BUBBLE_MENU_PLUGIN_KEYS,

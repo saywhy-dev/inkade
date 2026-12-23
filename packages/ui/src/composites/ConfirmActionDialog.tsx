@@ -11,7 +11,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "../control-ui/adapters/inkade-alert-dialog.tsx";
-import type { InkadeElementRefOrTarget } from "../lib/overlay-scope.tsx";
+import type { InkadeElementRefOrTarget } from "../lib/overlay-scope-core.tsx";
 import { Button } from "../control-ui/adapters/inkade-button.tsx";
 import { Input } from "../control-ui/adapters/inkade-input.tsx";
 

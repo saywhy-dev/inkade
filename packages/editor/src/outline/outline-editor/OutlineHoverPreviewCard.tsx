@@ -6,7 +6,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { RepeatIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { EditorPopoverSurface } from "@inkade/ui";
-import { lookupDocByKey } from "../../reader/article-reader/reader-utils.ts";
+import { lookupDocByKey } from "../../core/doc-lookup-utils.ts";
 import type { TagColorResolver } from "../../core/editor-surface-context.tsx";
 import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
 import type { HoverPreviewState, ProseMirrorWorkspaceDocSummary } from "./types.ts";

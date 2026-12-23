@@ -57,7 +57,7 @@ import {
   useOverlayDismiss,
   useSkinScopeAttributes,
 } from "./overlay.ts";
-import { getStackedModalZIndices } from "./overlay-scope.tsx";
+import { getStackedModalZIndices } from "./overlay-scope-core.tsx";
 
 describe("useOverlayDismiss", () => {
   let dom: JSDOM;

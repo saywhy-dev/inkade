@@ -50,6 +50,13 @@ describe("mobile-editor-vite-shims", () => {
     expect(
       resolveMobileEditorVirtualId("../task-embed/InkadeTaskBlock.tsx", undefined, VIRTUAL_IDS),
     ).toBe(VIRTUAL_IDS.noopTaskEmbed);
+    expect(
+      resolveMobileEditorVirtualId(
+        "./task-embed/inkade-task-node-spec.ts",
+        undefined,
+        VIRTUAL_IDS,
+      ),
+    ).toBeNull();
 
     expect(
       resolveMobileEditorVirtualId(
@@ -91,6 +98,10 @@ describe("mobile-editor-vite-shims", () => {
 
     const taskEmbedCode = loadMobileEditorVirtualModule(VIRTUAL_IDS.noopTaskEmbed, VIRTUAL_IDS);
     expect(taskEmbedCode).not.toBeNull();
+    expect(taskEmbedCode).toContain('import { inkadeTaskNodeSpec } from "./task-embed/inkade-task-node-spec.ts";');
+    expect(taskEmbedCode).toContain("...inkadeTaskNodeSpec");
+    expect(taskEmbedCode).not.toContain("chooseTaskFallbackFence");
+    expect(taskEmbedCode).not.toContain("parseInkadeTaskPayload");
     expect(taskEmbedCode).toContain("export function InkadeTaskBlock");
     expect(taskEmbedCode).toContain("export const InkadeTaskExtension");
     expect(taskEmbedCode).toContain("export function createInkadeTaskExtension");

@@ -11,7 +11,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatPlusIcon, CopyIcon, PencilIcon, QuoteIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Button, cn } from "@inkade/ui";
-import { BubbleHighlightPanel } from "../../article/menus/editor-bubble-highlight-panel.tsx";
+import { BubbleHighlightPanel } from "../../core/BubbleHighlightPanel.tsx";
 import { COMMENT_COLOR_SPECS } from "../../core/marginalia-colors.ts";
 import { SelectionActionBar } from "../../core/SelectionActionBar.tsx";
 import {

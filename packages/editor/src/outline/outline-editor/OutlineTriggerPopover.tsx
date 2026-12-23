@@ -6,7 +6,7 @@ import { AtSignIcon, CalendarIcon, HashtagIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { TagColorResolver } from "../../core/editor-surface-context.tsx";
 import { FloatingTriggerMenu, toDomRect } from "../../core/FloatingTriggerMenu.tsx";
-import { lookupDocByKey } from "../../reader/article-reader/reader-utils.ts";
+import { lookupDocByKey } from "../../core/doc-lookup-utils.ts";
 import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
 import type {
   ActiveTrigger,

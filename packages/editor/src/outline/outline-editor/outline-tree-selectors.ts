@@ -1,8 +1,8 @@
 import { asOutlineNodeId, CORE_ENTITY_TYPES, getOutlineBreadcrumbs } from "@inkade/core/pure";
 import type { AdeThreadBinding, OutlineNode, OutlineNodeId } from "@inkade/core";
 import { useMemo } from "react";
-import { computeMentionDateCandidates } from "../../article/markdown-utils.ts";
-import { buildDocsByKeyIndex } from "../../reader/article-reader/reader-utils.ts";
+import { buildDocsByKeyIndex } from "../../core/doc-lookup-utils.ts";
+import { computeMentionDateCandidates } from "../../core/triggers/trigger-date-items.ts";
 import { OUTLINE_INLINE_TAG_REGEX } from "../outline-diff-ops.ts";
 import { computePreviewDeferDate } from "./pm-helpers.ts";
 import type { ProseMirrorWorkspaceDocSummary, OutlineLatestState, ProseMirrorOutlineEditorProps } from "./types.ts";

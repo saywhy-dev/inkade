@@ -21,7 +21,7 @@ import {
   RepeatIcon,
   SendIcon,
 } from "@inkade/ui/icons";
-import { computeMentionDateCandidates } from "../../article/markdown-utils.ts";
+import { computeMentionDateCandidates } from "../../core/triggers/trigger-date-items.ts";
 import { getOutlineItemAttrs, outlineSchema } from "../outline-schema.ts";
 import { findNoteInItem } from "./pm-helpers.ts";
 import type { ActiveTrigger, OutlineLatestState, SlashCommandOption } from "./types.ts";

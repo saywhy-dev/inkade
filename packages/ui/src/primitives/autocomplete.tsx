@@ -7,9 +7,9 @@ import {
   DEFAULT_COLLISION_PADDING,
   InkadeOverlayAnchorProvider,
   splitInkadePortalScopeAttrs,
-  useInkadePortalScope,
   useRegisterOverlayTriggerRef,
-} from "../lib/overlay-scope.tsx";
+} from "../lib/overlay-scope-core.tsx";
+import { useInkadePortalScope } from "../lib/overlay-scope.tsx";
 import { cn } from "../lib/utils.ts";
 import { GLIDE_HIGHLIGHT_SUPPRESS_CLASS, GlideHighlight } from "./glide-highlight.tsx";
 import { Input } from "../control-ui/adapters/inkade-input.tsx";

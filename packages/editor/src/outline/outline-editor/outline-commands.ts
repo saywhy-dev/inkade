@@ -2,7 +2,7 @@ import { DAILY_VIEW_MODES } from "@inkade/core/pure";
 import { keymap } from "@tiptap/pm/keymap";
 import { type Command, type Plugin, Selection, TextSelection } from "@tiptap/pm/state";
 import type React from "react";
-import { findScrollParent } from "../../reader/article-reader/reader-dom-helpers.ts";
+import { findScrollParent } from "../../core/dom-scroll-helpers.ts";
 import { createClientTempNodeId } from "../outline-diff-ops.ts";
 import { createOutlineItemNode, getOutlineItemAttrs, outlineSchema } from "../outline-schema.ts";
 import { guardBindingProtectedAction, indentOutlineSelection, outdentOutlineSelection } from "./outline-tree-commands.ts";

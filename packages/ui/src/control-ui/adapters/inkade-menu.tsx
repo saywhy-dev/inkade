@@ -22,15 +22,15 @@ import {
 } from "@ctrl-ui/react/ui/dropdown-menu";
 import { CheckIcon } from "../../icons/index.ts";
 import React, { isValidElement } from "react";
+import { GLIDE_HIGHLIGHT_SUPPRESS_CLASS } from "../../lib/glide-highlight-constants.ts";
 import {
   DEFAULT_COLLISION_PADDING,
   InkadeOverlayAnchorProvider,
   splitInkadePortalScopeAttrs,
-  useInkadePortalScope,
   useRegisterOverlayTriggerRef,
-} from "../../lib/overlay-scope.tsx";
+} from "../../lib/overlay-scope-core.tsx";
+import { useInkadePortalScope } from "../../lib/overlay-scope.tsx";
 import { cn } from "../../lib/utils.ts";
-import { GLIDE_HIGHLIGHT_SUPPRESS_CLASS } from "../../primitives/glide-highlight.tsx";
 
 export function Menu(props: React.ComponentProps<typeof DropdownMenu>): React.ReactElement {
   return (

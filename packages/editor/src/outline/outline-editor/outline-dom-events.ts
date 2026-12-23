@@ -7,7 +7,7 @@ import {
 import { Fragment } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 import type React from "react";
-import { parseInternalDocHref } from "../../reader/article-reader/reader-utils.ts";
+import { parseInternalDocHref } from "../../core/doc-lookup-utils.ts";
 import {
   createClientTempNodeId,
   isMultiLineOutlinePaste,
