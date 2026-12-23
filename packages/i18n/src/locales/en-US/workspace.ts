@@ -1024,8 +1024,6 @@ export const enUSWorkspace = {
     commentPlaceholder: "Add a comment (optionally mention @agent)…",
     commentNeutralPlaceholder: "Write a comment or progress note…",
     commentSubmitBtn: "Comment",
-    commentMentionAgentLabel: "Mention Agent",
-    commentNoAgentOption: "No Agent mention",
     customPropertiesTitle: "Custom Properties",
     batchProject: "Project",
     batchStatus: "Status",

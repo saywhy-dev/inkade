@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { asThreadBindingId } from "@inkade/core";
+import { asThreadBindingId, type AgentSteeringMode, type ThreadBindingId } from "@inkade/core";
 import { act } from "react";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { usePreferencesStore } from "../shell/preferences-store.ts";
@@ -49,7 +49,13 @@ describe("ThreadSteeringBar IME guard", () => {
   });
 
   test("Enter that confirms an IME candidate never sends the steering note", async () => {
-    const onSubmit = mock(() => undefined);
+    const onSubmit = mock(
+      (_payload: {
+        readonly bindingId: ThreadBindingId;
+        readonly text: string;
+        readonly mode: AgentSteeringMode;
+      }) => undefined,
+    );
     const rendered = await renderWithApp(
       <ThreadSteeringBar
         binding={makeBinding()}
@@ -89,6 +95,10 @@ describe("ThreadSteeringBar IME guard", () => {
       await Promise.resolve();
     });
     expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(rendered.container.textContent).not.toContain("Interrupt");
+    expect(onSubmit.mock.calls[0]).toEqual([
+      { bindingId: asThreadBindingId("thb_steering_1"), text: "修复登录", mode: "queued" },
+    ]);
 
     await rendered.unmount();
   });

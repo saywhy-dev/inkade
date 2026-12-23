@@ -1,23 +1,26 @@
 import {
   ADE_THREAD_STATUSES,
-  AGENT_STEERING_MODES,
+  BRIDGE_SESSION_STATUSES,
   isSafeExternalDeepLink,
   type AdeThreadBinding,
   type AdeThreadStatus,
   type AgentApprovalDecision,
-  type AgentSteeringMode,
+  type BridgeSessionRecord,
   type ThreadBindingId,
 } from "@inkade/core";
-import { AdeThreadChip, readBindingQuote } from "@inkade/editor/core";
+import { AdeThreadChip, hasOnlineBridgeConsumer, readBindingQuote } from "@inkade/editor/core";
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useCancelThreadBindingMutation, useReleaseThreadBindingMutation } from "@inkade/sdk/react";
+import {
+  useCancelThreadBindingMutation,
+  useInkadeBridgeSessions,
+  useReleaseThreadBindingMutation,
+} from "@inkade/sdk/react";
 import { Badge, Button, CopyButton } from "@inkade/ui";
 import {
   ArrowUpRightIcon,
   CheckIcon,
   ExternalLinkIcon,
-  InboxIcon,
   StopIcon,
   TrashIcon,
   UnlinkIcon,
@@ -32,8 +35,9 @@ import {
   getEmbedHostBridgeAdapter,
   openExternalUrlWithHostFallback,
 } from "../../shell/embed-host-bridge.ts";
-import { useAppNavigation } from "../../shell/navigation.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+
+const EMPTY_BRIDGE_SESSIONS: readonly BridgeSessionRecord[] = [];
 
 function isActiveBindingStatus(status: AdeThreadStatus): boolean {
   return status === ADE_THREAD_STATUSES.byKey.Queued || status === ADE_THREAD_STATUSES.byKey.Running || status === ADE_THREAD_STATUSES.byKey.WaitingInput;
@@ -65,9 +69,14 @@ export function InspectorLiveThreadCapsule({
   compact = false,
 }: InspectorLiveThreadCapsuleProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const navigation = useAppNavigation();
   const [steeringDraft, setSteeringDraft] = useState("");
-  const [steeringMode, setSteeringMode] = useState<AgentSteeringMode>("queued");
+  const isActive = isActiveBindingStatus(b.status);
+  const bridgeSessionsQuery = useInkadeBridgeSessions(
+    { status: BRIDGE_SESSION_STATUSES.byKey.Online },
+    { enabled: !isOperatorReadOnly && isActive },
+  );
+  const onlineBridgeSessions = bridgeSessionsQuery.data ?? EMPTY_BRIDGE_SESSIONS;
+  const hasLiveConsumer = hasOnlineBridgeConsumer(onlineBridgeSessions, b);
 
   const controls = useThreadBindingControlMutations({
     onAfterMutation: onMutationSuccess,
@@ -87,7 +96,6 @@ export function InspectorLiveThreadCapsule({
     onError: (err) => inkadeNotifier.error(t("threads.updateFailed"), err),
   });
 
-  const isActive = isActiveBindingStatus(b.status);
   const quote = readBindingQuote(b);
   const adapter = getEmbedHostBridgeAdapter();
   const hasHostOpener = Boolean(adapter?.canOpenThread);
@@ -139,20 +147,22 @@ export function InspectorLiveThreadCapsule({
 
   return (
     <div
-      className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background p-2.5 transition-colors hover:border-ring/40"
+      className="flex min-w-0 flex-col gap-2 overflow-hidden rounded-lg border border-border/70 bg-background p-2.5 transition-colors hover:border-ring/40"
       data-binding-id={b.id}
       data-binding-status={b.status}
       data-slot="live-session-capsule"
       data-testid={`live-session-capsule-${b.id}`}
     >
-      <div className="flex items-start justify-between gap-1.5">
-        <AdeThreadChip
-          binding={b}
-          compact={compact}
-          onMarkRead={isOperatorReadOnly ? undefined : (item) => handleMarkRead(item.id)}
-          onOpenInAde={hasHostOpener || safeDeepLink ? handleOpenExternalOrHost : undefined}
-          onUnbind={isOperatorReadOnly || isActive ? undefined : (item) => handleRemoveRecord(item.id)}
-        />
+      <div className="flex min-w-0 items-start justify-between gap-1.5">
+        <div className="min-w-0 flex-1">
+          <AdeThreadChip
+            binding={b}
+            compact={compact}
+            onMarkRead={isOperatorReadOnly ? undefined : (item) => handleMarkRead(item.id)}
+            onOpenInAde={hasHostOpener || safeDeepLink ? handleOpenExternalOrHost : undefined}
+            onUnbind={isOperatorReadOnly || isActive ? undefined : (item) => handleRemoveRecord(item.id)}
+          />
+        </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <CopyButton
             copiedLabel={t("inspector.copiedThreadId")}
@@ -169,38 +179,23 @@ export function InspectorLiveThreadCapsule({
             >
               <ExternalLinkIcon />
             </Button>
-          ) : !hasHostOpener ? (
+          ) : !hasHostOpener && onOpenTarget ? (
             <Button
-              aria-label={onOpenTarget ? t("common.contextOpen") : t("nav.inbox")}
+              aria-label={t("common.contextOpen")}
               data-testid={`thread-capsule-fallback-${b.id}`}
-              onClick={() => {
-                if (onOpenTarget) {
-                  onOpenTarget(b);
-                  return;
-                }
-                navigation.openInbox(b.status === ADE_THREAD_STATUSES.byKey.Failed ? { tab: "system" } : undefined);
-              }}
+              onClick={() => onOpenTarget(b)}
               size="xs"
               type="button"
               variant="ghost"
             >
-              {onOpenTarget ? (
-                <>
-                  <span>{t("common.contextOpen")}</span>
-                  <ArrowUpRightIcon className="size-3" />
-                </>
-              ) : (
-                <>
-                  <InboxIcon className="size-3" />
-                  <span>{t("nav.inbox")}</span>
-                </>
-              )}
+              <span>{t("common.contextOpen")}</span>
+              <ArrowUpRightIcon className="size-3" />
             </Button>
           ) : null}
         </div>
       </div>
 
-      <p className="text-xs font-medium text-foreground">{b.title}</p>
+      <p className="min-w-0 break-words text-xs font-medium text-foreground">{b.title}</p>
 
       {quote ? (
         <div className="flex items-start justify-between gap-1.5">
@@ -249,11 +244,10 @@ export function InspectorLiveThreadCapsule({
         />
       ) : null}
 
-      {!isOperatorReadOnly && isActive ? (
+      {!isOperatorReadOnly && isActive && hasLiveConsumer ? (
         <ThreadSteeringBar
           binding={b}
           draft={steeringDraft}
-          mode={steeringMode}
           onDraftChange={setSteeringDraft}
           onSubmit={(payload) => {
             if (isOperatorReadOnly) return;
@@ -262,9 +256,6 @@ export function InspectorLiveThreadCapsule({
               .then(() => setSteeringDraft(""))
               .catch(() => undefined);
           }}
-          onToggleMode={() =>
-            setSteeringMode((prev) => (prev === AGENT_STEERING_MODES.byKey.Queued ? "interrupt" : "queued"))
-          }
           pending={controls.steerBindingMutation.isPending}
           showQueuePreview={false}
           showThinkingIndicator={b.status === ADE_THREAD_STATUSES.byKey.Running}

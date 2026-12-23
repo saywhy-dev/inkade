@@ -19,6 +19,7 @@ export {
   extractAgentMentions,
   formatAgentMentionMarkdown,
   hasActiveAgentSurface,
+  hasOnlineBridgeConsumer,
   isBindingActiveForAgentMention,
   resolveActiveAgentMentionBindingId,
   type AgentMentionCandidate,

@@ -201,6 +201,27 @@ export function resolveActiveAgentMentionBindingId(
 }
 
 /**
+ * Returns `true` when at least one genuinely online bridge session can consume events.
+ * When `binding` is provided, matches the binding's exact `externalThreadId` (never treating
+ * an unrelated session on the same `adeKind` as an online consumer for a bound thread).
+ */
+export function hasOnlineBridgeConsumer(
+  onlineBridgeSessions: readonly BridgeSessionRecord[] | undefined,
+  binding?: Pick<AdeThreadBinding, "adeKind" | "externalThreadId"> | null,
+): boolean {
+  if (!onlineBridgeSessions || onlineBridgeSessions.length === 0) return false;
+  const online = onlineBridgeSessions.filter(
+    (session) => session.status === BRIDGE_SESSION_STATUSES.byKey.Online,
+  );
+  if (online.length === 0) return false;
+  if (!binding) return true;
+  if (binding.externalThreadId) {
+    return online.some((session) => session.externalThreadId === binding.externalThreadId);
+  }
+  return binding.adeKind !== "any" && online.some((session) => session.adeKind === binding.adeKind);
+}
+
+/**
  * Returns `true` when at least one active agent thread binding or online Bridge session
  * exists for structured `@agent` collaboration.
  */

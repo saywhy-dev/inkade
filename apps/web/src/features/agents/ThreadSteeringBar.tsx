@@ -11,13 +11,14 @@ import { AGENT_STEERING_MODES } from "@inkade/core";
 export interface ThreadSteeringBarProps {
   readonly binding: AdeThreadBinding;
   readonly draft: string;
-  readonly mode: AgentSteeringMode;
+  /** Kept optional for callers outside this slice; new steering submissions always use `"queued"`. */
+  readonly mode?: AgentSteeringMode | undefined;
   readonly pending?: boolean | undefined;
   readonly variant?: "stacked" | "inline" | undefined;
   readonly showThinkingIndicator?: boolean | undefined;
   readonly showQueuePreview?: boolean | undefined;
   readonly onDraftChange: (text: string) => void;
-  readonly onToggleMode: () => void;
+  readonly onToggleMode?: (() => void) | undefined;
   readonly onSubmit: (payload: {
     readonly bindingId: ThreadBindingId;
     readonly text: string;
@@ -32,13 +33,11 @@ export interface ThreadSteeringBarProps {
 export function ThreadSteeringBar({
   binding,
   draft,
-  mode,
   pending = false,
   variant = "stacked",
   showThinkingIndicator = variant === "stacked",
   showQueuePreview = variant === "stacked",
   onDraftChange,
-  onToggleMode,
   onSubmit,
 }: ThreadSteeringBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -49,22 +48,9 @@ export function ThreadSteeringBar({
     onSubmit({
       bindingId: binding.id,
       text: trimmedDraft,
-      mode,
+      mode: AGENT_STEERING_MODES.byKey.Queued,
     });
   };
-
-  const modeToggleButton = (
-    <Button
-      onClick={onToggleMode}
-      size={variant === "inline" ? "sm" : "xs"}
-      type="button"
-      variant="outline"
-    >
-      {mode === AGENT_STEERING_MODES.byKey.Interrupt
-        ? t("agentControl.steeringInterruptMode")
-        : t("agentControl.steeringQueueMode")}
-    </Button>
-  );
 
   const steeringInput = (
     <Input
@@ -97,7 +83,6 @@ export function ThreadSteeringBar({
   if (variant === "inline") {
     return (
       <div className="flex items-center gap-1.5 pt-1">
-        {modeToggleButton}
         {steeringInput}
         {sendButton}
       </div>
@@ -106,18 +91,13 @@ export function ThreadSteeringBar({
 
   return (
     <div className="flex flex-col gap-1.5 pt-1.5">
-      {(showThinkingIndicator || variant === "stacked") && (
+      {showThinkingIndicator && (
         <div className="flex items-center justify-between gap-1.5">
-          {showThinkingIndicator ? (
-            <ThinkingIndicator
-              showTimer
-              size="sm"
-              startedAt={binding.runningSince ?? binding.lastSyncedAt}
-            />
-          ) : (
-            <span />
-          )}
-          {modeToggleButton}
+          <ThinkingIndicator
+            showTimer
+            size="sm"
+            startedAt={binding.runningSince ?? binding.lastSyncedAt}
+          />
         </div>
       )}
       <div className="flex items-center gap-1">
@@ -127,12 +107,9 @@ export function ThreadSteeringBar({
       {showQueuePreview && binding.steeringQueue && binding.steeringQueue.length > 0 && (
         <div className="flex flex-col gap-1">
           {binding.steeringQueue.slice(-2).map((note) => {
-            let statusBadge = t("agentControl.steeringQueuedBadge");
-            if (note.deliveredAt) {
-              statusBadge = t("agentControl.steeringDeliveredBadge");
-            } else if (note.mode === AGENT_STEERING_MODES.byKey.Interrupt) {
-              statusBadge = t("agentControl.steeringInterruptBadge");
-            }
+            const statusBadge = note.deliveredAt
+              ? t("agentControl.steeringDeliveredBadge")
+              : t("agentControl.steeringQueuedBadge");
             return (
               <div
                 className="flex items-center justify-between gap-1.5 rounded bg-muted/45 px-2 py-0.5 text-[11px]"

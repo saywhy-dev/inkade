@@ -1017,8 +1017,6 @@ export const zhCNWorkspace = {
     commentPlaceholder: "添加任务评论（可选 @agent 唤醒）…",
     commentNeutralPlaceholder: "写下评论或进展记录…",
     commentSubmitBtn: "评论",
-    commentMentionAgentLabel: "唤醒 Agent",
-    commentNoAgentOption: "不唤醒 Agent",
     customPropertiesTitle: "自定义属性",
     batchProject: "设置项目",
     batchStatus: "切换状态",

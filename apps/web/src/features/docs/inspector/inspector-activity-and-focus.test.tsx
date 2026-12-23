@@ -396,9 +396,15 @@ describe("Inspector focus consumption and readable activity layering", () => {
         { label: "live session capsule mounted" },
       );
 
-      // No /threads jump button; fallback points to Inbox without host adapter
+      // No /threads jump button and no context-free fallback Inbox button; capsule carries min-w-0
       expect(harness!.container.textContent).not.toContain("Open in Threads");
-      expect(harness!.container.querySelector('[data-testid="thread-capsule-fallback-bnd_live_1"]')?.textContent).toContain("Inbox");
+      expect(harness!.container.querySelector('[data-testid="thread-capsule-fallback-bnd_live_1"]')).toBeNull();
+      const capsuleEl = harness!.container.querySelector<HTMLElement>(
+        '[data-testid="live-session-capsule-bnd_live_1"]',
+      );
+      expect(capsuleEl?.className).toContain("min-w-0");
+      // Without a matching online bridge consumer, steering bar stays hidden
+      expect(harness!.container.querySelector('input[placeholder*="steering"]')).toBeNull();
 
       // Steps + Approval + Steering + Stop on active; Remove on terminal
       expect(harness!.container.querySelector('[data-slot="agent-steps-list"]')).not.toBeNull();

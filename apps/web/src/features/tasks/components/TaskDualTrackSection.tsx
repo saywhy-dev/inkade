@@ -1,16 +1,14 @@
 import {
   ADE_THREAD_STATUSES,
-  AGENT_STEERING_MODES,
   type AdeThreadBinding,
   type AdeThreadStatus,
-  type AgentSteeringMode,
   type BridgeSessionRecord,
   type TaskRecord,
   type UserId,
   type WorkspaceMember,
   BRIDGE_SESSION_STATUSES,
 } from "@inkade/core";
-import { AdeThreadChip } from "@inkade/editor/core";
+import { AdeThreadChip, hasOnlineBridgeConsumer } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useCancelTaskDelegateMutation,
@@ -42,10 +40,10 @@ function BridgeOnlineIndicator({
   if (count <= 0) return null;
   return (
     <span
-      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-success-border bg-success-subtle px-1.5 py-0.5 text-[11px] font-medium text-success-text"
       data-testid="task-bridge-online-indicator"
     >
-      <StatusDot className="bg-emerald-500" size="xs" />
+      <StatusDot className="bg-success" size="xs" />
       <span>{t("tasks.delegateBridgeOnline", { count })}</span>
     </span>
   );
@@ -66,12 +64,10 @@ function BoundDelegateControls({
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const matchingOnlineCount = activeDelegatedBinding
-    ? onlineBridgeSessions.filter(
-        (s) =>
-          s.externalThreadId === activeDelegatedBinding.externalThreadId ||
-          s.adeKind === activeDelegatedBinding.adeKind,
+    ? onlineBridgeSessions.filter((s) =>
+        hasOnlineBridgeConsumer([s], activeDelegatedBinding),
       ).length
-    : onlineBridgeSessions.length;
+    : 0;
   const cancelMutation = useCancelTaskDelegateMutation({ onSuccess: () => inkadeNotifier.success(t("tasks.delegateStoppedToast")), onError: (err) => inkadeNotifier.error(t("tasks.delegateActionFailed"), err) });
   const releaseMutation = useReleaseTaskDelegateMutation({ onSuccess: () => inkadeNotifier.success(t("tasks.delegateReleasedToast")), onError: (err) => inkadeNotifier.error(t("tasks.delegateActionFailed"), err) });
 
@@ -145,7 +141,6 @@ export function TaskDualTrackSection({
   const bridgeSessionsQuery = useInkadeBridgeSessions({ status: BRIDGE_SESSION_STATUSES.byKey.Online });
   const onlineBridgeSessions = bridgeSessionsQuery.data ?? EMPTY_BRIDGE_SESSIONS;
   const [steeringDraft, setSteeringDraft] = useState("");
-  const [steeringMode, setSteeringMode] = useState<AgentSteeringMode>("queued");
   const [steerOpen, setSteerOpen] = useState(false);
   const controls = useThreadBindingControlMutations();
 
@@ -156,8 +151,12 @@ export function TaskDualTrackSection({
   const hasExistingAssignee = Boolean(assigneeIdDraft || task.assigneeId);
   // Hide assignee only after members have definitively loaded as single-user with no existing assignee.
   const hideAssignee = membersLoaded && members.length <= 1 && !hasExistingAssignee;
+  const hasLiveConsumer = Boolean(
+    activeDelegatedBinding && hasOnlineBridgeConsumer(onlineBridgeSessions, activeDelegatedBinding),
+  );
   const canSteer =
     !isOperatorReadOnly &&
+    hasLiveConsumer &&
     Boolean(activeDelegatedBinding && isActiveBindingStatus(activeDelegatedBinding.status));
 
   if (hideAssignee && !hasBinding) return null;
@@ -213,7 +212,6 @@ export function TaskDualTrackSection({
           <ThreadSteeringBar
             binding={activeDelegatedBinding}
             draft={steeringDraft}
-            mode={steeringMode}
             onDraftChange={setSteeringDraft}
             onSubmit={(payload) => {
               if (isOperatorReadOnly) return;
@@ -222,9 +220,6 @@ export function TaskDualTrackSection({
                 .then(() => setSteeringDraft(""))
                 .catch(() => undefined);
             }}
-            onToggleMode={() =>
-              setSteeringMode((prev) => (prev === AGENT_STEERING_MODES.byKey.Queued ? "interrupt" : "queued"))
-            }
             pending={controls.steerBindingMutation.isPending}
             showQueuePreview={false}
             showThinkingIndicator={activeDelegatedBinding.status === ADE_THREAD_STATUSES.byKey.Running}

@@ -1,5 +1,4 @@
 import {
-  asThreadBindingId,
   COMMENT_STATUSES,
   type AdeThreadBinding,
   type BridgeSessionRecord,
@@ -15,6 +14,7 @@ import {
   AgentMentionInlineMenu,
   AgentMentionPickerTriggerButton,
   AgentMentionSelectedPill,
+  hasOnlineBridgeConsumer,
   useAgentMentionComposer,
 } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -26,7 +26,7 @@ import {
   useReopenEntityCommentMutation,
   useResolveEntityCommentMutation,
 } from "@inkade/sdk/react";
-import { Badge, Button, cn, Input, OptionalSelect } from "@inkade/ui";
+import { Badge, Button, cn, Input } from "@inkade/ui";
 import { BotIcon, ChatIcon, CheckCircleIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -79,7 +79,7 @@ function TaskCommentRow({
         </div>
         {!readonly ? (
           <Button aria-label={comment.status === COMMENT_STATUSES.byKey.Resolved ? t("common.restore") : t("common.done")} onClick={() => (comment.status === COMMENT_STATUSES.byKey.Resolved ? onReopen : onResolve)({ commentId: comment.id, targetType: "task", targetId: taskId })} size="icon-xs" type="button" variant="ghost">
-            {comment.status === COMMENT_STATUSES.byKey.Resolved ? <RotateCcwIcon className="size-3" /> : <CheckCircleIcon className="size-3 text-emerald-600" />}
+            {comment.status === COMMENT_STATUSES.byKey.Resolved ? <RotateCcwIcon className="size-3" /> : <CheckCircleIcon className="size-3 text-success-text" />}
           </Button>
         ) : null}
       </div>
@@ -113,14 +113,11 @@ export function TaskDetailCommentsSection({
   const {
     mentionCandidates,
     filteredMentionCandidates,
-    selectedMentionBindingId,
-    setSelectedMentionBindingId,
     selectedMentionCandidate,
     structuredPayload,
     mentionPickerOpen,
     setMentionPickerOpen,
     showMentionMenu,
-    hasAgentSurface,
     handleSelectMentionCandidate,
     clearMentionSelection,
   } = useAgentMentionComposer({
@@ -130,10 +127,21 @@ export function TaskDetailCommentsSection({
     onlineBridgeSessions,
   });
 
-  const bindingOptions = useMemo(
-    () => mentionCandidates.map((c) => ({ value: c.bindingId, label: `@${c.adeKind} · ${c.label}` })),
-    [mentionCandidates],
+  const onlineMentionCandidates = useMemo(
+    () =>
+      mentionCandidates.filter((candidate) =>
+        hasOnlineBridgeConsumer(onlineBridgeSessions, candidate.binding),
+      ),
+    [mentionCandidates, onlineBridgeSessions],
   );
+  const onlineFilteredMentionCandidates = useMemo(
+    () =>
+      filteredMentionCandidates.filter((candidate) =>
+        hasOnlineBridgeConsumer(onlineBridgeSessions, candidate.binding),
+      ),
+    [filteredMentionCandidates, onlineBridgeSessions],
+  );
+  const canMentionLiveAgent = onlineMentionCandidates.length > 0;
   const comments = useMemo(() => (commentsQuery.data ?? []).filter((c) => c.deletedAt === null), [commentsQuery.data]);
   const hasFocusedComment = focusedCommentId !== null && comments.some((c) => c.id === focusedCommentId);
   const focusedCommentMissing =
@@ -158,7 +166,7 @@ export function TaskDetailCommentsSection({
     } catch { /* handled by mutation onError */ }
   };
 
-  const commentPlaceholder = hasAgentSurface
+  const commentPlaceholder = canMentionLiveAgent
     ? t("tasks.commentPlaceholder")
     : (t as unknown as (key: string) => string)("tasks.commentNeutralPlaceholder");
 
@@ -209,7 +217,7 @@ export function TaskDetailCommentsSection({
               size="sm"
               value={draft}
             />
-            {mentionCandidates.length > 0 ? (
+            {canMentionLiveAgent ? (
               <AgentMentionPickerTriggerButton
                 onToggle={() => setMentionPickerOpen((prev) => !prev)}
                 open={mentionPickerOpen}
@@ -218,9 +226,9 @@ export function TaskDetailCommentsSection({
             ) : null}
             <Button data-testid="task-comment-submit-btn" disabled={!draft.trim()} loading={createComment.isPending || dispatchComment.isPending} size="sm" type="submit" variant="secondary">{t("tasks.commentSubmitBtn")}</Button>
           </div>
-          {showMentionMenu ? (
+          {showMentionMenu && canMentionLiveAgent ? (
             <AgentMentionInlineMenu
-              candidates={filteredMentionCandidates}
+              candidates={onlineFilteredMentionCandidates}
               onSelectCandidate={handleSelectMentionCandidate}
             />
           ) : null}
@@ -228,19 +236,6 @@ export function TaskDetailCommentsSection({
             <AgentMentionSelectedPill
               candidate={selectedMentionCandidate}
               onClear={clearMentionSelection}
-            />
-          ) : null}
-          {bindingOptions.length > 0 ? (
-            <OptionalSelect
-              ariaLabel={t("tasks.commentMentionAgentLabel")}
-              className="h-7 text-xs"
-              emptyLabel={t("tasks.commentNoAgentOption")}
-              onValueChange={(next) => setSelectedMentionBindingId(next ? asThreadBindingId(next) : null)}
-              options={bindingOptions}
-              placeholder={t("tasks.commentMentionAgentLabel")}
-              size="sm"
-              testId="task-comment-mention-select"
-              value={selectedMentionBindingId}
             />
           ) : null}
         </form>

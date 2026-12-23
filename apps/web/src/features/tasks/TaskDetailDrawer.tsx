@@ -481,7 +481,7 @@ function TaskDelegateDialog({
               <SelectValue>
                 <span className="inline-flex items-center gap-1.5">
                   {onlineHostSet.has(adeKind) ? (
-                    <StatusDot className="bg-emerald-500" size="xs" />
+                    <StatusDot className="bg-success" size="xs" />
                   ) : null}
                   <span>{formatHostDisplayName(adeKind)}</span>
                 </span>
@@ -492,7 +492,7 @@ function TaskDelegateDialog({
                 <SelectItem key={host.canonicalKey} value={host.canonicalKey}>
                   <span className="inline-flex items-center gap-1.5">
                     {onlineHostSet.has(host.canonicalKey) ? (
-                      <StatusDot className="bg-emerald-500" size="xs" />
+                      <StatusDot className="bg-success" size="xs" />
                     ) : null}
                     <span>{formatHostDisplayName(host.canonicalKey)}</span>
                   </span>
@@ -521,6 +521,11 @@ function TaskDelegateDialog({
             </Button>
             <Button
               data-testid="task-delegate-confirm-btn"
+              disabled={
+                bridgeSessionsQuery.isPending ||
+                bridgeSessionsQuery.isError ||
+                !onlineHostSet.has(adeKind)
+              }
               loading={delegateMutation.isPending}
               onClick={() =>
                 delegateMutation.mutate({

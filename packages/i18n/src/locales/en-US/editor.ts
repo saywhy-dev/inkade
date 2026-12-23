@@ -611,7 +611,7 @@ export const enUSEditor = {
     inkadeTaskPromoteAria: "Plain checkboxes are lightweight checklist items; “Add to Tasks” promotes this item to a formal task with dates, reminders, and focus sessions",
     agentMentionTriggerLabel: "Mention bound Agent",
     agentMentionNoActive: "No active linked sessions",
-    agentMentionButtonLabel: "@agent",
+    agentMentionButtonLabel: "Agent",
     agentMentionClearAria: "Clear mentioned Agent",
     reviewChecklistHeading: "Marginalia Review: {{title}}",
     reviewChecklistReplyPrefix: "Reply",

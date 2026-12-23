@@ -41,7 +41,7 @@ export function resolveAuthSkeletonVariant(pathname: string): AuthSkeletonVarian
   if (pathname.startsWith("/docs/")) return "document";
   if (pathname.startsWith("/projects")) return "projects";
   if (pathname.startsWith("/graph")) return "graph";
-  if (pathname.startsWith("/inbox") || pathname.startsWith("/threads")) return "split-list";
+  if (pathname.startsWith("/inbox")) return "split-list";
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname.startsWith("/trash")) return "trash";
   return "daily";

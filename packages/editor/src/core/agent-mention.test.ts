@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from "bun:test";
 import {
+  asBridgeSessionId,
   asEntityCommentId,
   asSpaceId,
   asThreadBindingId,
@@ -23,9 +24,11 @@ import {
   extractAgentMentions,
   formatAgentMentionMarkdown,
   hasActiveAgentSurface,
+  hasOnlineBridgeConsumer,
   resolveActiveAgentMentionBindingId,
 } from "./agent-mention.ts";
 import { MarginaliaReplyComposer } from "./MarginaliaReplyComposer.tsx";
+import { AgentMentionPickerTriggerButton } from "./MarginaliaReplyParts.tsx";
 import type { MarginaliaComposerSlotProps } from "./marginalia-slots.tsx";
 
 function DeterministicTextareaSlot({
@@ -354,5 +357,39 @@ describe("Structured @agent Mention (M5-02b)", () => {
       await Promise.resolve();
     });
     expect(submitted[0]?.mentionBindingId).toBeUndefined();
+  });
+
+  it("renders AgentMentionPickerTriggerButton without double @ and matches online consumers strictly", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(InkadeI18nProvider, {
+        locale: "en-US",
+        children: React.createElement(AgentMentionPickerTriggerButton, {
+          onToggle: () => undefined,
+          open: false,
+        }),
+      }),
+    );
+    const labelText = html.replace(/<[^>]+>/g, "").trim();
+    expect(labelText).toBe("Agent");
+    expect(labelText).not.toContain("@");
+
+    const now = "2026-12-01T00:00:00.000Z";
+    const session = {
+      id: asBridgeSessionId("brs_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      harnessName: "codex",
+      adeKind: "codex",
+      externalThreadId: "thr_exact_1",
+      workspacePath: null,
+      pid: null,
+      capabilities: {},
+      status: "online" as const,
+      lastSeenAt: now,
+      createdAt: now,
+    };
+    expect(hasOnlineBridgeConsumer([], { adeKind: "codex", externalThreadId: "thr_exact_1" })).toBe(false);
+    expect(hasOnlineBridgeConsumer([session], { adeKind: "codex", externalThreadId: "thr_other" })).toBe(false);
+    expect(hasOnlineBridgeConsumer([session], { adeKind: "codex", externalThreadId: "thr_exact_1" })).toBe(true);
+    expect(hasOnlineBridgeConsumer([{ ...session, status: "offline" }], { adeKind: "codex", externalThreadId: "thr_exact_1" })).toBe(false);
   });
 });

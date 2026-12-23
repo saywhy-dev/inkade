@@ -1,10 +1,12 @@
 import "../../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import {
+  asBridgeSessionId,
   asDocumentId,
   asEntityCommentId,
   asThreadBindingId,
   type AdeThreadBinding,
+  type BridgeSessionRecord,
   type EntityCommentRecord,
 } from "@inkade/core";
 import { enUS } from "@inkade/i18n";
@@ -123,13 +125,39 @@ describe("TaskDetailCommentsSection unified @agent mentions & idle guard", () =>
     expect(input.placeholder).toBe(expectedNeutralPlaceholder);
     expect(input.placeholder).not.toBe(enUS.tasks.commentPlaceholder);
 
-    // Rerender with an active binding -> placeholder switches to Agent copy & @ triggers mention menu
+    // Active binding without any online bridge consumer stays neutral and hides @agent trigger
     await handle.rerender(
       <TaskDetailCommentsSection bindings={[runningBinding]} readonly={false} task={task} />,
     );
+    expect(input.placeholder).toBe(expectedNeutralPlaceholder);
+    expect(dom.container.querySelector('[data-testid="task-comment-mention-trigger"]')).toBeNull();
+    expect(dom.container.querySelector('[data-testid="task-comment-mention-select"]')).toBeNull();
+
+    // Matching online bridge consumer flips placeholder to Agent copy & enables @agent mention menu
+    const matchingBridge: BridgeSessionRecord = {
+      id: asBridgeSessionId("brs_task_cmt_1"),
+      workspaceId: task.workspaceId,
+      harnessName: "codex",
+      adeKind: runningBinding.adeKind,
+      externalThreadId: runningBinding.externalThreadId,
+      workspacePath: "/repo",
+      pid: 1234,
+      capabilities: { hookDialect: "claude-code" },
+      status: "online",
+      lastSeenAt: "2026-12-01T00:00:00.000Z",
+      createdAt: "2026-12-01T00:00:00.000Z",
+    };
+    act(() => {
+      queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), [matchingBridge]);
+    });
     await waitForCondition(() => input.placeholder === enUS.tasks.commentPlaceholder, {
       label: "task comment placeholder flips to Agent prompt",
     });
+    const triggerBtn = dom.container.querySelector<HTMLButtonElement>(
+      '[data-testid="task-comment-mention-trigger"]',
+    );
+    expect(triggerBtn).not.toBeNull();
+    expect(triggerBtn?.textContent?.trim()).toBe("Agent");
 
     act(() => {
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")?.set?.call(

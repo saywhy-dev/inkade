@@ -389,11 +389,36 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
         () => body.querySelector<HTMLButtonElement>('[data-testid="task-delegate-confirm-btn"]'),
         { label: "delegate confirm btn" },
       );
+      // Without an online host consumer, delegate confirmation stays disabled.
+      expect(confirmBtn.disabled).toBe(true);
+      await act(async () => {
+        queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), [
+          {
+            id: "brs_delegate_online" as BridgeSessionId,
+            workspaceId: space.workspaceId,
+            harnessName: "codex",
+            adeKind: "codex",
+            externalThreadId: "thr_delegate_1",
+            workspacePath: "/repo",
+            pid: 1234,
+            capabilities: { hookDialect: "claude-code" },
+            status: "online",
+            lastSeenAt: WEB_TEST_ISO,
+            createdAt: WEB_TEST_ISO,
+          },
+        ]);
+        await Promise.resolve();
+      });
+      await waitForCondition(() => (!confirmBtn.disabled ? true : null), {
+        label: "delegate confirm enabled once matching host is online",
+      });
       await act(async () => {
         confirmBtn.click();
         await Promise.resolve();
       });
       await waitForCondition(() => delegated, { label: "task delegated" });
+      // Duplicate mention OptionalSelect must be removed from TaskDetailCommentsSection
+      expect(body.querySelector('[data-testid="task-comment-mention-select"]')).toBeNull();
 
       // Re-render with delegatedBindingId active and test Stop + Release
       await handle.rerender(
@@ -1894,6 +1919,33 @@ describe("TaskDetailDrawer V2 lossless behavior, dual-track delegation, subtasks
       await waitForCondition(
         () => (body.querySelector('[data-testid="task-delegate-steering-bar"]') === null ? true : null),
         { label: "steering bar hidden when readonly" },
+      );
+
+      // Without a matching online bridge consumer, manage/steer toggle is hidden even for admin
+      await act(async () => {
+        queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+          workspaceId: "ws_default",
+          principalKind: "user",
+          tokenId: null,
+          tokenName: "",
+          userId: "usr_owner",
+          scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+          visibleSpaces: [],
+          effectiveSummary: {
+            permission: "admin",
+            allowedSpaceIds: "*",
+            includeDescendants: true,
+            tagAllowlist: null,
+            allowedEntityTypes: null,
+            denyHardDelete: false,
+          },
+        });
+        queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => (body.querySelector('[data-testid="task-delegate-manage-toggle"]') === null ? true : null),
+        { label: "manage/steer toggle hidden without matching online bridge" },
       );
 
       // More properties section uses GridDisclosure instead of raw hidden toggle

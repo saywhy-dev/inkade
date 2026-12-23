@@ -610,7 +610,7 @@ export const zhCNEditor = {
     inkadeTaskPromoteAria: "普通勾选只是轻清单；点击「加入待办」将本条目升格为正式任务（可安排日期、提醒与番茄钟）",
     agentMentionTriggerLabel: "提及已绑定 Agent",
     agentMentionNoActive: "暂无活跃的外部会话",
-    agentMentionButtonLabel: "@agent",
+    agentMentionButtonLabel: "Agent",
     agentMentionClearAria: "清除提及的 Agent",
     reviewChecklistHeading: "页边批注审阅：{{title}}",
     reviewChecklistReplyPrefix: "回复",
