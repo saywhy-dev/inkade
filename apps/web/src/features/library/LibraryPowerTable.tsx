@@ -159,6 +159,7 @@ export function LibraryPowerTable({
     numericSums,
     grouping,
     setGrouping,
+    isClientOnlySort,
     toggleableColumns,
     handleToggleColVisibility,
   } = useLibraryTableState({
@@ -200,6 +201,7 @@ export function LibraryPowerTable({
         groupableSelectFields={groupableSelectFields}
         grouping={grouping}
         hasNextPage={Boolean(state.docsQuery.hasNextPage)}
+        isClientOnlySort={isClientOnlySort}
         loadedCount={visibleDataDocs.length || state.filteredDocs.length}
         onExportCsv={(scope) =>
           handleExportCsv(scope === "selected" ? state.selectedDocs : undefined)

@@ -178,9 +178,7 @@ export function useTableVirtualWindow({
   const { tableColumnWidths, tableSortRules, sortBy, sortDir, itemRefs } = state;
 
   useEffect(() => {
-    if (tableColumnWidths) {
-      setColumnSizing({ ...tableColumnWidths });
-    }
+    setColumnSizing(tableColumnWidths ? { ...tableColumnWidths } : {});
   }, [setColumnSizing, tableColumnWidths]);
 
   const prevSortInputsRef = useRef<PendingTableSortSync>({

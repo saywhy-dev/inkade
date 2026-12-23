@@ -33,7 +33,7 @@ export function TitleCell({ doc }: { readonly doc: DocumentSummary }): React.Rea
   return (
     <div className="flex min-w-0 w-full items-center gap-2 overflow-hidden">
       <DocumentKindIcon className="shrink-0" kind={doc.kind} size="xs" />
-      <span className="min-w-0 flex-1 truncate font-medium text-foreground">{doc.title}</span>
+      <span className="min-w-0 flex-1 truncate font-medium text-foreground underline-offset-2 group-hover/row:text-primary group-hover/row:underline">{doc.title}</span>
       {doc.unreadAgentUpdate && (
         <>
           <StatusDot size="xs" title={t("library.unreadAgentUpdate")} tone="primary" />
@@ -43,7 +43,7 @@ export function TitleCell({ doc }: { readonly doc: DocumentSummary }): React.Rea
       {doc.pinned && (
         <PinIcon
           aria-label={t("library.pinnedFilterBadge")}
-          className="size-3 shrink-0 text-amber-500 dark:text-warning"
+          className="size-3 shrink-0 text-warning-text"
         />
       )}
     </div>
@@ -224,7 +224,6 @@ export function RowActionsCell({
   onTogglePin,
   onSplit,
   onSidePeek,
-  onOpen,
 }: {
   readonly doc: DocumentSummary;
   readonly isLgUp: boolean;
@@ -232,7 +231,6 @@ export function RowActionsCell({
   readonly onTogglePin: (doc: DocumentSummary) => void;
   readonly onSplit: (doc: DocumentSummary) => void;
   readonly onSidePeek: (doc: DocumentSummary) => void;
-  readonly onOpen: (doc: DocumentSummary) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -240,14 +238,6 @@ export function RowActionsCell({
       className="group/actions relative flex w-full items-center justify-end"
       onClick={(e) => e.stopPropagation()}
     >
-      <Button
-        className="shrink-0 transition-opacity group-hover/row:pointer-events-none group-hover/row:opacity-0 group-focus-within/actions:pointer-events-none group-focus-within/actions:opacity-0 [@media(hover:none)]:pointer-events-none [@media(hover:none)]:opacity-0"
-        onClick={() => onOpen(doc)}
-        size="xs"
-        variant="ghost"
-      >
-        {t("library.openAction")}
-      </Button>
       <div className="pointer-events-none absolute top-1/2 right-0 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-md border border-border/60 bg-popover/95 px-0.5 py-0.5 opacity-0 shadow-xs backdrop-blur-xs transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/actions:pointer-events-auto group-focus-within/actions:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
         {!isReadOnly && (
           <Button
@@ -260,8 +250,8 @@ export function RowActionsCell({
           >
             {doc.pinned ? (
               <>
-                <PinIcon className="text-amber-500 dark:text-warning group-hover/pin:hidden" />
-                <PinOffIcon className="hidden text-amber-500 dark:text-warning group-hover/pin:block" />
+                <PinIcon className="text-warning-text group-hover/pin:hidden" />
+                <PinOffIcon className="hidden text-warning-text group-hover/pin:block" />
               </>
             ) : (
               <PinIcon className="text-muted-foreground" />

@@ -105,6 +105,7 @@ export function LibraryTableToolbar({
   loadedCount = 0,
   selectedCount = 0,
   hasNextPage = false,
+  isClientOnlySort = false,
 }: {
   readonly grouping: GroupingState;
   readonly onGroupingChange: (next: GroupingState) => void;
@@ -115,6 +116,7 @@ export function LibraryTableToolbar({
   readonly loadedCount?: number | undefined;
   readonly selectedCount?: number | undefined;
   readonly hasNextPage?: boolean | undefined;
+  readonly isClientOnlySort?: boolean | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [exportOpen, setExportOpen] = useState(false);
@@ -144,7 +146,7 @@ export function LibraryTableToolbar({
                 label: field.label,
               })),
             ]}
-            size="sm"
+            size="xs"
             value={grouping[0] ?? null}
           />
         </div>
@@ -180,6 +182,14 @@ export function LibraryTableToolbar({
             </div>
           </PopoverPopup>
         </Popover>
+        {hasNextPage && isClientOnlySort ? (
+          <span
+            className="text-[11px] leading-snug text-warning-text"
+            data-testid="library-table-client-sort-hint"
+          >
+            {t("library.clientSortLoadedOnlyHint")}
+          </span>
+        ) : null}
       </div>
       <Popover onOpenChange={handleExportOpenChange} open={exportOpen}>
         <PopoverTrigger
@@ -320,8 +330,8 @@ export function LibraryTableFooter({
   return (
     <TableFooter>
       <TableRow>
-        {visibleColumns.map((col, idx) => {
-          if (idx === 1) {
+        {visibleColumns.map((col) => {
+          if (col.id === BUILTIN_COLUMN_IDS.title) {
             return (
               <TableCell className="text-xs text-muted-foreground" key={col.id}>
                 {t("library.colCountStat", { count: totalCount })}

@@ -864,7 +864,7 @@ describe("Library Wave 3.1: Grid, Table, Board, Highlights, Header & Error state
     expect(minimalCols[0]!.style.width).toBe("36px");
     expect(minimalCols[1]!.style.minWidth).toBe("220px");
     expect(minimalCols[1]!.style.width).toBe("");
-    expect(minimalCols[2]!.style.width).toBe("136px");
+    expect(minimalCols[2]!.style.width).toBe("104px");
     const titleTh = harness.container.querySelector<HTMLElement>("thead th.sticky.left-9")!;
     expect(titleTh.style.minWidth).toBe("220px");
     expect(titleTh.style.maxWidth).toBe("");

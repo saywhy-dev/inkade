@@ -136,20 +136,16 @@ describe("Wave 3A library zero-width actions and table overflow fade", () => {
     expect(actionsCluster?.querySelectorAll('button[aria-label="Unpin"]').length).toBe(1);
   });
 
-  it("overlays table row actions in a hover cluster while keeping the Open action callable at rest", async () => {
+  it("overlays table row actions in a hover cluster without a redundant resting Open button", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const dom = harness;
     const doc = makeTestDoc({ id: asDocumentId("doc_row_overlay") });
-    let opened = false;
     function RowActionsProbe() {
       const navigation = useAppNavigation();
       return (
         <RowActionsCell
           doc={doc}
           isLgUp
-          onOpen={() => {
-            opened = true;
-          }}
           onSidePeek={() => {
             navigation.openSidePeek(doc.id);
           }}
@@ -177,12 +173,10 @@ describe("Wave 3A library zero-width actions and table overflow fade", () => {
     const openButton = Array.from(dom.container.querySelectorAll<HTMLButtonElement>("button")).find(
       (button) => button.textContent?.trim() === "Open",
     );
-    expect(openButton?.className).not.toContain("absolute");
+    expect(openButton).toBeUndefined();
     act(() => {
-      openButton?.click();
       peek?.click();
     });
-    expect(opened).toBe(true);
     await waitForCondition(
       () => (router.state.location.search as { readonly peek?: unknown }).peek === `doc:${doc.id}`,
       { label: "table row peek opens URL ?peek" },

@@ -242,12 +242,15 @@ export function useLibraryTableState({
   );
   const handleToggleColVisibility = (colId: string, nextVisible: boolean): void =>
     toggleTableColumnVisibility(colId, nextVisible, toggleableColumns, state);
+  const primarySortId = interaction.sorting[0]?.id ?? null;
+  const isClientOnlySort = primarySortId !== null && !isPersistableSortField(primarySortId);
 
   return {
     table, tableRows, virtualizer, virtualItems, paddingTop, paddingBottom,
     visibleColumnsCount: table.getVisibleLeafColumns().length,
     schemaPriorityField, dynamicFields, groupableSelectFields, numericFields, numericSums,
     grouping: interaction.grouping, setGrouping: interaction.setGrouping,
+    isClientOnlySort,
     toggleableColumns, handleToggleColVisibility,
   };
 }

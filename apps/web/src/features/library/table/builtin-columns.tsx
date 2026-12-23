@@ -39,7 +39,6 @@ export interface LibraryTableMeta {
   readonly isPriorityPending: boolean;
   readonly onMoveSpace: (docId: DocumentId, spaceId: SpaceId) => void;
   readonly onSelectPriority: (doc: DocumentSummary, priority: TaskPriority) => void;
-  readonly onOpenDoc: (doc: DocumentSummary) => void;
   readonly onSidePeek: (doc: DocumentSummary) => void;
   readonly onTogglePin: (doc: DocumentSummary) => void;
   readonly onSaveProperty: (doc: DocumentSummary, fieldKey: string, nextValue: unknown) => void;
@@ -226,7 +225,6 @@ function ActionsTableCell({ row, table }: CellContext<DocumentSummary, unknown>)
       doc={row.original}
       isLgUp={meta.state.isLgUp}
       isReadOnly={meta.state.isReadOnly}
-      onOpen={meta.onOpenDoc}
       onSidePeek={meta.onSidePeek}
       onSplit={meta.state.handleSplitFromStudio}
       onTogglePin={meta.onTogglePin}
@@ -342,9 +340,9 @@ export function buildTrailingColumns({
     },
     {
       id: BUILTIN_COLUMN_IDS.actions,
-      size: 136,
-      minSize: 136,
-      maxSize: 136,
+      size: 104,
+      minSize: 104,
+      maxSize: 104,
       enableResizing: false,
       enableSorting: false,
       enableGrouping: false,

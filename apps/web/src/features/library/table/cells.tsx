@@ -6,41 +6,53 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, DatePicker, Input, Switch } from "@inkade/ui";
-import { ExternalLinkIcon, PlusIcon } from "@inkade/ui/icons";
+import { ExternalLinkIcon, PencilIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { SchemaMultiSelectCell, SchemaSelectCell } from "./choice-cells.tsx";
 import { formatSchemaPropertyCellValue } from "./property-field-strategies.ts";
 import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 
 function SchemaInlineTextInput({
   field,
+  initialValue,
   draft,
   onDraftChange,
   onCommit,
   onCancel,
 }: {
   readonly field: PropertyFieldDefinition;
+  readonly initialValue: string;
   readonly draft: string;
   readonly onDraftChange: (next: string) => void;
   readonly onCommit: (nextValue: unknown) => void;
   readonly onCancel: () => void;
 }): React.ReactElement {
+  const cancelledRef = useRef(false);
   return (
     <div onClick={(e) => e.stopPropagation()}>
       <Input
+        aria-label={field.label}
         autoFocus
         className="h-6 w-28 text-xs"
         onBlur={() => {
+          if (cancelledRef.current) {
+            cancelledRef.current = false;
+            return;
+          }
           onCancel();
           const trimmed = draft.trim();
+          const initialTrimmed = initialValue.trim();
+          if (trimmed === initialTrimmed) return;
           if (!trimmed) {
             onCommit(undefined);
             return;
           }
           if (field.type === PROPERTY_FIELD_TYPES.byKey.Number) {
             const num = Number(trimmed);
-            if (Number.isFinite(num)) onCommit(num);
+            if (!Number.isFinite(num)) return;
+            if (initialTrimmed !== "" && Number(initialTrimmed) === num) return;
+            onCommit(num);
             return;
           }
           onCommit(trimmed);
@@ -52,6 +64,10 @@ function SchemaInlineTextInput({
             e.preventDefault();
             e.currentTarget.blur();
           } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            e.nativeEvent.stopPropagation();
+            cancelledRef.current = true;
             onCancel();
           }
         }}
@@ -93,7 +109,7 @@ function SchemaUrlDisplay({
           type="button"
           variant="ghost"
         >
-          <PlusIcon />
+          <PencilIcon />
         </Button>
       )}
     </div>
@@ -183,6 +199,7 @@ export function SchemaInlineCellEditor({
       <SchemaInlineTextInput
         draft={draft}
         field={field}
+        initialValue={formatPropertyScalar(raw)}
         onCancel={() => setEditing(false)}
         onCommit={onSaveValue}
         onDraftChange={setDraft}

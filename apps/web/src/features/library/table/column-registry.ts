@@ -69,7 +69,7 @@ export function getTableStickyColumnClass(
   const surface = isHeader
     ? "bg-background"
     : isHighlighted
-      ? "bg-muted"
+      ? "bg-[color-mix(in_srgb,var(--accent)_40%,var(--background))]"
       : "bg-background";
   const zIndex = isHeader ? "z-30" : "z-10";
 
@@ -80,7 +80,7 @@ export function getTableStickyColumnClass(
     return `sticky left-9 ${zIndex} ${surface} overflow-hidden shadow-[inset_-1px_0_0_var(--inkade-divider)]`;
   }
   if (columnId === BUILTIN_COLUMN_IDS.actions) {
-    return `sticky right-0 pr-4 ${zIndex} ${surface} shadow-[inset_1px_0_0_var(--inkade-divider)]`;
+    return `sticky right-0 pr-2 ${zIndex} ${surface} shadow-[inset_1px_0_0_var(--inkade-divider)]`;
   }
   return "";
 }
@@ -88,7 +88,7 @@ export function getTableStickyColumnClass(
 /**
  * Picks the column that absorbs remaining horizontal width in `table-fixed` layouts.
  * Prefers the rightmost toggleable middle column; when all middle columns are hidden,
- * lets `title` flex so `__select__` (36px) and `__actions__` (136px) never stretch.
+ * lets `title` flex so `__select__` (36px) and `__actions__` (104px) never stretch.
  */
 export function resolveTableFlexColumnId(
   visibleColumns: readonly { readonly id: string }[],

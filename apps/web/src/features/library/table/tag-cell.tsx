@@ -1,7 +1,7 @@
 import { stripTagPrefix, type DocumentId, type DocumentSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Input, Popover, PopoverPopup, PopoverTrigger, TagList, TagPill } from "@inkade/ui";
-import { CloseIcon, PlusIcon } from "@inkade/ui/icons";
+import { PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
@@ -102,25 +102,13 @@ export function InlineTagEditorCell({
             {doc.tags.length > 0 && (
               <div className="flex flex-wrap gap-1 border-t border-border/60 pt-2">
                 {doc.tags.map((tag) => (
-                  <span
-                    className="inline-flex items-center gap-0.5 rounded-full bg-accent/55 pr-0.5"
+                  <TagPill
                     key={tag}
-                  >
-                    <TagPill
-                      onClick={() => onChangeTags(doc.id, { removeTags: [tag] })}
-                      size="sm"
-                      tag={tag}
-                    />
-                    <Button
-                      aria-label={t("document.removeTagAria", { tag })}
-                      onClick={() => onChangeTags(doc.id, { removeTags: [tag] })}
-                      size="icon-xs"
-                      type="button"
-                      variant="ghost"
-                    >
-                      <CloseIcon />
-                    </Button>
-                  </span>
+                    onRemove={() => onChangeTags(doc.id, { removeTags: [tag] })}
+                    removeLabel={t("document.removeTagAria", { tag })}
+                    size="sm"
+                    tag={tag}
+                  />
                 ))}
               </div>
             )}

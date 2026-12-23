@@ -107,7 +107,11 @@ function buildLibrarySortControl(state: LibraryWorkspaceState): ViewDisplayPopov
       }
     }
     if (primaryTableSort && !options.some((opt) => opt.value === primaryTableSort.field)) {
-      options.push({ value: primaryTableSort.field, label: primaryTableSort.field });
+      const matchedField = schemaFields.find((f) => f.key === primaryTableSort.field);
+      options.push({
+        value: primaryTableSort.field,
+        label: matchedField?.label ?? t("library.sortCustomField"),
+      });
     }
   }
 

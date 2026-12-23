@@ -109,7 +109,6 @@ export function useLibraryTableMeta({
   const mutatePriority = state.quickUpdatePriorityMutation.mutate;
   const isPriorityPending = state.quickUpdatePriorityMutation.isPending;
   const mutatePin = state.togglePinMutation.mutate;
-  const handleOpenStudioDoc = state.handleOpenStudioDoc;
 
   const handleUpdateTags = useCallback(
     (docId: DocumentId, change: LibraryTagChange) => {
@@ -138,10 +137,6 @@ export function useLibraryTableMeta({
     (doc: DocumentSummary, priority: TaskPriority) => mutatePriority({ doc, priority }),
     [mutatePriority],
   );
-  const onOpenDoc = useCallback(
-    (doc: DocumentSummary) => handleOpenStudioDoc(doc),
-    [handleOpenStudioDoc],
-  );
   const onSidePeek = useCallback(
     (doc: DocumentSummary) => navigation.openSidePeek(doc.id),
     [navigation],
@@ -163,7 +158,6 @@ export function useLibraryTableMeta({
         isPriorityPending,
         onMoveSpace,
         onSelectPriority,
-        onOpenDoc,
         onSidePeek,
         onTogglePin,
         onSaveProperty: handleSaveProperty,
@@ -177,7 +171,6 @@ export function useLibraryTableMeta({
       isTagsPending,
       locale,
       onMoveSpace,
-      onOpenDoc,
       onSidePeek,
       onSelectPriority,
       onTogglePin,
