@@ -9,6 +9,7 @@ import {
   type ApiTokenId,
   type AttachmentId,
   type AttachmentRecord,
+  type AuditPrincipalKind,
   type DocumentId,
   type OpenEntityType,
   type SyncBlobChunkUploadResult,
@@ -81,7 +82,7 @@ export interface SdkSyncClientLike {
         whoami(): Promise<{
           readonly workspaceId: WorkspaceId;
           readonly serverInstanceId?: string | undefined;
-          readonly principalKind: "token" | "user";
+          readonly principalKind: AuditPrincipalKind;
           readonly tokenId: ApiTokenId | null;
           readonly userId: UserId | null;
         }>;

@@ -1,5 +1,5 @@
 import type { InkadeTranslationKey } from "../core/editor-formatters.ts";
-import { CLIPPER_TRIGGER_TYPES } from "@inkade/core/pure";
+import { CLIPPER_TRIGGER_TYPES, type ClipperTriggerType } from "@inkade/core/pure";
 
 export type TemplateEditorPreset = "clipper" | "document";
 
@@ -321,7 +321,7 @@ export interface TriggerPreviewResult {
  * Pure validator & live URL matcher for Clipper template trigger rules.
  */
 export function evaluateTriggerRulePreview(
-  type: "url-prefix" | "glob" | "regex" | "schema-type",
+  type: ClipperTriggerType,
   pattern: string,
   testUrl?: string,
   schemaTypes?: readonly string[],

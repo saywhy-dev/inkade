@@ -26,6 +26,7 @@ import {
   type DocumentId,
   type DocumentRecord,
   type DocxExportMediaAsset,
+  type EntityType,
   type OutlineNode,
   type PdfAnnotation,
   type PdfExtractedPage,
@@ -538,7 +539,10 @@ interface PlannedAttachmentCandidate {
   readonly source: WorkspaceAttachmentSource;
   readonly role?: string | undefined;
   readonly assetKind?: string | undefined;
-  readonly entityType?: "document" | "outline_node" | undefined;
+  readonly entityType?:
+    | Extract<EntityType, "document">
+    | Extract<EntityType, "outline_node">
+    | undefined;
   readonly nodeId?: string | undefined;
 }
 

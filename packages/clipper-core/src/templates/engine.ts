@@ -1,6 +1,7 @@
 import {
   CLIPPER_PROPERTY_TYPES,
   deduplicateTags,
+  type ClipperPropertyType,
   type ClipperTemplate,
   type SpaceId,
 } from "@inkade/core/clipper-lite";
@@ -218,7 +219,7 @@ function renderPreparedBlock(
 
 function coercePropertyValue(
   rawText: string,
-  type: "text" | "number" | "boolean" | "list" | "date",
+  type: ClipperPropertyType,
 ): unknown {
   const trimmed = rawText.trim();
   if (type === CLIPPER_PROPERTY_TYPES.byKey.Number) {

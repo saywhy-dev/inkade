@@ -7,8 +7,14 @@ import {
   asSpaceId,
   CORE_ENTITY_TYPES,
   SYNC_OP_NAMES,
+  type DailyAppendOp,
   type EntityRef,
+  type ObjectLifecycleOp,
+  type ObjectPatchOp,
+  type ObjectUpsertOp,
   type OpenEntityType,
+  type OutlineBatchOp,
+  type ProsePatchOp,
   type SyncMutationOp,
   type SyncOutlineBatchOperation,
 } from "@inkade/core";
@@ -146,11 +152,14 @@ function rewriteOutlineSubOp(
   }
 }
 
+type DocOrAssetOp = ObjectUpsertOp | ObjectPatchOp | ObjectLifecycleOp;
+
 export type DocOrOutlineOp =
-  | Extract<SyncMutationOp, { op: "prose.patch" | "outline.batch" | "daily.append" }>
-  | (Extract<SyncMutationOp, { op: "object.upsert" | "object.patch" | "object.lifecycle" }> & {
-      readonly entityType: "document" | "document_asset";
-    });
+  | ProsePatchOp
+  | OutlineBatchOp
+  | DailyAppendOp
+  | Extract<DocOrAssetOp, { readonly entityType: "document" }>
+  | Extract<DocOrAssetOp, { readonly entityType: "document_asset" }>;
 
 function rewriteDocumentAssetUpsert(
   op: Extract<SyncMutationOp, { op: "object.upsert" }> & { readonly entityType: "document_asset" },

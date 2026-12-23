@@ -1,4 +1,8 @@
-import { AUDIT_PRINCIPAL_KINDS, sha256Hex } from "@inkade/core/clipper-lite";
+import {
+  AUDIT_PRINCIPAL_KINDS,
+  sha256Hex,
+  type AuditPrincipalKind,
+} from "@inkade/core/clipper-lite";
 import { loadCachedClipperIdentity } from "../shared/storage/identity.ts";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import { normalizeClipperOfflineQueueItem } from "../shared/storage/offline-queue-normalize.ts";
@@ -74,7 +78,7 @@ export interface ClipperScopeRestoreSummary {
 export interface ClipperQuarantineOwnerIdentity {
   readonly userId: string | null;
   readonly workspaceId: string;
-  readonly principalKind: "token" | "user";
+  readonly principalKind: AuditPrincipalKind;
 }
 
 /** Redacted management view of a sealed slot; it never carries queue payloads or credentials. */

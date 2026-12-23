@@ -27,7 +27,8 @@ function stampAuditResource(
 }
 
 type TaskMutationFields = Pick<
-  Extract<InkadeToolStrictArgsMap["manage_task"], { readonly action: "create" | "update" }>,
+  | Extract<InkadeToolStrictArgsMap["manage_task"], { readonly action: "create" }>
+  | Extract<InkadeToolStrictArgsMap["manage_task"], { readonly action: "update" }>,
   | "priority"
   | "dueDate"
   | "scheduledDate"

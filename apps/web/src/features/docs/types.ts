@@ -8,6 +8,7 @@ import type {
   OutlineNodeId,
   Space,
 } from "@inkade/core";
+import type { WebDocViewMode } from "../shell/navigation.ts";
 import type { NewDocDraftSeed } from "../shell/new-doc-draft.ts";
 
 export interface DocumentDetailViewProps {
@@ -16,7 +17,7 @@ export interface DocumentDetailViewProps {
   readonly draftSeed?: NewDocDraftSeed | undefined;
   readonly editorSessionKey?: string | undefined;
   readonly onDraftMaterialized?: ((draftKey: string, doc: DocumentRecord) => void) | undefined;
-  readonly mode?: "read" | "edit" | undefined;
+  readonly mode?: WebDocViewMode | undefined;
   readonly initialReviewDiff?: boolean | undefined;
   readonly onConsumeReviewDiff?: (() => void) | undefined;
   readonly focusNodeId?: OutlineNodeId | undefined;

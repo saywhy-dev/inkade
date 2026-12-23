@@ -13,6 +13,8 @@ import {
   matchHighlightAnchorContextualWithIndex,
   updateEntityCommentInputSchema,
   updateEntityLinkInputSchema,
+  type CommentAuthorType,
+  type ContentTrustTier,
   type ThreadBindingId,
 } from "@inkade/core";
 import type { InkadeDbKernel } from "@inkade/db";
@@ -46,8 +48,8 @@ export type { SyncCommentLinkOp };
 type AuthorizedTarget = Awaited<ReturnType<typeof authorizeTargetEntity>>;
 
 function resolveCommentAuthorInfo(principal: Principal) {
-  let trustTier: "agent_authored" | "owner_authored" | "collaborator_input" = "collaborator_input";
-  let authorType: "agent" | "human" | "collaborator" = "collaborator";
+  let trustTier: ContentTrustTier = "collaborator_input";
+  let authorType: CommentAuthorType = "collaborator";
   if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) {
     trustTier = "agent_authored";
     authorType = "agent";

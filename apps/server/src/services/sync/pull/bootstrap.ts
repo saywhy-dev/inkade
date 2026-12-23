@@ -2,6 +2,7 @@ import {
   ENTITY_TYPE_MANIFEST_HASH,
   getEntitySyncMetadata,
   InkadeError,
+  type SyncBootstrapPullMode,
   type SyncPullRequest,
   type SyncPullResponse,
   type WorkspaceId,
@@ -37,7 +38,7 @@ async function resolveBootstrapSnapshot(
   caches: BootstrapCaches,
   wsId: WorkspaceId,
   req: SyncPullRequest,
-  mode: "bootstrap_hot" | "bootstrap_full",
+  mode: SyncBootstrapPullMode,
   ctx: PullRequestContext,
 ): Promise<BootstrapSnapshot> {
   const nowMs = Date.now();
@@ -118,7 +119,7 @@ export async function pullBootstrapCore(
   caches: BootstrapCaches,
   principal: Principal,
   req: SyncPullRequest,
-  mode: "bootstrap_hot" | "bootstrap_full",
+  mode: SyncBootstrapPullMode,
   ctx: PullRequestContext,
 ): Promise<SyncPullResponse> {
   const wsId = principal.workspaceId;

@@ -13,6 +13,7 @@ import {
   SYNC_MAX_PROTOCOL_VERSION,
   type AuditUndoPayload,
   type DocumentId,
+  type EntityType,
   type SyncMutationOp,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
@@ -628,7 +629,11 @@ export async function verifyErrorProjection(dir: string): Promise<{
     const mkLog = (input: {
       action: string;
       spaceId: typeof visibleSpace;
-      entityType: "document" | "task" | "project" | "space";
+      entityType:
+        | Extract<EntityType, "document">
+        | Extract<EntityType, "task">
+        | Extract<EntityType, "project">
+        | Extract<EntityType, "space">;
       entityId: string;
       documentId?: DocumentId;
       undoPayload?: AuditUndoPayload;

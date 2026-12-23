@@ -16,6 +16,7 @@ import {
   type AudioTranscribeMode,
   type AudioTranscribeResult,
   type CaptureSource,
+  type EntityType,
   type ImportCommitResult,
   type ImportFormat,
   type MobileCaptureTarget,
@@ -76,7 +77,7 @@ export interface ResolvedVoiceTranscribeOptions {
 }
 
 export interface CaptureAttachmentBindTarget {
-  readonly entityType: "document" | "task";
+  readonly entityType: Extract<EntityType, "document"> | Extract<EntityType, "task">;
   readonly entityId: string;
 }
 

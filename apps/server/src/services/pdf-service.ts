@@ -22,6 +22,7 @@ import {
   type PdfDistillPageInput,
   type PdfDistillPageResult,
   type SpaceId,
+  type SupportedLocale,
   type UpdatePdfAnnotationInput,
   type UploadPdfWorkspaceResult,
 } from "@inkade/core";
@@ -90,7 +91,7 @@ export type PdfServiceTransport = SafeFetchTestTransport;
 function buildFallbackPageDistillation(
   page: number,
   pageText: string,
-  targetLanguage?: "zh-CN" | "en-US",
+  targetLanguage?: SupportedLocale,
 ): string {
   const clean = pageText.replace(/\s+/g, " ").trim();
   const sentences = clean

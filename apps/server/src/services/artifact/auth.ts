@@ -4,10 +4,13 @@ import {
   type DocumentArtifactId,
   type DocumentId,
   type DocumentRecord,
+  type ScopeAction,
 } from "@inkade/core";
 import type { Principal } from "../../types.ts";
 import { loadAuthorizedActiveDocument, rethrowAsResourceNotFound } from "../scope-guard.ts";
 import type { ArtifactServiceKernel } from "./types.ts";
+
+type ArtifactScopeAction = Exclude<Exclude<ScopeAction, "hard_delete">, "admin">;
 
 function artifactNotFound(artifactId: DocumentArtifactId): InkadeError {
   return new InkadeError("NOT_FOUND", `Artifact "${artifactId}" not found`);
@@ -17,7 +20,7 @@ export async function loadAuthorizedArtifactDocument(
   kernel: ArtifactServiceKernel,
   principal: Principal,
   documentId: DocumentId,
-  action: "read" | "append" | "write" | "soft_delete",
+  action: ArtifactScopeAction,
 ): Promise<DocumentRecord> {
   const { doc } = await loadAuthorizedActiveDocument(kernel, principal, documentId, action);
   return doc;
@@ -27,7 +30,7 @@ export async function loadAuthorizedArtifactRecord(
   kernel: ArtifactServiceKernel,
   principal: Principal,
   artifactId: DocumentArtifactId,
-  action: "read" | "append" | "write" | "soft_delete",
+  action: ArtifactScopeAction,
 ): Promise<{ readonly artifact: DocumentArtifact; readonly doc: DocumentRecord }> {
   const artifact = await kernel.blob.getDocumentArtifactById(
     principal.workspaceId,

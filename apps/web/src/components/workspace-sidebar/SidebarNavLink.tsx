@@ -1,3 +1,4 @@
+import type { TokenPermission } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn, Kbd, SidebarHoverPeek as CompositeSidebarHoverPeek, StatusDot } from "@inkade/ui";
 import { useHoverPeekPreference } from "../../features/shell/preferences-store.ts";
@@ -102,7 +103,7 @@ export function SidebarHoverPeek({
 }
 
 export function useWorkspacePermissionLabels(): Readonly<
-  Record<"read" | "append" | "write" | "admin", string>
+  Record<TokenPermission, string>
 > {
   const { t } = useInkadeTranslation();
   return {

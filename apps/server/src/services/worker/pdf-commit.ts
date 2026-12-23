@@ -4,6 +4,7 @@ import {
   BLOB_DERIVATIVE_KINDS,
   DOCUMENT_VISIBILITIES,
   type AttachmentId,
+  type BlobDerivativeKind,
   type DocumentAsset,
   type DocumentRecord,
   type WorkspaceId,
@@ -54,7 +55,7 @@ const EMPTY_DOCUMENT_PROPERTIES: Readonly<Record<string, unknown>> = {};
 
 function findDerivative(
   result: PdfExtractionTaskResult,
-  kind: "pdf_pages" | "metadata" | "extracted_text",
+  kind: Exclude<BlobDerivativeKind, "transcript">,
 ): string | null {
   const entry = result.derivatives.find((derivative) => derivative.kind === kind);
   return entry?.payloadJson ?? null;

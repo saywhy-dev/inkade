@@ -10,6 +10,7 @@ import {
   type FocusSessionId,
   type FocusSessionRecord,
   type TaskId,
+  type TaskReminderChannel,
   type TaskReminderId,
   type TaskReminderRecord,
 } from "@inkade/core";
@@ -35,7 +36,7 @@ export interface ClaimedDueReminderDto {
   readonly taskId: string;
   readonly taskTitle: string;
   readonly fireAt: string;
-  readonly channel: "in_app" | "push";
+  readonly channel: TaskReminderChannel;
   readonly firedAt: string;
 }
 

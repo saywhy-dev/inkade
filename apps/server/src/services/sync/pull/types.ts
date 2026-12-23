@@ -4,6 +4,7 @@ import {
   syncPullCursorSchema,
   type OpenEntityType,
   type SpaceId,
+  type SyncBootstrapPullMode,
 } from "@inkade/core";
 import type {
   InkadeDbKernel,
@@ -137,7 +138,7 @@ export function buildBootstrapCacheKey(
   workspaceId: string,
   principalKey: string,
   scopeHash: string,
-  mode: "bootstrap_hot" | "bootstrap_full",
+  mode: SyncBootstrapPullMode,
   snapshotSeq: number,
   syncEpoch: string,
 ): string {

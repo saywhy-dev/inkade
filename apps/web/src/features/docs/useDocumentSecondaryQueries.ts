@@ -31,16 +31,15 @@ import { useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useOutlineEmergencyRecovery } from "../shell/unload-draft-persistence.ts";
 import { filterActiveShareLinks, filterVisibleShareLinks } from "./share/ShareLinkRow.tsx";
 import { EMPTY_COMMENTS, EMPTY_DOCS, EMPTY_SPACES } from "./types.ts";
-import { defineLiteralSet, DOCUMENT_KINDS, PROPERTY_FIELD_TYPES, PROPERTY_SCHEMA_SCOPE_TYPES } from "@inkade/core";
-
-export const WEB_DOC_VIEW_MODES = /*#__PURE__*/ defineLiteralSet(["edit", "read"]);
+import { DOCUMENT_KINDS, PROPERTY_FIELD_TYPES, PROPERTY_SCHEMA_SCOPE_TYPES } from "@inkade/core";
+import { WEB_DOC_VIEW_MODES, type WebDocViewMode } from "../shell/navigation.ts";
 
 export interface UseDocumentSecondaryQueriesOptions {
   readonly documentId?: DocumentId | undefined;
   readonly draftDoc?: DocumentRecord | null | undefined;
   readonly today: string;
   readonly isReadOnly: boolean;
-  readonly viewModeOverride: "edit" | "read" | null;
+  readonly viewModeOverride: WebDocViewMode | null;
   readonly shareOpen: boolean;
   readonly revisionsEnabled?: boolean | undefined;
   readonly templatesEnabled?: boolean | undefined;
@@ -166,7 +165,7 @@ function resolveSpaceSchemaFields(
 function resolveEditingMode(
   doc: DocumentRecord | null,
   isReadOnly: boolean,
-  viewModeOverride: "edit" | "read" | null,
+  viewModeOverride: WebDocViewMode | null,
 ): boolean {
   if (!doc || isReadOnly) return false;
   const kindCaps = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities;

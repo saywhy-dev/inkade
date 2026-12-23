@@ -1,4 +1,4 @@
-import type { TaskCreateContextDefaults } from "@inkade/core";
+import type { SupportedLocale, TaskCreateContextDefaults } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CalendarIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -20,7 +20,7 @@ export interface AgendaCreatePopoverProps {
   /** The exact grid selection; `null` closes the surface. */
   readonly selection: AgendaTimeRangeSelection | null;
   readonly todayDate: string;
-  readonly locale: "zh-CN" | "en-US";
+  readonly locale: SupportedLocale;
   readonly isPending?: boolean | undefined;
   readonly onClose: () => void;
   readonly onSubmit: (payload: AgendaCreateSubmitPayload) => void | Promise<void>;

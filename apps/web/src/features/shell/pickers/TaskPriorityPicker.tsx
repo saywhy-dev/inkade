@@ -15,6 +15,7 @@ import { TASK_PRIORITY_META } from "../../shared/task-presenters.ts";
 import { EnumOptionPicker, type EnumOptionItem } from "./EnumOptionPicker.tsx";
 
 const INLINE_PRIORITY_LAYOUT_MODES = /*#__PURE__*/ defineLiteralSet(["grid", "list"]);
+type InlinePriorityLayoutMode = (typeof INLINE_PRIORITY_LAYOUT_MODES.values)[number];
 
 export type TaskPriorityPickerMode =
   | "popover"
@@ -26,7 +27,7 @@ export interface TaskPriorityPickerProps {
   readonly value: TaskPriority;
   readonly onChange: (priority: TaskPriority) => void;
   readonly mode?: TaskPriorityPickerMode | undefined;
-  readonly inlineLayout?: "grid" | "list" | undefined;
+  readonly inlineLayout?: InlinePriorityLayoutMode | undefined;
   readonly trigger?: React.ReactElement | undefined;
   readonly anchor?: React.ReactElement | undefined;
   readonly ariaLabel?: string | undefined;

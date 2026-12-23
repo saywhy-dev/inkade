@@ -2,6 +2,7 @@ import type {
   DocumentKind,
   MobileCanvasMode,
   MobileCanvasSelectionState,
+  MobileCanvasTriggerKind,
   MobileEditorCommand,
 } from "@inkade/core";
 import { MOBILE_NATIVE_I18N_KEYS } from "../components/native/i18n-keys.ts";
@@ -70,7 +71,11 @@ export interface EditorToolbarItemSpec {
   readonly group: EditorToolbarItemGroup;
   readonly labelKey: EditorToolbarLabelKey;
   readonly command?: MobileEditorCommand | undefined;
-  readonly triggerKind?: "wikilink" | "tag" | "slash" | undefined;
+  readonly triggerKind?:
+    | Extract<MobileCanvasTriggerKind, "wikilink">
+    | Extract<MobileCanvasTriggerKind, "tag">
+    | Extract<MobileCanvasTriggerKind, "slash">
+    | undefined;
   readonly active: boolean;
   readonly disabled: boolean;
   readonly pinnedRight?: boolean | undefined;
@@ -116,7 +121,10 @@ function makeCommandItem(
 function makeTriggerItem(
   id: EditorToolbarItemId,
   labelKey: EditorToolbarLabelKey,
-  triggerKind: "wikilink" | "tag" | "slash",
+  triggerKind:
+    | Extract<MobileCanvasTriggerKind, "wikilink">
+    | Extract<MobileCanvasTriggerKind, "tag">
+    | Extract<MobileCanvasTriggerKind, "slash">,
   kind: "trigger" | "blockMenu" = "trigger",
 ): EditorToolbarItemSpec {
   return { id, kind, group: "insert", labelKey, triggerKind, active: false, disabled: false };

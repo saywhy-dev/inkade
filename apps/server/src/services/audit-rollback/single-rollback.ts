@@ -4,6 +4,7 @@ import {
   InkadeError,
   type AuditLogId,
   type AuditLogRecord,
+  type BatchRollbackCompensationMode,
   type DocumentRecord,
   type EntityCascadePreview,
   type EntityRef,
@@ -97,7 +98,7 @@ export interface SingleRollbackOutcome {
   readonly restoredRevisionId?: RevisionId | null | undefined;
   readonly restoredVersion?: number | null | undefined;
   readonly trashedDocumentId?: DocumentRecord["id"] | undefined;
-  readonly compensationMode?: "restore_revision" | "move_to_trash" | "purge_created" | "undo_entity" | "delete_empty_space" | undefined;
+  readonly compensationMode?: BatchRollbackCompensationMode | undefined;
   readonly rollbackAuditLog: AuditLogRecord;
   readonly affectedAuditIds: readonly AuditLogId[];
   readonly document?: DocumentRecord | undefined;

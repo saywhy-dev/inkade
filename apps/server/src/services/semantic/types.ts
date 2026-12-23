@@ -2,11 +2,13 @@ import type {
   ContentTrustTier,
   DocumentId,
   DocumentKind,
+  EmbeddingProviderPreset,
   EntityChunkId,
   OpenEntityType,
   OutlineNodeId,
   ProjectId,
   SemanticSearchInput,
+  SemanticSearchMode,
   SpaceId,
 } from "@inkade/core";
 import type { InkadeDbKernel, WorkspaceAuthStore } from "@inkade/db";
@@ -17,7 +19,7 @@ import type { LargeDocWorkerService } from "../large-doc-worker.ts";
 import type { OramaIndexService } from "../orama-index-service.ts";
 
 export interface EmbeddingProvider {
-  readonly providerName: "local" | "ollama" | "openai" | "openai-compatible";
+  readonly providerName: EmbeddingProviderPreset;
   readonly model: string;
   readonly knownSecrets?: readonly string[] | undefined;
   embed(text: string): Promise<readonly number[]>;
@@ -76,7 +78,7 @@ export interface ChunkSearchHit {
   readonly score: number;
   readonly keywordScore?: number | undefined;
   readonly semanticScore?: number | undefined;
-  readonly matchSource: "hybrid" | "semantic" | "keyword";
+  readonly matchSource: SemanticSearchMode;
   readonly updatedAt: string;
 }
 

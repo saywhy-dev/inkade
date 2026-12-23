@@ -3,6 +3,7 @@ import {
   MOBILE_CAPTURE_MORPH_MODES,
   parseTagListInput,
   type DocumentId,
+  type EntityType,
   type SpaceId,
   type WorkspaceId,
 } from "@inkade/core";
@@ -41,7 +42,7 @@ import type { useCaptureFormState } from "./useCaptureFormState.ts";
 import { readQueuedVoiceCaptureSafely } from "./useCaptureMediaHandlers.ts";
 
 export interface CommittedBindTarget {
-  readonly entityType: "document" | "task";
+  readonly entityType: Extract<EntityType, "document"> | Extract<EntityType, "task">;
   readonly entityId: string;
   readonly openDocumentId?: DocumentId | undefined;
 }

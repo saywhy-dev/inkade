@@ -7,6 +7,7 @@ import type {
   DocumentSummary,
   DocumentTriagePatch,
   SpaceId,
+  SyncLifecycleTransition,
   UpdateDocumentInput,
 } from "@inkade/core";
 import type { InkadeClient } from "../../client.ts";
@@ -68,7 +69,9 @@ export interface LocalFirstPatchDocumentMetaResult {
 
 export interface LocalFirstTrashRestoreDocumentInput {
   readonly documentId: DocumentId;
-  readonly action: "trash" | "restore";
+  readonly action:
+    | Extract<SyncLifecycleTransition, "trash">
+    | Extract<SyncLifecycleTransition, "restore">;
 }
 
 export interface LocalFirstTrashRestoreDocumentResult {

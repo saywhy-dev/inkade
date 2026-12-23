@@ -1,6 +1,7 @@
 "use client";
 
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
+import type { AiRewriteAction } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, InlineCallout, ScrollArea, StreamText } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
@@ -20,7 +21,7 @@ import {
   type InlineRewriteValidationFailureReason,
 } from "./inline-rewrite-transaction.ts";
 
-export type IntentId = "polish" | "concise" | "expand" | "translate" | "summarize" | "custom";
+export type IntentId = AiRewriteAction;
 
 const IDLE_AI_REQUEST_STATE: AiActionRequestState = { phase: "idle" };
 

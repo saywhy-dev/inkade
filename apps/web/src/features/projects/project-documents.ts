@@ -8,6 +8,10 @@ import type {
 } from "@inkade/core";
 import { CORE_ENTITY_TYPES, ENTITY_LINK_RELATION_KINDS } from "@inkade/core";
 
+type ProjectDocumentRelationKind =
+  | typeof ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo
+  | typeof ENTITY_LINK_RELATION_KINDS.byKey.Governs;
+
 const PROJECT_MAIN_DOCUMENT_RELATION = "relates_to" as const;
 
 /**
@@ -49,7 +53,7 @@ export function buildProjectRelatedDocumentInput(
 export function buildProjectRelatedDocumentLink(
   projectId: ProjectRecord["id"],
   documentId: DocumentSummary["id"],
-  relationKind: "relates_to" | "governs" = PROJECT_MAIN_DOCUMENT_RELATION,
+  relationKind: ProjectDocumentRelationKind = PROJECT_MAIN_DOCUMENT_RELATION,
 ): CreateEntityLinkInput {
   return {
     srcType: "project",

@@ -6,6 +6,7 @@ import {
   type SyncPullEntityRecord,
   type SyncPullRequest,
   type SyncPullResponse,
+  type SyncRebootstrapReason,
   type WorkspaceId,
 } from "@inkade/core";
 import type { SyncWorkspaceStateRecord } from "@inkade/db";
@@ -28,15 +29,17 @@ import {
 import { buildRebootstrapResponse, indexHydratedPuts, packPlanItems } from "./helpers.ts";
 import type { PullPlanItem, PullRequestContext, SyncPullServiceDeps } from "./types.ts";
 
+type DeltaRebootstrapReason = Exclude<SyncRebootstrapReason, "manifest_mismatch">;
+
 interface DeltaStart {
   readonly scanSeq: number;
-  readonly rebootstrapReason?: "epoch_mismatch" | "seq_ahead_of_server" | "seq_pruned";
+  readonly rebootstrapReason?: DeltaRebootstrapReason;
 }
 
 function resolveStartStateChecks(
   req: SyncPullRequest,
   state: SyncWorkspaceStateRecord,
-): "epoch_mismatch" | "seq_ahead_of_server" | "seq_pruned" | null {
+): DeltaRebootstrapReason | null {
   if (req.lastSyncEpoch && req.lastSyncEpoch !== state.syncEpoch) return "epoch_mismatch";
   if (req.lastSyncSeq > state.currentSeq) return "seq_ahead_of_server";
   if (req.lastSyncSeq < state.minRetainedSeq) return "seq_pruned";

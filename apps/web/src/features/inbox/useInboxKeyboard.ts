@@ -1,4 +1,4 @@
-import type { DocumentRecord, DocumentSummary, Space, SpaceId } from "@inkade/core";
+import type { AgentApprovalDecision, DocumentRecord, DocumentSummary, Space, SpaceId } from "@inkade/core";
 import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import type React from "react";
 import { useCallback } from "react";
@@ -42,7 +42,7 @@ export interface InboxKeyboardDeps {
     readonly mutateAsync: (vars: {
       readonly bindingId: Extract<UnifiedInboxEntry, { kind: "blocking_question" }>["binding"]["id"];
       readonly approvalId: string;
-      readonly decision: "approved" | "denied";
+      readonly decision: Exclude<AgentApprovalDecision, "adjusted">;
       readonly note?: string;
     }) => Promise<unknown>;
   };

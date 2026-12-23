@@ -3,7 +3,10 @@ import {
   isPlainRecord,
   PROJECT_STATUSES,
   stripMarkdownToPlainText,
+  type DocumentKind,
   type DocumentTriageState,
+  type DocumentVisibility,
+  type EntityLinkReanchorStatus,
   type OpenEntityType,
   type ProjectStatus,
   type TaskRecurrenceMode,
@@ -26,7 +29,7 @@ export interface LocalVaultSpaceInput {
   readonly parentId?: string | null | undefined;
   readonly icon?: string | null | undefined;
   readonly color?: string | null | undefined;
-  readonly defaultKind?: "outline" | "article" | "clip" | null | undefined;
+  readonly defaultKind?: DocumentKind | null | undefined;
   readonly guidanceDocId?: string | null | undefined;
   readonly sortOrder?: number | undefined;
   readonly archivedAt?: string | null | undefined;
@@ -38,7 +41,7 @@ export interface LocalVaultSpaceInput {
 export interface LocalVaultDocumentInput {
   readonly id: string;
   readonly spaceId: string;
-  readonly kind: "outline" | "article" | "clip";
+  readonly kind: DocumentKind;
   readonly title: string;
   readonly slug?: string | undefined;
   readonly contentMarkdown?: string | undefined;
@@ -50,7 +53,7 @@ export interface LocalVaultDocumentInput {
   readonly sourceUrl?: string | null | undefined;
   readonly icon?: string | null | undefined;
   readonly pinned?: boolean | undefined;
-  readonly visibility?: "user" | "system_hidden" | undefined;
+  readonly visibility?: DocumentVisibility | undefined;
   readonly properties?: Readonly<Record<string, unknown>> | undefined;
   readonly sourceMeta?: Record<string, unknown> | null | undefined;
   readonly triage?: DocumentTriageState | null | undefined;
@@ -132,7 +135,7 @@ export interface LocalVaultCustomObjectInput {
   readonly data: Readonly<Record<string, unknown>>;
   readonly tags?: readonly string[] | undefined;
   readonly coverBlobId?: string | null | undefined;
-  readonly visibility?: "user" | "system_hidden" | undefined;
+  readonly visibility?: DocumentVisibility | undefined;
   readonly trashedAt?: string | null | undefined;
   readonly createdAt?: string | undefined;
   readonly updatedAt?: string | undefined;
@@ -149,7 +152,7 @@ export interface LocalVaultEntityLinkInput {
   readonly relationKind: string;
   readonly label?: string | undefined;
   readonly anchor?: Readonly<Record<string, unknown>> | null | undefined;
-  readonly reanchorStatus?: "anchored" | "reanchored" | "orphaned" | undefined;
+  readonly reanchorStatus?: EntityLinkReanchorStatus | undefined;
   readonly createdAt?: string | undefined;
   readonly updatedAt?: string | undefined;
 }

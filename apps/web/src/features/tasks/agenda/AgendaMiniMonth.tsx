@@ -3,7 +3,7 @@ import { Button, cn } from "@inkade/ui";
 import { ChevronLeftIcon, ChevronRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
-import { formatLocalIsoDate } from "@inkade/core";
+import { formatLocalIsoDate, type SupportedLocale } from "@inkade/core";
 import { shiftDailyDate } from "../../shell/dates.ts";
 
 const MINI_MONTH_CELLS = 42;
@@ -70,7 +70,7 @@ export function buildAgendaMiniMonth(
 
 /** Localized narrow weekday labels in the configured first-day-of-week order. */
 export function resolveAgendaWeekdayLabels(
-  locale: "zh-CN" | "en-US",
+  locale: SupportedLocale,
   weekStartsOn: 0 | 1,
 ): readonly string[] {
   const formatter = new Intl.DateTimeFormat(locale, { weekday: "narrow" });
@@ -88,7 +88,7 @@ export interface AgendaMiniMonthProps {
   readonly rangeStart: string;
   readonly rangeEnd: string;
   readonly busyDates: ReadonlySet<string>;
-  readonly locale: "zh-CN" | "en-US";
+  readonly locale: SupportedLocale;
   readonly weekStartsOn: 0 | 1;
   readonly onSelectDate: (date: string) => void;
   readonly onMonthChange: (nextMonthAnchor: string) => void;

@@ -15,6 +15,7 @@ import { useCallback, useLayoutEffect, useRef } from "react";
 import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import { useInkadeHotkey } from "../../lib/shortcuts.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
+import { WEB_DOC_VIEW_MODES, type WebDocViewMode } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { clearWebArticleEmergencyDraft } from "../shell/web-draft-safety-store.ts";
 import { useScopedFindShortcut } from "../shell/useScopedFindShortcut.ts";
@@ -24,10 +25,9 @@ import { useDocumentEditorViewState } from "./useDocumentEditorViewState.ts";
 import { useDocumentHighlightFocusState } from "./useDocumentHighlightFocusState.ts";
 import { useDocumentOverlayState } from "./useDocumentOverlayState.ts";
 import { useDocumentReviewState } from "./useDocumentReviewState.ts";
-import { WEB_DOC_VIEW_MODES } from "./useDocumentSecondaryQueries.ts";
 
 export interface UseDocumentUiStateOptions {
-  readonly mode?: "read" | "edit" | undefined;
+  readonly mode?: WebDocViewMode | undefined;
   readonly focusNodeId?: OutlineNodeId | undefined;
   readonly focusCommentId?: EntityCommentId | undefined;
   readonly isDraftRoute: boolean;
@@ -120,10 +120,10 @@ export function useDocumentUiAndShortcuts(options: {
   readonly isDraftRoute: boolean;
   readonly isReadOnly: boolean;
   readonly overlayOwnerId?: string | undefined;
-  readonly viewModeOverride?: "edit" | "read" | null | undefined;
+  readonly viewModeOverride?: WebDocViewMode | null | undefined;
   readonly onBeforeSwitchToRead?: (() => void) | undefined;
   readonly setFindOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  readonly setViewModeOverride: React.Dispatch<React.SetStateAction<"edit" | "read" | null>>;
+  readonly setViewModeOverride: React.Dispatch<React.SetStateAction<WebDocViewMode | null>>;
 }): void {
   const {
     doc, effectiveDocumentId, isDraftRoute, isReadOnly, overlayOwnerId,

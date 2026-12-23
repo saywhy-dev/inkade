@@ -1,6 +1,7 @@
 import {
   ATTACHMENT_EXTRACTION_STATUSES,
   InkadeError,
+  type AttachmentExtractionStatus,
   type AttachmentId,
   type BlobExtractionErrorCode,
   type DocumentId,
@@ -77,7 +78,9 @@ export interface ScheduleImageOcrInput {
 }
 
 export interface BlobProcessingResult {
-  readonly status: "ready" | "failed";
+  readonly status:
+    | Extract<AttachmentExtractionStatus, "ready">
+    | Extract<AttachmentExtractionStatus, "failed">;
   readonly errorCode: BlobExtractionErrorCode | null;
   readonly derivatives: readonly BlobDerivativePayload[];
 }

@@ -14,11 +14,6 @@
       "count": 1
     }
   },
-  "packages/clipper-core/src/templates/engine.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "packages/clipper-core/src/templates/presets.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 37
@@ -113,9 +108,6 @@
   "packages/editor/src/article/menus/AdeInlinePreviewPanel.tsx": {
     "inkade-arch/no-domain-literal-write": {
       "count": 5
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/editor/src/article/menus/EditorContextMenu.tsx": {
@@ -424,9 +416,6 @@
     "inkade-arch/no-domain-literal-write": {
       "count": 1
     },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 2
     },
@@ -435,15 +424,7 @@
     }
   },
   "packages/editor/src/template/TriggerRuleInput.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/editor/src/template/template-catalog.ts": {
-    "inkade-arch/no-domain-type-union": {
       "count": 1
     }
   },

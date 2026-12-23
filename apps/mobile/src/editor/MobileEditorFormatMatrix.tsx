@@ -2,6 +2,7 @@ import type {
   DocumentKind,
   HighlightColor,
   MobileCanvasSelectionState,
+  MobileCanvasTriggerKind,
   MobileEditorCommand,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -37,7 +38,12 @@ export interface MobileEditorFormatMatrixProps {
     command: MobileEditorCommand,
     payload?: Readonly<Record<string, unknown>>,
   ) => void;
-  readonly onOpenTrigger: (kind: "wikilink" | "tag" | "slash") => void;
+  readonly onOpenTrigger: (
+    kind:
+      | Extract<MobileCanvasTriggerKind, "wikilink">
+      | Extract<MobileCanvasTriggerKind, "tag">
+      | Extract<MobileCanvasTriggerKind, "slash">,
+  ) => void;
   readonly testID?: string | undefined;
 }
 

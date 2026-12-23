@@ -139,10 +139,14 @@ async function resolveRestoreExpectedVersion(params: {
   return baseVersion;
 }
 
+type BatchTriageMode =
+  | typeof SYNC_LIFECYCLE_TRANSITIONS.byKey.Archive
+  | typeof SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore;
+
 async function enqueueBatchTriageToOutbox(params: {
   readonly docs: readonly DocumentSummary[];
   readonly resolveArchived: (doc: DocumentSummary) => boolean;
-  readonly mode: "archive" | "restore";
+  readonly mode: BatchTriageMode;
   readonly followUpMutationIds?: Readonly<Record<string, string>> | undefined;
   readonly syncCtx: NonNullable<ReturnType<typeof useOptionalSyncEngine>>;
   readonly queryClient: QueryClient;

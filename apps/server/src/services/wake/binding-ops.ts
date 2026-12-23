@@ -45,7 +45,12 @@ export interface RequestCancelBindingInput {
 }
 
 export interface AckCancelBindingInput {
-  readonly status?: "canceled" | "completed" | "failed" | "queued" | undefined;
+  readonly status?:
+    | Extract<AdeThreadStatus, "canceled">
+    | Extract<AdeThreadStatus, "completed">
+    | Extract<AdeThreadStatus, "failed">
+    | Extract<AdeThreadStatus, "queued">
+    | undefined;
   readonly lastSummary?: string | null | undefined;
 }
 

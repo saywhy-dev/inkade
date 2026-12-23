@@ -1,5 +1,6 @@
 import {
   dailyViewModeSchema,
+  defineLiteralSet,
   isPlainRecord,
   type DailyViewMode,
   type DocumentId,
@@ -76,11 +77,14 @@ function nextDraftKey(): string {
   return `draft_${Date.now().toString(36)}_${draftNavSeq.toString(36)}`;
 }
 
+export const WEB_DOC_VIEW_MODES = /*#__PURE__*/ defineLiteralSet(["edit", "read"]);
+export type WebDocViewMode = (typeof WEB_DOC_VIEW_MODES.values)[number];
+
 export interface AppNavigationAdapter {
   openDocument(
     documentId: DocumentId,
     options?: {
-      readonly mode?: "read" | "edit" | undefined;
+      readonly mode?: WebDocViewMode | undefined;
       readonly nodeId?: OutlineNodeId | undefined;
       readonly heading?: string | undefined;
       readonly comment?: EntityCommentId | undefined;

@@ -7,8 +7,10 @@ import {
   type DocumentId,
   type DocumentRecord,
   type EntityRef,
+  type EntityType,
   type InkadeEntityChangeAction,
   type OutlineNode,
+  type ScopeAction,
   type WorkspaceId,
 } from "@inkade/core";
 import { assertDocumentFinalStateLimits } from "@inkade/core/validators";
@@ -27,10 +29,14 @@ import {
   loadAuthorizedTask,
 } from "../scope-guard.ts";
 
+type OutlineEntityTarget =
+  | Extract<EntityType, "document">
+  | Extract<EntityType, "outline_node">;
+
 export interface PendingOutlineEvent {
   readonly doc: DocumentRecord;
   readonly action: InkadeEntityChangeAction;
-  readonly entity?: "document" | "outline_node" | undefined;
+  readonly entity?: OutlineEntityTarget | undefined;
   readonly entityId?: string | null | undefined;
   readonly meta?: Readonly<Record<string, unknown>> | undefined;
   readonly notifyDocumentChanged?: boolean | undefined;
@@ -102,7 +108,7 @@ export function publishOutlineChanged(
   doc: DocumentRecord,
   options: {
     readonly action: InkadeEntityChangeAction;
-    readonly entity?: "document" | "outline_node" | undefined;
+    readonly entity?: OutlineEntityTarget | undefined;
     readonly entityId?: string | null | undefined;
     readonly meta?: Readonly<Record<string, unknown>> | undefined;
   },
@@ -186,7 +192,7 @@ export async function assertReadableEmbeddedEntity(
 
 export function assertOutlineDocScope(
   principal: Principal,
-  action: "read" | "append" | "write" | "soft_delete" | "hard_delete",
+  action: Exclude<ScopeAction, "admin">,
   doc: Pick<DocumentRecord, "spaceId" | "kind" | "tags" | "trustTier">,
   allSpaces: Parameters<typeof assertScope>[3],
 ): void {

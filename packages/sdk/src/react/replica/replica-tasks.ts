@@ -1,5 +1,6 @@
 import type {
   CanonicalFilterRule,
+  FilterRuleOperator,
   ObjectQueryAST,
   ObjectQueryFilterClause,
   ObjectQueryFilterLeaf,
@@ -65,7 +66,7 @@ type TaskScalarSqlField = (typeof SCALAR_RULE_SQL_FIELD)[keyof typeof SCALAR_RUL
 
 function appendRulePredicates(
   field: TaskScalarSqlField,
-  operator: "is" | "is_any_of" | "is_not",
+  operator: FilterRuleOperator,
   values: readonly string[],
   filters: ObjectQueryFilterClause[],
 ): { readonly empty: boolean; readonly handled: boolean } {

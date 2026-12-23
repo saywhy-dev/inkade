@@ -1,5 +1,6 @@
 import { todayLocalDateString } from "@inkade/core/pure";
 import type {
+  AuditPrincipalKind,
   ClipLookupResult,
   OutlineNode,
   OutlineNodeId,
@@ -18,7 +19,7 @@ import {
 
 export interface ClipperConnectionInfo {
   readonly tokenName: string;
-  readonly principalKind: "token" | "user";
+  readonly principalKind: AuditPrincipalKind;
   readonly scopeSummary: ScopeEffectiveSummary;
   readonly visibleSpaces: readonly Space[];
   readonly defaultSpaceId: SpaceId | "";

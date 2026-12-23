@@ -13,6 +13,7 @@ import {
   type CaptureSource,
   type DocumentAssetId,
   type DocumentId,
+  type DocumentKind,
   type DocumentRecord,
   type IngestWebhookId,
   type IngestWebhookRecord,
@@ -378,7 +379,7 @@ export interface AudioIngestInput {
   readonly nodeMarkdown: string;
   readonly bodyMarkdown: string;
   readonly documentTitle: string;
-  readonly documentKind: "article" | "clip";
+  readonly documentKind: Exclude<DocumentKind, "outline">;
   readonly spaceId?: SpaceId | undefined;
   readonly tags: readonly string[];
   readonly userNotesPresent: boolean;

@@ -8,6 +8,8 @@ import {
   type ContentTrustTier,
   type CustomEntityType,
   type DocumentKind,
+  type ObjectPatchOp,
+  type ObjectUpsertOp,
   type OpenEntityType,
   type Space,
   type SpaceId,
@@ -179,7 +181,7 @@ async function prepareOutlineBatchRefs(
 async function prepareTaskRefs(
   kernel: InkadeDbKernel,
   principal: Principal,
-  op: Extract<SyncMutationOp, { op: "object.upsert" | "object.patch"; entityType: "task" }>,
+  op: Extract<ObjectUpsertOp | ObjectPatchOp, { entityType: "task" }>,
   allSpaces: readonly Space[],
   out: Map<string, PreparedInlineBlobRefs>,
   groupContext?: SyncGroupPrepareContext,

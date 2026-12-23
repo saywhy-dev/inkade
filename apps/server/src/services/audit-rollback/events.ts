@@ -4,6 +4,7 @@ import type {
   AuditRollbackResult,
   DocumentRecord,
   EntityRef,
+  EntityType,
   InkadeEntityChangeAction,
   OutlineNode,
   RevisionId,
@@ -38,7 +39,7 @@ export function outlineBatchMutatedEvent(doc: RollbackDocRef, principal: Princip
 export function spaceEntityEvent(
   principal: Principal,
   spaceId: SpaceId,
-  entity: "space" | "entity_property_schema",
+  entity: Extract<EntityType, "space"> | Extract<EntityType, "entity_property_schema">,
   action: InkadeEntityChangeAction,
   entityId: string,
 ): PendingSseEvent {

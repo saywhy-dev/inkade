@@ -1,5 +1,6 @@
 import type {
   AgendaColorMode,
+  SupportedLocale,
   TaskId,
   TaskRecord,
 } from "@inkade/core";
@@ -26,7 +27,7 @@ export interface AgendaPlanningSidebarProps {
   readonly workHoursEnd: string;
   /** @deprecated Moved to AgendaCalendarToolbar; kept optional for legacy test callers. */
   readonly colorMode?: AgendaColorMode | undefined;
-  readonly locale: "zh-CN" | "en-US";
+  readonly locale: SupportedLocale;
   readonly weekStartsOn: 0 | 1;
   /** Backlog container; FullCalendar's `Draggable` mounts here and drops back to unschedule. */
   readonly unscheduleDropZoneRef: React.RefObject<HTMLElement | null>;

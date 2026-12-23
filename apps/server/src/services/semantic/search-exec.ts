@@ -11,6 +11,7 @@ import {
   type EntityChunkId,
   type ProjectId,
   type SemanticSearchHit,
+  type SemanticSearchMode,
   type SpaceId,
   type WorkspaceId,
 } from "@inkade/core";
@@ -110,7 +111,7 @@ async function hydrateOramaHitsFromSqlite(params: {
   readonly kernel: SemanticSearchKernel;
   readonly workspaceId: WorkspaceId;
   readonly oramaHits: readonly OramaChunkHit[];
-  readonly matchSource: "semantic" | "hybrid";
+  readonly matchSource: Exclude<SemanticSearchMode, "keyword">;
 }): Promise<Map<EntityChunkId, ChunkSearchHit>> {
   const { kernel, workspaceId, oramaHits, matchSource } = params;
   const hydrated = new Map<EntityChunkId, ChunkSearchHit>();

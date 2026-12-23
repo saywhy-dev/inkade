@@ -44,11 +44,6 @@
       "count": 2
     }
   },
-  "apps/clipper/src/core/connection.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "apps/clipper/src/core/interpreter.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 1
@@ -93,9 +88,6 @@
     }
   },
   "apps/clipper/src/core/scope-quarantine.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     }
@@ -116,11 +108,6 @@
   "apps/clipper/src/shared/clipper-catalog.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 8
-    }
-  },
-  "apps/clipper/src/shared/storage/identity.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/clipper/src/shared/storage/popup-draft.ts": {
@@ -288,11 +275,6 @@
       "count": 18
     }
   },
-  "apps/desktop/src/migration/types.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
-    }
-  },
   "apps/mobile/app/trash.tsx": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
@@ -304,9 +286,6 @@
     }
   },
   "apps/mobile/src/api/first-bind-migration-payloads.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 5
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     }
@@ -334,19 +313,11 @@
   "apps/mobile/src/capture/capture-media-executors.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 12
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/mobile/src/capture/capture-source-meta.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 3
-    }
-  },
-  "apps/mobile/src/capture/local-vault-capture.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/mobile/src/capture/offline-voice-queue.ts": {
@@ -373,9 +344,6 @@
     },
     "inkade-arch/no-domain-literal-write": {
       "count": 2
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/mobile/src/editor/DocumentAiAdeSheet.tsx": {
@@ -414,26 +382,8 @@
       "count": 1
     }
   },
-  "apps/mobile/src/editor/MobileEditorFormatMatrix.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "apps/mobile/src/editor/MobileEditorKeyboardToolbar.tsx": {
     "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
-  "apps/mobile/src/editor/editor-canvas-protocol.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
-    }
-  },
-  "apps/mobile/src/editor/editor-canvas-url.ts": {
-    "inkade-arch/no-domain-type-union": {
       "count": 1
     }
   },
@@ -476,9 +426,6 @@
   "apps/mobile/src/features/capture/capture-helpers.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 2
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
     }
   },
   "apps/mobile/src/features/connect/ConnectFirstBindPanel.tsx": {
@@ -512,9 +459,6 @@
     },
     "inkade-arch/no-domain-literal-write": {
       "count": 2
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/mobile/src/features/library/LibraryTrashList.tsx": {
@@ -660,9 +604,6 @@
     "inkade-arch/no-domain-literal-write": {
       "count": 3
     },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 2
     }
@@ -670,16 +611,6 @@
   "apps/mobile/src/storage/draft-safety-store.ts": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
-    }
-  },
-  "apps/mobile/src/storage/local-vault-blobs.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
-  "apps/mobile/src/storage/local-vault-entity-builders.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 5
     }
   },
   "apps/mobile/src/storage/local-vault-record-readers.ts": {

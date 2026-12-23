@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { z } from "zod";
-import { decodeStrictBase64, InkadeError } from "@inkade/core";
+import { decodeStrictBase64, InkadeError, type ObjectBlobRole } from "@inkade/core";
 import type { InkadeAppEnv } from "../types.ts";
 import {
   DEFAULT_JSON_BODY_MAX_BYTES,
@@ -229,6 +229,11 @@ export async function readMultipartFileOrBase64(
   };
 }
 
+/** HTTP Content-Disposition subset constrained via the canonical catalog token set. */
+export type DownloadDisposition =
+  | Extract<ObjectBlobRole, "inline">
+  | Extract<ObjectBlobRole, "attachment">;
+
 /**
  * Builds hardened download response headers: strips CR/LF/control chars and quotes to prevent
  * header injection, provides an ASCII fallback, and encodes UTF-8 filenames per RFC 5987.
@@ -237,7 +242,7 @@ export function buildDownloadHeaders(options: {
   readonly filename: string;
   readonly mimeType: string;
   readonly byteLength?: number | undefined;
-  readonly disposition?: "inline" | "attachment" | undefined;
+  readonly disposition?: DownloadDisposition | undefined;
   readonly fallbackFilename?: string | undefined;
   readonly extraHeaders?: Readonly<Record<string, string>> | undefined;
 }): Record<string, string> {

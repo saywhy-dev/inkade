@@ -1,5 +1,6 @@
 import type { DocumentId, DocumentAutosaveStatus } from "@inkade/core";
 import { useCallback, useRef, useState } from "react";
+import type { WebDocViewMode } from "../shell/navigation.ts";
 import { readStoredNewDocDraft } from "../shell/new-doc-draft.ts";
 import { readRestorableConflictEmergencyDraft } from "./useDocumentEmergencyDraftLifecycle.ts";
 import { usePreferencesStore, useUserPreferences } from "../shell/preferences-store.ts";
@@ -10,13 +11,13 @@ export function useDocumentEditorViewState({
   activeDraftKey,
   workspaceScope,
 }: {
-  readonly mode?: "read" | "edit" | undefined;
+  readonly mode?: WebDocViewMode | undefined;
   readonly isDraftRoute: boolean;
   readonly activeDraftKey: string;
   readonly workspaceScope: string;
 }) {
   const { preferences: userPrefs, updatePreferences } = useUserPreferences();
-  const [viewModeOverride, setViewModeOverride] = useState<"edit" | "read" | null>(mode ?? null);
+  const [viewModeOverride, setViewModeOverride] = useState<WebDocViewMode | null>(mode ?? null);
   const [editorMode, setEditorMode] = useState<"rich" | "source">("rich");
   const showFormatBar = userPrefs.layout.showFormatBar;
   const setShowFormatBar = useCallback(

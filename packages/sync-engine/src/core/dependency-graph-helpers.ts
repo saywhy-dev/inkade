@@ -7,6 +7,9 @@ import {
   SYNC_WRITABLE_UPSERT_ENTITY_TYPES,
   WORKFLOW_SCOPE_TYPES,
   type DocumentId,
+  type ObjectLifecycleOp,
+  type ObjectPatchOp,
+  type ObjectUpsertOp,
   type OpenEntityType,
   type RelationMutateOp,
   type SpaceId,
@@ -206,12 +209,13 @@ export function addOutlineDeps(
   }
 }
 
-export type WorkItemDepOp = Extract<
-  SyncMutationOp,
-  { op: "object.upsert" | "object.patch" | "object.lifecycle" }
-> & {
-  readonly entityType: "task" | "project" | "project_milestone" | "workflow_state";
-};
+type WorkItemDepObjectOp = ObjectUpsertOp | ObjectPatchOp | ObjectLifecycleOp;
+
+export type WorkItemDepOp =
+  | Extract<WorkItemDepObjectOp, { readonly entityType: "task" }>
+  | Extract<WorkItemDepObjectOp, { readonly entityType: "project" }>
+  | Extract<WorkItemDepObjectOp, { readonly entityType: "project_milestone" }>
+  | Extract<WorkItemDepObjectOp, { readonly entityType: "workflow_state" }>;
 
 function addTaskFieldDeps(
   deps: Set<string>,
@@ -306,10 +310,8 @@ export function addWorkItemDeps(
 }
 
 export type CollabAndSchemaDepOp =
-  | Extract<SyncMutationOp, { op: "relation.mutate" }>
-  | (Extract<SyncMutationOp, { op: "object.upsert" | "object.patch" | "object.lifecycle" }> & {
-      readonly entityType: "object_type";
-    });
+  | RelationMutateOp
+  | Extract<WorkItemDepObjectOp, { readonly entityType: "object_type" }>;
 
 function addRelationMutateDeps(
   deps: Set<string>,

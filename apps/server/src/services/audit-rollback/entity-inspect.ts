@@ -7,6 +7,7 @@ import {
   type AuditLogRecord,
   type AuditUndoPayload,
   type EntityRef,
+  type EntityType,
   type Space,
   type SpaceId,
   type WorkflowScopeType,
@@ -72,7 +73,9 @@ async function authorizeWorkflowOrSchemaScope(
   principal: Principal,
   scopeType: WorkflowScopeType | "template",
   scopeId: string | null,
-  entityType: "workflow_state" | "entity_property_schema",
+  entityType:
+    | Extract<EntityType, "workflow_state">
+    | Extract<EntityType, "entity_property_schema">,
   allSpaces: readonly Space[],
   notFoundMessage: string,
 ): Promise<SpaceId | null> {

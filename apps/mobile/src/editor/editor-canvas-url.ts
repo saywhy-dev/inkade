@@ -4,6 +4,7 @@ import {
   parseMobileCanvasMessage,
   type MobileCanvasSelectionState,
   type MobileCanvasThemePayload,
+  type MobileCanvasMode,
   type MobileCanvasToHostMessage,
   type MobileCanvasTocHeading,
   type MobileCanvasTrigger,
@@ -49,7 +50,7 @@ export interface MobileCanvasHostEventHandlers {
   readonly onScrollAnchorUpdated?:
     | ((payload: {
         readonly documentId: string;
-        readonly mode: "read" | "edit";
+        readonly mode: MobileCanvasMode;
         readonly anchor: MobileScrollAnchor;
       }) => void)
     | undefined;

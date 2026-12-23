@@ -21,8 +21,12 @@ import {
   type CustomObjectPatchOp,
   type CustomObjectUpsertOp,
   type DocumentId,
+  type ObjectLifecycleOp,
+  type ObjectPatchOp,
+  type ObjectUpsertOp,
   type ProjectId,
   type ProjectMilestoneId,
+  type RelationMutateOp,
   type SpaceId,
   type SyncMutationOp,
   type TaskId,
@@ -43,10 +47,13 @@ import {
   isCustomObjectUpsertOp,
 } from "./engine-helpers.ts";
 
+type WorkItemObjectOp = ObjectUpsertOp | ObjectPatchOp | ObjectLifecycleOp;
+
 export type WorkItemOp =
-  | (Extract<SyncMutationOp, { op: "object.upsert" | "object.patch" | "object.lifecycle" }> & {
-      readonly entityType: "task" | "project" | "project_milestone" | "workflow_state";
-    });
+  | Extract<WorkItemObjectOp, { readonly entityType: "task" }>
+  | Extract<WorkItemObjectOp, { readonly entityType: "project" }>
+  | Extract<WorkItemObjectOp, { readonly entityType: "project_milestone" }>
+  | Extract<WorkItemObjectOp, { readonly entityType: "workflow_state" }>;
 
 function rewriteTaskFields<
   T extends {
@@ -171,9 +178,12 @@ export function rewriteWorkItemOp(op: WorkItemOp, aliases: ReadonlyMap<string, s
   return rewriteWorkItemLifecycle(op, aliases);
 }
 
-export type CollabOrTagOp = Extract<SyncMutationOp, { op: "relation.mutate" }> & {
-  readonly relation: "entity_comment" | "entity_link" | "entity_tag" | "object_blob" | "thread_binding";
-};
+export type CollabOrTagOp =
+  | Extract<RelationMutateOp, { readonly relation: "entity_comment" }>
+  | Extract<RelationMutateOp, { readonly relation: "entity_link" }>
+  | Extract<RelationMutateOp, { readonly relation: "entity_tag" }>
+  | Extract<RelationMutateOp, { readonly relation: "object_blob" }>
+  | Extract<RelationMutateOp, { readonly relation: "thread_binding" }>;
 
 function rewriteCommentRelation(
   op: Extract<CollabOrTagOp, { relation: "entity_comment" }>,

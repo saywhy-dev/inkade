@@ -15,6 +15,7 @@ import type {
   PropertySchemaValidationResult,
   RenderedContextPack,
   RevisionDiffResult,
+  SemanticSearchMode,
   WakeEnvelope,
 } from "@inkade/core";
 import { redactSensitiveSecrets } from "../lib/redact-secrets.ts";
@@ -204,7 +205,7 @@ export interface ProjectableSearchHit {
   readonly score?: number | undefined;
   readonly keywordScore?: number | undefined;
   readonly semanticScore?: number | undefined;
-  readonly matchSource?: "hybrid" | "semantic" | "keyword" | undefined;
+  readonly matchSource?: SemanticSearchMode | undefined;
   readonly headingPath?: string | null | undefined;
   readonly chunkId?: string | null | undefined;
   readonly updatedAt?: string | undefined;

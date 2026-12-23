@@ -8,9 +8,9 @@ import { OutputScale, TextLayer, type PDFDocumentProxy, type RenderTask } from "
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { usePendingConfirm } from "../../lib/use-pending-confirm.ts";
-import { HIGHLIGHT_COLORS } from "@inkade/core";
+import { HIGHLIGHT_COLORS, type HighlightColor } from "@inkade/core";
 
-export type PdfHighlightColor = "amber" | "emerald" | "blue" | "rose";
+export type PdfHighlightColor = HighlightColor;
 
 const HIGHLIGHT_FILL_CLASSES: Readonly<Record<PdfHighlightColor, string>> = {
   amber: "bg-amber-400/30 border-amber-500/60",

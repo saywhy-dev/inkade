@@ -1,11 +1,12 @@
 import type {
+  DocumentGraphEdgeDirection,
   WorkspaceGraphEdge,
   WorkspaceGraphEdgeKind,
   WorkspaceGraphNode,
 } from "@inkade/core";
 import { WORKSPACE_GRAPH_EDGE_KINDS } from "@inkade/core";
 
-export type GraphNeighborDirection = "out" | "in" | "both";
+export type GraphNeighborDirection = DocumentGraphEdgeDirection | "both";
 
 export interface GraphDirectNeighbor {
   readonly node: WorkspaceGraphNode;
@@ -17,7 +18,7 @@ export interface GraphDirectNeighbor {
 export interface GraphSemanticNeighbor {
   readonly node: WorkspaceGraphNode;
   readonly weight: number;
-  readonly direction: "out" | "in";
+  readonly direction: DocumentGraphEdgeDirection;
 }
 
 export interface GraphNeighborGroups {

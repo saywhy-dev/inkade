@@ -13,6 +13,7 @@ import {
   MOBILE_CAPTURE_TARGETS,
   todayLocalDateString,
   type DocumentId,
+  type EntityType,
   type SpaceId,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
@@ -274,7 +275,7 @@ export async function pickLocalVaultMediaAttachment(params: {
 
 async function bindLocalVaultPendingAttachments(
   session: LocalVaultSession,
-  entityType: "document" | "task",
+  entityType: Extract<EntityType, "document"> | Extract<EntityType, "task">,
   entityId: string | undefined,
   pendingAttachments: readonly CaptureUploadedAttachment[] | undefined,
 ): Promise<void> {

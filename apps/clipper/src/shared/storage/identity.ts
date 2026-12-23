@@ -1,4 +1,4 @@
-import { AUDIT_PRINCIPAL_KINDS } from "@inkade/core/clipper-lite";
+import { AUDIT_PRINCIPAL_KINDS, type AuditPrincipalKind } from "@inkade/core/clipper-lite";
 import { TOKEN_PERMISSIONS, type TokenPermission } from "@inkade/core/pure";
 import {
   CLIPPER_VERIFIED_IDENTITY_KEY,
@@ -22,7 +22,7 @@ export interface ClipperVerifiedIdentity {
   readonly serverUrl: string;
   readonly workspaceId: string;
   readonly userId: string | null;
-  readonly principalKind: "token" | "user";
+  readonly principalKind: AuditPrincipalKind;
   readonly tokenId: string | null;
   readonly permission: TokenPermission;
   readonly verifiedAt: string;

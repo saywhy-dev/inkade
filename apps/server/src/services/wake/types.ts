@@ -1,5 +1,6 @@
 import type {
   AdeKind,
+  AuditPrincipalKind,
   EntityCommentId,
   EntityRef,
   HarnessWakeProfile,
@@ -132,7 +133,7 @@ export function buildWakeSenderRateLimitKey(
 }
 
 export function resolvePrincipalSenderId(principal: {
-  readonly kind: "user" | "token";
+  readonly kind: AuditPrincipalKind;
   readonly userId?: string;
   readonly tokenId?: string;
 }): string {

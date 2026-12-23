@@ -7,6 +7,7 @@ import {
   SYNC_MAX_PROTOCOL_VERSION,
   SYNC_MIN_PROTOCOL_VERSION,
   type OpenEntityType,
+  type SyncIncrementalPullMode,
   type SyncPullCvrRootSlice,
   type SyncPullCvrRoots,
   type SyncPullResponse,
@@ -49,7 +50,7 @@ function checkPullResponseCompatibility(res: SyncPullResponse): string | null {
 }
 
 function createPullProtocolMismatchError(
-  mode: "delta" | "cvr_reconcile",
+  mode: SyncIncrementalPullMode,
   protocolVersion: number,
 ): Error {
   return Object.assign(
@@ -65,7 +66,7 @@ function createPullProtocolMismatchError(
 
 async function guardPullProtocolAndSchema(
   ctx: EngineRuntimeContext,
-  mode: "delta" | "cvr_reconcile",
+  mode: SyncIncrementalPullMode,
   res: SyncPullResponse,
   localWorkspaceSchemaVersion: number | null | undefined,
 ): Promise<boolean> {

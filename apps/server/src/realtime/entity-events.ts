@@ -4,6 +4,7 @@ import type {
   DocumentId,
   DocumentKind,
   EntityRef,
+  EntityType,
   OpenEntityType,
   InkadeEntityChangeAction,
   InkadeEntityKind,
@@ -109,7 +110,10 @@ export function entityChanged(
 
 /** Optional envelope override for document-scoped child entities (such as `outline_node`). */
 export interface DocumentEntityEventOptions {
-  readonly entityType?: "document" | "outline_node" | undefined;
+  readonly entityType?:
+    | Extract<EntityType, "document">
+    | Extract<EntityType, "outline_node">
+    | undefined;
   readonly entityId?: string | null | undefined;
 }
 

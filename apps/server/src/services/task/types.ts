@@ -18,6 +18,7 @@ import {
   type TaskRecord,
   type ThreadBindingId,
   type UserId,
+  type WakeReason,
   type WorkflowScopeType,
   type WorkflowStateCategory,
   type WorkflowStateRecord,
@@ -31,7 +32,9 @@ import type { AuditService } from "../audit-service.ts";
 import { isWorkspaceOwnerPrincipal } from "../scope-guard.ts";
 
 export interface TaskWakeEvent {
-  readonly eventType: "task_delegated" | "cancel_requested";
+  readonly eventType:
+    | Extract<WakeReason, "task_delegated">
+    | Extract<WakeReason, "cancel_requested">;
   readonly workspaceId: WorkspaceId;
   readonly spaceId: SpaceId;
   readonly target: EntityRef;

@@ -2,6 +2,7 @@ import {
   SORT_DIRECTIONS,
   UI_DENSITIES,
   type ReaderMeasurePref,
+  type SortDirection,
   type UiDensity,
   type WorkspaceCanvasWidth,
 } from "@inkade/core";
@@ -58,7 +59,7 @@ export interface ViewDisplaySortControl {
   readonly value: string;
   readonly options: readonly ViewDisplayOptionItem[];
   readonly onValueChange: (next: string) => void;
-  readonly direction: "asc" | "desc";
+  readonly direction: SortDirection;
   readonly directionAriaLabel: string;
   readonly directionTitle: string;
   readonly directionTestId?: string | undefined;

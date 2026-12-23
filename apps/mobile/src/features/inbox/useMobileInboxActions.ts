@@ -2,6 +2,7 @@ import {
   AGENT_APPROVAL_DECISIONS,
   resolveDocumentDisplayTitle,
   type AdeThreadBinding,
+  type AgentApprovalDecision,
   type AuditBatchId,
   type DocumentSummary,
   type Space,
@@ -277,7 +278,7 @@ export function useMobileInboxActions(options?: UseMobileInboxActionsOptions) {
   const decideBindingApproval = useCallback(
     async (
       binding: AdeThreadBinding,
-      decision: "approved" | "denied" | "adjusted",
+      decision: AgentApprovalDecision,
       note?: string,
     ): Promise<void> => {
       if (isOperatorReadOnly) return;

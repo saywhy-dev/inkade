@@ -13,6 +13,7 @@ import { useInkadeClient } from "@inkade/sdk/react";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useEventListener } from "usehooks-ts";
 import type { ActiveHeadingStore } from "./active-heading-store.ts";
+import type { WebDocViewMode } from "../shell/navigation.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import type {
   DocumentConflictState,
@@ -97,7 +98,7 @@ function resetDraftSessionState(args: DraftSessionResetArgs): void {
 export interface UseDocumentDraftAndAutosaveOptions {
   readonly documentId?: DocumentId | undefined;
   readonly editorSessionKey?: string | undefined;
-  readonly mode?: "read" | "edit" | undefined;
+  readonly mode?: WebDocViewMode | undefined;
   readonly doc: DocumentRecord | null;
   readonly editing: boolean;
   readonly isReadOnly: boolean;
@@ -112,7 +113,7 @@ export interface UseDocumentDraftAndAutosaveOptions {
   readonly conflict: DocumentConflictState | null;
   readonly syncConflict?: boolean | undefined;
   readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
-  readonly setViewModeOverride: React.Dispatch<React.SetStateAction<"edit" | "read" | null>>;
+  readonly setViewModeOverride: React.Dispatch<React.SetStateAction<WebDocViewMode | null>>;
   readonly setEditorMode: React.Dispatch<React.SetStateAction<"rich" | "source">>;
   readonly setFindOpen: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setSelectedReaderQuote: React.Dispatch<React.SetStateAction<string | null>>;

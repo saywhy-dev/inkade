@@ -48,6 +48,7 @@ import {
   parseByteRangeHeader,
   readMultipartFileOrBase64,
   safeParseMultipartFields,
+  type DownloadDisposition,
 } from "../http-io.ts";
 import {
   contractJson,
@@ -120,7 +121,7 @@ function parseJsonAttachmentUpload(rawJson: unknown, bytes: Uint8Array) {
 
 export interface AttachmentStreamResponseOptions {
   readonly cacheControl?: string | undefined;
-  readonly disposition?: "inline" | "attachment" | undefined;
+  readonly disposition?: DownloadDisposition | undefined;
   readonly mimeType?: string | undefined;
   readonly filename?: string | undefined;
   readonly fallbackFilename?: string | undefined;

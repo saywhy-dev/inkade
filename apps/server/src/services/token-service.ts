@@ -4,6 +4,7 @@ import {
   summarizeEffectiveScope,
   type ApiTokenId,
   type ApiTokenRecord,
+  type AuditPrincipalKind,
   type CreateApiTokenInput,
   type ScopeEffectiveSummary,
   type Space,
@@ -29,7 +30,7 @@ import {
 
 export interface WhoAmIScopeResult {
   readonly workspaceId: WorkspaceId;
-  readonly principalKind: "token" | "user";
+  readonly principalKind: AuditPrincipalKind;
   readonly tokenId: ApiTokenId | null;
   readonly tokenName: string;
   readonly userId: UserId | null;

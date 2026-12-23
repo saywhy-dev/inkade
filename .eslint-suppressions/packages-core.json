@@ -769,9 +769,6 @@
   "packages/sdk/src/react/replica/replica-tasks.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 10
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/sdk/src/react/replica/synced-entity-registry.ts": {
@@ -789,11 +786,6 @@
       "count": 2
     }
   },
-  "packages/sdk/src/react/sync/document-sync-status.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "packages/sdk/src/react/sync/local-first-daily.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 4
@@ -802,9 +794,6 @@
   "packages/sdk/src/react/sync/local-first-document-meta.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 3
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/sdk/src/react/sync/local-first-documents.ts": {
@@ -894,16 +883,6 @@
       "count": 1
     }
   },
-  "packages/sync-engine/src/core/alias-rewriter-helpers.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 3
-    }
-  },
-  "packages/sync-engine/src/core/alias-rewriter-ops.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 3
-    }
-  },
   "packages/sync-engine/src/core/attachment-refs.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 1
@@ -925,11 +904,6 @@
     },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
-    }
-  },
-  "packages/sync-engine/src/core/dependency-graph-helpers.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 3
     }
   },
   "packages/sync-engine/src/core/engine-baselines.ts": {
@@ -975,9 +949,6 @@
   },
   "packages/sync-engine/src/core/engine-pull-phase.ts": {
     "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    },
-    "inkade-arch/no-domain-type-union": {
       "count": 2
     }
   },
@@ -1026,11 +997,6 @@
   "packages/sync-engine/src/core/replica-consistency.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 2
-    }
-  },
-  "packages/sync-engine/src/core/sdk-transport.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/sync-engine/src/sqlite/fts-search.ts": {

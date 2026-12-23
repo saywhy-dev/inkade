@@ -16,6 +16,7 @@ import {
   taskScheduleSlotSchema,
   taskSourceKindSchema,
   WORKFLOW_STATE_CATEGORIES,
+  type EntityType,
 } from "@inkade/core";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
 import {
@@ -218,7 +219,7 @@ export function rewriteBlobReferences(
 
 export function isEntityAlreadyDeferredTrashed(
   progress: { readonly completedActions: readonly string[] } | undefined,
-  entityType: "document" | "task",
+  entityType: Extract<EntityType, "document"> | Extract<EntityType, "task">,
   localEntityId: string,
 ): boolean {
   if (!progress) return false;
@@ -238,7 +239,7 @@ export async function runDeferredLifecycleActions(params: {
   readonly localEntities: readonly StoredSyncEntity[];
   readonly localBlobs: readonly {
     readonly attachmentId: string;
-    readonly entityType: "document" | "task" | null;
+    readonly entityType: Extract<EntityType, "document"> | Extract<EntityType, "task"> | null;
     readonly documentId: string | null;
   }[];
   readonly blobIdMap: ReadonlyMap<string, string>;
@@ -248,14 +249,14 @@ export async function runDeferredLifecycleActions(params: {
     readonly verifiedBlobIds: string[];
   };
   readonly fetchBoundIds: (
-    entityType: "document" | "task",
+    entityType: Extract<EntityType, "document"> | Extract<EntityType, "task">,
     remoteEntityId: string,
   ) => Promise<Set<string>>;
   readonly countNodes: (json: unknown) => number;
   readonly inferEntityType: (
     entityType: string | null | undefined,
     documentId: string | null | undefined,
-  ) => "document" | "task" | null;
+  ) => Extract<EntityType, "document"> | Extract<EntityType, "task"> | null;
   readonly persist: () => void;
 }): Promise<void> {
   const completedSet = new Set(params.progress.completedActions);
@@ -287,7 +288,7 @@ export async function runDeferredLifecycleActions(params: {
       params.progress.verifiedOutlineNodeCounts[action.localId] = params.countNodes(page);
       params.persist();
     }
-    const entityType: "document" | "task" = action.kind === "trash_task" ? "task" : "document";
+    const entityType: Extract<EntityType, "document"> | Extract<EntityType, "task"> = action.kind === "trash_task" ? "task" : "document";
     const pendingBlobs = params.localBlobs.filter((record) => {
       if (!record.documentId || record.documentId !== action.localId) return false;
       return params.inferEntityType(record.entityType, record.documentId) === entityType &&

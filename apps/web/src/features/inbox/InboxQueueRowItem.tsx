@@ -1,5 +1,6 @@
 import {
   formatRelativeTime,
+  type AgentApprovalDecision,
   type AgentPendingApproval,
   type Space,
   type SpaceId,
@@ -51,7 +52,7 @@ export function InboxQueueAskBar({
   readonly liveApproval: AgentPendingApproval;
   readonly selectedItem: UnifiedInboxItem;
   readonly approvePending: boolean;
-  readonly onApproveItem: (item: UnifiedInboxItem, decision: "approved" | "denied", note?: string) => void;
+  readonly onApproveItem: (item: UnifiedInboxItem, decision: Exclude<AgentApprovalDecision, "adjusted">, note?: string) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (

@@ -109,11 +109,6 @@
       "count": 1
     }
   },
-  "apps/server/src/mcp/handlers/work-items.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "apps/server/src/mcp/http-handler.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 2
@@ -123,9 +118,6 @@
     }
   },
   "apps/server/src/mcp/projections-docs.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -155,9 +147,6 @@
   "apps/server/src/realtime/entity-events.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 1
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/server/src/realtime/scope-filter.ts": {
@@ -183,9 +172,6 @@
   "apps/server/src/release-probes/error-projection.ts": {
     "inkade-arch/max-function-span-250": {
       "count": 2
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/server/src/release-probes/input-boundary.ts": {
@@ -214,11 +200,6 @@
       "count": 1
     }
   },
-  "apps/server/src/routes/http-io.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "apps/server/src/routes/static-spa.ts": {
     "no-nested-ternary": {
       "count": 2
@@ -229,9 +210,6 @@
       "count": 1
     },
     "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-type-union": {
       "count": 1
     }
   },
@@ -296,11 +274,6 @@
       "count": 3
     }
   },
-  "apps/server/src/services/artifact/auth.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
-    }
-  },
   "apps/server/src/services/artifact/crud.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 10
@@ -323,9 +296,6 @@
     }
   },
   "apps/server/src/services/ask/prompts.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
-    },
     "no-nested-ternary": {
       "count": 2
     }
@@ -386,9 +356,6 @@
   "apps/server/src/services/audit-rollback/entity-inspect.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 6
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/server/src/services/audit-rollback/entity-restore.ts": {
@@ -400,9 +367,6 @@
     }
   },
   "apps/server/src/services/audit-rollback/events.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -420,9 +384,6 @@
   "apps/server/src/services/audit-rollback/single-rollback.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 4
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/server/src/services/audit-rollback/space-entries.ts": {
@@ -446,9 +407,6 @@
   "apps/server/src/services/blob/processor-registry.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 8
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/server/src/services/blob/processor-types.ts": {
@@ -658,9 +616,6 @@
     "inkade-arch/no-domain-literal-write": {
       "count": 6
     },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -806,9 +761,6 @@
     "inkade-arch/no-domain-literal-write": {
       "count": 3
     },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 2
     }
@@ -862,9 +814,6 @@
   "apps/server/src/services/outline/batch.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 7
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
     }
   },
   "apps/server/src/services/outline/daily.ts": {
@@ -895,17 +844,11 @@
   "apps/server/src/services/outline/types.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 2
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 3
     }
   },
   "apps/server/src/services/pdf-service.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 7
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     },
     "no-nested-ternary": {
       "count": 1
@@ -970,9 +913,6 @@
   "apps/server/src/services/semantic/embedding-providers.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 3
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
     }
   },
   "apps/server/src/services/semantic/entity-payload.ts": {
@@ -984,20 +924,12 @@
     "inkade-arch/no-domain-literal-write": {
       "count": 3
     },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 2
     }
   },
   "apps/server/src/services/semantic/search-helpers.ts": {
     "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
-  "apps/server/src/services/semantic/types.ts": {
-    "inkade-arch/no-domain-type-union": {
       "count": 2
     }
   },
@@ -1024,11 +956,6 @@
       "count": 1
     }
   },
-  "apps/server/src/services/sync/pull/bootstrap.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
-    }
-  },
   "apps/server/src/services/sync/pull/cvr.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 1
@@ -1037,14 +964,6 @@
   "apps/server/src/services/sync/pull/delta.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 6
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
-    }
-  },
-  "apps/server/src/services/sync/pull/types.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/server/src/services/sync/sync-push-alias-rewrite.ts": {
@@ -1055,9 +974,6 @@
   "apps/server/src/services/sync/sync-push-comments-links.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 20
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
     }
   },
   "apps/server/src/services/sync/sync-push-document-helpers.ts": {
@@ -1089,16 +1005,8 @@
       "count": 24
     }
   },
-  "apps/server/src/services/sync/sync-push-entity-types.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 9
-    }
-  },
   "apps/server/src/services/sync/sync-push-inline-refs.ts": {
     "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-type-union": {
       "count": 1
     },
     "inkade-arch/no-ternary-fallback-evasion": {
@@ -1198,17 +1106,11 @@
   "apps/server/src/services/task/reminders-focus.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 2
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/server/src/services/task/types.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 3
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/server/src/services/template-service.ts": {
@@ -1226,9 +1128,6 @@
   },
   "apps/server/src/services/token-service.ts": {
     "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-type-union": {
       "count": 1
     }
   },
@@ -1253,9 +1152,6 @@
   "apps/server/src/services/wake/binding-ops.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 7
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     },
     "no-nested-ternary": {
       "count": 1
@@ -1295,17 +1191,9 @@
       "count": 4
     }
   },
-  "apps/server/src/services/wake/types.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "apps/server/src/services/worker/pdf-commit.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 4
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/server/src/services/worker/task-executors.ts": {

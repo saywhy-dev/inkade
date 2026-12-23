@@ -1,4 +1,4 @@
-import type { Space, SpaceId } from "@inkade/core";
+import type { AgentApprovalDecision, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, InlineCallout, INKADE_MEDIA_QUERIES, ScrollArea, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import { SearchIcon } from "@inkade/ui/icons";
@@ -67,7 +67,7 @@ export interface InboxQueuePaneProps {
   readonly onTrashItem?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly onOpenItemDocument?: ((item: UnifiedInboxItem) => void) | undefined;
   readonly approvePending?: boolean | undefined;
-  readonly onApproveItem?: ((item: UnifiedInboxItem, decision: "approved" | "denied", note?: string) => void) | undefined;
+  readonly onApproveItem?: ((item: UnifiedInboxItem, decision: Exclude<AgentApprovalDecision, "adjusted">, note?: string) => void) | undefined;
   readonly hasMoreFeed?: boolean | undefined;
   readonly loadingMoreFeed?: boolean | undefined;
   readonly onLoadMoreFeed?: (() => void) | undefined;

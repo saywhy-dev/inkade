@@ -1,4 +1,10 @@
-import type { DocumentId, SyncMutationOp } from "@inkade/core";
+import type {
+  DocumentId,
+  ObjectLifecycleOp,
+  ObjectPatchOp,
+  ObjectUpsertOp,
+  SyncMutationOp,
+} from "@inkade/core";
 import type { DeadLetterRecord, OutboxMutationRecord } from "@inkade/sync-engine";
 import {
   CORE_ENTITY_TYPES,
@@ -49,7 +55,7 @@ export interface DocumentSyncStatusSnapshot {
 }
 
 function objectOpTargetsDocument(
-  op: Extract<SyncMutationOp, { readonly op: "object.upsert" | "object.patch" | "object.lifecycle" }>,
+  op: ObjectUpsertOp | ObjectPatchOp | ObjectLifecycleOp,
   documentId: DocumentId,
 ): boolean {
   if (op.entityType === CORE_ENTITY_TYPES.byKey.Document) return op.entityId === documentId;

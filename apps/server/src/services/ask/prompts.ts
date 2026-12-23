@@ -5,10 +5,11 @@ import {
   SUPPORTED_LOCALES,
   type AskCitation,
   type AskSynthesisDepth,
+  type SupportedLocale,
 } from "@inkade/core";
 
 export function buildAskSystemPrompt(
-  targetLanguage?: "zh-CN" | "en-US",
+  targetLanguage?: SupportedLocale,
   options?: {
     readonly strictGrounded?: boolean | undefined;
     readonly depth?: AskSynthesisDepth | undefined;
@@ -40,7 +41,7 @@ export function buildAskSystemPrompt(
 export function buildOfflineEvidenceAnswer(
   question: string,
   citations: readonly AskCitation[],
-  targetLanguage?: "zh-CN" | "en-US",
+  targetLanguage?: SupportedLocale,
   strictGrounded = false,
 ): string {
   const isZh =

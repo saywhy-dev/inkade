@@ -1,11 +1,20 @@
-import { detectEditorTrigger, MOBILE_CANVAS_TRIGGER_KINDS, MOBILE_CAPTURE_TARGETS, TRIGGER_KINDS } from "@inkade/core";
+import {
+  detectEditorTrigger,
+  MOBILE_CANVAS_TRIGGER_KINDS,
+  MOBILE_CAPTURE_TARGETS,
+  TRIGGER_KINDS,
+  type MobileCanvasTriggerKind,
+  type MobileCaptureTarget,
+} from "@inkade/core";
 
 export interface CaptureSelection {
   readonly start: number;
   readonly end: number;
 }
 
-export type CaptureTriggerKind = "wikilink" | "tag";
+export type CaptureTriggerKind =
+  | Extract<MobileCanvasTriggerKind, "wikilink">
+  | Extract<MobileCanvasTriggerKind, "tag">;
 
 export interface CaptureTriggerMatch {
   readonly kind: CaptureTriggerKind;
@@ -33,7 +42,7 @@ const CLOSED_DOCK_PADDING = 124;
  * accessory dock (and trigger bar when the keyboard is open).
  */
 export function resolveCaptureScrollPaddingBottom(
-  target: "daily" | "inbox" | "clip",
+  target: MobileCaptureTarget,
   bottomInset: number,
   keyboardHeight: number,
 ): number {

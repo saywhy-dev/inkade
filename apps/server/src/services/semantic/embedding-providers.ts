@@ -62,14 +62,16 @@ export class LocalEmbeddingProvider implements EmbeddingProvider {
   }
 }
 
+type RemoteEmbeddingProviderPreset = Exclude<EmbeddingProviderPreset, "local">;
+
 class VercelAiSdkEmbeddingProvider implements EmbeddingProvider {
-  readonly providerName: "ollama" | "openai" | "openai-compatible";
+  readonly providerName: RemoteEmbeddingProviderPreset;
   readonly model: string;
   readonly knownSecrets: readonly string[];
   private readonly sdkModel: EmbeddingModel;
 
   constructor(options: {
-    readonly providerName: "ollama" | "openai" | "openai-compatible";
+    readonly providerName: RemoteEmbeddingProviderPreset;
     readonly model: string;
     readonly sdkModel: EmbeddingModel;
     readonly knownSecrets?: readonly string[] | undefined;

@@ -1,4 +1,4 @@
-import { CORE_ENTITY_TYPES, ignoreExpectedError, sha256Hex } from "@inkade/core";
+import { CORE_ENTITY_TYPES, ignoreExpectedError, sha256Hex, type EntityType } from "@inkade/core";
 import type { SqliteExecutor } from "@inkade/sync-engine/sqlite-adapter";
 import {
   formatLocalVaultBlobStorageRef,
@@ -13,7 +13,9 @@ import { LocalVaultReadOnlyError, type LocalVaultStoreHandle } from "./local-vau
 const DEFAULT_LOCAL_VAULT_MAX_SINGLE_BLOB_BYTES = 32 * 1024 * 1024;
 const DEFAULT_LOCAL_VAULT_MAX_TOTAL_BLOB_BYTES = 256 * 1024 * 1024;
 
-export type LocalVaultBlobEntityType = "document" | "task";
+export type LocalVaultBlobEntityType =
+  | Extract<EntityType, "document">
+  | Extract<EntityType, "task">;
 
 export function inferLocalVaultBlobEntityType(
   entityType: string | null | undefined,

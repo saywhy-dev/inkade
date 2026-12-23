@@ -1,4 +1,4 @@
-import { AGENDA_VIEW_MODES, type AgendaPreferences } from "@inkade/core";
+import { AGENDA_VIEW_MODES, type AgendaPreferences, type SupportedLocale } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -71,7 +71,7 @@ export function resolveAgendaToolbarTitle(options: {
   readonly calendarView: AgendaCalendarViewType;
   readonly activeDate: string;
   readonly visibleRange: { readonly start: string; readonly end: string };
-  readonly locale: "zh-CN" | "en-US";
+  readonly locale: SupportedLocale;
 }): string {
   const { calendarView, activeDate, visibleRange, locale } = options;
   if (calendarView === AGENDA_VIEW_MODES.byKey.DayGridMonth) {

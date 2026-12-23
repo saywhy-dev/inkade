@@ -2,7 +2,9 @@ import {
   formatScheduledStartMin,
   type QuickTaskSyntaxToken,
   type QuickTaskSyntaxTokenKind,
+  type TaskPriority,
   type TaskRecurrencePreset,
+  type TaskScheduleSlot,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, StatusDot } from "@inkade/ui";
@@ -58,7 +60,7 @@ function TokenLeading({
         <CalendarIcon className="size-3 shrink-0 text-muted-foreground" />
       );
     case "scheduledSlot":
-      return <TaskSlotIcon slot={tokenValueString(token) as "morning" | "afternoon" | "evening"} />;
+      return <TaskSlotIcon slot={tokenValueString(token) as TaskScheduleSlot} />;
     case "scheduledStartMin":
       return <ClockIcon className="size-3 shrink-0 text-primary" />;
     case "durationMin":
@@ -80,13 +82,13 @@ function describeToken(
   const value = tokenValueString(token);
   switch (token.kind) {
     case "priority":
-      return t(getTaskPriorityLabelKey(value as "p1" | "p2" | "p3" | "p4", true));
+      return t(getTaskPriorityLabelKey(value as Exclude<TaskPriority, "none">, true));
     case "tag":
       return value;
     case "scheduledDate":
       return value === "" ? t("tasks.anytimeBadge") : value;
     case "scheduledSlot":
-      return t(getTaskSlotLabelKey(value as "morning" | "afternoon" | "evening"));
+      return t(getTaskSlotLabelKey(value as TaskScheduleSlot));
     case "scheduledStartMin":
       return formatScheduledStartMin(Number(value));
     case "durationMin":

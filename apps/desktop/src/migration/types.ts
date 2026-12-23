@@ -2,6 +2,7 @@ import type {
   AdeThreadBinding,
   AttachmentId,
   AttachmentRecord,
+  AuditPrincipalKind,
   CalendarEventCacheRecord,
   ContextPack,
   CreateDocumentArtifactInput,
@@ -15,6 +16,7 @@ import type {
   EntityCommentRecord,
   EntityLinkRecord,
   EntityPropertySchema,
+  EntitySyncClass,
   EntityTagRecord,
   FocusSessionRecord,
   MigrationTargetPreflight,
@@ -115,7 +117,7 @@ export interface MigrationClientLike {
   readonly auth?: {
     whoami(): Promise<{
       readonly workspaceId: WorkspaceId;
-      readonly principalKind: "token" | "user";
+      readonly principalKind: AuditPrincipalKind;
       readonly tokenId: string | null;
       readonly userId: string | null;
     }>;
@@ -229,7 +231,7 @@ export interface MigratedEntitiesBreakdown {
 
 export interface EntityTypeReconciliationEntry {
   readonly entityType: OpenEntityType;
-  readonly syncClass: "A" | "B";
+  readonly syncClass: Exclude<EntitySyncClass, "derived">;
   readonly sourcePulled: number;
   readonly sourceActive: number;
   readonly mappedToExisting: number;

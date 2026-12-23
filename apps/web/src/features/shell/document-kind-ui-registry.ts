@@ -1,5 +1,6 @@
 import {
   DOCUMENT_KIND_CAPABILITIES,
+  PROPERTY_OPTION_COLORS,
   type DocumentKind,
   type DocumentKindCapabilities,
   type TokenPermission,
@@ -18,7 +19,10 @@ export type DocumentKindDetailedLabelKey =
   | "common.kindArticleLabel"
   | "common.kindClipLabel";
 
-export type DocumentKindBadgeTone = "indigo" | "emerald" | "amber";
+export type DocumentKindBadgeTone =
+  | typeof PROPERTY_OPTION_COLORS.byKey.Indigo
+  | typeof PROPERTY_OPTION_COLORS.byKey.Emerald
+  | typeof PROPERTY_OPTION_COLORS.byKey.Amber;
 
 export interface DocumentKindUiSpec {
   readonly kind: DocumentKind;
@@ -37,7 +41,7 @@ export const DOCUMENT_KIND_UI_REGISTRY: Readonly<Record<DocumentKind, DocumentKi
     capabilities: DOCUMENT_KIND_CAPABILITIES.outline,
     labelKey: "common.kindOutline",
     detailedLabelKey: "common.kindOutlineLabel",
-    badgeTone: "indigo",
+    badgeTone: PROPERTY_OPTION_COLORS.byKey.Indigo,
     iconKind: "outline",
   },
   article: {
@@ -46,7 +50,7 @@ export const DOCUMENT_KIND_UI_REGISTRY: Readonly<Record<DocumentKind, DocumentKi
     capabilities: DOCUMENT_KIND_CAPABILITIES.article,
     labelKey: "common.kindArticle",
     detailedLabelKey: "common.kindArticleLabel",
-    badgeTone: "emerald",
+    badgeTone: PROPERTY_OPTION_COLORS.byKey.Emerald,
     iconKind: "article",
   },
   clip: {
@@ -55,7 +59,7 @@ export const DOCUMENT_KIND_UI_REGISTRY: Readonly<Record<DocumentKind, DocumentKi
     capabilities: DOCUMENT_KIND_CAPABILITIES.clip,
     labelKey: "common.kindClip",
     detailedLabelKey: "common.kindClipLabel",
-    badgeTone: "amber",
+    badgeTone: PROPERTY_OPTION_COLORS.byKey.Amber,
     iconKind: "clip",
   },
 };

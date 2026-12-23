@@ -146,11 +146,6 @@
       "count": 1
     }
   },
-  "apps/web/src/components/workspace-sidebar/SidebarNavLink.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/agents/AgentComposerMentionPills.tsx": {
     "no-nested-ternary": {
       "count": 1
@@ -350,11 +345,6 @@
       "count": 1
     }
   },
-  "apps/web/src/features/docs/PdfPageCanvas.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/docs/PdfStudyViewer.tsx": {
     "inkade-arch/no-domain-literal-write": {
       "count": 4
@@ -479,26 +469,13 @@
       "count": 4
     }
   },
-  "apps/web/src/features/docs/types.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/docs/useDocumentCommentBatchAndTaskMutations.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 4
     }
   },
   "apps/web/src/features/docs/useDocumentDraftAndAutosave.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
-    },
     "no-nested-ternary": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/docs/useDocumentEditorViewState.ts": {
-    "inkade-arch/no-domain-type-union": {
       "count": 2
     }
   },
@@ -528,19 +505,11 @@
   "apps/web/src/features/docs/useDocumentSecondaryQueries.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 3
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
     }
   },
   "apps/web/src/features/docs/useDocumentTaskEmbedHandlers.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 2
-    }
-  },
-  "apps/web/src/features/docs/useDocumentUiAndShortcuts.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 3
     }
   },
   "apps/web/src/features/docs/useDocumentViewerTelemetry.ts": {
@@ -597,17 +566,11 @@
     }
   },
   "apps/web/src/features/inbox/InboxQueuePane.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
     }
   },
   "apps/web/src/features/inbox/InboxQueueRowItem.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 3
     }
@@ -651,9 +614,6 @@
     "inkade-arch/no-domain-literal-write": {
       "count": 2
     },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
     }
@@ -666,9 +626,6 @@
   "apps/web/src/features/inbox/useInboxKeyboard.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 2
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/web/src/features/inbox/useInboxReviewMutations.ts": {
@@ -821,9 +778,6 @@
   "apps/web/src/features/projects/project-documents.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 4
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/web/src/features/shared/local-first-saved-view.ts": {
@@ -869,11 +823,6 @@
       "count": 1
     }
   },
-  "apps/web/src/features/shell/ViewDisplayPopover.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/shell/ViewLoadErrorCard.tsx": {
     "no-nested-ternary": {
       "count": 2
@@ -902,15 +851,7 @@
   },
   "apps/web/src/features/shell/document-kind-ui-registry.ts": {
     "inkade-arch/no-domain-literal-write": {
-      "count": 9
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/shell/navigation.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
+      "count": 6
     }
   },
   "apps/web/src/features/shell/new-doc-draft.ts": {
@@ -932,11 +873,6 @@
   "apps/web/src/features/shell/new-doc-offline-queue.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 4
-    }
-  },
-  "apps/web/src/features/shell/pickers/TaskPriorityPicker.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/web/src/features/shell/pickers/schedule-presets-shared.ts": {
@@ -1065,11 +1001,6 @@
       "count": 1
     }
   },
-  "apps/web/src/features/tasks/agenda/AgendaCreatePopover.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/tasks/agenda/AgendaEventDetails.tsx": {
     "no-nested-ternary": {
       "count": 1
@@ -1078,16 +1009,6 @@
   "apps/web/src/features/tasks/agenda/AgendaEventPopover.tsx": {
     "no-nested-ternary": {
       "count": 2
-    }
-  },
-  "apps/web/src/features/tasks/agenda/AgendaMiniMonth.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
-    }
-  },
-  "apps/web/src/features/tasks/agenda/AgendaPlanningSidebar.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/web/src/features/tasks/agenda/AgendaSubscriptionForm.tsx": {
@@ -1106,16 +1027,6 @@
   "apps/web/src/features/tasks/agenda/agenda-event-colors.ts": {
     "inkade-arch/no-domain-literal-write": {
       "count": 6
-    }
-  },
-  "apps/web/src/features/tasks/agenda/agenda-kernel-contract.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
-    }
-  },
-  "apps/web/src/features/tasks/components/AgendaToolbar.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "apps/web/src/features/tasks/components/TaskDetailCommentsSection.tsx": {
@@ -1167,11 +1078,6 @@
   "apps/web/src/features/tasks/composer/TaskComposer.tsx": {
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "apps/web/src/features/tasks/composer/TaskComposerTokenChips.tsx": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 3
     }
   },
   "apps/web/src/features/tasks/hooks/useTaskLifecycleMutations.ts": {
@@ -1357,11 +1263,6 @@
       "count": 1
     }
   },
-  "apps/web/src/pages/graph/graph-neighbors.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 2
-    }
-  },
   "apps/web/src/pages/settings/AccountSecurityCards.tsx": {
     "no-nested-ternary": {
       "count": 1
@@ -1392,11 +1293,6 @@
       "count": 1
     },
     "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "apps/web/src/pages/settings/SettingsNavAction.tsx": {
-    "inkade-arch/no-domain-type-union": {
       "count": 1
     }
   },

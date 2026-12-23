@@ -1,10 +1,16 @@
 import type {
+  CustomObjectLifecycleOp,
+  CustomObjectPatchOp,
+  CustomObjectUpsertOp,
+  DailyAppendOp,
   DocumentId,
   mergeMarkdownSafely,
   OpenEntityType,
+  OutlineBatchOp,
   ParsedMarkdownDocument,
   SyncDocumentMergeReviewMeta,
   SyncMutationOp,
+  SyncMutationStatus,
   SyncPushConflictDetail,
   SyncPushErrorCode,
   WorkspaceId,
@@ -39,7 +45,7 @@ export class SyncRejectedError extends Error {
 }
 
 export interface SyncOpHandledResult {
-  readonly status: "applied" | "merged" | "redirected" | "conflict";
+  readonly status: Exclude<SyncMutationStatus, "rejected">;
   readonly canonicalEntityId?: string | undefined;
   readonly canonicalDocumentId?: DocumentId | undefined;
   readonly newVersion?: number | undefined;
@@ -131,7 +137,7 @@ export type SyncDocumentOp =
   | SyncLifecycleOp<"document">
   | Extract<SyncMutationOp, { op: "prose.patch" }>;
 
-export type SyncOutlineOp = Extract<SyncMutationOp, { op: "outline.batch" | "daily.append" }>;
+export type SyncOutlineOp = OutlineBatchOp | DailyAppendOp;
 
 export type SyncTaskOp =
   | SyncUpsertOp<"task">
@@ -139,33 +145,45 @@ export type SyncTaskOp =
   | SyncLifecycleOp<"task">;
 
 export type SyncWorkItemOp =
-  | SyncUpsertOp<"project" | "project_milestone" | "workflow_state">
+  | SyncUpsertOp<"project">
+  | SyncUpsertOp<"project_milestone">
+  | SyncUpsertOp<"workflow_state">
   | SyncPatchOp<"project">
-  | SyncLifecycleOp<"project" | "project_milestone" | "workflow_state">;
+  | SyncLifecycleOp<"project">
+  | SyncLifecycleOp<"project_milestone">
+  | SyncLifecycleOp<"workflow_state">;
 
 export type SyncWorkspaceEntityOp =
-  | SyncUpsertOp<"space" | "document_template" | "saved_view" | "workspace_tag">
+  | SyncUpsertOp<"space">
+  | SyncUpsertOp<"document_template">
+  | SyncUpsertOp<"saved_view">
+  | SyncUpsertOp<"workspace_tag">
   | SyncPatchOp<"user_preferences">
-  | SyncLifecycleOp<"space" | "document_template" | "saved_view">;
+  | SyncLifecycleOp<"space">
+  | SyncLifecycleOp<"document_template">
+  | SyncLifecycleOp<"saved_view">;
 
-export type SyncCommentLinkOp = SyncRelationOp<"entity_comment" | "entity_link">;
+export type SyncCommentLinkOp =
+  | SyncRelationOp<"entity_comment">
+  | SyncRelationOp<"entity_link">;
 
 export type SyncPdfEntityOp =
   | SyncUpsertOp<"document_asset">
   | SyncLifecycleOp<"document_asset">;
 
-export type SyncKernelEntityOp = SyncRelationOp<
-  "entity_tag" | "object_blob" | "entity_property_schema" | "thread_binding"
->;
+export type SyncKernelEntityOp =
+  | SyncRelationOp<"entity_tag">
+  | SyncRelationOp<"object_blob">
+  | SyncRelationOp<"entity_property_schema">
+  | SyncRelationOp<"thread_binding">;
 
 export type SyncOpenObjectOp =
   | SyncUpsertOp<"object_type">
   | SyncPatchOp<"object_type">
   | SyncLifecycleOp<"object_type">
-  | Extract<
-      Extract<SyncMutationOp, { op: "object.upsert" | "object.patch" | "object.lifecycle" }>,
-      { entityType: `custom:${string}` }
-    >;
+  | CustomObjectUpsertOp
+  | CustomObjectPatchOp
+  | CustomObjectLifecycleOp;
 
 export type SyncEntityOp =
   | SyncTaskOp

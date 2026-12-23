@@ -296,7 +296,11 @@ export interface LocalVaultSearchHit {
 
 interface LocalVaultSearchOptions {
   readonly query: string;
-  readonly kindFilter: "all" | "article" | "outline" | "clip" | "task" | "project";
+  readonly kindFilter:
+    | "all"
+    | DocumentKind
+    | Extract<OpenEntityType, "task">
+    | Extract<OpenEntityType, "project">;
   readonly spaceId?: SpaceId | null | undefined;
   readonly tag?: string | undefined;
   readonly pinnedOnly?: boolean | undefined;

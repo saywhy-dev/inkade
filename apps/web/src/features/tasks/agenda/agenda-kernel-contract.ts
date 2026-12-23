@@ -6,7 +6,7 @@ import type {
   EventInput,
   EventReceiveInfo,
 } from "@fullcalendar/react";
-import type { CalendarEventInstance, TaskId, TaskRecord } from "@inkade/core";
+import type { CalendarEventInstance, SupportedLocale, TaskId, TaskRecord } from "@inkade/core";
 import type React from "react";
 import type { AgendaTimeRangeSelection } from "./agenda-kernel-support.tsx";
 import type { AgendaCalendarViewType } from "./agenda-view-config.ts";
@@ -48,7 +48,7 @@ export interface AgendaCalendarKernelProps {
   readonly events: EventInput[];
   readonly viewType: AgendaCalendarViewType;
   readonly initialDate: string;
-  readonly locale: "zh-CN" | "en-US";
+  readonly locale: SupportedLocale;
   readonly readonly?: boolean | undefined;
   readonly slotDensity?: string | null | undefined;
   readonly workHoursStart?: string | null | undefined;

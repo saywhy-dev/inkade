@@ -12,6 +12,7 @@ import {
   type OutlineNode,
   type OutlineNodeId,
   type RevisionId,
+  type ScopeAction,
   type SyncOutlineBatchOperation,
 } from "@inkade/core";
 import { assertOutlineNodeLimits } from "@inkade/core/validators";
@@ -153,9 +154,14 @@ export async function rolloverUncheckedNodesOp(
   return inserted;
 }
 
+type OutlineBatchScopeAction =
+  | Extract<ScopeAction, "append">
+  | Extract<ScopeAction, "write">
+  | Extract<ScopeAction, "soft_delete">;
+
 function getBatchOpRequiredScopeAction(
   op: OutlineBatchOperation,
-): "append" | "write" | "soft_delete" {
+): OutlineBatchScopeAction {
   if (op.op === "create") return "append";
   if (op.op === "delete") return "soft_delete";
   return "write";
@@ -217,7 +223,7 @@ export async function batchMutateOp(
       getAllWorkspaceSpaces(deps.kernel, principal.workspaceId),
     ]);
 
-    const requiredActions = new Set<"append" | "write" | "soft_delete">();
+    const requiredActions = new Set<OutlineBatchScopeAction>();
     for (const op of input.operations) {
       if (op.documentId && op.documentId !== documentId) {
         throw new InkadeError(
