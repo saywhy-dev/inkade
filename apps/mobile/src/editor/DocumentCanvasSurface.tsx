@@ -166,7 +166,9 @@ export function DocumentCanvasSurface({
               onInitStateChange={setCanvasInitState}
               onReady={ctrl.handleCanvasReady}
             onSaveMarkdown={ctrl.handleSaveMarkdown}
-            onOutlineBatch={ctrl.handleOutlineBatch}
+            onOutlineBatch={(payload) => {
+              void ctrl.handleOutlineBatch(payload);
+            }}
             onSelectionState={ctrl.setSelectionState}
             onTriggerOpen={(trigger) => {
               ctrl.setActiveSheet({ kind: "trigger", triggerKind: trigger.kind, trigger });
