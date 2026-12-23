@@ -54,12 +54,15 @@ function resolveAppShutdownGraceMs(explicitGraceMs: number | undefined): number 
 }
 
 async function waitBoundedByDeadline(task: Promise<unknown>, deadline: number): Promise<void> {
+  // Always attach a settlement consumer before any early return so a rejected `task` (e.g. `ready`
+  // during `shutdown({ graceMs: 0 })`) can never escape as an unhandled promise rejection.
+  const settled = Promise.allSettled([task]);
   const remaining = deadline - Date.now();
   if (remaining <= 0) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
-      Promise.allSettled([task]),
+      settled,
       new Promise<void>((resolveTimer) => {
         timer = setTimeout(resolveTimer, remaining);
       }),

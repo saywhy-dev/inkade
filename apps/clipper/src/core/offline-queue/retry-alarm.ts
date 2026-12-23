@@ -21,13 +21,14 @@ export function findEarliestRetryAtMs(
   const blockedPartitions = new Set<string>();
   for (const item of items) {
     if (item.status === "dead_letter" || item.status === "evicted") continue;
+    // Match `flush-runner.ts`: unconfirmed outbound entries are skipped without blocking siblings.
+    if (requiresOutboundConfirmation(item)) continue;
     const partition = clipperQueueItemPartitionKey(item);
     if (blockedPartitions.has(partition)) continue;
-    blockedPartitions.add(partition);
     if (item.status !== "retry_wait" || !item.nextRetryAt) continue;
-    if (requiresOutboundConfirmation(item)) continue;
     const retryAtMs = Date.parse(item.nextRetryAt);
     if (!Number.isFinite(retryAtMs)) continue;
+    blockedPartitions.add(partition);
     if (earliest === null || retryAtMs < earliest) {
       earliest = retryAtMs;
     }

@@ -65,23 +65,25 @@ async function detachStuckQuarantineAndRecordCanonicalIntent(
   errorCode: string,
 ): Promise<void> {
   const ts = deps.nowIso();
-  // Preserve the stuck .quarantine/* generation under its own unique PK row BEFORE transitioning
-  // `storageKey` to canonical intent, so retry deletes ONLY `.quarantine/*` for that detached row
-  // while independently re-checking live refs for `storageKey`.
-  await deps.kernel.blob.recordPendingBlobUnlink(
-    workspaceId,
-    quarantinePath,
-    quarantinePath,
-    ts,
-    errorCode,
-  );
-  await deps.kernel.blob.recordPendingBlobUnlink(
-    workspaceId,
-    storageKey,
-    storageKey,
-    ts,
-    errorCode,
-  );
+  // Atomically preserve the stuck .quarantine/* generation under its own unique PK row AND
+  // transition `storageKey` to canonical intent in one transaction so a crash or mid-write error
+  // can never drop canonical intent or leave a torn ledger state.
+  await deps.kernel.tx.runInTx(async () => {
+    await deps.kernel.blob.recordPendingBlobUnlink(
+      workspaceId,
+      quarantinePath,
+      quarantinePath,
+      ts,
+      errorCode,
+    );
+    await deps.kernel.blob.recordPendingBlobUnlink(
+      workspaceId,
+      storageKey,
+      storageKey,
+      ts,
+      errorCode,
+    );
+  });
 }
 
 async function releaseExistingQuarantineBeforeCanonical(
