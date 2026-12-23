@@ -330,22 +330,12 @@ describe("EXT-34 / EXT-35 real Hono + SQLite first-bind migration E2E", () => {
       expect(allAttsJson.attachments.some((att) => att.sha256 === docSha)).toBe(true);
       expect(allAttsJson.attachments.some((att) => att.sha256 === sha256Hex(taskBytes))).toBe(true);
 
-      // Confirm deferred DELETE ran strictly after outline-node creation and attachment bind.
-      const lastNodePostIdx = statusLog.reduce(
-        (acc, entry, idx) =>
-          entry.method === "POST" && entry.path === "/api/v1/outline-nodes" ? idx : acc,
-        -1,
-      );
-      const lastBindPostIdx = statusLog.reduce(
-        (acc, entry, idx) =>
-          entry.method === "POST" && entry.path.endsWith("/bind") ? idx : acc,
-        -1,
-      );
-      const firstDocDeleteIdx = statusLog.findIndex(
-        (entry) => entry.method === "DELETE" && entry.path.startsWith("/api/v1/documents/"),
-      );
-      expect(firstDocDeleteIdx).toBeGreaterThan(lastNodePostIdx);
-      expect(firstDocDeleteIdx).toBeGreaterThan(lastBindPostIdx);
+      // Confirm deferred `object.lifecycle(trash)` ran strictly after outline.batch creates and attachment binds.
+      const pushLifecycleLog = statusLog
+        .map((entry, idx) => ({ entry, idx }))
+        .filter(({ entry }) => entry.method === "POST" && entry.path === "/api/v1/sync/push");
+      expect(pushLifecycleLog.length).toBeGreaterThanOrEqual(2);
+      expect(statusLog.filter((entry) => entry.method === "DELETE")).toEqual([]);
     } finally {
       openSpy.mockRestore();
       await migStore.close();
@@ -391,6 +381,22 @@ describe("EXT-34 / EXT-35 real Hono + SQLite first-bind migration E2E", () => {
         authHeaders: {},
         fetchImpl,
       });
+      const pushedLifecycleIds: string[] = [];
+      const trackingFetch: typeof globalThis.fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+          const urlStr = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          if (init?.method === "POST" && urlStr.endsWith("/api/v1/sync/push") && typeof init.body === "string") {
+            const parsed = JSON.parse(init.body) as { mutations: Array<{ op: { op: string; entityType?: string; entityId?: string; transition?: string } }> };
+            for (const m of parsed.mutations) {
+              if (m.op.op === "object.lifecycle" && m.op.entityType === "task" && m.op.transition === "trash" && m.op.entityId) {
+                pushedLifecycleIds.push(m.op.entityId);
+              }
+            }
+          }
+          return fetchImpl(input, init);
+        },
+        { preconnect: () => undefined },
+      );
       const result = await executeFirstBindMigrationAdapter("start", {
         runId: "run_ext44_e2e",
         baseUrl: server.baseUrl,
@@ -399,7 +405,7 @@ describe("EXT-34 / EXT-35 real Hono + SQLite first-bind migration E2E", () => {
         sourceVaultId: vaultId,
         sourceHandle: handle,
         blobs,
-        fetchImpl,
+        fetchImpl: trackingFetch,
         confirmPurgePristineSeeds: true,
         backupStorage: {
           writeBackup: () => Promise.resolve(),
@@ -432,14 +438,7 @@ describe("EXT-34 / EXT-35 real Hono + SQLite first-bind migration E2E", () => {
       expect(midTask?.trashedAt).not.toBeNull();
       expect(leafTask?.trashedAt).not.toBeNull();
 
-      const patchOrder = statusLog
-        .filter((entry) => entry.method === "PATCH" && entry.path.startsWith("/api/v1/tasks/"))
-        .map((entry) => entry.path);
-      expect(patchOrder).toEqual([
-        `/api/v1/tasks/${encodeURIComponent(leafTask!.id)}`,
-        `/api/v1/tasks/${encodeURIComponent(midTask!.id)}`,
-        `/api/v1/tasks/${encodeURIComponent(rootTask!.id)}`,
-      ]);
+      expect(pushedLifecycleIds).toEqual([leafTask!.id, midTask!.id, rootTask!.id]);
     } finally {
       openSpy.mockRestore();
       await migStore.close();

@@ -20,7 +20,7 @@ import {
 import { detectUnsupportedFirstBindFields } from "../first-bind-migration-helpers.ts";
 import { rewriteBlobReferences } from "../first-bind-migration-payloads.ts";
 import {
-  insertStoredEntity,
+  createSyncV4MockFetch,
   openTempVaultFixture,
   patchStoredEntityData,
   resolveRequestUrl,
@@ -599,79 +599,19 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
       expect(dirtyRes.phase).toBe("blocked_non_empty");
       expect(dirtyRes.errorCode).toBe("TARGET_NON_EMPTY");
 
-      // 3) >500 entity links from a single source fails closed on readback
-      await insertStoredEntity(handle, {
-        entityType: CORE_ENTITY_TYPES.byKey.EntityLink,
-        entityId: "lnk_overflow_1",
-        spaceId: "spc_d",
-        data: {
-          id: "lnk_overflow_1",
-          srcType: CORE_ENTITY_TYPES.byKey.Document,
-          srcId: "doc_d",
-          srcSpaceId: "spc_d",
-          dstType: CORE_ENTITY_TYPES.byKey.Document,
-          dstId: "doc_d",
-          dstSpaceId: "spc_d",
-          relationKind: "relates_to",
-        },
+      // 3) Repeating / overflowing /api/v1/sync/pull pagination cursor fails closed
+      const { fetchImpl: overflowFetch } = createSyncV4MockFetch({
+        onPull: () =>
+          new Response(
+            JSON.stringify({
+              protocolVersion: 4,
+              entries: [],
+              hasMore: true,
+              nextCursor: "cur_stuck",
+            }),
+            { status: 200 },
+          ),
       });
-      const fiveHundred = Array.from({ length: 500 }, (_, i) => ({ id: `lnk_rem_${i}` }));
-      const overflowFetch: typeof globalThis.fetch = Object.assign(
-        (input: RequestInfo | URL, init?: RequestInit) => {
-          const url = new URL(resolveRequestUrl(input));
-          const method = init?.method ?? "GET";
-          if (url.pathname === "/api/v1/whoami") {
-            return Promise.resolve(new Response(JSON.stringify(SAMPLE_WHOAMI), { status: 200 }));
-          }
-          if (url.pathname === "/api/v1/migration/target-preflight") {
-            return Promise.resolve(
-              new Response(
-                JSON.stringify({
-                  workspaceId: "ws_mig_target",
-                  state: "truly_empty",
-                  pristineSeedDocuments: [],
-                  userDocumentCount: 0,
-                  userTaskCount: 0,
-                  userProjectCount: 0,
-                }),
-                { status: 200 },
-              ),
-            );
-          }
-          if (method === "POST" && url.pathname === "/api/v1/spaces") {
-            return Promise.resolve(new Response(JSON.stringify({ space: { id: "spc_r" } }), { status: 201 }));
-          }
-          if (method === "POST" && url.pathname === "/api/v1/documents") {
-            return Promise.resolve(new Response(JSON.stringify({ document: { id: "doc_r" } }), { status: 201 }));
-          }
-          if (method === "POST" && url.pathname === "/api/v1/entity-links") {
-            return Promise.resolve(new Response(JSON.stringify({ link: { id: "lnk_r" } }), { status: 201 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/spaces") {
-            return Promise.resolve(new Response(JSON.stringify({ spaces: [{ id: "spc_r" }] }), { status: 200 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/documents") {
-            return Promise.resolve(new Response(JSON.stringify({ documents: [{ id: "doc_r" }], total: 1 }), { status: 200 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/projects") {
-            return Promise.resolve(new Response(JSON.stringify({ projects: [], total: 0 }), { status: 200 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/tasks") {
-            return Promise.resolve(new Response(JSON.stringify({ tasks: [], total: 0 }), { status: 200 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/objects") {
-            return Promise.resolve(new Response(JSON.stringify({ objects: [], nextCursor: null }), { status: 200 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/attachments") {
-            return Promise.resolve(new Response(JSON.stringify({ attachments: [] }), { status: 200 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/entity-links") {
-            return Promise.resolve(new Response(JSON.stringify({ links: fiveHundred }), { status: 200 }));
-          }
-          return Promise.resolve(new Response("{}", { status: 200 }));
-        },
-        { preconnect: () => undefined },
-      );
       const overflowRes = await executeFirstBindMigrationAdapter("start", {
         runId: "run_link_overflow",
         baseUrl: "https://inkade.example.com",
@@ -691,7 +631,7 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
         writeKey,
       });
       expect(overflowRes.phase).toBe("paused_retryable");
-      expect(overflowRes.errorCode).toBe("LINK_READBACK_LIMIT_EXCEEDED");
+      expect(overflowRes.errorCode).toBe("INVALID_REMOTE_RESPONSE");
     } finally {
       openSpy.mockRestore();
       await migStore.close();

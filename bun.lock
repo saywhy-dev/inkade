@@ -76,6 +76,7 @@
         "@inkade/client-runtime": "workspace:*",
         "@inkade/core": "workspace:*",
         "@inkade/i18n": "workspace:*",
+        "@inkade/migration-core": "workspace:*",
         "@inkade/sdk": "workspace:*",
         "@inkade/sync-engine": "workspace:*",
         "@legendapp/list": "^3.9.3",
