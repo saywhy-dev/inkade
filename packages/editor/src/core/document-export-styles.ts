@@ -1,4 +1,4 @@
-import { escapeHtml } from "@inkade/core/pure";
+import { escapeHtml, READER_FONT_SIZES } from "@inkade/core/pure";
 import type { ReaderFontFamilyPref, ReaderFontSizePref, ReaderPaperModePref } from "@inkade/core";
 
 function resolveFontStack(font: ReaderFontFamilyPref): string {
@@ -12,8 +12,8 @@ function resolveFontStack(font: ReaderFontFamilyPref): string {
 }
 
 function resolveFontSizePx(fontSize: ReaderFontSizePref): string {
-  if (fontSize === "sm") return "15px";
-  if (fontSize === "lg") return "18px";
+  if (fontSize === READER_FONT_SIZES.byKey.Sm) return "15px";
+  if (fontSize === READER_FONT_SIZES.byKey.Lg) return "18px";
   return "16px";
 }
 

@@ -1,3 +1,4 @@
+import { PRIMARY_NAV_ITEM_IDS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Redirect, useRouter, useGlobalSearchParams, usePathname, useSegments } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
@@ -75,7 +76,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
   );
 
   const handlePressCapture = useCallback(() => {
-    if (activeTab === "daily") {
+    if (activeTab === PRIMARY_NAV_ITEM_IDS.byKey.Daily) {
       emitDailyQuickAppendOpen();
       return;
     }

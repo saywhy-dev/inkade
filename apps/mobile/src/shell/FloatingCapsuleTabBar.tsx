@@ -1,3 +1,4 @@
+import { PRIMARY_NAV_ITEM_IDS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { BookBookmarkIcon as BookBookmarkBoldIcon } from "@solar-icons/react-native/bold/book-bookmark";
 import { CalendarMinimalisticIcon as CalendarMinimalisticBoldIcon } from "@solar-icons/react-native/bold/calendar-minimalistic";
@@ -45,25 +46,25 @@ export {
 
 function renderTabGlyph(tab: MobileTabKey, focused: boolean, color: string): React.ReactElement {
   switch (tab) {
-    case "daily":
+    case PRIMARY_NAV_ITEM_IDS.byKey.Daily:
       return focused ? (
         <CalendarMinimalisticBoldIcon size={TAB_ICON_SIZE} color={color} />
       ) : (
         <CalendarMinimalisticIcon size={TAB_ICON_SIZE} color={color} />
       );
-    case "inbox":
+    case PRIMARY_NAV_ITEM_IDS.byKey.Inbox:
       return focused ? (
         <InboxBoldIcon size={TAB_ICON_SIZE} color={color} />
       ) : (
         <InboxIcon size={TAB_ICON_SIZE} color={color} />
       );
-    case "library":
+    case PRIMARY_NAV_ITEM_IDS.byKey.Library:
       return focused ? (
         <BookBookmarkBoldIcon size={TAB_ICON_SIZE} color={color} />
       ) : (
         <BookBookmarkIcon size={TAB_ICON_SIZE} color={color} />
       );
-    case "tasks":
+    case PRIMARY_NAV_ITEM_IDS.byKey.Tasks:
       return focused ? (
         <ChecklistMinimalisticBoldIcon size={TAB_ICON_SIZE} color={color} />
       ) : (
@@ -242,15 +243,15 @@ export function FloatingCapsuleTabBar({
 
   const dockBottomOffset = computeFloatingDockBottomOffset(insets.bottom);
   const edgeColor =
-    activeTab === "library" ? theme.colors.groupedCanvas : theme.colors.canvas;
+    activeTab === PRIMARY_NAV_ITEM_IDS.byKey.Library ? theme.colors.groupedCanvas : theme.colors.canvas;
   const solidBackdropHeight = dockBottomOffset + Math.round(FLOATING_DOCK_HEIGHT * 0.58);
   const fadeHeight = solidBackdropHeight + FADE_ABOVE_DOCK_HEIGHT;
   const capsuleRadius = FLOATING_DOCK_HEIGHT / 2;
   const tabs: readonly TabItemSpec[] = [
-    { key: "daily", label: t("mobile.tabs.daily") },
-    { key: "tasks", label: t("mobile.tabs.tasks") },
-    { key: "inbox", label: t("mobile.tabs.inbox"), badge: inboxBadge },
-    { key: "library", label: t("mobile.tabs.library") },
+    { key: PRIMARY_NAV_ITEM_IDS.byKey.Daily, label: t("mobile.tabs.daily") },
+    { key: PRIMARY_NAV_ITEM_IDS.byKey.Tasks, label: t("mobile.tabs.tasks") },
+    { key: PRIMARY_NAV_ITEM_IDS.byKey.Inbox, label: t("mobile.tabs.inbox"), badge: inboxBadge },
+    { key: PRIMARY_NAV_ITEM_IDS.byKey.Library, label: t("mobile.tabs.library") },
   ];
 
   return (

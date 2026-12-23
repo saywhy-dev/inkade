@@ -1,7 +1,6 @@
 import { useNavigation, useRouter, type Href } from "expo-router";
 import { useCallback } from "react";
-
-type MobileTabKey = "daily" | "tasks" | "inbox" | "library";
+import type { MobileTabKey } from "../shell/tab-fab-visibility.ts";
 type MobileQueryParamValue = string | number | boolean | null | undefined;
 
 interface MobileTabRouterLike {

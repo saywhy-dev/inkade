@@ -1,4 +1,9 @@
-import type { PrimaryNavItemId, SidebarBadgeStyle } from "@inkade/core";
+import {
+  PRIMARY_NAV_ITEM_IDS,
+  SIDEBAR_BADGE_STYLES,
+  type PrimaryNavItemId,
+  type SidebarBadgeStyle,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, GlideHighlight, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
 import { MoreHorizontalIcon } from "@inkade/ui/icons";
@@ -62,7 +67,7 @@ function hasActiveNavActivity(
 ): boolean {
   const spec = PRIMARY_NAV_SPECS[id];
   if (spec && matchesNavRoute(spec, params.pathname, false)) return true;
-  if (id === "inbox") return params.unifiedInboxCount > 0;
+  if (id === PRIMARY_NAV_ITEM_IDS.byKey.Inbox) return params.unifiedInboxCount > 0;
   return false;
 }
 
@@ -128,8 +133,8 @@ export function SidebarPrimaryNavSection({
 }: SidebarPrimaryNavSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const inboxBadgeCount =
-    badgeStyle === "count" && unifiedInboxCount > 0 ? String(unifiedInboxCount) : undefined;
-  const inboxBadgeDot = badgeStyle === "dot" && unifiedInboxCount > 0;
+    badgeStyle === SIDEBAR_BADGE_STYLES.byKey.Count && unifiedInboxCount > 0 ? String(unifiedInboxCount) : undefined;
+  const inboxBadgeDot = badgeStyle === SIDEBAR_BADGE_STYLES.byKey.Dot && unifiedInboxCount > 0;
 
   const visibleNavIds: PrimaryNavItemId[] = [];
   const overflowNavIds: PrimaryNavItemId[] = [];

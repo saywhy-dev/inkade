@@ -1,4 +1,5 @@
 import type { ReaderTypographyPrefs } from "@inkade/core";
+import { READER_FONT_SIZES } from "@inkade/core/pure";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { TextFormatIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -9,7 +10,7 @@ export type { ReaderTypographyPrefs };
 
 export const DEFAULT_TYPOGRAPHY_PREFS: ReaderTypographyPrefs = {
   fontFamily: "sans",
-  fontSize: "base",
+  fontSize: READER_FONT_SIZES.byKey.Base,
   measure: "72ch",
   paper: "default",
 };
@@ -58,9 +59,9 @@ const TYPOGRAPHY_GROUPS: readonly [
     gridClass: "grid grid-cols-3 gap-1.5",
     buttonClass: "px-2 py-1 text-xs",
     options: [
-      { id: "sm", labelKey: "reader.fontSizeSm" },
-      { id: "base", labelKey: "reader.fontSizeBase" },
-      { id: "lg", labelKey: "reader.fontSizeLg" },
+      { id: READER_FONT_SIZES.byKey.Sm, labelKey: "reader.fontSizeSm" },
+      { id: READER_FONT_SIZES.byKey.Base, labelKey: "reader.fontSizeBase" },
+      { id: READER_FONT_SIZES.byKey.Lg, labelKey: "reader.fontSizeLg" },
     ],
   },
   {

@@ -75,7 +75,7 @@ export function computeRemoteThemePrefPatch(
   }
 
   if (
-    isEnumValue(MOBILE_READER_FONT_SIZES, reader.fontSize) &&
+    MOBILE_READER_FONT_SIZES.is(reader.fontSize) &&
     !skipLocalOverride("fontSize") &&
     reader.fontSize !== currentPrefs.fontSize
   ) {

@@ -278,7 +278,7 @@ function measureMermaidVisualBounds(
   for (const el of svg.querySelectorAll(MERMAID_VISUAL_SELECTOR)) {
     if (el.closest(MERMAID_NON_VISUAL_ANCESTORS)) continue;
     const style = getComputedStyle(el);
-    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+    if (style.display === "none" || style.getPropertyValue("visibility") === "hidden" || style.opacity === "0") {
       continue;
     }
     const r = el.getBoundingClientRect();

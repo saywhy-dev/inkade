@@ -1,6 +1,7 @@
 import {
   isDocumentSavedView,
   normalizePrimaryNavOrder,
+  SIDEBAR_SECTION_IDS,
   type PrimaryNavItemId,
   type SavedView,
   type SidebarSectionId,
@@ -367,8 +368,8 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
             onOpenSpaceDialog={onOpenSpaceDialog}
             onPublishGarden={(space) => openGardenDialog({ sourceType: "space", sourceId: space.id, suggestedTitle: space.name })}
             onTogglePinned={() => toggleSectionCollapsed("pinned")} onToggleSpaces={() => toggleSectionCollapsed("spaces")}
-            pathname={pathname} pinnedDocs={data.pinnedDocs} pinnedExpanded={!collapsedSections.has("pinned")}
-            spaceDocCountMap={data.spaceDocCountMap} spaces={data.spaces} spacesExpanded={!collapsedSections.has("spaces")}
+            pathname={pathname} pinnedDocs={data.pinnedDocs} pinnedExpanded={!collapsedSections.has(SIDEBAR_SECTION_IDS.byKey.Pinned)}
+            spaceDocCountMap={data.spaceDocCountMap} spaces={data.spaces} spacesExpanded={!collapsedSections.has(SIDEBAR_SECTION_IDS.byKey.Spaces)}
             workspaceId={data.workspaceId}
           />
           <SidebarViewsAndTagsSection
@@ -377,8 +378,8 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
             onOpenSavedView={handleOpenSavedView} onOpenSavedViewDialog={onOpenSavedViewDialog}
             onPublishSavedView={(view) => { onCloseDrawers(); openGardenDialog({ sourceType: "saved_view", sourceId: view.id, suggestedTitle: view.name }); }}
             onSelectTag={(tagPath) => { onCloseDrawers(); void navigate({ to: "/library", search: { tag: tagPath } }); }}
-            onToggleTagsExpanded={() => toggleSectionCollapsed("tags")} onToggleViewsExpanded={() => toggleSectionCollapsed("views")}
-            savedViews={data.savedViews} tags={data.sidebarTags} tagsExpanded={!collapsedSections.has("tags")} viewsExpanded={!collapsedSections.has("views")}
+            onToggleTagsExpanded={() => toggleSectionCollapsed(SIDEBAR_SECTION_IDS.byKey.Tags)} onToggleViewsExpanded={() => toggleSectionCollapsed(SIDEBAR_SECTION_IDS.byKey.Views)}
+            savedViews={data.savedViews} tags={data.sidebarTags} tagsExpanded={!collapsedSections.has(SIDEBAR_SECTION_IDS.byKey.Tags)} viewsExpanded={!collapsedSections.has(SIDEBAR_SECTION_IDS.byKey.Views)}
           />
         </div>
       </ScrollArea>

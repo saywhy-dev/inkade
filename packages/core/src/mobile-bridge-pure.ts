@@ -489,7 +489,7 @@ function parseThemePayload(raw: unknown): MobileCanvasThemePayload | null {
     !isEnumValue(MOBILE_ACCENT_PRESETS, raw.accent) ||
     !isEnumValue(MOBILE_PAPER_MODES, raw.paperMode) ||
     !isEnumValue(MOBILE_READER_FONTS, raw.readerFont) ||
-    !isEnumValue(MOBILE_READER_FONT_SIZES, raw.fontSize)
+    !MOBILE_READER_FONT_SIZES.is(raw.fontSize)
   ) {
     return null;
   }

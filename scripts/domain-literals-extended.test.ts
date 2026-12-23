@@ -440,6 +440,30 @@ void PRIVATE_ARR;
     expect(intents?.parentName).toBe("MOBILE_CAPTURE_MORPH_MODES");
     expect(intents?.rootCanonicalName).toBe("MOBILE_CAPTURE_MORPH_MODES");
   });
+
+  test("Wave L2C non-UI preferences-pure LiteralSets and alias are registered in catalog with root and pure visibility", () => {
+    const catalog = getDomainLiteralCatalog(REPO_ROOT);
+    const waveL2C = [
+      "READER_FONT_SIZES",
+      "PRIMARY_NAV_ITEM_IDS",
+      "SIDEBAR_SECTION_IDS",
+      "SIDEBAR_BADGE_STYLES",
+      "PERSONAL_PROMPT_BUILT_IN_KEYS",
+    ] as const;
+    for (const name of waveL2C) {
+      const entry = catalog.byName.get(name);
+      expect(entry, `missing catalog entry for ${name}`).toBeDefined();
+      expect(entry?.exportedInRoot).toBe(true);
+      expect(entry?.exportedInPure).toBe(true);
+      expect(entry?.isDerivedSubset).toBe(false);
+    }
+    const mobileFontSizes = catalog.byName.get("MOBILE_READER_FONT_SIZES");
+    expect(mobileFontSizes).toBeDefined();
+    expect(mobileFontSizes?.exportedInRoot).toBe(true);
+    expect(mobileFontSizes?.exportedInPure).toBe(true);
+    expect(mobileFontSizes?.isAliasOf).toBe("READER_FONT_SIZES");
+    expect(mobileFontSizes?.rootCanonicalName).toBe("READER_FONT_SIZES");
+  });
 });
 
 describe("Wave L1 blind spot 5: ratchet-config-lock and protected-paths enforcement", () => {

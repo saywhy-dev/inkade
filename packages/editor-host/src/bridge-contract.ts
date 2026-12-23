@@ -39,7 +39,7 @@ export const DEFAULT_MOBILE_CANVAS_THEME: MobileCanvasThemePayload = {
   accent: "indigo",
   paperMode: "default",
   readerFont: "sans",
-  fontSize: "base",
+  fontSize: MOBILE_READER_FONT_SIZES.byKey.Base,
   typeset: "standard",
   motionProfile: "comfort",
   fontScale: 1,
@@ -573,7 +573,7 @@ export function parseInitialThemeFromSearch(
   const accent = parseQueryEnum(params.get("accent"), MOBILE_ACCENT_PRESETS);
   const paperMode = parseQueryEnum(params.get("paper"), MOBILE_PAPER_MODES);
   const readerFont = parseQueryEnum(params.get("font"), MOBILE_READER_FONTS);
-  const fontSize = parseQueryEnum(params.get("size"), MOBILE_READER_FONT_SIZES);
+  const fontSize = parseQueryEnum(params.get("size"), MOBILE_READER_FONT_SIZES.values);
   const typeset = parseQueryEnum(params.get("typeset"), MOBILE_TYPESET_PRESETS);
   const motionProfile = parseQueryEnum(params.get("motion"), MOBILE_MOTION_PROFILES);
   const rawScale = params.get("scale");

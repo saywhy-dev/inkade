@@ -86,7 +86,7 @@ export function extractThemePrefsFromUserPreferences(
   if (isEnumValue(MOBILE_READER_FONTS, reader.fontFamily)) {
     patch.readerFont = reader.fontFamily;
   }
-  if (isEnumValue(MOBILE_READER_FONT_SIZES, reader.fontSize)) {
+  if (MOBILE_READER_FONT_SIZES.is(reader.fontSize)) {
     patch.fontSize = reader.fontSize;
   }
   if (isEnumValue(MOBILE_PAPER_MODES, reader.paper)) {

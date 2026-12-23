@@ -51,7 +51,7 @@ export const ACCENT_OPTIONS: readonly MobileAccentPreset[] = [
   "terracotta",
 ];
 
-export const FONT_SIZE_OPTIONS: readonly MobileReaderFontSize[] = MOBILE_READER_FONT_SIZES;
+export const FONT_SIZE_OPTIONS: readonly MobileReaderFontSize[] = MOBILE_READER_FONT_SIZES.values;
 export const PAPER_OPTIONS: readonly MobilePaperMode[] = MOBILE_PAPER_MODES;
 export const READER_FONT_OPTIONS: readonly MobileReaderFont[] = MOBILE_READER_FONTS;
 
@@ -258,11 +258,11 @@ export function resolveReaderFontLabelKey(font: MobileReaderFont): ReaderFontLab
 
 export function resolveFontSizeLabelKey(size: MobileReaderFontSize): FontSizeLabelKey {
   switch (size) {
-    case "sm":
+    case MOBILE_READER_FONT_SIZES.byKey.Sm:
       return "mobile.settings.readerFontSizeSm";
-    case "base":
+    case MOBILE_READER_FONT_SIZES.byKey.Base:
       return "mobile.settings.readerFontSizeBase";
-    case "lg":
+    case MOBILE_READER_FONT_SIZES.byKey.Lg:
       return "mobile.settings.readerFontSizeLg";
   }
 }

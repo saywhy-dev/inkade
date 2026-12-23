@@ -1,4 +1,4 @@
-import { stripLeadingDuplicateExcerptTitle } from "@inkade/core";
+import { PRIMARY_NAV_ITEM_IDS, stripLeadingDuplicateExcerptTitle } from "@inkade/core";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import {
   computeFloatingDockClearance,
@@ -252,7 +252,7 @@ export function resolveToastHostBottomOffset(input: {
     if (isTabDockRoute) {
       const activeTab = resolveActiveMobileTab(input.segments, input.pathname);
       const baseClearance = computeFloatingDockClearance(input.bottomInset);
-      baseOffset = activeTab === "daily" ? baseClearance + 60 : baseClearance + 4;
+      baseOffset = activeTab === PRIMARY_NAV_ITEM_IDS.byKey.Daily ? baseClearance + 60 : baseClearance + 4;
     } else if (firstSeg === "doc" || cleanPath.startsWith("/doc/")) {
       baseOffset = Math.max(input.bottomInset, 12) + 76;
     } else if (firstSeg === "capture" || cleanPath === "/capture") {

@@ -47,8 +47,8 @@ export const THEME_PREF_SPECS = {
   } satisfies ThemePrefSpec<MobileReaderFont>,
   fontSize: {
     key: MOBILE_KV_KEYS.readerFontSize,
-    allowed: MOBILE_READER_FONT_SIZES,
-    fallback: "base",
+    allowed: MOBILE_READER_FONT_SIZES.values,
+    fallback: MOBILE_READER_FONT_SIZES.byKey.Base,
   } satisfies ThemePrefSpec<MobileReaderFontSize>,
   typeset: {
     key: MOBILE_KV_KEYS.typeset,

@@ -1,3 +1,4 @@
+import type { PrimaryNavItemId } from "@inkade/core";
 import type { InkadeTranslationSchema } from "@inkade/i18n";
 import type { PersistedPaneId } from "./preferences-store.ts";
 import type {
@@ -49,11 +50,7 @@ export type WorkspaceNavLabelKey =
   | "common.settings";
 
 export type WorkspaceNavId =
-  | "daily"
-  | "tasks"
-  | "projects"
-  | "inbox"
-  | "library"
+  | PrimaryNavItemId
   | "graph"
   | "trash"
   | "settings";

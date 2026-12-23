@@ -44,8 +44,8 @@ export type MotionProfile = (typeof MOTION_PROFILES)[number];
 export const READER_FONT_FAMILIES = ["sans", "serif", "mono"] as const;
 export type ReaderFontFamilyPref = (typeof READER_FONT_FAMILIES)[number];
 
-export const READER_FONT_SIZES = ["sm", "base", "lg"] as const;
-export type ReaderFontSizePref = (typeof READER_FONT_SIZES)[number];
+export const READER_FONT_SIZES = /*#__PURE__*/ defineLiteralSet(["sm", "base", "lg"]);
+export type ReaderFontSizePref = (typeof READER_FONT_SIZES.values)[number];
 
 export const READER_PAPER_MODES = ["default", "sepia"] as const;
 export type ReaderPaperModePref = (typeof READER_PAPER_MODES)[number];
@@ -70,17 +70,36 @@ export function makeEnumGuard<const T extends readonly string[]>(
   return (value: unknown): value is T[number] => isEnumValue(allowed, value);
 }
 
-export const PRIMARY_NAV_ITEM_IDS = ["inbox", "daily", "tasks", "projects", "library"] as const;
-export type PrimaryNavItemId = (typeof PRIMARY_NAV_ITEM_IDS)[number];
+export const PRIMARY_NAV_ITEM_IDS = /*#__PURE__*/ defineLiteralSet([
+  "inbox",
+  "daily",
+  "tasks",
+  "projects",
+  "library",
+]);
+export type PrimaryNavItemId = (typeof PRIMARY_NAV_ITEM_IDS.values)[number];
 
-export const SIDEBAR_SECTION_IDS = ["pinned", "spaces", "views", "tags"] as const;
-export type SidebarSectionId = (typeof SIDEBAR_SECTION_IDS)[number];
+export const SIDEBAR_SECTION_IDS = /*#__PURE__*/ defineLiteralSet([
+  "pinned",
+  "spaces",
+  "views",
+  "tags",
+]);
+export type SidebarSectionId = (typeof SIDEBAR_SECTION_IDS.values)[number];
 
-export const SIDEBAR_BADGE_STYLES = ["count", "dot", "hidden"] as const;
-export type SidebarBadgeStyle = (typeof SIDEBAR_BADGE_STYLES)[number];
+export const SIDEBAR_BADGE_STYLES = /*#__PURE__*/ defineLiteralSet([
+  "count",
+  "dot",
+  "hidden",
+]);
+export type SidebarBadgeStyle = (typeof SIDEBAR_BADGE_STYLES.values)[number];
 
-export const PERSONAL_PROMPT_BUILT_IN_KEYS = ["proofread", "outline", "quiz"] as const;
-export type PersonalPromptBuiltInKey = (typeof PERSONAL_PROMPT_BUILT_IN_KEYS)[number];
+export const PERSONAL_PROMPT_BUILT_IN_KEYS = /*#__PURE__*/ defineLiteralSet([
+  "proofread",
+  "outline",
+  "quiz",
+]);
+export type PersonalPromptBuiltInKey = (typeof PERSONAL_PROMPT_BUILT_IN_KEYS.values)[number];
 
 export const PERSONAL_PROMPT_TEMPLATE_MAX_COUNT = 20;
 export const PERSONAL_PROMPT_TEMPLATE_MAX_TITLE_LENGTH = 48;
@@ -96,19 +115,19 @@ export interface PersonalPromptTemplate {
 export const DEFAULT_PERSONAL_PROMPT_TEMPLATES: readonly PersonalPromptTemplate[] = [
   {
     id: "ppt_proofread",
-    builtInKey: "proofread",
+    builtInKey: PERSONAL_PROMPT_BUILT_IN_KEYS.byKey.Proofread,
     title: "Proofread",
     prompt: "Check spelling, punctuation, and grammar while preserving original meaning and Markdown formatting.",
   },
   {
     id: "ppt_outline",
-    builtInKey: "outline",
+    builtInKey: PERSONAL_PROMPT_BUILT_IN_KEYS.byKey.Outline,
     title: "Outline",
     prompt: "Distill the selected text into a clear, hierarchical Markdown outline.",
   },
   {
     id: "ppt_quiz",
-    builtInKey: "quiz",
+    builtInKey: PERSONAL_PROMPT_BUILT_IN_KEYS.byKey.Quiz,
     title: "Quiz",
     prompt: "Generate 3 concise self-check questions from the selected text with brief answer hints.",
   },
@@ -119,7 +138,7 @@ export function cloneDefaultPersonalPromptTemplates(): PersonalPromptTemplate[] 
 }
 
 function isBuiltInPromptKey(value: unknown): value is PersonalPromptBuiltInKey {
-  return isEnumValue(PERSONAL_PROMPT_BUILT_IN_KEYS, value);
+  return PERSONAL_PROMPT_BUILT_IN_KEYS.is(value);
 }
 
 function readTrimmedString(value: unknown): string {
@@ -219,10 +238,10 @@ export interface PureUserPreferences {
     readonly showAiShortcuts: boolean;
   };
   readonly reader: {
-    readonly fontFamily: "sans" | "serif" | "mono";
-    readonly fontSize: "sm" | "base" | "lg";
+    readonly fontFamily: ReaderFontFamilyPref;
+    readonly fontSize: ReaderFontSizePref;
     readonly measure: "65ch" | "72ch" | "88ch" | "full";
-    readonly paper: "default" | "sepia";
+    readonly paper: ReaderPaperModePref;
   };
   readonly sidebar: {
     readonly primaryNavOrder: PrimaryNavItemId[];
@@ -257,7 +276,7 @@ export function normalizePrimaryNavOrder(
 ): PrimaryNavItemId[] {
   const seen = new Set<PrimaryNavItemId>();
   const out: PrimaryNavItemId[] = [];
-  for (const id of [...(order ?? []), ...PRIMARY_NAV_ITEM_IDS]) {
+  for (const id of [...(order ?? []), ...PRIMARY_NAV_ITEM_IDS.values]) {
     if (!seen.has(id)) {
       seen.add(id);
       out.push(id);
@@ -329,16 +348,16 @@ export function cloneDefaultUserPreferences(): PureUserPreferences {
     },
     reader: {
       fontFamily: "sans",
-      fontSize: "base",
+      fontSize: READER_FONT_SIZES.byKey.Base,
       measure: "72ch",
       paper: "default",
     },
     sidebar: {
-      primaryNavOrder: [...PRIMARY_NAV_ITEM_IDS],
+      primaryNavOrder: [...PRIMARY_NAV_ITEM_IDS.values],
       hiddenPrimaryNav: [],
       badgedPrimaryNav: [],
-      collapsedSections: ["tags"],
-      badgeStyle: "count",
+      collapsedSections: [SIDEBAR_SECTION_IDS.byKey.Tags],
+      badgeStyle: SIDEBAR_BADGE_STYLES.byKey.Count,
     },
     appearance: {},
     personalPrompts: {

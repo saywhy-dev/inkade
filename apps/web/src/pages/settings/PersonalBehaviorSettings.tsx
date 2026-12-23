@@ -1,4 +1,4 @@
-import { DEFAULT_USER_PREFERENCES } from "@inkade/core";
+import { DEFAULT_USER_PREFERENCES, SIDEBAR_BADGE_STYLES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, InlineCallout, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import { RotateCcwIcon } from "@inkade/ui/icons";
@@ -18,7 +18,7 @@ export function PersonalBehaviorSettings(): React.ReactElement {
   const hiddenCount =
     preferences.sidebar.hiddenPrimaryNav.length +
     (preferences.layout.showAiShortcuts ? 0 : 1) +
-    (preferences.sidebar.badgeStyle === "hidden" ? 1 : 0);
+    (preferences.sidebar.badgeStyle === SIDEBAR_BADGE_STYLES.byKey.Hidden ? 1 : 0);
 
   const handleRestoreHidden = (): void => {
     updatePreferences({

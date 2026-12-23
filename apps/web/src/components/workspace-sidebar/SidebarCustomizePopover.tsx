@@ -1,6 +1,7 @@
 import {
   DEFAULT_USER_PREFERENCES,
   normalizePrimaryNavOrder,
+  SIDEBAR_BADGE_STYLES,
   type PrimaryNavItemId,
   type SidebarBadgeStyle,
   type UserPreferences,
@@ -195,9 +196,9 @@ export function SidebarCustomizePanel({
       <div className="flex flex-col gap-1.5">
         <span className="text-[11px] font-medium text-muted-foreground">{t("nav.customizeSidebarBadgesLabel")}</span>
         <SegmentedControl className="w-full" size="sm">
-          <SegmentedControlItem className="flex-1 justify-center" onClick={() => setBadgeStyle("count")} pressed={sidebarPrefs.badgeStyle === "count"}>{t("nav.customizeSidebarBadgeCount")}</SegmentedControlItem>
-          <SegmentedControlItem className="flex-1 justify-center" onClick={() => setBadgeStyle("dot")} pressed={sidebarPrefs.badgeStyle === "dot"}>{t("nav.customizeSidebarBadgeDot")}</SegmentedControlItem>
-          <SegmentedControlItem className="flex-1 justify-center" onClick={() => setBadgeStyle("hidden")} pressed={sidebarPrefs.badgeStyle === "hidden"}>{t("nav.customizeSidebarBadgeHidden")}</SegmentedControlItem>
+          <SegmentedControlItem className="flex-1 justify-center" onClick={() => setBadgeStyle(SIDEBAR_BADGE_STYLES.byKey.Count)} pressed={sidebarPrefs.badgeStyle === SIDEBAR_BADGE_STYLES.byKey.Count}>{t("nav.customizeSidebarBadgeCount")}</SegmentedControlItem>
+          <SegmentedControlItem className="flex-1 justify-center" onClick={() => setBadgeStyle(SIDEBAR_BADGE_STYLES.byKey.Dot)} pressed={sidebarPrefs.badgeStyle === SIDEBAR_BADGE_STYLES.byKey.Dot}>{t("nav.customizeSidebarBadgeDot")}</SegmentedControlItem>
+          <SegmentedControlItem className="flex-1 justify-center" onClick={() => setBadgeStyle(SIDEBAR_BADGE_STYLES.byKey.Hidden)} pressed={sidebarPrefs.badgeStyle === SIDEBAR_BADGE_STYLES.byKey.Hidden}>{t("nav.customizeSidebarBadgeHidden")}</SegmentedControlItem>
         </SegmentedControl>
       </div>
     </div>

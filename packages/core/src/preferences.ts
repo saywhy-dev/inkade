@@ -63,7 +63,7 @@ export const motionProfileSchema = z.enum(MOTION_PROFILES);
 
 export const readerFontFamilySchema = z.enum(READER_FONT_FAMILIES);
 
-export const readerFontSizeSchema = z.enum(READER_FONT_SIZES);
+export const readerFontSizeSchema = z.enum(READER_FONT_SIZES.values);
 
 export const READER_MEASURES = ["65ch", "72ch", "88ch", "full"] as const;
 export const readerMeasureSchema = z.enum(READER_MEASURES);
@@ -247,11 +247,11 @@ export type InboxTabPref = z.infer<typeof inboxTabSchema>;
 export const sidebarModeSchema = z.enum(["tree", "doc"]);
 export type SidebarModePref = z.infer<typeof sidebarModeSchema>;
 
-export const primaryNavItemIdSchema = z.enum(PRIMARY_NAV_ITEM_IDS);
+export const primaryNavItemIdSchema = z.enum(PRIMARY_NAV_ITEM_IDS.values);
 
-export const sidebarSectionIdSchema = z.enum(SIDEBAR_SECTION_IDS);
+export const sidebarSectionIdSchema = z.enum(SIDEBAR_SECTION_IDS.values);
 
-export const sidebarBadgeStyleSchema = z.enum(SIDEBAR_BADGE_STYLES);
+export const sidebarBadgeStyleSchema = z.enum(SIDEBAR_BADGE_STYLES.values);
 
 export const DEFAULT_HOME_VIEWS = ["last", "daily", "tasks", "inbox", "library"] as const;
 export const defaultHomeViewSchema = z.enum(DEFAULT_HOME_VIEWS);
@@ -395,14 +395,14 @@ export const readerPreferencesSchema = z.object({
 });
 
 const sidebarBaseShape = {
-  primaryNavOrder: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.length),
-  hiddenPrimaryNav: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.length - 1),
-  badgedPrimaryNav: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.length),
-  collapsedSections: z.array(sidebarSectionIdSchema).max(SIDEBAR_SECTION_IDS.length),
+  primaryNavOrder: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.values.length),
+  hiddenPrimaryNav: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.values.length - 1),
+  badgedPrimaryNav: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.values.length),
+  collapsedSections: z.array(sidebarSectionIdSchema).max(SIDEBAR_SECTION_IDS.values.length),
   badgeStyle: sidebarBadgeStyleSchema,
 };
 export const sidebarPreferencesSchema = z.object({
-  primaryNavOrder: sidebarBaseShape.primaryNavOrder.default(() => [...PRIMARY_NAV_ITEM_IDS]),
+  primaryNavOrder: sidebarBaseShape.primaryNavOrder.default(() => [...PRIMARY_NAV_ITEM_IDS.values]),
   hiddenPrimaryNav: sidebarBaseShape.hiddenPrimaryNav.default(() => [] as PrimaryNavItemId[]),
   badgedPrimaryNav: sidebarBaseShape.badgedPrimaryNav.default(
     () => [] as PrimaryNavItemId[],
@@ -420,7 +420,7 @@ export const personalPromptTemplateSchema = z.object({
   id: z.string().trim().min(1).max(64),
   title: z.string().trim().min(1).max(PERSONAL_PROMPT_TEMPLATE_MAX_TITLE_LENGTH),
   prompt: z.string().trim().min(1).max(PERSONAL_PROMPT_TEMPLATE_MAX_PROMPT_LENGTH),
-  builtInKey: z.enum(PERSONAL_PROMPT_BUILT_IN_KEYS).optional(),
+  builtInKey: z.enum(PERSONAL_PROMPT_BUILT_IN_KEYS.values).optional(),
 });
 
 const personalPromptsBaseShape = {

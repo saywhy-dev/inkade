@@ -2,6 +2,7 @@ import {
   INKADE_BLOCK_REF_REGEX,
   INKADE_WIKILINK_REGEX,
   mapMarkdownOutsideCode,
+  MOBILE_READER_FONT_SIZES,
   parseWikilinkInner,
 } from "@inkade/core";
 import type React from "react";
@@ -44,9 +45,9 @@ export function resolveReaderProseMetrics(
   options: ReaderProseMetricsOptions = {},
 ): ReaderProseMetrics {
   let fontSize: number = theme.typography.proseBody.fontSize;
-  if (theme.fontSize === "sm") {
+  if (theme.fontSize === MOBILE_READER_FONT_SIZES.byKey.Sm) {
     fontSize = 15.5;
-  } else if (theme.fontSize === "lg") {
+  } else if (theme.fontSize === MOBILE_READER_FONT_SIZES.byKey.Lg) {
     fontSize = 18.5;
   }
 

@@ -485,10 +485,14 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
         defaultAdeKind: "Claude-Code",
         surfaceTheme: "dark-dimmed",
         accentPreset: "indigo",
+        uiSkinId: "linear",
+        iconPackPreference: "lucide",
       });
       expect(saved.defaultAdeKind).toBe("claude-code");
       expect(saved.surfaceTheme).toBe("dark-dimmed");
       expect(saved.accentPreset).toBe("indigo");
+      expect(saved.uiSkinId).toBe("linear");
+      expect(saved.iconPackPreference).toBe("lucide");
 
       // Legacy or corrupted appearance values fall back safely while preserving valid host slugs
       store.set(
@@ -497,12 +501,16 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
           defaultAdeKind: "cursor",
           surfaceTheme: "unknown-theme",
           accentPreset: "neon-pink",
+          uiSkinId: "unknown-skin",
+          iconPackPreference: "unknown-pack",
         }),
       );
       const loaded = await loadClipperSettings();
       expect(loaded.defaultAdeKind).toBe("cursor");
       expect(loaded.surfaceTheme).toBe("system");
       expect(loaded.accentPreset).toBe("mono");
+      expect(loaded.uiSkinId).toBe("inkade");
+      expect(loaded.iconPackPreference).toBe("auto");
     } finally {
       if (prevStorageDescriptor) {
         Object.defineProperty(globalThis, "localStorage", prevStorageDescriptor);
