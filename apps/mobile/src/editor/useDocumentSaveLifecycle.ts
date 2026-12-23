@@ -257,10 +257,35 @@ function useDocumentSaveMutations(args: {
   const pendingSettlementsRef = useRef<Map<string, PendingCrashDraftSettlement>>(new Map());
   const reconcilingRef = useRef(false);
   const reconcileQueuedRef = useRef(false);
+  const localSaveCountRef = useRef(0);
+  const mountedRef = useRef(true);
+  const [localSavePendingCount, setLocalSavePendingCount] = useState(0);
   const activeDocIdRef = useRef<string | null>(documentId ?? document?.id ?? null);
   useLayoutEffect(() => {
     activeDocIdRef.current = documentId ?? document?.id ?? null;
   }, [document?.id, documentId]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const trackLocalSave = useCallback(async <T,>(run: () => Promise<T>): Promise<T> => {
+    localSaveCountRef.current += 1;
+    if (mountedRef.current) {
+      setLocalSavePendingCount(localSaveCountRef.current);
+    }
+    try {
+      return await run();
+    } finally {
+      localSaveCountRef.current = Math.max(0, localSaveCountRef.current - 1);
+      if (mountedRef.current) {
+        setLocalSavePendingCount(localSaveCountRef.current);
+      }
+    }
+  }, []);
 
   const reconcilePendingSettlements = useCallback(async (): Promise<void> => {
     const engine = syncCtx?.engine;
@@ -379,29 +404,31 @@ function useDocumentSaveMutations(args: {
           baseVersion: payload.expectedVersion,
           markdown: payload.markdown,
         });
-        void settleLocalDocumentSave({
-          session: localVaultSession,
-          document,
-          payload,
-          latestDraftMarkdownRef,
-          activeDocIdRef,
-          saveOwnerKey,
-          cancelPendingCrashDraft,
-          setIsDirty,
-          recordApplied: () =>
-            mutationAck.record(targetDocId, {
-              sequence: attemptSeq,
-              mutationId: null,
-              outcome: "applied",
-            }),
-          recordFailed: () =>
-            mutationAck.record(targetDocId, {
-              sequence: attemptSeq,
-              mutationId: null,
-              outcome: "failed",
-            }),
-          showErrorToast: () => showToast({ message: t("document.saveFailed"), tone: "error" }),
-        });
+        void trackLocalSave(() =>
+          settleLocalDocumentSave({
+            session: localVaultSession,
+            document,
+            payload,
+            latestDraftMarkdownRef,
+            activeDocIdRef,
+            saveOwnerKey,
+            cancelPendingCrashDraft,
+            setIsDirty,
+            recordApplied: () =>
+              mutationAck.record(targetDocId, {
+                sequence: attemptSeq,
+                mutationId: null,
+                outcome: "applied",
+              }),
+            recordFailed: () =>
+              mutationAck.record(targetDocId, {
+                sequence: attemptSeq,
+                mutationId: null,
+                outcome: "failed",
+              }),
+            showErrorToast: () => showToast({ message: t("document.saveFailed"), tone: "error" }),
+          }),
+        );
         return;
       }
       latestDraftMarkdownRef.current = payload.markdown;
@@ -499,6 +526,7 @@ function useDocumentSaveMutations(args: {
       showToast,
       syncCtx?.engine,
       t,
+      trackLocalSave,
     ],
   );
 
@@ -513,15 +541,17 @@ function useDocumentSaveMutations(args: {
           showToast({ message: t("document.saveFailed"), tone: "error" });
           return;
         }
-        return applyLocalVaultOutlineBatch({
-          writer: localVaultSession.writer,
-          replicaStore: localVaultSession.observedReplicaStore,
-          documentId: asDocumentId(payload.documentId),
-          operations: payload.operations,
-        }).catch((error) => {
-          console.warn("[mobile-document-save] local vault outline batch failed", error);
-          showToast({ message: t("document.saveFailed"), tone: "error" });
-        });
+        return trackLocalSave(() =>
+          applyLocalVaultOutlineBatch({
+            writer: localVaultSession.writer,
+            replicaStore: localVaultSession.observedReplicaStore,
+            documentId: asDocumentId(payload.documentId),
+            operations: payload.operations,
+          }).catch((error) => {
+            console.warn("[mobile-document-save] local vault outline batch failed", error);
+            showToast({ message: t("document.saveFailed"), tone: "error" });
+          }),
+        );
       }
       outlineBatchMutation.mutate({
         documentId: asDocumentId(payload.documentId),
@@ -529,10 +559,22 @@ function useDocumentSaveMutations(args: {
         operations: payload.operations,
       });
     },
-    [document?.dailyDate, localVaultSession, outlineBatchMutation, sessionMode, showToast, t],
+    [
+      document?.dailyDate,
+      localVaultSession,
+      outlineBatchMutation,
+      sessionMode,
+      showToast,
+      t,
+      trackLocalSave,
+    ],
   );
 
-  const isSaving = saveContentMutation.isPending || outlineBatchMutation.isPending;
+  const isLocalOnly = sessionMode === "local_only";
+  const isSaving =
+    saveContentMutation.isPending ||
+    outlineBatchMutation.isPending ||
+    localSavePendingCount > 0;
   let autosaveStatus: DocumentAutosaveStatus = DOCUMENT_AUTOSAVE_STATUSES.byKey.Saved;
   if (isSaving) autosaveStatus = DOCUMENT_AUTOSAVE_STATUSES.byKey.Saving;
   else if (isDirty) autosaveStatus = DOCUMENT_AUTOSAVE_STATUSES.byKey.Unsaved;
@@ -540,7 +582,7 @@ function useDocumentSaveMutations(args: {
     documentId: documentId ?? document?.id ?? null,
     isDirty,
     autosaveStatus,
-    localOnly: !isOnline,
+    localOnly: isLocalOnly,
     mutationAck,
   });
 

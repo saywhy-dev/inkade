@@ -38,7 +38,10 @@ import {
   deleteDocumentFtsInTx,
   deleteEntityRowsInTx,
   LOCAL_VAULT_COMMIT_SEQ_META_KEY,
+  LOCAL_VAULT_PROPERTY_INDEX_VERSION,
+  LOCAL_VAULT_PROPERTY_INDEX_VERSION_META_KEY,
   readExistingVersionInTx,
+  rebuildLocalVaultPropertyIndexIfNeeded,
   refreshDocumentFtsInTx,
   runInLocalVaultTx,
   upsertLocalEntityRowInTx,
@@ -51,7 +54,11 @@ import {
   type MobileSharedSyncStores,
 } from "./sync-sqlite-store.ts";
 
-export { LOCAL_VAULT_COMMIT_SEQ_META_KEY };
+export {
+  LOCAL_VAULT_COMMIT_SEQ_META_KEY,
+  LOCAL_VAULT_PROPERTY_INDEX_VERSION,
+  LOCAL_VAULT_PROPERTY_INDEX_VERSION_META_KEY,
+};
 export type {
   LocalOutlineNodePatchOp,
   LocalVaultCustomObjectInput,
@@ -182,6 +189,10 @@ export async function openLocalVaultStore(
     registryState.status === "corrupt" ||
     registryEntry?.status === "migrated_snapshot" ||
     registryEntry?.status === "archived";
+
+  if (!schemaState.readOnlyDueToSchemaMismatch && !initiallyFrozen) {
+    await rebuildLocalVaultPropertyIndexIfNeeded(executor);
+  }
 
   const cached: CachedVaultHandle = {
     db,

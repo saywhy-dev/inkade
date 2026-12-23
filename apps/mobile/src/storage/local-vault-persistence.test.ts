@@ -51,6 +51,8 @@ import {
 import {
   closeLocalVaultStore,
   LOCAL_VAULT_COMMIT_SEQ_META_KEY,
+  LOCAL_VAULT_PROPERTY_INDEX_VERSION,
+  LOCAL_VAULT_PROPERTY_INDEX_VERSION_META_KEY,
   LocalVaultReadOnlyError,
   openLocalVaultStore,
   resetLocalVaultHandleCacheForTesting,
@@ -791,5 +793,191 @@ describe("local vault persistence layer (S4.2 · K08)", () => {
       await session.dispose();
     }
     expect(session.principal.canWrite).toBe(false);
+  });
+
+  test("Slice 0.3: rebuilds legacy v1 property index on open using orthogonal version key and skips writes when idempotent, mismatched, or frozen", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "inkade-lv-prop-rebuild-"));
+    const vaultId = createLocalVaultId();
+    const dbPath = join(tmpDir, resolveLocalVaultDbName(vaultId));
+    const seedV1Vault = async (targetPath: string, opts?: { readonly contractOverride?: string }) => {
+      const disk = openDiskSqliteExecutor(targetPath);
+      const handle = await openLocalVaultStore(vaultId, { executor: disk.executor });
+      const origContract = await handle.stores.executor.get<{ readonly value_text: string }>(
+        "SELECT value_text FROM local_outbox_meta WHERE key = ?",
+        [MOBILE_SYNC_SCHEMA_CONTRACT_KEY],
+      );
+      await handle.stores.executor.run(
+        "DELETE FROM local_outbox_meta WHERE key = ?",
+        [LOCAL_VAULT_PROPERTY_INDEX_VERSION_META_KEY],
+      );
+      await handle.stores.executor.run(
+        `INSERT INTO local_replica_entities (
+          entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+          sync_seq, version, updated_at, data_json, oversize
+        ) VALUES ('document:doc_legacy', 'document', 'doc_legacy', 'spc_1', 'document', 'doc_legacy', 1, 1, '2026-12-23T00:00:00.000Z', ?, 0)`,
+        [JSON.stringify({ properties: { price: 12.3456, badDate: "2026-99-99" } })],
+      );
+      await handle.stores.executor.run(
+        `INSERT INTO local_replica_entities (
+          entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
+          sync_seq, version, updated_at, data_json, oversize
+        ) VALUES ('custom:book:obj_legacy', 'custom:book', 'obj_legacy', 'spc_1', 'custom:book', 'obj_legacy', 2, 1, '2026-12-23T00:00:00.000Z', ?, 0)`,
+        [JSON.stringify({ data: { score: -2.5 } })],
+      );
+      await handle.stores.executor.run(
+        "DELETE FROM local_replica_property_index",
+      );
+      await handle.stores.executor.run(
+        `INSERT INTO local_replica_property_index (
+          entity_key, entity_type, entity_id, space_id, field_key, value_index,
+          value_text, value_num_int, value_date, value_bool, updated_at
+        ) VALUES ('document:doc_legacy', 'document', 'doc_legacy', 'spc_1', 'price', 0, '12.3456', 12, NULL, NULL, '2026-12-23T00:00:00.000Z')`,
+      );
+      if (opts?.contractOverride) {
+        await handle.stores.executor.run(
+          "INSERT INTO local_outbox_meta (key, value_text) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_text = excluded.value_text",
+          [MOBILE_SYNC_SCHEMA_CONTRACT_KEY, opts.contractOverride],
+        );
+      }
+      await handle.close();
+      disk.close();
+      return origContract?.value_text ?? null;
+    };
+
+    const wrapWriteSpy = (base: ReturnType<typeof openDiskSqliteExecutor>["executor"]) => {
+      const writes: string[] = [];
+      const executor: typeof base = {
+        ...base,
+        run: (sql, params) => {
+          writes.push(sql);
+          return base.run(sql, params);
+        },
+        ...(typeof base.transaction === "function"
+          ? {
+              transaction: <T,>(fn: (tx: typeof base) => T | Promise<T>) =>
+                base.transaction
+                  ? base.transaction((tx) =>
+                      fn({
+                        ...tx,
+                        run: (sql, params) => {
+                          writes.push(sql);
+                          return tx.run(sql, params);
+                        },
+                      }),
+                    )
+                  : Promise.reject(new Error("Missing transaction")),
+            }
+          : {}),
+      };
+      return { executor, writes };
+    };
+
+    try {
+      // 1) Normal legacy v1 vault rebuilds to 10,000x scale and preserves MOBILE_SYNC_SCHEMA_CONTRACT_KEY.
+      const originalContract = await seedV1Vault(dbPath);
+      expect(originalContract).not.toBeNull();
+      const disk2 = openDiskSqliteExecutor(dbPath);
+      const handle2 = await openLocalVaultStore(vaultId, { executor: disk2.executor });
+      expect(handle2.readOnlyDueToSchemaMismatch).toBe(false);
+      expect(handle2.isFrozen()).toBe(false);
+      const rebuiltRows = await handle2.stores.executor.all<{
+        readonly entity_key: string;
+        readonly field_key: string;
+        readonly value_num_int: number | null;
+        readonly value_date: string | null;
+      }>(
+        "SELECT entity_key, field_key, value_num_int, value_date FROM local_replica_property_index ORDER BY entity_key, field_key",
+      );
+      expect(rebuiltRows).toEqual([
+        { entity_key: "custom:book:obj_legacy", field_key: "score", value_num_int: -25000, value_date: null },
+        { entity_key: "document:doc_legacy", field_key: "badDate", value_num_int: null, value_date: null },
+        { entity_key: "document:doc_legacy", field_key: "price", value_num_int: 123456, value_date: null },
+      ]);
+      expect(
+        await handle2.stores.executor.get<{ readonly value_text: string }>(
+          "SELECT value_text FROM local_outbox_meta WHERE key = ?",
+          [LOCAL_VAULT_PROPERTY_INDEX_VERSION_META_KEY],
+        ),
+      ).toEqual({ value_text: LOCAL_VAULT_PROPERTY_INDEX_VERSION });
+      expect(
+        await handle2.stores.executor.get<{ readonly value_text: string }>(
+          "SELECT value_text FROM local_outbox_meta WHERE key = ?",
+          [MOBILE_SYNC_SCHEMA_CONTRACT_KEY],
+        ),
+      ).toEqual({ value_text: originalContract! });
+      await handle2.close();
+      disk2.close();
+
+      // 2) Second open performs 0 writes (idempotent).
+      const disk3 = openDiskSqliteExecutor(dbPath);
+      const spy3 = wrapWriteSpy(disk3.executor);
+      const handle3 = await openLocalVaultStore(vaultId, { executor: spy3.executor });
+      expect(spy3.writes).toEqual([]);
+      await handle3.close();
+      disk3.close();
+
+      // 3) Schema mismatch skips rebuild with 0 writes.
+      const mismatchPath = join(tmpDir, "mismatch.db");
+      await seedV1Vault(mismatchPath, { contractOverride: "999:stale-hash" });
+      const diskMismatch = openDiskSqliteExecutor(mismatchPath);
+      const spyMismatch = wrapWriteSpy(diskMismatch.executor);
+      const handleMismatch = await openLocalVaultStore(vaultId, { executor: spyMismatch.executor });
+      expect(handleMismatch.readOnlyDueToSchemaMismatch).toBe(true);
+      expect(spyMismatch.writes).toEqual([]);
+      expect(
+        await handleMismatch.stores.executor.get(
+          "SELECT value_text FROM local_outbox_meta WHERE key = ?",
+          [LOCAL_VAULT_PROPERTY_INDEX_VERSION_META_KEY],
+        ),
+      ).toBeNull();
+      expect(
+        await handleMismatch.stores.executor.get<{ readonly value_num_int: number }>(
+          "SELECT value_num_int FROM local_replica_property_index WHERE entity_key = 'document:doc_legacy'",
+        ),
+      ).toEqual({ value_num_int: 12 });
+      await handleMismatch.close();
+      diskMismatch.close();
+
+      // 4) Frozen vault states (corrupt registry, migrated_snapshot, archived) skip rebuild with 0 writes.
+      const frozenPath = join(tmpDir, "frozen.db");
+      await seedV1Vault(frozenPath);
+      const frozenScenarios: readonly (() => void)[] = [
+        () => writeKvString(MOBILE_KV_KEYS.localVaultRegistry, "{corrupt-json"),
+        () => {
+          removeKvKey(MOBILE_KV_KEYS.localVaultRegistry);
+          registerLocalVault(vaultId, { nowIso: "2026-12-23T00:00:00.000Z" });
+          updateLocalVaultStatus(vaultId, "migrated_snapshot", { nowIso: "2026-12-23T00:01:00.000Z" });
+        },
+        () => {
+          removeKvKey(MOBILE_KV_KEYS.localVaultRegistry);
+          registerLocalVault(vaultId, { nowIso: "2026-12-23T00:00:00.000Z" });
+          updateLocalVaultStatus(vaultId, "archived", { nowIso: "2026-12-23T00:01:00.000Z" });
+        },
+      ];
+      for (const setupFrozen of frozenScenarios) {
+        setupFrozen();
+        const diskFrozen = openDiskSqliteExecutor(frozenPath);
+        const spyFrozen = wrapWriteSpy(diskFrozen.executor);
+        const handleFrozen = await openLocalVaultStore(vaultId, { executor: spyFrozen.executor });
+        expect(handleFrozen.isFrozen()).toBe(true);
+        expect(spyFrozen.writes).toEqual([]);
+        expect(
+          await handleFrozen.stores.executor.get(
+            "SELECT value_text FROM local_outbox_meta WHERE key = ?",
+            [LOCAL_VAULT_PROPERTY_INDEX_VERSION_META_KEY],
+          ),
+        ).toBeNull();
+        expect(
+          await handleFrozen.stores.executor.get<{ readonly value_num_int: number }>(
+            "SELECT value_num_int FROM local_replica_property_index WHERE entity_key = 'document:doc_legacy'",
+          ),
+        ).toEqual({ value_num_int: 12 });
+        await handleFrozen.close();
+        diskFrozen.close();
+      }
+    } finally {
+      removeKvKey(MOBILE_KV_KEYS.localVaultRegistry);
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,9 +1,15 @@
 import {
+  asSpaceId,
+  asWorkspaceId,
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
+  extractEntityPropertyIndexRows,
   ignoreExpectedError,
+  isOpenEntityType,
   isPlainRecord,
+  isValidPropertyDateString,
+  PROPERTY_FIELD_TYPES,
   stripTagPrefix,
   type OpenEntityType,
 } from "@inkade/core";
@@ -11,6 +17,8 @@ import { augmentTextForSqliteFts, type SqliteExecutor } from "@inkade/sync-engin
 import { readBoolInt, readStr, readStrOrEmpty } from "./local-vault-record-readers.ts";
 
 export const LOCAL_VAULT_COMMIT_SEQ_META_KEY = "local_vault_commit_seq";
+export const LOCAL_VAULT_PROPERTY_INDEX_VERSION_META_KEY = "local_vault_property_index_version";
+export const LOCAL_VAULT_PROPERTY_INDEX_VERSION = "2";
 
 const UPSERT_LOCAL_ENTITY_SQL = `INSERT INTO local_replica_entities (
   entity_key, entity_type, entity_id, space_id, scope_root_type, scope_root_id,
@@ -136,7 +144,37 @@ async function syncEntityTagsInTx(
   }
 }
 
-async function syncEntityPropertyIndexInTx(
+function scaleNumericPropertyWithCore(
+  fieldKey: string,
+  value: number,
+  entityType: OpenEntityType,
+  entityId: string,
+  updatedAt: string,
+): number | null {
+  const rows = extractEntityPropertyIndexRows({
+    workspaceId: asWorkspaceId("ws_replica"),
+    spaceId: asSpaceId("spc_none"),
+    entityType,
+    entityId,
+    schemaVersion: 1,
+    updatedAt,
+    properties: { [fieldKey]: value },
+    fields: [
+      {
+        key: fieldKey,
+        label: fieldKey,
+        type: PROPERTY_FIELD_TYPES.byKey.Number,
+        options: [],
+        showInTable: true,
+        showInCard: true,
+        requiredByAgent: false,
+      },
+    ],
+  });
+  return rows[0]?.valueNumInt ?? null;
+}
+
+async function insertEntityPropertyIndexInTx(
   tx: SqliteExecutor,
   entityKey: string,
   entityType: OpenEntityType,
@@ -145,7 +183,6 @@ async function syncEntityPropertyIndexInTx(
   updatedAt: string,
   data: Record<string, unknown>,
 ): Promise<void> {
-  await tx.run("DELETE FROM local_replica_property_index WHERE entity_key = ?", [entityKey]);
   const propsRaw = extractPropsRecord(entityType, data);
   if (!propsRaw) return;
 
@@ -160,13 +197,14 @@ async function syncEntityPropertyIndexInTx(
       let valBool: number | null = null;
       if (typeof item === "boolean") {
         valBool = item ? 1 : 0;
-      } else if (typeof item === "number" && Number.isFinite(item)) {
-        valNumInt = Math.trunc(item);
-        valText = String(item);
+      } else if (typeof item === "number") {
+        valNumInt = scaleNumericPropertyWithCore(fieldKey, item, entityType, entityId, updatedAt);
+        if (valNumInt === null) continue;
       } else if (typeof item === "string") {
         valText = item;
-        if (/^\d{4}-\d{2}-\d{2}/.test(item)) {
-          valDate = item;
+        const trimmed = item.trim();
+        if (isValidPropertyDateString(trimmed)) {
+          valDate = trimmed;
         }
       } else {
         valText = JSON.stringify(item);
@@ -180,6 +218,74 @@ async function syncEntityPropertyIndexInTx(
       );
     }
   }
+}
+
+async function syncEntityPropertyIndexInTx(
+  tx: SqliteExecutor,
+  entityKey: string,
+  entityType: OpenEntityType,
+  entityId: string,
+  spaceId: string | null,
+  updatedAt: string,
+  data: Record<string, unknown>,
+): Promise<void> {
+  await tx.run("DELETE FROM local_replica_property_index WHERE entity_key = ?", [entityKey]);
+  await insertEntityPropertyIndexInTx(tx, entityKey, entityType, entityId, spaceId, updatedAt, data);
+}
+
+/**
+ * Rebuilds `local_replica_property_index` once in a single transaction using an orthogonal
+ * version marker in `local_outbox_meta` (never touching `MOBILE_SYNC_SCHEMA_CONTRACT_KEY`).
+ * Returns `true` when rebuilt, `false` when already at the target version (0 writes).
+ */
+export async function rebuildLocalVaultPropertyIndexIfNeeded(
+  executor: SqliteExecutor,
+): Promise<boolean> {
+  return runInLocalVaultTx(executor, async (tx) => {
+    const versionRow = await tx.get<{ readonly value_text?: string }>(
+      "SELECT value_text FROM local_outbox_meta WHERE key = ?",
+      [LOCAL_VAULT_PROPERTY_INDEX_VERSION_META_KEY],
+    );
+    if (versionRow?.value_text === LOCAL_VAULT_PROPERTY_INDEX_VERSION) {
+      return false;
+    }
+    await tx.run("DELETE FROM local_replica_property_index");
+    const entityRows = await tx.all<{
+      readonly entity_key: string;
+      readonly entity_type: string;
+      readonly entity_id: string;
+      readonly space_id: string | null;
+      readonly updated_at: string;
+      readonly data_json: string;
+    }>(
+      "SELECT entity_key, entity_type, entity_id, space_id, updated_at, data_json FROM local_replica_entities",
+    );
+    for (const row of entityRows) {
+      if (!isOpenEntityType(row.entity_type)) continue;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(row.data_json) as unknown;
+      } catch (err) {
+        ignoreExpectedError(err, "parse_invalid");
+        continue;
+      }
+      if (!isPlainRecord(parsed)) continue;
+      await insertEntityPropertyIndexInTx(
+        tx,
+        row.entity_key,
+        row.entity_type,
+        row.entity_id,
+        row.space_id,
+        row.updated_at,
+        parsed,
+      );
+    }
+    await tx.run(
+      "INSERT INTO local_outbox_meta (key, value_text) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_text = excluded.value_text",
+      [LOCAL_VAULT_PROPERTY_INDEX_VERSION_META_KEY, LOCAL_VAULT_PROPERTY_INDEX_VERSION],
+    );
+    return true;
+  });
 }
 
 export async function upsertLocalEntityRowInTx(
