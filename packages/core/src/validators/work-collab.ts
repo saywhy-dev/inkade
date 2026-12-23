@@ -16,7 +16,7 @@ import {
 } from "../ids.ts";
 import { openEntityTypeSchema } from "../open-objects/types.ts";
 import { calendarIcsFeedQuerySchema, listScheduledTasksQuerySchema } from "../types/calendar.ts";
-import { adeThreadStatusSchema, isoTimestampSchema } from "../types/common.ts";
+import { adeThreadStatusSchema, COMMENT_STATUS_FILTERS, isoTimestampSchema } from "../types/common.ts";
 import { commentAuthorTypeSchema } from "../types/entity-comment.ts";
 import { optionalBooleanQuerySchema } from "../types/route-queries.ts";
 import {
@@ -124,7 +124,7 @@ export const reorderWorkflowStatesBodySchema = z.object({
 export const listCommentThreadsRouteQuerySchema = z.object({
   targetType: openEntityTypeSchema,
   targetId: z.string().trim().min(1).max(160),
-  status: z.enum(["open", "resolved", "all"]).default("all"),
+  status: z.enum(COMMENT_STATUS_FILTERS.values).default(COMMENT_STATUS_FILTERS.byKey.All),
 });
 
 export const replyEntityCommentBodySchema = z.object({

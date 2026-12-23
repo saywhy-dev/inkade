@@ -86,7 +86,7 @@
   },
   "packages/core/src/contracts/work-collab.ts": {
     "inkade-arch/no-domain-type-union": {
-      "count": 4
+      "count": 2
     }
   },
   "packages/core/src/deep-link.ts": {
@@ -811,9 +811,6 @@
   },
   "packages/sdk/src/query-keys.ts": {
     "inkade-arch/no-domain-literal-write": {
-      "count": 1
-    },
-    "inkade-arch/no-domain-type-union": {
       "count": 1
     }
   },

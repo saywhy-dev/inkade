@@ -2,6 +2,7 @@ import {
   asSpaceId,
   DOCUMENT_KINDS,
   isPlainRecord,
+  QUICK_CAPTURE_DESTINATIONS,
   truncateText,
   type DocumentId,
   type DocumentRecord,
@@ -93,7 +94,7 @@ async function performCaptureSubmit(deps: CaptureSubmitDeps): Promise<void> {
   const openTarget =
     params.navigation !== undefined
       ? () => {
-          if (values.target === "daily") {
+          if (values.target === QUICK_CAPTURE_DESTINATIONS.byKey.Daily) {
             params.navigation?.openDaily(
               targetDailyDate,
               result.nodeId ? { nodeId: result.nodeId } : undefined,
@@ -229,7 +230,7 @@ async function executeLocalFirstDrawerCapture(ctx: {
 }): Promise<{ readonly mode: "daily" | "doc"; readonly docId: DocumentId | null; readonly nodeId: OutlineNodeId | null; readonly title: string }> {
   const { values, trimmed, todayDate, isOffline, client, queryClient, syncCtx, readyAttachments } = ctx;
   const attachmentLinks = formatUninsertedAttachmentLinks(readyAttachments);
-  if (values.target === "daily") {
+  if (values.target === QUICK_CAPTURE_DESTINATIONS.byKey.Daily) {
     const dailyText = attachmentLinks
       ? trimmed
         ? `${trimmed}${trimmed.includes("\n") ? "\n" : " "}${attachmentLinks}`
@@ -270,7 +271,7 @@ async function executeLocalFirstDrawerCapture(ctx: {
   const title = inferCaptureTitle(trimmed, values.title, titleFallback, 72);
   const created = await ctx.localFirstCreateDoc.mutateAsync({
     spaceId: targetSpaceId,
-    kind: values.target === "space" ? (values.docKind ?? "article") : "clip",
+    kind: values.target === QUICK_CAPTURE_DESTINATIONS.byKey.Space ? (values.docKind ?? "article") : "clip",
     title,
     contentMarkdown: trimmed,
     tags: parseCaptureTags(values.tagsText, trimmed),
@@ -300,7 +301,7 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
         }
         const { text, tagsText, target, spaceId } = params.getValues();
         const fallbackSpaceId =
-          target === "space" && spaceId.trim()
+          target === QUICK_CAPTURE_DESTINATIONS.byKey.Space && spaceId.trim()
             ? asSpaceId(spaceId.trim())
             : params.ingestSpaceId || params.defaultInboxSpaceId;
         return sdkClient.clips.ingestUrl({

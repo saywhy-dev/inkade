@@ -52,7 +52,11 @@ import {
   type QuickCaptureDestination,
   type QuickCaptureIntent,
 } from "./quick-capture-types.ts";
-import { DOCUMENT_KINDS } from "@inkade/core";
+import {
+  DOCUMENT_KINDS,
+  QUICK_CAPTURE_DESTINATIONS,
+  QUICK_CAPTURE_INTENTS as CORE_QUICK_CAPTURE_INTENTS,
+} from "@inkade/core";
 
 const INTENT_LABEL_KEYS = {
   note: "composer.intentNote",
@@ -161,11 +165,11 @@ function countActiveSecondaryProps(
   draft: ReturnType<typeof useQuickCaptureDraft>,
 ): number {
   let count = 0;
-  if (draft.intent === "task") {
+  if (draft.intent === CORE_QUICK_CAPTURE_INTENTS.byKey.Task) {
     return count;
   }
-  if (draft.destination === "space" && draft.docKind === DOCUMENT_KINDS.byKey.Outline) count += 1;
-  if (draft.destination === "daily" && draft.captureAsTodo) count += 1;
+  if (draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space && draft.docKind === DOCUMENT_KINDS.byKey.Outline) count += 1;
+  if (draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Daily && draft.captureAsTodo) count += 1;
   return count;
 }
 
@@ -189,9 +193,13 @@ export function QuickCaptureChipBar({
   const { t } = useInkadeTranslation();
   const draft = useQuickCaptureDraft();
   const actions = useQuickCaptureActions();
-  const isTask = draft.intent === "task";
-  const isSpaceNote = draft.intent === "note" && draft.destination === "space";
-  const isDailyNote = draft.intent === "note" && draft.destination === "daily";
+  const isTask = draft.intent === CORE_QUICK_CAPTURE_INTENTS.byKey.Task;
+  const isSpaceNote =
+    draft.intent === CORE_QUICK_CAPTURE_INTENTS.byKey.Note &&
+    draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space;
+  const isDailyNote =
+    draft.intent === CORE_QUICK_CAPTURE_INTENTS.byKey.Note &&
+    draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Daily;
   const hasSecondaryItems = isSpaceNote || isDailyNote;
   const activeSecondaryCount = countActiveSecondaryProps(draft);
 
@@ -292,9 +300,9 @@ function ComposerSubmitLabel({
   readonly destination: QuickCaptureDestination;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  if (intent === "task") return <span>{t("composer.createTask")}</span>;
-  if (destination === "daily") return <span>{t("dialogs.writeToDaily")}</span>;
-  if (destination === "inbox") return <span>{t("dialogs.saveToInboxBtn")}</span>;
+  if (intent === CORE_QUICK_CAPTURE_INTENTS.byKey.Task) return <span>{t("composer.createTask")}</span>;
+  if (destination === QUICK_CAPTURE_DESTINATIONS.byKey.Daily) return <span>{t("dialogs.writeToDaily")}</span>;
+  if (destination === QUICK_CAPTURE_DESTINATIONS.byKey.Inbox) return <span>{t("dialogs.saveToInboxBtn")}</span>;
   return <span>{t("composer.create")}</span>;
 }
 
@@ -308,8 +316,10 @@ export function ComposerSplitButton(): React.ReactElement {
   const { preferences } = useUserPreferences();
   const canDispatch =
     preferences.layout.showAiShortcuts &&
-    !(draft.intent === "note" && draft.destination === "daily");
-  const canExpandToFullDraft = draft.intent === "note" && draft.destination === "space";
+    !(draft.intent === CORE_QUICK_CAPTURE_INTENTS.byKey.Note && draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Daily);
+  const canExpandToFullDraft =
+    draft.intent === CORE_QUICK_CAPTURE_INTENTS.byKey.Note &&
+    draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space;
   const disabled = attachments.uploading || attachments.importingPdf;
 
   return (

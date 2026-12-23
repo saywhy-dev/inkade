@@ -9,6 +9,9 @@ import {
   type OutlineNodeId,
   parseIndentedMarkdownToOutlineEntries,
   parseTagListInput,
+  QUICK_CAPTURE_DESTINATIONS,
+  type EditableDocumentKind,
+  type QuickCaptureDestination,
   type Space,
   type SpaceId,
   type SyncOutlineBatchOperation,
@@ -294,9 +297,9 @@ export async function ingestDroppedFileWithHandlers(
 }
 
 export interface DrawerCaptureSubmission {
-  readonly target: "daily" | "inbox" | "space";
+  readonly target: QuickCaptureDestination;
   readonly spaceId: string;
-  readonly docKind?: "article" | "outline" | undefined;
+  readonly docKind?: EditableDocumentKind | undefined;
   readonly title?: string | undefined;
   readonly text: string;
   readonly sourceUrl: string;
@@ -319,7 +322,7 @@ export function resolveDrawerTargetSpaceId(
   defaultInboxSpaceId: SpaceId,
   defaultWritableSpaceId: SpaceId,
 ): SpaceId {
-  if (values.target === "space") {
+  if (values.target === QUICK_CAPTURE_DESTINATIONS.byKey.Space) {
     return values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
   }
   return defaultInboxSpaceId;

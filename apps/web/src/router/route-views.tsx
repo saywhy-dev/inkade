@@ -1,8 +1,9 @@
-import type {
-  DocumentKind,
-  OutlineNodeId,
-  SavedViewId,
-  SpaceId,
+import {
+  COMMENT_STATUS_FILTERS,
+  type DocumentKind,
+  type OutlineNodeId,
+  type SavedViewId,
+  type SpaceId,
 } from "@inkade/core";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
@@ -205,7 +206,7 @@ function mergeLibrarySearchPatch(
     ...(nextDoc ? { doc: nextDoc } : {}),
     ...(nextKind ? { kind: nextKind } : {}),
     ...(nextSurface && nextSurface !== "documents" ? { surface: nextSurface } : {}),
-    ...(nextHlStatus && nextHlStatus !== "all" ? { hlStatus: nextHlStatus } : {}),
+    ...(nextHlStatus && nextHlStatus !== COMMENT_STATUS_FILTERS.byKey.All ? { hlStatus: nextHlStatus } : {}),
     ...(nextHlColor ? { hlColor: nextHlColor } : {}),
   });
 }

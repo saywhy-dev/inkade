@@ -2,9 +2,11 @@ import {
   asDocumentId,
   asProjectId,
   asTaskId,
+  COMMENT_STATUS_FILTERS,
   CORE_ENTITY_TYPES,
   TOKEN_PERMISSIONS,
   type CommentColor,
+  type CommentStatusFilter,
   type DocumentId,
   type EntityCommentId,
   type EntityCommentListItem,
@@ -427,7 +429,7 @@ export function LibraryHighlightsMode({
   const openContextPackExport = useWorkspaceShellStore((s) => s.openContextPackExport);
   const scrollViewportRef = useRef<HTMLDivElement | null>(null);
   const [searchText, setSearchTextState] = useState(() => urlState?.q ?? "");
-  const [localStatusFilter, setLocalStatusFilter] = useState<"all" | "open" | "resolved">(
+  const [localStatusFilter, setLocalStatusFilter] = useState<CommentStatusFilter>(
     () => urlState?.hlStatus ?? "all",
   );
   const [localColorFilter, setLocalColorFilter] = useState<CommentColor | null>(
@@ -453,9 +455,9 @@ export function LibraryHighlightsMode({
     [onUrlStateChange],
   );
   const setStatusFilter = useCallback(
-    (next: "all" | "open" | "resolved") => {
+    (next: CommentStatusFilter) => {
       setLocalStatusFilter(next);
-      onUrlStateChange?.({ hlStatus: next === "all" ? undefined : next });
+      onUrlStateChange?.({ hlStatus: next === COMMENT_STATUS_FILTERS.byKey.All ? undefined : next });
     },
     [onUrlStateChange],
   );
@@ -473,7 +475,7 @@ export function LibraryHighlightsMode({
   const quoteToDailyMutation = useQuoteCommentToDailyMutation();
   const highlightToTask = useHighlightToTaskMutation(() => onOpenTasks?.());
   const canResetFilters = canResetEmptyKind(
-    resolveEmptyKind({ hasData: items.length > 0, hasFilters: statusFilter !== "all" || colorFilter !== null, hasQuery: searchText.trim().length > 0 }),
+    resolveEmptyKind({ hasData: items.length > 0, hasFilters: statusFilter !== COMMENT_STATUS_FILTERS.byKey.All || colorFilter !== null, hasQuery: searchText.trim().length > 0 }),
   );
   const restoreKey = buildCurrentRouteRestoreKey();
   useWorkspaceListReturnRestore({
@@ -521,7 +523,7 @@ export function LibraryHighlightsMode({
     setColorFilter(null);
   }, [setColorFilter, setSearchText, setStatusFilter]);
   const hasActiveFilters =
-    statusFilter !== "all" || colorFilter !== null || searchText.trim().length > 0;
+    statusFilter !== COMMENT_STATUS_FILTERS.byKey.All || colorFilter !== null || searchText.trim().length > 0;
   const onSummaryChangeRef = useRef(onSummaryChange);
   const handleResetFiltersRef = useRef(handleResetFilters);
   const handleExportFilteredRef = useRef(handleExportFiltered);

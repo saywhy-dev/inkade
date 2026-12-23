@@ -1,5 +1,6 @@
 import {
   AUDIO_TRANSCRIBE_MODES,
+  MOBILE_CAPTURE_MORPH_MODES,
   parseTagListInput,
   type DocumentId,
   type SpaceId,
@@ -375,7 +376,8 @@ export function useCaptureSubmitFlow(params: UseCaptureSubmitFlowParams) {
     }
     const clipUrlMode = isCaptureClipUrlMode(formState.form.mode, formState.form.target);
     const hasTaskTitle =
-      formState.form.mode === "task" && formState.form.title.trim().length > 0;
+      formState.form.mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Task &&
+      formState.form.title.trim().length > 0;
     if (!clipUrlMode && !cleanContent && !hasTaskTitle && !formState.stagedShareAttachment) {
       showToast({ message: t("mobile.capture.emptyError"), tone: "warning" });
       return;

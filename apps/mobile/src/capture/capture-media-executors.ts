@@ -10,6 +10,7 @@ import {
   isCaptureSource,
   isPlainRecord,
   isValidCaptureClient,
+  MOBILE_CAPTURE_MORPH_MODES,
   MOBILE_CAPTURE_TARGETS,
   type AttachmentId,
   type AudioTranscribeMode,
@@ -17,6 +18,7 @@ import {
   type CaptureSource,
   type ImportCommitResult,
   type ImportFormat,
+  type MobileCaptureTarget,
   type ObjectBlobRecord,
   type SpaceId,
   type SyncMutationOp,
@@ -276,11 +278,15 @@ export function resolveCaptureImportFormat(filename: string, mimeType: string): 
 }
 
 export function resolveVoiceTranscribeTarget(
-  target: "daily" | "inbox" | "clip",
+  target: MobileCaptureTarget,
   morphMode?: CaptureMorphMode,
   mergeWithNotes?: boolean,
 ): "daily" | "clip" {
-  if (morphMode === "article" || morphMode === "outline" || mergeWithNotes) {
+  if (
+    morphMode === MOBILE_CAPTURE_MORPH_MODES.byKey.Article ||
+    morphMode === MOBILE_CAPTURE_MORPH_MODES.byKey.Outline ||
+    mergeWithNotes
+  ) {
     return "clip";
   }
   return target === MOBILE_CAPTURE_TARGETS.byKey.Daily ? "daily" : "clip";
@@ -515,7 +521,7 @@ export async function transcribeVoiceCapture(ctx: {
   readonly asset: NativeMediaAsset;
   readonly client: InkadeClient | null;
   readonly isOnline: boolean;
-  readonly target: "daily" | "inbox" | "clip";
+  readonly target: MobileCaptureTarget;
   readonly captureMorphMode?: CaptureMorphMode | undefined;
   readonly mode?: AudioTranscribeMode | undefined;
   readonly userNotesMarkdown?: string | undefined;

@@ -5,7 +5,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
 import type React from "react";
 import type { MarginaliaStatusFilter } from "./marginalia-helpers.ts";
-import { COMMENT_STATUSES } from "@inkade/core/pure";
+import { COMMENT_STATUS_FILTERS, COMMENT_STATUSES } from "@inkade/core/pure";
 
 /** All / open / resolved segmented filter with live counts. */
 export function MarginaliaFilterBar({
@@ -22,9 +22,9 @@ export function MarginaliaFilterBar({
   if (activeComments.length === 0) return null;
   const openCount = activeComments.filter((c) => c.status !== COMMENT_STATUSES.byKey.Resolved).length;
   const filterItems: readonly { readonly key: MarginaliaStatusFilter; readonly label: string }[] = [
-    { key: "all", label: `${t("reader.commentFilterAll")} (${activeComments.length})` },
-    { key: "open", label: `${t("reader.commentFilterOpen")} (${openCount})` },
-    { key: "resolved", label: `${t("reader.commentFilterResolved")} (${activeComments.length - openCount})` },
+    { key: COMMENT_STATUS_FILTERS.byKey.All, label: `${t("reader.commentFilterAll")} (${activeComments.length})` },
+    { key: COMMENT_STATUS_FILTERS.byKey.Open, label: `${t("reader.commentFilterOpen")} (${openCount})` },
+    { key: COMMENT_STATUS_FILTERS.byKey.Resolved, label: `${t("reader.commentFilterResolved")} (${activeComments.length - openCount})` },
   ];
   return (
     <div className="flex flex-wrap items-center gap-1" data-testid="marginalia-status-filter">

@@ -1,4 +1,5 @@
 import {
+  QUICK_CAPTURE_DESTINATIONS,
   truncateText,
   type BridgeSessionRecord,
   type DocumentId,
@@ -46,9 +47,9 @@ export function resolveCaptureCommitReceipt(params: {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
 }): CaptureCommitReceipt {
   const targetKind =
-    params.values.target === "daily"
+    params.values.target === QUICK_CAPTURE_DESTINATIONS.byKey.Daily
       ? "daily_outline"
-      : params.values.target === "inbox"
+      : params.values.target === QUICK_CAPTURE_DESTINATIONS.byKey.Inbox
         ? "clip"
         : "document";
   const receipt = buildQuickCaptureReceipt({
@@ -59,7 +60,7 @@ export function resolveCaptureCommitReceipt(params: {
       params.defaultWritableSpaceId,
     ),
     spaces: params.spaces ?? [],
-    isInbox: params.values.target === "inbox",
+    isInbox: params.values.target === QUICK_CAPTURE_DESTINATIONS.byKey.Inbox,
     isOffline: params.isOffline,
     attachmentFailureCount: params.attachmentFailureCount,
     documentTitle: params.documentTitle,

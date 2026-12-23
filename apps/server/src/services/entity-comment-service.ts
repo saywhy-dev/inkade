@@ -4,6 +4,7 @@ import {
   asProjectId,
   asTaskId,
   AUDIT_PRINCIPAL_KINDS,
+  COMMENT_STATUS_FILTERS,
   COMMENT_STATUSES,
   CORE_ENTITY_TYPES,
   createEntityChangedPayload,
@@ -18,6 +19,7 @@ import {
   type BridgeSessionId,
   type CommentAuthorType,
   type CommentStatus,
+  type CommentStatusFilter,
   type ContentTrustTier,
   type CreateEntityCommentHttpInput,
   type DispatchEntityCommentInput,
@@ -351,7 +353,7 @@ export class EntityCommentService {
     principal: Principal,
     targetType: OpenEntityType,
     targetId: string,
-    status: CommentStatus | "all" = "all",
+    status: CommentStatusFilter = COMMENT_STATUS_FILTERS.byKey.All,
   ): Promise<readonly EntityCommentThread[]> {
     await this.authorizeTarget(principal, targetType, targetId, "read", "read");
     const threads = await this.deps.kernel.object.listCommentThreads(
@@ -366,7 +368,7 @@ export class EntityCommentService {
         root: thread.root,
         replies: thread.replies.filter(trustAllows),
       }));
-    return status === "all"
+    return status === COMMENT_STATUS_FILTERS.byKey.All
       ? visibleThreads
       : visibleThreads.filter((t) => t.root.status === status);
   }

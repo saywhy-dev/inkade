@@ -1,20 +1,26 @@
-import { isEnumValue, MOBILE_CAPTURE_TARGETS, type MobileCaptureTarget } from "@inkade/core";
+import {
+  DOCUMENT_KINDS,
+  MOBILE_CAPTURE_MORPH_MODES,
+  MOBILE_CAPTURE_TARGETS,
+  type DocumentKind,
+  type MobileCaptureMorphMode,
+  type MobileCaptureTarget,
+} from "@inkade/core";
 import { isStrictHttpUrl } from "./url.ts";
 
 export const CAPTURE_TARGETS = MOBILE_CAPTURE_TARGETS.values;
 export type CaptureTarget = MobileCaptureTarget;
 
 export function isCaptureTarget(value: unknown): value is CaptureTarget {
-  return isEnumValue(CAPTURE_TARGETS, value);
+  return MOBILE_CAPTURE_TARGETS.is(value);
 }
 
 /**
- * Capture-local polymorphic morph modes shown in the composer bar. Kept local to mobile so the
- * shared deep-link capture target contract (`MOBILE_CAPTURE_TARGETS` in `@inkade/core`) stays
- * strictly `daily | inbox | clip` for share intents and native deep links.
+ * Capture-local alias for the shared polymorphic morph modes shown in the composer bar.
+ * Deep-link capture targets remain strictly `daily | inbox | clip` (`MOBILE_CAPTURE_TARGETS`).
  */
-export const CAPTURE_MORPH_MODES = ["note", "task", "article", "outline"] as const;
-export type CaptureMorphMode = (typeof CAPTURE_MORPH_MODES)[number];
+export const CAPTURE_MORPH_MODES = MOBILE_CAPTURE_MORPH_MODES.values;
+export type CaptureMorphMode = MobileCaptureMorphMode;
 
 export const CAPTURE_MORPH_LABEL_KEYS = {
   note: "mobile.capture.morphNote",
@@ -24,11 +30,11 @@ export const CAPTURE_MORPH_LABEL_KEYS = {
 } as const;
 
 export function isCaptureMorphMode(value: unknown): value is CaptureMorphMode {
-  return isEnumValue(CAPTURE_MORPH_MODES, value);
+  return MOBILE_CAPTURE_MORPH_MODES.is(value);
 }
 
 export function isCaptureClipUrlMode(mode: CaptureMorphMode, target: CaptureTarget): boolean {
-  return mode === "note" && target === MOBILE_CAPTURE_TARGETS.byKey.Clip;
+  return mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Note && target === MOBILE_CAPTURE_TARGETS.byKey.Clip;
 }
 
 /**
@@ -38,10 +44,10 @@ export function isCaptureClipUrlMode(mode: CaptureMorphMode, target: CaptureTarg
  */
 export function resolveCaptureDocumentKind(
   mode: CaptureMorphMode,
-): "article" | "outline" | "clip" {
-  if (mode === "article") return "article";
-  if (mode === "outline") return "outline";
-  return "clip";
+): DocumentKind {
+  if (mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Article) return DOCUMENT_KINDS.byKey.Article;
+  if (mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Outline) return DOCUMENT_KINDS.byKey.Outline;
+  return DOCUMENT_KINDS.byKey.Clip;
 }
 
 export const CAPTURE_TARGET_DESCRIPTION_KEYS = {

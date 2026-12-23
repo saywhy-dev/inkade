@@ -1,6 +1,6 @@
 import { queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { COMMENT_STATUS_FILTERS, type CommentStatusFilter } from "@inkade/core/pure";
 import type {
-  CommentStatus,
   EntityAttachmentRecord,
   EntityCommentId,
   EntityCommentListItem,
@@ -61,7 +61,7 @@ export const entityQueryOptions = {
     client: InkadeClient,
     targetType: OpenEntityType,
     targetId: string,
-    status: CommentStatus | "all" = "all",
+    status: CommentStatusFilter = COMMENT_STATUS_FILTERS.byKey.All,
   ) =>
     queryOptions({
       queryKey: inkadeQueryKeys.entityCommentThreads(targetType, targetId, status),
@@ -179,7 +179,7 @@ export function useInkadeEntityComment(
 export function useInkadeEntityCommentThreads(
   targetType: OpenEntityType | undefined,
   targetId: string | undefined,
-  status: CommentStatus | "all" = "all",
+  status: CommentStatusFilter = COMMENT_STATUS_FILTERS.byKey.All,
   options?: BaseQueryOptions,
 ): UseQueryResult<readonly EntityCommentThread[]> {
   const client = useInkadeClient();

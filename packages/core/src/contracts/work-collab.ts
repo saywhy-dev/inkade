@@ -27,7 +27,7 @@ import type {
   CreateCalendarSubscriptionInput,
   UpdateCalendarSubscriptionInput,
 } from "../types/calendar.ts";
-import type { AdeKind, AdeThreadStatus } from "../types/common.ts";
+import type { AdeKind, AdeThreadStatus, CommentStatusFilter } from "../types/common.ts";
 import type {
   CommentAnchorKind,
   CommentAuthorType,
@@ -329,7 +329,7 @@ export interface EntityCommentsListQuery {
   readonly spaceId?: SpaceId | undefined;
   readonly anchorKind?: CommentAnchorKind | undefined;
   readonly color?: CommentColor | undefined;
-  readonly status?: "all" | "open" | "resolved" | undefined;
+  readonly status?: CommentStatusFilter | undefined;
   readonly tag?: string | undefined;
   readonly query?: string | undefined;
   readonly limit?: number | undefined;
@@ -339,7 +339,7 @@ export interface EntityCommentsListQuery {
 export interface ListCommentThreadsQueryInput {
   readonly targetType: OpenEntityType;
   readonly targetId: string;
-  readonly status?: "open" | "resolved" | "all" | undefined;
+  readonly status?: CommentStatusFilter | undefined;
 }
 
 export type CreateEntityCommentBodyInput = CreateEntityCommentHttpInput;

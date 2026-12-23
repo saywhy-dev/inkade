@@ -1,13 +1,18 @@
 import {
   asSpaceId,
+  QUICK_CAPTURE_DESTINATIONS,
+  QUICK_CAPTURE_INTENTS as CORE_QUICK_CAPTURE_INTENTS,
   safeDecodeUriComponent,
   type AttachmentId,
   type DocumentId,
   type DocumentRecord,
   type DocumentSummary,
+  type EditableDocumentKind,
   type EntityRef,
   type ProjectId,
   type ProjectRecord,
+  type QuickCaptureDestination,
+  type QuickCaptureIntent,
   type Space,
   type SpaceId,
   type TaskPriority,
@@ -59,10 +64,7 @@ export interface PendingAttachmentRecovery {
 }
 
 /** Top-level creation intent (`记一笔` / `建待办`). */
-export type QuickCaptureIntent = "note" | "task";
-
-/** Capture destination. `task` intent always fixes destination to `"space"`. */
-export type QuickCaptureDestination = "inbox" | "space" | "daily";
+export type { QuickCaptureDestination, QuickCaptureIntent };
 
 export interface RouteCapturePreset {
   readonly intent: QuickCaptureIntent;
@@ -85,8 +87,8 @@ export interface QuickCaptureTemplateOption {
   readonly contentMarkdown: string;
 }
 
-export const QUICK_CAPTURE_INTENTS: readonly QuickCaptureIntent[] = ["note", "task"];
-export const NOTE_CAPTURE_DESTINATIONS: readonly QuickCaptureDestination[] = ["inbox", "space", "daily"];
+export const QUICK_CAPTURE_INTENTS: readonly QuickCaptureIntent[] = CORE_QUICK_CAPTURE_INTENTS.values;
+export const NOTE_CAPTURE_DESTINATIONS: readonly QuickCaptureDestination[] = QUICK_CAPTURE_DESTINATIONS.values;
 
 export interface QuickCapturePrefill {
   readonly intent?: QuickCaptureIntent | undefined;
@@ -117,7 +119,7 @@ export interface QuickCaptureFormValues {
   statusId: string;
   scheduledDate: string;
   scheduledSlot: TaskScheduleSlot | "";
-  docKind: "article" | "outline";
+  docKind: EditableDocumentKind;
   templateId: string;
 }
 
@@ -158,7 +160,7 @@ export function normalizeCaptureDestination(
   intent: QuickCaptureIntent,
   destination: QuickCaptureDestination,
 ): QuickCaptureDestination {
-  return intent === "task" ? "space" : destination;
+  return intent === CORE_QUICK_CAPTURE_INTENTS.byKey.Task ? QUICK_CAPTURE_DESTINATIONS.byKey.Space : destination;
 }
 
 export interface QuickCaptureDraftSlice {
@@ -178,7 +180,7 @@ export interface QuickCaptureDraftSlice {
   readonly statusId: string;
   readonly scheduledDate: string;
   readonly scheduledSlot: TaskScheduleSlot | "";
-  readonly docKind: "article" | "outline";
+  readonly docKind: EditableDocumentKind;
   readonly templateId: string;
   readonly activeSpaces: readonly Space[];
   readonly activeProjects: readonly ProjectRecord[];
@@ -268,15 +270,28 @@ export function resolveRouteCapturePreset(pathname: string): RouteCapturePreset 
   const spaceMatch = SPACE_ROUTE_ID_REGEX.exec(pathname);
   if (spaceMatch?.[1]) {
     const rawId = safeDecodeUriComponent(spaceMatch[1]) ?? spaceMatch[1];
-    return { intent: "note", destination: "space", spaceId: asSpaceId(rawId) };
+    return {
+      intent: CORE_QUICK_CAPTURE_INTENTS.byKey.Note,
+      destination: QUICK_CAPTURE_DESTINATIONS.byKey.Space,
+      spaceId: asSpaceId(rawId),
+    };
   }
   if (pathname === "/daily" || pathname.startsWith("/daily/")) {
-    return { intent: "note", destination: "daily" };
+    return {
+      intent: CORE_QUICK_CAPTURE_INTENTS.byKey.Note,
+      destination: QUICK_CAPTURE_DESTINATIONS.byKey.Daily,
+    };
   }
   if (pathname === "/tasks" || pathname.startsWith("/tasks/")) {
-    return { intent: "task", destination: "space" };
+    return {
+      intent: CORE_QUICK_CAPTURE_INTENTS.byKey.Task,
+      destination: QUICK_CAPTURE_DESTINATIONS.byKey.Space,
+    };
   }
-  return { intent: "note", destination: "inbox" };
+  return {
+    intent: CORE_QUICK_CAPTURE_INTENTS.byKey.Note,
+    destination: QUICK_CAPTURE_DESTINATIONS.byKey.Inbox,
+  };
 }
 
 const DAILY_ROUTE_DATE_REGEX = /^\/daily\/(\d{4}-\d{2}-\d{2})(?:\/|$)/;
@@ -313,11 +328,11 @@ export function resolveInitialQuickCaptureDraft(
       prefill.destination ?? routePreset.destination,
     );
   } else if (prefill?.destination) {
-    nextIntent = "note";
+    nextIntent = CORE_QUICK_CAPTURE_INTENTS.byKey.Note;
     nextDestination = prefill.destination;
   } else if (prefill?.sourceUrl) {
-    nextIntent = "note";
-    nextDestination = "inbox";
+    nextIntent = CORE_QUICK_CAPTURE_INTENTS.byKey.Note;
+    nextDestination = QUICK_CAPTURE_DESTINATIONS.byKey.Inbox;
   } else if (restored?.intent) {
     nextIntent = restored.intent;
     nextDestination = normalizeCaptureDestination(restored.intent, restored.destination ?? "inbox");

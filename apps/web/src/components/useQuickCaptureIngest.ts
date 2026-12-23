@@ -1,4 +1,10 @@
-import { asSpaceId, TASK_PRIORITIES, type Space } from "@inkade/core";
+import {
+  asSpaceId,
+  QUICK_CAPTURE_DESTINATIONS,
+  QUICK_CAPTURE_INTENTS,
+  TASK_PRIORITIES,
+  type Space,
+} from "@inkade/core";
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import type { TagChipsInputHandle } from "@inkade/ui";
 import {
@@ -242,7 +248,7 @@ export function useQuickCaptureIngest({
   const [ui, setUi] = useState(INITIAL_CAPTURE_UI);
   const [pendingCaptureSwitch, setPendingCaptureSwitch] = useState<PendingCaptureSwitch | null>(null);
   const lastNoteDestinationRef = useRef<QuickCaptureDestination>(
-    catalogs.routePreset.intent === "note" ? catalogs.routePreset.destination : "space",
+    catalogs.routePreset.intent === QUICK_CAPTURE_INTENTS.byKey.Note ? catalogs.routePreset.destination : "space",
   );
   const attachInputRef = useRef<HTMLInputElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -295,7 +301,7 @@ export function useQuickCaptureIngest({
     if (!open) {
       setPendingCaptureSwitch(null);
       lastNoteDestinationRef.current =
-        catalogs.routePreset.intent === "note" ? catalogs.routePreset.destination : "space";
+        catalogs.routePreset.intent === QUICK_CAPTURE_INTENTS.byKey.Note ? catalogs.routePreset.destination : "space";
     }
   }, [catalogs.routePreset.destination, catalogs.routePreset.intent, open]);
 
@@ -357,22 +363,22 @@ export function useQuickCaptureIngest({
         setPendingCaptureSwitch(null);
         return;
       }
-      if (attachments.items.length > 0 && nextIntent === "note" && resolvedNextDest === "daily") {
+      if (attachments.items.length > 0 && nextIntent === QUICK_CAPTURE_INTENTS.byKey.Note && resolvedNextDest === QUICK_CAPTURE_DESTINATIONS.byKey.Daily) {
         setPendingCaptureSwitch({ nextIntent, nextDestination: resolvedNextDest, reason: "attachments" });
         return;
       }
       const leavingDailyTodo =
-        current.intent === "note" &&
-        currentDest === "daily" &&
+        current.intent === QUICK_CAPTURE_INTENTS.byKey.Note &&
+        currentDest === QUICK_CAPTURE_DESTINATIONS.byKey.Daily &&
         current.captureAsTodo &&
-        !(nextIntent === "note" && resolvedNextDest === "daily");
+        !(nextIntent === QUICK_CAPTURE_INTENTS.byKey.Note && resolvedNextDest === QUICK_CAPTURE_DESTINATIONS.byKey.Daily);
       if (leavingDailyTodo) {
         setPendingCaptureSwitch({ nextIntent, nextDestination: resolvedNextDest, reason: "dailyTodo" });
         return;
       }
       const hasTaskOnlyFields =
-        current.intent === "task" &&
-        nextIntent !== "task" &&
+        current.intent === QUICK_CAPTURE_INTENTS.byKey.Task &&
+        nextIntent !== QUICK_CAPTURE_INTENTS.byKey.Task &&
         Boolean(
           current.projectId.trim() ||
             current.scheduledDate.trim() ||
@@ -384,7 +390,7 @@ export function useQuickCaptureIngest({
         return;
       }
       setPendingCaptureSwitch(null);
-      if (nextIntent === "note") lastNoteDestinationRef.current = resolvedNextDest;
+      if (nextIntent === QUICK_CAPTURE_INTENTS.byKey.Note) lastNoteDestinationRef.current = resolvedNextDest;
       form.setValue("intent", nextIntent, { shouldDirty: true });
       form.setValue("destination", resolvedNextDest, { shouldDirty: true });
     },
@@ -393,11 +399,11 @@ export function useQuickCaptureIngest({
   const selectIntent = useCallback(
     (nextIntent: QuickCaptureIntent) => {
       const current = getValues();
-      if (current.intent === "note" && nextIntent === "task") {
+      if (current.intent === QUICK_CAPTURE_INTENTS.byKey.Note && nextIntent === QUICK_CAPTURE_INTENTS.byKey.Task) {
         lastNoteDestinationRef.current = current.destination;
       }
       const nextDestination =
-        nextIntent === "task" ? "space" : lastNoteDestinationRef.current;
+        nextIntent === QUICK_CAPTURE_INTENTS.byKey.Task ? "space" : lastNoteDestinationRef.current;
       requestCaptureSwitch(nextIntent, nextDestination);
     },
     [getValues, requestCaptureSwitch],
@@ -410,7 +416,7 @@ export function useQuickCaptureIngest({
   );
   const confirmCaptureSwitch = useCallback(() => {
     if (!pendingCaptureSwitch) return;
-    if (pendingCaptureSwitch.nextIntent === "note") {
+    if (pendingCaptureSwitch.nextIntent === QUICK_CAPTURE_INTENTS.byKey.Note) {
       lastNoteDestinationRef.current = pendingCaptureSwitch.nextDestination;
     }
     form.setValue("intent", pendingCaptureSwitch.nextIntent, { shouldDirty: true });

@@ -9,6 +9,7 @@ import {
   ignoreExpectedError,
   isPlainRecord,
   isValidOrderKey,
+  MOBILE_CAPTURE_MORPH_MODES,
   MOBILE_CAPTURE_TARGETS,
   todayLocalDateString,
   type DocumentId,
@@ -311,7 +312,7 @@ export async function runLocalVaultCaptureSubmit(params: {
     : await ensureLocalVaultDefaultSpace(session, defaultSpaceName);
   const nowIso = new Date().toISOString();
 
-  if (form.mode === "task") {
+  if (form.mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Task) {
     const taskId = asTaskId(nextLocalEntityId("tsk"));
     const trimmedTitle = form.title.trim();
     const title = trimmedTitle || cleanContent.split("\n")[0]?.trim() || cleanContent;
@@ -342,7 +343,10 @@ export async function runLocalVaultCaptureSubmit(params: {
     return { done: true, taskId };
   }
 
-  if (form.mode === "article" || form.mode === "outline") {
+  if (
+    form.mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Article ||
+    form.mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Outline
+  ) {
     const kind = resolveCaptureDocumentKind(form.mode);
     const documentId = asDocumentId(nextLocalEntityId("doc"));
     const trimmedUrl = form.url.trim();
@@ -475,7 +479,9 @@ export async function handleLocalVaultCaptureSubmit(params: {
     return;
   }
   const cleanLocal = params.form.content.trim();
-  const hasTaskTitle = params.form.mode === "task" && params.form.title.trim().length > 0;
+  const hasTaskTitle =
+    params.form.mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Task &&
+    params.form.title.trim().length > 0;
   if ((!cleanLocal && !hasTaskTitle) || !params.session) {
     params.showToast({ message: params.t("mobile.capture.emptyError"), tone: "warning" });
     return;

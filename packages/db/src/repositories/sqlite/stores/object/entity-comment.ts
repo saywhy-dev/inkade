@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { asEntityCommentId, asSpaceId, COMMENT_AUTHOR_TYPES, COMMENT_STATUSES, CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, type ActorType, type CommentStatus, type ContentTrustTier, type EntityCommentId, type EntityCommentListItem, type EntityCommentRecord, type EntityCommentThread, type EntityRef, type InboxFeedCommentReplyItem, type OpenEntityType, type PaginatedEntityCommentsResponse, type UpdateEntityCommentInput, type WakeEventId, type WorkspaceId } from "@inkade/core";
+import { asEntityCommentId, asSpaceId, COMMENT_AUTHOR_TYPES, COMMENT_STATUS_FILTERS, COMMENT_STATUSES, CORE_ENTITY_TYPES, createId, ID_PREFIXES, InkadeError, type ActorType, type CommentStatus, type ContentTrustTier, type EntityCommentId, type EntityCommentListItem, type EntityCommentRecord, type EntityCommentThread, type EntityRef, type InboxFeedCommentReplyItem, type OpenEntityType, type PaginatedEntityCommentsResponse, type UpdateEntityCommentInput, type WakeEventId, type WorkspaceId } from "@inkade/core";
 import { adeThreadBindings, entityComments, objects } from "../../../../schema/sqlite.ts";
 import type { CreateEntityCommentRepoInput, ListEntityCommentsOptions, ListInboxCommentRepliesOptions } from "../object.store.ts";
 import type { SyncChangeRecordInput } from "../sync-audit/types.ts";
@@ -141,7 +141,7 @@ export function createEntityCommentStore(ctx: SqliteRepoContext) {
           ["ec.target_id = ?", options.targetId],
           ["ec.anchor_kind = ?", options.anchorKind],
           ["ec.color = ?", options.color],
-          ["ec.status = ?", options.status && options.status !== "all" ? options.status : undefined],
+          ["ec.status = ?", options.status && options.status !== COMMENT_STATUS_FILTERS.byKey.All ? options.status : undefined],
         ];
         for (const [sqlCond, val] of eqFilters) {
           if (val) {

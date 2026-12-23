@@ -336,7 +336,7 @@
       "count": 12
     },
     "inkade-arch/no-domain-type-union": {
-      "count": 3
+      "count": 1
     }
   },
   "apps/mobile/src/capture/capture-source-meta.ts": {
@@ -428,11 +428,8 @@
     }
   },
   "apps/mobile/src/editor/editor-canvas-protocol.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    },
     "inkade-arch/no-domain-type-union": {
-      "count": 3
+      "count": 2
     }
   },
   "apps/mobile/src/editor/editor-canvas-url.ts": {
@@ -641,10 +638,7 @@
   },
   "apps/mobile/src/lib/capture-intent.ts": {
     "inkade-arch/no-domain-literal-write": {
-      "count": 6
-    },
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
+      "count": 3
     }
   },
   "apps/mobile/src/lib/mobile-doc-prefetch.ts": {

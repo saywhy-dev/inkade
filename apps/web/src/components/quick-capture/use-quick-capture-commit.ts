@@ -2,6 +2,8 @@ import {
   asProjectId,
   asSpaceId,
   asWorkflowStateId,
+  QUICK_CAPTURE_DESTINATIONS,
+  QUICK_CAPTURE_INTENTS,
   type CreateTaskInput,
   type EntityRef,
   type ProjectRecord,
@@ -238,7 +240,9 @@ function useQuickCaptureDocumentCreation(params: Pick<
     const readyAttachments = getReadyAttachments();
     const fallbackTitle = readyAttachments[0]?.filename ?? t("dialogs.defaultCaptureTitle");
     const title = values.title.trim() || inferCaptureTitle(liveMarkdown, undefined, fallbackTitle, 120);
-    const isInboxNote = values.intent === "note" && values.destination === "inbox";
+    const isInboxNote =
+      values.intent === QUICK_CAPTURE_INTENTS.byKey.Note &&
+      values.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Inbox;
     const targetSpaceId = isInboxNote ? defaultInboxSpaceId : values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
     const body = liveMarkdown.trim();
     if (!body && !title && readyAttachments.length === 0) return;
@@ -294,7 +298,7 @@ function useQuickCaptureDocumentCreation(params: Pick<
 
   const handleExpandToFullDraft = useCallback(() => {
     const values = getValues();
-    if (values.intent !== "note" || values.destination !== "space") return;
+    if (values.intent !== QUICK_CAPTURE_INTENTS.byKey.Note || values.destination !== QUICK_CAPTURE_DESTINATIONS.byKey.Space) return;
     const liveMarkdown = readLiveMarkdown();
     const readyAttachments = getReadyAttachments();
     const targetSpaceId = values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
@@ -391,8 +395,8 @@ export function useQuickCaptureCommit(params: UseQuickCaptureCommitParams) {
       params.flushPendingTags?.();
       const values = getValues();
       const liveMarkdown = readLiveMarkdown();
-      if (values.intent === "task") { await runTaskCreate(intent); return; }
-      const isDaily = values.destination === "daily";
+      if (values.intent === QUICK_CAPTURE_INTENTS.byKey.Task) { await runTaskCreate(intent); return; }
+      const isDaily = values.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Daily;
       if (!liveMarkdown.trim() && !values.title.trim() && getReadyAttachments().length === 0) { confirmEmptyDraft(); return; }
       if ((intent === "open" || intent === "dispatch") && !isDaily) {
         await createDocumentInline(intent, values, liveMarkdown);

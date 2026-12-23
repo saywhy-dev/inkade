@@ -1,5 +1,6 @@
 import {
   AUDIO_TRANSCRIBE_MODES,
+  MOBILE_CAPTURE_MORPH_MODES,
   MOBILE_CAPTURE_TARGETS,
   parseTagListInput,
   type DocumentId,
@@ -366,8 +367,8 @@ export function useCaptureMediaHandlers(params: UseCaptureMediaHandlersParams) {
       const hasRemainingAttachments = currentLatest.hasAttachments && !boundPendingAll;
       if (!hasUnmergedNewDraft && !hasRemainingAttachments) {
         if (
-          (activeSnapshot.captureMorphMode === "article" ||
-            activeSnapshot.captureMorphMode === "outline") &&
+          (activeSnapshot.captureMorphMode === MOBILE_CAPTURE_MORPH_MODES.byKey.Article ||
+            activeSnapshot.captureMorphMode === MOBILE_CAPTURE_MORPH_MODES.byKey.Outline) &&
           resolvedTarget === MOBILE_CAPTURE_TARGETS.byKey.Clip &&
           docId
         ) {

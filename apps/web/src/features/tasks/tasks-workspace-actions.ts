@@ -1,4 +1,12 @@
-import type { ProjectId, ProjectRecord, TaskId, TaskPriority, TaskRecord } from "@inkade/core";
+import {
+  QUICK_CAPTURE_DESTINATIONS,
+  QUICK_CAPTURE_INTENTS,
+  type ProjectId,
+  type ProjectRecord,
+  type TaskId,
+  type TaskPriority,
+  type TaskRecord,
+} from "@inkade/core";
 import { useCallback } from "react";
 import type { useAppNavigation } from "../shell/navigation.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
@@ -60,8 +68,8 @@ export function useTasksWorkspaceActions(params: TasksWorkspaceActionsParams) {
     const prefillSpaceId = spaceFilter ?? activeProject?.spaceId;
     const scheduledDate = filterState.groupFilter === "today" ? todayStr : undefined;
     useWorkspaceShellStore.getState().openQuickCapture({
-      intent: "task",
-      destination: "space",
+      intent: QUICK_CAPTURE_INTENTS.byKey.Task,
+      destination: QUICK_CAPTURE_DESTINATIONS.byKey.Space,
       ...(prefillSpaceId ? { spaceId: prefillSpaceId } : {}),
       ...(projectFilter ? { projectId: projectFilter } : {}),
       ...(priorityFilter ? { priority: priorityFilter } : {}),

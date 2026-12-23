@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ID_PREFIXES, bridgeSessionIdSchema, entityCommentIdSchema, threadBindingIdSchema } from "../../ids.ts";
+import { COMMENT_STATUS_FILTERS } from "../../domain-constants-pure.ts";
 import {
   COMMENT_ANCHOR_KINDS,
   COMMENT_COLORS,
@@ -28,7 +29,7 @@ export const manageCommentStrictSchema = z
       spaceId: mcpSpaceRefSchema.optional(),
       anchorKind: commentAnchorKindSchema.optional(),
       color: commentColorSchema.optional(),
-      status: z.enum(["all", "open", "resolved"]).optional(),
+      status: z.enum(COMMENT_STATUS_FILTERS.values).optional(),
       limit: z.number().int().min(1).max(200).optional(),
     }),
     z.object({
@@ -57,7 +58,7 @@ export const manageCommentStrictSchema = z
       color: commentColorSchema.optional(),
       anchor: commentAnchorSchema.nullable().optional(),
       bodyMarkdown: z.string().max(20_000).optional(),
-      status: z.enum(["all", "open", "resolved"]).optional(),
+      status: z.enum(COMMENT_STATUS_FILTERS.values).optional(),
       mentionBindingId: threadBindingIdSchema.nullable().optional(),
     }),
     z.object({
@@ -162,7 +163,7 @@ export const COMMENTS_MCP_TOOL_DEFINITIONS = {
         .describe("Quote or PDF region anchor ({ quote, prefixContext, suffixContext, page, rects, nodeId })."),
       bodyMarkdown: z.string().max(20_000).optional().describe("Comment or reply Markdown body."),
       status: z
-        .enum(["all", "open", "resolved"])
+        .enum(COMMENT_STATUS_FILTERS.values)
         .optional()
         .describe("Status filter on list ('all'|'open'|'resolved') or target status on update."),
       mentionBindingId: threadBindingIdSchema

@@ -29,7 +29,7 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { CaptureSelection } from "./capture-helpers.ts";
 import { CaptureTemplateStrip } from "./CaptureTemplateStrip.tsx";
 import type { CaptureTemplateId } from "./capture-templates.ts";
-import { MOBILE_CAPTURE_TARGETS } from "@inkade/core";
+import { MOBILE_CAPTURE_MORPH_MODES, MOBILE_CAPTURE_TARGETS } from "@inkade/core";
 
 export interface CaptureComposerBodyProps {
   readonly form: CaptureFormState;
@@ -179,7 +179,7 @@ function CaptureDestinationRow({
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  if (mode !== "note" || !onSelectTarget) return null;
+  if (mode !== MOBILE_CAPTURE_MORPH_MODES.byKey.Note || !onSelectTarget) return null;
 
   const targets: readonly { readonly value: CaptureTarget; readonly label: string }[] = [
     { value: "daily", label: t("mobile.capture.targetDailySegment") },
@@ -372,7 +372,9 @@ function CaptureOptionsCard({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const clipUrlMode = isCaptureClipUrlMode(form.mode, form.target);
-  const showSpacePicker = form.mode !== "note" || form.target !== MOBILE_CAPTURE_TARGETS.byKey.Daily;
+  const showSpacePicker =
+    form.mode !== MOBILE_CAPTURE_MORPH_MODES.byKey.Note ||
+    form.target !== MOBILE_CAPTURE_TARGETS.byKey.Daily;
 
   return (
     <MobileCard
@@ -448,7 +450,7 @@ function CaptureEditorFields(props: CaptureComposerBodyProps): React.ReactElemen
         </View>
       ) : null}
 
-      {form.mode === "note" && form.target === MOBILE_CAPTURE_TARGETS.byKey.Inbox && !isPreview ? (
+      {form.mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Note && form.target === MOBILE_CAPTURE_TARGETS.byKey.Inbox && !isPreview ? (
         <MobileInput
           testID="capture-inline-title-input"
           variant="borderless"

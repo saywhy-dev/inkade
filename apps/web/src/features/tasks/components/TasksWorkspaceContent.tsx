@@ -1,4 +1,4 @@
-import type { TaskId } from "@inkade/core";
+import { QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS, type TaskId } from "@inkade/core";
 import {
   Button,
   cn,
@@ -156,8 +156,8 @@ function TasksBoardContentSection({
                   : undefined;
                 const prefillSpaceId = state.spaceFilter ?? resolvedProject?.spaceId;
                 useWorkspaceShellStore.getState().openQuickCapture({
-                  intent: "task",
-                  destination: "space",
+                  intent: QUICK_CAPTURE_INTENTS.byKey.Task,
+                  destination: QUICK_CAPTURE_DESTINATIONS.byKey.Space,
                   ...(prefillSpaceId ? { spaceId: prefillSpaceId } : {}),
                   ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
                   ...(contextDefaults.scheduledDate ? { scheduledDate: contextDefaults.scheduledDate } : {}),

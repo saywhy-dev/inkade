@@ -1,4 +1,5 @@
 import {
+  MOBILE_CAPTURE_MORPH_MODES,
   MOBILE_CAPTURE_TARGETS,
   parseTagListInput,
   type IngestClipUrlInput,
@@ -130,7 +131,7 @@ function useCaptureFormActions(
     if (!formState.clipboardUrl) return;
     formState.setForm((prev) => ({
       ...prev,
-      mode: "note",
+      mode: MOBILE_CAPTURE_MORPH_MODES.byKey.Note,
       target: "clip",
       url: formState.clipboardUrl ?? "",
     }));

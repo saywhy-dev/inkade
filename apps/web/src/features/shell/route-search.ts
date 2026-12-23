@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { asDocumentId, asId, type BrandedId, type DocumentId, ID_PREFIXES, type IdPrefix, isPrefixedId, isValidDailyDate } from "@inkade/core";
 import {
+  COMMENT_STATUS_FILTERS,
   commentColorSchema,
   dailyViewModeSchema,
   INBOX_TABS,
@@ -122,7 +123,7 @@ export const inboxSearchSchema = z.object({
 export type InboxSearchParams = z.infer<typeof inboxSearchSchema>;
 
 const librarySurfaceSchema = z.enum(["documents", "highlights"]);
-const highlightsStatusSchema = z.enum(["all", "open", "resolved"]);
+const highlightsStatusSchema = z.enum(COMMENT_STATUS_FILTERS.values);
 
 export const librarySearchSchema = z.object({
   tag: optionalStringParam.optional(),

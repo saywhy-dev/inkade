@@ -1,4 +1,4 @@
-import { asSpaceId, type SpaceId } from "@inkade/core";
+import { asSpaceId, QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import { useInkadeClient, useOptionalSyncEngine } from "@inkade/sdk/react";
@@ -196,7 +196,7 @@ function useSinglePdfStudyImport(params: {
     if (!file) return;
     const values = getValues();
     let targetSpaceId = defaultWritableSpaceId;
-    if (values.intent === "note" && values.destination === "inbox") targetSpaceId = defaultInboxSpaceId;
+    if (values.intent === QUICK_CAPTURE_INTENTS.byKey.Note && values.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Inbox) targetSpaceId = defaultInboxSpaceId;
     else if (values.spaceId.trim()) targetSpaceId = asSpaceId(values.spaceId.trim());
     setImportingPdf(true);
     try {

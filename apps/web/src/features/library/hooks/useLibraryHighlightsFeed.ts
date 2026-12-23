@@ -1,6 +1,7 @@
 import {
   COMMENT_COLORS,
   type CommentColor,
+  type CommentStatusFilter,
   type EntityCommentId,
   type EntityCommentListItem,
   type OpenEntityType,
@@ -32,7 +33,7 @@ export function useLibraryHighlightsFeed({
   readonly activeSpaceId?: SpaceId | undefined;
   readonly tagFilter?: string | null | undefined;
   readonly colorFilter: CommentColor | null;
-  readonly statusFilter: "all" | "open" | "resolved";
+  readonly statusFilter: CommentStatusFilter;
   readonly searchText: string;
 }) {
   const { t } = useInkadeTranslation();

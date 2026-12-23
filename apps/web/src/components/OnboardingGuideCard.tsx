@@ -1,3 +1,4 @@
+import { QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -42,11 +43,11 @@ export { ONBOARDING_DISMISSED_STORAGE_KEY, ONBOARDING_STEPS_STORAGE_KEY, type On
 
 /** Real first-run actions: each step opens the surface a brand-new user actually needs. */
 function defaultCreateNote(): void {
-  useWorkspaceShellStore.getState().openQuickCapture({ intent: "note", destination: "inbox" });
+  useWorkspaceShellStore.getState().openQuickCapture({ intent: QUICK_CAPTURE_INTENTS.byKey.Note, destination: QUICK_CAPTURE_DESTINATIONS.byKey.Inbox });
 }
 
 function defaultCaptureLink(): void {
-  useWorkspaceShellStore.getState().openQuickCapture({ intent: "note", destination: "inbox" });
+  useWorkspaceShellStore.getState().openQuickCapture({ intent: QUICK_CAPTURE_INTENTS.byKey.Note, destination: QUICK_CAPTURE_DESTINATIONS.byKey.Inbox });
 }
 
 function defaultCreateSpace(): void {

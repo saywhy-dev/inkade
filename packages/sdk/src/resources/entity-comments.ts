@@ -1,5 +1,4 @@
 import type {
-  CommentStatus,
   EntityCommentId,
   EntityCommentListItem,
   EntityCommentRecord,
@@ -7,6 +6,7 @@ import type {
   OpenEntityType,
   PaginatedEntityCommentsResponse,
 } from "@inkade/core";
+import { COMMENT_STATUS_FILTERS, type CommentStatusFilter } from "@inkade/core/pure";
 import {
   ENTITY_COMMENT_DISPATCH_ENDPOINT,
   ENTITY_COMMENT_REPLIES_CREATE_ENDPOINT,
@@ -38,7 +38,7 @@ export interface EntityCommentsResource {
   listThreads(
     targetType: OpenEntityType,
     targetId: string,
-    status?: CommentStatus | "all",
+    status?: CommentStatusFilter,
   ): Promise<readonly EntityCommentThread[]>;
   get(commentId: EntityCommentId): Promise<EntityCommentRecord>;
   create(
@@ -84,7 +84,7 @@ export function createEntityCommentsResource(
 
     listPage,
 
-    async listThreads(targetType, targetId, status = "all") {
+    async listThreads(targetType, targetId, status = COMMENT_STATUS_FILTERS.byKey.All) {
       const res = await transport.requestContract(ENTITY_COMMENT_THREADS_LIST_ENDPOINT, {
         query: { targetType, targetId, status },
       });

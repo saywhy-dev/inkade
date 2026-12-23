@@ -1,4 +1,9 @@
-import { COMMENT_COLORS, type CommentColor } from "@inkade/core";
+import {
+  COMMENT_COLORS,
+  COMMENT_STATUS_FILTERS,
+  type CommentColor,
+  type CommentStatusFilter,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, PaneHeader, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import type React from "react";
@@ -8,8 +13,8 @@ import { getCommentColorLabelKey, getCommentDotClass } from "./HighlightFeedCard
 export interface HighlightsToolbarProps {
   readonly searchText: string;
   readonly onSearchTextChange: (next: string) => void;
-  readonly statusFilter: "all" | "open" | "resolved";
-  readonly onStatusFilterChange: (next: "all" | "open" | "resolved") => void;
+  readonly statusFilter: CommentStatusFilter;
+  readonly onStatusFilterChange: (next: CommentStatusFilter) => void;
   readonly colorFilter: CommentColor | null;
   readonly onColorFilterChange: (next: CommentColor | null) => void;
   readonly colorCounts?: Readonly<Record<CommentColor, number>> | undefined;
@@ -54,15 +59,15 @@ export function HighlightsToolbar({
       />
 
       <SegmentedControl size="sm">
-        {(["all", "open", "resolved"] as const).map((st) => (
+        {COMMENT_STATUS_FILTERS.values.map((st) => (
           <SegmentedControlItem
             key={st}
             onClick={() => onStatusFilterChange(st)}
             pressed={statusFilter === st}
           >
-            {st === "all"
+            {st === COMMENT_STATUS_FILTERS.byKey.All
               ? t("reader.commentFilterAll")
-              : st === "open"
+              : st === COMMENT_STATUS_FILTERS.byKey.Open
                 ? t("reader.commentFilterOpen")
                 : t("reader.commentFilterResolved")}
           </SegmentedControlItem>

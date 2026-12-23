@@ -127,8 +127,8 @@ describe("Wave L1 blind spot 1: type-position literal unions", () => {
       fixture,
       "apps/web/src/pos-unions.ts",
       `export type DupKind = "outline" | "article" | "clip";
-export type SubKind = "outline" | "article";
-export type CommentFilter = "all" | "open" | "resolved";
+export type SubKind = "outline" | "clip";
+export type CommentFilter = "custom_sentinel" | "open" | "resolved";
 export type WideStatus = "open" | "resolved" | "extra1" | "extra2" | "extra3" | "extra4";
 export function resolveAutosave(
   autosaveStatus: "idle" | "saving" | "saved" | "unsaved",
@@ -419,6 +419,26 @@ void PRIVATE_ARR;
     expect(catalog.byName.get("EDITABLE_DOCUMENT_KINDS")?.isDerivedSubset).toBe(true);
     expect(catalog.byName.get("SYNC_BOOTSTRAP_PULL_MODES")?.isDerivedSubset).toBe(true);
     expect(catalog.byName.get("SYNC_INCREMENTAL_PULL_MODES")?.isDerivedSubset).toBe(true);
+  });
+
+  test("Wave L2B LiteralSets and derived subset are registered in catalog with root and pure visibility", () => {
+    const catalog = getDomainLiteralCatalog(REPO_ROOT);
+    const waveL2B = [
+      "COMMENT_STATUS_FILTERS",
+      "MOBILE_CAPTURE_MORPH_MODES",
+      "QUICK_CAPTURE_INTENTS",
+      "QUICK_CAPTURE_DESTINATIONS",
+    ] as const;
+    for (const name of waveL2B) {
+      const entry = catalog.byName.get(name);
+      expect(entry, `missing catalog entry for ${name}`).toBeDefined();
+      expect(entry?.exportedInRoot).toBe(true);
+      expect(entry?.exportedInPure).toBe(true);
+    }
+    const intents = catalog.byName.get("QUICK_CAPTURE_INTENTS");
+    expect(intents?.isDerivedSubset).toBe(true);
+    expect(intents?.parentName).toBe("MOBILE_CAPTURE_MORPH_MODES");
+    expect(intents?.rootCanonicalName).toBe("MOBILE_CAPTURE_MORPH_MODES");
   });
 });
 

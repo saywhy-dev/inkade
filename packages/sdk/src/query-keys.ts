@@ -24,6 +24,7 @@ import type {
   WorkspaceGraphQuery,
   WorkspaceId,
 } from "@inkade/core";
+import { COMMENT_STATUS_FILTERS, type CommentStatusFilter } from "@inkade/core/pure";
 import type {
   AttachmentsListQuery,
   AuditLogListQuery,
@@ -215,7 +216,7 @@ export const inkadeQueryKeys = {
   entityCommentThreads: (
     targetType: OpenEntityType,
     targetId: string,
-    status: "all" | "open" | "resolved" = "all",
+    status: CommentStatusFilter = COMMENT_STATUS_FILTERS.byKey.All,
   ) => queryCollectionKey("entity-comment-threads", targetType, targetId, { status }),
   entityLinksPrefix: () => queryCollectionKey("entity-links"),
   entityLinks: (filter: EntityLinksListFilter = {}) => queryCollectionKey("entity-links", filter),

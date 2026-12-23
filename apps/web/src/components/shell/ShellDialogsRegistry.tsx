@@ -1,4 +1,4 @@
-import { isDocumentSavedView } from "@inkade/core";
+import { isDocumentSavedView, QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS } from "@inkade/core";
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSavedViews, useInkadeSpaces } from "@inkade/sdk/react";
@@ -97,8 +97,8 @@ function OnboardingModalDialog({
         <LazyDialogGate open={onboardingOpen}>
           <LazyOnboardingGuideCard
             className="border-0 shadow-none" forceVisible onAfterDismiss={() => setOnboardingOpen(false)}
-            onCaptureLink={() => { setOnboardingOpen(false); openQuickCapture({ intent: "note", destination: "inbox" }); }}
-            onCreateNote={() => { setOnboardingOpen(false); openQuickCapture({ intent: "note", destination: "inbox" }); }}
+            onCaptureLink={() => { setOnboardingOpen(false); openQuickCapture({ intent: QUICK_CAPTURE_INTENTS.byKey.Note, destination: QUICK_CAPTURE_DESTINATIONS.byKey.Inbox }); }}
+            onCreateNote={() => { setOnboardingOpen(false); openQuickCapture({ intent: QUICK_CAPTURE_INTENTS.byKey.Note, destination: QUICK_CAPTURE_DESTINATIONS.byKey.Inbox }); }}
             onCreateSpace={() => { setOnboardingOpen(false); openCreateSpaceDialog(); }}
             onOpenToday={() => { setOnboardingOpen(false); void navigate({ to: "/daily" }); }}
             variant="card"

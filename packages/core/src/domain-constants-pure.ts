@@ -153,6 +153,33 @@ export type AttachmentExtractionStatus = (typeof ATTACHMENT_EXTRACTION_STATUSES.
 export const COMMENT_STATUSES = /*#__PURE__*/ defineLiteralSet(["open", "resolved"]);
 export type CommentStatus = (typeof COMMENT_STATUSES.values)[number];
 
+export const COMMENT_STATUS_FILTERS = /*#__PURE__*/ defineLiteralSet([
+  "all",
+  ...COMMENT_STATUSES.values,
+]);
+export type CommentStatusFilter = (typeof COMMENT_STATUS_FILTERS.values)[number];
+
+export const MOBILE_CAPTURE_MORPH_MODES = /*#__PURE__*/ defineLiteralSet([
+  "note",
+  "task",
+  "article",
+  "outline",
+]);
+export type MobileCaptureMorphMode = (typeof MOBILE_CAPTURE_MORPH_MODES.values)[number];
+
+export const QUICK_CAPTURE_INTENTS = /*#__PURE__*/ defineLiteralSubset(
+  MOBILE_CAPTURE_MORPH_MODES,
+  ["note", "task"],
+);
+export type QuickCaptureIntent = (typeof QUICK_CAPTURE_INTENTS.values)[number];
+
+export const QUICK_CAPTURE_DESTINATIONS = /*#__PURE__*/ defineLiteralSet([
+  "inbox",
+  "space",
+  "daily",
+]);
+export type QuickCaptureDestination = (typeof QUICK_CAPTURE_DESTINATIONS.values)[number];
+
 export const INBOX_FEED_KINDS = /*#__PURE__*/ defineLiteralSet([
   "triage",
   "agent_update",

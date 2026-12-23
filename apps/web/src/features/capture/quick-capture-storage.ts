@@ -5,6 +5,8 @@ import {
   DOCUMENT_KINDS,
   isPlainRecord,
   normalizeBaseUrl,
+  QUICK_CAPTURE_DESTINATIONS,
+  QUICK_CAPTURE_INTENTS,
   sha256Hex,
   type Space,
   type SpaceId,
@@ -39,14 +41,11 @@ export const QUICK_CAPTURE_STORAGE_KEYS = {
   draft: "inkade:quick-capture-draft:v1",
 } as const;
 
-const QUICK_CAPTURE_DRAFT_INTENTS = ["note", "task"] as const;
-const QUICK_CAPTURE_DRAFT_DESTINATIONS = ["inbox", "space", "daily"] as const;
-
 export const QUICK_CAPTURE_DRAFT_TEXT_FIELDS = ["title", "text", "sourceUrl", "tagsText"] as const;
 
 const QUICK_CAPTURE_DRAFT_FIELDS_SCHEMA = z.object({
-  intent: z.enum(QUICK_CAPTURE_DRAFT_INTENTS),
-  destination: z.enum(QUICK_CAPTURE_DRAFT_DESTINATIONS),
+  intent: z.enum(QUICK_CAPTURE_INTENTS.values),
+  destination: z.enum(QUICK_CAPTURE_DESTINATIONS.values),
   /** Optional so drafts written before title persistence still validate. */
   title: z.string().optional(),
   spaceId: z.string(),

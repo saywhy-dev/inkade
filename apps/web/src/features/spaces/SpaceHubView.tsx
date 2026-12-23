@@ -1,3 +1,4 @@
+import { QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeProjects, useInkadeSpaces, useInkadeSpaceSummary } from "@inkade/sdk/react";
 import { Button, Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
@@ -143,8 +144,8 @@ function SpaceHubBody({
           isReadOnly={isReadOnly}
           onCreateTask={() =>
             useWorkspaceShellStore.getState().openQuickCapture({
-              intent: "task",
-              destination: "space",
+              intent: QUICK_CAPTURE_INTENTS.byKey.Task,
+              destination: QUICK_CAPTURE_DESTINATIONS.byKey.Space,
               spaceId,
             })
           }

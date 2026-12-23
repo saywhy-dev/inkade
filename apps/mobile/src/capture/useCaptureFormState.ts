@@ -1,4 +1,4 @@
-import { asSpaceId, ignoreExpectedError, type SpaceId } from "@inkade/core";
+import { asSpaceId, ignoreExpectedError, MOBILE_CAPTURE_MORPH_MODES, type SpaceId } from "@inkade/core";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -42,7 +42,7 @@ export function useCaptureFormState(params: CaptureIncomingParams, initial: Capt
   );
 
   const [form, setForm] = useState<CaptureFormState>(() => initial?.form ?? {
-    mode: "note",
+    mode: MOBILE_CAPTURE_MORPH_MODES.byKey.Note,
     target: parsedIncoming.target,
     content: parsedIncoming.content,
     url: parsedIncoming.url,
@@ -67,7 +67,7 @@ export function useCaptureFormState(params: CaptureIncomingParams, initial: Capt
     lastParamsKeyRef.current = paramsKey;
     setForm((prev) => ({
       ...prev,
-      mode: "note",
+      mode: MOBILE_CAPTURE_MORPH_MODES.byKey.Note,
       target: parsedIncoming.target,
       content: parsedIncoming.content,
       url: parsedIncoming.url,
@@ -103,7 +103,7 @@ export function useCaptureFormState(params: CaptureIncomingParams, initial: Capt
         });
         setForm((prev) => ({
           ...prev,
-          mode: "note",
+          mode: MOBILE_CAPTURE_MORPH_MODES.byKey.Note,
           target: hydrated.target,
           content: hydrated.content,
           url: hydrated.url,

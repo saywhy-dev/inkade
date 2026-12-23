@@ -1,4 +1,11 @@
-import { asSpaceId, parseQuickTaskSyntax, type SpaceId, type WorkspaceTagEntry } from "@inkade/core";
+import {
+  asSpaceId,
+  parseQuickTaskSyntax,
+  QUICK_CAPTURE_DESTINATIONS,
+  QUICK_CAPTURE_INTENTS,
+  type SpaceId,
+  type WorkspaceTagEntry,
+} from "@inkade/core";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeTags, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
@@ -44,7 +51,7 @@ function QuickCaptureTaskTokenChips(): React.ReactElement | null {
       }),
     [draft.priority, draft.scheduledDate, draft.scheduledSlot, draft.tagsText, draft.taskDismissedTokenIds, draft.title],
   );
-  if (draft.intent !== "task") return null;
+  if (draft.intent !== QUICK_CAPTURE_INTENTS.byKey.Task) return null;
   return (
     <TaskComposerTokenChips
       className="px-0.5"
@@ -61,7 +68,7 @@ function QuickCaptureTitleField({ showTitle }: { readonly showTitle: boolean }):
   const draft = useQuickCaptureDraft();
   const actions = useQuickCaptureActions();
   const titlePlaceholder =
-    draft.intent === "task" ? t("composer.titleTaskPlaceholder") : t("composer.titleNotePlaceholder");
+    draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task ? t("composer.titleTaskPlaceholder") : t("composer.titleNotePlaceholder");
 
   return (
     <QuickCaptureDisclosure open={showTitle}>
@@ -74,13 +81,13 @@ function QuickCaptureTitleField({ showTitle }: { readonly showTitle: boolean }):
               <Input
                 {...field}
                 aria-label={titlePlaceholder}
-                autoFocus={draft.intent === "task"}
+                autoFocus={draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task}
                 className="w-full px-0.5 text-base font-semibold text-foreground placeholder:text-muted-foreground/70"
                 data-testid="quick-capture-title-input"
                 onChange={(event) => {
                   const nextValue = event.target.value;
                   field.onChange(nextValue);
-                  if (draft.intent !== "task" || draft.taskDismissedTokenIds.length === 0) return;
+                  if (draft.intent !== QUICK_CAPTURE_INTENTS.byKey.Task || draft.taskDismissedTokenIds.length === 0) return;
                   const liveIds = new Set(
                     parseQuickTaskSyntax(nextValue, new Date(`${getTodayDailyDate()}T12:00:00`)).tokens.map(
                       (token) => token.id,
@@ -120,8 +127,8 @@ function resolveBodyPlaceholder(
   destination: ReturnType<typeof useQuickCaptureDraft>["destination"],
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): string {
-  if (intent === "task") return t("composer.bodyTaskPlaceholder");
-  if (destination === "inbox") return t("desktop.contentPlaceholder");
+  if (intent === QUICK_CAPTURE_INTENTS.byKey.Task) return t("composer.bodyTaskPlaceholder");
+  if (destination === QUICK_CAPTURE_DESTINATIONS.byKey.Inbox) return t("desktop.contentPlaceholder");
   return t("dialogs.thoughtPlaceholder");
 }
 
@@ -151,13 +158,13 @@ function QuickCaptureBodyField(): React.ReactElement {
             <FormControl>
               <RichMarkdownComposer
                 ariaLabel={t("dialogs.thoughtLabel")}
-                autoFocus={draft.intent !== "task"}
+                autoFocus={draft.intent !== QUICK_CAPTURE_INTENTS.byKey.Task}
                 className={cn(
                   draft.isDraggingFiles && "border-primary",
                   draft.expanded && "min-h-0 flex-1",
                 )}
                 minHeightClassName={draft.expanded ? "min-h-[320px]" : undefined}
-                minRows={draft.expanded ? 12 : draft.intent === "note" && draft.destination === "daily" ? 3 : 4}
+                minRows={draft.expanded ? 12 : draft.intent === QUICK_CAPTURE_INTENTS.byKey.Note && draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Daily ? 3 : 4}
                 onChange={(md) => field.onChange(md)}
                 onFetchUrlTitle={actions.handleComposerFetchUrlTitle}
                 onIngestUrl={actions.handleComposerIngestUrl}
@@ -284,7 +291,7 @@ function QuickCaptureUrlBanner({ onNavigateDoc }: { readonly onNavigateDoc: (doc
             {draft.detectedDomain ? <Badge size="sm" variant="outline">{draft.detectedDomain}</Badge> : null}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            {!(draft.intent === "note" && draft.destination === "inbox") ? (
+            {!(draft.intent === QUICK_CAPTURE_INTENTS.byKey.Note && draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Inbox) ? (
               <SpacePicker
                 align="end"
                 ariaLabel={t("dialogs.ingestTargetSpaceLabel")}
@@ -360,13 +367,13 @@ function QuickCaptureDestinationSummary({
     : undefined;
 
   let label: string;
-  if (draft.intent === "task") {
+  if (draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task) {
     label = projectName
       ? t("composer.destinationTaskProject", { space: spaceName, project: projectName })
       : t("composer.destinationTask", { space: spaceName });
-  } else if (draft.destination === "daily") {
+  } else if (draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Daily) {
     label = t("composer.destinationDaily", { date: draft.targetDailyDate });
-  } else if (draft.destination === "inbox") {
+  } else if (draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Inbox) {
     label = t("composer.destinationInbox", { space: inboxSpaceName });
   } else {
     label = t("composer.destinationDoc", { space: spaceName });
@@ -398,12 +405,16 @@ export function QuickCaptureFormFields({
   const urlFieldVisible = draft.showUrlField || Boolean(draft.sourceUrl.trim());
   const tagsFieldVisible = draft.showTagsField || Boolean(draft.tagsText.trim());
   const selectedSpaceId = (draft.spaceId || draft.defaultWritableSpaceId) as SpaceId;
-  const isDailyNote = draft.intent === "note" && draft.destination === "daily";
+  const isDailyNote =
+    draft.intent === QUICK_CAPTURE_INTENTS.byKey.Note &&
+    draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Daily;
   const voiceTargetSpaceId =
-    (draft.intent === "task" || draft.destination === "space") && draft.spaceId
+    (draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task || draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space) && draft.spaceId
       ? asSpaceId(draft.spaceId)
       : draft.defaultInboxSpaceId;
-  const showTitle = draft.intent === "task" || draft.destination === "space";
+  const showTitle =
+    draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task ||
+    draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space;
   const tagSuggestions = useMemo<readonly TagSuggestionItem[]>(() => {
     if (workspaceTags.length > 0) {
       return [...workspaceTags]

@@ -45,6 +45,7 @@ import { briefingRunStatusSchema } from "./briefing.ts";
 import {
   adeKindSchema,
   adeThreadStatusSchema,
+  COMMENT_STATUS_FILTERS,
   documentKindSchema,
 } from "./common.ts";
 import { BRIDGE_SESSION_STATUSES } from "../wake.ts";
@@ -276,7 +277,7 @@ export const getThreadBindingQuerySchema = z.object({
 });
 
 export const listCommentThreadsQuerySchema = z.object({
-  status: z.enum(["open", "resolved", "all"]).default("all"),
+  status: z.enum(COMMENT_STATUS_FILTERS.values).default(COMMENT_STATUS_FILTERS.byKey.All),
 });
 
 export const runBriefingJobQuerySchema = z.object({

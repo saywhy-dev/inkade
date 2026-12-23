@@ -2,6 +2,7 @@ import {
   asProjectId,
   asTaskId,
   COMMENT_ANCHOR_KINDS,
+  COMMENT_STATUS_FILTERS,
   CORE_ENTITY_TYPES,
   type CommentColor,
   type DocumentSummary,
@@ -229,7 +230,7 @@ export function SpaceCollaborationTab({
   const isOperatorReadOnly = Boolean(isReadOnly || sessionCapabilities.isOperatorReadOnly);
 
   const docsQuery = useInkadeDocuments({ spaceId, limit: 200 });
-  const commentsQuery = useInkadeEntityComments({ spaceId, status: "open", limit: 100 });
+  const commentsQuery = useInkadeEntityComments({ spaceId, status: COMMENT_STATUS_FILTERS.byKey.Open, limit: 100 });
   const bindingsQuery = useWorkspaceThreadBindings({ spaceId });
 
   const handleMutationSuccess = useCallback(() => {

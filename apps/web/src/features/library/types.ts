@@ -1,5 +1,6 @@
 import type {
   CommentColor,
+  CommentStatusFilter,
   DocumentId,
   DocumentKind,
   DocumentSummary,
@@ -45,7 +46,7 @@ export interface LibraryViewUrlState {
   readonly filter?: string | undefined;
   readonly viewId?: SavedViewId | undefined;
   readonly surface?: "documents" | "highlights" | undefined;
-  readonly hlStatus?: "all" | "open" | "resolved" | undefined;
+  readonly hlStatus?: CommentStatusFilter | undefined;
   readonly hlColor?: CommentColor | undefined;
 }
 

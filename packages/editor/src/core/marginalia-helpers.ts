@@ -2,16 +2,17 @@ import {
   ADE_THREAD_STATUSES,
   asEntityCommentId,
   COMMENT_ANCHOR_KINDS,
+  COMMENT_STATUS_FILTERS,
   COMMENT_STATUSES,
   CORE_ENTITY_TYPES,
   matchHighlightAnchor,
+  type CommentStatusFilter,
 } from "@inkade/core/pure";
 import { formatDocumentWikilinkTarget } from "@inkade/core/editor-lite";
 import type {
   AdeThreadBinding,
   AnchorMatchResult,
   AnchorSpec,
-  CommentStatus,
   EntityCommentId,
   EntityCommentRecord,
   WakeEnvelope,
@@ -26,7 +27,7 @@ export {
   type CommentColorSpec,
 };
 
-export type MarginaliaStatusFilter = CommentStatus | "all";
+export type MarginaliaStatusFilter = CommentStatusFilter;
 export type BatchSendCommentsMode = "ai_rewrite" | "agent_dispatch";
 export type CommentWakeDeliveryTarget = "bound_session" | "bridge_session" | "unowned";
 
@@ -52,7 +53,7 @@ export function filterMarginaliaComments(
   filter: MarginaliaStatusFilter,
 ): readonly EntityCommentRecord[] {
   const active = comments.filter((c) => c.deletedAt === null && c.parentId === null);
-  if (filter === "all") return active;
+  if (filter === COMMENT_STATUS_FILTERS.byKey.All) return active;
   return active.filter((c) => c.status === filter);
 }
 

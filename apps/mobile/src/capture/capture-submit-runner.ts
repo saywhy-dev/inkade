@@ -1,4 +1,5 @@
 import {
+  MOBILE_CAPTURE_MORPH_MODES,
   MOBILE_CAPTURE_TARGETS,
   type DocumentId,
   type SpaceId,
@@ -86,7 +87,7 @@ export async function runCaptureSubmit(params: {
     mutations,
   } = params;
 
-  if (form.mode === "task") {
+  if (form.mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Task) {
     const outcome = await executeTaskCapture({
       cleanContent,
       rawTitle: form.title,
@@ -105,9 +106,12 @@ export async function runCaptureSubmit(params: {
     };
   }
 
-  if (form.mode === "article" || form.mode === "outline") {
+  if (
+    form.mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Article ||
+    form.mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Outline
+  ) {
     const toastKey =
-      form.mode === "article"
+      form.mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Article
         ? ("mobile.capture.createdArticleToast" as const)
         : ("mobile.capture.createdOutlineToast" as const);
     const trimmedUrl = form.url.trim();
@@ -128,7 +132,9 @@ export async function runCaptureSubmit(params: {
       t,
       createDocument: (vars) => mutations.createDoc.mutateAsync(vars),
       createOutlineBatch:
-        form.mode === "outline" ? (vars) => mutations.outlineBatch.mutateAsync(vars) : undefined,
+        form.mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Outline
+          ? (vars) => mutations.outlineBatch.mutateAsync(vars)
+          : undefined,
     });
     if (outcome.ok) void triggerOutcomeHaptic(hapticsEnabled, "success");
     return {

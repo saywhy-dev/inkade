@@ -1,5 +1,6 @@
-import type {
-  AdeThreadBinding,
+import {
+  COMMENT_STATUS_FILTERS,
+  type AdeThreadBinding,
   DocumentSummary,
   EntityCommentListItem,
   ProjectWithTaskStats,
@@ -91,7 +92,7 @@ function useSpaceHubData(spaceId: SpaceId | undefined) {
   const projectsQuery = useInkadeProjects({ spaceId, includeArchived: false }, { enabled: remoteEnabled });
   const threadsQuery = useInkadeThreadBindings({}, { enabled: remoteEnabled });
   const commentsQuery = useInkadeEntityComments(
-    { spaceId, status: "open", limit: SPACE_HUB_COMMENTS_LIMIT },
+    { spaceId, status: COMMENT_STATUS_FILTERS.byKey.Open, limit: SPACE_HUB_COMMENTS_LIMIT },
     { enabled: remoteEnabled },
   );
   const localHubReader = useCallback(

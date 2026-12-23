@@ -8,6 +8,8 @@ import type {
   OutlineNodeId,
   ProjectId,
   PublicSiteSourceType,
+  QuickCaptureDestination,
+  QuickCaptureIntent,
   RenderAdhocContextPackInput,
   SavedViewDisplayMode,
   SavedViewFilterRule,
@@ -62,8 +64,8 @@ export interface DispatchThreadTarget {
 
 export interface ShellQuickCapturePrefill {
   /** 2D creation preselect: `intent` (`note` / `task`) × `destination` (`inbox` / `space` / `daily`). */
-  readonly intent?: "note" | "task" | undefined;
-  readonly destination?: "inbox" | "space" | "daily" | undefined;
+  readonly intent?: QuickCaptureIntent | undefined;
+  readonly destination?: QuickCaptureDestination | undefined;
   readonly spaceId?: SpaceId | undefined;
   readonly projectId?: ProjectId | undefined;
   readonly scheduledDate?: string | undefined;

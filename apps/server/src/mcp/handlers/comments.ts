@@ -1,5 +1,6 @@
 import {
   assertNever,
+  COMMENT_STATUS_FILTERS,
   COMMENT_STATUSES,
   InkadeError,
   type EntityCommentRecord,
@@ -45,7 +46,7 @@ async function handleManageCommentList(
           principal,
           args.targetType,
           args.targetId,
-          args.status ?? "all",
+          args.status ?? COMMENT_STATUS_FILTERS.byKey.All,
         )
       : undefined;
   return {
@@ -120,7 +121,7 @@ async function handleManageComment(
           ...(args.color !== undefined ? { color: args.color } : {}),
           ...(args.anchor !== undefined ? { anchor: args.anchor } : {}),
           ...(args.bodyMarkdown !== undefined ? { bodyMarkdown: args.bodyMarkdown } : {}),
-          ...(args.status === "open" || args.status === "resolved" ? { status: args.status } : {}),
+          ...(args.status === COMMENT_STATUS_FILTERS.byKey.Open || args.status === COMMENT_STATUS_FILTERS.byKey.Resolved ? { status: args.status } : {}),
           ...(args.mentionBindingId !== undefined ? { bindingId: args.mentionBindingId } : {}),
         },
         ctx,

@@ -20,6 +20,7 @@ import type { ContentTrustTier } from "./trust.ts";
 import {
   COMMENT_AUTHOR_TYPES,
   COMMENT_COLORS,
+  COMMENT_STATUS_FILTERS,
   COMMENT_STATUSES,
   type CommentAuthorType,
   type CommentColor,
@@ -190,7 +191,7 @@ export const listEntityCommentsQuerySchema = z.object({
   spaceId: spaceIdSchema.optional(),
   anchorKind: commentAnchorKindSchema.optional(),
   color: commentColorSchema.optional(),
-  status: z.enum(["all", "open", "resolved"]).optional(),
+  status: z.enum(COMMENT_STATUS_FILTERS.values).optional(),
   tag: z.string().trim().min(1).max(120).optional(),
   query: z.string().trim().max(300).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),

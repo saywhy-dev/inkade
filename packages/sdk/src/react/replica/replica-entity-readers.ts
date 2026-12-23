@@ -21,7 +21,7 @@ import type {
   WorkflowScopeType,
   WorkflowStateRecord,
 } from "@inkade/core";
-import { CORE_ENTITY_TYPES, isPlainRecord } from "@inkade/core/pure";
+import { COMMENT_STATUS_FILTERS, CORE_ENTITY_TYPES, isPlainRecord } from "@inkade/core/pure";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
 import { queryAllReplicaEntitiesByAst } from "./replica-ast-query.ts";
 import {
@@ -168,7 +168,7 @@ export async function readReplicaEntityComments(
     if (filter.targetType !== undefined && comment.targetType !== filter.targetType) continue;
     if (filter.targetId !== undefined && comment.targetId !== filter.targetId) continue;
     if (filter.anchorKind !== undefined && comment.anchorKind !== filter.anchorKind) continue;
-    if (filter.status && filter.status !== "all" && comment.status !== filter.status) continue;
+    if (filter.status && filter.status !== COMMENT_STATUS_FILTERS.byKey.All && comment.status !== filter.status) continue;
     if (filter.color !== undefined && comment.color !== filter.color) continue;
     if (filter.query?.trim()) {
       const needle = filter.query.trim().toLowerCase();

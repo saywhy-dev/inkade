@@ -72,11 +72,6 @@
       "count": 1
     }
   },
-  "packages/editor/src/article/article-editor/article-trigger-candidates.ts": {
-    "inkade-arch/no-domain-literal-write": {
-      "count": 2
-    }
-  },
   "packages/editor/src/article/article-editor/slash-commands.tsx": {
     "no-nested-ternary": {
       "count": 1
@@ -87,11 +82,6 @@
       "count": 1
     },
     "inkade-arch/no-ternary-fallback-evasion": {
-      "count": 1
-    }
-  },
-  "packages/editor/src/article/article-editor/use-article-triggers.ts": {
-    "inkade-arch/no-domain-type-union": {
       "count": 1
     }
   },
@@ -174,11 +164,6 @@
   "packages/editor/src/article/node-views/WikilinkNodeView.tsx": {
     "no-nested-ternary": {
       "count": 3
-    }
-  },
-  "packages/editor/src/article/types.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/editor/src/composer/ComposerTriggerMenu.tsx": {
@@ -320,11 +305,6 @@
   "packages/editor/src/core/track-changes/SuggestionHunkCard.tsx": {
     "no-nested-ternary": {
       "count": 4
-    }
-  },
-  "packages/editor/src/core/triggers/types.ts": {
-    "inkade-arch/no-domain-type-union": {
-      "count": 1
     }
   },
   "packages/editor/src/markdown/syntax-containers.ts": {

@@ -3,7 +3,14 @@ import {
   readQuickCaptureDraft,
   writeQuickCaptureDraft,
 } from "../../features/capture/quick-capture-storage.ts";
-import { DOCUMENT_KINDS, TASK_PRIORITIES, type SpaceId } from "@inkade/core";
+import {
+  DOCUMENT_KINDS,
+  QUICK_CAPTURE_DESTINATIONS,
+  QUICK_CAPTURE_INTENTS,
+  TASK_PRIORITIES,
+  TASK_SCHEDULE_SLOTS,
+  type SpaceId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
@@ -66,8 +73,8 @@ function getPrefillSignature(prefill: QuickCapturePrefill | null): string {
 
 function buildQuickCaptureSchema(t: ReturnType<typeof useInkadeTranslation>["t"]) {
   return z.object({
-    intent: z.enum(["note", "task"]),
-    destination: z.enum(["inbox", "space", "daily"]),
+    intent: z.enum(QUICK_CAPTURE_INTENTS.values),
+    destination: z.enum(QUICK_CAPTURE_DESTINATIONS.values),
     spaceId: z.string(),
     projectId: z.string(),
     title: z.string(),
@@ -79,13 +86,16 @@ function buildQuickCaptureSchema(t: ReturnType<typeof useInkadeTranslation>["t"]
     priority: z.enum(TASK_PRIORITIES.values),
     statusId: z.string(),
     scheduledDate: z.string(),
-    scheduledSlot: z.enum(["morning", "afternoon", "evening", ""]),
+    scheduledSlot: z.enum([...TASK_SCHEDULE_SLOTS.values, ""]),
     docKind: z.enum([DOCUMENT_KINDS.byKey.Article, DOCUMENT_KINDS.byKey.Outline]),
     templateId: z.string(),
   });
 }
 
-const DEFAULT_ROUTE_PRESET: RouteCapturePreset = { intent: "note", destination: "inbox" };
+const DEFAULT_ROUTE_PRESET: RouteCapturePreset = {
+  intent: QUICK_CAPTURE_INTENTS.byKey.Note,
+  destination: QUICK_CAPTURE_DESTINATIONS.byKey.Inbox,
+};
 
 export function useQuickCaptureFormState({
   open,

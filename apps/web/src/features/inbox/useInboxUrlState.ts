@@ -1,4 +1,4 @@
-import { extractSourceDomain } from "@inkade/core";
+import { extractSourceDomain, QUICK_CAPTURE_DESTINATIONS, QUICK_CAPTURE_INTENTS } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inboxUrlTabSchema } from "../shell/route-search.ts";
@@ -195,8 +195,8 @@ export function useInboxUrlState({
     if (!shareTarget.title && !shareTarget.text && !shareTarget.url) return;
     shareHandledRef.current = true;
     useWorkspaceShellStore.getState().openQuickCapture({
-      intent: "note",
-      destination: "inbox",
+      intent: QUICK_CAPTURE_INTENTS.byKey.Note,
+      destination: QUICK_CAPTURE_DESTINATIONS.byKey.Inbox,
       title: shareTarget.title,
       text: shareTarget.text,
       sourceUrl: shareTarget.url,

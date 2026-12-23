@@ -1,3 +1,4 @@
+import { QUICK_CAPTURE_INTENTS } from "@inkade/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import type { QuickCaptureFormValues } from "./quick-capture-types.ts";
@@ -35,7 +36,7 @@ export function refocusComposerAfterReset(
   composerRef: React.RefObject<{ focus: () => void } | null>,
 ): void {
   const focusPrimary = (): void => {
-    if (intent === "task" && titleInputRef.current) {
+    if (intent === QUICK_CAPTURE_INTENTS.byKey.Task && titleInputRef.current) {
       titleInputRef.current.focus();
       return;
     }
