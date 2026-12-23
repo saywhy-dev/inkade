@@ -39,7 +39,7 @@ const CALLOUT_TIP: GfmCalloutSpec = {
 const CALLOUT_IMPORTANT: GfmCalloutSpec = {
   kind: "important",
   i18nKey: "reader.calloutImportant",
-  titleClass: "text-violet-600 dark:text-violet-400",
+  titleClass: "text-brand-subtle-foreground",
   iconId: "danger-circle",
 };
 const CALLOUT_WARNING: GfmCalloutSpec = {

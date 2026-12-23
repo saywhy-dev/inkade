@@ -38,10 +38,23 @@ rmSync(distDir, { recursive: true, force: true });
 mkdirSync(stageDir, { recursive: true });
 mkdirSync(distDir, { recursive: true });
 
+function compactInlineCssLiteral(source: string): string {
+  return source.replace(/export const (PAGE_UI_[A-Z_]+_CSS)\s*=\s*`([\s\S]*?)`;/g, (_m, name: string, css: string) => {
+    const compacted = css
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/[ \t]*\r?\n[ \t]*/g, " ")
+      .replace(/\s*([{};,])\s*/g, "$1")
+      .replace(/:\s+/g, ":")
+      .trim();
+    return `export const ${name} = ${JSON.stringify(compacted)};`;
+  });
+}
+
 async function buildIifeScript(srcRel: string, outFilename: string): Promise<void> {
   const tmpOut = join(stageDir, "iife-tmp");
   rmSync(tmpOut, { recursive: true, force: true });
   mkdirSync(tmpOut, { recursive: true });
+  const contentStylesDir = join(rootDir, "src/content/styles");
 
   const result = await Bun.build({
     entrypoints: [join(rootDir, srcRel)],
@@ -51,6 +64,22 @@ async function buildIifeScript(srcRel: string, outFilename: string): Promise<voi
     splitting: false,
     sourcemap: isDev ? "inline" : "none",
     minify: !isDev,
+    plugins: isDev
+      ? []
+      : [
+          {
+            name: "compact-content-inline-css",
+            setup(build) {
+              build.onLoad({ filter: /content[/\\]styles[/\\][^/\\]+\.ts$/ }, (args) => {
+                if (!resolve(args.path).startsWith(contentStylesDir)) return undefined;
+                return {
+                  contents: compactInlineCssLiteral(readFileSync(args.path, "utf8")),
+                  loader: "ts",
+                };
+              });
+            },
+          },
+        ],
     define: {
       "process.env.NODE_ENV": JSON.stringify(isDev ? "development" : "production"),
     },

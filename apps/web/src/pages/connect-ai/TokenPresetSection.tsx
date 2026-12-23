@@ -369,6 +369,13 @@ function useTokenPresetState({
     (Boolean(issuedSecret) && !secretSavedConfirmed) || revealedToken !== null;
 
   useEffect(() => {
+    if (!issuedSecret) {
+      setRevealedToken(null);
+      setConfirmedSecret(null);
+    }
+  }, [issuedSecret]);
+
+  useEffect(() => {
     onUnconfirmedSecretChange?.(hasUnconfirmedSecret);
   }, [hasUnconfirmedSecret, onUnconfirmedSecretChange]);
 

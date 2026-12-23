@@ -28,6 +28,11 @@ import { useCallback, useRef, useState } from "react";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { useVoiceRecorder } from "../lib/useVoiceRecorder.ts";
 
+export interface VoiceTranscribeCallbackMeta {
+  readonly target: AudioTranscribeTarget;
+  readonly userNotesMarkdown?: string | undefined;
+}
+
 export interface VoiceCaptureBarProps {
   readonly target?: AudioTranscribeTarget | undefined;
   readonly spaceId?: SpaceId | undefined;
@@ -35,7 +40,9 @@ export interface VoiceCaptureBarProps {
   readonly dailyDate?: string | undefined;
   readonly title?: string | undefined;
   readonly userNotesMarkdown?: string | undefined;
-  readonly onTranscribed?: ((result: AudioTranscribeResult) => void) | undefined;
+  readonly onTranscribed?:
+    | ((result: AudioTranscribeResult, meta?: VoiceTranscribeCallbackMeta) => void)
+    | undefined;
   readonly onClose?: (() => void) | undefined;
   readonly className?: string | undefined;
 }
@@ -169,11 +176,14 @@ export function StandaloneVoiceCaptureBar({
     setSubmitting(true);
     try {
       const mode: AudioTranscribeMode = mergeWithNotes ? "merge_notes" : "raw_only";
+      const submittedNotes =
+        mergeWithNotes && userNotesMarkdown?.trim() ? userNotesMarkdown.trim() : undefined;
+      const effectiveTarget: AudioTranscribeTarget = targetDocumentId
+        ? AUDIO_TRANSCRIBE_TARGETS.byKey.Document
+        : target;
       const result = await client.ingestAudio.transcribe({
         file: blob, filename, languageHint: recorder.languageHint, mode,
-        ...(mergeWithNotes && userNotesMarkdown?.trim()
-          ? { userNotesMarkdown: userNotesMarkdown.trim() }
-          : {}),
+        ...(submittedNotes ? { userNotesMarkdown: submittedNotes } : {}),
         ...(title?.trim() ? { title: title.trim() } : {}),
         ...(spaceId ? { spaceId } : {}),
         ...(targetDocumentId
@@ -188,7 +198,7 @@ export function StandaloneVoiceCaptureBar({
       }
       if (result.suggestedActionItems && result.suggestedActionItems.length > 0) setSuggestedItems(result.suggestedActionItems);
       inkadeNotifier.success(t("voice.transcribeSuccessToast"));
-      onTranscribed?.(result);
+      onTranscribed?.(result, { target: effectiveTarget, userNotesMarkdown: submittedNotes });
     } catch (err) {
       inkadeNotifier.error(t("voice.transcribeFailedToast"), err);
     } finally {

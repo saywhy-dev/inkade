@@ -16,6 +16,7 @@ import {
   SparklesIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
+import { formatVersionSummaryLabel } from "../shared/version-label.ts";
 
 export interface DocumentReviewPanelsProps {
   readonly doc: DocumentRecord | null;
@@ -106,7 +107,9 @@ function DocumentAgentDiffEntry({
         <SparklesIcon className="size-3.5 shrink-0 text-primary" />
         <span className="font-semibold">{t("reader.inlineSuggestions")}</span>
         {agentDiff.latestRevision?.changeSummary ? (
-          <span className="min-w-0 truncate text-muted-foreground">{agentDiff.latestRevision.changeSummary}</span>
+          <span className="min-w-0 truncate text-muted-foreground">
+            {formatVersionSummaryLabel(agentDiff.latestRevision.changeSummary, t)}
+          </span>
         ) : null}
       </div>
       <Button onClick={agentDiff.onOpenHistoryReview} size="xs" variant="outline">
@@ -141,7 +144,9 @@ function DocumentQuietUpdateBanner({
           <SparklesIcon className="size-3.5 shrink-0 text-primary/75" />
           <span className="font-medium">{t("reader.quietUpdateNotice", { version: doc.version })}</span>
           {latestRevision?.changeSummary ? (
-            <span className="truncate text-muted-foreground">· {latestRevision.changeSummary}</span>
+            <span className="truncate text-muted-foreground">
+              · {formatVersionSummaryLabel(latestRevision.changeSummary, t)}
+            </span>
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">

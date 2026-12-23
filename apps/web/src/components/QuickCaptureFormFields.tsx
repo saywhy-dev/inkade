@@ -5,6 +5,7 @@ import {
   parseQuickTaskSyntax,
   QUICK_CAPTURE_DESTINATIONS,
   QUICK_CAPTURE_INTENTS,
+  type DocumentRecord,
   type SpaceId,
   type WorkspaceTagEntry,
 } from "@inkade/core";
@@ -398,7 +399,9 @@ export function QuickCaptureFormFields({
 }: {
   readonly onNavigateDoc: (docId: string) => void;
 }): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voiceClipDoc, setVoiceClipDoc] = useState<DocumentRecord | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [workspaceTags, setWorkspaceTags] = useState<readonly WorkspaceTagEntry[]>(EMPTY_WORKSPACE_TAGS);
   const handleLoadedTags = useCallback((next: readonly WorkspaceTagEntry[]) => setWorkspaceTags(next), []);
@@ -476,27 +479,46 @@ export function QuickCaptureFormFields({
 
       <QuickCaptureDisclosure open={voiceOpen}>
         <VoiceCaptureBar
+          dailyDate={isDailyNote ? draft.targetDailyDate : undefined}
           onClose={() => setVoiceOpen(false)}
-          onTranscribed={(res) => {
+          onTranscribed={(res, meta) => {
             const liveHasDraft =
               draft.hasDraftContent || hasQuickCaptureDraftText(draft.form.getValues());
-            if (isDailyNote || isStructuredDraft || liveHasDraft) {
-              const prev = draft.form.getValues("text");
-              if (res.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes && res.formattedMarkdown) {
+            if (res.document) {
+              if (!liveHasDraft) {
+                onNavigateDoc(res.document.id);
+                return;
+              }
+              // User started typing while an empty-Inbox clip upload was in flight: preserve both
+              // the newly typed draft and explicit access to the saved clip document.
+              setVoiceClipDoc(res.document);
+              return;
+            }
+            const prev = draft.form.getValues("text");
+            if (res.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes && res.formattedMarkdown) {
+              const submitted = (meta?.userNotesMarkdown ?? "").trim();
+              if (prev.trim() === submitted) {
                 draft.form.setValue("text", res.formattedMarkdown, { shouldDirty: true });
                 return;
               }
-              const addition = res.formattedMarkdown || res.text;
-              if (addition) {
-                draft.form.setValue("text", prev ? `${prev}\n\n${addition}` : addition, {
+              const suffix = res.downloadUrl
+                ? `${res.text}\n\n[voice](${res.downloadUrl})`
+                : res.text;
+              if (suffix) {
+                draft.form.setValue("text", prev ? `${prev}\n\n${suffix}` : suffix, {
                   shouldDirty: true,
                 });
               }
               return;
             }
-            if (res.document) onNavigateDoc(res.document.id);
+            const addition = res.formattedMarkdown || res.text;
+            if (addition) {
+              draft.form.setValue("text", prev ? `${prev}\n\n${addition}` : addition, {
+                shouldDirty: true,
+              });
+            }
           }}
-          spaceId={voiceTargetSpaceId}
+          spaceId={isDailyNote ? undefined : voiceTargetSpaceId}
           target={
             voiceAppendToDraft
               ? AUDIO_TRANSCRIBE_TARGETS.byKey.Transcript
@@ -505,6 +527,27 @@ export function QuickCaptureFormFields({
           userNotesMarkdown={draft.text}
         />
       </QuickCaptureDisclosure>
+
+      {voiceClipDoc ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/20 bg-muted/35 px-2.5 py-1.5 text-xs"
+          data-testid="quick-capture-voice-clip-receipt"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <CheckCircleIcon className="size-3.5 shrink-0 text-success-text" />
+            <span className="truncate font-medium text-foreground">{voiceClipDoc.title}</span>
+          </div>
+          <Button
+            onClick={() => onNavigateDoc(voiceClipDoc.id)}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            {t("dialogs.openIngestedDoc")}
+            <ArrowRightIcon />
+          </Button>
+        </div>
+      ) : null}
 
       <QuickCaptureOptionalFields
         tagSuggestions={tagSuggestions}

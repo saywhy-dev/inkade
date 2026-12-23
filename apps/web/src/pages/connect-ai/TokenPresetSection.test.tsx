@@ -712,7 +712,12 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
       getParentRoute: () => rootRoute,
       path: "/settings/integrations",
       component: () => (
-        <IntegrationsSettings onNavigateSection={(next) => navigatedSections.push(next)} />
+        <IntegrationsSettings
+          onNavigateSection={(next) => {
+            navigatedSections.push(next);
+            void router.navigate({ to: "/settings/$section", params: { section: next }, replace: true });
+          }}
+        />
       ),
     });
     const tokensRoute = createRoute({
@@ -785,31 +790,37 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
       });
       expect(view.container.textContent).toContain("ink_unconfirmed_nav_guard_secret");
 
-      // 2. Direct router navigation (e.g. sidebar link or browser back) is also blocked by useBlocker.
+      // 2. Confirming discard via top button ("Manage Tokens & Scope Rules") transitions in a SINGLE
+      // confirmation without triggering a second router-blocker popup or desyncing secret state.
       await act(async () => {
-        void router.navigate({ to: "/settings/$section", params: { section: "tokens-scope" } });
+        openTokensBtn?.click();
         await Promise.resolve();
       });
-      const confirmLeaveBtn = await waitForCondition(
+      const confirmTopLeaveBtn = await waitForCondition(
         () =>
           Array.from(
             harness!.document.body.querySelectorAll<HTMLButtonElement>(
               '[data-testid="integrations-leave-unconfirmed-secret-dialog"] button',
             ),
           ).find((btn) => btn.textContent?.trim() === "Discard and continue"),
-        { label: "route blocker leave confirm button" },
+        { label: "top button leave confirm button" },
       );
       expect(router.state.location.pathname).toBe("/settings/integrations");
 
-      // Confirming discard allows the blocked route transition to proceed.
       await act(async () => {
-        confirmLeaveBtn.click();
+        confirmTopLeaveBtn.click();
         await Promise.resolve();
       });
       await waitForCondition(
         () => (router.state.location.pathname === "/settings/tokens-scope" ? true : null),
-        { label: "router transitioned after explicit confirm" },
+        { label: "router transitioned cleanly in single confirm via onNavigateSection" },
       );
+      expect(
+        harness.document.body.querySelector(
+          '[data-testid="integrations-leave-unconfirmed-secret-dialog"]',
+        ),
+      ).toBeNull();
+      expect(navigatedSections).toEqual(["tokens-scope"]);
     } finally {
       await queryClient.cancelQueries();
       await view.unmount();

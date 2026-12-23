@@ -207,6 +207,7 @@ describe("Universal Primitives Wave 3 (G3 transparent voice merge & G6A attachme
     expect(rawRes.text).toBe("Draft voice supplement without creating a duplicate clip.");
     expect(rawRes.document).toBeNull();
     expect(rawRes.node).toBeNull();
+    expect(rawRes.assetId).toBeNull();
     expect(rawRes.attachmentId).toMatch(/^att_/);
     expect(rawRes.downloadUrl).toContain(`/api/v1/attachments/${rawRes.attachmentId}`);
     expect(rawRes.formattedMarkdown).toContain(rawRes.downloadUrl ?? "");
@@ -221,13 +222,43 @@ describe("Universal Primitives Wave 3 (G3 transparent voice merge & G6A attachme
     });
     expect(mergedRes.document).toBeNull();
     expect(mergedRes.node).toBeNull();
+    expect(mergedRes.assetId).toBeNull();
     expect(mergedRes.formattedMarkdown).toContain("- Existing draft step");
     expect(mergedRes.formattedMarkdown).toContain("Draft voice supplement without creating a duplicate clip.");
     expect(mergedRes.formattedMarkdown).toContain(mergedRes.downloadUrl ?? "");
 
-    // Zero orphan documents were created in SQLite.
+    // Zero orphan documents and zero null-companion document_assets were created; once the draft
+    // lease expires, orphan GC cleanly reclaims the abandoned audio attachment.
     const docsAfter = await sdk.documents.list();
     expect(docsAfter.length).toBe(docsBefore.length);
+    const futureLeaseIso = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const orphans = await instance.kernel.blob.findOrphanCandidates(
+      DEFAULT_WORKSPACE_ID,
+      futureLeaseIso,
+      { attachmentIds: [rawRes.attachmentId, mergedRes.attachmentId] },
+    );
+    expect(orphans.map((b) => b.id).sort()).toEqual(
+      [rawRes.attachmentId, mergedRes.attachmentId].sort(),
+    );
+
+    // Daily-only write token can transcribe for Daily without requiring Inbox write permission.
+    const dailyOnlyToken = await sdk.tokens.create({
+      name: "transcript-daily-only",
+      scope: {
+        permission: "write",
+        spaceIds: [asSpaceId(DEFAULT_SPACE_IDS.daily)],
+      },
+    });
+    const dailySdk = createInkadeClient({ baseUrl, token: dailyOnlyToken.rawToken });
+    const dailyTranscriptRes = await dailySdk.ingestAudio.transcribe({
+      file: fakeWav,
+      filename: "daily-only.wav",
+      target: "transcript",
+      dailyDate: "2026-12-24",
+    });
+    expect(dailyTranscriptRes.document).toBeNull();
+    expect(dailyTranscriptRes.assetId).toBeNull();
+    expect(dailyTranscriptRes.text).toContain("Draft voice supplement");
 
     // Read-only token fails closed with 403 before invoking Whisper.
     const readTokenRes = await sdk.tokens.create({

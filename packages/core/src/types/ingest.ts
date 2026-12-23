@@ -179,7 +179,7 @@ export interface AudioTranscribeResult {
   readonly language: string | null;
   readonly durationSec: number | null;
   readonly attachmentId: AttachmentId;
-  readonly assetId: DocumentAssetId;
+  readonly assetId: DocumentAssetId | null;
   readonly mode?: AudioTranscribeMode | undefined;
   readonly suggestedActionItems?: readonly string[] | undefined;
   readonly batchId?: AuditBatchId | undefined;

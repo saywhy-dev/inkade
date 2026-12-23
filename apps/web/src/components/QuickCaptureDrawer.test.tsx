@@ -2325,5 +2325,68 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     } finally {
       await inboxApp.unmount();
     }
+
+    // 4. In-flight race (A-P1-1a): empty Inbox sends target="clip", user starts typing before
+    // response resolves -> surfaces clip receipt instead of silently discarding res.document.
+    let resolveClipUpload!: (value: Awaited<ReturnType<typeof client.ingestAudio.transcribe>>) => void;
+    client.ingestAudio.transcribe = () =>
+      new Promise((resolve) => {
+        resolveClipUpload = resolve;
+      });
+    openChanges.length = 0;
+    const raceRouter = createCaptureRouter(
+      <QuickCaptureDrawer
+        onOpenChange={(next) => openChanges.push(next)}
+        open
+        prefill={{ intent: "note", destination: "inbox" }}
+        spaces={[
+          makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" }),
+          makeTestSpace({ id: asSpaceId("spc_work"), name: "Work", slug: "work" }),
+        ]}
+      />,
+    );
+    const raceApp = await renderWithApp(<RouterProvider router={raceRouter} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const dialog = await waitForCondition(
+        () => harness!.document.body.querySelector<HTMLElement>('[data-testid="quick-capture-dialog"]'),
+        { label: "race inbox quick capture dialog" },
+      );
+      await uploadVoiceFile(dialog);
+      // User starts drafting while upload is still in flight (adds tag text to make draft dirty).
+      const addTagsBtn = findButton(dialog, "Add tags");
+      expect(addTagsBtn).toBeDefined();
+      click(addTagsBtn);
+      const tagsInput = await waitForCondition(
+        () => dialog.querySelector<HTMLInputElement>('input[placeholder*="idea"]'),
+        { label: "tags input opened during in-flight voice upload" },
+      );
+      typeInto(tagsInput, "in-flight");
+      act(() => {
+        tagsInput.dispatchEvent(new harness!.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      await act(async () => {
+        resolveClipUpload({
+          text: "Race clip text",
+          language: "en",
+          durationSec: 2,
+          attachmentId: asAttachmentId("att_race_1"),
+          assetId: asDocumentAssetId("ast_race_1"),
+          document: clipDoc,
+          node: null,
+        });
+        await Promise.resolve();
+      });
+      const receipt = await waitForCondition(
+        () => dialog.querySelector<HTMLElement>('[data-testid="quick-capture-voice-clip-receipt"]'),
+        { label: "voice clip receipt surfaced instead of discarding res.document" },
+      );
+      expect(receipt.textContent).toContain("Voice Clip");
+      expect(openChanges).not.toContain(false);
+    } finally {
+      await raceApp.unmount();
+    }
   });
 });

@@ -10,7 +10,7 @@ import {
 import { ArrowRightIcon } from "@inkade/ui/icons";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
 import type React from "react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BridgeDiagnosticsSection } from "../connect-ai/BridgeDiagnosticsSection.tsx";
 import { ConnectedAgentsAndGuardrailsSection } from "../connect-ai/ConnectedAgentsAndGuardrailsSection.tsx";
 import { ContextPackSection } from "../connect-ai/ContextPackSection.tsx";
@@ -43,12 +43,19 @@ export function IntegrationsSettings({
   const [packsOpen, setPacksOpen] = useState(false);
   const [hasUnconfirmedSecret, setHasUnconfirmedSecret] = useState(false);
   const [pendingLeaveSection, setPendingLeaveSection] = useState<SettingsSectionId | null>(null);
+  const bypassLeaveBlockRef = useRef(false);
   const expandBridgeDiagnostics = useCallback(() => setDiagOpen(true), []);
 
   useSettingsDisclosureAutoExpand(BRIDGE_DIAGNOSTICS_SETTING_IDS, expandBridgeDiagnostics);
 
+  useEffect(() => {
+    if (hasUnconfirmedSecret) {
+      bypassLeaveBlockRef.current = false;
+    }
+  }, [hasUnconfirmedSecret]);
+
   const routeBlocker = useBlocker({
-    shouldBlockFn: () => hasUnconfirmedSecret,
+    shouldBlockFn: () => !bypassLeaveBlockRef.current && hasUnconfirmedSecret,
     withResolver: true,
     enableBeforeUnload: false,
   });
@@ -77,8 +84,11 @@ export function IntegrationsSettings({
   };
   const handleConfirmLeave = (): void => {
     const nextSection = pendingLeaveSection;
+    bypassLeaveBlockRef.current = true;
     setPendingLeaveSection(null);
-    setHasUnconfirmedSecret(false);
+    s.setIssuedSecret("");
+    s.setManualToken("");
+    s.setConfigCopied(false);
     if (nextSection && onNavigateSection) {
       onNavigateSection(nextSection);
       return;

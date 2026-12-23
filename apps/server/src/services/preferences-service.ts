@@ -3,6 +3,7 @@ import {
   cloneDefaultUserPreferences,
   createEntityChangedPayload,
   mergeUserPreferences,
+  parseUserPreferences,
   type UserPreferencesPatch,
   type UserPreferencesRecord,
 } from "@inkade/core";
@@ -13,9 +14,10 @@ import type { Principal } from "../types.ts";
 import { resolvePrincipalActorKey } from "./scope-guard.ts";
 
 function normalizePreferencesRecord(record: UserPreferencesRecord): UserPreferencesRecord {
+  const sanitized = parseUserPreferences(record.preferences);
   return {
     ...record,
-    preferences: mergeUserPreferences(cloneDefaultUserPreferences(), record.preferences),
+    preferences: mergeUserPreferences(cloneDefaultUserPreferences(), sanitized),
   };
 }
 

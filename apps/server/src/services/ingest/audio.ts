@@ -41,8 +41,12 @@ async function resolveAudioTargetWriteAccess(
   effectiveDocumentId: DocumentId | undefined,
   requestedSpaceId: SpaceId | undefined,
   dailyDate: string,
+  hasExplicitDailyDate: boolean,
 ): Promise<SpaceId | undefined> {
-  if (target === AUDIO_TRANSCRIBE_TARGETS.byKey.Daily) {
+  if (
+    target === AUDIO_TRANSCRIBE_TARGETS.byKey.Daily ||
+    (target === AUDIO_TRANSCRIBE_TARGETS.byKey.Transcript && hasExplicitDailyDate && !requestedSpaceId)
+  ) {
     await deps.outlineService.assertDailyWriteAccess(principal, dailyDate);
     return undefined;
   }
@@ -217,6 +221,7 @@ export async function transcribeAudioAndSaveOp(
     effectiveDocumentId,
     input.spaceId,
     dailyDate,
+    Boolean(input.dailyDate),
   );
 
   const cleanFilename = normalizeAttachmentFilename(input.filename, "voice-memo.webm");
@@ -235,12 +240,6 @@ export async function transcribeAudioAndSaveOp(
     filename: cleanFilename,
     mimeType: input.mimeType || "audio/webm",
     bytes: input.bytes,
-  });
-  const asset = await deps.kernel.blob.createDocumentAsset(principal.workspaceId, {
-    attachmentId: uploadRes.attachment.id,
-    companionDocumentId: effectiveDocumentId ?? null,
-    assetKind: ASSET_KINDS.byKey.Audio,
-    pageCount: 0,
   });
 
   // Bounded, lock-free audio derivative persistence (metadata + transcript when available).
@@ -287,12 +286,14 @@ export async function transcribeAudioAndSaveOp(
   const resolvedDetectedLanguage =
     typeof detectedLanguage === "string" ? detectedLanguage : (resolvedLanguage ?? null);
   if (target === AUDIO_TRANSCRIBE_TARGETS.byKey.Transcript) {
+    // Keep the uploaded attachment in draft lifecycle (no document_assets row with null companion)
+    // so orphan GC can reclaim it cleanly if the composer draft is discarded.
     return {
       text: transcript,
       language: resolvedDetectedLanguage,
       durationSec: typeof duration === "number" ? duration : null,
       attachmentId: uploadRes.attachment.id,
-      assetId: asset.id,
+      assetId: null,
       mode: effectiveMode,
       formattedMarkdown: formattedBody,
       downloadUrl: uploadRes.downloadUrl,
@@ -301,6 +302,12 @@ export async function transcribeAudioAndSaveOp(
       node: null,
     };
   }
+  const asset = await deps.kernel.blob.createDocumentAsset(principal.workspaceId, {
+    attachmentId: uploadRes.attachment.id,
+    companionDocumentId: effectiveDocumentId ?? null,
+    assetKind: ASSET_KINDS.byKey.Audio,
+    pageCount: 0,
+  });
   const today = todayLocalDateString();
   const nodeMarkdown = `${mergedNotesMarkdown || transcript} (${audioLinkMd})`;
   const documentTitle = resolveVoiceNoteDocumentTitle(input.title, transcript, today);
