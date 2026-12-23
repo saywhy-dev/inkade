@@ -24,7 +24,8 @@ describe("@inkade/clipper UX refactor invariants", () => {
     );
     expect(parsed.tag).toBe("architecture");
     expect(parsed.spaceId).toBe(asSpaceId("spc_eng"));
-    expect(parsed.text).toBe("github.com distributed locks");
+    expect(parsed.site).toBe("github.com");
+    expect(parsed.text).toBe("distributed locks");
   });
 
   test("probeLocalInkadeServers runs candidate probes in parallel and preserves candidate priority", async () => {

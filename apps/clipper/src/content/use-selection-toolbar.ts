@@ -30,6 +30,14 @@ function resolveAnchorLineRect(range: Range): DOMRect | null {
   return bounding.width === 0 && bounding.height === 0 ? null : bounding;
 }
 
+function resolveActiveHtmlElement(shadowRoot?: ShadowRoot | null): HTMLElement | null {
+  const HtmlEl = typeof window !== "undefined" ? window.HTMLElement : undefined;
+  if (typeof HtmlEl !== "function") return null;
+  if (shadowRoot?.activeElement instanceof HtmlEl) return shadowRoot.activeElement;
+  if (document.activeElement instanceof HtmlEl) return document.activeElement;
+  return null;
+}
+
 export function useSelectionToolbarState({
   enabled,
   defaultHighlightColor,
@@ -54,6 +62,7 @@ export function useSelectionToolbarState({
   const [adePrompt, setAdePrompt] = useState("");
   const [noteColor, setNoteColor] = useState<CommentColor>(defaultHighlightColor);
   const lastQuoteRef = useRef<string>("");
+  const lastSelectionEmptyRef = useRef(true);
   const activePopoverRef = useRef<ToolbarPopoverKind>(activePopover);
   const stateRef = useRef(state);
   const prevFocusRef = useRef<HTMLElement | null>(null);
@@ -73,14 +82,7 @@ export function useSelectionToolbarState({
     (next: ToolbarPopoverKind | ((prev: ToolbarPopoverKind) => ToolbarPopoverKind)) => {
       const resolved = typeof next === "function" ? next(activePopoverRef.current) : next;
       if (activePopoverRef.current === "none" && resolved !== "none") {
-        const HtmlEl = typeof window !== "undefined" ? window.HTMLElement : undefined;
-        const currentActive =
-          typeof HtmlEl === "function" && shadowRoot?.activeElement instanceof HtmlEl
-            ? shadowRoot.activeElement
-            : typeof HtmlEl === "function" && document.activeElement instanceof HtmlEl
-              ? document.activeElement
-              : null;
-        prevFocusRef.current = currentActive;
+        prevFocusRef.current = resolveActiveHtmlElement(shadowRoot);
       } else if (activePopoverRef.current !== "none" && resolved === "none") {
         const prev = prevFocusRef.current;
         prevFocusRef.current = null;
@@ -109,6 +111,7 @@ export function useSelectionToolbarState({
     setNoteText("");
     setAdePrompt("");
     lastQuoteRef.current = "";
+    lastSelectionEmptyRef.current = true;
     onSelectionChange?.(null, "");
   }, [readerArticleEl, onSelectionChange]);
 
@@ -129,34 +132,39 @@ export function useSelectionToolbarState({
       return window.getSelection();
     };
 
+    const clearEmptySelection = () => {
+      if (activePopoverRef.current !== "none") return;
+      if (stateRef.current !== null) {
+        setState(null);
+      }
+      if (!lastSelectionEmptyRef.current) {
+        lastSelectionEmptyRef.current = true;
+        onSelectionChange?.(null, "");
+      }
+    };
+
     const inspectSelection = () => {
       const sel = resolveSelection();
       if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
-        if (activePopoverRef.current === "none") {
-          setState(null);
-          onSelectionChange?.(null, "");
-        }
+        clearEmptySelection();
         return;
       }
       if (isDisallowedSelection(sel, readerArticleEl, shadowRoot)) {
-        if (activePopoverRef.current === "none") {
+        if (activePopoverRef.current === "none" && stateRef.current !== null) {
           setState(null);
         }
         return;
       }
       const text = sel.toString().trim();
       if (text.length < 2) {
-        if (activePopoverRef.current === "none") {
-          setState(null);
-          onSelectionChange?.(null, "");
-        }
+        clearEmptySelection();
         return;
       }
       const rect = resolveAnchorLineRect(sel.getRangeAt(0));
       if (!rect) return;
       const vh = window.innerHeight;
       if (rect.bottom < 0 || rect.top > vh) {
-        if (activePopoverRef.current === "none") {
+        if (activePopoverRef.current === "none" && stateRef.current !== null) {
           setState(null);
         }
         return;
@@ -174,6 +182,7 @@ export function useSelectionToolbarState({
         setAdePrompt("");
       }
       lastQuoteRef.current = anchor.quote;
+      lastSelectionEmptyRef.current = false;
       const selectionMarkdown = extractSelectionMarkdown(document, window.location.href, sel);
       onSelectionChange?.(anchor, selectionMarkdown);
       setState({
@@ -186,6 +195,7 @@ export function useSelectionToolbarState({
     };
 
     let inspectTimer = 0;
+    let scrollRafId = 0;
     const scheduleInspect = (delayMs = 20) => {
       if (inspectTimer !== 0) window.clearTimeout(inspectTimer);
       inspectTimer = window.setTimeout(() => {
@@ -229,9 +239,13 @@ export function useSelectionToolbarState({
       }
     };
     const onScroll = () => {
-      if (activePopoverRef.current === "none") {
-        inspectSelection();
-      }
+      if (activePopoverRef.current !== "none" || scrollRafId !== 0) return;
+      scrollRafId = window.requestAnimationFrame(() => {
+        scrollRafId = 0;
+        if (activePopoverRef.current === "none") {
+          inspectSelection();
+        }
+      });
     };
 
     document.addEventListener("mouseup", onMouseUp);
@@ -244,6 +258,7 @@ export function useSelectionToolbarState({
     readerArticleEl?.addEventListener("mousedown", onMouseDown);
     return () => {
       if (inspectTimer !== 0) window.clearTimeout(inspectTimer);
+      if (scrollRafId !== 0) window.cancelAnimationFrame(scrollRafId);
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("selectionchange", onSelectionChangeEvent);
       document.removeEventListener("keydown", onKeyDown, true);

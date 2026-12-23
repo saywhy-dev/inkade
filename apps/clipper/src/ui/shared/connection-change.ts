@@ -4,6 +4,7 @@ import type {
   ClipperConnectionChangeResult,
   ClipperConnectionDisposition,
   ClipperQuarantineDeleteResult,
+  ClipperQuarantineExportResult,
   ClipperQuarantineRecoveryResult,
   ClipperQuarantineSlotsResult,
   ClipperQueueSnapshot,
@@ -58,11 +59,11 @@ export type ClipperQuarantineListResponse =
   | { readonly ok: false; readonly error: string };
 
 export type ClipperQuarantineExportResponse =
-  | { readonly ok: true; readonly backup: ClipperScopeBackup | null }
+  | ClipperQuarantineExportResult
   | { readonly ok: false; readonly error: string };
 
 export type ClipperQuarantineDeleteResponse =
-  | ({ readonly ok: true } & ClipperQuarantineDeleteResult)
+  | ClipperQuarantineDeleteResult
   | { readonly ok: false; readonly error: string };
 
 export type ClipperQuarantineRecoverResponse =

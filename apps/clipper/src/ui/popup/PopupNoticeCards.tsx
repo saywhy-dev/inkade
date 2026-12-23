@@ -97,14 +97,14 @@ export function PopupNoticeCards({
   onOpenDoc,
 }: PopupNoticeCardsProps) {
   const { t } = useInkadeTranslation();
-  const [copyFailed, setCopyFailed] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const canGrantHostPerm = missingHostPermission && isGrantableHttpUrl(activeTabUrl);
   const authExpired = connection.status === "error" && isAuthErrorText(connection.error);
 
   const handleCopyFallbackLink = () => {
     if (!activeTabUrl) return;
     const text = activeTabTitle ? `${activeTabTitle}\n${activeTabUrl}` : activeTabUrl;
-    setCopyFailed(false);
+    setCopyStatus("idle");
     void (async () => {
       try {
         const clipboard = navigator.clipboard;
@@ -112,9 +112,10 @@ export function PopupNoticeCards({
           throw new Error("Clipboard API unavailable");
         }
         await clipboard.writeText(text);
+        setCopyStatus("copied");
       } catch (err) {
         console.warn("[Inkade Clipper] Failed to copy fallback link:", err);
-        setCopyFailed(true);
+        setCopyStatus("failed");
       }
     })();
   };
@@ -226,7 +227,12 @@ export function PopupNoticeCards({
               <span>{t("common.retry")}</span>
             </Button>
           </div>
-          {copyFailed ? (
+          {copyStatus === "copied" ? (
+            <span className="text-[11px] text-success-text" role="status">
+              {t("clipper.clipboardCopySuccess")}
+            </span>
+          ) : null}
+          {copyStatus === "failed" ? (
             <span className="text-[11px] text-destructive-text" role="alert">
               {t("clipper.clipboardCopyFailed")}
             </span>

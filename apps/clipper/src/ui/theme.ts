@@ -20,14 +20,11 @@ export function syncClipperSystemTheme(preferences?: ClipperThemePreferences): (
 
   const applyTheme = (freezeTransitions: boolean): void => {
     const surfacePref = preferences?.surfaceTheme ?? "system";
-    const themePreference =
-      surfacePref === "system"
-        ? "system"
-        : surfacePref === "dark" || surfacePref === "dark-dimmed"
-          ? "dark"
-          : "light";
-    const resolvedSurface =
-      surfacePref === "system" ? (darkQuery.matches ? "dark" : "light") : surfacePref;
+    let themePreference: "system" | "dark" | "light" = "light";
+    if (surfacePref === "system") themePreference = "system";
+    else if (surfacePref === "dark" || surfacePref === "dark-dimmed") themePreference = "dark";
+    let resolvedSurface = surfacePref;
+    if (surfacePref === "system") resolvedSurface = darkQuery.matches ? "dark" : "light";
     const effective = applyUiAppearanceToDocument(
       {
         themePreference,

@@ -1,34 +1,19 @@
 import type { Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  InlineCallout,
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
-  StepperNumberInput,
   TagChipsInput,
   type TagSuggestionItem,
 } from "@inkade/ui/composites";
-import {
-  Badge,
-  Button,
-  Card,
-  Field,
-  FieldLabel,
-  SegmentedControl,
-  SegmentedControlItem,
-  Switch,
-} from "@inkade/ui/primitives";
-import {
-  CLIP_MODES,
-  CLIPPER_LOCALES,
-  CLIPPER_READER_FONT_SIZE,
-  HIGHLIGHT_COLORS,
-  READER_THEMES,
-} from "../../shared/clipper-catalog.ts";
+import { Field, FieldLabel, Switch } from "@inkade/ui/primitives";
+import { CLIP_MODES, HIGHLIGHT_COLORS } from "../../shared/clipper-catalog.ts";
 import { HostKindPicker } from "../HostKindPicker.tsx";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
 import { TypedSelectField } from "../shared/TypedSelectField.tsx";
+import { OptionsCapturePreviewCard } from "./OptionsCapturePreviewCard.tsx";
+import { OptionsReaderDefaultsGroup } from "./OptionsReaderDefaultsGroup.tsx";
 import type { OptionsCaptureSettings } from "./useOptionsController.ts";
 
 export interface OptionsCaptureSectionProps {
@@ -51,26 +36,6 @@ export function OptionsCaptureSection({
     : undefined;
   const isDefaultSpaceInvalid = Boolean(
     capture.defaultSpaceId && spaces.length > 0 && !matchedDefaultSpace,
-  );
-
-  const assetSummaryParts: string[] = [];
-  if (capture.mirrorImages) {
-    assetSummaryParts.push(t("clipper.optionsCapturePreviewMirrorOn"));
-    if (capture.autoMirrorImagesAsync) {
-      assetSummaryParts.push(t("clipper.optionsCapturePreviewMirrorAsync"));
-    }
-    if (capture.compressImagesToWebp) {
-      assetSummaryParts.push(t("clipper.optionsCapturePreviewWebp"));
-    }
-  } else {
-    assetSummaryParts.push(t("clipper.optionsCapturePreviewMirrorOff"));
-  }
-  if (capture.saveHtmlSnapshot) {
-    assetSummaryParts.push(t("clipper.optionsCapturePreviewSnapshot"));
-  }
-
-  const clipModeLabel = t(
-    CLIP_MODES.find((m) => m.id === capture.clipMode)?.labelKey ?? "clipper.clipModeClientDom",
   );
 
   const captureToggles: readonly {
@@ -132,15 +97,6 @@ export function OptionsCaptureSection({
     },
   ];
 
-  let previewSpaceLabel = t("common.unspecified");
-  if (isDefaultSpaceInvalid) {
-    previewSpaceLabel = t("clipper.optionsCapturePreviewInvalidSpace");
-  } else if (matchedDefaultSpace) {
-    previewSpaceLabel = matchedDefaultSpace.name;
-  } else if (capture.defaultSpaceId) {
-    previewSpaceLabel = capture.defaultSpaceId;
-  }
-
   return (
     <div className="flex flex-col gap-5" data-testid="options-capture-section">
       <SettingsSectionHeader
@@ -148,86 +104,13 @@ export function OptionsCaptureSection({
         title={t("clipper.optionsSectionCapture")}
       />
 
-      {/* Next Save Effect Preview */}
-      <Card
-        className="gap-2.5 rounded-xl border border-border bg-muted/25 p-3.5"
-        data-testid="capture-next-save-preview"
-      >
-        <span className="text-xs font-semibold text-foreground">
-          {t("clipper.optionsCapturePreviewTitle")}
-        </span>
-        <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2 lg:grid-cols-5">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10.5px] text-muted-foreground">
-              {t("clipper.optionsCapturePreviewSpace")}
-            </span>
-            <Badge
-              className="w-fit max-w-full truncate"
-              size="sm"
-              variant={isDefaultSpaceInvalid ? "warning" : "secondary"}
-            >
-              {previewSpaceLabel}
-            </Badge>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10.5px] text-muted-foreground">
-              {t("clipper.optionsCapturePreviewMode")}
-            </span>
-            <span className="truncate font-medium text-foreground">{clipModeLabel}</span>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10.5px] text-muted-foreground">
-              {t("clipper.optionsCapturePreviewAssets")}
-            </span>
-            <span className="truncate font-medium text-foreground">
-              {assetSummaryParts.join(" · ")}
-            </span>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10.5px] text-muted-foreground">
-              {t("clipper.optionsCapturePreviewTags")}
-            </span>
-            <span className="truncate font-medium text-foreground">
-              {capture.defaultTags.length > 0
-                ? capture.defaultTags.map((tag) => `#${tag}`).join(" ")
-                : t("clipper.optionsCapturePreviewNone")}
-            </span>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10.5px] text-muted-foreground">
-              {t("clipper.optionsCapturePreviewDaily")}
-            </span>
-            <span className="truncate font-medium text-foreground">
-              {capture.defaultAppendToDaily
-                ? t("clipper.optionsCapturePreviewDailyOn")
-                : t("clipper.optionsCapturePreviewDailyOff")}
-            </span>
-          </div>
-        </div>
-      </Card>
+      <OptionsCapturePreviewCard
+        capture={capture}
+        isDefaultSpaceInvalid={isDefaultSpaceInvalid}
+        matchedDefaultSpace={matchedDefaultSpace}
+        onClearDefaultSpace={() => onUpdatePatch({ defaultSpaceId: "" })}
+      />
 
-      {isDefaultSpaceInvalid ? (
-        <InlineCallout
-          actions={
-            <Button
-              onClick={() => onUpdatePatch({ defaultSpaceId: "" })}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              {t("clipper.optionsDefaultSpaceClearBtn")}
-            </Button>
-          }
-          testId="invalid-default-space-warning"
-          role="alert"
-          title={t("clipper.optionsDefaultSpaceInvalidTitle")}
-          tone="warning"
-        >
-          {t("clipper.optionsDefaultSpaceInvalidDesc", { id: capture.defaultSpaceId })}
-        </InlineCallout>
-      ) : null}
-
-      {/* Group 1: Destination & Capture Defaults */}
       <SettingsGroup>
         <SettingRow
           layout="vertical"
@@ -293,7 +176,6 @@ export function OptionsCaptureSection({
         </SettingRow>
       </SettingsGroup>
 
-      {/* Group 2: Media, Snapshot & Highlight Behavior */}
       <SettingsGroup>
         <SettingRow
           layout="vertical"
@@ -326,129 +208,7 @@ export function OptionsCaptureSection({
         ))}
       </SettingsGroup>
 
-      {/* Group 3: Language & Reader Typography */}
-      <SettingsGroup>
-        <SettingRow
-          layout="vertical"
-          settingId="reader-defaults"
-          title={t("clipper.optionsGroupLanguageReaderTitle")}
-        >
-          <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3">
-            <TypedSelectField
-              id="opt-locale"
-              label={t("clipper.languageLabel")}
-              labelClassName="text-xs text-muted-foreground"
-              onChange={(val) => onUpdatePatch({ locale: val })}
-              options={CLIPPER_LOCALES}
-              value={capture.locale}
-            />
-
-            <TypedSelectField
-              id="opt-reader-theme"
-              label={t("clipper.defaultReaderThemeLabel")}
-              labelClassName="text-xs text-muted-foreground"
-              onChange={(val) => onUpdatePatch({ readerTheme: val })}
-              options={READER_THEMES}
-              value={capture.readerTheme}
-            />
-
-            <Field className="w-full min-w-0">
-              <FieldLabel className="text-xs text-muted-foreground" htmlFor="opt-reader-font">
-                {t("clipper.defaultReaderFontSizeLabel")}
-              </FieldLabel>
-              <StepperNumberInput
-                ariaLabel={t("clipper.defaultReaderFontSizeLabel")}
-                id="opt-reader-font"
-                max={CLIPPER_READER_FONT_SIZE.max}
-                min={CLIPPER_READER_FONT_SIZE.min}
-                onChange={(next) => onUpdatePatch({ readerFontSize: next })}
-                unit="px"
-                value={capture.readerFontSize}
-              />
-            </Field>
-          </div>
-
-          <div className="flex flex-wrap items-end gap-4">
-            <div className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground" id="opt-reader-font-family-label">
-                {t("clipper.readerFontFamilyLabel")}
-              </span>
-              <SegmentedControl aria-labelledby="opt-reader-font-family-label" size="sm">
-                <SegmentedControlItem
-                  onClick={() => onUpdatePatch({ readerFontFamily: "sans" })}
-                  pressed={capture.readerFontFamily === "sans"}
-                >
-                  {t("clipper.readerFontSans")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  onClick={() => onUpdatePatch({ readerFontFamily: "serif" })}
-                  pressed={capture.readerFontFamily === "serif"}
-                >
-                  {t("clipper.readerFontSerif")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  onClick={() => onUpdatePatch({ readerFontFamily: "mono" })}
-                  pressed={capture.readerFontFamily === "mono"}
-                >
-                  {t("clipper.readerFontMono")}
-                </SegmentedControlItem>
-              </SegmentedControl>
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground" id="opt-reader-line-height-label">
-                {t("clipper.readerLineHeightLabel")}
-              </span>
-              <SegmentedControl aria-labelledby="opt-reader-line-height-label" size="sm">
-                <SegmentedControlItem
-                  onClick={() => onUpdatePatch({ readerLineHeight: "compact" })}
-                  pressed={capture.readerLineHeight === "compact"}
-                >
-                  {t("clipper.readerLineHeightCompact")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  onClick={() => onUpdatePatch({ readerLineHeight: "standard" })}
-                  pressed={capture.readerLineHeight === "standard"}
-                >
-                  {t("clipper.readerLineHeightStandard")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  onClick={() => onUpdatePatch({ readerLineHeight: "relaxed" })}
-                  pressed={capture.readerLineHeight === "relaxed"}
-                >
-                  {t("clipper.readerLineHeightRelaxed")}
-                </SegmentedControlItem>
-              </SegmentedControl>
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground" id="opt-reader-width-label">
-                {t("clipper.readerMeasureLabel")}
-              </span>
-              <SegmentedControl aria-labelledby="opt-reader-width-label" size="sm">
-                <SegmentedControlItem
-                  onClick={() => onUpdatePatch({ readerWidth: "narrow" })}
-                  pressed={capture.readerWidth === "narrow"}
-                >
-                  {t("clipper.readerWidthNarrow")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  onClick={() => onUpdatePatch({ readerWidth: "default" })}
-                  pressed={capture.readerWidth === "default"}
-                >
-                  {t("clipper.readerWidthDefault")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  onClick={() => onUpdatePatch({ readerWidth: "wide" })}
-                  pressed={capture.readerWidth === "wide"}
-                >
-                  {t("clipper.readerWidthWide")}
-                </SegmentedControlItem>
-              </SegmentedControl>
-            </div>
-          </div>
-        </SettingRow>
-      </SettingsGroup>
+      <OptionsReaderDefaultsGroup capture={capture} onUpdatePatch={onUpdatePatch} />
     </div>
   );
 }

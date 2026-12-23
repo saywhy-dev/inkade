@@ -199,16 +199,24 @@ export function useOptionsController() {
 
   useEffect(() => {
     void (async () => {
-      const [loaded, queueItems, cachedTags] = await Promise.all([
-        loadClipperSettings(),
-        loadOfflineQueueItems(),
-        loadCachedWorkspaceTags(),
-      ]);
-      setOfflineQueue(queueItems);
-      if (cachedTags?.tags) setTagSuggestions(cachedTags.tags);
-      await hydrateFromSettings(loaded);
+      try {
+        const [loaded, queueItems, cachedTags] = await Promise.all([
+          loadClipperSettings(),
+          loadOfflineQueueItems(),
+          loadCachedWorkspaceTags(),
+        ]);
+        setOfflineQueue(queueItems);
+        if (cachedTags?.tags) setTagSuggestions(cachedTags.tags);
+        await hydrateFromSettings(loaded);
+      } catch (err) {
+        setStatus(
+          statusError(
+            formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t }),
+          ),
+        );
+      }
     })();
-  }, [hydrateFromSettings, setOfflineQueue]);
+  }, [hydrateFromSettings, setOfflineQueue, setStatus, t]);
 
   const handleTestConnection = useCallback(async () => {
     setTesting(true);
@@ -260,6 +268,10 @@ export function useOptionsController() {
       } else {
         setStatus(statusError(t("clipper.probeLocalNotFound")));
       }
+    } catch (err) {
+      setStatus(
+        statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
+      );
     } finally {
       setProbing(false);
     }
@@ -382,24 +394,36 @@ export function useOptionsController() {
   );
 
   const saveAiSettings = useCallback(async () => {
-    const aiValues = getAiValues();
-    const saved = await saveClipperSettings({
-      aiProvider: {
-        enabled: aiValues.aiEnabled,
-        kind: aiValues.aiKind,
-        baseUrl: normalizeServerUrl(aiValues.aiBaseUrl),
-        model: aiValues.aiModel.trim(),
-        apiKey: aiValues.aiApiKey.trim(),
-      },
-    });
-    resetAiForm({
-      aiEnabled: saved.aiProvider.enabled,
-      aiKind: saved.aiProvider.kind,
-      aiBaseUrl: saved.aiProvider.baseUrl,
-      aiModel: saved.aiProvider.model,
-      aiApiKey: saved.aiProvider.apiKey,
-    });
-    setStatus(statusSuccess(t("clipper.settingsSavedToast")));
+    try {
+      const aiValues = getAiValues();
+      const saved = await saveClipperSettings({
+        aiProvider: {
+          enabled: aiValues.aiEnabled,
+          kind: aiValues.aiKind,
+          baseUrl: normalizeServerUrl(aiValues.aiBaseUrl),
+          model: aiValues.aiModel.trim(),
+          apiKey: aiValues.aiApiKey.trim(),
+        },
+      });
+      resetAiForm({
+        aiEnabled: saved.aiProvider.enabled,
+        aiKind: saved.aiProvider.kind,
+        aiBaseUrl: saved.aiProvider.baseUrl,
+        aiModel: saved.aiProvider.model,
+        aiApiKey: saved.aiProvider.apiKey,
+      });
+      setStatus(statusSuccess(t("clipper.settingsSavedToast")));
+    } catch (err) {
+      setStatus(
+        statusError(
+          formatLocalizedClipperError(err, {
+            fallback: t("common.unknownError"),
+            isWriteOperation: true,
+            t,
+          }),
+        ),
+      );
+    }
   }, [getAiValues, resetAiForm, setStatus, t]);
 
   const handleAiSubmit = useMemo(
@@ -407,26 +431,61 @@ export function useOptionsController() {
     [aiForm, saveAiSettings],
   );
 
+  const captureRef = useRef<OptionsCaptureSettings>(capture);
+  useEffect(() => {
+    captureRef.current = capture;
+  }, [capture]);
+
   const updateCapturePatch = useCallback(
     async (nextPatch: Partial<OptionsCaptureSettings>) => {
+      const prevCapture = captureRef.current;
+      const rollbackPatch: Partial<OptionsCaptureSettings> = {};
+      for (const key of Object.keys(nextPatch) as Array<keyof OptionsCaptureSettings>) {
+        (rollbackPatch as Record<string, unknown>)[key] = prevCapture[key];
+      }
       setCapture((prev) => ({ ...prev, ...nextPatch }));
-      const saved = await saveClipperSettings(nextPatch);
-      setInkadeLocale(saved.locale);
-      setLocale(saved.locale);
-      setStatus(statusSuccess(t("clipper.settingsAutoSavedToast")));
+      try {
+        const saved = await saveClipperSettings(nextPatch);
+        setInkadeLocale(saved.locale);
+        setLocale(saved.locale);
+        setStatus(statusSuccess(t("clipper.settingsAutoSavedToast")));
+      } catch (err) {
+        setCapture((curr) => ({ ...curr, ...rollbackPatch }));
+        setStatus(
+          statusError(
+            formatLocalizedClipperError(err, {
+              fallback: t("common.unknownError"),
+              isWriteOperation: true,
+              t,
+            }),
+          ),
+        );
+      }
     },
     [setLocale, setStatus, t],
   );
 
   const handleClearTagCache = useCallback(async () => {
-    await clearCachedWorkspaceTags();
-    setTagSuggestions([]);
-    setStatus(statusSuccess(t("clipper.optionsCacheClearedToast")));
+    try {
+      await clearCachedWorkspaceTags();
+      setTagSuggestions([]);
+      setStatus(statusSuccess(t("clipper.optionsCacheClearedToast")));
+    } catch (err) {
+      setStatus(
+        statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
+      );
+    }
   }, [setStatus, t]);
 
   const handleClearDrafts = useCallback(async () => {
-    await clearAllPopupDrafts();
-    setStatus(statusSuccess(t("clipper.optionsCacheClearedToast")));
+    try {
+      await clearAllPopupDrafts();
+      setStatus(statusSuccess(t("clipper.optionsCacheClearedToast")));
+    } catch (err) {
+      setStatus(
+        statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
+      );
+    }
   }, [setStatus, t]);
 
   const quarantineRecoveryMessage = useCallback(
@@ -457,20 +516,16 @@ export function useOptionsController() {
       try {
         const result = await requestClipperQuarantineExport(scopeKey);
         if (!result.ok) {
-          setStatus(
-            statusError(
-              t("clipper.quarantineFailed", {
-                error: formatLocalizedClipperError(result.error, {
-                  fallback: t("common.unknownError"),
-                  t,
-                }),
-              }),
-            ),
-          );
-          return;
-        }
-        if (!result.backup) {
-          setStatus(statusError(t("clipper.quarantineNotFound")));
+          const message =
+            "reason" in result
+              ? quarantineRecoveryMessage(result.reason)
+              : t("clipper.quarantineFailed", {
+                  error: formatLocalizedClipperError(result.error, {
+                    fallback: t("common.unknownError"),
+                    t,
+                  }),
+                });
+          setStatus(statusError(message));
           return;
         }
         downloadClipperScopeBackup(result.backup);
@@ -481,7 +536,7 @@ export function useOptionsController() {
         setQuarantineBusyScopeKey(null);
       }
     },
-    [quarantineErrorMessage, setStatus, t],
+    [quarantineErrorMessage, quarantineRecoveryMessage, setStatus, t],
   );
 
   const handleQuarantineDelete = useCallback(
@@ -490,16 +545,16 @@ export function useOptionsController() {
       try {
         const result = await requestClipperQuarantineDelete(scopeKey);
         if (!result.ok) {
-          setStatus(
-            statusError(
-              t("clipper.quarantineFailed", {
-                error: formatLocalizedClipperError(result.error, {
-                  fallback: t("common.unknownError"),
-                  t,
-                }),
-              }),
-            ),
-          );
+          const message =
+            "reason" in result
+              ? quarantineRecoveryMessage(result.reason)
+              : t("clipper.quarantineFailed", {
+                  error: formatLocalizedClipperError(result.error, {
+                    fallback: t("common.unknownError"),
+                    t,
+                  }),
+                });
+          setStatus(statusError(message));
           return;
         }
         setQuarantineSlots(result.slots);
@@ -515,7 +570,7 @@ export function useOptionsController() {
         setQuarantineBusyScopeKey(null);
       }
     },
-    [quarantineErrorMessage, setStatus, t],
+    [quarantineErrorMessage, quarantineRecoveryMessage, setStatus, t],
   );
 
   const handleQuarantineRecover = useCallback(
@@ -597,6 +652,7 @@ export function useOptionsController() {
       handleClearTagCache,
       handleClearDrafts,
       updateCapturePatch,
+      setStatus,
       ...queueAndAi,
     }),
     [
@@ -631,6 +687,7 @@ export function useOptionsController() {
       handleClearTagCache,
       handleClearDrafts,
       updateCapturePatch,
+      setStatus,
       queueAndAi,
     ],
   );

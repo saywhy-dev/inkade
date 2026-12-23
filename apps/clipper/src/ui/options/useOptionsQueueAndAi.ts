@@ -96,16 +96,26 @@ export function useOptionsQueueAndAi(options: {
   const copiedQueueFlag = useTransientFlag<string>(1600);
 
   const refreshQueueItems = useCallback(async () => {
-    setOfflineQueue(await loadOfflineQueueItems());
-  }, []);
+    try {
+      setOfflineQueue(await loadOfflineQueueItems());
+    } catch (err) {
+      console.warn("[Inkade Clipper] Failed to load offline queue items:", err);
+      onStatus(
+        statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
+      );
+    }
+  }, [onStatus, t]);
 
   useEffect(() => {
     void loadOfflineQueueItems()
       .then(setOfflineQueue)
       .catch((err) => {
         console.warn("[Inkade Clipper] Failed to load offline queue items:", err);
+        onStatus(
+          statusError(formatLocalizedClipperError(err, { fallback: t("common.unknownError"), t })),
+        );
       });
-  }, []);
+  }, [onStatus, t]);
 
   const buildClient = useCallback(() => {
     const { serverUrl, token } = getCredentials();

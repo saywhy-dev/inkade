@@ -277,9 +277,7 @@ export const OFFLINE_ACTION_REGISTRY: {
         ...cleanPayload,
         ...(syncMeta
           ? {
-              entityId:
-                syncMeta.documentId ??
-                (cleanPayload.existingDocumentId ? undefined : undefined),
+              entityId: syncMeta.documentId,
               ...(syncMeta.ingestedDocumentId
                 ? { ingestedDocumentId: syncMeta.ingestedDocumentId }
                 : {}),

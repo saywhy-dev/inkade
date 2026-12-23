@@ -25,12 +25,15 @@ export function useClipperToastBridge(options: {
     }
     const targetDocId = status.docId;
     const isError = status.kind === "error";
+    let timeout = 2800;
+    if (isError) timeout = 5000;
+    else if (targetDocId) timeout = 5500;
     setToastActive(true);
     let createdId = "";
     createdId = toastManager.add({
       title: status.text,
       type: isError ? "error" : "success",
-      timeout: isError ? 5000 : targetDocId ? 5500 : 2800,
+      timeout,
       onClose: () => {
         if (lastToastIdRef.current === createdId) {
           lastToastIdRef.current = null;

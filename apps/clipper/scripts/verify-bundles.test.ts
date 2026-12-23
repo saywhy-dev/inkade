@@ -10,6 +10,7 @@ import {
   reachableClosure,
   verifyTargetBundle,
 } from "./verify-bundles.ts";
+import { buildManifestForTarget } from "./manifests.ts";
 
 const MANIFEST = {
   manifest_version: 3,
@@ -292,5 +293,12 @@ describe("clipper Firefox AMO manifest and version parity (P0-10 / P1-09)", () =
     const dir = fixture({ "manifest.json": JSON.stringify(FIREFOX_MANIFEST) });
     expect(() => verifyTargetBundle("firefox", dir, "0.1.0")).not.toThrow();
     expect(() => verifyTargetBundle("firefox", dir, "0.2.0")).toThrow(/does not match package\.json version/);
+  });
+
+  it("EXT-26: generated Chrome and Firefox MV3 manifests declare the alarms permission", () => {
+    const chromeManifest = buildManifestForTarget("chrome", "0.1.0");
+    const firefoxManifest = buildManifestForTarget("firefox", "0.1.0");
+    expect(chromeManifest.permissions).toContain("alarms");
+    expect(firefoxManifest.permissions).toContain("alarms");
   });
 });

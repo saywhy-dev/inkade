@@ -791,5 +791,12 @@ export const zhCNClipper = {
     sidePanelHandoffContextChanged: "页面或账号已切换，已取消本次发送并关闭确认弹窗，请核对当前页面后重试。",
     sitesUnmutedPatternsFeedback: "已启用 {{site}}，并一并解除匹配的通配符/父域禁用规则：{{patterns}}",
     sitesInspectorBlockedByPattern: "命中规则：{{patterns}}",
+    sitesLoadTemplatesFailed: "读取本地模板失败，已临时使用内置模板。",
+    sitesReadTabFailed: "无法读取当前标签页地址，请手动粘贴 URL。",
+    sidePanelRelatedSemanticFallback: "语义检索暂不可用，已自动切换为关键词检索。",
+    readerPrefsSaveFailed: "阅读排版设置保存失败，已恢复上次设置。",
+    clipboardCopySuccess: "已复制到剪贴板。",
+    outboundConfirmFailed: "确认并发送失败：{{error}}",
+    templateApplyFailed: "应用模板失败：{{error}}",
   },
 } as const;

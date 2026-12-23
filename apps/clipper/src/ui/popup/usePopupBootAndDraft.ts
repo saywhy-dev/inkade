@@ -32,6 +32,7 @@ import {
   sendMessageEnsuringScript,
   type WebExtTab,
 } from "../../shared/webext.ts";
+import { statusError } from "../shared/clipper-ui-helpers.ts";
 import { usePopupStore } from "../stores/popup-store.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { usePopupDraftPersistence } from "./usePopupDraftPersistence.ts";
@@ -77,7 +78,10 @@ export function usePopupBootAndDraft() {
       baseTags: readonly string[],
       commentList?: ClipLookupResult["comments"],
     ) => {
+      if (userEditedFormRef.current) return;
       const { renderClipTemplate } = await import("@inkade/clipper-core/templates");
+      // Re-check after the async template module import so edits made mid-load are never clobbered.
+      if (userEditedFormRef.current) return;
       const plan = renderClipTemplate(tpl, {
         article,
         doc: parseArticleSnapshotDocument(article.htmlSnapshot),
@@ -216,73 +220,87 @@ export function usePopupBootAndDraft() {
 
   useEffect(() => {
     void (async () => {
-      const [loaded, storedTemplates, cachedTags] = await Promise.all([
-        loadClipperSettings(),
-        loadStoredClipperTemplates(),
-        loadCachedWorkspaceTags(),
-      ]);
-      setSettings(loaded);
-      setLocale(loaded.locale);
-      setSettingsLoaded(true);
-      // The badge is a pure projection of the background's authoritative queue snapshot.
-      await refreshOfflineQueueSnapshot();
-      const catalog = storedTemplates?.length ? storedTemplates : BUILTIN_CLIPPER_TEMPLATES;
-      patch({
-        spaceId: loaded.defaultSpaceId,
-        tagsList: [...loaded.defaultTags],
-        clipMode: loaded.clipMode,
-        mirrorImages: loaded.mirrorImages,
-        saveSnapshot: loaded.saveHtmlSnapshot,
-        appendToDaily: loaded.defaultAppendToDaily,
-        highlightColor: loaded.highlightColor,
-        templates: catalog,
-        ...(cachedTags?.tags ? { tagSuggestions: cachedTags.tags } : {}),
-      });
+      try {
+        const [loaded, storedTemplates, cachedTags] = await Promise.all([
+          loadClipperSettings(),
+          loadStoredClipperTemplates(),
+          loadCachedWorkspaceTags(),
+        ]);
+        setSettings(loaded);
+        setLocale(loaded.locale);
+        setSettingsLoaded(true);
+        // The badge is a pure projection of the background's authoritative queue snapshot.
+        await refreshOfflineQueueSnapshot();
+        const catalog = storedTemplates?.length ? storedTemplates : BUILTIN_CLIPPER_TEMPLATES;
+        patch({
+          spaceId: loaded.defaultSpaceId,
+          tagsList: [...loaded.defaultTags],
+          clipMode: loaded.clipMode,
+          mirrorImages: loaded.mirrorImages,
+          saveSnapshot: loaded.saveHtmlSnapshot,
+          appendToDaily: loaded.defaultAppendToDaily,
+          highlightColor: loaded.highlightColor,
+          templates: catalog,
+          ...(cachedTags?.tags ? { tagSuggestions: cachedTags.tags } : {}),
+        });
 
-      const ext = getWebExt();
-      const connectionPromise = connectToServer(loaded);
-      const active = ext?.tabs ? await resolveTargetTab() : null;
-      if (!active?.id || isRestrictedTabUrl(active.url)) {
-        patch({ extraction: { status: "restricted" } });
-        await connectionPromise;
-        return;
-      }
-      patch({ activeTab: active });
-      if (active.title && !userEditedFormRef.current && !usePopupStore.getState().title) {
-        patch({ title: active.title });
-      }
+        const ext = getWebExt();
+        const connectionPromise = connectToServer(loaded);
+        const active = ext?.tabs ? await resolveTargetTab() : null;
+        if (!active?.id || isRestrictedTabUrl(active.url)) {
+          patch({ extraction: { status: "restricted" } });
+          await connectionPromise;
+          return;
+        }
+        patch({ activeTab: active });
+        if (active.title && !userEditedFormRef.current && !usePopupStore.getState().title) {
+          patch({ title: active.title });
+        }
 
-      const lookupPromise =
-        loaded.serverUrl && loaded.token && active.url
-          ? lookupClipState(createClipperSdkClient(loaded), active.url)
-              .then((res) => ({ ok: true as const, value: res }))
-              .catch((err) => {
-                console.warn("[Inkade Clipper] Failed to look up existing clip:", err);
-                return { ok: false as const };
-              })
-          : Promise.resolve(null);
+        const lookupPromise =
+          loaded.serverUrl && loaded.token && active.url
+            ? lookupClipState(createClipperSdkClient(loaded), active.url)
+                .then((res) => ({ ok: true as const, value: res }))
+                .catch((err) => {
+                  console.warn("[Inkade Clipper] Failed to look up existing clip:", err);
+                  return { ok: false as const };
+                })
+            : Promise.resolve(null);
 
-      const [, , lookupRes] = await Promise.allSettled([
-        connectionPromise,
-        extractFromTab(active, catalog, loaded.defaultTags),
-        lookupPromise,
-      ]);
+        const [, , lookupRes] = await Promise.allSettled([
+          connectionPromise,
+          extractFromTab(active, catalog, loaded.defaultTags),
+          lookupPromise,
+        ]);
 
-      if (lookupRes.status === "fulfilled" && lookupRes.value) {
-        if (!lookupRes.value.ok) {
-          setLookupFailed(true);
-        } else {
-          setLookupFailed(false);
-          const lookupVal = lookupRes.value.value;
-          patch({ existingLookup: lookupVal });
-          if (lookupVal.found && lookupVal.document && !userEditedFormRef.current) {
-            const prevTags = usePopupStore.getState().tagsList;
-            patch({
-              spaceId: lookupVal.document.spaceId,
-              tagsList: [...new Set([...lookupVal.document.tags, ...prevTags])],
-            });
+        if (lookupRes.status === "fulfilled" && lookupRes.value) {
+          if (!lookupRes.value.ok) {
+            setLookupFailed(true);
+          } else {
+            setLookupFailed(false);
+            const lookupVal = lookupRes.value.value;
+            patch({ existingLookup: lookupVal });
+            if (lookupVal.found && lookupVal.document && !userEditedFormRef.current) {
+              const prevTags = usePopupStore.getState().tagsList;
+              patch({
+                spaceId: lookupVal.document.spaceId,
+                tagsList: [...new Set([...lookupVal.document.tags, ...prevTags])],
+              });
+            }
           }
         }
+      } catch (err) {
+        console.warn("[Inkade Clipper] Popup bootstrap failed:", err);
+        setSettingsLoaded(true);
+        patch({
+          extraction: { status: "failed" },
+          status: statusError(
+            formatLocalizedClipperError(err, {
+              fallback: tRef.current("common.unknownError"),
+              t: tRef.current,
+            }),
+          ),
+        });
       }
     })();
   }, [

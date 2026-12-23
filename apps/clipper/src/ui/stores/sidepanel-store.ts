@@ -24,6 +24,8 @@ export interface RelatedHitItem {
   readonly title: string;
   readonly snippet: string;
   readonly matchSource?: string | undefined;
+  readonly slug?: string | undefined;
+  readonly sourceUrl?: string | undefined;
 }
 
 export type NoteSaveState = "dirty" | "saving" | "saved";
@@ -66,6 +68,7 @@ export interface SidePanelStoreState {
   readonly relatedHits: readonly RelatedHitItem[];
   readonly relatedLoading: boolean;
   readonly relatedError: string;
+  readonly relatedFallbackHint: string;
 
   readonly adeKind: AdeKind;
   readonly adePrompt: string;
@@ -120,6 +123,7 @@ export const useSidePanelStore = create<SidePanelStoreState>((set) => ({
   relatedHits: [],
   relatedLoading: false,
   relatedError: "",
+  relatedFallbackHint: "",
 
   adeKind: DEFAULT_HOST_KIND,
   adePrompt: "",

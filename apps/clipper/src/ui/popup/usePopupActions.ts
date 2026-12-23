@@ -112,6 +112,7 @@ function useSelectTemplateAction(deps: PopupActionDeps): {
   readonly handleKeepEdits: () => void;
   readonly handleConfirmReplace: () => void;
 } {
+  const { t } = useInkadeTranslation();
   const patch = usePopupStore((s) => s.patch);
   const defaultTags = useClipperSettingsStore((s) => s.settings.defaultTags);
   const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(null);
@@ -120,20 +121,37 @@ function useSelectTemplateAction(deps: PopupActionDeps): {
   );
 
   const applyTemplateNow = useCallback(
-    (templateId: string) => {
+    async (templateId: string): Promise<boolean> => {
       const state = usePopupStore.getState();
-      patch({ selectedTemplateId: templateId });
+      const previousTemplateId = state.selectedTemplateId;
       const tpl = state.templates.find((item) => item.id === templateId);
+      patch({ selectedTemplateId: templateId });
       if (tpl && state.extraction.status === "ready") {
-        void deps.applyTemplatePreview(
-          tpl,
-          state.extraction.article,
-          defaultTags,
-          state.existingLookup?.comments,
-        );
+        try {
+          await deps.applyTemplatePreview(
+            tpl,
+            state.extraction.article,
+            defaultTags,
+            state.existingLookup?.comments,
+          );
+        } catch (error) {
+          patch({
+            selectedTemplateId: previousTemplateId,
+            status: statusError(
+              t("clipper.templateApplyFailed", {
+                error: formatLocalizedClipperError(error, {
+                  fallback: t("common.unknownError"),
+                  t,
+                }),
+              }),
+            ),
+          });
+          return false;
+        }
       }
+      return true;
     },
-    [deps, patch, defaultTags],
+    [deps, patch, defaultTags, t],
   );
 
   const handleSelectTemplate = useCallback(
@@ -145,7 +163,7 @@ function useSelectTemplateAction(deps: PopupActionDeps): {
         setPendingReplaceKind("template");
         return;
       }
-      applyTemplateNow(templateId);
+      void applyTemplateNow(templateId);
     },
     [applyTemplateNow, deps],
   );
@@ -167,16 +185,43 @@ function useSelectTemplateAction(deps: PopupActionDeps): {
 
   const handleConfirmReplace = useCallback(() => {
     const state = usePopupStore.getState();
-    if (pendingReplaceKind === "template" && pendingTemplateId) {
-      deps.userEditedFormRef.current = false;
-      applyTemplateNow(pendingTemplateId);
-    } else if (pendingReplaceKind === "reextract" && state.activeTab) {
-      deps.userEditedFormRef.current = false;
-      void deps.extractFromTab(state.activeTab, state.templates, defaultTags);
+    const kind = pendingReplaceKind;
+    const templateId = pendingTemplateId;
+    if (kind === "template" && templateId) {
+      void (async () => {
+        const applied = await applyTemplateNow(templateId);
+        if (!applied) return;
+        deps.userEditedFormRef.current = false;
+        setPendingTemplateId(null);
+        setPendingReplaceKind(null);
+      })();
+      return;
+    }
+    if (kind === "reextract" && state.activeTab) {
+      const activeTab = state.activeTab;
+      void (async () => {
+        try {
+          const result = await deps.extractFromTab(activeTab, state.templates, defaultTags);
+          if (result === null) return;
+          deps.userEditedFormRef.current = false;
+          setPendingTemplateId(null);
+          setPendingReplaceKind(null);
+        } catch (error) {
+          patch({
+            status: statusError(
+              formatLocalizedClipperError(error, {
+                fallback: t("common.unknownError"),
+                t,
+              }),
+            ),
+          });
+        }
+      })();
+      return;
     }
     setPendingTemplateId(null);
     setPendingReplaceKind(null);
-  }, [applyTemplateNow, defaultTags, deps, pendingReplaceKind, pendingTemplateId]);
+  }, [applyTemplateNow, defaultTags, deps, patch, pendingReplaceKind, pendingTemplateId, t]);
 
   return {
     handleSelectTemplate,
@@ -195,7 +240,8 @@ function useRunAiEnrichAction(deps: PopupActionDeps): () => Promise<void> {
 
   return useCallback(async () => {
     const state = usePopupStore.getState();
-    if (state.extraction.status !== "ready") return;
+    if (state.aiEnriching || state.extraction.status !== "ready") return;
+    const startedUrl = state.extraction.article.url;
     const serverConn =
       settings.serverUrl.trim() && settings.token.trim()
         ? { serverUrl: settings.serverUrl.trim(), token: settings.token.trim() }
@@ -212,11 +258,19 @@ function useRunAiEnrichAction(deps: PopupActionDeps): () => Promise<void> {
         undefined,
         serverConn,
       );
-      const existingLower = new Set(state.tagsList.map((tag) => tag.toLowerCase()));
+      const latestState = usePopupStore.getState();
+      if (
+        latestState.extraction.status !== "ready" ||
+        latestState.extraction.article.url !== startedUrl
+      ) {
+        return;
+      }
+      // Re-read the live tag list after await so user tag edits made during enrichment survive.
+      const existingLower = new Set(latestState.tagsList.map((tag) => tag.toLowerCase()));
       const additions = res.tags.filter((tag) => !existingLower.has(tag.toLowerCase()));
       deps.markUserEdited();
       patch({
-        ...(additions.length > 0 ? { tagsList: [...state.tagsList, ...additions] } : {}),
+        ...(additions.length > 0 ? { tagsList: [...latestState.tagsList, ...additions] } : {}),
         ...(res.summary ? { aiSummaryText: res.summary } : {}),
         status: statusSuccess(t("clipper.aiEnrichSuccess")),
       });

@@ -66,6 +66,7 @@ export function buildManifestForTarget(
       permissions: [
         "activeTab",
         "storage",
+        "alarms",
         "contextMenus",
         "scripting",
         "sidePanel",
@@ -86,6 +87,7 @@ export function buildManifestForTarget(
     permissions: [
       "activeTab",
       "storage",
+      "alarms",
       "contextMenus",
       "scripting",
       "declarativeNetRequestWithHostAccess",

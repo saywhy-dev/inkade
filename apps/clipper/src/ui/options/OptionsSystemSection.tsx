@@ -22,7 +22,8 @@ import {
   OutboundConfirmDialog,
   type OutboundConfirmPayload,
 } from "../popup/OutboundConfirmDialog.tsx";
-import { presentQueueItem } from "../shared/clipper-ui-helpers.ts";
+import { presentQueueItem, statusError, type ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
+import { formatLocalizedClipperError } from "../../shared/error-format.ts";
 import { OptionsQuarantineSection } from "./OptionsQuarantineSection.tsx";
 import { ShortcutsPanel } from "../ShortcutsPanel.tsx";
 
@@ -64,6 +65,7 @@ export interface OptionsSystemSectionProps {
   readonly onRemoveItem: (id: string) => void;
   readonly onClearTagCache: () => void;
   readonly onClearDrafts: () => void;
+  readonly onStatus?: ((status: ClipperUiStatus | null) => void) | undefined;
 }
 
 export function OptionsSystemSection({
@@ -86,6 +88,7 @@ export function OptionsSystemSection({
   onRemoveItem,
   onClearTagCache,
   onClearDrafts,
+  onStatus,
 }: OptionsSystemSectionProps) {
   const { t } = useInkadeTranslation();
   const { deadLetterCount } = countClipperQueueBuckets(offlineQueue);
@@ -122,6 +125,17 @@ export function OptionsSystemSection({
       await onRetryItem(id, confirmMeta);
     } catch (err) {
       console.error("[Inkade Clipper] Failed to retry confirmed outbound action:", err);
+      onStatus?.(
+        statusError(
+          t("clipper.outboundConfirmFailed", {
+            error: formatLocalizedClipperError(err, {
+              fallback: t("common.unknownError"),
+              isWriteOperation: true,
+              t,
+            }),
+          }),
+        ),
+      );
     } finally {
       setConfirming(false);
     }

@@ -92,6 +92,7 @@ export function SidePanelRelatedTab({
     relatedScope,
     relatedLoading,
     relatedError,
+    relatedFallbackHint,
     relatedHits,
     spaces,
     selection,
@@ -224,23 +225,47 @@ export function SidePanelRelatedTab({
         })}
       </div>
 
-      {relatedLoading ? (
-        <ThinkingIndicator label={t("clipper.sidePanelRelatedLoading")} size="sm" />
-      ) : relatedError ? (
-        <div className="flex items-center justify-between gap-2 rounded-md border border-destructive-border bg-destructive-subtle px-2.5 py-2 text-xs text-destructive-text">
-          <span className="min-w-0 flex-1 break-words">{relatedError}</span>
-          <Button
-            onClick={() => onSearchSubmit(displayQuery)}
-            size="xs"
-            type="button"
-            variant="outline"
-          >
-            <RefreshIcon className="size-3" />
-            <span>{t("common.retry")}</span>
-          </Button>
-        </div>
-      ) : relatedHits.length > 0 ? (
-        relatedHits.map((hit, index) => {
+      {relatedFallbackHint ? (
+        <span className="text-[11px] text-muted-foreground" role="status">
+          {relatedFallbackHint}
+        </span>
+      ) : null}
+
+      {(() => {
+        if (relatedLoading) {
+          return <ThinkingIndicator label={t("clipper.sidePanelRelatedLoading")} size="sm" />;
+        }
+        if (relatedError) {
+          return (
+            <div className="flex items-center justify-between gap-2 rounded-md border border-destructive-border bg-destructive-subtle px-2.5 py-2 text-xs text-destructive-text">
+              <span className="min-w-0 flex-1 break-words">{relatedError}</span>
+              <Button
+                onClick={() => onSearchSubmit(displayQuery)}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                <RefreshIcon className="size-3" />
+                <span>{t("common.retry")}</span>
+              </Button>
+            </div>
+          );
+        }
+        if (relatedHits.length === 0) {
+          return (
+            <div className="flex flex-col gap-2 py-1 text-xs text-muted-foreground">
+              <span>{t("clipper.sidePanelRelatedEmptyHint")}</span>
+              {relatedQueryEdited ? (
+                <div>
+                  <Button onClick={resetToArticleRelated} size="xs" type="button" variant="outline">
+                    {t("clipper.sidePanelRelatedBackToArticle")}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          );
+        }
+        return relatedHits.map((hit, index) => {
           const isPreviewOpen = previewHitId === hit.documentId;
           const matchKey = hit.matchSource ? MATCH_SOURCE_LABEL_KEYS[hit.matchSource] : undefined;
           const matchBadgeLabel = matchKey ? t(matchKey) : hit.matchSource;
@@ -331,19 +356,8 @@ export function SidePanelRelatedTab({
               </div>
             </div>
           );
-        })
-      ) : (
-        <div className="flex flex-col gap-2 py-1 text-xs text-muted-foreground">
-          <span>{t("clipper.sidePanelRelatedEmptyHint")}</span>
-          {relatedQueryEdited ? (
-            <div>
-              <Button onClick={resetToArticleRelated} size="xs" type="button" variant="outline">
-                {t("clipper.sidePanelRelatedBackToArticle")}
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      )}
+        });
+      })()}
     </Card>
   );
 }

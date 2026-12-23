@@ -22,6 +22,7 @@ import {
 import {
   clearCachedWorkspaceTags,
   loadCachedWorkspaceTags,
+  parseCachedWorkspaceTags,
   saveCachedWorkspaceTags,
 } from "../shared/storage/tag-cache.ts";
 import type { CachedWorkspaceTags, ClipperOfflineQueueItem } from "../shared/storage/types.ts";
@@ -60,6 +61,7 @@ export interface ClipperScopeArtifactCounts {
   readonly deadLetter: number;
   readonly evicted: number;
   readonly drafts: number;
+  readonly tagCache: number;
   readonly total: number;
 }
 
@@ -121,6 +123,7 @@ export interface ClipperScopeBackup {
   readonly queue: readonly ClipperOfflineQueueItem[];
   readonly drafts: readonly PopupDraftSnapshotEntry[];
   readonly adeDrafts: readonly AdeDraftSnapshotEntry[];
+  readonly tagCache: CachedWorkspaceTags | null;
   readonly checksum: string;
 }
 
@@ -130,12 +133,13 @@ interface QuarantineRegistry {
 }
 
 function emptyCounts(): ClipperScopeArtifactCounts {
-  return { pending: 0, retryWait: 0, deadLetter: 0, evicted: 0, drafts: 0, total: 0 };
+  return { pending: 0, retryWait: 0, deadLetter: 0, evicted: 0, drafts: 0, tagCache: 0, total: 0 };
 }
 
 function summarizeScopeArtifacts(
   queue: readonly ClipperOfflineQueueItem[],
   draftCount: number,
+  tagCache: CachedWorkspaceTags | null,
 ): ClipperScopeArtifactCounts {
   const counts = queue.reduce(
     (acc, item) => {
@@ -146,7 +150,13 @@ function summarizeScopeArtifacts(
     },
     emptyCounts(),
   );
-  return { ...counts, drafts: draftCount, total: queue.length + draftCount };
+  const tagCacheCount = tagCache ? 1 : 0;
+  return {
+    ...counts,
+    drafts: draftCount,
+    tagCache: tagCacheCount,
+    total: queue.length + draftCount + tagCacheCount,
+  };
 }
 
 function scopeServerUrl(scopeKey: string): string {
@@ -209,7 +219,7 @@ function normalizeSlot(raw: unknown, scopeKey: string): ClipperScopeQuarantineSl
     queue,
     drafts: normalizeDraftEntries(record.drafts),
     adeDrafts: normalizeAdeDraftEntries(record.adeDrafts),
-    tagCache: record.tagCache && typeof record.tagCache === "object" ? record.tagCache : null,
+    tagCache: parseCachedWorkspaceTags(record.tagCache),
     ownerIdentity: normalizeOwnerIdentity(record.ownerIdentity),
   };
 }
@@ -320,7 +330,11 @@ export async function listQuarantineSlots(
       serverUrl: slot.serverUrl,
       archivedAt: slot.archivedAt,
       reason: slot.reason,
-      counts: summarizeScopeArtifacts(slot.queue, slot.drafts.length + slot.adeDrafts.length),
+      counts: summarizeScopeArtifacts(
+        slot.queue,
+        slot.drafts.length + slot.adeDrafts.length,
+        slot.tagCache,
+      ),
       hasVerifiedOwnerIdentity: Boolean(slot.ownerIdentity?.userId),
       ownerWorkspaceId: slot.ownerIdentity?.workspaceId ?? null,
       matchesActiveScope: activeScopeKey === slot.scopeKey,
@@ -340,7 +354,11 @@ export async function exportQuarantineSlotBackup(
     drafts: slot.drafts,
     adeDrafts: slot.adeDrafts,
     tagCache: slot.tagCache,
-    counts: summarizeScopeArtifacts(slot.queue, slot.drafts.length + slot.adeDrafts.length),
+    counts: summarizeScopeArtifacts(
+      slot.queue,
+      slot.drafts.length + slot.adeDrafts.length,
+      slot.tagCache,
+    ),
   };
   return buildScopeBackup(artifacts, slot.serverUrl, nowIso);
 }
@@ -362,13 +380,14 @@ export async function collectScopeArtifacts(
   );
   const drafts = await snapshotPopupDrafts();
   const adeDrafts = await snapshotAdeDrafts();
+  const tagCache = await loadCachedWorkspaceTags();
   return {
     scopeKey,
     queue,
     drafts,
     adeDrafts,
-    tagCache: await loadCachedWorkspaceTags(),
-    counts: summarizeScopeArtifacts(queue, drafts.length + adeDrafts.length),
+    tagCache,
+    counts: summarizeScopeArtifacts(queue, drafts.length + adeDrafts.length, tagCache),
   };
 }
 
@@ -412,37 +431,188 @@ export async function quarantineScopeArtifacts(
   return artifacts.counts;
 }
 
-/** Explicit, user-confirmed give-up: deletes the live artifacts of the previous scope. */
-export async function discardScopeArtifacts(artifacts: ClipperScopeArtifacts): Promise<void> {
-  const discardedIds = new Set(artifacts.queue.map((item) => item.id));
-  if (discardedIds.size > 0) {
+/**
+ * Restores an in-memory artifact snapshot without re-stamping queue scopes. Used as failure
+ * compensation when discarding or persisting a connection switch throws mid-flight.
+ */
+export async function restoreArtifactsSnapshot(artifacts: ClipperScopeArtifacts): Promise<void> {
+  if (artifacts.queue.length > 0) {
     await withOfflineQueueLock(async () => {
-      const remaining = (await loadOfflineQueueItems()).filter(
-        (item) => !discardedIds.has(item.id),
-      );
-      await persistQueueItems(remaining);
+      const live = await loadOfflineQueueItems();
+      const byId = new Map<string, ClipperOfflineQueueItem>();
+      for (const item of live) byId.set(item.id, item);
+      for (const item of artifacts.queue) {
+        if (!byId.has(item.id)) byId.set(item.id, item);
+      }
+      await persistQueueItems(capClipperQueueItems([...byId.values()]));
     });
   }
-  await clearAllPopupDrafts();
-  await clearCachedWorkspaceTags();
+  if (artifacts.drafts.length > 0) {
+    const liveDrafts = await snapshotPopupDrafts();
+    const merged = new Map<string, PopupDraftSnapshotEntry>();
+    for (const entry of liveDrafts) merged.set(entry.key, entry);
+    for (const entry of artifacts.drafts) {
+      if (!merged.has(entry.key)) merged.set(entry.key, entry);
+    }
+    await replacePopupDrafts([...merged.values()]);
+  }
+  if (artifacts.adeDrafts.length > 0) {
+    const liveAde = await snapshotAdeDrafts();
+    const merged = new Map<string, AdeDraftSnapshotEntry>();
+    for (const entry of liveAde) merged.set(entry.key, entry);
+    for (const entry of artifacts.adeDrafts) {
+      if (!merged.has(entry.key)) merged.set(entry.key, entry);
+    }
+    await replaceAdeDrafts([...merged.values()]);
+  }
+  if (artifacts.tagCache) {
+    await saveCachedWorkspaceTags(
+      artifacts.tagCache.tags,
+      artifacts.tagCache.scopeKey ?? artifacts.scopeKey,
+    );
+  }
+}
+
+/** Explicit, user-confirmed give-up: deletes the live artifacts of the previous scope with rollback on failure. */
+export async function discardScopeArtifacts(artifacts: ClipperScopeArtifacts): Promise<void> {
+  const discardedIds = new Set(artifacts.queue.map((item) => item.id));
+  try {
+    if (discardedIds.size > 0) {
+      await withOfflineQueueLock(async () => {
+        const remaining = (await loadOfflineQueueItems()).filter(
+          (item) => !discardedIds.has(item.id),
+        );
+        await persistQueueItems(remaining);
+      });
+    }
+    await clearAllPopupDrafts();
+    await clearCachedWorkspaceTags();
+  } catch (err) {
+    await restoreArtifactsSnapshot(artifacts).catch((rollbackErr) => {
+      console.warn("[Inkade Clipper] Failed to compensate aborted discard:", rollbackErr);
+    });
+    throw err;
+  }
+}
+
+function validateArtifactsForMigration(artifacts: ClipperScopeArtifacts): void {
+  for (const item of artifacts.queue) {
+    if (typeof item.id !== "string" || item.id.trim().length === 0) {
+      throw new Error("Cannot migrate invalid offline queue item");
+    }
+  }
+  for (const entry of artifacts.drafts) {
+    if (typeof entry.key !== "string" || !entry.draft || typeof entry.draft !== "object") {
+      throw new Error("Cannot migrate invalid popup draft entry");
+    }
+  }
+  for (const entry of artifacts.adeDrafts) {
+    if (typeof entry.key !== "string" || typeof entry.prompt !== "string") {
+      throw new Error("Cannot migrate invalid ADE draft entry");
+    }
+  }
+  if (artifacts.tagCache !== null && !parseCachedWorkspaceTags(artifacts.tagCache)) {
+    throw new Error("Cannot migrate invalid workspace tag cache");
+  }
+}
+
+export interface ClipperMigrationTransaction {
+  readonly rollback: () => Promise<void>;
 }
 
 /**
- * Re-stamps every live artifact onto the verified target scope. Only called after the gate proved
- * the new connection is the same principal in the same workspace with write permission.
+ * Validates and re-stamps every live artifact (queue, popup/ADE drafts, and tagCache) onto the
+ * verified target scope, returning a rollback closure so a failed settings commit restores the
+ * exact previous state. Only called after the gate proved same principal/workspace + write access.
  */
 export async function migrateScopeArtifacts(
   artifacts: ClipperScopeArtifacts,
   toScopeKey: string,
-): Promise<void> {
+): Promise<ClipperMigrationTransaction> {
+  validateArtifactsForMigration(artifacts);
   const migratedIds = new Set(artifacts.queue.map((item) => item.id));
-  if (migratedIds.size === 0) return;
-  await withOfflineQueueLock(async () => {
-    const next = (await loadOfflineQueueItems()).map((item) =>
-      migratedIds.has(item.id) ? { ...item, targetScope: toScopeKey } : item,
-    );
-    await persistQueueItems(next);
-  });
+  const previousScopes = new Map<string, string | undefined>();
+  for (const item of artifacts.queue) {
+    previousScopes.set(item.id, item.targetScope);
+  }
+  const previousDrafts = await snapshotPopupDrafts();
+  const previousAdeDrafts = await snapshotAdeDrafts();
+  const previousTagCache = artifacts.tagCache;
+
+  let queueUpdated = false;
+  let draftsUpdated = false;
+  let adeDraftsUpdated = false;
+  let tagCacheUpdated = false;
+
+  const rollback = async (): Promise<void> => {
+    if (queueUpdated && previousScopes.size > 0) {
+      await withOfflineQueueLock(async () => {
+        const restored = (await loadOfflineQueueItems()).map((item) => {
+          if (!previousScopes.has(item.id)) return item;
+          const prevScope = previousScopes.get(item.id);
+          if (prevScope === undefined) {
+            const { targetScope: _omitted, ...withoutScope } = item;
+            return withoutScope;
+          }
+          return { ...item, targetScope: prevScope };
+        });
+        await persistQueueItems(restored);
+      });
+    }
+    if (draftsUpdated) {
+      await replacePopupDrafts(previousDrafts);
+    }
+    if (adeDraftsUpdated) {
+      await replaceAdeDrafts(previousAdeDrafts);
+    }
+    if (tagCacheUpdated) {
+      if (previousTagCache) {
+        await saveCachedWorkspaceTags(
+          previousTagCache.tags,
+          previousTagCache.scopeKey ?? artifacts.scopeKey,
+        );
+      } else {
+        await clearCachedWorkspaceTags();
+      }
+    }
+  };
+
+  try {
+    if (migratedIds.size > 0) {
+      await withOfflineQueueLock(async () => {
+        const next = (await loadOfflineQueueItems()).map((item) =>
+          migratedIds.has(item.id) ? { ...item, targetScope: toScopeKey } : item,
+        );
+        await persistQueueItems(next);
+      });
+      queueUpdated = true;
+    }
+    if (artifacts.drafts.length > 0) {
+      const merged = new Map<string, PopupDraftSnapshotEntry>();
+      for (const entry of previousDrafts) merged.set(entry.key, entry);
+      for (const entry of artifacts.drafts) merged.set(entry.key, entry);
+      await replacePopupDrafts([...merged.values()]);
+      draftsUpdated = true;
+    }
+    if (artifacts.adeDrafts.length > 0) {
+      const merged = new Map<string, AdeDraftSnapshotEntry>();
+      for (const entry of previousAdeDrafts) merged.set(entry.key, entry);
+      for (const entry of artifacts.adeDrafts) merged.set(entry.key, entry);
+      await replaceAdeDrafts([...merged.values()]);
+      adeDraftsUpdated = true;
+    }
+    if (previousTagCache !== null) {
+      await saveCachedWorkspaceTags(previousTagCache.tags, toScopeKey);
+      tagCacheUpdated = true;
+    }
+  } catch (err) {
+    await rollback().catch((rollbackErr) => {
+      console.warn("[Inkade Clipper] Failed to roll back partial scope migration:", rollbackErr);
+    });
+    throw err;
+  }
+
+  return { rollback };
 }
 
 async function restoreSlotIntoScope(
@@ -486,7 +656,7 @@ async function restoreSlotIntoScope(
   }
 
   if (slot.tagCache) {
-    await saveCachedWorkspaceTags(slot.tagCache.tags);
+    await saveCachedWorkspaceTags(slot.tagCache.tags, stampScope);
   }
 
   return { queue: slot.queue.length, drafts: slot.drafts.length + slot.adeDrafts.length };
@@ -581,6 +751,7 @@ export function buildScopeBackup(
     queue: artifacts.queue,
     drafts: artifacts.drafts,
     adeDrafts: artifacts.adeDrafts,
+    tagCache: artifacts.tagCache,
   };
   return {
     schema: "inkade.clipper.scope-backup.v1",
@@ -591,6 +762,7 @@ export function buildScopeBackup(
     queue: artifacts.queue,
     drafts: artifacts.drafts,
     adeDrafts: artifacts.adeDrafts,
+    tagCache: artifacts.tagCache,
     checksum: sha256Hex(JSON.stringify(payload)),
   };
 }

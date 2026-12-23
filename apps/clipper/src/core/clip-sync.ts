@@ -294,12 +294,16 @@ async function persistPersonalNoteComment(
   if (persisted.notePersisted === true && persisted.noteFingerprint === noteFingerprint) {
     return { notePersisted: true, noteFingerprint };
   }
-  await client.comments.create({
-    targetType: "document",
-    targetId: documentId,
-    anchorKind: "entity",
-    bodyMarkdown: cleanNote,
-  });
+  const idempotencyKey = `clipper-note:${sha256Hex(`${documentId}\n${noteFingerprint}`)}`;
+  await client.comments.create(
+    {
+      targetType: "document",
+      targetId: documentId,
+      anchorKind: "entity",
+      bodyMarkdown: cleanNote,
+    },
+    { idempotencyKey },
+  );
   return { notePersisted: true, noteFingerprint };
 }
 

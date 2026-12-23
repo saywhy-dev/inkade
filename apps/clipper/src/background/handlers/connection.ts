@@ -93,7 +93,7 @@ export function handleQuarantineExportMessage(
   }
   void (async () => {
     try {
-      sendResponse({ ok: true, backup: await exportClipperQuarantineSlot(msg.scopeKey) });
+      sendResponse(await exportClipperQuarantineSlot(msg.scopeKey));
     } catch (err) {
       sendResponse({ ok: false, error: formatErrorMessage(err) });
     }
@@ -112,8 +112,10 @@ export function handleQuarantineDeleteMessage(
   void (async () => {
     try {
       const result = await deleteClipperQuarantineSlot(msg.scopeKey);
-      if (result.deleted) broadcastClipperStateChanged({ reason: "quarantine-deleted" });
-      sendResponse({ ok: true, ...result });
+      if (result.ok && result.deleted) {
+        broadcastClipperStateChanged({ reason: "quarantine-deleted" });
+      }
+      sendResponse(result);
     } catch (err) {
       sendResponse({ ok: false, error: formatErrorMessage(err) });
     }

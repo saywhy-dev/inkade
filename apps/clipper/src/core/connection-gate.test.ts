@@ -818,6 +818,7 @@ describe("@inkade/clipper connection change single-writer gate (P0-02)", () => {
       deadLetter: 0,
       evicted: 0,
       drafts: 1,
+      tagCache: 0,
       total: 2,
     });
     const serialized = JSON.stringify(listed);
@@ -841,30 +842,41 @@ describe("@inkade/clipper connection change single-writer gate (P0-02)", () => {
   test("Item #16: export produces an exact-checksum v1 backup without raw tokens", async () => {
     const oldScope = await archiveAliceWork();
 
-    const backup = await exportClipperQuarantineSlot(oldScope);
-    expect(backup).not.toBeNull();
-    if (!backup) throw new Error("expected a backup");
+    const exported = await exportClipperQuarantineSlot(oldScope);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) throw new Error("expected a backup");
+    const { backup } = exported;
     expect(backup.schema).toBe("inkade.clipper.scope-backup.v1");
     expect(backup.scopeKey).toBe(oldScope);
     expect(backup.serverUrl).toBe(SERVER_A);
     expect(backup.queue.map((item) => item.label)).toEqual([REVIEW_777]);
     expect(backup.drafts).toHaveLength(1);
+    expect(backup.tagCache).toBeNull();
     expect(backup.checksum).toBe(
       sha256Hex(
         JSON.stringify({
           queue: backup.queue,
           drafts: backup.drafts,
           adeDrafts: backup.adeDrafts,
+          tagCache: backup.tagCache,
         }),
       ),
     );
     expect(JSON.stringify(backup)).not.toContain(ALICE_TOKEN);
     expect(JSON.stringify(backup)).not.toContain(ALICE_ROTATED_TOKEN);
-    expect(await exportClipperQuarantineSlot("missing-scope")).toBeNull();
+    expect(await exportClipperQuarantineSlot("missing-scope")).toEqual({
+      ok: false,
+      reason: "slot-not-found",
+    });
   });
 
   test("Item #16: deleting one full slot releases quota for a new scope", async () => {
     await archiveAliceWork();
+    const aliceOwner = {
+      userId: "usr_alice",
+      workspaceId: "wsp_primary",
+      principalKind: "token" as const,
+    };
     for (let i = 0; i < MAX_QUARANTINE_SLOTS - 1; i += 1) {
       await mergeQuarantineSlot({
         scopeKey: `filler-${i}`,
@@ -875,11 +887,14 @@ describe("@inkade/clipper connection change single-writer gate (P0-02)", () => {
         drafts: [],
         adeDrafts: [],
         tagCache: null,
+        ownerIdentity: aliceOwner,
       });
     }
     expect((await listClipperQuarantineSlots()).slots).toHaveLength(MAX_QUARANTINE_SLOTS);
 
     const deleted = await deleteClipperQuarantineSlot("filler-0");
+    expect(deleted.ok).toBe(true);
+    if (!deleted.ok) throw new Error("expected delete");
     expect(deleted.deleted).toBe(true);
     expect(deleted.slots).toHaveLength(MAX_QUARANTINE_SLOTS - 1);
     expect(deleted.maxSlots).toBe(MAX_QUARANTINE_SLOTS);
@@ -893,12 +908,227 @@ describe("@inkade/clipper connection change single-writer gate (P0-02)", () => {
       drafts: [],
       adeDrafts: [],
       tagCache: null,
+      ownerIdentity: aliceOwner,
     });
     expect((await listClipperQuarantineSlots()).slots).toHaveLength(MAX_QUARANTINE_SLOTS);
 
     const missing = await deleteClipperQuarantineSlot("brand-new-after-delete-missing");
-    expect(missing.deleted).toBe(false);
-    expect(missing.slots).toHaveLength(MAX_QUARANTINE_SLOTS);
+    expect(missing).toEqual({ ok: false, reason: "slot-not-found" });
+  });
+
+  test("EXT-11: cross-account, cross-workspace, offline, and unowned export/delete are refused", async () => {
+    const oldScope = await archiveAliceWork();
+
+    await switchTo(BOB_TOKEN);
+    expect(await exportClipperQuarantineSlot(oldScope)).toEqual({
+      ok: false,
+      reason: "principal-mismatch",
+    });
+    expect(await deleteClipperQuarantineSlot(oldScope)).toEqual({
+      ok: false,
+      reason: "principal-mismatch",
+    });
+
+    await switchTo(ALICE_OTHER_WORKSPACE_TOKEN);
+    expect(await exportClipperQuarantineSlot(oldScope)).toEqual({
+      ok: false,
+      reason: "workspace-mismatch",
+    });
+    expect(await deleteClipperQuarantineSlot(oldScope)).toEqual({
+      ok: false,
+      reason: "workspace-mismatch",
+    });
+
+    await switchTo(ALICE_ROTATED_TOKEN);
+    const savedFetch = globalThis.fetch;
+    globalThis.fetch = (() => Promise.reject(new TypeError("Failed to fetch"))) as unknown as typeof fetch;
+    expect(await exportClipperQuarantineSlot(oldScope)).toEqual({
+      ok: false,
+      reason: "active-identity-unverified",
+    });
+    expect(await deleteClipperQuarantineSlot(oldScope)).toEqual({
+      ok: false,
+      reason: "active-identity-unverified",
+    });
+    globalThis.fetch = savedFetch;
+
+    await mergeQuarantineSlot({
+      scopeKey: "server-unowned",
+      serverUrl: SERVER_A,
+      archivedAt: "2026-01-01T00:00:00.000Z",
+      reason: "connection-change",
+      queue: [makeQueueItem("unowned-item")],
+      drafts: [],
+      adeDrafts: [],
+      tagCache: null,
+    });
+    expect(await exportClipperQuarantineSlot("server-unowned")).toEqual({
+      ok: false,
+      reason: "slot-identity-unknown",
+    });
+    expect(await deleteClipperQuarantineSlot("server-unowned")).toEqual({
+      ok: false,
+      reason: "slot-identity-unknown",
+    });
+    expect((await loadQuarantineRegistry()).slots[oldScope]).toBeDefined();
+
+    // Pre-pairing local slot with empty serverUrl and no owner may still be exported/deleted.
+    await mergeQuarantineSlot({
+      scopeKey: CLIPPER_UNCONFIGURED_SCOPE_KEY,
+      serverUrl: "",
+      archivedAt: "2026-01-01T00:00:00.000Z",
+      reason: "connection-change",
+      queue: [makeQueueItem("local-unpaired")],
+      drafts: [],
+      adeDrafts: [],
+      tagCache: null,
+    });
+    expect((await exportClipperQuarantineSlot(CLIPPER_UNCONFIGURED_SCOPE_KEY)).ok).toBe(true);
+    expect((await deleteClipperQuarantineSlot(CLIPPER_UNCONFIGURED_SCOPE_KEY)).ok).toBe(true);
+  });
+
+  test("EXT-12/EXT-13: discard and migrate rollback on settings failure and cover tagCache/drafts", async () => {
+    const { saveCachedWorkspaceTags, loadCachedWorkspaceTags } = await import(
+      "../shared/storage/tag-cache.ts"
+    );
+    const { migrateScopeArtifacts } = await import("./scope-quarantine.ts");
+    const { CLIPPER_TAG_CACHE_KEY } = await import("../shared/storage/area.ts");
+
+    const oldScope = computeClipperConnectionScopeKey(SERVER_A, ALICE_TOKEN);
+    const rotatedScope = computeClipperConnectionScopeKey(SERVER_A, ALICE_ROTATED_TOKEN);
+    await queueReview777();
+    await saveReviewDraft();
+    await saveCachedWorkspaceTags([{ tag: "arch", count: 2 }]);
+
+    // 1. Fault-injected settings write failure on discard restores queue, drafts, and tagCache.
+    const origSyncSet = webExt.sync.set;
+    let failSettings = true;
+    webExt.sync.set = async (items: Record<string, unknown>) => {
+      if (failSettings && "inkade:clipper:settings" in items) {
+        throw new Error("disk full on discard");
+      }
+      return origSyncSet(items);
+    };
+    const failedDiscard = await applyClipperConnectionChange({
+      serverUrl: SERVER_A,
+      token: ALICE_ROTATED_TOKEN,
+      disposition: "discard",
+    });
+    expect(failedDiscard.ok).toBe(false);
+    expect((await loadClipperSettings()).token).toBe(ALICE_TOKEN);
+    expect((await loadOfflineQueueItems()).map((item) => item.label)).toEqual([REVIEW_777]);
+    expect((await loadPopupDraft(SAMPLE_ARTICLE.url))?.title).toBe(REVIEW_777);
+    expect((await loadCachedWorkspaceTags())?.tags).toEqual([{ tag: "arch", count: 2 }]);
+
+    // 2. Fault-injected settings write failure on migrate rolls back queue scope & tagCache scope.
+    const failedMigrate = await applyClipperConnectionChange({
+      serverUrl: SERVER_A,
+      token: ALICE_ROTATED_TOKEN,
+      disposition: "migrate",
+    });
+    expect(failedMigrate.ok).toBe(false);
+    expect((await loadClipperSettings()).token).toBe(ALICE_TOKEN);
+    expect((await loadOfflineQueueItems())[0]?.targetScope).toBe(oldScope);
+    expect((await loadCachedWorkspaceTags())?.scopeKey).toBe(oldScope);
+
+    // 3. Succeeding migrate re-stamps queue and tagCache onto rotatedScope.
+    failSettings = false;
+    const migrated = await applyClipperConnectionChange({
+      serverUrl: SERVER_A,
+      token: ALICE_ROTATED_TOKEN,
+      disposition: "migrate",
+    });
+    expect(migrated.ok).toBe(true);
+    expect((await loadOfflineQueueItems())[0]?.targetScope).toBe(rotatedScope);
+    expect((await loadCachedWorkspaceTags())?.scopeKey).toBe(rotatedScope);
+
+    // 4. Tag-cache-only scope counts as content and does not take fast empty path; backup includes tagCache checksum.
+    await applyClipperConnectionChange({ serverUrl: SERVER_A, token: ALICE_TOKEN, disposition: "discard" });
+    await saveCachedWorkspaceTags([{ tag: "solo-tag", count: 1 }]);
+    const inspectTagOnly = await connect(SERVER_A, ALICE_ROTATED_TOKEN);
+    expect(inspectTagOnly.ok && inspectTagOnly.status === "conflict").toBe(true);
+    if (inspectTagOnly.ok && inspectTagOnly.status === "conflict") {
+      expect(inspectTagOnly.conflict.counts.tagCache).toBe(1);
+      expect(inspectTagOnly.conflict.counts.total).toBe(1);
+    }
+    const exportedTagOnly = await applyClipperConnectionChange({
+      serverUrl: SERVER_A,
+      token: ALICE_ROTATED_TOKEN,
+      disposition: "export",
+    });
+    expect(exportedTagOnly.ok && exportedTagOnly.status === "export").toBe(true);
+    if (exportedTagOnly.ok && exportedTagOnly.status === "export") {
+      expect(exportedTagOnly.backup.tagCache?.tags).toEqual([{ tag: "solo-tag", count: 1 }]);
+      expect(exportedTagOnly.backup.checksum).toBe(
+        sha256Hex(
+          JSON.stringify({
+            queue: exportedTagOnly.backup.queue,
+            drafts: exportedTagOnly.backup.drafts,
+            adeDrafts: exportedTagOnly.backup.adeDrafts,
+            tagCache: exportedTagOnly.backup.tagCache,
+          }),
+        ),
+      );
+    }
+
+    // 5. normalizeSlot drops malformed tagCache entries & migrate validates tagCache before mutating queue.
+    webExt.local.store["inkade:clipper:scope-quarantine"] = {
+      version: 1,
+      slots: {
+        "corrupt-tag-slot": {
+          scopeKey: "corrupt-tag-slot",
+          serverUrl: SERVER_A,
+          archivedAt: "2026-01-01T00:00:00.000Z",
+          reason: "connection-change",
+          queue: [],
+          drafts: [],
+          adeDrafts: [],
+          tagCache: { tags: "not-an-array", fetchedAt: "bad" },
+        },
+      },
+    };
+    const normalized = await loadQuarantineRegistry();
+    expect(normalized.slots["corrupt-tag-slot"]?.tagCache).toBeNull();
+
+    await queueReview777();
+    let migrateError: unknown = null;
+    try {
+      await migrateScopeArtifacts(
+        {
+          scopeKey: ALICE_TOKEN,
+          queue: await loadOfflineQueueItems(),
+          drafts: [],
+          adeDrafts: [],
+          tagCache: {
+            tags: "invalid" as unknown as readonly { tag: string; count: number }[],
+            fetchedAt: 1,
+          },
+          counts: {
+            pending: 1,
+            retryWait: 0,
+            deadLetter: 0,
+            evicted: 0,
+            drafts: 0,
+            tagCache: 1,
+            total: 2,
+          },
+        },
+        rotatedScope,
+      );
+    } catch (err) {
+      migrateError = err;
+    }
+    expect(migrateError).toBeInstanceOf(Error);
+    expect((migrateError as Error).message).toMatch(/invalid workspace tag cache/i);
+    expect((await loadOfflineQueueItems())[0]?.targetScope).toBe(oldScope);
+
+    // 6. loadCachedWorkspaceTags fails closed when activeScope === null.
+    webExt.local.store[CLIPPER_TAG_CACHE_KEY] = {
+      tags: [{ tag: "orphan", count: 1 }],
+      fetchedAt: Date.now(),
+    };
+    await applyClipperConnectionChange({ serverUrl: "", token: "", disposition: "discard" });
+    expect(await loadCachedWorkspaceTags()).toBeNull();
   });
 
   test("Item #16: verified same principal/workspace with write access recovers and re-stamps", async () => {
@@ -1070,9 +1300,8 @@ describe("@inkade/clipper connection change single-writer gate (P0-02)", () => {
       type: CLIPPER_MESSAGES.quarantineDelete,
       scopeKey: "missing-scope",
     });
-    expect(deleted.ok).toBe(true);
-    expect(deleted.deleted).toBe(false);
-    expect(deleted.slots).toHaveLength(1);
+    expect(deleted.ok).toBe(false);
+    expect(deleted.reason).toBe("slot-not-found");
 
     const recovered = await send({
       type: CLIPPER_MESSAGES.quarantineRecover,

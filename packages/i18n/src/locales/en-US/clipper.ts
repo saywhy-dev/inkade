@@ -800,5 +800,12 @@ export const enUSClipper = {
     sidePanelHandoffContextChanged: "The active page or account changed. Dispatch was cancelled and the confirmation dialog closed — please review the current page and try again.",
     sitesUnmutedPatternsFeedback: "Enabled {{site}} and removed matching wildcard/parent block rules: {{patterns}}",
     sitesInspectorBlockedByPattern: "Matched rule: {{patterns}}",
+    sitesLoadTemplatesFailed: "Failed to load saved templates; using built-in templates temporarily.",
+    sitesReadTabFailed: "Could not read the active tab URL. Please paste it manually.",
+    sidePanelRelatedSemanticFallback: "Semantic search is unavailable; fell back to keyword search.",
+    readerPrefsSaveFailed: "Failed to save reader preferences; reverted to previous settings.",
+    clipboardCopySuccess: "Copied to clipboard.",
+    outboundConfirmFailed: "Failed to confirm and send: {{error}}",
+    templateApplyFailed: "Failed to apply template: {{error}}",
   },
 } as const;

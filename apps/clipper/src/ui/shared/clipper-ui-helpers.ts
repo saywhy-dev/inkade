@@ -60,14 +60,19 @@ export function presentQueueItem(
 ): QueueItemPresentation {
   const isDead = item.status === "dead_letter" || item.status === "evicted";
   const isRetryWait = item.status === "retry_wait";
+  let badgeVariant: QueueItemPresentation["badgeVariant"] = "outline";
+  let statusLabel = t("clipper.offlineStatusPending");
+  if (isDead) {
+    badgeVariant = "destructive";
+    statusLabel = t("clipper.offlineStatusDeadLetter");
+  } else if (isRetryWait) {
+    badgeVariant = "warning";
+    statusLabel = t("clipper.offlineStatusRetryWait", { attempts: item.attempts });
+  }
   return {
     isDead,
-    badgeVariant: isDead ? "destructive" : isRetryWait ? "warning" : "outline",
-    statusLabel: isDead
-      ? t("clipper.offlineStatusDeadLetter")
-      : isRetryWait
-        ? t("clipper.offlineStatusRetryWait", { attempts: item.attempts })
-        : t("clipper.offlineStatusPending"),
+    badgeVariant,
+    statusLabel,
     errorText: formatQueueItemErrorText(item),
   };
 }

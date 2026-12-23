@@ -123,8 +123,9 @@ export function useTemplateManagerState({
   }, [selected, resetForm]);
 
   const persistList = async (next: ClipperTemplate[]) => {
-    setTemplates(next);
+    // Commit storage first so failed writes never leave React state out of sync.
     await saveStoredClipperTemplates(next);
+    setTemplates(next);
   };
 
   const handleSaveSelected = async (): Promise<ClipperTemplate[] | null> => {

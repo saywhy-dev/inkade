@@ -30,6 +30,7 @@ import {
   type ClipperScopeArtifactCounts,
   type ClipperScopeArtifacts,
   type ClipperScopeBackup,
+  type ClipperScopeQuarantineSlot,
   type ClipperScopeRestoreSummary,
   buildScopeBackup,
   collectScopeArtifacts,
@@ -42,6 +43,7 @@ import {
   quarantineForeignScopeItems,
   quarantineScopeArtifacts,
   readQuarantineSlot,
+  restoreArtifactsSnapshot,
   restoreQuarantineSlot,
   restoreQuarantineSlotToScope,
 } from "./scope-quarantine.ts";
@@ -237,10 +239,14 @@ async function assessIdentity(
   else if (!sameWorkspace) migrationBlockedReason = "workspace-mismatch";
   else if (!newHasWritePermission) migrationBlockedReason = "read-only";
 
+  let oldSource: "live" | "cached" | "none" = "none";
+  if (liveOld) oldSource = "live";
+  else if (cachedOld) oldSource = "cached";
+
   return {
     oldVerified: oldIdentity !== null,
     newVerified: newIdentity !== null,
-    oldSource: liveOld ? "live" : cachedOld ? "cached" : "none",
+    oldSource,
     newSource: liveNew ? "live" : "none",
     samePrincipal,
     sameWorkspace,
@@ -343,7 +349,7 @@ async function runConnectionChange(
     };
   }
 
-  if (artifacts.counts.total === 0) {
+  if (artifacts.counts.total === 0 && artifacts.tagCache === null) {
     // Nothing to protect: switch immediately. A sealed slot for the target scope (if any) is
     // restored afterwards because it belongs to the very credentials being connected.
     await persistClipperSettings(merged);
@@ -369,8 +375,15 @@ async function runConnectionChange(
       // Never fall back to a destructive default when the explicit request is not authorized.
       return { ok: true, status: "conflict", conflict, settings: current };
     }
-    await migrateScopeArtifacts(artifacts, nextScope);
-    await persistClipperSettings(merged);
+    const migration = await migrateScopeArtifacts(artifacts, nextScope);
+    try {
+      await persistClipperSettings(merged);
+    } catch (persistErr) {
+      await migration.rollback().catch((rollbackErr) => {
+        console.warn("[Inkade Clipper] Failed to roll back migration after settings error:", rollbackErr);
+      });
+      throw persistErr;
+    }
     const restored = await restoreSlotForSettings(merged);
     return {
       ok: true,
@@ -383,8 +396,15 @@ async function runConnectionChange(
   }
 
   if (disposition === "discard") {
-    await persistClipperSettings(merged);
     await discardScopeArtifacts(artifacts);
+    try {
+      await persistClipperSettings(merged);
+    } catch (persistErr) {
+      await restoreArtifactsSnapshot(artifacts).catch((rollbackErr) => {
+        console.warn("[Inkade Clipper] Failed to restore discarded artifacts after settings error:", rollbackErr);
+      });
+      throw persistErr;
+    }
     const restored = await restoreSlotForSettings(merged);
     return {
       ok: true,
@@ -445,9 +465,13 @@ export interface ClipperQuarantineSlotsResult {
   readonly maxSlots: number;
 }
 
-export interface ClipperQuarantineDeleteResult extends ClipperQuarantineSlotsResult {
-  readonly deleted: boolean;
-}
+export type ClipperQuarantineExportResult =
+  | { readonly ok: true; readonly backup: ClipperScopeBackup }
+  | { readonly ok: false; readonly reason: ClipperQuarantineRecoveryRejection };
+
+export type ClipperQuarantineDeleteResult =
+  | ({ readonly ok: true; readonly deleted: boolean } & ClipperQuarantineSlotsResult)
+  | { readonly ok: false; readonly reason: ClipperQuarantineRecoveryRejection };
 
 export type ClipperQuarantineRecoveryRejection =
   | "not-configured"
@@ -462,6 +486,62 @@ export type ClipperQuarantineRecoveryResult =
   | ({ readonly ok: true; readonly restored: ClipperScopeRestoreSummary } & ClipperQuarantineSlotsResult)
   | { readonly ok: false; readonly reason: ClipperQuarantineRecoveryRejection };
 
+type QuarantineSlotAccessCheck =
+  | {
+      readonly ok: true;
+      readonly activeScopeKey: string | null;
+      readonly slot: ClipperScopeQuarantineSlot;
+    }
+  | { readonly ok: false; readonly reason: ClipperQuarantineRecoveryRejection };
+
+/**
+ * Single live-identity & ownership gate shared by recover/export/delete so no account can ever
+ * export, delete, or recover another account's sealed quarantine slot.
+ */
+async function verifyQuarantineSlotAccess(
+  scopeKey: string,
+  options: { readonly requireWrite: boolean; readonly allowUnconfiguredSlot: boolean },
+): Promise<QuarantineSlotAccessCheck> {
+  const reject = (reason: ClipperQuarantineRecoveryRejection) => ({ ok: false, reason }) as const;
+  const slot = await readQuarantineSlot(scopeKey);
+  if (!slot) return reject("slot-not-found");
+
+  // Pre-pairing local items belong to no server principal; allow explicit export/delete only when
+  // the slot carries neither serverUrl nor verified owner identity.
+  if (
+    options.allowUnconfiguredSlot &&
+    scopeKey === CLIPPER_UNCONFIGURED_SCOPE_KEY &&
+    !slot.ownerIdentity &&
+    slot.serverUrl.trim().length === 0
+  ) {
+    return { ok: true, activeScopeKey: await loadActiveClipperScopeKey(), slot };
+  }
+
+  const current = await loadClipperSettings();
+  const activeScopeKey = resolveClipperConnectionScopeKey(current.serverUrl, current.token);
+  if (!activeScopeKey) return reject("not-configured");
+
+  const activeIdentity = await verifyLiveClipperIdentity(current.serverUrl, current.token);
+  if (!activeIdentity) return reject("active-identity-unverified");
+  if (options.requireWrite && !hasClipperWritePermission(activeIdentity.permission)) {
+    return reject("read-only");
+  }
+
+  if (scopeKey !== activeScopeKey) {
+    if (normalizeServerUrl(slot.serverUrl) !== normalizeServerUrl(current.serverUrl)) {
+      return reject("workspace-mismatch");
+    }
+    const slotIdentity = slot.ownerIdentity ?? (await loadCachedClipperIdentity(scopeKey));
+    if (!slotIdentity?.userId || !activeIdentity.userId) return reject("slot-identity-unknown");
+    if (slotIdentity.userId !== activeIdentity.userId) return reject("principal-mismatch");
+    if (slotIdentity.workspaceId !== activeIdentity.workspaceId) {
+      return reject("workspace-mismatch");
+    }
+  }
+
+  return { ok: true, activeScopeKey, slot };
+}
+
 /** Redacted slot inventory, serialized through the same writer as every scope mutation. */
 export async function listClipperQuarantineSlots(): Promise<ClipperQuarantineSlotsResult> {
   return withClipperConnectionLock(async () => ({
@@ -472,18 +552,36 @@ export async function listClipperQuarantineSlots(): Promise<ClipperQuarantineSlo
 
 export async function exportClipperQuarantineSlot(
   scopeKey: string,
-): Promise<ClipperScopeBackup | null> {
-  return withClipperConnectionLock(() => exportQuarantineSlotBackup(scopeKey));
+): Promise<ClipperQuarantineExportResult> {
+  return withClipperConnectionLock(async () => {
+    const access = await verifyQuarantineSlotAccess(scopeKey, {
+      requireWrite: false,
+      allowUnconfiguredSlot: true,
+    });
+    if (!access.ok) return access;
+    const backup = await exportQuarantineSlotBackup(scopeKey);
+    if (!backup) return { ok: false, reason: "slot-not-found" };
+    return { ok: true, backup };
+  });
 }
 
 export async function deleteClipperQuarantineSlot(
   scopeKey: string,
 ): Promise<ClipperQuarantineDeleteResult> {
-  return withClipperConnectionLock(async () => ({
-    deleted: await deleteQuarantineSlot(scopeKey),
-    slots: await listQuarantineSlots(await loadActiveClipperScopeKey()),
-    maxSlots: MAX_QUARANTINE_SLOTS,
-  }));
+  return withClipperConnectionLock(async () => {
+    const access = await verifyQuarantineSlotAccess(scopeKey, {
+      requireWrite: false,
+      allowUnconfiguredSlot: true,
+    });
+    if (!access.ok) return access;
+    const deleted = await deleteQuarantineSlot(scopeKey);
+    return {
+      ok: true,
+      deleted,
+      slots: await listQuarantineSlots(access.activeScopeKey),
+      maxSlots: MAX_QUARANTINE_SLOTS,
+    };
+  });
 }
 
 /**
@@ -495,38 +593,21 @@ export async function recoverClipperQuarantineSlot(
   scopeKey: string,
 ): Promise<ClipperQuarantineRecoveryResult> {
   return withClipperConnectionLock(async () => {
-    const reject = (reason: ClipperQuarantineRecoveryRejection) => ({ ok: false, reason }) as const;
-    const current = await loadClipperSettings();
-    const activeScopeKey = resolveClipperConnectionScopeKey(current.serverUrl, current.token);
-    if (!activeScopeKey) return reject("not-configured");
+    const access = await verifyQuarantineSlotAccess(scopeKey, {
+      requireWrite: true,
+      allowUnconfiguredSlot: false,
+    });
+    if (!access.ok) return access;
+    if (!access.activeScopeKey) return { ok: false, reason: "not-configured" };
 
-    const slot = await readQuarantineSlot(scopeKey);
-    if (!slot) return reject("slot-not-found");
-
-    const activeIdentity = await verifyLiveClipperIdentity(current.serverUrl, current.token);
-    if (!activeIdentity) return reject("active-identity-unverified");
-    if (!hasClipperWritePermission(activeIdentity.permission)) return reject("read-only");
-
-    if (scopeKey !== activeScopeKey) {
-      if (normalizeServerUrl(slot.serverUrl) !== normalizeServerUrl(current.serverUrl)) {
-        return reject("workspace-mismatch");
-      }
-      const slotIdentity = slot.ownerIdentity ?? (await loadCachedClipperIdentity(scopeKey));
-      if (!slotIdentity?.userId || !activeIdentity.userId) return reject("slot-identity-unknown");
-      if (slotIdentity.userId !== activeIdentity.userId) return reject("principal-mismatch");
-      if (slotIdentity.workspaceId !== activeIdentity.workspaceId) {
-        return reject("workspace-mismatch");
-      }
-    }
-
-    const restored = await restoreQuarantineSlotToScope(scopeKey, activeScopeKey);
-    if (!restored) return reject("slot-not-found");
+    const restored = await restoreQuarantineSlotToScope(scopeKey, access.activeScopeKey);
+    if (!restored) return { ok: false, reason: "slot-not-found" };
     // Covers drafts-only recovery too, so every surface sees a fresher queue revision.
     await withOfflineQueueLock(() => bumpClipperQueueRevision());
     return {
       ok: true,
       restored,
-      slots: await listQuarantineSlots(activeScopeKey),
+      slots: await listQuarantineSlots(access.activeScopeKey),
       maxSlots: MAX_QUARANTINE_SLOTS,
     };
   });

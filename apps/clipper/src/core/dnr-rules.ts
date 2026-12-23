@@ -26,12 +26,19 @@ const inFlightSessionRuleIds = new Set<number>();
 
 function randomSlotIndex(): number {
   const cryptoObj = (globalThis as { readonly crypto?: Crypto }).crypto;
-  if (cryptoObj?.getRandomValues) {
-    const buf = new Uint32Array(1);
-    cryptoObj.getRandomValues(buf);
-    return (buf[0] ?? 0) % SESSION_DNR_BATCH_SLOTS;
+  if (!cryptoObj?.getRandomValues) {
+    throw new Error("Web Crypto CSPRNG is required to allocate DNR session rule slots");
   }
-  return Math.floor(Math.random() * SESSION_DNR_BATCH_SLOTS);
+  // Rejection sampling avoids modulo bias across the bounded session rule window.
+  const limit = Math.floor(0x1_0000_0000 / SESSION_DNR_BATCH_SLOTS) * SESSION_DNR_BATCH_SLOTS;
+  const buf = new Uint32Array(1);
+  while (true) {
+    cryptoObj.getRandomValues(buf);
+    const value = buf[0] ?? 0;
+    if (value < limit) {
+      return value % SESSION_DNR_BATCH_SLOTS;
+    }
+  }
 }
 
 /**

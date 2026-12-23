@@ -2,7 +2,9 @@ import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/dom";
 import type { EntityCommentRecord } from "@inkade/core/clipper-lite";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  buildDocumentTextIndex,
   computeHighlightOverlayState,
+  type DocumentTextIndex,
   type HighlightOverlayGeometry,
   type ViewportRect,
 } from "./highlight-renderer.ts";
@@ -42,7 +44,13 @@ export function useHighlightGeometries({
   const [scrollOffset, setScrollOffset] = useState({ x: 0, y: 0 });
   const scrollOffsetRef = useRef({ x: 0, y: 0 });
   const hasActiveRef = useRef(Boolean(hasActivePopover));
-  const remeasure = useCallback(() => setRemeasureTick((n) => n + 1), []);
+  const textIndexCacheRef = useRef<{ readonly root: Node; readonly index: DocumentTextIndex } | null>(
+    null,
+  );
+  const remeasure = useCallback(() => {
+    textIndexCacheRef.current = null;
+    setRemeasureTick((n) => n + 1);
+  }, []);
 
   useLayoutEffect(() => {
     hasActiveRef.current = Boolean(hasActivePopover);
@@ -67,11 +75,24 @@ export function useHighlightGeometries({
         ? { x: scrollContainer.scrollLeft, y: scrollContainer.scrollTop }
         : { x: window.scrollX, y: window.scrollY };
 
+    const resolveTextIndex = (targetRoot: Node): DocumentTextIndex => {
+      const cached = textIndexCacheRef.current;
+      if (cached && cached.root === targetRoot) {
+        return cached.index;
+      }
+      const allowInsideShadow = Boolean(rootNode && rootNode !== document.body);
+      const index = buildDocumentTextIndex(targetRoot, { allowInsideShadow });
+      textIndexCacheRef.current = { root: targetRoot, index };
+      return index;
+    };
+
     const measure = () => {
+      const targetRoot = rootNode ?? document.body;
       const { geometries: raw, driftedHighlights: drifted } = computeHighlightOverlayState(
         document,
         highlights,
-        rootNode ?? document.body,
+        targetRoot,
+        targetRoot ? resolveTextIndex(targetRoot) : undefined,
       );
       const { x: sx, y: sy } = readScroll();
       scrollOffsetRef.current = { x: sx, y: sy };
@@ -139,21 +160,29 @@ export function useHighlightGeometries({
       capture: !scrollContainer,
     });
     window.addEventListener("resize", scheduleMeasure, { passive: true });
-    const observerTarget = rootNode ?? document.body;
     const observer = new MutationObserver((mutations) => {
-      const onlyOwnShadow = mutations.every(
-        (m) =>
-          (m.target as Element)?.id === CLIPPER_ROOT_ELEMENT_ID ||
-          Boolean((m.target as Element)?.closest?.(CHROME_ATTR_SELECTOR)),
-      );
-      if (!onlyOwnShadow) scheduleDebouncedMutation();
+      const onlyOwnShadow = mutations.every((m) => {
+        const targetEl =
+          m.target.nodeType === 1 ? (m.target as Element) : m.target.parentElement;
+        return (
+          targetEl?.id === CLIPPER_ROOT_ELEMENT_ID ||
+          Boolean(targetEl?.closest?.(CHROME_ATTR_SELECTOR))
+        );
+      });
+      if (onlyOwnShadow) return;
+      // Only invalidate the cached text index when DOM content actually mutates.
+      if (mutations.some((m) => m.type === "childList" || m.type === "characterData")) {
+        textIndexCacheRef.current = null;
+      }
+      scheduleDebouncedMutation();
     });
-    if (observerTarget) {
-      observer.observe(observerTarget, {
+    if (rootNode) {
+      observer.observe(rootNode, {
         childList: true,
         subtree: true,
         characterData: true,
-        ...(rootNode ? { attributes: true, attributeFilter: ["style", "class"] } : {}),
+        attributes: true,
+        attributeFilter: ["style", "class"],
       });
     }
 

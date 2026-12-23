@@ -374,4 +374,51 @@ describe("@inkade/clipper 8 Chinese & Video SiteAdapters", () => {
       "[1:01:05](https://www.youtube.com/watch?v=bi1&t=3665) 中文字幕优先命中",
     );
   });
+
+  test("EXT-10: videoTranscriptAdapter distinguishes HTTP errors, JSON parse failures, and unexpected exceptions", async () => {
+    const { document: ytDoc } = parseHTML(`
+      <html>
+        <body>
+          <script>
+            var ytInitialPlayerResponse = {
+              "videoDetails": { "title": "Err Test", "author": "Lab", "shortDescription": "Desc" },
+              "captions": {
+                "playerCaptionsTracklistRenderer": {
+                  "captionTracks": [
+                    { "baseUrl": "https://www.youtube.com/api/timedtext?v=e1&lang=en", "languageCode": "en" }
+                  ]
+                }
+              }
+            };
+          </script>
+        </body>
+      </html>
+    `);
+    const origWarn = console.warn;
+    const warnings: string[] = [];
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(" "));
+    };
+    try {
+      await extractWithSiteAdapters(ytDoc, "https://www.youtube.com/watch?v=e1", {
+        fetchFn: () => Promise.resolve(new Response("unauthorized", { status: 403 })),
+      });
+      await extractWithSiteAdapters(ytDoc, "https://www.youtube.com/watch?v=e1", {
+        fetchFn: () => Promise.resolve(new Response("{bad json", { status: 200 })),
+      });
+      await extractWithSiteAdapters(ytDoc, "https://www.youtube.com/watch?v=e1", {
+        fetchFn: () => Promise.reject(new RangeError("buggy adapter state")),
+      });
+      await extractWithSiteAdapters(ytDoc, "https://www.youtube.com/watch?v=e1", {
+        fetchFn: () => Promise.reject(new TypeError("Failed to fetch")),
+      });
+    } finally {
+      console.warn = origWarn;
+    }
+    expect(warnings.some((w) => w.includes("HTTP 403"))).toBe(true);
+    expect(warnings.some((w) => w.includes("JSON parse failed"))).toBe(true);
+    expect(warnings.some((w) => w.includes("Unexpected YouTube fetch error"))).toBe(true);
+    // Genuine network offline error is quietly acknowledged via ignoreExpectedError, not logged as unexpected.
+    expect(warnings.some((w) => w.includes("Failed to fetch"))).toBe(false);
+  });
 });

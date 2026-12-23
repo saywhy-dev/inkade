@@ -129,6 +129,59 @@ function parseBilibiliSubtitleBody(payload: unknown): TranscriptSegment[] {
   return segments;
 }
 
+function isNetworkFetchError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = (err as { readonly code?: unknown }).code;
+  if (
+    typeof code === "string" &&
+    /^(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|ERR_NETWORK|UND_ERR_)/i.test(
+      code,
+    )
+  ) {
+    return true;
+  }
+  if (!(err instanceof Error)) return false;
+  if (err.name === "FetchError") return true;
+  if (err.name === "TypeError") {
+    return /failed to fetch|network|load failed|fetch|dns|socket|connection|unable to connect/i.test(
+      err.message,
+    );
+  }
+  return false;
+}
+
+async function fetchTranscriptSegments(
+  fetchFn: NonNullable<SiteAdapterExecutionContext["fetchFn"]>,
+  url: string,
+  parser: (payload: unknown) => TranscriptSegment[],
+  label: string,
+): Promise<TranscriptSegment[]> {
+  let res: Response;
+  try {
+    res = await fetchFn(url);
+  } catch (err) {
+    if (isNetworkFetchError(err)) {
+      ignoreExpectedError(err, "network_offline");
+    } else {
+      console.warn(`[Inkade Clipper] Unexpected ${label} fetch error:`, err);
+    }
+    return [];
+  }
+  if (!res.ok) {
+    console.warn(`[Inkade Clipper] ${label} HTTP ${res.status} error fetching transcript`);
+    return [];
+  }
+  let payload: unknown;
+  try {
+    payload = await res.json();
+  } catch (err) {
+    ignoreExpectedError(err, "parse_invalid");
+    console.warn(`[Inkade Clipper] ${label} transcript JSON parse failed:`, err);
+    return [];
+  }
+  return parser(payload);
+}
+
 interface VideoTranscriptMetadata {
   readonly title: string;
   readonly author: string;
@@ -194,14 +247,12 @@ async function extractBilibiliMetadata(
         : subUrl
       : null;
     if (resolvedSubUrl) {
-      try {
-        const res = await ctx.fetchFn(resolvedSubUrl);
-        if (res.ok) {
-          segments = parseBilibiliSubtitleBody(await res.json());
-        }
-      } catch (err) {
-        ignoreExpectedError(err, "network_offline");
-      }
+      segments = await fetchTranscriptSegments(
+        ctx.fetchFn,
+        resolvedSubUrl,
+        parseBilibiliSubtitleBody,
+        "Bilibili",
+      );
     }
   }
   return { title, author, description, coverUrl, segments };
@@ -250,12 +301,14 @@ async function extractYoutubeMetadata(
       try {
         const urlObj = new URL(track.baseUrl);
         urlObj.searchParams.set("fmt", "json3");
-        const res = await ctx.fetchFn(urlObj.toString());
-        if (res.ok) {
-          segments = parseYoutubeJson3Events(await res.json());
-        }
+        segments = await fetchTranscriptSegments(
+          ctx.fetchFn,
+          urlObj.toString(),
+          parseYoutubeJson3Events,
+          "YouTube",
+        );
       } catch (err) {
-        ignoreExpectedError(err, "network_offline");
+        ignoreExpectedError(err, "parse_invalid");
       }
     }
   }

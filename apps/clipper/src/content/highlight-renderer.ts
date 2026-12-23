@@ -273,13 +273,14 @@ export function computeHighlightOverlayState(
   doc: Document,
   highlights: readonly EntityCommentRecord[],
   rootNode?: Node | null,
+  prebuiltIndex?: DocumentTextIndex,
 ): HighlightOverlayState {
   const targetRoot = rootNode ?? doc.body;
   if (!targetRoot || highlights.length === 0) {
     return { geometries: [], driftedHighlights: [] };
   }
   const allowInsideShadow = Boolean(rootNode && rootNode !== doc.body);
-  const index = buildDocumentTextIndex(targetRoot, { allowInsideShadow });
+  const index = prebuiltIndex ?? buildDocumentTextIndex(targetRoot, { allowInsideShadow });
   const geometries: HighlightOverlayGeometry[] = [];
   const driftedHighlights: EntityCommentRecord[] = [];
 

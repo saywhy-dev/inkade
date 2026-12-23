@@ -338,12 +338,30 @@ export function PageUiRoot({
         onCopiedMarkdown={() => pushToast({ kind: "success", text: t("clipper.sidePanelCopied") })}
         onOpenInInkade={handleOpenInInkade}
         onPrefsChange={(prefs) => {
+          const prevPrefs = {
+            readerTheme: settings.readerTheme,
+            readerFontSize: settings.readerFontSize,
+            readerFontFamily: settings.readerFontFamily,
+            readerLineHeight: settings.readerLineHeight,
+            readerWidth: settings.readerWidth,
+          };
           settings.setReaderTheme(prefs.readerTheme);
           settings.setReaderFontSize(prefs.readerFontSize);
           settings.setReaderFontFamily(prefs.readerFontFamily);
           settings.setReaderLineHeight(prefs.readerLineHeight);
           settings.setReaderWidth(prefs.readerWidth);
-          void saveClipperSettings(prefs);
+          void saveClipperSettings(prefs).catch((err) => {
+            console.warn("[Inkade Clipper] Failed to persist reader prefs:", err);
+            settings.setReaderTheme(prevPrefs.readerTheme);
+            settings.setReaderFontSize(prevPrefs.readerFontSize);
+            settings.setReaderFontFamily(prevPrefs.readerFontFamily);
+            settings.setReaderLineHeight(prevPrefs.readerLineHeight);
+            settings.setReaderWidth(prevPrefs.readerWidth);
+            pushToast({
+              kind: "error",
+              text: t("clipper.readerPrefsSaveFailed"),
+            });
+          });
         }}
         onRetryExtract={reader.retryExtract}
         onScrollContainerChange={setReaderScrollEl}

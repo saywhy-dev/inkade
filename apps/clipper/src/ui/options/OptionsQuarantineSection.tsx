@@ -8,7 +8,6 @@ import {
 } from "@inkade/ui/icons";
 import { Badge, Button, Card, HoldConfirmButton } from "@inkade/ui/primitives";
 import type { ClipperQuarantineSlotSummary } from "../../core/scope-quarantine.ts";
-import { CLIPPER_UNCONFIGURED_SCOPE_KEY } from "../../shared/storage/scope.ts";
 
 function formatQuarantineDisplayName(
   slot: ClipperQuarantineSlotSummary,
@@ -22,9 +21,6 @@ function formatQuarantineDisplayName(
       ignoreExpectedError(err, "parse_invalid");
       return slot.serverUrl;
     }
-  }
-  if (slot.scopeKey === CLIPPER_UNCONFIGURED_SCOPE_KEY) {
-    return unconfiguredLabel;
   }
   return unconfiguredLabel;
 }

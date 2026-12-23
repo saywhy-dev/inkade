@@ -113,13 +113,9 @@ function OptionsView() {
     handleSelectSection("templates");
   };
 
-  const useWideContainer = activeSection === "sites" || activeSection === "templates";
-  const containerMaxWidth =
-    activeSection === "templates"
-      ? "max-w-[1440px]"
-      : useWideContainer
-        ? "max-w-5xl"
-        : "max-w-3xl";
+  let containerMaxWidth = "max-w-3xl";
+  if (activeSection === "templates") containerMaxWidth = "max-w-[1440px]";
+  else if (activeSection === "sites") containerMaxWidth = "max-w-5xl";
 
   const navItems: readonly {
     readonly id: OptionsSectionId;
@@ -363,6 +359,7 @@ function OptionsView() {
                 <OptionsSitesSection
                   capture={controller.capture}
                   onOpenTemplate={handleOpenTemplateFromSites}
+                  onStatus={controller.setStatus}
                   onUpdatePatch={(nextPatch) => void controller.updateCapturePatch(nextPatch)}
                 />
               ) : null}
@@ -417,6 +414,7 @@ function OptionsView() {
                   onQuarantineRecover={(scopeKey) =>
                     void controller.handleQuarantineRecover(scopeKey)
                   }
+                  onStatus={controller.setStatus}
                 />
               ) : null}
               </div>

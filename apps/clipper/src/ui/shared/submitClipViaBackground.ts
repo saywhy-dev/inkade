@@ -21,6 +21,7 @@ export async function submitClipViaBackground<Res extends BackgroundAck>(
   const ext = getWebExt();
   if (!ext?.runtime?.sendMessage) return null;
   const res = await ext.runtime.sendMessage<Res>(message);
-  if (!res?.ok) throw new Error(res?.error || fallbackError);
+  if (res == null) return null;
+  if (!res.ok) throw new Error(res.error || fallbackError);
   return res;
 }

@@ -46,6 +46,199 @@ function exceedsContentLengthCap(res: Response, maxBytes: number): boolean {
   return !Number.isSafeInteger(parsed) || parsed <= 0 || parsed > maxBytes;
 }
 
+function isNetworkFetchError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = (err as { readonly code?: unknown }).code;
+  if (
+    typeof code === "string" &&
+    /^(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|ERR_NETWORK|UND_ERR_)/i.test(
+      code,
+    )
+  ) {
+    return true;
+  }
+  if (!(err instanceof Error)) return false;
+  if (err.name === "FetchError") return true;
+  if (err.name === "TypeError") {
+    return /failed to fetch|network|load failed|fetch|dns|socket|connection|unable to connect/i.test(
+      err.message,
+    );
+  }
+  return false;
+}
+
+function findClosingFenceLength(
+  markdown: string,
+  startIndex: number,
+  fenceChar: string,
+  minLen: number,
+): number {
+  let cursor = startIndex;
+  while (cursor < markdown.length) {
+    const lineEnd = markdown.indexOf("\n", cursor);
+    const end = lineEnd === -1 ? markdown.length : lineEnd;
+    const line = markdown.slice(cursor, end);
+    const match = /^( {0,3})(`{3,}|~{3,})[ \t]*\r?$/.exec(line);
+    if (match && match[2] && match[2][0] === fenceChar && match[2].length >= minLen) {
+      return lineEnd === -1 ? markdown.length : lineEnd + 1;
+    }
+    if (lineEnd === -1) return markdown.length;
+    cursor = lineEnd + 1;
+  }
+  return markdown.length;
+}
+
+function findMatchingImageAltEnd(markdown: string, startAfterOpenBracket: number): number {
+  let depth = 1;
+  let i = startAfterOpenBracket;
+  while (i < markdown.length) {
+    const ch = markdown[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "[") depth += 1;
+    else if (ch === "]") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function parseImageDestinationBounds(
+  markdown: string,
+  afterOpenParen: number,
+): { readonly urlStart: number; readonly urlEnd: number; readonly destEnd: number } | null {
+  let i = afterOpenParen;
+  while (i < markdown.length && (markdown[i] === " " || markdown[i] === "\t")) {
+    i += 1;
+  }
+  if (i >= markdown.length) return null;
+  if (markdown[i] === "<") {
+    const urlStart = i + 1;
+    const closeAngle = markdown.indexOf(">", urlStart);
+    if (closeAngle === -1) return null;
+    const closeParen = markdown.indexOf(")", closeAngle + 1);
+    return {
+      urlStart,
+      urlEnd: closeAngle,
+      destEnd: closeParen === -1 ? closeAngle + 1 : closeParen + 1,
+    };
+  }
+  const urlStart = i;
+  let parenDepth = 0;
+  while (i < markdown.length) {
+    const ch = markdown[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "(") {
+      parenDepth += 1;
+      i += 1;
+      continue;
+    }
+    if (ch === ")") {
+      if (parenDepth === 0) break;
+      parenDepth -= 1;
+      i += 1;
+      continue;
+    }
+    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") break;
+    i += 1;
+  }
+  if (i === urlStart) return null;
+  return { urlStart, urlEnd: i, destEnd: i };
+}
+
+/**
+ * Single-pass Markdown image destination rewriter: skips fenced code blocks and inline code spans,
+ * matches longest candidate URLs first, and only rewrites exact Markdown image destinations.
+ */
+export function rewriteMarkdownImageUrls(
+  markdown: string,
+  replacements: ReadonlyMap<string, string>,
+): string {
+  if (replacements.size === 0 || !markdown.includes("![")) return markdown;
+  // Ordered longest-first so prefix URLs can never shadow longer URLs on boundary matches.
+  const orderedEntries = [...replacements.entries()].sort((a, b) => b[0].length - a[0].length);
+  const replacementByUrl = new Map<string, string>(orderedEntries);
+
+  let out = "";
+  let cursor = 0;
+  let atLineStart = true;
+
+  while (cursor < markdown.length) {
+    if (atLineStart) {
+      const rest = markdown.slice(cursor);
+      const fenceMatch = /^( {0,3})(`{3,}|~{3,})/.exec(rest);
+      if (fenceMatch && fenceMatch[2]) {
+        const lineEnd = markdown.indexOf("\n", cursor);
+        const contentStart = lineEnd === -1 ? markdown.length : lineEnd + 1;
+        const fenceEnd = findClosingFenceLength(
+          markdown,
+          contentStart,
+          fenceMatch[2][0]!,
+          fenceMatch[2].length,
+        );
+        out += markdown.slice(cursor, fenceEnd);
+        cursor = fenceEnd;
+        atLineStart = true;
+        continue;
+      }
+    }
+
+    const ch = markdown[cursor];
+    if (ch === "`") {
+      let tickLen = 0;
+      while (cursor + tickLen < markdown.length && markdown[cursor + tickLen] === "`") {
+        tickLen += 1;
+      }
+      const closer = "`".repeat(tickLen);
+      const closeIdx = markdown.indexOf(closer, cursor + tickLen);
+      if (closeIdx !== -1) {
+        const spanEnd = closeIdx + tickLen;
+        const slice = markdown.slice(cursor, spanEnd);
+        out += slice;
+        cursor = spanEnd;
+        atLineStart = slice.endsWith("\n");
+        continue;
+      }
+      out += closer;
+      cursor += tickLen;
+      atLineStart = false;
+      continue;
+    }
+
+    if (ch === "!" && markdown[cursor + 1] === "[") {
+      const altEnd = findMatchingImageAltEnd(markdown, cursor + 2);
+      if (altEnd !== -1 && markdown[altEnd + 1] === "(") {
+        const bounds = parseImageDestinationBounds(markdown, altEnd + 2);
+        if (bounds) {
+          const originalUrl = markdown.slice(bounds.urlStart, bounds.urlEnd);
+          const replaced = replacementByUrl.get(originalUrl);
+          if (replaced !== undefined) {
+            out += markdown.slice(cursor, bounds.urlStart);
+            out += replaced;
+            out += markdown.slice(bounds.urlEnd, bounds.destEnd);
+            cursor = bounds.destEnd;
+            atLineStart = markdown[cursor - 1] === "\n";
+            continue;
+          }
+        }
+      }
+    }
+
+    out += ch;
+    atLineStart = ch === "\n";
+    cursor += 1;
+  }
+
+  return out;
+}
+
 type FetchImageOutcome =
   | { readonly ok: true; readonly bytes: Uint8Array; readonly mimeType: string }
   | { readonly ok: false; readonly timedOut: boolean; readonly aborted: boolean };
@@ -130,7 +323,15 @@ async function fetchSafeImageBytes(
       ignoreExpectedError(err, "abort_cancelled");
       return { ok: false, timedOut: false, aborted: true };
     }
-    ignoreExpectedError(err, "network_offline");
+    if (isNetworkFetchError(err)) {
+      ignoreExpectedError(err, "network_offline");
+      return { ok: false, timedOut: false, aborted: false };
+    }
+    console.warn(
+      "[Inkade Clipper] Unexpected non-network error fetching image:",
+      imgUrl,
+      formatRedactedDiagnostic(err),
+    );
     return { ok: false, timedOut: false, aborted: false };
   } finally {
     composed.cleanup();
@@ -338,14 +539,15 @@ export async function prepareClipImages(
     batchDeadline.cleanup();
   }
 
-  let updatedMarkdown = input.originalMarkdown;
   const preparedImages: PreparedClipImage[] = [];
+  const replacements = new Map<string, string>();
   for (const imgUrl of uniqueUrls) {
     const item = preparedByUrl.get(imgUrl);
     if (!item) continue;
     preparedImages.push(item);
-    updatedMarkdown = updatedMarkdown.split(item.originalUrl).join(item.downloadUrl);
+    replacements.set(item.originalUrl, item.downloadUrl);
   }
+  const updatedMarkdown = rewriteMarkdownImageUrls(input.originalMarkdown, replacements);
 
   return {
     preparedImages,
@@ -467,11 +669,11 @@ export function fallbackFailedPreparedImages(
   markdown: string,
   failedImages: readonly PreparedClipImage[],
 ): string {
-  let next = markdown;
+  const replacements = new Map<string, string>();
   for (const img of failedImages) {
-    next = next.split(img.downloadUrl).join(img.originalUrl);
+    replacements.set(img.downloadUrl, img.originalUrl);
   }
-  return next;
+  return rewriteMarkdownImageUrls(markdown, replacements);
 }
 
 interface PatchMirroredDocumentResult {
@@ -565,11 +767,18 @@ async function patchMirroredDocument(
       } catch (metaErr) {
         if (isUnknownWriteOutcome(metaErr)) {
           outcomeUnknown = true;
-        } else {
+        } else if (isInkadeApiError(metaErr)) {
           console.warn(
             "[Inkade Clipper] Failed to update mirrored document sourceMeta:",
             input.documentId,
-            metaErr,
+            `HTTP ${metaErr.status} ${metaErr.code}`,
+            formatRedactedDiagnostic(metaErr),
+          );
+        } else {
+          console.warn(
+            "[Inkade Clipper] Unexpected error updating mirrored document sourceMeta:",
+            input.documentId,
+            formatRedactedDiagnostic(metaErr),
           );
         }
       }

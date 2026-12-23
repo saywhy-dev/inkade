@@ -115,7 +115,8 @@ export function SidePanelAdeTab({
       out.push({
         id: hit.documentId,
         title: hit.title,
-        slug: hit.documentId,
+        // Search endpoints omit `slug`; use documentId only as a stable fallback when absent.
+        slug: hit.slug ?? hit.documentId,
         kind: "clip",
         excerpt: hit.snippet.replace(/<\/?mark>/gi, ""),
       });

@@ -65,36 +65,33 @@ export function ClipperShellHeader({
             {t("clipper.offlineQueuedBadge", { count: offlineCount })}
           </Button>
         ) : null}
-        {connectionBadge ? (
-          <Badge
-            size="sm"
-            variant={
-              connectionBadge.connected ? "success" : isConfigured ? "destructive" : "warning"
-            }
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "size-1.5 shrink-0 rounded-full",
-                connectionBadge.connecting
-                  ? "bg-primary"
-                  : connectionBadge.connected
-                    ? "bg-success"
-                    : isConfigured
-                      ? "bg-destructive"
-                      : "bg-warning",
-              )}
-              data-motion-essential={connectionBadge.connecting ? "pulse" : undefined}
-            />
-            <span>
-              {connectionBadge.connecting
-                ? t("clipper.connectingBadge")
-                : connectionBadge.connected
-                  ? t("clipper.connectedBadge")
-                  : t("clipper.disconnectedBadge")}
-            </span>
-          </Badge>
-        ) : null}
+        {connectionBadge ? (() => {
+          let badgeVariant: "success" | "destructive" | "warning" = "warning";
+          let dotClass = "bg-warning";
+          let badgeLabel = t("clipper.disconnectedBadge");
+          if (connectionBadge.connected) {
+            badgeVariant = "success";
+            dotClass = "bg-success";
+            badgeLabel = t("clipper.connectedBadge");
+          } else if (isConfigured) {
+            badgeVariant = "destructive";
+            dotClass = "bg-destructive";
+          }
+          if (connectionBadge.connecting) {
+            dotClass = "bg-primary";
+            badgeLabel = t("clipper.connectingBadge");
+          }
+          return (
+            <Badge size="sm" variant={badgeVariant}>
+              <span
+                aria-hidden="true"
+                className={cn("size-1.5 shrink-0 rounded-full", dotClass)}
+                data-motion-essential={connectionBadge.connecting ? "pulse" : undefined}
+              />
+              <span>{badgeLabel}</span>
+            </Badge>
+          );
+        })() : null}
         {actions}
       </div>
     </header>
