@@ -9,6 +9,7 @@ import {
   type ParsedMarkdownDocument,
   type ResolvedTaskCreateIntent,
   type ResolveTaskCreateIntentInput,
+  type SCOPE_ACTIONS,
   type Space,
   type SpaceId,
   CORE_ENTITY_TYPES,
@@ -56,7 +57,10 @@ export interface DocumentCreateWriteGuardInput {
   readonly sourceMeta?: Record<string, unknown> | null | undefined;
   /** Pre-loaded space tree (import/sync reuse theirs); resolved from the kernel cache otherwise. */
   readonly allSpaces?: readonly Space[] | undefined;
-  readonly requiredAction?: "write" | "append" | undefined;
+  readonly requiredAction?:
+    | typeof SCOPE_ACTIONS.byKey.Write
+    | typeof SCOPE_ACTIONS.byKey.Append
+    | undefined;
   /**
    * Defaults to enforcing `allowedTrustTiers`. Only privileged internal callers (audit rollback,
    * scheduler maintenance) may opt out, and they must enforce the tier themselves.
@@ -260,7 +264,7 @@ export async function prepareDocumentUpdateWrite(
  */
 export function assertOutlineInlineTagsForWrite(
   principal: Principal,
-  action: "append" | "write",
+  action: typeof SCOPE_ACTIONS.byKey.Append | typeof SCOPE_ACTIONS.byKey.Write,
   doc: Pick<DocumentRecord, "spaceId" | "tags" | "trustTier">,
   allSpaces: readonly Pick<Space, "id" | "parentId">[],
   markdownSegments: readonly (string | undefined)[],

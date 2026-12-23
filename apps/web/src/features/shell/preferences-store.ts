@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 import {
   cloneDefaultAppearancePreferences,
   resolveEffectiveSurfaceTheme,
@@ -128,7 +129,7 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
         },
 
         setThemePreference: (next: ThemePreference, options) => {
-          let effective: "light" | "dark" = "light";
+          let effective: EffectiveTheme = "light";
           set((state) => {
             const systemIsDark = getSystemIsDark();
             const syncedSurface = resolveEffectiveSurfaceTheme(next, state.surfaceTheme, {
@@ -254,7 +255,7 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
 export function syncAppearanceToDocument(
   state?: AppearanceSyncSnapshot,
   options?: { readonly freezeTransitions?: boolean | undefined },
-): "light" | "dark" {
+): EffectiveTheme {
   return syncAppearanceSnapshotToDocument(state ?? usePreferencesStore.getState(), options);
 }
 

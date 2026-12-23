@@ -14,7 +14,7 @@ import type {
   MobileTextRoleSpec,
   MobileTypesetPreset,
   PreferredDarkSurface,
-  PreferredLightSurface,
+  PreferredLightSurface, EffectiveTheme
 } from "@inkade/core";
 
 export type SurfacePreference = "system" | MobileSurfaceTheme;
@@ -165,7 +165,7 @@ export interface MobileTheme {
 
 export interface BuildMobileThemeInput {
   readonly preference: SurfacePreference;
-  readonly systemScheme?: "light" | "dark" | null | undefined;
+  readonly systemScheme?: EffectiveTheme | null | undefined;
   readonly accentPreset?: MobileAccentPreset | undefined;
   readonly paperMode?: MobilePaperMode | undefined;
   readonly readerFont?: MobileReaderFont | undefined;

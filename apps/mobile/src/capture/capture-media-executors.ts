@@ -14,6 +14,7 @@ import {
   MOBILE_CAPTURE_MORPH_MODES,
   MOBILE_CAPTURE_TARGETS,
   type AttachmentId,
+  type AUDIO_TRANSCRIBE_TARGETS,
   type AudioTranscribeMode,
   type AudioTranscribeResult,
   type CaptureSource,
@@ -285,7 +286,9 @@ export function resolveVoiceTranscribeTarget(
   target: MobileCaptureTarget,
   morphMode?: CaptureMorphMode,
   mergeWithNotes?: boolean,
-): "daily" | "clip" {
+):
+  | typeof AUDIO_TRANSCRIBE_TARGETS.byKey.Daily
+  | typeof AUDIO_TRANSCRIBE_TARGETS.byKey.Clip {
   if (
     morphMode === MOBILE_CAPTURE_MORPH_MODES.byKey.Article ||
     morphMode === MOBILE_CAPTURE_MORPH_MODES.byKey.Outline ||

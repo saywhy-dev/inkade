@@ -2,6 +2,7 @@ import {
   truncateText,
   type DocumentId,
   type DocumentRecord,
+  type HumanAgentActorType,
   type OutlineNode,
   type OutlineNodeId,
   type SpaceId,
@@ -29,7 +30,7 @@ export interface AdeKitReplyPublishStore {
       readonly parentNodeId?: OutlineNodeId | null | undefined;
       readonly contentMarkdown: string;
       readonly checked?: boolean | null | undefined;
-      readonly authorType?: "human" | "agent" | undefined;
+      readonly authorType?: HumanAgentActorType | undefined;
       readonly sourceBindingId?: ThreadBindingId | null | undefined;
     }): Promise<OutlineNode>;
   };

@@ -1,3 +1,4 @@
+import type { EditableDocumentKind } from "@inkade/core";
 import {
   DOCUMENT_KINDS,
   stripLeadingDuplicateTitle,
@@ -64,7 +65,7 @@ export interface UseDocumentLocalDraftLifecycleOptions {
   readonly currentWorkspaceId: WorkspaceId | undefined;
   readonly principalSpaceIds: readonly string[] | null;
   readonly seedSpaceId?: SpaceId | undefined;
-  readonly seedKind?: "article" | "outline" | undefined;
+  readonly seedKind?: EditableDocumentKind | undefined;
   readonly initialSpacesProp?: readonly Space[] | undefined;
   readonly materializedDoc: DocumentRecord | null;
   readonly setMaterializedDoc: React.Dispatch<React.SetStateAction<DocumentRecord | null>>;
@@ -209,7 +210,7 @@ function useLocalDraftRouteAndUnloadEffects(args: {
   readonly draftTitleRef: React.MutableRefObject<string>;
   readonly outlineDraftMarkdownRef: React.MutableRefObject<string>;
   readonly keepaliveFiredRef: React.MutableRefObject<boolean>;
-  readonly persistCurrentDraftSnapshot: (overrides?: { readonly title?: string | undefined; readonly contentMarkdown?: string | undefined; readonly kind?: "article" | "outline" | undefined }) => void;
+  readonly persistCurrentDraftSnapshot: (overrides?: { readonly title?: string | undefined; readonly contentMarkdown?: string | undefined; readonly kind?: EditableDocumentKind | undefined }) => void;
 }): void {
   const { options, syncEngine, materializedDocRef, materializePromiseRef, localDraftRef, draftTitleRef, outlineDraftMarkdownRef, keepaliveFiredRef, persistCurrentDraftSnapshot } = args;
   const { t, client, isDraftRoute, isReadOnly, documentIdProp, activeDraftKey, workspaceScope, currentWorkspaceId, principalSpaceIds, seedSpaceId, seedKind, initialSpacesProp, materializedDoc, setMaterializedDoc, localDraft, setLocalDraft, spaces, editorRef, latestDraftRef, setDraftMarkdown } = options;
@@ -289,8 +290,8 @@ function useLocalDraftChangeHandlers(args: {
   readonly draftTitleRef: React.MutableRefObject<string>;
   readonly outlineDraftMarkdownRef: React.MutableRefObject<string>;
   readonly keepaliveFiredRef: React.MutableRefObject<boolean>;
-  readonly persistCurrentDraftSnapshot: (overrides?: { readonly title?: string | undefined; readonly contentMarkdown?: string | undefined; readonly kind?: "article" | "outline" | undefined }) => void;
-  readonly ensureMaterializedDoc: (overrides?: { readonly kind?: "article" | "outline" | undefined; readonly title?: string | undefined; readonly contentMarkdown?: string | undefined }) => Promise<DocumentRecord | null>;
+  readonly persistCurrentDraftSnapshot: (overrides?: { readonly title?: string | undefined; readonly contentMarkdown?: string | undefined; readonly kind?: EditableDocumentKind | undefined }) => void;
+  readonly ensureMaterializedDoc: (overrides?: { readonly kind?: EditableDocumentKind | undefined; readonly title?: string | undefined; readonly contentMarkdown?: string | undefined }) => Promise<DocumentRecord | null>;
 }) {
   const { options, materializedDocRef, localDraftRef, docRef, draftTitleRef, outlineDraftMarkdownRef, keepaliveFiredRef, persistCurrentDraftSnapshot, ensureMaterializedDoc } = args;
   const { client, isDraftRoute, documentIdProp, activeDraftKey, workspaceScope, currentWorkspaceId, setLocalDraft, latestDraftRef, setDraftMarkdown, setIsDirty } = options;
@@ -377,7 +378,7 @@ export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLif
   }, [doc, localDraft, spaces]);
 
   const persistCurrentDraftSnapshot = useCallback(
-    (overrides?: { readonly title?: string | undefined; readonly contentMarkdown?: string | undefined; readonly kind?: "article" | "outline" | undefined }) => {
+    (overrides?: { readonly title?: string | undefined; readonly contentMarkdown?: string | undefined; readonly kind?: EditableDocumentKind | undefined }) => {
       if (!isDraftRoute || materializedDocRef.current) return;
       const cur = localDraftRef.current;
       const kind = overrides?.kind ?? cur.kind;
@@ -415,7 +416,7 @@ export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLif
   );
 
   const ensureMaterializedDoc = useCallback(
-    async (overrides?: { readonly kind?: "article" | "outline" | undefined; readonly title?: string | undefined; readonly contentMarkdown?: string | undefined }): Promise<DocumentRecord | null> => {
+    async (overrides?: { readonly kind?: EditableDocumentKind | undefined; readonly title?: string | undefined; readonly contentMarkdown?: string | undefined }): Promise<DocumentRecord | null> => {
       if (documentIdProp) return docRef.current;
       if (materializedDocRef.current) return materializedDocRef.current;
       if (materializePromiseRef.current) return materializePromiseRef.current;

@@ -1,4 +1,5 @@
 "use client";
+import type { EffectiveTheme } from "@inkade/core/pure";
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn } from "@inkade/ui";
@@ -19,7 +20,7 @@ import { useViewportDeferred } from "../../core/viewport-deferred.ts";
 
 export interface MermaidBlockProps {
   readonly chart: string;
-  readonly theme: "light" | "dark";
+  readonly theme: EffectiveTheme;
 }
 
 export const MermaidBlock = React.memo(function MermaidBlock({

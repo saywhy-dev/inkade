@@ -1,4 +1,5 @@
 "use client";
+import type { EffectiveTheme } from "@inkade/core/pure";
 
 import { asDocumentId, safeDecodeUriComponent } from "@inkade/core/pure";
 import {
@@ -75,7 +76,7 @@ import { ShikiCodeBlock } from "./ShikiCodeBlock.tsx";
 
 export interface MemoizedProseProps {
   readonly renderedMarkdown: string;
-  readonly theme: "light" | "dark";
+  readonly theme: EffectiveTheme;
   readonly paperMode?: ReaderPaperModePref | undefined;
   readonly docsByKey: ReadonlyMap<string, ReaderWorkspaceDoc>;
   readonly spaceById: ReadonlyMap<string, Pick<Space, "id" | "name" | "color" | "icon">>;
@@ -139,7 +140,7 @@ interface MarkdownCallbacks {
 }
 
 interface MarkdownRenderContextValue {
-  readonly theme: "light" | "dark";
+  readonly theme: EffectiveTheme;
   readonly paperMode: ReaderPaperModePref;
   readonly readOnly: boolean;
   readonly docsByKey: ReadonlyMap<string, ReaderWorkspaceDoc>;
@@ -203,7 +204,7 @@ function extractReactText(node: React.ReactNode): string {
 function renderInkadeCodeFence(
   lang: string,
   rawText: string,
-  theme: "light" | "dark",
+  theme: EffectiveTheme,
   ctx: MarkdownRenderContextValue | null,
 ): React.ReactElement | null {
   if (lang === "inkade-view") {

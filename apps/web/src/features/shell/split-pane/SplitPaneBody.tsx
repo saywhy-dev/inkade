@@ -7,7 +7,7 @@ import type {
   OutlineNode,
   ReaderFontFamilyPref,
   ReaderMeasurePref,
-  Space,
+  Space, EffectiveTheme
 } from "@inkade/core";
 import { DocumentFindBar } from "@inkade/editor/core";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
@@ -49,7 +49,7 @@ export interface SplitPaneBodyProps {
   readonly spaces: readonly Space[];
   readonly readerFont: ReaderFontFamilyPref;
   readonly readerMeasure: ReaderMeasurePref;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly onBatchDaily: (ops: readonly OutlineBatchOperation[]) => Promise<BatchOutlineNodesResult | void>;
   readonly onBatchDoc: (ops: readonly OutlineBatchOperation[]) => Promise<BatchOutlineNodesResult | void>;
   readonly onCopyBlockLink: NonNullable<SplitOutlineEditorProps["onCopyBlockLink"]>;

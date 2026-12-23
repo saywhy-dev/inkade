@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 import {
   asDocumentId,
   CORE_ENTITY_TYPES,
@@ -95,7 +96,7 @@ export interface ShellEnvironmentSnapshot {
   readonly readonly: boolean;
   readonly density: UiDensity;
   readonly hostId: string | null;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly canSpawnThreadHost: boolean;
   readonly canOpenThreadHost: boolean;
   readonly documentBaseUrl: string;

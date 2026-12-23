@@ -4,6 +4,7 @@ import {
   renderOutlineNodesToMarkdown,
   type ApiTokenId,
   type DocumentId,
+  type HumanAgentActorType,
   type OutlineBatchOperation,
   type OutlineNode,
   type ParsedMarkdownOutlineEntry,
@@ -106,7 +107,7 @@ export function buildOutlineDocumentMarkdownForExport(
 export function buildTemplateOutlineCreateOps(
   documentId: DocumentId,
   markdown: string,
-  actorType: "human" | "agent",
+  actorType: HumanAgentActorType,
   actorId: UserId | ApiTokenId,
 ): OutlineBatchOperation[] {
   return buildOutlineBatchOpsFromMarkdown(markdown, { tempIdPrefix: "tpl_nod_" }).map((op) => {
@@ -169,7 +170,7 @@ function parseImportedMetadata(contentMarkdown: string): ImportedOutlineMetadata
 export function buildImportedOutlineCreateOps(
   documentId: DocumentId,
   markdown: string,
-  actorType: "human" | "agent",
+  actorType: HumanAgentActorType,
   actorId: UserId | ApiTokenId,
 ): OutlineBatchOperation[] {
   const entries = withImportedNotes(parseIndentedMarkdownToOutlineEntries(markdown));

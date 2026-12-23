@@ -1,5 +1,6 @@
 import type {
   DocumentKind,
+  EditableDocumentKind,
   MobileCanvasMode,
   MobileCanvasSelectionState,
   MobileCanvasTriggerKind,
@@ -82,7 +83,7 @@ export interface EditorToolbarItemSpec {
 }
 
 export interface EditorToolbarSpec {
-  readonly mode: "outline" | "article";
+  readonly mode: EditableDocumentKind;
   readonly scrollableItems: readonly EditorToolbarItemSpec[];
   readonly dismissItem: EditorToolbarItemSpec;
   readonly items: readonly EditorToolbarItemSpec[];

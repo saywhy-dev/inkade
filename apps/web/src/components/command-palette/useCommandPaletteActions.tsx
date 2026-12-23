@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 import {
   SUPPORTED_LOCALES,
   type AdeThreadBinding,
@@ -45,7 +46,7 @@ export interface UseCommandPaletteActionsOptions {
   readonly t: CommandTranslateFn;
   readonly navigate: CommandNavigateFn;
   readonly pathname: string;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly onToggleTheme: () => void;
   readonly onNewDocument: () => void;
   readonly onQuickCapture: () => void;

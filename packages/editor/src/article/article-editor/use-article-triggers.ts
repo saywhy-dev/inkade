@@ -1,3 +1,4 @@
+import type { EditableDocumentKind } from "@inkade/core/pure";
 import type { AdeThreadBinding, SelectionAnchor } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -44,7 +45,7 @@ export interface UseArticleTriggersOptions {
   }) => void) | undefined;
   readonly onCreateLinkedDocument?: ((params: {
     readonly title: string;
-    readonly kind: "article" | "outline";
+    readonly kind: EditableDocumentKind;
   }) => Promise<{ readonly id: string; readonly title: string } | null>) | undefined;
   readonly onQuickCreateTask?: QuickCreateTaskEmbedHandler | undefined;
 }

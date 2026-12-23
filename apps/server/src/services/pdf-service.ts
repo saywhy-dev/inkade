@@ -21,6 +21,7 @@ import {
   type PdfAnnotationMutationResult,
   type PdfDistillPageInput,
   type PdfDistillPageResult,
+  type SCOPE_ACTIONS,
   type SpaceId,
   type SupportedLocale,
   type UpdatePdfAnnotationInput,
@@ -327,7 +328,7 @@ export class PdfService {
   private async assertAssetAccess(
     principal: Principal,
     asset: DocumentAsset,
-    action: "read" | "write",
+    action: typeof SCOPE_ACTIONS.byKey.Read | typeof SCOPE_ACTIONS.byKey.Write,
   ): Promise<void> {
     const allSpaces = await getAllWorkspaceSpaces(
       this.deps.kernel,

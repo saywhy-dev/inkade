@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 import {
   ACCENT_PRESETS,
   type AccentPreset,
@@ -44,7 +45,7 @@ const SURFACE_THEME_ICONS = {
 
 export interface AppearanceCommandActionParams {
   readonly t: CommandTranslateFn;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly surfaceTheme: SurfaceTheme;
   readonly accent: AccentPreset;
   readonly skinId?: InkadeSkinId | undefined;

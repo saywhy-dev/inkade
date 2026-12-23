@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core/pure";
 import type {
   AdeThreadBinding,
   BatchOutlineNodesResult,
@@ -56,7 +57,7 @@ import { DOCUMENT_KINDS } from "@inkade/core/pure";
 export interface MobileEditorBridgeController {
   readonly state: MobileCanvasDocumentState;
   readonly theme: MobileCanvasThemePayload;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly docRecord: DocumentRecord;
   readonly comments: readonly EntityCommentRecord[];
   readonly bindings: readonly AdeThreadBinding[];
@@ -179,7 +180,7 @@ function buildHostDispatchContext(params: {
 function buildMobileBridgeController(params: {
   readonly state: MobileCanvasDocumentState;
   readonly theme: MobileCanvasThemePayload;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly derived: ReturnType<typeof useCanvasDocumentDerived>;
   readonly outlineNodes: readonly OutlineNode[];
   readonly focusRootId: OutlineNodeId | null;

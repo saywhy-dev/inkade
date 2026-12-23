@@ -403,17 +403,29 @@ export function analyzeDomainTypeUnion(
 
     const aliasResolved = matchCandidateByTypeAlias(nonAliasContaining, typeAliasName);
     if (aliasResolved) {
-      const owner =
-        aliasResolved.isDerivedSubset
-          ? (catalog.byName.get(aliasResolved.rootCanonicalName) ?? aliasResolved)
-          : aliasResolved;
       const resolvedKind: TypeUnionViolationKind =
-        !owner.isDerivedSubset && owner.values.length === literals.length ? "exact" : "subset";
+        !aliasResolved.isDerivedSubset && aliasResolved.values.length === literals.length
+          ? "exact"
+          : "subset";
       return {
         status: "violation",
         kind: resolvedKind,
-        setName: owner.exportName,
-        canonicalType: getCanonicalTypeName(owner),
+        setName: aliasResolved.exportName,
+        canonicalType: getCanonicalTypeName(aliasResolved),
+        literals,
+      };
+    }
+
+    const exactDerivedSubsets = nonAliasContaining.filter(
+      (entry) => entry.isDerivedSubset && entry.values.length === literals.length,
+    );
+    if (exactDerivedSubsets.length === 1 && exactDerivedSubsets[0]) {
+      const entry = exactDerivedSubsets[0];
+      return {
+        status: "violation",
+        kind: "subset",
+        setName: entry.exportName,
+        canonicalType: getCanonicalTypeName(entry),
         literals,
       };
     }
@@ -421,7 +433,10 @@ export function analyzeDomainTypeUnion(
     return {
       status: "ambiguous",
       kind,
-      candidates: subsetMatches.map((entry) => entry.exportName),
+      candidates:
+        exactDerivedSubsets.length > 1
+          ? exactDerivedSubsets.map((entry) => entry.exportName)
+          : subsetMatches.map((entry) => entry.exportName),
       literals,
     };
   }

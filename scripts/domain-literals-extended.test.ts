@@ -19,7 +19,7 @@ import {
   ZERO_CORE_DEPENDENCY_PREFIXES,
 } from "./lib/domain-literal-analysis.ts";
 import { OPEN_STRING_REGISTRY } from "./lib/domain-literal-open-strings.ts";
-import { getDomainLiteralCatalog } from "./lib/domain-literal-catalog.ts";
+import { getDomainLiteralCatalog, type DomainLiteralCatalog } from "./lib/domain-literal-catalog.ts";
 import {
   analyzeDomainTypeUnion,
   CORE_NON_ENUM_STRING_ARRAYS,
@@ -169,12 +169,106 @@ export function resolveWorkerPhase(
     expect(resolvedAlias).toHaveLength(1);
     expect(resolvedAlias[0]?.status).toBe("violation");
     if (resolvedAlias[0]?.status === "violation") {
-      expect(resolvedAlias[0].setName).toBe("ACTOR_TYPES");
+      expect(resolvedAlias[0].kind).toBe("subset");
+      expect(resolvedAlias[0].setName).toBe("HUMAN_AGENT_ACTOR_TYPES");
+      expect(resolvedAlias[0].canonicalType).toBe("HumanAgentActorType");
     }
 
-    const anonymousAmbig = collectUnionResults(`export type AnonymousPair = "human" | "agent";`);
-    expect(anonymousAmbig).toHaveLength(1);
-    expect(anonymousAmbig[0]?.status).toBe("ambiguous");
+    const commentAlias = collectUnionResults(`export type CommentAuthorType = "human" | "agent";`);
+    expect(commentAlias).toHaveLength(1);
+    expect(commentAlias[0]?.status).toBe("violation");
+    if (commentAlias[0]?.status === "violation") {
+      expect(commentAlias[0].setName).toBe("COMMENT_AUTHOR_TYPES");
+      expect(commentAlias[0].canonicalType).toBe("CommentAuthorType");
+    }
+
+    const exactDerivedHits = collectUnionResults(
+      `export type A = "light" | "dark";
+export type B = "article" | "outline";
+export type C = "human" | "agent";`,
+    );
+    expect(exactDerivedHits.map((r) => (r.status === "violation" ? r.canonicalType : r.status))).toEqual([
+      "EffectiveTheme",
+      "EditableDocumentKind",
+      "HumanAgentActorType",
+    ]);
+
+    const realAmbig = collectUnionResults(`export type ScopePair = "project" | "space";`);
+    expect(realAmbig).toHaveLength(1);
+    expect(realAmbig[0]?.status).toBe("ambiguous");
+
+    // Two distinct derived subsets with identical member sets must fail closed as ambiguous.
+    const twinDerivedCatalog = (() => {
+      const makeEntry = (
+        exportName: string,
+        values: readonly string[],
+        tsTypeName: string,
+        isDerivedSubset: boolean,
+        parentName: string | null,
+      ) => ({
+        exportName,
+        definingFile: "packages/core/src/synthetic.ts",
+        values,
+        valueSet: new Set(values),
+        byKey: Object.fromEntries(values.map((v) => [v, v])),
+        valueToKey: new Map(values.map((v) => [v, v])),
+        tsTypeNames: [tsTypeName],
+        isDerivedSubset,
+        parentName,
+        rootCanonicalName: parentName ?? exportName,
+        isAliasOf: null,
+        spreadSources: [] as const,
+        exportedInRoot: true,
+        exportedInPure: true,
+        exportedInWorkerSafe: false,
+        exportedInProtocolLite: false,
+        exportedInClipperLite: false,
+        exportedInEditorLite: false,
+      });
+      const entries = [
+        makeEntry("ROOT_A", ["human", "agent", "system"], "RootA", false, null),
+        makeEntry("ROOT_B", ["human", "agent", "collaborator"], "RootB", false, null),
+        makeEntry("SUB_A", ["human", "agent"], "SubA", true, "ROOT_A"),
+        makeEntry("SUB_B", ["human", "agent"], "SubB", true, "ROOT_B"),
+      ];
+      const byName = new Map(entries.map((e) => [e.exportName, e]));
+      const valueToEntries = new Map<string, typeof entries>();
+      for (const e of entries) {
+        for (const v of e.values) {
+          const list = valueToEntries.get(v) ?? [];
+          list.push(e);
+          valueToEntries.set(v, list);
+        }
+      }
+      return { repoRoot: REPO_ROOT, entries, byName, valueToEntries } satisfies DomainLiteralCatalog;
+    })();
+    const twinSf = ts.createSourceFile(
+      "apps/web/src/twin.ts",
+      `export type AnonymousPair = "human" | "agent";`,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+    let twinUnion: ts.UnionTypeNode | null = null;
+    const findTwin = (n: ts.Node): void => {
+      if (ts.isUnionTypeNode(n)) twinUnion = n;
+      ts.forEachChild(n, findTwin);
+    };
+    findTwin(twinSf);
+    expect(twinUnion).not.toBeNull();
+    const twinResult = analyzeDomainTypeUnion(twinUnion!, twinDerivedCatalog, "apps/web/src/twin.ts");
+    expect(twinResult?.status).toBe("ambiguous");
+    if (twinResult?.status === "ambiguous") {
+      expect(twinResult.candidates).toEqual(["SUB_A", "SUB_B"]);
+    }
+
+    // MOBILE_CANVAS_TRIGGER_KINDS spreads TRIGGER_KINDS.values, so TRIGGER_KINDS subsets resolve cleanly.
+    const triggerSub = collectUnionResults(`export type Pair = "mention" | "wikilink";`);
+    expect(triggerSub).toHaveLength(1);
+    expect(triggerSub[0]?.status).toBe("violation");
+    if (triggerSub[0]?.status === "violation") {
+      expect(triggerSub[0].setName).toBe("TRIGGER_KINDS");
+    }
   });
 
   test("excludes TypeParameter constraints, Pick/Omit keys, keyof/IndexedAccess, defineLiteralSet, and UI/i18n packages", async () => {
@@ -606,6 +700,7 @@ describe("Wave L1 blind spot 5: ratchet-config-lock and protected-paths enforcem
   test("locks the 3 new monotonic caps and 3 new exemption lists strictly tight-only", () => {
     const baseLiterals = [
       "export const MAX_DOMAIN_TYPE_UNION_HITS = 225;",
+      "export const MAX_AMBIGUOUS_TYPE_UNION_HITS = 0;",
       "export const MAX_CORE_RAW_ENUM_HITS = 36;",
       "export const MAX_DOMAIN_WRITE_SITE_HITS = 2309;",
       "",
@@ -616,6 +711,12 @@ describe("Wave L1 blind spot 5: ratchet-config-lock and protected-paths enforcem
         { domainLiterals: baseLiterals.replace("225", "200") },
       ).passed,
     ).toBe(true);
+    expect(
+      auditRatchetLockSnapshots(
+        { domainLiterals: baseLiterals },
+        { domainLiterals: baseLiterals.replace("MAX_AMBIGUOUS_TYPE_UNION_HITS = 0", "MAX_AMBIGUOUS_TYPE_UNION_HITS = 1") },
+      ).passed,
+    ).toBe(false);
     expect(
       auditRatchetLockSnapshots(
         { domainLiterals: baseLiterals },

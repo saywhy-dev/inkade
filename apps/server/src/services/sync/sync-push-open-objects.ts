@@ -12,6 +12,7 @@ import {
   type CustomEntityType,
   type ObjectRecord,
   type ObjectTypeRecord,
+  type SCOPE_ACTIONS,
   type Space,
   SYNC_MUTATION_STATUSES,
 } from "@inkade/core";
@@ -197,7 +198,7 @@ async function authorizeExistingCustomObject(
   principal: Principal,
   objectId: string,
   expectedTypeId: CustomEntityType,
-  action: "write" | "admin",
+  action: typeof SCOPE_ACTIONS.byKey.Write | typeof SCOPE_ACTIONS.byKey.Admin,
   allSpaces: readonly Space[],
 ): Promise<{ readonly existing: ObjectRecord; readonly tags: readonly string[] }> {
   const existing = await deps.kernel.object.getObjectById(principal.workspaceId, objectId, {

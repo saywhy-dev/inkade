@@ -8,7 +8,11 @@ import {
 } from "../protocol-lite.ts";
 import type { SyncMutationOp } from "./sync-ops.ts";
 import { defineLiteralSet, defineLiteralSubset } from "../domain-literals.ts";
-import { SYNC_MUTATION_STATUSES, type SyncMutationStatus } from "../domain-constants-pure.ts";
+import {
+  SYNC_MUTATION_STATUSES,
+  type HumanAgentActorType,
+  type SyncMutationStatus,
+} from "../domain-constants-pure.ts";
 import type { SyncRebootstrapReason } from "../sync/protocol.ts";
 
 export * from "./sync-ops.ts";
@@ -107,7 +111,7 @@ export interface SyncPushConflictDetail {
   readonly serverMarkdown: string;
   readonly localMarkdown: string;
   readonly serverUpdatedAt?: string | undefined;
-  readonly serverLastEditedByType?: "human" | "agent" | undefined;
+  readonly serverLastEditedByType?: HumanAgentActorType | undefined;
   readonly entityId?: string | undefined;
   readonly nodeId?: OutlineNodeId | undefined;
   readonly outline?: OutlineBatchConflict | undefined;
@@ -122,7 +126,7 @@ export interface SyncDocumentMergeReviewMeta {
   readonly mergedByAgentOrMultiSection: boolean;
   readonly autoMergedSections: number;
   readonly orphanedCommentIds: readonly EntityCommentId[];
-  readonly serverLastEditedByType?: "human" | "agent" | undefined;
+  readonly serverLastEditedByType?: HumanAgentActorType | undefined;
   readonly mergedAt: string;
 }
 

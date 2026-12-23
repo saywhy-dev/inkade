@@ -1,4 +1,5 @@
 "use client";
+import type { EffectiveTheme } from "@inkade/core";
 
 import {
   READER_PAPER_MODES,
@@ -38,7 +39,7 @@ export interface PresentationModalProps {
   readonly title: string;
   readonly markdown: string;
   readonly typographyPrefs?: ReaderTypographyPrefs | undefined;
-  readonly theme?: "light" | "dark" | undefined;
+  readonly theme?: EffectiveTheme | undefined;
   readonly workspaceDocs?: readonly ReaderWorkspaceDoc[] | undefined;
   readonly spaces?: readonly Pick<Space, "id" | "name" | "color" | "icon">[] | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
@@ -135,7 +136,7 @@ function PresentationSlideViewport({
 > & {
   readonly activeSlide: ReturnType<typeof splitMarkdownIntoSlides>["slides"][number] | null;
   readonly safeIndex: number;
-  readonly theme: "light" | "dark";
+  readonly theme: EffectiveTheme;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const resolvedTypography = typographyPrefs ?? DEFAULT_TYPOGRAPHY_PREFS;

@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core/pure";
 import {
   MOBILE_BRIDGE_PROTOCOL_VERSION,
   MOBILE_SURFACE_THEMES,
@@ -59,14 +60,14 @@ export function useMobileEditorHostSync({
 }: UseMobileEditorHostSyncParams): {
   readonly theme: MobileCanvasThemePayload;
   readonly setTheme: React.Dispatch<React.SetStateAction<MobileCanvasThemePayload>>;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
 } {
   const [theme, setTheme] = useState<MobileCanvasThemePayload>(() =>
     parseInitialThemeFromSearch(
       typeof window !== "undefined" ? window.location.search : undefined,
     ),
   );
-  const [effectiveTheme, setEffectiveTheme] = useState<"light" | "dark">(() =>
+  const [effectiveTheme, setEffectiveTheme] = useState<EffectiveTheme>(() =>
     theme.surface === MOBILE_SURFACE_THEMES.byKey.Dark ||
     theme.surface === MOBILE_SURFACE_THEMES.byKey.DarkDimmed
       ? "dark"

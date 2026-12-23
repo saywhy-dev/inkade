@@ -1,3 +1,4 @@
+import type { EditableDocumentKind, EffectiveTheme } from "@inkade/core";
 import {
   DEFAULT_SPACE_SLUGS,
   asSpaceId,
@@ -53,7 +54,7 @@ export interface UseDocumentDetailMutationsOptions {
   readonly doc: DocumentRecord | null;
   readonly ensureMaterializedDoc?:
     | ((overrides?: {
-        readonly kind?: "article" | "outline" | undefined;
+        readonly kind?: EditableDocumentKind | undefined;
         readonly title?: string | undefined;
         readonly contentMarkdown?: string | undefined;
       }) => Promise<DocumentRecord | null>)
@@ -68,7 +69,7 @@ export interface UseDocumentDetailMutationsOptions {
   readonly today: string;
   readonly spaces: readonly Space[];
   readonly splitDocId: DocumentId | null;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly typographyPrefs: ReaderTypographyPrefs;
   readonly latestDraftRef: React.MutableRefObject<string>;
   readonly primaryContentRef: React.RefObject<HTMLDivElement | null>;

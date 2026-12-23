@@ -10,6 +10,7 @@ import {
   type EntityType,
   type InkadeEntityChangeAction,
   type OutlineNode,
+  type SCOPE_ACTIONS,
   type ScopeAction,
   type WorkspaceId,
 } from "@inkade/core";
@@ -214,7 +215,7 @@ export function assertOutlineDocScope(
  */
 export function assertOutlineInlineTagsAllowed(
   principal: Principal,
-  action: "append" | "write",
+  action: typeof SCOPE_ACTIONS.byKey.Append | typeof SCOPE_ACTIONS.byKey.Write,
   doc: Pick<DocumentRecord, "spaceId" | "tags" | "trustTier">,
   allSpaces: Parameters<typeof assertScope>[3],
   markdownSegments: readonly (string | undefined)[],

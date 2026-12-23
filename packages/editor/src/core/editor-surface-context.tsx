@@ -1,4 +1,5 @@
 "use client";
+import type { EffectiveTheme } from "@inkade/core/pure";
 
 import { READER_PAPER_MODES } from "@inkade/core/pure";
 import type {
@@ -34,7 +35,7 @@ export type EditorWorkspaceDocSummary = Pick<
 };
 
 export interface EditorSurfaceContextValue {
-  readonly theme: "light" | "dark";
+  readonly theme: EffectiveTheme;
   readonly paperMode?: ReaderPaperModePref | undefined;
   readonly readOnly: boolean;
   readonly workspaceDocs: readonly EditorWorkspaceDocSummary[];

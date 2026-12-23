@@ -44,6 +44,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Zero-slack monotonic upper bounds locked by `check:ratchet-lock` (measured in Wave L1). */
 export const MAX_DOMAIN_TYPE_UNION_HITS = 0;
+export const MAX_AMBIGUOUS_TYPE_UNION_HITS = 0;
 export const MAX_CORE_RAW_ENUM_HITS = 0;
 export const MAX_DOMAIN_WRITE_SITE_HITS = 0;
 
@@ -756,7 +757,7 @@ function main(): void {
         `[check:domain-literals] bucketA=${report.bucketAHits.total} ambiguous=${report.ambiguousBucketAHits.total} duplicateSubsets=${report.duplicateSubsetHits.total} unregisteredBucketB=${report.unregisteredBucketBHits.total} staleRegistry=${report.staleRegistryEntries.length} missingSwitches=${report.missingExhaustiveSwitches.total}`,
       );
       console.log(
-        `[check:domain-literals] typeUnions=${report.typeUnionHits.total}/${MAX_DOMAIN_TYPE_UNION_HITS} (ambiguous=${report.ambiguousTypeUnions.total}) coreRawEnums=${report.coreRawEnumArrays.total}/${MAX_CORE_RAW_ENUM_HITS} writeSites=${report.writeSiteHits.total}/${MAX_DOMAIN_WRITE_SITE_HITS}`,
+        `[check:domain-literals] typeUnions=${report.typeUnionHits.total}/${MAX_DOMAIN_TYPE_UNION_HITS} ambiguousTypeUnions=${report.ambiguousTypeUnions.total}/${MAX_AMBIGUOUS_TYPE_UNION_HITS} coreRawEnums=${report.coreRawEnumArrays.total}/${MAX_CORE_RAW_ENUM_HITS} writeSites=${report.writeSiteHits.total}/${MAX_DOMAIN_WRITE_SITE_HITS}`,
       );
       if (report.staleRegistryEntries.length > 0) {
         console.error("[check:domain-literals] stale OPEN_STRING_REGISTRY entries:");
@@ -774,6 +775,7 @@ function main(): void {
         report.staleRegistryEntries.length > 0 ||
         report.missingExhaustiveSwitches.total > 0 ||
         report.typeUnionHits.total > MAX_DOMAIN_TYPE_UNION_HITS ||
+        report.ambiguousTypeUnions.total > MAX_AMBIGUOUS_TYPE_UNION_HITS ||
         report.coreRawEnumArrays.total > MAX_CORE_RAW_ENUM_HITS ||
         report.writeSiteHits.total > MAX_DOMAIN_WRITE_SITE_HITS);
     process.exit(failed ? 1 : 0);

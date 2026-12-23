@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core/pure";
 import { parseWikilinkInner, READER_MEASURES } from "@inkade/core/pure";
 import type {
   AdeThreadBinding,
@@ -48,7 +49,7 @@ export function resolveArticleMeasureClass(readerMeasure: ReaderMeasurePref): st
 export interface UseArticleSurfaceEventsOptions {
   readonly editorRef: React.RefObject<Editor | null>;
   readonly readOnly: boolean;
-  readonly theme: "light" | "dark";
+  readonly theme: EffectiveTheme;
   readonly paperMode: ReaderPaperModePref;
   readonly workspaceDocs: readonly EditorWorkspaceDocSummary[];
   readonly spaces: readonly Pick<Space, "id" | "name" | "color" | "icon">[];

@@ -1,4 +1,4 @@
-import type { DocumentAutosaveStatus } from "@inkade/core/pure";
+import type { DocumentAutosaveStatus, EditableDocumentKind, EffectiveTheme } from "@inkade/core/pure";
 import type {
   AdeThreadBinding,
   ArtifactSandboxTicket,
@@ -195,7 +195,7 @@ export interface ArticleEditorProps {
   }) => void) | undefined;
   readonly onCreateLinkedDocument?: ((params: {
     readonly title: string;
-    readonly kind: "article" | "outline";
+    readonly kind: EditableDocumentKind;
   }) => Promise<{ readonly id: string; readonly title: string } | null>) | undefined;
   readonly onBindAdeThread?: ((query: string) => void) | undefined;
   readonly onHighlightSelection?: ((input: {
@@ -236,7 +236,7 @@ export interface ArticleEditorProps {
   readonly readerFont?: ReaderFontFamilyPref | undefined;
   readonly readerMeasure?: ReaderMeasurePref | undefined;
   readonly paperMode?: ReaderPaperModePref | undefined;
-  readonly theme?: "light" | "dark" | undefined;
+  readonly theme?: EffectiveTheme | undefined;
   readonly readOnly?: boolean | undefined;
   readonly className?: string | undefined;
 }

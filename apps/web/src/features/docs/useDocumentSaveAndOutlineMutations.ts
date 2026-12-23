@@ -1,3 +1,4 @@
+import type { EditableDocumentKind } from "@inkade/core";
 import {
   resolveDocumentDisplayTitle,
   type DocumentId,
@@ -98,7 +99,7 @@ export interface UseDocumentSaveAndOutlineMutationsOptions {
   readonly splitDocId: DocumentId | null;
   readonly ensureMaterializedDoc?:
     | ((overrides?: {
-        readonly kind?: "article" | "outline" | undefined;
+        readonly kind?: EditableDocumentKind | undefined;
         readonly title?: string | undefined;
         readonly contentMarkdown?: string | undefined;
       }) => Promise<DocumentRecord | null>)

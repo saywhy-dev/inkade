@@ -1,8 +1,9 @@
+import type { EditableDocumentKind } from "@inkade/core";
 import { DOCUMENT_KINDS, stripLeadingDuplicateTitle, type CreateDocumentInput, type SpaceId } from "@inkade/core";
 
 export function buildCreateDocumentInputFromDraft(params: {
   readonly spaceId: SpaceId;
-  readonly kind: "article" | "outline";
+  readonly kind: EditableDocumentKind;
   readonly title: string;
   readonly contentMarkdown: string;
   readonly tags: readonly string[];

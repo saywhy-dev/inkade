@@ -14,7 +14,9 @@ export type ComposerTriggerItem =
       readonly triggerKind: "composer-doc";
       readonly id: string;
       readonly doc: EditorWorkspaceDocSummary;
-      readonly mode: "mention" | "wikilink";
+      readonly mode:
+        | typeof TRIGGER_KINDS.byKey.Mention
+        | typeof TRIGGER_KINDS.byKey.Wikilink;
     }
   | {
       readonly triggerKind: "composer-date";

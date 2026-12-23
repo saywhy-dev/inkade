@@ -15,6 +15,7 @@ import {
   type DocumentId,
   type DocumentRecord,
   type DocumentSummary,
+  type HumanAgentActorType,
   type OutlineBatchOperation,
   type ParsedMarkdownDocument,
   type Space,
@@ -147,7 +148,7 @@ export interface ImportDocumentWriteState {
  */
 export function planImportedOutline(
   markdown: string,
-  actorType: "human" | "agent",
+  actorType: HumanAgentActorType,
   actorId: UserId | ApiTokenId,
 ): readonly ImportedOutlineCreateOp[] {
   return buildImportedOutlineCreateOps(
@@ -713,7 +714,7 @@ function nonEmptyProperties(
   return Object.keys(properties).length > 0 ? properties : undefined;
 }
 
-function outlineActorType(principal: Principal): "human" | "agent" {
+function outlineActorType(principal: Principal): HumanAgentActorType {
   return principal.actorType === ACTOR_TYPES.byKey.Agent ? "agent" : "human";
 }
 

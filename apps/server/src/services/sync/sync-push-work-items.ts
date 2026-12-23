@@ -252,7 +252,7 @@ async function authorizeWorkflowStateScope(
   scopeType: WorkflowScopeType,
   scopeId: string | null | undefined,
   allSpaces: readonly Space[],
-  action: "read" | "write" = "write",
+  action: typeof SCOPE_ACTIONS.byKey.Read | typeof SCOPE_ACTIONS.byKey.Write = "write",
   notFoundMessage = "Workflow state not found",
 ): Promise<void> {
   if (action === SCOPE_ACTIONS.byKey.Write) {

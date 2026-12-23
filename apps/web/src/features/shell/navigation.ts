@@ -1,3 +1,4 @@
+import type { EditableDocumentKind } from "@inkade/core";
 import {
   dailyViewModeSchema,
   defineLiteralSet,
@@ -64,7 +65,7 @@ export interface TasksNavigationOptions {
 
 export interface NewDocumentNavigationOptions {
   readonly spaceId?: SpaceId | undefined;
-  readonly kind?: "article" | "outline" | undefined;
+  readonly kind?: EditableDocumentKind | undefined;
   readonly templateId?: TemplateId | undefined;
   readonly starterAction?: "clip" | "import" | undefined;
   readonly draftKey?: string | undefined;

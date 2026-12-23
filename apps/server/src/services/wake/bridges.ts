@@ -7,6 +7,7 @@ import {
   InkadeError,
   type TokenScope,
   type TokenScopeInput,
+  type HumanAgentActorType,
   type WakeEnvelope,
   type WorkspaceId,
   TOKEN_PERMISSIONS,
@@ -33,7 +34,7 @@ const INTERNAL_WAKE_ADMIN_SCOPE: TokenScope = {
 
 function buildInternalWakePrincipal(
   workspaceId: WorkspaceId,
-  actorType: "human" | "agent",
+  actorType: HumanAgentActorType,
   actorId: string | null | undefined,
 ): Principal {
   if (actorType === ACTOR_TYPES.byKey.Agent && actorId) {

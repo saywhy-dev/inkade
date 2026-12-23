@@ -19,6 +19,7 @@ import {
   type ListCalendarEventsQuery,
   type ListScheduledTasksQuery,
   type PublishableInkadeEvent,
+  type SCOPE_ACTIONS,
   type UpdateCalendarSubscriptionInput,
   type WorkspaceId,
   ACTOR_TYPES,
@@ -177,7 +178,7 @@ export class CalendarService {
 
   private async assertSubscriptionPermission(
     principal: Principal,
-    action: "read" | "write",
+    action: typeof SCOPE_ACTIONS.byKey.Read | typeof SCOPE_ACTIONS.byKey.Write,
   ): Promise<void> {
     if (isUnrestrictedAdmin(principal)) {
       return;

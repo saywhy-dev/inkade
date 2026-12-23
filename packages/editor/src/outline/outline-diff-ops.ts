@@ -6,6 +6,7 @@ import {
 } from "@inkade/core/pure";
 import type {
   DocumentId,
+  HumanAgentActorType,
   OutlineBatchOperation,
   OutlineNode,
   OutlineNodeId,
@@ -101,7 +102,7 @@ interface ExtractedPMItem {
   readonly noteMarkdown: string;
   readonly checked: boolean | null;
   readonly collapsed: boolean;
-  readonly authorType: "human" | "agent";
+  readonly authorType: HumanAgentActorType;
   readonly sourceBindingId: ThreadBindingId | null;
   readonly mirrorOfNodeId: OutlineNodeId | null;
   readonly rolledOverToDocId: DocumentId | null;

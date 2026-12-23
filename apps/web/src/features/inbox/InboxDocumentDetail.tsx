@@ -10,7 +10,7 @@ import type {
   HandoffDocumentInput,
   Space,
   SpaceId,
-  SubmitArtifactCommentInput,
+  SubmitArtifactCommentInput, EffectiveTheme
 } from "@inkade/core";
 import type { DispatchEntityCommentResponse } from "@inkade/sdk";
 import { ArticleReader } from "@inkade/editor/reader";
@@ -50,7 +50,7 @@ export interface InboxDocumentDetailProps {
   readonly targetSpaces: readonly Space[];
   readonly allDocs: readonly DocumentSummary[];
   readonly inboxSpaceId: SpaceId;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly metaControls: React.ReactNode;
   readonly moveMenuOpen: boolean;
   readonly onMoveMenuOpenChange: (open: boolean) => void;

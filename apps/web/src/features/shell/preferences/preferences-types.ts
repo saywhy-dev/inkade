@@ -13,7 +13,7 @@ import type {
   TypesetPreset,
   UserPreferences,
   UserPreferencesPatch,
-  UserPreferencesRecord,
+  UserPreferencesRecord, EffectiveTheme
 } from "@inkade/core";
 import type { InkadeIconPackPreference, InkadeSkinId } from "@inkade/ui";
 import type { Hotkey } from "@tanstack/react-hotkeys";
@@ -67,7 +67,7 @@ export interface InkadePreferencesStoreState extends InkadePersistedPreferencesS
   readonly setThemePreference: (
     next: ThemePreference,
     options?: { readonly freezeTransitions?: boolean | undefined },
-  ) => "light" | "dark";
+  ) => EffectiveTheme;
   readonly setSurfaceTheme: (
     next: SurfaceTheme,
     options?: { readonly freezeTransitions?: boolean | undefined },

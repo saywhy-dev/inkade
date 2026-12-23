@@ -133,7 +133,10 @@ export async function resolveEffectiveJobTargetSpaceIdOp(
 function assertJobTargetScopeOp(
   principal: Principal,
   jobId: BriefingJobId,
-  action: "read" | "append" | "write",
+  action:
+    | typeof SCOPE_ACTIONS.byKey.Read
+    | typeof SCOPE_ACTIONS.byKey.Append
+    | typeof SCOPE_ACTIONS.byKey.Write,
   targetSpaceId: SpaceId,
   allSpaces: readonly Space[],
   targetEntityType?: OpenEntityType | null,
@@ -155,7 +158,10 @@ export async function authorizeBriefingJobRuntimeTargetOp(
   deps: BriefingServiceDeps,
   principal: Principal,
   job: Pick<AgentBriefingJobRecord, "id" | "target" | "targetEntityType" | "targetEntityId">,
-  action: "read" | "append" | "write",
+  action:
+    | typeof SCOPE_ACTIONS.byKey.Read
+    | typeof SCOPE_ACTIONS.byKey.Append
+    | typeof SCOPE_ACTIONS.byKey.Write,
   allSpaces: readonly Space[],
   options: { readonly allowMissingEntity?: boolean | undefined } = {},
 ): Promise<SpaceId> {

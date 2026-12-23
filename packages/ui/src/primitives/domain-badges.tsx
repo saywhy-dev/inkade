@@ -13,17 +13,13 @@ import { ListTreeIcon } from "../icons/SolarCustomIcons.tsx";
 import { cn } from "../lib/utils.ts";
 import { SEMANTIC_PALETTE } from "../theme/semantic-palette.ts";
 import { StatusDot } from "./status-dot.tsx";
+import {
+  UI_HOST_BADGE_TONES,
+  type UiDocumentKind,
+} from "./domain-badge-constants.ts";
 
-export type UiDocumentKind = "outline" | "article" | "clip";
+export { type UiDocumentKind };
 export type UiHostBadgeTone = HostBadgeTone;
-
-const UI_HOST_BADGE_TONES = [
-  "amber",
-  "blue",
-  "emerald",
-  "violet",
-  "rose",
-] as const;
 
 type IconComponentType = React.ComponentType<{
   readonly className?: string | undefined;

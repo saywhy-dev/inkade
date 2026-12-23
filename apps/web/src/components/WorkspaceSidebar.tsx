@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 import {
   isDocumentSavedView,
   normalizePrimaryNavOrder,
@@ -74,7 +75,7 @@ export interface WorkspaceSidebarProps {
   readonly isSettingsRoute: boolean;
   readonly realtimeState: string;
   readonly reconnectAttempt: number;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly onToggleTheme: () => void;
   readonly onOpenNewDoc: (options?: NewDocumentNavigationOptions) => void;
   readonly onOpenQuickCapture?: (() => void) | undefined;

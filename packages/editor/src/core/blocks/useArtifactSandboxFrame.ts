@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core/pure";
 import {
   asDocumentArtifactId,
   INKADE_ARTIFACT_CHANNEL,
@@ -25,7 +26,7 @@ import {
 export interface UseArtifactSandboxFrameOptions {
   readonly artifactId: string;
   readonly initialHeightPx?: number | undefined;
-  readonly explicitTheme?: "light" | "dark" | undefined;
+  readonly explicitTheme?: EffectiveTheme | undefined;
   readonly explicitPaperMode?: ReaderPaperModePref | undefined;
   readonly handshakeTimeoutMs: number;
   readonly onUpdateHeight?: ((heightPx: number) => void) | undefined;

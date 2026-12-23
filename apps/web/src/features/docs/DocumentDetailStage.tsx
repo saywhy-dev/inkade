@@ -1,3 +1,4 @@
+import type { EditableDocumentKind } from "@inkade/core";
 import {
   asDocumentId,
   DOCUMENT_KINDS,
@@ -123,7 +124,7 @@ function buildArticleEditBridgeActions({
   const { t, client, navigation, queryClient, draft, stage, review } = state;
   const ctx = buildSharedCommentContext(state, doc, annotationUi);
 
-  const handleCreateLinkedDocument = async ({ title, kind }: { readonly title: string; readonly kind: "article" | "outline" }) => {
+  const handleCreateLinkedDocument = async ({ title, kind }: { readonly title: string; readonly kind: EditableDocumentKind }) => {
     try {
       const created = await client.documents.create({ spaceId: doc.spaceId, kind, title, contentMarkdown: kind === DOCUMENT_KINDS.byKey.Article ? `# ${title}\n\n` : undefined });
       await queryClient.refetchQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });

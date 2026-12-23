@@ -4,14 +4,19 @@ import {
   asThreadBindingId,
   HUMAN_AGENT_ACTOR_TYPES,
 } from "@inkade/core/pure";
-import type { DocumentId, OutlineNodeId, ThreadBindingId } from "@inkade/core";
+import type {
+  DocumentId,
+  HumanAgentActorType,
+  OutlineNodeId,
+  ThreadBindingId,
+} from "@inkade/core";
 import { Fragment, type Node as PMNode, Schema } from "@tiptap/pm/model";
 
 export interface OutlineItemAttrs {
   readonly nodeId: string | null;
   readonly checked: boolean | null;
   readonly collapsed: boolean;
-  readonly authorType: "human" | "agent";
+  readonly authorType: HumanAgentActorType;
   readonly sourceBindingId: ThreadBindingId | null;
   readonly mirrorOfNodeId: OutlineNodeId | null;
   readonly rolledOverToDocId: DocumentId | null;

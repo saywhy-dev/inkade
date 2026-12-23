@@ -3,7 +3,7 @@ import type {
   DocumentId,
   DocumentRecord,
   OutlineBatchOperation,
-  OutlineNode,
+  OutlineNode, EditableDocumentKind
 } from "@inkade/core";
 import { withOutlineBatchBaselines } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
@@ -36,7 +36,7 @@ export interface UseDocumentOutlineBatchMutationsOptions {
   readonly splitDocId: DocumentId | null;
   readonly ensureMaterializedDoc?:
     | ((overrides?: {
-        readonly kind?: "article" | "outline" | undefined;
+        readonly kind?: EditableDocumentKind | undefined;
         readonly title?: string | undefined;
         readonly contentMarkdown?: string | undefined;
       }) => Promise<DocumentRecord | null>)

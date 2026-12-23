@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core/pure";
 import {
   ARTIFACT_DEFAULT_HEIGHT_PX,
   ARTIFACT_MAX_HEIGHT_PX,
@@ -58,7 +59,7 @@ export function resolveArtifactHeightPx(raw?: number): number {
   return clamp(Math.round(raw), ARTIFACT_MIN_HEIGHT_PX, ARTIFACT_MAX_HEIGHT_PX);
 }
 
-export function buildSandboxThemePayload(theme: "light" | "dark", paper: ReaderPaperModePref) {
+export function buildSandboxThemePayload(theme: EffectiveTheme, paper: ReaderPaperModePref) {
   if (theme === "dark") {
     return {
       mode: "dark" as const,

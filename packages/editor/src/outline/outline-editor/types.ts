@@ -1,3 +1,4 @@
+import type { TRIGGER_KINDS } from "@inkade/core/pure";
 import type {
   AdeThreadBinding,
   BatchOutlineNodesResult,
@@ -168,7 +169,9 @@ export interface FloatingAnchorRect {
 }
 
 export interface HoverPreviewState {
-  readonly kind: "wikilink" | "blockref";
+  readonly kind:
+    | typeof TRIGGER_KINDS.byKey.Wikilink
+    | typeof TRIGGER_KINDS.byKey.Blockref;
   readonly target: string;
   readonly rect: { readonly left: number; readonly top: number; readonly bottom: number };
 }

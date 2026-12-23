@@ -11,6 +11,7 @@ import type {
   TypesetPreset,
   UiSkinIdPref,
 } from "@inkade/core/clipper-lite";
+import type { SurfaceTheme, THEME_PREFERENCES } from "@inkade/core/pure";
 import type { InkadeLocale } from "@inkade/i18n/locale";
 
 export type ClipExtractionMode = "client-dom" | "server-ingest";
@@ -19,7 +20,7 @@ export type ClipperReaderTheme = "light" | "sepia" | "dimmed" | "dark";
 export type ClipperReaderFontFamily = ReaderFontFamilyPref;
 export type ClipperReaderLineHeight = TypesetPreset;
 export type ClipperReaderWidth = "narrow" | "default" | "wide";
-export type ClipperSurfaceTheme = "system" | "light" | "light-dimmed" | "dark" | "dark-dimmed";
+export type ClipperSurfaceTheme = SurfaceTheme | typeof THEME_PREFERENCES.byKey.System;
 export type ClipperAccentPreset = AccentPreset;
 
 export interface ClipperAiProviderConfig {

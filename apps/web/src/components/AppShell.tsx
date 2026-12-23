@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 import { SHELL_STYLES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
@@ -231,7 +232,7 @@ function AppShellSidebarChrome({
 }
 
 function useAppShellSidebarRenderer(params: {
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly sidebarWidth: number;
   readonly isSettingsRoute: boolean;
   readonly pathname: string;

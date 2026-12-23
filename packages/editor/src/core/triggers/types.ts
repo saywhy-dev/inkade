@@ -1,3 +1,4 @@
+import type { EditableDocumentKind } from "@inkade/core/pure";
 import type {
   AdeKind,
   AdeThreadStatus,
@@ -77,7 +78,7 @@ export type TriggerCandidate =
   | {
       readonly triggerKind: "mention-create-doc";
       readonly id: "create-article" | "create-outline";
-      readonly docKind: "article" | "outline";
+      readonly docKind: EditableDocumentKind;
       readonly title: string;
     }
   | {

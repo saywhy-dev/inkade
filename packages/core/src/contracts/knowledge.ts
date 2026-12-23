@@ -23,7 +23,7 @@ import type {
   UpdateObjectTypeInput,
 } from "../open-objects/types.ts";
 import type { DispatchEntityCommentResponse } from "./work-collab.ts";
-import type { ObjectDefaultLayout } from "../domain-constants-pure.ts";
+import type { ObjectDefaultLayout, WORKFLOW_SCOPE_TYPES } from "../domain-constants-pure.ts";
 import type {
   DocumentVisibility,
   SortDirection,
@@ -295,7 +295,7 @@ export interface DiscoverSchemaInput {
 }
 
 export interface DiscoverGuidanceMetaItem {
-  readonly scopeType: "space" | "project";
+  readonly scopeType: typeof WORKFLOW_SCOPE_TYPES.byKey.Space | typeof WORKFLOW_SCOPE_TYPES.byKey.Project;
   readonly scopeId: string;
   readonly guidanceDocId: string;
   readonly title: string;

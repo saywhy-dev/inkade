@@ -14,6 +14,7 @@ import {
   HUMAN_AGENT_ACTOR_TYPES,
   entityRefSchema,
   type EntityRef,
+  type HumanAgentActorType,
 } from "./common.ts";
 
 /**
@@ -36,7 +37,7 @@ export interface OutlineNode {
   readonly noteText: string;
   readonly checked: boolean | null;
   readonly collapsed: boolean;
-  readonly authorType: "human" | "agent";
+  readonly authorType: HumanAgentActorType;
   readonly authorId: UserId | ApiTokenId | null;
   readonly sourceBindingId: ThreadBindingId | null;
   readonly mirrorOfNodeId: OutlineNodeId | null;

@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 import {
   cloneDefaultAppearancePreferences,
   cloneDefaultUserPreferences,
@@ -37,7 +38,7 @@ export function getSystemIsDark(): boolean {
 export function syncAppearanceSnapshotToDocument(
   snapshot: AppearanceSyncSnapshot,
   options?: { readonly freezeTransitions?: boolean | undefined },
-): "light" | "dark" {
+): EffectiveTheme {
   const systemIsDark = getSystemIsDark();
   const effective = resolveEffectiveTheme(snapshot.themePreference, systemIsDark);
   const syncedSurface = resolveEffectiveSurfaceTheme(

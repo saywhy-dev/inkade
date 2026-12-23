@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 import {
   DOCUMENT_KINDS,
   READER_PAPER_MODES,
@@ -44,7 +45,7 @@ export function PublicSiteHeader({
   readonly site: PublicSiteMeta;
   readonly rssHref: string;
   readonly paper: ReaderPaperModePref;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly onTogglePaper: () => void;
   readonly onToggleTheme: () => void;
 }): React.ReactElement {
@@ -180,7 +181,7 @@ export function PublicSiteArticleView({
   readonly syntheticWorkspaceDocs: ReturnType<typeof toPublicSiteDocumentSummary>[];
   readonly readerFont: ReaderFontFamilyPref;
   readonly readerMeasure: ComponentProps<typeof ArticleReader>["readerMeasure"];
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly onOpenWikilink: (target: string) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();

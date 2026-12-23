@@ -1,4 +1,5 @@
 "use client";
+import type { EffectiveTheme } from "@inkade/core/pure";
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -29,7 +30,7 @@ const scheduleMermaidRender = createFrameSlicedQueue(1);
 
 export interface UseMermaidDiagramSvgOptions {
   readonly chart: string;
-  readonly theme: "light" | "dark";
+  readonly theme: EffectiveTheme;
   readonly enabled?: boolean | undefined;
   readonly debounceMs?: number | undefined;
   readonly idPrefix?: string | undefined;
@@ -152,7 +153,7 @@ export function exportMermaidSvg(safeSvg: string | null): void {
   saveBlob(blob, "diagram.svg");
 }
 
-export function exportMermaidPng(safeSvg: string | null, theme: "light" | "dark"): void {
+export function exportMermaidPng(safeSvg: string | null, theme: EffectiveTheme): void {
   if (!safeSvg || typeof document === "undefined") return;
   const parser = new DOMParser();
   const parsedDoc = parser.parseFromString(safeSvg, "image/svg+xml");
@@ -190,7 +191,7 @@ export interface MermaidZoomDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly safeSvg: string;
-  readonly theme: "light" | "dark";
+  readonly theme: EffectiveTheme;
   readonly allowPngExport?: boolean | undefined;
 }
 

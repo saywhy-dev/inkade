@@ -2,6 +2,7 @@ import { asOutlineNodeId, HUMAN_AGENT_ACTOR_TYPES } from "@inkade/core/pure";
 import type {
   AdeThreadBinding,
   DocumentId,
+  HumanAgentActorType,
   OutlineNode,
   OutlineNodeId,
 } from "@inkade/core";
@@ -10,7 +11,7 @@ import type { OutlineItemAttrs } from "../outline-schema.ts";
 export interface OutlineNodeMetaViewModel {
   readonly needsSlot: boolean;
   readonly signature: string;
-  readonly authorType: "human" | "agent";
+  readonly authorType: HumanAgentActorType;
   readonly showAgentBadge: boolean;
   readonly inheritedAgentProvenance: boolean;
   readonly mirrorOfNodeId: OutlineNodeId | null;

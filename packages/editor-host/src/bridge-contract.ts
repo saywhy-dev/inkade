@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core/pure";
 import {
   DOCUMENT_KINDS,
   MOBILE_ACCENT_PRESETS,
@@ -526,7 +527,7 @@ export function applyMobileCanvasTheme(
     readonly root?: HTMLElement | undefined;
     readonly freezeTransitions?: boolean | undefined;
   },
-): "light" | "dark" {
+): EffectiveTheme {
   const isDarkSurface =
     theme.surface === MOBILE_SURFACE_THEMES.byKey.Dark ||
     theme.surface === MOBILE_SURFACE_THEMES.byKey.DarkDimmed;

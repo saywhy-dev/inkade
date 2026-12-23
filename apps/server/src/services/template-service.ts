@@ -11,6 +11,7 @@ import {
   type DocumentKind,
   type DocumentRecord,
   type DocumentTemplate,
+  type HumanAgentActorType,
   type OutlineNode,
   type TemplateId,
   type UpdateDocumentTemplateInput,
@@ -313,7 +314,7 @@ function renderTemplateOrThrowValidation(
 function buildOutlineOpsOrThrowValidation(
   documentId: DocumentRecord["id"],
   markdown: string,
-  actorType: "human" | "agent",
+  actorType: HumanAgentActorType,
   actorId: Parameters<typeof buildTemplateOutlineCreateOps>[3],
   templateId: TemplateId,
 ): OutlineBatchOperation[] {

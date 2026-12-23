@@ -16,7 +16,7 @@ import type {
   ThreadBindingId,
   ViewQueryRequestInput,
   ViewQueryResponse,
-  DocumentAutosaveStatus,
+  DocumentAutosaveStatus, EffectiveTheme
 } from "@inkade/core";
 import { ArticleEditor, type ArticleEditorHandle } from "@inkade/editor/article";
 import {
@@ -54,7 +54,7 @@ export interface DocumentArticleEditSessionProps {
   readonly editorMode: "rich" | "source";
   readonly showFormatBar: boolean;
   readonly typographyPrefs: ReaderTypographyPrefs;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
 }
 
 export interface DocumentArticleMarginaliaProps {

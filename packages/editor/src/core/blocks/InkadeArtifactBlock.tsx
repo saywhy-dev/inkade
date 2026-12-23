@@ -1,4 +1,5 @@
 "use client";
+import type { EffectiveTheme } from "@inkade/core/pure";
 
 import type {
   ArtifactSandboxTicket,
@@ -39,7 +40,7 @@ export interface InkadeArtifactBlockProps {
   readonly title?: string | undefined;
   readonly heightPx?: number | undefined;
   readonly fallbackMarkdown?: string | undefined;
-  readonly theme?: "light" | "dark" | undefined;
+  readonly theme?: EffectiveTheme | undefined;
   readonly paperMode?: ReaderPaperModePref | undefined;
   readonly readOnly?: boolean | undefined;
   readonly headerExtra?: React.ReactNode;

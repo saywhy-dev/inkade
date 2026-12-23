@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core/pure";
 import { DOCX_MIME_TYPE, escapeHtml, normalizeCalloutKind } from "@inkade/core/pure";
 import {
   INKADE_ARTIFACT_FENCE_LANG,
@@ -32,7 +33,7 @@ export interface StandaloneHtmlExportInput {
   readonly title: string;
   readonly bodyHtml?: string | undefined;
   readonly markdown?: string | undefined;
-  readonly theme?: "light" | "dark" | undefined;
+  readonly theme?: EffectiveTheme | undefined;
   readonly paperMode?: ReaderPaperModePref | undefined;
   readonly font?: ReaderFontFamilyPref | undefined;
   readonly fontSize?: ReaderFontSizePref | undefined;

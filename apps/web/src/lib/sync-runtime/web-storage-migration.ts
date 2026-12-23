@@ -1,4 +1,4 @@
-import { ignoreExpectedError } from "@inkade/core";
+import { defineLiteralSet, ignoreExpectedError } from "@inkade/core";
 import {
   isStorageMigrationTerminalComplete,
   LEGACY_LOCAL_SYNC_STORAGE_VERSION,
@@ -59,6 +59,11 @@ export type WebStorageMigrationPhaseHook = (
   record: StorageMigrationRecord,
 ) => Promise<void> | void;
 
+const WEB_STORAGE_OPEN_MODES = /*#__PURE__*/ defineLiteralSet(["read", "write"]);
+type WebStorageOpenMode =
+  | typeof WEB_STORAGE_OPEN_MODES.byKey.Read
+  | typeof WEB_STORAGE_OPEN_MODES.byKey.Write;
+
 export interface WebStorageMigrationOptions {
   readonly identity: WebStorageMigrationNamespaceIdentity;
   readonly fromStorageVersion?: number | undefined;
@@ -69,7 +74,7 @@ export interface WebStorageMigrationOptions {
   readonly broadcastChannelFactory?: ((name: string) => BroadcastChannelLike) | null | undefined;
   readonly openNamespace: (
     namespace: string,
-    mode: "read" | "write",
+    mode: WebStorageOpenMode,
   ) => Promise<WebStorageMigrationNamespaceHandle | null>;
   readonly destroyNamespaceStorage?: ((namespace: string) => Promise<void>) | undefined;
   readonly hasNamespaceData?: ((namespace: string) => Promise<boolean> | boolean) | undefined;
@@ -308,7 +313,10 @@ async function completePostCommitStages(args: {
   await options.onPhaseCheckpoint?.("post_switch_pre_verify", record);
 
   // Stage 5: Strict readable verification of target namespace.
-  const targetHandle = await options.openNamespace(toNamespace, "read");
+  const targetHandle = await options.openNamespace(
+    toNamespace,
+    WEB_STORAGE_OPEN_MODES.byKey.Read,
+  );
   if (!targetHandle) {
     throw new WebStorageMigrationError(
       "verification_failed",
@@ -469,7 +477,10 @@ async function executeFullSixStageMigration(args: {
     writeWebStorageMigrationRecordStrict(currentRecord, storage ?? undefined);
     await options.onPhaseCheckpoint?.("copying", currentRecord);
 
-    sourceHandle = await options.openNamespace(fromNamespace, "read");
+    sourceHandle = await options.openNamespace(
+      fromNamespace,
+      WEB_STORAGE_OPEN_MODES.byKey.Read,
+    );
     if (!sourceHandle) {
       throw new WebStorageMigrationError(
         "migration_aborted",
@@ -477,7 +488,10 @@ async function executeFullSixStageMigration(args: {
         { fromNamespace, toNamespace },
       );
     }
-    targetHandle = await options.openNamespace(toNamespace, "write");
+    targetHandle = await options.openNamespace(
+      toNamespace,
+      WEB_STORAGE_OPEN_MODES.byKey.Write,
+    );
     if (!targetHandle) {
       throw new WebStorageMigrationError(
         "migration_aborted",

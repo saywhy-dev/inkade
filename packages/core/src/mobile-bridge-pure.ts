@@ -10,7 +10,9 @@ import {
   type DocumentKind,
   type EntityType,
   type HighlightColor,
+  type HumanAgentActorType,
 } from "./domain-constants-pure.ts";
+import { TRIGGER_KINDS } from "./triggers/trigger-detection.ts";
 import { defineLiteralSet } from "./domain-literals.ts";
 import { ignoreExpectedError } from "./errors.ts";
 import { parseAdeKind, type AdeKind } from "./hosts-pure.ts";
@@ -96,10 +98,7 @@ export const MOBILE_EDITOR_COMMANDS = [
 export type MobileEditorCommand = (typeof MOBILE_EDITOR_COMMANDS)[number];
 
 export const MOBILE_CANVAS_TRIGGER_KINDS = /*#__PURE__*/ defineLiteralSet([
-  "slash",
-  "wikilink",
-  "blockref",
-  "mention",
+  ...TRIGGER_KINDS.values,
   "tag",
 ]);
 export type MobileCanvasTriggerKind = (typeof MOBILE_CANVAS_TRIGGER_KINDS.values)[number];
@@ -155,7 +154,7 @@ export interface MobileCanvasOutlineNodeSummary {
   noteMarkdown?: string | undefined;
   checked: boolean | null;
   collapsed: boolean;
-  authorType?: "human" | "agent" | undefined;
+  authorType?: HumanAgentActorType | undefined;
   sourceBindingId?: string | null | undefined;
   createdAt?: string | undefined;
   updatedAt?: string | undefined;

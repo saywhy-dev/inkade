@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 import { THEME_PREFERENCES, type extractToc } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -123,7 +124,7 @@ export interface PublicShareHeaderProps {
   readonly onCycleTypeset: () => void;
   readonly paperMode: string;
   readonly onTogglePaperMode: () => void;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly onToggleTheme: () => void;
 }
 

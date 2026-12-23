@@ -539,7 +539,9 @@ async function applySchemaPlan(
   ctx: ImportCommitContext,
   targetSpace: Space | null,
   planFields: readonly PropertyFieldDefinition[],
-  scopeType: "space" | "workspace",
+  scopeType:
+    | typeof PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space
+    | typeof PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace,
 ): Promise<void> {
   const scopeId = scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && targetSpace ? targetSpace.id : null;
   if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space && !targetSpace) return;

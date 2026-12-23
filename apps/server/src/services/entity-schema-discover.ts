@@ -50,7 +50,9 @@ async function collectGuidanceMeta(
 ): Promise<DiscoverGuidanceMetaItem[]> {
   const guidanceDocs: DiscoverGuidanceMetaItem[] = [];
   const pointers: Array<{
-    readonly scopeType: "space" | "project";
+    readonly scopeType:
+      | typeof WORKFLOW_SCOPE_TYPES.byKey.Space
+      | typeof WORKFLOW_SCOPE_TYPES.byKey.Project;
     readonly scopeId: string;
     readonly guidanceDocId: ProjectRecord["guidanceDocId"];
   }> = [];

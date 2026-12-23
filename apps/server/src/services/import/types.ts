@@ -14,6 +14,7 @@ import type {
   PdfExtractedPage,
   ProjectStatus,
   PropertyFieldDefinition,
+  PROPERTY_SCHEMA_SCOPE_TYPES,
   TaskPriority,
   TaskRecurrenceMode,
   TaskRecurrenceRule,
@@ -113,7 +114,10 @@ export interface ParsedSchemaFieldPlan {
   readonly folderPath: string;
   readonly fields: readonly PropertyFieldDefinition[];
   /** Exported Inkade document schemas carry their original scope explicitly. */
-  readonly scopeType?: "workspace" | "space" | undefined;
+  readonly scopeType?:
+    | typeof PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace
+    | typeof PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space
+    | undefined;
   /** Full slug path ("research/sub") for an exported space-scoped document schema. */
   readonly spaceSlugPath?: string | undefined;
 }

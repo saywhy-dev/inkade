@@ -103,7 +103,9 @@ function outlineNodeIdsInExportOrder(nodes: readonly OutlineNode[]): string[] {
 }
 
 interface ExportedDocumentSchemaEntry {
-  readonly scopeType: "workspace" | "space";
+  readonly scopeType:
+    | typeof PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace
+    | typeof PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space;
   readonly spaceSlugPath?: string | undefined;
   readonly fields: readonly PropertyFieldDefinition[];
 }

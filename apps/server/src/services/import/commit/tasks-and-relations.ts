@@ -22,9 +22,11 @@ import {
   type ImportManifestDiagnostic,
   type OpenEntityType,
   type ProjectRecord,
+  type SCOPE_ACTIONS,
   type Space,
   type SpaceId,
   type TaskRecord,
+  type WORKFLOW_SCOPE_TYPES,
   type WorkflowStateId,
   type WorkflowStateRecord,
 } from "@inkade/core";
@@ -188,7 +190,9 @@ export async function resolveImportedGuidanceDocRef(
   ctx: ImportCommitContext,
   rawDocId: string | undefined,
   options: {
-    readonly layerKind: "space" | "project";
+    readonly layerKind:
+      | typeof WORKFLOW_SCOPE_TYPES.byKey.Space
+      | typeof WORKFLOW_SCOPE_TYPES.byKey.Project;
     readonly manifestPath: ImportManifestDiagnostic["manifestPath"];
     readonly entryPath: string;
     readonly label: string;
@@ -553,7 +557,7 @@ async function resolveRelationEndpoint(
   objectIdMap: ReadonlyMap<string, string> | null,
   entityType: OpenEntityType,
   rawId: string,
-  action: "read" | "write",
+  action: typeof SCOPE_ACTIONS.byKey.Read | typeof SCOPE_ACTIONS.byKey.Write,
 ): Promise<ResolvedRelationEndpoint | null> {
   const { mappedId, wasMapped } = mapSourceEntityId(ctx, objectIdMap, entityType, rawId);
   if (!wasMapped) return null;

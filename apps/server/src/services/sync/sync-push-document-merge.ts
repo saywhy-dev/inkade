@@ -14,6 +14,7 @@ import {
   sha256Hex,
   type DocumentRecord,
   type EntityCommentId,
+  type HumanAgentActorType,
   type SyncMutationOp,
   type WorkspaceId,
   CORE_ENTITY_TYPES,
@@ -185,7 +186,7 @@ export async function handleDocumentUpdateContent(
   if (nextTrustTier) {
     assertTrustTierAllowedForWrite(principal.scope, "document", nextTrustTier);
   }
-  const serverLastEditedByType: "human" | "agent" =
+  const serverLastEditedByType: HumanAgentActorType =
     serverDoc.lastEditedByType === ACTOR_TYPES.byKey.Agent ? "agent" : "human";
 
   if (serverDoc.version === op.baseVersion) {

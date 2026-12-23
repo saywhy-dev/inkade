@@ -1,4 +1,4 @@
-import type { DocumentSummary } from "@inkade/core";
+import type { DocumentSummary, EffectiveTheme } from "@inkade/core";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWorkspaceTagColorResolver } from "../features/docs/DocumentTagComboPicker.tsx";
@@ -10,7 +10,7 @@ import { useCommandPaletteState } from "./command-palette/useCommandPaletteState
 export interface GlobalCommandPaletteProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly onToggleTheme: () => void;
   readonly onNewDocument: () => void;
   readonly onQuickCapture: () => void;

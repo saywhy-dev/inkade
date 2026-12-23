@@ -2,6 +2,7 @@ import { asOutlineNodeId } from "@inkade/core/pure";
 import type {
   BatchOutlineNodesResult,
   DocumentId,
+  HumanAgentActorType,
   OutlineNode,
   OutlineNodeId,
   ThreadBindingId,
@@ -25,7 +26,7 @@ export interface PmItemSnapshot {
   readonly noteMarkdown: string;
   readonly checked: boolean | null;
   readonly collapsed: boolean;
-  readonly authorType: "human" | "agent";
+  readonly authorType: HumanAgentActorType;
   readonly sourceBindingId: ThreadBindingId | null;
   readonly mirrorOfNodeId: OutlineNodeId | null;
   readonly rolledOverToDocId: DocumentId | null;

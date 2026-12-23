@@ -8,6 +8,7 @@ import {
   isPlainRecord,
   isValidCaptureClient,
   MOBILE_CAPTURE_TARGETS,
+  type AUDIO_TRANSCRIBE_TARGETS,
   type AudioTranscribeMode,
   type AudioTranscribeResult,
   type CaptureSource,
@@ -569,7 +570,9 @@ export async function discardQueuedVoiceCapture(
 
 export async function invalidateCachesAfterVoiceIngest(params: {
   readonly queryClient: QueryClient;
-  readonly resolvedTarget: "daily" | "clip";
+  readonly resolvedTarget:
+    | typeof AUDIO_TRANSCRIBE_TARGETS.byKey.Daily
+    | typeof AUDIO_TRANSCRIBE_TARGETS.byKey.Clip;
   readonly result: AudioTranscribeResult;
 }): Promise<void> {
   const { queryClient, resolvedTarget, result } = params;

@@ -5,7 +5,7 @@ import type {
   MobileReaderFont,
   MobileReaderFontSize,
   MobileTypesetPreset,
-  UserPreferencesPatch,
+  UserPreferencesPatch, EffectiveTheme
 } from "@inkade/core";
 import { mergePreferencesPatches } from "@inkade/sdk/react";
 import { StatusBar } from "expo-status-bar";
@@ -76,7 +76,7 @@ function applyDefinedThemePrefEntries(
 
 function resolveThemeFromPrefs(
   prefs: ThemePrefsState,
-  systemScheme: "light" | "dark" | null | undefined,
+  systemScheme: EffectiveTheme | null | undefined,
   systemReduceMotion: boolean,
 ): MobileTheme {
   return buildMobileTheme({

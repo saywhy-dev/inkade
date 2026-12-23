@@ -1,4 +1,5 @@
 "use client";
+import type { EffectiveTheme } from "@inkade/core/pure";
 
 import { asThreadBindingId, READER_PAPER_MODES } from "@inkade/core/pure";
 import type {
@@ -107,7 +108,7 @@ export interface ArticleReaderProps {
   readonly hideTitleHeader?: boolean | undefined;
   readonly hideTypographyControl?: boolean | undefined;
   readonly suppressInnerSepiaBox?: boolean | undefined;
-  readonly theme?: "light" | "dark" | undefined;
+  readonly theme?: EffectiveTheme | undefined;
   readonly overlayOwnerId?: string | undefined;
   readonly className?: string | undefined;
   readonly commentActions?: ArticleReaderCommentActions | undefined;
@@ -121,7 +122,7 @@ export interface ArticleReaderProps {
 interface ArticleReaderBodySectionProps {
   readonly props: ArticleReaderProps;
   readonly ctrl: ReturnType<typeof useArticleReaderController>;
-  readonly theme: "light" | "dark";
+  readonly theme: EffectiveTheme;
   readonly paperMode: ReaderTypographyPrefs["paper"];
   readonly hasAnchoredComments: boolean;
   readonly marginaliaRailActive: boolean;

@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 import { DOCUMENT_KINDS, extractToc, stripLeadingDuplicateTitle, TYPESET_PRESETS } from "@inkade/core";
 import { DocumentCanvasFrame } from "@inkade/editor/core";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
@@ -121,7 +122,7 @@ function PublicShareMainContent({
   readonly setTypography: ReturnType<typeof useReaderTypography>["setTypography"];
   readonly paperMode: ReturnType<typeof usePaperMode>["paperMode"];
   readonly navigationActions: { readonly onOpenDocument: (_docId: string, shareToken?: string | null) => void };
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly toc: ReturnType<typeof extractToc>;
 }): React.ReactElement {
   return (

@@ -1,3 +1,4 @@
+import type { EditableDocumentKind } from "@inkade/core";
 import {
   DOCUMENT_KINDS,
   resolveDocumentDisplayTitle,
@@ -37,7 +38,7 @@ import { useWorkspaceTabsStore } from "../shell/workspace-tabs-store.ts";
 
 export interface LocalDraftState {
   readonly key: string;
-  readonly kind: "article" | "outline";
+  readonly kind: EditableDocumentKind;
   readonly spaceId: SpaceId;
   readonly spaceExplicit: boolean;
   readonly title: string;
@@ -54,7 +55,7 @@ export function buildInitialDraftState(params: {
   readonly spaces: readonly Space[];
   readonly principalSpaceIds?: readonly string[] | null;
   readonly seedSpaceId?: SpaceId | undefined;
-  readonly seedKind?: "article" | "outline" | undefined;
+  readonly seedKind?: EditableDocumentKind | undefined;
 }): LocalDraftState {
   const stored = readStoredNewDocDraft(params.workspaceScope, params.key);
   const draftWasConsumed = stored !== null && hasNewDocDraftCreateStarted(params.workspaceScope, params.key);
@@ -101,7 +102,7 @@ export function useDocumentLocalDraftState(params: {
   readonly initialSpacesProp?: readonly Space[] | undefined;
   readonly principalSpaceIds: readonly string[] | null;
   readonly seedSpaceId?: SpaceId | undefined;
-  readonly seedKind?: "article" | "outline" | undefined;
+  readonly seedKind?: EditableDocumentKind | undefined;
 }) {
   const { documentIdProp, isDraftRoute, activeDraftKey, workspaceScope, initialSpacesProp, principalSpaceIds, seedSpaceId, seedKind } = params;
   const [materializedDoc, setMaterializedDoc] = useState<DocumentRecord | null>(null);
@@ -125,7 +126,7 @@ export function persistDraftSnapshotToStorage(options: {
   readonly workspaceScope: string;
   readonly activeDraftKey: string;
   readonly draft: LocalDraftState;
-  readonly kind: "article" | "outline";
+  readonly kind: EditableDocumentKind;
   readonly title: string;
   readonly contentMarkdown: string;
 }): void {

@@ -10,6 +10,7 @@ import {
   type DocumentVisibility,
   type ParsedMarkdownDocument,
   type ScaffoldDocumentInput,
+  type SCOPE_ACTIONS,
   CORE_ENTITY_TYPES,
   DOCUMENT_KINDS,
   INKADE_PENDING_STATUSES,
@@ -27,7 +28,10 @@ export interface CreateDocumentAuditMeta {
   readonly auditSummary?: string | undefined;
   readonly fallbackAction?: string | undefined;
   readonly visibility?: DocumentVisibility | undefined;
-  readonly requiredAction?: "write" | "append" | undefined;
+  readonly requiredAction?:
+    | typeof SCOPE_ACTIONS.byKey.Write
+    | typeof SCOPE_ACTIONS.byKey.Append
+    | undefined;
   readonly parsedDocument?: ParsedMarkdownDocument | undefined;
 }
 

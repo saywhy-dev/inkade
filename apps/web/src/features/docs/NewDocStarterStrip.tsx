@@ -1,4 +1,4 @@
-import type { AudioTranscribeResult, DocumentTemplate, SpaceId, TemplateId } from "@inkade/core";
+import type { AudioTranscribeResult, DocumentTemplate, SpaceId, TemplateId, EditableDocumentKind } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
@@ -24,7 +24,7 @@ import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 import { AUDIO_TRANSCRIBE_TARGETS, DOCUMENT_KINDS } from "@inkade/core";
 
 export interface NewDocStarterStripProps {
-  readonly activeKind: "article" | "outline";
+  readonly activeKind: EditableDocumentKind;
   readonly templates: readonly DocumentTemplate[];
   readonly busy: boolean;
   readonly initialStarterAction?: "clip" | "import" | undefined;

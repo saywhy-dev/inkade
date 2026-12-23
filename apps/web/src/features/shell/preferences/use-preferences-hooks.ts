@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 import {
   READER_PAPER_MODES,
   resolveEffectiveSurfaceTheme,
@@ -124,7 +125,7 @@ function createAppearancePreferencesHooks(useStore: PreferencesStoreHook) {
     );
   }
 
-  function useResolvedColorScheme(explicitTheme?: "light" | "dark"): "light" | "dark" {
+  function useResolvedColorScheme(explicitTheme?: EffectiveTheme): EffectiveTheme {
     const { effectiveTheme } = useThemePreference();
     return explicitTheme ?? effectiveTheme;
   }

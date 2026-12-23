@@ -12,6 +12,7 @@ import {
   isValidOrderKey,
   type ActorType,
   type AuditBatchId,
+  type HumanAgentActorType,
   type EntityRef,
   type ExecutionMode,
   type OutlineNode,
@@ -51,7 +52,7 @@ export interface InsertOutlineNodeRowInput {
   readonly noteText: string;
   readonly checked: boolean | null;
   readonly collapsed: boolean;
-  readonly authorType: "human" | "agent";
+  readonly authorType: HumanAgentActorType;
   readonly authorId: string | null;
   readonly sourceBindingId: ThreadBindingId | string | null;
   readonly mirrorOfNodeId: string | null;

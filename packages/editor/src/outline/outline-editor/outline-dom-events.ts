@@ -2,6 +2,7 @@ import {
   asOutlineNodeId,
   parseIndentedMarkdownToOutlineEntries,
   parseOutlineBlockDeepLink,
+  TRIGGER_KINDS,
 } from "@inkade/core/pure";
 import { Fragment } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
@@ -171,8 +172,8 @@ const HOVER_PREVIEW_RULES: ReadonlyArray<{
   readonly attr: string;
   readonly kind: HoverPreviewState["kind"];
 }> = [
-  { attr: "data-wikilink", kind: "wikilink" },
-  { attr: "data-block-ref", kind: "blockref" },
+  { attr: "data-wikilink", kind: TRIGGER_KINDS.byKey.Wikilink },
+  { attr: "data-block-ref", kind: TRIGGER_KINDS.byKey.Blockref },
 ];
 
 export function handleOutlineTriggerKeyDown(params: {

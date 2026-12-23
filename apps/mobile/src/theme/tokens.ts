@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 import {
   MOBILE_MOTION_PROFILES,
   MOBILE_SURFACE_THEMES,
@@ -87,7 +88,7 @@ export function resolveSpaceColor(color?: string | null): string {
 
 export function resolveEffectiveSurface(
   preference: SurfacePreference,
-  systemScheme: "light" | "dark" | null | undefined,
+  systemScheme: EffectiveTheme | null | undefined,
   options?: {
     readonly preferredLight?: PreferredLightSurface | undefined;
     readonly preferredDark?: PreferredDarkSurface | undefined;

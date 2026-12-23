@@ -1,4 +1,4 @@
-import type { DocumentId, EntityCommentId } from "@inkade/core";
+import type { DocumentId, EntityCommentId, EffectiveTheme } from "@inkade/core";
 import type { ArticleEditorHandle, ProseMirrorOutlineEditorHandle } from "@inkade/editor";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient, useInkadeWhoami, type DocumentMutationAckTracker, type DocumentSyncStatusSnapshot } from "@inkade/sdk/react";
@@ -89,7 +89,7 @@ function useDocumentDetailWorkflowHooks({
   readonly principalSpaceIds: readonly string[] | null;
   readonly isReadOnly: boolean;
   readonly isLgUp: boolean;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly typographyPrefs: ReturnType<typeof useReaderTypography>["typography"];
   readonly today: string;
   readonly refs: ReturnType<typeof useDocumentDetailRefs>;

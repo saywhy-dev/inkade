@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core/pure";
 import createDOMPurify, { type DOMPurify, type WindowLike } from "dompurify";
 import type { MermaidConfig } from "mermaid";
 import { BoundedLruCache } from "./editor-formatters.ts";
@@ -12,7 +13,7 @@ const mermaidSvgCache = new BoundedLruCache<string, string>(MAX_MERMAID_SVG_CACH
   measureWeight: (svg) => svg.length,
 });
 
-export function buildMermaidCacheKey(chart: string, theme: "light" | "dark"): string {
+export function buildMermaidCacheKey(chart: string, theme: EffectiveTheme): string {
   return `v4:${theme}\0${chart.trim()}`;
 }
 
@@ -195,7 +196,7 @@ const DARK_MERMAID_CONFIG: MermaidConfig = {
   ].join(" "),
 };
 
-export function getMermaidThemeConfig(theme: "light" | "dark"): MermaidConfig {
+export function getMermaidThemeConfig(theme: EffectiveTheme): MermaidConfig {
   return theme === "dark" ? DARK_MERMAID_CONFIG : LIGHT_MERMAID_CONFIG;
 }
 
@@ -371,7 +372,7 @@ export function fitMountedMermaidSvgViewBox(container: HTMLElement | null): void
 export function renderMermaidDiagram(
   renderId: string,
   chart: string,
-  theme: "light" | "dark",
+  theme: EffectiveTheme,
 ): Promise<string> {
   const task = renderChain.then(async () => {
     const mermaid = await loadMermaid();

@@ -1,4 +1,4 @@
-import type { DocumentRecord, ReaderTypographyPrefs } from "@inkade/core";
+import type { DocumentRecord, ReaderTypographyPrefs, EffectiveTheme } from "@inkade/core";
 import {
   buildStandaloneDocumentHtml,
   triggerDocxFileDownload,
@@ -29,7 +29,7 @@ export async function exportDocumentAsHtml(options: {
   readonly client: InkadeClient;
   readonly doc: DocumentRecord | null;
   readonly container: HTMLDivElement | null;
-  readonly effectiveTheme: "light" | "dark";
+  readonly effectiveTheme: EffectiveTheme;
   readonly typographyPrefs: ReaderTypographyPrefs;
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
 }): Promise<void> {

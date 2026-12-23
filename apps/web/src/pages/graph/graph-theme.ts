@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core";
 export interface GraphThemePalette {
   readonly canvasBg: string;
   readonly labelColor: string;
@@ -42,7 +43,7 @@ const NODE_SERIES_TOKENS = [
  * Non-DOM fallback only (SSR / jsdom); browsers resolve semantic token values at runtime. The
  * light/dark pairs keep the canvas readable in either scheme instead of always painting white.
  */
-const GRAPH_FALLBACK_PALETTES: Readonly<Record<"light" | "dark", GraphThemePalette>> = {
+const GRAPH_FALLBACK_PALETTES: Readonly<Record<EffectiveTheme, GraphThemePalette>> = {
   light: {
     canvasBg: "#ffffff",
     labelColor: "#111111",
@@ -142,7 +143,7 @@ function withAlphaColor(color: string, alpha: number): string {
 export function resolveGraphThemePalette(
   surfaceTheme: string,
   paperMode: string,
-  effectiveTheme: "light" | "dark",
+  effectiveTheme: EffectiveTheme,
   probe: HTMLElement | null = null,
 ): GraphThemePalette {
   void surfaceTheme;

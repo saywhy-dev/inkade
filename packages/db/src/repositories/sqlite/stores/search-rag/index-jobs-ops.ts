@@ -1,6 +1,7 @@
 import {
   asDocumentId,
   CORE_ENTITY_TYPES,
+  defineLiteralSet,
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
   type ContentTrustTier,
@@ -22,6 +23,11 @@ import {
 import { buildSqlEntityScopePushdown } from "../../scope-pushdown.ts";
 import type { SearchFtsOptions } from "../search-rag.store.ts";
 
+const INDEX_JOB_STATUSES = /*#__PURE__*/ defineLiteralSet(["pending", "failed"]);
+type IndexJobStatus =
+  | typeof INDEX_JOB_STATUSES.byKey.Pending
+  | typeof INDEX_JOB_STATUSES.byKey.Failed;
+
 export interface PendingIndexJobRow {
   readonly entityKey: string;
   readonly workspaceId: WorkspaceId;
@@ -32,7 +38,7 @@ export interface PendingIndexJobRow {
   readonly targetVersion: number;
   readonly trashedAt: string | null;
   readonly updatedAt: string;
-  readonly status: "pending" | "failed";
+  readonly status: IndexJobStatus;
   readonly attempts: number;
   readonly lastError: string | null;
   readonly enqueuedAt: string;
@@ -137,7 +143,7 @@ interface RawPendingIndexJobRow {
   readonly target_version: number;
   readonly trashed_at: string | null;
   readonly updated_at: string;
-  readonly status: "pending" | "failed";
+  readonly status: IndexJobStatus;
   readonly attempts: number;
   readonly last_error: string | null;
   readonly enqueued_at: string;
@@ -698,7 +704,9 @@ export function createIndexJobsOps(ctx: SqliteRepoContext) {
                AND status = 'pending' AND lease_until > ?`,
           )
           .run(
-            isTerminalFailure ? "failed" : "pending",
+            isTerminalFailure
+              ? INDEX_JOB_STATUSES.byKey.Failed
+              : INDEX_JOB_STATUSES.byKey.Pending,
             input.errorMessage.slice(0, MAX_LAST_ERROR_CHARS),
             input.nextRetryAt,
             input.entityKey,

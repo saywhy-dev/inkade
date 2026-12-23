@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "@inkade/core/pure";
 import { escapeHtml, READER_FONT_FAMILIES, READER_FONT_SIZES, READER_PAPER_MODES } from "@inkade/core/pure";
 import type { ReaderFontFamilyPref, ReaderFontSizePref, ReaderPaperModePref } from "@inkade/core";
 
@@ -27,7 +28,7 @@ export interface ExportSurfacePalette {
 }
 
 export function resolveSurfacePalette(
-  theme: "light" | "dark",
+  theme: EffectiveTheme,
   paperMode: ReaderPaperModePref,
 ): ExportSurfacePalette {
   if (paperMode === READER_PAPER_MODES.byKey.Sepia) {
@@ -71,7 +72,7 @@ export function resolveSurfacePalette(
 }
 
 export function buildStandaloneExportStylesheet(params: {
-  readonly theme: "light" | "dark";
+  readonly theme: EffectiveTheme;
   readonly palette: ExportSurfacePalette;
   readonly font: ReaderFontFamilyPref;
   readonly fontSize: ReaderFontSizePref;

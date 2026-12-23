@@ -1,3 +1,4 @@
+import type { TASKS_QUICK_ADD_PRESETS, TasksQuickAddPreset } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
 import {
@@ -12,13 +13,16 @@ import { buildQuickSchedulePresets, type SchedulePresetDescriptor } from "../sch
 
 const BULK_EVENING_ICON = <MoonIcon className="size-3.5 text-indigo-500" />;
 
-const BULK_PRESET_ICONS: Readonly<Record<"today" | "tomorrow" | "anytime", React.ReactElement>> = {
+type BulkSchedulePresetId = Exclude<
+  TasksQuickAddPreset,
+  typeof TASKS_QUICK_ADD_PRESETS.byKey.Tonight
+>;
+
+const BULK_PRESET_ICONS: Readonly<Record<BulkSchedulePresetId, React.ReactElement>> = {
   today: <SunIcon className="size-3.5 text-amber-500" />,
   tomorrow: <CalendarIcon className="size-3.5 text-sky-500" />,
   anytime: <InboxIcon className="size-3.5" />,
 };
-
-type BulkSchedulePresetId = "today" | "tomorrow" | "anytime";
 
 /** `next_week` is intentionally absent: bulk scheduling stays to the three exact presets. */
 function resolveBulkSchedulePresets(todayStr: string) {

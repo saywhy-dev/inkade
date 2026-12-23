@@ -6,9 +6,10 @@ import {
   type ThemeRegistrationRaw,
 } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import type { EffectiveTheme } from "@inkade/core/pure";
 import { BoundedLruCache } from "./editor-formatters.ts";
 
-export type ShikiThemeKind = "light" | "dark";
+export type ShikiThemeKind = EffectiveTheme;
 
 export const PRIORITY_SHIKI_LANGUAGES: readonly string[] = [
   "plaintext",

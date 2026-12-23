@@ -9,6 +9,7 @@ import {
   trashGenerationSchema,
   type AttachmentId,
   type DocumentRecord,
+  type HumanAgentActorType,
   type IdPrefix,
   type InkadeErrorCode,
   type ScopeTarget,
@@ -49,7 +50,7 @@ export function assertSyncDeterministicId(prefix: IdPrefix, id: string, label: s
 }
 
 export function resolveSyncActorMeta(principal: Principal): {
-  actorType: "human" | "agent";
+  actorType: HumanAgentActorType;
   actorId: string;
 } {
   if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token) {

@@ -465,6 +465,7 @@ function lockDomainLiteralsConfig(
     return;
   }
   lockMaxNumericConst(file, "MAX_DOMAIN_TYPE_UNION_HITS", baseSrc, curSrc, label, violations);
+  lockMaxNumericConst(file, "MAX_AMBIGUOUS_TYPE_UNION_HITS", baseSrc, curSrc, label, violations);
   lockMaxNumericConst(file, "MAX_CORE_RAW_ENUM_HITS", baseSrc, curSrc, label, violations);
   lockMaxNumericConst(file, "MAX_DOMAIN_WRITE_SITE_HITS", baseSrc, curSrc, label, violations);
 }

@@ -10,7 +10,9 @@ import {
   validatePropertiesAgainstSchema,
   type ContentTrustTier,
   type DocumentKind,
+  type HumanAgentActorType,
   type ParsedMarkdownDocument,
+  type SCOPE_ACTIONS,
   type Space,
   type SpaceId,
   type WorkspaceId,
@@ -43,7 +45,10 @@ export function resolveEffectiveDocumentTags(
 /** Inline Markdown tags are write targets too: only tags already on the document may be reused. */
 export interface InlineTagWriteScopeOptions {
   readonly trustTier?: ContentTrustTier | undefined;
-  readonly requiredAction?: "write" | "append" | undefined;
+  readonly requiredAction?:
+    | typeof SCOPE_ACTIONS.byKey.Write
+    | typeof SCOPE_ACTIONS.byKey.Append
+    | undefined;
   /** Pre-extracted inline tags from `parseDocumentOnce` for single-string document writes. */
   readonly parsedInlineTags?: readonly string[] | undefined;
 }
@@ -167,9 +172,12 @@ export interface PlanDocumentCreateWriteInput {
   readonly properties?: Record<string, unknown> | null | undefined;
   readonly sourceUrl?: string | undefined;
   readonly sourceMeta?: Record<string, unknown> | null | undefined;
-  readonly actorType: "human" | "agent";
+  readonly actorType: HumanAgentActorType;
   readonly allSpaces: readonly Space[];
-  readonly requiredAction?: "write" | "append" | undefined;
+  readonly requiredAction?:
+    | typeof SCOPE_ACTIONS.byKey.Write
+    | typeof SCOPE_ACTIONS.byKey.Append
+    | undefined;
   readonly enforceTrustTierWrite?: boolean | undefined;
   /** Optional pre-parsed Markdown document to eliminate redundant AST parsing. */
   readonly parsedDocument?: ParsedMarkdownDocument | undefined;
