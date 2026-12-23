@@ -32,6 +32,81 @@
       "count": 1
     }
   },
+  "packages/client-runtime/src/controllers/session-lifecycle-ops.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/client-runtime/src/replica/replica-cache-sync.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/client-runtime/src/replica/replica-document-readers.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/client-runtime/src/replica/replica-entity-readers.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/client-runtime/src/replica/replica-hydrate-lists.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/client-runtime/src/replica/replica-hydrate-pages.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 2
+    }
+  },
+  "packages/client-runtime/src/replica/replica-inbox-feed-sync.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/client-runtime/src/replica/replica-reader-primitives.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/client-runtime/src/replica/replica-summary.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 1
+    }
+  },
+  "packages/client-runtime/src/replica/synced-entity-registry.ts": {
+    "inkade-arch/no-ternary-fallback-evasion": {
+      "count": 6
+    }
+  },
+  "packages/client-runtime/src/sync-provider.tsx": {
+    "inkade-arch/max-function-span-250": {
+      "count": 2
+    }
+  },
+  "packages/client-runtime/src/sync/local-first-documents.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/client-runtime/src/sync/local-first-entity-comments.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "packages/client-runtime/src/sync/local-first-projects.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "packages/client-runtime/src/sync/local-first-tasks.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
   "packages/core/src/agent-control.ts": {
     "no-nested-ternary": {
       "count": 1
@@ -192,11 +267,6 @@
       "count": 2
     }
   },
-  "packages/db/src/repositories/sqlite/stores/object/thread-binding.ts": {
-    "inkade-arch/max-function-span-250": {
-      "count": 1
-    }
-  },
   "packages/db/src/repositories/sqlite/stores/prose-tree/outline-ops.ts": {
     "no-nested-ternary": {
       "count": 1
@@ -236,81 +306,6 @@
     }
   },
   "packages/db/src/repositories/sqlite/sync-hydrate-work.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/controllers/session-lifecycle-ops.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/replica/replica-cache-sync.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/replica/replica-document-readers.ts": {
-    "inkade-arch/no-ternary-fallback-evasion": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/replica/replica-entity-readers.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/replica/replica-hydrate-lists.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/replica/replica-hydrate-pages.ts": {
-    "inkade-arch/no-ternary-fallback-evasion": {
-      "count": 2
-    }
-  },
-  "packages/sdk/src/react/replica/replica-inbox-feed-sync.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/replica/replica-reader-primitives.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/replica/replica-summary.ts": {
-    "inkade-arch/no-ternary-fallback-evasion": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/replica/synced-entity-registry.ts": {
-    "inkade-arch/no-ternary-fallback-evasion": {
-      "count": 6
-    }
-  },
-  "packages/sdk/src/react/sync-provider.tsx": {
-    "inkade-arch/max-function-span-250": {
-      "count": 2
-    }
-  },
-  "packages/sdk/src/react/sync/local-first-documents.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/sync/local-first-entity-comments.ts": {
-    "no-nested-ternary": {
-      "count": 2
-    }
-  },
-  "packages/sdk/src/react/sync/local-first-projects.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "packages/sdk/src/react/sync/local-first-tasks.ts": {
     "no-nested-ternary": {
       "count": 1
     }

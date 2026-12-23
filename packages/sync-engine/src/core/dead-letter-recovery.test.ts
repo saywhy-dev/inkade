@@ -6,6 +6,7 @@ import {
   asTaskId,
   ENTITY_TYPE_MANIFEST_HASH,
   LOCAL_SYNC_STORAGE_VERSION,
+  sha256Hex,
   SYNC_WIRE_PROTOCOL_VERSION,
   type SyncPushRequest,
   type SyncPushResponse,
@@ -1048,6 +1049,342 @@ describe("R1 dead-letter and blocked recovery contracts", () => {
         await captureError(() => engine.retryBlockedMutation("m_pending_not_blocked")),
       ).toBeInstanceOf(Error);
       expect((await outbox.getMutation("m_pending_not_blocked"))?.status).toBe("pending");
+    } finally {
+      await engine.stop();
+    }
+  });
+
+  test("Slice 5.1b-1: covers optimistic doc discard without checksum reset, single-quoted redaction, derived ref cleanup, group DLQ blockers, dangling dep sanitization, and oversize merge-review rollback", async () => {
+    const outbox = new MemoryOutboxStore("ns_dl_slice_51b1");
+    const replica = new MemoryReplicaStore("ns_dl_slice_51b1");
+    const removedDocIds: string[] = [];
+    let pushCount = 0;
+    const baseTransport = makeTransport();
+    const transport: SyncTransport = {
+      ...baseTransport,
+      push: (req) => {
+        pushCount += 1;
+        return baseTransport.push(req);
+      },
+    };
+    await replica.putMeta(makeReadyMeta());
+    await replica.applyEntriesMonotonic([
+      {
+        key: `document:${DOC_A}`,
+        entityType: "document",
+        entityId: DOC_A,
+        spaceId: SPC,
+        scopeRootType: "document",
+        scopeRootId: DOC_A,
+        syncSeq: 0,
+        version: 1,
+        updatedAt: NOW_ISO,
+        data: { id: DOC_A, kind: "article", title: "Local Draft", contentMarkdown: "local" },
+      },
+    ]);
+
+    const engine = new SyncEngine({
+      namespace: "ns_dl_slice_51b1",
+      outboxStore: outbox,
+      replicaStore: replica,
+      transport,
+      initialOnline: false,
+      searchIndex: {
+        upsertDocuments: () => Promise.resolve(),
+        removeDocuments: (ids) => {
+          removedDocIds.push(...ids);
+          return Promise.resolve();
+        },
+        replaceAll: () => Promise.resolve(),
+        clear: () => Promise.resolve(),
+        getStats: () => Promise.resolve({ docCount: 0, estimatedBytes: 0 }),
+      },
+    });
+    await engine.start();
+    try {
+      // 1. Discarding optimistic document upsert removes replica + search entry and preserves lastChecksumAt
+      await outbox.putDeadLetter({
+        mutationId: "dl_opt_doc_only",
+        clientId: "cli_r1",
+        clientSeq: 1,
+        partitionKey: `doc:${DOC_A}`,
+        dependsOn: [],
+        op: makeDocOp(DOC_A, "Local Draft"),
+        errorCode: "VALIDATION_ERROR",
+        errorMessage: "bad token='single_quoted_secret'",
+        failedAt: NOW_ISO,
+        retryable: false,
+      });
+      const exported = await engine.exportDeadLetterPayload("dl_opt_doc_only");
+      expect(exported.errorMessage).toContain("token='[REDACTED]'");
+      expect(exported.errorMessage).not.toContain("single_quoted_secret");
+
+      await engine.discardDeadLetter("dl_opt_doc_only");
+      expect(removedDocIds).toContain(DOC_A);
+      expect(await replica.getEntity("document", DOC_A)).toBeNull();
+      expect((await replica.getMeta())?.lastChecksumAt).not.toBeNull();
+
+      // 2. discardDeadLetter drop clears derivedFromMutationId on survivor even when dependsOn does not reference target
+      await outbox.putDeadLetter({
+        mutationId: "dl_derived_drop",
+        clientId: "cli_r1",
+        clientSeq: 2,
+        partitionKey: `doc:${DOC_B}`,
+        dependsOn: [],
+        op: makeDocOp(DOC_B, "Root"),
+        errorCode: "VALIDATION_ERROR",
+        errorMessage: "bad",
+        failedAt: NOW_ISO,
+        retryable: false,
+      });
+      await outbox.enqueue(
+        makeRecord("m_derived_only_child", 3, makeDocOp(DOC_C, "DerivedChild"), {
+          derivedFromMutationId: "dl_derived_drop",
+          status: "blocked_by_dependency",
+        }),
+      );
+      await engine.discardDeadLetter("dl_derived_drop", {
+        dependentAction: "keep_detached",
+        expectedAffectedIds: ["dl_derived_drop", "m_derived_only_child"],
+      });
+      const detached = await outbox.getMutation("m_derived_only_child");
+      expect(detached?.derivedFromMutationId).toBeNull();
+      expect(detached?.status).toBe("pending");
+
+      // 3. Same-group dead letter blocks sibling even without explicit dependsOn edge;
+      // keep_detached leaves pending sibling untouched
+      await outbox.putDeadLetter({
+        mutationId: "dl_grp_root",
+        clientId: "cli_r1",
+        clientSeq: 4,
+        groupId: "grp_dl_blk",
+        partitionKey: `doc:${DOC_B}`,
+        dependsOn: [],
+        op: makeDocOp(DOC_B, "GrpRoot"),
+        errorCode: "VALIDATION_ERROR",
+        errorMessage: "bad",
+        failedAt: NOW_ISO,
+        retryable: false,
+      });
+      await outbox.enqueue(
+        makeRecord("m_grp_sib_blocked", 5, makeDocOp(DOC_C, "GrpSib"), {
+          groupId: "grp_dl_blk",
+          status: "blocked_by_dependency",
+        }),
+      );
+      const details = await engine.listBlockedMutationDetails();
+      const sibDetail = details.find((d) => d.mutation.mutationId === "m_grp_sib_blocked");
+      expect(sibDetail?.deadLetterBlockerIds).toContain("dl_grp_root");
+      expect(sibDetail?.canRetryDirectly).toBe(false);
+      await outbox.deleteDeadLetter("dl_grp_root");
+      await outbox.runAtomicOutboxTx((tx) => tx.deleteMutation("m_grp_sib_blocked"));
+
+      // 4. retryBlockedMutation sanitizes dangling dependsOn IDs and unblocks downstream blocked child
+      await outbox.enqueue(
+        makeRecord("m_blk_dangling", 6, makeDocOp(DOC_B, "Dangling"), {
+          dependsOn: ["mut_ghost_missing"],
+          status: "blocked_by_dependency",
+        }),
+      );
+      await outbox.enqueue(
+        makeRecord("m_blk_downstream", 7, makeDocOp(DOC_C, "Down"), {
+          dependsOn: ["m_blk_dangling"],
+          status: "blocked_by_dependency",
+        }),
+      );
+      await engine.retryBlockedMutation("m_blk_dangling");
+      const retriedParent = await outbox.getMutation("m_blk_dangling");
+      expect(retriedParent?.status).toBe("pending");
+      expect(retriedParent?.dependsOn).toEqual([]);
+      expect((await outbox.getMutation("m_blk_downstream"))?.status).toBe("pending");
+
+      // 5. discardBlockedMutation keep_detached clears derivedFromMutationId and unblocks child
+      await outbox.enqueue(
+        makeRecord("m_blk_disc_root", 8, makeDocOp(DOC_B, "DiscRoot"), {
+          status: "blocked_by_dependency",
+        }),
+      );
+      await outbox.enqueue(
+        makeRecord("m_blk_disc_child", 9, makeDocOp(DOC_C, "DiscChild"), {
+          derivedFromMutationId: "m_blk_disc_root",
+          status: "blocked_by_dependency",
+        }),
+      );
+      await engine.discardBlockedMutation("m_blk_disc_root", {
+        dependentAction: "keep_detached",
+        expectedAffectedIds: ["m_blk_disc_root", "m_blk_disc_child"],
+      });
+      const discChild = await outbox.getMutation("m_blk_disc_child");
+      expect(discChild?.derivedFromMutationId).toBeNull();
+      expect(discChild?.status).toBe("pending");
+
+      // 6. rollbackMergeReview hashes contentMarkdown (not envelope contentSha256) when replicaDoc is oversize
+      const docOversize = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5RA4");
+      await replica.applyEntriesMonotonic([
+        {
+          key: `document:${docOversize}`,
+          entityType: "document",
+          entityId: docOversize,
+          spaceId: SPC,
+          scopeRootType: "document",
+          scopeRootId: docOversize,
+          syncSeq: 5,
+          version: 4,
+          updatedAt: NOW_ISO,
+          oversize: true,
+          contentSha256: "e".repeat(64),
+          data: { id: docOversize, kind: "article", title: "Big", contentMarkdown: "Merged oversize body" },
+        },
+      ]);
+      await outbox.putMergeReview({
+        id: "mrev_oversize_rb",
+        documentId: docOversize,
+        baseVersion: 3,
+        mergedVersion: 4,
+        baseContentMarkdown: "Original base body",
+        mergedContentMarkdown: "Merged oversize body",
+        orphanedCommentIds: [],
+        mergedAt: NOW_ISO,
+        dismissed: false,
+      });
+      const rbMut = await engine.rollbackMergeReview("mrev_oversize_rb");
+      expect(rbMut.op).toMatchObject({
+        op: "prose.patch",
+        baseVersion: 4,
+        baseContentSha256: sha256Hex("Merged oversize body"),
+      });
+
+      // Offline engine must not trigger network pushes on discard
+      expect(pushCount).toBe(0);
+
+      // 7. Extra dead-letter branches: unrelated derivedFromMutationId, non-blocked sibling on keep_detached,
+      // unrelated group conflict, searchIndex.removeDocuments NOT called on empty deletes, and online repair poke
+      const rmCalls: number[] = [];
+      const onlineOutbox = new MemoryOutboxStore("ns_dl_online_extra");
+      const onlineReplica = new MemoryReplicaStore("ns_dl_online_extra");
+      await onlineReplica.putMeta(makeReadyMeta());
+      await onlineReplica.applyEntriesMonotonic([
+        {
+          key: `document:${DOC_A}`,
+          entityType: "document",
+          entityId: DOC_A,
+          spaceId: SPC,
+          scopeRootType: "document",
+          scopeRootId: DOC_A,
+          syncSeq: 0,
+          version: 1,
+          updatedAt: NOW_ISO,
+          data: { id: DOC_A, kind: "article", title: "Opt", contentMarkdown: "" },
+        },
+      ]);
+      let onlinePokes = 0;
+      const onlineBase = makeTransport();
+      const onlineEngine = new SyncEngine({
+        namespace: "ns_dl_online_extra",
+        outboxStore: onlineOutbox,
+        replicaStore: onlineReplica,
+        initialOnline: true,
+        localDebounceMs: 0,
+        searchIndex: {
+          upsertDocuments: () => Promise.resolve(),
+          removeDocuments: (ids) => {
+            rmCalls.push(ids.length);
+            return Promise.resolve();
+          },
+          replaceAll: () => Promise.resolve(),
+          clear: () => Promise.resolve(),
+          getStats: () => Promise.resolve({ docCount: 0, estimatedBytes: 0 }),
+        },
+        transport: {
+          ...onlineBase,
+          pull: (req) => {
+            onlinePokes += 1;
+            return onlineBase.pull(req);
+          },
+        },
+      });
+      await onlineEngine.start();
+      try {
+        // Optimistic doc discard must NOT poke network checksum repair
+        await onlineOutbox.putDeadLetter({
+          mutationId: "dl_opt_online",
+          clientId: "cli_r1",
+          clientSeq: 1,
+          partitionKey: `doc:${DOC_A}`,
+          dependsOn: [],
+          op: makeDocOp(DOC_A, "Opt"),
+          errorCode: "VALIDATION_ERROR",
+          errorMessage: "bad",
+          failedAt: NOW_ISO,
+          retryable: false,
+        });
+        const pokesBeforeOpt = onlinePokes;
+        await onlineEngine.discardDeadLetter("dl_opt_online");
+        await new Promise((r) => setTimeout(r, 25));
+        expect(onlinePokes).toBe(pokesBeforeOpt);
+
+        // Unrelated mutation carrying a different derivedFromMutationId must NOT enter discard preview
+        await onlineOutbox.putDeadLetter({
+          mutationId: "dl_iso_check",
+          clientId: "cli_r1",
+          clientSeq: 2,
+          partitionKey: `task:${asTaskId("tsk_iso")}`,
+          dependsOn: [],
+          op: { op: "object.patch", entityType: "task", entityId: asTaskId("tsk_iso"), patch: { title: "x" } },
+          errorCode: "VALIDATION_ERROR",
+          errorMessage: "bad",
+          failedAt: NOW_ISO,
+          retryable: false,
+        });
+        await onlineOutbox.enqueue(
+          makeRecord("m_unrelated_derived", 3, makeDocOp(DOC_C, "Unrel"), {
+            derivedFromMutationId: "mut_someone_else",
+            status: "blocked_by_dependency",
+          }),
+        );
+        await onlineOutbox.enqueue(
+          makeRecord("m_unrelated_group_conflict", 4, makeDocOp(DOC_B, "OtherGrp"), {
+            groupId: "grp_other",
+            status: "conflict",
+            conflictDetail: { entityId: DOC_B, serverVersion: 2, serverContentMarkdown: "", localContentMarkdown: "", baseVersion: 1, reason: "conflict", detectedAt: NOW_ISO },
+          }),
+        );
+        await onlineOutbox.enqueue(
+          makeRecord("m_pending_dep_of_dl", 5, makeDocOp(DOC_C, "PendDep"), {
+            dependsOn: ["dl_iso_check"],
+            status: "pending",
+          }),
+        );
+        const preview = await onlineEngine.previewDiscardDeadLetter("dl_iso_check");
+        expect(preview.affectedMutationIds).not.toContain("m_unrelated_derived");
+        const blkDetails = await onlineEngine.listBlockedMutationDetails();
+        expect(blkDetails.find((d) => d.mutation.mutationId === "m_unrelated_derived")?.conflictBlockerIds).toEqual([]);
+
+        rmCalls.length = 0;
+        const pokesBeforePatch = onlinePokes;
+        await onlineEngine.discardDeadLetter("dl_iso_check", {
+          dependentAction: "keep_detached",
+          expectedAffectedIds: preview.affectedMutationIds,
+        });
+        await new Promise((r) => setTimeout(r, 25));
+        expect(rmCalls).toEqual([]);
+        expect((await onlineOutbox.getMutation("m_unrelated_derived"))?.status).toBe("blocked_by_dependency");
+        expect((await onlineOutbox.getMutation("m_pending_dep_of_dl"))?.status).toBe("pending");
+        expect(onlinePokes).toBeGreaterThan(pokesBeforePatch);
+
+        // Online discardBlockedMutation on non-optimistic patch triggers repair poke
+        await onlineOutbox.enqueue(
+          makeRecord("m_blk_non_opt_online", 6, { op: "object.patch", entityType: "document", entityId: DOC_C, patch: { title: "z" } }, {
+            status: "blocked_by_dependency",
+          }),
+        );
+        const pokesBeforeBlk = onlinePokes;
+        await onlineEngine.discardBlockedMutation("m_blk_non_opt_online");
+        await new Promise((r) => setTimeout(r, 25));
+        expect(onlinePokes).toBeGreaterThan(pokesBeforeBlk);
+      } finally {
+        await onlineEngine.stop();
+      }
     } finally {
       await engine.stop();
     }

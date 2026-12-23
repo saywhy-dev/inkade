@@ -1,7 +1,8 @@
 import type { RssFeedId, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient, useInkadeMutation, useSessionCapabilities } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeMutation, useSessionCapabilities } from "@inkade/client-runtime";
 import {
   Badge,
   Button,

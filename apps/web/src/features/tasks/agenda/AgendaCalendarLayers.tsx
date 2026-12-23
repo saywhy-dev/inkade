@@ -2,11 +2,11 @@ import type { AgendaColorMode, CalendarSubId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useDeleteCalendarSubscriptionMutation,
-  useInkadeClient,
   useInkadeCalendarSubscriptions,
   useRefreshCalendarSubscriptionMutation,
   useUpdateCalendarSubscriptionMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import {
   Badge,
   Button,

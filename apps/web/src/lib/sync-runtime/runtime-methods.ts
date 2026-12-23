@@ -1,4 +1,4 @@
-import type { ObjectReplicaController } from "@inkade/sdk";
+import type { ObjectReplicaController } from "@inkade/client-runtime/controllers";
 import {
   createClientDeterministicId,
   ID_PREFIXES,

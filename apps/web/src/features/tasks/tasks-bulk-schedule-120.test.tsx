@@ -16,7 +16,7 @@ import {
   buildReplicaEntityRecord,
   SyncEngineProvider,
   useLocalFirstTaskMutations,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   MemoryOutboxStore,
   MemoryReplicaStore,

@@ -18,7 +18,7 @@ import {
   Input,
   resolveUserFacingError,
 } from "@inkade/ui";
-import { useInkadeMutation } from "@inkade/sdk/react";
+import { useInkadeMutation } from "@inkade/client-runtime";
 import { SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";

@@ -14,7 +14,7 @@ import {
   SyncEngineProvider,
   type SyncRealtimeFreshnessController,
   type SyncReplicaQueryContext,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { MemoryOutboxStore, MemoryReplicaStore, SyncEngine } from "@inkade/sync-engine";
 import { act, createElement } from "react";
 import { BacklinksPanel } from "../features/docs/BacklinksPanel.tsx";

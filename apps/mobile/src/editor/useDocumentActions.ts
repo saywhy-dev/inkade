@@ -2,9 +2,7 @@ import type { MobileReadSelectionChangeMessage } from "@inkade/core/pure";
 import {
   asDocumentId,
   COMMENT_STATUSES,
-  createClientDeterministicId,
   HIGHLIGHT_COLORS,
-  ID_PREFIXES,
   isSafeExternalUrl,
   MOBILE_SELECTION_INTENTS,
   resolveSafeTaskSourceExcerpt,
@@ -21,21 +19,14 @@ import {
   COMMENT_ANCHOR_KINDS,
   COMMENT_COLORS,
   CORE_ENTITY_TYPES,
-  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations } from "@inkade/sdk";
+import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {
-  readReplicaDocuments,
   useCreateShareLinkMutation,
-  useLocalFirstDailyAppend,
   useLocalFirstEntityCommentMutations,
-  useLocalFirstPatchDocumentMeta,
-  useLocalFirstTaskMutations,
-  useLocalFirstTrashRestoreDocument,
-  useOptionalInkadeSdkContext,
-  useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
@@ -44,12 +35,11 @@ import type React from "react";
 import { useCallback } from "react";
 import * as ReactNative from "react-native";
 import { Linking, Platform } from "react-native";
-import { appendLocalVaultDailyNote } from "../capture/local-vault-capture.ts";
+import { formatErrorMessage } from "../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { readReplicaWorkspaceDocuments } from "../lib/workspace-document-pool.ts";
-import { useOptionalLocalVaultSession } from "../providers/MobileSdkSyncProvider.tsx";
+import { useMobileWorkspaceDataAdapter } from "../providers/MobileSdkSyncProvider.tsx";
 import { guardLocalOnlyCapability } from "../shell/local-only-capability-ui.ts";
-import { readLocalVaultDocuments } from "../shell/local-vault-queries.ts";
 import { useAppStore } from "../store/app-store.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
 import { findMobileWorkspaceDocByTarget } from "./editor-canvas-mappers.ts";
@@ -128,56 +118,30 @@ function toCommentColor(color: HighlightColor): CommentColor {
   return color === HIGHLIGHT_COLORS.byKey.Blue ? "sky" : color;
 }
 
-function buildLocalVaultDocMetaInput(
-  doc: DocumentRecord,
-  overrides: { readonly spaceId?: SpaceId; readonly pinned?: boolean },
-) {
-  return {
-    id: doc.id,
-    spaceId: overrides.spaceId ?? doc.spaceId,
-    kind: doc.kind,
-    title: doc.title,
-    tags: doc.tags,
-    docStatus: doc.docStatus,
-    slug: doc.slug,
-    dailyDate: doc.dailyDate,
-    sourceUrl: doc.sourceUrl,
-    icon: doc.icon,
-    pinned: overrides.pinned ?? doc.pinned,
-    properties: doc.properties ?? undefined,
-    sourceMeta: doc.sourceMeta,
-    triage: doc.triage,
-    visibility: doc.visibility,
-    contentMarkdown: doc.contentMarkdown,
-    updatedAt: new Date().toISOString(),
-  };
-}
-
 function useDocumentMetaAndTrashActions({
   document,
   displayTitle,
   onNavigateBack,
 }: Pick<UseDocumentActionsParams, "document" | "displayTitle" | "onNavigateBack">) {
   const { t } = useInkadeTranslation();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const localVaultSession = useOptionalLocalVaultSession();
+  const queryClient = useQueryClient();
+  const adapter = useMobileWorkspaceDataAdapter();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
-  const patchMetaMutation = useLocalFirstPatchDocumentMeta();
-  const trashRestoreMutation = useLocalFirstTrashRestoreDocument();
 
   const handleChangeSpace = useCallback(
     async (spaceId: SpaceId): Promise<void> => {
-      if (!document) return;
+      if (!document || !adapter) return;
       try {
-        if (isLocalOnly) {
-          if (!localVaultSession) throw new Error("Local vault unavailable");
-          await localVaultSession.writer.upsertDocument(
-            buildLocalVaultDocMetaInput(document, { spaceId }),
+        await adapter.documents.update(document.id, { spaceId });
+        if (adapter.mode === "connected") {
+          void Promise.allSettled(
+            inkadeInvalidations.documentChanged(queryClient, {
+              documentId: document.id,
+              kind: document.kind,
+            }),
           );
-        } else {
-          await patchMetaMutation.mutateAsync({ documentId: document.id, spaceId });
         }
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         showToast({ message: t("document.movedSpace"), tone: "success" });
@@ -185,20 +149,21 @@ function useDocumentMetaAndTrashActions({
         showToast({ message: t("document.moveSpaceFailed"), tone: "error" });
       }
     },
-    [document, hapticsEnabled, isLocalOnly, localVaultSession, patchMetaMutation, showToast, t],
+    [adapter, document, hapticsEnabled, queryClient, showToast, t],
   );
 
   const handleTogglePin = useCallback(async (): Promise<void> => {
-    if (!document) return;
+    if (!document || !adapter) return;
     const nextPinned = !document.pinned;
     try {
-      if (isLocalOnly) {
-        if (!localVaultSession) throw new Error("Local vault unavailable");
-        await localVaultSession.writer.upsertDocument(
-          buildLocalVaultDocMetaInput(document, { pinned: nextPinned }),
+      await adapter.documents.update(document.id, { pinned: nextPinned });
+      if (adapter.mode === "connected") {
+        void Promise.allSettled(
+          inkadeInvalidations.documentChanged(queryClient, {
+            documentId: document.id,
+            kind: document.kind,
+          }),
         );
-      } else {
-        await patchMetaMutation.mutateAsync({ documentId: document.id, pinned: nextPinned });
       }
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({
@@ -208,31 +173,37 @@ function useDocumentMetaAndTrashActions({
     } catch {
       showToast({ message: t("document.pinFailed"), tone: "error" });
     }
-  }, [document, hapticsEnabled, isLocalOnly, localVaultSession, patchMetaMutation, showToast, t]);
+  }, [adapter, document, hapticsEnabled, queryClient, showToast, t]);
 
   const handleUndoTrash = useCallback(async (): Promise<void> => {
-    if (!document) return;
+    if (!document || !adapter) return;
     try {
-      if (isLocalOnly) {
-        if (!localVaultSession) throw new Error("Local vault unavailable");
-        await localVaultSession.writer.restoreDocument(document.id);
-      } else {
-        await trashRestoreMutation.mutateAsync({ documentId: document.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore });
+      await adapter.documents.restore(document.id);
+      if (adapter.mode === "connected") {
+        void Promise.allSettled(
+          inkadeInvalidations.documentChanged(queryClient, {
+            documentId: document.id,
+            kind: document.kind,
+          }),
+        );
       }
       showToast({ message: t("document.restoredToast"), tone: "success" });
     } catch {
       showToast({ message: t("common.undoFailed"), tone: "error" });
     }
-  }, [document, isLocalOnly, localVaultSession, showToast, t, trashRestoreMutation]);
+  }, [adapter, document, queryClient, showToast, t]);
 
   const handleTrashDocument = useCallback(async (): Promise<void> => {
-    if (!document) return;
+    if (!document || !adapter) return;
     try {
-      if (isLocalOnly) {
-        if (!localVaultSession) throw new Error("Local vault unavailable");
-        await localVaultSession.writer.trashDocument(document.id);
-      } else {
-        await trashRestoreMutation.mutateAsync({ documentId: document.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash });
+      await adapter.documents.trash(document.id);
+      if (adapter.mode === "connected") {
+        void Promise.allSettled(
+          inkadeInvalidations.documentChanged(queryClient, {
+            documentId: document.id,
+            kind: document.kind,
+          }),
+        );
       }
       showToast(
         {
@@ -249,15 +220,14 @@ function useDocumentMetaAndTrashActions({
       showToast({ message: t("document.trashFailed"), tone: "error" });
     }
   }, [
+    adapter,
     displayTitle,
     document,
     handleUndoTrash,
-    isLocalOnly,
-    localVaultSession,
     onNavigateBack,
+    queryClient,
     showToast,
     t,
-    trashRestoreMutation,
   ]);
 
   return {
@@ -274,7 +244,8 @@ function useDocumentSelectionAndCommentActions(
   const router = useRouter();
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const adapter = useMobileWorkspaceDataAdapter();
+  const localMode = adapter?.mode === "local_only";
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
   const commentMutations = useLocalFirstEntityCommentMutations();
@@ -289,7 +260,7 @@ function useDocumentSelectionAndCommentActions(
     }): void => {
       const cleanQuote = payload.quote.trim();
       if (!cleanQuote) return;
-      if (isLocalOnly) {
+      if (localMode) {
         if (payload.intent === MOBILE_SELECTION_INTENTS.byKey.Highlight) {
           showToast({ message: t("mobile.doc.localOnlyActionUnsupported"), tone: "warning" });
           return;
@@ -317,7 +288,7 @@ function useDocumentSelectionAndCommentActions(
           },
           {
             onSuccess: () => {
-              void Promise.all(
+              void Promise.allSettled(
                 inkadeInvalidations.entityCommentChanged(queryClient, {
                   targetType: CORE_ENTITY_TYPES.byKey.Document,
                   targetId: targetDocId,
@@ -340,13 +311,13 @@ function useDocumentSelectionAndCommentActions(
         ...(payload.suffixContext ? { suffixContext: payload.suffixContext } : {}),
       });
     },
-    [commentMutations.create, document, hapticsEnabled, isLocalOnly, onOpenAiAde, queryClient, router, showToast, t],
+    [commentMutations.create, document, hapticsEnabled, localMode, onOpenAiAde, queryClient, router, showToast, t],
   );
 
   const handleToggleResolveComment = useCallback(
     (comment: EntityCommentRecord): void => {
       if (!document) return;
-      if (isLocalOnly) {
+      if (localMode) {
         showToast({ message: t("mobile.doc.localOnlyActionUnsupported"), tone: "warning" });
         return;
       }
@@ -366,13 +337,13 @@ function useDocumentSelectionAndCommentActions(
         },
       );
     },
-    [commentMutations.update, document, isLocalOnly, showToast, t],
+    [commentMutations.update, document, localMode, showToast, t],
   );
 
   const handleDeleteComment = useCallback(
     async (commentId: EntityCommentId): Promise<boolean> => {
       if (!document) return false;
-      if (isLocalOnly) {
+      if (localMode) {
         showToast({ message: t("mobile.doc.localOnlyActionUnsupported"), tone: "warning" });
         return false;
       }
@@ -389,7 +360,7 @@ function useDocumentSelectionAndCommentActions(
         return false;
       }
     },
-    [commentMutations.remove, document, isLocalOnly, showToast, t],
+    [commentMutations.remove, document, localMode, showToast, t],
   );
 
   return { handleDispatchSelection, handleToggleResolveComment, handleDeleteComment };
@@ -401,12 +372,11 @@ function useDocumentSelectionQuickActions(
 ) {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const localVaultSession = useOptionalLocalVaultSession();
+  const adapter = useMobileWorkspaceDataAdapter();
+  const localMode = adapter?.mode === "local_only";
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
   const commentMutations = useLocalFirstEntityCommentMutations();
-  const taskMutations = useLocalFirstTaskMutations();
 
   const handleSaveSelectionNote = useCallback(
     async (input: SaveSelectionNoteInput, clearSelection?: () => void): Promise<boolean> => {
@@ -414,7 +384,7 @@ function useDocumentSelectionQuickActions(
       if (!document || selection.documentId !== document.id || !selection.quote.trim()) {
         return false;
       }
-      if (isLocalOnly) {
+      if (localMode) {
         showToast({ message: t("mobile.doc.localOnlyActionUnsupported"), tone: "warning" });
         return false;
       }
@@ -436,14 +406,12 @@ function useDocumentSelectionQuickActions(
             bodyMarkdown,
           },
         });
-        await Promise.all(
+        await Promise.allSettled(
           inkadeInvalidations.entityCommentChanged(queryClient, {
             targetType: CORE_ENTITY_TYPES.byKey.Document,
             targetId: targetDocId,
           }),
-        ).catch(() => {
-          /* Best-effort cache refresh after the local-first comment landed. */
-        });
+        );
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         showToast({ message: t("mobile.doc.selectionNoteSavedToast"), tone: "success" });
         clearSelection?.();
@@ -454,7 +422,7 @@ function useDocumentSelectionQuickActions(
         return false;
       }
     },
-    [commentMutations.create, document, hapticsEnabled, isLocalOnly, queryClient, showToast, t],
+    [commentMutations.create, document, hapticsEnabled, localMode, queryClient, showToast, t],
   );
 
   const handleCopySelectionQuote = useCallback(
@@ -497,38 +465,19 @@ function useDocumentSelectionQuickActions(
         ? `> ${safeExcerpt.excerpt}\n\n${backlink}`
         : backlink;
       try {
-        if (isLocalOnly) {
-          if (!localVaultSession) throw new Error("Local vault unavailable");
-          await localVaultSession.writer.upsertTask({
-            id: createClientDeterministicId(ID_PREFIXES.task),
-            spaceId: document.spaceId,
-            title: buildSelectionTaskTitle(cleanQuote),
-            descriptionMarkdown,
-            properties: {
-              sourceDocumentId: document.id,
-              sourceSpaceId: document.spaceId,
-            },
-            statusId: "todo",
-            priority: "none",
-          });
-        } else {
-          const result = await taskMutations.create.mutateAsync({
-            input: {
-              spaceId: document.spaceId,
-              title: buildSelectionTaskTitle(cleanQuote),
-              descriptionMarkdown,
-              properties: {
-                sourceDocumentId: document.id,
-                sourceSpaceId: document.spaceId,
-              },
-              parseQuickSyntax: false,
-            },
-          });
-          await Promise.all(inkadeInvalidations.taskChanged(queryClient, result.task?.id)).catch(
-            () => {
-              /* Best-effort task cache refresh after the local-first task landed. */
-            },
-          );
+        if (!adapter) throw new Error("Workspace data adapter unavailable");
+        const createdTask = await adapter.tasks.create({
+          spaceId: document.spaceId,
+          title: buildSelectionTaskTitle(cleanQuote),
+          descriptionMarkdown,
+          properties: {
+            sourceDocumentId: document.id,
+            sourceSpaceId: document.spaceId,
+          },
+          parseQuickSyntax: false,
+        });
+        if (adapter.mode === "connected") {
+          await Promise.allSettled(inkadeInvalidations.taskChanged(queryClient, createdTask.id));
         }
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         showToast({ message: t("mobile.doc.selectionTaskCreatedToast"), tone: "success" });
@@ -538,7 +487,7 @@ function useDocumentSelectionQuickActions(
         showToast({ message: t("mobile.doc.selectionTaskFailedToast"), tone: "error" });
       }
     },
-    [document, hapticsEnabled, isLocalOnly, localVaultSession, queryClient, showToast, t, taskMutations.create],
+    [adapter, document, hapticsEnabled, queryClient, showToast, t],
   );
 
   return { handleSaveSelectionNote, handleCopySelectionQuote, handleCreateTaskFromSelection };
@@ -604,26 +553,25 @@ function useDocumentShareExportAndDailyActions(
 ) {
   const router = useRouter();
   const { t } = useInkadeTranslation();
+  const queryClient = useQueryClient();
   const sdkCtx = useOptionalInkadeSdkContext();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const adapter = useMobileWorkspaceDataAdapter();
   const isOnline = useAppStore((s) => s.isOnline);
-  const localVaultSession = useOptionalLocalVaultSession();
   const connectionBaseUrl = useAppStore(selectConnectionBaseUrl);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
-  const dailyAppend = useLocalFirstDailyAppend();
   const createShareLinkMutation = useCreateShareLinkMutation();
 
   const resolveExportMarkdown = useCallback(async (): Promise<string> => {
     if (!document) return "";
-    if (isLocalOnly || !isOnline || !sdkCtx?.client) {
+    if (adapter?.mode === "local_only" || !isOnline || !sdkCtx?.client) {
       return document.contentMarkdown;
     }
     return sdkCtx.client.documents.exportMarkdown(document.id);
-  }, [document, isLocalOnly, isOnline, sdkCtx?.client]);
+  }, [adapter?.mode, document, isOnline, sdkCtx?.client]);
 
   const handleExcerptToDaily = useCallback(async (): Promise<void> => {
-    if (!document) return;
+    if (!document || !adapter) return;
     const excerptSource = (document.excerpt || document.contentMarkdown)
       .replace(/\s+/g, " ")
       .trim()
@@ -631,19 +579,10 @@ function useDocumentShareExportAndDailyActions(
     const backlink = formatMobileWikilinkTarget(document, t("common.untitled"));
     const contentMarkdown = excerptSource ? `> ${excerptSource}\n\n— ${backlink}` : backlink;
     try {
-      if (isLocalOnly) {
-        if (!localVaultSession) throw new Error("Local vault unavailable");
-        await appendLocalVaultDailyNote({
-          session: localVaultSession,
-          date: todayLocalDateString(),
-          contentMarkdown,
-          defaultSpaceName: t("mobile.localVault.defaultSpaceName"),
-        });
-      } else {
-        await dailyAppend.mutateAsync({
-          date: todayLocalDateString(),
-          input: { contentMarkdown },
-        });
+      const today = todayLocalDateString();
+      await adapter.daily.append(today, { contentMarkdown });
+      if (adapter.mode === "connected") {
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
       }
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("mobile.doc.selectionExcerptSavedToast"), tone: "success" });
@@ -651,7 +590,7 @@ function useDocumentShareExportAndDailyActions(
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       showToast({ message: t("mobile.doc.selectionExcerptFailedToast"), tone: "error" });
     }
-  }, [dailyAppend, document, hapticsEnabled, isLocalOnly, localVaultSession, showToast, t]);
+  }, [adapter, document, hapticsEnabled, queryClient, showToast, t]);
 
   const handleExcerptSelectionToDaily = useCallback(
     async (
@@ -659,23 +598,14 @@ function useDocumentShareExportAndDailyActions(
       clearSelection?: () => void,
     ): Promise<void> => {
       const cleanQuote = selection.quote.trim();
-      if (!document || selection.documentId !== document.id || !cleanQuote) return;
+      if (!document || !adapter || selection.documentId !== document.id || !cleanQuote) return;
       const backlink = formatMobileWikilinkTarget(document, t("common.untitled"));
       const contentMarkdown = `> ${cleanQuote}\n\n— ${backlink}`;
       try {
-        if (isLocalOnly) {
-          if (!localVaultSession) throw new Error("Local vault unavailable");
-          await appendLocalVaultDailyNote({
-            session: localVaultSession,
-            date: todayLocalDateString(),
-            contentMarkdown,
-            defaultSpaceName: t("mobile.localVault.defaultSpaceName"),
-          });
-        } else {
-          await dailyAppend.mutateAsync({
-            date: todayLocalDateString(),
-            input: { contentMarkdown },
-          });
+        const today = todayLocalDateString();
+        await adapter.daily.append(today, { contentMarkdown });
+        if (adapter.mode === "connected") {
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
         }
         void triggerOutcomeHaptic(hapticsEnabled, "success");
         showToast({ message: t("mobile.doc.selectionExcerptSavedToast"), tone: "success" });
@@ -685,16 +615,17 @@ function useDocumentShareExportAndDailyActions(
         showToast({ message: t("mobile.doc.selectionExcerptFailedToast"), tone: "error" });
       }
     },
-    [dailyAppend, document, hapticsEnabled, isLocalOnly, localVaultSession, showToast, t],
+    [adapter, document, hapticsEnabled, queryClient, showToast, t],
   );
 
   const handleCreateShareLink = useCallback(async (): Promise<void> => {
     if (!document) return;
-    if (isLocalOnly) {
-      guardLocalOnlyCapability("share_links", {
+    if (
+      !guardLocalOnlyCapability("share_links", {
         t,
         onOpenConnect: () => router.push("/connect"),
-      });
+      })
+    ) {
       return;
     }
     const base = connectionBaseUrl.trim().replace(/\/+$/, "");
@@ -719,7 +650,7 @@ function useDocumentShareExportAndDailyActions(
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       showToast({ message: t("mobile.doc.shareLinkFailed"), tone: "error" });
     }
-  }, [connectionBaseUrl, createShareLinkMutation, document, hapticsEnabled, isLocalOnly, router, showToast, t]);
+  }, [connectionBaseUrl, createShareLinkMutation, document, hapticsEnabled, router, showToast, t]);
 
   const handleShareMarkdownText = useCallback(async (): Promise<void> => {
     if (!document) return;
@@ -795,10 +726,7 @@ export function useDocumentActions({
 }: UseDocumentActionsParams) {
   const router = useRouter();
   const { t } = useInkadeTranslation();
-  const sdkCtx = useOptionalInkadeSdkContext();
-  const syncCtx = useOptionalSyncEngine();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const localVaultSession = useOptionalLocalVaultSession();
+  const adapter = useMobileWorkspaceDataAdapter();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -829,53 +757,43 @@ export function useDocumentActions({
       }
       const cleanTarget = target.split("#", 1)[0]?.split("|", 1)[0]?.trim() ?? "";
       void (async () => {
-        if (isLocalOnly) {
-          const localDocs = localVaultSession
-            ? await readLocalVaultDocuments(localVaultSession.observedReplicaStore).catch(() => [])
-            : [];
-          const localMatched = findMobileWorkspaceDocByTarget(localDocs, target);
-          if (localMatched) {
-            openDocumentTarget(localMatched.id);
-            return;
-          }
+        if (!adapter) {
           showToast({ message: t("document.referencedDocNotFound", { target }), tone: "warning" });
           return;
         }
-        const primaryDocs = syncCtx?.replicaStore
-          ? await readReplicaDocuments(syncCtx.replicaStore).catch(() => [])
-          : [];
-        let replicaMatched = findMobileWorkspaceDocByTarget(primaryDocs, target);
-        if (!replicaMatched) {
-          const sqliteDocs = await readReplicaWorkspaceDocuments().catch(() => []);
-          replicaMatched = findMobileWorkspaceDocByTarget(sqliteDocs, target);
-        }
-        if (replicaMatched) {
-          openDocumentTarget(replicaMatched.id);
-          return;
-        }
-        if (sdkCtx?.client && cleanTarget) {
-          const remoteDocs = await sdkCtx.client.documents
-            .list({ q: cleanTarget, limit: 25 })
-            .catch(() => []);
-          const remoteMatched = findMobileWorkspaceDocByTarget(remoteDocs, target);
-          if (remoteMatched) {
-            openDocumentTarget(remoteMatched.id);
+        try {
+          if (adapter.mode === "connected") {
+            const sqliteDocs = await readReplicaWorkspaceDocuments();
+            const replicaMatched = findMobileWorkspaceDocByTarget(sqliteDocs, target);
+            if (replicaMatched) {
+              openDocumentTarget(replicaMatched.id);
+              return;
+            }
+          }
+          const queriedDocs = await adapter.documents.list(
+            cleanTarget ? { q: cleanTarget, limit: 25 } : { limit: 100 },
+          );
+          const matchedFromAdapter = findMobileWorkspaceDocByTarget(queriedDocs, target);
+          if (matchedFromAdapter) {
+            openDocumentTarget(matchedFromAdapter.id);
             return;
           }
+          if (cleanTarget) {
+            const allDocs = await adapter.documents.list({ limit: 100 });
+            const matchedAll = findMobileWorkspaceDocByTarget(allDocs, target);
+            if (matchedAll) {
+              openDocumentTarget(matchedAll.id);
+              return;
+            }
+          }
+        } catch (err) {
+          showToast({ message: formatErrorMessage(err, t), tone: "error" });
+          return;
         }
         showToast({ message: t("document.referencedDocNotFound", { target }), tone: "warning" });
       })();
     },
-    [
-      isLocalOnly,
-      localVaultSession,
-      openDocumentTarget,
-      sdkCtx?.client,
-      showToast,
-      syncCtx?.replicaStore,
-      t,
-      workspaceDocs,
-    ],
+    [adapter, openDocumentTarget, showToast, t, workspaceDocs],
   );
 
   const handleOpenExternalUrl = useCallback((url: string): void => {

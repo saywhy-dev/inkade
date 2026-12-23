@@ -8,7 +8,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
-import { SyncEngineProvider } from "@inkade/sdk/react";
+import { SyncEngineProvider } from "@inkade/client-runtime";
 import {
   MemoryOutboxStore,
   MemoryReplicaStore,

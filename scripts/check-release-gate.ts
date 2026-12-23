@@ -134,7 +134,7 @@ const WEB_RECOVERY_R1_TEST_FILE =
 const WEB_RECOVERY_R1_TEST_NAME =
   "R1 disables verbatim retry for PAYLOAD_TOO_LARGE, exports redacted JSON, and recovers blocked mutations with preview stale guard";
 const WEB_RECOVERY_R1_SCENARIO = "R1";
-const SDK_PROJECTION_R3_TEST_FILE = "packages/sdk/src/react/replica/projection-parity.test.ts";
+const SDK_PROJECTION_R3_TEST_FILE = "packages/client-runtime/src/replica/projection-parity.test.ts";
 const SDK_PROJECTION_R3_TEST_NAME =
   "authoritative rollback delta replaces equal-version document, list, and inbox-feed entries and removes deleted ghost inbox item";
 const SDK_PROJECTION_R3_SCENARIO = "R3";

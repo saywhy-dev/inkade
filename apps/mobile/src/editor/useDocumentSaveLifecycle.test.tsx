@@ -8,7 +8,7 @@ import {
   SYNC_MAX_PROTOCOL_VERSION,
   type DocumentRecord,
 } from "@inkade/core";
-import { SyncEngineProvider } from "@inkade/sdk/react";
+import { SyncEngineProvider } from "@inkade/client-runtime";
 import {
   createSdkSyncTransport,
   MemoryOutboxStore,

@@ -159,6 +159,7 @@ export type {
   DocumentsResource,
   LinkDocumentTargetResponse,
   ListDocumentsParams,
+  ListRevisionsParams,
   RevisionDiffResponse,
   UpdateViewerContextResponse,
 } from "./resources/documents.ts";

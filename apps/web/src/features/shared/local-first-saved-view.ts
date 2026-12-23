@@ -12,11 +12,8 @@ import {
   SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import { inkadeInvalidations, inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
-import {
-  buildReplicaEntityRecord,
-  useInkadeClient,
-  useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+import { buildReplicaEntityRecord, useOptionalSyncEngine } from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 

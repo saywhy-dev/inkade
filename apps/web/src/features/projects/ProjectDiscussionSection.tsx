@@ -1,6 +1,6 @@
 import type { EntityCommentRecord, ProjectRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useCreateEntityCommentMutation, useInkadeEntityComments } from "@inkade/sdk/react";
+import { useCreateEntityCommentMutation, useInkadeEntityComments } from "@inkade/client-runtime";
 import { Button, Input } from "@inkade/ui";
 import { ChatIcon } from "@inkade/ui/icons";
 import type React from "react";

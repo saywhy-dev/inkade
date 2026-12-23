@@ -14,7 +14,7 @@ import {
   useInkadeWorkflowStates,
   useInkadeWorkspaceMembers,
   useInkadeWorkspaceSummary,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";
 import { getDailyReviewedAt } from "../shell/daily-studio.ts";

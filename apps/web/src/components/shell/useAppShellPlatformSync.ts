@@ -4,8 +4,10 @@ import {
   parseInkadeDeepLink,
   syncTrayWaitingInputCount,
 } from "@inkade/desktop/bridge";
+import { invalidateQueryKeys } from "../../lib/query-invalidation.ts";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient, useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useOptionalSyncEngine } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AnyRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
@@ -112,8 +114,10 @@ export function useAppShellPlatformSync(params: {
       })
         .then((drained) => {
           if (drained > 0) {
-            void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+            void invalidateQueryKeys(queryClient, [
+              inkadeQueryKeys.documentsPrefix(),
+              inkadeQueryKeys.workspaceSummary(),
+            ]);
           }
         })
         .catch((err: unknown) => {

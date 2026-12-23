@@ -1,6 +1,10 @@
 import type { ProjectRecord, ProjectStatus, ProjectWithTaskStats, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeProjects, useInkadeSpaces, useLocalFirstProjectMutations } from "@inkade/sdk/react";
+import {
+  useInkadeProjects,
+  useInkadeSpaces,
+  useLocalFirstProjectMutations,
+} from "@inkade/client-runtime";
 import {
   Badge,
   Button,

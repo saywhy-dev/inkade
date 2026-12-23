@@ -5,7 +5,7 @@ import {
   type WorkflowStateRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeWorkflowStates, useLocalFirstTaskMutations } from "@inkade/sdk/react";
+import { useInkadeWorkflowStates, useLocalFirstTaskMutations } from "@inkade/client-runtime";
 import React, { useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Circle, Svg } from "react-native-svg";

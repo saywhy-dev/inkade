@@ -86,7 +86,8 @@ describe("Library Domain 3 Launchpad & navigation", () => {
     await screen.press(screen.getByTestId("library-saved-view-viw_research_articles"));
     await screen.waitFor(
       () =>
-        screen.getByTestId("library-space-spc_research").getAttribute("aria-selected") === "true",
+        screen.getByTestId("library-space-spc_research").getAttribute("aria-selected") === "true" &&
+        screen.queryByTestId("library-doc-row-doc_article_1") !== null,
     );
     expect(screen.queryByTestId("library-doc-row-doc_article_1")).toBeTruthy();
     expect(screen.queryByTestId("library-doc-row-doc_clip_1")).toBeNull();

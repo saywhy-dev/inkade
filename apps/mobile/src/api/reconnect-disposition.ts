@@ -1,5 +1,6 @@
 import { AUDIT_PRINCIPAL_KINDS, normalizeBaseUrl } from "@inkade/core";
-import type { SessionIdentity, SessionLifecyclePhase, WhoAmIScopeResponse } from "@inkade/sdk";
+import type { SessionIdentity, SessionLifecyclePhase } from "@inkade/client-runtime/controllers";
+import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import type { MobileAuthMode, StoredConnectionCredentials } from "../storage/credentials.ts";
 import type { ConnectionState } from "../store/app-store.ts";
 

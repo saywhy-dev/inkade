@@ -1,4 +1,4 @@
-import { useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useOptionalSyncEngine } from "@inkade/client-runtime";
 import { useCallback, useMemo } from "react";
 import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
 import type { useInboxSources } from "./useInboxSources.ts";

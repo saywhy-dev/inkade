@@ -10,7 +10,7 @@ import {
   type DocumentKind,
 } from "@inkade/core";
 import { inkadeQueryKeys, InkadeApiError } from "@inkade/sdk";
-import { buildReplicaEntityRecord } from "@inkade/sdk/react";
+import { buildReplicaEntityRecord } from "@inkade/client-runtime";
 import { MemoryReplicaStore } from "@inkade/sync-engine";
 import {
   createMemoryHistory,

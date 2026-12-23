@@ -3,19 +3,17 @@ import {
   CORE_ENTITY_TYPES,
   SAVED_VIEW_TARGETS,
   type DocumentId,
+  type DocumentSummary,
+  type EntityLinkRecord,
+  type PaginatedDocumentListResponse,
   type SavedView,
   type SortDirection,
   type Space,
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  useInfiniteInkadeDocuments,
-  useInkadeEntityLinks,
-  useInkadeSavedViews,
-  useInkadeSpaces,
-  useInkadeThreadBindings,
-} from "@inkade/sdk/react";
+import { useInkadeThreadBindings, type WorkspaceDataAdapter } from "@inkade/client-runtime";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { MobileSegmentedOption } from "../../components/native/index.ts";
@@ -27,13 +25,11 @@ import {
   readReadingProgressMap,
   subscribeReadingProgress,
 } from "../../storage/reading-progress.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
 import {
-  readLocalVaultDocuments,
-  readLocalVaultSavedViews,
-  readLocalVaultSpaces,
-  useLocalVaultReplicaValue,
-} from "../../shell/local-vault-queries.ts";
+  useMobileWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+} from "../../providers/workspace-data-adapter-context.ts";
+import { getWorkspaceAdapterEpoch, useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import {
@@ -64,11 +60,40 @@ interface LibraryFilterUiState {
   readonly savedViewFilter: ActiveSavedViewFilter | null;
 }
 
-function useLibraryRelationIds(enabled: boolean) {
-  const threadsQuery = useInkadeThreadBindings({}, { enabled });
-  const commentsFeed = useMobileHighlightsFeed({ enabled });
-  const taskToDocLinksQuery = useInkadeEntityLinks({ srcType: CORE_ENTITY_TYPES.byKey.Task, dstType: CORE_ENTITY_TYPES.byKey.Document }, { enabled });
-  const docToTaskLinksQuery = useInkadeEntityLinks({ srcType: CORE_ENTITY_TYPES.byKey.Document, dstType: CORE_ENTITY_TYPES.byKey.Task }, { enabled });
+const EMPTY_SPACES: readonly Space[] = [];
+const EMPTY_SAVED_VIEWS: readonly SavedView[] = [];
+const EMPTY_LINKS: readonly EntityLinkRecord[] = [];
+const LIBRARY_DOCS_PAGE_SIZE = 50;
+
+function useLibraryRelationIds(
+  adapter: WorkspaceDataAdapter | null,
+  enabled: boolean,
+  remoteCollabEnabled: boolean,
+) {
+  const threadsQuery = useInkadeThreadBindings({}, { enabled: remoteCollabEnabled });
+  const commentsFeed = useMobileHighlightsFeed({ enabled: remoteCollabEnabled });
+  const taskToDocLinksQuery = useWorkspaceAdapterValue(
+    adapter,
+    enabled,
+    (activeAdapter) =>
+      activeAdapter.links.list({
+        srcType: CORE_ENTITY_TYPES.byKey.Task,
+        dstType: CORE_ENTITY_TYPES.byKey.Document,
+      }),
+    EMPTY_LINKS,
+    "library-links-task-doc",
+  );
+  const docToTaskLinksQuery = useWorkspaceAdapterValue(
+    adapter,
+    enabled,
+    (activeAdapter) =>
+      activeAdapter.links.list({
+        srcType: CORE_ENTITY_TYPES.byKey.Document,
+        dstType: CORE_ENTITY_TYPES.byKey.Task,
+      }),
+    EMPTY_LINKS,
+    "library-links-doc-task",
+  );
 
   const linkedThreadDocIds = useMemo(() => {
     const ids = new Set<DocumentId>();
@@ -92,12 +117,12 @@ function useLibraryRelationIds(enabled: boolean) {
 
   const taskDocIds = useMemo(() => {
     const ids = new Set<DocumentId>();
-    for (const link of taskToDocLinksQuery.data ?? []) {
+    for (const link of taskToDocLinksQuery.data) {
       if (link.dstType === CORE_ENTITY_TYPES.byKey.Document && link.dstId) {
         ids.add(asDocumentId(link.dstId));
       }
     }
-    for (const link of docToTaskLinksQuery.data ?? []) {
+    for (const link of docToTaskLinksQuery.data) {
       if (link.srcType === CORE_ENTITY_TYPES.byKey.Document) {
         ids.add(asDocumentId(link.srcId));
       }
@@ -114,11 +139,11 @@ export function useLibraryTabState(params: {
 }) {
   const router = useRouter();
   const { t } = useInkadeTranslation();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const queryClient = useQueryClient();
+  const adapter = useMobileWorkspaceDataAdapter();
+  const isLocalVaultMode = useIsLocalVaultMode();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
-  const remoteEnabled = !isLocalOnly && isConnected;
-  const localVaultSession = useOptionalLocalVaultSession();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -179,84 +204,88 @@ export function useLibraryTabState(params: {
     router.setParams({ view: next, spaceId: selectedSpaceIdRef.current ?? "" });
   }, [router]);
 
-  const docsEnabled = remoteEnabled && viewMode === "documents";
-  const spacesQuery = useInkadeSpaces({ enabled: remoteEnabled });
-  const savedViewsQuery = useInkadeSavedViews({ enabled: remoteEnabled });
+  const docsEnabled = isQueryEnabled && adapter !== null && viewMode === "documents";
+  const remoteCollabEnabled = !isLocalVaultMode && isConnected && docsEnabled;
+  const spacesQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled,
+    (activeAdapter) => activeAdapter.spaces.list({ includeArchived: false }),
+    EMPTY_SPACES,
+    "library-spaces",
+  );
+  const savedViewsQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled,
+    (activeAdapter) => activeAdapter.savedViews.list(),
+    EMPTY_SAVED_VIEWS,
+    "library-saved-views",
+  );
   const savedFilter = filterUi.savedViewFilter;
-  const docsQuery = useInfiniteInkadeDocuments(
-    {
-      ...(selectedSpaceId ? { spaceId: selectedSpaceId } : {}),
-      ...(filterUi.kindFilter !== "all" ? { kind: filterUi.kindFilter } : {}),
-      ...(savedFilter?.tag ? { tag: savedFilter.tag } : {}),
-      ...(savedFilter?.pinnedOnly ? { pinnedOnly: true } : {}),
-      ...(savedFilter?.unreadOnly ? { unreadOnly: true } : {}),
-      ...(savedFilter?.query ? { q: savedFilter.query } : {}),
+  const adapterEpoch = getWorkspaceAdapterEpoch(adapter);
+  const docsFilterKey = JSON.stringify([
+    selectedSpaceId,
+    filterUi.kindFilter,
+    savedFilter?.tag,
+    savedFilter?.pinnedOnly,
+    savedFilter?.unreadOnly,
+    savedFilter?.query,
+  ]);
+  const docsQueryKey = useMemo(
+    () =>
+      [
+        "workspace-adapter-library-docs",
+        adapter ? adapter.mode : "none",
+        adapterEpoch,
+        docsFilterKey,
+      ] as const,
+    [adapter, adapterEpoch, docsFilterKey],
+  );
+  const docsQuery = useInfiniteQuery<PaginatedDocumentListResponse, Error>({
+    queryKey: docsQueryKey,
+    enabled: docsEnabled,
+    initialPageParam: null as string | null,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: ({ pageParam }) => {
+      if (!adapter) {
+        return Promise.resolve({ documents: [], total: 0, hasMore: false, nextCursor: null });
+      }
+      const cursor = typeof pageParam === "string" && pageParam.length > 0 ? pageParam : null;
+      return adapter.documents.listPage(
+        {
+          trashedOnly: false,
+          ...(selectedSpaceId ? { spaceId: selectedSpaceId } : {}),
+          ...(filterUi.kindFilter !== "all" ? { kind: filterUi.kindFilter } : {}),
+          ...(savedFilter?.tag ? { tag: savedFilter.tag } : {}),
+          ...(savedFilter?.pinnedOnly ? { pinnedOnly: true } : {}),
+          ...(savedFilter?.unreadOnly ? { unreadOnly: true } : {}),
+          ...(savedFilter?.query ? { q: savedFilter.query } : {}),
+        },
+        cursor,
+        LIBRARY_DOCS_PAGE_SIZE,
+      );
     },
-    { enabled: docsEnabled },
-  );
-  const relations = useLibraryRelationIds(docsEnabled);
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
+  });
+  useEffect(() => {
+    if (!docsEnabled || !adapter) return;
+    return adapter.subscribe(() => {
+      void queryClient.invalidateQueries({ queryKey: docsQueryKey });
+    });
+  }, [adapter, docsEnabled, docsQueryKey, queryClient]);
+  const relations = useLibraryRelationIds(adapter, docsEnabled, remoteCollabEnabled);
 
-  const localSpacesReader = useCallback(
-    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
-      readLocalVaultSpaces(replica, { includeArchived: false }),
-    [],
-  );
-  const localSavedViewsReader = useCallback(
-    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
-      readLocalVaultSavedViews(replica),
-    [],
-  );
-  const localDocsReader = useCallback(
-    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
-      readLocalVaultDocuments(replica, {
-        trashedOnly: false,
-        ...(selectedSpaceId ? { spaceId: selectedSpaceId } : {}),
-        ...(filterUi.kindFilter !== "all" ? { kind: filterUi.kindFilter } : {}),
-        ...(savedFilter?.tag ? { tag: savedFilter.tag } : {}),
-        ...(savedFilter?.pinnedOnly ? { pinnedOnly: true } : {}),
-        ...(savedFilter?.unreadOnly ? { unreadOnly: true } : {}),
-        ...(savedFilter?.query ? { q: savedFilter.query } : {}),
-      }),
-    [
-      filterUi.kindFilter,
-      savedFilter?.pinnedOnly,
-      savedFilter?.query,
-      savedFilter?.tag,
-      savedFilter?.unreadOnly,
-      selectedSpaceId,
-    ],
-  );
-  const localSpaces = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled,
-    localSpacesReader,
-    [],
-    "spaces",
-  );
-  const localSavedViews = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled,
-    localSavedViewsReader,
-    [],
-    "savedViews",
-  );
-  const localDocs = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled && viewMode === "documents",
-    localDocsReader,
-    [],
-    [selectedSpaceId, filterUi.kindFilter, savedFilter?.tag, savedFilter?.query].join(":"),
-  );
-
-  const activeSpaces = useMemo(
-    () => selectActiveSpaces(isLocalOnly ? localSpaces.data : (spacesQuery.data ?? [])),
-    [isLocalOnly, localSpaces.data, spacesQuery.data],
-  );
+  const activeSpaces = useMemo(() => selectActiveSpaces(spacesQuery.data), [spacesQuery.data]);
   const spaceById = useMemo(
     () => new Map<SpaceId, Space>(activeSpaces.map((sp) => [sp.id, sp])),
     [activeSpaces],
   );
-  const sourceDocuments = isLocalOnly ? localDocs.data : docsQuery.documents;
+  const sourceDocuments = useMemo(() => {
+    const out: DocumentSummary[] = [];
+    for (const page of docsQuery.data?.pages ?? []) out.push(...page.documents);
+    return out;
+  }, [docsQuery.data]);
   const documents = useMemo(
     () =>
       filterAndSortLibraryDocuments(sourceDocuments, {
@@ -297,9 +326,8 @@ export function useLibraryTabState(params: {
 
   const handleRefreshDocs = useCallback(() => {
     setRefreshing(true);
-    const task = isLocalOnly ? localDocs.refetch() : docsQuery.refetch();
-    void task.finally(() => setRefreshing(false));
-  }, [docsQuery, isLocalOnly, localDocs]);
+    void docsQuery.refetch().finally(() => setRefreshing(false));
+  }, [docsQuery]);
 
   const handleApplySavedView = useCallback(
     (view: SavedView) => {
@@ -380,20 +408,18 @@ export function useLibraryTabState(params: {
     readingProgressMap,
     activeSpaces,
     spaceById,
-    savedViews: isLocalOnly ? localSavedViews.data : (savedViewsQuery.data ?? []),
+    savedViews: savedViewsQuery.data,
     documents,
     viewSegmentOptions,
-    docsQuery: isLocalOnly
-      ? {
-          ...docsQuery,
-          documents: localDocs.data,
-          isPending: localDocs.isPending,
-          isError: false,
-          hasNextPage: false,
-          isFetchingNextPage: false,
-          refetch: localDocs.refetch,
-        }
-      : docsQuery,
+    docsQuery: {
+      documents: sourceDocuments,
+      isPending: docsQuery.isPending,
+      isError: docsQuery.isError,
+      hasNextPage: docsQuery.hasNextPage,
+      isFetchingNextPage: docsQuery.isFetchingNextPage,
+      fetchNextPage: docsQuery.fetchNextPage,
+      refetch: docsQuery.refetch,
+    },
     handleRefreshDocs,
     handleApplySavedView,
     ...relations,

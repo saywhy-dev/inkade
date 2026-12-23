@@ -20,8 +20,8 @@ import {
   useInkadeMutation,
   useInkadeRevisionDiff,
   useInkadeRevisions,
-  useOptionalInkadeSdkContext,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
 import { useQueryClient } from "@tanstack/react-query";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";

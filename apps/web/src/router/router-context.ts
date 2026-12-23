@@ -1,4 +1,4 @@
-import type { SyncEngineContextValue } from "@inkade/sdk/react";
+import type { SyncEngineContextValue } from "@inkade/client-runtime";
 import type { QueryClient } from "@tanstack/react-query";
 
 export type WebRouterSyncContext = SyncEngineContextValue;

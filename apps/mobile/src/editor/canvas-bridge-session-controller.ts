@@ -323,8 +323,6 @@ export class CanvasBridgeSessionController {
     if (!this.canvasReady && !this.destroyed && statusCode >= 400) {
       this.setInitState("error");
       this.emitStateChange();
-    }
-    if (statusCode >= 400) {
       this.options.onLoadError?.(message);
     }
   }

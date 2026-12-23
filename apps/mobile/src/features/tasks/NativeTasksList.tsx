@@ -4,8 +4,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTabDockBottomPadding } from "../../components/native/index.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
 import { buildMobileTaskRoutePath } from "../../shell/deep-link-mapper.ts";
+import { useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -41,9 +41,8 @@ export function NativeTasksList({
   const resolvedBottomPadding = useTabDockBottomPadding(bottomPadding);
   const connection = useAppStore((s) => s.connection);
   const sessionMode = useAppStore((s) => s.sessionMode);
-  const isLocalOnly = sessionMode === "local_only";
+  const isLocalVaultMode = useIsLocalVaultMode();
   const isQueryEnabled = isMobileWorkspaceQueryEnabled({ connection, sessionMode });
-  const localVaultSession = useOptionalLocalVaultSession();
   const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const isOnline = useAppStore((s) => s.isOnline);
   const isConnected = connection.status === "connected";
@@ -68,9 +67,7 @@ export function NativeTasksList({
 
   const lookups = useNativeTaskLookups({
     isConnected,
-    isLocalOnly,
     isQueryEnabled,
-    localVaultSession,
     isOnline,
     spaceId,
     workspaceId,
@@ -105,8 +102,8 @@ export function NativeTasksList({
   const selectedProject = selectedProjectId
     ? (lookups.projectsById.get(selectedProjectId) ?? null)
     : null;
-  const canCreate = isLocalOnly
-    ? Boolean(localVaultSession?.principal.canWrite)
+  const canCreate = isLocalVaultMode
+    ? writeAccess.canWrite
     : lookups.activeSpaces.some((s) => writeAccess.canWriteInSpace(s.id)) &&
       (!selectedProject || writeAccess.canWriteInSpace(selectedProject.spaceId));
 

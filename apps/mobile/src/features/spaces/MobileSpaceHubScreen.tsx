@@ -2,29 +2,25 @@ import {
   COMMENT_STATUS_FILTERS,
   SPACE_HUB_TABS,
   type AdeThreadBinding,
+  type DocumentSummary,
+  type EntityCommentListItem,
+  type PaginatedDocumentListResponse,
+  type PaginatedTaskListResponse,
+  type ProjectWithTaskStats,
+  type SpaceId,
   type SpaceHubTab,
-  DocumentSummary,
-  EntityCommentListItem,
-  ProjectWithTaskStats,
-  Space,
-  SpaceId,
-  TaskRecord,
+  type TaskRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  useInfiniteInkadeDocuments,
-  useInfiniteInkadeTasks,
   useInkadeEntityComments,
-  useInkadeProjects,
-  useInkadeSpaces,
   useInkadeSpaceSummary,
   useInkadeThreadBindings,
-  useLocalFirstTaskMutations,
-} from "@inkade/sdk/react";
-import type { LocalReplicaStore } from "@inkade/sync-engine";
+} from "@inkade/client-runtime";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useMobileBackAction } from "../../navigation/mobile-navigation.ts";
 import { StyleSheet, View } from "react-native";
 import {
@@ -37,13 +33,11 @@ import {
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
-import { selectActiveSpaces } from "../../lib/view-models.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
 import {
-  readLocalVaultSpaceHubData,
-  useLocalVaultReplicaValue,
-  type LocalVaultSpaceHubData,
-} from "../../shell/local-vault-queries.ts";
+  useMobileWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+} from "../../providers/workspace-data-adapter-context.ts";
+import { getWorkspaceAdapterEpoch, useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -65,77 +59,127 @@ export interface MobileSpaceHubScreenProps {
 }
 
 const SPACE_HUB_COMMENTS_LIMIT = 100;
-const EMPTY_SPACES: readonly Space[] = [];
-const EMPTY_DOCS: readonly DocumentSummary[] = [];
-const EMPTY_PROJECTS: readonly ProjectWithTaskStats[] = [];
+const SPACE_HUB_DOCS_PAGE_SIZE = 50;
+const SPACE_HUB_TASKS_PAGE_SIZE = 100;
 const EMPTY_BINDINGS: readonly AdeThreadBinding[] = [];
 const EMPTY_COMMENTS: readonly EntityCommentListItem[] = [];
-const EMPTY_LOCAL_SPACE_HUB: LocalVaultSpaceHubData = {
-  space: null,
-  childSpaces: [],
-  documents: [],
-  tasks: [],
-  projects: [],
-};
+const EMPTY_PROJECTS: readonly ProjectWithTaskStats[] = [];
 
 function useSpaceHubData(spaceId: SpaceId | undefined) {
   const { t } = useInkadeTranslation();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const queryClient = useQueryClient();
+  const adapter = useMobileWorkspaceDataAdapter();
+  const isLocalVaultMode = useIsLocalVaultMode();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
-  const localVaultSession = useOptionalLocalVaultSession();
 
-  const remoteEnabled = !isLocalOnly && isConnected && Boolean(spaceId);
-  const spacesQuery = useInkadeSpaces({ enabled: !isLocalOnly && isConnected });
-  const summaryQuery = useInkadeSpaceSummary(spaceId, { enabled: remoteEnabled });
-  const docsQuery = useInfiniteInkadeDocuments({ spaceId }, { enabled: remoteEnabled });
-  const tasksQuery = useInfiniteInkadeTasks({ spaceId, includeCompleted: true }, { enabled: remoteEnabled });
-  const projectsQuery = useInkadeProjects({ spaceId, includeArchived: false }, { enabled: remoteEnabled });
-  const threadsQuery = useInkadeThreadBindings({}, { enabled: remoteEnabled });
+  const hubEnabled = isQueryEnabled && Boolean(spaceId) && adapter !== null;
+  const remoteCollabEnabled = !isLocalVaultMode && isConnected && Boolean(spaceId);
+  const spaceKey = spaceId ? spaceId : "none";
+  const adapterMode = adapter ? adapter.mode : "none";
+  const adapterEpoch = getWorkspaceAdapterEpoch(adapter);
+
+  const spaceQuery = useWorkspaceAdapterValue(
+    adapter,
+    hubEnabled,
+    (activeAdapter) => (spaceId ? activeAdapter.spaces.get(spaceId) : Promise.resolve(null)),
+    null,
+    `space-hub-space:${spaceKey}`,
+  );
+  const docsQueryKey = useMemo(
+    () => ["workspace-adapter-space-hub-docs", adapterMode, adapterEpoch, spaceKey] as const,
+    [adapterEpoch, adapterMode, spaceKey],
+  );
+  const docsQuery = useInfiniteQuery<PaginatedDocumentListResponse, Error>({
+    queryKey: docsQueryKey,
+    enabled: hubEnabled,
+    initialPageParam: null as string | null,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: ({ pageParam }) => {
+      if (!adapter || !spaceId) {
+        return Promise.resolve({ documents: [], total: 0, hasMore: false, nextCursor: null });
+      }
+      const cursor = typeof pageParam === "string" && pageParam.length > 0 ? pageParam : null;
+      return adapter.documents.listPage({ spaceId, trashedOnly: false }, cursor, SPACE_HUB_DOCS_PAGE_SIZE);
+    },
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
+  });
+  const tasksQueryKey = useMemo(
+    () => ["workspace-adapter-space-hub-tasks", adapterMode, adapterEpoch, spaceKey] as const,
+    [adapterEpoch, adapterMode, spaceKey],
+  );
+  const tasksQuery = useInfiniteQuery<PaginatedTaskListResponse, Error>({
+    queryKey: tasksQueryKey,
+    enabled: hubEnabled,
+    initialPageParam: null as string | null,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: ({ pageParam }) => {
+      if (!adapter || !spaceId) {
+        return Promise.resolve({ tasks: [], total: 0, hasMore: false, nextCursor: null });
+      }
+      const cursor = typeof pageParam === "string" && pageParam.length > 0 ? pageParam : undefined;
+      return adapter.tasks.listPage({
+        spaceId,
+        includeCompleted: true,
+        limit: SPACE_HUB_TASKS_PAGE_SIZE,
+        ...(cursor ? { cursor } : {}),
+      });
+    },
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
+  });
+  useEffect(() => {
+    if (!hubEnabled || !adapter) return;
+    return adapter.subscribe(() => {
+      void queryClient.invalidateQueries({ queryKey: docsQueryKey });
+      void queryClient.invalidateQueries({ queryKey: tasksQueryKey });
+    });
+  }, [adapter, docsQueryKey, hubEnabled, queryClient, tasksQueryKey]);
+  const projectsQuery = useWorkspaceAdapterValue(
+    adapter,
+    hubEnabled,
+    (activeAdapter) =>
+      spaceId
+        ? activeAdapter.projects.list({ spaceId, includeArchived: false })
+        : Promise.resolve(EMPTY_PROJECTS),
+    EMPTY_PROJECTS,
+    `space-hub-projects:${spaceKey}`,
+  );
+  const summaryQuery = useInkadeSpaceSummary(spaceId, { enabled: remoteCollabEnabled });
+  const threadsQuery = useInkadeThreadBindings({}, { enabled: remoteCollabEnabled });
   const commentsQuery = useInkadeEntityComments(
     { spaceId, status: COMMENT_STATUS_FILTERS.byKey.Open, limit: SPACE_HUB_COMMENTS_LIMIT },
-    { enabled: remoteEnabled },
-  );
-  const localHubReader = useCallback(
-    (replica: LocalReplicaStore) =>
-      spaceId ? readLocalVaultSpaceHubData(replica, spaceId) : Promise.resolve(EMPTY_LOCAL_SPACE_HUB),
-    [spaceId],
-  );
-  const localHub = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled && Boolean(spaceId),
-    localHubReader,
-    EMPTY_LOCAL_SPACE_HUB,
-    `space-hub:${spaceId ? spaceId : "none"}`,
+    { enabled: remoteCollabEnabled },
   );
 
-  const activeSpaces = useMemo(
-    () => selectActiveSpaces(spacesQuery.data ?? EMPTY_SPACES),
-    [spacesQuery.data],
-  );
-  const currentSpace = useMemo(() => {
-    if (isLocalOnly) return localHub.data.space;
-    return activeSpaces.find((space) => space.id === spaceId) ?? null;
-  }, [activeSpaces, isLocalOnly, localHub.data.space, spaceId]);
-  const docs = isLocalOnly ? localHub.data.documents : docsQuery.documents;
-  const tasks = isLocalOnly ? localHub.data.tasks : tasksQuery.tasks;
-  const projects = useMemo(
-    () => (isLocalOnly ? localHub.data.projects : (projectsQuery.data ?? EMPTY_PROJECTS)),
-    [isLocalOnly, localHub.data.projects, projectsQuery.data],
-  );
+  const currentSpace = spaceQuery.data;
+  const docs = useMemo(() => {
+    const out: DocumentSummary[] = [];
+    for (const page of docsQuery.data?.pages ?? []) out.push(...page.documents);
+    return out;
+  }, [docsQuery.data]);
+  const tasks = useMemo(() => {
+    const out: TaskRecord[] = [];
+    for (const page of tasksQuery.data?.pages ?? []) out.push(...page.tasks);
+    return out;
+  }, [tasksQuery.data]);
+  const projects = projectsQuery.data;
   const pinnedDocs = useMemo(
     () =>
-      isLocalOnly
-        ? docs.filter((doc) => doc.pinned && doc.trashedAt === null)
-        : (summaryQuery.data?.pinnedDocuments ?? EMPTY_DOCS),
-    [docs, isLocalOnly, summaryQuery.data?.pinnedDocuments],
+      !isLocalVaultMode && summaryQuery.data?.pinnedDocuments
+        ? summaryQuery.data.pinnedDocuments
+        : docs.filter((doc) => doc.pinned && doc.trashedAt === null),
+    [docs, isLocalVaultMode, summaryQuery.data?.pinnedDocuments],
   );
-  const summary = isLocalOnly ? undefined : summaryQuery.data;
+  const summary = isLocalVaultMode ? undefined : summaryQuery.data;
   const commentsTruncated =
-    !isLocalOnly && (commentsQuery.data?.length ?? 0) >= SPACE_HUB_COMMENTS_LIMIT;
+    !isLocalVaultMode && (commentsQuery.data?.length ?? 0) >= SPACE_HUB_COMMENTS_LIMIT;
   const collabGroups = useMemo(
     () =>
-      !isLocalOnly && spaceId
+      !isLocalVaultMode && spaceId
         ? buildSpaceCollaborationGroups({
             spaceId,
             spaceDocs: docs,
@@ -145,14 +189,13 @@ function useSpaceHubData(spaceId: SpaceId | undefined) {
             untitledFallback: t("document.untitledPlaceholder"),
           })
         : [],
-    [commentsQuery.data, docs, isLocalOnly, pinnedDocs, spaceId, t, threadsQuery.data],
+    [commentsQuery.data, docs, isLocalVaultMode, pinnedDocs, spaceId, t, threadsQuery.data],
   );
 
   return {
-    isLocalOnly,
-    localVaultSession,
-    localHub,
-    spacesQuery,
+    adapter,
+    isLocalVaultMode,
+    spaceQuery,
     summaryQuery,
     docsQuery,
     tasksQuery,
@@ -167,11 +210,9 @@ function useSpaceHubData(spaceId: SpaceId | undefined) {
     summary,
     commentsTruncated,
     collabGroups,
-    spacePending: isLocalOnly ? localHub.isPending : spacesQuery.isPending,
-    spaceSuccess: isLocalOnly
-      ? !localHub.isPending && localHub.error === null
-      : spacesQuery.isSuccess,
-    spaceError: isLocalOnly ? localHub.error !== null : spacesQuery.isError,
+    spacePending: spaceQuery.isPending,
+    spaceSuccess: !spaceQuery.isPending && spaceQuery.error === null,
+    spaceError: spaceQuery.error !== null,
   };
 }
 
@@ -188,20 +229,19 @@ function SpaceHubTabBody({
   readonly onToggleTask: (task: TaskRecord) => void;
   readonly hapticsEnabled: boolean;
 }): React.ReactElement | null {
-  const { isLocalOnly, localHub, docsQuery, tasksQuery, projectsQuery, commentsQuery, threadsQuery } =
-    hub;
+  const { isLocalVaultMode, docsQuery, tasksQuery, projectsQuery, commentsQuery, threadsQuery } = hub;
   if (activeTab === SPACE_HUB_TABS.byKey.Docs) {
     return (
       <SpaceHubDocsTab
         documents={hub.docs}
         pinnedDocuments={hub.pinnedDocs}
-        isPending={isLocalOnly ? localHub.isPending : docsQuery.isPending}
-        isError={isLocalOnly ? localHub.error !== null : docsQuery.isError}
-        onRetry={() => void (isLocalOnly ? localHub.refetch() : docsQuery.refetch())}
-        hasNextPage={!isLocalOnly && docsQuery.hasNextPage}
-        isFetchingNextPage={!isLocalOnly && docsQuery.isFetchingNextPage}
+        isPending={docsQuery.isPending}
+        isError={docsQuery.isError}
+        onRetry={() => void docsQuery.refetch()}
+        hasNextPage={docsQuery.hasNextPage}
+        isFetchingNextPage={docsQuery.isFetchingNextPage}
         onLoadMore={() => {
-          if (!isLocalOnly && docsQuery.hasNextPage && !docsQuery.isFetchingNextPage) {
+          if (docsQuery.hasNextPage && !docsQuery.isFetchingNextPage) {
             void docsQuery.fetchNextPage();
           }
         }}
@@ -213,13 +253,13 @@ function SpaceHubTabBody({
     return (
       <SpaceHubTasksTab
         tasks={hub.tasks}
-        isPending={isLocalOnly ? localHub.isPending : tasksQuery.isPending}
-        isError={isLocalOnly ? localHub.error !== null : tasksQuery.isError}
-        onRetry={() => void (isLocalOnly ? localHub.refetch() : tasksQuery.refetch())}
-        hasNextPage={!isLocalOnly && tasksQuery.hasNextPage}
-        isFetchingNextPage={!isLocalOnly && tasksQuery.isFetchingNextPage}
+        isPending={tasksQuery.isPending}
+        isError={tasksQuery.isError}
+        onRetry={() => void tasksQuery.refetch()}
+        hasNextPage={tasksQuery.hasNextPage}
+        isFetchingNextPage={tasksQuery.isFetchingNextPage}
         onLoadMore={() => {
-          if (!isLocalOnly && tasksQuery.hasNextPage && !tasksQuery.isFetchingNextPage) {
+          if (tasksQuery.hasNextPage && !tasksQuery.isFetchingNextPage) {
             void tasksQuery.fetchNextPage();
           }
         }}
@@ -233,9 +273,9 @@ function SpaceHubTabBody({
     return (
       <SpaceHubProjectsTab
         projects={hub.projects}
-        isPending={isLocalOnly ? localHub.isPending : projectsQuery.isPending}
-        isError={isLocalOnly ? localHub.error !== null : projectsQuery.isError}
-        onRetry={() => void (isLocalOnly ? localHub.refetch() : projectsQuery.refetch())}
+        isPending={projectsQuery.isPending}
+        isError={projectsQuery.error !== null}
+        onRetry={() => void projectsQuery.refetch()}
         hapticsEnabled={hapticsEnabled}
       />
     );
@@ -243,12 +283,12 @@ function SpaceHubTabBody({
   return (
     <SpaceHubCollabTab
       groups={hub.collabGroups}
-      isPending={!isLocalOnly && commentsQuery.isPending && threadsQuery.isPending}
-      isError={!isLocalOnly && commentsQuery.isError && threadsQuery.isError}
+      isPending={!isLocalVaultMode && commentsQuery.isPending && threadsQuery.isPending}
+      isError={!isLocalVaultMode && commentsQuery.isError && threadsQuery.isError}
       commentsTruncated={hub.commentsTruncated}
       commentsLimit={SPACE_HUB_COMMENTS_LIMIT}
       onRetry={() => {
-        if (isLocalOnly) return;
+        if (isLocalVaultMode) return;
         void commentsQuery.refetch();
         void threadsQuery.refetch();
       }}
@@ -273,26 +313,25 @@ export function MobileSpaceHubScreen({
   }, [initialTab, spaceId]);
 
   const hub = useSpaceHubData(spaceId);
-  const { isLocalOnly, localVaultSession, localHub, spacesQuery, summaryQuery, docsQuery, tasksQuery, currentSpace, docs, tasks, projects, summary, commentsTruncated, collabGroups } = hub;
-  const taskMutations = useLocalFirstTaskMutations();
+  const { adapter, isLocalVaultMode, spaceQuery, summaryQuery, docsQuery, tasksQuery, currentSpace, docs, tasks, projects, summary, commentsTruncated, collabGroups } = hub;
   const taskWriteAccess = useMobileWriteAccess({ spaceId, entityType: "task" });
 
   const openTaskCount = useMemo<number | undefined>(() => {
-    if (isLocalOnly || !tasksQuery.hasNextPage) return partitionSpaceTasks(tasks).open.length;
+    if (!tasksQuery.hasNextPage) return partitionSpaceTasks(tasks).open.length;
     return summary?.openTaskCount;
-  }, [isLocalOnly, summary?.openTaskCount, tasks, tasksQuery.hasNextPage]);
+  }, [summary?.openTaskCount, tasks, tasksQuery.hasNextPage]);
   const docsCount = useMemo<number | undefined>(() => {
-    if (isLocalOnly || !docsQuery.hasNextPage) return docs.filter((d) => d.trashedAt === null).length;
+    if (!docsQuery.hasNextPage) return docs.filter((d) => d.trashedAt === null).length;
     return summary?.documentCount;
-  }, [docs, docsQuery.hasNextPage, isLocalOnly, summary?.documentCount]);
+  }, [docs, docsQuery.hasNextPage, summary?.documentCount]);
   const collabCount = useMemo<number | undefined>(() => {
-    if (isLocalOnly) return 0;
+    if (isLocalVaultMode) return 0;
     if (summary !== undefined) return resolveSpaceCollaborationCount(summary);
     if (!commentsTruncated) {
       return collabGroups.reduce((acc, g) => acc + g.threads.length + g.comments.length, 0);
     }
     return undefined;
-  }, [collabGroups, commentsTruncated, isLocalOnly, summary]);
+  }, [collabGroups, commentsTruncated, isLocalVaultMode, summary]);
 
   const showCollabTab =
     initialTab === SPACE_HUB_TABS.byKey.Collab || (collabCount ?? 0) > 0 || collabGroups.length > 0;
@@ -332,17 +371,10 @@ export function MobileSpaceHubScreen({
   const handleBack = useMobileBackAction("/(tabs)/library");
 
   const handleToggleTask = (task: TaskRecord): void => {
-    if (!taskWriteAccess.canWrite) return;
+    if (!taskWriteAccess.canWrite || !adapter) return;
     void triggerSelectionHaptic(hapticsEnabled);
-    const pending = isLocalOnly
-      ? localVaultSession?.writer.toggleTaskCompleted(task.id, task.completedAt === null)
-      : taskMutations.complete.mutateAsync({
-          taskId: task.id,
-          completed: task.completedAt === null,
-          baseVersion: task.version,
-        });
-    if (!pending) return;
-    void pending
+    void adapter.tasks
+      .complete(task.id, task.completedAt === null)
       .then(() => {
         showToast({ message: t("mobile.tasks.statusUpdatedToast"), tone: "success" });
       })
@@ -386,12 +418,8 @@ export function MobileSpaceHubScreen({
           variant="error"
           title={t("mobile.spaceHub.loadFailed")}
           onAction={() => {
-            if (isLocalOnly) {
-              void localHub.refetch();
-              return;
-            }
-            void spacesQuery.refetch();
-            void summaryQuery.refetch();
+            void spaceQuery.refetch();
+            if (!isLocalVaultMode) void summaryQuery.refetch();
           }}
         />
       </MobileScreen>

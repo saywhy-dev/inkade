@@ -148,3 +148,24 @@ export async function fetchSidePanelLookupHydration(input: {
 
   return { lookup: res, noteDrafts, nextSpaces, fallbackSpaceId };
 }
+
+export function buildHydratedLookupPatch(
+  hydrated: SidePanelLookupHydration,
+  editedFlags: { readonly titleEdited: boolean; readonly tagsEdited: boolean },
+): Partial<ReturnType<typeof useSidePanelStore.getState>> {
+  const { lookup: res, noteDrafts, nextSpaces, fallbackSpaceId } = hydrated;
+  return {
+    connectionStatus: "connected",
+    connectionError: "",
+    lookup: res,
+    noteDrafts,
+    ...(res.found && res.document && !editedFlags.titleEdited
+      ? { clipTitleDraft: res.document.title }
+      : {}),
+    ...(res.found && res.document && !editedFlags.tagsEdited
+      ? { clipTagsDraft: [...res.document.tags] }
+      : {}),
+    ...(nextSpaces ? { spaces: nextSpaces } : {}),
+    ...(fallbackSpaceId ? { spaceId: fallbackSpaceId } : {}),
+  };
+}

@@ -1,5 +1,5 @@
 import { t } from "@inkade/i18n";
-import type { SessionIdentity } from "@inkade/sdk";
+import type { SessionIdentity } from "@inkade/client-runtime/controllers";
 import { clearUserScopedLocalStorage } from "./user-scoped-storage.ts";
 import { invokeRegisteredWebIdentitySwitchPurge } from "./sync-session-purge.ts";
 import { quarantineWebIdentitySwitchSharedDrafts, resolveCurrentWebSessionIdentity } from "./sync-runtime/web-session-fence.ts";

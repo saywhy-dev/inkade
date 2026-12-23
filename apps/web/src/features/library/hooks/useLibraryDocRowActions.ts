@@ -1,7 +1,8 @@
 import type { DocumentRecord, DocumentSummary, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useCreateShareLinkMutation, useInkadeClient, useInkadeMutation } from "@inkade/sdk/react";
+import { useCreateShareLinkMutation, useInkadeMutation } from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { useCallback } from "react";
 import { buildPublicShareUrl, resolveWebAppBaseUrl } from "../../../lib/public-urls.ts";
 import { dispatchOrOpenThreadDialog } from "../../shell/embed-host-bridge.ts";

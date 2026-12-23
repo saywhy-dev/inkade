@@ -6,7 +6,7 @@ import {
   type DocumentSummary,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeDocument } from "@inkade/sdk/react";
+import { useInkadeDocument } from "@inkade/client-runtime";
 import { ArchiveDownIcon } from "@solar-icons/react-native/linear/archive-down";
 import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
 import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";

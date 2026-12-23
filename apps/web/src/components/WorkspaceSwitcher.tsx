@@ -1,7 +1,7 @@
 import type { WorkspaceId, WorkspaceMembershipSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
-import { useInkadeWorkspaces, useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useInkadeWorkspaces, useOptionalSyncEngine } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Badge,

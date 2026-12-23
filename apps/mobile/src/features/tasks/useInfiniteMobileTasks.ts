@@ -6,10 +6,10 @@ import {
   executeReplicaFirstQuery,
   readReplicaTaskPage,
   resolveReplicaFirstStaleTime,
-  useInkadeClient,
   useOptionalSyncEngine,
   useRealtimeReplicaFresh,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 

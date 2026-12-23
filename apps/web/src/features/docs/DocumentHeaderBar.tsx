@@ -10,7 +10,7 @@ import type {
   DocumentAutosaveStatus,
 } from "@inkade/core";
 import { TypographySettingsPanel, type ReaderTypographyPrefs } from "@inkade/editor/core";
-import type { DocumentSyncStatus } from "@inkade/sdk/react";
+import type { DocumentSyncStatus } from "@inkade/client-runtime";
 import { PaneHeader, Popover, PopoverPopup } from "@inkade/ui";
 import type React from "react";
 import { useRef, useState } from "react";

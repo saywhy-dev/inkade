@@ -5,10 +5,10 @@ import {
 } from "@inkade/core";
 import {
   createSyncRuntimeCoordinator,
-  type InvalidationSink,
   type ObjectReplicaController,
   type SyncRuntimeCoordinator,
-} from "@inkade/sdk";
+} from "@inkade/client-runtime/controllers";
+import type { InvalidationSink } from "@inkade/sdk";
 import {
   SingleTabLeaderElector,
   SyncEngine,

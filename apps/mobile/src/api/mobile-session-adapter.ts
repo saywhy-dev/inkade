@@ -5,7 +5,7 @@ import {
   type RemoteRevocationResult,
   type SessionIdentity,
   type SupplementalEscapeDraft,
-} from "@inkade/sdk";
+} from "@inkade/client-runtime/controllers";
 import {
   computeSyncNamespace,
   type OutboxEscapeBundle,

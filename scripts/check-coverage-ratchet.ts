@@ -103,6 +103,7 @@ export const DEFAULT_COVERAGE_THRESHOLDS: readonly CoverageThreshold[] = [
   { prefix: "apps/mobile/src/", minLinePct: 74, minTrueSourceLinePct: 69, minInstrumentedFilePct: 96 },
   { prefix: "packages/sync-engine/src/core/", minLinePct: 79, minTrueSourceLinePct: 78, minInstrumentedFilePct: 96 },
   { prefix: "packages/sdk/src/", minLinePct: 80, minTrueSourceLinePct: 83, minInstrumentedFilePct: 98 },
+  { prefix: "packages/client-runtime/src/", minLinePct: 80, minTrueSourceLinePct: 83, minInstrumentedFilePct: 98 },
   { prefix: "apps/web/src/lib/", minLinePct: 70, minTrueSourceLinePct: 66, minInstrumentedFilePct: 94 },
   {
     prefix: "apps/web/src/features/mobile-editor/",
@@ -417,10 +418,10 @@ export function summarizeCoverageByLongestPrefix(
   for (const [rel, ownerPrefix] of ownerByFile) {
     const totals = bucketTotals.get(ownerPrefix);
     if (!totals) continue;
-    totalSourceFiles += 1;
-    totals.totalSourceFiles += 1;
     const record = records.get(rel);
     if (record) {
+      totalSourceFiles += 1;
+      totals.totalSourceFiles += 1;
       instrumentedFiles += 1;
       linesHit += record.lh;
       linesFound += record.lf;
@@ -433,6 +434,9 @@ export function summarizeCoverageByLongestPrefix(
         const path = resolve(rootDir, rel);
         uninstrumented = existsSync(path) ? countEffectiveSourceLines(readFileSync(path, "utf8")) : 0;
       }
+      if (uninstrumented === 0) continue;
+      totalSourceFiles += 1;
+      totals.totalSourceFiles += 1;
       uninstrumentedSourceLines += uninstrumented;
       totals.uninstrumentedSourceLines += uninstrumented;
     }
@@ -488,6 +492,7 @@ export function auditCoverageRatchet(
     }
 
     let uninstrumentedSourceLines = 0;
+    let totalExecutableSources = instrumentedSources.length;
     for (const rel of sources) {
       if (records.has(rel)) continue;
       let count = effectiveLinesCache.get(rel);
@@ -496,10 +501,14 @@ export function auditCoverageRatchet(
         count = existsSync(path) ? countEffectiveSourceLines(readFileSync(path, "utf8")) : 0;
         effectiveLinesCache.set(rel, count);
       }
+      // Pure type/interface modules (0 runtime statements) absent from LCOV carry no
+      // executable code to instrument and must not deflate instrumentedFilePct.
+      if (count === 0) continue;
+      totalExecutableSources += 1;
       uninstrumentedSourceLines += count;
     }
 
-    const instrumentedFilePct = pct(instrumentedSources.length, sources.length);
+    const instrumentedFilePct = pct(instrumentedSources.length, totalExecutableSources);
     const linePct = pct(linesHit, linesFound);
     const effectiveSourceLines = linesFound + uninstrumentedSourceLines;
     const trueSourceLinePct = pct(linesHit, effectiveSourceLines);
@@ -518,10 +527,10 @@ export function auditCoverageRatchet(
     } else {
       if (instrumentedFilePct < threshold.minInstrumentedFilePct) {
         failures.push(
-          `instrumentedFiles=${instrumentedSources.length}/${sources.length} (${instrumentedFilePct}%) < ${threshold.minInstrumentedFilePct}%`,
+          `instrumentedFiles=${instrumentedSources.length}/${totalExecutableSources} (${instrumentedFilePct}%) < ${threshold.minInstrumentedFilePct}%`,
         );
       }
-      if (sources.length === 0 || linesFound === 0) {
+      if (totalExecutableSources === 0 || linesFound === 0) {
         failures.push("no instrumented source lines (0/0 is a failure, not 100%)");
       }
       if (linePct < threshold.minLinePct) {
@@ -543,7 +552,7 @@ export function auditCoverageRatchet(
     return {
       prefix: threshold.prefix,
       instrumentedFiles: instrumentedSources.length,
-      totalSourceFiles: sources.length,
+      totalSourceFiles: totalExecutableSources,
       instrumentedFilePct,
       linesHit,
       linesFound,

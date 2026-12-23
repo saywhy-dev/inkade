@@ -23,12 +23,10 @@ import {
   hydrateQueryClientFromLocalVault,
   normalizeLocalVaultDocument,
   readLocalVaultDailyOutline,
-  readLocalVaultDocuments,
-  readLocalVaultSpaces,
   readLocalVaultTasks,
-  searchLocalVault,
-  useLocalVaultReplicaValue,
 } from "../../src/shell/local-vault-queries.ts";
+import { useWorkspaceAdapterValue } from "../../src/providers/workspace-data-adapter-context.ts";
+import { createLocalVaultAdapter } from "../../src/storage/local-vault-adapter.ts";
 import { buildMobileCrashDraftKvKey, setMobileDraftSafetyControllerForTesting } from "../../src/storage/draft-safety-store.ts";
 import { readKvString, removeKvKey } from "../../src/storage/kv.ts";
 import { isMobileWorkspaceQueryEnabled } from "../../src/shell/mobile-session-mode.ts";
@@ -334,11 +332,15 @@ describe("S4.3-fix-mobile-ui: local_only end-to-end main screens, capture, and z
     expect(useAppStore.getState().connection.status).toBe("unconfigured");
     expect(isMobileWorkspaceQueryEnabled(useAppStore.getState())).toBe(true);
 
-    // Direct local vault query verification + hydration into QueryClient.
+    // Direct local vault adapter verification + hydration into QueryClient.
     const queryClient = new QueryClient();
     await hydrateQueryClientFromLocalVault(queryClient, session);
-    const spaces = await readLocalVaultSpaces(session.observedReplicaStore);
-    const docs = await readLocalVaultDocuments(session.observedReplicaStore);
+    const localAdapter = createLocalVaultAdapter({
+      handle: session.handle,
+      writer: session.writer,
+    });
+    const spaces = await localAdapter.spaces.list();
+    const docs = await localAdapter.documents.list();
     const tasks = await readLocalVaultTasks(session.observedReplicaStore);
     const daily = await readLocalVaultDailyOutline(session.observedReplicaStore, todayIso);
     expect(spaces.length).toBeGreaterThanOrEqual(1);
@@ -347,17 +349,15 @@ describe("S4.3-fix-mobile-ui: local_only end-to-end main screens, capture, and z
     expect(tasks.map((t) => t.title)).toContain("Pack solar charger");
     expect(daily?.nodes.map((n) => n.contentMarkdown)).toContain("Morning local log entry");
 
-    const searchRes = await searchLocalVault(session, {
+    const searchRes = await localAdapter.searchEnriched({
       query: "solar",
-      kindFilter: "all",
     });
-    expect(searchRes.items.some((i) => i.title === "Pack solar charger")).toBe(true);
+    expect(searchRes.some((i) => i.title === "Pack solar charger")).toBe(true);
 
-    const docSearchRes = await searchLocalVault(session, {
+    const docSearchRes = await localAdapter.searchEnriched({
       query: "Offline Field",
-      kindFilter: "all",
     });
-    expect(docSearchRes.items.some((i) => i.title === "Offline Field Manual")).toBe(true);
+    expect(docSearchRes.some((i) => i.title === "Offline Field Manual")).toBe(true);
 
     // Drive real Library, Daily, and Tasks UI hooks under local_only provider.
     let latestLibrary: ReturnType<typeof useLibraryTabState> | null = null;
@@ -530,7 +530,7 @@ describe("S4.3-fix-mobile-ui: local_only end-to-end main screens, capture, and z
     }
   });
 
-  test("regression C1: useLocalVaultReplicaValue with an inline arrow reader reads exactly once without a re-render loop", async () => {
+  test("regression C1: useWorkspaceAdapterValue with an inline arrow reader reads exactly once without a re-render loop", async () => {
     const vaultId = createLocalVaultId();
     const db = new Database(":memory:");
     activeDb = db;
@@ -541,17 +541,21 @@ describe("S4.3-fix-mobile-ui: local_only end-to-end main screens, capture, and z
       blobFs: createInMemoryBlobFs(),
     });
     activeSession = session;
+    const localAdapter = createLocalVaultAdapter({
+      handle: session.handle,
+      writer: session.writer,
+    });
     let renderCount = 0;
     let readCount = 0;
 
     function InlineReaderProbe(): ReactElement {
       renderCount += 1;
-      const value = useLocalVaultReplicaValue(
-        session,
+      const value = useWorkspaceAdapterValue(
+        localAdapter,
         true,
-        (replica) => {
+        (adapter) => {
           readCount += 1;
-          return Promise.resolve(replica ? ["ok"] : []);
+          return Promise.resolve(adapter ? ["ok"] : []);
         },
         [] as readonly string[],
         "inline-reader-loop-regression",

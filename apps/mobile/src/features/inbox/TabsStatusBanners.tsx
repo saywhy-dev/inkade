@@ -6,7 +6,7 @@ import {
   useInkadeThreadBindings,
   useSyncConflicts,
   useSyncEngineState,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useRouter } from "expo-router";
 import { navigateToTab } from "../../navigation/mobile-navigation.ts";
 import React, { useMemo } from "react";

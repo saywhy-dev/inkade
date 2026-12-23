@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import React, { act } from "react";
 import { asDocumentId, asSpaceId, asWorkspaceId, sha256Hex, type DocumentRecord } from "@inkade/core";
 import { DraftSafetyController, InkadeClient, inkadeQueryKeys } from "@inkade/sdk";
-import { useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useOptionalSyncEngine } from "@inkade/client-runtime";
 import { createSdkSyncTransport, type ActiveEditorRebaseBridge } from "@inkade/sync-engine";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { getSharedMobileSyncStores } from "../storage/sync-sqlite-store.ts";

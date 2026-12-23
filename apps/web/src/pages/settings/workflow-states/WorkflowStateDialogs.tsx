@@ -4,11 +4,8 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import {
-  useInkadeClient,
-  useInkadeProjects,
-  useInkadeSpaces,
-} from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeProjects, useInkadeSpaces } from "@inkade/client-runtime";
 import { useQuery } from "@tanstack/react-query";
 import {
   Button,

@@ -44,7 +44,7 @@ export interface SavedViewDialogDraft {
   readonly visibleColumns?: readonly string[] | null | undefined;
   readonly columnWidths?: Readonly<Record<string, number>> | null | undefined;
 }
-import type { ActiveAgentToolCall, RecentAgentToolFailure } from "@inkade/sdk/react";
+import type { ActiveAgentToolCall, RecentAgentToolFailure } from "@inkade/client-runtime";
 import type { SettingsSectionId } from "../../pages/settings/types.ts";
 import type {
   InspectorFocusSubTarget,

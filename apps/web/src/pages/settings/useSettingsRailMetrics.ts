@@ -2,7 +2,7 @@ import {
   useInkadeStorageBuckets,
   useInkadeTokens,
   useInkadeWorkspaceSummary,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 
 export interface SettingsRailMetrics {
   readonly railTotalDocs: number;

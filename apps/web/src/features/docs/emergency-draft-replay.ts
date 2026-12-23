@@ -5,7 +5,10 @@ import {
   type DocumentAutosaveStatus,
 } from "@inkade/core";
 import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
-import { isOfflineOrNetworkFailure } from "@inkade/sdk/react";
+import {
+  isOfflineOrNetworkFailure,
+  type SingleFlightSaveResult,
+} from "@inkade/client-runtime";
 import type { SyncEngine } from "@inkade/sync-engine";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
@@ -17,39 +20,49 @@ import {
   writeWebArticleEmergencyDraft,
 } from "../shell/web-draft-safety-store.ts";
 import { isSyncOfflineNow } from "../shared/mutation-helpers.ts";
-import type { useDocumentDetailMutations } from "./useDocumentDetailMutations.ts";
+import type { SavePayload } from "./document-autosave-flight.ts";
+import { isQueuedDocumentSaveResult } from "./useDocumentSaveAndOutlineMutations.ts";
+
+export type EmergencyDraftReplayOutcome =
+  | { readonly outcome: "already_synced"; readonly serverBody: string }
+  | { readonly outcome: "saved"; readonly result: SingleFlightSaveResult<DocumentRecord> }
+  | { readonly outcome: "queued"; readonly result: SingleFlightSaveResult<DocumentRecord> }
+  | { readonly outcome: "failed"; readonly result: SingleFlightSaveResult<DocumentRecord> };
 
 export function replayEmergencyDraftOnline(args: {
   readonly client: InkadeClient;
   readonly queryClient: QueryClient;
-  readonly workspaceScope: string;
   readonly documentId: DocumentId;
   readonly doc: DocumentRecord;
   readonly emergency: StoredEmergencyArticleDraft;
-  readonly saveMutateAsync: ReturnType<typeof useDocumentDetailMutations>["saveMutation"]["mutateAsync"];
-  readonly onMarkSynced: (body: string) => void;
-}): Promise<void> {
-  const { client, queryClient, workspaceScope, documentId, doc, emergency, saveMutateAsync, onMarkSynced } = args;
+  readonly enqueueSave: (payload: SavePayload) => Promise<SingleFlightSaveResult<DocumentRecord>>;
+}): Promise<EmergencyDraftReplayOutcome> {
+  const { client, queryClient, documentId, doc, emergency, enqueueSave } = args;
   return client.documents
     .get(documentId)
     .catch(() => doc)
     .then(async (latest) => {
       const latestBody = stripLeadingDuplicateTitle(latest.contentMarkdown, latest.title);
       if (latestBody === emergency.contentMarkdown || latest.contentMarkdown === emergency.contentMarkdown) {
-        clearWebArticleEmergencyDraftIfUnchanged(workspaceScope, documentId, emergency);
         queryClient.setQueryData(inkadeQueryKeys.document(latest.id), latest);
-        onMarkSynced(latestBody);
-        return;
+        return { outcome: "already_synced", serverBody: latestBody } as const;
       }
       const expectedVersion = latestBody === emergency.cleanMarkdown ? latest.version : emergency.baseVersion;
-      await saveMutateAsync({
+      const result = await enqueueSave({
         targetDocId: documentId,
         markdown: emergency.contentMarkdown,
         expectedVersion,
+        baseCleanMarkdown: emergency.cleanMarkdown,
+        strictExpectedVersion: true,
         silent: true,
       });
-      clearWebArticleEmergencyDraftIfUnchanged(workspaceScope, documentId, emergency);
-      onMarkSynced(emergency.contentMarkdown);
+      if (!result.ok) {
+        return { outcome: "failed", result } as const;
+      }
+      if (isQueuedDocumentSaveResult(result.value)) {
+        return { outcome: "queued", result } as const;
+      }
+      return { outcome: "saved", result } as const;
     });
 }
 

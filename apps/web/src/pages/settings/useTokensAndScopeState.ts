@@ -1,3 +1,4 @@
+import { invalidateScopeRules } from "../../lib/query-invalidation.ts";
 import { matchProjectScopeRules } from "@inkade/ade-kit";
 import {
   type ApiTokenId,
@@ -8,7 +9,7 @@ import {
   type TokenScope,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeInvalidations } from "@inkade/sdk";
 import {
   useCreateTokenMutation,
   useInkadeDocuments,
@@ -18,7 +19,7 @@ import {
   useInkadeTokens,
   useRevokeTokenMutation,
   useSessionCapabilities,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useMemo, useReducer } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import type { RuleFormSubmitPayload } from "./scope-rules/ScopeRuleFormDialog.tsx";
@@ -122,9 +123,7 @@ export function useTokensAndScopeState() {
     {
       mutationFn: (client, payload: RuleFormSubmitPayload) =>
         ui.editingRule ? client.scopeRules.update(ui.editingRule.id, payload) : client.scopeRules.create(payload),
-      onSuccessInvalidate: ({ queryClient }) => [
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.scopeRules() }),
-      ],
+      onSuccessInvalidate: ({ queryClient }) => invalidateScopeRules(queryClient),
     },
     {
       onSuccess: () => {
@@ -137,9 +136,7 @@ export function useTokensAndScopeState() {
   const deleteRuleMutation = useInkadeMutation(
     {
       mutationFn: (client, id: ProjectRuleId) => client.scopeRules.delete(id),
-      onSuccessInvalidate: ({ queryClient }) => [
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.scopeRules() }),
-      ],
+      onSuccessInvalidate: ({ queryClient }) => invalidateScopeRules(queryClient),
     },
     {
       onSuccess: () => {

@@ -390,7 +390,7 @@ export const ENTITY_FIELD_MATRIX = {
     },
     collapsed: {
       localVaultReadWrite: "roundtrip",
-      firstBindRemoteCreate: "unsupported_block_migration",
+      firstBindRemoteCreate: "roundtrip",
       serverZipBackup: "omitted_by_design",
       mobileZipBackup: "omitted_by_design",
     },
@@ -414,7 +414,7 @@ export const ENTITY_FIELD_MATRIX = {
     },
     mirrorOfNodeId: {
       localVaultReadWrite: "roundtrip",
-      firstBindRemoteCreate: "unsupported_block_migration",
+      firstBindRemoteCreate: "remapped",
       serverZipBackup: "omitted_by_design",
       mobileZipBackup: "omitted_by_design",
     },
@@ -426,13 +426,13 @@ export const ENTITY_FIELD_MATRIX = {
     },
     rolledOverToDocId: {
       localVaultReadWrite: "roundtrip",
-      firstBindRemoteCreate: "unsupported_block_migration",
+      firstBindRemoteCreate: "remapped",
       serverZipBackup: "omitted_by_design",
       mobileZipBackup: "omitted_by_design",
     },
     embeddedEntity: {
       localVaultReadWrite: "roundtrip",
-      firstBindRemoteCreate: "unsupported_block_migration",
+      firstBindRemoteCreate: "remapped",
       serverZipBackup: "omitted_by_design",
       mobileZipBackup: "omitted_by_design",
     },

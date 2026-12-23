@@ -242,7 +242,12 @@ export function useDocumentDraftAndAutosave({
     setIsDirty, setSelectedReaderQuote, setShowAgentDiff, setViewModeOverride, tocJumpLockUntilRef,
   ]);
 
-  const { handleImmediateSave, cancelDebouncedAutosave, getLatestAckVersion } = useDocumentSingleFlightAutosave({
+  const {
+    handleImmediateSave,
+    cancelDebouncedAutosave,
+    getLatestAckVersion,
+    enqueueSingleFlightSave,
+  } = useDocumentSingleFlightAutosave({
     documentId, doc, editing, isReadOnly, draftMarkdown, canonicalEditorBody,
     setDraftMarkdown, latestDraftRef, lastCleanServerBodyRef, lastCleanServerMarkdownRef, isDirty, setIsDirty,
     setAutosaveStatus, conflict, setConflict, editorRef, saveMutation, onSaveAckRef, autosaveDebounceMs,
@@ -251,7 +256,7 @@ export function useDocumentDraftAndAutosave({
   useDocumentEmergencyDraftLifecycle({
     documentId, doc, isReadOnly, isDirty, hasConflict, conflictServerDoc, canonicalEditorBody, draftMarkdown,
     latestDraftRef, lastCleanServerBodyRef, getLatestAckVersion, editorRef, setDraftMarkdown,
-    setIsDirty, setConflict, setAutosaveStatus, saveMutation, cancelDebouncedAutosave,
+    setIsDirty, setConflict, setAutosaveStatus, saveMutation, enqueueSingleFlightSave, cancelDebouncedAutosave,
   });
 
   useEventListener("beforeunload", (event: BeforeUnloadEvent) => {

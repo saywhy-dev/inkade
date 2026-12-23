@@ -1,6 +1,7 @@
 import type { CommentAnchorKind, CommentColor, SpaceId } from "@inkade/core";
-import { useInkadeEntityComments } from "@inkade/sdk/react";
+import { useInkadeEntityComments } from "@inkade/client-runtime";
 import { useMemo } from "react";
+import { useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { filterLibraryComments } from "./library-helpers.ts";
 
@@ -21,7 +22,7 @@ export function useMobileHighlightsFeed({
   anchorKind = null,
   enabled = true,
 }: UseMobileCommentsFeedOptions = {}) {
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const isLocalVaultMode = useIsLocalVaultMode();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const query = useInkadeEntityComments(
     {
@@ -30,7 +31,7 @@ export function useMobileHighlightsFeed({
       ...(anchorKind ? { anchorKind } : {}),
       limit: 120,
     },
-    { enabled: !isLocalOnly && isConnected && enabled },
+    { enabled: !isLocalVaultMode && isConnected && enabled },
   );
 
   const items = useMemo(

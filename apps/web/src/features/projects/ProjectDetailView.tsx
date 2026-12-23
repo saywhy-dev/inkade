@@ -17,7 +17,7 @@ import {
   useLocalFirstCreateDocument,
   useLocalFirstEntityLinkMutations,
   useLocalFirstProjectMutations,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   Badge,
   Button,

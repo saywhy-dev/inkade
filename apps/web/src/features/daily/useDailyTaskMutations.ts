@@ -8,7 +8,8 @@ import {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useLocalFirstTaskMutations } from "@inkade/sdk/react";
+import { useLocalFirstTaskMutations } from "@inkade/client-runtime";
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import { useQueryClient } from "@tanstack/react-query";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { resolveDefaultWritableSpaceId } from "../shell/new-doc-draft.ts";
@@ -55,7 +56,7 @@ export function useDailyTaskMutations({
         .then((res) => {
           inkadeNotifier.success(t("daily.scheduleUpdatedToast"));
           if (!res.mutationId) {
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+            void invalidateQueryKey(queryClient, inkadeQueryKeys.tasksPrefix());
           }
         })
         .catch((err: unknown) => {
@@ -75,7 +76,7 @@ export function useDailyTaskMutations({
         })
         .then((res) => {
           if (!res.mutationId) {
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+            void invalidateQueryKey(queryClient, inkadeQueryKeys.tasksPrefix());
           }
         })
         .catch((err: unknown) => {
@@ -108,7 +109,7 @@ export function useDailyTaskMutations({
         const res = await localTaskMutations.create.mutateAsync({ input });
         inkadeNotifier.success(t("tasks.quickAddCreatedToast"));
         if (!res.mutationId) {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+          void invalidateQueryKey(queryClient, inkadeQueryKeys.tasksPrefix());
         }
         return res.task;
       } catch (err) {
@@ -131,7 +132,7 @@ export function useDailyTaskMutations({
         baseVersion: vars.task.version,
       });
       if (!res.mutationId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+        void invalidateQueryKey(queryClient, inkadeQueryKeys.tasksPrefix());
       }
     },
   };
@@ -143,7 +144,7 @@ export function useDailyTaskMutations({
         const res = await localTaskMutations.remove.mutateAsync({ taskId: task.id });
         inkadeNotifier.success(t("tasks.deleteSuccessToast"));
         if (!res.mutationId) {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+          void invalidateQueryKey(queryClient, inkadeQueryKeys.tasksPrefix());
         }
       } catch (err) {
         inkadeNotifier.error(t("tasks.deleteFailedToast"), err);
@@ -168,7 +169,7 @@ export function useDailyTaskMutations({
         .then((res) => {
           inkadeNotifier.success(t("daily.yesterdayRolloverScheduledTodayToast"));
           if (!res.mutationId) {
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+            void invalidateQueryKey(queryClient, inkadeQueryKeys.tasksPrefix());
           }
         })
         .catch((err: unknown) => {

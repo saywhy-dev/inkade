@@ -5,7 +5,7 @@ import {
   useInfiniteInkadeTasks,
   useInkadeWorkflowStates,
   useLocalFirstTaskMutations,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { Badge, Button, Card, Checkbox, cn, EmptyState, Skeleton, StatusDot } from "@inkade/ui";
 import { ArrowUpRightIcon, FolderKanbanIcon } from "@inkade/ui/icons";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";

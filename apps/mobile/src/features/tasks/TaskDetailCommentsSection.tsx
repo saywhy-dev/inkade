@@ -6,10 +6,7 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import {
-  useInkadeEntityComments,
-  useLocalFirstEntityCommentMutations,
-} from "@inkade/sdk/react";
+import { useInkadeEntityComments, useLocalFirstEntityCommentMutations } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";

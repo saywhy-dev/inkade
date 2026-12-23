@@ -1,35 +1,27 @@
 import {
-  CORE_ENTITY_TYPES,
-  dailyDateSchema,
-  DOCUMENT_KINDS,
-  documentSlugSchema,
-  documentStatusSchema,
-  ENTITY_LINK_REANCHOR_STATUSES,
-  ENTITY_LINK_RELATION_KINDS,
-  entityLinkAnchorSchema,
-  entityLinkReanchorStatusSchema,
-  isPlainRecord,
-  isValidOrderKey,
-  TASK_PRIORITIES,
-  taskRecurrenceModeSchema,
-  taskRecurrenceRuleSchema,
-  taskScheduleSlotSchema,
-  taskSourceKindSchema,
-  WORKFLOW_STATE_CATEGORIES,
-  type EntityType,
+  CORE_ENTITY_TYPES, DOCUMENT_KINDS, DOCUMENT_VISIBILITIES, ENTITY_LINK_REANCHOR_STATUSES,
+  ENTITY_LINK_RELATION_KINDS, ID_PREFIXES, OBJECT_BLOB_ROLES, SYNC_LIFECYCLE_TRANSITIONS, SYNC_MUTATION_STATUSES,
+  SYNC_OP_NAMES, TASK_PRIORITIES, WORKFLOW_STATE_CATEGORIES, asAttachmentId, dailyDateSchema, documentSlugSchema,
+  documentStatusSchema, entityLinkAnchorSchema, entityLinkReanchorStatusSchema,
+  isBuiltinSeedSpaceId, isClientDeterministicId, isPlainRecord, isSystemSpaceId, isValidOrderKey,
+  normalizeTagKey, taskRecurrenceModeSchema, taskRecurrenceRuleSchema, taskScheduleSlotSchema,
+  taskSourceKindSchema, type AttachmentId, type DocumentId,
+  type EntityType, type LinkId, type ObjectId, type OpenObjectUpsertPayload,
+  type ProjectId, type SpaceId, type SyncMutationOp,
+  type SyncOutlineBatchOperation, type TaskId,
 } from "@inkade/core";
+import {
+  SYNC_LOCAL_INBOX_SPACE_ID, createClientDeterministicId, getEntitySyncMetadata,
+  remapSyncEntityReferences, resolveSyncPushConflictRemap, sha256Hex,
+} from "@inkade/core/pure";
+import { rewriteMarkdownAttachmentsAndLinks, type MigrationOpBuildContext } from "@inkade/migration-core";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
 import {
-  resolveMigrationProjectStatus,
-  resolveMigrationWorkflowState,
-  sortEntitiesTopologically,
-  type MigrationWorkflowState,
+  resolveMigrationProjectStatus, resolveMigrationWorkflowState, sortEntitiesTopologically,
+  type MigrationWorkflowState, type ReconciledTaskAssignedFields,
 } from "./first-bind-migration-helpers.ts";
 
-export interface MigrationHttpError extends Error {
-  readonly status: number;
-  readonly code: string;
-}
+export interface MigrationHttpError extends Error { readonly status: number; readonly code: string; }
 
 export function createHttpError(status: number, code: string, message: string): MigrationHttpError {
   const err = new Error(message) as MigrationHttpError;
@@ -39,860 +31,568 @@ export function createHttpError(status: number, code: string, message: string): 
   return err;
 }
 
-export function readNonEmptyStr(data: Record<string, unknown>, key: string): string | undefined {
-  const val = data[key];
-  if (typeof val !== "string") return undefined;
-  const trimmed = val.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function readStr(data: Record<string, unknown>, key: string): string | undefined {
-  const val = data[key];
-  return typeof val === "string" ? val : undefined;
-}
-
-function readStrEmpty(data: Record<string, unknown>, key: string): string {
-  const val = data[key];
-  return typeof val === "string" ? val : "";
-}
-
-function readStrArray(data: Record<string, unknown>, key: string): string[] {
-  const val = data[key];
-  return Array.isArray(val) ? val.filter((v): v is string => typeof v === "string") : [];
-}
-
-function readPlainRecord(
-  data: Record<string, unknown>,
-  key: string,
-): Record<string, unknown> | undefined {
-  const val = data[key];
-  return isPlainRecord(val) ? val : undefined;
-}
-
-function readInteger(data: Record<string, unknown>, key: string): number | undefined {
-  const val = data[key];
-  return typeof val === "number" && Number.isInteger(val) ? val : undefined;
-}
-
-function readBoundedNumber(
-  data: Record<string, unknown>,
-  key: string,
-  min: number,
-  max: number,
-): number | undefined {
-  const val = data[key];
-  if (typeof val !== "number" || !Number.isFinite(val)) return undefined;
-  return val >= min && val <= max ? val : undefined;
-}
-
-function readScheduledMinute(data: Record<string, unknown>, key: string): number | undefined {
-  const val = data[key];
-  if (typeof val !== "number" || !Number.isInteger(val)) return undefined;
-  return val >= 0 && val <= 1439 ? val : undefined;
-}
-
-interface SafeParser<T> {
-  safeParse(input: unknown): { readonly success: true; readonly data: T } | { readonly success: false };
-}
-
-function parseOptional<T>(schema: SafeParser<T>, raw: unknown): T | undefined {
+export const readNonEmptyStr = (data: Record<string, unknown>, key: string): string | undefined =>
+  typeof data[key] === "string" && data[key].trim().length > 0 ? data[key].trim() : undefined;
+const readStr = (d: Record<string, unknown>, k: string): string | undefined => (typeof d[k] === "string" ? d[k] : undefined);
+const readStrEmpty = (d: Record<string, unknown>, k: string): string => (typeof d[k] === "string" ? d[k] : "");
+const readBool = (d: Record<string, unknown>, k: string): boolean | undefined => (typeof d[k] === "boolean" ? d[k] : undefined);
+const readStrArr = (d: Record<string, unknown>, k: string): string[] => (Array.isArray(d[k]) ? d[k].filter((v): v is string => typeof v === "string") : []);
+const readObj = (d: Record<string, unknown>, k: string): Record<string, unknown> | undefined => (isPlainRecord(d[k]) ? d[k] : undefined);
+const readInt = (d: Record<string, unknown>, k: string): number | undefined => (typeof d[k] === "number" && Number.isInteger(d[k]) ? d[k] : undefined);
+const readNum = (d: Record<string, unknown>, k: string, min: number, max: number): number | undefined =>
+  typeof d[k] === "number" && Number.isFinite(d[k]) && d[k] >= min && d[k] <= max ? d[k] : undefined;
+const readMinute = (d: Record<string, unknown>, k: string): number | undefined => {
+  const v = readInt(d, k); return v !== undefined && v >= 0 && v <= 1439 ? v : undefined;
+};
+const parseOpt = <T>(schema: { safeParse(x: unknown): { readonly success: true; readonly data: T } | { readonly success: false } }, raw: unknown): T | undefined => {
   if (raw === undefined || raw === null) return undefined;
-  const parsed = schema.safeParse(raw);
-  return parsed.success ? parsed.data : undefined;
+  const p = schema.safeParse(raw); return p.success ? p.data : undefined;
+};
+const compact = (rec: Record<string, unknown>): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rec)) { if (v !== undefined) out[k] = v; }
+  return out;
+};
+
+/** Delegates fenced/inline-code-safe attachment rewriting to `@inkade/migration-core`. */
+export const rewriteBlobReferences = (markdown: string, blobIdMap: ReadonlyMap<string, string>): string =>
+  rewriteMarkdownAttachmentsAndLinks(markdown, blobIdMap);
+
+/** Allocates deterministic ULID replacements for short local IDs failing `assertSyncDeterministicId`. */
+export function buildDeterministicEntityIdMap(
+  entities: readonly StoredSyncEntity[],
+  persistedEntries: readonly (readonly [string, string])[],
+): Map<string, string> {
+  const idMap = new Map<string, string>(persistedEntries);
+  for (const entity of entities) {
+    if (idMap.has(entity.entityId)) continue;
+    if (entity.entityType === CORE_ENTITY_TYPES.byKey.Space && (entity.entityId === SYNC_LOCAL_INBOX_SPACE_ID || isSystemSpaceId(entity.entityId) || isBuiltinSeedSpaceId(entity.entityId))) continue;
+    const prefix = getEntitySyncMetadata(entity.entityType)?.idPrefix ?? null;
+    if (!prefix || isClientDeterministicId(prefix, entity.entityId)) continue;
+    idMap.set(entity.entityId, createClientDeterministicId(prefix));
+  }
+  return idMap;
 }
 
-function compactRecord(record: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(record)) {
-    if (value !== undefined) out[key] = value;
+function resolveRef(idMap: ReadonlyMap<string, string>, entityType: string, rawId: string | null | undefined, label: string): string | null {
+  if (!rawId) return null;
+  const trimmed = rawId.trim();
+  if (!trimmed) return null;
+  const mapped = idMap.get(trimmed) ?? idMap.get(`${entityType}:${trimmed}`);
+  if (mapped) return mapped;
+  if (entityType === CORE_ENTITY_TYPES.byKey.Space && trimmed === SYNC_LOCAL_INBOX_SPACE_ID) {
+    throw createHttpError(409, "MISSING_ENTITY_MAPPING", `Missing remote ID mapping for ${label} "${trimmed}"`);
+  }
+  return trimmed;
+}
+
+const requireSpaceId = (env: SyncOpBuildEnv, data: Record<string, unknown>, label: string): SpaceId => {
+  const spaceId = resolveRef(env.context.idMap, CORE_ENTITY_TYPES.byKey.Space, env.entity.spaceId ?? readNonEmptyStr(data, "spaceId") ?? null, label);
+  if (!spaceId) throw createHttpError(409, "MISSING_ENTITY_MAPPING", `${label} "${env.entity.entityId}" requires a mapped spaceId`);
+  return spaceId as SpaceId;
+};
+function remapInbox<T>(v: T, inboxId: string | null): T {
+  if (!inboxId || v === undefined || v === null) return v;
+  return remapSyncEntityReferences(v, new Map(), { fallbackInboxSpaceId: inboxId, localInboxSpaceId: SYNC_LOCAL_INBOX_SPACE_ID, rewriteAttachmentTokens: false });
+}
+
+export interface SyncOpBuildEnv {
+  readonly entity: StoredSyncEntity; readonly context: MigrationOpBuildContext;
+  readonly blobIdMap: ReadonlyMap<string, string>; readonly workflowStates: readonly MigrationWorkflowState[];
+  readonly targetInboxSpaceId: string | null;
+}
+
+function buildDocumentOps(env: SyncOpBuildEnv, d: Record<string, unknown>): SyncMutationOp[] {
+  const rawSlug = readNonEmptyStr(d, "slug");
+  const parsedSlug = rawSlug ? parseOpt(documentSlugSchema, rawSlug) : undefined;
+  const slug = parsedSlug && /^[\x21-\x7E]+$/.test(parsedSlug) ? parsedSlug : undefined;
+  const validRemoteBlobIds = new Set(env.blobIdMap.values());
+  const refs = [...new Set(readStrArr(d, "referencedAttachmentIds").map((id) => {
+    const trimmed = id.trim();
+    return env.blobIdMap.get(trimmed) ?? env.context.idMap.get(trimmed) ?? (validRemoteBlobIds.has(trimmed) ? trimmed : undefined);
+  }).filter((id): id is string => Boolean(id)))].map((id) => asAttachmentId(id));
+  const spaceId = requireSpaceId(env, d, "document.spaceId");
+  const kind = readNonEmptyStr(d, "kind") ?? DOCUMENT_KINDS.byKey.Article;
+  const nextContentMarkdown = env.context.rewrittenMarkdown ?? rewriteBlobReferences(readStrEmpty(d, "contentMarkdown"), env.blobIdMap);
+  const properties = remapInbox(readObj(d, "properties"), env.targetInboxSpaceId);
+  const sourceMeta = remapInbox(readObj(d, "sourceMeta"), env.targetInboxSpaceId);
+  if (env.context.isRedirectRewrite) {
+    const ops: SyncMutationOp[] = [];
+    const docState = env.context.targetDocumentState;
+    if (kind !== DOCUMENT_KINDS.byKey.Outline && docState) {
+      const baseMarkdown = docState.contentMarkdown === undefined ? "" : docState.contentMarkdown;
+      const baseSha = (docState.contentSha256 ? docState.contentSha256 : sha256Hex(baseMarkdown)).toLowerCase();
+      const nextSha = sha256Hex(nextContentMarkdown).toLowerCase();
+      if (nextSha !== baseSha) {
+        ops.push({
+          op: SYNC_OP_NAMES.byKey.ProsePatch,
+          documentId: env.context.mappedEntityId as DocumentId,
+          baseVersion: docState.version,
+          baseContentSha256: baseSha,
+          contentSha256: nextSha,
+          contentMarkdown: nextContentMarkdown,
+          referencedAttachmentIds: refs,
+        });
+      }
+    }
+    const hasProps = properties !== undefined && Object.keys(properties).length > 0;
+    const origSpaceId = env.entity.spaceId ?? readNonEmptyStr(isPlainRecord(env.entity.data) ? env.entity.data : {}, "spaceId");
+    const metaPatch = compact({
+      spaceId: hasProps || sourceMeta !== undefined || spaceId !== origSpaceId ? spaceId : undefined,
+      propertiesPatch: hasProps ? properties : undefined,
+      sourceMeta,
+    });
+    if (Object.keys(metaPatch).length > 0) {
+      ops.push({
+        op: SYNC_OP_NAMES.byKey.ObjectPatch,
+        entityType: CORE_ENTITY_TYPES.byKey.Document,
+        entityId: env.context.mappedEntityId as DocumentId,
+        patch: metaPatch,
+      });
+    }
+    return ops;
+  }
+  return [{
+    op: SYNC_OP_NAMES.byKey.ObjectUpsert, entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: env.context.mappedEntityId as DocumentId,
+    payload: compact({
+      spaceId, kind,
+      title: readNonEmptyStr(d, "title") ?? env.entity.entityId,
+      contentMarkdown: nextContentMarkdown,
+      tags: readStrArr(d, "tags"), pinned: d["pinned"] === true, dailyDate: readNonEmptyStr(d, "dailyDate"),
+      sourceUrl: readNonEmptyStr(d, "sourceUrl"), docStatus: parseOpt(documentStatusSchema, readNonEmptyStr(d, "docStatus")),
+      icon: readNonEmptyStr(d, "icon"), slug,
+      properties,
+      sourceMeta,
+      ...(refs.length > 0 ? { referencedAttachmentIds: refs } : {}),
+    }) as Extract<SyncMutationOp, { op: "object.upsert"; entityType: "document" }>["payload"],
+  }];
+}
+
+function buildOutlineNodeOp(env: SyncOpBuildEnv, d: Record<string, unknown>): SyncMutationOp {
+  const rawDocId = readNonEmptyStr(d, "documentId") ?? env.entity.scopeRootId?.trim();
+  const docId = resolveRef(env.context.idMap, CORE_ENTITY_TYPES.byKey.Document, rawDocId, "outline_node.documentId");
+  if (!docId) throw createHttpError(409, "MISSING_ENTITY_MAPPING", `Outline node "${env.entity.entityId}" is missing documentId`);
+  const nodeType = CORE_ENTITY_TYPES.byKey.OutlineNode;
+  const orderKey = readNonEmptyStr(d, "orderKey");
+  const rawNote = readStr(d, "noteMarkdown");
+  return {
+    op: SYNC_OP_NAMES.byKey.OutlineBatch, entityId: docId as DocumentId,
+    operations: [compact({
+      op: "create", id: env.context.mappedEntityId,
+      parentNodeId: resolveRef(env.context.idMap, nodeType, readNonEmptyStr(d, "parentNodeId"), "outline_node.parentNodeId"),
+      explicitOrderKey: orderKey && isValidOrderKey(orderKey) ? orderKey : undefined,
+      contentMarkdown: env.context.rewrittenMarkdown ?? rewriteBlobReferences(readStrEmpty(d, "contentMarkdown"), env.blobIdMap),
+      noteMarkdown: rawNote !== undefined ? rewriteBlobReferences(rawNote, env.context.idMap.size > 0 ? env.context.idMap : env.blobIdMap) : undefined,
+      checked: readBool(d, "checked"), collapsed: readBool(d, "collapsed"),
+      // Omit `embeddedEntity` and `rolledOverToDocId` on Tier 5 create so `task`/target docs exist before deferred update.
+      mirrorOfNodeId: resolveRef(env.context.idMap, nodeType, readNonEmptyStr(d, "mirrorOfNodeId"), "outline_node.mirrorOfNodeId") ?? undefined,
+    }) as SyncOutlineBatchOperation],
+  };
+}
+
+function buildProjectOp(env: SyncOpBuildEnv, d: Record<string, unknown>): SyncMutationOp {
+  const rawSlug = readNonEmptyStr(d, "slug");
+  const rawPrefix = readNonEmptyStr(d, "keyPrefix")?.toUpperCase();
+  // Omit `tags` (strict project upsert forbids it; sent via `entity_tag:attach`) and `descriptionDocId` (Tier 4 doc doesn't exist in Tier 3).
+  return {
+    op: SYNC_OP_NAMES.byKey.ObjectUpsert, entityType: CORE_ENTITY_TYPES.byKey.Project, entityId: env.context.mappedEntityId as ProjectId,
+    payload: compact({
+      spaceId: requireSpaceId(env, d, "project.spaceId"),
+      name: readNonEmptyStr(d, "name") ?? readNonEmptyStr(d, "title") ?? env.entity.entityId,
+      summary: readStrEmpty(d, "summary"),
+      status: resolveMigrationProjectStatus(readNonEmptyStr(d, "status") ?? readNonEmptyStr(d, "statusId")),
+      slug: env.context.slugOverride ?? (rawSlug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(rawSlug) ? rawSlug : undefined),
+      keyPrefix: env.context.keyPrefixOverride ?? (rawPrefix && /^[A-Z][A-Z0-9]{1,7}$/.test(rawPrefix) ? rawPrefix : undefined),
+      icon: readNonEmptyStr(d, "icon"), color: readNonEmptyStr(d, "color"),
+      startDate: readNonEmptyStr(d, "startDate"), targetDate: readNonEmptyStr(d, "targetDate"),
+      sortOrder: readInt(d, "sortOrder"), properties: remapInbox(readObj(d, "properties"), env.targetInboxSpaceId),
+      leadId: readNonEmptyStr(d, "leadId"),
+    }) as Extract<SyncMutationOp, { op: "object.upsert"; entityType: "project" }>["payload"],
+  };
+}
+
+function buildTaskOps(env: SyncOpBuildEnv, d: Record<string, unknown>): SyncMutationOp[] {
+  const spaceId = requireSpaceId(env, d, "task.spaceId");
+  const projectId = resolveRef(env.context.idMap, CORE_ENTITY_TYPES.byKey.Project, readNonEmptyStr(d, "projectId"), "task.projectId");
+  const rawStatusId = readNonEmptyStr(d, "statusId");
+  const completedAt = readNonEmptyStr(d, "completedAt");
+  const canceledAt = readNonEmptyStr(d, "canceledAt");
+  const matched = resolveMigrationWorkflowState(env.workflowStates, rawStatusId, completedAt, canceledAt, { spaceId, projectId });
+  if (rawStatusId && !matched) {
+    throw createHttpError(422, "UNMAPPED_WORKFLOW_STATE", `Task "${env.entity.entityId}" statusId "${rawStatusId}" could not be mapped to any remote workflow state`);
+  }
+  const rawPriority = readNonEmptyStr(d, "priority");
+  const orderKey = readNonEmptyStr(d, "orderKey");
+  const rawTz = readNonEmptyStr(d, "timezone");
+  const ops: SyncMutationOp[] = [{
+    op: SYNC_OP_NAMES.byKey.ObjectUpsert, entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: env.context.mappedEntityId as TaskId,
+    payload: compact({
+      spaceId, title: readNonEmptyStr(d, "title") ?? env.entity.entityId, statusId: matched?.id,
+      priority: rawPriority && TASK_PRIORITIES.is(rawPriority) ? rawPriority : undefined,
+      orderKey: orderKey && isValidOrderKey(orderKey) ? orderKey : undefined,
+      projectId,
+      parentTaskId: resolveRef(env.context.idMap, CORE_ENTITY_TYPES.byKey.Task, readNonEmptyStr(d, "parentTaskId"), "task.parentTaskId"),
+      milestoneId: resolveRef(env.context.idMap, CORE_ENTITY_TYPES.byKey.ProjectMilestone, readNonEmptyStr(d, "milestoneId"), "task.milestoneId") ?? undefined,
+      dueDate: readNonEmptyStr(d, "dueDate") ?? null, scheduledDate: readNonEmptyStr(d, "scheduledDate") ?? null,
+      descriptionMarkdown: env.context.rewrittenMarkdown ?? rewriteBlobReferences(readStrEmpty(d, "descriptionMarkdown"), env.blobIdMap),
+      tags: readStrArr(d, "tags"), parseQuickSyntax: false,
+      dueTimeMin: readMinute(d, "dueTimeMin"), scheduledEndDate: parseOpt(dailyDateSchema, readNonEmptyStr(d, "scheduledEndDate")),
+      scheduledSlot: parseOpt(taskScheduleSlotSchema, readNonEmptyStr(d, "scheduledSlot")), scheduledStartMin: readMinute(d, "scheduledStartMin"),
+      durationMin: readNum(d, "durationMin", 1, 1440), timezone: rawTz && rawTz.length <= 80 ? rawTz : undefined,
+      properties: remapInbox(readObj(d, "properties"), env.targetInboxSpaceId),
+      recurrenceRule: parseOpt(taskRecurrenceRuleSchema, readNonEmptyStr(d, "recurrenceRule")),
+      recurrenceMode: parseOpt(taskRecurrenceModeSchema, readNonEmptyStr(d, "recurrenceMode")),
+      estimate: readNum(d, "estimate", 0, 10_000), assigneeId: readNonEmptyStr(d, "assigneeId"),
+      sourceKind: parseOpt(taskSourceKindSchema, readNonEmptyStr(d, "sourceKind")),
+    }) as Extract<SyncMutationOp, { op: "object.upsert"; entityType: "task" }>["payload"],
+  }];
+  if (completedAt || matched?.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed) {
+    ops.push({ op: SYNC_OP_NAMES.byKey.ObjectPatch, entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: env.context.mappedEntityId as TaskId, patch: { completed: true } });
+  }
+  if (canceledAt || matched?.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled) {
+    ops.push({ op: SYNC_OP_NAMES.byKey.ObjectPatch, entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: env.context.mappedEntityId as TaskId, patch: { canceled: true } });
+  }
+  return ops;
+}
+
+const VALID_LINK_KINDS: ReadonlySet<string> = new Set(ENTITY_LINK_RELATION_KINDS.values);
+
+function buildEntityLinkOps(env: SyncOpBuildEnv, d: Record<string, unknown>): SyncMutationOp[] {
+  const docType = CORE_ENTITY_TYPES.byKey.Document;
+  const srcType = readNonEmptyStr(d, "srcType") ?? docType;
+  const dstType = readNonEmptyStr(d, "dstType") ?? docType;
+  const rawKind = readNonEmptyStr(d, "relationKind");
+  const srcId = resolveRef(env.context.idMap, srcType, readNonEmptyStr(d, "srcId"), "entity_link.srcId");
+  if (!srcId) throw createHttpError(409, "MISSING_ENTITY_MAPPING", `Entity link "${env.entity.entityId}" is missing srcId`);
+  const dstId = resolveRef(env.context.idMap, dstType, readNonEmptyStr(d, "dstId"), "entity_link.dstId");
+  let anchor: Record<string, unknown> | undefined;
+  if (d["anchor"] !== null && d["anchor"] !== undefined) {
+    const parsed = entityLinkAnchorSchema.safeParse(d["anchor"]);
+    if (!parsed.success) throw createHttpError(422, "INVALID_ENTITY_LINK_ANCHOR", `Entity link "${env.entity.entityId}" has an invalid anchor payload`);
+    anchor = remapSyncEntityReferences(parsed.data, env.context.idMap);
+  }
+  const ops: SyncMutationOp[] = [{
+    op: SYNC_OP_NAMES.byKey.RelationMutate, relation: CORE_ENTITY_TYPES.byKey.EntityLink, action: "create", entityId: env.context.mappedEntityId as LinkId,
+    input: compact({
+      srcType, srcId, dstType, dstId,
+      dstUnresolvedKey: dstId === null ? readNonEmptyStr(d, "dstUnresolvedKey") : undefined,
+      relationKind: rawKind && VALID_LINK_KINDS.has(rawKind) ? rawKind : ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo,
+      anchor,
+    }) as Extract<SyncMutationOp, { op: "relation.mutate"; relation: "entity_link"; action: "create" }>["input"],
+  }];
+  const reanchorStatus = parseOpt(entityLinkReanchorStatusSchema, readNonEmptyStr(d, "reanchorStatus"));
+  if (reanchorStatus && reanchorStatus !== ENTITY_LINK_REANCHOR_STATUSES.byKey.Anchored) {
+    ops.push({ op: SYNC_OP_NAMES.byKey.RelationMutate, relation: CORE_ENTITY_TYPES.byKey.EntityLink, action: "update", entityId: env.context.mappedEntityId as LinkId, patch: { reanchorStatus } });
+  }
+  return ops;
+}
+
+/** Builds Sync V4 Push mutation op(s) for a single local vault entity. */
+export function buildFirstBindSyncMutationOps(env: SyncOpBuildEnv): SyncMutationOp | readonly SyncMutationOp[] {
+  let d: Record<string, unknown> = {};
+  if (env.context.remappedData !== undefined && isPlainRecord(env.context.remappedData)) d = env.context.remappedData;
+  else if (isPlainRecord(env.entity.data)) d = env.entity.data;
+  switch (env.entity.entityType) {
+    case CORE_ENTITY_TYPES.byKey.Space: {
+      const spaceType = CORE_ENTITY_TYPES.byKey.Space;
+      return {
+        op: SYNC_OP_NAMES.byKey.ObjectUpsert, entityType: spaceType, entityId: env.context.mappedEntityId as SpaceId,
+        payload: compact({
+          name: readNonEmptyStr(d, "name") ?? env.entity.entityId,
+          slug: env.context.slugOverride ?? readNonEmptyStr(d, "slug") ?? (env.entity.entityId === SYNC_LOCAL_INBOX_SPACE_ID ? "inbox" : env.entity.entityId),
+          parentId: resolveRef(env.context.idMap, spaceType, readNonEmptyStr(d, "parentId"), "space.parentId"),
+          icon: readNonEmptyStr(d, "icon"), color: readNonEmptyStr(d, "color"),
+          defaultKind: readNonEmptyStr(d, "defaultKind"), sortOrder: readInt(d, "sortOrder"),
+        }) as Extract<SyncMutationOp, { op: "object.upsert"; entityType: "space" }>["payload"],
+      };
+    }
+    case CORE_ENTITY_TYPES.byKey.Document: return buildDocumentOps(env, d);
+    case CORE_ENTITY_TYPES.byKey.OutlineNode: return buildOutlineNodeOp(env, d);
+    case CORE_ENTITY_TYPES.byKey.Project: return buildProjectOp(env, d);
+    case CORE_ENTITY_TYPES.byKey.Task: return buildTaskOps(env, d);
+    case CORE_ENTITY_TYPES.byKey.EntityLink: return buildEntityLinkOps(env, d);
+    default: {
+      const coverLocal = readNonEmptyStr(d, "coverBlobId");
+      const coverRemote = coverLocal ? (env.blobIdMap.get(coverLocal) ?? null) : null;
+      if (coverLocal && !coverRemote) throw createHttpError(409, "MISSING_ENTITY_MAPPING", `Missing remote blob mapping for custom object coverBlobId "${coverLocal}"`);
+      const payload: OpenObjectUpsertPayload = {
+        title: readNonEmptyStr(d, "title") ?? env.entity.entityId,
+        spaceId: requireSpaceId(env, d, `${env.entity.entityType}.spaceId`),
+        summary: readStrEmpty(d, "summary"),
+        ...(readNonEmptyStr(d, "icon") ? { icon: readNonEmptyStr(d, "icon") } : {}),
+        ...(coverRemote ? { coverBlobId: coverRemote as AttachmentId } : {}),
+        data: isPlainRecord(d["data"]) ? remapInbox(d["data"], env.targetInboxSpaceId) : {},
+      };
+      return { op: SYNC_OP_NAMES.byKey.ObjectUpsert, entityType: env.entity.entityType as `custom:${string}`, entityId: env.context.mappedEntityId as ObjectId, payload };
+    }
+  }
+}
+
+export const buildObjectBlobBindOp = (target: EntityAttachmentTarget): SyncMutationOp => ({
+  op: SYNC_OP_NAMES.byKey.RelationMutate, relation: CORE_ENTITY_TYPES.byKey.ObjectBlob, action: "bind",
+  entityId: createClientDeterministicId(ID_PREFIXES.entityAttachment),
+  blobId: target.remoteBlobId as AttachmentId, targetType: target.entityType, targetId: target.remoteEntityId, role: OBJECT_BLOB_ROLES.byKey.Inline,
+});
+export const buildEntityTagAttachOps = (targetType: string, remoteId: string, tags: readonly string[]): SyncMutationOp[] =>
+  tags.map((tag) => ({
+    op: SYNC_OP_NAMES.byKey.RelationMutate, relation: CORE_ENTITY_TYPES.byKey.EntityTag, action: "attach",
+    entityId: createClientDeterministicId(ID_PREFIXES.entityTag),
+    targetType: targetType as Extract<EntityType, "project"> | `custom:${string}`, targetId: remoteId, tagKey: normalizeTagKey(tag),
+  }));
+type DeferredLifecycleEntityType = Extract<EntityType, "task"> | Extract<EntityType, "document"> | Extract<EntityType, "project"> | Extract<EntityType, "space">;
+const buildDeferredLifecycleSyncOp = (action: DeferredLifecycleAction): SyncMutationOp => ({
+  op: SYNC_OP_NAMES.byKey.ObjectLifecycle,
+  entityType: action.entityType as DeferredLifecycleEntityType,
+  entityId: action.remoteId as TaskId & DocumentId & ProjectId & SpaceId,
+  transition: action.kind === "trash_task" || action.kind === "trash_document" ? SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash : SYNC_LIFECYCLE_TRANSITIONS.byKey.Archive,
+});
+
+export function extractDocumentCommitId(json: unknown, localEntityId: string): string {
+  if (isPlainRecord(json)) {
+    const canonical = readNonEmptyStr(json, "canonicalEntityId") ?? readNonEmptyStr(json, "canonicalDocumentId");
+    if (canonical) {
+      return resolveSyncPushConflictRemap({
+        entityType: CORE_ENTITY_TYPES.byKey.Document, localEntityId, canonicalEntityId: canonical,
+        pushStatus: json["status"] === SYNC_MUTATION_STATUSES.byKey.Redirected ? SYNC_MUTATION_STATUSES.byKey.Redirected : undefined,
+      }).resolvedEntityId;
+    }
+  }
+  return extractNestedId(json, "document");
+}
+
+export function extractTaskAssignedFields(json: unknown): ReconciledTaskAssignedFields | null {
+  if (!isPlainRecord(json)) return null;
+  let src: Record<string, unknown> | null = null;
+  if (isPlainRecord(json["assignedFields"])) src = json["assignedFields"];
+  else if (isPlainRecord(json["task"])) src = json["task"];
+  if (!src) return null;
+  const seq = readInt(src, "sequenceNumber");
+  const sequenceNumber = seq !== undefined && seq >= 0 ? seq : null;
+  const taskKey = readNonEmptyStr(src, "taskKey") ?? null;
+  return sequenceNumber === null && taskKey === null ? null : { sequenceNumber, taskKey };
+}
+
+export interface EntityAttachmentTarget {
+  readonly key: string; readonly entityType: Extract<EntityType, "document"> | Extract<EntityType, "task">;
+  readonly localEntityId: string; readonly remoteEntityId: string; readonly localBlobId: string; readonly remoteBlobId: string;
+}
+export const formatAttachmentBindKey = (entityType: Extract<EntityType, "document"> | Extract<EntityType, "task">, remoteEntityId: string, remoteBlobId: string): string =>
+  `${entityType}:${remoteEntityId}:${remoteBlobId}`;
+
+export function collectReferencedAttachmentTargets(
+  entities: readonly StoredSyncEntity[], blobIdMap: ReadonlyMap<string, string>, entityIdMap: ReadonlyMap<string, string>,
+): EntityAttachmentTarget[] {
+  const targets: EntityAttachmentTarget[] = [];
+  const seen = new Set<string>();
+  for (const entity of entities) {
+    if (entity.entityType !== CORE_ENTITY_TYPES.byKey.Document && entity.entityType !== CORE_ENTITY_TYPES.byKey.Task) continue;
+    const refs = readStrArr(isPlainRecord(entity.data) ? entity.data : {}, "referencedAttachmentIds").map((s) => s.trim()).filter(Boolean);
+    if (refs.length === 0) continue;
+    const targetType = entity.entityType === CORE_ENTITY_TYPES.byKey.Task ? "task" : "document";
+    const remoteEntityId = entityIdMap.get(`${entity.entityType}:${entity.entityId}`);
+    if (!remoteEntityId) throw createHttpError(409, "MISSING_ENTITY_MAPPING", `Missing remote ID mapping for ${entity.entityType}.referencedAttachmentIds "${entity.entityId}"`);
+    for (const localBlobId of refs) {
+      const remoteBlobId = blobIdMap.get(localBlobId);
+      if (!remoteBlobId) throw createHttpError(409, "MISSING_ENTITY_MAPPING", `Missing remote blob mapping for referencedAttachmentIds "${localBlobId}"`);
+      const key = formatAttachmentBindKey(targetType, remoteEntityId, remoteBlobId);
+      if (!seen.has(key)) { seen.add(key); targets.push({ key, entityType: targetType, localEntityId: entity.entityId, remoteEntityId, localBlobId, remoteBlobId }); }
+    }
+  }
+  return targets;
+}
+
+export interface OutlineNodeDeferredPatch {
+  readonly localId: string; readonly remoteDocId: string; readonly remoteId: string; readonly isMirror: boolean; readonly body: Record<string, unknown>;
+}
+
+export function collectOutlineNodeDeferredPatches(entities: readonly StoredSyncEntity[], entityIdMap: ReadonlyMap<string, string>): OutlineNodeDeferredPatch[] {
+  const out: OutlineNodeDeferredPatch[] = [];
+  const nodeType = CORE_ENTITY_TYPES.byKey.OutlineNode;
+  const docType = CORE_ENTITY_TYPES.byKey.Document;
+  for (const entity of entities) {
+    if (entity.entityType !== nodeType || !isPlainRecord(entity.data)) continue;
+    const rolledLocal = readNonEmptyStr(entity.data, "rolledOverToDocId");
+    const embeddedRaw = entity.data["embeddedEntity"];
+    if (!rolledLocal && (embeddedRaw === null || embeddedRaw === undefined)) continue;
+    const remoteId = entityIdMap.get(`${nodeType}:${entity.entityId}`);
+    const rawDocId = readNonEmptyStr(entity.data, "documentId") ?? entity.scopeRootId;
+    const remoteDocId = rawDocId ? entityIdMap.get(`${docType}:${rawDocId}`) : undefined;
+    if (!remoteId || !remoteDocId) throw createHttpError(409, "MISSING_ENTITY_MAPPING", `Missing remote ID mapping for outline_node.deferredPatch "${entity.entityId}"`);
+    const body: Record<string, unknown> = {};
+    if (rolledLocal) {
+      const mappedRoll = entityIdMap.get(`${docType}:${rolledLocal}`);
+      if (!mappedRoll) throw createHttpError(409, "MISSING_ENTITY_MAPPING", `Missing remote ID mapping for outline_node.rolledOverToDocId "${rolledLocal}"`);
+      body["rolledOverToDocId"] = mappedRoll;
+    }
+    if (embeddedRaw !== null && embeddedRaw !== undefined) {
+      const embType = isPlainRecord(embeddedRaw) ? readNonEmptyStr(embeddedRaw, "entityType") : undefined;
+      const embLocalId = isPlainRecord(embeddedRaw) ? readNonEmptyStr(embeddedRaw, "entityId") : undefined;
+      if (!embType || !embLocalId) throw createHttpError(422, "INVALID_EMBEDDED_ENTITY", `Outline node "${entity.entityId}" has an invalid embeddedEntity payload`);
+      const mappedEmb = entityIdMap.get(`${embType}:${embLocalId}`);
+      if (!mappedEmb) throw createHttpError(409, "MISSING_ENTITY_MAPPING", `Missing remote ID mapping for outline_node.embeddedEntity.entityId "${embLocalId}"`);
+      body["embeddedEntity"] = { entityType: embType, entityId: mappedEmb };
+    }
+    out.push({ localId: entity.entityId, remoteDocId, remoteId, isMirror: Boolean(readNonEmptyStr(entity.data, "mirrorOfNodeId")), body });
+  }
+  return out.sort((a, b) => Number(a.isMirror) - Number(b.isMirror));
+}
+
+export function collectProjectDescriptionPatches(entities: readonly StoredSyncEntity[], entityIdMap: ReadonlyMap<string, string>): Array<{ readonly localId: string; readonly remoteId: string; readonly descriptionDocId: string }> {
+  const out: Array<{ readonly localId: string; readonly remoteId: string; readonly descriptionDocId: string }> = [];
+  for (const entity of entities) {
+    if (entity.entityType !== CORE_ENTITY_TYPES.byKey.Project || !isPlainRecord(entity.data)) continue;
+    const localDocId = readNonEmptyStr(entity.data, "descriptionDocId");
+    if (!localDocId) continue;
+    const remoteId = entityIdMap.get(`${CORE_ENTITY_TYPES.byKey.Project}:${entity.entityId}`);
+    const descriptionDocId = entityIdMap.get(`${CORE_ENTITY_TYPES.byKey.Document}:${localDocId}`);
+    if (!remoteId || !descriptionDocId) throw createHttpError(409, "MISSING_ENTITY_MAPPING", `Missing remote ID mapping for project.descriptionDocId "${localDocId}"`);
+    out.push({ localId: entity.entityId, remoteId, descriptionDocId });
   }
   return out;
 }
 
-export function mapEntityIdOrThrow(
-  entityIdMap: ReadonlyMap<string, string>,
-  entityType: string,
-  localId: string | null | undefined,
-  fieldLabel: string,
-): string | null {
-  if (!localId) return null;
-  const mapped = entityIdMap.get(`${entityType}:${localId}`);
-  if (!mapped) {
-    throw createHttpError(
-      409,
-      "MISSING_ENTITY_MAPPING",
-      `Missing remote ID mapping for ${fieldLabel} "${localId}" (${entityType})`,
-    );
+export function collectEntityTagAttachments(entities: readonly StoredSyncEntity[], entityIdMap: ReadonlyMap<string, string>): Array<{ readonly localId: string; readonly targetType: string; readonly remoteId: string; readonly tags: string[] }> {
+  const out: Array<{ readonly localId: string; readonly targetType: string; readonly remoteId: string; readonly tags: string[] }> = [];
+  for (const entity of entities) {
+    if ((entity.entityType !== CORE_ENTITY_TYPES.byKey.Project && !entity.entityType.startsWith("custom:")) || !isPlainRecord(entity.data)) continue;
+    const tags = [...new Set(readStrArr(entity.data, "tags").map((t) => t.trim()).filter(Boolean))];
+    if (tags.length === 0) continue;
+    const remoteId = entityIdMap.get(`${entity.entityType}:${entity.entityId}`);
+    if (!remoteId) throw createHttpError(409, "MISSING_ENTITY_MAPPING", `Missing remote ID mapping for ${entity.entityType}.tags "${entity.entityId}"`);
+    out.push({ localId: entity.entityId, targetType: entity.entityType, remoteId, tags });
   }
-  return mapped;
+  return out;
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export interface DeferredGuidancePlan {
+  readonly docTargetsToAttest: Array<{ readonly localId: string; readonly remoteId: string }>;
+  readonly spacePatches: Array<{ readonly localId: string; readonly remoteId: string; readonly guidanceDocId: string }>;
+  readonly projectPatches: Array<{ readonly localId: string; readonly remoteId: string; readonly guidanceDocId: string }>;
 }
 
-function replaceAttachmentReferencesInLine(
-  line: string,
-  pattern: RegExp,
-  remoteById: ReadonlyMap<string, string>,
-): string {
-  pattern.lastIndex = 0;
-  return line.replace(
-    pattern,
-    (
-      match: string,
-      apiPrefix: string | undefined,
-      apiId: string | undefined,
-      apiSuffix: string | undefined,
-      protoPrefix: string | undefined,
-      protoId: string | undefined,
-    ): string => {
-      if (apiPrefix !== undefined && apiId !== undefined && apiSuffix !== undefined) {
-        const remote = remoteById.get(apiId);
-        return remote ? `${apiPrefix}${remote}${apiSuffix}` : match;
+/** Only `kind === "article" && visibility === "user" && trashedAt === null` docs are attested before guidance patches. */
+export function collectDeferredGuidancePlan(entities: readonly StoredSyncEntity[], entityIdMap: ReadonlyMap<string, string>): DeferredGuidancePlan {
+  const docType = CORE_ENTITY_TYPES.byKey.Document;
+  const docEligibility = new Map<string, { readonly remoteId: string; readonly eligible: boolean }>();
+  for (const entity of entities) {
+    if (entity.entityType !== docType || !isPlainRecord(entity.data)) continue;
+    const remoteId = entityIdMap.get(`${docType}:${entity.entityId}`);
+    if (!remoteId) continue;
+    const isArticle = (readNonEmptyStr(entity.data, "kind") ?? DOCUMENT_KINDS.byKey.Article) === DOCUMENT_KINDS.byKey.Article;
+    const isUser = (readNonEmptyStr(entity.data, "visibility") ?? DOCUMENT_VISIBILITIES.byKey.User) === DOCUMENT_VISIBILITIES.byKey.User;
+    docEligibility.set(entity.entityId, { remoteId, eligible: isArticle && isUser && !readNonEmptyStr(entity.data, "trashedAt") });
+  }
+  const spacePatches: DeferredGuidancePlan["spacePatches"] = [];
+  const projectPatches: DeferredGuidancePlan["projectPatches"] = [];
+  const attestIds = new Map<string, string>();
+  for (const entity of entities) {
+    if (!isPlainRecord(entity.data)) continue;
+    if (entity.entityType === docType) {
+      const info = docEligibility.get(entity.entityId);
+      if ((readNonEmptyStr(entity.data, "ownerAttestedAt") ?? readNonEmptyStr(entity.data, "ownerAttestedHash")) && info?.eligible && !attestIds.has(entity.entityId)) {
+        attestIds.set(entity.entityId, info.remoteId);
       }
-      if (protoPrefix !== undefined && protoId !== undefined) {
-        const remote = remoteById.get(protoId);
-        return remote ? `${protoPrefix}${remote}` : match;
-      }
-      return match;
-    },
-  );
-}
-
-function isFenceOpener(line: string): { readonly char: string; readonly length: number } | null {
-  const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-  if (!match) return null;
-  const marker = match[1];
-  const info = match[2];
-  if (marker === undefined || info === undefined) return null;
-  const char = marker.charAt(0);
-  if (char === "`" && info.includes("`")) return null;
-  return { char, length: marker.length };
-}
-
-function isFenceCloser(line: string, fence: { readonly char: string; readonly length: number }): boolean {
-  const match = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(line);
-  if (!match) return false;
-  const marker = match[1];
-  if (marker === undefined) return false;
-  return marker.charAt(0) === fence.char && marker.length >= fence.length;
-}
-
-/**
- * Rewrites local attachment references inside non-fenced Markdown only, using a single
- * length-descending alternation pass so short IDs never consume long ID prefixes and
- * fenced code examples remain untouched.
- */
-export function rewriteBlobReferences(
-  markdown: string,
-  blobIdMap: ReadonlyMap<string, string>,
-): string {
-  const entries = [...blobIdMap.entries()]
-    .filter(([localId, remoteId]) => localId !== remoteId)
-    .sort((a, b) => b[0].length - a[0].length || a[0].localeCompare(b[0]));
-  if (entries.length === 0) return markdown;
-  const alternation = entries.map(([localId]) => escapeRegExp(localId)).join("|");
-  const remoteById = new Map(entries);
-  const pattern = new RegExp(
-    `(\\/api\\/v1\\/attachments\\/)(${alternation})(\\/download(?=[)\\s"'<>?#]|$))|(inkade-attachment:\\/\\/)(${alternation})(?=[)\\s"'<>?#/]|$)`,
-    "g",
-  );
-  const lines = markdown.split("\n");
-  let fence: { readonly char: string; readonly length: number } | null = null;
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (line === undefined) continue;
-    if (fence) {
-      if (isFenceCloser(line, fence)) fence = null;
       continue;
     }
-    const opener = isFenceOpener(line);
-    if (opener) {
-      fence = opener;
-      continue;
-    }
-    lines[i] = replaceAttachmentReferencesInLine(line, pattern, remoteById);
+    const isSpace = entity.entityType === CORE_ENTITY_TYPES.byKey.Space;
+    if (!isSpace && entity.entityType !== CORE_ENTITY_TYPES.byKey.Project) continue;
+    const localDocId = readNonEmptyStr(entity.data, "guidanceDocId");
+    if (!localDocId) continue;
+    const remoteOwnerId = entityIdMap.get(`${entity.entityType}:${entity.entityId}`);
+    const remoteDocId = entityIdMap.get(`${docType}:${localDocId}`);
+    if (!remoteOwnerId || !remoteDocId) throw createHttpError(409, "MISSING_ENTITY_MAPPING", `Missing remote ID mapping for ${isSpace ? "space" : "project"}.guidanceDocId`);
+    const info = docEligibility.get(localDocId);
+    if ((!info || info.eligible) && !attestIds.has(localDocId)) attestIds.set(localDocId, remoteDocId);
+    (isSpace ? spacePatches : projectPatches).push({ localId: entity.entityId, remoteId: remoteOwnerId, guidanceDocId: remoteDocId });
   }
-  return lines.join("\n");
+  return { docTargetsToAttest: [...attestIds.entries()].map(([localId, remoteId]) => ({ localId, remoteId })), spacePatches, projectPatches };
 }
 
-export function isEntityAlreadyDeferredTrashed(
+type DeferredLifecycleActionKind = "trash_task" | "trash_document" | "archive_project" | "archive_space";
+export interface DeferredLifecycleAction {
+  readonly key: string; readonly kind: DeferredLifecycleActionKind; readonly entityType: string; readonly localId: string; readonly remoteId: string;
+}
+const DEFERRED_ORDER: Readonly<Record<DeferredLifecycleActionKind, number>> = { trash_task: 0, trash_document: 1, archive_project: 2, archive_space: 3 };
+const lifecycleKey = (kind: DeferredLifecycleActionKind, entityType: string, localId: string): string => `${kind}:${entityType}:${localId}`;
+
+export const isEntityAlreadyDeferredTrashed = (
   progress: { readonly completedActions: readonly string[] } | undefined,
   entityType: Extract<EntityType, "document"> | Extract<EntityType, "task">,
   localEntityId: string,
-): boolean {
-  if (!progress) return false;
-  const kind = entityType === CORE_ENTITY_TYPES.byKey.Task ? "trash_task" : "trash_document";
-  return progress.completedActions.includes(
-    formatDeferredLifecycleActionKey(kind, entityType, localEntityId),
-  );
+): boolean => progress ? progress.completedActions.includes(lifecycleKey(entityType === CORE_ENTITY_TYPES.byKey.Task ? "trash_task" : "trash_document", entityType, localEntityId)) : false;
+
+export function collectDeferredLifecycleActions(
+  entities: readonly StoredSyncEntity[], entityIdMap: ReadonlyMap<string, string>, skippedArchiveSpaceIds?: ReadonlySet<string>,
+): DeferredLifecycleAction[] {
+  const ordered = sortEntitiesTopologically(entities);
+  const actions: Array<DeferredLifecycleAction & { readonly topoIndex: number }> = [];
+  for (let i = 0; i < ordered.length; i += 1) {
+    const entity = ordered[i];
+    if (!entity || !isPlainRecord(entity.data)) continue;
+    const remoteId = entityIdMap.get(`${entity.entityType}:${entity.entityId}`);
+    if (!remoteId) continue;
+    let kind: DeferredLifecycleActionKind | null = null;
+    if (entity.entityType === CORE_ENTITY_TYPES.byKey.Task && readNonEmptyStr(entity.data, "trashedAt")) kind = "trash_task";
+    else if (entity.entityType === CORE_ENTITY_TYPES.byKey.Document && readNonEmptyStr(entity.data, "trashedAt")) kind = "trash_document";
+    else if (entity.entityType === CORE_ENTITY_TYPES.byKey.Project && (readNonEmptyStr(entity.data, "archivedAt") || (readNonEmptyStr(entity.data, "status") ?? readNonEmptyStr(entity.data, "statusId"))?.toLowerCase() === "archived")) kind = "archive_project";
+    else if (entity.entityType === CORE_ENTITY_TYPES.byKey.Space && readNonEmptyStr(entity.data, "archivedAt") && !skippedArchiveSpaceIds?.has(entity.entityId)) kind = "archive_space";
+    if (kind) actions.push({ key: lifecycleKey(kind, entity.entityType, entity.entityId), kind, entityType: entity.entityType, localId: entity.entityId, remoteId, topoIndex: i });
+  }
+  return actions
+    .sort((a, b) => DEFERRED_ORDER[a.kind] - DEFERRED_ORDER[b.kind] || (a.kind === "archive_space" || a.kind === "trash_task" ? b.topoIndex - a.topoIndex : a.topoIndex - b.topoIndex))
+    .map(({ topoIndex: _topoIndex, ...action }) => action);
 }
 
 export async function runDeferredLifecycleActions(params: {
-  readonly requestJson: (
-    method: "GET" | "POST" | "PATCH" | "DELETE",
-    path: string,
-    options?: { readonly body?: Record<string, unknown> | undefined },
-  ) => Promise<unknown>;
-  readonly actions: readonly DeferredLifecycleAction[];
-  readonly localEntities: readonly StoredSyncEntity[];
-  readonly localBlobs: readonly {
-    readonly attachmentId: string;
-    readonly entityType: Extract<EntityType, "document"> | Extract<EntityType, "task"> | null;
-    readonly documentId: string | null;
-  }[];
+  readonly requestJson: (method: "GET" | "POST" | "PATCH" | "DELETE", path: string, options?: { readonly body?: Record<string, unknown> | undefined }) => Promise<unknown>;
+  readonly pushSyncOps: (ops: readonly SyncMutationOp[], actionTag: string) => Promise<void>;
+  readonly actions: readonly DeferredLifecycleAction[]; readonly localEntities: readonly StoredSyncEntity[];
+  readonly localBlobs: readonly { readonly attachmentId: string; readonly entityType: Extract<EntityType, "document"> | Extract<EntityType, "task"> | null; readonly documentId: string | null }[];
   readonly blobIdMap: ReadonlyMap<string, string>;
-  readonly progress: {
-    readonly completedActions: string[];
-    readonly verifiedOutlineNodeCounts: Record<string, number>;
-    readonly verifiedBlobIds: string[];
-  };
-  readonly fetchBoundIds: (
-    entityType: Extract<EntityType, "document"> | Extract<EntityType, "task">,
-    remoteEntityId: string,
-  ) => Promise<Set<string>>;
+  readonly progress: { readonly completedActions: string[]; readonly verifiedOutlineNodeCounts: Record<string, number>; readonly verifiedBlobIds: string[] };
+  readonly fetchBoundIds: (entityType: Extract<EntityType, "document"> | Extract<EntityType, "task">, remoteEntityId: string) => Promise<Set<string>>;
   readonly countNodes: (json: unknown) => number;
-  readonly inferEntityType: (
-    entityType: string | null | undefined,
-    documentId: string | null | undefined,
-  ) => Extract<EntityType, "document"> | Extract<EntityType, "task"> | null;
+  readonly inferEntityType: (entityType: string | null | undefined, documentId: string | null | undefined) => Extract<EntityType, "document"> | Extract<EntityType, "task"> | null;
   readonly persist: () => void;
 }): Promise<void> {
   const completedSet = new Set(params.progress.completedActions);
   const verifiedBlobSet = new Set(params.progress.verifiedBlobIds);
   const docOutlineCount = new Map<string, number>();
-  for (const entity of params.localEntities) {
-    if (entity.entityType !== CORE_ENTITY_TYPES.byKey.OutlineNode) continue;
-    const data = isPlainRecord(entity.data) ? entity.data : {};
-    const docId = readNonEmptyStr(data, "documentId") ?? entity.scopeRootId;
-    if (docId) {
-      const prevCount = docOutlineCount.get(docId);
-      docOutlineCount.set(docId, prevCount !== undefined ? prevCount + 1 : 1);
-    }
+  for (const e of params.localEntities) {
+    if (e.entityType !== CORE_ENTITY_TYPES.byKey.OutlineNode) continue;
+    const docId = readNonEmptyStr(isPlainRecord(e.data) ? e.data : {}, "documentId") ?? e.scopeRootId;
+    if (docId) docOutlineCount.set(docId, (docOutlineCount.get(docId) ?? 0) + 1);
   }
   for (const action of params.actions) {
-    if (completedSet.has(action.key)) continue;
-    if (action.kind !== "trash_document" && action.kind !== "trash_task") continue;
-    const outlineCount = docOutlineCount.get(action.localId);
-    if (
-      action.kind === "trash_document" &&
-      outlineCount !== undefined &&
-      outlineCount > 0 &&
-      params.progress.verifiedOutlineNodeCounts[action.localId] === undefined
-    ) {
-      const page = await params.requestJson(
-        "GET",
-        `/api/v1/documents/${encodeURIComponent(action.remoteId)}/nodes`,
-      );
-      params.progress.verifiedOutlineNodeCounts[action.localId] = params.countNodes(page);
+    if (completedSet.has(action.key) || (action.kind !== "trash_document" && action.kind !== "trash_task")) continue;
+    if (action.kind === "trash_document" && (docOutlineCount.get(action.localId) ?? 0) > 0 && params.progress.verifiedOutlineNodeCounts[action.localId] === undefined) {
+      params.progress.verifiedOutlineNodeCounts[action.localId] = params.countNodes(await params.requestJson("GET", `/api/v1/documents/${encodeURIComponent(action.remoteId)}/nodes`));
       params.persist();
     }
     const entityType: Extract<EntityType, "document"> | Extract<EntityType, "task"> = action.kind === "trash_task" ? "task" : "document";
-    const pendingBlobs = params.localBlobs.filter((record) => {
-      if (!record.documentId || record.documentId !== action.localId) return false;
-      return params.inferEntityType(record.entityType, record.documentId) === entityType &&
-        !verifiedBlobSet.has(record.attachmentId);
-    });
+    const pendingBlobs = params.localBlobs.filter((r) => r.documentId === action.localId && params.inferEntityType(r.entityType, r.documentId) === entityType && !verifiedBlobSet.has(r.attachmentId));
     if (pendingBlobs.length === 0) continue;
     const boundIds = await params.fetchBoundIds(entityType, action.remoteId);
-    let updated = false;
-    for (const record of pendingBlobs) {
-      const remoteBlobId = params.blobIdMap.get(record.attachmentId);
-      if (!remoteBlobId || !boundIds.has(remoteBlobId)) {
-        throw createHttpError(
-          409,
-          "READBACK_MISMATCH",
-          `Bound blob "${record.attachmentId}" missing on ${entityType} "${action.localId}" before trash`,
-        );
-      }
-      verifiedBlobSet.add(record.attachmentId);
-      params.progress.verifiedBlobIds.push(record.attachmentId);
-      updated = true;
+    for (const r of pendingBlobs) {
+      const remoteBlobId = params.blobIdMap.get(r.attachmentId);
+      if (!remoteBlobId || !boundIds.has(remoteBlobId)) throw createHttpError(409, "READBACK_MISMATCH", `Bound blob "${r.attachmentId}" missing on ${entityType} "${action.localId}" before trash`);
+      verifiedBlobSet.add(r.attachmentId); params.progress.verifiedBlobIds.push(r.attachmentId);
     }
-    if (updated) params.persist();
+    params.persist();
   }
-  for (const action of params.actions) {
-    if (completedSet.has(action.key)) continue;
-    const encodedId = encodeURIComponent(action.remoteId);
-    if (action.kind === "trash_task") {
-      await params.requestJson("PATCH", `/api/v1/tasks/${encodedId}`, { body: { trashed: true } });
-    } else if (action.kind === "trash_document") {
-      await params.requestJson("DELETE", `/api/v1/documents/${encodedId}`);
-    } else if (action.kind === "archive_project") {
-      await params.requestJson("PATCH", `/api/v1/projects/${encodedId}`, { body: { archived: true } });
-    } else {
-      await params.requestJson("POST", `/api/v1/spaces/${encodedId}/archive`);
-    }
-    completedSet.add(action.key);
-    params.progress.completedActions.push(action.key);
+  for (const kind of ["trash_task", "trash_document", "archive_project", "archive_space"] as const) {
+    const group = params.actions.filter((a) => !completedSet.has(a.key) && a.kind === kind);
+    if (group.length === 0) continue;
+    await params.pushSyncOps(group.map(buildDeferredLifecycleSyncOp), `lifecycle_${kind}`);
+    for (const a of group) { completedSet.add(a.key); params.progress.completedActions.push(a.key); }
     params.persist();
   }
 }
 
-export interface CommitRequestContext {
-  readonly entityType: string;
-  readonly entity: StoredSyncEntity;
-  readonly data: Record<string, unknown>;
-  readonly mappedSpaceId: string | null;
-  readonly blobIdMap: ReadonlyMap<string, string>;
-  readonly entityIdMap: ReadonlyMap<string, string>;
-  readonly workflowStates: readonly MigrationWorkflowState[];
-}
-
-export type CommitPostCreateAction =
-  | { readonly kind: "complete_task" }
-  | { readonly kind: "cancel_task" }
-  | { readonly kind: "patch_entity_link"; readonly body: Record<string, unknown> };
-
-type DeferredLifecycleActionKind =
-  | "trash_task"
-  | "trash_document"
-  | "archive_project"
-  | "archive_space";
-
-export interface DeferredLifecycleAction {
-  readonly key: string;
-  readonly kind: DeferredLifecycleActionKind;
-  readonly entityType: string;
-  readonly localId: string;
-  readonly remoteId: string;
-}
-
-const DEFERRED_LIFECYCLE_ORDER: Readonly<Record<DeferredLifecycleActionKind, number>> = {
-  trash_task: 0,
-  trash_document: 1,
-  archive_project: 2,
-  archive_space: 3,
-};
-
-function formatDeferredLifecycleActionKey(
-  kind: DeferredLifecycleActionKind,
-  entityType: string,
-  localId: string,
-): string {
-  return `${kind}:${entityType}:${localId}`;
-}
-
-/**
- * Derives blocking lifecycle transitions (`trash_task`, `trash_document`, `archive_project`,
- * `archive_space`) strictly from committed `(entities, entityIdMap)` so fresh and resumed runs
- * execute them bottom-up AFTER all child entity commits, blob bindings, and guidance patches.
- */
-export function collectDeferredLifecycleActions(
-  entities: readonly StoredSyncEntity[],
-  entityIdMap: ReadonlyMap<string, string>,
-): DeferredLifecycleAction[] {
-  const ordered = sortEntitiesTopologically(entities);
-  const actions: Array<DeferredLifecycleAction & { readonly topoIndex: number }> = [];
-  const taskType = CORE_ENTITY_TYPES.byKey.Task;
-  const docType = CORE_ENTITY_TYPES.byKey.Document;
-  const projectType = CORE_ENTITY_TYPES.byKey.Project;
-  const spaceType = CORE_ENTITY_TYPES.byKey.Space;
-
-  for (let i = 0; i < ordered.length; i += 1) {
-    const entity = ordered[i];
-    if (!entity || !isPlainRecord(entity.data)) continue;
-    const data = entity.data;
-    const remoteId = entityIdMap.get(`${entity.entityType}:${entity.entityId}`);
-    if (!remoteId) continue;
-
-    let kind: DeferredLifecycleActionKind | null = null;
-    if (entity.entityType === taskType && readNonEmptyStr(data, "trashedAt")) {
-      kind = "trash_task";
-    } else if (entity.entityType === docType && readNonEmptyStr(data, "trashedAt")) {
-      kind = "trash_document";
-    } else if (entity.entityType === projectType) {
-      const rawStatus = readNonEmptyStr(data, "status") ?? readNonEmptyStr(data, "statusId");
-      if (readNonEmptyStr(data, "archivedAt") || rawStatus?.toLowerCase() === "archived") {
-        kind = "archive_project";
-      }
-    } else if (entity.entityType === spaceType && readNonEmptyStr(data, "archivedAt")) {
-      kind = "archive_space";
-    }
-    if (!kind) continue;
-    actions.push({
-      key: formatDeferredLifecycleActionKey(kind, entity.entityType, entity.entityId),
-      kind,
-      entityType: entity.entityType,
-      localId: entity.entityId,
-      remoteId,
-      topoIndex: i,
-    });
-  }
-
-  actions.sort((a, b) => {
-    const rankDiff = DEFERRED_LIFECYCLE_ORDER[a.kind] - DEFERRED_LIFECYCLE_ORDER[b.kind];
-    if (rankDiff !== 0) return rankDiff;
-    if (a.kind === "archive_space" || a.kind === "trash_task") return b.topoIndex - a.topoIndex;
-    return a.topoIndex - b.topoIndex;
-  });
-  return actions.map(({ topoIndex: _topoIndex, ...action }) => action);
-}
-
-export interface CommitRequestSpec {
-  readonly path: string;
-  readonly body: Record<string, unknown>;
-  readonly extractId: (json: unknown) => string;
-  readonly postCreate?: readonly CommitPostCreateAction[] | undefined;
-}
-
-function requireMappedSpaceId(ctx: CommitRequestContext): string {
-  if (!ctx.mappedSpaceId) {
-    throw createHttpError(
-      409,
-      "MISSING_ENTITY_MAPPING",
-      `Entity "${ctx.entityType}:${ctx.entity.entityId}" requires a mapped target spaceId`,
-    );
-  }
-  return ctx.mappedSpaceId;
-}
-
-function buildSpaceCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const spaceType = CORE_ENTITY_TYPES.byKey.Space;
-  const body = compactRecord({
-    name: readNonEmptyStr(ctx.data, "name") ?? ctx.entity.entityId,
-    slug: readNonEmptyStr(ctx.data, "slug") ?? ctx.entity.entityId,
-    parentId: mapEntityIdOrThrow(
-      ctx.entityIdMap,
-      spaceType,
-      readNonEmptyStr(ctx.data, "parentId"),
-      "space.parentId",
-    ),
-    icon: readNonEmptyStr(ctx.data, "icon"),
-    color: readNonEmptyStr(ctx.data, "color"),
-    defaultKind: readNonEmptyStr(ctx.data, "defaultKind"),
-    sortOrder: readInteger(ctx.data, "sortOrder"),
-  });
-  return {
-    path: "/api/v1/spaces",
-    body,
-    extractId: (json) => extractNestedId(json, "space"),
-  };
-}
-
-function parseDocumentSlug(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  const parsed = documentSlugSchema.safeParse(raw);
-  if (!parsed.success) return undefined;
-  return /^[\x21-\x7E]+$/.test(parsed.data) ? parsed.data : undefined;
-}
-
-function buildDocumentCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const rawMd = readStrEmpty(ctx.data, "contentMarkdown");
-  const body = compactRecord({
-    spaceId: requireMappedSpaceId(ctx),
-    kind: readNonEmptyStr(ctx.data, "kind") ?? DOCUMENT_KINDS.byKey.Article,
-    title: readNonEmptyStr(ctx.data, "title") ?? ctx.entity.entityId,
-    contentMarkdown: rewriteBlobReferences(rawMd, ctx.blobIdMap),
-    tags: readStrArray(ctx.data, "tags"),
-    pinned: ctx.data["pinned"] === true,
-    dailyDate: readNonEmptyStr(ctx.data, "dailyDate"),
-    sourceUrl: readNonEmptyStr(ctx.data, "sourceUrl"),
-    docStatus: parseOptional(documentStatusSchema, readNonEmptyStr(ctx.data, "docStatus")),
-    icon: readNonEmptyStr(ctx.data, "icon"),
-    slug: parseDocumentSlug(readNonEmptyStr(ctx.data, "slug")),
-    properties: readPlainRecord(ctx.data, "properties"),
-    sourceMeta: readPlainRecord(ctx.data, "sourceMeta"),
-  });
-  return {
-    path: "/api/v1/documents",
-    body,
-    extractId: (json) => extractNestedId(json, "document"),
-  };
-}
-
-function buildOutlineNodeCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const docType = CORE_ENTITY_TYPES.byKey.Document;
-  const rawDocId =
-    readNonEmptyStr(ctx.data, "documentId") ??
-    (ctx.entity.scopeRootId ? ctx.entity.scopeRootId.trim() : undefined);
-  const mappedDocId = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    docType,
-    rawDocId,
-    "outline_node.documentId",
-  );
-  if (!mappedDocId) {
-    throw createHttpError(
-      409,
-      "MISSING_ENTITY_MAPPING",
-      `Outline node "${ctx.entity.entityId}" is missing documentId`,
-    );
-  }
-  const mappedParentId = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    CORE_ENTITY_TYPES.byKey.OutlineNode,
-    readNonEmptyStr(ctx.data, "parentNodeId"),
-    "outline_node.parentNodeId",
-  );
-  const orderKey = readNonEmptyStr(ctx.data, "orderKey");
-  const rawNoteMarkdown = readStr(ctx.data, "noteMarkdown");
-  const body = compactRecord({
-    documentId: mappedDocId,
-    parentNodeId: mappedParentId,
-    orderKey: orderKey && isValidOrderKey(orderKey) ? orderKey : undefined,
-    contentMarkdown: rewriteBlobReferences(
-      readStrEmpty(ctx.data, "contentMarkdown"),
-      ctx.blobIdMap,
-    ),
-    noteMarkdown:
-      rawNoteMarkdown !== undefined
-        ? rewriteBlobReferences(rawNoteMarkdown, ctx.blobIdMap)
-        : undefined,
-    checked: typeof ctx.data["checked"] === "boolean" ? ctx.data["checked"] : undefined,
-  });
-  return {
-    path: "/api/v1/outline-nodes",
-    body,
-    extractId: (json) => extractNestedId(json, "node"),
-  };
-}
-
-function parseProjectSlug(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(raw) ? raw : undefined;
-}
-
-function parseProjectKeyPrefix(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  const upper = raw.toUpperCase();
-  return /^[A-Z][A-Z0-9]{1,7}$/.test(upper) ? upper : undefined;
-}
-
-function parseProjectStatusValue(raw: string | undefined): string | undefined {
-  return resolveMigrationProjectStatus(raw);
-}
-
-function mapOptionalDocumentId(
-  ctx: CommitRequestContext,
-  field: string,
-  label: string,
-): string | undefined {
-  const mapped = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    CORE_ENTITY_TYPES.byKey.Document,
-    readNonEmptyStr(ctx.data, field),
-    label,
-  );
-  return mapped ?? undefined;
-}
-
-function buildProjectCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const rawStatus = readNonEmptyStr(ctx.data, "status") ?? readNonEmptyStr(ctx.data, "statusId");
-  const body = compactRecord({
-    spaceId: requireMappedSpaceId(ctx),
-    name:
-      readNonEmptyStr(ctx.data, "name") ??
-      readNonEmptyStr(ctx.data, "title") ??
-      ctx.entity.entityId,
-    summary: readStrEmpty(ctx.data, "summary"),
-    status: parseProjectStatusValue(rawStatus),
-    slug: parseProjectSlug(readNonEmptyStr(ctx.data, "slug")),
-    keyPrefix: parseProjectKeyPrefix(readNonEmptyStr(ctx.data, "keyPrefix")),
-    icon: readNonEmptyStr(ctx.data, "icon"),
-    color: readNonEmptyStr(ctx.data, "color"),
-    startDate: readNonEmptyStr(ctx.data, "startDate"),
-    targetDate: readNonEmptyStr(ctx.data, "targetDate"),
-    sortOrder: readInteger(ctx.data, "sortOrder"),
-    properties: readPlainRecord(ctx.data, "properties"),
-    leadId: readNonEmptyStr(ctx.data, "leadId"),
-    descriptionDocId: mapOptionalDocumentId(ctx, "descriptionDocId", "project.descriptionDocId"),
-    guidanceDocId: mapOptionalDocumentId(ctx, "guidanceDocId", "project.guidanceDocId"),
-  });
-  return {
-    path: "/api/v1/projects",
-    body,
-    extractId: (json) => extractNestedId(json, "project"),
-  };
-}
-
-function readTaskScheduleBody(ctx: CommitRequestContext): Record<string, unknown> {
-  const scheduledSlot = parseOptional(
-    taskScheduleSlotSchema,
-    readNonEmptyStr(ctx.data, "scheduledSlot"),
-  );
-  const scheduledEndDate = parseOptional(
-    dailyDateSchema,
-    readNonEmptyStr(ctx.data, "scheduledEndDate"),
-  );
-  const recurrenceRule = parseOptional(
-    taskRecurrenceRuleSchema,
-    readNonEmptyStr(ctx.data, "recurrenceRule"),
-  );
-  const recurrenceMode = parseOptional(
-    taskRecurrenceModeSchema,
-    readNonEmptyStr(ctx.data, "recurrenceMode"),
-  );
-  const sourceKind = parseOptional(
-    taskSourceKindSchema,
-    readNonEmptyStr(ctx.data, "sourceKind"),
-  );
-  const rawTimezone = readNonEmptyStr(ctx.data, "timezone");
-  const timezone = rawTimezone && rawTimezone.length <= 80 ? rawTimezone : undefined;
-  const assigneeId = readNonEmptyStr(ctx.data, "assigneeId");
-  const milestoneId = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    CORE_ENTITY_TYPES.byKey.ProjectMilestone,
-    readNonEmptyStr(ctx.data, "milestoneId"),
-    "task.milestoneId",
-  );
-  return {
-    dueTimeMin: readScheduledMinute(ctx.data, "dueTimeMin"),
-    scheduledEndDate,
-    scheduledSlot,
-    scheduledStartMin: readScheduledMinute(ctx.data, "scheduledStartMin"),
-    durationMin: readBoundedNumber(ctx.data, "durationMin", 1, 1440),
-    timezone,
-    properties: readPlainRecord(ctx.data, "properties"),
-    recurrenceRule,
-    recurrenceMode,
-    estimate: readBoundedNumber(ctx.data, "estimate", 0, 10_000),
-    assigneeId,
-    milestoneId: milestoneId ?? undefined,
-    sourceKind,
-  };
-}
-
-function buildTaskCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const rawStatusId = readNonEmptyStr(ctx.data, "statusId");
-  const completedAt = readNonEmptyStr(ctx.data, "completedAt");
-  const canceledAt = readNonEmptyStr(ctx.data, "canceledAt");
-  const matchedState = resolveMigrationWorkflowState(
-    ctx.workflowStates,
-    rawStatusId,
-    completedAt,
-    canceledAt,
-  );
-  const rawPriority = readNonEmptyStr(ctx.data, "priority");
-  const orderKey = readNonEmptyStr(ctx.data, "orderKey");
-  const projectId = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    CORE_ENTITY_TYPES.byKey.Project,
-    readNonEmptyStr(ctx.data, "projectId"),
-    "task.projectId",
-  );
-  const parentTaskId = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    CORE_ENTITY_TYPES.byKey.Task,
-    readNonEmptyStr(ctx.data, "parentTaskId"),
-    "task.parentTaskId",
-  );
-  const shouldComplete =
-    Boolean(completedAt) ||
-    matchedState?.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed;
-  const shouldCancel =
-    Boolean(canceledAt) ||
-    matchedState?.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled;
-  const postCreate: CommitPostCreateAction[] = [];
-  if (shouldComplete) postCreate.push({ kind: "complete_task" });
-  if (shouldCancel) postCreate.push({ kind: "cancel_task" });
-  const body = compactRecord({
-    spaceId: requireMappedSpaceId(ctx),
-    title: readNonEmptyStr(ctx.data, "title") ?? ctx.entity.entityId,
-    statusId: matchedState?.id,
-    priority: rawPriority && TASK_PRIORITIES.is(rawPriority) ? rawPriority : undefined,
-    orderKey: orderKey && isValidOrderKey(orderKey) ? orderKey : undefined,
-    projectId,
-    parentTaskId,
-    dueDate: readNonEmptyStr(ctx.data, "dueDate") ?? null,
-    scheduledDate: readNonEmptyStr(ctx.data, "scheduledDate") ?? null,
-    descriptionMarkdown: rewriteBlobReferences(
-      readStrEmpty(ctx.data, "descriptionMarkdown"),
-      ctx.blobIdMap,
-    ),
-    tags: readStrArray(ctx.data, "tags"),
-    parseQuickSyntax: false,
-    ...readTaskScheduleBody(ctx),
-  });
-  return {
-    path: "/api/v1/tasks",
-    body,
-    extractId: (json) => extractNestedId(json, "task"),
-    ...(postCreate.length > 0 ? { postCreate } : {}),
-  };
-}
-
-const VALID_ENTITY_LINK_RELATION_KINDS: ReadonlySet<string> = new Set(
-  ENTITY_LINK_RELATION_KINDS.values,
-);
-
-function parseEntityLinkAnchor(ctx: CommitRequestContext): Record<string, unknown> | undefined {
-  const raw = ctx.data["anchor"];
-  if (raw === null || raw === undefined) return undefined;
-  const parsed = entityLinkAnchorSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw createHttpError(
-      422,
-      "INVALID_ENTITY_LINK_ANCHOR",
-      `Entity link "${ctx.entity.entityId}" has an invalid anchor payload`,
-    );
-  }
-  return parsed.data;
-}
-
-function buildEntityLinkCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const docType = CORE_ENTITY_TYPES.byKey.Document;
-  const srcType = readNonEmptyStr(ctx.data, "srcType") ?? docType;
-  const dstType = readNonEmptyStr(ctx.data, "dstType") ?? docType;
-  const rawKind = readNonEmptyStr(ctx.data, "relationKind");
-  const relationKind =
-    rawKind && VALID_ENTITY_LINK_RELATION_KINDS.has(rawKind)
-      ? rawKind
-      : ENTITY_LINK_RELATION_KINDS.byKey.RelatesTo;
-  const srcId = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    srcType,
-    readNonEmptyStr(ctx.data, "srcId"),
-    "entity_link.srcId",
-  );
-  if (!srcId) {
-    throw createHttpError(
-      409,
-      "MISSING_ENTITY_MAPPING",
-      `Entity link "${ctx.entity.entityId}" is missing srcId`,
-    );
-  }
-  const dstId = mapEntityIdOrThrow(
-    ctx.entityIdMap,
-    dstType,
-    readNonEmptyStr(ctx.data, "dstId"),
-    "entity_link.dstId",
-  );
-  const dstUnresolvedKey = readNonEmptyStr(ctx.data, "dstUnresolvedKey");
-  const anchor = parseEntityLinkAnchor(ctx);
-  const reanchorStatus = parseOptional(
-    entityLinkReanchorStatusSchema,
-    readNonEmptyStr(ctx.data, "reanchorStatus"),
-  );
-  const postCreate: CommitPostCreateAction[] = [];
-  if (reanchorStatus && reanchorStatus !== ENTITY_LINK_REANCHOR_STATUSES.byKey.Anchored) {
-    postCreate.push({ kind: "patch_entity_link", body: { reanchorStatus } });
-  }
-  const body = compactRecord({
-    srcType,
-    srcId,
-    dstType,
-    dstId,
-    dstUnresolvedKey: dstId === null && dstUnresolvedKey ? dstUnresolvedKey : undefined,
-    relationKind,
-    anchor,
-  });
-  return {
-    path: "/api/v1/entity-links",
-    body,
-    extractId: (json) => {
-      if (isPlainRecord(json)) {
-        if (
-          isPlainRecord(json["link"]) &&
-          typeof json["link"]["id"] === "string" &&
-          json["link"]["id"].trim()
-        ) {
-          return json["link"]["id"];
-        }
-        if (
-          isPlainRecord(json["entityLink"]) &&
-          typeof json["entityLink"]["id"] === "string" &&
-          json["entityLink"]["id"].trim()
-        ) {
-          return json["entityLink"]["id"];
-        }
-      }
-      return extractNestedId(json, "link");
-    },
-    ...(postCreate.length > 0 ? { postCreate } : {}),
-  };
-}
-
-function buildCustomObjectCommit(ctx: CommitRequestContext): CommitRequestSpec {
-  const coverLocal = readNonEmptyStr(ctx.data, "coverBlobId");
-  const coverRemote = coverLocal ? (ctx.blobIdMap.get(coverLocal) ?? null) : null;
-  if (coverLocal && !coverRemote) {
-    throw createHttpError(
-      409,
-      "MISSING_ENTITY_MAPPING",
-      `Missing remote blob mapping for custom object coverBlobId "${coverLocal}"`,
-    );
-  }
-  const nestedData = ctx.data["data"];
-  const icon = readNonEmptyStr(ctx.data, "icon");
-  const body = compactRecord({
-    typeId: ctx.entityType,
-    spaceId: requireMappedSpaceId(ctx),
-    title: readNonEmptyStr(ctx.data, "title") ?? ctx.entity.entityId,
-    summary: readStrEmpty(ctx.data, "summary"),
-    icon,
-    data: isPlainRecord(nestedData) ? nestedData : {},
-    tags: readStrArray(ctx.data, "tags"),
-    coverBlobId: coverRemote ?? undefined,
-  });
-  return {
-    path: "/api/v1/objects",
-    body,
-    extractId: (json) => extractNestedId(json, "object"),
-  };
-}
-
-const COMMIT_BUILDERS: Readonly<Record<string, (ctx: CommitRequestContext) => CommitRequestSpec>> = {
-  [CORE_ENTITY_TYPES.byKey.Space]: buildSpaceCommit,
-  [CORE_ENTITY_TYPES.byKey.Document]: buildDocumentCommit,
-  [CORE_ENTITY_TYPES.byKey.OutlineNode]: buildOutlineNodeCommit,
-  [CORE_ENTITY_TYPES.byKey.Project]: buildProjectCommit,
-  [CORE_ENTITY_TYPES.byKey.Task]: buildTaskCommit,
-  [CORE_ENTITY_TYPES.byKey.EntityLink]: buildEntityLinkCommit,
-};
-
-export function resolveCommitRequest(input: {
-  readonly entityType: string;
-  readonly entity: StoredSyncEntity;
-  readonly blobIdMap: ReadonlyMap<string, string>;
-  readonly entityIdMap: ReadonlyMap<string, string>;
-  readonly workflowStates: readonly MigrationWorkflowState[];
-}): CommitRequestSpec {
-  const data = isPlainRecord(input.entity.data) ? input.entity.data : {};
-  const needsMappedSpace =
-    input.entityType !== CORE_ENTITY_TYPES.byKey.Space &&
-    input.entityType !== CORE_ENTITY_TYPES.byKey.EntityLink;
-  let rawSpaceId: string | null = null;
-  if (needsMappedSpace) {
-    rawSpaceId = input.entity.spaceId ?? readNonEmptyStr(data, "spaceId") ?? null;
-  }
-  const ctx: CommitRequestContext = {
-    entityType: input.entityType,
-    entity: input.entity,
-    data,
-    mappedSpaceId: mapEntityIdOrThrow(
-      input.entityIdMap,
-      CORE_ENTITY_TYPES.byKey.Space,
-      rawSpaceId,
-      `${input.entityType}.spaceId`,
-    ),
-    blobIdMap: input.blobIdMap,
-    entityIdMap: input.entityIdMap,
-    workflowStates: input.workflowStates,
-  };
-  const builder = COMMIT_BUILDERS[input.entityType];
-  return builder ? builder(ctx) : buildCustomObjectCommit(ctx);
-}
-
 export function extractNestedId(json: unknown, key: string): string {
-  if (!isPlainRecord(json)) {
-    throw createHttpError(
-      502,
-      "INVALID_REMOTE_RESPONSE",
-      `Remote response for "${key}" is not a JSON object`,
-    );
-  }
+  if (!isPlainRecord(json)) throw createHttpError(502, "INVALID_REMOTE_RESPONSE", `Remote response for "${key}" is not a JSON object`);
   const nested = json[key];
-  if (isPlainRecord(nested) && typeof nested["id"] === "string" && nested["id"].trim()) {
-    return nested["id"];
-  }
-  if (typeof json["id"] === "string" && json["id"].trim()) {
-    return json["id"];
-  }
-  throw createHttpError(
-    502,
-    "INVALID_REMOTE_RESPONSE",
-    `Remote response missing valid "${key}.id"`,
-  );
+  if (isPlainRecord(nested) && typeof nested["id"] === "string" && nested["id"].trim()) return nested["id"];
+  if (typeof json["id"] === "string" && json["id"].trim()) return json["id"];
+  throw createHttpError(502, "INVALID_REMOTE_RESPONSE", `Remote response missing valid "${key}.id"`);
 }

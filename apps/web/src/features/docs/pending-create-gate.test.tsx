@@ -7,7 +7,7 @@ import {
   markPendingCreate,
   resetPendingCreateForTests,
   SyncEngineProvider,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   createSdkSyncTransport,
   MemoryOutboxStore,

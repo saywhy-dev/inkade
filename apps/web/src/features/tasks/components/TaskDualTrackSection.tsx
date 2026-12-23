@@ -15,7 +15,7 @@ import {
   useInkadeBridgeSessions,
   useReleaseTaskDelegateMutation,
   useSessionCapabilities,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { Badge, Button, StatusDot } from "@inkade/ui";
 import { BotIcon, ChevronDownIcon, StopIcon, UnlinkIcon, UserIcon } from "@inkade/ui/icons";
 import type React from "react";

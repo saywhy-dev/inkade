@@ -5,7 +5,8 @@ import type {
   WorkspaceGraphNode,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSpaces, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
+import { useInkadeSpaces } from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
   Button,
   Empty,

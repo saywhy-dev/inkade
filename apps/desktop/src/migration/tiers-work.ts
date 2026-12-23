@@ -9,146 +9,192 @@ import {
   DOCUMENT_KINDS,
   DOCUMENT_VISIBILITIES,
   isCustomEntityType,
-  SYNC_MUTATION_STATUSES,
+  sha256Hex,
+  SYNC_LIFECYCLE_TRANSITIONS,
   type CreateProjectInput,
-  type CustomEntityType,
   type DocumentRecord,
+  type EntityPropertySchema,
+  type ObjectRecord,
   type OpenObjectUpsertPayload,
+  type ProjectMilestoneRecord,
+  type ProjectRecord,
   type SyncDocumentUpsertPayload,
   type SyncMutationEnvelope,
+  type SyncMutationOp,
   type SyncUpsertMilestoneInput,
-  SYNC_LIFECYCLE_TRANSITIONS,
+  type WorkflowStateRecord,
 } from "@inkade/core";
+import { buildSyncMigrationMutationId, remapSyncEntityReferences } from "@inkade/core/pure";
+import type { MigrationOpBuildContext } from "@inkade/migration-core";
 import {
   extractReferencedAttachmentIds,
   isHttpUrl,
+  resolveLiveDocumentPayload,
   rewriteMarkdownReferences,
   type DocumentPayloadPlan,
 } from "./attachments.ts";
 import { pushTierEnvelopes } from "./push.ts";
-import {
-  remapCustomObjectData,
-  remapPropertiesRecord,
-  topologicallySortCustomObjects,
-} from "./remap.ts";
-import { countConfirmed, createIdMapper } from "./remap-helpers.ts";
-import {
-  incrementPushedEntityCount,
-  makeEnvelope,
-  recordExpectedTargetEntity,
-  replaceExpectedTargetEntity,
-} from "./state.ts";
-import type { AdvanceTierProgress } from "./tiers-core.ts";
+import { remapCustomObjectData, remapPropertiesRecord } from "./remap.ts";
+import { createIdMapper } from "./remap-helpers.ts";
+import { makeEnvelope } from "./state.ts";
+import { buildPropertySchemaOp, buildWorkflowStateOp } from "./tiers-core.ts";
 import type { MigrationContext } from "./types.ts";
 
-export async function pushProjectTier(
+export function buildProjectOps(
   ctx: MigrationContext,
-  advance: AdvanceTierProgress,
-): Promise<number> {
-  const mapId = createIdMapper(ctx.state.idMap);
-  const activeProjects = ctx.localBundle.projects.filter((p) => p.archivedAt === null);
-  const primaryMutationIds: string[] = [];
-  const envelopes: SyncMutationEnvelope[] = [];
-
-  for (const project of activeProjects) {
-    const mappedId = asProjectId(mapId(project.id));
-    recordExpectedTargetEntity(ctx.state, "project", mappedId);
-    const mappedSpaceId = asSpaceId(mapId(project.spaceId));
-    const remappedProps = remapPropertiesRecord(project.properties, ctx.state.idMap);
-    const projectInput: CreateProjectInput = {
-      spaceId: mappedSpaceId,
-      slug: ctx.remapPlan.projectSlugByLocalId.get(project.id) ?? project.slug,
-      keyPrefix: ctx.remapPlan.projectKeyPrefixByLocalId.get(project.id) ?? project.keyPrefix,
-      name: project.name,
-      summary: project.summary,
-      ...(project.icon !== null ? { icon: project.icon } : {}),
-      color: project.color,
-      status: project.status,
-      ...(project.leadId !== null ? { leadId: project.leadId } : {}),
-      ...(project.startDate !== null ? { startDate: project.startDate } : {}),
-      ...(project.targetDate !== null ? { targetDate: project.targetDate } : {}),
-      ...(remappedProps !== undefined ? { properties: remappedProps } : {}),
-      sortOrder: project.sortOrder,
-    };
-    const mutId = `mig_prj_create_${mappedId}`;
-    primaryMutationIds.push(mutId);
-    envelopes.push(
-      makeEnvelope(ctx.state, mutId, `project:${mappedId}`, ctx.nowIso, {
-        op: "object.upsert",
-        entityType: "project",
-        entityId: mappedId,
-        payload: projectInput,
-      }),
-    );
+  project: ProjectRecord,
+  projectWorkflowStates: readonly WorkflowStateRecord[],
+  projectSchemas: readonly EntityPropertySchema[],
+  mapId: (raw: string) => string,
+  liveIdMap: ReadonlyMap<string, string> = ctx.state.idMap,
+): SyncMutationOp[] {
+  const mappedId = asProjectId(mapId(project.id));
+  const remappedProps = remapPropertiesRecord(project.properties, liveIdMap);
+  const projectInput: CreateProjectInput = {
+    spaceId: asSpaceId(mapId(project.spaceId)),
+    slug: ctx.remapPlan.projectSlugByLocalId.get(project.id) ?? project.slug,
+    keyPrefix: ctx.remapPlan.projectKeyPrefixByLocalId.get(project.id) ?? project.keyPrefix,
+    name: project.name,
+    summary: project.summary,
+    ...(project.icon !== null ? { icon: project.icon } : {}),
+    color: project.color,
+    status: project.status,
+    ...(project.leadId !== null ? { leadId: project.leadId } : {}),
+    ...(project.startDate !== null ? { startDate: project.startDate } : {}),
+    ...(project.targetDate !== null ? { targetDate: project.targetDate } : {}),
+    ...(remappedProps !== undefined ? { properties: remappedProps } : {}),
+    sortOrder: project.sortOrder,
+  };
+  const ops: SyncMutationOp[] = [
+    { op: "object.upsert", entityType: "project", entityId: mappedId, payload: projectInput },
+  ];
+  for (const ws of projectWorkflowStates) {
+    const wsOp = buildWorkflowStateOp(ctx, ws, mapId);
+    if (wsOp) ops.push(wsOp);
   }
-
-  await pushTierEnvelopes("project", envelopes, ctx.input.remoteClient, ctx.state);
-  advance("project");
-  return countConfirmed(ctx, primaryMutationIds);
+  for (const schema of projectSchemas) {
+    ops.push(buildPropertySchemaOp(ctx, schema, mapId));
+  }
+  return ops;
 }
 
-export async function pushProjectMilestoneTier(
-  ctx: MigrationContext,
-  advance: AdvanceTierProgress,
-): Promise<number> {
-  const mapId = createIdMapper(ctx.state.idMap);
-  const envelopes: SyncMutationEnvelope[] = [];
-  const primaryMutationIds: string[] = [];
+export function buildProjectMilestoneOps(
+  ms: ProjectMilestoneRecord,
+  mapId: (raw: string) => string,
+): SyncMutationOp[] {
+  const mappedMsId = asProjectMilestoneId(mapId(ms.id));
+  const mappedProjId = asProjectId(mapId(ms.projectId));
+  const msInput: SyncUpsertMilestoneInput & { readonly projectId: ReturnType<typeof asProjectId> } = {
+    projectId: mappedProjId,
+    name: ms.name,
+    description: ms.description,
+    ...(ms.targetDate !== null ? { targetDate: ms.targetDate } : {}),
+    sortOrder: ms.sortOrder,
+  };
+  const ops: SyncMutationOp[] = [
+    { op: "object.upsert", entityType: "project_milestone", entityId: mappedMsId, payload: msInput },
+  ];
+  if (ms.completedAt !== null) {
+    ops.push({
+      op: "object.upsert",
+      entityType: "project_milestone",
+      entityId: mappedMsId,
+      payload: { projectId: mappedProjId, completed: true },
+    });
+  }
+  return ops;
+}
 
-  for (const ms of ctx.localBundle.projectMilestones) {
-    const mappedMsId = asProjectMilestoneId(mapId(ms.id));
-    const mappedProjId = asProjectId(mapId(ms.projectId));
-    recordExpectedTargetEntity(ctx.state, "project_milestone", mappedMsId);
-    const msInput: SyncUpsertMilestoneInput & { readonly projectId: ReturnType<typeof asProjectId> } = {
-      projectId: mappedProjId,
-      name: ms.name,
-      description: ms.description,
-      ...(ms.targetDate !== null ? { targetDate: ms.targetDate } : {}),
-      sortOrder: ms.sortOrder,
-    };
-    const mutId = `mig_mls_upsert_${mappedMsId}`;
-    primaryMutationIds.push(mutId);
-    envelopes.push(
-      makeEnvelope(ctx.state, mutId, `project:${mappedProjId}`, ctx.nowIso, {
-        op: "object.upsert",
-        entityType: "project_milestone",
-        entityId: mappedMsId,
-        payload: msInput,
-      }),
-    );
-    if (ms.completedAt !== null) {
-      envelopes.push(
-        makeEnvelope(ctx.state, `mig_mls_done_${mappedMsId}`, `project:${mappedProjId}`, ctx.nowIso, {
-          op: "object.upsert",
-          entityType: "project_milestone",
-          entityId: mappedMsId,
-          payload: { projectId: mappedProjId, completed: true },
-        }),
-      );
+function computeTargetBaseSha(
+  docState: NonNullable<MigrationOpBuildContext["targetDocumentState"]>,
+): string {
+  if (docState.contentSha256) return docState.contentSha256.toLowerCase();
+  const baseMarkdown = docState.contentMarkdown === undefined ? "" : docState.contentMarkdown;
+  return sha256Hex(baseMarkdown).toLowerCase();
+}
+
+function buildRedirectRewriteDocumentOps(params: {
+  readonly doc: DocumentRecord;
+  readonly mappedDocId: ReturnType<typeof asDocumentId>;
+  readonly mappedSpaceId: ReturnType<typeof asSpaceId>;
+  readonly contentMarkdown: string;
+  readonly contentBlobSha256: string | undefined;
+  readonly referencedAttachmentIds: ReturnType<typeof extractReferencedAttachmentIds>;
+  readonly remappedProps: Record<string, unknown> | undefined;
+  readonly remappedSourceMeta: DocumentRecord["sourceMeta"] | undefined;
+  readonly docState: MigrationOpBuildContext["targetDocumentState"];
+}): SyncMutationOp[] {
+  const {
+    doc, mappedDocId, mappedSpaceId, contentMarkdown, contentBlobSha256,
+    referencedAttachmentIds, remappedProps, remappedSourceMeta, docState,
+  } = params;
+  const ops: SyncMutationOp[] = [];
+  if (doc.kind !== DOCUMENT_KINDS.byKey.Outline && docState) {
+    const baseSha = computeTargetBaseSha(docState);
+    const nextSha = (contentBlobSha256 ? contentBlobSha256 : sha256Hex(contentMarkdown)).toLowerCase();
+    if (nextSha !== baseSha) {
+      ops.push({
+        op: "prose.patch",
+        documentId: mappedDocId,
+        baseVersion: docState.version,
+        baseContentSha256: baseSha,
+        contentSha256: nextSha,
+        ...(contentBlobSha256 ? { contentBlobSha256 } : { contentMarkdown }),
+        referencedAttachmentIds,
+      });
     }
   }
-
-  await pushTierEnvelopes("project_milestone", envelopes, ctx.input.remoteClient, ctx.state);
-  advance("project_milestone");
-  return countConfirmed(ctx, primaryMutationIds);
+  const hasProps = remappedProps !== undefined && Object.keys(remappedProps).length > 0;
+  const hasSourceMeta = remappedSourceMeta !== undefined && remappedSourceMeta !== null;
+  const shouldPatchSpace = hasProps || hasSourceMeta || mappedSpaceId !== doc.spaceId;
+  const metaPatch = {
+    ...(shouldPatchSpace ? { spaceId: mappedSpaceId } : {}),
+    ...(hasProps ? { propertiesPatch: remappedProps } : {}),
+    ...(hasSourceMeta ? { sourceMeta: remappedSourceMeta } : {}),
+  };
+  if (Object.keys(metaPatch).length > 0) {
+    ops.push({
+      op: "object.patch",
+      entityType: "document",
+      entityId: mappedDocId,
+      patch: metaPatch,
+    });
+  }
+  return ops;
 }
 
-function buildDocumentCreateEnvelope(
+export function buildDocumentOps(
   ctx: MigrationContext,
   doc: DocumentRecord,
   docPlan: DocumentPayloadPlan,
-): SyncMutationEnvelope {
-  const mapId = createIdMapper(ctx.state.idMap);
+  mapId: (raw: string) => string,
+  liveIdMap: ReadonlyMap<string, string> = ctx.state.idMap,
+  opCtx?: MigrationOpBuildContext,
+): SyncMutationOp[] {
+  if (ctx.remapPlan.skipCreateDocumentIds.has(doc.id)) return [];
   const mappedDocId = asDocumentId(mapId(doc.id));
   const mappedSpaceId = asSpaceId(mapId(doc.spaceId));
-  const contentMarkdown = docPlan.docContentByLocalId.get(doc.id) ?? "";
-  const contentBlobSha256 = docPlan.docBlobShaByLocalId.get(doc.id);
+  const { contentMarkdown, contentBlobSha256 } = resolveLiveDocumentPayload(doc, liveIdMap, docPlan);
+  const validMappedAttachmentIds = new Set<string>(docPlan.validMappedAttachmentIdSet);
+  for (const att of ctx.localBundle.attachments) validMappedAttachmentIds.add(mapId(att.id));
   const explicitAttIds = docPlan.explicitInlineBoundAttIdsByLocalDocId.get(doc.id);
+  const liveExplicitAttIds = explicitAttIds
+    ? new Set<string>([...explicitAttIds, ...[...explicitAttIds].map(mapId)])
+    : undefined;
   const referencedAttachmentIds = extractReferencedAttachmentIds(
     contentMarkdown,
-    docPlan.validMappedAttachmentIdSet,
-  ).filter((attId) => !explicitAttIds?.has(attId));
-  const remappedProps = remapPropertiesRecord(doc.properties, ctx.state.idMap);
+    validMappedAttachmentIds,
+  ).filter((attId) => !liveExplicitAttIds?.has(attId));
+  const remappedProps = remapPropertiesRecord(doc.properties, liveIdMap);
+  const remappedSourceMeta =
+    doc.sourceMeta !== undefined ? remapSyncEntityReferences(doc.sourceMeta, liveIdMap) : undefined;
+
+  if (opCtx?.isRedirectRewrite) {
+    return buildRedirectRewriteDocumentOps({
+      doc, mappedDocId, mappedSpaceId, contentMarkdown, contentBlobSha256,
+      referencedAttachmentIds, remappedProps, remappedSourceMeta, docState: opCtx.targetDocumentState,
+    });
+  }
 
   const docMeta = {
     spaceId: mappedSpaceId,
@@ -160,7 +206,7 @@ function buildDocumentCreateEnvelope(
     ...(doc.dailyDate ? { dailyDate: doc.dailyDate } : {}),
     tags: [...doc.tags],
     ...(isHttpUrl(doc.sourceUrl) ? { sourceUrl: doc.sourceUrl } : {}),
-    ...(doc.sourceMeta !== undefined ? { sourceMeta: doc.sourceMeta } : {}),
+    ...(remappedSourceMeta !== undefined ? { sourceMeta: remappedSourceMeta } : {}),
     ...(remappedProps !== undefined ? { properties: remappedProps } : {}),
     pinned: doc.pinned,
     ...(referencedAttachmentIds.length > 0 ? { referencedAttachmentIds } : {}),
@@ -168,43 +214,18 @@ function buildDocumentCreateEnvelope(
   const payload: SyncDocumentUpsertPayload = contentBlobSha256
     ? { ...docMeta, contentBlobSha256 }
     : { ...docMeta, contentMarkdown };
-  return makeEnvelope(
-    ctx.state,
-    `mig_doc_create_${mappedDocId}`,
-    `doc:${mappedDocId}`,
-    ctx.nowIso,
-    {
-      op: "object.upsert",
-      entityType: "document",
-      entityId: mappedDocId,
-      payload,
-    },
-  );
-}
+  const ops: SyncMutationOp[] = [
+    { op: "object.upsert", entityType: "document", entityId: mappedDocId, payload },
+  ];
 
-function buildDocumentTriageEnvelope(
-  ctx: MigrationContext,
-  doc: DocumentRecord,
-): SyncMutationEnvelope | null {
   if (
-    !doc.triage ||
-    !(
-      doc.triage.archived ||
+    doc.triage &&
+    (doc.triage.archived ||
       doc.triage.markedUnread ||
       doc.triage.snoozedUntil !== null ||
-      (doc.triage.noteMarkdown !== undefined && doc.triage.noteMarkdown !== null)
-    )
+      (doc.triage.noteMarkdown !== undefined && doc.triage.noteMarkdown !== null))
   ) {
-    return null;
-  }
-  const mapId = createIdMapper(ctx.state.idMap);
-  const mappedDocId = asDocumentId(mapId(doc.id));
-  return makeEnvelope(
-    ctx.state,
-    `mig_doc_triage_${mappedDocId}`,
-    `doc:${mappedDocId}`,
-    ctx.nowIso,
-    {
+    ops.push({
       op: "object.patch",
       entityType: "document",
       entityId: mappedDocId,
@@ -218,54 +239,41 @@ function buildDocumentTriageEnvelope(
             : {}),
         },
       },
-    },
-  );
+    });
+  }
+  return ops;
 }
 
-export async function pushDocumentTier(
+export function buildCustomObjectOps(
   ctx: MigrationContext,
-  docPlan: DocumentPayloadPlan,
-  advance: AdvanceTierProgress,
-): Promise<number> {
-  const mapId = createIdMapper(ctx.state.idMap);
-  const envelopes: SyncMutationEnvelope[] = [];
-  const primaryMutationIds: string[] = [];
-  const docLocalIdByMutationId = new Map<string, string>();
-  const sentDocIdByMutationId = new Map<string, string>();
-
-  for (const doc of docPlan.activeLocalDocs) {
-    if (ctx.remapPlan.skipCreateDocumentIds.has(doc.id)) {
-      continue;
-    }
-    const mappedDocId = asDocumentId(mapId(doc.id));
-    recordExpectedTargetEntity(ctx.state, "document", mappedDocId);
-    const createEnv = buildDocumentCreateEnvelope(ctx, doc, docPlan);
-    primaryMutationIds.push(createEnv.mutationId);
-    docLocalIdByMutationId.set(createEnv.mutationId, doc.id);
-    sentDocIdByMutationId.set(createEnv.mutationId, mappedDocId);
-    envelopes.push(createEnv);
-    const triageEnv = buildDocumentTriageEnvelope(ctx, doc);
-    if (triageEnv) envelopes.push(triageEnv);
+  obj: ObjectRecord,
+  eligibleIdSet: ReadonlySet<string>,
+  mapId: (raw: string) => string,
+  liveIdMap: ReadonlyMap<string, string> = ctx.state.idMap,
+): SyncMutationOp[] {
+  if (!isCustomEntityType(obj.typeId)) return [];
+  const mappedId = asObjectId(mapId(obj.id));
+  const payload: OpenObjectUpsertPayload = {
+    spaceId: obj.spaceId ? asSpaceId(mapId(obj.spaceId)) : null,
+    parentId: obj.parentId && eligibleIdSet.has(obj.parentId) ? asObjectId(mapId(obj.parentId)) : null,
+    title: obj.title.trim().length > 0 ? obj.title : mappedId,
+    summary: rewriteMarkdownReferences(obj.summary, liveIdMap),
+    icon: obj.icon,
+    coverBlobId: obj.coverBlobId ? asAttachmentId(mapId(obj.coverBlobId)) : null,
+    data: remapCustomObjectData(obj.data, liveIdMap),
+  };
+  const ops: SyncMutationOp[] = [
+    { op: "object.upsert", entityType: obj.typeId, entityId: mappedId, payload },
+  ];
+  if (obj.trashedAt !== null) {
+    ops.push({
+      op: "object.lifecycle",
+      entityType: obj.typeId,
+      entityId: mappedId,
+      transition: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash,
+    });
   }
-
-  await pushTierEnvelopes("document", envelopes, ctx.input.remoteClient, ctx.state, (env, result) => {
-    if (result.status === SYNC_MUTATION_STATUSES.byKey.Redirected && result.canonicalEntityId) {
-      const localDocId = docLocalIdByMutationId.get(env.mutationId);
-      const sentDocId = sentDocIdByMutationId.get(env.mutationId);
-      if (sentDocId && result.canonicalEntityId !== sentDocId) {
-        replaceExpectedTargetEntity(ctx.state, "document", sentDocId, result.canonicalEntityId);
-      }
-      if (localDocId && result.canonicalEntityId !== localDocId) {
-        ctx.state.idMap.set(localDocId, result.canonicalEntityId);
-        ctx.state.redirectedDocuments.set(localDocId, result.canonicalEntityId);
-        ctx.warnings.push(
-          `Document ${localDocId} was redirected by server singleton rule to ${result.canonicalEntityId}.`,
-        );
-      }
-    }
-  });
-  advance("document");
-  return countConfirmed(ctx, primaryMutationIds);
+  return ops;
 }
 
 export async function attestAndLinkDeferredGuidance(
@@ -286,14 +294,19 @@ export async function attestAndLinkDeferredGuidance(
   for (const doc of docPlan.activeLocalDocs) {
     const isGuidance = guidanceDocIds.has(doc.id);
     if (!isGuidance && !doc.ownerAttestedAt) continue;
-    if (doc.kind !== DOCUMENT_KINDS.byKey.Article || doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User) continue;
+    if (
+      doc.kind !== DOCUMENT_KINDS.byKey.Article ||
+      doc.visibility !== DOCUMENT_VISIBILITIES.byKey.User
+    ) {
+      continue;
+    }
     const mappedDocId = asDocumentId(mapId(doc.id));
     if (!documentsApi) {
       if (isGuidance) attestedDocIds.add(mappedDocId);
       continue;
     }
     try {
-      const content = docPlan.docContentByLocalId.get(doc.id) ?? doc.contentMarkdown;
+      const content = rewriteMarkdownReferences(doc.contentMarkdown, ctx.state.idMap);
       await documentsApi.attestOwner(mappedDocId, {
         expectedContentHash: computeGuidanceContentHash(doc.title, content),
       });
@@ -316,12 +329,18 @@ export async function attestAndLinkDeferredGuidance(
     const mappedGuideId = asDocumentId(mapId(space.guidanceDocId));
     if (!attestedDocIds.has(mappedGuideId)) continue;
     deferredEnvelopes.push(
-      makeEnvelope(ctx.state, `mig_spc_guide_${mappedSpaceId}`, `space:${mappedSpaceId}`, ctx.nowIso, {
-        op: "object.upsert",
-        entityType: "space",
-        entityId: mappedSpaceId,
-        payload: { guidanceDocId: mappedGuideId },
-      }),
+      makeEnvelope(
+        ctx.state,
+        buildSyncMigrationMutationId({ entityType: "space", entityId: mappedSpaceId, action: "guide" }),
+        `space:${mappedSpaceId}`,
+        ctx.nowIso,
+        {
+          op: "object.upsert",
+          entityType: "space",
+          entityId: mappedSpaceId,
+          payload: { guidanceDocId: mappedGuideId },
+        },
+      ),
     );
   }
 
@@ -333,81 +352,25 @@ export async function attestAndLinkDeferredGuidance(
     const effectiveGuideId = mappedGuideId && attestedDocIds.has(mappedGuideId) ? mappedGuideId : undefined;
     if (!mappedDescId && !effectiveGuideId) continue;
     deferredEnvelopes.push(
-      makeEnvelope(ctx.state, `mig_prj_docs_${mappedProjId}`, `project:${mappedProjId}`, ctx.nowIso, {
-        op: "object.patch",
-        entityType: "project",
-        entityId: mappedProjId,
-        patch: {
-          ...(mappedDescId ? { descriptionDocId: mappedDescId } : {}),
-          ...(effectiveGuideId ? { guidanceDocId: effectiveGuideId } : {}),
+      makeEnvelope(
+        ctx.state,
+        buildSyncMigrationMutationId({ entityType: "project", entityId: mappedProjId, action: "docs" }),
+        `project:${mappedProjId}`,
+        ctx.nowIso,
+        {
+          op: "object.patch",
+          entityType: "project",
+          entityId: mappedProjId,
+          patch: {
+            ...(mappedDescId ? { descriptionDocId: mappedDescId } : {}),
+            ...(effectiveGuideId ? { guidanceDocId: effectiveGuideId } : {}),
+          },
         },
-      }),
+      ),
     );
   }
 
   if (deferredEnvelopes.length > 0) {
     await pushTierEnvelopes("deferred_guidance_refs", deferredEnvelopes, ctx.input.remoteClient, ctx.state);
   }
-}
-
-export async function pushCustomObjectTier(
-  ctx: MigrationContext,
-  advance: AdvanceTierProgress,
-): Promise<number> {
-  const mapId = createIdMapper(ctx.state.idMap);
-  const eligible = ctx.localBundle.customObjects.filter(
-    (obj) => obj.deletedAt === null && obj.visibility === DOCUMENT_VISIBILITIES.byKey.User && isCustomEntityType(obj.typeId),
-  );
-  const eligibleIdSet = new Set<string>(eligible.map((obj) => obj.id));
-  const sorted = topologicallySortCustomObjects(eligible);
-  const envelopes: SyncMutationEnvelope[] = [];
-  const primaryTargets: Array<{ readonly mutId: string; readonly typeId: CustomEntityType }> = [];
-
-  for (const obj of sorted) {
-    if (!isCustomEntityType(obj.typeId)) continue;
-    const mappedId = asObjectId(mapId(obj.id));
-    recordExpectedTargetEntity(ctx.state, obj.typeId, mappedId);
-    const mappedParentId =
-      obj.parentId && eligibleIdSet.has(obj.parentId) ? asObjectId(mapId(obj.parentId)) : null;
-    const payload: OpenObjectUpsertPayload = {
-      spaceId: obj.spaceId ? asSpaceId(mapId(obj.spaceId)) : null,
-      parentId: mappedParentId,
-      title: obj.title.trim().length > 0 ? obj.title : mappedId,
-      summary: rewriteMarkdownReferences(obj.summary, ctx.state.idMap),
-      icon: obj.icon,
-      coverBlobId: obj.coverBlobId ? asAttachmentId(mapId(obj.coverBlobId)) : null,
-      data: remapCustomObjectData(obj.data, ctx.state.idMap),
-    };
-    const mutId = `mig_obj_upsert_${mappedId}`;
-    primaryTargets.push({ mutId, typeId: obj.typeId });
-    envelopes.push(
-      makeEnvelope(ctx.state, mutId, `obj:${mappedId}`, ctx.nowIso, {
-        op: "object.upsert",
-        entityType: obj.typeId,
-        entityId: mappedId,
-        payload,
-      }),
-    );
-    if (obj.trashedAt !== null) {
-      envelopes.push(
-        makeEnvelope(ctx.state, `mig_obj_trash_${mappedId}`, `obj:${mappedId}`, ctx.nowIso, {
-          op: "object.lifecycle",
-          entityType: obj.typeId,
-          entityId: mappedId,
-          transition: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash,
-        }),
-      );
-    }
-  }
-
-  await pushTierEnvelopes("custom_objects", envelopes, ctx.input.remoteClient, ctx.state);
-  advance("custom_objects");
-  let confirmed = 0;
-  for (const target of primaryTargets) {
-    if (ctx.state.completedMutationIds.has(target.mutId)) {
-      incrementPushedEntityCount(ctx.state, target.typeId, 1);
-      confirmed += 1;
-    }
-  }
-  return confirmed;
 }

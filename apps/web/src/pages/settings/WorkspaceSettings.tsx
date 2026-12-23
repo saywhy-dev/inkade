@@ -6,7 +6,7 @@ import {
   useInkadeWorkspaces,
   useSessionCapabilities,
   useUpdateWorkspaceMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   Badge,
   Button,

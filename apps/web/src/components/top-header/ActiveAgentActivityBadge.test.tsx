@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import type { ActiveAgentToolCall, RecentAgentToolFailure } from "@inkade/sdk/react";
+import type { ActiveAgentToolCall, RecentAgentToolFailure } from "@inkade/client-runtime";
 import {
   createMemoryHistory,
   createRootRoute,

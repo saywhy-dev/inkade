@@ -343,6 +343,27 @@ module.exports = {
       },
     },
     {
+      name: "client-runtime-controllers-zero-dom-and-native",
+      severity: "error",
+      comment:
+        "@inkade/client-runtime headless controllers must stay zero-DOM, zero-React-Native, and free of heavyweight storage/compression/browser libraries.",
+      from: {
+        path: "^packages/client-runtime/src/controllers/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^apps/",
+          "^packages/(ui|editor|db|i18n|cli|ade-kit|clipper-core)/",
+          "^packages/client-runtime/src/index\\.ts$",
+          "^packages/client-runtime/src/(?:sync|replica|queries|mutations|sync-provider|realtime|session-capabilities|preferences-sync)",
+          "^packages/sdk/src/(?:react|offline)",
+          "^packages/sync-engine/src/browser",
+          "(?:^|node_modules/)(?:@journeyapps/wa-sqlite|react-native|react-native-webview|expo-[^/]+|dexie|fflate|minisearch|yjs|idb|lib0|react|react-dom|@tanstack/react-query|jsdom|linkedom)(?:/|$)",
+        ],
+      },
+    },
+    {
       name: "sync-engine-layer-purity",
       severity: "error",
       comment:
@@ -426,7 +447,7 @@ module.exports = {
       comment:
         "@inkade/sdk and @inkade/clipper-core production sources must not value-import @inkade/core's root barrel (prevents leaking Zod, remark/unified, yaml, chrono-node, rrule-temporal, and gpt-tokenizer into client/clipper bundles). Use @inkade/core/pure, @inkade/core/contracts, @inkade/core/protocol-lite, @inkade/core/worker-safe, or @inkade/core/clipper-lite (type-only root imports remain allowed).",
       from: {
-        path: "^packages/(?:sdk|clipper-core)/src/",
+        path: "^packages/(?:sdk|client-runtime|clipper-core)/src/",
         pathNot: "\\.(test|spec)\\.(ts|tsx)$",
       },
       to: {
@@ -596,7 +617,25 @@ module.exports = {
         pathNot: "\\.(test|spec)\\.(ts|tsx)$",
       },
       to: {
-        path: "^packages/sdk/src/controllers/object-replica\\.ts$",
+        path: [
+          "^packages/client-runtime/src/controllers/object-replica\\.ts$",
+          "^packages/sdk/src/controllers/object-replica\\.ts$",
+        ],
+      },
+    },
+    {
+      name: "sdk-no-sync-engine",
+      severity: "error",
+      comment:
+        "V5 DAG (Slice 3.1b): @inkade/sdk (L2) is pure HTTP/embed/thin-provider and must never depend on @inkade/sync-engine; offline sync/replica/coordinator runtime lives in @inkade/client-runtime (L2.5).",
+      from: {
+        path: "^packages/sdk/",
+      },
+      to: {
+        path: [
+          "^packages/sync-engine/",
+          "^@inkade/sync-engine(?:/|$)",
+        ],
       },
     },
     {

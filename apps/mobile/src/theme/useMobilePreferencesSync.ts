@@ -1,5 +1,5 @@
 import type { UserPreferencesPatch } from "@inkade/core";
-import { usePreferencesBidirectionalSync } from "@inkade/sdk/react";
+import { usePreferencesBidirectionalSync } from "@inkade/client-runtime";
 import { useEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 import { useAppStore } from "../store/app-store.ts";

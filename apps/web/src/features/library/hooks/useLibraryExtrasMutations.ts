@@ -12,7 +12,11 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useState } from "react";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeMutation, useLocalFirstDailyAppend, useLocalFirstTaskMutations } from "@inkade/sdk/react";
+import {
+  useInkadeMutation,
+  useLocalFirstDailyAppend,
+  useLocalFirstTaskMutations,
+} from "@inkade/client-runtime";
 import { createSubmissionDedupe } from "../../../lib/submission-dedupe.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 

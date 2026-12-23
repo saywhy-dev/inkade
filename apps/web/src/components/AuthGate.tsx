@@ -14,6 +14,7 @@ import {
 import { skipToken, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import type React from "react";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { invalidateAllWorkspaceCaches, invalidateQueryKey, invalidateSessionCaches } from "../lib/query-invalidation.ts";
 import { useEmbedConfig } from "../lib/embed-config.ts";
 import { sessionConnectivityStore } from "../lib/session-connectivity-store.ts";
 import type { CachedSessionSnapshot } from "../lib/session-snapshot.ts";
@@ -180,7 +181,7 @@ function useAuthGateState(
       if (!isSameQueryKey(key, whoamiKey) && !isSameQueryKey(key, bootstrapKey)) return;
       const bootQuery = queryClient.getQueryCache().find({ queryKey: sessionBootKey });
       if (bootQuery && bootQuery.state.fetchStatus !== "fetching") {
-        void queryClient.invalidateQueries({ queryKey: sessionBootKey });
+        void invalidateQueryKey(queryClient, sessionBootKey);
       }
     });
   }, [queryClient]);
@@ -354,7 +355,7 @@ export function AuthGate({
         initialMode={desktopGate.initialMode}
         onReady={async () => {
           markReady();
-          await queryClient.invalidateQueries();
+          await invalidateAllWorkspaceCaches(queryClient);
         }}
       />
     );
@@ -399,8 +400,7 @@ export function AuthGate({
           onAuthenticated={() => {
             clearTicketError();
             sessionConnectivityStore.resetAfterRelogin();
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.sessionBoot() });
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+            void invalidateSessionCaches(queryClient, { boot: true, whoami: true });
           }}
           onRetry={() => void sessionBootQuery.refetch()}
           ticketError={ticketError}
@@ -411,7 +411,7 @@ export function AuthGate({
       <AuthBootstrapErrorShell
         error={sessionBootQuery.error}
         isTauriDesktop={isTauriDesktop}
-        onRemoteConnected={() => queryClient.invalidateQueries()}
+        onRemoteConnected={() => invalidateAllWorkspaceCaches(queryClient)}
         onRetry={() => void sessionBootQuery.refetch()}
       />
     );
@@ -424,9 +424,7 @@ export function AuthGate({
         <Suspense fallback={<AuthLoadingSkeleton />}>
           <LazyFirstRunSetupView
             onComplete={() => {
-              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.sessionBoot() });
-              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.bootstrap() });
-              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+              void invalidateSessionCaches(queryClient, { boot: true, bootstrap: true, whoami: true });
             }}
           />
         </Suspense>
@@ -454,8 +452,7 @@ export function AuthGate({
         onAuthenticated={() => {
           clearTicketError();
           sessionConnectivityStore.resetAfterRelogin();
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.sessionBoot() });
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+          void invalidateSessionCaches(queryClient, { boot: true, whoami: true });
         }}
         onRetry={() => void sessionBootQuery.refetch()}
         ticketError={ticketError}

@@ -6,7 +6,8 @@ import {
 } from "@inkade/core";
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
 import { createInkadeClient, type FetchLike, type InkadeClient } from "@inkade/sdk";
-import { InkadeSdkProvider, SyncEngineProvider } from "@inkade/sdk/react";
+import { InkadeSdkProvider } from "@inkade/sdk/react";
+import { SyncEngineProvider } from "@inkade/client-runtime";
 import {
   createSdkSyncTransport,
   MemoryOutboxStore,

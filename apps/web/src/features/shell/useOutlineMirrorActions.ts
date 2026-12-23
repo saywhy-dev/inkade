@@ -7,6 +7,7 @@ import {
 } from "@inkade/core";
 import type { WorkspaceOutlineSearchMatch } from "@inkade/editor";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import { InkadeApiError, inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { presentUserFacingError } from "@inkade/ui";
@@ -59,11 +60,11 @@ export function useOutlineMirrorActions({
         });
         const invalidations: unknown[] = [
           ...inkadeInvalidations.outlineChanged(queryClient, placement.targetDocumentId),
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
+          invalidateQueryKey(queryClient, inkadeQueryKeys.workspaceSummary()),
         ];
         if (documentId) {
           invalidations.push(
-            queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(documentId) }),
+            invalidateQueryKey(queryClient, inkadeQueryKeys.outlineNodes(documentId)),
           );
         }
         await Promise.all(invalidations);

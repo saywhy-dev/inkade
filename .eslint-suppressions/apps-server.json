@@ -1,9 +1,4 @@
 {
-  "apps/server/src/app.ts": {
-    "inkade-arch/max-function-span-250": {
-      "count": 1
-    }
-  },
   "apps/server/src/application/audit-runner.ts": {
     "no-nested-ternary": {
       "count": 2
@@ -72,11 +67,6 @@
       "count": 1
     }
   },
-  "apps/server/src/mcp/http-handler.ts": {
-    "inkade-arch/max-function-span-250": {
-      "count": 2
-    }
-  },
   "apps/server/src/mcp/projections-docs.ts": {
     "no-nested-ternary": {
       "count": 1
@@ -113,11 +103,6 @@
       "count": 2
     }
   },
-  "apps/server/src/release-probes/error-projection.ts": {
-    "inkade-arch/max-function-span-250": {
-      "count": 2
-    }
-  },
   "apps/server/src/release-probes/input-boundary.ts": {
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
@@ -132,9 +117,6 @@
     }
   },
   "apps/server/src/release-probes/sync-protocol-priority.ts": {
-    "inkade-arch/max-function-span-250": {
-      "count": 2
-    },
     "inkade-arch/no-ternary-fallback-evasion": {
       "count": 1
     }
@@ -432,14 +414,6 @@
     }
   },
   "apps/server/src/services/wake/decision-ops.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "apps/server/src/services/wake/enqueue.ts": {
-    "inkade-arch/max-function-span-250": {
-      "count": 1
-    },
     "no-nested-ternary": {
       "count": 1
     }

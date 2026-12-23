@@ -7,7 +7,7 @@ import {
   type SessionIdentity,
   type VoluntaryExitAuthorization,
   type WorkspaceSwitchResult,
-} from "@inkade/sdk";
+} from "@inkade/client-runtime/controllers";
 import type { SyncAuthAction } from "@inkade/sync-engine";
 import { purgeStagedShareIntentsOnSessionChange } from "../lib/staged-share-intent.ts";
 import { clearPendingDeepLink } from "../shell/pending-deep-link.ts";

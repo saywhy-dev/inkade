@@ -1,15 +1,19 @@
-import type { FetchLike, InkadeClient, ObjectReplicaController } from "@inkade/sdk";
+import { asWorkspaceId } from "@inkade/core";
+import { t as inkadeT } from "@inkade/i18n";
+import type { FetchLike, InkadeClient } from "@inkade/sdk";
+import type { ObjectReplicaController } from "@inkade/client-runtime/controllers";
 import {
   applyInkadeEventToQueryCache,
   asSyncGapSignal,
   hydrateQueryClientFromReplica,
-  InkadeSdkProvider,
   isReplicaFirstSyncedEntity,
   SyncEngineProvider,
   useOptionalSyncEngine,
   useSyncEngineState,
   type ActiveEditorRebaseRegistry,
-} from "@inkade/sdk/react";
+  type WorkspaceDataAdapter,
+} from "@inkade/client-runtime";
+import { InkadeSdkProvider } from "@inkade/sdk/react";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import type { QueryClient } from "@tanstack/react-query";
 import React, {
@@ -46,7 +50,20 @@ import {
 } from "../api/offline-sync-controller.ts";
 import { hydrateQueryClientFromLocalVault } from "../shell/local-vault-queries.ts";
 import type { MobileAuthMode } from "../storage/credentials.ts";
+import { createLocalVaultAdapter } from "../storage/local-vault-adapter.ts";
 import { useAppStore, type ConnectionState } from "../store/app-store.ts";
+import {
+  createMobileConnectedAdapter,
+  MobileWorkspaceDataAdapterContext,
+} from "./workspace-data-adapter-context.ts";
+
+export {
+  createMobileConnectedAdapter,
+  useMobileWorkspaceDataAdapter,
+  useOptionalWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+  useWorkspaceDataAdapter,
+} from "./workspace-data-adapter-context.ts";
 
 export type MobileReplicaHydrator = (
   queryClient: QueryClient,
@@ -574,6 +591,32 @@ export function MobileSdkSyncProvider({
     ? (activeLocalSession?.replicaController ?? null)
     : (activeSession?.replicaController ?? null);
 
+  const workspaceDataAdapter = useMemo<WorkspaceDataAdapter | null>(() => {
+    if (isLocalOnly) {
+      if (!activeLocalSession) return null;
+      return createLocalVaultAdapter({
+        handle: activeLocalSession.handle,
+        writer: activeLocalSession.writer,
+        isWriteAllowed: () =>
+          activeLocalSession.principal.canWrite &&
+          !activeLocalSession.handle.readOnlyDueToSchemaMismatch &&
+          !activeLocalSession.handle.isFrozen(),
+        getDefaultSpaceName: () => inkadeT("mobile.localVault.defaultSpaceName"),
+        subscribeReplica: (listener) => activeLocalSession.replicaController.subscribe(listener),
+      });
+    }
+    return createMobileConnectedAdapter({
+      client: connected ? client : null,
+      engine: activeSession?.engine ?? null,
+      replicaStore: activeSession?.observedReplicaStore ?? null,
+      searchIndex: activeSession?.stores.searchIndex ?? null,
+      workspaceId: workspaceId ? asWorkspaceId(workspaceId) : undefined,
+      subscribeReplica: activeSession
+        ? (listener) => activeSession.replicaController.subscribe(listener)
+        : undefined,
+    });
+  }, [activeLocalSession, activeSession, client, connected, isLocalOnly, workspaceId]);
+
   return (
     <InkadeSdkProvider client={client} queryClient={queryClient}>
       <SyncEngineProvider
@@ -601,7 +644,9 @@ export function MobileSdkSyncProvider({
         />
         <MobileLocalVaultContext.Provider value={activeLocalSession}>
           <MobileObjectReplicaContext.Provider value={effectiveReplicaController}>
-            {children}
+            <MobileWorkspaceDataAdapterContext.Provider value={workspaceDataAdapter}>
+              {children}
+            </MobileWorkspaceDataAdapterContext.Provider>
           </MobileObjectReplicaContext.Provider>
         </MobileLocalVaultContext.Provider>
       </SyncEngineProvider>

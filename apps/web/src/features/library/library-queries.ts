@@ -21,13 +21,13 @@ import {
   fetchServerDocumentPageBridgingReplicaCursor,
   readReplicaDocumentPage,
   resolveReplicaFirstStaleTime,
-  useInkadeClient,
   useInkadePropertySchemas,
   useInkadeSpaces,
   useInkadeWorkspaceSummary,
   useOptionalSyncEngine,
   useRealtimeReplicaFresh,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { DocumentSortField } from "../shell/typed-properties.ts";

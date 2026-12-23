@@ -2,8 +2,7 @@ import type { EffectiveTheme } from "@inkade/core";
 import { SHELL_STYLES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeSpaces } from "@inkade/client-runtime";
 import {
   cn,
   Drawer,
@@ -14,6 +13,7 @@ import {
   ResizeHandle,
   Spinner,
 } from "@inkade/ui";
+import { invalidateSessionCaches } from "../lib/query-invalidation.ts";
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import type React from "react";
@@ -100,7 +100,7 @@ function AppShellGlobalBanner({
   const handleInPlaceReloginSuccess = useCallback(
     async (close: () => void) => {
       sessionConnectivityStore.resetAfterRelogin();
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+      void invalidateSessionCaches(queryClient, { whoami: true });
       try {
         await syncActions?.resumeAfterRelogin();
       } catch (err) {

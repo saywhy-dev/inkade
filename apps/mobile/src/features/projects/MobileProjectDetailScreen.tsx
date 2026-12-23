@@ -1,20 +1,16 @@
 import {
+  DOCUMENT_KINDS,
   PROJECT_STATUSES,
   TASK_PRIORITIES,
+  type DocumentSummary,
   type ProjectId,
+  type Space,
   type TaskPriority,
   type TaskRecord,
   type WorkflowStateRecord,
-  DOCUMENT_KINDS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  useInkadeDocuments,
-  useInkadeProject,
-  useInkadeSpaces,
-  useInkadeTasks,
-  useInkadeWorkflowStates,
-} from "@inkade/sdk/react";
+import { useInkadeWorkflowStates } from "@inkade/client-runtime";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { CheckSquareIcon } from "@solar-icons/react-native/linear/check-square";
@@ -45,12 +41,16 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
 import { useMobileBackAction } from "../../navigation/mobile-navigation.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
+import {
+  useMobileWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+} from "../../providers/workspace-data-adapter-context.ts";
 import {
   buildMobileSpaceRoutePath,
   buildMobileTaskRoutePath,
 } from "../../shell/deep-link-mapper.ts";
-import { useLocalVaultProjectDetail } from "../../shell/local-vault-detail-queries.ts";
+import { useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
+import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { resolveSpaceColor, type MobileTheme } from "../../theme/tokens.ts";
@@ -254,16 +254,20 @@ function ProjectTasksTabContent({
   );
 }
 
+const EMPTY_SPACES: readonly Space[] = [];
+const EMPTY_TASKS: readonly TaskRecord[] = [];
+const EMPTY_DOCS: readonly DocumentSummary[] = [];
+
 export function MobileProjectDetailScreen({
   projectId,
 }: MobileProjectDetailScreenProps): React.ReactElement {
   const router = useRouter();
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const adapter = useMobileWorkspaceDataAdapter();
+  const isLocalVaultMode = useIsLocalVaultMode();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const localVaultSession = useOptionalLocalVaultSession();
-  const remoteEnabled = !isLocalOnly && isConnected;
+  const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const todayIso = useTodayLocalIso();
 
@@ -277,20 +281,24 @@ export function MobileProjectDetailScreen({
     setCreateTaskOpen(false);
   }, [projectId]);
 
-  const localProjectDetail = useLocalVaultProjectDetail(
-    localVaultSession,
-    isLocalOnly,
-    projectId,
+  const projectQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled && Boolean(projectId),
+    (activeAdapter) => (projectId ? activeAdapter.projects.get(projectId) : Promise.resolve(null)),
+    null,
+    `project-detail:${projectId ? projectId : "none"}`,
   );
-  const projectQuery = useInkadeProject(projectId, {
-    enabled: remoteEnabled && Boolean(projectId),
-  });
-  const spacesQuery = useInkadeSpaces({ enabled: remoteEnabled });
-  const workflowStatesQuery = useInkadeWorkflowStates({}, { enabled: remoteEnabled });
-  const project = isLocalOnly ? (localProjectDetail.data.project ?? undefined) : projectQuery.data;
-  const projectNotFoundError = isLocalOnly
-    ? !localProjectDetail.isPending && !project
-    : projectQuery.isError && !project;
+  const spacesQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled,
+    (activeAdapter) => activeAdapter.spaces.list({ includeArchived: false }),
+    EMPTY_SPACES,
+    "project-detail-spaces",
+  );
+  const workflowStatesQuery = useInkadeWorkflowStates({}, { enabled: !isLocalVaultMode && isConnected });
+  const project = projectQuery.data ?? undefined;
+  const projectNotFoundError =
+    !project && !projectQuery.isPending && (projectQuery.error !== null || projectQuery.data === null);
   const projectWriteAccess = useMobileWriteAccess({
     spaceId: project?.spaceId,
     entityType: "project",
@@ -301,17 +309,33 @@ export function MobileProjectDetailScreen({
   });
   const taskActions = useMobileTaskActions();
 
-  const tasksQuery = useInkadeTasks(
-    {
-      includeCompleted: true,
-      limit: 200,
-      ...(project ? { projectId: project.id } : {}),
-    },
-    { enabled: remoteEnabled && Boolean(project) },
+  const tasksQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled && Boolean(project),
+    (activeAdapter) =>
+      project
+        ? activeAdapter.tasks.list({
+            includeCompleted: true,
+            limit: 200,
+            projectId: project.id,
+          })
+        : Promise.resolve(EMPTY_TASKS),
+    EMPTY_TASKS,
+    `project-detail-tasks:${project ? project.id : "none"}`,
   );
-  const docsQuery = useInkadeDocuments(
-    { spaceId: project?.spaceId, kind: DOCUMENT_KINDS.byKey.Article, limit: 100 },
-    { enabled: remoteEnabled && Boolean(project?.spaceId) && activeTab === "overview" },
+  const docsQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled && Boolean(project?.spaceId) && activeTab === "overview",
+    (activeAdapter) =>
+      project?.spaceId
+        ? activeAdapter.documents.list({
+            spaceId: project.spaceId,
+            kind: DOCUMENT_KINDS.byKey.Article,
+            limit: 100,
+          })
+        : Promise.resolve(EMPTY_DOCS),
+    EMPTY_DOCS,
+    `project-detail-docs:${project ? project.spaceId : "none"}`,
   );
 
   const workflowStateById = useMemo(() => {
@@ -325,22 +349,16 @@ export function MobileProjectDetailScreen({
     return map;
   }, [workflowStatesQuery.data]);
 
-  const activeSpaces = useMemo(
-    () => selectActiveSpaces(isLocalOnly ? localProjectDetail.data.spaces : (spacesQuery.data ?? [])),
-    [isLocalOnly, localProjectDetail.data.spaces, spacesQuery.data],
-  );
+  const activeSpaces = useMemo(() => selectActiveSpaces(spacesQuery.data), [spacesQuery.data]);
   const space = useMemo(
     () => activeSpaces.find((s) => s.id === project?.spaceId),
     [activeSpaces, project?.spaceId],
   );
   const tasks = useMemo(
-    () =>
-      (isLocalOnly ? localProjectDetail.data.tasks : (tasksQuery.data ?? [])).filter(
-        (task) => task.trashedAt === null && task.canceledAt === null,
-      ),
-    [isLocalOnly, localProjectDetail.data.tasks, tasksQuery.data],
+    () => tasksQuery.data.filter((task) => task.trashedAt === null && task.canceledAt === null),
+    [tasksQuery.data],
   );
-  const overviewDocs = isLocalOnly ? localProjectDetail.data.docs : (docsQuery.data ?? []);
+  const overviewDocs = docsQuery.data;
 
   const totalTasks = project ? Math.max(project.taskStats.totalTaskCount, tasks.length) : 0;
   const completedTasks = project

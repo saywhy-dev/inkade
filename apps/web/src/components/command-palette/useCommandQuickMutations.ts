@@ -1,11 +1,12 @@
 import { asSpaceId, type Space, type SpaceId, DOCUMENT_KINDS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { invalidateQueryKeys } from "../../lib/query-invalidation.ts";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeMutation,
   useLocalFirstCreateDocument,
   useLocalFirstTaskMutations,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
@@ -112,8 +113,10 @@ export function useCommandQuickMutations({
         if (data.mutationId) return [];
         const targetDate = data.task?.scheduledDate ?? todayStr;
         return [
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(targetDate) }),
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(todayStr) }),
+          ...invalidateQueryKeys(queryClient, [
+            inkadeQueryKeys.dailyOutline(targetDate),
+            inkadeQueryKeys.dailyOutline(todayStr),
+          ]),
           ...inkadeInvalidations.taskChanged(queryClient, data.task?.id),
         ];
       },

@@ -1,0 +1,170 @@
+import { keepPreviousData, queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import type {
+  AdeThreadBinding,
+  BridgeSessionRecord,
+  DocumentId,
+  ListBridgeSessionsInput,
+  PreviewPublicSiteInput,
+  PublicSharedDocument,
+  PublicSite,
+  PublicSiteDocumentPayload,
+  PublicSitePayload,
+  PublicSiteScopePreview,
+  ShareLink,
+} from "@inkade/core";
+import type { InkadeClient, ListThreadBindingsParams } from "@inkade/sdk";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { applyBaseOptions, type BaseQueryOptions } from "./query-helpers.ts";
+
+export const collaborationQueryOptions = {
+  threadBindings: (client: InkadeClient, params: ListThreadBindingsParams = {}) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.threadBindings(params),
+      queryFn: ({ signal }) => client.threadBindings.list(params, { signal }),
+    }),
+
+  bridgeSessions: (client: InkadeClient, params: ListBridgeSessionsInput = {}) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.bridgeSessions(params),
+      queryFn: () => client.threadBindings.listBridgeSessions(params),
+    }),
+
+  shareLinks: (client: InkadeClient, documentId?: DocumentId) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.shareLinks(documentId),
+      queryFn: () => client.shareLinks.list(documentId),
+    }),
+
+  publicShare: (client: InkadeClient, token: string) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.publicShare(token),
+      queryFn: () => client.shareLinks.getPublic(token),
+    }),
+
+  publicSites: (client: InkadeClient) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.publicSites(),
+      queryFn: () => client.publicSites.list(),
+    }),
+
+  publicSitePreview: (client: InkadeClient, input: PreviewPublicSiteInput) =>
+    queryOptions({
+      queryKey: [...inkadeQueryKeys.publicSites(), "preview", input.sourceType, input.sourceId] as const,
+      queryFn: () => client.publicSites.preview(input),
+    }),
+
+  publicSite: (client: InkadeClient, slug: string | undefined) => {
+    const cleanSlug = slug?.trim() ?? "";
+    return queryOptions<PublicSitePayload>({
+      queryKey: cleanSlug
+        ? inkadeQueryKeys.publicSite(cleanSlug)
+        : [...inkadeQueryKeys.publicSitePrefix(), null],
+      queryFn: () =>
+        cleanSlug
+          ? client.publicSites.getPublic(cleanSlug)
+          : Promise.reject(new Error("slug is required")),
+    });
+  },
+
+  publicSiteDoc: (client: InkadeClient, slug: string, docSlug: string) =>
+    queryOptions({
+      queryKey: inkadeQueryKeys.publicSiteDoc(slug, docSlug),
+      queryFn: () => client.publicSites.getPublicDoc(slug, docSlug),
+    }),
+};
+
+export function useInkadeThreadBindings(
+  params: ListThreadBindingsParams = {},
+  options?: BaseQueryOptions,
+): UseQueryResult<readonly AdeThreadBinding[]> {
+  const client = useInkadeClient();
+  return useQuery({
+    ...collaborationQueryOptions.threadBindings(client, params),
+    ...(params.targetId ? {} : { placeholderData: keepPreviousData }),
+    ...applyBaseOptions(options),
+  });
+}
+
+export function useInkadeBridgeSessions(
+  params: ListBridgeSessionsInput = {},
+  options?: BaseQueryOptions,
+): UseQueryResult<readonly BridgeSessionRecord[]> {
+  const client = useInkadeClient();
+  return useQuery({
+    ...collaborationQueryOptions.bridgeSessions(client, params),
+    placeholderData: keepPreviousData,
+    ...applyBaseOptions(options),
+  });
+}
+
+export function useInkadeShareLinks(
+  documentId?: DocumentId,
+  options?: BaseQueryOptions,
+): UseQueryResult<readonly ShareLink[]> {
+  const client = useInkadeClient();
+  return useQuery({
+    ...collaborationQueryOptions.shareLinks(client, documentId),
+    ...applyBaseOptions(options),
+  });
+}
+
+export function useInkadePublicShare(
+  token: string,
+  options?: BaseQueryOptions,
+): UseQueryResult<PublicSharedDocument> {
+  const client = useInkadeClient();
+  return useQuery({
+    ...collaborationQueryOptions.publicShare(client, token),
+    ...applyBaseOptions(options, Boolean(token)),
+  });
+}
+
+export function useInkadePublicSites(
+  options?: BaseQueryOptions,
+): UseQueryResult<readonly PublicSite[]> {
+  const client = useInkadeClient();
+  return useQuery({
+    ...collaborationQueryOptions.publicSites(client),
+    ...applyBaseOptions(options),
+  });
+}
+
+export function useInkadePublicSitePreview(
+  input: PreviewPublicSiteInput | null,
+  options?: BaseQueryOptions,
+): UseQueryResult<PublicSiteScopePreview> {
+  const client = useInkadeClient();
+  const sourceType = input ? input.sourceType : "space";
+  const sourceId = input ? input.sourceId.trim() : "";
+  return useQuery({
+    ...collaborationQueryOptions.publicSitePreview(client, { sourceType, sourceId }),
+    ...applyBaseOptions(options, Boolean(input && sourceId)),
+  });
+}
+
+export function useInkadePublicSite(
+  slug: string | undefined,
+  options?: BaseQueryOptions,
+): UseQueryResult<PublicSitePayload> {
+  const client = useInkadeClient();
+  const cleanSlug = slug?.trim() ?? "";
+  return useQuery({
+    ...collaborationQueryOptions.publicSite(client, cleanSlug || undefined),
+    ...applyBaseOptions(options, Boolean(cleanSlug)),
+  });
+}
+
+export function useInkadePublicSiteDoc(
+  slug: string | undefined,
+  docSlug: string | undefined,
+  options?: BaseQueryOptions,
+): UseQueryResult<PublicSiteDocumentPayload> {
+  const client = useInkadeClient();
+  const cleanSlug = slug?.trim() ?? "";
+  const cleanDocSlug = docSlug?.trim() ?? "";
+  return useQuery({
+    ...collaborationQueryOptions.publicSiteDoc(client, cleanSlug, cleanDocSlug),
+    ...applyBaseOptions(options, Boolean(cleanSlug && cleanDocSlug)),
+  });
+}

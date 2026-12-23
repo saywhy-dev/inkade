@@ -4,7 +4,7 @@ import {
   useInstantHybridSearch,
   useOptionalSyncEngine,
   type InstantSearchLocalStores,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useCallback, useMemo } from "react";
 import { getActiveMobileSyncStores } from "../../api/client.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";

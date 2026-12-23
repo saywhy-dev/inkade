@@ -1,6 +1,6 @@
 import type { DocumentId, RelatedDocumentHit } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSearchIndexStatus } from "@inkade/sdk/react";
+import { useInkadeSearchIndexStatus } from "@inkade/client-runtime";
 import { Badge, cn, DocumentKindIcon } from "@inkade/ui";
 import { ArrowUpRightIcon, FileTextIcon, Link2Icon, SparklesIcon, TagIcon } from "@inkade/ui/icons";
 import type React from "react";

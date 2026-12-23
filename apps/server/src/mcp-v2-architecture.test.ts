@@ -1,15 +1,20 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
+  asAuditBatchId,
   asProjectId,
   asSpaceId,
   asWorkspaceId,
   InkadeError,
   INKADE_MCP_TOOL_NAMES,
+  type InkadeEvent,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
+import { createInkadeMcpServer } from "./mcp/server.ts";
+import { EmbedTicketManager } from "./auth/embed-ticket.ts";
 import { cleanupAllTestServers, makeOwnerPrincipal, startTestServer } from "./test/harness.ts";
 
 afterEach(cleanupAllTestServers);
@@ -978,6 +983,281 @@ describe("MCP V2 Architecture (Wave 1 + Wave 2 + Wave 3)", () => {
       expect(logs.filter((log) => log.action.startsWith("wake."))).toHaveLength(0);
     } finally {
       await bridge.close();
+    }
+  });
+
+  test("server.ts attributes SSE tool events to token vs user, forwards batchId, skips piggyback on poll_wake_events/empty wakes, attaches objectId conflict context, and gates MCP Apps on clientCapabilities", async () => {
+    const { baseUrl, instance } = await startTestServer({
+      prefix: "inkade-mcp-server-branches-",
+    });
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const scoped = await ownerSdk.tokens.create({
+      name: "server-sse-token",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const doc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Server Branches Doc",
+      contentMarkdown: "# Branches",
+    });
+
+    const events: InkadeEvent[] = [];
+    let unsubscribe = instance.sseHub.onPublish((event) => {
+      if (event.type === "agent.tool.started" || event.type === "agent.tool.finished") {
+        events.push(event);
+      }
+    });
+    const researchSse = await openSseEventCollector(`${baseUrl}/api/v1/events`);
+    const tokenBridge = await connectMcp(baseUrl, {
+      token: scoped.rawToken,
+      headers: {
+        "x-inkade-host": "claude-code",
+        "x-inkade-session-id": "cc_srv_empty_1",
+      },
+    });
+    const ownerMcp = await connectMcp(baseUrl);
+
+    try {
+      // Token principal stamps exact tokenId & tokenName on agent.tool.started/finished.
+      const readRes = await tokenBridge.callTool({
+        name: "get_document",
+        arguments: { documentId: doc.id },
+      });
+      expect(readRes.isError).toBeFalsy();
+      const parsedRead = JSON.parse(readToolText(readRes)) as Record<string, unknown>;
+      // Bridge session with zero pending wakes must NOT attach _inkadeWakeMessages.
+      expect("_inkadeWakeMessages" in parsedRead).toBe(false);
+
+      const tokenEvent = events.find(
+        (e) =>
+          e.type === "agent.tool.finished" &&
+          e.payload.toolName === "get_document" &&
+          e.payload.tokenId === scoped.token.id,
+      );
+      expect(tokenEvent).toBeDefined();
+      if (tokenEvent && tokenEvent.type === "agent.tool.finished") {
+        expect(tokenEvent.payload.tokenName).toBe("server-sse-token");
+        expect(tokenEvent.spaceId).toBe(DEFAULT_SPACE_IDS.research);
+        expect(tokenEvent.documentId).toBe(doc.id);
+      }
+
+      // User principal stamps null tokenId & null tokenName.
+      const ownerRead = await ownerMcp.callTool({
+        name: "get_document",
+        arguments: { documentId: doc.id },
+      });
+      expect(ownerRead.isError).toBeFalsy();
+      const ownerEvent = events.find(
+        (e) =>
+          e.type === "agent.tool.finished" &&
+          e.payload.toolName === "get_document" &&
+          e.payload.tokenId === null,
+      );
+      expect(ownerEvent).toBeDefined();
+      if (ownerEvent && ownerEvent.type === "agent.tool.finished") {
+        expect(ownerEvent.payload.tokenName).toBeNull();
+        expect(ownerEvent.spaceId).toBe(DEFAULT_SPACE_IDS.research);
+        expect(ownerEvent.documentId).toBe(doc.id);
+        expect(ownerEvent.documentKind).toBe("article");
+        expect(ownerEvent.entityType).toBeUndefined();
+      }
+      const ownerStartEvent = events.find(
+        (e) =>
+          e.type === "agent.tool.started" &&
+          e.payload.toolName === "get_document" &&
+          e.payload.tokenId === null,
+      );
+      expect(ownerStartEvent?.entityType).toBe("document");
+      expect(ownerStartEvent?.entityId).toBe(doc.id);
+
+      // inspect_document_revisions sets sink.documentId without sink.spaceId, so finalMeta takes the startMeta-reuse branch
+      // (single getDocumentById lookup vs two when effectiveDocId/effectiveSpaceId mismatch).
+      const origGetById = instance.kernel.proseTree.getDocumentById.bind(instance.kernel.proseTree);
+      let getByIdCalls = 0;
+      instance.kernel.proseTree.getDocumentById = (wsId, docId) => {
+        getByIdCalls += 1;
+        return origGetById(wsId, docId);
+      };
+      try {
+        await ownerMcp.callTool({ name: "inspect_document_revisions", arguments: { documentId: doc.id } });
+        const withListenerCalls = getByIdCalls;
+        getByIdCalls = 0;
+        unsubscribe();
+        await researchSse.close();
+        await Bun.sleep(20);
+        await ownerMcp.callTool({ name: "inspect_document_revisions", arguments: { documentId: doc.id } });
+        const withoutListenerCalls = getByIdCalls;
+        unsubscribe = instance.sseHub.onPublish((event) => {
+          if (event.type === "agent.tool.started" || event.type === "agent.tool.finished") {
+            events.push(event);
+          }
+        });
+        expect(withListenerCalls - withoutListenerCalls).toBe(2);
+      } finally {
+        instance.kernel.proseTree.getDocumentById = origGetById;
+      }
+      const inspectEvent = events.find(
+        (e) => e.type === "agent.tool.finished" && e.payload.toolName === "inspect_document_revisions",
+      );
+      expect(inspectEvent?.spaceId).toBe(DEFAULT_SPACE_IDS.research);
+      expect(inspectEvent?.entityType).toBe("document");
+      expect(inspectEvent?.entityId).toBe(doc.id);
+      const researchSse2 = await openSseEventCollector(`${baseUrl}/api/v1/events`);
+      try {
+
+      // poll_wake_events must NOT run piggyback delivery (no _inkadeWakeMessages wrapper).
+      const polled = await tokenBridge.callTool({
+        name: "poll_wake_events",
+        arguments: {},
+      });
+      expect(polled.isError).toBeFalsy();
+      const parsedPoll = JSON.parse(readToolText(polled)) as Record<string, unknown>;
+      expect("_inkadeWakeMessages" in parsedPoll).toBe(false);
+
+      // ensure_space_path has no documentId; agent.tool.finished uses sink fast path (spaceId set, no entityType).
+      const ensured = await ownerMcp.callTool({
+        name: "ensure_space_path",
+        arguments: { path: ["SseServerBranchSpace"] },
+      });
+      expect(ensured.isError).toBeFalsy();
+      const ensuredDoc = JSON.parse(readToolText(ensured)) as { leafSpace: { id: string } };
+      const ensureEvent = events.find(
+        (e) => e.type === "agent.tool.finished" && e.payload.toolName === "ensure_space_path",
+      );
+      expect(ensureEvent?.spaceId).toBe(asSpaceId(ensuredDoc.leafSpace.id));
+      expect(ensureEvent?.entityType).toBeUndefined();
+
+      // Moving a document to another space recomputes finalMeta using sink fast path when effectiveSpaceId != startMeta.spaceId.
+      const moveRes = await ownerMcp.callTool({
+        name: "upsert_document",
+        arguments: {
+          documentId: doc.id,
+          spaceId: ensuredDoc.leafSpace.id,
+          title: "Server Branches Doc Moved",
+        },
+      });
+      expect(moveRes.isError).toBeFalsy();
+      const moveEvent = events.find(
+        (e) => e.type === "agent.tool.finished" && e.payload.toolName === "upsert_document",
+      );
+      expect(moveEvent?.spaceId).toBe(asSpaceId(ensuredDoc.leafSpace.id));
+      expect(moveEvent?.documentId).toBe(doc.id);
+      expect(moveEvent?.documentKind).toBe("article");
+      expect(moveEvent?.entityType).toBeUndefined();
+
+      // Explicit batchId on createInkadeMcpServer flows into audit logs.
+      const explicitBatchId = asAuditBatchId("bat_server_explicit_test");
+      const batchMcp = createInkadeMcpServer(makeOwnerPrincipal(), instance.services, {
+        kernel: instance.kernel,
+        batchId: explicitBatchId,
+      });
+      const [batchClientT, batchServerT] = InMemoryTransport.createLinkedPair();
+      const batchClient = new Client({ name: "batch-client", version: "1.0.0" });
+      await Promise.all([batchMcp.connect(batchServerT), batchClient.connect(batchClientT)]);
+      try {
+        const batchDoc = await batchClient.callTool({
+          name: "upsert_document",
+          arguments: {
+            spaceId: DEFAULT_SPACE_IDS.research,
+            title: "Batched Doc",
+            contentMarkdown: "# Batch",
+          },
+        });
+        expect(batchDoc.isError).toBeFalsy();
+        const logs = await instance.kernel.syncAudit.listAuditLogs(
+          asWorkspaceId(DEFAULT_WORKSPACE_ID),
+          { limit: 200 },
+        );
+        expect(logs.some((log) => log.batchId === explicitBatchId)).toBe(true);
+      } finally {
+        await Promise.all([batchClient.close(), batchMcp.close()]);
+      }
+
+      // manage_object conflict populates conflict context using parsedObjectId.
+      await ownerMcp.callTool({
+        name: "manage_object_type",
+        arguments: {
+          action: "create",
+          typeId: "custom:srv_conflict_obj",
+          name: "Conflict Obj",
+          pluralName: "Conflict Objs",
+        },
+      });
+      const createdObj = await ownerMcp.callTool({
+        name: "manage_object",
+        arguments: {
+          action: "create",
+          typeId: "custom:srv_conflict_obj",
+          spaceId: DEFAULT_SPACE_IDS.research,
+          title: "Versioned Object",
+        },
+      });
+      const objId = (JSON.parse(readToolText(createdObj)) as { object: { id: string } }).object.id;
+      const conflictRes = await ownerMcp.callTool({
+        name: "manage_object",
+        arguments: {
+          action: "update",
+          objectId: objId,
+          title: "Stale Update",
+          expectedVersion: 99,
+        },
+      });
+      expect(conflictRes.isError).toBe(true);
+      const conflictPayload = JSON.parse(readToolText(conflictRes)) as {
+        error: { code: string };
+        current?: { objectId?: string; version?: number };
+      };
+      expect(conflictPayload.error.code).toBe("VERSION_CONFLICT");
+      expect(conflictPayload.current?.objectId).toBe(objId);
+      expect(conflictPayload.current?.version).toBe(1);
+      } finally {
+        await researchSse2.close();
+      }
+
+      // clientCapabilities: {} must NOT enable MCP Apps extension even when embedTickets is present.
+      const embedTickets = new EmbedTicketManager();
+      const noUiMcp = createInkadeMcpServer(makeOwnerPrincipal(), instance.services, {
+        kernel: instance.kernel,
+        embedTickets,
+        clientCapabilities: {},
+      });
+      const [noUiClientT, noUiServerT] = InMemoryTransport.createLinkedPair();
+      const noUiClient = new Client({ name: "no-ui-client", version: "1.0.0" });
+      await Promise.all([noUiMcp.connect(noUiServerT), noUiClient.connect(noUiClientT)]);
+      try {
+        const noUiTools = await noUiClient.listTools();
+        expect(noUiTools.tools.some((t) => t.name === "show_inkade_view")).toBe(false);
+      } finally {
+        await Promise.all([noUiClient.close(), noUiMcp.close()]);
+      }
+
+      // clientCapabilities: undefined enables MCP Apps lazily via oninitialized when client advertises UI support.
+      const uiMcp = createInkadeMcpServer(makeOwnerPrincipal(), instance.services, {
+        kernel: instance.kernel,
+        embedTickets,
+      });
+      const [uiClientT, uiServerT] = InMemoryTransport.createLinkedPair();
+      const uiClient = new Client(
+        { name: "ui-client", version: "1.0.0" },
+        { capabilities: { experimental: { "io.modelcontextprotocol/ui": {} } } },
+      );
+      await Promise.all([uiMcp.connect(uiServerT), uiClient.connect(uiClientT)]);
+      try {
+        await Bun.sleep(25);
+        const uiTools = await uiClient.listTools();
+        expect(uiTools.tools.some((t) => t.name === "show_inkade_view")).toBe(true);
+      } finally {
+        await Promise.all([uiClient.close(), uiMcp.close()]);
+      }
+    } finally {
+      unsubscribe();
+      await Promise.all([tokenBridge.close(), ownerMcp.close(), researchSse.close()]);
     }
   });
 });

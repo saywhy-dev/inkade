@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import type { WorkspaceDataAdapter } from "@inkade/client-runtime";
 import { asAttachmentId } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
 import type { InkadeOfflineShellNativeModule } from "../../modules/inkade-offline-shell/index.ts";
@@ -19,6 +20,9 @@ beforeAll(async () => {
 const noopT = ((key: string) => key) as Parameters<
   typeof import("./staged-share-attachment.ts").prepareStagedShareAttachmentForSubmit
 >[0]["t"];
+
+const localAdapter = { mode: "local_only" } as WorkspaceDataAdapter;
+const connectedAdapter = { mode: "connected" } as WorkspaceDataAdapter;
 
 describe("prepareStagedShareAttachmentForSubmit (S6.1)", () => {
   test("uploads Android content:// attachment online and returns markdown + bind descriptor", async () => {
@@ -42,7 +46,7 @@ describe("prepareStagedShareAttachmentForSubmit (S6.1)", () => {
         mimeType: "image/png",
         name: "whiteboard.png",
       },
-      isLocalOnly: false,
+      adapter: connectedAdapter,
       localVaultSession: null,
       client,
       isOnline: true,
@@ -100,7 +104,7 @@ describe("prepareStagedShareAttachmentForSubmit (S6.1)", () => {
         mimeType: "image/jpeg",
         name: "photo.jpg",
       },
-      isLocalOnly: true,
+      adapter: localAdapter,
       localVaultSession,
       client: null,
       isOnline: false,
@@ -131,7 +135,7 @@ describe("prepareStagedShareAttachmentForSubmit (S6.1)", () => {
         mimeType: "application/pdf",
         name: "report.pdf",
       },
-      isLocalOnly: false,
+      adapter: connectedAdapter,
       localVaultSession: null,
       client,
       isOnline: true,
@@ -170,7 +174,7 @@ describe("prepareStagedShareAttachmentForSubmit (S6.1)", () => {
             mimeType: "image/jpeg",
             name: "photo.jpg",
           },
-          isLocalOnly: true,
+          adapter: localAdapter,
           localVaultSession,
           client: null,
           isOnline: false,
@@ -196,7 +200,7 @@ describe("prepareStagedShareAttachmentForSubmit (S6.1)", () => {
       stagedShareAttachment: null,
       form: { content: "  hello  " },
       pendingAttachments: [],
-      isLocalOnly: true,
+      adapter: localAdapter,
       localVaultSession: null,
       client: null,
       isOnline: false,

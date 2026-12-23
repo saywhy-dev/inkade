@@ -438,12 +438,12 @@ export const hygieneRules: Record<string, EslintRuleModule> = {
       type: "problem",
       docs: {
         description:
-          "Disallow calling searchIndex.search() in apps/web or apps/mobile non-test code; use single-SQL searchIndex.searchEnriched() or @inkade/sdk/react useInstantHybridSearch.",
+          "Disallow calling searchIndex.search() in apps/web or apps/mobile non-test code; use single-SQL searchIndex.searchEnriched() or @inkade/client-runtime useInstantHybridSearch.",
       },
       schema: [],
       messages: {
         nPlusOneSearch:
-          "Do not call searchIndex.search() in app code (triggers N+1 replicaStore.getEntity lookups). Use single-SQL searchIndex.searchEnriched() or @inkade/sdk/react useInstantHybridSearch instead.",
+          "Do not call searchIndex.search() in app code (triggers N+1 replicaStore.getEntity lookups). Use single-SQL searchIndex.searchEnriched() or @inkade/client-runtime useInstantHybridSearch instead.",
       },
     },
     create(context: EslintRuleContext) {

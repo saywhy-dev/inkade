@@ -1,6 +1,6 @@
 import { BRIEFING_TARGET_MODES, parseTagListInput, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeTags } from "@inkade/sdk/react";
+import { useInkadeTags } from "@inkade/client-runtime";
 import {
   Button,
   Checkbox,

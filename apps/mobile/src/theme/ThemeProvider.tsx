@@ -7,7 +7,7 @@ import type {
   MobileTypesetPreset,
   UserPreferencesPatch, EffectiveTheme
 } from "@inkade/core";
-import { mergePreferencesPatches } from "@inkade/sdk/react";
+import { mergePreferencesPatches } from "@inkade/client-runtime";
 import { StatusBar } from "expo-status-bar";
 import React, {
   createContext,

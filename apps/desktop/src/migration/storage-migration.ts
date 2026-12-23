@@ -460,6 +460,359 @@ async function verifyDesktopFilesStrictly(params: {
   return cp;
 }
 
+interface DesktopMigrationContext {
+  readonly input: RunDesktopStorageMigrationInput;
+  readonly nowIso: () => string;
+  readonly fromStorageVersion: number;
+  readonly toStorageVersion: number;
+  readonly toProtocolVersion: number;
+  readonly trackedFiles: readonly string[];
+  readonly recordPath: string;
+}
+
+interface DesktopStagedFiles {
+  readonly sourceCp: MigrationCheckpoint | null;
+  readonly manifestRaw: string | null;
+  readonly journalRaw: string | null;
+  readonly cpPath: string;
+  readonly manifestPath: string;
+  readonly journalPath: string;
+  readonly checksums: Record<string, string>;
+  readonly upgradedCheckpoint: MigrationCheckpoint | null;
+}
+
+function createInitialDesktopMigrationRecord(
+  ctx: DesktopMigrationContext,
+  startedAt: string,
+): StorageMigrationRecord {
+  return {
+    schemaVersion: STORAGE_MIGRATION_RECORD_SCHEMA_VERSION,
+    surface: "desktop",
+    fromStorageVersion: ctx.fromStorageVersion,
+    toStorageVersion: ctx.toStorageVersion,
+    fromNamespace: `desktop:v${ctx.fromStorageVersion}`,
+    toNamespace: `desktop:v${ctx.toStorageVersion}`,
+    phase: "preparing",
+    startedAt,
+    updatedAt: startedAt,
+    committedAt: null,
+    completedAt: null,
+    checksums: {},
+    counts: { outbox: 0, deadLetters: 0, pendingBlobs: 0, aliases: 0, drafts: 0 },
+    clientIdHash: null,
+    lastError: null,
+  };
+}
+
+async function resumeDesktopStorageMigration(
+  ctx: DesktopMigrationContext,
+  existingRecord: StorageMigrationRecord,
+  currentGeneration: number,
+): Promise<DesktopStorageMigrationResult> {
+  const { input, nowIso, toProtocolVersion, trackedFiles, recordPath } = ctx;
+  let current = existingRecord;
+  await commitStagingToLive({
+    fs: input.fs,
+    targetDir: input.targetDir,
+    files: trackedFiles,
+    checkpointStore: input.checkpointStore,
+    checkpointKey: input.checkpointKey,
+  });
+  const liveCp = await verifyDesktopFilesStrictly({
+    fs: input.fs,
+    targetDir: input.targetDir,
+    toStorageVersion: current.toStorageVersion,
+    toProtocolVersion,
+  });
+  if (current.phase === "committed") {
+    current = withRecordPatch(current, {
+      phase: "verified",
+      updatedAt: nowIso(),
+      completedAt: null,
+      lastError: null,
+    });
+    await writeRecord(input.fs, recordPath, current);
+    await input.onStage?.("after_verify");
+  }
+  await cleanupAuxFiles(input.fs, input.targetDir, trackedFiles, [
+    V3_BACKUP_SUFFIX,
+    V4_STAGING_SUFFIX,
+  ]);
+  await input.onStage?.("after_cleanup");
+  const completedAt = nowIso();
+  current = withRecordPatch(current, {
+    phase: "completed",
+    updatedAt: completedAt,
+    completedAt,
+    lastError: null,
+  });
+  await writeRecord(input.fs, recordPath, current);
+  return {
+    status: "resumed_completed",
+    record: current,
+    checkpoint: liveCp,
+    writerGeneration: currentGeneration,
+  };
+}
+
+async function copyDesktopFilesToStaging(
+  ctx: DesktopMigrationContext,
+): Promise<DesktopStagedFiles> {
+  const { input, toStorageVersion, toProtocolVersion } = ctx;
+  const cpPath = joinMirrorPath(input.targetDir, DESKTOP_CHECKPOINT_FILENAME);
+  const manifestPath = joinMirrorPath(input.targetDir, MIRROR_MANIFEST_FILENAME);
+  const journalPath = joinMirrorPath(input.targetDir, MIRROR_JOURNAL_FILENAME);
+
+  const cpRaw = await input.fs.readFile(cpPath);
+  const storeCp =
+    !cpRaw && input.checkpointStore && input.checkpointKey
+      ? await input.checkpointStore.load(input.checkpointKey)
+      : null;
+  const sourceCpRaw = cpRaw ?? (storeCp ? JSON.stringify(storeCp) : null);
+  const manifestRaw = await input.fs.readFile(manifestPath);
+  const journalRaw = await input.fs.readFile(journalPath);
+
+  if (sourceCpRaw === null && manifestRaw === null && journalRaw === null) {
+    throw new DesktopStorageMigrationError(
+      "INVALID_CHECKPOINT",
+      `Missing desktop checkpoint and mirror files in ${input.targetDir}`,
+    );
+  }
+
+  const sourceCp = sourceCpRaw !== null ? parseCheckpointJson(sourceCpRaw, cpPath) : null;
+  if (sourceCpRaw !== null) await input.fs.writeFile(`${cpPath}${V3_BACKUP_SUFFIX}`, sourceCpRaw);
+  if (manifestRaw !== null) await input.fs.writeFile(`${manifestPath}${V3_BACKUP_SUFFIX}`, manifestRaw);
+  if (journalRaw !== null) await input.fs.writeFile(`${journalPath}${V3_BACKUP_SUFFIX}`, journalRaw);
+
+  const checksums: Record<string, string> = {};
+  let upgradedCheckpoint: MigrationCheckpoint | null = null;
+  if (sourceCp !== null) {
+    upgradedCheckpoint = {
+      ...sourceCp,
+      clientId: sourceCp.clientId,
+      nextClientSeq: sourceCp.nextClientSeq,
+      completedMutationIds: [...sourceCp.completedMutationIds],
+      ...(sourceCp.writtenRanges !== undefined
+        ? { writtenRanges: [...sourceCp.writtenRanges] }
+        : {}),
+      storageVersion: toStorageVersion,
+      protocolVersion: toProtocolVersion,
+    };
+    const stagedCpJson = `${JSON.stringify(upgradedCheckpoint, null, 2)}\n`;
+    await input.fs.writeFile(`${cpPath}${V4_STAGING_SUFFIX}`, stagedCpJson);
+    checksums["checkpoint"] = sha256Hex(stagedCpJson);
+  }
+  if (manifestRaw !== null) {
+    await input.fs.writeFile(`${manifestPath}${V4_STAGING_SUFFIX}`, manifestRaw);
+    checksums["manifest"] = sha256Hex(manifestRaw);
+  }
+  if (journalRaw !== null) {
+    await input.fs.writeFile(`${journalPath}${V4_STAGING_SUFFIX}`, journalRaw);
+    checksums["journal"] = sha256Hex(journalRaw);
+  }
+  return { sourceCp, manifestRaw, journalRaw, cpPath, manifestPath, journalPath, checksums, upgradedCheckpoint };
+}
+
+async function reconcileDesktopStagedFiles(
+  fs: DesktopStorageMigrationFileSystem,
+  staged: DesktopStagedFiles,
+): Promise<void> {
+  const { sourceCp, manifestRaw, journalRaw, cpPath, manifestPath, journalPath, checksums } = staged;
+  if (sourceCp !== null) {
+    const readBackCpRaw = await fs.readFile(`${cpPath}${V4_STAGING_SUFFIX}`);
+    if (readBackCpRaw === null || sha256Hex(readBackCpRaw) !== checksums["checkpoint"]) {
+      throw new DesktopStorageMigrationError("RECONCILIATION_FAILED", "Staged checkpoint SHA-256 mismatch");
+    }
+    const readBackCp = parseCheckpointJson(readBackCpRaw, `${cpPath}${V4_STAGING_SUFFIX}`);
+    if (
+      readBackCp.clientId !== sourceCp.clientId ||
+      readBackCp.nextClientSeq !== sourceCp.nextClientSeq ||
+      readBackCp.completedMutationIds.length !== sourceCp.completedMutationIds.length ||
+      (readBackCp.writtenRanges?.length ?? 0) !== (sourceCp.writtenRanges?.length ?? 0)
+    ) {
+      throw new DesktopStorageMigrationError(
+        "RECONCILIATION_FAILED",
+        "Staged checkpoint lost clientId, nextClientSeq, completedMutationIds, or writtenRanges",
+      );
+    }
+  }
+  if (manifestRaw !== null) {
+    const readBackManifest = await fs.readFile(`${manifestPath}${V4_STAGING_SUFFIX}`);
+    if (readBackManifest === null || sha256Hex(readBackManifest) !== checksums["manifest"]) {
+      throw new DesktopStorageMigrationError("RECONCILIATION_FAILED", "Staged mirror manifest SHA-256 mismatch");
+    }
+    validateManifestContent(readBackManifest);
+  }
+  if (journalRaw !== null) {
+    const readBackJournal = await fs.readFile(`${journalPath}${V4_STAGING_SUFFIX}`);
+    if (readBackJournal === null || sha256Hex(readBackJournal) !== checksums["journal"]) {
+      throw new DesktopStorageMigrationError("RECONCILIATION_FAILED", "Staged mirror journal SHA-256 mismatch");
+    }
+    validateJournalContent(readBackJournal);
+  }
+}
+
+async function abortDesktopMigration(
+  ctx: DesktopMigrationContext,
+  record: StorageMigrationRecord,
+  err: unknown,
+): Promise<never> {
+  await cleanupAuxFiles(ctx.input.fs, ctx.input.targetDir, ctx.trackedFiles, [
+    V4_STAGING_SUFFIX,
+    V3_BACKUP_SUFFIX,
+  ]);
+  const message = err instanceof Error ? err.message : String(err);
+  const aborted = withRecordPatch(record, {
+    phase: "aborted",
+    updatedAt: ctx.nowIso(),
+    committedAt: null,
+    completedAt: null,
+    lastError: message,
+  });
+  await writeRecord(ctx.input.fs, ctx.recordPath, aborted);
+  if (isQuotaLikeError(err)) {
+    throw new DesktopStorageMigrationError("QUOTA_EXCEEDED", message, err);
+  }
+  if (err instanceof DesktopStorageMigrationError) throw err;
+  throw new DesktopStorageMigrationError("MIGRATION_STEP_FAILED", message, err);
+}
+
+async function executeDesktopStorageMigrationLocked(
+  ctx: DesktopMigrationContext,
+): Promise<DesktopStorageMigrationResult> {
+  const { input, nowIso, toStorageVersion, toProtocolVersion, trackedFiles, recordPath } = ctx;
+  const existingRaw = await input.fs.readFile(recordPath);
+  const existingParsed = parseStorageMigrationRecord(existingRaw);
+  if (existingParsed && !existingParsed.ok) {
+    throw new DesktopStorageMigrationError(
+      "CORRUPT_MIGRATION_RECORD",
+      `Corrupt desktop migration record: ${existingParsed.detail}`,
+    );
+  }
+
+  const currentGeneration = await readWriterGeneration(input.fs, input.targetDir);
+  if (existingParsed?.ok && isStorageMigrationTerminalComplete(existingParsed.value)) {
+    const liveCp = await verifyDesktopFilesStrictly({
+      fs: input.fs,
+      targetDir: input.targetDir,
+      toStorageVersion: existingParsed.value.toStorageVersion,
+      toProtocolVersion,
+    });
+    return {
+      status: "already_completed",
+      record: existingParsed.value,
+      checkpoint: liveCp,
+      writerGeneration: currentGeneration,
+    };
+  }
+  if (existingParsed?.ok && shouldResumeStorageMigrationForward(existingParsed.value)) {
+    return resumeDesktopStorageMigration(ctx, existingParsed.value, currentGeneration);
+  }
+  if (
+    input.expectedWriterGeneration !== undefined &&
+    currentGeneration !== input.expectedWriterGeneration
+  ) {
+    throw new DesktopStorageMigrationError(
+      "STALE_WRITER",
+      `Expected desktop writer generation ${input.expectedWriterGeneration}, got ${currentGeneration}`,
+    );
+  }
+
+  // Stage 1: Single-writer isolation (mirror stopped, generation incremented).
+  const nextGeneration = currentGeneration + 1;
+  await writeWriterGeneration(input.fs, input.targetDir, nextGeneration, nowIso());
+  let record = createInitialDesktopMigrationRecord(ctx, nowIso());
+  await writeRecord(input.fs, recordPath, record);
+  await input.onStage?.("after_prepare");
+
+  let staged: DesktopStagedFiles;
+  try {
+    // Stage 2: Copy v3 backups and write v4 staging files while leaving live v3 untouched.
+    record = withRecordPatch(record, { phase: "copying", updatedAt: nowIso() });
+    await writeRecord(input.fs, recordPath, record);
+    staged = await copyDesktopFilesToStaging(ctx);
+    await input.onStage?.("after_copy");
+
+    // Stage 3: SHA-256 and count/identity reconciliation.
+    record = withRecordPatch(record, { phase: "reconciling", updatedAt: nowIso() });
+    await writeRecord(input.fs, recordPath, record);
+    await reconcileDesktopStagedFiles(input.fs, staged);
+    await input.onStage?.("after_reconcile");
+  } catch (err) {
+    return abortDesktopMigration(ctx, record, err);
+  }
+
+  // Stage 4: Record committed state BEFORE atomic switch.
+  const committedAt = nowIso();
+  const upgradedCheckpoint = staged.upgradedCheckpoint;
+  record = withRecordPatch(record, {
+    phase: "committed",
+    updatedAt: committedAt,
+    committedAt,
+    completedAt: null,
+    checksums: staged.checksums,
+    counts: {
+      outbox: upgradedCheckpoint?.completedMutationIds.length ?? 0,
+      deadLetters: 0,
+      pendingBlobs: upgradedCheckpoint?.completedAttachmentIds.length ?? 0,
+      aliases: upgradedCheckpoint?.idMapEntries.length ?? 0,
+      drafts: 0,
+    },
+    clientIdHash: upgradedCheckpoint ? sha256Hex(upgradedCheckpoint.clientId) : null,
+    lastError: null,
+  });
+  await writeRecord(input.fs, recordPath, record);
+  await input.onStage?.("after_commit_record");
+
+  await commitStagingToLive({
+    fs: input.fs,
+    targetDir: input.targetDir,
+    files: trackedFiles,
+    checkpointStore: input.checkpointStore,
+    checkpointKey: input.checkpointKey,
+  });
+  await input.onStage?.("after_pointer_switch");
+
+  // Stage 5: Strict v4 readability verification.
+  const verifiedCp = await verifyDesktopFilesStrictly({
+    fs: input.fs,
+    targetDir: input.targetDir,
+    toStorageVersion,
+    toProtocolVersion,
+  });
+  record = withRecordPatch(record, {
+    phase: "verified",
+    updatedAt: nowIso(),
+    completedAt: null,
+    lastError: null,
+  });
+  await writeRecord(input.fs, recordPath, record);
+  await input.onStage?.("after_verify");
+
+  // Stage 6: Clean up v3 backups & staging only after Stage 5 succeeded.
+  await cleanupAuxFiles(input.fs, input.targetDir, trackedFiles, [
+    V3_BACKUP_SUFFIX,
+    V4_STAGING_SUFFIX,
+  ]);
+  await input.onStage?.("after_cleanup");
+
+  const completedAt = nowIso();
+  record = withRecordPatch(record, {
+    phase: "completed",
+    updatedAt: completedAt,
+    completedAt,
+    lastError: null,
+  });
+  await writeRecord(input.fs, recordPath, record);
+
+  return {
+    status: "migrated",
+    record,
+    checkpoint: verifiedCp,
+    writerGeneration: nextGeneration,
+  };
+}
+
 /**
  * Six-stage one-way v3->v4 Desktop storage migrator for Mirror manifest, journal, and
  * migration checkpoint. Pauses `ScheduledMarkdownMirrorController` during isolation and
@@ -475,12 +828,19 @@ export async function runDesktopStorageMigration(
     input.toStorageVersion ??
     LOCAL_SYNC_STORAGE_VERSION + (fromStorageVersion >= LOCAL_SYNC_STORAGE_VERSION ? 1 : 0);
   const toProtocolVersion = input.toProtocolVersion ?? DEFAULT_TARGET_PROTOCOL_VERSION;
-  const trackedFiles = [
-    DESKTOP_CHECKPOINT_FILENAME,
-    MIRROR_MANIFEST_FILENAME,
-    MIRROR_JOURNAL_FILENAME,
-  ] as const;
-  const recordPath = joinMirrorPath(input.targetDir, DESKTOP_STORAGE_MIGRATION_RECORD_FILENAME);
+  const ctx: DesktopMigrationContext = {
+    input,
+    nowIso,
+    fromStorageVersion,
+    toStorageVersion,
+    toProtocolVersion,
+    trackedFiles: [
+      DESKTOP_CHECKPOINT_FILENAME,
+      MIRROR_MANIFEST_FILENAME,
+      MIRROR_JOURNAL_FILENAME,
+    ] as const,
+    recordPath: joinMirrorPath(input.targetDir, DESKTOP_STORAGE_MIGRATION_RECORD_FILENAME),
+  };
 
   return withLock(async () => {
     const wasScheduled = input.mirrorController?.isScheduled() === true;
@@ -490,315 +850,8 @@ export async function runDesktopStorageMigration(
     if (input.mirrorController?.waitForIdle) {
       await input.mirrorController.waitForIdle();
     }
-
     try {
-      const existingRaw = await input.fs.readFile(recordPath);
-      const existingParsed = parseStorageMigrationRecord(existingRaw);
-      if (existingParsed && !existingParsed.ok) {
-        throw new DesktopStorageMigrationError(
-          "CORRUPT_MIGRATION_RECORD",
-          `Corrupt desktop migration record: ${existingParsed.detail}`,
-        );
-      }
-
-      const currentGeneration = await readWriterGeneration(input.fs, input.targetDir);
-      if (existingParsed?.ok && isStorageMigrationTerminalComplete(existingParsed.value)) {
-        const liveCp = await verifyDesktopFilesStrictly({
-          fs: input.fs,
-          targetDir: input.targetDir,
-          toStorageVersion: existingParsed.value.toStorageVersion,
-          toProtocolVersion,
-        });
-        return {
-          status: "already_completed",
-          record: existingParsed.value,
-          checkpoint: liveCp,
-          writerGeneration: currentGeneration,
-        };
-      }
-      if (existingParsed?.ok && shouldResumeStorageMigrationForward(existingParsed.value)) {
-        let current = existingParsed.value;
-        await commitStagingToLive({
-          fs: input.fs,
-          targetDir: input.targetDir,
-          files: trackedFiles,
-          checkpointStore: input.checkpointStore,
-          checkpointKey: input.checkpointKey,
-        });
-        const liveCp = await verifyDesktopFilesStrictly({
-          fs: input.fs,
-          targetDir: input.targetDir,
-          toStorageVersion: current.toStorageVersion,
-          toProtocolVersion,
-        });
-        if (current.phase === "committed") {
-          current = withRecordPatch(current, {
-            phase: "verified",
-            updatedAt: nowIso(),
-            completedAt: null,
-            lastError: null,
-          });
-          await writeRecord(input.fs, recordPath, current);
-          await input.onStage?.("after_verify");
-        }
-        await cleanupAuxFiles(input.fs, input.targetDir, trackedFiles, [
-          V3_BACKUP_SUFFIX,
-          V4_STAGING_SUFFIX,
-        ]);
-        await input.onStage?.("after_cleanup");
-        const completedAt = nowIso();
-        current = withRecordPatch(current, {
-          phase: "completed",
-          updatedAt: completedAt,
-          completedAt,
-          lastError: null,
-        });
-        await writeRecord(input.fs, recordPath, current);
-        return {
-          status: "resumed_completed",
-          record: current,
-          checkpoint: liveCp,
-          writerGeneration: currentGeneration,
-        };
-      }
-
-      if (
-        input.expectedWriterGeneration !== undefined &&
-        currentGeneration !== input.expectedWriterGeneration
-      ) {
-        throw new DesktopStorageMigrationError(
-          "STALE_WRITER",
-          `Expected desktop writer generation ${input.expectedWriterGeneration}, got ${currentGeneration}`,
-        );
-      }
-
-      // Stage 1: Single-writer isolation (mirror stopped, generation incremented).
-      const nextGeneration = currentGeneration + 1;
-      await writeWriterGeneration(input.fs, input.targetDir, nextGeneration, nowIso());
-      const startedAt = nowIso();
-      let record: StorageMigrationRecord = {
-        schemaVersion: STORAGE_MIGRATION_RECORD_SCHEMA_VERSION,
-        surface: "desktop",
-        fromStorageVersion,
-        toStorageVersion,
-        fromNamespace: `desktop:v${fromStorageVersion}`,
-        toNamespace: `desktop:v${toStorageVersion}`,
-        phase: "preparing",
-        startedAt,
-        updatedAt: startedAt,
-        committedAt: null,
-        completedAt: null,
-        checksums: {},
-        counts: { outbox: 0, deadLetters: 0, pendingBlobs: 0, aliases: 0, drafts: 0 },
-        clientIdHash: null,
-        lastError: null,
-      };
-      await writeRecord(input.fs, recordPath, record);
-      await input.onStage?.("after_prepare");
-
-      const checksums: Record<string, string> = {};
-      let upgradedCheckpoint: MigrationCheckpoint | null = null;
-
-      try {
-        // Stage 2: Copy v3 backups and write v4 staging files while leaving live v3 untouched.
-        record = withRecordPatch(record, { phase: "copying", updatedAt: nowIso() });
-        await writeRecord(input.fs, recordPath, record);
-
-        const cpPath = joinMirrorPath(input.targetDir, DESKTOP_CHECKPOINT_FILENAME);
-        const manifestPath = joinMirrorPath(input.targetDir, MIRROR_MANIFEST_FILENAME);
-        const journalPath = joinMirrorPath(input.targetDir, MIRROR_JOURNAL_FILENAME);
-
-        const cpRaw = await input.fs.readFile(cpPath);
-        const storeCp =
-          !cpRaw && input.checkpointStore && input.checkpointKey
-            ? await input.checkpointStore.load(input.checkpointKey)
-            : null;
-        const sourceCpRaw = cpRaw ?? (storeCp ? JSON.stringify(storeCp) : null);
-        const manifestRaw = await input.fs.readFile(manifestPath);
-        const journalRaw = await input.fs.readFile(journalPath);
-
-        if (sourceCpRaw === null && manifestRaw === null && journalRaw === null) {
-          throw new DesktopStorageMigrationError(
-            "INVALID_CHECKPOINT",
-            `Missing desktop checkpoint and mirror files in ${input.targetDir}`,
-          );
-        }
-
-        const sourceCp =
-          sourceCpRaw !== null ? parseCheckpointJson(sourceCpRaw, cpPath) : null;
-
-        if (sourceCpRaw !== null) {
-          await input.fs.writeFile(`${cpPath}${V3_BACKUP_SUFFIX}`, sourceCpRaw);
-        }
-        if (manifestRaw !== null) {
-          await input.fs.writeFile(`${manifestPath}${V3_BACKUP_SUFFIX}`, manifestRaw);
-        }
-        if (journalRaw !== null) {
-          await input.fs.writeFile(`${journalPath}${V3_BACKUP_SUFFIX}`, journalRaw);
-        }
-
-        if (sourceCp !== null) {
-          upgradedCheckpoint = {
-            ...sourceCp,
-            clientId: sourceCp.clientId,
-            nextClientSeq: sourceCp.nextClientSeq,
-            completedMutationIds: [...sourceCp.completedMutationIds],
-            ...(sourceCp.writtenRanges !== undefined
-              ? { writtenRanges: [...sourceCp.writtenRanges] }
-              : {}),
-            storageVersion: toStorageVersion,
-            protocolVersion: toProtocolVersion,
-          };
-          const stagedCpJson = `${JSON.stringify(upgradedCheckpoint, null, 2)}\n`;
-          await input.fs.writeFile(`${cpPath}${V4_STAGING_SUFFIX}`, stagedCpJson);
-          checksums["checkpoint"] = sha256Hex(stagedCpJson);
-        }
-
-        if (manifestRaw !== null) {
-          await input.fs.writeFile(`${manifestPath}${V4_STAGING_SUFFIX}`, manifestRaw);
-          checksums["manifest"] = sha256Hex(manifestRaw);
-        }
-        if (journalRaw !== null) {
-          await input.fs.writeFile(`${journalPath}${V4_STAGING_SUFFIX}`, journalRaw);
-          checksums["journal"] = sha256Hex(journalRaw);
-        }
-        await input.onStage?.("after_copy");
-
-        // Stage 3: SHA-256 and count/identity reconciliation.
-        record = withRecordPatch(record, { phase: "reconciling", updatedAt: nowIso() });
-        await writeRecord(input.fs, recordPath, record);
-
-        if (sourceCp !== null) {
-          const readBackCpRaw = await input.fs.readFile(`${cpPath}${V4_STAGING_SUFFIX}`);
-          if (readBackCpRaw === null || sha256Hex(readBackCpRaw) !== checksums["checkpoint"]) {
-            throw new DesktopStorageMigrationError(
-              "RECONCILIATION_FAILED",
-              "Staged checkpoint SHA-256 mismatch",
-            );
-          }
-          const readBackCp = parseCheckpointJson(readBackCpRaw, `${cpPath}${V4_STAGING_SUFFIX}`);
-          if (
-            readBackCp.clientId !== sourceCp.clientId ||
-            readBackCp.nextClientSeq !== sourceCp.nextClientSeq ||
-            readBackCp.completedMutationIds.length !== sourceCp.completedMutationIds.length ||
-            (readBackCp.writtenRanges?.length ?? 0) !== (sourceCp.writtenRanges?.length ?? 0)
-          ) {
-            throw new DesktopStorageMigrationError(
-              "RECONCILIATION_FAILED",
-              "Staged checkpoint lost clientId, nextClientSeq, completedMutationIds, or writtenRanges",
-            );
-          }
-        }
-        if (manifestRaw !== null) {
-          const readBackManifest = await input.fs.readFile(`${manifestPath}${V4_STAGING_SUFFIX}`);
-          if (readBackManifest === null || sha256Hex(readBackManifest) !== checksums["manifest"]) {
-            throw new DesktopStorageMigrationError(
-              "RECONCILIATION_FAILED",
-              "Staged mirror manifest SHA-256 mismatch",
-            );
-          }
-          validateManifestContent(readBackManifest);
-        }
-        if (journalRaw !== null) {
-          const readBackJournal = await input.fs.readFile(`${journalPath}${V4_STAGING_SUFFIX}`);
-          if (readBackJournal === null || sha256Hex(readBackJournal) !== checksums["journal"]) {
-            throw new DesktopStorageMigrationError(
-              "RECONCILIATION_FAILED",
-              "Staged mirror journal SHA-256 mismatch",
-            );
-          }
-          validateJournalContent(readBackJournal);
-        }
-        await input.onStage?.("after_reconcile");
-      } catch (err) {
-        await cleanupAuxFiles(input.fs, input.targetDir, trackedFiles, [
-          V4_STAGING_SUFFIX,
-          V3_BACKUP_SUFFIX,
-        ]);
-        const message = err instanceof Error ? err.message : String(err);
-        record = withRecordPatch(record, {
-          phase: "aborted",
-          updatedAt: nowIso(),
-          committedAt: null,
-          completedAt: null,
-          lastError: message,
-        });
-        await writeRecord(input.fs, recordPath, record);
-        if (isQuotaLikeError(err)) {
-          throw new DesktopStorageMigrationError("QUOTA_EXCEEDED", message, err);
-        }
-        if (err instanceof DesktopStorageMigrationError) throw err;
-        throw new DesktopStorageMigrationError("MIGRATION_STEP_FAILED", message, err);
-      }
-
-      // Stage 4: Record committed state BEFORE atomic switch.
-      const committedAt = nowIso();
-      record = withRecordPatch(record, {
-        phase: "committed",
-        updatedAt: committedAt,
-        committedAt,
-        completedAt: null,
-        checksums,
-        counts: {
-          outbox: upgradedCheckpoint?.completedMutationIds.length ?? 0,
-          deadLetters: 0,
-          pendingBlobs: upgradedCheckpoint?.completedAttachmentIds.length ?? 0,
-          aliases: upgradedCheckpoint?.idMapEntries.length ?? 0,
-          drafts: 0,
-        },
-        clientIdHash: upgradedCheckpoint ? sha256Hex(upgradedCheckpoint.clientId) : null,
-        lastError: null,
-      });
-      await writeRecord(input.fs, recordPath, record);
-      await input.onStage?.("after_commit_record");
-
-      await commitStagingToLive({
-        fs: input.fs,
-        targetDir: input.targetDir,
-        files: trackedFiles,
-        checkpointStore: input.checkpointStore,
-        checkpointKey: input.checkpointKey,
-      });
-      await input.onStage?.("after_pointer_switch");
-
-      // Stage 5: Strict v4 readability verification.
-      const verifiedCp = await verifyDesktopFilesStrictly({
-        fs: input.fs,
-        targetDir: input.targetDir,
-        toStorageVersion,
-        toProtocolVersion,
-      });
-      record = withRecordPatch(record, {
-        phase: "verified",
-        updatedAt: nowIso(),
-        completedAt: null,
-        lastError: null,
-      });
-      await writeRecord(input.fs, recordPath, record);
-      await input.onStage?.("after_verify");
-
-      // Stage 6: Clean up v3 backups & staging only after Stage 5 succeeded.
-      await cleanupAuxFiles(input.fs, input.targetDir, trackedFiles, [
-        V3_BACKUP_SUFFIX,
-        V4_STAGING_SUFFIX,
-      ]);
-      await input.onStage?.("after_cleanup");
-
-      const completedAt = nowIso();
-      record = withRecordPatch(record, {
-        phase: "completed",
-        updatedAt: completedAt,
-        completedAt,
-        lastError: null,
-      });
-      await writeRecord(input.fs, recordPath, record);
-
-      return {
-        status: "migrated",
-        record,
-        checkpoint: verifiedCp,
-        writerGeneration: nextGeneration,
-      };
+      return await executeDesktopStorageMigrationLocked(ctx);
     } finally {
       if (wasScheduled && input.mirrorController) {
         input.mirrorController.start();

@@ -1,10 +1,7 @@
 import { DAILY_VIEW_MODES, DOCUMENT_KINDS, type OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  useInkadeClient,
-  useInkadeDocument,
-  useInkadeOutlineNodes,
-} from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeDocument, useInkadeOutlineNodes } from "@inkade/client-runtime";
 import { Button } from "@inkade/ui";
 import { ArrowRightIcon, ClockIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";

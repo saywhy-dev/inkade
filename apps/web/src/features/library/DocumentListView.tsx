@@ -1,6 +1,6 @@
 import type { DocumentId, EntityCommentId, SpaceId } from "@inkade/core";
 import type { MarginaliaStatusFilter } from "@inkade/editor/core";
-import { useInkadeDocument } from "@inkade/sdk/react";
+import { useInkadeDocument } from "@inkade/client-runtime";
 import { FloatingBulkActionBar } from "@inkade/ui";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import type React from "react";

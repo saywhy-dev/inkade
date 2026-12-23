@@ -4,9 +4,9 @@ import {
   type DocumentId,
   type DocumentKind,
   type DocumentSummary,
+  type PaginatedDocumentListResponse,
   type Space,
   type SpaceId,
-  SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -14,13 +14,12 @@ import {
   readPendingDocumentLifecycleIds,
   updateInfiniteTrashedDocumentsCache,
   useDeleteDocumentMutation,
-  useInfiniteInkadeDocuments,
-  useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
   usePendingDocumentLifecycle,
   useSyncEngineState,
-} from "@inkade/sdk/react";
-import { useQueryClient } from "@tanstack/react-query";
+  type WorkspaceDataAdapter,
+} from "@inkade/client-runtime";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { LegendList } from "@legendapp/list/react-native";
 import { LockIcon } from "@solar-icons/react-native/linear/lock";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
@@ -42,8 +41,8 @@ import {
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
-import { readLocalVaultDocuments, useLocalVaultReplicaValue } from "../../shell/local-vault-queries.ts";
+import { useMobileWorkspaceDataAdapter } from "../../providers/workspace-data-adapter-context.ts";
+import { getWorkspaceAdapterEpoch, useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -233,18 +232,16 @@ function TrashDocumentRow({
 }
 
 function useTrashRestoreUndo(options: {
+  readonly adapter: WorkspaceDataAdapter | null;
   readonly hapticsEnabled: boolean;
   readonly isOnline: boolean;
-  readonly isLocalOnly: boolean;
-  readonly localVaultSession: ReturnType<typeof useOptionalLocalVaultSession>;
   readonly refetchTrash: () => Promise<unknown>;
 }) {
-  const { hapticsEnabled, isOnline, isLocalOnly, localVaultSession, refetchTrash } = options;
+  const { adapter, hapticsEnabled, isOnline, refetchTrash } = options;
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
   const syncCtx = useOptionalSyncEngine();
   const showToast = useAppStore((s) => s.showToast);
-  const trashRestore = useLocalFirstTrashRestoreDocument();
   const [optimisticRestoredIds, setOptimisticRestoredIds] = useState<ReadonlySet<DocumentId>>(
     () => new Set(),
   );
@@ -291,13 +288,10 @@ function useTrashRestoreUndo(options: {
 
   const restoreDoc = useCallback(
     async (doc: DocumentSummary): Promise<void> => {
+      if (!adapter) return;
       void triggerImpactHaptic(hapticsEnabled, "light");
       try {
-        if (isLocalOnly && localVaultSession) {
-          await localVaultSession.writer.restoreDocument(doc.id);
-        } else {
-          await trashRestore.mutateAsync({ documentId: doc.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Restore });
-        }
+        await adapter.documents.restore(doc.id);
         updateInfiniteTrashedDocumentsCache(queryClient, doc, "remove");
         if (mountedRef.current) {
           setOptimisticRestoredIds((prev) => {
@@ -337,11 +331,8 @@ function useTrashRestoreUndo(options: {
                   return next;
                 });
               }
-              const undoPromise =
-                isLocalOnly && localVaultSession
-                  ? localVaultSession.writer.trashDocument(doc.id, trashedDoc.trashedAt ?? undefined)
-                  : trashRestore.mutateAsync({ documentId: doc.id, action: SYNC_LIFECYCLE_TRANSITIONS.byKey.Trash });
-              void undoPromise
+              void adapter.documents
+                .trash(doc.id)
                 .then(() => syncAndRefetchTrash())
                 .catch((err) => {
                   updateInfiniteTrashedDocumentsCache(queryClient, trashedDoc, "remove");
@@ -372,7 +363,7 @@ function useTrashRestoreUndo(options: {
         });
       }
     },
-    [hapticsEnabled, isLocalOnly, localVaultSession, queryClient, showToast, syncAndRefetchTrash, t, trashRestore],
+    [adapter, hapticsEnabled, queryClient, showToast, syncAndRefetchTrash, t],
   );
 
   return { restoreDoc, optimisticRestoredIds, optimisticTrashedDocs, clearOptimisticState };
@@ -385,12 +376,12 @@ export interface LibraryTrashListProps {
 }
 
 function TrashStatusBanners({
-  isLocalOnly,
+  isLocalVaultMode,
   isOnline,
   hasAnyHardDeletableDoc,
   docCount,
 }: {
-  readonly isLocalOnly: boolean;
+  readonly isLocalVaultMode: boolean;
   readonly isOnline: boolean;
   readonly hasAnyHardDeletableDoc: boolean;
   readonly docCount: number;
@@ -398,7 +389,7 @@ function TrashStatusBanners({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   if (docCount === 0) return null;
-  if (isLocalOnly) {
+  if (isLocalVaultMode) {
     return (
       <View style={styles.blockedBanner}>
         <MobileBadge
@@ -444,11 +435,9 @@ export function LibraryTrashList({
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const resolvedBottomPadding = useTabDockBottomPadding(bottomPadding);
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const adapter = useMobileWorkspaceDataAdapter();
+  const isLocalVaultMode = useIsLocalVaultMode();
   const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
-  const remoteEnabled = !isLocalOnly && isConnected;
-  const localVaultSession = useOptionalLocalVaultSession();
   const isOnline = useAppStore((s) => s.isOnline);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
@@ -478,36 +467,57 @@ export function LibraryTrashList({
     engineOnline = syncState ? syncState.online : syncCtx.engine.getState().online;
   }
   const hardDeleteReady =
-    !isLocalOnly &&
+    !isLocalVaultMode &&
     pendingLifecycle.isLoaded &&
     pendingLifecycle.error === null &&
     !hasEngineWithoutOutbox &&
     isOnline &&
     engineOnline;
-  const trashQuery = useInfiniteInkadeDocuments(
-    { trashedOnly: true, ...(spaceId ? { spaceId } : {}) },
-    { enabled: remoteEnabled },
+  const adapterEpoch = getWorkspaceAdapterEpoch(adapter);
+  const trashQueryKey = useMemo(
+    () =>
+      [
+        "workspace-adapter-trash",
+        adapter ? adapter.mode : "none",
+        adapterEpoch,
+        spaceId ? spaceId : "all",
+      ] as const,
+    [adapter, adapterEpoch, spaceId],
   );
-  const localTrashReader = useCallback(
-    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
-      readLocalVaultDocuments(replica, { trashedOnly: true, ...(spaceId ? { spaceId } : {}) }),
-    [spaceId],
-  );
-  const localTrash = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled,
-    localTrashReader,
-    [],
-    `trash:${spaceId ? spaceId : "all"}`,
-  );
+  const trashEnabled = isQueryEnabled && adapter !== null;
+  const trashQuery = useInfiniteQuery<PaginatedDocumentListResponse, Error>({
+    queryKey: trashQueryKey,
+    enabled: trashEnabled,
+    initialPageParam: null as string | null,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: ({ pageParam }) => {
+      if (!adapter) {
+        return Promise.resolve({ documents: [], total: 0, hasMore: false, nextCursor: null });
+      }
+      const cursor = typeof pageParam === "string" && pageParam.length > 0 ? pageParam : null;
+      return adapter.documents.listPage(
+        { trashedOnly: true, ...(spaceId ? { spaceId } : {}) },
+        cursor,
+        50,
+      );
+    },
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
+  });
+  useEffect(() => {
+    if (!trashEnabled || !adapter) return;
+    return adapter.subscribe(() => {
+      void queryClient.invalidateQueries({ queryKey: trashQueryKey });
+    });
+  }, [adapter, queryClient, trashEnabled, trashQueryKey]);
   const deleteDocMutation = useDeleteDocumentMutation();
   const { restoreDoc, optimisticRestoredIds, optimisticTrashedDocs, clearOptimisticState } =
     useTrashRestoreUndo({
+      adapter,
       hapticsEnabled,
       isOnline,
-      isLocalOnly,
-      localVaultSession,
-      refetchTrash: isLocalOnly ? localTrash.refetch : trashQuery.refetch,
+      refetchTrash: trashQuery.refetch,
     });
 
   const kindLabels = useMemo<Readonly<Record<DocumentKind, string>>>(
@@ -518,7 +528,11 @@ export function LibraryTrashList({
     }),
     [t],
   );
-  const trashSourceDocs = isLocalOnly ? localTrash.data : trashQuery.documents;
+  const trashSourceDocs = useMemo(() => {
+    const out: DocumentSummary[] = [];
+    for (const page of trashQuery.data?.pages ?? []) out.push(...page.documents);
+    return out;
+  }, [trashQuery.data]);
   const mergedTrashCandidates = useMemo(() => {
     const byId = new Map<DocumentId, DocumentSummary>();
     for (const doc of trashSourceDocs) {
@@ -551,9 +565,8 @@ export function LibraryTrashList({
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
     clearOptimisticState();
-    const task = isLocalOnly ? localTrash.refetch() : trashQuery.refetch();
-    void task.finally(() => setRefreshing(false));
-  }, [clearOptimisticState, isLocalOnly, localTrash, trashQuery]);
+    void trashQuery.refetch().finally(() => setRefreshing(false));
+  }, [clearOptimisticState, trashQuery]);
 
   const handleRestorePress = useCallback(
     (doc: DocumentSummary) => {
@@ -692,10 +705,8 @@ export function LibraryTrashList({
     [hardDeleteReady, isOnline, theme, writeAccess.canHardDelete, writeAccess.permission],
   );
 
-  const effectiveTrashPending = isLocalOnly ? localTrash.isPending : trashQuery.isPending;
-  const effectiveTrashError = isLocalOnly ? false : trashQuery.isError;
-  if (effectiveTrashPending && docs.length === 0) return <MobileEmptyState variant="loading" />;
-  if (effectiveTrashError && docs.length === 0) {
+  if (trashQuery.isPending && docs.length === 0) return <MobileEmptyState variant="loading" />;
+  if (trashQuery.isError && docs.length === 0) {
     return <MobileEmptyState variant="error" onAction={() => void trashQuery.refetch()} />;
   }
 
@@ -711,7 +722,7 @@ export function LibraryTrashList({
   return (
     <View style={styles.root}>
       <TrashStatusBanners
-        isLocalOnly={isLocalOnly}
+        isLocalVaultMode={isLocalVaultMode}
         isOnline={isOnline}
         hasAnyHardDeletableDoc={hasAnyHardDeletableDoc}
         docCount={docs.length}

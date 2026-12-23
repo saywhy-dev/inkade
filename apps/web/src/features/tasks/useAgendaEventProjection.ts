@@ -6,7 +6,7 @@ import {
   type TaskId,
   type TaskRecord,
 } from "@inkade/core";
-import { useInkadeCalendarSubscriptions } from "@inkade/sdk/react";
+import { useInkadeCalendarSubscriptions } from "@inkade/client-runtime";
 import { useMemo } from "react";
 import {
   buildAgendaEventInputs,

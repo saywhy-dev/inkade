@@ -1,6 +1,7 @@
 import type { MarkdownMirrorRunResult } from "@inkade/desktop/bridge";
 import { detectTauriRuntime } from "@inkade/desktop/bridge";
-import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeSpaces } from "@inkade/client-runtime";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useWebSyncActions } from "../sync/index.ts";

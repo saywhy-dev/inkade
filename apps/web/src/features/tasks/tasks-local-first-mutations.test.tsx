@@ -12,7 +12,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { createInkadeClient, inkadeQueryKeys } from "@inkade/sdk";
-import { SyncEngineProvider, useLocalFirstTaskMutations } from "@inkade/sdk/react";
+import { SyncEngineProvider, useLocalFirstTaskMutations } from "@inkade/client-runtime";
 import {
   createSdkSyncTransport,
   MemoryOutboxStore,

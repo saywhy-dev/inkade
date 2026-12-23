@@ -160,9 +160,12 @@ export function createObjectsRootBackfillRunner(
       if (resolveScheduled !== null) {
         const done = resolveScheduled;
         resolveScheduled = null;
-        const run = execute();
-        activePromise = run;
-        settleExecution(run, done);
+        activePromise = new Promise<ObjectsRootBackfillMetrics | null>((resolve) => {
+          settleExecution(execute(), (metrics) => {
+            resolve(metrics);
+            done(metrics);
+          });
+        });
       }
     };
     options.signal.addEventListener("abort", externalAbortListener, { once: true });

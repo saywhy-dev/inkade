@@ -4,7 +4,7 @@ import {
   type ScopeEffectiveSummary,
   TOKEN_PERMISSIONS,
 } from "@inkade/core";
-import { useInkadeWhoami } from "@inkade/sdk/react";
+import { useInkadeWhoami } from "@inkade/client-runtime";
 import { useMemo } from "react";
 import type { MobileSessionMode } from "../api/local-vault-session.ts";
 import { useOptionalLocalVaultSession } from "../providers/MobileSdkSyncProvider.tsx";
@@ -106,11 +106,11 @@ export function useMobileWriteAccess(
   const isOnline = useAppStore((s) => s.isOnline);
   const sessionExpired = useAppStore((s) => s.sessionExpired);
   const localVaultSession = useOptionalLocalVaultSession();
-  const isLocalOnly = sessionMode === "local_only";
+  const isStandaloneLocal = sessionMode === "local_only";
   const isConnected = connection.status === "connected";
-  const whoamiQuery = useInkadeWhoami({ enabled: !isLocalOnly && isConnected && isOnline });
+  const whoamiQuery = useInkadeWhoami({ enabled: !isStandaloneLocal && isConnected && isOnline });
   const effectiveSummaryOverride = whoamiQuery.data?.effectiveSummary ?? null;
-  const localVaultWritable = isLocalOnly
+  const localVaultWritable = isStandaloneLocal
     ? Boolean(
         localVaultSession &&
           localVaultSession.principal.canWrite &&

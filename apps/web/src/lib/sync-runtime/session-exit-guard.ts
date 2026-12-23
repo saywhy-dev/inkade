@@ -1,4 +1,4 @@
-import type { AuthEventOutcome, SessionIdentity } from "@inkade/sdk";
+import type { AuthEventOutcome, SessionIdentity } from "@inkade/client-runtime/controllers";
 import type { SessionExitAuditReason } from "./session-exit-audit.ts";
 import {
   beginWebSessionExitGuard,

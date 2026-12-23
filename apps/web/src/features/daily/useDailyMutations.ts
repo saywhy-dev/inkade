@@ -7,6 +7,7 @@ import type {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { invalidateQueryKeys } from "../../lib/query-invalidation.ts";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback } from "react";
@@ -56,8 +57,10 @@ export function useDailyMutations({
   const queryClient = useQueryClient();
 
   const invalidateControlRoomQueries = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.threadBindingsPrefix() });
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+    void invalidateQueryKeys(queryClient, [
+      inkadeQueryKeys.threadBindingsPrefix(),
+      inkadeQueryKeys.workspaceSummary(),
+    ]);
   }, [queryClient]);
 
   const outlineCrud = useDailyOutlineCrudMutations({ t, activeDate, dailyDoc });

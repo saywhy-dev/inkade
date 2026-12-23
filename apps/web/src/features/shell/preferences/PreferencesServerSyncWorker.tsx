@@ -1,12 +1,12 @@
 import { AUDIT_PRINCIPAL_KINDS, type UserPreferencesPatch } from "@inkade/core";
 import {
   useInkadeWhoami,
-  useOptionalInkadeSdkContext,
   usePreferencesBidirectionalSync,
   useSyncEngineSelector,
   type PreferencesLocalSnapshot,
   type PreferencesStorageAdapter,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
 import { registerScopedClientState } from "../../../lib/user-scoped-storage.ts";

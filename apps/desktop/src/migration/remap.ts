@@ -2,95 +2,12 @@ import {
   asProjectId,
   asSpaceId,
   asWorkflowStateId,
-  isPlainRecord,
   OBJECT_DATA_MAX_DEPTH,
   type CanonicalFilterRule,
-  type EntityCommentRecord,
-  type ObjectRecord,
-  type OutlineNode,
   type PropertyFieldDefinition,
   type SavedViewFilter,
-  type Space,
-  type TaskRecord,
 } from "@inkade/core";
-import { rewriteAttachmentTokens } from "./attachments-refs.ts";
-
-function topologicallySortByParent<T>(
-  items: readonly T[],
-  getId: (item: T) => string,
-  getDeps: (item: T) => readonly (string | null | undefined)[],
-): T[] {
-  const byId = new Map<string, T>();
-  for (const item of items) {
-    byId.set(getId(item), item);
-  }
-  const visited = new Set<string>();
-  const visiting = new Set<string>();
-  const sorted: T[] = [];
-
-  const visit = (item: T): void => {
-    const id = getId(item);
-    if (visited.has(id) || visiting.has(id)) return;
-    visiting.add(id);
-    for (const depId of getDeps(item)) {
-      if (!depId) continue;
-      const dep = byId.get(depId);
-      if (dep) {
-        visit(dep);
-      }
-    }
-    visiting.delete(id);
-    visited.add(id);
-    sorted.push(item);
-  };
-
-  for (const item of items) {
-    visit(item);
-  }
-  return sorted;
-}
-
-export function topologicallySortSpaces(spaces: readonly Space[]): Space[] {
-  return topologicallySortByParent(
-    spaces,
-    (s) => s.id,
-    (s) => [s.parentId],
-  );
-}
-
-export function topologicallySortTasks(tasks: readonly TaskRecord[]): TaskRecord[] {
-  return topologicallySortByParent(
-    tasks,
-    (t) => t.id,
-    (t) => [t.parentTaskId],
-  );
-}
-
-export function topologicallySortOutlineNodes(nodes: readonly OutlineNode[]): OutlineNode[] {
-  return topologicallySortByParent(
-    nodes,
-    (n) => n.id,
-    (n) => [n.parentNodeId, n.mirrorOfNodeId],
-  );
-}
-
-export function topologicallySortEntityComments(
-  comments: readonly EntityCommentRecord[],
-): EntityCommentRecord[] {
-  return topologicallySortByParent(
-    comments,
-    (c) => c.id,
-    (c) => [c.parentId],
-  );
-}
-
-export function topologicallySortCustomObjects(objects: readonly ObjectRecord[]): ObjectRecord[] {
-  return topologicallySortByParent(
-    objects,
-    (o) => o.id,
-    (o) => [o.parentId],
-  );
-}
+import { remapSyncEntityReferences } from "@inkade/core/pure";
 
 const REMAPPABLE_FILTER_DIMS = new Set<string>([
   "space",
@@ -163,40 +80,15 @@ export function mapSchemaFields(
   return fields.map((field) => ({ ...field }));
 }
 
-function remapStringValue(value: string, idMap: ReadonlyMap<string, string>): string {
-  const exact = idMap.get(value);
-  if (exact !== undefined) return exact;
-  return rewriteAttachmentTokens(value, idMap);
-}
-
-function remapCustomDataValue(
-  value: unknown,
-  idMap: ReadonlyMap<string, string>,
-  depth: number,
-): unknown {
-  if (depth > OBJECT_DATA_MAX_DEPTH) return value;
-  if (typeof value === "string") return remapStringValue(value, idMap);
-  if (Array.isArray(value)) {
-    return value.map((item) => remapCustomDataValue(item, idMap, depth + 1));
-  }
-  if (!isPlainRecord(value)) return value;
-  const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    out[key] = remapCustomDataValue(entry, idMap, depth + 1);
-  }
-  return out;
-}
-
 export function remapCustomObjectData(
   data: Readonly<Record<string, unknown>>,
   idMap: ReadonlyMap<string, string>,
 ): Record<string, unknown> {
   if (idMap.size === 0) return { ...data };
-  const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(data)) {
-    out[key] = remapCustomDataValue(entry, idMap, 1);
-  }
-  return out;
+  return remapSyncEntityReferences({ ...data }, idMap, {
+    maxDepth: OBJECT_DATA_MAX_DEPTH,
+    rewriteAttachmentTokens: true,
+  });
 }
 
 export function remapPropertiesRecord(
@@ -206,17 +98,8 @@ export function remapPropertiesRecord(
   if (!properties || idMap.size === 0) {
     return properties ? { ...properties } : undefined;
   }
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(properties)) {
-    if (typeof value === "string") {
-      out[key] = remapStringValue(value, idMap);
-    } else if (Array.isArray(value)) {
-      out[key] = value.map((item): unknown =>
-        typeof item === "string" ? remapStringValue(item, idMap) : item,
-      );
-    } else {
-      out[key] = value;
-    }
-  }
-  return out;
+  return remapSyncEntityReferences({ ...properties }, idMap, {
+    maxDepth: 2,
+    rewriteAttachmentTokens: true,
+  });
 }

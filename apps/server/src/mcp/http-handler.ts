@@ -112,6 +112,387 @@ async function refreshMcpBridgeSession(
  * - Defense-in-depth Scope Gate for hidden-by-scope tools (audited FORBIDDEN)
  * - Helpful guidance if a caller invokes a tool outside the active `?toolsets=` slice
  */
+type McpSessionStore = EphemeralTicketStore<StoredMcpSession>;
+
+interface ParsedMcpBodyResult {
+  readonly ok: true;
+  readonly parsedBody: unknown;
+  readonly hasParsedBody: boolean;
+  readonly transportRequest: Request;
+}
+
+interface ParsedMcpBodyError {
+  readonly ok: false;
+  readonly response: Response;
+}
+
+async function parseMcpPostBody(
+  c: Context<InkadeAppEnv>,
+  deps: InkadeMcpHttpHandlerDeps,
+): Promise<ParsedMcpBodyResult | ParsedMcpBodyError> {
+  if (c.req.method !== "POST") {
+    return { ok: true, parsedBody: undefined, hasParsedBody: false, transportRequest: c.req.raw };
+  }
+  try {
+    // Read the original stream once under a hard budget. Replaying the budgeted bytes to the
+    // MCP transport avoids both an unbounded `text()` buffer and a cloned stream whose unused
+    // branch can keep buffering after an early rejection.
+    const bytes = await deps.readRequestBody(c.req.raw, deps.maxJsonBodyBytes);
+    const transportRequest = new Request(c.req.raw.url, {
+      method: c.req.method,
+      headers: c.req.raw.headers,
+      body: bytes.slice(),
+      signal: c.req.raw.signal,
+    });
+    const rawText = new TextDecoder().decode(bytes);
+    if (rawText.trim().length > 0) {
+      return {
+        ok: true,
+        parsedBody: JSON.parse(rawText) as unknown,
+        hasParsedBody: true,
+        transportRequest,
+      };
+    }
+    return { ok: true, parsedBody: undefined, hasParsedBody: false, transportRequest };
+  } catch (err) {
+    if (err instanceof InkadeError) {
+      if (deps.shouldCloseConnectionAfterError?.(err)) {
+        c.header("Connection", "close");
+      }
+      return {
+        ok: false,
+        response: c.json(
+          {
+            jsonrpc: "2.0",
+            id: null,
+            error: {
+              code: -32600,
+              message: err.message,
+              data: {
+                code: err.code,
+                ...(err.details ? { details: err.details } : {}),
+              },
+            },
+          },
+          err.httpStatus as 400,
+        ),
+      };
+    }
+    // Let StreamableHTTPServerTransport return standard JSON-RPC parse error (-32700)
+    return { ok: true, parsedBody: undefined, hasParsedBody: false, transportRequest: c.req.raw };
+  }
+}
+
+function resolveMcpSessionState(params: {
+  readonly mcpClientSessions: McpSessionStore;
+  readonly principalKey: string;
+  readonly reqMcpSessionId: string | undefined;
+  readonly headerCapabilities: unknown;
+  readonly explicitToolsets: readonly McpToolset[] | undefined;
+  readonly parsedBody: unknown;
+  readonly hasParsedBody: boolean;
+}): {
+  readonly clientCapabilities: unknown;
+  readonly activeToolsets: readonly McpToolset[];
+  readonly issuedMcpSessionId: string | undefined;
+} {
+  const {
+    mcpClientSessions,
+    principalKey,
+    reqMcpSessionId,
+    headerCapabilities,
+    explicitToolsets,
+    parsedBody,
+    hasParsedBody,
+  } = params;
+  let clientCapabilities: unknown = headerCapabilities ?? {};
+  let activeToolsets: readonly McpToolset[] = explicitToolsets ?? parseMcpToolsets(undefined);
+  let issuedMcpSessionId: string | undefined;
+
+  if (hasParsedBody) {
+    const init = extractInitializeCapabilities(parsedBody);
+    if (init.isInitialize) {
+      clientCapabilities = headerCapabilities ?? init.capabilities;
+      issuedMcpSessionId = `ink_mcp_${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
+      mcpClientSessions.set(issuedMcpSessionId, {
+        principalKey,
+        clientCapabilities,
+        toolsets: activeToolsets,
+      });
+      return { clientCapabilities, activeToolsets, issuedMcpSessionId };
+    }
+  }
+
+  if (reqMcpSessionId) {
+    const existing = mcpClientSessions.get(reqMcpSessionId);
+    if (existing && existing.principalKey === principalKey) {
+      if (!headerCapabilities) {
+        clientCapabilities = existing.clientCapabilities;
+      }
+      if (!explicitToolsets) {
+        activeToolsets = existing.toolsets;
+      }
+      if (hasParsedBody) {
+        mcpClientSessions.set(reqMcpSessionId, {
+          principalKey,
+          clientCapabilities,
+          toolsets: activeToolsets,
+        });
+      }
+    }
+  }
+  return { clientCapabilities, activeToolsets, issuedMcpSessionId };
+}
+
+interface InterceptedBatchEntry {
+  readonly index: number;
+  readonly payload: Record<string, unknown>;
+}
+
+async function evaluateMcpToolCallGate(params: {
+  readonly call: ParsedToolCallRequest;
+  readonly principal: Context<InkadeAppEnv>["var"]["principal"];
+  readonly visibleToolPartition: ReturnType<typeof selectVisibleMcpTools>;
+  readonly activeToolsets: readonly McpToolset[];
+  readonly explicitBatchId: ReturnType<InkadeServices["audit"]["resolveRequestBatchHeader"]>;
+  readonly bridgeContext: ReturnType<InkadeServices["wake"]["parseBridgeHeaders"]>;
+  readonly services: InkadeServices;
+  readonly logger: ServerLogger | undefined;
+}): Promise<Record<string, unknown> | null> {
+  const {
+    call,
+    principal,
+    visibleToolPartition,
+    activeToolsets,
+    explicitBatchId,
+    bridgeContext,
+    services,
+    logger,
+  } = params;
+  if (!Object.hasOwn(INKADE_TOOL_DEFINITIONS_BY_NAME, call.toolName)) {
+    return null;
+  }
+  const toolName = call.toolName as InkadeMcpToolName;
+  if (visibleToolPartition.hiddenByScope.has(toolName)) {
+    const def = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName];
+    const deniedError = new InkadeError(
+      "FORBIDDEN",
+      `Token scope (${principal.scope.permission}) denies tool "${toolName}" (requires "${def.requiredPermission}").`,
+    );
+    const execCtx = createExecutionContext({
+      transport: AUDIT_TRANSPORTS.byKey.Mcp,
+      ...(explicitBatchId !== undefined ? { batchId: explicitBatchId } : {}),
+      ...(bridgeContext ? { bridgeContext } : {}),
+    });
+    const batchMeta = services.audit.ensureActiveBatchContext(principal, execCtx);
+    await recordAuditOutcomeSafe(
+      services.audit,
+      principal,
+      {
+        transport: AUDIT_TRANSPORTS.byKey.Mcp,
+        action: toolName,
+        resource: `op:${toolName}`,
+        spaceId: null,
+        documentId: null,
+        decision: AUDIT_DECISIONS.byKey.Denied,
+        reason: deniedError.message,
+        summary: `${toolName} denied by TokenScope`,
+        reversible: false,
+        irreversibleReason: "Access denied",
+        batchId: batchMeta.batchId,
+        executionMode: batchMeta.executionMode,
+      },
+      execCtx,
+      logger,
+    );
+    return { jsonrpc: "2.0", id: call.id, result: mcpFailure(deniedError) };
+  }
+
+  if (visibleToolPartition.hiddenByToolset.has(toolName)) {
+    const def = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName];
+    const toolsetErr = new InkadeError(
+      "VALIDATION_ERROR",
+      `Tool "${toolName}" belongs to toolset "${def.toolset}", which is not enabled on this MCP endpoint (active: ${activeToolsets.join(",")}).`,
+    );
+    return {
+      jsonrpc: "2.0",
+      id: call.id,
+      result: mcpFailure(toolsetErr, {
+        fix: `Reconnect with ?toolsets=${def.toolset} (or ?toolsets=all) to enable "${toolName}".`,
+      }),
+    };
+  }
+  return null;
+}
+
+interface ToolCallInterceptionResult {
+  readonly immediateResponse?: Response;
+  readonly effectiveParsedBody: unknown;
+  readonly interceptedBatchResponses: InterceptedBatchEntry[] | null;
+  readonly remainingBatchIndices: number[] | null;
+}
+
+async function interceptMcpToolCalls(
+  parsedBody: unknown,
+  reqMcpSessionId: string | undefined,
+  evaluateGate: (call: ParsedToolCallRequest) => Promise<Record<string, unknown> | null>,
+): Promise<ToolCallInterceptionResult> {
+  const jsonHeaders = {
+    "content-type": "application/json",
+    ...(reqMcpSessionId ? { "mcp-session-id": reqMcpSessionId } : {}),
+  };
+
+  if (Array.isArray(parsedBody)) {
+    const intercepted: InterceptedBatchEntry[] = [];
+    const remaining: unknown[] = [];
+    const remainingIdx: number[] = [];
+
+    for (let idx = 0; idx < parsedBody.length; idx += 1) {
+      const item: unknown = parsedBody[idx];
+      const call = extractToolCallFromMessage(item);
+      if (call) {
+        const blocked = await evaluateGate(call);
+        if (blocked) {
+          if (call.hasId) {
+            intercepted.push({ index: idx, payload: blocked });
+          }
+          continue;
+        }
+      }
+      remaining.push(item);
+      remainingIdx.push(idx);
+    }
+
+    if (intercepted.length > 0 && remaining.length === 0) {
+      return {
+        immediateResponse: new Response(JSON.stringify(intercepted.map((entry) => entry.payload)), {
+          status: 200,
+          headers: jsonHeaders,
+        }),
+        effectiveParsedBody: parsedBody,
+        interceptedBatchResponses: null,
+        remainingBatchIndices: null,
+      };
+    }
+    if (remaining.length === 0 && parsedBody.length > 0) {
+      return {
+        immediateResponse: new Response(null, {
+          status: 202,
+          headers: reqMcpSessionId ? { "mcp-session-id": reqMcpSessionId } : {},
+        }),
+        effectiveParsedBody: parsedBody,
+        interceptedBatchResponses: null,
+        remainingBatchIndices: null,
+      };
+    }
+    if (intercepted.length > 0) {
+      return {
+        effectiveParsedBody: remaining,
+        interceptedBatchResponses: intercepted,
+        remainingBatchIndices: remainingIdx,
+      };
+    }
+    return {
+      effectiveParsedBody: parsedBody,
+      interceptedBatchResponses: null,
+      remainingBatchIndices: null,
+    };
+  }
+
+  const singleCall = extractToolCallFromMessage(parsedBody);
+  if (singleCall) {
+    const blocked = await evaluateGate(singleCall);
+    if (blocked) {
+      if (!singleCall.hasId) {
+        return {
+          immediateResponse: new Response(null, {
+            status: 202,
+            headers: reqMcpSessionId ? { "mcp-session-id": reqMcpSessionId } : {},
+          }),
+          effectiveParsedBody: parsedBody,
+          interceptedBatchResponses: null,
+          remainingBatchIndices: null,
+        };
+      }
+      return {
+        immediateResponse: new Response(JSON.stringify(blocked), {
+          status: 200,
+          headers: jsonHeaders,
+        }),
+        effectiveParsedBody: parsedBody,
+        interceptedBatchResponses: null,
+        remainingBatchIndices: null,
+      };
+    }
+  }
+  return {
+    effectiveParsedBody: parsedBody,
+    interceptedBatchResponses: null,
+    remainingBatchIndices: null,
+  };
+}
+
+async function mergeInterceptedBatchResponse(
+  response: Response,
+  parsedBody: unknown,
+  interceptedBatchResponses: readonly InterceptedBatchEntry[],
+  remainingBatchIndices: readonly number[],
+  issuedMcpSessionId: string | undefined,
+): Promise<Response> {
+  const headers = new Headers(response.headers);
+  if (issuedMcpSessionId && !headers.has("mcp-session-id")) {
+    headers.set("mcp-session-id", issuedMcpSessionId);
+  }
+  if (response.status === 202) {
+    headers.set("content-type", "application/json");
+    return new Response(
+      JSON.stringify(interceptedBatchResponses.map((entry) => entry.payload)),
+      { status: 200, headers },
+    );
+  }
+  if (response.status === 200) {
+    const rawTransportText = await response.text();
+    try {
+      const transportJson = JSON.parse(rawTransportText) as unknown;
+      const transportItems: unknown[] = Array.isArray(transportJson)
+        ? transportJson
+        : [transportJson];
+      const ordered: Array<{ readonly index: number; readonly payload: unknown }> = [
+        ...interceptedBatchResponses,
+      ];
+      const remainingRequestIndices = remainingBatchIndices.filter((origIdx) => {
+        const origMsg = (parsedBody as unknown[])[origIdx];
+        return (
+          typeof origMsg === "object" &&
+          origMsg !== null &&
+          "id" in origMsg &&
+          (origMsg as Record<string, unknown>).id !== undefined
+        );
+      });
+      for (let i = 0; i < transportItems.length; i += 1) {
+        ordered.push({
+          index: remainingRequestIndices[i] ?? Number.MAX_SAFE_INTEGER,
+          payload: transportItems[i],
+        });
+      }
+      ordered.sort((a, b) => a.index - b.index);
+      headers.set("content-type", "application/json");
+      return new Response(JSON.stringify(ordered.map((entry) => entry.payload)), {
+        status: 200,
+        headers,
+      });
+    } catch {
+      // intentional-fallback: best-effort operation failed; use safe fallback value
+      return new Response(rawTransportText, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    }
+  }
+  return response;
+}
+
 export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
   const { kernel, services, sseHub, embedTickets, configuredBasePath } = deps;
   const forwardedTrust = { trustProxy: deps.trustProxy === true };
@@ -145,51 +526,11 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
     const rawToolsetsSpec = c.req.query("toolsets") ?? c.req.header("x-inkade-toolsets");
     const explicitToolsets = rawToolsetsSpec ? parseMcpToolsets(rawToolsetsSpec) : undefined;
 
-    let parsedBody: unknown;
-    let hasParsedBody = false;
-    let transportRequest: Request = c.req.raw;
-    if (c.req.method === "POST") {
-      try {
-        // Read the original stream once under a hard budget. Replaying the budgeted bytes to the
-        // MCP transport avoids both an unbounded `text()` buffer and a cloned stream whose unused
-        // branch can keep buffering after an early rejection.
-        const bytes = await deps.readRequestBody(c.req.raw, deps.maxJsonBodyBytes);
-        transportRequest = new Request(c.req.raw.url, {
-          method: c.req.method,
-          headers: c.req.raw.headers,
-          body: bytes.slice(),
-          signal: c.req.raw.signal,
-        });
-        const rawText = new TextDecoder().decode(bytes);
-        if (rawText.trim().length > 0) {
-          parsedBody = JSON.parse(rawText) as unknown;
-          hasParsedBody = true;
-        }
-      } catch (err) {
-        if (err instanceof InkadeError) {
-          if (deps.shouldCloseConnectionAfterError?.(err)) {
-            c.header("Connection", "close");
-          }
-          return c.json(
-            {
-              jsonrpc: "2.0",
-              id: null,
-              error: {
-                code: -32600,
-                message: err.message,
-                data: {
-                  code: err.code,
-                  ...(err.details ? { details: err.details } : {}),
-                },
-              },
-            },
-            err.httpStatus as 400,
-          );
-        }
-        // Let StreamableHTTPServerTransport return standard JSON-RPC parse error (-32700)
-        hasParsedBody = false;
-      }
+    const bodyResult = await parseMcpPostBody(c, deps);
+    if (!bodyResult.ok) {
+      return bodyResult.response;
     }
+    const { parsedBody, hasParsedBody, transportRequest } = bodyResult;
 
     // A session terminated with `DELETE /mcp` must never execute another request, even if the
     // client keeps replaying the stale `mcp-session-id`. A fresh `initialize` always mints a new
@@ -219,47 +560,15 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
         ? { experimental: { [MCP_APPS_UI_EXTENSION]: {} } }
         : undefined;
 
-    let clientCapabilities: unknown = headerCapabilities ?? {};
-    let activeToolsets: readonly McpToolset[] = explicitToolsets ?? parseMcpToolsets(undefined);
-    let issuedMcpSessionId: string | undefined;
-
-    if (hasParsedBody) {
-      const init = extractInitializeCapabilities(parsedBody);
-      if (init.isInitialize) {
-        clientCapabilities = headerCapabilities ?? init.capabilities;
-        issuedMcpSessionId = `ink_mcp_${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
-        mcpClientSessions.set(issuedMcpSessionId, {
-          principalKey,
-          clientCapabilities,
-          toolsets: activeToolsets,
-        });
-      } else if (reqMcpSessionId) {
-        const existing = mcpClientSessions.get(reqMcpSessionId);
-        if (existing && existing.principalKey === principalKey) {
-          if (!headerCapabilities) {
-            clientCapabilities = existing.clientCapabilities;
-          }
-          if (!explicitToolsets) {
-            activeToolsets = existing.toolsets;
-          }
-          mcpClientSessions.set(reqMcpSessionId, {
-            principalKey,
-            clientCapabilities,
-            toolsets: activeToolsets,
-          });
-        }
-      }
-    } else if (reqMcpSessionId) {
-      const existing = mcpClientSessions.get(reqMcpSessionId);
-      if (existing && existing.principalKey === principalKey) {
-        if (!headerCapabilities) {
-          clientCapabilities = existing.clientCapabilities;
-        }
-        if (!explicitToolsets) {
-          activeToolsets = existing.toolsets;
-        }
-      }
-    }
+    const { clientCapabilities, activeToolsets, issuedMcpSessionId } = resolveMcpSessionState({
+      mcpClientSessions,
+      principalKey,
+      reqMcpSessionId,
+      headerCapabilities,
+      explicitToolsets,
+      parsedBody,
+      hasParsedBody,
+    });
 
     const explicitBatchId =
       services.audit.resolveRequestBatchHeader(c.req.header("x-inkade-batch-id")) ??
@@ -276,137 +585,28 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
     // Defense-in-depth gate: tools hidden from `tools/list` by TokenScope still fail closed
     // with an audited FORBIDDEN payload if directly invoked by a raw/stale client (single or JSON-RPC batch).
     let effectiveParsedBody: unknown = parsedBody;
-    let interceptedBatchResponses: Array<{
-      readonly index: number;
-      readonly payload: Record<string, unknown>;
-    }> | null = null;
+    let interceptedBatchResponses: InterceptedBatchEntry[] | null = null;
     let remainingBatchIndices: number[] | null = null;
 
     if (hasParsedBody) {
-      const evaluateToolCallGate = async (
-        call: ParsedToolCallRequest,
-      ): Promise<Record<string, unknown> | null> => {
-        if (!Object.hasOwn(INKADE_TOOL_DEFINITIONS_BY_NAME, call.toolName)) {
-          return null;
-        }
-        const toolName = call.toolName as InkadeMcpToolName;
-        if (visibleToolPartition.hiddenByScope.has(toolName)) {
-          const def = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName];
-          const deniedError = new InkadeError(
-            "FORBIDDEN",
-            `Token scope (${principal.scope.permission}) denies tool "${toolName}" (requires "${def.requiredPermission}").`,
-          );
-          const execCtx = createExecutionContext({
-            transport: AUDIT_TRANSPORTS.byKey.Mcp,
-            ...(explicitBatchId !== undefined ? { batchId: explicitBatchId } : {}),
-            ...(bridgeContext ? { bridgeContext } : {}),
-          });
-          const batchMeta = services.audit.ensureActiveBatchContext(principal, execCtx);
-          await recordAuditOutcomeSafe(
-            services.audit,
-            principal,
-            {
-              transport: AUDIT_TRANSPORTS.byKey.Mcp,
-              action: toolName,
-              resource: `op:${toolName}`,
-              spaceId: null,
-              documentId: null,
-              decision: AUDIT_DECISIONS.byKey.Denied,
-              reason: deniedError.message,
-              summary: `${toolName} denied by TokenScope`,
-              reversible: false,
-              irreversibleReason: "Access denied",
-              batchId: batchMeta.batchId,
-              executionMode: batchMeta.executionMode,
-            },
-            execCtx,
-            deps.logger,
-          );
-
-          return {
-            jsonrpc: "2.0",
-            id: call.id,
-            result: mcpFailure(deniedError),
-          };
-        }
-
-        if (visibleToolPartition.hiddenByToolset.has(toolName)) {
-          const def = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName];
-          const toolsetErr = new InkadeError(
-            "VALIDATION_ERROR",
-            `Tool "${toolName}" belongs to toolset "${def.toolset}", which is not enabled on this MCP endpoint (active: ${activeToolsets.join(",")}).`,
-          );
-          return {
-            jsonrpc: "2.0",
-            id: call.id,
-            result: mcpFailure(toolsetErr, {
-              fix: `Reconnect with ?toolsets=${def.toolset} (or ?toolsets=all) to enable "${toolName}".`,
-            }),
-          };
-        }
-
-        return null;
-      };
-
-      const jsonHeaders = {
-        "content-type": "application/json",
-        ...(reqMcpSessionId ? { "mcp-session-id": reqMcpSessionId } : {}),
-      };
-
-      if (Array.isArray(parsedBody)) {
-        const intercepted: Array<{ readonly index: number; readonly payload: Record<string, unknown> }> =
-          [];
-        const remaining: unknown[] = [];
-        const remainingIdx: number[] = [];
-
-        for (let idx = 0; idx < parsedBody.length; idx += 1) {
-          const item: unknown = parsedBody[idx];
-          const call = extractToolCallFromMessage(item);
-          if (call) {
-            const blocked = await evaluateToolCallGate(call);
-            if (blocked) {
-              if (call.hasId) {
-                intercepted.push({ index: idx, payload: blocked });
-              }
-              continue;
-            }
-          }
-          remaining.push(item);
-          remainingIdx.push(idx);
-        }
-
-        if (intercepted.length > 0 && remaining.length === 0) {
-          return new Response(JSON.stringify(intercepted.map((entry) => entry.payload)), {
-            status: 200,
-            headers: jsonHeaders,
-          });
-        }
-        if (remaining.length === 0 && parsedBody.length > 0) {
-          return new Response(null, { status: 202, headers: reqMcpSessionId ? { "mcp-session-id": reqMcpSessionId } : {} });
-        }
-        if (intercepted.length > 0) {
-          effectiveParsedBody = remaining;
-          interceptedBatchResponses = intercepted;
-          remainingBatchIndices = remainingIdx;
-        }
-      } else {
-        const singleCall = extractToolCallFromMessage(parsedBody);
-        if (singleCall) {
-          const blocked = await evaluateToolCallGate(singleCall);
-          if (blocked) {
-            if (!singleCall.hasId) {
-              return new Response(null, {
-                status: 202,
-                headers: reqMcpSessionId ? { "mcp-session-id": reqMcpSessionId } : {},
-              });
-            }
-            return new Response(JSON.stringify(blocked), {
-              status: 200,
-              headers: jsonHeaders,
-            });
-          }
-        }
+      const interception = await interceptMcpToolCalls(parsedBody, reqMcpSessionId, (call) =>
+        evaluateMcpToolCallGate({
+          call,
+          principal,
+          visibleToolPartition,
+          activeToolsets,
+          explicitBatchId,
+          bridgeContext,
+          services,
+          logger: deps.logger,
+        }),
+      );
+      if (interception.immediateResponse) {
+        return interception.immediateResponse;
       }
+      effectiveParsedBody = interception.effectiveParsedBody;
+      interceptedBatchResponses = interception.interceptedBatchResponses;
+      remainingBatchIndices = interception.remainingBatchIndices;
     }
 
     const requestOrigin = resolveForwardedBaseUrl(
@@ -467,58 +667,13 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
     }
 
     if (interceptedBatchResponses && remainingBatchIndices) {
-      const headers = new Headers(response.headers);
-      if (issuedMcpSessionId && !headers.has("mcp-session-id")) {
-        headers.set("mcp-session-id", issuedMcpSessionId);
-      }
-      if (response.status === 202) {
-        headers.set("content-type", "application/json");
-        return new Response(
-          JSON.stringify(interceptedBatchResponses.map((entry) => entry.payload)),
-          { status: 200, headers },
-        );
-      }
-      if (response.status === 200) {
-        const rawTransportText = await response.text();
-        try {
-          const transportJson = JSON.parse(rawTransportText) as unknown;
-          const transportItems: unknown[] = Array.isArray(transportJson)
-            ? transportJson
-            : [transportJson];
-          const ordered: Array<{ readonly index: number; readonly payload: unknown }> = [
-            ...interceptedBatchResponses,
-          ];
-          const remainingRequestIndices = remainingBatchIndices.filter((origIdx) => {
-            const origMsg = (parsedBody as unknown[])[origIdx];
-            return (
-              typeof origMsg === "object" &&
-              origMsg !== null &&
-              "id" in origMsg &&
-              (origMsg as Record<string, unknown>).id !== undefined
-            );
-          });
-          for (let i = 0; i < transportItems.length; i += 1) {
-            ordered.push({
-              index: remainingRequestIndices[i] ?? Number.MAX_SAFE_INTEGER,
-              payload: transportItems[i],
-            });
-          }
-          ordered.sort((a, b) => a.index - b.index);
-          headers.set("content-type", "application/json");
-          return new Response(JSON.stringify(ordered.map((entry) => entry.payload)), {
-            status: 200,
-            headers,
-          });
-        } catch {
-          // intentional-fallback: best-effort operation failed; use safe fallback value
-          return new Response(rawTransportText, {
-            status: response.status,
-            statusText: response.statusText,
-            headers,
-          });
-        }
-      }
-      return response;
+      return mergeInterceptedBatchResponse(
+        response,
+        parsedBody,
+        interceptedBatchResponses,
+        remainingBatchIndices,
+        issuedMcpSessionId,
+      );
     }
     if (issuedMcpSessionId && !response.headers.has("mcp-session-id")) {
       const headers = new Headers(response.headers);

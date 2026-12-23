@@ -17,7 +17,7 @@ import {
   useInkadeSpaces,
   useInkadeWhoami,
   useInkadeWorkspaceSummary,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useLocalFirstSavedViewMutations } from "../features/shared/local-first-saved-view.ts";
 import {
   Button,

@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useCreateWorkspaceMutation } from "@inkade/sdk/react";
+import { useCreateWorkspaceMutation } from "@inkade/client-runtime";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -8,7 +8,7 @@ import { MobileButton, MobileCard, MobileInput } from "../../components/native/i
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useMobileBackAction } from "../../navigation/mobile-navigation.ts";
-import { guardLocalOnlyCapability } from "../../shell/local-only-capability-ui.ts";
+import { guardLocalOnlyCapability, useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
@@ -23,8 +23,7 @@ export function CreateWorkspaceContent(): React.ReactElement {
   const navigateBack = useMobileBackAction("/settings/workspace");
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const sessionMode = useAppStore((s) => s.sessionMode);
-  const isLocalOnly = sessionMode === "local_only";
+  const isLocalVaultMode = useIsLocalVaultMode();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -83,7 +82,7 @@ export function CreateWorkspaceContent(): React.ReactElement {
 
   return (
     <View testID="settings-create-workspace-content" style={styles.container}>
-      {isLocalOnly ? (
+      {isLocalVaultMode ? (
         <MobileCard
           testID="settings-create-workspace-local-only-banner"
           surface="elevated"
@@ -148,7 +147,7 @@ export function CreateWorkspaceContent(): React.ReactElement {
             variant="primary"
             size="lg"
             minHeight={48}
-            disabled={isLocalOnly || isBusy || name.trim().length === 0}
+            disabled={isLocalVaultMode || isBusy || name.trim().length === 0}
             loading={isBusy}
             label={t("common.create")}
             onPress={() => void handleSubmit()}

@@ -7,7 +7,7 @@ import {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, type InkadeClient } from "@inkade/sdk";
-import { isOfflineOrNetworkFailure } from "@inkade/sdk/react";
+import { isOfflineOrNetworkFailure } from "@inkade/client-runtime";
 import type { SyncEngine } from "@inkade/sync-engine";
 import { runDailyOutlineBatchWithRecovery } from "../shell/daily-studio.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";

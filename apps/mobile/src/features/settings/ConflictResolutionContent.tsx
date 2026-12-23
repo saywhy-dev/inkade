@@ -7,7 +7,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { isInkadeApiError } from "@inkade/sdk";
-import { useInkadeClient, useOptionalSyncEngine, useSyncConflicts } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useOptionalSyncEngine, useSyncConflicts } from "@inkade/client-runtime";
 import type { OutboxMutationRecord } from "@inkade/sync-engine";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import * as Clipboard from "expo-clipboard";

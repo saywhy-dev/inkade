@@ -5,7 +5,7 @@ import {
   useInkadeDocument,
   useInkadeProjectGuidance,
   useLocalFirstProjectMutations,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { Button, Card } from "@inkade/ui";
 import { ArrowUpRightIcon, PanelRightOpenIcon } from "@inkade/ui/icons";
 import type React from "react";

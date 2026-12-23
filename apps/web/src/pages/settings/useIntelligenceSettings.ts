@@ -1,3 +1,4 @@
+import { invalidateSearchIndexMaintenance } from "../../lib/query-invalidation.ts";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   AI_PROVIDER_DEFAULTS,
@@ -13,18 +14,17 @@ import {
   type WorkspaceSummary,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   inkadeQueries,
   useInkadeAiSettings,
-  useInkadeClient,
   useInkadeStorageBuckets,
   useInkadeWhoami,
   useInkadeWorkspaceSummary,
   useReindexSearchMutation,
   useTestEmbeddingMutation,
   useUpdateAiSettingsMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -77,10 +77,7 @@ function useIntelligenceMutations(
     onMutate: () => setPollIndexActive(true),
     onSuccess: (result) => {
       setLastResult(result);
-      void Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.searchIndexStatus() }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() }),
-      ]);
+      void Promise.all(invalidateSearchIndexMaintenance(queryClient));
       inkadeNotifier.success(
         t("settings.ragReindexSuccessToast"),
         t("settings.ragReindexResultBanner", {

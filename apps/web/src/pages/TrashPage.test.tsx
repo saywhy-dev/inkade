@@ -9,7 +9,7 @@ import {
 } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { SyncEngineProvider } from "@inkade/sdk/react";
+import { SyncEngineProvider } from "@inkade/client-runtime";
 import { createSdkSyncTransport, MemoryOutboxStore, MemoryReplicaStore, SyncEngine } from "@inkade/sync-engine";
 import { TRASH_QUERY_KEY } from "./trash/trash-pagination.ts";
 import {

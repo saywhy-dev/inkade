@@ -2,7 +2,7 @@
 
 ## Context
 
-动机和完整分期策略见 [proposal.md](./proposal.md) 与 [工作区信任与连续性改造路线图](../../../docs/WORKSPACE-TRUST-CONTINUITY-ROADMAP.md)。本设计基点为 `main@bd4772ac`。
+动机和完整分期策略见 [proposal.md](./proposal.md) 与 [工作区信任与连续性改造路线图](../../../../docs/archive/WORKSPACE-TRUST-CONTINUITY-ROADMAP.md)。本设计基点为 `main@bd4772ac`。
 
 仓库正在并行推进 Foundation V3（`V3.2` Open Objects & Blob Decoupling、`V3.3` Sync V3 + `ObjectQueryAST`、`V3.4a` Headless SDK、`V3.4b` Web SQLite、`V3.5` `@inkade/editor-host`）。因此本批次严格限定在**“零数据库 DDL 改动、零 Sync 协议升级、零移动端编辑器抽包区域改动”**的轻量边界内，专注交付 6 个现已核实的 S3/S2 体验硬伤修复。
 

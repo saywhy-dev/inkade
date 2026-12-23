@@ -8,7 +8,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { isInkadeApiError } from "@inkade/sdk";
-import { useInkadeBridgeSessions, useInkadeClient, useInkadeConnectStatus } from "@inkade/sdk/react";
+import { useInkadeBridgeSessions, useInkadeConnectStatus } from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { Badge, Button, SettingRow, saveBlob } from "@inkade/ui";
 import { PulseIcon, RefreshIcon } from "@inkade/ui/icons";
 import type React from "react";

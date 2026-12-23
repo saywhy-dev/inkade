@@ -16,7 +16,7 @@ import {
   useLocalFirstTrashRestoreDocument,
   useRollbackAuditBatchMutation,
   useUndoThreadApprovalMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useCallback } from "react";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";

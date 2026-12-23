@@ -53,7 +53,7 @@ import type { ArticleEditorHandle } from "@inkade/editor";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { SyncEngineProvider } from "@inkade/sdk/react";
+import { SyncEngineProvider } from "@inkade/client-runtime";
 import {
   createSdkSyncTransport,
   MemoryOutboxStore,

@@ -124,11 +124,11 @@ export function isZodUuid(value: unknown): boolean {
 }
 
 export function isNonNegativeInt(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 export function isPositiveInt(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
 
 export function isNormalizedTag(value: unknown): boolean {
@@ -282,8 +282,8 @@ export const boolRule: FieldRule = pred((v) => typeof v === "boolean", "Expected
 
 export function intRule(min?: number, max?: number): FieldRule {
   return (value, path, issues) => {
-    if (typeof value !== "number" || !Number.isInteger(value)) {
-      pushRuleIssue(issues, path, "Expected an integer");
+    if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+      pushRuleIssue(issues, path, "Expected a safe integer");
       return;
     }
     if (min !== undefined && value < min) pushRuleIssue(issues, path, `Expected integer >= ${min}`);

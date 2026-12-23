@@ -103,6 +103,64 @@ describe("Agent Briefings schema & BriefingRepo methods", () => {
       });
       expect(activeFailed).toHaveLength(0);
 
+      const run1 = await briefingRepo.createBriefingRun(wsId, {
+        jobId: job.id,
+        triggerKind: "manual",
+        status: "succeeded",
+        startedAt: "2026-04-12T01:00:00.000Z",
+        finishedAt: "2026-04-12T01:00:05.000Z",
+      });
+      const run2 = await briefingRepo.createBriefingRun(wsId, {
+        jobId: job.id,
+        triggerKind: "manual",
+        status: "succeeded",
+        startedAt: "2026-04-12T02:00:00.000Z",
+        finishedAt: "2026-04-12T02:00:05.000Z",
+      });
+      const run3 = await briefingRepo.createBriefingRun(wsId, {
+        jobId: job.id,
+        triggerKind: "manual",
+        status: "succeeded",
+        startedAt: "2026-04-12T03:00:00.000Z",
+        finishedAt: "2026-04-12T03:00:05.000Z",
+      });
+
+      const page1 = await briefingRepo.listBriefingRuns(wsId, {
+        status: "succeeded",
+        limit: 2,
+        offset: 0,
+      });
+      const page2 = await briefingRepo.listBriefingRuns(wsId, {
+        status: "succeeded",
+        limit: 2,
+        offset: 2,
+      });
+      expect(page1.map((r) => r.id)).toEqual([run3.id, run2.id]);
+      expect(page2.map((r) => r.id)).toEqual([run1.id]);
+
+      // Review #12 P2-2: offset sanitization for negative, fractional, non-finite, overflow, and undefined values.
+      expect(
+        (await briefingRepo.listBriefingRuns(wsId, { status: "succeeded", limit: 2, offset: -5 })).map((r) => r.id),
+      ).toEqual([run3.id, run2.id]);
+      expect(
+        (await briefingRepo.listBriefingRuns(wsId, { status: "succeeded", limit: 2, offset: 1.9 })).map((r) => r.id),
+      ).toEqual([run2.id, run1.id]);
+      expect(
+        (await briefingRepo.listBriefingRuns(wsId, { status: "succeeded", limit: 2, offset: Number.NaN })).map((r) => r.id),
+      ).toEqual([run3.id, run2.id]);
+      expect(
+        (await briefingRepo.listBriefingRuns(wsId, { status: "succeeded", limit: 2, offset: Number.POSITIVE_INFINITY })).map((r) => r.id),
+      ).toEqual([run3.id, run2.id]);
+      expect(
+        (await briefingRepo.listBriefingRuns(wsId, { status: "succeeded", limit: 2, offset: Number.NEGATIVE_INFINITY })).map((r) => r.id),
+      ).toEqual([run3.id, run2.id]);
+      expect(
+        await briefingRepo.listBriefingRuns(wsId, { status: "succeeded", limit: 2, offset: Number.MAX_SAFE_INTEGER + 10 }),
+      ).toEqual([]);
+      expect(
+        (await briefingRepo.listBriefingRuns(wsId, { status: "succeeded", limit: 2, offset: undefined })).map((r) => r.id),
+      ).toEqual([run3.id, run2.id]);
+
       await briefingRepo.deleteBriefingJob(wsId, job.id);
       expect(await briefingRepo.getBriefingJobById(wsId, job.id)).toBeNull();
     } finally {

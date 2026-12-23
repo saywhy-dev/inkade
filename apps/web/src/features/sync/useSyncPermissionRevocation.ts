@@ -1,3 +1,4 @@
+import { invalidateSessionCaches } from "../../lib/query-invalidation.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
 import type { DeadLetterRecord, SyncDiagnosticEntry } from "@inkade/sync-engine";
@@ -91,6 +92,6 @@ export function useSyncPermissionRevocationSignal(
     notifiedSignatureRef.current = signature;
     pendingScopeChangeRef.current = forbidden.length === 0;
     if (forbidden.length > 0) notifyRevocation();
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+    void invalidateSessionCaches(queryClient, { whoami: true });
   }, [forbidden, notifyRevocation, queryClient, signature]);
 }

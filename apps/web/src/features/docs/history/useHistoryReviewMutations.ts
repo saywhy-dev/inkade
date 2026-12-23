@@ -1,7 +1,7 @@
 import type { AuditBatchId, DocumentId, DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeMutation } from "@inkade/sdk/react";
+import { invalidateDocumentRevisionCaches } from "../../../lib/query-invalidation.ts";
+import { useInkadeMutation } from "@inkade/client-runtime";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { DOCUMENT_KINDS } from "@inkade/core";
 
@@ -33,11 +33,11 @@ export function useHistoryReviewMutations({ documentId, doc, onWritebackSuccess 
           changeSummary: vars.changeSummary ?? null,
         });
       },
-      onSuccessInvalidate: ({ data, queryClient }) => [
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(data.id) }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(data.id) }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
-      ],
+      onSuccessInvalidate: ({ data, queryClient }) =>
+        invalidateDocumentRevisionCaches(queryClient, {
+          documentId: data.id,
+          includeDocuments: true,
+        }),
     },
     {
       onSuccess: () => {
@@ -54,12 +54,12 @@ export function useHistoryReviewMutations({ documentId, doc, onWritebackSuccess 
         if (!documentId) return Promise.reject(new Error("Missing documentId"));
         return sdk.documents.restoreRevision(documentId, version);
       },
-      onSuccessInvalidate: ({ data, queryClient }) => [
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(data.id) }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(data.id) }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(data.id) }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
-      ],
+      onSuccessInvalidate: ({ data, queryClient }) =>
+        invalidateDocumentRevisionCaches(queryClient, {
+          documentId: data.id,
+          includeDocuments: true,
+          includeOutlineNodes: true,
+        }),
     },
     {
       onSuccess: (restored) => {
@@ -76,15 +76,11 @@ export function useHistoryReviewMutations({ documentId, doc, onWritebackSuccess 
   const rollbackBatchMutation = useInkadeMutation<unknown, AuditBatchId>(
     {
       mutationFn: (sdk, batchId) => sdk.auditLogs.rollbackBatch(batchId),
-      onSuccessInvalidate: ({ queryClient }) => [
-        ...(documentId
-          ? [
-              queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(documentId) }),
-              queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(documentId) }),
-            ]
-          : []),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.auditBatchesPrefix() }),
-      ],
+      onSuccessInvalidate: ({ queryClient }) =>
+        invalidateDocumentRevisionCaches(queryClient, {
+          documentId,
+          includeAuditBatches: true,
+        }),
     },
     { onError: (err) => inkadeNotifier.error(t("inbox.undoBatchFailed"), err) },
   );

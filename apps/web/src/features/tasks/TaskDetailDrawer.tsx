@@ -28,7 +28,7 @@ import {
   useDelegateTaskMutation,
   useInkadeBridgeSessions,
   useInkadeTask,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   Button,
   cn,

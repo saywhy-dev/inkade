@@ -407,6 +407,7 @@ export default defineConfig({
             normalized.endsWith("/packages/core/src/markdown-tasks.ts") ||
             normalized.endsWith("/packages/core/src/task-schemas.ts") ||
             normalized.endsWith("/packages/core/src/tasks.ts") ||
+            normalized.includes("/packages/client-runtime/src/") ||
             normalized.includes("/packages/sdk/src/react/") ||
             normalized.endsWith("/packages/sync-engine/src/browser/wa-sqlite-worker.ts")
           ) {

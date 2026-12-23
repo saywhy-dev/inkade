@@ -19,8 +19,6 @@ const DOMAIN_PATH_PREFIXES: readonly string[] = [
   "packages/sdk/src/controllers/",
   "packages/sdk/src/resources/",
   "packages/sdk/src/embed/",
-  "packages/sdk/src/react/sync/",
-  "packages/sdk/src/react/replica/",
   "packages/client-runtime/src/sync/",
   "packages/client-runtime/src/replica/",
   "packages/client-runtime/src/controllers/",

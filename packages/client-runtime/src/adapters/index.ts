@@ -1,0 +1,26 @@
+export {
+  createConnectedSyncAdapter,
+  type ConnectedSyncAdapterDeps,
+} from "./connected-sync-adapter.ts";
+export type {
+  WorkspaceCreateDocumentInput,
+  WorkspaceCreateProjectInput,
+  WorkspaceCreateSpaceInput,
+  WorkspaceCreateTaskInput,
+  WorkspaceDailyAdapter,
+  WorkspaceDailyAppendResult,
+  WorkspaceDataAdapter,
+  WorkspaceDataAdapterMode,
+  WorkspaceDeleteOptions,
+  WorkspaceDeleteResult,
+  WorkspaceDocumentsAdapter,
+  WorkspaceLinksAdapter,
+  WorkspaceOutlineBatchOptions,
+  WorkspaceOutlineNodesAdapter,
+  WorkspaceProjectsAdapter,
+  WorkspaceSavedViewsAdapter,
+  WorkspaceSearchParams,
+  WorkspaceSpacesAdapter,
+  WorkspaceTagsAdapter,
+  WorkspaceTasksAdapter,
+} from "./workspace-data-adapter.ts";

@@ -97,14 +97,19 @@ export interface FirstBindMigrationDeps {
     readonly localEntityId: string;
     readonly remoteEntityId: string;
   }) => Promise<void>) | undefined;
-  readonly commitEntity: (input: {
+  readonly commitEntity?: ((input: {
     readonly idempotencyKey: string;
     readonly entityType: string;
     readonly localId: string;
     readonly entity: StoredSyncEntity;
     readonly blobIdMap: ReadonlyMap<string, string>;
     readonly entityIdMap: ReadonlyMap<string, string>;
-  }) => Promise<{ readonly remoteId: string }>;
+  }) => Promise<{ readonly remoteId: string }>) | undefined;
+  readonly commitAllEntities?: ((input: {
+    readonly entities: readonly StoredSyncEntity[];
+    readonly blobIdMap: ReadonlyMap<string, string>;
+    readonly entityIdMap: ReadonlyMap<string, string>;
+  }) => Promise<{ readonly entityIdMap: Map<string, string>; readonly committedCount: number }>) | undefined;
   readonly applyDeferredLifecycle?: ((input: {
     readonly entities: readonly StoredSyncEntity[];
     readonly blobIdMap: ReadonlyMap<string, string>;
@@ -340,6 +345,14 @@ async function runStageCommitEntities(
     }
   }
 
+  if (deps.commitAllEntities) {
+    return deps.commitAllEntities({ entities: ordered, blobIdMap, entityIdMap });
+  }
+  const commitEntity = deps.commitEntity;
+  if (!commitEntity) {
+    throw new Error("First-bind migration runner requires either commitAllEntities or commitEntity");
+  }
+
   for (const entity of ordered) {
     const key = mapEntityKey(entity.entityType, entity.entityId);
     if (entityIdMap.has(key)) continue;
@@ -357,7 +370,7 @@ async function runStageCommitEntities(
       idempotencyKey,
       status: "in_flight",
     });
-    const committed = await deps.commitEntity({
+    const committed = await commitEntity({
       idempotencyKey,
       entityType: entity.entityType,
       localId: entity.entityId,

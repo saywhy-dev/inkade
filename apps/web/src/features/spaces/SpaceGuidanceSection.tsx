@@ -6,7 +6,7 @@ import {
   useInkadeDocuments,
   useInkadeGuidance,
   useUpdateSpaceMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { Button, Card, OptionalSelect } from "@inkade/ui";
 import { ArrowUpRightIcon } from "@inkade/ui/icons";
 import type React from "react";

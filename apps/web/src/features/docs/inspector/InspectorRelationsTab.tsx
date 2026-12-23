@@ -9,7 +9,7 @@ import type {
 } from "@inkade/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { useInkadeDocumentGraph } from "@inkade/sdk/react";
+import type { useInkadeDocumentGraph } from "@inkade/client-runtime";
 import {
   Badge,
   Button,

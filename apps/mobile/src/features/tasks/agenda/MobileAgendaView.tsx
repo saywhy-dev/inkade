@@ -16,7 +16,7 @@ import {
   useInkadeProjects,
   useInkadeSpaces,
   useInkadeWorkflowStates,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import React, { useCallback, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSerialSheetTransition } from "../../../components/native/index.ts";

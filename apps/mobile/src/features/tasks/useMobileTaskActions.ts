@@ -1,25 +1,24 @@
 import {
-  createClientDeterministicId,
-  ID_PREFIXES,
+  asSpaceId,
+  DOCUMENT_KINDS,
   WORKFLOW_STATE_CATEGORIES,
   type ProjectId,
   type ProjectMilestoneId,
   type SpaceId,
   type TaskPriority,
   type TaskRecord,
+  type UpdateTaskInput,
   type WorkflowStateId,
   type WorkflowStateRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useLocalFirstTaskMutations, type UseLocalFirstTaskMutationsResult } from "@inkade/sdk/react";
+import type { WorkspaceDataAdapter } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef } from "react";
-import type { LocalVaultSession } from "../../api/local-vault-session.ts";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
-import { ensureLocalVaultDefaultSpace } from "../../shell/local-vault-queries.ts";
+import { useMobileWorkspaceDataAdapter } from "../../providers/workspace-data-adapter-context.ts";
 import type { LocalVaultTaskInput } from "../../storage/local-vault-store.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import type { AgendaSchedulePatch } from "./agenda/agenda-geometry.ts";
@@ -31,12 +30,32 @@ type ShowToastFn = ReturnType<typeof useAppStore.getState>["showToast"];
 interface TaskActionRunnerContext {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly hapticsEnabled: boolean;
-  readonly isLocalOnly?: boolean | undefined;
-  readonly localVaultSession?: LocalVaultSession | null | undefined;
-  readonly taskMutations: UseLocalFirstTaskMutationsResult;
+  readonly adapter: WorkspaceDataAdapter | null;
+  readonly beginMutation: () => void;
+  readonly endMutation: () => void;
   readonly invalidateTasks: (taskId?: TaskRecord["id"]) => Promise<void>;
   readonly showToast: ShowToastFn;
   readonly priorityLockIds?: Set<string> | undefined;
+}
+
+async function ensureAdapterDefaultSpace(
+  adapter: WorkspaceDataAdapter,
+  defaultName: string,
+): Promise<SpaceId> {
+  const existing = await adapter.spaces.list({ includeArchived: false });
+  const preferred =
+    existing.find((sp) => sp.slug === "inbox") ??
+    existing.find((sp) => sp.id === "spc_local_inbox") ??
+    existing[0];
+  if (preferred) return preferred.id;
+  const created = await adapter.spaces.create({
+    id: asSpaceId("spc_local_inbox"),
+    slug: "inbox",
+    name: defaultName,
+    defaultKind: DOCUMENT_KINDS.byKey.Article,
+    sortOrder: 0,
+  });
+  return created.id;
 }
 
 async function executeToggleTaskDone(
@@ -44,26 +63,13 @@ async function executeToggleTaskDone(
   task: TaskRecord,
   isCurrentlyCompleted: boolean,
 ): Promise<boolean> {
+  if (!ctx.adapter) return false;
+  const activeAdapter = ctx.adapter;
   const nextCompleted = !isCurrentlyCompleted;
   void triggerImpactHaptic(ctx.hapticsEnabled, "light");
+  ctx.beginMutation();
   try {
-    if (ctx.isLocalOnly && ctx.localVaultSession) {
-      await ctx.localVaultSession.writer.toggleTaskCompleted(task.id, nextCompleted);
-      ctx.showToast({
-        message: nextCompleted
-          ? ctx.t("tasks.completedUndoToast", { title: task.title })
-          : ctx.t("tasks.batchReopen"),
-        tone: nextCompleted ? "success" : "default",
-        haptic: "none",
-      });
-      return true;
-    }
-    const res = await ctx.taskMutations.complete.mutateAsync({
-      taskId: task.id,
-      completed: nextCompleted,
-      baseVersion: task.version,
-    });
-    const undoBaseVersion = res?.task?.version ?? task.version + 1;
+    await activeAdapter.tasks.complete(task.id, nextCompleted);
     void ctx.invalidateTasks(task.id);
     ctx.showToast(
       {
@@ -73,12 +79,8 @@ async function executeToggleTaskDone(
         tone: nextCompleted ? "success" : "default",
         haptic: "none",
         onUndo: () => {
-          void ctx.taskMutations.complete
-            .mutateAsync({
-              taskId: task.id,
-              completed: isCurrentlyCompleted,
-              baseVersion: undoBaseVersion,
-            })
+          void activeAdapter.tasks
+            .complete(task.id, isCurrentlyCompleted)
             .then(() => ctx.invalidateTasks(task.id))
             .catch((err) => {
               ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
@@ -93,10 +95,12 @@ async function executeToggleTaskDone(
     void triggerOutcomeHaptic(ctx.hapticsEnabled, "error");
     ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
     return false;
+  } finally {
+    ctx.endMutation();
   }
 }
 
-type TaskUpdatePatch = Parameters<UseLocalFirstTaskMutationsResult["update"]["mutateAsync"]>[0]["patch"];
+type TaskUpdatePatch = Omit<UpdateTaskInput, "expectedVersion">;
 
 export interface LocalVaultTaskPatch extends Partial<TaskUpdatePatch> {
   readonly completedAt?: string | null | undefined;
@@ -230,26 +234,15 @@ async function runTaskUpdateWithUndo(
   spec: TaskUndoableUpdateSpec,
 ): Promise<boolean> {
   const { task, lockIds } = spec;
-  if (lockIds?.has(task.id)) return false;
+  if (!ctx.adapter || lockIds?.has(task.id)) return false;
+  const activeAdapter = ctx.adapter;
   lockIds?.add(task.id);
+  ctx.beginMutation();
   void triggerImpactHaptic(ctx.hapticsEnabled, spec.haptic ?? "light");
   try {
-    if (ctx.isLocalOnly && ctx.localVaultSession) {
-      await ctx.localVaultSession.writer.upsertTask(
-        buildLocalVaultTaskUpsertInput(task, spec.patch, {
-          statusCategory: spec.statusCategory,
-        }),
-      );
-      ctx.showToast({ message: spec.successMessage, tone: spec.successTone ?? "success", haptic: "none" });
-      return true;
-    }
     const { completedAt: _completedAt, ...remotePatch } = spec.patch;
-    const res = await ctx.taskMutations.update.mutateAsync({
-      taskId: task.id,
-      patch: remotePatch,
-      baseVersion: task.version,
-    });
-    const undoBaseVersion = res?.task?.version ?? task.version + 1;
+    const updated = await activeAdapter.tasks.update(task.id, remotePatch);
+    const undoBaseVersion = updated?.version ?? task.version + 1;
     void ctx.invalidateTasks(task.id);
     ctx.showToast(
       {
@@ -257,11 +250,10 @@ async function runTaskUpdateWithUndo(
         tone: spec.successTone ?? "success",
         haptic: "none",
         onUndo: () => {
-          void ctx.taskMutations.update
-            .mutateAsync({
-              taskId: task.id,
-              patch: spec.previousPatch,
-              baseVersion: undoBaseVersion,
+          void activeAdapter.tasks
+            .update(task.id, {
+              ...spec.previousPatch,
+              expectedVersion: undoBaseVersion,
             })
             .then(() => ctx.invalidateTasks(task.id))
             .catch((err) => {
@@ -282,6 +274,7 @@ async function runTaskUpdateWithUndo(
     ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
     return false;
   } finally {
+    ctx.endMutation();
     lockIds?.delete(task.id);
   }
 }
@@ -336,14 +329,23 @@ async function executeCreateFirstClassTask(
   ctx: TaskActionRunnerContext,
   input: MobileTaskCreateInput,
 ): Promise<boolean> {
+  if (!ctx.adapter) return false;
+  ctx.beginMutation();
   try {
-    const res = await ctx.taskMutations.create.mutateAsync({
-      input: buildMobileTaskCreateInput(input),
-    });
+    const resolvedSpaceId =
+      input.spaceId ??
+      (await ensureAdapterDefaultSpace(ctx.adapter, ctx.t("mobile.localVault.defaultSpaceName")));
+    const created = await ctx.adapter.tasks.create(
+      buildMobileTaskCreateInput({ ...input, spaceId: resolvedSpaceId }),
+    );
     void triggerOutcomeHaptic(ctx.hapticsEnabled, "success");
-    void ctx.invalidateTasks(res.task?.id);
+    void ctx.invalidateTasks(created.id);
     ctx.showToast({
-      message: ctx.t("mobile.tasks.createdToast"),
+      message: ctx.t(
+        ctx.adapter.mode === "local_only"
+          ? "mobile.capture.createdTaskToast"
+          : "mobile.tasks.createdToast",
+      ),
       tone: "success",
       haptic: "none",
     });
@@ -352,6 +354,8 @@ async function executeCreateFirstClassTask(
     void triggerOutcomeHaptic(ctx.hapticsEnabled, "error");
     ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
     return false;
+  } finally {
+    ctx.endMutation();
   }
 }
 
@@ -397,15 +401,11 @@ async function executeDeleteTask(
   ctx: TaskActionRunnerContext,
   task: TaskRecord,
 ): Promise<boolean> {
+  if (!ctx.adapter) return false;
   void triggerImpactHaptic(ctx.hapticsEnabled, "medium");
+  ctx.beginMutation();
   try {
-    if (ctx.isLocalOnly && ctx.localVaultSession) {
-      await ctx.localVaultSession.writer.deleteTask(task.id);
-      void triggerOutcomeHaptic(ctx.hapticsEnabled, "success");
-      ctx.showToast({ message: ctx.t("tasks.deleteSuccessToast"), tone: "warning", haptic: "none" });
-      return true;
-    }
-    await ctx.taskMutations.remove.mutateAsync({ taskId: task.id });
+    await ctx.adapter.tasks.delete(task.id);
     void ctx.invalidateTasks(task.id);
     void triggerOutcomeHaptic(ctx.hapticsEnabled, "success");
     ctx.showToast({
@@ -418,36 +418,60 @@ async function executeDeleteTask(
     void triggerOutcomeHaptic(ctx.hapticsEnabled, "error");
     ctx.showToast({ message: formatErrorMessage(err, ctx.t), tone: "error" });
     return false;
+  } finally {
+    ctx.endMutation();
   }
 }
 
 export function useMobileTaskActions() {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const localVaultSession = useOptionalLocalVaultSession();
+  const adapter = useMobileWorkspaceDataAdapter();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
-  const taskMutations = useLocalFirstTaskMutations();
   const priorityLockIdsRef = useRef(new Set<string>());
+  const [activeMutationCount, setActiveMutationCount] = useState(0);
+
+  const beginMutation = useCallback(() => {
+    setActiveMutationCount((prev) => prev + 1);
+  }, []);
+  const endMutation = useCallback(() => {
+    setActiveMutationCount((prev) => Math.max(0, prev - 1));
+  }, []);
 
   const invalidateTasks = useCallback(async (taskId?: TaskRecord["id"]) => {
-    await Promise.all(inkadeInvalidations.taskChanged(queryClient, taskId)).catch(() => {
-      /* Best-effort task cache refresh after local-first mutation */
-    });
-  }, [queryClient]);
+    if (adapter?.mode === "local_only") return;
+    await Promise.allSettled([
+      ...inkadeInvalidations.taskChanged(queryClient, taskId),
+      queryClient.invalidateQueries({ queryKey: ["workspace-adapter-tasks-list"] }),
+      queryClient.invalidateQueries({ queryKey: ["workspace-adapter-space-hub-tasks"] }),
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-adapter-value"],
+        predicate: (q) => {
+          const key = q.queryKey[3];
+          return (
+            typeof key === "string" &&
+            (key.startsWith("task-detail:") ||
+              key.startsWith("unscheduled:") ||
+              key.startsWith("widget-today:") ||
+              key.startsWith("project-detail-tasks:"))
+          );
+        },
+      }),
+    ]);
+  }, [adapter?.mode, queryClient]);
 
   const baseCtx = useMemo<TaskActionRunnerContext>(
     () => ({
       t,
       hapticsEnabled,
-      isLocalOnly,
-      localVaultSession,
-      taskMutations,
+      adapter,
+      beginMutation,
+      endMutation,
       invalidateTasks,
       showToast,
     }),
-    [hapticsEnabled, invalidateTasks, isLocalOnly, localVaultSession, showToast, t, taskMutations],
+    [adapter, beginMutation, endMutation, hapticsEnabled, invalidateTasks, showToast, t],
   );
 
   const toggleTaskDone = useCallback(
@@ -499,42 +523,8 @@ export function useMobileTaskActions() {
   );
 
   const createFirstClassTask = useCallback(
-    async (input: MobileTaskCreateInput) => {
-      if (isLocalOnly && localVaultSession) {
-        const space = input.spaceId
-          ? { id: input.spaceId }
-          : await ensureLocalVaultDefaultSpace(localVaultSession, t("mobile.localVault.defaultSpaceName"));
-        await localVaultSession.writer.upsertTask({
-          id: createClientDeterministicId(ID_PREFIXES.task),
-          spaceId: space.id,
-          title: input.title,
-          descriptionMarkdown: input.descriptionMarkdown,
-          projectId: input.projectId,
-          milestoneId: input.milestoneId ?? null,
-          parentTaskId: null,
-          priority: input.priority,
-          dueDate: input.dueDate,
-          dueTimeMin: input.dueTimeMin,
-          scheduledDate: input.scheduledDate,
-          scheduledEndDate: null,
-          scheduledSlot: input.scheduledSlot,
-          scheduledStartMin: input.scheduledStartMin,
-          durationMin: input.durationMin,
-          ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
-          recurrenceRule: input.recurrenceRule,
-          tags: input.tags,
-          statusId: "todo",
-          completedAt: null,
-          canceledAt: null,
-          trashedAt: null,
-        });
-        void triggerOutcomeHaptic(hapticsEnabled, "success");
-        showToast({ message: t("mobile.capture.createdTaskToast"), tone: "success" });
-        return true;
-      }
-      return executeCreateFirstClassTask(baseCtx, input);
-    },
-    [baseCtx, hapticsEnabled, isLocalOnly, localVaultSession, showToast, t],
+    (input: MobileTaskCreateInput) => executeCreateFirstClassTask(baseCtx, input),
+    [baseCtx],
   );
 
   const rescheduleTask = useCallback(
@@ -598,11 +588,7 @@ export function useMobileTaskActions() {
     [baseCtx, t],
   );
 
-  const isMutating =
-    taskMutations.create.isPending ||
-    taskMutations.update.isPending ||
-    taskMutations.complete.isPending ||
-    taskMutations.remove.isPending;
+  const isMutating = activeMutationCount > 0;
 
   return useMemo(
     () => ({

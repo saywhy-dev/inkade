@@ -1,7 +1,7 @@
 import { asSpaceId, DOCUMENT_KINDS, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useLocalFirstSpaceMutations } from "@inkade/sdk/react";
+import { useLocalFirstSpaceMutations } from "@inkade/client-runtime";
 import {
   Button,
   Dialog,

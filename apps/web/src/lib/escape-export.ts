@@ -1,5 +1,5 @@
 import type { SyncMutationOp } from "@inkade/core";
-import type { SupplementalEscapeDraft } from "@inkade/sdk";
+import type { SupplementalEscapeDraft } from "@inkade/client-runtime/controllers";
 import { saveBlob } from "@inkade/ui";
 import { listAllPendingNewDocOfflineQueueItems } from "../features/shell/new-doc-offline-queue.ts";
 import { readStorageJson, readStorageRaw } from "./storage.ts";

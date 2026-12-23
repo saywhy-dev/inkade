@@ -25,7 +25,7 @@ import {
   useInkadeEntityComments,
   useReopenEntityCommentMutation,
   useResolveEntityCommentMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { Badge, Button, cn, Input } from "@inkade/ui";
 import { BotIcon, ChatIcon, CheckCircleIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";

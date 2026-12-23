@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { Hono } from "hono";
 import {
   asAgentStepId,
+  isInkadeError,
   todayLocalDateString,
   type InkadeEvent,
   type BriefingSourcesConfig,
@@ -8,10 +10,14 @@ import {
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
+import { createExecutionContext } from "./application/execution-context.ts";
+import { registerBriefingRoutes } from "./routes/v1/briefings.ts";
 import type { BriefingServiceTransport } from "./services/briefing-service.ts";
+import type { InkadeAppEnv } from "./types.ts";
 import {
   cleanupAllTestServers,
   expectInkadeError,
+  makeOwnerPrincipal,
   startTestServer,
   subscribeSseUntil,
 } from "./test/harness.ts";
@@ -917,6 +923,47 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     expect(visibleJobs.jobs.some((j) => j.id === hiddenTargetJob.id)).toBe(false);
     expect(visibleRuns.some((r) => r.jobId === hiddenTargetJob.id)).toBe(false);
     expect(visibleJobs.jobs.some((j) => j.id === taggedDailyJob.id)).toBe(true);
+
+    // Ensure GET /briefings/runs enforces limit end-to-end and forwards undismissedOnly/limit/offset
+    // cleanly to BriefingService.listRuns (note: briefing-runs.ts SQLite query currently omits .offset()).
+    await adminSdk.briefings.runJobNow(taggedDailyJob.id);
+    const allAdminRuns = await adminSdk.briefings.listRuns({});
+    expect(allAdminRuns.length).toBeGreaterThanOrEqual(2);
+    const firstPage = await adminSdk.briefings.listRuns({ limit: 1 });
+    expect(firstPage).toHaveLength(1);
+    expect(firstPage[0]?.id).toBe(allAdminRuns[0]?.id);
+
+    const { instance } = await startBriefingTestServer();
+    const capturedOpts: Array<Record<string, unknown>> = [];
+    const spyBriefing = Object.create(instance.services.briefing) as typeof instance.services.briefing;
+    Object.defineProperty(spyBriefing, "listRuns", {
+      value: (_p: unknown, opts: Record<string, unknown>) => {
+        capturedOpts.push(opts);
+        return Promise.resolve([]);
+      },
+    });
+    const spyServices: typeof instance.services = {
+      ...instance.services,
+      briefing: spyBriefing,
+    };
+    const router = new Hono<InkadeAppEnv>();
+    router.onError((err, c) => {
+      if (isInkadeError(err)) {
+        return c.json({ error: { code: err.code } }, err.httpStatus as 400);
+      }
+      return c.json({ error: { code: "INTERNAL_ERROR" } }, 500);
+    });
+    router.use("*", async (c, next) => {
+      c.set("principal", makeOwnerPrincipal());
+      c.set("execCtx", createExecutionContext({ transport: "rest" }));
+      await next();
+    });
+    registerBriefingRoutes(router, spyServices);
+
+    expect((await router.request("/briefings/runs?undismissedOnly=true&limit=10&offset=5")).status).toBe(200);
+    expect(capturedOpts[0]).toEqual({ includeDismissed: false, limit: 10, offset: 5 });
+    expect((await router.request("/briefings/runs")).status).toBe(200);
+    expect(capturedOpts[1]).toEqual({});
     await expectInkadeError(dailySdk.briefings.getJob(hiddenTargetJob.id), { status: 404, code: "NOT_FOUND" });
     await expectInkadeError(dailySdk.briefings.runJobNow(hiddenTargetJob.id), { status: 404, code: "NOT_FOUND" });
 

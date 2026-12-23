@@ -1,7 +1,7 @@
 import { asDocumentId, AUDIO_TRANSCRIBE_TARGETS, type AudioTranscribeResult } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeMutation, useSessionCapabilities } from "@inkade/sdk/react";
+import { useInkadeMutation, useSessionCapabilities } from "@inkade/client-runtime";
 import {
   Button,
   Dialog,

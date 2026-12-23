@@ -1,5 +1,6 @@
+import { invalidateQueryKey, invalidateSessionCaches } from "../query-invalidation.ts";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import {
-  inkadeQueryKeys,
   SessionLifecycleController,
   SessionExitBlockedError,
   SessionExitExportError,
@@ -16,7 +17,7 @@ import {
   type SessionExitRiskReport,
   type SessionIdentity,
   type VoluntaryExitAuthorization,
-} from "@inkade/sdk";
+} from "@inkade/client-runtime/controllers";
 import {
   checkAccountSwitchGuard,
   type OutboxEscapeBundle,
@@ -448,9 +449,9 @@ function createWebPlatformSessionAdapter(): PlatformSessionAdapter {
     reconcileScopeAccess: async (scope: ResourceDenialScope) => {
       if (!activeQueryClientRef) return;
       if (scope.resourceType === "document" && scope.resourceId) {
-        await activeQueryClientRef.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
+        await invalidateQueryKey(activeQueryClientRef, inkadeQueryKeys.documentsPrefix());
       } else {
-        await activeQueryClientRef.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+        await Promise.all(invalidateSessionCaches(activeQueryClientRef, { whoami: true }));
       }
     },
     recordClosedSetAudit: (event) => {

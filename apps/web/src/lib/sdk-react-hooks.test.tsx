@@ -1,11 +1,8 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { createInkadeClient, inkadeQueryKeys } from "@inkade/sdk";
-import {
-  InkadeSdkProvider,
-  useInkadeClient,
-  useInkadePublicSite,
-} from "@inkade/sdk/react";
+import { InkadeSdkProvider, useInkadeClient } from "@inkade/sdk/react";
+import { useInkadePublicSite } from "@inkade/client-runtime";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import {

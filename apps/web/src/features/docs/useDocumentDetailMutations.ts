@@ -1,3 +1,4 @@
+import { invalidateDocumentRevisionCaches, invalidateQueryKey, invalidateQueryKeys } from "../../lib/query-invalidation.ts";
 import type { EditableDocumentKind, EffectiveTheme } from "@inkade/core";
 import {
   DEFAULT_SPACE_SLUGS,
@@ -16,14 +17,14 @@ import {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
+import { useInkadeClient } from "@inkade/sdk/react";
 import {
-  useInkadeClient,
   useInkadeMutation,
   useLocalFirstCreateDocument,
   useLocalFirstPatchDocumentMeta,
   useOptionalSyncEngine,
   type DocumentMutationAckTracker,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
@@ -142,17 +143,12 @@ function useDocumentAgentReviewMutations(
         client.auditLogs.rollbackBatch(vars.batchId, vars.force ? { force: true } : undefined),
       onSuccessInvalidate: ({ data: result, variables: vars, queryClient }) => {
         if (result.conflicts.length > 0 && !vars.force) return [];
-        return [
-          ...(documentId
-            ? [
-                queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(documentId) }),
-                queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(documentId) }),
-              ]
-            : []),
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.auditBatchesPrefix() }),
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-        ];
+        return invalidateDocumentRevisionCaches(queryClient, {
+          documentId,
+          includeDocuments: true,
+          includeAuditBatches: true,
+          includeSummary: true,
+        });
       },
     },
     {
@@ -224,10 +220,10 @@ function useDocumentPinAndCreateMutations(
       onSuccessInvalidate: ({ queryClient }) =>
         syncCtx?.engine
           ? []
-          : [
-              queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
-              queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-            ],
+          : invalidateQueryKeys(queryClient, [
+              inkadeQueryKeys.documentsPrefix(),
+              inkadeQueryKeys.workspaceSummary(),
+            ]),
     },
     {
       networkMode: "always",
@@ -285,7 +281,7 @@ export function useDocumentDetailMutations(options: UseDocumentDetailMutationsOp
           parentNodeId: null,
           contentMarkdown: markdownQuote,
         });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
+        void invalidateQueryKey(queryClient, inkadeQueryKeys.dailyOutline(today));
         return daily.document.id;
       });
       if (result.status === "duplicate") return;

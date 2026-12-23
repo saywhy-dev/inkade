@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeArtifactRuntimeConfig } from "@inkade/sdk/react";
+import { useInkadeArtifactRuntimeConfig } from "@inkade/client-runtime";
 import {
   Badge,
   Button,

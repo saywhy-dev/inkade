@@ -1,7 +1,8 @@
+import { invalidateQueryKeys } from "../../lib/query-invalidation.ts";
 import type { DocumentId, DocumentRecord, UnlinkedMentionItem } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeMutation } from "@inkade/sdk/react";
+import { useInkadeMutation } from "@inkade/client-runtime";
 import type React from "react";
 import { useState } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -46,11 +47,11 @@ export function useLinkMentionMutation({
       },
       onSuccessInvalidate: ({ queryClient }) =>
         docId
-          ? [
-              queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(docId) }),
-              queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.unlinkedMentions(docId) }),
-              queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentGraph(docId, graphDepth) }),
-            ]
+          ? invalidateQueryKeys(queryClient, [
+              inkadeQueryKeys.backlinks(docId),
+              inkadeQueryKeys.unlinkedMentions(docId),
+              inkadeQueryKeys.documentGraph(docId, graphDepth),
+            ])
           : [],
     },
     {

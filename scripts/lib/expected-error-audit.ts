@@ -274,7 +274,7 @@ function hasBlockScopedShadowInContainer(container: ts.Node, target: string): bo
   });
 }
 
-function isIdentifierShadowedBefore(
+export function isIdentifierShadowedBefore(
   node: ts.Node,
   target: string,
   stopAtScope?: ts.Node,

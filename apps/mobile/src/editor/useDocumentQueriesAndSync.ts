@@ -1,4 +1,4 @@
-import { asDocumentId, DOCUMENT_KINDS, resolveDocumentDisplayTitle, type DocumentId, type DocumentRecord, CORE_ENTITY_TYPES } from "@inkade/core";
+import { asDocumentId, DOCUMENT_KINDS, resolveDocumentDisplayTitle, type DocumentId, type DocumentRecord, type DocumentSummary, type OutlineNode, type Space, CORE_ENTITY_TYPES } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, isInkadeApiError } from "@inkade/sdk";
 import {
@@ -16,15 +16,18 @@ import {
   usePendingCreateEntity,
   useRegisterActiveEditorRebase,
   useSyncEngineState,
-} from "@inkade/sdk/react";
+  type WorkspaceDataAdapter,
+} from "@inkade/client-runtime";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useWorkspaceDocumentPool } from "../lib/useWorkspaceDocumentPool.ts";
-import { useOptionalMobileObjectReplicaController } from "../providers/index.ts";
-import { useOptionalLocalVaultSession } from "../providers/MobileSdkSyncProvider.tsx";
-import { useLocalVaultDocumentDetail } from "../shell/local-vault-detail-queries.ts";
+import {
+  useMobileWorkspaceDataAdapter,
+  useOptionalMobileObjectReplicaController,
+  useWorkspaceAdapterValue,
+} from "../providers/index.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { createMobileEditorRebaseHandler, resolveMobileCrashDraftOwnerKey } from "./crash-drafts.ts";
 import { countDocumentChecklistTasks } from "./document-inspector-helpers.ts";
@@ -78,8 +81,39 @@ function useDerivedDocumentMetadata(
   return { taskCounts, displayTitle, quickSummary };
 }
 
-function isAccessDeniedDocumentError(isLocalOnly: boolean, document: DocumentRecord | undefined, error: unknown): boolean {
-  if (isLocalOnly || document || !isInkadeApiError(error)) return false;
+interface LocalDocumentDetailSnapshot {
+  readonly document: DocumentRecord | null;
+  readonly outlineNodes: readonly OutlineNode[];
+  readonly spaces: readonly Space[];
+  readonly workspaceDocs: readonly DocumentSummary[];
+}
+
+const EMPTY_DOCUMENT_DETAIL: LocalDocumentDetailSnapshot = {
+  document: null,
+  outlineNodes: [],
+  spaces: [],
+  workspaceDocs: [],
+};
+
+async function readAdapterDocumentDetail(
+  adapter: WorkspaceDataAdapter,
+  documentId: DocumentId | undefined,
+): Promise<LocalDocumentDetailSnapshot> {
+  if (!documentId) return EMPTY_DOCUMENT_DETAIL;
+  const document = await adapter.documents.get(documentId);
+  if (!document) return EMPTY_DOCUMENT_DETAIL;
+  const [spaces, workspaceDocs, outlineNodes] = await Promise.all([
+    adapter.spaces.list({ includeArchived: false }),
+    adapter.documents.list({ trashed: false }),
+    document.kind === DOCUMENT_KINDS.byKey.Outline
+      ? adapter.outlineNodes.list(document.id)
+      : Promise.resolve<readonly OutlineNode[]>([]),
+  ]);
+  return { document, outlineNodes, spaces, workspaceDocs };
+}
+
+function isAccessDeniedDocumentError(localMode: boolean, document: DocumentRecord | undefined, error: unknown): boolean {
+  if (localMode || document || !isInkadeApiError(error)) return false;
   return (
     error.status === 403 ||
     error.status === 404 ||
@@ -145,21 +179,27 @@ function usePendingOutlineHydration(
 }
 
 function useDocumentRecordQuery(
+  adapter: WorkspaceDataAdapter | null,
   resolvedDocumentId: DocumentId | undefined,
-  isLocalOnly: boolean,
+  localMode: boolean,
   remoteEnabled: boolean,
 ) {
-  const localVaultSession = useOptionalLocalVaultSession();
-  const localDocDetail = useLocalVaultDocumentDetail(
-    localVaultSession,
-    isLocalOnly,
-    resolvedDocumentId,
+  const detailReader = useCallback(
+    (activeAdapter: WorkspaceDataAdapter) => readAdapterDocumentDetail(activeAdapter, resolvedDocumentId),
+    [resolvedDocumentId],
+  );
+  const localDocDetail = useWorkspaceAdapterValue(
+    adapter,
+    localMode && Boolean(resolvedDocumentId),
+    detailReader,
+    EMPTY_DOCUMENT_DETAIL,
+    `doc-detail:${resolvedDocumentId !== undefined ? resolvedDocumentId : ""}`,
   );
   const remoteDocQuery = useInkadeDocument(resolvedDocumentId, {
     enabled: remoteEnabled && Boolean(resolvedDocumentId),
   });
   const docQuery = useMemo(() => {
-    if (!isLocalOnly) {
+    if (!localMode) {
       return {
         data: remoteDocQuery.data,
         isLoading: remoteDocQuery.isLoading,
@@ -177,7 +217,7 @@ function useDocumentRecordQuery(
       error: null,
       refetch: () => localDocDetail.refetch(),
     };
-  }, [isLocalOnly, localDocDetail, remoteDocQuery]);
+  }, [localDocDetail, localMode, remoteDocQuery]);
   return { docQuery, localDocDetail };
 }
 
@@ -196,16 +236,19 @@ export function useDocumentQueriesAndSync({
   onRebaseApplied,
 }: UseDocumentQueriesAndSyncParams) {
   const queryClient = useQueryClient();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
-  const remoteEnabled = !isLocalOnly && isConnected;
+  const adapter = useMobileWorkspaceDataAdapter();
+  const sessionMode = useAppStore((s) => s.sessionMode);
+  const localMode = adapter?.mode === "local_only" || sessionMode === "local_only";
+  const remoteEnabled = !localMode && isConnected;
   const resolvedDocumentId = useResolvedDocumentId(documentId);
   const { docQuery, localDocDetail } = useDocumentRecordQuery(
+    adapter,
     resolvedDocumentId,
-    isLocalOnly,
+    localMode,
     remoteEnabled,
   );
   const document = docQuery.data;
-  const isAccessDeniedError = isAccessDeniedDocumentError(isLocalOnly, document, docQuery.error);
+  const isAccessDeniedError = isAccessDeniedDocumentError(localMode, document, docQuery.error);
   const pendingCreate = usePendingCreateEntity(resolvedDocumentId);
   const secondaryQueriesEnabled =
     remoteEnabled && Boolean(resolvedDocumentId) && !pendingCreate && !isAccessDeniedError;
@@ -217,7 +260,7 @@ export function useDocumentQueriesAndSync({
   });
   const outlineQuery = useMemo(
     () =>
-      isLocalOnly
+      localMode
         ? {
             ...remoteOutlineQuery,
             data: localDocDetail.data.outlineNodes,
@@ -225,7 +268,7 @@ export function useDocumentQueriesAndSync({
             isPending: localDocDetail.isPending,
           }
         : remoteOutlineQuery,
-    [isLocalOnly, localDocDetail.data.outlineNodes, localDocDetail.isPending, remoteOutlineQuery],
+    [localDocDetail.data.outlineNodes, localDocDetail.isPending, localMode, remoteOutlineQuery],
   );
   const commentsQuery = useInkadeEntityComments(
     resolvedDocumentId ? { targetType: CORE_ENTITY_TYPES.byKey.Document, targetId: resolvedDocumentId } : {},
@@ -265,10 +308,10 @@ export function useDocumentQueriesAndSync({
   const remoteWorkspaceDocs = useWorkspaceDocumentPool(workspaceDocsQuery.documents, {
     enabled: remoteEnabled && workspaceDocsPoolEnabled,
   });
-  const workspaceDocs = isLocalOnly ? localDocDetail.data.workspaceDocs : remoteWorkspaceDocs;
+  const workspaceDocs = localMode ? localDocDetail.data.workspaceDocs : remoteWorkspaceDocs;
   const spaces = useMemo(
-    () => (isLocalOnly ? localDocDetail.data.spaces : (spacesQuery.data ?? [])),
-    [isLocalOnly, localDocDetail.data.spaces, spacesQuery.data],
+    () => (localMode ? localDocDetail.data.spaces : (spacesQuery.data ?? [])),
+    [localDocDetail.data.spaces, localMode, spacesQuery.data],
   );
 
   const { taskCounts, displayTitle, quickSummary } = useDerivedDocumentMetadata(

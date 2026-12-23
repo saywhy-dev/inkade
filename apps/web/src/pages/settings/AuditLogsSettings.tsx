@@ -13,13 +13,13 @@ import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeAuditBatches,
   useInkadeAuditLogs,
-  useInkadeClient,
   useInkadeDocuments,
   useInkadeMutation,
   useInkadeTokens,
   useRollbackAuditBatchMutation,
   useSessionCapabilities,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Badge,

@@ -1,3 +1,4 @@
+import { invalidateQueryKey, invalidateSessionCaches } from "../../lib/query-invalidation.ts";
 import {
   inkadeQueryKeys,
   invalidateQueryKeyPreservingActiveFetchMore,
@@ -17,7 +18,7 @@ import {
   useSyncDeadLetters,
   useSyncDiagnostics,
   type ActiveEditorRebaseRegistry,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type { ProtocolMismatchBlockedReason } from "@inkade/sync-engine";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
@@ -183,7 +184,7 @@ function useWebSyncRuntimeLifecycle(
           const identity = currentWhoami
             ? resolveCurrentWebSessionIdentity({ client, whoami: currentWhoami })
             : controller.getSnapshot().identity ?? resolveCurrentWebSessionIdentity({ client });
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+          void invalidateSessionCaches(queryClient, { whoami: true });
           void handleWebAuthLifecycleEvent({
             kind: "token_revoked",
             status: 401,
@@ -324,7 +325,7 @@ function useWebSyncActionHandlers(runtime: WebSyncRuntime, queryClient: QueryCli
   }, [retryStart, runtime]);
   const verifyAndRepairReplica = useCallback(async () => {
     await runtime.engine.verifyAndRepairReplica();
-    await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
+    await invalidateQueryKey(queryClient, inkadeQueryKeys.documentsPrefix());
   }, [queryClient, runtime]);
   const rebuildReplicaOnly = useCallback(async () => {
     await runtime.engine.rebuildReplicaOnly();

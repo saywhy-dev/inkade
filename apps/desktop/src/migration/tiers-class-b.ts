@@ -3,13 +3,12 @@ import {
   asDocumentId,
   asOutlineNodeId,
   asPdfAnnotationId,
-  asProjectId,
   ASSET_KINDS,
-  asSpaceId,
   asTaskId,
   type ArtifactSourceMeta,
   type SyncMutationEnvelope,
 } from "@inkade/core";
+import { buildSyncMigrationMutationId } from "@inkade/core/pure";
 import { pushTierEnvelopes } from "./push.ts";
 import { createIdMapper } from "./remap-helpers.ts";
 import {
@@ -33,12 +32,8 @@ function remapArtifactSources(
       return { ...src, documentId: asDocumentId(mapId(src.documentId)) };
     }
     const nextQuery: Record<string, unknown> = { ...src.query };
-    if (typeof nextQuery["spaceId"] === "string") {
-      nextQuery["spaceId"] = mapId(nextQuery["spaceId"]);
-    }
-    if (typeof nextQuery["projectId"] === "string") {
-      nextQuery["projectId"] = mapId(nextQuery["projectId"]);
-    }
+    if (typeof nextQuery["spaceId"] === "string") nextQuery["spaceId"] = mapId(nextQuery["spaceId"]);
+    if (typeof nextQuery["projectId"] === "string") nextQuery["projectId"] = mapId(nextQuery["projectId"]);
     return { ...src, query: nextQuery };
   });
 }
@@ -60,18 +55,16 @@ export async function pushDocumentArtifactTier(ctx: MigrationContext): Promise<n
   let migrated = 0;
 
   for (const artifact of activeArtifacts) {
-    const mutId = `mig_art_${artifact.id}`;
+    const mutId = buildSyncMigrationMutationId({ entityType: "document_artifact", entityId: artifact.id, action: "create" });
     if (ctx.state.completedMutationIds.has(mutId)) {
-      const mappedId = mapId(artifact.id);
-      recordExpectedTargetEntity(ctx.state, "document_artifact", mappedId);
+      recordExpectedTargetEntity(ctx.state, "document_artifact", mapId(artifact.id));
       incrementPushedEntityCount(ctx.state, "document_artifact", 1);
       migrated += 1;
       continue;
     }
 
-    const mappedDocId = asDocumentId(mapId(artifact.documentId));
     try {
-      const created = await artifactsApi.create(mappedDocId, {
+      const created = await artifactsApi.create(asDocumentId(mapId(artifact.documentId)), {
         title: artifact.title,
         htmlSource: artifact.htmlSource,
         capabilities: artifact.capabilities,
@@ -100,9 +93,88 @@ export async function pushDocumentArtifactTier(ctx: MigrationContext): Promise<n
   return migrated;
 }
 
-export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<number> {
+type LocalAssetAnnotation = MigrationContext["localBundle"]["documentAssets"][number]["annotations"][number];
+
+export interface DeferredAssetAnnotationInput {
+  readonly assetId: MigrationContext["localBundle"]["documentAssets"][number]["id"];
+  readonly annotationId: ReturnType<typeof asPdfAnnotationId>;
+  readonly rawAnnotationId: string;
+  readonly targetDocId: ReturnType<typeof asDocumentId>;
+  readonly noteNodeId: ReturnType<typeof asOutlineNodeId> | undefined;
+  readonly page: number;
+  readonly rects: LocalAssetAnnotation["rects"];
+  readonly quote: LocalAssetAnnotation["quote"];
+  readonly color: LocalAssetAnnotation["color"];
+}
+
+export interface DocumentAssetTierResult {
+  readonly migrated: number;
+  readonly deferredAnnotations: readonly DeferredAssetAnnotationInput[];
+}
+
+export async function flushDeferredAssetAnnotations(
+  ctx: MigrationContext,
+  annotations: readonly DeferredAssetAnnotationInput[],
+): Promise<void> {
+  if (annotations.length === 0) return;
+  const envelopes: SyncMutationEnvelope[] = annotations.map((ann) =>
+    makeEnvelope(
+      ctx.state,
+      buildSyncMigrationMutationId({ entityType: "document_asset", entityId: `${ann.assetId}_${ann.rawAnnotationId}`, action: "ann" }),
+      `doc:${ann.targetDocId}`,
+      ctx.nowIso,
+      {
+        op: "object.upsert",
+        entityType: "document_asset",
+        entityId: ann.assetId,
+        payload: {
+          annotationId: ann.annotationId,
+          documentId: ann.targetDocId,
+          ...(ann.noteNodeId ? { noteNodeId: ann.noteNodeId } : {}),
+          page: ann.page,
+          rects: ann.rects,
+          ...(ann.quote !== undefined ? { quote: ann.quote } : {}),
+          ...(ann.color !== undefined ? { color: ann.color } : {}),
+          createCompanionNode: false,
+        },
+      },
+    ),
+  );
+  await pushTierEnvelopes("document_asset", envelopes, ctx.input.remoteClient, ctx.state);
+}
+
+function collectDeferredAssetAnnotations(
+  asset: MigrationContext["localBundle"]["documentAssets"][number],
+  remoteAssetId: DeferredAssetAnnotationInput["assetId"],
+  targetDocId: ReturnType<typeof asDocumentId> | undefined,
+  mapId: (raw: string) => string,
+  out: DeferredAssetAnnotationInput[],
+): void {
+  if (!targetDocId || asset.annotations.length === 0) return;
+  for (const ann of asset.annotations) {
+    const mappedNoteNodeId = ann.noteNodeId
+      ? asOutlineNodeId(mapId(ann.noteNodeId))
+      : undefined;
+    out.push({
+      assetId: remoteAssetId,
+      annotationId: asPdfAnnotationId(mapId(ann.id)),
+      rawAnnotationId: ann.id,
+      targetDocId,
+      noteNodeId: mappedNoteNodeId,
+      page: ann.page,
+      rects: ann.rects,
+      quote: ann.quote,
+      color: ann.color,
+    });
+  }
+}
+
+export async function pushDocumentAssetTier(
+  ctx: MigrationContext,
+  options?: { readonly deferAnnotations?: boolean | undefined },
+): Promise<DocumentAssetTierResult> {
   const assets = ctx.localBundle.documentAssets;
-  if (assets.length === 0) return 0;
+  if (assets.length === 0) return { migrated: 0, deferredAnnotations: [] };
 
   const mapId = createIdMapper(ctx.state.idMap);
   const pdfAssets = assets.filter((a) => a.assetKind === ASSET_KINDS.byKey.Pdf);
@@ -116,10 +188,10 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
   }
 
   let migrated = 0;
-  const annotationEnvelopes: SyncMutationEnvelope[] = [];
+  const deferredAnnotations: DeferredAssetAnnotationInput[] = [];
 
   for (const asset of assets) {
-    const mutId = `mig_ast_${asset.id}`;
+    const mutId = buildSyncMigrationMutationId({ entityType: "document_asset", entityId: asset.id, action: "upload" });
     if (asset.assetKind === ASSET_KINDS.byKey.Audio) {
       recordMappedExistingEntity(ctx.state, "document_asset", mapId(asset.id));
       ctx.warnings.push(
@@ -129,17 +201,23 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
       continue;
     }
 
-    if (ctx.state.completedMutationIds.has(mutId)) {
-      const mappedId = mapId(asset.id);
-      recordExpectedTargetEntity(ctx.state, "document_asset", mappedId);
-      incrementPushedEntityCount(ctx.state, "document_asset", 1);
-      migrated += 1;
-      continue;
-    }
-
     const mappedDocId = asset.companionDocumentId
       ? asDocumentId(mapId(asset.companionDocumentId))
       : undefined;
+    const assetDocKey = `asset_doc:${asset.id}`;
+    if (ctx.state.completedMutationIds.has(mutId)) {
+      const remoteAssetId = mapId(asset.id) as DeferredAssetAnnotationInput["assetId"];
+      recordExpectedTargetEntity(ctx.state, "document_asset", remoteAssetId);
+      incrementPushedEntityCount(ctx.state, "document_asset", 1);
+      migrated += 1;
+      // Rebuild deferred annotations on resume so any interruption between asset upload and
+      // annotation flush still replays missing annotations idempotently via `completedMutationIds`.
+      const cachedDocId = ctx.state.idMap.get(assetDocKey);
+      const targetDocId = mappedDocId ?? (cachedDocId ? asDocumentId(cachedDocId) : undefined);
+      collectDeferredAssetAnnotations(asset, remoteAssetId, targetDocId, mapId, deferredAnnotations);
+      continue;
+    }
+
     try {
       const pdfBytes = await ctx.input.localClient.attachments.download(
         asAttachmentId(asset.attachmentId),
@@ -152,34 +230,14 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
         ...(mappedDocId ? { documentId: mappedDocId } : {}),
       });
       ctx.state.idMap.set(asset.id, result.asset.id);
+      const targetDocId = mappedDocId ?? result.document.id;
+      ctx.state.idMap.set(assetDocKey, targetDocId);
       recordExpectedTargetEntity(ctx.state, "document_asset", result.asset.id);
       ctx.state.completedMutationIds.add(mutId);
       incrementPushedEntityCount(ctx.state, "document_asset", 1);
       migrated += 1;
 
-      const targetDocId = mappedDocId ?? result.document.id;
-      for (const ann of asset.annotations) {
-        const mappedNoteNodeId = ann.noteNodeId
-          ? asOutlineNodeId(mapId(ann.noteNodeId))
-          : undefined;
-        annotationEnvelopes.push(
-          makeEnvelope(ctx.state, `mig_ann_${result.asset.id}_${ann.id}`, `doc:${targetDocId}`, ctx.nowIso, {
-            op: "object.upsert",
-            entityType: "document_asset",
-            entityId: result.asset.id,
-            payload: {
-              annotationId: asPdfAnnotationId(mapId(ann.id)),
-              documentId: targetDocId,
-              ...(mappedNoteNodeId ? { noteNodeId: mappedNoteNodeId } : {}),
-              page: ann.page,
-              rects: ann.rects,
-              quote: ann.quote,
-              color: ann.color,
-              createCompanionNode: false,
-            },
-          }),
-        );
-      }
+      collectDeferredAssetAnnotations(asset, result.asset.id, targetDocId, mapId, deferredAnnotations);
     } catch (error) {
       throw new LocalToRemoteMigrationError(
         "MIGRATION_STEP_FAILED",
@@ -192,12 +250,11 @@ export async function pushDocumentAssetTier(ctx: MigrationContext): Promise<numb
     }
   }
 
-  if (annotationEnvelopes.length > 0) {
-    await pushTierEnvelopes("document_asset", annotationEnvelopes, ctx.input.remoteClient, ctx.state);
+  if (!options?.deferAnnotations && deferredAnnotations.length > 0) {
+    await flushDeferredAssetAnnotations(ctx, deferredAnnotations);
+    return { migrated, deferredAnnotations: [] };
   }
-  void asSpaceId;
-  void asProjectId;
-  return migrated;
+  return { migrated, deferredAnnotations };
 }
 
 export async function pushTaskReminderTier(ctx: MigrationContext): Promise<number> {
@@ -217,7 +274,7 @@ export async function pushTaskReminderTier(ctx: MigrationContext): Promise<numbe
   let migrated = 0;
 
   for (const rem of activeReminders) {
-    const mutId = `mig_rem_${rem.id}`;
+    const mutId = buildSyncMigrationMutationId({ entityType: "task_reminder", entityId: rem.id, action: "create" });
     if (ctx.state.completedMutationIds.has(mutId)) {
       recordExpectedTargetEntity(ctx.state, "task_reminder", mapId(rem.id));
       incrementPushedEntityCount(ctx.state, "task_reminder", 1);

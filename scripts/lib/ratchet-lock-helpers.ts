@@ -361,6 +361,10 @@ function validateRetiredMutationTarget(
     : null;
 }
 
+export const RETIRED_HEALTH_MONOTONIC_CAPS: ReadonlySet<string> = new Set([
+  "MAX_STRICT_NESTED_TERNARIES",
+]);
+
 export function lockHealthMonotonicCaps(
   healthFilePath: string,
   capNames: readonly string[],
@@ -368,8 +372,10 @@ export function lockHealthMonotonicCaps(
   curSrc: string,
   label: string,
   violations: string[],
+  retiredCaps: ReadonlySet<string> = RETIRED_HEALTH_MONOTONIC_CAPS,
 ): void {
   for (const capName of capNames) {
+    if (retiredCaps.has(capName)) continue;
     const curVal = readConst(curSrc, capName);
     const baseVal = baseSrc === undefined ? undefined : readConst(baseSrc, capName);
     if (baseVal !== undefined) {
@@ -490,6 +496,32 @@ export function lockMutationRunnerCaps(
   return true;
 }
 
+function isRemovableZeroFloorAdvisoryTarget(
+  entry: Record<string, unknown>,
+  baseMap: ReadonlyMap<unknown, Record<string, unknown>> | null,
+): boolean {
+  if (entry.tier === "advisory" && entry.minKillRatePct === 0) return true;
+  if (
+    entry.retired === true &&
+    entry.tier !== "core" &&
+    entry.minKillRatePct === 0 &&
+    Array.isArray(entry.replacedBy) &&
+    entry.replacedBy.length > 0 &&
+    baseMap !== null
+  ) {
+    return entry.replacedBy.every((replacement) => {
+      if (typeof replacement !== "string") return false;
+      const baseReplacement = baseMap.get(normalizeMutationFileKey(replacement));
+      return (
+        baseReplacement !== undefined &&
+        baseReplacement.tier === "advisory" &&
+        baseReplacement.minKillRatePct === 0
+      );
+    });
+  }
+  return false;
+}
+
 export function lockMutation(
   mutationFile: readonly [string, string],
   baseSrc: string | undefined,
@@ -546,6 +578,7 @@ export function lockMutation(
   for (const t of base.filter(isRecord)) {
     const next = current.get(normalizeMutationFileKey(t.file));
     if (!next) {
+      if (isRemovableZeroFloorAdvisoryTarget(t, baseMap)) continue;
       violations.push(`[${label}] mutation target "${String(t.file)}" was removed.`);
       continue;
     }

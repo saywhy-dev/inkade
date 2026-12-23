@@ -163,6 +163,7 @@ export {
 export {
   PROTOCOL_VERSION_MISMATCH,
   SYNC_PUSH_ERROR_CODES,
+  checkSyncProtocolVersion,
   isPermanentSyncRejectionCode,
 } from "./sync/protocol.ts";
 export {
@@ -431,11 +432,48 @@ export {
   remarkInkadeWikilinks,
 } from "./markdown/syntax-wikilink.ts";
 export {
+  SYNC_CLIENT_ID_MAX_LENGTH,
+  SYNC_DEFAULT_REMAP_MAX_DEPTH,
+  SYNC_IDEMPOTENCY_KEY_MAX_LENGTH,
+  SYNC_LOCAL_INBOX_SPACE_ID,
+  SYNC_MUTATION_ID_MAX_LENGTH,
+  buildSyncMigrationMutationId,
+  buildSyncMutationEnvelope,
+  buildSyncPushIdempotencyKey,
+  buildSyncPushRequest,
+  decodeSyncPushRequest,
+  encodeSyncPushRequest,
+  packSyncPushBatches,
+  remapSyncEntityReferences,
+  resolveSyncPushConflictRemap,
+  rewriteSyncAttachmentTokens,
+  validateSyncPushResponseCompatibility,
+  type BuildSyncMigrationMutationIdInput,
+  type BuildSyncMutationEnvelopeInput,
+  type BuildSyncPushIdempotencyKeyInput,
+  type BuildSyncPushRequestInput,
+  type PackSyncPushBatchesInput,
+  type RemapSyncEntityReferencesOptions,
+  type ResolveSyncPushConflictRemapInput,
+  type SyncPushConflictRemapReason,
+  type SyncPushConflictRemapResult,
+  type SyncPushDecodeResult,
+  type SyncPushPackedBatch,
+  type SyncPushResponseCompatibilityResult,
+  type SyncPushWireEnvelope,
+} from "./sync/push-protocol-primitives.ts";
+export {
+  mapMarkdownOutsideCode,
   maskMarkdownCodeBlocksAndSpans,
   maskMarkdownNonCodeLines,
   sanitizeSerializedMarkdown,
+  scanMarkdownCodeStructure,
   stabilizeStreamingMarkdown,
   unescapeTemplateMustaches,
+  type MarkdownCodeStructure,
+  type MarkdownFenceMatch,
+  type MarkdownProtectedRange,
+  type ScanMarkdownCodeOptions,
 } from "./markdown/code-mask.ts";
 export {
   findRaggedTableLineIndexes,

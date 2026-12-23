@@ -54,6 +54,13 @@ const THIRD_PARTY_MODULES = [
 
 const MOBILE_RESTRICTED_IMPORTS = [
   {
+    name: "@inkade/client-runtime/controllers",
+    importNames: ["ObjectReplicaController"],
+    allowTypeImports: true,
+    message:
+      "Mobile production code must obtain ObjectReplicaController through createSyncRuntimeCoordinator / SyncRuntimeCoordinator instead of importing ObjectReplicaController directly.",
+  },
+  {
     name: "@inkade/sdk",
     importNames: ["ObjectReplicaController"],
     allowTypeImports: true,
@@ -285,7 +292,7 @@ export default [
                 to: {
                   module: {
                     origin: "external",
-                    source: ["@inkade/core", "@inkade/sync-engine", "@inkade/sync-engine/*"],
+                    source: ["@inkade/core"],
                   },
                 },
               },
@@ -544,6 +551,7 @@ export default [
                     source: [
                       "@inkade/core",
                       "@inkade/i18n",
+                      "@inkade/migration-core",
                       "@inkade/sdk",
                       "@inkade/sdk/*",
                       "@inkade/sync-engine",
@@ -562,6 +570,7 @@ export default [
                     source: [
                       "@inkade/core",
                       "@inkade/i18n",
+                      "@inkade/migration-core",
                       "@inkade/sdk",
                       "@inkade/sdk/*",
                       "@inkade/sync-engine",
@@ -717,6 +726,13 @@ export default [
               allowTypeImports: true,
               message:
                 "Do not import runtime values from the @inkade/editor barrel; use @inkade/editor/core, @inkade/editor/render, @inkade/editor/composer, @inkade/editor/template, @inkade/editor/article, @inkade/editor/outline, or @inkade/editor/reader.",
+            },
+            {
+              name: "@inkade/client-runtime/controllers",
+              importNames: ["ObjectReplicaController"],
+              allowTypeImports: true,
+              message:
+                "Web production code must obtain ObjectReplicaController through createSyncRuntimeCoordinator / SyncRuntimeCoordinator instead of importing ObjectReplicaController directly.",
             },
             {
               name: "@inkade/sdk",
@@ -1062,7 +1078,7 @@ export default [
     files: ["packages/**/*.test.{ts,tsx}", "apps/**/*.test.{ts,tsx}"],
     ignores: [
       "packages/ui/src/control-ui/skin.test.tsx",
-      "packages/sdk/src/react/invalidation-symmetry.test.ts",
+      "packages/client-runtime/src/invalidation-symmetry.test.ts",
       "packages/db/src/repositories/sqlite/audit-hardening-migration.test.ts",
       "packages/db/src/repositories/sqlite/document-outline-cascade.test.ts",
       "apps/web/src/lib/session-isolation.test.ts",

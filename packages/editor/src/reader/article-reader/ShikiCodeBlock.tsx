@@ -63,17 +63,19 @@ export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
     };
   }, [code, displayLanguage, nearViewport, theme]);
 
-  const handleCopy = async (): Promise<void> => {
+  const handleCopy = async (): Promise<boolean> => {
     try {
       const ok = await copyToClipboard(code);
       if (ok) {
         setCopied(true);
         scheduleResetCopied();
-        return;
+        return true;
       }
       inkadeNotifier.error(t("controlUi.copyFailed"));
+      return false;
     } catch (err) {
       inkadeNotifier.error(t("controlUi.copyFailed"), err);
+      return false;
     }
   };
 

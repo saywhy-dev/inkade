@@ -1,7 +1,8 @@
 import { BRIDGE_SESSION_STATUSES, formatRelativeTime, type BridgeSessionRecord } from "@inkade/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeBridgeSessions, useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeBridgeSessions } from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@inkade/ui";
 import { ArrowLeftIcon, ChatIcon, ExternalLinkIcon, InboxIcon } from "@inkade/ui/icons";
 import React, { useCallback } from "react";

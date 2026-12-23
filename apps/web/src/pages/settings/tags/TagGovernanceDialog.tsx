@@ -3,7 +3,7 @@ import {
   useDeleteTagMutation,
   useInkadeTagImpact,
   useUpdateTagMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import {
   Badge,
   Button,

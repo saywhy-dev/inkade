@@ -10,19 +10,19 @@ import {
   type SyncMutationOp,
   type WorkspaceId,
 } from "@inkade/core";
+import { buildSyncMutationEnvelope } from "@inkade/core/pure";
+import { buildWrittenRanges } from "./checkpoint.ts";
 import type {
   AssignedTaskFieldsEntry,
   MigrateLocalToRemoteInput,
   MigrationCheckpoint,
   MigrationClientLike,
   MigrationContext,
-  MigrationPhaseProgressEntry,
   MigrationProgressEvent,
   MigrationRemapPlan,
   MutableMigrationState,
   PulledWorkspaceBundle,
 } from "./types.ts";
-import { buildWrittenRanges } from "./checkpoint.ts";
 
 export function createSnapshotCheckpoint(state: MutableMigrationState): MigrationCheckpoint {
   const assignedTaskFields: Record<string, AssignedTaskFieldsEntry> = {};
@@ -54,7 +54,9 @@ export function asMutableState(input: MigrateLocalToRemoteInput): MutableMigrati
   return {
     mode: input.mode,
     clientId:
-      cp?.clientId ?? input.clientId ?? `mig_${createClientDeterministicId(ID_PREFIXES.sandbox).slice(4)}`,
+      cp?.clientId ??
+      input.clientId ??
+      `mig_${createClientDeterministicId(ID_PREFIXES.sandbox).slice(4)}`,
     targetWorkspaceId: input.targetWorkspaceId ?? cp?.targetWorkspaceId ?? null,
     idMap: new Map(cp?.idMapEntries ?? []),
     redirectedDocuments: new Map(cp?.redirectedDocumentEntries ?? []),
@@ -83,14 +85,13 @@ export function recordPhaseProgress(
   event: MigrationProgressEvent,
   completedAt: string,
 ): void {
-  const entry: MigrationPhaseProgressEntry = {
+  state.phaseProgress.push({
     phase: event.phase,
     ...(event.currentItem ? { label: event.currentItem } : {}),
     done: event.done,
     total: event.total,
     completedAt,
-  };
-  state.phaseProgress.push(entry);
+  });
 }
 
 export function emitProgress(
@@ -109,14 +110,14 @@ export function makeEnvelope(
 ): SyncMutationEnvelope {
   const clientSeq = state.nextClientSeq;
   state.nextClientSeq += 1;
-  return {
+  return buildSyncMutationEnvelope({
     mutationId,
     clientId: state.clientId,
     clientSeq,
     partitionKey,
     createdAt: nowIso,
     op,
-  };
+  });
 }
 
 export function recordMappedExistingEntity(
@@ -130,13 +131,7 @@ export function recordMappedExistingEntity(
     state.mappedExistingIdsByType.set(entityType, mapped);
   }
   mapped.add(remoteEntityId);
-
-  let expected = state.expectedRemoteIdsByType.get(entityType);
-  if (!expected) {
-    expected = new Set<string>();
-    state.expectedRemoteIdsByType.set(entityType, expected);
-  }
-  expected.add(remoteEntityId);
+  recordExpectedTargetEntity(state, entityType, remoteEntityId);
 }
 
 export function recordExpectedTargetEntity(
@@ -150,21 +145,6 @@ export function recordExpectedTargetEntity(
     state.expectedRemoteIdsByType.set(entityType, expected);
   }
   expected.add(remoteEntityId);
-}
-
-export function replaceExpectedTargetEntity(
-  state: MutableMigrationState,
-  entityType: OpenEntityType,
-  previousId: string,
-  canonicalId: string,
-): void {
-  const expected = state.expectedRemoteIdsByType.get(entityType);
-  if (expected) {
-    expected.delete(previousId);
-    expected.add(canonicalId);
-    return;
-  }
-  recordExpectedTargetEntity(state, entityType, canonicalId);
 }
 
 export function incrementPushedEntityCount(
@@ -181,9 +161,7 @@ export async function resolveTargetWorkspaceId(
   remoteBundle: PulledWorkspaceBundle,
   state: MutableMigrationState,
 ): Promise<WorkspaceId> {
-  if (state.targetWorkspaceId) {
-    return state.targetWorkspaceId;
-  }
+  if (state.targetWorkspaceId) return state.targetWorkspaceId;
   if (remoteBundle.workspace?.id) {
     state.targetWorkspaceId = remoteBundle.workspace.id;
     return remoteBundle.workspace.id;
@@ -207,9 +185,7 @@ export async function resolveRemotePrincipalKey(
   if (whoami.principalKind === AUDIT_PRINCIPAL_KINDS.byKey.User && whoami.userId) {
     return `user:${whoami.userId}`;
   }
-  if (whoami.tokenId) {
-    return `token:${whoami.tokenId}`;
-  }
+  if (whoami.tokenId) return `token:${whoami.tokenId}`;
   return fallbackKey;
 }
 

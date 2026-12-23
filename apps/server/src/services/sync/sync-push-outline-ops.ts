@@ -103,6 +103,24 @@ export async function executeOutlineCreateOp(
     subOp.id,
   );
 
+  let effectiveEmbeddedEntity = subOp.embeddedEntity;
+  if (
+    effectiveEmbeddedEntity === undefined &&
+    authorizedMirrorId !== undefined &&
+    authorizedMirrorId !== null
+  ) {
+    const mirrorSource =
+      nodeMap.get(authorizedMirrorId) ??
+      (await deps.kernel.proseTree.findOutlineNodeByIdInWorkspace(
+        principal.workspaceId,
+        authorizedMirrorId,
+      ))?.node;
+    if (mirrorSource?.embeddedEntity !== undefined && mirrorSource.embeddedEntity !== null) {
+      await assertOutlineEmbeddedEntityReadable(deps, principal, mirrorSource.embeddedEntity);
+      effectiveEmbeddedEntity = mirrorSource.embeddedEntity;
+    }
+  }
+
   const { actorType, actorId } = resolveSyncActorMeta(principal);
   const created = await deps.kernel.proseTree.createOutlineNode(
     principal.workspaceId,
@@ -116,7 +134,7 @@ export async function executeOutlineCreateOp(
       noteMarkdown: subOp.noteMarkdown,
       collapsed: subOp.collapsed,
       checked: subOp.checked,
-      ...(subOp.embeddedEntity !== undefined ? { embeddedEntity: subOp.embeddedEntity } : {}),
+      ...(effectiveEmbeddedEntity !== undefined ? { embeddedEntity: effectiveEmbeddedEntity } : {}),
       ...(authorizedMirrorId !== undefined ? { mirrorOfNodeId: authorizedMirrorId } : {}),
     },
     {

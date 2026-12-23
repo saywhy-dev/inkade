@@ -28,9 +28,7 @@ function remapEmbeddedEntity(
   embeddedEntity: EntityRef | null | undefined,
   idMap: ReadonlyMap<string, string>,
 ): EntityRef | null | undefined {
-  if (embeddedEntity === undefined || embeddedEntity === null) {
-    return embeddedEntity;
-  }
+  if (!embeddedEntity) return embeddedEntity;
   return {
     entityType: embeddedEntity.entityType,
     entityId: idMap.get(embeddedEntity.entityId) ?? embeddedEntity.entityId,
@@ -68,9 +66,7 @@ export function toOutlineBatchRolloverUpdateOp(
   mappedNodeId: OutlineNodeId,
   idMap: ReadonlyMap<string, string>,
 ): SyncOutlineBatchOperation | null {
-  if (!node.rolledOverToDocId) {
-    return null;
-  }
+  if (!node.rolledOverToDocId) return null;
   return {
     op: "update",
     nodeId: mappedNodeId,

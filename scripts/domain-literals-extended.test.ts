@@ -21,8 +21,10 @@ import {
 import { OPEN_STRING_REGISTRY } from "./lib/domain-literal-open-strings.ts";
 import { getDomainLiteralCatalog, type DomainLiteralCatalog } from "./lib/domain-literal-catalog.ts";
 import {
+  analyzeDomainLiteralWrite,
   analyzeDomainTypeUnion,
   CORE_NON_ENUM_STRING_ARRAYS,
+  createDomainLiteralCheckerCaches,
   scanCoreRawEnumArrays,
   WRITE_SITE_EXEMPT_FILES,
   WRITE_SITE_EXEMPT_PREFIXES,
@@ -850,5 +852,164 @@ describe("Wave L1 blind spot 5: ratchet-config-lock and protected-paths enforcem
         env: { INKADE_TASK_KIND: "refactor" },
       }).passed,
     ).toBe(false);
+  });
+});
+
+describe("Review #13 P2-1: JSX union props cache safety and intrinsic JSX namespace keys", () => {
+  test("never caches discriminated union or intersection-with-union props and isolates intrinsic tags by JSX pragma", () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-jsx-cache-test-"));
+    tempDirs.push(dir);
+    const files: Record<string, string> = {
+      "tsconfig.json": JSON.stringify(
+        {
+          compilerOptions: {
+            target: "ES2022",
+            module: "ESNext",
+            moduleResolution: "bundler",
+            jsx: "react-jsx",
+            strict: true,
+            noEmit: true,
+            skipLibCheck: true,
+            paths: {
+              "@inkade/core": [resolve(REPO_ROOT, "packages/core/src/index.ts")],
+            },
+          },
+          include: ["**/*.ts", "**/*.tsx", "**/*.d.ts"],
+        },
+        null,
+        2,
+      ),
+      "node_modules/jsx-a/jsx-runtime.d.ts": `export namespace JSX {
+  interface IntrinsicElements {
+    chip: { readonly kind: string };
+  }
+}
+`,
+      "node_modules/jsx-b/jsx-runtime.d.ts": `import type { DocumentKind } from "@inkade/core";
+export namespace JSX {
+  interface IntrinsicElements {
+    chip: { readonly kind: DocumentKind };
+  }
+}
+`,
+      "apps/web/src/union-order-b-then-a.tsx": `import type { TasksStatusFilter } from "@inkade/core";
+type Props =
+  | { readonly kind: "a"; readonly status: TasksStatusFilter }
+  | { readonly kind: "b"; readonly status: string };
+function Comp(_props: Props) { return null; }
+export function render() {
+  return (
+    <>
+      <Comp kind="b" status="done" />
+      <Comp kind="a" status="done" />
+    </>
+  );
+}
+`,
+      "apps/web/src/union-order-a-then-b.tsx": `import type { TasksStatusFilter } from "@inkade/core";
+type Props =
+  | { readonly kind: "a"; readonly status: TasksStatusFilter }
+  | { readonly kind: "b"; readonly status: string };
+function Comp(_props: Props) { return null; }
+export function render() {
+  return (
+    <>
+      <Comp kind="a" status="done" />
+      <Comp kind="b" status="done" />
+    </>
+  );
+}
+`,
+      "apps/web/src/intersection-union.tsx": `import type { TasksStatusFilter } from "@inkade/core";
+type Base = { readonly id: string };
+type Props = Base & (
+  | { readonly kind: "a"; readonly status: TasksStatusFilter }
+  | { readonly kind: "b"; readonly status: string }
+);
+function InterComp(_props: Props) { return null; }
+export function render() {
+  return (
+    <>
+      <InterComp id="1" kind="b" status="done" />
+      <InterComp id="2" kind="a" status="done" />
+    </>
+  );
+}
+`,
+      "apps/web/src/intrinsic-a.tsx": `/** @jsxImportSource jsx-a */
+export function renderA() {
+  return <chip kind="article" />;
+}
+`,
+      "apps/web/src/intrinsic-b.tsx": `/** @jsxImportSource jsx-b */
+export function renderB() {
+  return <chip kind="article" />;
+}
+`,
+    };
+    for (const [rel, content] of Object.entries(files)) {
+      const abs = join(dir, rel);
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(abs, content, "utf8");
+    }
+
+    const configPath = join(dir, "tsconfig.json");
+    const parsedConfig = ts.parseJsonConfigFileContent(
+      ts.readConfigFile(configPath, (path) => ts.sys.readFile(path)).config,
+      ts.sys,
+      dir,
+    );
+    const program = ts.createProgram(parsedConfig.fileNames, parsedConfig.options);
+    const checker = program.getTypeChecker();
+    const catalog = getDomainLiteralCatalog(REPO_ROOT);
+    const caches = createDomainLiteralCheckerCaches();
+
+    const scanFile = (rel: string) => {
+      const sf = program.getSourceFile(join(dir, rel));
+      expect(sf, `missing source file ${rel}`).toBeDefined();
+      if (!sf) return [];
+      const hits: Array<{ line: number; setName: string; memberKey: string; literal: string }> = [];
+      const visit = (node: ts.Node): void => {
+        if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+          const hit = analyzeDomainLiteralWrite(node, checker, catalog, rel, caches);
+          if (hit) {
+            hits.push({
+              line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+              setName: hit.setName,
+              memberKey: hit.memberKey,
+              literal: hit.literal,
+            });
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+      return hits;
+    };
+
+    const bThenA = scanFile("apps/web/src/union-order-b-then-a.tsx");
+    expect(bThenA).toEqual([
+      { line: 10, setName: "TASKS_STATUS_FILTERS", memberKey: "Done", literal: "done" },
+    ]);
+
+    const aThenB = scanFile("apps/web/src/union-order-a-then-b.tsx");
+    expect(aThenB).toEqual([
+      { line: 9, setName: "TASKS_STATUS_FILTERS", memberKey: "Done", literal: "done" },
+    ]);
+
+    const interHits = scanFile("apps/web/src/intersection-union.tsx");
+    expect(interHits).toEqual([
+      { line: 12, setName: "TASKS_STATUS_FILTERS", memberKey: "Done", literal: "done" },
+    ]);
+
+    // Intrinsic tag from jsx-a (string) must not poison jsx-b (DocumentKind).
+    const intrinsicA = scanFile("apps/web/src/intrinsic-a.tsx");
+    expect(intrinsicA).toEqual([]);
+    const intrinsicB = scanFile("apps/web/src/intrinsic-b.tsx");
+    expect(intrinsicB).toEqual([
+      { line: 3, setName: "DOCUMENT_KINDS", memberKey: "Article", literal: "article" },
+    ]);
+    expect(caches.intrinsicJsxAttrType.has("importSource=jsx-a\0chip\0kind")).toBe(true);
+    expect(caches.intrinsicJsxAttrType.has("importSource=jsx-b\0chip\0kind")).toBe(true);
   });
 });

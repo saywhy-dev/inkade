@@ -1,3 +1,4 @@
+import { invalidateQueryKey } from "../../../lib/query-invalidation.ts";
 import {
   isTaskCompleted,
   type BatchUpdateTasksInput,
@@ -19,13 +20,13 @@ import {
   buildReplicaEntityRecord,
   readReplicaTask,
   syncTaskCachesFromReplica,
-  useInkadeClient,
   useInkadeMutation,
   useLocalFirstCreateDocument,
   useLocalFirstTaskMutations,
   useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { AppNavigationAdapter } from "../../shell/navigation.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
@@ -348,7 +349,7 @@ export function useTaskQuickAddAndDeleteMutations(params: {
             queryClient.setQueryData(inkadeQueryKeys.task(restored.id), restored);
             await Promise.all([
               ...invalidateAllTaskDomainCaches(queryClient, restored.id),
-              queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.calendarEventsPrefix() }),
+              invalidateQueryKey(queryClient, inkadeQueryKeys.calendarEventsPrefix()),
             ]);
           },
         });

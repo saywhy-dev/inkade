@@ -7,12 +7,10 @@ import type {
 } from "@inkade/core";
 import type { OutlineDeferTarget } from "@inkade/editor";
 import type { useInkadeTranslation } from "@inkade/i18n";
+import { invalidateDailyOutlineScope, invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import { type DailyOutlineResponse, inkadeQueryKeys, OutlineBatchChunkError } from "@inkade/sdk";
-import {
-  useInkadeClient,
-  useLocalFirstOutlineBatch,
-  useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useLocalFirstOutlineBatch, useOptionalSyncEngine } from "@inkade/client-runtime";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback } from "react";
@@ -21,7 +19,6 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 import { useBoundMutation } from "../shell/useBoundMutation.ts";
 import { markRolloverDismissedForDoc } from "./daily-storage.ts";
 import { appendRolloverOriginBacklink } from "./daily-outline-helpers.ts";
-import { DOCUMENT_KINDS } from "@inkade/core";
 
 type RolloverBoundState = {
   readonly activeDate: string;
@@ -146,10 +143,9 @@ function useDailyRolloverMutations(params: {
     errorTitle: () => t("daily.rolloverFailed"),
     onSuccess: (_rolled, _input, _ctx, currentBound) => {
       dismissRolloverForTarget(currentBound.dailyDocId, currentDocId);
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(currentBound.activeDate) });
-      if (currentBound.prevOutlineDocId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(currentBound.prevOutlineDocId) });
-      }
+      void invalidateDailyOutlineScope(queryClient, currentBound.activeDate, {
+        outlineDocId: currentBound.prevOutlineDocId,
+      });
     },
   });
 
@@ -204,11 +200,10 @@ function useDailyRolloverMutations(params: {
     successTitle: (_data, nodeIds) => t("daily.carriedOverCount", { count: new Set(nodeIds).size }),
     onSuccess: (_data, _nodeIds, _ctx, currentBound) => {
       dismissRolloverForTarget(currentBound.dailyDocId, currentDocId);
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(currentBound.activeDate) });
-      if (currentBound.prevOutlineDocId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(currentBound.prevOutlineDocId) });
-      }
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+      void invalidateDailyOutlineScope(queryClient, currentBound.activeDate, {
+        outlineDocId: currentBound.prevOutlineDocId,
+        includeSummary: true,
+      });
     },
     onError: (err, _nodeIds, _ctx, currentBound) => {
       if (err instanceof OutlineBatchChunkError && err.partialResult.documentId !== null) {
@@ -219,8 +214,7 @@ function useDailyRolloverMutations(params: {
         } else if (currentBound.prevOutlineDocId && err.partialResult.documentId === currentBound.prevOutlineDocId) {
           queryClient.setQueryData(inkadeQueryKeys.outlineNodes(currentBound.prevOutlineDocId), err.partialResult.nodes);
         }
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(currentBound.activeDate) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+        void invalidateDailyOutlineScope(queryClient, currentBound.activeDate, { includeSummary: true });
         inkadeNotifier.error(t("daily.batchPartialSaveFailed", { committed: err.failedChunkIndex, total: err.totalChunks }), err);
         return;
       }
@@ -250,9 +244,10 @@ function useDailyDeferNodeHandler(
     ): Promise<{ readonly targetDocId: DocumentId; readonly targetDate: string } | void> => {
       const targetDate = computeDeferTargetDate(sourceDate, target);
       const invalidateTargetAndWorkspace = () => {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(targetDate) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documents({ kind: DOCUMENT_KINDS.byKey.Outline }) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+        void invalidateDailyOutlineScope(queryClient, targetDate, {
+          includeOutlineDocuments: true,
+          includeSummary: true,
+        });
       };
       const notifyPartialChunk = (dateKey: string, err: OutlineBatchChunkError) => {
         queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(dateKey), (prev) =>
@@ -311,7 +306,7 @@ function useDailyDeferNodeHandler(
           await syncCtx.engine.syncNow();
         }
         invalidateTargetAndWorkspace();
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(sourceDate) });
+        void invalidateQueryKey(queryClient, inkadeQueryKeys.dailyOutline(sourceDate));
         inkadeNotifier.success(t("outline.deferredSuccessToast", { date: targetDate }));
         return { targetDocId, targetDate };
       } catch (err) {
@@ -330,7 +325,7 @@ function useDailyDeferNodeHandler(
         if (err instanceof OutlineBatchChunkError && err.partialResult.documentId !== null) {
           notifyPartialChunk(sourceDate, err);
         } else {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(sourceDate) });
+          void invalidateQueryKey(queryClient, inkadeQueryKeys.dailyOutline(sourceDate));
           inkadeNotifier.error(t("outline.deferFailedToast"), err);
         }
         return undefined;

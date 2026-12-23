@@ -6,7 +6,7 @@ import { createDocumentsResource } from "./documents.ts";
 import { createEntityAttachmentsResource } from "./entities.ts";
 import { createIngestAudioResource } from "./ingest-pdf.ts";
 import { InkadeHttpTransport, type FetchLike } from "../http-transport.ts";
-import { jsonResponse } from "../test-helpers.ts";
+import { jsonResponse } from "../test-helpers/index.ts";
 
 interface RecordedRequest {
   readonly url: string;

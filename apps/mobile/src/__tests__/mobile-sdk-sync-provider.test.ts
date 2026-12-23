@@ -30,7 +30,7 @@ import {
   useInkadeDocument,
   useOptionalSyncEngine,
   type SyncEngineContextValue,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { act } from "react";
 import { createRoot, installMobileJsdomSession } from "../test-utils/rn-dom-queries.ts";
 import {

@@ -48,7 +48,7 @@ export const OPEN_STRING_REGISTRY: readonly OpenStringRegistryEntry[] = [
   },
   // External third-party TanStack Query cache state.
   {
-    file: "packages/sdk/src/react/replica/replica-cache-sync.ts",
+    file: "packages/client-runtime/src/replica/replica-cache-sync.ts",
     symbol: "query.state.status",
     literal: "error",
     category: "third_party_type",

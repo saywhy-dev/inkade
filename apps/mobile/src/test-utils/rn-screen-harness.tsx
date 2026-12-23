@@ -1,7 +1,8 @@
 import { asSpaceId, type DocumentId, type SpaceId, type TaskRecord, type WorkspaceId } from "@inkade/core";
 import { InkadeI18nProvider, initInkadeI18n, type InkadeLocale } from "@inkade/i18n";
 import { InkadeClient } from "@inkade/sdk";
-import { InkadeSdkProvider, SyncEngineProvider } from "@inkade/sdk/react";
+import { InkadeSdkProvider } from "@inkade/sdk/react";
+import { SyncEngineProvider } from "@inkade/client-runtime";
 import {
   createSdkSyncTransport,
   MemoryOutboxStore,
@@ -19,6 +20,10 @@ import {
   mobileQueryClient,
 } from "../api/mobile-sync-runtime.ts";
 import { resetSharedMobileHttpTransport } from "../api/mobile-client-factory.ts";
+import {
+  createMobileConnectedAdapter,
+  MobileWorkspaceDataAdapterContext,
+} from "../providers/workspace-data-adapter-context.ts";
 import { setActiveLibraryView } from "../shell/tab-fab-visibility.ts";
 import { removeKvKeysByPrefix, writeKvString } from "../storage/kv.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
@@ -317,6 +322,23 @@ export async function renderMobileScreen(
       return result;
     };
 
+    const workspaceDataAdapter =
+      options.connected === false
+        ? null
+        : createMobileConnectedAdapter({
+            client: mockClient,
+            engine,
+            replicaStore,
+            workspaceId: seedState.whoami.workspaceId,
+          });
+
+    const contentWithToast = (
+      <>
+        {element}
+        <ToastHost />
+      </>
+    );
+
     const root = createRoot(domSession.container);
     act(() => {
       root.render(
@@ -330,8 +352,13 @@ export async function renderMobileScreen(
                   replicaStore={replicaStore}
                   queryClient={queryClient}
                 >
-                  {element}
-                  <ToastHost />
+                  {workspaceDataAdapter ? (
+                    <MobileWorkspaceDataAdapterContext.Provider value={workspaceDataAdapter}>
+                      {contentWithToast}
+                    </MobileWorkspaceDataAdapterContext.Provider>
+                  ) : (
+                    contentWithToast
+                  )}
                 </SyncEngineProvider>
               </InkadeSdkProvider>
             </QueryClientProvider>

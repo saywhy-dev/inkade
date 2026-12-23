@@ -10,7 +10,7 @@ import {
   type TokenScope,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useCreateTokenMutation } from "@inkade/sdk/react";
+import { useCreateTokenMutation } from "@inkade/client-runtime";
 import {
   Badge,
   Button,

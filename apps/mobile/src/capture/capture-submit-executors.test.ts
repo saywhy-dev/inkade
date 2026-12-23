@@ -9,7 +9,7 @@ import {
 } from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
 import { InkadeClient } from "@inkade/sdk";
-import type { LocalFirstCreateDocumentInput, LocalFirstCreateTaskInput } from "@inkade/sdk/react";
+import type { LocalFirstCreateDocumentInput, LocalFirstCreateTaskInput } from "@inkade/client-runtime";
 import type { useAppStore } from "../store/app-store.ts";
 import { ensureRnModuleMocks } from "../test-utils/rn-module-mocks.ts";
 import type { CaptureDocumentToastKey } from "./capture-submit-executors.ts";

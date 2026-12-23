@@ -192,11 +192,6 @@
       "count": 2
     }
   },
-  "apps/web/src/features/docs/document-autosave-flight.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "apps/web/src/features/docs/history/DocumentHistoryReviewView.tsx": {
     "inkade-arch/max-function-span-250": {
       "count": 1
@@ -681,11 +676,6 @@
   },
   "apps/web/src/pages/SettingsPage.tsx": {
     "inkade-arch/no-ternary-fallback-evasion": {
-      "count": 1
-    }
-  },
-  "apps/web/src/pages/TrashPage.tsx": {
-    "inkade-arch/max-function-span-250": {
       "count": 1
     }
   },

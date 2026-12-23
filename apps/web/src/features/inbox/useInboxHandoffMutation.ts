@@ -9,13 +9,14 @@ import {
   SYNC_LIFECYCLE_TRANSITIONS,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { invalidateQueryKey, invalidateQueryKeys } from "../../lib/query-invalidation.ts";
 import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
 import {
   useInkadeMutation,
   useLocalFirstPatchDocumentMeta,
   useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -168,10 +169,12 @@ export function useInboxHandoffMutation(
     (sourceId: DocumentId, targetId?: DocumentId) => {
       invalidateAllTriageQueries(sourceId);
       if (targetId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(targetId) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(targetId) });
+        void invalidateQueryKeys(queryClient, [
+          inkadeQueryKeys.document(targetId),
+          inkadeQueryKeys.outlineNodes(targetId),
+        ]);
       }
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.projectsPrefix() });
+      void invalidateQueryKey(queryClient, inkadeQueryKeys.projectsPrefix());
     },
     [invalidateAllTriageQueries, queryClient],
   );

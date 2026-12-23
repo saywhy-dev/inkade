@@ -1,13 +1,13 @@
+import { invalidateOrphanAttachmentCleanup } from "../../lib/query-invalidation.ts";
 import { type AttachmentId, formatBytes } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeAttachments,
   useInkadeEntityAttachments,
   useInkadeMutation,
   useInkadeStorageBuckets,
   useSessionCapabilities,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { ConfirmActionDialog, CopyButton, SettingsDisclosure, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
@@ -61,11 +61,7 @@ function useStorageSettingsData(onCleanupSuccess: () => void) {
     {
       mutationFn: (client) =>
         client.attachments.cleanupOrphans(orphanAttachments.map((item) => item.id)),
-      onSuccessInvalidate: ({ queryClient }) => [
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.attachmentsPrefix() }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.entityAttachmentsPrefix() }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() }),
-      ],
+      onSuccessInvalidate: ({ queryClient }) => invalidateOrphanAttachmentCleanup(queryClient),
     },
     {
       onSuccess: (res) => {

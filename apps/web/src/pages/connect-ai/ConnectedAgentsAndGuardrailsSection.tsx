@@ -10,11 +10,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import {
-  useInkadeMutation,
-  useInkadeTokens,
-  useRevokeTokenMutation,
-} from "@inkade/sdk/react";
+import { useInkadeMutation, useInkadeTokens, useRevokeTokenMutation } from "@inkade/client-runtime";
 import {
   Badge,
   Button,

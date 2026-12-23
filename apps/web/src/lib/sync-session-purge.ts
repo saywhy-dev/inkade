@@ -1,4 +1,4 @@
-import type { SessionIdentity } from "@inkade/sdk";
+import type { SessionIdentity } from "@inkade/client-runtime/controllers";
 import {
   cancelWebSessionExitGuard,
   purgeWebSessionsFenced,

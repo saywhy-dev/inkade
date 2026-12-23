@@ -12,7 +12,7 @@ import {
   useInstantHybridSearch,
   useSyncEngineSelector,
   type UseInstantHybridSearchResult,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useCallback, useMemo } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useWebSyncActions } from "../../features/sync/index.ts";

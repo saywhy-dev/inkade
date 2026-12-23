@@ -9,7 +9,7 @@ import {
   type SortDirection,
   type SpaceId,
 } from "@inkade/core";
-import { useInkadeSavedViews } from "@inkade/sdk/react";
+import { useInkadeSavedViews } from "@inkade/client-runtime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUserPreferences } from "../shell/preferences-store.ts";
 import type { DocumentSortField } from "../shell/typed-properties.ts";

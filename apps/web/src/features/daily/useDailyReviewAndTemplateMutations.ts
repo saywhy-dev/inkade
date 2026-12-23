@@ -1,11 +1,10 @@
 import type { DocumentId, DocumentRecord, OutlineNode, OutlineNodeId, TemplateId } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
-import {
-  useInkadeClient,
-  useLocalFirstPatchDocumentMeta,
-} from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useLocalFirstPatchDocumentMeta } from "@inkade/client-runtime";
 import { presentUserFacingError } from "@inkade/ui";
+import { invalidateQueryKeys } from "../../lib/query-invalidation.ts";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback } from "react";
@@ -41,8 +40,7 @@ function useDailyApplyTemplateMutation(
           prev ? { ...prev, nodes: res.nodes ?? prev.nodes } : prev,
         );
       }
-      void queryClient.invalidateQueries({ queryKey });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+      void invalidateQueryKeys(queryClient, [queryKey, inkadeQueryKeys.workspaceSummary()]);
     },
   });
 }
@@ -111,8 +109,10 @@ export function useDailyReviewAndTemplateMutations({
         inkadeQueryKeys.dailyOutline(currentBound.activeDate),
         (prev) => (prev ? { ...prev, document: updated } : prev),
       );
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(updated.id) });
+      void invalidateQueryKeys(queryClient, [
+        inkadeQueryKeys.documentsPrefix(),
+        inkadeQueryKeys.document(updated.id),
+      ]);
     },
   });
 

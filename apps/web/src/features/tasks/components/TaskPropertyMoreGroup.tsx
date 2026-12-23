@@ -8,7 +8,7 @@ import {
   type TaskRecurrenceRule,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeProjectMilestones } from "@inkade/sdk/react";
+import { useInkadeProjectMilestones } from "@inkade/client-runtime";
 import {
   Button,
   cn,

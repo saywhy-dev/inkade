@@ -34,12 +34,15 @@ function isTokenBoundaryChar(ch: string | undefined): boolean {
 }
 
 function containsAttachmentIdToken(text: string, attachmentId: string): boolean {
-  let idx = text.indexOf(attachmentId);
-  while (idx !== -1) {
+  if (attachmentId.length === 0) return false;
+  let searchFrom = 0;
+  for (let step = 0; step < text.length; step += 1) {
+    const idx = text.indexOf(attachmentId, searchFrom);
+    if (idx < 0) return false;
     const before = idx > 0 ? text[idx - 1] : undefined;
     const after = text[idx + attachmentId.length];
     if (isTokenBoundaryChar(before) && isTokenBoundaryChar(after)) return true;
-    idx = text.indexOf(attachmentId, idx + attachmentId.length);
+    searchFrom = idx + attachmentId.length;
   }
   return false;
 }
@@ -176,9 +179,17 @@ export async function executeTransactionalOrphanCleanup(
   const candidates = await ctx.findAuthorizedOrphanCandidates(principal, nowIso, requestedIds);
   const candidateIds = candidates.map((candidate) => candidate.id);
 
-  // D4: crash-safe retry runs first, under the workspace lock owned by the injected callback.
+  // D4: crash-safe retry runs outside any SQLite write transaction to preserve the strict
+  // `withWorkspaceBlobLock -> tx mutex` lock order (no ABBA deadlock with `CommandPipeline` tx).
   if (ctx.retryPendingUnlinks !== undefined) {
-    await ctx.retryPendingUnlinks(principal.workspaceId, nowIso);
+    const postCommit = execCtx?.postCommit;
+    if (postCommit !== undefined) {
+      postCommit.enqueueCleanup("attachment.orphan_gc_retry_pending", () =>
+        ctx.retryPendingUnlinks!(principal.workspaceId, nowIso),
+      );
+    } else {
+      await ctx.retryPendingUnlinks(principal.workspaceId, nowIso);
+    }
   }
 
   const reclaimed =
@@ -231,6 +242,15 @@ export async function retryPendingBlobUnlinksWithIntent(
     const pending = await deps.kernel.blob.listPendingBlobUnlinks(scopedWorkspaceId);
     for (const entry of pending) {
       try {
+        if (deps.blobStore.driver === "local" && entry.quarantinePath.startsWith(".quarantine/")) {
+          // V3.2 W3A invariant: a `.quarantine/*` generation row retries ONLY the abandoned
+          // quarantine file and NEVER touches canonical storageKey (a concurrent re-upload may
+          // have recreated canonical bytes before committing its DB row). Any waiting canonical
+          // release is tracked in its own canonical-intent row (`quarantinePath === storageKey`).
+          await deps.blobStore.deleteObject(entry.quarantinePath);
+          await deps.kernel.blob.deletePendingBlobUnlink(scopedWorkspaceId, entry.storageKey);
+          continue;
+        }
         if (entry.quarantinePath === entry.storageKey || deps.blobStore.driver !== "local") {
           await releaseBlobIfUnreferencedLocked(
             { ...deps, nowIso: () => nowIsoValue },
@@ -240,27 +260,9 @@ export async function retryPendingBlobUnlinksWithIntent(
           );
           continue;
         }
-        if (!entry.quarantinePath.startsWith(".quarantine/")) {
-          throw Object.assign(new Error("Invalid pending quarantine path"), {
-            code: "INVALID_QUARANTINE_PATH",
-          });
-        }
-        await deps.blobStore.deleteObject(entry.quarantinePath);
-        // Transition the durable ledger row in-place from .quarantine/* to canonical intent BEFORE
-        // releasing canonical, so a crash or DB error cannot drop the row and orphan canonical.
-        await deps.kernel.blob.recordPendingBlobUnlink(
-          scopedWorkspaceId,
-          entry.storageKey,
-          entry.storageKey,
-          nowIsoValue,
-          null,
-        );
-        await releaseBlobIfUnreferencedLocked(
-          { ...deps, nowIso: () => nowIsoValue },
-          scopedWorkspaceId,
-          entry.storageKey,
-          { onFailure: "rethrow" },
-        );
+        throw Object.assign(new Error("Invalid pending quarantine path"), {
+          code: "INVALID_QUARANTINE_PATH",
+        });
       } catch (err) {
         await deps.kernel.blob.incrementPendingBlobUnlinkAttempt(
           scopedWorkspaceId,

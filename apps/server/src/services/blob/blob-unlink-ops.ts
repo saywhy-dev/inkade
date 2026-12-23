@@ -57,6 +57,35 @@ async function findExistingQuarantinePath(
   return existing ? existing.quarantinePath : null;
 }
 
+async function detachStuckQuarantineAndRecordCanonicalIntent(
+  deps: BlobReleaseDeps,
+  workspaceId: WorkspaceId,
+  storageKey: string,
+  quarantinePath: string,
+  errorCode: string,
+): Promise<void> {
+  const ts = deps.nowIso();
+  // Atomically preserve the stuck .quarantine/* generation under its own unique PK row AND
+  // transition `storageKey` to canonical intent in one transaction so a crash or mid-write error
+  // can never drop canonical intent or leave a torn ledger state.
+  await deps.kernel.tx.runInTx(async () => {
+    await deps.kernel.blob.recordPendingBlobUnlink(
+      workspaceId,
+      quarantinePath,
+      quarantinePath,
+      ts,
+      errorCode,
+    );
+    await deps.kernel.blob.recordPendingBlobUnlink(
+      workspaceId,
+      storageKey,
+      storageKey,
+      ts,
+      errorCode,
+    );
+  });
+}
+
 async function releaseExistingQuarantineBeforeCanonical(
   deps: BlobReleaseDeps,
   workspaceId: WorkspaceId,
@@ -73,11 +102,11 @@ async function releaseExistingQuarantineBeforeCanonical(
     await deps.blobStore.deleteObject(existingQuarantinePath);
     return true;
   } catch (err) {
-    await deps.kernel.blob.recordPendingBlobUnlink(
+    await detachStuckQuarantineAndRecordCanonicalIntent(
+      deps,
       workspaceId,
       storageKey,
       existingQuarantinePath,
-      deps.nowIso(),
       errorCodeOf(err),
     );
     if (onFailure === "rethrow") throw err;
@@ -206,14 +235,28 @@ export async function releaseBlobOnRollback(
     await releaseBlobIfUnreferenced(deps, workspaceId, storageKey);
   } catch (releaseErr) {
     await withWorkspaceBlobLock(workspaceId, async () => {
-      const preservedPath =
-        (await findExistingQuarantinePath(deps.kernel, workspaceId, storageKey)) ?? storageKey;
+      const existingQuarantinePath = await findExistingQuarantinePath(
+        deps.kernel,
+        workspaceId,
+        storageKey,
+      );
+      const code = errorCodeOf(releaseErr);
+      if (existingQuarantinePath !== null) {
+        await detachStuckQuarantineAndRecordCanonicalIntent(
+          deps,
+          workspaceId,
+          storageKey,
+          existingQuarantinePath,
+          code,
+        );
+        return;
+      }
       await deps.kernel.blob.recordPendingBlobUnlink(
         workspaceId,
         storageKey,
-        preservedPath,
+        storageKey,
         deps.nowIso(),
-        errorCodeOf(releaseErr),
+        code,
       );
     });
   }

@@ -9,7 +9,7 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useInkadeMutation, useRollbackAuditBatchMutation } from "@inkade/sdk/react";
+import { useInkadeMutation, useRollbackAuditBatchMutation } from "@inkade/client-runtime";
 import { useEffect, useRef, useState } from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 

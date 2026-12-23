@@ -5,7 +5,7 @@ import {
   type WorkspaceMembershipSummary,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeWorkspaces, useSyncEngineState } from "@inkade/sdk/react";
+import { useInkadeWorkspaces, useSyncEngineState } from "@inkade/client-runtime";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import { useRouter } from "expo-router";
@@ -24,7 +24,7 @@ import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.
 import { formatPrincipalDisplayName } from "../../lib/view-models.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import { guardLocalOnlyCapability } from "../../shell/local-only-capability-ui.ts";
+import { guardLocalOnlyCapability, useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { clearRecentSearches } from "../search/recent-searches.ts";
 import { resolveServerHostLabel, resolveWorkspaceRoleLabelKey } from "./settings-helpers.ts";
 
@@ -36,7 +36,6 @@ type WorkspaceSwitchConfirmState = {
 function useWorkspaceSwitcherController() {
   const { t } = useInkadeTranslation();
   const connection = useAppStore((s) => s.connection);
-  const sessionMode = useAppStore((s) => s.sessionMode);
   const storeActiveWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const isOnline = useAppStore((s) => s.isOnline);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
@@ -45,8 +44,8 @@ function useWorkspaceSwitcherController() {
   const showToast = useAppStore((s) => s.showToast);
   const syncState = useSyncEngineState();
 
-  const isLocalOnly = sessionMode === "local_only";
-  const isConnected = !isLocalOnly && connection.status === "connected";
+  const isLocalVaultMode = useIsLocalVaultMode();
+  const isConnected = !isLocalVaultMode && connection.status === "connected";
   const whoami = isConnected ? connection.whoami : null;
   const hostLabel = isConnected ? resolveServerHostLabel(connection.baseUrl) : "";
   const principalName = whoami ? formatPrincipalDisplayName(whoami) : "";
@@ -135,7 +134,7 @@ function useWorkspaceSwitcherController() {
   };
 
   return {
-    isLocalOnly,
+    isLocalVaultMode,
     workspaces,
     duplicateNameSet,
     hostLabel,
@@ -163,7 +162,7 @@ export function WorkspaceSwitcherContent(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const {
-    isLocalOnly,
+    isLocalVaultMode,
     workspaces,
     duplicateNameSet,
     hostLabel,
@@ -183,7 +182,7 @@ export function WorkspaceSwitcherContent(): React.ReactElement {
   } = useWorkspaceSwitcherController();
   const isStorageUnavailableConfirm = confirmState?.reason === "storage_unavailable";
 
-  if (isLocalOnly) {
+  if (isLocalVaultMode) {
     return (
       <View testID="settings-workspace-local-only" style={styles.body}>
         <MobileEmptyState

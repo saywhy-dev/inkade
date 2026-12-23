@@ -1,6 +1,6 @@
 import { AUDIT_PRINCIPAL_KINDS, TOKEN_PERMISSIONS, type TokenPermission } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { useInkadeWhoami } from "@inkade/sdk/react";
+import type { useInkadeWhoami } from "@inkade/client-runtime";
 import {
   Badge,
   Button,

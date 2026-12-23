@@ -258,6 +258,7 @@ export interface ListBriefingRunsOptions {
   readonly includeDismissed?: boolean | undefined;
   readonly undismissedOnly?: boolean | undefined;
   readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
 }
 
 export interface CreateBriefingRunInput {

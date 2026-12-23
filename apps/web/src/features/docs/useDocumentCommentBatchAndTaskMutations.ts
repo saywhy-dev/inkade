@@ -1,3 +1,4 @@
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import {
   asSpaceId,
   asTaskId,
@@ -13,7 +14,7 @@ import {
 import type { BatchSendCommentsMode } from "@inkade/editor/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeMutation, useLocalFirstTaskMutations } from "@inkade/sdk/react";
+import { useInkadeMutation, useLocalFirstTaskMutations } from "@inkade/client-runtime";
 import type React from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
 
@@ -108,7 +109,7 @@ export function useCommentBatchSendMutation(
         ];
         if (result.mode === "ai_rewrite" && result.updatedDocument) {
           queryClient.setQueryData(inkadeQueryKeys.document(result.documentId), result.updatedDocument);
-          tasks.push(queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(result.documentId) }));
+          tasks.push(invalidateQueryKey(queryClient, inkadeQueryKeys.revisions(result.documentId)));
         }
         return tasks;
       },

@@ -18,7 +18,7 @@ import {
 } from "@inkade/core";
 import { formatCommentsReviewMarkdown, formatCommentsSourcedMarkdown } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeWhoami } from "@inkade/sdk/react";
+import { useInkadeWhoami } from "@inkade/client-runtime";
 import {
   Button,
   Card,

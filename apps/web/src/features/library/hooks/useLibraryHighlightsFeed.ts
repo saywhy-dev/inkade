@@ -11,11 +11,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import {
-  useInkadeClient,
-  useReopenEntityCommentMutation,
-  useResolveEntityCommentMutation,
-} from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useReopenEntityCommentMutation, useResolveEntityCommentMutation } from "@inkade/client-runtime";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";

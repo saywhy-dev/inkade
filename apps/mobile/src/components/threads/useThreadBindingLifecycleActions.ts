@@ -1,7 +1,7 @@
 import type { AdeThreadBinding, ThreadBindingId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
-import { useCancelThreadBindingMutation, useInkadeMutation } from "@inkade/sdk/react";
+import { useCancelThreadBindingMutation, useInkadeMutation } from "@inkade/client-runtime";
 import { useCallback } from "react";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";

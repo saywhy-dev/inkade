@@ -251,10 +251,6 @@ describe("@inkade/core/parity Entity Field Parity Matrix", () => {
     expect(blockers.sort()).toEqual([
       "OutlineNode.authorId",
       "OutlineNode.authorType",
-      "OutlineNode.collapsed",
-      "OutlineNode.embeddedEntity",
-      "OutlineNode.mirrorOfNodeId",
-      "OutlineNode.rolledOverToDocId",
       "OutlineNode.sourceBindingId",
       "Task.cancelRevertStatusId",
       "Task.delegatedBindingId",

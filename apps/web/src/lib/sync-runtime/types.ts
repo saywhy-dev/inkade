@@ -1,13 +1,13 @@
 import type { AttachmentId, WorkspaceId } from "@inkade/core";
+import type { InkadeClient } from "@inkade/sdk";
 import type {
-  InkadeClient,
   ObjectReplicaController,
   SessionExitBackupReceipt,
   SessionExitNamespaceRisk,
   SessionExitRiskReport,
   SessionExitRiskTotals,
   SupplementalEscapeDraft,
-} from "@inkade/sdk";
+} from "@inkade/client-runtime/controllers";
 import type {
   ActiveEditorRebaseBridge,
   ExternalBlobStorage,

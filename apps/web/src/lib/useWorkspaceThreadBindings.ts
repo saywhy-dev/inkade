@@ -1,4 +1,4 @@
-import { useInkadeThreadBindings } from "@inkade/sdk/react";
+import { useInkadeThreadBindings } from "@inkade/client-runtime";
 
 type ThreadBindingsParams = NonNullable<Parameters<typeof useInkadeThreadBindings>[0]>;
 type ThreadBindingsOptions = NonNullable<Parameters<typeof useInkadeThreadBindings>[1]>;

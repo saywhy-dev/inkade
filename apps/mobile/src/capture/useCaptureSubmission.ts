@@ -3,17 +3,20 @@ import {
   MOBILE_CAPTURE_TARGETS,
   parseTagListInput,
   type IngestClipUrlInput,
+  type Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import {
   useInkadeMutation,
-  useInkadeSpaces,
-  useLocalFirstCreateDocument,
-  useLocalFirstDailyAppend,
-  useLocalFirstOutlineBatch,
-  useLocalFirstTaskMutations,
-} from "@inkade/sdk/react";
+  type LocalFirstCreateDocumentInput,
+  type LocalFirstCreateTaskInput,
+  type LocalFirstDailyAppendInput,
+  type LocalFirstOutlineBatchInput,
+  type LocalFirstOutlineBatchResult,
+  type WorkspaceDataAdapter,
+} from "@inkade/client-runtime";
+import { useQueryClient } from "@tanstack/react-query";
 import { useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, Platform } from "react-native";
@@ -30,14 +33,18 @@ import {
   type CaptureTarget,
 } from "../lib/capture-intent.ts";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
-import { resolveDefaultCaptureSpaceId } from "../lib/view-models.ts";
-import { useOptionalLocalVaultSession } from "../providers/MobileSdkSyncProvider.tsx";
+import { resolveDefaultCaptureSpaceId, selectActiveSpaces } from "../lib/view-models.ts";
+import {
+  useMobileWorkspaceDataAdapter,
+  useOptionalLocalVaultSession,
+  useWorkspaceAdapterValue,
+} from "../providers/MobileSdkSyncProvider.tsx";
 import { ActivitySurfaceContext } from "../shell/activity-recovery.ts";
 import { useAppStore } from "../store/app-store.ts";
 import type { CaptureUploadedAttachment } from "./capture-media-executors.ts";
 import { useCaptureFailedItems } from "./capture-retry-state.ts";
 import { isExternalShareCaptureParams } from "./capture-source-meta.ts";
-import { useLocalVaultCaptureBridge } from "./local-vault-capture.ts";
+import type { CaptureSubmitMutations } from "./capture-submit-runner.ts";
 import {
   resolveCaptureMediaAdapter,
   type CaptureMediaAction,
@@ -62,22 +69,90 @@ export interface UseCaptureSubmissionOptions {
   readonly mediaAdapter?: Partial<CaptureMediaAdapter> | undefined;
 }
 
-function useCaptureMutations() {
-  const createDoc = useLocalFirstCreateDocument();
-  const outlineBatch = useLocalFirstOutlineBatch();
-  const dailyAppend = useLocalFirstDailyAppend();
-  const taskMutations = useLocalFirstTaskMutations();
+const EMPTY_SPACES: readonly Space[] = [];
+
+function readActiveCaptureSpaces(adapter: WorkspaceDataAdapter): Promise<readonly Space[]> {
+  return adapter.spaces.list({ includeArchived: false });
+}
+
+function requireCaptureAdapter(adapter: WorkspaceDataAdapter | null): WorkspaceDataAdapter {
+  if (!adapter) {
+    throw new Error("Workspace data adapter unavailable");
+  }
+  return adapter;
+}
+
+function useCaptureMutations(adapter: WorkspaceDataAdapter | null): CaptureSubmitMutations {
+  const queryClient = useQueryClient();
   const ingestClip = useInkadeMutation({
     mutationFn: (sdkClient, input: IngestClipUrlInput) => sdkClient.clips.ingestUrl(input),
-    onSuccessInvalidate: ({ data, queryClient }) =>
-      inkadeInvalidations.documentChanged(queryClient, {
+    onSuccessInvalidate: ({ data, queryClient: qc }) =>
+      inkadeInvalidations.documentChanged(qc, {
         documentId: data.document.id,
         kind: data.document.kind,
       }),
   });
-  return useMemo(
-    () => ({ createDoc, outlineBatch, dailyAppend, taskMutations, ingestClip }),
-    [createDoc, dailyAppend, ingestClip, outlineBatch, taskMutations],
+  return useMemo<CaptureSubmitMutations>(
+    () => ({
+      createDoc: {
+        mutateAsync: async (vars: LocalFirstCreateDocumentInput) => {
+          const active = requireCaptureAdapter(adapter);
+          const doc = await active.documents.create(vars);
+          if (active.mode === "connected") {
+            void Promise.allSettled(
+              inkadeInvalidations.documentChanged(queryClient, {
+                documentId: doc.id,
+                kind: doc.kind,
+              }),
+            );
+          }
+          return { document: doc };
+        },
+      },
+      outlineBatch: {
+        mutateAsync: async (vars: LocalFirstOutlineBatchInput): Promise<LocalFirstOutlineBatchResult> => {
+          const active = requireCaptureAdapter(adapter);
+          const res = await active.outlineNodes.batch(
+            vars.documentId,
+            vars.operations,
+            vars.dailyDate ? { dailyDate: vars.dailyDate } : undefined,
+          );
+          if (active.mode === "connected") {
+            void Promise.allSettled(inkadeInvalidations.outlineChanged(queryClient, vars.documentId));
+          }
+          return {
+            documentId: res.documentId,
+            nodes: res.nodes,
+            tempIdMap: res.tempIdMap,
+            mutationIds: [],
+          };
+        },
+      },
+      dailyAppend: {
+        mutateAsync: async (vars: LocalFirstDailyAppendInput) => {
+          const active = requireCaptureAdapter(adapter);
+          const res = await active.daily.append(vars.date, vars.input);
+          if (active.mode === "connected") {
+            void Promise.allSettled(inkadeInvalidations.outlineChanged(queryClient, res.document.id));
+          }
+          return res;
+        },
+      },
+      taskMutations: {
+        create: {
+          mutateAsync: async (vars: LocalFirstCreateTaskInput) => {
+            const active = requireCaptureAdapter(adapter);
+            const task = await active.tasks.create(vars.input);
+            if (active.mode === "connected") {
+              void Promise.allSettled(inkadeInvalidations.taskChanged(queryClient, task.id));
+            }
+            return { task };
+          },
+        },
+      },
+      ingestClip,
+    }),
+    [adapter, ingestClip, queryClient],
   );
 }
 
@@ -171,9 +246,10 @@ export function useCaptureSubmission(
   const navigation = useNavigation();
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
+  const adapter = useMobileWorkspaceDataAdapter();
   const localVaultSession = useOptionalLocalVaultSession();
   const connection = useAppStore((s) => s.connection);
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const sessionExpired = useAppStore((s) => s.sessionExpired);
   const isOnline = useAppStore((s) => s.isOnline);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
@@ -234,7 +310,7 @@ export function useCaptureSubmission(
   const pendingAttachmentsRef = useRef(pendingAttachments);
   const { failedItems, upsertFailedItem, handleDismissFailedItem, handleRetryFailedItem } =
     useCaptureFailedItems();
-  const mutations = useCaptureMutations();
+  const mutations = useCaptureMutations(adapter);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -252,19 +328,27 @@ export function useCaptureSubmission(
     };
   }, []);
 
-  let whoami: Extract<typeof connection, { readonly status: "connected" }>["whoami"] | null = null;
-  if (connection.status === "connected") {
-    whoami = connection.whoami;
-  }
-  const spacesQuery = useInkadeSpaces({
-    includeArchived: false,
-    enabled: !isLocalOnly && connection.status === "connected",
-  });
-  const { visibleSpaces } = useLocalVaultCaptureBridge({
-    localVaultSession,
-    isLocalOnly,
-    remoteSpaces: spacesQuery.data ?? whoami?.visibleSpaces ?? [],
-  });
+  const whoamiSpaces =
+    connection.status === "connected" ? connection.whoami.visibleSpaces : EMPTY_SPACES;
+  const spacesQueryEnabled =
+    adapter !== null && (adapter.mode === "local_only" || connection.status === "connected");
+  const adapterSpaces = useWorkspaceAdapterValue(
+    adapter,
+    spacesQueryEnabled,
+    readActiveCaptureSpaces,
+    EMPTY_SPACES,
+    "capture-spaces",
+  );
+  const visibleSpaces = useMemo(
+    () =>
+      selectActiveSpaces(
+        adapterSpaces.data.length > 0 ? adapterSpaces.data : whoamiSpaces,
+      ),
+    [adapterSpaces.data, whoamiSpaces],
+  );
+  const canSubmitInSession =
+    adapter?.mode === "local_only" || (connection.status === "connected" && !sessionExpired);
+  const supportsClipUrl = adapter?.mode !== "local_only";
   const defaultSpaceId = useMemo(
     () => resolveDefaultCaptureSpaceId(formState.selectedSpaceId, visibleSpaces),
     [formState.selectedSpaceId, visibleSpaces],
@@ -313,8 +397,8 @@ export function useCaptureSubmission(
 
   const media = useCaptureMediaHandlers({
     mediaAdapter,
+    adapter,
     client,
-    isLocalOnly,
     isOnline,
     localVaultSession,
     defaultSpaceId,
@@ -342,7 +426,7 @@ export function useCaptureSubmission(
   const { handleSubmit } = useCaptureSubmitFlow({
     activeShareHandle,
     formState,
-    isLocalOnly,
+    adapter,
     connectionStatus: connection.status,
     isOnline,
     isShareCapture,
@@ -373,6 +457,8 @@ export function useCaptureSubmission(
       clipboardUrl: formState.clipboardUrl, applyClipboardUrl,
       visibleSpaces, defaultSpaceId, setSelectedSpaceId: formState.setSelectedSpaceId,
       submitting,
+      canSubmitInSession,
+      supportsClipUrl,
       hasIncomingUrl: Boolean(formState.parsedIncoming.url),
       hasIncomingText: Boolean(formState.parsedIncoming.content),
       hasStagedShareAttachment: Boolean(formState.stagedShareAttachment),
@@ -391,7 +477,7 @@ export function useCaptureSubmission(
       handleDismissFailedItem, handleRetryFailedItem, handleSelectTemplate, handleSubmit,
       media.handleDiscardQueuedVoice, media.handlePickFile, media.handlePickPhoto,
       media.handleToggleVoice, mediaBusyAction, queuedVoice, selectMorphMode, setField,
-      submitting, visibleSpaces, voiceSession,
+      submitting, canSubmitInSession, supportsClipUrl, visibleSpaces, voiceSession,
     ],
   );
 }

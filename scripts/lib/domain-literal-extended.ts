@@ -514,6 +514,161 @@ interface WriteSiteContext {
   readonly fallbackExpr: ts.Expression;
 }
 
+export interface DomainLiteralCheckerCaches {
+  readonly jsxAttrTypeByTagSym: WeakMap<ts.Symbol, Map<string, ts.Type | null>>;
+  readonly intrinsicJsxAttrType: Map<string, ts.Type | null>;
+  readonly nonGenericTagCacheable: WeakMap<ts.Symbol, boolean>;
+  readonly jsxNamespaceKeyByFile: WeakMap<ts.SourceFile, string>;
+}
+
+export function createDomainLiteralCheckerCaches(): DomainLiteralCheckerCaches {
+  return {
+    jsxAttrTypeByTagSym: new WeakMap(),
+    intrinsicJsxAttrType: new Map(),
+    nonGenericTagCacheable: new WeakMap(),
+    jsxNamespaceKeyByFile: new WeakMap(),
+  };
+}
+
+const JSX_IMPORT_SOURCE_PRAGMA_RE = /@jsxImportSource\s+(\S+)/;
+const JSX_PRAGMA_RE = /@jsx\s+(\S+)/;
+const JSX_RUNTIME_PRAGMA_RE = /@jsxRuntime\s+(\S+)/;
+
+function getJsxNamespaceCacheKey(
+  opening: ts.JsxOpeningLikeElement,
+  caches: DomainLiteralCheckerCaches,
+): string {
+  const sourceFile = opening.getSourceFile();
+  const cached = caches.jsxNamespaceKeyByFile.get(sourceFile);
+  if (cached !== undefined) return cached;
+  const headerEnd = sourceFile.statements[0]?.getStart(sourceFile) ?? sourceFile.text.length;
+  const header = sourceFile.text.slice(0, headerEnd);
+  const importSource = JSX_IMPORT_SOURCE_PRAGMA_RE.exec(header)?.[1];
+  const jsxFactory = JSX_PRAGMA_RE.exec(header)?.[1];
+  const jsxRuntime = JSX_RUNTIME_PRAGMA_RE.exec(header)?.[1];
+  const parts: string[] = [];
+  if (importSource) parts.push(`importSource=${importSource}`);
+  if (jsxFactory) parts.push(`jsx=${jsxFactory}`);
+  if (jsxRuntime) parts.push(`runtime=${jsxRuntime}`);
+  const key = parts.length > 0 ? parts.join("|") : "React";
+  caches.jsxNamespaceKeyByFile.set(sourceFile, key);
+  return key;
+}
+
+function isUnsafeCacheablePropsType(
+  type: ts.Type,
+  seen: Set<ts.Type> = new Set(),
+): boolean {
+  if (seen.has(type)) return false;
+  seen.add(type);
+  if (
+    (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Conditional)) !== 0
+  ) {
+    return true;
+  }
+  if (type.isUnion()) return true;
+  if (type.isIntersection()) {
+    return type.types.some((member) => isUnsafeCacheablePropsType(member, seen));
+  }
+  return false;
+}
+
+function isCacheableComponentSymbol(
+  tagSym: ts.Symbol,
+  tagNode: ts.JsxTagNameExpression,
+  checker: ts.TypeChecker,
+  caches: DomainLiteralCheckerCaches,
+): boolean {
+  const cached = caches.nonGenericTagCacheable.get(tagSym);
+  if (cached !== undefined) return cached;
+  const tagType = checker.getTypeAtLocation(tagNode);
+  const callSigs = checker.getSignaturesOfType(tagType, ts.SignatureKind.Call);
+  const constructSigs = checker.getSignaturesOfType(tagType, ts.SignatureKind.Construct);
+  let singleSig: ts.Signature | undefined;
+  if (callSigs.length === 1 && constructSigs.length === 0) {
+    singleSig = callSigs[0];
+  } else if (callSigs.length === 0 && constructSigs.length === 1) {
+    singleSig = constructSigs[0];
+  }
+  let cacheable = false;
+  if (singleSig) {
+    const typeParams = singleSig.getTypeParameters();
+    const hasGenerics = typeParams !== undefined && typeParams.length > 0;
+    const propsParam = singleSig.parameters[0];
+    if (!hasGenerics && propsParam) {
+      const propsType = checker.getTypeOfSymbolAtLocation(
+        propsParam,
+        propsParam.valueDeclaration ?? tagNode,
+      );
+      cacheable = !isUnsafeCacheablePropsType(propsType);
+    }
+  }
+  caches.nonGenericTagCacheable.set(tagSym, cacheable);
+  return cacheable;
+}
+
+function resolveJsxAttributeExpectedType(
+  litNode: ts.StringLiteralLike,
+  ctx: WriteSiteContext,
+  checker: ts.TypeChecker,
+  caches?: DomainLiteralCheckerCaches,
+): ts.Type | null {
+  const attr = ctx.container as ts.JsxAttribute;
+  const attrsNode = attr.parent;
+  if (caches && attrsNode && ts.isJsxAttributes(attrsNode) && attrsNode.parent) {
+    const opening = attrsNode.parent;
+    if (
+      (ts.isJsxOpeningElement(opening) || ts.isJsxSelfClosingElement(opening)) &&
+      (!opening.typeArguments || opening.typeArguments.length === 0)
+    ) {
+      const attrName = attr.name.getText();
+      if (ts.isIdentifier(opening.tagName) && /^[a-z]/.test(opening.tagName.text)) {
+        const jsxNsKey = getJsxNamespaceCacheKey(opening, caches);
+        const key = `${jsxNsKey}\0${opening.tagName.text}\0${attrName}`;
+        if (caches.intrinsicJsxAttrType.has(key)) {
+          return caches.intrinsicJsxAttrType.get(key) ?? null;
+        }
+        const computed =
+          checker.getContextualType(litNode) ??
+          checker.getContextualType(ctx.fallbackExpr) ??
+          (attr.initializer && ts.isExpression(attr.initializer)
+            ? (checker.getContextualType(attr.initializer) ?? null)
+            : null);
+        caches.intrinsicJsxAttrType.set(key, computed);
+        return computed;
+      }
+      const rawTagSym = checker.getSymbolAtLocation(opening.tagName);
+      const tagSym =
+        rawTagSym && (rawTagSym.flags & ts.SymbolFlags.Alias) !== 0
+          ? checker.getAliasedSymbol(rawTagSym)
+          : rawTagSym;
+      if (tagSym && isCacheableComponentSymbol(tagSym, opening.tagName, checker, caches)) {
+        let attrMap = caches.jsxAttrTypeByTagSym.get(tagSym);
+        if (!attrMap) {
+          attrMap = new Map();
+          caches.jsxAttrTypeByTagSym.set(tagSym, attrMap);
+        }
+        if (attrMap.has(attrName)) {
+          return attrMap.get(attrName) ?? null;
+        }
+        const computed =
+          checker.getContextualType(litNode) ??
+          checker.getContextualType(ctx.fallbackExpr) ??
+          (attr.initializer && ts.isExpression(attr.initializer)
+            ? (checker.getContextualType(attr.initializer) ?? null)
+            : null);
+        attrMap.set(attrName, computed);
+        return computed;
+      }
+    }
+  }
+  const direct = checker.getContextualType(litNode) ?? checker.getContextualType(ctx.fallbackExpr);
+  if (direct) return direct;
+  return attr.initializer && ts.isExpression(attr.initializer)
+    ? (checker.getContextualType(attr.initializer) ?? null)
+    : null;
+}
+
 function resolveWriteSiteContext(litNode: ts.StringLiteralLike): WriteSiteContext | null {
   let current: ts.Expression = litNode;
   while (current.parent) {
@@ -598,7 +753,11 @@ function resolveExpectedWriteType(
   litNode: ts.StringLiteralLike,
   ctx: WriteSiteContext,
   checker: ts.TypeChecker,
+  caches?: DomainLiteralCheckerCaches,
 ): ts.Type | null {
+  if (ctx.kind === "jsx_attribute") {
+    return resolveJsxAttributeExpectedType(litNode, ctx, checker, caches);
+  }
   const directContextual =
     checker.getContextualType(litNode) ?? checker.getContextualType(ctx.fallbackExpr);
   if (directContextual) return directContextual;
@@ -623,12 +782,6 @@ function resolveExpectedWriteType(
     }
     case "return_statement":
       return resolveEnclosingReturnType(ctx.container, checker);
-    case "jsx_attribute": {
-      const attr = ctx.container as ts.JsxAttribute;
-      return attr.initializer && ts.isExpression(attr.initializer)
-        ? (checker.getContextualType(attr.initializer) ?? null)
-        : null;
-    }
     case "property_assignment":
       return null;
   }
@@ -645,17 +798,17 @@ export function analyzeDomainLiteralWrite(
   checker: ts.TypeChecker,
   catalog: DomainLiteralCatalog,
   relPath: string,
+  caches?: DomainLiteralCheckerCaches,
 ): DomainWriteSiteHit | null {
   if (isWriteSiteExemptFile(relPath)) return null;
   const value = litNode.text;
   if (!catalog.valueToEntries.has(value)) return null;
+  const ctx = resolveWriteSiteContext(litNode);
+  if (!ctx) return null;
   if (isInsideLiteralSetDefinition(litNode)) return null;
   if (isInsideIgnoreExpectedErrorReasonArg(litNode, checker)) return null;
 
-  const ctx = resolveWriteSiteContext(litNode);
-  if (!ctx) return null;
-
-  const expectedType = resolveExpectedWriteType(litNode, ctx, checker);
+  const expectedType = resolveExpectedWriteType(litNode, ctx, checker, caches);
   if (!expectedType) return null;
 
   const info = extractStringLiteralTypeInfo(expectedType, checker);

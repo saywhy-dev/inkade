@@ -1,3 +1,4 @@
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import { DAILY_VIEW_MODES, type DocumentRecord, type OutlineNode, CORE_ENTITY_TYPES } from "@inkade/core";
 import { DocumentFindBar } from "@inkade/editor/core";
 import {
@@ -241,7 +242,7 @@ export function DailyMainCanvas({
     [queryClient, recoverableDate],
   );
   const handleDailyRecoverySuccess = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+    void invalidateQueryKey(queryClient, inkadeQueryKeys.workspaceSummary());
   }, [queryClient]);
   useOutlineEmergencyRecovery({
     documentId: !isReadOnly ? dailyDoc?.id : undefined,

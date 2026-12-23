@@ -1,17 +1,18 @@
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import {
   inkadeInvalidations,
   inkadeQueryKeys,
   type DailyOutlineResponse,
 } from "@inkade/sdk";
+import { useInkadeClient } from "@inkade/sdk/react";
 import {
-  useInkadeClient,
   useInkadeDailyOutline,
   useInkadeDocument,
   useInkadeDocuments,
   useInkadeOutlineNodes,
   useInkadeSpaces,
   useLocalFirstOutlineBatch,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type {
   BatchOutlineNodesResult,
   DocumentId,
@@ -146,7 +147,7 @@ function useSplitPaneDataAndBatches(args: {
             splitDocId,
             operations,
             (nodes) => queryClient.setQueryData(inkadeQueryKeys.outlineNodes(splitDocId), nodes),
-            () => void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(splitDocId) }),
+            () => void invalidateQueryKey(queryClient, inkadeQueryKeys.outlineNodes(splitDocId)),
           ),
     [queryClient, runSplitBatch, splitDocId],
   );
@@ -162,7 +163,7 @@ function useSplitPaneDataAndBatches(args: {
           queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(today), (prev) =>
             prev ? { ...prev, nodes } : prev,
           ),
-        () => void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) }),
+        () => void invalidateQueryKey(queryClient, inkadeQueryKeys.dailyOutline(today)),
         today,
       );
     },

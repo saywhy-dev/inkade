@@ -1,66 +1,90 @@
 import {
-  ACTOR_TYPES,
-  CORE_ENTITY_TYPES,
-  DOCUMENT_VISIBILITIES,
-  isPlainRecord,
-  PROJECT_STATUSES,
-  WORKFLOW_STATE_CATEGORIES,
-  type ProjectStatus,
-  type WorkflowStateRecord,
+  ACTOR_TYPES, CORE_ENTITY_TYPES, DOCUMENT_VISIBILITIES, PROJECT_STATUSES,
+  WORKFLOW_SCOPE_TYPES, WORKFLOW_STATE_CATEGORIES, isPlainRecord,
+  type ProjectStatus, type WorkflowStateRecord,
 } from "@inkade/core";
+import { resolveSyncPushConflictRemap, SYNC_LOCAL_INBOX_SPACE_ID } from "@inkade/core/pure";
+import {
+  reconcileMigrationCounts, sortEntitiesTopologically as sortMigrationEntitiesTopologically,
+  validateMigrationCheckpoint, type MigrationCheckpoint, type ReconcileEntitySnapshot,
+} from "@inkade/migration-core";
 import type { StoredSyncEntity } from "@inkade/sync-engine";
 import {
-  isSameMigrationBindingTuple,
-  type FirstBindMigrationStore,
-  type MigrationBlobMapRow,
-  type MigrationEntityMapRow,
-  type MigrationRunRow,
+  isSameMigrationBindingTuple, type FirstBindMigrationStore,
+  type MigrationBlobMapRow, type MigrationEntityMapRow, type MigrationRunRow,
 } from "../storage/first-bind-migration-store.ts";
 import { readKvString, writeKvStringStrict } from "../storage/kv.ts";
 import type { LocalVaultId } from "../storage/local-vault-id.ts";
 import {
-  readFirstBindMigrationCheckpoint,
-  writeFirstBindMigrationCheckpoint,
-  type FirstBindMigrationBindingTuple,
-  type FirstBindMigrationCheckpoint,
-  type FirstBindMigrationPhase,
+  readFirstBindMigrationCheckpoint, writeFirstBindMigrationCheckpoint,
+  type FirstBindMigrationBindingTuple, type FirstBindMigrationCheckpoint, type FirstBindMigrationPhase,
 } from "../storage/local-vault-registry.ts";
 
 /** Server workspaces may carry up to the 4 built-in default spaces (`spc_daily`/`spc_inbox`/`spc_research`/`spc_projects`). */
 const DEFAULT_SERVER_SPACE_ALLOWANCE = 4;
+const CANONICAL_INBOX_SPACE_ID = "spc_inbox";
+const DEFERRED_LIFECYCLE_KV_PREFIX = "inkade.mobile.firstBind.deferred.";
 
-export type MigrationWorkflowState = Pick<WorkflowStateRecord, "id" | "name" | "category">;
+export const FIRST_BIND_TRANSPORT_VERSION = 2 as const;
+export const LEGACY_V1_CHECKPOINT_ERROR_CODE = "LEGACY_V1_CHECKPOINT_UNSUPPORTED" as const;
+
+export type MigrationWorkflowState = Pick<WorkflowStateRecord, "id" | "name" | "category"> & {
+  readonly scopeType?: string | undefined;
+  readonly scopeId?: string | null | undefined;
+};
 
 export interface MigrationEntityCounts {
-  readonly spaces: number;
-  readonly documents: number;
-  readonly outlineNodes: number;
-  readonly projects: number;
-  readonly tasks: number;
-  readonly links: number;
-  readonly customObjects: number;
-  readonly blobs: number;
+  readonly spaces: number; readonly documents: number; readonly outlineNodes: number;
+  readonly projects: number; readonly tasks: number; readonly links: number;
+  readonly customObjects: number; readonly blobs: number;
 }
 
-export function formatMigrationEntityIdempotencyKey(
-  runId: string,
-  entityType: string,
-  localId: string,
-): string {
-  return `mig:${runId}:${entityType}:${localId}`;
+export type ActiveStage =
+  | "preflight" | "local_backup" | "upload_blobs"
+  | "commit_entities" | "verify_readback" | "atomic_switch";
+
+const ACTIVE_STAGE_SET: ReadonlySet<string> = new Set<ActiveStage>([
+  "preflight", "local_backup", "upload_blobs", "commit_entities", "verify_readback", "atomic_switch",
+]);
+
+export function resolveTargetInboxSpaceId(
+  spaces: readonly { readonly id: string; readonly slug?: string | null | undefined }[],
+): string | null {
+  return spaces.find((s) => s.id === CANONICAL_INBOX_SPACE_ID)?.id ?? spaces.find((s) => s.slug === "inbox")?.id ?? null;
 }
 
-export function formatMigrationBlobIdempotencyKey(runId: string, sha256: string): string {
-  return `mig:${runId}:blob:${sha256}`;
+function valueContainsLocalInbox(value: unknown, depth: number): boolean {
+  if (depth > 8) return false;
+  if (value === SYNC_LOCAL_INBOX_SPACE_ID) return true;
+  if (Array.isArray(value)) return value.some((item) => valueContainsLocalInbox(item, depth + 1));
+  return isPlainRecord(value) && Object.values(value).some((entry) => valueContainsLocalInbox(entry, depth + 1));
 }
 
-export function isSucceededBlobMapRow(row: MigrationBlobMapRow): boolean {
-  return (row.status === "uploaded" || row.status === "bound") && Boolean(row.remoteBlobId);
+export function entitiesReferenceLocalInboxSpace(entities: readonly StoredSyncEntity[]): boolean {
+  return entities.some(
+    (e) =>
+      (e.entityType === CORE_ENTITY_TYPES.byKey.Space && e.entityId === SYNC_LOCAL_INBOX_SPACE_ID) ||
+      e.spaceId === SYNC_LOCAL_INBOX_SPACE_ID || valueContainsLocalInbox(e.data, 0),
+  );
 }
 
-export function isSucceededEntityMapRow(row: MigrationEntityMapRow): boolean {
-  return row.status === "committed" && Boolean(row.remoteId);
+export function resolveRemappedLocalInboxSpaceId(targetInboxSpaceId: string | null): string | null {
+  if (!targetInboxSpaceId) return null;
+  const resolved = resolveSyncPushConflictRemap({
+    entityType: CORE_ENTITY_TYPES.byKey.Space, localEntityId: SYNC_LOCAL_INBOX_SPACE_ID,
+    targetInboxSpaceId, localInboxSpaceId: SYNC_LOCAL_INBOX_SPACE_ID,
+  });
+  return resolved.remapped ? resolved.resolvedEntityId : null;
 }
+
+export const formatMigrationEntityIdempotencyKey = (runId: string, entityType: string, localId: string): string =>
+  `mig:${runId}:${entityType}:${localId}`;
+export const formatMigrationBlobIdempotencyKey = (runId: string, sha256: string): string =>
+  `mig:${runId}:blob:${sha256}`;
+export const isSucceededBlobMapRow = (row: MigrationBlobMapRow): boolean =>
+  (row.status === "uploaded" || row.status === "bound") && Boolean(row.remoteBlobId);
+export const isSucceededEntityMapRow = (row: MigrationEntityMapRow): boolean =>
+  row.status === "committed" && Boolean(row.remoteId);
 
 export function countAttemptedMapRows(
   blobMaps: readonly MigrationBlobMapRow[],
@@ -68,15 +92,11 @@ export function countAttemptedMapRows(
 ): { readonly blobCount: number; readonly entityCount: number } {
   let blobCount = 0;
   for (const row of blobMaps) {
-    if (row.status === "in_flight" || row.status === "uploaded" || row.status === "bound") {
-      blobCount += 1;
-    }
+    if (row.status === "in_flight" || row.status === "uploaded" || row.status === "bound") blobCount += 1;
   }
   let entityCount = 0;
   for (const row of entityMaps) {
-    if (row.status === "in_flight" || row.status === "committed") {
-      entityCount += 1;
-    }
+    if (row.status === "in_flight" || row.status === "committed") entityCount += 1;
   }
   return { blobCount, entityCount };
 }
@@ -92,182 +112,28 @@ export async function runWithConcurrencyLimit<T, R>(
   let failed = false;
   const runLane = async (): Promise<void> => {
     for (;;) {
-      if (failed) return;
+      if (failed || nextIndex >= items.length) return;
       const current = nextIndex;
-      if (current >= items.length) return;
       nextIndex += 1;
       const item = items[current];
       if (item === undefined) continue;
-      try {
-        results[current] = await worker(item);
-      } catch (err) {
-        failed = true;
-        throw err;
-      }
+      try { results[current] = await worker(item); } catch (err) { failed = true; throw err; }
     }
   };
-  const lanes: Promise<void>[] = [];
-  for (let i = 0; i < safeLimit; i += 1) {
-    lanes.push(runLane());
-  }
-  await Promise.all(lanes);
+  const settled = await Promise.allSettled(Array.from({ length: safeLimit }, () => runLane()));
+  for (const outcome of settled) { if (outcome.status === "rejected") throw outcome.reason; }
   return results;
 }
 
-export type ActiveStage =
-  | "preflight"
-  | "local_backup"
-  | "upload_blobs"
-  | "commit_entities"
-  | "verify_readback"
-  | "atomic_switch";
+export const normalizeActiveStage = (value: string | null | undefined): ActiveStage | undefined =>
+  value && ACTIVE_STAGE_SET.has(value) ? (value as ActiveStage) : undefined;
 
-const ACTIVE_STAGE_SET: ReadonlySet<string> = new Set<ActiveStage>([
-  "preflight",
-  "local_backup",
-  "upload_blobs",
-  "commit_entities",
-  "verify_readback",
-  "atomic_switch",
-]);
-
-export function normalizeActiveStage(value: string | null | undefined): ActiveStage | undefined {
-  if (!value || !ACTIVE_STAGE_SET.has(value)) return undefined;
-  return value as ActiveStage;
-}
-
-const TOPOLOGICAL_ORDER_RANK: Readonly<Record<string, number>> = {
-  [CORE_ENTITY_TYPES.byKey.Space]: 0,
-  [CORE_ENTITY_TYPES.byKey.Document]: 1,
-  [CORE_ENTITY_TYPES.byKey.OutlineNode]: 2,
-  [CORE_ENTITY_TYPES.byKey.Project]: 3,
-  [CORE_ENTITY_TYPES.byKey.ProjectMilestone]: 3,
-  [CORE_ENTITY_TYPES.byKey.Task]: 4,
-  [CORE_ENTITY_TYPES.byKey.EntityLink]: 6,
-};
-
-const PARENT_FIELD_BY_ENTITY_TYPE: Readonly<Record<string, string>> = {
-  [CORE_ENTITY_TYPES.byKey.Space]: "parentId",
-  [CORE_ENTITY_TYPES.byKey.OutlineNode]: "parentNodeId",
-  [CORE_ENTITY_TYPES.byKey.Task]: "parentTaskId",
-};
-
-function getEntityTopoRank(entityType: string): number {
-  const rank = TOPOLOGICAL_ORDER_RANK[entityType];
-  if (rank !== undefined) return rank;
-  return entityType.startsWith("custom:") ? 5 : 7;
-}
-
-function readParentEntityId(entity: StoredSyncEntity, parentField: string): string | null {
-  if (!isPlainRecord(entity.data)) return null;
-  const raw = entity.data[parentField];
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function insertSortedById(queue: StoredSyncEntity[], entity: StoredSyncEntity): void {
-  let idx = queue.length;
-  while (idx > 0) {
-    const prev = queue[idx - 1];
-    if (!prev || prev.entityId.localeCompare(entity.entityId) <= 0) break;
-    idx -= 1;
-  }
-  queue.splice(idx, 0, entity);
-}
-
-function topoSortSameTypeGroup(
-  entityType: string,
-  group: readonly StoredSyncEntity[],
-): StoredSyncEntity[] {
-  const parentField = PARENT_FIELD_BY_ENTITY_TYPE[entityType];
-  if (!parentField || group.length <= 1) {
-    return [...group].sort((a, b) => a.entityId.localeCompare(b.entityId));
-  }
-
-  const byId = new Map<string, StoredSyncEntity>();
-  for (const entity of group) {
-    byId.set(entity.entityId, entity);
-  }
-
-  const inDegree = new Map<string, number>();
-  const childrenByParent = new Map<string, StoredSyncEntity[]>();
-  for (const entity of group) {
-    const parentId = readParentEntityId(entity, parentField);
-    if (parentId && parentId === entity.entityId) {
-      throw new Error(
-        `Cyclic parent dependency detected in ${entityType}: "${entity.entityId}" references itself via ${parentField}`,
-      );
-    }
-    if (parentId && byId.has(parentId)) {
-      inDegree.set(entity.entityId, 1);
-      const list = childrenByParent.get(parentId);
-      if (list) list.push(entity);
-      else childrenByParent.set(parentId, [entity]);
-    } else {
-      inDegree.set(entity.entityId, 0);
-    }
-  }
-
-  const ready: StoredSyncEntity[] = [];
-  for (const entity of group) {
-    if ((inDegree.get(entity.entityId) ?? 0) === 0) {
-      insertSortedById(ready, entity);
-    }
-  }
-
-  const ordered: StoredSyncEntity[] = [];
-  while (ready.length > 0) {
-    const current = ready.shift();
-    if (!current) break;
-    ordered.push(current);
-    const children = childrenByParent.get(current.entityId);
-    if (!children) continue;
-    for (const child of children) {
-      const nextDegree = (inDegree.get(child.entityId) ?? 0) - 1;
-      inDegree.set(child.entityId, nextDegree);
-      if (nextDegree === 0) {
-        insertSortedById(ready, child);
-      }
-    }
-  }
-
-  if (ordered.length !== group.length) {
-    const stuckIds = group
-      .filter((entity) => (inDegree.get(entity.entityId) ?? 0) > 0)
-      .map((entity) => entity.entityId)
-      .sort((a, b) => a.localeCompare(b));
-    throw new Error(
-      `Cyclic parent dependency detected in ${entityType} (${parentField}): ${stuckIds.join(", ")}`,
-    );
-  }
-  return ordered;
-}
-
-/**
- * Sorts entities across type ranks (spaces -> docs -> outline nodes -> projects -> tasks -> custom -> links)
- * and performs deterministic Kahn topological ordering within parent-referencing entity types.
- */
-export function sortEntitiesTopologically(
-  entities: readonly StoredSyncEntity[],
-): StoredSyncEntity[] {
-  const byType = new Map<string, StoredSyncEntity[]>();
-  for (const entity of entities) {
-    const list = byType.get(entity.entityType);
-    if (list) list.push(entity);
-    else byType.set(entity.entityType, [entity]);
-  }
-  const orderedTypes = [...byType.keys()].sort((a, b) => {
-    const rankDiff = getEntityTopoRank(a) - getEntityTopoRank(b);
-    return rankDiff !== 0 ? rankDiff : a.localeCompare(b);
-  });
-  const result: StoredSyncEntity[] = [];
-  for (const entityType of orderedTypes) {
-    const group = byType.get(entityType);
-    if (!group) continue;
-    result.push(...topoSortSameTypeGroup(entityType, group));
-  }
-  return result;
+/** Delegates Tier 0–6 topological ordering and parent/mirror cycle detection to `@inkade/migration-core`. */
+export function sortEntitiesTopologically(entities: readonly StoredSyncEntity[]): StoredSyncEntity[] {
+  if (entities.length <= 1) return [...entities];
+  return sortMigrationEntitiesTopologically(
+    entities.map((entity) => ({ entityType: entity.entityType, id: entity.entityId, data: isPlainRecord(entity.data) ? entity.data : undefined, raw: entity })),
+  ).map((node) => node.raw);
 }
 
 export function isAuthError(err: unknown): boolean {
@@ -277,10 +143,7 @@ export function isAuthError(err: unknown): boolean {
   return status === 401 || status === 403 || code === "UNAUTHORIZED" || code === "FORBIDDEN";
 }
 
-export function errorMessageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
+export const errorMessageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 export function errorCodeOf(err: unknown, fallback: string): string {
   if (err && typeof err === "object" && "code" in err) {
     const raw = (err as { readonly code?: unknown }).code;
@@ -288,22 +151,11 @@ export function errorCodeOf(err: unknown, fallback: string): string {
   }
   return fallback;
 }
+export const mapEntityKey = (entityType: string, localId: string): string => `${entityType}:${localId}`;
 
-export function mapEntityKey(entityType: string, localId: string): string {
-  return `${entityType}:${localId}`;
-}
-
-export function countExpectedEntities(
-  entities: readonly StoredSyncEntity[],
-  blobCount: number,
-): MigrationEntityCounts {
-  let spaces = 0;
-  let documents = 0;
-  let outlineNodes = 0;
-  let projects = 0;
-  let tasks = 0;
-  let links = 0;
-  let customObjects = 0;
+export function countExpectedEntities(entities: readonly StoredSyncEntity[], blobCount: number): MigrationEntityCounts {
+  let spaces = 0; let documents = 0; let outlineNodes = 0;
+  let projects = 0; let tasks = 0; let links = 0; let customObjects = 0;
   for (const e of entities) {
     if (e.entityType === CORE_ENTITY_TYPES.byKey.Space) spaces += 1;
     else if (e.entityType === CORE_ENTITY_TYPES.byKey.Document) documents += 1;
@@ -316,521 +168,324 @@ export function countExpectedEntities(
   return { spaces, documents, outlineNodes, projects, tasks, links, customObjects, blobs: blobCount };
 }
 
-export function findCountMismatch(
-  expected: MigrationEntityCounts,
-  actual: MigrationEntityCounts,
-): string | null {
-  const keys: readonly (keyof MigrationEntityCounts)[] = [
-    "spaces",
-    "documents",
-    "outlineNodes",
-    "projects",
-    "tasks",
-    "links",
-    "customObjects",
-    "blobs",
-  ];
-  for (const key of keys) {
-    if (actual[key] < expected[key]) {
-      return `${key}: expected ${expected[key]}, read back ${actual[key]}`;
-    }
-    const maxAllowed =
-      key === "spaces" ? expected[key] + DEFAULT_SERVER_SPACE_ALLOWANCE : expected[key];
-    if (actual[key] > maxAllowed) {
-      return `${key}: expected at most ${maxAllowed}, read back ${actual[key]} (unexpected extra entities)`;
+const COUNT_KEY_TO_ENTITY_TYPE: readonly (readonly [Exclude<keyof MigrationEntityCounts, "blobs">, string])[] = [
+  ["spaces", CORE_ENTITY_TYPES.byKey.Space], ["documents", CORE_ENTITY_TYPES.byKey.Document],
+  ["outlineNodes", CORE_ENTITY_TYPES.byKey.OutlineNode], ["projects", CORE_ENTITY_TYPES.byKey.Project],
+  ["tasks", CORE_ENTITY_TYPES.byKey.Task], ["links", CORE_ENTITY_TYPES.byKey.EntityLink],
+  ["customObjects", "custom:object"],
+];
+const makeSnapshots = (entityType: string, count: number): ReconcileEntitySnapshot[] =>
+  Array.from({ length: Math.max(0, count) }, (_, i) => ({ entityType, id: `e_${i}` }));
+
+/** Delegates count reconciliation to `@inkade/migration-core`, allowing +4 built-in server spaces. */
+export function findCountMismatch(expected: MigrationEntityCounts, actual: MigrationEntityCounts): string | null {
+  for (const [key, entityType] of COUNT_KEY_TO_ENTITY_TYPE) {
+    const exp = expected[key];
+    const act = actual[key];
+    if (act < exp) return `${key}: expected ${exp}, read back ${act}`;
+    const maxAllowed = key === "spaces" ? exp + DEFAULT_SERVER_SPACE_ALLOWANCE : exp;
+    if (act > maxAllowed) return `${key}: expected at most ${maxAllowed}, read back ${act} (unexpected extra entities)`;
+    if (key !== "spaces" && !reconcileMigrationCounts({ sourceEntities: makeSnapshots(entityType, exp), targetAfterEntities: makeSnapshots(entityType, act) }).verified) {
+      return `${key}: expected ${exp}, read back ${act}`;
     }
   }
+  if (actual.blobs < expected.blobs) return `blobs: expected ${expected.blobs}, read back ${actual.blobs}`;
+  if (actual.blobs > expected.blobs) return `blobs: expected at most ${expected.blobs}, read back ${actual.blobs} (unexpected extra entities)`;
   return null;
 }
 
-export function isIrreversibleRunState(
-  phase: FirstBindMigrationPhase | null | undefined,
-  resumeFromPhase?: string | null,
-): boolean {
-  return (
-    phase === "atomic_switch" ||
-    phase === "completed" ||
-    resumeFromPhase === "atomic_switch"
-  );
-}
+export const isIrreversibleRunState = (phase: FirstBindMigrationPhase | null | undefined, resumeFromPhase?: string | null): boolean =>
+  phase === "atomic_switch" || phase === "completed" || resumeFromPhase === "atomic_switch";
 
 export interface LossyFirstBindField {
-  readonly entityType: string;
-  readonly entityId: string;
-  readonly field: "aliases" | "tags" | "visibility" | "archivedAt" | "trashedAt" | "canceledAt" | "completedAt";
+  readonly entityType: string; readonly entityId: string;
+  readonly field: "aliases" | "visibility" | "archivedAt" | "trashedAt" | "canceledAt" | "completedAt";
   readonly reason: string;
 }
-
-const LOSSY_TIMESTAMP_FIELDS = [
-  "archivedAt",
-  "trashedAt",
-  "canceledAt",
-  "completedAt",
-] as const;
-
-function hasNonEmptyStringField(data: Record<string, unknown>, key: string): boolean {
-  const value = data[key];
-  return typeof value === "string" && value.trim().length > 0;
-}
-
 export interface UnsupportedFirstBindField {
-  readonly entityType: string;
-  readonly entityId: string;
-  readonly field:
-    | "collapsed"
-    | "authorType"
-    | "authorId"
-    | "sourceBindingId"
-    | "mirrorOfNodeId"
-    | "rolledOverToDocId"
-    | "embeddedEntity"
-    | "cancelRevertStatusId"
-    | "delegatedBindingId"
-    | "reporterId"
-    | "spawnedNextTaskId";
+  readonly entityType: string; readonly entityId: string;
+  readonly field: "authorType" | "authorId" | "sourceBindingId" | "cancelRevertStatusId" | "delegatedBindingId" | "reporterId" | "spawnedNextTaskId";
   readonly reason: string;
 }
 
-const UNSUPPORTED_OUTLINE_STRING_FIELDS = [
-  "authorId",
-  "sourceBindingId",
-  "mirrorOfNodeId",
-  "rolledOverToDocId",
-] as const;
+const LOSSY_TIMESTAMP_FIELDS = ["archivedAt", "trashedAt", "canceledAt", "completedAt"] as const;
+const UNSUPPORTED_OUTLINE_STRING_FIELDS = ["authorId", "sourceBindingId"] as const;
+const UNSUPPORTED_TASK_STRING_FIELDS = ["cancelRevertStatusId", "delegatedBindingId", "reporterId", "spawnedNextTaskId"] as const;
+const hasNonEmptyStr = (data: Record<string, unknown>, key: string): boolean => typeof data[key] === "string" && data[key].trim().length > 0;
+const sortFieldIssues = <T extends { readonly entityType: string; readonly entityId: string; readonly field: string }>(list: T[]): T[] =>
+  list.sort((a, b) => a.entityType.localeCompare(b.entityType) || a.entityId.localeCompare(b.entityId) || a.field.localeCompare(b.field));
 
-const UNSUPPORTED_TASK_STRING_FIELDS = [
-  "cancelRevertStatusId",
-  "delegatedBindingId",
-  "reporterId",
-  "spawnedNextTaskId",
-] as const;
-
-function appendUnsupportedOutlineFields(
-  entityId: string,
-  data: Record<string, unknown>,
-  findings: UnsupportedFirstBindField[],
-): void {
-  const push = (field: UnsupportedFirstBindField["field"], reason: string): void => {
-    findings.push({ entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId, field, reason });
-  };
-  if (data["collapsed"] === true) {
-    push("collapsed", "OutlineNode.collapsed is not supported by first-bind REST create");
-  }
-  const authorType = data["authorType"];
-  if (
-    typeof authorType === "string" &&
-    authorType.trim().length > 0 &&
-    authorType !== ACTOR_TYPES.byKey.Human
-  ) {
-    push("authorType", "Non-human OutlineNode.authorType is not supported by first-bind REST create");
-  }
-  for (const field of UNSUPPORTED_OUTLINE_STRING_FIELDS) {
-    if (hasNonEmptyStringField(data, field)) {
-      push(field, `OutlineNode.${field} is not supported by first-bind REST create`);
-    }
-  }
-  if (data["embeddedEntity"] !== null && data["embeddedEntity"] !== undefined) {
-    push("embeddedEntity", "OutlineNode.embeddedEntity is not supported by first-bind REST create");
-  }
-}
-
-/**
- * Pure fail-closed audit of `unsupported_block_migration` fields whose non-default values cannot
- * be created by first-bind REST endpoints. Preflight MUST block when this returns any entry.
- */
-export function detectUnsupportedFirstBindFields(
-  entities: readonly StoredSyncEntity[],
-): UnsupportedFirstBindField[] {
+/** Fail-closed audit of all 7 unsupported non-default fields (including `OutlineNode.authorType`). */
+export function detectUnsupportedFirstBindFields(entities: readonly StoredSyncEntity[]): UnsupportedFirstBindField[] {
   const findings: UnsupportedFirstBindField[] = [];
   for (const entity of entities) {
     const data = isPlainRecord(entity.data) ? entity.data : {};
     if (entity.entityType === CORE_ENTITY_TYPES.byKey.OutlineNode) {
-      appendUnsupportedOutlineFields(entity.entityId, data, findings);
+      const authorType = data["authorType"];
+      if (typeof authorType === "string" && authorType.trim().length > 0 && authorType !== ACTOR_TYPES.byKey.Human) {
+        findings.push({ entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: entity.entityId, field: "authorType", reason: "Non-human OutlineNode.authorType is not supported by first-bind migration" });
+      }
+      for (const field of UNSUPPORTED_OUTLINE_STRING_FIELDS) {
+        if (hasNonEmptyStr(data, field)) findings.push({ entityType: CORE_ENTITY_TYPES.byKey.OutlineNode, entityId: entity.entityId, field, reason: `OutlineNode.${field} is not supported by first-bind migration` });
+      }
     } else if (entity.entityType === CORE_ENTITY_TYPES.byKey.Task) {
       for (const field of UNSUPPORTED_TASK_STRING_FIELDS) {
-        if (hasNonEmptyStringField(data, field)) {
-          findings.push({
-            entityType: CORE_ENTITY_TYPES.byKey.Task,
-            entityId: entity.entityId,
-            field,
-            reason: `Task.${field} is not supported by first-bind REST create`,
-          });
-        }
+        if (hasNonEmptyStr(data, field)) findings.push({ entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: entity.entityId, field, reason: `Task.${field} is not supported by first-bind migration` });
       }
     }
   }
-  findings.sort((a, b) => {
-    const typeDiff = a.entityType.localeCompare(b.entityType);
-    if (typeDiff !== 0) return typeDiff;
-    const idDiff = a.entityId.localeCompare(b.entityId);
-    if (idDiff !== 0) return idDiff;
-    return a.field.localeCompare(b.field);
-  });
-  return findings;
+  return sortFieldIssues(findings);
 }
 
-/**
- * Pure audit of local vault fields that cannot be recreated byte-for-byte by the existing
- * REST create/lifecycle endpoints. Surfaced during preflight diagnostics instead of being
- * silently dropped during migration.
- */
-export function detectLossyFirstBindFields(
-  entities: readonly StoredSyncEntity[],
-): LossyFirstBindField[] {
+/** Pure audit of the 6 local fields that cannot be recreated verbatim by remote endpoints. */
+export function detectLossyFirstBindFields(entities: readonly StoredSyncEntity[]): LossyFirstBindField[] {
   const findings: LossyFirstBindField[] = [];
   for (const entity of entities) {
     const data = isPlainRecord(entity.data) ? entity.data : {};
-    const push = (
-      field: LossyFirstBindField["field"],
-      reason: string,
-    ): void => {
-      findings.push({ entityType: entity.entityType, entityId: entity.entityId, field, reason });
-    };
-    if (Array.isArray(data["aliases"]) && data["aliases"].length > 0) {
-      push("aliases", "Document aliases are not preserved by the REST create endpoint");
-    }
-    if (entity.entityType === CORE_ENTITY_TYPES.byKey.Project) {
-      const tags = data["tags"];
-      if (Array.isArray(tags) && tags.length > 0) {
-        push("tags", "Project tags are not preserved by the REST create endpoint");
-      }
-    }
-    if (data["visibility"] === DOCUMENT_VISIBILITIES.byKey.SystemHidden) {
-      push("visibility", "system_hidden visibility is not preserved by the REST create endpoint");
-    }
+    if (Array.isArray(data["aliases"]) && data["aliases"].length > 0) findings.push({ entityType: entity.entityType, entityId: entity.entityId, field: "aliases", reason: "Document aliases are not preserved verbatim by first-bind migration" });
+    if (data["visibility"] === DOCUMENT_VISIBILITIES.byKey.SystemHidden) findings.push({ entityType: entity.entityType, entityId: entity.entityId, field: "visibility", reason: "system_hidden visibility is not preserved verbatim by first-bind migration" });
     for (const field of LOSSY_TIMESTAMP_FIELDS) {
-      if (hasNonEmptyStringField(data, field)) {
-        push(field, `Original ${field} timestamp cannot be preserved verbatim by remote lifecycle endpoints`);
-      }
+      if (hasNonEmptyStr(data, field)) findings.push({ entityType: entity.entityType, entityId: entity.entityId, field, reason: `Original ${field} timestamp cannot be preserved verbatim by remote lifecycle endpoints` });
     }
   }
-  findings.sort((a, b) => {
-    const typeDiff = a.entityType.localeCompare(b.entityType);
-    if (typeDiff !== 0) return typeDiff;
-    const idDiff = a.entityId.localeCompare(b.entityId);
-    if (idDiff !== 0) return idDiff;
-    return a.field.localeCompare(b.field);
-  });
-  return findings;
+  return sortFieldIssues(findings);
 }
 
-/**
- * Returns `true` only when real remote write evidence exists (at least one committed blob
- * or entity mapping) or the run has already entered the irreversible `atomic_switch` phase.
- * A run paused at `local_backup`, `upload_blobs`, `commit_entities`, or `verify_readback`
- * with zero persisted remote mappings MUST re-run target emptiness checks on resume.
- */
-export function hasPastPreflightProgress(
+/** Detects unfinished legacy v1 REST checkpoints; never blocks `atomic_switch` / `completed` forward recovery. */
+export function isLegacyV1MigrationCheckpoint(
   existingRun: MigrationRunRow | null,
-  blobMapCount: number,
-  entityMapCount: number,
+  entityMaps: readonly MigrationEntityMapRow[],
+  progress: DeferredLifecycleProgress,
 ): boolean {
-  if (blobMapCount > 0 || entityMapCount > 0) return true;
-  if (!existingRun) return false;
+  if (!existingRun || existingRun.phase === "aborted") return false;
+  if (isIrreversibleRunState(existingRun.phase, existingRun.resumeFromPhase)) return false;
+  if (progress.transportVersion === FIRST_BIND_TRANSPORT_VERSION) return false;
+  if (entityMaps.some((row) => !row.idempotencyKey.startsWith("mig:v2:"))) return true;
   const stage = existingRun.resumeFromPhase ?? existingRun.phase;
-  return stage === "atomic_switch";
+  return stage === "upload_blobs" || stage === "commit_entities" || stage === "verify_readback";
 }
+
+export const hasPastPreflightProgress = (existingRun: MigrationRunRow | null, blobMapCount: number, entityMapCount: number): boolean =>
+  blobMapCount > 0 || entityMapCount > 0 || (existingRun !== null && (existingRun.resumeFromPhase ?? existingRun.phase) === "atomic_switch");
 
 export function hasAbortedRunInDualSources(
-  runId: string,
-  vaultId: LocalVaultId,
-  existingRun: MigrationRunRow | null,
-  readKey?: (key: string) => string | null,
+  runId: string, vaultId: LocalVaultId, existingRun: MigrationRunRow | null, readKey?: (key: string) => string | null,
 ): boolean {
   if (existingRun?.phase === "aborted") return true;
   const cp = readFirstBindMigrationCheckpoint(readKey);
-  return (
-    cp.status === "ok" &&
-    cp.value.runId === runId &&
-    cp.value.sourceVaultId === vaultId &&
-    cp.value.phase === "aborted"
-  );
+  return cp.status === "ok" && cp.value.runId === runId && cp.value.sourceVaultId === vaultId && cp.value.phase === "aborted";
 }
 
 export async function hasIrreversibleSwitchInDualSources(
-  vaultId: LocalVaultId,
-  store: FirstBindMigrationStore | null,
-  readKey?: (key: string) => string | null,
+  vaultId: LocalVaultId, store: FirstBindMigrationStore | null, readKey?: (key: string) => string | null,
 ): Promise<boolean> {
-  const checkpoint = readFirstBindMigrationCheckpoint(readKey);
-  if (
-    checkpoint.status === "ok" &&
-    checkpoint.value.sourceVaultId === vaultId &&
-    isIrreversibleRunState(checkpoint.value.phase, checkpoint.value.resumeFromPhase)
-  ) {
-    return true;
-  }
-  if (!store) return false;
-  const runs = await store.listRuns();
-  return runs.some(
-    (row) =>
-      row.sourceVaultId === vaultId && isIrreversibleRunState(row.phase, row.resumeFromPhase),
-  );
+  const cp = readFirstBindMigrationCheckpoint(readKey);
+  if (cp.status === "ok" && cp.value.sourceVaultId === vaultId && isIrreversibleRunState(cp.value.phase, cp.value.resumeFromPhase)) return true;
+  return store ? (await store.listRuns()).some((r) => r.sourceVaultId === vaultId && isIrreversibleRunState(r.phase, r.resumeFromPhase)) : false;
 }
 
 export interface PersistPhaseInput {
-  readonly runId: string;
-  readonly sourceVaultId: LocalVaultId;
-  readonly migrationStore: FirstBindMigrationStore;
+  readonly runId: string; readonly sourceVaultId: LocalVaultId; readonly migrationStore: FirstBindMigrationStore;
   readonly expectedBinding: FirstBindMigrationBindingTuple;
   readonly readKey?: ((key: string) => string | null) | undefined;
   readonly writeKey?: ((key: string, value: string) => void) | undefined;
   readonly nowIso?: (() => string) | undefined;
-  readonly phase: FirstBindMigrationPhase;
-  readonly resumeFromPhase?: ActiveStage | undefined;
+  readonly phase: FirstBindMigrationPhase; readonly resumeFromPhase?: ActiveStage | undefined;
   readonly binding: FirstBindMigrationBindingTuple | null;
-  readonly backupZipPath?: string | undefined;
-  readonly backupSha256?: string | undefined;
+  readonly backupZipPath?: string | undefined; readonly backupSha256?: string | undefined;
   readonly nonEmptyDecision?: FirstBindMigrationCheckpoint["nonEmptyDecision"] | undefined;
-  readonly errorCode?: string | undefined;
-  readonly errorMessage?: string | undefined;
+  readonly errorCode?: string | undefined; readonly errorMessage?: string | undefined;
 }
 
 export async function persistMigrationPhase(input: PersistPhaseInput): Promise<void> {
   const updatedAt = input.nowIso ? input.nowIso() : new Date().toISOString();
   const effectiveBinding = input.binding ?? input.expectedBinding;
   await input.migrationStore.upsertRun({
-    runId: input.runId,
-    sourceVaultId: input.sourceVaultId,
-    binding: effectiveBinding,
-    phase: input.phase,
-    resumeFromPhase: input.resumeFromPhase ?? null,
-    backupZipPath: input.backupZipPath ?? null,
-    backupSha256: input.backupSha256 ?? null,
+    runId: input.runId, sourceVaultId: input.sourceVaultId, binding: effectiveBinding,
+    phase: input.phase, resumeFromPhase: input.resumeFromPhase ?? null,
+    backupZipPath: input.backupZipPath ?? null, backupSha256: input.backupSha256 ?? null,
     nonEmptyDecision: input.nonEmptyDecision ?? null,
-    errorCode: input.errorCode ?? null,
-    errorMessage: input.errorMessage ?? null,
-    updatedAt,
+    errorCode: input.errorCode ?? null, errorMessage: input.errorMessage ?? null, updatedAt,
   });
-  writeFirstBindMigrationCheckpoint(
-    {
-      version: 1,
-      runId: input.runId,
-      sourceVaultId: input.sourceVaultId,
-      phase: input.phase,
-      ...(input.resumeFromPhase ? { resumeFromPhase: input.resumeFromPhase } : {}),
-      binding: effectiveBinding,
-      ...(input.backupZipPath ? { backupZipPath: input.backupZipPath } : {}),
-      ...(input.backupSha256 ? { backupSha256: input.backupSha256 } : {}),
-      ...(input.nonEmptyDecision ? { nonEmptyDecision: input.nonEmptyDecision } : {}),
-      ...(input.errorCode ? { errorCode: input.errorCode } : {}),
-      ...(input.errorMessage ? { errorMessage: input.errorMessage } : {}),
-      updatedAt,
-    },
-    input.writeKey,
-    input.readKey,
-  );
+  writeFirstBindMigrationCheckpoint({
+    version: 1, runId: input.runId, sourceVaultId: input.sourceVaultId, phase: input.phase,
+    ...(input.resumeFromPhase ? { resumeFromPhase: input.resumeFromPhase } : {}),
+    binding: effectiveBinding,
+    ...(input.backupZipPath ? { backupZipPath: input.backupZipPath } : {}),
+    ...(input.backupSha256 ? { backupSha256: input.backupSha256 } : {}),
+    ...(input.nonEmptyDecision ? { nonEmptyDecision: input.nonEmptyDecision } : {}),
+    ...(input.errorCode ? { errorCode: input.errorCode } : {}),
+    ...(input.errorMessage ? { errorMessage: input.errorMessage } : {}),
+    updatedAt,
+  }, input.writeKey, input.readKey);
 }
 
 /** Marks all non-terminal runs for `vaultId` aborted in SQLite FIRST, then KV checkpoint. */
 export async function abortDualSourceMigrationRuns(input: {
-  readonly vaultId: LocalVaultId;
-  readonly store: FirstBindMigrationStore | null;
-  readonly errorCode: string;
-  readonly errorMessage: string;
+  readonly vaultId: LocalVaultId; readonly store: FirstBindMigrationStore | null;
+  readonly errorCode: string; readonly errorMessage: string;
   readonly readKey?: ((key: string) => string | null) | undefined;
   readonly writeKey?: ((key: string, value: string) => void) | undefined;
   readonly nowIso?: (() => string) | undefined;
 }): Promise<void> {
   const updatedAt = input.nowIso ? input.nowIso() : new Date().toISOString();
   if (input.store) {
-    const runs = await input.store.listRuns();
-    for (const row of runs) {
-      if (
-        row.sourceVaultId === input.vaultId &&
-        row.phase !== "atomic_switch" &&
-        row.phase !== "completed" &&
-        row.phase !== "aborted"
-      ) {
-        await input.store.upsertRun({
-          ...row,
-          phase: "aborted",
-          errorCode: input.errorCode,
-          errorMessage: input.errorMessage,
-          updatedAt,
-        });
+    for (const row of await input.store.listRuns()) {
+      if (row.sourceVaultId === input.vaultId && row.phase !== "atomic_switch" && row.phase !== "completed" && row.phase !== "aborted") {
+        await input.store.upsertRun({ ...row, phase: "aborted", errorCode: input.errorCode, errorMessage: input.errorMessage, updatedAt });
       }
     }
   }
-  const checkpoint = readFirstBindMigrationCheckpoint(input.readKey);
-  if (checkpoint.status === "ok" && checkpoint.value.sourceVaultId === input.vaultId) {
-    writeFirstBindMigrationCheckpoint(
-      {
-        ...checkpoint.value,
-        phase: "aborted",
-        errorCode: input.errorCode,
-        errorMessage: input.errorMessage,
-        updatedAt,
-      },
-      input.writeKey,
-      input.readKey,
-    );
+  const cp = readFirstBindMigrationCheckpoint(input.readKey);
+  if (cp.status === "ok" && cp.value.sourceVaultId === input.vaultId) {
+    writeFirstBindMigrationCheckpoint({ ...cp.value, phase: "aborted", errorCode: input.errorCode, errorMessage: input.errorMessage, updatedAt }, input.writeKey, input.readKey);
   }
 }
 
 export interface PreflightBlockDecision {
-  readonly phase: FirstBindMigrationPhase;
-  readonly resumeFromPhase: ActiveStage;
-  readonly errorCode: string;
-  readonly errorMessage: string;
-  readonly shouldPurgePristineSeeds?: false;
+  readonly phase: FirstBindMigrationPhase; readonly resumeFromPhase: ActiveStage;
+  readonly errorCode: string; readonly errorMessage: string; readonly shouldPurgePristineSeeds?: false;
 }
 
 export function evaluatePreflightDecision(input: {
   readonly preflightState: "empty" | "pristine_seeded_only" | "has_user_content";
-  readonly preflightBinding: FirstBindMigrationBindingTuple;
-  readonly expectedBinding: FirstBindMigrationBindingTuple;
-  readonly canWrite: boolean;
-  readonly resumingCommittedRun: boolean;
-  readonly existingResumeFromPhase: string | null | undefined;
-  readonly confirmPurgePristineSeeds: boolean | undefined;
+  readonly preflightBinding: FirstBindMigrationBindingTuple; readonly expectedBinding: FirstBindMigrationBindingTuple;
+  readonly canWrite: boolean; readonly resumingCommittedRun: boolean;
+  readonly existingResumeFromPhase: string | null | undefined; readonly confirmPurgePristineSeeds: boolean | undefined;
 }): PreflightBlockDecision | { readonly shouldPurgePristineSeeds: boolean } {
   const preservedResumeStage: ActiveStage = input.resumingCommittedRun
     ? (normalizeActiveStage(input.existingResumeFromPhase) ?? "commit_entities")
     : "preflight";
-  if (!input.canWrite) {
-    return {
-      phase: "blocked_auth",
-      resumeFromPhase: preservedResumeStage,
-      errorCode: "FORBIDDEN",
-      errorMessage: "Target account lacks write permission",
-    };
-  }
+  if (!input.canWrite) return { phase: "blocked_auth", resumeFromPhase: preservedResumeStage, errorCode: "FORBIDDEN", errorMessage: "Target account lacks write permission" };
   if (!isSameMigrationBindingTuple(input.preflightBinding, input.expectedBinding)) {
-    return {
-      phase: "blocked_auth",
-      resumeFromPhase: preservedResumeStage,
-      errorCode: "BINDING_TUPLE_MISMATCH",
-      errorMessage: "Preflight binding tuple does not match expected target account",
-    };
+    return { phase: "blocked_auth", resumeFromPhase: preservedResumeStage, errorCode: "BINDING_TUPLE_MISMATCH", errorMessage: "Preflight binding tuple does not match expected target account" };
   }
   if (!input.resumingCommittedRun && input.preflightState === "has_user_content") {
-    return {
-      phase: "blocked_non_empty",
-      resumeFromPhase: "preflight",
-      errorCode: "TARGET_NON_EMPTY",
-      errorMessage: "Target workspace already contains user content; refusing automatic merge",
-    };
+    return { phase: "blocked_non_empty", resumeFromPhase: "preflight", errorCode: "TARGET_NON_EMPTY", errorMessage: "Target workspace already contains user content; refusing automatic merge" };
   }
   if (!input.resumingCommittedRun && input.preflightState === "pristine_seeded_only") {
     if (!input.confirmPurgePristineSeeds) {
-      return {
-        phase: "blocked_non_empty",
-        resumeFromPhase: "preflight",
-        errorCode: "PRISTINE_SEEDS_CONFIRM_REQUIRED",
-        errorMessage:
-          "Target workspace contains pristine seed content; explicit confirmation is required before purging seeds",
-      };
+      return { phase: "blocked_non_empty", resumeFromPhase: "preflight", errorCode: "PRISTINE_SEEDS_CONFIRM_REQUIRED", errorMessage: "Target workspace contains pristine seed content; explicit confirmation is required before purging seeds" };
     }
     return { shouldPurgePristineSeeds: true };
   }
   return { shouldPurgePristineSeeds: false };
 }
 
-export function resolveMigrationProjectStatus(
-  raw: string | undefined,
-): ProjectStatus | undefined {
+export function resolveMigrationProjectStatus(raw: string | undefined): ProjectStatus | undefined {
   if (!raw) return undefined;
   if (PROJECT_STATUSES.is(raw)) return raw;
   const lower = raw.toLowerCase();
   if (lower === "active" || lower === "doing" || lower === "started") return PROJECT_STATUSES.byKey.InProgress;
   if (lower === "done" || lower === "complete") return PROJECT_STATUSES.byKey.Completed;
-  if (lower === "cancelled") return PROJECT_STATUSES.byKey.Canceled;
-  return undefined;
+  return lower === "cancelled" ? PROJECT_STATUSES.byKey.Canceled : undefined;
+}
+
+function workflowStateCategoryForToken(lower: string): MigrationWorkflowState["category"] | undefined {
+  if (WORKFLOW_STATE_CATEGORIES.is(lower)) return lower;
+  if (lower === "todo") return WORKFLOW_STATE_CATEGORIES.byKey.Unstarted;
+  if (lower === "in_progress" || lower === "in-progress" || lower === "active" || lower === "doing") return WORKFLOW_STATE_CATEGORIES.byKey.Started;
+  if (lower === "done" || lower === "complete") return WORKFLOW_STATE_CATEGORIES.byKey.Completed;
+  return lower === "cancelled" ? WORKFLOW_STATE_CATEGORIES.byKey.Canceled : undefined;
+}
+
+function rankWorkflowStateScope(state: MigrationWorkflowState, scope?: { readonly spaceId?: string | null | undefined; readonly projectId?: string | null | undefined }): number {
+  if (!state.scopeType || state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Workspace) return 1;
+  if (scope?.projectId && state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Project && state.scopeId === scope.projectId) return 3;
+  return scope?.spaceId && state.scopeType === WORKFLOW_SCOPE_TYPES.byKey.Space && state.scopeId === scope.spaceId ? 2 : 0;
 }
 
 export function resolveMigrationWorkflowState(
-  states: readonly MigrationWorkflowState[],
-  rawStatusId: string | undefined,
-  completedAt: string | undefined,
-  canceledAt: string | undefined,
+  states: readonly MigrationWorkflowState[], rawStatusId: string | undefined,
+  completedAt: string | undefined, canceledAt: string | undefined,
+  scope?: { readonly spaceId?: string | null | undefined; readonly projectId?: string | null | undefined },
 ): MigrationWorkflowState | undefined {
+  // Exclude foreign project/space workflow states (rank === 0) so tasks never cross-bind.
+  const ordered = states.filter((s) => rankWorkflowStateScope(s, scope) > 0).sort((a, b) => rankWorkflowStateScope(b, scope) - rankWorkflowStateScope(a, scope));
   if (rawStatusId) {
-    const exact = states.find((s) => s.id === rawStatusId);
+    const exact = ordered.find((s) => s.id === rawStatusId);
     if (exact) return exact;
     const lower = rawStatusId.toLowerCase();
-    const byName = states.find((s) => s.name.trim().toLowerCase() === lower);
+    const byName = ordered.find((s) => s.name.trim().toLowerCase() === lower);
     if (byName) return byName;
-    if (lower === "todo" || lower === "unstarted") {
-      return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Unstarted);
-    }
-    if (lower === "backlog") {
-      return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Backlog);
-    }
-    if (lower === "in_progress" || lower === "active" || lower === "doing" || lower === "started") {
-      return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Started);
-    }
-    if (lower === "done" || lower === "completed") {
-      return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed);
-    }
-    if (lower === "canceled" || lower === "cancelled") {
-      return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled);
+    const category = workflowStateCategoryForToken(lower);
+    if (category) {
+      const byCategory = ordered.find((s) => s.category === category);
+      if (byCategory) return byCategory;
     }
   }
-  if (completedAt) {
-    return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed);
-  }
-  if (canceledAt) {
-    return states.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled);
-  }
-  return undefined;
+  if (completedAt) return ordered.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Completed);
+  return canceledAt ? ordered.find((s) => s.category === WORKFLOW_STATE_CATEGORIES.byKey.Canceled) : undefined;
 }
 
-const DEFERRED_LIFECYCLE_KV_PREFIX = "inkade.mobile.firstBind.deferred.";
-
+export interface ReconciledTaskAssignedFields { readonly sequenceNumber: number | null; readonly taskKey: string | null; }
 export interface DeferredLifecycleProgress {
-  readonly completedActions: string[];
-  readonly completedGuidanceSpaces: string[];
-  readonly verifiedOutlineNodeCounts: Record<string, number>;
-  readonly verifiedBlobIds: string[];
+  transportVersion?: number | undefined;
+  syncCheckpoint?: MigrationCheckpoint | null | undefined;
+  deterministicIdEntries: Array<readonly [string, string]>;
+  readonly completedActions: string[]; readonly completedGuidanceSpaces: string[]; readonly completedGuidanceProjects: string[];
+  readonly completedProjectDescriptions: string[]; readonly attestedDocumentIds: string[];
+  readonly completedProjectTags: string[]; readonly completedOutlinePatches: string[];
+  readonly boundAttachmentKeys: string[]; readonly assignedTaskFields: Record<string, ReconciledTaskAssignedFields>;
+  readonly verifiedOutlineNodeCounts: Record<string, number>; readonly verifiedBlobIds: string[];
 }
 
-function emptyDeferredLifecycleProgress(): DeferredLifecycleProgress {
-  return {
-    completedActions: [],
-    completedGuidanceSpaces: [],
-    verifiedOutlineNodeCounts: {},
-    verifiedBlobIds: [],
-  };
-}
+const readStrList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+const readTupleList = (v: unknown): Array<readonly [string, string]> =>
+  Array.isArray(v) ? v.filter((x): x is readonly [string, string] => Array.isArray(x) && typeof x[0] === "string" && typeof x[1] === "string").map((x) => [x[0], x[1]]) : [];
 
-function readStringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-}
-
-function readCountRecord(value: unknown): Record<string, number> {
-  const out: Record<string, number> = {};
-  if (!isPlainRecord(value)) return out;
-  for (const [key, entry] of Object.entries(value)) {
-    if (typeof entry === "number" && Number.isFinite(entry) && entry >= 0) {
-      out[key] = entry;
-    }
+function readAssignedTaskFieldsRecord(v: unknown): Record<string, ReconciledTaskAssignedFields> {
+  const out: Record<string, ReconciledTaskAssignedFields> = {};
+  if (!isPlainRecord(v)) return out;
+  for (const [k, e] of Object.entries(v)) {
+    if (!isPlainRecord(e)) continue;
+    const seq = e["sequenceNumber"]; const key = e["taskKey"];
+    out[k] = {
+      sequenceNumber: typeof seq === "number" && Number.isInteger(seq) && seq >= 0 ? seq : null,
+      taskKey: typeof key === "string" && key.trim().length > 0 ? key : null,
+    };
   }
   return out;
 }
 
-export function readDeferredLifecycleProgress(
-  runId: string,
-  readKey: (key: string) => string | null = readKvString,
-): DeferredLifecycleProgress {
+function readCountRecord(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!isPlainRecord(v)) return out;
+  for (const [k, e] of Object.entries(v)) { if (typeof e === "number" && Number.isFinite(e) && e >= 0) out[k] = e; }
+  return out;
+}
+
+export function readDeferredLifecycleProgress(runId: string, readKey: (key: string) => string | null = readKvString): DeferredLifecycleProgress {
   const raw = readKey(`${DEFERRED_LIFECYCLE_KV_PREFIX}${runId}`);
-  if (!raw) return emptyDeferredLifecycleProgress();
-  const parsed: unknown = JSON.parse(raw);
-  if (!isPlainRecord(parsed)) {
-    throw new Error(`Corrupt deferred lifecycle progress for migration run "${runId}"`);
+  if (!raw) {
+    return {
+      deterministicIdEntries: [], completedActions: [], completedGuidanceSpaces: [], completedGuidanceProjects: [],
+      completedProjectDescriptions: [], attestedDocumentIds: [], completedProjectTags: [], completedOutlinePatches: [],
+      boundAttachmentKeys: [], assignedTaskFields: {}, verifiedOutlineNodeCounts: {}, verifiedBlobIds: [],
+    };
   }
+  const p: unknown = JSON.parse(raw);
+  if (!isPlainRecord(p)) throw new Error(`Corrupt deferred lifecycle progress for migration run "${runId}"`);
+  const cpCheck = p["syncCheckpoint"] !== undefined ? validateMigrationCheckpoint(p["syncCheckpoint"]) : null;
   return {
-    completedActions: readStringList(parsed["completedActions"]),
-    completedGuidanceSpaces: readStringList(parsed["completedGuidanceSpaces"]),
-    verifiedOutlineNodeCounts: readCountRecord(parsed["verifiedOutlineNodeCounts"]),
-    verifiedBlobIds: readStringList(parsed["verifiedBlobIds"]),
+    ...(typeof p["transportVersion"] === "number" && Number.isInteger(p["transportVersion"]) ? { transportVersion: p["transportVersion"] } : {}),
+    ...(cpCheck?.ok ? { syncCheckpoint: cpCheck.checkpoint } : {}),
+    deterministicIdEntries: readTupleList(p["deterministicIdEntries"]),
+    completedActions: readStrList(p["completedActions"]),
+    completedGuidanceSpaces: readStrList(p["completedGuidanceSpaces"]),
+    completedGuidanceProjects: readStrList(p["completedGuidanceProjects"]),
+    completedProjectDescriptions: readStrList(p["completedProjectDescriptions"]),
+    attestedDocumentIds: readStrList(p["attestedDocumentIds"]),
+    completedProjectTags: readStrList(p["completedProjectTags"]),
+    completedOutlinePatches: readStrList(p["completedOutlinePatches"]),
+    boundAttachmentKeys: readStrList(p["boundAttachmentKeys"]),
+    assignedTaskFields: readAssignedTaskFieldsRecord(p["assignedTaskFields"]),
+    verifiedOutlineNodeCounts: readCountRecord(p["verifiedOutlineNodeCounts"]),
+    verifiedBlobIds: readStrList(p["verifiedBlobIds"]),
   };
 }
 
-export function writeDeferredLifecycleProgress(
-  runId: string,
-  progress: DeferredLifecycleProgress,
-  writeKey: (key: string, value: string) => void = writeKvStringStrict,
-): void {
+export const readAssignedTaskFields = (runId: string, readKey: (key: string) => string | null = readKvString): Readonly<Record<string, ReconciledTaskAssignedFields>> =>
+  readDeferredLifecycleProgress(runId, readKey).assignedTaskFields;
+export const writeDeferredLifecycleProgress = (runId: string, progress: DeferredLifecycleProgress, writeKey: (key: string, value: string) => void = writeKvStringStrict): void =>
   writeKey(`${DEFERRED_LIFECYCLE_KV_PREFIX}${runId}`, JSON.stringify(progress));
-}

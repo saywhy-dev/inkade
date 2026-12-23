@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { ActiveAgentToolCall } from "@inkade/sdk/react";
+import type { ActiveAgentToolCall } from "@inkade/client-runtime";
 import {
   Badge,
   Button,

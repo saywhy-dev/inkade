@@ -1,5 +1,5 @@
 import type { DocumentSummary } from "@inkade/core";
-import { useInkadeDocuments } from "@inkade/sdk/react";
+import { useInkadeDocuments } from "@inkade/client-runtime";
 import { useMemo } from "react";
 
 const WORKSPACE_ACTIVE_DOCS_LIMIT = 300;

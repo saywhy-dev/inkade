@@ -1,53 +1,4 @@
 export {
-  isEligibleOwnerStandaloneDraft,
-  SessionExitExportError,
-} from "./session-lifecycle-escape.ts";
-export {
-  SessionExitBlockedError,
-  SessionLifecycleController,
-  SharedFenceWriteBlockedError,
-  StaleSessionGenerationError,
-} from "./session-lifecycle.ts";
-export type {
-  AccountSwitchInput,
-  AccountSwitchResult,
-  ArchiveCodec,
-  AuthEventOutcome,
-  AuthLifecycleEvent,
-  DraftProvenanceOrigin,
-  FenceReconciliationResult,
-  IsolatedDraftBackupReceipt,
-  IsolatedOwnerDraft,
-  IsolatedOwnerEscapeBundle,
-  IsolatedOwnerEscapeBundleNamespace,
-  IsolateOwnerDraftsInput,
-  NamespaceInspectionResult,
-  PersistedGenerationFence,
-  PlatformSessionAdapter,
-  PurgeNamespacesOutcome,
-  RemoteRevocationResult,
-  ResourceDenialScope,
-  RevocationDraftCandidate,
-  SessionExitAuditCounts,
-  SessionExitAuditKind,
-  SessionExitAuditReason,
-  SessionExitBackupReceipt,
-  SessionExitNamespaceRisk,
-  SessionExitRiskReport,
-  SessionExitRiskTotals,
-  SessionIdentity,
-  SessionLifecycleAuditEvent,
-  SessionLifecycleControllerOptions,
-  SessionLifecyclePhase,
-  SessionLifecycleSnapshot,
-  SupplementalEscapeDraft,
-  SupplementalInspectionResult,
-  VoluntaryExitAuthorization,
-  VoluntaryExitResult,
-  WorkspaceSwitchInput,
-  WorkspaceSwitchResult,
-} from "./session-lifecycle-types.ts";
-export {
   DraftSafetyController,
   makeDraftStorageKey,
   type DraftClock,
@@ -65,17 +16,3 @@ export {
   type PersistedDraftRecord,
   type PlatformSuspendReason,
 } from "./draft-safety.ts";
-export {
-  ObjectReplicaController,
-  type ObjectReplicaControllerOptions,
-  type ObjectReplicaSnapshot,
-  type ReplicaChangeDelta,
-  type ReplicaChangeItem,
-  type ReplicaConflictRecord,
-  type ReplicaInvalidationEvent,
-} from "./object-replica.ts";
-export {
-  createSyncRuntimeCoordinator,
-  SyncRuntimeCoordinator,
-  type SyncRuntimeCoordinatorOptions,
-} from "./sync-runtime-coordinator.ts";

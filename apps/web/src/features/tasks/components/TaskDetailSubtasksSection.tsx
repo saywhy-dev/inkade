@@ -9,7 +9,7 @@ import {
   useInkadeTaskSubtasks,
   useLocalFirstTaskMutations,
   useReorderTaskMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { Button, Checkbox, cn, ConfirmActionDialog, Input } from "@inkade/ui";
 import { ArrowDownIcon, ArrowUpIcon, ListCheckIcon, PencilIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";

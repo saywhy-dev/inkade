@@ -825,6 +825,15 @@ function handleMockBootRoutes(
   });
 }
 
+function handleMockSpaceDetailRoute(state: MutableMobileSeedState, method: string, path: string): Response | null {
+  if (path === "/api/v1/spaces") return jsonResp({ spaces: state.spaces });
+  const match = method === "GET" ? /^\/api\/v1\/spaces\/([^/]+)$/.exec(path) : null;
+  if (!match?.[1]) return null;
+  const spaceId = safeDecodeUriComponent(match[1]);
+  const matched = state.spaces.find((sp) => sp.id === spaceId);
+  return matched ? jsonResp({ space: matched }) : jsonResp({ error: { code: "NOT_FOUND", message: "Space not found" } }, 404);
+}
+
 function handleMiscRoutes(
   state: MutableMobileSeedState,
   method: string,
@@ -845,7 +854,8 @@ function handleMiscRoutes(
     const targetWs = wsHeader ? asWorkspaceId(wsHeader) : state.whoami.workspaceId;
     return jsonResp({ ...state.whoami, workspaceId: targetWs });
   }
-  if (path === "/api/v1/spaces") return jsonResp({ spaces: state.spaces });
+  const spaceRoute = handleMockSpaceDetailRoute(state, method, path);
+  if (spaceRoute) return spaceRoute;
   if (path === "/api/v1/workspaces") return jsonResp({ workspaces: state.workspaces });
   if (/^\/api\/v1\/workspaces\/[^/]+\/members$/.test(path)) return jsonResp({ members: [] });
   if (path === "/api/v1/workflow-states") return jsonResp({ states: state.workflowStates });

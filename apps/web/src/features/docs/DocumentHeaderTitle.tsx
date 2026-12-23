@@ -4,7 +4,7 @@ import {
   type DocumentRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { deriveDocumentSyncStatus, type DocumentSyncStatus } from "@inkade/sdk/react";
+import { deriveDocumentSyncStatus, type DocumentSyncStatus } from "@inkade/client-runtime";
 import { Button, cn, SpaceIcon, StatusDot } from "@inkade/ui";
 import { ArrowLeftIcon, PanelLeftCloseIcon, PanelLeftOpenIcon } from "@inkade/ui/icons";
 import type React from "react";

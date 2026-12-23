@@ -1,6 +1,7 @@
 import { ACTOR_TYPES, asRevisionId, type DocumentId, type DocumentRecord, type DocumentRevision } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient, useInkadeRevisionDiff } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeRevisionDiff } from "@inkade/client-runtime";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildSectionChangeStats } from "./section-change-model.ts";

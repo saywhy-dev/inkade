@@ -16,7 +16,7 @@ import {
   readReplicaOutlineNodes,
   readReplicaSpaces,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useContext } from "react";

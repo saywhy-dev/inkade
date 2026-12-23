@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { ActiveAgentToolCall, RecentAgentToolFailure } from "@inkade/sdk/react";
+import type { ActiveAgentToolCall, RecentAgentToolFailure } from "@inkade/client-runtime";
 import { Button, StatusDot } from "@inkade/ui";
 import { CloseIcon } from "@inkade/ui/icons";
 import { useRouter } from "@tanstack/react-router";

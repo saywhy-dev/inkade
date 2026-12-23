@@ -1,5 +1,5 @@
 import { ignoreExpectedError } from "@inkade/core";
-import type { SessionIdentity } from "@inkade/sdk";
+import type { SessionIdentity } from "@inkade/client-runtime/controllers";
 import type { SyncNamespaceMeta } from "@inkade/sync-engine";
 import { readCachedSessionSnapshot } from "../session-snapshot.ts";
 import { resolveCurrentWebSessionIdentity } from "./web-session-fence.ts";

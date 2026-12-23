@@ -5,8 +5,9 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { invalidateQueryKey } from "../../../lib/query-invalidation.ts";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeMutation, useLocalFirstPatchDocumentMeta } from "@inkade/sdk/react";
+import { useInkadeMutation, useLocalFirstPatchDocumentMeta } from "@inkade/client-runtime";
 import type React from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { useDocumentMetaMutations } from "../useDocumentMetaMutations.ts";
@@ -46,7 +47,7 @@ export function useInspectorMutations({
     {
       mutationFn: (client, bindingId) => client.threadBindings.update(bindingId, { unreadResult: false }),
       onSuccessInvalidate: ({ queryClient }) => [
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.threadBindingsPrefix() }),
+        invalidateQueryKey(queryClient, inkadeQueryKeys.threadBindingsPrefix()),
       ],
     },
     { onError: (err) => inkadeNotifier.error(t("inspector.markReadFailed"), err) },
@@ -56,7 +57,7 @@ export function useInspectorMutations({
     {
       mutationFn: (client, bindingId) => client.threadBindings.delete(bindingId),
       onSuccessInvalidate: ({ queryClient }) => [
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.threadBindingsPrefix() }),
+        invalidateQueryKey(queryClient, inkadeQueryKeys.threadBindingsPrefix()),
       ],
     },
     {
@@ -76,7 +77,7 @@ export function useInspectorMutations({
           documentId: restored.id,
           kind: restored.kind,
         }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(restored.id) }),
+        invalidateQueryKey(queryClient, inkadeQueryKeys.outlineNodes(restored.id)),
       ],
     },
     {

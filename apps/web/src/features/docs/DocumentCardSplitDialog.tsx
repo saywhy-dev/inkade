@@ -9,7 +9,8 @@ import {
 } from "@inkade/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeWhoami, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
+import { useInkadeWhoami } from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
   Badge,
   Button,

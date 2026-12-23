@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { useInkadeProjects } from "@inkade/sdk/react";
+import type { useInkadeProjects } from "@inkade/client-runtime";
 import type React from "react";
 import { Suspense } from "react";
 import { lazyNamed } from "../../router/lazy-named.ts";

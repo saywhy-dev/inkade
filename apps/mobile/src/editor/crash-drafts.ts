@@ -16,7 +16,7 @@ import {
   parseMobileCrashDraftEnvelope,
   type LocalCodecParseFailureReason,
 } from "@inkade/core/worker-safe";
-import type { ActiveEditorRebaseHandler } from "@inkade/sdk/react";
+import type { ActiveEditorRebaseHandler } from "@inkade/client-runtime";
 import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
 import {
   buildMobileCrashDraftKvKey,

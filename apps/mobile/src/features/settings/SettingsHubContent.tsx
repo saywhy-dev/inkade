@@ -6,14 +6,14 @@ import {
   type InkadeLocale,
 } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { useInkadeClient } from "@inkade/sdk/react";
 import {
-  useInkadeClient,
   useInkadePreferences,
   useInkadeStorageBuckets,
   useSyncConflicts,
   useSyncDeadLetters,
   useSyncEngineState,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
@@ -56,6 +56,7 @@ import {
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { formatPrincipalDisplayName } from "../../lib/view-models.ts";
 import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
+import { useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { MOBILE_KV_KEYS } from "../../storage/keys.ts";
 import { writeKvString } from "../../storage/kv.ts";
 import { useAppStore } from "../../store/app-store.ts";
@@ -112,31 +113,30 @@ function SettingsWorkspaceBannerCard({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const connection = useAppStore((s) => s.connection);
-  const sessionMode = useAppStore((s) => s.sessionMode);
   const storeActiveWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const isOnline = useAppStore((s) => s.isOnline);
 
-  const isLocalOnly = sessionMode === "local_only";
-  const connected = !isLocalOnly && connection.status === "connected" ? connection : null;
+  const isLocalVaultMode = useIsLocalVaultMode();
+  const connected = !isLocalVaultMode && connection.status === "connected" ? connection : null;
   const whoami = connected?.whoami ?? null;
   const workspaces = whoami?.workspaces ?? [];
   const activeWorkspaceId = storeActiveWorkspaceId ?? whoami?.workspaceId ?? null;
   const activeWorkspace =
     workspaces.find((item) => item.workspaceId === activeWorkspaceId) ?? workspaces[0] ?? null;
-  const workspaceName = isLocalOnly
+  const workspaceName = isLocalVaultMode
     ? t("mobile.localVault.title")
     : (activeWorkspace?.name ?? t("nav.switchWorkspaceGroup"));
   const roleLabel = activeWorkspace ? t(resolveWorkspaceRoleLabelKey(activeWorkspace.role)) : null;
   const principalLabel = connected ? formatPrincipalDisplayName(connected.whoami) : null;
-  const statusLabel = isLocalOnly
+  const statusLabel = isLocalVaultMode
     ? t("mobile.localVault.subtitle")
     : t(isOnline ? "mobile.settings.networkOnline" : "mobile.settings.networkOffline");
   const hostLabel = connected ? resolveServerHostLabel(connected.baseUrl) : null;
-  const metaParts = isLocalOnly
+  const metaParts = isLocalVaultMode
     ? statusLabel
     : [principalLabel, roleLabel, statusLabel, hostLabel].filter(Boolean).join(" · ");
   let statusDotColor = theme.colors.warning;
-  if (isLocalOnly) {
+  if (isLocalVaultMode) {
     statusDotColor = theme.colors.mutedForeground;
   } else if (isOnline) {
     statusDotColor = theme.colors.success;
@@ -169,11 +169,11 @@ function SettingsWorkspaceBannerCard({
               maxFontSizeMultiplier={1.25}
               style={[styles.workspaceEyebrow, { color: theme.colors.mutedForeground }]}
             >
-              {isLocalOnly
+              {isLocalVaultMode
                 ? t("mobile.localVault.badge")
                 : t("mobile.settings.currentWorkspace")}
             </Text>
-            {isLocalOnly ? (
+            {isLocalVaultMode ? (
               <MobileBadge tone="default" size="sm" label={t("mobile.localVault.badge")} />
             ) : null}
           </View>
@@ -207,7 +207,7 @@ function SettingsWorkspaceBannerCard({
 }
 
 function resolveSettingsSyncSummary(input: {
-  readonly isLocalOnly: boolean;
+  readonly isLocalVaultMode: boolean;
   readonly protocolBlocked: boolean;
   readonly conflictCount: number;
   readonly deadLetterCount: number;
@@ -219,7 +219,7 @@ function resolveSettingsSyncSummary(input: {
   readonly theme: ReturnType<typeof useMobileTheme>["theme"];
 }): { readonly summary: string; readonly dotColor: string } {
   const { t, theme } = input;
-  if (input.isLocalOnly) {
+  if (input.isLocalVaultMode) {
     return { summary: t("mobile.localVault.badge"), dotColor: theme.colors.mutedForeground };
   }
   if (input.protocolBlocked) {
@@ -323,9 +323,8 @@ export function SettingsHubContent({
   const sdkClient = useInkadeClient();
   const localVaultSession = useOptionalLocalVaultSession();
   const connection = useAppStore((s) => s.connection);
-  const sessionMode = useAppStore((s) => s.sessionMode);
-  const isLocalOnly = sessionMode === "local_only";
-  const connected = !isLocalOnly && connection.status === "connected" ? connection : null;
+  const isLocalVaultMode = useIsLocalVaultMode();
+  const connected = !isLocalVaultMode && connection.status === "connected" ? connection : null;
   const bucketsQuery = useInkadeStorageBuckets({ enabled: connected !== null });
   const preferencesQuery = useInkadePreferences({ enabled: connected !== null });
   const runtimeTopology = bucketsQuery.data?.runtimeTopology;
@@ -351,11 +350,11 @@ export function SettingsHubContent({
     deadLetterMutationCount,
     syncState?.deadLetterCount ?? 0,
   );
-  const protocolBlocked = !isLocalOnly && Boolean(syncState?.protocolMismatchBlocked);
+  const protocolBlocked = !isLocalVaultMode && Boolean(syncState?.protocolMismatchBlocked);
   const showAiShortcuts = preferencesQuery.data?.preferences.layout.showAiShortcuts ?? true;
 
   const { summary: syncSummary, dotColor: syncDotColor } = resolveSettingsSyncSummary({
-    isLocalOnly,
+    isLocalVaultMode,
     protocolBlocked,
     conflictCount,
     deadLetterCount,
@@ -488,7 +487,7 @@ export function SettingsHubContent({
         ]}
       >
         <SettingsWorkspaceBannerCard
-          onPress={() => router.push(isLocalOnly ? "/connect" : "/settings/workspace")}
+          onPress={() => router.push(isLocalVaultMode ? "/connect" : "/settings/workspace")}
         />
 
         <View style={styles.group}>
@@ -523,7 +522,7 @@ export function SettingsHubContent({
               testID="settings-sync-health-row"
               surface="elevated"
               inset="none"
-              showDivider={isLocalOnly}
+              showDivider={isLocalVaultMode}
               leading={<RefreshIcon size={19} color={theme.colors.actionTint} />}
               title={t("mobile.settings.syncHealth")}
               trailing={
@@ -531,7 +530,7 @@ export function SettingsHubContent({
               }
               onPress={() => router.push("/settings/sync")}
             />
-            {isLocalOnly ? (
+            {isLocalVaultMode ? (
               <MobileRow
                 testID="settings-export-local-backup-row"
                 surface="elevated"
@@ -574,7 +573,7 @@ export function SettingsHubContent({
               leading={<StarsMinimalisticIcon size={19} color={theme.colors.actionTint} />}
               title={t("mobile.settings.aiShortcutsLabel")}
               subtitle={
-                isLocalOnly
+                isLocalVaultMode
                   ? t("mobile.settings.aiShortcutsRequiresServer")
                   : t("mobile.settings.aiShortcutsDesc")
               }
@@ -582,7 +581,7 @@ export function SettingsHubContent({
                 <MobileSwitch
                   testID="settings-ai-shortcuts-switch"
                   accessibilityLabel={t("mobile.settings.aiShortcutsLabel")}
-                  disabled={isLocalOnly || aiUpdating}
+                  disabled={isLocalVaultMode || aiUpdating}
                   value={showAiShortcuts}
                   onValueChange={(next) => void handleToggleAiShortcuts(next)}
                 />
@@ -630,9 +629,9 @@ export function SettingsHubContent({
         <View style={styles.group}>
           <MobileSectionHeader
             tone="eyebrow"
-            title={isLocalOnly ? t("mobile.settings.connectSyncTitle") : t("mobile.settings.groupConnectionDanger")}
+            title={isLocalVaultMode ? t("mobile.settings.connectSyncTitle") : t("mobile.settings.groupConnectionDanger")}
           />
-          {isLocalOnly ? (
+          {isLocalVaultMode ? (
             <MobileCard testID="settings-local-connect-card" surface="elevated" padding={14}>
               <View style={styles.cardSection}>
                 <Text

@@ -15,10 +15,22 @@ import type {
   SpaceId,
   WorkspaceId,
 } from "@inkade/core";
-import type { StoredSyncEntity } from "@inkade/sync-engine";
+
+/**
+ * Structural subset of a replicated sync entity consumed by `derivePropertyIndex`.
+ * Declared locally so `@inkade/sdk` stays free of `@inkade/sync-engine` imports while
+ * remaining 100% structurally compatible with `StoredSyncEntity`.
+ */
+export interface PropertyIndexStoredEntity {
+  readonly entityType: OpenEntityType;
+  readonly entityId: string;
+  readonly spaceId: SpaceId | null;
+  readonly updatedAt: string;
+  readonly data: unknown;
+}
 
 export type DerivePropertyIndexEntityInput =
-  | StoredSyncEntity
+  | PropertyIndexStoredEntity
   | {
       readonly id: string;
       readonly entityType?: OpenEntityType | undefined;

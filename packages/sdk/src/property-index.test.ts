@@ -8,8 +8,7 @@ import {
   asWorkspaceId,
   type EntityPropertySchema,
 } from "@inkade/core";
-import type { StoredSyncEntity } from "@inkade/sync-engine";
-import { derivePropertyIndex } from "./property-index.ts";
+import { derivePropertyIndex, type PropertyIndexStoredEntity } from "./property-index.ts";
 
 describe("derivePropertyIndex (pure client-side projection)", () => {
   const workspaceId = asWorkspaceId("ws_1");
@@ -87,15 +86,10 @@ describe("derivePropertyIndex (pure client-side projection)", () => {
   ];
 
   test("derives fixed-point numeric, multi_select, and checkbox rows from StoredSyncEntity with inheritance override", () => {
-    const entity: StoredSyncEntity = {
-      key: "task:tsk_1",
+    const entity: PropertyIndexStoredEntity = {
       entityType: "task",
       entityId: "tsk_1",
       spaceId: childSpaceId,
-      scopeRootType: "task",
-      scopeRootId: "tsk_1",
-      syncSeq: 12,
-      version: 2,
       updatedAt: "2026-12-10T02:00:00.000Z",
       data: {
         id: asTaskId("tsk_1"),
@@ -311,15 +305,10 @@ describe("derivePropertyIndex (pure client-side projection)", () => {
         },
       ],
     };
-    const storedWithRecordSpace: StoredSyncEntity = {
-      key: "task:tsk_space_fb",
+    const storedWithRecordSpace: PropertyIndexStoredEntity = {
       entityType: "task",
       entityId: "tsk_space_fb",
       spaceId: null,
-      scopeRootType: "task",
-      scopeRootId: "tsk_space_fb",
-      syncSeq: 1,
-      version: 1,
       updatedAt: "2026-12-10T02:00:00.000Z",
       data: {
         id: asTaskId("tsk_space_fb"),

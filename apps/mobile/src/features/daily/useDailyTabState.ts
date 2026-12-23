@@ -16,11 +16,10 @@ import {
   useInkadeDailyOutline,
   useInkadeOutlineNodes,
   useInkadeTemplates,
-  useLocalFirstDailyAppend,
-  useLocalFirstTaskMutations,
-  useOptionalInkadeSdkContext,
   useSyncEngineState,
-} from "@inkade/sdk/react";
+  type WorkspaceDataAdapter,
+} from "@inkade/client-runtime";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard } from "react-native";
@@ -28,18 +27,13 @@ import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useMobileWriteAccess } from "../../lib/useMobileWriteAccess.ts";
 import { useWorkspaceDocumentPool } from "../../lib/useWorkspaceDocumentPool.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
-import { appendLocalVaultDailyNote } from "../../capture/local-vault-capture.ts";
 import {
-  readLocalVaultDailyOutline,
-  readLocalVaultDocuments,
-  readLocalVaultTasks,
-  useLocalVaultReplicaValue,
-} from "../../shell/local-vault-queries.ts";
+  useMobileWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+} from "../../providers/MobileSdkSyncProvider.tsx";
 import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useInfiniteMobileTasks } from "../tasks/useInfiniteMobileTasks.ts";
-import { buildLocalVaultTaskUpsertInput } from "../tasks/useMobileTaskActions.ts";
 import { useTodayLocalIso } from "../tasks/useTodayLocalIso.ts";
 import {
   appendDailyOriginBacklink,
@@ -55,14 +49,22 @@ import { subscribeDailyQuickAppendOpen } from "./daily-quick-append-signal.ts";
 const EMPTY_DAILY_NODES: readonly OutlineNode[] = [];
 const EMPTY_ROLLOVER_TASKS: readonly ProjectedYesterdayRolloverItem<TaskRecord>[] = [];
 
+function readAdapterOpenTasks(adapter: WorkspaceDataAdapter): Promise<readonly TaskRecord[]> {
+  return adapter.tasks.list({ includeCompleted: false });
+}
+
+function readAdapterWorkspaceDocs(adapter: WorkspaceDataAdapter) {
+  return adapter.documents.list({ trashed: false });
+}
+
 interface UseDailyRolloverTasksOptions {
   readonly selectedDate: string;
   readonly todayIso: string;
   readonly isViewingToday: boolean;
-  readonly isLocalOnly: boolean;
+  readonly localMode: boolean;
   readonly isQueryEnabled: boolean;
   readonly remoteEnabled: boolean;
-  readonly localVaultSession: ReturnType<typeof useOptionalLocalVaultSession>;
+  readonly adapter: WorkspaceDataAdapter | null;
   readonly hapticsEnabled: boolean;
   readonly showToast: ReturnType<typeof useAppStore.getState>["showToast"];
 }
@@ -72,66 +74,49 @@ function useDailyRolloverTasks(opts: UseDailyRolloverTasksOptions) {
     selectedDate,
     todayIso,
     isViewingToday,
-    isLocalOnly,
+    localMode,
     isQueryEnabled,
     remoteEnabled,
-    localVaultSession,
+    adapter,
     hapticsEnabled,
     showToast,
   } = opts;
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
-  const taskMutations = useLocalFirstTaskMutations();
   const openTasksQuery = useInfiniteMobileTasks(
     { includeCompleted: false },
     { enabled: remoteEnabled && isViewingToday },
   );
-  const localTasksReader = useCallback(
-    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
-      readLocalVaultTasks(replica, { includeCompleted: false }),
-    [],
-  );
-  const localOpenTasks = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled && isViewingToday,
-    localTasksReader,
+  const localOpenTasks = useWorkspaceAdapterValue(
+    adapter,
+    localMode && isQueryEnabled && isViewingToday,
+    readAdapterOpenTasks,
     [],
     "daily-rollover-open-tasks",
   );
   const [schedulingTaskId, setSchedulingTaskId] = useState<TaskId | null>(null);
   const [completingTaskId, setCompletingTaskId] = useState<TaskId | null>(null);
   const taskWriteAccess = useMobileWriteAccess({ entityType: "task" });
-  const canWrite = isLocalOnly
-    ? Boolean(localVaultSession?.principal.canWrite)
-    : taskWriteAccess.canWrite;
+  const canWrite = taskWriteAccess.canWrite;
 
   const items = useMemo<readonly ProjectedYesterdayRolloverItem<TaskRecord>[]>(() => {
     if (!isViewingToday) return EMPTY_ROLLOVER_TASKS;
-    const candidates = isLocalOnly ? localOpenTasks.data : openTasksQuery.tasks;
+    const candidates = localMode ? localOpenTasks.data : openTasksQuery.tasks;
     if (candidates.length === 0) return EMPTY_ROLLOVER_TASKS;
     return projectYesterdayRolloverTasks({
       activeDate: selectedDate,
       candidates,
     });
-  }, [isLocalOnly, isViewingToday, localOpenTasks.data, openTasksQuery.tasks, selectedDate]);
+  }, [localMode, isViewingToday, localOpenTasks.data, openTasksQuery.tasks, selectedDate]);
 
   const handleScheduleTaskForToday = useCallback(
     async (task: TaskRecord): Promise<void> => {
-      if (!canWrite || schedulingTaskId !== null) return;
+      if (!canWrite || schedulingTaskId !== null || !adapter) return;
       const patch = buildScheduleTaskForTodayPatch(task, todayIso);
       setSchedulingTaskId(task.id);
       try {
-        if (isLocalOnly) {
-          if (!localVaultSession) return;
-          await localVaultSession.writer.upsertTask(
-            buildLocalVaultTaskUpsertInput(task, patch),
-          );
-        } else {
-          await taskMutations.update.mutateAsync({
-            taskId: task.id,
-            patch,
-            baseVersion: task.version,
-          });
+        await adapter.tasks.update(task.id, { ...patch, expectedVersion: task.version });
+        if (adapter.mode === "connected") {
           void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
         }
         void triggerOutcomeHaptic(hapticsEnabled, "success");
@@ -144,33 +129,24 @@ function useDailyRolloverTasks(opts: UseDailyRolloverTasksOptions) {
       }
     },
     [
+      adapter,
       canWrite,
       hapticsEnabled,
-      isLocalOnly,
-      localVaultSession,
       queryClient,
       schedulingTaskId,
       showToast,
       t,
-      taskMutations.update,
       todayIso,
     ],
   );
 
   const handleCompleteRolloverTask = useCallback(
     async (task: TaskRecord): Promise<void> => {
-      if (!canWrite || completingTaskId !== null) return;
+      if (!canWrite || completingTaskId !== null || !adapter) return;
       setCompletingTaskId(task.id);
       try {
-        if (isLocalOnly) {
-          if (!localVaultSession) return;
-          await localVaultSession.writer.toggleTaskCompleted(task.id, true);
-        } else {
-          await taskMutations.complete.mutateAsync({
-            taskId: task.id,
-            completed: true,
-            baseVersion: task.version,
-          });
+        await adapter.tasks.complete(task.id, true);
+        if (adapter.mode === "connected") {
           void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
         }
         void triggerOutcomeHaptic(hapticsEnabled, "success");
@@ -182,15 +158,13 @@ function useDailyRolloverTasks(opts: UseDailyRolloverTasksOptions) {
       }
     },
     [
+      adapter,
       canWrite,
       completingTaskId,
       hapticsEnabled,
-      isLocalOnly,
-      localVaultSession,
       queryClient,
       showToast,
       t,
-      taskMutations.complete,
     ],
   );
 
@@ -406,7 +380,7 @@ function useDailyRolloverAndTemplateMutations(opts: {
 }
 
 function resolveDailyDocView(params: {
-  readonly isLocalOnly: boolean;
+  readonly localMode: boolean;
   readonly selectedDate: string;
   readonly localDailyData: DailyOutlineResponse | null;
   readonly localDailyPending: boolean;
@@ -414,10 +388,10 @@ function resolveDailyDocView(params: {
   readonly remoteDailyLoading: boolean;
   readonly remoteIsPlaceholder: boolean;
 }) {
-  const rawDailyDoc = params.isLocalOnly
+  const rawDailyDoc = params.localMode
     ? params.localDailyData?.document
     : params.remoteDailyData?.document;
-  const isDailyDocCurrent = params.isLocalOnly
+  const isDailyDocCurrent = params.localMode
     ? Boolean(rawDailyDoc && rawDailyDoc.dailyDate === params.selectedDate)
     : Boolean(
         !params.remoteIsPlaceholder &&
@@ -427,11 +401,11 @@ function resolveDailyDocView(params: {
   const dailyDoc = isDailyDocCurrent ? rawDailyDoc : undefined;
   let dailyNodes = EMPTY_DAILY_NODES;
   if (isDailyDocCurrent) {
-    dailyNodes = params.isLocalOnly
+    dailyNodes = params.localMode
       ? (params.localDailyData?.nodes ?? EMPTY_DAILY_NODES)
       : (params.remoteDailyData?.nodes ?? EMPTY_DAILY_NODES);
   }
-  const dailyLoading = params.isLocalOnly
+  const dailyLoading = params.localMode
     ? params.localDailyPending
     : params.remoteDailyLoading ||
       params.remoteIsPlaceholder ||
@@ -454,11 +428,13 @@ export function useDailyTabState(
   const quickAppendEnabled = options.quickAppendEnabled ?? true;
   const { t, i18n } = useInkadeTranslation();
   const locale = i18n.language || "en-US";
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const queryClient = useQueryClient();
+  const adapter = useMobileWorkspaceDataAdapter();
+  const sessionMode = useAppStore((s) => s.sessionMode);
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
-  const remoteEnabled = !isLocalOnly && isConnected;
-  const localVaultSession = useOptionalLocalVaultSession();
+  const localMode = adapter?.mode === "local_only" || sessionMode === "local_only";
+  const remoteEnabled = !localMode && isConnected;
   const isOnline = useAppStore((s) => s.isOnline);
   const isSyncingQueue = useAppStore((s) => s.isSyncingQueue);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
@@ -472,6 +448,7 @@ export function useDailyTabState(
   const [pickerVisible, setPickerVisible] = useState(false);
   const [draftText, setDraftText] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [quickAppendPending, setQuickAppendPending] = useState(false);
   const [quickAppendOpen, setQuickAppendOpen] = useState(false);
   const prevSelectedDateRef = useRef(selectedDate);
 
@@ -494,47 +471,40 @@ export function useDailyTabState(
   const dailyQuery = useInkadeDailyOutline(selectedDate, { enabled: remoteEnabled });
   const workspaceDocsQuery = useInfiniteInkadeDocuments({}, { enabled: remoteEnabled });
   const templatesQuery = useInkadeTemplates("outline", { enabled: remoteEnabled });
-  const dailyAppend = useLocalFirstDailyAppend();
   const isViewingToday = selectedDate === todayIso;
   const rolloverTasksState = useDailyRolloverTasks({
     selectedDate,
     todayIso,
     isViewingToday,
-    isLocalOnly,
+    localMode,
     isQueryEnabled,
     remoteEnabled,
-    localVaultSession,
+    adapter,
     hapticsEnabled,
     showToast,
   });
 
   const localDailyReader = useCallback(
-    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
-      readLocalVaultDailyOutline(replica, selectedDate),
+    (activeAdapter: WorkspaceDataAdapter) => activeAdapter.daily.get(selectedDate),
     [selectedDate],
   );
-  const localDocsReader = useCallback(
-    (replica: NonNullable<typeof localVaultSession>["observedReplicaStore"]) =>
-      readLocalVaultDocuments(replica, { trashedOnly: false }),
-    [],
-  );
-  const localDaily = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled,
+  const localDaily = useWorkspaceAdapterValue(
+    adapter,
+    localMode && isQueryEnabled,
     localDailyReader,
     null,
     selectedDate,
   );
-  const localDocs = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled,
-    localDocsReader,
+  const localDocs = useWorkspaceAdapterValue(
+    adapter,
+    localMode && isQueryEnabled,
+    readAdapterWorkspaceDocs,
     [],
     "daily-workspace-docs",
   );
 
   const { isDailyDocCurrent, dailyDoc, dailyNodes, dailyLoading } = resolveDailyDocView({
-    isLocalOnly,
+    localMode,
     selectedDate,
     localDailyData: localDaily.data,
     localDailyPending: localDaily.isPending,
@@ -558,7 +528,7 @@ export function useDailyTabState(
   }, [canQuickAppend, quickAppendEnabled]);
 
   const workspaceDocs = useWorkspaceDocumentPool(
-    isLocalOnly ? localDocs.data : workspaceDocsQuery.documents,
+    localMode ? localDocs.data : workspaceDocsQuery.documents,
   );
 
   const formattedDateLabel = useMemo(
@@ -641,58 +611,41 @@ export function useDailyTabState(
   const handleRefresh = useCallback(async (): Promise<void> => {
     setRefreshing(true);
     try {
-      await (isLocalOnly ? localDaily.refetch() : dailyQuery.refetch());
+      await (localMode ? localDaily.refetch() : dailyQuery.refetch());
     } catch (error) {
       showToast({ message: formatErrorMessage(error, t), tone: "error" });
     } finally {
       setRefreshing(false);
     }
-  }, [dailyQuery, isLocalOnly, localDaily, showToast, t]);
+  }, [dailyQuery, localDaily, localMode, showToast, t]);
 
   const handleQuickAppend = useCallback(async (): Promise<void> => {
     const clean = draftText.trim();
-    if (!clean || dailyAppend.isPending || dailyLoading || !canQuickAppend) return;
+    if (!clean || quickAppendPending || dailyLoading || !canQuickAppend || !adapter) return;
     setDraftText("");
+    setQuickAppendPending(true);
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     try {
-      if (isLocalOnly) {
-        if (!localVaultSession) return;
-        await appendLocalVaultDailyNote({
-          session: localVaultSession,
-          date: selectedDate,
-          contentMarkdown: clean,
-          defaultSpaceName: t("mobile.localVault.defaultSpaceName"),
-        });
-      } else {
-        const appendArgs: {
-          date: string;
-          documentId?: DocumentId;
-          input: { contentMarkdown: string; checked: null };
-        } = {
-          date: selectedDate,
-          input: { contentMarkdown: clean, checked: null },
-        };
-        if (isDailyDocCurrent && dailyDoc?.id) {
-          appendArgs.documentId = dailyDoc.id;
-        }
-        await dailyAppend.mutateAsync(appendArgs);
+      await adapter.daily.append(selectedDate, { contentMarkdown: clean, checked: null });
+      if (adapter.mode === "connected") {
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(selectedDate) });
       }
       setQuickAppendOpen(false);
       Keyboard.dismiss();
     } catch (error) {
       setDraftText(clean);
       showToast({ message: formatErrorMessage(error, t), tone: "error" });
+    } finally {
+      setQuickAppendPending(false);
     }
   }, [
+    adapter,
     canQuickAppend,
-    dailyAppend,
-    dailyDoc?.id,
     dailyLoading,
     draftText,
     hapticsEnabled,
-    isDailyDocCurrent,
-    isLocalOnly,
-    localVaultSession,
+    queryClient,
+    quickAppendPending,
     selectedDate,
     showToast,
     t,
@@ -717,7 +670,7 @@ export function useDailyTabState(
     dailyDoc,
     dailyNodes,
     dailyLoading,
-    dailyAppendPending: dailyAppend.isPending,
+    dailyAppendPending: quickAppendPending,
     workspaceDocs,
     formattedDateLabel,
     isViewingToday,

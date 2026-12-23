@@ -18,7 +18,7 @@ import {
 } from "@inkade/core";
 import { enUS } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { hydrateQueryClientFromReplica } from "@inkade/sdk/react";
+import { hydrateQueryClientFromReplica } from "@inkade/client-runtime";
 import React, { act } from "react";
 import { computeNextWeekIsoDate } from "./task-helpers.ts";
 import { ensureRnModuleMocks, setMockRouteParams } from "../../test-utils/rn-module-mocks.ts";
@@ -288,8 +288,11 @@ describe("P1-12 mobile full-screen task detail resolves any task ID independentl
     expect(row.textContent).not.toContain("INTERNAL-901");
     expect(screen.queryByTestId("workflow-state-badge-wst_todo")).toBeNull();
 
-    const listQueryKey = [...inkadeQueryKeys.tasks({ includeCompleted: true }), "infinite"];
-    const cachedBefore = screen.queryClient.getQueryData(listQueryKey);
+    const listQueryEntries = screen.queryClient.getQueriesData({
+      queryKey: ["workspace-adapter-tasks-list"],
+    });
+    const listQueryEntry = listQueryEntries[0];
+    const cachedBefore = listQueryEntry?.[1];
     const listNodeBefore = screen.getByTestId("tasks-list");
     expect(cachedBefore).toBeTruthy();
     expect(listPageRequests(screen)).toHaveLength(1);
@@ -302,7 +305,7 @@ describe("P1-12 mobile full-screen task detail resolves any task ID independentl
 
     expect(screen.getByTestId("tasks-list")).toBe(listNodeBefore);
     expect(screen.getByTestId("task-row-tsk_rd_1")).toBeTruthy();
-    expect(screen.queryClient.getQueryData(listQueryKey)).toBe(cachedBefore);
+    expect(screen.queryClient.getQueryData(listQueryEntry![0])).toBe(cachedBefore);
     expect(listPageRequests(screen)).toHaveLength(1);
     expectNoSecondListPage(screen);
   });

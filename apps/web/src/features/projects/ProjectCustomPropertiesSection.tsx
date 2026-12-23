@@ -1,6 +1,6 @@
 import type { EntityPropertySchema, ProjectRecord, PropertyFieldDefinition } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadePropertySchemas } from "@inkade/sdk/react";
+import { useInkadePropertySchemas } from "@inkade/client-runtime";
 import { Button, Checkbox, DatePicker, Input, OptionalSelect } from "@inkade/ui";
 import { DatabaseIcon } from "@inkade/ui/icons";
 import type React from "react";

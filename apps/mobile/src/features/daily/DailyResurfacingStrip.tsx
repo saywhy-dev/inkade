@@ -1,6 +1,6 @@
 import type { DocumentId, DocumentSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeRelatedDocuments } from "@inkade/sdk/react";
+import { useInkadeRelatedDocuments } from "@inkade/client-runtime";
 import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { HistoryIcon } from "@solar-icons/react-native/linear/history";

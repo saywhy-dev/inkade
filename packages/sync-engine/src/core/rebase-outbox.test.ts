@@ -700,4 +700,286 @@ describe("settleRejectedInTx", () => {
     expect(secondOutcome).toEqual({ blockedMutationIds: [], rebased: false });
     expect((await outbox.listDeadLetters()).map((d) => d.mutationId)).toEqual(["mut_nested_task"]);
   });
+
+  test("covers baseContentSha256 fallbacks, derived doc patch rebase across jumps, non-doc lifecycle rebase, blob redirect merge, and LWW rejection guards", async () => {
+    const outbox = new MemoryOutboxStore("rebase_outbox_extended");
+    const docId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FC1");
+    const canonicalDocId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FC2");
+    const taskId = asTaskId("tsk_01ARZ3NDEKTSV4RRFFQ69G5FC3");
+    const projectId = asProjectId("prj_01ARZ3NDEKTSV4RRFFQ69G5FC4");
+
+    // 1. prose.patch with empty contentSha256 falls back to sha256Hex(contentMarkdown)
+    const proseNoSha = mutation("mut_prose_empty_sha", 1, {
+      op: "prose.patch",
+      documentId: docId,
+      baseVersion: 1,
+      baseContentSha256: SHA_A,
+      contentMarkdown: "computed body",
+      contentSha256: "",
+      referencedAttachmentIds: [],
+    });
+    const derivedFromEmptySha = mutation("mut_prose_after_empty_sha", 2, prosePatch(docId, "next", 1), {
+      derivedFromMutationId: proseNoSha.mutationId,
+    });
+    // 2. prose.patch backed by blob hash (no contentMarkdown)
+    const proseBlob = mutation("mut_prose_blob", 3, {
+      op: "prose.patch",
+      documentId: docId,
+      baseVersion: 2,
+      baseContentSha256: SHA_A,
+      contentBlobSha256: "blob_sha_123",
+      referencedAttachmentIds: [],
+    });
+    const derivedFromBlob = mutation("mut_prose_after_blob", 4, prosePatch(docId, "after blob", 2), {
+      derivedFromMutationId: proseBlob.mutationId,
+    });
+    // 3. document upsert with contentMarkdown vs contentBlobSha256
+    const docUpsert = mutation("mut_doc_upsert_md", 5, {
+      op: "object.upsert",
+      entityType: "document",
+      entityId: docId,
+      payload: {
+        spaceId: "spc_1" as never,
+        kind: "article",
+        title: "Doc",
+        contentMarkdown: "upsert body",
+      },
+    });
+    const derivedFromUpsert = mutation("mut_prose_after_upsert", 6, prosePatch(docId, "after upsert", 1), {
+      derivedFromMutationId: docUpsert.mutationId,
+    });
+    // 4. task upsert sharing an ID string must not be treated as a document mutation target
+    const otherDocId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FC9");
+    const taskUpsertSameShape = mutation("mut_task_upsert_id", 7, {
+      op: "object.upsert",
+      entityType: "task",
+      entityId: otherDocId as unknown as TaskId,
+      payload: { spaceId: "spc_1" as never, title: "Task" },
+    });
+    const docPatchAfterTaskUpsert = mutation("mut_doc_patch_after_task", 8, docPatch(otherDocId, { title: "untouched" }, 1));
+    // 5. derived document patch rebases across a version jump when upstream is a document patch with matching expectedVersion
+    const upstreamDocPatch = mutation("mut_doc_upstream_jump", 9, docPatch(docId, { title: "v1" }, 1));
+    const derivedDocJump = mutation("mut_doc_derived_jump", 10, docPatch(docId, { pinned: true }, 1), {
+      derivedFromMutationId: upstreamDocPatch.mutationId,
+    });
+    const nonDerivedEarlierDocPatch = mutation("mut_doc_earlier_seq", 0, docPatch(docId, { title: "earlier" }, 3));
+    // 6. upstream object.lifecycle on task rebases subsequent task patch with adjacent expectedVersion
+    const taskLifecycle = mutation("mut_task_lifecycle", 11, {
+      op: "object.lifecycle",
+      entityType: "task",
+      entityId: taskId,
+      transition: "restore",
+      expectedVersion: 2,
+    });
+    const taskPatchAfterLifecycle = mutation("mut_task_after_lifecycle", 12, taskPatch(taskId, { completed: true }, 2));
+    // 7. upstream prose.patch must not rebase a task patch with same version
+    const taskPatchUnrelated = mutation("mut_task_unrelated", 13, taskPatch(taskId, { priority: "p2" }, 1));
+    // 8. in_flight derived mutation must not be rebased on settleAppliedInTx without newVersion
+    const inFlightDerived = mutation("mut_inflight_no_ver", 14, prosePatch(docId, "inflight", 1), {
+      status: "in_flight",
+      derivedFromMutationId: upstreamDocPatch.mutationId,
+    });
+
+    for (const r of [
+      proseNoSha,
+      derivedFromEmptySha,
+      proseBlob,
+      derivedFromBlob,
+      docUpsert,
+      derivedFromUpsert,
+      taskUpsertSameShape,
+      docPatchAfterTaskUpsert,
+      upstreamDocPatch,
+      derivedDocJump,
+      nonDerivedEarlierDocPatch,
+      taskLifecycle,
+      taskPatchAfterLifecycle,
+      taskPatchUnrelated,
+      inFlightDerived,
+    ]) {
+      await outbox.enqueue(r);
+    }
+
+    await withTx(outbox, async (tx) => {
+      await settleAppliedInTx(tx, await tx.getAllMutations(), proseNoSha, { mutationId: proseNoSha.mutationId, status: "applied", newVersion: 2 }, "2026-12-07T00:01:00.000Z");
+      await settleAppliedInTx(tx, await tx.getAllMutations(), proseBlob, { mutationId: proseBlob.mutationId, status: "applied", newVersion: 3 }, "2026-12-07T00:01:01.000Z");
+      await settleAppliedInTx(tx, await tx.getAllMutations(), docUpsert, { mutationId: docUpsert.mutationId, status: "applied", newVersion: 2 }, "2026-12-07T00:01:02.000Z");
+      await settleAppliedInTx(tx, await tx.getAllMutations(), taskUpsertSameShape, { mutationId: taskUpsertSameShape.mutationId, status: "applied", newVersion: 2 }, "2026-12-07T00:01:03.000Z");
+      await settleAppliedInTx(tx, await tx.getAllMutations(), upstreamDocPatch, { mutationId: upstreamDocPatch.mutationId, status: "applied", newVersion: 4 }, "2026-12-07T00:01:04.000Z");
+      await settleAppliedInTx(tx, await tx.getAllMutations(), taskLifecycle, { mutationId: taskLifecycle.mutationId, status: "applied", newVersion: 3 }, "2026-12-07T00:01:05.000Z");
+    });
+
+    const byId = new Map((await outbox.listMutations()).map((m) => [m.mutationId, m]));
+    expect(byId.get("mut_prose_after_empty_sha")?.op).toMatchObject({ baseContentSha256: sha256Hex("computed body"), baseVersion: 2 });
+    expect(byId.get("mut_prose_after_blob")?.op).toMatchObject({ baseContentSha256: "blob_sha_123", baseVersion: 3 });
+    expect(byId.get("mut_prose_after_upsert")?.op).toMatchObject({ baseContentSha256: sha256Hex("upsert body"), baseVersion: 2 });
+    expect(byId.get("mut_doc_patch_after_task")?.op).toMatchObject({ expectedVersion: 1 });
+    expect(byId.get("mut_doc_derived_jump")?.op).toMatchObject({ expectedVersion: 4 });
+    expect(byId.get("mut_doc_earlier_seq")?.op).toMatchObject({ expectedVersion: 3 });
+    expect(byId.get("mut_task_after_lifecycle")?.op).toMatchObject({ expectedVersion: 3 });
+    expect(byId.get("mut_task_unrelated")?.op).toMatchObject({ expectedVersion: 1 });
+    expect(byId.get("mut_inflight_no_ver")?.derivedFromMutationId).toBe(upstreamDocPatch.mutationId);
+
+    // 9. settleAppliedInTx with undefined newVersion clears deps without mutating expectedVersion
+    const noVerUpstream = mutation("mut_nover_up", 20, taskPatch(taskId, { title: "x" }, 3));
+    const noVerDown = mutation("mut_nover_down", 21, taskPatch(taskId, { completed: false }, 3), {
+      derivedFromMutationId: noVerUpstream.mutationId,
+    });
+    await outbox.enqueue(noVerUpstream);
+    await outbox.enqueue(noVerDown);
+    await withTx(outbox, async (tx) => {
+      await settleAppliedInTx(tx, await tx.getAllMutations(), noVerUpstream, { mutationId: noVerUpstream.mutationId, status: "applied" }, "2026-12-07T00:01:06.000Z");
+    });
+    const noVerNext = await outbox.getMutation("mut_nover_down");
+    expect(noVerNext?.derivedFromMutationId).toBeNull();
+    expect(noVerNext?.op).toMatchObject({ expectedVersion: 3 });
+
+    // 10. settleRedirectedInTx merges a blob-backed prose.patch into canonical existing pending prose.patch
+    const redirOutbox = new MemoryOutboxStore("rebase_redirect_blob");
+    const redirSrc = mutation("mut_redir_src", 1, docPatch(docId, { title: "src" }));
+    const existingCanonical = mutation("mut_canon_prose", 2, prosePatch(canonicalDocId, "old md", 5));
+    const incomingBlob = mutation("mut_incoming_blob", 3, {
+      op: "prose.patch",
+      documentId: docId,
+      baseVersion: 5,
+      baseContentSha256: SHA_A,
+      contentBlobSha256: "blob_merged_sha",
+      referencedAttachmentIds: [],
+    });
+    await redirOutbox.enqueue(redirSrc);
+    await redirOutbox.enqueue(existingCanonical);
+    await redirOutbox.enqueue(incomingBlob);
+    await withTx(redirOutbox, async (tx) => {
+      await settleRedirectedInTx(
+        tx,
+        await tx.getAllMutations(),
+        redirSrc,
+        { mutationId: redirSrc.mutationId, status: "redirected", canonicalEntityId: canonicalDocId },
+        "2026-12-07T00:01:07.000Z",
+      );
+    });
+    const mergedBlob = await redirOutbox.getMutation("mut_canon_prose");
+    expect(mergedBlob?.op).toMatchObject({
+      op: "prose.patch",
+      documentId: canonicalDocId,
+      contentBlobSha256: "blob_merged_sha",
+    });
+    expect(await redirOutbox.getMutation("mut_incoming_blob")).toBeNull();
+
+    // 11. LWW rejection guards: project/object_type/user_preferences without tokens dead-letter;
+    // user_preferences with token rebases; non-VERSION_CONFLICT on task patch with token dead-letters.
+    const rejOutbox = new MemoryOutboxStore("rebase_lww_guards");
+    const projNoTok = mutation("mut_proj_notok", 1, {
+      op: "object.patch",
+      entityType: "project",
+      entityId: projectId,
+      patch: { name: "P" },
+    });
+    const typeNoTok = mutation("mut_type_notok", 2, {
+      op: "object.patch",
+      entityType: "object_type",
+      entityId: "custom:card",
+      patch: { name: "Card" },
+    });
+    const prefWithTok = mutation("mut_pref_tok", 3, {
+      op: "object.patch",
+      entityType: "user_preferences",
+      entityId: "me",
+      expectedVersion: 2,
+      patch: { tasks: { viewMode: "list" } },
+    });
+    const prefNoTok = mutation("mut_pref_notok", 4, {
+      op: "object.patch",
+      entityType: "user_preferences",
+      entityId: "me",
+      patch: { tasks: { viewMode: "board" } },
+    });
+    const taskForbidden = mutation("mut_task_forbidden", 5, taskPatch(taskId, { completed: true }, 1));
+    for (const r of [projNoTok, typeNoTok, prefWithTok, prefNoTok, taskForbidden]) {
+      await rejOutbox.enqueue(r);
+    }
+    await withTx(rejOutbox, async (tx) => {
+      expect(await settleRejectedInTx(tx, await tx.getAllMutations(), projNoTok, { mutationId: projNoTok.mutationId, status: "rejected", errorCode: "VERSION_CONFLICT" }, "2026-12-07T00:01:08.000Z")).toEqual({ blockedMutationIds: [], rebased: false });
+      expect(await settleRejectedInTx(tx, await tx.getAllMutations(), typeNoTok, { mutationId: typeNoTok.mutationId, status: "rejected", errorCode: "VERSION_CONFLICT" }, "2026-12-07T00:01:08.000Z")).toEqual({ blockedMutationIds: [], rebased: false });
+      expect(await settleRejectedInTx(tx, await tx.getAllMutations(), prefWithTok, { mutationId: prefWithTok.mutationId, status: "rejected", errorCode: "VERSION_CONFLICT" }, "2026-12-07T00:01:08.000Z")).toEqual({ blockedMutationIds: [], rebased: true });
+      expect(await settleRejectedInTx(tx, await tx.getAllMutations(), prefNoTok, { mutationId: prefNoTok.mutationId, status: "rejected", errorCode: "VERSION_CONFLICT" }, "2026-12-07T00:01:08.000Z")).toEqual({ blockedMutationIds: [], rebased: false });
+      expect(await settleRejectedInTx(tx, await tx.getAllMutations(), taskForbidden, { mutationId: taskForbidden.mutationId, status: "rejected", errorCode: "FORBIDDEN" }, "2026-12-07T00:01:08.000Z")).toEqual({ blockedMutationIds: [], rebased: false });
+    });
+    expect((await rejOutbox.getMutation("mut_pref_tok"))?.status).toBe("pending");
+    expect((await rejOutbox.listDeadLetters()).map((d) => d.mutationId).sort()).toEqual([
+      "mut_pref_notok",
+      "mut_proj_notok",
+      "mut_task_forbidden",
+      "mut_type_notok",
+    ]);
+
+    // 12. Remaining rebase-outbox boundaries: mismatched derived doc patch version, upstream task upsert,
+    // same clientSeq non-derived doc patch, blob redirect merge without contentSha256, in_flight redirect non-merge,
+    // undefined nested expectedVersion, and custom:* top-level-only VERSION_CONFLICT rebase
+    const bOutbox = new MemoryOutboxStore("rebase_outbox_bounds2");
+    const upDoc = mutation("mut_b_up_doc", 2, docPatch(docId, { title: "v1" }, 1));
+    const derivedMismatch = mutation("mut_b_der_mis", 3, docPatch(docId, { pinned: true }, 2), {
+      derivedFromMutationId: upDoc.mutationId,
+    });
+    const sameSeqNonDer = mutation("mut_b_same_seq", 2, docPatch(docId, { icon: "x" }, 3));
+    const upTask = mutation("mut_b_up_task", 4, {
+      op: "object.upsert",
+      entityType: "task",
+      entityId: taskId,
+      payload: { spaceId: "spc_1" as never, title: "t" },
+    });
+    const downTask = mutation("mut_b_down_task", 5, taskPatch(taskId, { completed: true }, 3));
+    for (const r of [upDoc, derivedMismatch, sameSeqNonDer, upTask, downTask]) await bOutbox.enqueue(r);
+    await withTx(bOutbox, async (tx) => {
+      await settleAppliedInTx(tx, await tx.getAllMutations(), upDoc, { mutationId: upDoc.mutationId, status: "applied", newVersion: 4 }, "2026-12-07T00:02:00.000Z");
+      await settleAppliedInTx(tx, await tx.getAllMutations(), upTask, { mutationId: upTask.mutationId, status: "applied", newVersion: 4 }, "2026-12-07T00:02:00.000Z");
+    });
+    expect((await bOutbox.getMutation("mut_b_der_mis"))?.op).toMatchObject({ expectedVersion: 2 });
+    expect((await bOutbox.getMutation("mut_b_same_seq"))?.op).toMatchObject({ expectedVersion: 3 });
+    expect((await bOutbox.getMutation("mut_b_down_task"))?.op).toMatchObject({ expectedVersion: 4 });
+
+    const r2Outbox = new MemoryOutboxStore("rebase_redir_nosha_if");
+    const r2Src = mutation("mut_r2_src", 1, docPatch(docId, { title: "src" }));
+    const r2Canon = mutation("mut_r2_canon", 2, prosePatch(canonicalDocId, "old", 5));
+    const r2BlobNoSha = mutation("mut_r2_blob_nosha", 3, {
+      op: "prose.patch",
+      documentId: docId,
+      baseVersion: 5,
+      baseContentSha256: SHA_A,
+      contentBlobSha256: "blob_nosha",
+      referencedAttachmentIds: [],
+    });
+    const r2InFlight = mutation("mut_r2_inflight", 4, prosePatch(docId, "inflight", 5), {
+      status: "in_flight",
+    });
+    for (const r of [r2Src, r2Canon, r2BlobNoSha, r2InFlight]) await r2Outbox.enqueue(r);
+    await withTx(r2Outbox, async (tx) => {
+      await settleRedirectedInTx(
+        tx,
+        await tx.getAllMutations(),
+        r2Src,
+        { mutationId: r2Src.mutationId, status: "redirected", canonicalEntityId: canonicalDocId },
+        "2026-12-07T00:02:01.000Z",
+      );
+    });
+    const mergedNoShaOp = (await r2Outbox.getMutation("mut_r2_canon"))?.op;
+    expect(mergedNoShaOp && "contentSha256" in mergedNoShaOp).toBe(false);
+    expect((await r2Outbox.getMutation("mut_r2_inflight"))?.op).toMatchObject({ documentId: canonicalDocId });
+
+    const undefNestedTask = mutation("mut_undef_nested", 1, taskPatch(taskId, { title: "t", expectedVersion: undefined }));
+    const customTopLevel = mutation("mut_custom_top", 2, {
+      op: "object.patch",
+      entityType: "custom:note_card",
+      entityId: asObjectId("obj_01ARZ3NDEKTSV4RRFFQ69G5FC8"),
+      expectedVersion: 5,
+      patch: { title: "TopOnly" },
+    });
+    await bOutbox.enqueue(undefNestedTask);
+    await bOutbox.enqueue(customTopLevel);
+    await withTx(bOutbox, async (tx) => {
+      expect(await settleRejectedInTx(tx, await tx.getAllMutations(), undefNestedTask, { mutationId: undefNestedTask.mutationId, status: "rejected", errorCode: "VERSION_CONFLICT" }, "2026-12-07T00:02:02.000Z")).toEqual({ blockedMutationIds: [], rebased: false });
+      expect(await settleRejectedInTx(tx, await tx.getAllMutations(), customTopLevel, { mutationId: customTopLevel.mutationId, status: "rejected", errorCode: "VERSION_CONFLICT" }, "2026-12-07T00:02:02.000Z")).toEqual({ blockedMutationIds: [], rebased: true });
+    });
+    expect((await bOutbox.getMutation("mut_custom_top"))?.status).toBe("pending");
+  });
 });

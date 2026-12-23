@@ -1,3 +1,4 @@
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import type {
   BatchOutlineNodesResult,
   DocumentId,
@@ -10,10 +11,10 @@ import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   isOfflineOrNetworkFailure,
-  useInkadeClient,
   useLocalFirstOutlineBatch,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { recordContinueLastOutlineFromBatch } from "../../lib/continue-last-record.ts";
@@ -115,9 +116,9 @@ export function useDocumentOutlineBatchMutations({
               applyNodesToCache: (nodes) =>
                 queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes),
               onPartialOrSuccessInvalidate: () =>
-                void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(resolvedDocId) }),
+                void invalidateQueryKey(queryClient, inkadeQueryKeys.document(resolvedDocId)),
               onFullFailureInvalidate: () =>
-                void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(resolvedDocId) }),
+                void invalidateQueryKey(queryClient, inkadeQueryKeys.outlineNodes(resolvedDocId)),
               t,
             }),
           isNetworkFailure: (err) => isOfflineOrNetworkFailure(err, null),

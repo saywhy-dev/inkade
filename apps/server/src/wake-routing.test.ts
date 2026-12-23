@@ -928,4 +928,117 @@ describe("V2 Wake Routing: 3-tier mention routing, task_delegated/cancel_request
     expect(reverted.cancelRevertStatusId).toBeNull();
     expect(reverted.delegatedBindingId).toBeNull();
   });
+
+  test("threads.ts gates mutating audit on consumeSteering/markDelivered, forwards cancel force, and long-polls POST /wake/poll when timeoutMs > 0", async () => {
+    const { baseUrl, instance } = await startPhase48Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const doc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Threads Route Branches",
+      contentMarkdown: "# Threads",
+    });
+    const binding = await ownerSdk.threadBindings.upsert({
+      target: { entityType: "document", entityId: doc.id },
+      adeKind: "codex",
+      externalThreadId: "codex_route_branches_1",
+      title: "Route Branches Binding",
+      status: "running",
+    });
+
+    // 1. GET binding without consumeSteering=true emits no mutating audit/poke; with consumeSteering=true consumes queued steer.
+    const logsBefore = await instance.kernel.syncAudit.listAuditLogs(DEFAULT_WORKSPACE_ID, {
+      limit: 500,
+    });
+    const getReadCountBefore = logsBefore.filter((l) => l.action === "get_thread_binding").length;
+
+    const getPure = await fetch(`${baseUrl}/api/v1/thread-bindings/${binding.id}`);
+    expect(getPure.status).toBe(200);
+    const logsAfterPure = await instance.kernel.syncAudit.listAuditLogs(DEFAULT_WORKSPACE_ID, {
+      limit: 500,
+    });
+    expect(logsAfterPure.filter((l) => l.action === "get_thread_binding").length).toBe(
+      getReadCountBefore,
+    );
+
+    await ownerSdk.threadBindings.steer(binding.id, { text: "Consume me", mode: "queued" });
+    const getConsumed = await fetch(
+      `${baseUrl}/api/v1/thread-bindings/${binding.id}?consumeSteering=true`,
+    );
+    expect(getConsumed.status).toBe(200);
+    const logsAfterConsume = await instance.kernel.syncAudit.listAuditLogs(DEFAULT_WORKSPACE_ID, {
+      limit: 500,
+    });
+    expect(logsAfterConsume.filter((l) => l.action === "get_thread_binding").length).toBe(
+      getReadCountBefore + 1,
+    );
+
+    // 2. POST /wake/poll with markDelivered: false is a pure peek (no wake.poll audit row, wake remains pending).
+    const wakePeekCountBefore = logsAfterConsume.filter((l) => l.action === "poll_wake_events").length;
+    const peekRes = await fetch(`${baseUrl}/api/v1/wake/poll`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        adeKind: "codex",
+        externalThreadId: "codex_route_branches_1",
+        markDelivered: false,
+      }),
+    });
+    expect(peekRes.status).toBe(200);
+    const peekBody = (await peekRes.json()) as { wakes: unknown[] };
+    expect(peekBody.wakes.length).toBeGreaterThanOrEqual(1);
+    const logsAfterPeek = await instance.kernel.syncAudit.listAuditLogs(DEFAULT_WORKSPACE_ID, {
+      limit: 500,
+    });
+    expect(logsAfterPeek.filter((l) => l.action === "poll_wake_events").length).toBe(wakePeekCountBefore);
+
+    // Drain the pending wake with markDelivered: true.
+    const drainRes = await fetch(`${baseUrl}/api/v1/wake/poll`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        adeKind: "codex",
+        externalThreadId: "codex_route_branches_1",
+        markDelivered: true,
+      }),
+    });
+    expect(drainRes.status).toBe(200);
+    const logsAfterDrain = await instance.kernel.syncAudit.listAuditLogs(DEFAULT_WORKSPACE_ID, {
+      limit: 500,
+    });
+    expect(logsAfterDrain.filter((l) => l.action === "poll_wake_events").length).toBe(
+      wakePeekCountBefore + 1,
+    );
+
+    // 3. POST /wake/poll with empty queue and timeoutMs > 0 enters wait loop and receives wake enqueued shortly after.
+    const waitPromise = fetch(`${baseUrl}/api/v1/wake/poll`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        adeKind: "codex",
+        externalThreadId: "codex_route_branches_1",
+        timeoutMs: 1500,
+      }),
+    });
+    setTimeout(() => {
+      void ownerSdk.threadBindings.steer(binding.id, { text: "Arrived during long poll", mode: "queued" });
+    }, 60);
+    const waitedRes = await waitPromise;
+    expect(waitedRes.status).toBe(200);
+    const waitedBody = (await waitedRes.json()) as {
+      wakes: readonly { formattedPromptText: string }[];
+    };
+    expect(waitedBody.wakes).toHaveLength(1);
+    expect(waitedBody.wakes[0]?.formattedPromptText).toContain("Arrived during long poll");
+
+    // 4. POST /thread-bindings/:id/cancel with force: true cancels immediately instead of only requesting cancel.
+    const cancelRes = await fetch(`${baseUrl}/api/v1/thread-bindings/${binding.id}/cancel`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reason: "Immediate stop", force: true }),
+    });
+    expect(cancelRes.status).toBe(200);
+    const cancelBody = (await cancelRes.json()) as { binding: { status: string; releasedAt: string | null } };
+    expect(cancelBody.binding.status).toBe("canceled");
+  });
 });

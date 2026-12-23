@@ -30,7 +30,7 @@ import {
   WEB_TEST_ISO,
 } from "../../test-utils/factories.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
-import { useInkadeProject } from "@inkade/sdk/react";
+import { useInkadeProject } from "@inkade/client-runtime";
 import { ProjectTasksSection } from "./ProjectTasksSection.tsx";
 import { ProjectsView } from "./ProjectsView.tsx";
 

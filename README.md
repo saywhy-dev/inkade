@@ -253,7 +253,7 @@ bun run --cwd apps/mobile test
 
 ## Architecture (Enterprise Kernel V2 · Foundation V3)
 
-Inkade runs a single-process Hono backend with strict write-path convergence (`Transport -> PrincipalResolver -> CommandPipeline -> InkadeDbKernel -> PostCommitQueue`) and a strict five-layer unidirectional monorepo DAG (`L0 core/i18n -> L1 db/sync-engine -> L2 sdk/ade-kit/cli -> L3 ui/editor/editor-host -> L4 apps/*`).
+Inkade runs a single-process Hono backend with strict write-path convergence (`Transport -> PrincipalResolver -> CommandPipeline -> InkadeDbKernel -> PostCommitQueue`) and a strict unidirectional monorepo DAG (`L0 core/i18n -> L1 db/sync-engine · L1.5 migration-core -> L2 sdk (zero sync-engine)/ade-kit/cli -> L2.5 client-runtime -> L3 ui/editor/editor-host -> L4 apps/*`).
 
 ```mermaid
 flowchart LR
@@ -268,9 +268,9 @@ flowchart LR
 
 | Kernel Layer | Implementation & Verified Metrics |
 | :--- | :--- |
-| **Frozen Baseline + Incremental Migrations** | `0000_enterprise_kernel.sql` (**64 tables** + **5 guidance trust triggers**), `0001_fts5.sql` (`search_fts` **10 columns**, **7 `UNINDEXED`**), `0002_index_jobs.sql`, and `0003_worker_jobs_and_fts_leases.sql` → **67 non-shadow SQLite tables** total (+ `search_fts` virtual table). Protected by `check:drizzle-immutability`. |
+| **Frozen Baseline + Incremental Migrations** | `0000_enterprise_kernel.sql` (**64 tables** + **5 guidance trust triggers**), `0001_fts5.sql` (`search_fts` **10 columns**, **7 `UNINDEXED`**), `0002_index_jobs.sql`, `0003_worker_jobs_and_fts_leases.sql`, and `0004_query_indexes.sql` → **67 non-shadow SQLite tables** total (+ `search_fts` virtual table). Protected by `check:drizzle-immutability`. |
 | **Unified Object Root & Cascade Integrity** | `objects(type_id, id)` root unifies **27 built-in `CORE_ENTITY_TYPES`** (**18 Class A + 8 Class B + 1 Derived**) plus zero-DDL `custom:*` open objects and **49 `ID_PREFIXES`**. **11 polymorphic tables** enforce composite FK `ON DELETE CASCADE` (`PRAGMA foreign_key_check = 0`, verified by `check:orphans`). |
-| **Single Kernel & Write Pipeline** | Concrete `InkadeDbKernel` (`packages/db`) exposes `sqlite` / `db` / `tx` and **7 domain Stores** (`object`, `work`, `proseTree`, `blob`, `searchRag`, `syncAudit`, `workspaceAuth`). All REST, `/mcp`, Import Hub, Sync V4 Push, and background writes converge through `CommandPipeline` (lock-free `prepare` + short `commit` + `PostCommitQueue`). |
+| **Single Kernel & Write Pipeline** | Concrete `InkadeDbKernel` (`packages/db`) exposes `sqlite` / `db` / `tx` and **8 domain Stores** (`object`, `work`, `proseTree`, `blob`, `searchRag`, `workerJobs`, `syncAudit`, `workspaceAuth`). All REST, `/mcp`, Import Hub, Sync V4 Push, and background writes converge through `CommandPipeline` (lock-free `prepare` + short `commit` + `PostCommitQueue`). |
 | **Unified Query Compiler** | `ObjectQueryAST -> SQLite SQL` compiles queries identically for server tables and local SQLite replicas — mandatory `scopeFilter`, `?` parameter binding, keyset cursors (zero `OFFSET`), and `[custom:, custom;)` B-tree range scans. |
 | **Web Surfaces (Router SSOT)** | `/daily`, `/daily/$date`, `/tasks`, `/projects`, `/projects/$projectId`, `/inbox` (4-bucket triage queue), `/library`, `/spaces/$spaceId`, `/docs/new`, `/docs/$docId`, `/graph`, `/trash`, `/settings/$section` (15 canonical sections), `/share/$token`, `/site/$slug`, `/clipper/pair`, `/quick-capture`, `/invite/$token`. Legacy `/search` redirects `inkade://ask` deep links to `/library`. |
 
@@ -360,26 +360,28 @@ See [`docs/INTEGRATION-GUIDE.md`](./docs/INTEGRATION-GUIDE.md) for complete SDK,
 | **Self-Hosted Server** | `apps/server` | Single-container Bun/Hono + SQLite WAL + optional `docker-compose.split.yml` workers, S3/R2/MinIO blobs & Litestream WAL replication |
 
 <details>
-<summary>Monorepo Layout (11 packages · 5 apps)</summary>
+<summary>Monorepo Layout (13 packages · 5 apps)</summary>
 
 ```text
-packages/core          Zero-IO domain SSOT: ENTITY_REGISTRY (27 types), pure/protocol-lite/worker-safe subpaths, ObjectQueryAST, Sync V4, MCP V2.5 (40 tools)
-packages/i18n          100% key-symmetric en-US & zh-CN catalogs enforced by check:i18n & ESLint
-packages/clipper-core  Shared web extractor (defuddle/full + 8 site adapters) & Turndown/Liquid template engine
-packages/db            Frozen GA Drizzle baseline (64 tables) + incremental migrations (67 total) + InkadeDbKernel & 7 Domain Stores
-packages/sync-engine   Unified Web/Mobile SQLite dual-zone Sync V4 engine (., ./sqlite-adapter, ./browser with wa-sqlite)
-packages/sdk           Zero-Zod typed client (., ./embed, ./react) + zero-DOM lifecycle controllers
-packages/ade-kit       Host-neutral project->Space routing, thread sync & steering helpers
-packages/cli           Companion CLI (inkade mcp | hook | watch | profile | doctor | auth)
-packages/ui            Control UI + Base UI + Tailwind v4 + 3 CSS skins + 4 semantic icon packs (242 glyphs)
-packages/editor        Unidirectional DAG Tiptap/ProseMirror suite (+ ./task-embed, ./katex-css), Shiki, Mermaid, KaTeX & PDF
-packages/editor-host   Standalone zero-route offline editor host (dist synced directly to apps/mobile/assets/web-dist)
+packages/core            Zero-IO domain SSOT: ENTITY_REGISTRY (27 types), pure/protocol-lite/worker-safe subpaths, ObjectQueryAST, Sync V4, MCP V2.5 (40 tools)
+packages/i18n            100% key-symmetric en-US & zh-CN catalogs enforced by check:i18n & ESLint
+packages/migration-core  L1.5 cross-surface migration orchestration (depends solely on @inkade/core)
+packages/clipper-core    Shared web extractor (defuddle/full + 8 site adapters) & Turndown/Liquid template engine
+packages/db              Frozen GA Drizzle baseline (64 tables) + incremental migrations (67 total) + InkadeDbKernel & 8 Domain Stores
+packages/sync-engine     Unified Web/Mobile SQLite dual-zone Sync V4 engine (., ./sqlite-adapter, ./browser with wa-sqlite)
+packages/sdk             Zero-Zod HTTP/SSE typed client (., ./embed, ./react) + DraftSafetyController (zero @inkade/sync-engine)
+packages/client-runtime  L2.5 headless runtime converging core + sdk + sync-engine (controllers/, queries/, mutations/, sync/, replica/, SYNCED_ENTITY_CACHE_REGISTRY)
+packages/ade-kit         Host-neutral project->Space routing, thread sync & steering helpers
+packages/cli             Companion CLI (inkade mcp | hook | watch | profile | doctor | auth)
+packages/ui              Control UI + Base UI + Tailwind v4 + 3 CSS skins + 4 semantic icon packs (242 glyphs)
+packages/editor          Unidirectional DAG Tiptap/ProseMirror suite (+ ./task-embed, ./katex-css), Shiki, Mermaid, KaTeX & PDF
+packages/editor-host     Standalone zero-route offline editor host (dist synced directly to apps/mobile/assets/web-dist)
 
-apps/server            Hono backend: 30+ domain REST routes, /mcp V2.5, SSE, Sync V4, Dual-Origin Sandbox, optional worker plane
-apps/web               React 19 + Vite workspace, wa-sqlite offline PWA, /quick-capture, /share & /site
-apps/clipper           MIT MV3 Chrome/Edge/Firefox web clipper with strict Runtime Split bundle budgets
-apps/desktop           Tauri v2 shell + Local Standalone Sidecar + SHA-256 verified Markdown directory mirror
-apps/mobile            Native-First Expo React Native app + expo-sqlite Sync V4 + embedded @inkade/editor-host
+apps/server              Hono backend: 30+ domain REST routes, /mcp V2.5, SSE, Sync V4, Dual-Origin Sandbox, optional worker plane
+apps/web                 React 19 + Vite workspace, wa-sqlite offline PWA, /quick-capture, /share & /site
+apps/clipper             MIT MV3 Chrome/Edge/Firefox web clipper with strict Runtime Split bundle budgets
+apps/desktop             Tauri v2 shell + Local Standalone Sidecar + SHA-256 verified Markdown directory mirror
+apps/mobile              Native-First Expo React Native app + expo-sqlite Sync V4 + embedded @inkade/editor-host
 ```
 
 </details>
@@ -392,7 +394,7 @@ bun run check:static             # 21 concurrent gates: licenses, privacy-hygien
 bun run lint                     # 5-shard uncached ESLint (inkade-arch/* rules & zero hardcoded UI strings)
 bun run typecheck                # Incremental TypeScript checks across all workspaces, scripts & e2e
 bun run test                     # Sharded parallel unit/property suites + isolated perf benchmarks
-bun run check:coverage           # LCOV line coverage ratchet (23 buckets: 22 active + 1 retired replacement guard)
+bun run check:coverage           # LCOV line coverage ratchet (24 buckets: 23 active + 1 retired replacement guard)
 bun run test:mutation            # AST mutation testing (timeout excluded from kills)
 bun run build:web && bun run scripts/check-web-bundle-budget.ts
 bun run prepare:mobile-editor    # Build @inkade/editor-host, sync to apps/mobile/assets/web-dist & verify SHA-256 parity
@@ -407,6 +409,6 @@ bun run test:e2e                 # Playwright E2E (incl. offline SQLite chaos, E
 ## Documentation & License
 
 - [Architecture Blueprint](./docs/ARCHITECTURE.md) · [Tech Stack & ADRs](./docs/TECH-STACK.md) · [Deployment Guide](./docs/DEPLOYMENT.md) · [Host Integration Guide](./docs/INTEGRATION-GUIDE.md) · [UX Design System](./docs/UX-DESIGN-SYSTEM.md) · [Mobile Architecture](./docs/MOBILE-ARCHITECTURE.md) · [Web Clipper Architecture](./docs/CLIPPER-ARCHITECTURE.md)
-- [Development Standards](./docs/DEVELOPMENT-STANDARDS.md) · [Code Hygiene Spec](./docs/CODE-HYGIENE-LIVING-SPEC.md) · [Gate Ledger](./GATES.md) · [Security Policy](./SECURITY.md) · [Changelog](./CHANGELOG.md) · [Third-Party Notices](./THIRD-PARTY-NOTICES.md)
+- [Development Standards](./docs/DEVELOPMENT-STANDARDS.md) · [Gate Ledger](./GATES.md) · [Security Policy](./SECURITY.md) · [Changelog](./CHANGELOG.md) · [Third-Party Notices](./THIRD-PARTY-NOTICES.md)
 
 Licensed under the **[MIT License](./LICENSE)** — strictly permissive dependencies (MIT / Apache-2.0 / BSD / ISC / CC0-1.0); zero AGPL, GPL, or BSL code anywhere in the runtime graph (enforced by `bun run check:licenses`).

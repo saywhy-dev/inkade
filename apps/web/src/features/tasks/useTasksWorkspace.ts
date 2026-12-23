@@ -1,6 +1,6 @@
 import { TASKS_VIEW_MODES, type EntityCommentId, type TaskBucket, type TaskId, type TaskRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeTask } from "@inkade/sdk/react";
+import { useInkadeTask } from "@inkade/client-runtime";
 import { useRouter } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

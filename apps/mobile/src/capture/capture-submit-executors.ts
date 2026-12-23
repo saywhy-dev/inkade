@@ -19,7 +19,7 @@ import type {
   LocalFirstDailyAppendInput,
   LocalFirstOutlineBatchInput,
   LocalFirstOutlineBatchResult,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { refreshPendingMutationCount } from "../api/client.ts";
 import { resolveCaptureDocumentKind } from "../lib/capture-intent.ts";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";

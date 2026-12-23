@@ -5,6 +5,7 @@ import {
   type ProjectMilestoneId,
   type ProjectMilestoneRecord,
   type ProjectRecord,
+  type ProjectWithTaskStats,
   type Space,
   type SpaceId,
   type TaskPriority,
@@ -13,29 +14,26 @@ import {
   type WorkflowStateRecord,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { LocalReplicaStore } from "@inkade/sync-engine";
-import {
-  useInkadeProjectMilestones,
-  useInkadeProjects,
-  useInkadeSpaces,
-} from "@inkade/sdk/react";
+import { useInkadeProjectMilestones } from "@inkade/client-runtime";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { FlagIcon } from "@solar-icons/react-native/linear/flag";
 import { FolderIcon } from "@solar-icons/react-native/linear/folder";
 import { LayersIcon } from "@solar-icons/react-native/linear/layers";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle } from "react-native";
 import { MobileCard, MobileChip, MobileRow } from "../../components/native/index.ts";
 import { selectActiveSpaces } from "../../lib/view-models.ts";
-import { useOptionalLocalVaultSession } from "../../providers/MobileSdkSyncProvider.tsx";
 import {
-  readLocalVaultProjects,
-  readLocalVaultSpaces,
-  useLocalVaultReplicaValue,
-} from "../../shell/local-vault-queries.ts";
+  useMobileWorkspaceDataAdapter,
+  useWorkspaceAdapterValue,
+} from "../../providers/workspace-data-adapter-context.ts";
+import { useIsLocalVaultMode } from "../../shell/local-only-capability-ui.ts";
 import { isMobileWorkspaceQueryEnabled } from "../../shell/mobile-session-mode.ts";
 import { useAppStore } from "../../store/app-store.ts";
+
+const EMPTY_SPACES: readonly Space[] = [];
+const EMPTY_PROJECTS: readonly ProjectWithTaskStats[] = [];
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import {
@@ -220,7 +218,7 @@ function TaskDetailProjectRow({
 function TaskDetailMilestoneRow({
   task,
   canWrite,
-  isLocalOnly,
+  isLocalVaultMode,
   milestones,
   currentMilestone,
   isPickerOpen,
@@ -229,7 +227,7 @@ function TaskDetailMilestoneRow({
 }: {
   readonly task: TaskRecord;
   readonly canWrite: boolean;
-  readonly isLocalOnly: boolean;
+  readonly isLocalVaultMode: boolean;
   readonly milestones: readonly ProjectMilestoneRecord[];
   readonly currentMilestone: ProjectMilestoneRecord | null;
   readonly isPickerOpen: boolean;
@@ -240,12 +238,12 @@ function TaskDetailMilestoneRow({
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const showLocalUnavailable = isLocalOnly && Boolean(task.projectId);
+  const showLocalUnavailable = isLocalVaultMode && Boolean(task.projectId);
   if (!task.projectId || (!showLocalUnavailable && milestones.length === 0 && task.milestoneId === null)) {
     return null;
   }
   const editable =
-    !isLocalOnly && canWrite && Boolean(onSelectMilestone) && milestones.length > 0;
+    !isLocalVaultMode && canWrite && Boolean(onSelectMilestone) && milestones.length > 0;
   let subtitle: string;
   if (showLocalUnavailable) {
     subtitle = task.milestoneId
@@ -303,7 +301,7 @@ function TaskDetailMilestoneRow({
 function TaskDetailStatusAndProjectSection({
   task,
   canWrite,
-  isLocalOnly,
+  isLocalVaultMode,
   project,
   spaces,
   projects,
@@ -318,7 +316,7 @@ function TaskDetailStatusAndProjectSection({
 }: {
   readonly task: TaskRecord;
   readonly canWrite: boolean;
-  readonly isLocalOnly: boolean;
+  readonly isLocalVaultMode: boolean;
   readonly project?: ProjectRecord | null | undefined;
   readonly spaces: readonly Space[];
   readonly projects: readonly ProjectRecord[];
@@ -402,7 +400,7 @@ function TaskDetailStatusAndProjectSection({
         <TaskDetailMilestoneRow
           task={task}
           canWrite={canWrite}
-          isLocalOnly={isLocalOnly}
+          isLocalVaultMode={isLocalVaultMode}
           milestones={milestones}
           currentMilestone={currentMilestone}
           isPickerOpen={editingField === "milestone_picker"}
@@ -504,54 +502,38 @@ export function TaskDetailMetaSection({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const isLocalOnly = useAppStore((s) => s.sessionMode === "local_only");
+  const adapter = useMobileWorkspaceDataAdapter();
+  const isLocalVaultMode = useIsLocalVaultMode();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const isQueryEnabled = useAppStore(isMobileWorkspaceQueryEnabled);
-  const remoteEnabled = !isLocalOnly && isConnected;
-  const localVaultSession = useOptionalLocalVaultSession();
-  const spacesQuery = useInkadeSpaces({ enabled: remoteEnabled && !spacesProp });
-  const projectsQuery = useInkadeProjects(
-    { includeArchived: false },
-    { enabled: remoteEnabled && !projectsProp },
-  );
-  const milestonesQuery = useInkadeProjectMilestones(task.projectId ? task.projectId : undefined, {
-    enabled: remoteEnabled && Boolean(task.projectId),
-  });
-  const readTaskDetailSpaces = useCallback(
-    (replica: LocalReplicaStore) => readLocalVaultSpaces(replica, { includeArchived: false }),
-    [],
-  );
-  const readTaskDetailProjects = useCallback(
-    (replica: LocalReplicaStore) => readLocalVaultProjects(replica),
-    [],
-  );
-  const localSpaces = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled && !spacesProp,
-    readTaskDetailSpaces,
-    [],
+  const spacesQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled && !spacesProp,
+    (activeAdapter) => activeAdapter.spaces.list({ includeArchived: false }),
+    EMPTY_SPACES,
     "task-detail-spaces",
   );
-  const localProjects = useLocalVaultReplicaValue(
-    localVaultSession,
-    isLocalOnly && isQueryEnabled && !projectsProp,
-    readTaskDetailProjects,
-    [],
+  const projectsQuery = useWorkspaceAdapterValue(
+    adapter,
+    isQueryEnabled && !projectsProp,
+    (activeAdapter) => activeAdapter.projects.list({ includeArchived: false }),
+    EMPTY_PROJECTS,
     "task-detail-projects",
   );
+  const milestonesQuery = useInkadeProjectMilestones(task.projectId ? task.projectId : undefined, {
+    enabled: !isLocalVaultMode && isConnected && Boolean(task.projectId),
+  });
   const milestones = useMemo<readonly ProjectMilestoneRecord[]>(() => {
-    if (!task.projectId || isLocalOnly || !milestonesQuery.data) return [];
+    if (!task.projectId || isLocalVaultMode || !milestonesQuery.data) return [];
     return milestonesQuery.data;
-  }, [isLocalOnly, milestonesQuery.data, task.projectId]);
+  }, [isLocalVaultMode, milestonesQuery.data, task.projectId]);
   const spaces = useMemo(
-    () => spacesProp ?? selectActiveSpaces(isLocalOnly ? localSpaces.data : (spacesQuery.data ?? [])),
-    [isLocalOnly, localSpaces.data, spacesProp, spacesQuery.data],
+    () => spacesProp ?? selectActiveSpaces(spacesQuery.data),
+    [spacesProp, spacesQuery.data],
   );
   const projects = useMemo(
-    () =>
-      projectsProp ??
-      (isLocalOnly ? localProjects.data : (projectsQuery.data ?? []).filter((p) => p.archivedAt === null)),
-    [isLocalOnly, localProjects.data, projectsProp, projectsQuery.data],
+    () => projectsProp ?? projectsQuery.data.filter((p) => p.archivedAt === null),
+    [projectsProp, projectsQuery.data],
   );
 
   const [datePickerTarget, setDatePickerTarget] = useState<"scheduledDate" | "dueDate" | null>(null);
@@ -581,7 +563,7 @@ export function TaskDetailMetaSection({
       <TaskDetailStatusAndProjectSection
         task={task}
         canWrite={canWrite}
-        isLocalOnly={isLocalOnly}
+        isLocalVaultMode={isLocalVaultMode}
         project={project}
         spaces={spaces}
         projects={projects}

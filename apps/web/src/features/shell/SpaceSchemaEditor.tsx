@@ -10,10 +10,7 @@ import {
   type TemplateId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  useInkadePropertySchemas,
-  useLocalFirstEntityPropertyMutations,
-} from "@inkade/sdk/react";
+import { useInkadePropertySchemas, useLocalFirstEntityPropertyMutations } from "@inkade/client-runtime";
 import {
   Button,
   Dialog,

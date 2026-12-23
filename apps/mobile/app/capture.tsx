@@ -82,7 +82,6 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
   const insets = useSafeAreaInsets();
   const connection = useAppStore((s) => s.connection);
   const sessionMode = useAppStore((s) => s.sessionMode);
-  const sessionExpired = useAppStore((s) => s.sessionExpired);
   const isOnline = useAppStore((s) => s.isOnline);
   const keyboardHeight = useActiveKeyboardHeight();
 
@@ -126,15 +125,14 @@ function CaptureComposer({ mediaAdapter }: CaptureModalScreenProps): React.React
   });
 
   const clipUrlMode = isCaptureClipUrlMode(submission.form.mode, submission.form.target);
-  const isLocalOnly = sessionMode === "local_only";
   const hasTaskTitle =
     submission.form.mode === MOBILE_CAPTURE_MORPH_MODES.byKey.Task &&
     submission.form.title.trim().length > 0;
   const canSave =
     !submission.submitting &&
-    (isLocalOnly || (connection.status === "connected" && !sessionExpired)) &&
+    submission.canSubmitInSession &&
     (clipUrlMode
-      ? !isLocalOnly && submission.form.url.trim().length > 0
+      ? submission.supportsClipUrl && submission.form.url.trim().length > 0
       : submission.form.content.trim().length > 0 ||
         hasTaskTitle ||
         submission.hasStagedShareAttachment ||

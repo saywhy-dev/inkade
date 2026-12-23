@@ -175,6 +175,157 @@ function isSelfTriggeredWake(params: {
   return false;
 }
 
+async function resolveWakeBindingAndSession(
+  kernel: WakeServiceKernel,
+  principal: Principal,
+  loaded: LoadedEntityTarget,
+  input: EnqueueWakeInput,
+): Promise<{
+  readonly resolvedBinding: AdeThreadBinding | null;
+  readonly resolvedBridgeSession: BridgeSessionRecord | null;
+}> {
+  if (input.bindingId) {
+    const resolvedBinding = await kernel.object.getThreadBindingById(
+      principal.workspaceId,
+      input.bindingId,
+    );
+    if (!resolvedBinding) {
+      throw new InkadeError("NOT_FOUND", `Thread binding "${input.bindingId}" not found`);
+    }
+    if (
+      resolvedBinding.target.entityType !== loaded.target.entityType ||
+      resolvedBinding.target.entityId !== loaded.target.entityId
+    ) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Thread binding "${input.bindingId}" does not belong to ${loaded.target.entityType} "${loaded.target.entityId}"`,
+      );
+    }
+    return { resolvedBinding, resolvedBridgeSession: null };
+  }
+
+  if (!input.bridgeSessionId) {
+    return { resolvedBinding: null, resolvedBridgeSession: null };
+  }
+
+  const resolvedBridgeSession = await kernel.object.getBridgeSessionById(
+    principal.workspaceId,
+    input.bridgeSessionId,
+  );
+  if (!resolvedBridgeSession) {
+    throw new InkadeError("NOT_FOUND", `Bridge session "${input.bridgeSessionId}" not found`);
+  }
+  assertBridgeSessionNotForeign(principal, resolvedBridgeSession);
+  const resolvedBinding = await kernel.object.upsertThreadBinding(
+    principal.workspaceId,
+    {
+      target: loaded.target,
+      spaceId: loaded.spaceId,
+      adeKind: resolvedBridgeSession.adeKind,
+      externalWorkspaceId: resolvedBridgeSession.workspacePath,
+      externalThreadId: resolvedBridgeSession.externalThreadId,
+      title: loaded.title,
+      status: ADE_THREAD_STATUSES.byKey.Running,
+      lastSummary: input.summary.slice(0, 120),
+      unreadResult: false,
+    },
+    { createdByTokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null },
+  );
+  return { resolvedBinding, resolvedBridgeSession };
+}
+
+function resolveWakeTargetCoordinates(
+  input: EnqueueWakeInput,
+  resolvedBinding: AdeThreadBinding | null,
+  resolvedBridgeSession: BridgeSessionRecord | null,
+): {
+  readonly effectiveBindingId: ThreadBindingId | null;
+  readonly targetAdeKind: string | null;
+  readonly targetExternalThreadId: string | null;
+  readonly targetWorkspacePath: string | null;
+} {
+  return {
+    effectiveBindingId: resolvedBinding?.id ?? null,
+    targetAdeKind:
+      input.targetAdeKind ?? resolvedBinding?.adeKind ?? resolvedBridgeSession?.adeKind ?? null,
+    targetExternalThreadId:
+      input.targetExternalThreadId ??
+      resolvedBinding?.externalThreadId ??
+      resolvedBridgeSession?.externalThreadId ??
+      null,
+    targetWorkspacePath:
+      input.targetWorkspacePath ??
+      resolvedBridgeSession?.workspacePath ??
+      resolvedBinding?.externalWorkspaceId ??
+      null,
+  };
+}
+
+function resolveWakeSenderIdentity(
+  principal: Principal,
+  input: EnqueueWakeInput,
+): { readonly senderKind: WakeSenderKind; readonly senderName: string } {
+  // Never allow an API token principal to forge "owner" sender trust.
+  let senderKind: WakeSenderKind =
+    input.senderKind ?? (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "owner" : "system");
+  if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token && senderKind === WAKE_SENDER_KINDS.byKey.Owner) {
+    senderKind = WAKE_SENDER_KINDS.byKey.System;
+  }
+  const senderName =
+    input.senderName?.trim() ||
+    (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "Owner" : principal.tokenName || "Agent");
+  return { senderKind, senderName };
+}
+
+function buildCoalescedWakePatch(params: {
+  readonly existing: WakeEnvelope;
+  readonly senderKind: WakeSenderKind;
+  readonly senderName: string;
+  readonly reason: EnqueueWakeInput["reason"];
+  readonly target: EntityRef;
+  readonly targetTitle: string;
+  readonly summary: string;
+  readonly messageText: string;
+}) {
+  const { existing, senderKind, senderName, reason, target, targetTitle, summary, messageText } = params;
+  const mergedSenderKind = pickLeastTrustedWakeSender(existing.senderKind, senderKind);
+  let mergedSenderName: string;
+  if (mergedSenderKind === senderKind && senderKind !== existing.senderKind) {
+    mergedSenderName = senderName;
+  } else if (existing.senderName === senderName) {
+    mergedSenderName = senderName;
+  } else {
+    mergedSenderName = `${existing.senderName}, ${senderName}`.slice(0, 80);
+  }
+  const previousBody = extractWakeFeedbackBody(existing.formattedPromptText);
+  const combinedMessageText = `${previousBody}\n\n${messageText.trim()}`.trim();
+  const mergedPromptText = formatWakePromptText({
+    wakeId: existing.id,
+    reason,
+    senderKind: mergedSenderKind,
+    senderName: mergedSenderName,
+    target,
+    targetTitle,
+    summary,
+    messageText: combinedMessageText,
+    createdAt: existing.createdAt,
+  });
+  const mergedSourcePayload: WakeSourcePayload = {
+    ...existing.sourcePayload,
+    reason,
+    senderKind: mergedSenderKind,
+    senderName: mergedSenderName,
+    summary,
+  };
+  return {
+    senderKind: mergedSenderKind,
+    senderName: mergedSenderName,
+    summary,
+    formattedPromptText: mergedPromptText,
+    sourcePayload: mergedSourcePayload,
+  };
+}
+
 export async function enqueueWakeOp(params: {
   readonly kernel: WakeServiceKernel;
   readonly sseHub: SseHub;
@@ -189,67 +340,18 @@ export async function enqueueWakeOp(params: {
 
   const outcome = await kernel.tx.runInTx(async () => {
     const { loaded } = await authorizeTargetEntity(kernel, principal, input.target, "append");
-
-    let resolvedBinding: AdeThreadBinding | null = null;
-    if (input.bindingId) {
-      resolvedBinding = await kernel.object.getThreadBindingById(
-        principal.workspaceId,
-        input.bindingId,
-      );
-      if (!resolvedBinding) {
-        throw new InkadeError("NOT_FOUND", `Thread binding "${input.bindingId}" not found`);
-      }
-      if (
-        resolvedBinding.target.entityType !== loaded.target.entityType ||
-        resolvedBinding.target.entityId !== loaded.target.entityId
-      ) {
-        throw new InkadeError(
-          "VALIDATION_ERROR",
-          `Thread binding "${input.bindingId}" does not belong to ${loaded.target.entityType} "${loaded.target.entityId}"`,
-        );
-      }
-    }
-
-    let resolvedBridgeSession: BridgeSessionRecord | null = null;
-    if (input.bridgeSessionId && !resolvedBinding) {
-      resolvedBridgeSession = await kernel.object.getBridgeSessionById(
-        principal.workspaceId,
-        input.bridgeSessionId,
-      );
-      if (!resolvedBridgeSession) {
-        throw new InkadeError("NOT_FOUND", `Bridge session "${input.bridgeSessionId}" not found`);
-      }
-      assertBridgeSessionNotForeign(principal, resolvedBridgeSession);
-      resolvedBinding = await kernel.object.upsertThreadBinding(
-        principal.workspaceId,
-        {
-          target: loaded.target,
-          spaceId: loaded.spaceId,
-          adeKind: resolvedBridgeSession.adeKind,
-          externalWorkspaceId: resolvedBridgeSession.workspacePath,
-          externalThreadId: resolvedBridgeSession.externalThreadId,
-          title: loaded.title,
-          status: ADE_THREAD_STATUSES.byKey.Running,
-          lastSummary: input.summary.slice(0, 120),
-          unreadResult: false,
-        },
-        { createdByTokenId: principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token ? principal.tokenId : null },
-      );
-    }
-
-    const effectiveBindingId = resolvedBinding?.id ?? null;
-    const targetAdeKind =
-      input.targetAdeKind ?? resolvedBinding?.adeKind ?? resolvedBridgeSession?.adeKind ?? null;
-    const targetExternalThreadId =
-      input.targetExternalThreadId ??
-      resolvedBinding?.externalThreadId ??
-      resolvedBridgeSession?.externalThreadId ??
-      null;
-    const targetWorkspacePath =
-      input.targetWorkspacePath ??
-      resolvedBridgeSession?.workspacePath ??
-      resolvedBinding?.externalWorkspaceId ??
-      null;
+    const { resolvedBinding, resolvedBridgeSession } = await resolveWakeBindingAndSession(
+      kernel,
+      principal,
+      loaded,
+      input,
+    );
+    const {
+      effectiveBindingId,
+      targetAdeKind,
+      targetExternalThreadId,
+      targetWorkspacePath,
+    } = resolveWakeTargetCoordinates(input, resolvedBinding, resolvedBridgeSession);
 
     const targetTokenId =
       ownerTokenIdOfSession(resolvedBridgeSession) ??
@@ -293,16 +395,7 @@ export async function enqueueWakeOp(params: {
       nowMs,
     );
 
-    // Never allow an API token principal to forge "owner" sender trust.
-    let senderKind: WakeSenderKind =
-      input.senderKind ?? (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "owner" : "system");
-    if (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.Token && senderKind === WAKE_SENDER_KINDS.byKey.Owner) {
-      senderKind = WAKE_SENDER_KINDS.byKey.System;
-    }
-    const senderName =
-      input.senderName?.trim() ||
-      (principal.kind === AUDIT_PRINCIPAL_KINDS.byKey.User ? "Owner" : principal.tokenName || "Agent");
-
+    const { senderKind, senderName } = resolveWakeSenderIdentity(principal, input);
     const wakeId = createId(ID_PREFIXES.wakeEvent);
     const createdAt = new Date(nowMs).toISOString();
     const summary = input.summary.trim().slice(0, 120) || `Wake (${input.reason})`;
@@ -337,7 +430,8 @@ export async function enqueueWakeOp(params: {
       createdAt,
     };
 
-    const canCoalesce = input.reason === WAKE_REASONS.byKey.CommentSent || input.reason === WAKE_REASONS.byKey.Steering;
+    const canCoalesce =
+      input.reason === WAKE_REASONS.byKey.CommentSent || input.reason === WAKE_REASONS.byKey.Steering;
     const dedupeKey = canCoalesce
       ? `${effectiveBindingId ?? `${loaded.target.entityType}:${loaded.target.entityId}`}:${targetExternalThreadId ?? "unowned"}`
       : null;
@@ -369,43 +463,17 @@ export async function enqueueWakeOp(params: {
       dedupeKey,
       coalesceSinceIso,
       createdAt,
-      onCoalesce: (existing) => {
-        const mergedSenderKind = pickLeastTrustedWakeSender(existing.senderKind, senderKind);
-        const mergedSenderName =
-          mergedSenderKind === senderKind && senderKind !== existing.senderKind
-            ? senderName
-            : existing.senderName === senderName
-              ? senderName
-              : `${existing.senderName}, ${senderName}`.slice(0, 80);
-        const previousBody = extractWakeFeedbackBody(existing.formattedPromptText);
-        const combinedMessageText = `${previousBody}\n\n${input.messageText.trim()}`.trim();
-        const mergedSummary = summary;
-        const mergedPromptText = formatWakePromptText({
-          wakeId: existing.id,
+      onCoalesce: (existing) =>
+        buildCoalescedWakePatch({
+          existing,
+          senderKind,
+          senderName,
           reason: input.reason,
-          senderKind: mergedSenderKind,
-          senderName: mergedSenderName,
           target: loaded.target,
           targetTitle: loaded.title,
-          summary: mergedSummary,
-          messageText: combinedMessageText,
-          createdAt: existing.createdAt,
-        });
-        const mergedSourcePayload: WakeSourcePayload = {
-          ...existing.sourcePayload,
-          reason: input.reason,
-          senderKind: mergedSenderKind,
-          senderName: mergedSenderName,
-          summary: mergedSummary,
-        };
-        return {
-          senderKind: mergedSenderKind,
-          senderName: mergedSenderName,
-          summary: mergedSummary,
-          formattedPromptText: mergedPromptText,
-          sourcePayload: mergedSourcePayload,
-        };
-      },
+          summary,
+          messageText: input.messageText,
+        }),
     });
 
     return {

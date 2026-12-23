@@ -14,7 +14,7 @@ import {
   useInkadeMutation,
   useInkadeSpaces,
   useInkadeWhoami,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { useWorkspaceThreadBindings } from "../../lib/useWorkspaceThreadBindings.ts";
 import {
   Button,

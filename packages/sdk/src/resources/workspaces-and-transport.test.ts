@@ -19,7 +19,7 @@ import { InkadeApiError, isInkadeApiError } from "../errors.ts";
 import { parseAuthEmailSessionResponse } from "./bootstrap.ts";
 import { buildQuery, InkadeHttpTransport } from "../http-transport.ts";
 import { subscribeInkadeEvents } from "../sse.ts";
-import { apiErrorResponse, FIXED_TEST_ISO, jsonResponse, waitForCondition } from "../test-helpers.ts";
+import { apiErrorResponse, FIXED_TEST_ISO, jsonResponse, waitForCondition } from "../test-helpers/index.ts";
 
 interface RecordedRequest {
   readonly url: string;

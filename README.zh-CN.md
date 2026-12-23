@@ -253,7 +253,7 @@ bun run --cwd apps/mobile test
 
 ## 架构全景（Enterprise Kernel V2 · Foundation V3）
 
-Inkade 采用单进程 Hono 服务端与严格的写入口收敛架构（`Transport -> PrincipalResolver -> CommandPipeline -> InkadeDbKernel -> PostCommitQueue`），以及五层严格单向依赖 DAG（`L0 core/i18n -> L1 db/sync-engine -> L2 sdk/ade-kit/cli -> L3 ui/editor/editor-host -> L4 apps/*`）。
+Inkade 采用单进程 Hono 服务端与严格的写入口收敛架构（`Transport -> PrincipalResolver -> CommandPipeline -> InkadeDbKernel -> PostCommitQueue`），以及严格单向依赖 DAG（`L0 core/i18n -> L1 db/sync-engine · L1.5 migration-core -> L2 sdk（零 sync-engine）/ade-kit/cli -> L2.5 client-runtime -> L3 ui/editor/editor-host -> L4 apps/*`）。
 
 ```mermaid
 flowchart LR
@@ -268,9 +268,9 @@ flowchart LR
 
 | 内核分层 | 核心实现与已核验指标 |
 | :--- | :--- |
-| **冻结基线与增量迁移** | `0000_enterprise_kernel.sql`（**64 张表** + **5 个指导信任触发器**）、`0001_fts5.sql`（`search_fts` **10 列**、**7 列 `UNINDEXED`**）、`0002_index_jobs.sql` 与 `0003_worker_jobs_and_fts_leases.sql`，共 **67 张非影子 SQLite 表**（+ `search_fts` 虚表），由 `check:drizzle-immutability` 锁定。 |
+| **冻结基线与增量迁移** | `0000_enterprise_kernel.sql`（**64 张表** + **5 个指导信任触发器**）、`0001_fts5.sql`（`search_fts` **10 列**、**7 列 `UNINDEXED`**）、`0002_index_jobs.sql`、`0003_worker_jobs_and_fts_leases.sql` 与 `0004_query_indexes.sql`，共 **67 张非影子 SQLite 表**（+ `search_fts` 虚表），由 `check:drizzle-immutability` 锁定。 |
 | **统一对象根与零孤儿级联** | `objects(type_id, id)` 统一 **27 类内置 `CORE_ENTITY_TYPES`**（**18 Class A + 8 Class B + 1 Derived**）、零 DDL `custom:*` 开放对象与 **49 个 `ID_PREFIXES`**。**11 张多态表**声明复合外键 `ON DELETE CASCADE`（`PRAGMA foreign_key_check = 0`，由 `check:orphans` 实测校验）。 |
-| **单一内核与写管线** | 具体内核 `InkadeDbKernel`（`packages/db`）暴露 `sqlite` / `db` / `tx` 与 **7 个领域 Stores**（`object`、`work`、`proseTree`、`blob`、`searchRag`、`syncAudit`、`workspaceAuth`）。REST、`/mcp`、Import Hub、Sync V4 Push 与后台任务全量收敛至 `CommandPipeline`（无锁 `prepare` + 短事务 `commit` + `PostCommitQueue`）。 |
+| **单一内核与写管线** | 具体内核 `InkadeDbKernel`（`packages/db`）暴露 `sqlite` / `db` / `tx` 与 **8 个领域 Stores**（`object`、`work`、`proseTree`、`blob`、`searchRag`、`workerJobs`、`syncAudit`、`workspaceAuth`）。REST、`/mcp`、Import Hub、Sync V4 Push 与后台任务全量收敛至 `CommandPipeline`（无锁 `prepare` + 短事务 `commit` + `PostCommitQueue`）。 |
 | **统一查询编译器** | `ObjectQueryAST -> SQLite SQL` 同时服务服务端主库与客户端 SQLite 副本——强制必填 `scopeFilter`、全量 `?` 参数绑定、keyset 游标（禁 `OFFSET`）与 `[custom:, custom;)` 半开区间 B-Tree 扫描。 |
 | **Web 路由全景（以 `router.tsx` 为准）** | `/daily`、`/daily/$date`、`/tasks`、`/projects`、`/projects/$projectId`、`/inbox`（4 桶队列）、`/library`、`/spaces/$spaceId`、`/docs/new`、`/docs/$docId`、`/graph`、`/trash`、`/settings/$section`（15 个规范分区）、`/share/$token`、`/site/$slug`、`/clipper/pair`、`/quick-capture`、`/invite/$token`。遗留 `/search` 仅承接 `inkade://ask` 深链重定向至 `/library`。 |
 
@@ -360,26 +360,28 @@ Inkade 不绑定任何商业 IDE 或 ADE，支持 **3 种宿主无关接入模�
 | **自托管服务端** | `apps/server` | 单容器 Bun/Hono + SQLite WAL，支持可选 `docker-compose.split.yml` 无状态计算节点、S3/R2/MinIO 对象存储与 Litestream 持续 WAL 备份 |
 
 <details>
-<summary>展开查看单仓目录结构（11 packages · 5 apps）</summary>
+<summary>展开查看单仓目录结构（13 packages · 5 apps）</summary>
 
 ```text
-packages/core          零 IO 领域单源：ENTITY_REGISTRY（27 类实体）、pure/protocol-lite/worker-safe 子入口、ObjectQueryAST、Sync V4、MCP V2.5（40 工具）
-packages/i18n          100% 键对称的 zh-CN / en-US 词典，由 check:i18n 与 ESLint 守护
-packages/clipper-core  扩展与服务端共享网页提取（defuddle/full + 8 站点适配）与 Turndown / Liquid 模板引擎
-packages/db            冻结 GA Drizzle 基线（64 表）+ 增量迁移（共 67 表）+ InkadeDbKernel 与 7 个领域 Stores
-packages/sync-engine   Web/Mobile 统一 SQLite 双区 Sync V4 引擎（.、./sqlite-adapter、./browser [wa-sqlite]）
-packages/sdk           零 Zod 类型化客户端（.、./embed、./react）+ 零 DOM 生命周期控制器
-packages/ade-kit       宿主中立的项目→空间路由、线程状态同步与纠偏辅助
-packages/cli           配套 CLI（inkade mcp | hook | watch | profile | doctor | auth）
-packages/ui            Control UI + Base UI + Tailwind v4 + 3 套纯 CSS 皮肤 + 4 套语义图标包（242 枚图标）
-packages/editor        单向 DAG Tiptap/ProseMirror 编辑器（含 ./task-embed、./katex-css）、Shiki、Mermaid、KaTeX 与 PDF
-packages/editor-host   独立零路由离线编辑器宿主（产物直接同步至 apps/mobile/assets/web-dist）
+packages/core            零 IO 领域单源：ENTITY_REGISTRY（27 类实体）、pure/protocol-lite/worker-safe 子入口、ObjectQueryAST、Sync V4、MCP V2.5（40 工具）
+packages/i18n            100% 键对称的 zh-CN / en-US 词典，由 check:i18n 与 ESLint 守护
+packages/migration-core  L1.5 跨端迁移编排核心（仅依赖 @inkade/core）
+packages/clipper-core    扩展与服务端共享网页提取（defuddle/full + 8 站点适配）与 Turndown / Liquid 模板引擎
+packages/db              冻结 GA Drizzle 基线（64 表）+ 增量迁移（共 67 表）+ InkadeDbKernel 与 8 个领域 Stores
+packages/sync-engine     Web/Mobile 统一 SQLite 双区 Sync V4 引擎（.、./sqlite-adapter、./browser [wa-sqlite]）
+packages/sdk             零 Zod 纯 HTTP/SSE 类型化客户端（.、./embed、./react）+ DraftSafetyController（零 @inkade/sync-engine）
+packages/client-runtime  L2.5 无头运行时（合流 core + sdk + sync-engine：controllers/、queries/、mutations/、sync/、replica/、SYNCED_ENTITY_CACHE_REGISTRY）
+packages/ade-kit         宿主中立的项目→空间路由、线程状态同步与纠偏辅助
+packages/cli             配套 CLI（inkade mcp | hook | watch | profile | doctor | auth）
+packages/ui              Control UI + Base UI + Tailwind v4 + 3 套纯 CSS 皮肤 + 4 套语义图标包（242 枚图标）
+packages/editor          单向 DAG Tiptap/ProseMirror 编辑器（含 ./task-embed、./katex-css）、Shiki、Mermaid、KaTeX 与 PDF
+packages/editor-host     独立零路由离线编辑器宿主（产物直接同步至 apps/mobile/assets/web-dist）
 
-apps/server            Hono 后端：30+ 域 REST 路由、/mcp V2.5、SSE、Sync V4、双源沙盒与可选计算 Worker 平面
-apps/web               React 19 + Vite 工作台、wa-sqlite 离线 PWA、/quick-capture、/share 与 /site
-apps/clipper           MIT MV3 Chrome/Edge/Firefox 剪藏扩展，严格 Runtime Split 包体预算
-apps/desktop           Tauri v2 外壳 + 本地独立 Sidecar + SHA-256 校验 Markdown 目录镜像
-apps/mobile            Native-First Expo React Native 应用 + expo-sqlite Sync V4 + 内嵌 @inkade/editor-host
+apps/server              Hono 后端：30+ 域 REST 路由、/mcp V2.5、SSE、Sync V4、双源沙盒与可选计算 Worker 平面
+apps/web                 React 19 + Vite 工作台、wa-sqlite 离线 PWA、/quick-capture、/share 与 /site
+apps/clipper             MIT MV3 Chrome/Edge/Firefox 剪藏扩展，严格 Runtime Split 包体预算
+apps/desktop             Tauri v2 外壳 + 本地独立 Sidecar + SHA-256 校验 Markdown 目录镜像
+apps/mobile              Native-First Expo React Native 应用 + expo-sqlite Sync V4 + 内嵌 @inkade/editor-host
 ```
 
 </details>
@@ -392,7 +394,7 @@ bun run check:static             # 21 项并发门禁：licenses, privacy-hygien
 bun run lint                     # 5 分片无缓存 ESLint（自定义 inkade-arch/* 规则与零硬编码 UI 文案拦截）
 bun run typecheck                # 全仓增量 TypeScript 严格检查（含 workspaces、scripts 与 e2e）
 bun run test                     # 分片并行单测/属性测试 + 隔离性能基准
-bun run check:coverage           # LCOV 行覆盖率棘轮（23 桶：22 现役 + 1 退役替代校验）
+bun run check:coverage           # LCOV 行覆盖率棘轮（24 桶：23 现役 + 1 退役替代校验）
 bun run test:mutation            # AST 变异测试（timeout 不计击杀）
 bun run build:web && bun run scripts/check-web-bundle-budget.ts
 bun run prepare:mobile-editor    # 构建 @inkade/editor-host、同步至 apps/mobile/assets/web-dist 并校验 SHA-256
@@ -407,6 +409,6 @@ bun run test:e2e                 # Playwright E2E（含离线 SQLite 混沌、En
 ## 文档与开源许可
 
 - [系统架构蓝图](./docs/ARCHITECTURE.md) · [技术选型与 ADR](./docs/TECH-STACK.md) · [部署运维手册](./docs/DEPLOYMENT.md) · [宿主集成指南](./docs/INTEGRATION-GUIDE.md) · [设计系统规范](./docs/UX-DESIGN-SYSTEM.md) · [移动端架构](./docs/MOBILE-ARCHITECTURE.md) · [剪藏扩展架构](./docs/CLIPPER-ARCHITECTURE.md)
-- [工程开发标准](./docs/DEVELOPMENT-STANDARDS.md) · [代码洁癖活规范](./docs/CODE-HYGIENE-LIVING-SPEC.md) · [门禁账本](./GATES.md) · [安全策略](./SECURITY.md) · [更新日志](./CHANGELOG.md) · [第三方声明](./THIRD-PARTY-NOTICES.md)
+- [工程开发标准](./docs/DEVELOPMENT-STANDARDS.md) · [门禁账本](./GATES.md) · [安全策略](./SECURITY.md) · [更新日志](./CHANGELOG.md) · [第三方声明](./THIRD-PARTY-NOTICES.md)
 
 本项目基于 **[MIT License](./LICENSE)** 开源，依赖树严格限制为宽松许可（MIT / Apache-2.0 / BSD / ISC / CC0-1.0），零 AGPL / GPL / BSL 运行时依赖（由 `bun run check:licenses` 自动守护）。

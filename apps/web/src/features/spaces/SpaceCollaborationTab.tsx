@@ -12,8 +12,13 @@ import {
 } from "@inkade/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { invalidateQueryKey } from "../../lib/query-invalidation.ts";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeDocuments, useInkadeEntityComments, useSessionCapabilities } from "@inkade/sdk/react";
+import {
+  useInkadeDocuments,
+  useInkadeEntityComments,
+  useSessionCapabilities,
+} from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Button,
@@ -240,7 +245,7 @@ export function SpaceCollaborationTab({
   const bindingsQuery = useWorkspaceThreadBindings({ spaceId });
 
   const handleMutationSuccess = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.spaceSummary(spaceId) });
+    void invalidateQueryKey(queryClient, inkadeQueryKeys.spaceSummary(spaceId));
   }, [queryClient, spaceId]);
 
   const groups = useMemo(

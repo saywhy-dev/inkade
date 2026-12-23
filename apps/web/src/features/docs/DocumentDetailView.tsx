@@ -5,7 +5,6 @@ import {
   type DocumentRecord,
   type EntityCommentId,
   type ViewQueryRequestInput,
-  CORE_ENTITY_TYPES,
 } from "@inkade/core";
 import {
   DocumentCanvasFrame,
@@ -16,10 +15,7 @@ import {
   type MarginaliaAnchorPosition,
 } from "@inkade/editor/core";
 import { isInkadeApiError } from "@inkade/sdk";
-import {
-  useOptionalSyncEngine,
-  useSyncMergeReviews,
-} from "@inkade/sdk/react";
+import { useOptionalSyncEngine, useSyncMergeReviews } from "@inkade/client-runtime";
 import { cn, resolveUserFacingError, ScrollArea } from "@inkade/ui";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { useRouter } from "@tanstack/react-router";
@@ -84,6 +80,7 @@ import { NewDocStarterStrip } from "./NewDocStarterStrip.tsx";
 import { OutlineTickScrubber } from "./OutlineTickScrubber.tsx";
 import { type DocumentDetailViewProps, EMPTY_BINDINGS, EMPTY_COMMENTS } from "./types.ts";
 import { type DocumentDetailState, useDocumentDetailState } from "./useDocumentDetailState.ts";
+import { useDocumentAnnotationProviderValue } from "./useDocumentAnnotationProviderValue.ts";
 import { hasInkadeViewFence } from "./useDocumentSecondaryQueries.ts";
 
 const REPLICA_PRIME_TIMEOUT_MS = 150;
@@ -562,6 +559,12 @@ function DocumentDetailViewWithState({
   const reviewHost = useDocumentReviewRequestHost(doc?.id ?? null, { enabled: !isDailyOutline });
   const setHistoryReviewOpen = review.setHistoryReviewOpen;
   const consumeReviewDiff = props.onConsumeReviewDiff;
+  const closeReviewHost = reviewHost.close;
+  const handleCloseHistoryReview = useCallback(() => {
+    setHistoryReviewOpen(false);
+    closeReviewHost();
+    consumeReviewDiff?.();
+  }, [closeReviewHost, consumeReviewDiff, setHistoryReviewOpen]);
   const lastDocIdRef = useRef<DocumentId | undefined>(state.documentId);
   const consumedReviewDiffDocRef = useRef<string | null>(null);
   useEffect(() => {
@@ -584,38 +587,16 @@ function DocumentDetailViewWithState({
     }
   }, [consumeReviewDiff, props.initialReviewDiff, review.historyReviewOpen, setHistoryReviewOpen, state.documentId]);
 
-  const providerValue = useMemo<DocumentAnnotationUiState>(
-    () => ({
-      ...annotationUi,
-      deliveryReceipts: review.deliveryReceipts,
-      setDeliveryReceipts: review.setDeliveryReceipts,
-      setShowAgentDiff: review.setShowAgentDiff,
-      onBatchRevisionReady: review.onBatchRevisionReady,
-      onAskFromComment: doc
-        ? (comment) => {
-            const quote = comment.anchor?.quote ?? "";
-            state.openDispatch({
-              target: { entityType: CORE_ENTITY_TYPES.byKey.Document, entityId: doc.id },
-              spaceId: doc.spaceId,
-              title: doc.title,
-              selectionAnchor: { quote },
-              excerpt: quote,
-              defaultTitle: t("document.askPrefix", { quote: quote.slice(0, 60) }),
-            });
-          }
-        : undefined,
-    }),
-    [
-      annotationUi,
-      doc,
-      review.deliveryReceipts,
-      review.onBatchRevisionReady,
-      review.setDeliveryReceipts,
-      review.setShowAgentDiff,
-      state,
-      t,
-    ],
-  );
+  const providerValue = useDocumentAnnotationProviderValue({
+    annotationUi,
+    doc,
+    openDispatch: state.openDispatch,
+    deliveryReceipts: review.deliveryReceipts,
+    setDeliveryReceipts: review.setDeliveryReceipts,
+    setShowAgentDiff: review.setShowAgentDiff,
+    onBatchRevisionReady: review.onBatchRevisionReady,
+    t,
+  });
 
   const { canGoBackInHistory, backLabel, handleNavigateBack } = useDocumentBackNavigation({
     docSpaceId: doc?.spaceId,
@@ -682,6 +663,7 @@ function DocumentDetailViewWithState({
     };
   });
 
+  const { primaryScrollRef: stagePrimaryScrollRef, toc: stageToc, scrollToHeading: stageScrollToHeading } = stage;
   const prevHistoryReviewRef = useRef(historyReviewActive);
   const restoredDocKeyRef = useRef<string | null>(null);
   useEffect(() => {
@@ -703,7 +685,7 @@ function DocumentDetailViewWithState({
       let cancelled = false;
       const rafId = window.requestAnimationFrame(() => {
         if (cancelled) return;
-        const container = stage.primaryScrollRef.current;
+        const container = stagePrimaryScrollRef.current;
         if (!container) return;
         pendingLocalRestoreRef.current = null;
         container.scrollTop = pendingLocal.scrollTop;
@@ -735,7 +717,7 @@ function DocumentDetailViewWithState({
     let cancelled = false;
     const rafId = window.requestAnimationFrame(() => {
       if (cancelled) return;
-      const container = stage.primaryScrollRef.current;
+      const container = stagePrimaryScrollRef.current;
       if (!container) return;
       const consumed = consumeRouteContextSnapshot(restoreKey);
       if (!consumed || consumed.kind !== "doc") return;
@@ -748,8 +730,8 @@ function DocumentDetailViewWithState({
           headingSlug: consumed.headingSlug,
         };
       } else if (consumed.headingSlug) {
-        const entry = stage.toc.find((item) => item.slug === consumed.headingSlug);
-        if (entry) stage.scrollToHeading(entry);
+        const entry = stageToc.find((item) => item.slug === consumed.headingSlug);
+        if (entry) stageScrollToHeading(entry);
       }
     });
     return () => {
@@ -766,7 +748,9 @@ function DocumentDetailViewWithState({
     props.focusPage,
     restoreKey,
     scrollViewportEl,
-    stage,
+    stagePrimaryScrollRef,
+    stageScrollToHeading,
+    stageToc,
     state.embeddedInList,
     state.overlayOwnerId,
   ]);
@@ -934,14 +918,10 @@ function DocumentDetailViewWithState({
       historyReviewOpen={historyReviewActive}
       historyReviewRequest={reviewHost.request}
       mergeReviews={mergeReviewsState.mergeReviews}
-      onBeforeDetachScroll={(scrollTop) => captureReadingPosition(scrollTop)}
+      onBeforeDetachScroll={captureReadingPosition}
       onScrollViewportChange={setScrollViewportEl}
       onClearHistoryReviewRequest={reviewHost.clearRequest}
-      onCloseHistoryReview={() => {
-        setHistoryReviewOpen(false);
-        reviewHost.close();
-        consumeReviewDiff?.();
-      }}
+      onCloseHistoryReview={handleCloseHistoryReview}
       onDismissMergeReview={handleDismissMergeReview}
       onIssueArtifactTicket={handleIssueArtifactTicket} onOpenSecuritySettings={handleOpenSecuritySettings}
       onQueryInkadeView={handleQueryInkadeView} onRollbackMergeReview={handleRollbackMergeReview}

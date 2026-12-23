@@ -17,6 +17,7 @@
     ".": {
       "entry": [
         "scripts/check-*.ts",
+        "scripts/codemods/*.ts",
         "scripts/capture-showcase.ts",
         "scripts/prune-docker-runner-modules.ts",
         "scripts/seed-showcase.ts",

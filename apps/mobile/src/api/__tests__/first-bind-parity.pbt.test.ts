@@ -20,7 +20,7 @@ import {
 import { detectUnsupportedFirstBindFields } from "../first-bind-migration-helpers.ts";
 import { rewriteBlobReferences } from "../first-bind-migration-payloads.ts";
 import {
-  insertStoredEntity,
+  createSyncV4MockFetch,
   openTempVaultFixture,
   patchStoredEntityData,
   resolveRequestUrl,
@@ -88,15 +88,9 @@ function getFieldsByFirstBindDisposition(
 }
 
 const NON_DEFAULT_UNSUPPORTED_FIXTURES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
-  "OutlineNode.collapsed": { collapsed: true },
   "OutlineNode.authorType": { authorType: "agent" },
   "OutlineNode.authorId": { authorId: "usr_agent_1" },
   "OutlineNode.sourceBindingId": { sourceBindingId: "bnd_1" },
-  "OutlineNode.mirrorOfNodeId": { mirrorOfNodeId: "onode_orig" },
-  "OutlineNode.rolledOverToDocId": { rolledOverToDocId: "doc_roll" },
-  "OutlineNode.embeddedEntity": {
-    embeddedEntity: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: "tsk_1" },
-  },
   "Task.cancelRevertStatusId": { cancelRevertStatusId: "wst_prev" },
   "Task.delegatedBindingId": { delegatedBindingId: "bnd_del" },
   "Task.reporterId": { reporterId: "usr_rep" },
@@ -218,13 +212,24 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
             contentMarkdown: "Parent node",
             noteMarkdown: "Note text",
             checked: true,
-            collapsed: false,
+            collapsed: true,
             authorType: "human",
             authorId: null,
             sourceBindingId: null,
             mirrorOfNodeId: null,
-            rolledOverToDocId: null,
-            embeddedEntity: null,
+            rolledOverToDocId: "doc_p",
+            embeddedEntity: { entityType: CORE_ENTITY_TYPES.byKey.Task, entityId: "tsk_p" },
+          },
+        },
+        {
+          op: "upsert",
+          node: {
+            id: "onode_a_mirror",
+            parentNodeId: null,
+            orderKey: "a1",
+            contentMarkdown: "Mirror node",
+            collapsed: false,
+            mirrorOfNodeId: "onode_p1",
           },
         },
       ]);
@@ -243,6 +248,7 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
         startDate: "2026-12-01",
         targetDate: "2026-12-31",
         properties: { tier: "gold" },
+        tags: ["proj-alpha"],
         sortOrder: 4,
       });
       await writer.upsertTask({
@@ -357,9 +363,17 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
       const nodesJson = (await (
         await fetchImpl(`${server.baseUrl}/api/v1/documents/${String(remoteOutlineSummary!["id"])}/nodes`)
       ).json()) as { readonly nodes: readonly Record<string, unknown>[] };
-      expect(nodesJson.nodes).toHaveLength(1);
+      expect(nodesJson.nodes).toHaveLength(2);
+      const sourceNode = nodesJson.nodes.find((n) => n["mirrorOfNodeId"] === null);
+      const mirrorNode = nodesJson.nodes.find((n) => n["mirrorOfNodeId"] !== null);
+      expect(sourceNode).toBeDefined();
+      expect(mirrorNode).toBeDefined();
+      expect(sourceNode?.["collapsed"]).toBe(true);
+      expect(sourceNode?.["rolledOverToDocId"]).toBe(remoteDoc["id"]);
+      expect(mirrorNode?.["mirrorOfNodeId"]).toBe(sourceNode?.["id"]);
+      expect(mirrorNode?.["contentMarkdown"]).toBe(sourceNode?.["contentMarkdown"]);
       for (const field of getFieldsByFirstBindDisposition("OutlineNode", "roundtrip")) {
-        expect(nodesJson.nodes[0]?.[field], `OutlineNode.${field}`).toBeDefined();
+        expect(sourceNode?.[field], `OutlineNode.${field}`).toBeDefined();
       }
 
       const projectsJson = (await (await fetchImpl(`${server.baseUrl}/api/v1/projects`)).json()) as {
@@ -367,6 +381,12 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
       };
       const remoteProject = projectsJson.projects.find((p) => p["name"] === "Parity Project");
       expect(remoteProject).toBeDefined();
+      const projectTagsJson = (await (
+        await fetchImpl(
+          `${server.baseUrl}/api/v1/entity-tags?entityType=project&entityId=${encodeURIComponent(String(remoteProject!["id"]))}`,
+        )
+      ).json()) as { readonly tags: readonly { readonly tagKey: string }[] };
+      expect(projectTagsJson.tags.map((t) => t.tagKey)).toEqual(["proj-alpha"]);
       for (const field of getFieldsByFirstBindDisposition("Project", "roundtrip")) {
         expect(remoteProject?.[field], `Project.${field}`).toBeDefined();
       }
@@ -376,6 +396,10 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
       ).json()) as { readonly tasks: readonly Record<string, unknown>[] };
       const remoteTask = tasksJson.tasks.find((t) => t["title"] === "Parity Task");
       expect(remoteTask).toBeDefined();
+      expect(sourceNode?.["embeddedEntity"]).toEqual({
+        entityType: CORE_ENTITY_TYPES.byKey.Task,
+        entityId: remoteTask?.["id"],
+      });
       for (const field of getFieldsByFirstBindDisposition("Task", "roundtrip")) {
         expect(remoteTask?.[field], `Task.${field}`).toBeDefined();
       }
@@ -397,14 +421,15 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
     }
   });
 
-  test("bi-directional unsupported_block_migration: every non-default blocker fails preflight with zero writes", async () => {
-    const blockerKeys: string[] = [];
+  test("bi-directional unsupported_block_migration: remaining 7 non-default blockers fail preflight while 4 promoted OutlineNode fields pass", async () => {
+    const matrixBlockers: string[] = [];
     for (const entity of PARITY_ENTITIES.values) {
       for (const field of getFieldsByFirstBindDisposition(entity, "unsupported_block_migration")) {
-        blockerKeys.push(`${entity}.${field}`);
+        matrixBlockers.push(`${entity}.${field}`);
       }
     }
-    expect(blockerKeys.sort()).toEqual(Object.keys(NON_DEFAULT_UNSUPPORTED_FIXTURES).sort());
+    const blockerKeys = Object.keys(NON_DEFAULT_UNSUPPORTED_FIXTURES).sort();
+    expect(matrixBlockers.sort()).toEqual(blockerKeys);
 
     for (const blockerKey of blockerKeys) {
       const subDir = mkdtempSync(join(tmpdir(), "inkade-fbm-blk-"));
@@ -565,79 +590,19 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
       expect(dirtyRes.phase).toBe("blocked_non_empty");
       expect(dirtyRes.errorCode).toBe("TARGET_NON_EMPTY");
 
-      // 3) >500 entity links from a single source fails closed on readback
-      await insertStoredEntity(handle, {
-        entityType: CORE_ENTITY_TYPES.byKey.EntityLink,
-        entityId: "lnk_overflow_1",
-        spaceId: "spc_d",
-        data: {
-          id: "lnk_overflow_1",
-          srcType: CORE_ENTITY_TYPES.byKey.Document,
-          srcId: "doc_d",
-          srcSpaceId: "spc_d",
-          dstType: CORE_ENTITY_TYPES.byKey.Document,
-          dstId: "doc_d",
-          dstSpaceId: "spc_d",
-          relationKind: "relates_to",
-        },
+      // 3) Repeating / overflowing /api/v1/sync/pull pagination cursor fails closed
+      const { fetchImpl: overflowFetch } = createSyncV4MockFetch({
+        onPull: () =>
+          new Response(
+            JSON.stringify({
+              protocolVersion: 4,
+              entries: [],
+              hasMore: true,
+              nextCursor: "cur_stuck",
+            }),
+            { status: 200 },
+          ),
       });
-      const fiveHundred = Array.from({ length: 500 }, (_, i) => ({ id: `lnk_rem_${i}` }));
-      const overflowFetch: typeof globalThis.fetch = Object.assign(
-        (input: RequestInfo | URL, init?: RequestInit) => {
-          const url = new URL(resolveRequestUrl(input));
-          const method = init?.method ?? "GET";
-          if (url.pathname === "/api/v1/whoami") {
-            return Promise.resolve(new Response(JSON.stringify(SAMPLE_WHOAMI), { status: 200 }));
-          }
-          if (url.pathname === "/api/v1/migration/target-preflight") {
-            return Promise.resolve(
-              new Response(
-                JSON.stringify({
-                  workspaceId: "ws_mig_target",
-                  state: "truly_empty",
-                  pristineSeedDocuments: [],
-                  userDocumentCount: 0,
-                  userTaskCount: 0,
-                  userProjectCount: 0,
-                }),
-                { status: 200 },
-              ),
-            );
-          }
-          if (method === "POST" && url.pathname === "/api/v1/spaces") {
-            return Promise.resolve(new Response(JSON.stringify({ space: { id: "spc_r" } }), { status: 201 }));
-          }
-          if (method === "POST" && url.pathname === "/api/v1/documents") {
-            return Promise.resolve(new Response(JSON.stringify({ document: { id: "doc_r" } }), { status: 201 }));
-          }
-          if (method === "POST" && url.pathname === "/api/v1/entity-links") {
-            return Promise.resolve(new Response(JSON.stringify({ link: { id: "lnk_r" } }), { status: 201 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/spaces") {
-            return Promise.resolve(new Response(JSON.stringify({ spaces: [{ id: "spc_r" }] }), { status: 200 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/documents") {
-            return Promise.resolve(new Response(JSON.stringify({ documents: [{ id: "doc_r" }], total: 1 }), { status: 200 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/projects") {
-            return Promise.resolve(new Response(JSON.stringify({ projects: [], total: 0 }), { status: 200 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/tasks") {
-            return Promise.resolve(new Response(JSON.stringify({ tasks: [], total: 0 }), { status: 200 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/objects") {
-            return Promise.resolve(new Response(JSON.stringify({ objects: [], nextCursor: null }), { status: 200 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/attachments") {
-            return Promise.resolve(new Response(JSON.stringify({ attachments: [] }), { status: 200 }));
-          }
-          if (method === "GET" && url.pathname === "/api/v1/entity-links") {
-            return Promise.resolve(new Response(JSON.stringify({ links: fiveHundred }), { status: 200 }));
-          }
-          return Promise.resolve(new Response("{}", { status: 200 }));
-        },
-        { preconnect: () => undefined },
-      );
       const overflowRes = await executeFirstBindMigrationAdapter("start", {
         runId: "run_link_overflow",
         baseUrl: "https://inkade.example.com",
@@ -657,7 +622,7 @@ describe("Oracle 2: firstBindRemoteCreate parity and fail-closed guards", () => 
         writeKey,
       });
       expect(overflowRes.phase).toBe("paused_retryable");
-      expect(overflowRes.errorCode).toBe("LINK_READBACK_LIMIT_EXCEEDED");
+      expect(overflowRes.errorCode).toBe("INVALID_REMOTE_RESPONSE");
     } finally {
       openSpy.mockRestore();
       await migStore.close();

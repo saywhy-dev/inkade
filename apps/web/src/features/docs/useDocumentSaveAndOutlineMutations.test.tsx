@@ -127,7 +127,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
 
   it("routes keepalive title and outline batch mutations single-track through SyncEngine and reads sessionConnectivityStore in isSyncOfflineNow", async () => {
     const { ENTITY_TYPE_MANIFEST_HASH } = await import("@inkade/core");
-    const { SyncEngineProvider } = await import("@inkade/sdk/react");
+    const { SyncEngineProvider } = await import("@inkade/client-runtime");
     const { MemoryOutboxStore, MemoryReplicaStore, SyncEngine } = await import("@inkade/sync-engine");
     const { sessionConnectivityStore } = await import("../../lib/session-connectivity-store.ts");
     const { isSyncOfflineNow } = await import("../shared/mutation-helpers.ts");
@@ -488,7 +488,7 @@ describe("successful save clears conflicted emergency draft storage", () => {
 
   it("never clears persisted emergency draft or conflict marker on an offline-queued save", async () => {
     const { ENTITY_TYPE_MANIFEST_HASH } = await import("@inkade/core");
-    const { SyncEngineProvider } = await import("@inkade/sdk/react");
+    const { SyncEngineProvider } = await import("@inkade/client-runtime");
     const { MemoryOutboxStore, MemoryReplicaStore, SyncEngine } = await import("@inkade/sync-engine");
 
     harness = installWebDomHarness({ url: "http://localhost/docs/doc_saved_conflict", locale: "en-US" });

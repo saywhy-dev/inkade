@@ -20,11 +20,8 @@ import {
 import type { RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
-import {
-  useInkadeClient,
-  useLocalFirstTaskMutations,
-  type useLocalFirstCreateDocument,
-} from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useLocalFirstTaskMutations, type useLocalFirstCreateDocument } from "@inkade/client-runtime";
 import { presentUserFacingError } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";

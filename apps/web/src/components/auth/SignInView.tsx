@@ -4,10 +4,10 @@ import {
   createInkadeClient,
   inkadeQueryKeys,
   type InkadeClient,
-  type SessionIdentity,
   type WhoAmIScopeResponse,
 } from "@inkade/sdk";
-import { useInkadeMutation } from "@inkade/sdk/react";
+import type { SessionIdentity } from "@inkade/client-runtime/controllers";
+import { useInkadeMutation } from "@inkade/client-runtime";
 import {
   Button,
   Card,

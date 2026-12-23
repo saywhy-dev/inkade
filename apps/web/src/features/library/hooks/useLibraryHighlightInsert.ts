@@ -8,10 +8,12 @@ import {
   type SpaceId,
   PATCH_MODES,
 } from "@inkade/core";
+import { invalidateDocumentRevisionCaches } from "../../../lib/query-invalidation.ts";
 import { formatCommentsSourcedMarkdown } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient, useInkadeDocuments } from "@inkade/sdk/react";
+import { useInkadeClient } from "@inkade/sdk/react";
+import { useInkadeDocuments } from "@inkade/client-runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createSubmissionDedupe } from "../../../lib/submission-dedupe.ts";
@@ -95,8 +97,11 @@ export function useLibraryHighlightInsert(options: {
           }),
         });
         queryClient.setQueryData(inkadeQueryKeys.document(targetDocId), updated);
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(targetDocId) });
+        void invalidateDocumentRevisionCaches(queryClient, {
+          documentId: targetDocId,
+          includeDocument: false,
+          includeDocuments: true,
+        });
         return updated;
       });
       if (requestIdRef.current !== requestId) return;

@@ -15,7 +15,7 @@ import {
   useCancelThreadBindingMutation,
   useInkadeBridgeSessions,
   useReleaseThreadBindingMutation,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { Badge, Button, CopyButton } from "@inkade/ui";
 import {
   ArrowUpRightIcon,

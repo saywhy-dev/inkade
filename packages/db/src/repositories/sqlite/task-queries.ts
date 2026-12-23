@@ -155,7 +155,7 @@ function decodeTaskCursor(cursor: string): DecodedTaskCursor {
   try {
     raw = Buffer.from(cursor, "base64url").toString("utf8");
   } catch {
-    // intentional-fallback: treat malformed base64url cursor as validation error
+    // Treat malformed base64url cursor as a validation error.
     throw new InkadeError("VALIDATION_ERROR", "Invalid task pagination cursor");
   }
   try {

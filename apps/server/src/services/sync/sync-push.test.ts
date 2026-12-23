@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  asBridgeSessionId,
   asDocumentId,
   asEntityCommentId,
   asProjectId,
@@ -31,6 +32,14 @@ import {
   TINY_PNG_BYTES,
 } from "../../test/harness.ts";
 import { SyncPushService } from "./sync-push-service.ts";
+import { handleCommentLinkSyncOp } from "./sync-push-comments-links.ts";
+import { loadDocumentNodeMap } from "./sync-push-outline-helpers.ts";
+import {
+  executeOutlineCreateOp,
+  executeOutlineDeleteOp,
+  executeOutlineMoveOp,
+  executeOutlineUpdateOp,
+} from "./sync-push-outline-ops.ts";
 import type { PreparedSyncBlobRead, SyncBlobKey, SyncBlobReader } from "./types.ts";
 
 registerAutoCleanup();
@@ -2976,5 +2985,646 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
     });
     expect(restoreLiveRes.results[0]?.status).toBe("applied");
     expect(restoreLiveRes.results[0]?.newVersion).toBe(versionAfterRestore);
+  });
+
+  test("outline.batch create with mirrorOfNodeId inherits mirror source embeddedEntity when omitted", async () => {
+    const { instance, service } = await setupSyncPushHarness();
+    const owner = makeOwnerPrincipal();
+    const doc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Mirror Embed Parity",
+      contentMarkdown: "",
+    });
+    const embeddedDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Embedded Target",
+      contentMarkdown: "hello",
+    });
+    const sourceNodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    const mirrorNodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    const res = await service.push(
+      owner,
+      makePushRequest("cli_mirror_embed", [
+        makeEnvelope("cli_mirror_embed", `doc:${doc.id}`, {
+          op: "outline.batch",
+          entityId: doc.id,
+          operations: [
+            {
+              op: "create",
+              id: sourceNodeId,
+              parentNodeId: null,
+              contentMarkdown: "Source with embed",
+              embeddedEntity: { entityType: "document", entityId: embeddedDoc.id },
+            },
+            {
+              op: "create",
+              id: mirrorNodeId,
+              parentNodeId: null,
+              contentMarkdown: "Mirror without explicit embed",
+              mirrorOfNodeId: sourceNodeId,
+            },
+          ],
+        }),
+      ]),
+    );
+    expect(res.results[0]?.status).toBe("applied");
+    const mirrorNode = await instance.kernel.proseTree.getOutlineNodeById(doc.id, mirrorNodeId);
+    expect(mirrorNode?.mirrorOfNodeId).toBe(sourceNodeId);
+    expect(mirrorNode?.embeddedEntity).toEqual({ entityType: "document", entityId: embeddedDoc.id });
+  });
+});
+
+describe("sync-push-comments-links & sync-push-outline-ops direct invariants", () => {
+  test("comment create/update/delete enforces author info, fallback binding visibility, deleted-id reuse, parent validation, text_quote anchor status, bridgeSession wake, and version/resolvedByType", async () => {
+    const { instance } = await setupSyncPushHarness();
+    const owner = makeOwnerPrincipal();
+    const wsId = owner.workspaceId;
+    const tokenWriter = makeScopedPrincipal(
+      { permission: "write", spaceIds: [DEFAULT_SPACE_IDS.research] },
+      { workspaceId: wsId, tokenId: "tok_cmt_author" },
+    );
+    const hiddenSpace = await instance.kernel.workspaceAuth.createSpace(wsId, { name: "Hidden Bind" });
+    const doc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Comment Direct Doc",
+      contentMarkdown: "alpha beta gamma quote target delta",
+    });
+    const otherDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Other Comment Doc",
+      contentMarkdown: "other",
+    });
+    const task = await instance.services.task.createTask(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      title: "Task Anchor Target",
+      parseQuickSyntax: false,
+    });
+    const depsNoSvc = {
+      kernel: instance.kernel,
+      sseHub: instance.sseHub,
+      documentService: instance.services.document,
+      outlineService: instance.services.outline,
+    };
+
+    // 1. Author info: owner -> human/owner_authored, token -> agent/agent_authored.
+    const cOwnerId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    const cOwnerRes = await handleCommentLinkSyncOp(depsNoSvc, owner, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "create",
+      entityId: cOwnerId,
+      targetType: "document",
+      targetId: doc.id,
+      input: {
+        targetType: "document",
+        targetId: doc.id,
+        anchorKind: "text_quote",
+        anchor: { quote: "quote target" },
+        bodyMarkdown: "owner quote",
+      },
+    });
+    expect(cOwnerRes.status).toBe("applied");
+    const cOwnerRow = await instance.kernel.object.getCommentById(wsId, cOwnerId);
+    expect(cOwnerRow?.authorType).toBe("human");
+    expect(cOwnerRow?.trustTier).toBe("owner_authored");
+    expect(cOwnerRow?.anchor?.anchorStatus).toBe("anchored");
+
+    const cAgentId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    await handleCommentLinkSyncOp(depsNoSvc, tokenWriter, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "create",
+      entityId: cAgentId,
+      targetType: "document",
+      targetId: doc.id,
+      input: {
+        targetType: "document",
+        targetId: doc.id,
+        anchorKind: "text_quote",
+        anchor: { quote: "missing quote xyz" },
+        bodyMarkdown: "agent orphaned quote",
+      },
+    });
+    const cAgentRow = await instance.kernel.object.getCommentById(wsId, cAgentId);
+    expect(cAgentRow?.authorType).toBe("agent");
+    expect(cAgentRow?.trustTier).toBe("agent_authored");
+    expect(cAgentRow?.authorName).toBe(tokenWriter.kind === "token" ? tokenWriter.tokenName : "");
+    expect(cAgentRow?.anchor?.anchorStatus).toBe("orphaned");
+
+    // Non-document text_quote anchor skips document anchor matching.
+    const cTaskQuoteId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    await handleCommentLinkSyncOp(depsNoSvc, owner, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "create",
+      entityId: cTaskQuoteId,
+      targetType: "task",
+      targetId: task.id,
+      input: {
+        targetType: "task",
+        targetId: task.id,
+        anchorKind: "text_quote",
+        anchor: { quote: "task quote" },
+        bodyMarkdown: "task comment",
+      },
+    });
+    expect((await instance.kernel.object.getCommentById(wsId, cTaskQuoteId))?.anchor?.anchorStatus).toBeUndefined();
+
+    // 2. Fallback tryResolveCommentBindingId clears released, failed/canceled/expired, and out-of-scope bindings; keeps active in-scope binding.
+    const activeBinding = await instance.kernel.object.upsertThreadBinding(wsId, {
+      adeKind: "codex",
+      externalThreadId: "thr_cmt_active",
+      title: "Active",
+      status: "running",
+      target: { entityType: "document", entityId: doc.id },
+      spaceId: DEFAULT_SPACE_IDS.research,
+    });
+    const failedBinding = await instance.kernel.object.upsertThreadBinding(wsId, {
+      adeKind: "codex",
+      externalThreadId: "thr_cmt_failed",
+      title: "Failed",
+      status: "failed",
+      target: { entityType: "document", entityId: doc.id },
+      spaceId: DEFAULT_SPACE_IDS.research,
+    });
+    const hiddenBinding = await instance.kernel.object.upsertThreadBinding(wsId, {
+      adeKind: "codex",
+      externalThreadId: "thr_cmt_hidden",
+      title: "Hidden",
+      status: "running",
+      target: { entityType: "document", entityId: otherDoc.id },
+      spaceId: hiddenSpace.id,
+    });
+    const releasedBinding = await instance.kernel.object.upsertThreadBinding(wsId, {
+      adeKind: "codex",
+      externalThreadId: "thr_cmt_released",
+      title: "Released",
+      status: "running",
+      target: { entityType: "document", entityId: doc.id },
+      spaceId: DEFAULT_SPACE_IDS.research,
+    });
+    await instance.kernel.object.releaseThreadBinding(wsId, releasedBinding.id);
+
+    for (const [label, bId, expected] of [
+      ["active", activeBinding.id, activeBinding.id],
+      ["failed", failedBinding.id, null],
+      ["hidden", hiddenBinding.id, null],
+      ["released", releasedBinding.id, null],
+    ] as const) {
+      const cid = createClientDeterministicId(ID_PREFIXES.entityComment);
+      await handleCommentLinkSyncOp(depsNoSvc, tokenWriter, {
+        op: "relation.mutate",
+        relation: "entity_comment",
+        action: "create",
+        entityId: cid,
+        targetType: "document",
+        targetId: doc.id,
+        input: {
+          targetType: "document",
+          targetId: doc.id,
+          anchorKind: "entity",
+          bodyMarkdown: `bind ${label}`,
+          bindingId: bId,
+        },
+      });
+      expect((await instance.kernel.object.getCommentById(wsId, cid))?.bindingId ?? null).toBe(expected);
+    }
+
+    // 3. Soft-deleted comment ID can be re-created instead of returning idempotent mutated=false.
+    const cReusedId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    await handleCommentLinkSyncOp(depsNoSvc, owner, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "create",
+      entityId: cReusedId,
+      targetType: "document",
+      targetId: doc.id,
+      input: { targetType: "document", targetId: doc.id, anchorKind: "entity", bodyMarkdown: "v1" },
+    });
+    const idemRes = await handleCommentLinkSyncOp(depsNoSvc, owner, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "create",
+      entityId: cReusedId,
+      targetType: "document",
+      targetId: doc.id,
+      input: { targetType: "document", targetId: doc.id, anchorKind: "entity", bodyMarkdown: "v1" },
+    });
+    expect(idemRes.mutated).toBe(false);
+    await handleCommentLinkSyncOp(depsNoSvc, owner, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "delete",
+      entityId: cReusedId,
+    });
+    const recreatedId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    await handleCommentLinkSyncOp(depsNoSvc, owner, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "create",
+      entityId: recreatedId,
+      targetType: "document",
+      targetId: doc.id,
+      input: { targetType: "document", targetId: doc.id, anchorKind: "entity", bodyMarkdown: "temp" },
+    });
+    // Deleted parent, missing parent, and cross-target parent all reject NOT_FOUND.
+    const otherCommentId = createClientDeterministicId(ID_PREFIXES.entityComment);
+    await handleCommentLinkSyncOp(depsNoSvc, owner, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "create",
+      entityId: otherCommentId,
+      targetType: "document",
+      targetId: otherDoc.id,
+      input: { targetType: "document", targetId: otherDoc.id, anchorKind: "entity", bodyMarkdown: "other" },
+    });
+    for (const badParent of [
+      createClientDeterministicId(ID_PREFIXES.entityComment),
+      cReusedId,
+      otherCommentId,
+    ]) {
+      await expectReject(
+        handleCommentLinkSyncOp(depsNoSvc, owner, {
+          op: "relation.mutate",
+          relation: "entity_comment",
+          action: "create",
+          entityId: createClientDeterministicId(ID_PREFIXES.entityComment),
+          targetType: "document",
+          targetId: doc.id,
+          input: { targetType: "document", targetId: doc.id, anchorKind: "entity", bodyMarkdown: "child", parentId: badParent },
+        }),
+        { code: "NOT_FOUND" },
+      );
+    }
+
+    // 4. entityCommentService wake dispatch triggers when only bridgeSessionId is provided.
+    let wakeDispatched = 0;
+    const depsWithWake = {
+      ...depsNoSvc,
+      entityCommentService: {
+        tryResolveActiveBinding: () => Promise.resolve(null),
+        dispatchMentionWakeForSyncedComment: (_p: unknown, comment: Parameters<typeof instance.kernel.object.getCommentById>[1] extends never ? never : unknown) => {
+          wakeDispatched += 1;
+          return Promise.resolve(comment as never);
+        },
+      } as never,
+    };
+    await handleCommentLinkSyncOp(depsWithWake, owner, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "create",
+      entityId: createClientDeterministicId(ID_PREFIXES.entityComment),
+      targetType: "document",
+      targetId: doc.id,
+      input: {
+        targetType: "document",
+        targetId: doc.id,
+        anchorKind: "entity",
+        bodyMarkdown: "@agent hello",
+        bridgeSessionId: asBridgeSessionId("bgs_session_1"),
+      },
+    });
+    expect(wakeDispatched).toBe(1);
+
+    // 5. Comment update maps top-level expectedVersion and toggles resolvedByType for resolved/open.
+    const resolveRes = await handleCommentLinkSyncOp(depsNoSvc, owner, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "update",
+      entityId: cOwnerId,
+      expectedVersion: 1,
+      patch: { status: "resolved" },
+    });
+    expect(resolveRes.status).toBe("applied");
+    expect((await instance.kernel.object.getCommentById(wsId, cOwnerId))?.resolvedByType).toBe("human");
+
+    const reopenRes = await handleCommentLinkSyncOp(depsNoSvc, owner, {
+      op: "relation.mutate",
+      relation: "entity_comment",
+      action: "update",
+      entityId: cOwnerId,
+      expectedVersion: 2,
+      patch: { status: "open" },
+    });
+    expect(reopenRes.status).toBe("applied");
+    expect((await instance.kernel.object.getCommentById(wsId, cOwnerId))?.resolvedByType).toBeNull();
+
+    await expectReject(
+      handleCommentLinkSyncOp(depsNoSvc, owner, {
+        op: "relation.mutate",
+        relation: "entity_comment",
+        action: "update",
+        entityId: cOwnerId,
+        expectedVersion: 1,
+        patch: { bodyMarkdown: "stale" },
+      }),
+      { code: "VERSION_CONFLICT" },
+    );
+
+    // 6. Entity link update maps top-level expectedVersion and updates/clears dstSpaceId.
+    const linkId = createClientDeterministicId(ID_PREFIXES.link);
+    await handleCommentLinkSyncOp(depsNoSvc, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "create",
+      entityId: linkId,
+      input: {
+        srcType: "document",
+        srcId: doc.id,
+        dstType: "document",
+        dstId: otherDoc.id,
+        relationKind: "wikilink",
+      },
+    });
+    const linkCleared = await handleCommentLinkSyncOp(depsNoSvc, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "update",
+      entityId: linkId,
+      expectedVersion: 1,
+      patch: { dstId: null },
+    });
+    expect(linkCleared.status).toBe("applied");
+    expect((await instance.kernel.object.getLinkById(wsId, linkId))?.dstSpaceId).toBeNull();
+
+    const linkRestored = await handleCommentLinkSyncOp(depsNoSvc, owner, {
+      op: "relation.mutate",
+      relation: "entity_link",
+      action: "update",
+      entityId: linkId,
+      expectedVersion: 2,
+      patch: { dstId: otherDoc.id },
+    });
+    expect(linkRestored.status).toBe("applied");
+    expect((await instance.kernel.object.getLinkById(wsId, linkId))?.dstSpaceId).toBe(otherDoc.spaceId);
+
+    await expectReject(
+      handleCommentLinkSyncOp(depsNoSvc, owner, {
+        op: "relation.mutate",
+        relation: "entity_link",
+        action: "update",
+        entityId: linkId,
+        expectedVersion: 1,
+        patch: { dstId: otherDoc.id },
+      }),
+      { code: "VERSION_CONFLICT" },
+    );
+  });
+
+  async function expectReject(
+    promise: Promise<unknown>,
+    expected: Record<string, unknown>,
+  ): Promise<void> {
+    let caught: unknown;
+    try {
+      await promise;
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toMatchObject(expected);
+  }
+
+  test("outline-ops handles substantive resurrection (checked/mirrorOfNodeId), cross-doc mirror embed inheritance, move/delete guards, orderKey, unchanged short-circuit, and note/mirror updates", async () => {
+    const { instance } = await setupSyncPushHarness();
+    const owner = makeOwnerPrincipal();
+    const wsId = owner.workspaceId;
+    const deps = {
+      kernel: instance.kernel,
+      sseHub: instance.sseHub,
+      documentService: instance.services.document,
+      outlineService: instance.services.outline,
+    };
+    const spaces = await instance.kernel.workspaceAuth.listSpaces(wsId, { includeArchived: true });
+    const docA = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Outline Ops A",
+      contentMarkdown: "",
+    });
+    const docB = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Outline Ops B",
+      contentMarkdown: "",
+    });
+    const embeddedDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Embedded For Mirror",
+      contentMarkdown: "body",
+    });
+
+    const nodeMapA = await loadDocumentNodeMap(instance.kernel, docA.id);
+    const nodeMapB = await loadDocumentNodeMap(instance.kernel, docB.id);
+    const warnings: string[] = [];
+
+    // Create source node with embeddedEntity in docA and a plain node without embeddedEntity.
+    const srcNodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    const plainNodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    const targetParentId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    expect(
+      await executeOutlineCreateOp(
+        deps,
+        owner,
+        docA.id,
+        spaces,
+        {
+          op: "create",
+          id: srcNodeId,
+          parentNodeId: null,
+          contentMarkdown: "Source A",
+          embeddedEntity: { entityType: "document", entityId: embeddedDoc.id },
+        },
+        warnings,
+        nodeMapA,
+        docA.spaceId,
+      ),
+    ).toBe(true);
+    await executeOutlineCreateOp(
+      deps,
+      owner,
+      docA.id,
+      spaces,
+      { op: "create", id: plainNodeId, parentNodeId: null, contentMarkdown: "Plain A" },
+      warnings,
+      nodeMapA,
+      docA.spaceId,
+    );
+    await executeOutlineCreateOp(
+      deps,
+      owner,
+      docA.id,
+      spaces,
+      { op: "create", id: targetParentId, parentNodeId: null, contentMarkdown: "Parent A" },
+      warnings,
+      nodeMapA,
+      docA.spaceId,
+    );
+
+    // Cross-document mirror in docB inherits embeddedEntity from DB lookup when mirrorSource is absent from nodeMapB.
+    const crossMirrorId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    await executeOutlineCreateOp(
+      deps,
+      owner,
+      docB.id,
+      spaces,
+      { op: "create", id: crossMirrorId, parentNodeId: null, contentMarkdown: "Cross Mirror", mirrorOfNodeId: srcNodeId },
+      warnings,
+      nodeMapB,
+      docB.spaceId,
+    );
+    expect(nodeMapB.get(crossMirrorId)?.embeddedEntity).toEqual({
+      entityType: "document",
+      entityId: embeddedDoc.id,
+    });
+
+    // Mirror of plain node (embeddedEntity === null) stays without embeddedEntity.
+    const plainMirrorId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    await executeOutlineCreateOp(
+      deps,
+      owner,
+      docB.id,
+      spaces,
+      { op: "create", id: plainMirrorId, parentNodeId: null, contentMarkdown: "Plain Mirror", mirrorOfNodeId: plainNodeId },
+      warnings,
+      nodeMapB,
+      docB.spaceId,
+    );
+    expect(nodeMapB.get(plainMirrorId)?.embeddedEntity ?? null).toBeNull();
+
+    // Update unchanged short-circuit when omitted fields are undefined.
+    expect(
+      await executeOutlineUpdateOp(
+        deps,
+        owner,
+        docA,
+        spaces,
+        { op: "update", nodeId: plainNodeId, contentMarkdown: "Plain A" },
+        warnings,
+        nodeMapA,
+        docA.spaceId,
+      ),
+    ).toBe(false);
+
+    // Update noteMarkdown & mirrorOfNodeId explicitly; omitting preserves them.
+    expect(
+      await executeOutlineUpdateOp(
+        deps,
+        owner,
+        docA,
+        spaces,
+        { op: "update", nodeId: plainNodeId, noteMarkdown: "New note", mirrorOfNodeId: srcNodeId },
+        warnings,
+        nodeMapA,
+        docA.spaceId,
+      ),
+    ).toBe(true);
+    expect(nodeMapA.get(plainNodeId)?.noteMarkdown).toBe("New note");
+    expect(nodeMapA.get(plainNodeId)?.mirrorOfNodeId).toBe(srcNodeId);
+
+    // Move with explicit orderKey succeeds; move under soft-deleted parent warns and attaches to root.
+    expect(
+      await executeOutlineMoveOp(
+        deps,
+        owner,
+        docA.id,
+        { op: "move", nodeId: plainNodeId, parentNodeId: targetParentId, orderKey: "a5" },
+        warnings,
+        nodeMapA,
+      ),
+    ).toBe(true);
+    expect(nodeMapA.get(plainNodeId)?.parentNodeId).toBe(targetParentId);
+    expect(nodeMapA.get(plainNodeId)?.orderKey).toBe("a5");
+
+    expect(
+      await executeOutlineMoveOp(
+        deps,
+        owner,
+        docA.id,
+        { op: "move", nodeId: plainNodeId, parentNodeId: null },
+        warnings,
+        nodeMapA,
+      ),
+    ).toBe(true);
+    expect(nodeMapA.get(plainNodeId)?.parentNodeId).toBeNull();
+
+    // Delete live node returns true; moving or collapse-only updating deleted node returns false.
+    expect(
+      await executeOutlineDeleteOp(deps, owner, docA.id, { op: "delete", nodeId: targetParentId }, nodeMapA),
+    ).toBe(true);
+    expect(
+      await executeOutlineMoveOp(
+        deps,
+        owner,
+        docA.id,
+        { op: "move", nodeId: targetParentId, parentNodeId: null },
+        warnings,
+        nodeMapA,
+      ),
+    ).toBe(false);
+    const warnsBefore = warnings.length;
+    expect(
+      await executeOutlineMoveOp(
+        deps,
+        owner,
+        docA.id,
+        { op: "move", nodeId: plainNodeId, parentNodeId: targetParentId },
+        warnings,
+        nodeMapA,
+      ),
+    ).toBe(true);
+    expect(warnings.slice(warnsBefore).some((w) => w.includes("missing or deleted"))).toBe(true);
+    expect(nodeMapA.get(plainNodeId)?.parentNodeId).toBeNull();
+    expect(
+      await executeOutlineUpdateOp(
+        deps,
+        owner,
+        docA,
+        spaces,
+        { op: "update", nodeId: targetParentId, collapsed: true },
+        warnings,
+        nodeMapA,
+        docA.spaceId,
+      ),
+    ).toBe(false);
+
+    // Substantive update with only `checked` resurrects deleted node.
+    expect(
+      await executeOutlineUpdateOp(
+        deps,
+        owner,
+        docA,
+        spaces,
+        { op: "update", nodeId: targetParentId, checked: true },
+        warnings,
+        nodeMapA,
+        docA.spaceId,
+      ),
+    ).toBe(true);
+    expect(nodeMapA.get(targetParentId)?.deletedAt).toBeNull();
+    expect(nodeMapA.get(targetParentId)?.checked).toBe(true);
+
+    // Substantive update with only `mirrorOfNodeId` resurrects deleted node.
+    expect(
+      await executeOutlineDeleteOp(deps, owner, docA.id, { op: "delete", nodeId: targetParentId }, nodeMapA),
+    ).toBe(true);
+    expect(
+      await executeOutlineUpdateOp(
+        deps,
+        owner,
+        docA,
+        spaces,
+        { op: "update", nodeId: targetParentId, mirrorOfNodeId: srcNodeId },
+        warnings,
+        nodeMapA,
+        docA.spaceId,
+      ),
+    ).toBe(true);
+    expect(nodeMapA.get(targetParentId)?.deletedAt).toBeNull();
+    expect(nodeMapA.get(targetParentId)?.mirrorOfNodeId).toBe(srcNodeId);
   });
 });

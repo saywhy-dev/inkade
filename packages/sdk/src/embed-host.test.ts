@@ -6,7 +6,7 @@ import {
   type EmbedIframeLike,
   type EmbedMessageEventLike,
 } from "./embed.ts";
-import { jsonResponse, makeTestEventBase, waitForCondition } from "./test-helpers.ts";
+import { jsonResponse, makeTestEventBase, waitForCondition } from "./test-helpers/index.ts";
 
 function createMockHostHarness(origin = "https://inkade.example") {
   const sentMessages: Array<{ readonly message: unknown; readonly targetOrigin: string }> = [];

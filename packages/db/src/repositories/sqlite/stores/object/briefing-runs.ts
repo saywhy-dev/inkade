@@ -39,6 +39,10 @@ export function listBriefingRunsSync(
     conds.push(isNull(agentBriefingRuns.dismissedAt));
   }
   const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
+  const rawOffset = options?.offset ?? 0;
+  const offset = Number.isFinite(rawOffset)
+    ? Math.min(Math.max(Math.trunc(rawOffset), 0), Number.MAX_SAFE_INTEGER)
+    : 0;
   const rows = ctx.db
     .select({ run: agentBriefingRuns, jobName: agentBriefingJobs.name })
     .from(agentBriefingRuns)
@@ -46,6 +50,7 @@ export function listBriefingRunsSync(
     .where(and(...conds))
     .orderBy(desc(agentBriefingRuns.startedAt), desc(sql`agent_briefing_runs.rowid`))
     .limit(limit)
+    .offset(offset)
     .all();
   return rows.map((r) => mapBriefingRunRowLocal(r.run, r.jobName));
 }

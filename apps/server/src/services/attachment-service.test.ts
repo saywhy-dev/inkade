@@ -317,9 +317,9 @@ describe("AttachmentService upload transaction boundary & rollback", () => {
 
     const bindError = new Error("simulated bind failure for pending intent");
     const origBind = kernel.blob.bindEntityAttachment.bind(kernel.blob);
-    const origList = kernel.blob.listAttachments.bind(kernel.blob);
+    const origCountLive = kernel.blob.countLiveAttachmentsByStorageKey.bind(kernel.blob);
     kernel.blob.bindEntityAttachment = () => Promise.reject(bindError);
-    kernel.blob.listAttachments = () =>
+    kernel.blob.countLiveAttachmentsByStorageKey = () =>
       Promise.reject(Object.assign(new Error("simulated live-ref read failure"), { code: "EIO" }));
     let thrown: unknown;
     try {
@@ -333,7 +333,7 @@ describe("AttachmentService upload transaction boundary & rollback", () => {
       thrown = err;
     } finally {
       kernel.blob.bindEntityAttachment = origBind;
-      kernel.blob.listAttachments = origList;
+      kernel.blob.countLiveAttachmentsByStorageKey = origCountLive;
     }
 
     expect(thrown).toBe(bindError);

@@ -7,10 +7,10 @@ import type {
 import type { InkadeClient } from "@inkade/sdk";
 import {
   isOfflineOrNetworkFailure,
-  useInkadeClient,
   useLocalFirstOutlineBatch,
   useOptionalSyncEngine,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
+import { useInkadeClient } from "@inkade/sdk/react";
 import type React from "react";
 import { useEffect, useRef } from "react";
 import { dispatchKeepaliveOutlineBatch } from "../../lib/api.ts";

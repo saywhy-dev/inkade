@@ -10,7 +10,7 @@ import {
 } from "@inkade/core";
 import { LiquidTemplateEditor } from "@inkade/editor/template";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadePropertySchemas, useUpsertPropertySchemaMutation } from "@inkade/sdk/react";
+import { useInkadePropertySchemas, useUpsertPropertySchemaMutation } from "@inkade/client-runtime";
 import {
   Button,
   Dialog,

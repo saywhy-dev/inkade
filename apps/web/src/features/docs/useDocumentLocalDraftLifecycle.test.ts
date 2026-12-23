@@ -2,7 +2,7 @@ import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { asSpaceId, type CreateDocumentInput } from "@inkade/core";
 import { t } from "@inkade/i18n";
-import { useLocalFirstCreateDocument, useOptionalSyncEngine } from "@inkade/sdk/react";
+import { useLocalFirstCreateDocument, useOptionalSyncEngine } from "@inkade/client-runtime";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient } from "../../test-utils/factories.ts";
 import {

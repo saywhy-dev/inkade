@@ -156,7 +156,7 @@ describe("packages/sdk errors", () => {
     const built = await Bun.build({
       entrypoints: [new URL("./index.ts", import.meta.url).pathname],
       target: "bun",
-      external: ["@inkade/core", "@inkade/sync-engine"],
+      external: ["@inkade/core"],
     });
     expect(built.success).toBe(true);
     const bundledCode = await built.outputs[0]?.text();

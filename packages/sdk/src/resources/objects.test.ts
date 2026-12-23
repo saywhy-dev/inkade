@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { asObjectId } from "@inkade/core";
 import { InkadeClient } from "../client.ts";
 import type { FetchLike } from "../http-transport.ts";
-import { jsonResponse } from "../test-helpers.ts";
+import { jsonResponse } from "../test-helpers/index.ts";
 
 interface RecordedRequest {
   readonly url: string;

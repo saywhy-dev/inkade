@@ -1,6 +1,7 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId, type DocumentAutosaveStatus } from "@inkade/core";
+import { asDocumentId, type DocumentAutosaveStatus, type DocumentRecord } from "@inkade/core";
+import { SingleFlightSaveQueue } from "@inkade/client-runtime";
 import type { ArticleEditorHandle } from "@inkade/editor";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { act, createElement, StrictMode, useRef, useState } from "react";
@@ -28,6 +29,7 @@ import {
   type DocumentConflictState,
   useDocumentSaveAndOutlineMutations,
 } from "./useDocumentSaveAndOutlineMutations.ts";
+import type { SavePayload } from "./document-autosave-flight.ts";
 import {
   readRestorableConflictEmergencyDraft,
   useDocumentEmergencyDraftLifecycle,
@@ -1146,6 +1148,254 @@ describe("useDocumentEmergencyDraftLifecycle 400ms persistence, isolation, and d
     handle = null;
     expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docBId)?.contentMarkdown).toBe(
       "unserialized B edit",
+    );
+  });
+});
+
+describe("useDocumentEmergencyDraftLifecycle single-flight recovery queue", () => {
+  let harness: WebDomHarness | null = null;
+  let handle: RenderedAppHandle | null = null;
+  const cleanedDocIds: ReturnType<typeof asDocumentId>[] = [];
+
+  afterEach(async () => {
+    await handle?.unmount();
+    handle = null;
+    for (const id of cleanedDocIds.splice(0)) {
+      clearStoredEmergencyArticleDraft(WORKSPACE_SCOPE, id);
+      window.localStorage.removeItem(`inkade:doc-emergency-conflict:v1:${WORKSPACE_SCOPE}:${id}`);
+    }
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("serializes emergency recovery behind an in-flight autosave and never fires parallel writes", async () => {
+    const docId = asDocumentId("doc_emg_single_flight");
+    cleanedDocIds.push(docId);
+    harness = installWebDomHarness({ url: WORKSPACE_SCOPE, locale: "en-US" });
+    const baseDoc = makeTestDoc({
+      id: docId,
+      version: 1,
+      contentMarkdown: "base body",
+      contentText: "base body",
+    });
+    writeStoredEmergencyArticleDraft(WORKSPACE_SCOPE, {
+      documentId: docId,
+      baseVersion: 1,
+      cleanMarkdown: "base body",
+      contentMarkdown: "emergency body",
+      updatedAt: "2026-12-20T00:00:00.000Z",
+      sessionId: "prior-crash-session",
+      mountEpoch: 1,
+    });
+
+    const events: string[] = [];
+    let activeWrites = 0;
+    let maxConcurrentWrites = 0;
+    let releaseAutosave!: (doc: DocumentRecord) => void;
+    const autosaveGate = new Promise<DocumentRecord>((resolve) => {
+      releaseAutosave = resolve;
+    });
+    let releaseEmergency!: (doc: DocumentRecord) => void;
+    const emergencyGate = new Promise<DocumentRecord>((resolve) => {
+      releaseEmergency = resolve;
+    });
+
+    const sharedQueue = new SingleFlightSaveQueue<SavePayload, DocumentRecord, ReturnType<typeof asDocumentId>>({
+      initialKey: docId,
+      isEquivalent: (current, pending) => current.markdown === pending.markdown,
+      execute: (payload) => {
+        activeWrites += 1;
+        maxConcurrentWrites = Math.max(maxConcurrentWrites, activeWrites);
+        events.push(`start:${payload.markdown}`);
+        const gate = payload.markdown === "autosave-1" ? autosaveGate : emergencyGate;
+        return gate.finally(() => {
+          activeWrites -= 1;
+          events.push(`end:${payload.markdown}`);
+        });
+      },
+    });
+    const enqueueShared = (payload: SavePayload) => sharedQueue.enqueue(payload);
+
+    // Start an in-flight autosave before the emergency draft recovery effect runs.
+    const autosavePromise = enqueueShared({
+      targetDocId: docId,
+      markdown: "autosave-1",
+      expectedVersion: 1,
+      silent: true,
+    });
+
+    const client = createTestInkadeClient(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ document: baseDoc }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+
+    function SerializedRecoveryHarness() {
+      const [draftMarkdown, setDraftMarkdown] = useState("base body");
+      const [isDirty, setIsDirty] = useState(false);
+      const [, setConflict] = useState<DocumentConflictState | null>(null);
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
+      const latestDraftRef = useRef("base body");
+      const lastCleanServerBodyRef = useRef<string | null>("base body");
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(() => latestDraftRef.current, () => false),
+      );
+
+      useDocumentEmergencyDraftLifecycle({
+        cancelDebouncedAutosave: () => undefined,
+        canonicalEditorBody: "base body",
+        doc: baseDoc,
+        documentId: docId,
+        draftMarkdown,
+        editorRef,
+        hasConflict: false,
+        isDirty,
+        isReadOnly: false,
+        latestDraftRef,
+        lastCleanServerBodyRef,
+        saveMutation: { mutateAsync: () => Promise.reject(new Error("must not bypass queue")) } as never,
+        enqueueSingleFlightSave: enqueueShared,
+        setAutosaveStatus,
+        setConflict,
+        setDraftMarkdown,
+        setIsDirty,
+      });
+
+      return createElement("div", { "data-testid": "serialized-recovery" }, draftMarkdown);
+    }
+
+    handle = await renderWithApp(createElement(SerializedRecoveryHarness), {
+      client,
+      container: harness.container,
+      queryClient: createTestQueryClient(),
+    });
+
+    await waitForCondition(() => sharedQueue.getState().hasPending, {
+      label: "emergency recovery queued behind in-flight autosave",
+    });
+    expect(maxConcurrentWrites).toBe(1);
+    expect(events).toEqual(["start:autosave-1"]);
+
+    await act(async () => {
+      releaseAutosave(makeTestDoc({ id: docId, version: 2, contentMarkdown: "autosave-1" }));
+      await Promise.resolve();
+    });
+    await waitForCondition(() => events.includes("start:emergency body"), {
+      label: "emergency recovery started after autosave settled",
+    });
+    expect(maxConcurrentWrites).toBe(1);
+    expect(events).toEqual(["start:autosave-1", "end:autosave-1", "start:emergency body"]);
+
+    await act(async () => {
+      releaseEmergency(makeTestDoc({ id: docId, version: 3, contentMarkdown: "emergency body" }));
+      await autosavePromise;
+    });
+    await waitForCondition(() => readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId) === null, {
+      label: "emergency draft cleared after serialized queue settlement",
+    });
+  });
+
+  it("does not clear emergency draft when a concurrent dirty edit drifts latestDraftRef before settlement", async () => {
+    const docId = asDocumentId("doc_emg_drift_keep");
+    cleanedDocIds.push(docId);
+    harness = installWebDomHarness({ url: WORKSPACE_SCOPE, locale: "en-US" });
+    const baseDoc = makeTestDoc({
+      id: docId,
+      version: 1,
+      contentMarkdown: "base body",
+      contentText: "base body",
+    });
+    writeStoredEmergencyArticleDraft(WORKSPACE_SCOPE, {
+      documentId: docId,
+      baseVersion: 1,
+      cleanMarkdown: "base body",
+      contentMarkdown: "emergency body",
+      updatedAt: "2026-12-20T00:01:00.000Z",
+      sessionId: "prior-drift-session",
+      mountEpoch: 1,
+    });
+
+    let releaseEmergency!: (doc: DocumentRecord) => void;
+    const emergencyGate = new Promise<DocumentRecord>((resolve) => {
+      releaseEmergency = resolve;
+    });
+    let emergencyStarted = false;
+    const sharedQueue = new SingleFlightSaveQueue<SavePayload, DocumentRecord, ReturnType<typeof asDocumentId>>({
+      initialKey: docId,
+      execute: () => {
+        emergencyStarted = true;
+        return emergencyGate;
+      },
+    });
+    const enqueueShared = (payload: SavePayload) => sharedQueue.enqueue(payload);
+    let latestDraftRefHandle!: React.MutableRefObject<string>;
+
+    const client = createTestInkadeClient(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ document: baseDoc }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+
+    function DriftHarness() {
+      const [draftMarkdown, setDraftMarkdown] = useState("base body");
+      const [isDirty, setIsDirty] = useState(false);
+      const [, setConflict] = useState<DocumentConflictState | null>(null);
+      const [, setAutosaveStatus] = useState<DocumentAutosaveStatus>("idle");
+      const latestDraftRef = useRef("base body");
+      const lastCleanServerBodyRef = useRef<string | null>("base body");
+      const editorRef = useRef<ArticleEditorHandle | null>(
+        makeArticleEditorHandle(() => latestDraftRef.current, () => false),
+      );
+      latestDraftRefHandle = latestDraftRef;
+
+      useDocumentEmergencyDraftLifecycle({
+        cancelDebouncedAutosave: () => undefined,
+        canonicalEditorBody: "base body",
+        doc: baseDoc,
+        documentId: docId,
+        draftMarkdown,
+        editorRef,
+        hasConflict: false,
+        isDirty,
+        isReadOnly: false,
+        latestDraftRef,
+        lastCleanServerBodyRef,
+        saveMutation: { mutateAsync: () => Promise.reject(new Error("must not bypass queue")) } as never,
+        enqueueSingleFlightSave: enqueueShared,
+        setAutosaveStatus,
+        setConflict,
+        setDraftMarkdown,
+        setIsDirty,
+      });
+
+      return createElement("div", { "data-testid": "drift-recovery" }, draftMarkdown);
+    }
+
+    handle = await renderWithApp(createElement(DriftHarness), {
+      client,
+      container: harness.container,
+      queryClient: createTestQueryClient(),
+    });
+
+    await waitForCondition(() => emergencyStarted, {
+      label: "emergency replay started through shared queue",
+    });
+
+    // Simulate a newer dirty keystroke arriving while the recovery write is still in flight.
+    latestDraftRefHandle.current = "newer concurrent dirty edit";
+    await act(async () => {
+      releaseEmergency(makeTestDoc({ id: docId, version: 2, contentMarkdown: "emergency body" }));
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+
+    expect(readStoredEmergencyArticleDraft(WORKSPACE_SCOPE, docId)?.contentMarkdown).toBe(
+      "emergency body",
     );
   });
 });

@@ -7,13 +7,13 @@ import {
   type SessionBootResponse,
   type SessionBootUnauthenticatedStatus,
 } from "@inkade/sdk";
+import { InkadeSdkProvider } from "@inkade/sdk/react";
 import {
-  InkadeSdkProvider,
   useInkadeBootstrap,
   useInkadeSpaces,
   useInkadeWhoami,
   useInkadeWorkspaceSummary,
-} from "@inkade/sdk/react";
+} from "@inkade/client-runtime";
 import { QueryClient } from "@tanstack/react-query";
 import {
   getNamespaceIdbVfsDbName,
