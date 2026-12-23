@@ -2138,9 +2138,14 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     }
   });
 
-  it("appends voice transcription into dirty Task/Space drafts without closing or navigating away, while empty Inbox clips still navigate", async () => {
+  it("uses transcript-only mode for dirty/structured drafts without creating orphan docs, while empty Inbox clips still navigate", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const openChanges: boolean[] = [];
+    const transcribeCalls: Array<{
+      readonly target?: string | undefined;
+      readonly mode?: string | undefined;
+      readonly userNotesMarkdown?: string | undefined;
+    }> = [];
     const clipDoc = makeTestDoc({
       id: asDocumentId("doc_voice_clip_1"),
       spaceId: asSpaceId("spc_work"),
@@ -2150,23 +2155,46 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
     const client = createTestInkadeClient();
     client.templates.list = () => Promise.resolve([]);
     client.documents.list = () => Promise.resolve([]);
-    client.ingestAudio.transcribe = () =>
-      Promise.resolve({
+    client.ingestAudio.transcribe = (input) => {
+      transcribeCalls.push({
+        target: input.target,
+        mode: input.mode,
+        userNotesMarkdown: input.userNotesMarkdown,
+      });
+      const isTranscriptOnly = input.target === "transcript";
+      const downloadUrl = "/api/v1/attachments/att_voice_1";
+      const formattedMarkdown =
+        input.mode === "merge_notes" && input.userNotesMarkdown
+          ? `${input.userNotesMarkdown}\n\n### Voice Supplement\n\n${transcribeText}\n\n[memo.webm](${downloadUrl})`
+          : `${transcribeText}\n\n[memo.webm](${downloadUrl})`;
+      return Promise.resolve({
         text: transcribeText,
         language: "en",
         durationSec: 4,
         attachmentId: asAttachmentId("att_voice_1"),
         assetId: asDocumentAssetId("ast_voice_1"),
-        document: clipDoc,
+        mode: input.mode ?? "raw_only",
+        ...(isTranscriptOnly ? { formattedMarkdown, downloadUrl } : {}),
+        document: isTranscriptOnly ? null : clipDoc,
+        node: null,
       });
+    };
 
-    const uploadVoiceFile = async (dialog: HTMLElement): Promise<void> => {
+    const uploadVoiceFile = async (
+      dialog: HTMLElement,
+      options?: { readonly toggleMergeOff?: boolean | undefined },
+    ): Promise<void> => {
       const voiceToggle = dialog.querySelector<HTMLButtonElement>('[data-testid="quick-capture-voice-toggle"]');
       click(voiceToggle);
       const bar = await waitForCondition(
         () => dialog.querySelector<HTMLElement>('[data-testid="voice-capture-bar"]'),
         { label: "voice capture bar mounted" },
       );
+      if (options?.toggleMergeOff) {
+        const mergeBtn = bar.querySelector<HTMLButtonElement>('[data-testid="voice-merge-mode-toggle"]');
+        expect(mergeBtn?.getAttribute("aria-pressed")).toBe("true");
+        click(mergeBtn);
+      }
       const fileInput = bar.querySelector<HTMLInputElement>('input[type="file"]');
       expect(fileInput).not.toBeNull();
       const audioFile = new harness!.window.File(["audio"], "memo.webm", { type: "audio/webm" });
@@ -2176,7 +2204,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       });
     };
 
-    // 1. Task mode with dirty title and body: keeps drawer open, preserves title, appends transcript.
+    // 1. Task mode with dirty title and body (merge_notes on): sends target="transcript" (no orphan doc), merges notes + audio link.
     const taskRouter = createCaptureRouter(
       <QuickCaptureDrawer
         onOpenChange={(next) => openChanges.push(next)}
@@ -2203,17 +2231,23 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       await uploadVoiceFile(dialog);
       await waitForCondition(
         () => (dialog.textContent?.includes("Transcribed task note") ? true : null),
-        { label: "voice transcript appended to task body" },
+        { label: "voice transcript merged into task body" },
       );
+      expect(transcribeCalls.at(-1)).toEqual({
+        target: "transcript",
+        mode: "merge_notes",
+        userNotesMarkdown: "Step 1",
+      });
       expect(openChanges).not.toContain(false);
       expect(taskRouter.state.location.pathname).toBe("/");
       expect(dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]')?.value).toBe("Ship release");
       expect(dialog.textContent).toContain("Step 1");
+      expect(dialog.textContent).toContain("memo.webm");
     } finally {
       await taskApp.unmount();
     }
 
-    // 2. Space note mode with dirty draft: also keeps drawer open and appends transcript.
+    // 2. Space note mode with merge_notes toggled off: sends target="transcript" + mode="raw_only" and appends transcript + audio link.
     transcribeText = "Transcribed space note";
     openChanges.length = 0;
     const spaceRouter = createCaptureRouter(
@@ -2239,20 +2273,26 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
       const spaceTitleInput = dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]');
       expect(spaceTitleInput).not.toBeNull();
       typeInto(spaceTitleInput!, "Design Spec");
-      await uploadVoiceFile(dialog);
+      await uploadVoiceFile(dialog, { toggleMergeOff: true });
       await waitForCondition(
         () => (dialog.textContent?.includes("Transcribed space note") ? true : null),
         { label: "voice transcript appended to space body" },
       );
+      expect(transcribeCalls.at(-1)).toEqual({
+        target: "transcript",
+        mode: "raw_only",
+        userNotesMarkdown: undefined,
+      });
       expect(openChanges).not.toContain(false);
       expect(spaceRouter.state.location.pathname).toBe("/");
       expect(dialog.querySelector<HTMLInputElement>('[data-testid="quick-capture-title-input"]')?.value).toBe("Design Spec");
       expect(dialog.textContent).toContain("Intro");
+      expect(dialog.textContent).toContain("memo.webm");
     } finally {
       await spaceApp.unmount();
     }
 
-    // 3. Empty Inbox clip: still navigates to the standalone voice clip document.
+    // 3. Empty Inbox clip: still sends target="clip" and navigates to the standalone voice clip document.
     transcribeText = "Standalone clip transcript";
     openChanges.length = 0;
     const inboxRouter = createCaptureRouter(
@@ -2280,6 +2320,7 @@ describe("QuickCaptureDrawer (UnifiedCreationComposer)", () => {
         () => (inboxRouter.state.location.pathname === `/docs/${clipDoc.id}` ? true : null),
         { label: "empty inbox voice clip navigated to created document" },
       );
+      expect(transcribeCalls.at(-1)?.target).toBe("clip");
       expect(openChanges).toContain(false);
     } finally {
       await inboxApp.unmount();

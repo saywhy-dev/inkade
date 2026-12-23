@@ -102,39 +102,7 @@ export class EntityPropertySchemaService {
     return false;
   }
 
-  private async assertWriteScopeAuthorized(
-    principal: Principal,
-    scopeType: PropertySchemaScopeType,
-    scopeId: string | null | undefined,
-    entityType: OpenEntityType,
-    allSpaces: readonly Space[],
-  ): Promise<SpaceId | null> {
-    assertNonEmptyWritePrincipal(principal, "mutate property schema");
-    if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace || scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template) {
-      assertAdminPrincipal(principal, allSpaces);
-      return null;
-    }
-    if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space) {
-      if (!scopeId || !allSpaces.some((s) => s.id === scopeId)) {
-        throw new InkadeError("NOT_FOUND", `Space "${scopeId ?? ""}" not found`);
-      }
-      const spaceId = asSpaceId(scopeId);
-      assertScope(principal.scope, "write", { entityType, spaceId }, allSpaces);
-      return spaceId;
-    }
-    if (!scopeId) {
-      throw new InkadeError("VALIDATION_ERROR", "scopeId is required for project schema");
-    }
-    const { project } = await loadAuthorizedProject(
-      this.deps.kernel,
-      principal,
-      asProjectId(scopeId),
-      "write",
-    );
-    return project.spaceId;
-  }
-
-  private assertExplicitSpaceIdAuthorized(
+  private assertSpaceWritableForSchema(
     principal: Principal,
     spaceId: SpaceId,
     entityType: OpenEntityType,
@@ -149,6 +117,40 @@ export class EntityPropertySchemaService {
     }
     assertScope(principal.scope, "write", { entityType, spaceId: targetSpace.id }, allSpaces);
     return targetSpace.id;
+  }
+
+  private async assertWriteScopeAuthorized(
+    principal: Principal,
+    scopeType: PropertySchemaScopeType,
+    scopeId: string | null | undefined,
+    entityType: OpenEntityType,
+    allSpaces: readonly Space[],
+  ): Promise<SpaceId | null> {
+    assertNonEmptyWritePrincipal(principal, "mutate property schema");
+    if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Workspace || scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Template) {
+      assertAdminPrincipal(principal, allSpaces);
+      return null;
+    }
+    if (scopeType === PROPERTY_SCHEMA_SCOPE_TYPES.byKey.Space) {
+      if (!scopeId) {
+        throw new InkadeError("NOT_FOUND", `Space "" not found`);
+      }
+      return this.assertSpaceWritableForSchema(principal, asSpaceId(scopeId), entityType, allSpaces);
+    }
+    if (!scopeId) {
+      throw new InkadeError("VALIDATION_ERROR", "scopeId is required for project schema");
+    }
+    const { project } = await loadAuthorizedProject(
+      this.deps.kernel,
+      principal,
+      asProjectId(scopeId),
+      "write",
+      { allSpaces },
+    );
+    if (project.archivedAt !== null) {
+      throw new InkadeError("CONFLICT", `Project "${project.id}" is archived`);
+    }
+    return this.assertSpaceWritableForSchema(principal, project.spaceId, entityType, allSpaces);
   }
 
   async listSchemas(
@@ -263,7 +265,7 @@ export class EntityPropertySchemaService {
       allSpaces,
     );
     const validatedExplicitSpaceId = parsed.spaceId
-      ? this.assertExplicitSpaceIdAuthorized(
+      ? this.assertSpaceWritableForSchema(
           principal,
           parsed.spaceId,
           parsed.entityType,

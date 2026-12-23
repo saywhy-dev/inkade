@@ -3,11 +3,12 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
   Button,
+  ConfirmActionDialog,
   SettingsDisclosure,
   SettingsSectionHeader,
 } from "@inkade/ui";
 import { ArrowRightIcon } from "@inkade/ui/icons";
-import { useNavigate } from "@tanstack/react-router";
+import { useBlocker, useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { BridgeDiagnosticsSection } from "../connect-ai/BridgeDiagnosticsSection.tsx";
@@ -40,19 +41,51 @@ export function IntegrationsSettings({
     highlightedSettingId === "integrations-bridge-diagnostics",
   );
   const [packsOpen, setPacksOpen] = useState(false);
+  const [hasUnconfirmedSecret, setHasUnconfirmedSecret] = useState(false);
+  const [pendingLeaveSection, setPendingLeaveSection] = useState<SettingsSectionId | null>(null);
   const expandBridgeDiagnostics = useCallback(() => setDiagOpen(true), []);
 
   useSettingsDisclosureAutoExpand(BRIDGE_DIAGNOSTICS_SETTING_IDS, expandBridgeDiagnostics);
+
+  const routeBlocker = useBlocker({
+    shouldBlockFn: () => hasUnconfirmedSecret,
+    withResolver: true,
+    enableBeforeUnload: false,
+  });
 
   const healthyTools = s.statusQuery.data?.ok ? s.statusQuery.data.totalTools : null;
   const hasActiveConnections = s.activeTokens.length > 0;
 
   const openTokensScope = (): void => {
     if (onNavigateSection) {
+      if (hasUnconfirmedSecret) {
+        setPendingLeaveSection("tokens-scope");
+        return;
+      }
       onNavigateSection("tokens-scope");
       return;
     }
     void navigate({ to: "/settings/$section", params: { section: "tokens-scope" } });
+  };
+
+  const leaveDialogOpen = pendingLeaveSection !== null || routeBlocker.status === "blocked";
+  const handleCancelLeave = (): void => {
+    setPendingLeaveSection(null);
+    if (routeBlocker.status === "blocked") {
+      routeBlocker.reset();
+    }
+  };
+  const handleConfirmLeave = (): void => {
+    const nextSection = pendingLeaveSection;
+    setPendingLeaveSection(null);
+    setHasUnconfirmedSecret(false);
+    if (nextSection && onNavigateSection) {
+      onNavigateSection(nextSection);
+      return;
+    }
+    if (routeBlocker.status === "blocked") {
+      routeBlocker.proceed();
+    }
   };
 
   const connectedSection = (
@@ -89,6 +122,7 @@ export function IntegrationsSettings({
         onManualTokenChange={s.setManualToken}
         onSelectHost={s.setSelectedHost}
         onServerAliasChange={s.setServerAlias}
+        onUnconfirmedSecretChange={setHasUnconfirmedSecret}
         selectedHost={s.selectedHost}
         serverAlias={s.serverAlias}
         snippetText={s.snippetText}
@@ -170,6 +204,18 @@ export function IntegrationsSettings({
           tasks={s.tasks}
         />
       </SettingsDisclosure>
+      <ConfirmActionDialog
+        confirmLabel={t("settings.discardUnconfirmedSecretConfirm")}
+        description={t("settings.discardUnconfirmedSecretDesc")}
+        destructive
+        onConfirm={handleConfirmLeave}
+        onOpenChange={(open) => {
+          if (!open) handleCancelLeave();
+        }}
+        open={leaveDialogOpen}
+        testId="integrations-leave-unconfirmed-secret-dialog"
+        title={t("settings.discardUnconfirmedSecretTitle")}
+      />
     </div>
   );
 }

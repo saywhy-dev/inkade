@@ -85,6 +85,8 @@ function PopupView() {
     <ClipperPageFrame
       iconPackPreference={settings.iconPackPreference}
       skinId={settings.uiSkinId}
+      toastClassName="top-1.5 bottom-auto start-3 end-3 w-auto"
+      toastRootStyle={{ top: 0, bottom: "auto" }}
     >
         <div className="popup-shell">
         <ClipperShellHeader

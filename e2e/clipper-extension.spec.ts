@@ -297,15 +297,26 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       );
       await expect(popupPage.getByTestId("clip-body-tabs")).toHaveCount(0);
       await popupPage.getByRole("button", { name: /剪藏整页到 Inkade|Clip Page to Inkade/ }).click();
-      await expect(
-        popupPage.locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]').first(),
-      ).toBeVisible({ timeout: 15_000 });
+      const toastRoot = popupPage
+        .locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]')
+        .first();
+      await expect(toastRoot).toBeVisible({ timeout: 15_000 });
       await expect(popupPage.getByTestId("popup-receipt-saved")).toBeVisible({ timeout: 15_000 });
       expect(
         await popupPage
           .locator(".popup-shell")
           .evaluate((el) => getComputedStyle(el).marginTop),
       ).toBe("0px");
+      const toastBox = await toastRoot.boundingBox();
+      const submitBtnBox = await popupPage
+        .getByRole("button", { name: /剪藏整页到 Inkade|Clip Page to Inkade/ })
+        .boundingBox();
+      expect(toastBox).not.toBeNull();
+      expect(submitBtnBox).not.toBeNull();
+      if (toastBox && submitBtnBox) {
+        // Toast stays anchored at top without overlapping the bottom primary submit button.
+        expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(submitBtnBox.y);
+      }
       await popupPage.close();
 
       // 5. Verify exact URL lookup, rich Markdown (table + code), and async background image mirror

@@ -22,11 +22,17 @@ import { getApiBaseUrl } from "../../../lib/api.ts";
 export interface TokenRevealDialogProps {
   readonly revealedToken: { readonly rawToken: string; readonly name: string } | null;
   readonly onClose: () => void;
+  readonly snippetText?: string | undefined;
+  readonly snippetTitle?: React.ReactNode | undefined;
+  readonly onCopyConfig?: (() => void) | undefined;
 }
 
 export function TokenRevealDialog({
   revealedToken,
   onClose,
+  snippetText,
+  snippetTitle,
+  onCopyConfig,
 }: TokenRevealDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
@@ -37,16 +43,14 @@ export function TokenRevealDialog({
     setSavedConfirmed(false);
   }, [revealedToken?.rawToken]);
 
-  const mcpSnippet = useMemo(
-    () =>
-      revealedToken
-        ? buildMcpConfigSnippet({
-            baseUrl: getApiBaseUrl() || "http://localhost:3456",
-            token: revealedToken.rawToken,
-          })
-        : "",
-    [revealedToken],
-  );
+  const mcpSnippet = useMemo(() => {
+    if (!revealedToken) return "";
+    if (snippetText) return snippetText;
+    return buildMcpConfigSnippet({
+      baseUrl: getApiBaseUrl() || "http://localhost:3456",
+      token: revealedToken.rawToken,
+    });
+  }, [revealedToken, snippetText]);
 
   const handleCopySecret = async (): Promise<void> => {
     if (!revealedToken?.rawToken) return;
@@ -119,7 +123,8 @@ export function TokenRevealDialog({
             content={mcpSnippet}
             copyLabel={t("settings.copyMcpJson")}
             maxHeightClassName="max-h-56"
-            title={t("settings.mcpConfigJsonLabel")}
+            onCopy={onCopyConfig}
+            title={snippetTitle ?? t("settings.mcpConfigJsonLabel")}
           />
           <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
             <Checkbox

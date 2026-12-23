@@ -156,4 +156,96 @@ describe("Universal Primitives Wave 3 (G3 transparent voice merge & G6A attachme
       { status: 403, code: "FORBIDDEN" },
     );
   });
+
+  test("target=transcript transcribes audio and returns formattedMarkdown + downloadUrl without creating an orphan document", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-wave3-transcript-" });
+    const sdk = createInkadeClient({ baseUrl });
+
+    instance.services.ingest.setTestTransport({
+      allowLocalForTest: true,
+      resolveDns: () => Promise.resolve(["93.184.216.34"]),
+      fetchFn: (input: RequestInfo | URL) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        if (url.includes("whisper.local")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                text: "Draft voice supplement without creating a duplicate clip.",
+                language: "en",
+                duration: 6.2,
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(new Response("Not found", { status: 404 }));
+      },
+    });
+
+    await instance.kernel.workspaceAuth.upsertAiSettings(DEFAULT_WORKSPACE_ID, {
+      baseUrl: "https://whisper.local/v1",
+      apiKey: "sk-wave3-transcript-test",
+    });
+
+    const docsBefore = await sdk.documents.list();
+    const fakeWav = new Blob([new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x00, 0x00])], {
+      type: "audio/wav",
+    });
+
+    const rawRes = await sdk.ingestAudio.transcribe({
+      file: fakeWav,
+      filename: "draft-raw.wav",
+      target: "transcript",
+      mode: "raw_only",
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+    });
+    expect(rawRes.text).toBe("Draft voice supplement without creating a duplicate clip.");
+    expect(rawRes.document).toBeNull();
+    expect(rawRes.node).toBeNull();
+    expect(rawRes.attachmentId).toMatch(/^att_/);
+    expect(rawRes.downloadUrl).toContain(`/api/v1/attachments/${rawRes.attachmentId}`);
+    expect(rawRes.formattedMarkdown).toContain(rawRes.downloadUrl ?? "");
+
+    const mergedRes = await sdk.ingestAudio.transcribe({
+      file: fakeWav,
+      filename: "draft-merge.wav",
+      target: "transcript",
+      mode: "merge_notes",
+      userNotesMarkdown: "- Existing draft step",
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+    });
+    expect(mergedRes.document).toBeNull();
+    expect(mergedRes.node).toBeNull();
+    expect(mergedRes.formattedMarkdown).toContain("- Existing draft step");
+    expect(mergedRes.formattedMarkdown).toContain("Draft voice supplement without creating a duplicate clip.");
+    expect(mergedRes.formattedMarkdown).toContain(mergedRes.downloadUrl ?? "");
+
+    // Zero orphan documents were created in SQLite.
+    const docsAfter = await sdk.documents.list();
+    expect(docsAfter.length).toBe(docsBefore.length);
+
+    // Read-only token fails closed with 403 before invoking Whisper.
+    const readTokenRes = await sdk.tokens.create({
+      name: "transcript-readonly",
+      scope: {
+        permission: "read",
+        spaceIds: [asSpaceId(DEFAULT_SPACE_IDS.research)],
+      },
+    });
+    const readSdk = createInkadeClient({ baseUrl, token: readTokenRes.rawToken });
+    await expectInkadeError(
+      readSdk.ingestAudio.transcribe({
+        file: fakeWav,
+        filename: "forbidden.wav",
+        target: "transcript",
+        spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+  });
 });

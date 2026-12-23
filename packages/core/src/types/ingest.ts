@@ -125,7 +125,7 @@ export interface WebhookIngestResult {
   readonly batchId: AuditBatchId;
 }
 
-export const AUDIO_TRANSCRIBE_TARGETS = /*#__PURE__*/ defineLiteralSet(["clip", "daily", "document"]);
+export const AUDIO_TRANSCRIBE_TARGETS = /*#__PURE__*/ defineLiteralSet(["clip", "daily", "document", "transcript"]);
 export type AudioTranscribeTarget = (typeof AUDIO_TRANSCRIBE_TARGETS.values)[number];
 export const audioTranscribeTargetSchema = z.enum(AUDIO_TRANSCRIBE_TARGETS.values);
 
@@ -183,6 +183,8 @@ export interface AudioTranscribeResult {
   readonly mode?: AudioTranscribeMode | undefined;
   readonly suggestedActionItems?: readonly string[] | undefined;
   readonly batchId?: AuditBatchId | undefined;
+  readonly formattedMarkdown?: string | undefined;
+  readonly downloadUrl?: string | undefined;
   readonly document?: DocumentRecord | null | undefined;
   readonly node?: OutlineNode | null | undefined;
 }

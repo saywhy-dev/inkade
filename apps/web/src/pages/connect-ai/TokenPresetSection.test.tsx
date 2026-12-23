@@ -16,9 +16,11 @@ import {
   waitForCondition,
   type WebDomHarness,
 } from "../../test-utils/dom-harness.ts";
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { createInkadeClient } from "@inkade/sdk";
 import { createTestInkadeClient, makeTestSpace } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
+import { IntegrationsSettings } from "../settings/IntegrationsSettings.tsx";
 import { buildPresetTokenInput, TokenPresetSection } from "./TokenPresetSection.tsx";
 import { useConnectAiWorkspaceState } from "./useConnectAiWorkspaceState.ts";
 
@@ -131,6 +133,29 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
       expect(mintedPayloads).toHaveLength(1);
       expect(mintedPayloads[0]?.scope.spaceIds).toEqual([daily.id, inbox.id]);
 
+      // Minting immediately opens TokenRevealDialog gated behind the saved-confirmation checkbox.
+      const revealConfirmBox = await waitForCondition(
+        () =>
+          harness!.document.body.querySelector<HTMLButtonElement>(
+            '[data-testid="token-reveal-saved-confirm"]',
+          ),
+        { label: "TokenRevealDialog opened after preset mint" },
+      );
+      const revealCloseBtn = () =>
+        harness!.document.body.querySelector<HTMLButtonElement>(
+          '[data-testid="token-reveal-close-btn"]',
+        );
+      expect(revealCloseBtn()?.disabled).toBe(true);
+      await act(async () => {
+        revealConfirmBox.click();
+        await Promise.resolve();
+      });
+      expect(revealCloseBtn()?.disabled).toBe(false);
+      await act(async () => {
+        revealCloseBtn()?.click();
+        await Promise.resolve();
+      });
+
       // Clearing selected spaces disables Generate instead of falling back to '*'.
       const toggleBtn = view.container.querySelector<HTMLButtonElement>('[data-testid="connect-customize-toggle"]');
       await act(async () => {
@@ -213,6 +238,24 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
       });
       expect(mintedPayloads).toHaveLength(2);
       expect(mintedPayloads[1]?.scope).toMatchObject({ spaceIds: "*", denyHardDelete: true });
+
+      const secondRevealConfirm = await waitForCondition(
+        () =>
+          harness!.document.body.querySelector<HTMLButtonElement>(
+            '[data-testid="token-reveal-saved-confirm"]',
+          ),
+        { label: "TokenRevealDialog opened on second preset mint" },
+      );
+      await act(async () => {
+        secondRevealConfirm.click();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        harness!.document.body
+          .querySelector<HTMLButtonElement>('[data-testid="token-reveal-close-btn"]')
+          ?.click();
+        await Promise.resolve();
+      });
 
       // Read-only oracle displays scope disclosure notice.
       const oracleBtn = Array.from(view.container.querySelectorAll("button")).find((btn) =>
@@ -590,6 +633,186 @@ describe("Connect AI TokenPresetSection & fail-closed space boundaries", () => {
     } finally {
       await qc3.cancelQueries();
       await view3.unmount();
+    }
+  });
+
+  it("IntegrationsSettings guards section switching and route navigation while a minted plaintext secret is unconfirmed", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const daily = makeTestSpace({ id: asSpaceId("spc_daily"), name: "Daily", slug: "daily" });
+    const inbox = makeTestSpace({ id: asSpaceId("spc_inbox"), name: "Inbox", slug: "inbox" });
+    const navigatedSections: string[] = [];
+
+    const client = createTestInkadeClient((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/tokens") && init?.method === "POST") {
+        const parsed = JSON.parse(typeof init.body === "string" ? init.body : "{}") as CreateApiTokenInput;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              rawToken: "ink_unconfirmed_nav_guard_secret",
+              token: {
+                id: "tok_guard_1",
+                workspaceId: "ws_1",
+                name: parsed.name,
+                tokenPrefix: "ink_unconfir",
+                scope: parsed.scope,
+                lastUsedAt: null,
+                expiresAt: null,
+                revokedAt: null,
+                createdAt: "2026-12-01T00:00:00.000Z",
+              },
+            }),
+            { status: 201, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/whoami")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              principalKind: "user",
+              userId: "usr_admin",
+              workspaceId: "ws_1",
+              workspaceRole: "admin",
+              scope: {
+                permission: "admin",
+                spaceIds: "*",
+                includeDescendants: true,
+                denyHardDelete: false,
+                allowGovernanceMutation: true,
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/v1/spaces")) {
+        return Promise.resolve(new Response(JSON.stringify({ spaces: [daily, inbox] }), { status: 200, headers: { "content-type": "application/json" } }));
+      }
+      if (url.includes("/api/v1/projects")) return Promise.resolve(new Response(JSON.stringify({ projects: [] }), { status: 200 }));
+      if (url.includes("/api/v1/tasks")) return Promise.resolve(new Response(JSON.stringify({ tasks: [] }), { status: 200 }));
+      if (url.includes("/api/v1/documents")) return Promise.resolve(new Response(JSON.stringify({ documents: [], total: 0 }), { status: 200 }));
+      if (url.includes("/api/v1/wake/sessions")) return Promise.resolve(new Response(JSON.stringify({ sessions: [] }), { status: 200 }));
+      if (url.includes("/api/v1/tokens")) return Promise.resolve(new Response(JSON.stringify({ tokens: [] }), { status: 200 }));
+      if (url.includes("/api/v1/audit-batches")) return Promise.resolve(new Response(JSON.stringify({ batches: [] }), { status: 200 }));
+      return Promise.resolve(new Response(JSON.stringify({ ok: true, totalTools: 40 }), { status: 200 }));
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(inkadeQueryKeys.spaces(false), [daily, inbox]);
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      principalKind: "user",
+      userId: asUserId("usr_admin"),
+      workspaceId: asWorkspaceId("ws_1"),
+      workspaceRole: "admin",
+      scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false, allowGovernanceMutation: true },
+    });
+
+    const rootRoute = createRootRoute();
+    const integrationsRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/settings/integrations",
+      component: () => (
+        <IntegrationsSettings onNavigateSection={(next) => navigatedSections.push(next)} />
+      ),
+    });
+    const tokensRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/settings/$section",
+      component: () => <div data-testid="other-settings-section">Other section</div>,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([integrationsRoute, tokensRoute]),
+      history: createMemoryHistory({ initialEntries: ["/settings/integrations"] }),
+    });
+
+    const view = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+    try {
+      await waitForCondition(
+        () => view.container.querySelector('[data-testid="connect-preset-grid"]'),
+        { label: "IntegrationsSettings mounted" },
+      );
+
+      // Select Daily Partner and mint a one-time secret (leave TokenRevealDialog unconfirmed).
+      const dailyBtn = Array.from(view.container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Daily Partner"),
+      );
+      await act(async () => {
+        dailyBtn?.click();
+        await Promise.resolve();
+      });
+      const genBtn = Array.from(view.container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Generate Scoped Token"),
+      );
+      await act(async () => {
+        genBtn?.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="token-reveal-saved-confirm"]'),
+        { label: "TokenRevealDialog visible for unconfirmed secret" },
+      );
+
+      // 1. Clicking "Manage Tokens & Scope Rules" while unconfirmed is intercepted (does not navigate).
+      const openTokensBtn = view.container.querySelector<HTMLButtonElement>(
+        '[data-testid="integrations-open-tokens-scope"]',
+      );
+      await act(async () => {
+        openTokensBtn?.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () =>
+          harness!.document.body.querySelector(
+            '[data-testid="integrations-leave-unconfirmed-secret-dialog"]',
+          ),
+        { label: "leave confirm dialog on section switch" },
+      );
+      expect(navigatedSections).toHaveLength(0);
+
+      // Cancel keeps IntegrationsSettings mounted with the plaintext secret still intact.
+      const cancelLeaveBtn = Array.from(
+        harness.document.body.querySelectorAll<HTMLButtonElement>(
+          '[data-testid="integrations-leave-unconfirmed-secret-dialog"] button',
+        ),
+      ).find((btn) => btn.textContent?.trim() === "Cancel");
+      await act(async () => {
+        cancelLeaveBtn?.click();
+        await Promise.resolve();
+      });
+      expect(view.container.textContent).toContain("ink_unconfirmed_nav_guard_secret");
+
+      // 2. Direct router navigation (e.g. sidebar link or browser back) is also blocked by useBlocker.
+      await act(async () => {
+        void router.navigate({ to: "/settings/$section", params: { section: "tokens-scope" } });
+        await Promise.resolve();
+      });
+      const confirmLeaveBtn = await waitForCondition(
+        () =>
+          Array.from(
+            harness!.document.body.querySelectorAll<HTMLButtonElement>(
+              '[data-testid="integrations-leave-unconfirmed-secret-dialog"] button',
+            ),
+          ).find((btn) => btn.textContent?.trim() === "Discard and continue"),
+        { label: "route blocker leave confirm button" },
+      );
+      expect(router.state.location.pathname).toBe("/settings/integrations");
+
+      // Confirming discard allows the blocked route transition to proceed.
+      await act(async () => {
+        confirmLeaveBtn.click();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => (router.state.location.pathname === "/settings/tokens-scope" ? true : null),
+        { label: "router transitioned after explicit confirm" },
+      );
+    } finally {
+      await queryClient.cancelQueries();
+      await view.unmount();
     }
   });
 });

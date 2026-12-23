@@ -1,4 +1,4 @@
-import { asDocumentId, AUDIO_TRANSCRIBE_TARGETS, type AudioTranscribeResult, type AudioTranscribeTarget } from "@inkade/core";
+import { asDocumentId, AUDIO_TRANSCRIBE_TARGETS, type AudioTranscribeResult } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import { useInkadeMutation, useSessionCapabilities } from "@inkade/sdk/react";
@@ -26,18 +26,17 @@ import { useAppNavigation } from "../../features/shell/navigation.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useHighlightedSettingId, useSettingsSearchRegistry } from "./settings-search-context.tsx";
 
-type SelectableAudioTarget = Exclude<AudioTranscribeTarget, "document">;
+const SELECTABLE_AUDIO_TARGETS = [
+  AUDIO_TRANSCRIBE_TARGETS.byKey.Clip,
+  AUDIO_TRANSCRIBE_TARGETS.byKey.Daily,
+] as const;
+type SelectableAudioTarget = (typeof SELECTABLE_AUDIO_TARGETS)[number];
 type AudioTargetLabelKey = "ingestHub.audioTargetClip" | "ingestHub.audioTargetDaily";
 
 const AUDIO_TARGET_LABELS: Readonly<Record<SelectableAudioTarget, AudioTargetLabelKey>> = {
   clip: "ingestHub.audioTargetClip",
   daily: "ingestHub.audioTargetDaily",
 };
-
-const SELECTABLE_AUDIO_TARGETS: readonly SelectableAudioTarget[] = [
-  AUDIO_TRANSCRIBE_TARGETS.byKey.Clip,
-  AUDIO_TRANSCRIBE_TARGETS.byKey.Daily,
-];
 
 function AudioOptionsFields({
   audioTarget,

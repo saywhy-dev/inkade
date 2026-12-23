@@ -141,4 +141,86 @@ describe("EntityPropertySchemaService explicit spaceId & template null-space han
     });
     expect(valid.spaceId).toBe(DEFAULT_SPACE_IDS.research);
   });
+
+  test("enforces allowedEntityTypes and unarchived checks when spaceId is omitted for project and space scopes", async () => {
+    const { instance } = await createTestApp();
+    const owner = makeOwnerPrincipal();
+
+    const activeSpace = await instance.kernel.workspaceAuth.createSpace(owner.workspaceId, {
+      name: "Project Scope Space",
+    });
+    const archivedSpace = await instance.kernel.workspaceAuth.createSpace(owner.workspaceId, {
+      name: "Archived Omitted Space",
+    });
+    await instance.kernel.workspaceAuth.archiveSpace(owner.workspaceId, archivedSpace.id);
+
+    const activeProject = await instance.kernel.work.createProject(owner.workspaceId, {
+      spaceId: activeSpace.id,
+      name: "Active Project",
+      slug: "active-project-schema-test",
+      keyPrefix: "ACT",
+    });
+    const archivedProject = await instance.kernel.work.createProject(owner.workspaceId, {
+      spaceId: activeSpace.id,
+      name: "Archived Project",
+      slug: "archived-project-schema-test",
+      keyPrefix: "ARC",
+    });
+    await instance.kernel.work.archiveProject(owner.workspaceId, archivedProject.id);
+
+    const sampleFields = [{ key: "owner", label: "Owner", type: "text" as const, options: [] }];
+
+    // Token allowed to write only project entities must not write a document schema on a project when spaceId is omitted.
+    const projectOnlyWriter = makeScopedPrincipal(
+      {
+        permission: "write",
+        spaceIds: [activeSpace.id],
+        allowedEntityTypes: ["project"],
+      },
+      { workspaceId: owner.workspaceId },
+    );
+    await expectInkadeError(
+      instance.services.entityPropertySchema.upsertSchema(projectOnlyWriter, {
+        entityType: "document",
+        scopeType: "project",
+        scopeId: activeProject.id,
+        fields: sampleFields,
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+
+    // Same token can still write a project schema on that active project.
+    const allowedProjectSchema = await instance.services.entityPropertySchema.upsertSchema(
+      projectOnlyWriter,
+      {
+        entityType: "project",
+        scopeType: "project",
+        scopeId: activeProject.id,
+        fields: sampleFields,
+      },
+    );
+    expect(allowedProjectSchema.spaceId).toBe(activeSpace.id);
+
+    // Omitting spaceId for an archived space must be rejected with 409 CONFLICT.
+    await expectInkadeError(
+      instance.services.entityPropertySchema.upsertSchema(owner, {
+        entityType: "document",
+        scopeType: "space",
+        scopeId: archivedSpace.id,
+        fields: sampleFields,
+      }),
+      { status: 409, code: "CONFLICT" },
+    );
+
+    // Omitting spaceId for an archived project must be rejected with 409 CONFLICT.
+    await expectInkadeError(
+      instance.services.entityPropertySchema.upsertSchema(owner, {
+        entityType: "document",
+        scopeType: "project",
+        scopeId: archivedProject.id,
+        fields: sampleFields,
+      }),
+      { status: 409, code: "CONFLICT" },
+    );
+  });
 });

@@ -1,5 +1,7 @@
 import {
   asSpaceId,
+  AUDIO_TRANSCRIBE_MODES,
+  AUDIO_TRANSCRIBE_TARGETS,
   parseQuickTaskSyntax,
   QUICK_CAPTURE_DESTINATIONS,
   QUICK_CAPTURE_INTENTS,
@@ -412,6 +414,15 @@ export function QuickCaptureFormFields({
   const isStructuredDraft =
     draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task ||
     draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space;
+  const hasLiveDraft =
+    draft.hasDraftContent ||
+    hasQuickCaptureDraftText({
+      title: draft.title,
+      text: draft.text,
+      sourceUrl: draft.sourceUrl,
+      tagsText: draft.tagsText,
+    });
+  const voiceAppendToDraft = isDailyNote || isStructuredDraft || hasLiveDraft;
   const voiceTargetSpaceId =
     (draft.intent === QUICK_CAPTURE_INTENTS.byKey.Task || draft.destination === QUICK_CAPTURE_DESTINATIONS.byKey.Space) && draft.spaceId
       ? asSpaceId(draft.spaceId)
@@ -470,9 +481,14 @@ export function QuickCaptureFormFields({
             const liveHasDraft =
               draft.hasDraftContent || hasQuickCaptureDraftText(draft.form.getValues());
             if (isDailyNote || isStructuredDraft || liveHasDraft) {
-              if (res.text) {
-                const prev = draft.form.getValues("text");
-                draft.form.setValue("text", prev ? `${prev}\n\n${res.text}` : res.text, {
+              const prev = draft.form.getValues("text");
+              if (res.mode === AUDIO_TRANSCRIBE_MODES.byKey.MergeNotes && res.formattedMarkdown) {
+                draft.form.setValue("text", res.formattedMarkdown, { shouldDirty: true });
+                return;
+              }
+              const addition = res.formattedMarkdown || res.text;
+              if (addition) {
+                draft.form.setValue("text", prev ? `${prev}\n\n${addition}` : addition, {
                   shouldDirty: true,
                 });
               }
@@ -481,7 +497,11 @@ export function QuickCaptureFormFields({
             if (res.document) onNavigateDoc(res.document.id);
           }}
           spaceId={voiceTargetSpaceId}
-          target={isDailyNote ? "daily" : "clip"}
+          target={
+            voiceAppendToDraft
+              ? AUDIO_TRANSCRIBE_TARGETS.byKey.Transcript
+              : AUDIO_TRANSCRIBE_TARGETS.byKey.Clip
+          }
           userNotesMarkdown={draft.text}
         />
       </QuickCaptureDisclosure>

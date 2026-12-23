@@ -180,7 +180,9 @@ export function StandaloneVoiceCaptureBar({
           ? { targetDocumentId, target: AUDIO_TRANSCRIBE_TARGETS.byKey.Document }
           : { target, ...(dailyDate ? { dailyDate } : {}) }),
       });
-      onInvalidateDocuments?.(result.document?.id, result.document?.kind);
+      if (target !== AUDIO_TRANSCRIBE_TARGETS.byKey.Transcript || result.document) {
+        onInvalidateDocuments?.(result.document?.id, result.document?.kind);
+      }
       if (target === AUDIO_TRANSCRIBE_TARGETS.byKey.Daily && !targetDocumentId) {
         onInvalidateDaily?.(dailyDate ?? todayLocalDateString());
       }

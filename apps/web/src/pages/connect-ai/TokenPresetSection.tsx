@@ -26,9 +26,10 @@ import {
 } from "@inkade/ui";
 import { CheckCircleIcon, InfoCircleIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import { TokenRevealDialog } from "../settings/tokens/TokenRevealDialog.tsx";
 import {
   ConnectHostSelector,
   TokenPresetCustomizePanel,
@@ -57,6 +58,7 @@ export interface TokenPresetSectionProps {
   readonly onConfigCopiedChange?: ((copied: boolean) => void) | undefined;
   readonly onIssuedSecretChange: (secret: string) => void;
   readonly onManualTokenChange: (token: string) => void;
+  readonly onUnconfirmedSecretChange?: ((hasUnconfirmed: boolean) => void) | undefined;
 }
 
 function resolvePresetDefaultSpaceIds(
@@ -335,6 +337,7 @@ function useTokenPresetState({
   onIssuedSecretChange,
   onManualTokenChange,
   onConfigCopiedChange,
+  onUnconfirmedSecretChange,
 }: {
   readonly spaces: readonly Space[];
   readonly selectedHost: ConnectHostKind;
@@ -343,6 +346,7 @@ function useTokenPresetState({
   readonly onIssuedSecretChange: (secret: string) => void;
   readonly onManualTokenChange: (token: string) => void;
   readonly onConfigCopiedChange?: ((copied: boolean) => void) | undefined;
+  readonly onUnconfirmedSecretChange?: ((hasUnconfirmed: boolean) => void) | undefined;
 }) {
   const { t } = useInkadeTranslation();
   const [selectedPresetId, setSelectedPresetId] = useState<ConnectPresetId | null>(null);
@@ -354,10 +358,38 @@ function useTokenPresetState({
   const [fullWorkspaceConfirmed, setFullWorkspaceConfirmed] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [confirmedSecret, setConfirmedSecret] = useState<string | null>(null);
+  const [revealedToken, setRevealedToken] = useState<{
+    readonly rawToken: string;
+    readonly name: string;
+  } | null>(null);
   const [pendingResetAction, setPendingResetAction] = useState<PendingResetAction>(null);
 
   const secretSavedConfirmed = Boolean(issuedSecret) && confirmedSecret === issuedSecret;
-  const hasUnconfirmedSecret = Boolean(issuedSecret) && !secretSavedConfirmed;
+  const hasUnconfirmedSecret =
+    (Boolean(issuedSecret) && !secretSavedConfirmed) || revealedToken !== null;
+
+  useEffect(() => {
+    onUnconfirmedSecretChange?.(hasUnconfirmedSecret);
+  }, [hasUnconfirmedSecret, onUnconfirmedSecretChange]);
+
+  useEffect(
+    () => () => {
+      onUnconfirmedSecretChange?.(false);
+    },
+    [onUnconfirmedSecretChange],
+  );
+
+  useEffect(() => {
+    if (!hasUnconfirmedSecret || typeof window === "undefined") return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [hasUnconfirmedSecret]);
 
   const selectedPreset = useMemo(
     () =>
@@ -377,6 +409,7 @@ function useTokenPresetState({
 
   const resetIssuedMaterial = (): void => {
     setConfirmedSecret(null);
+    setRevealedToken(null);
     onIssuedSecretChange("");
     onManualTokenChange("");
     onConfigCopiedChange?.(false);
@@ -435,12 +468,20 @@ function useTokenPresetState({
   const generateTokenMutation = useCreateTokenMutation({
     onSuccess: (created) => {
       setConfirmedSecret(null);
+      setRevealedToken({ rawToken: created.rawToken, name: created.token.name });
       onIssuedSecretChange(created.rawToken);
       onManualTokenChange(created.rawToken);
       inkadeNotifier.success(t("connect.tokenGeneratedToast", { name: created.token.name }));
     },
     onError: (err) => inkadeNotifier.error(t("connect.tokenGenerateFailedToast"), err),
   });
+
+  const handleCloseRevealDialog = (): void => {
+    if (revealedToken) {
+      setConfirmedSecret(revealedToken.rawToken);
+    }
+    setRevealedToken(null);
+  };
 
   const runGenerateToken = (preset: ConnectPresetTemplate): void => {
     try {
@@ -497,6 +538,8 @@ function useTokenPresetState({
     setCustomizeOpen,
     secretSavedConfirmed,
     setConfirmedSecret,
+    revealedToken,
+    handleCloseRevealDialog,
     pendingResetAction,
     setPendingResetAction,
     allowAllSpaces,
@@ -529,6 +572,7 @@ export function TokenPresetSection({
   onConfigCopiedChange,
   onIssuedSecretChange,
   onManualTokenChange,
+  onUnconfirmedSecretChange,
 }: TokenPresetSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const state = useTokenPresetState({
@@ -539,6 +583,7 @@ export function TokenPresetSection({
     onIssuedSecretChange,
     onManualTokenChange,
     onConfigCopiedChange,
+    onUnconfirmedSecretChange,
   });
   const {
     selectedPresetId,
@@ -554,6 +599,8 @@ export function TokenPresetSection({
     setCustomizeOpen,
     secretSavedConfirmed,
     setConfirmedSecret,
+    revealedToken,
+    handleCloseRevealDialog,
     pendingResetAction,
     setPendingResetAction,
     allowAllSpaces,
@@ -679,6 +726,13 @@ export function TokenPresetSection({
           snippetText={snippetText}
         />
       </SettingRow>
+      <TokenRevealDialog
+        onClose={handleCloseRevealDialog}
+        onCopyConfig={onConfigCopied}
+        revealedToken={revealedToken}
+        snippetText={snippetText}
+        snippetTitle={hostLabelMap[selectedHost]}
+      />
       <ConfirmActionDialog
         confirmLabel={t("settings.discardUnconfirmedSecretConfirm")}
         description={t("settings.discardUnconfirmedSecretDesc")}

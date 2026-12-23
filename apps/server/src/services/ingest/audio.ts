@@ -284,6 +284,23 @@ export async function transcribeAudioAndSaveOp(
     mergedNotesMarkdown,
     isZh,
   });
+  const resolvedDetectedLanguage =
+    typeof detectedLanguage === "string" ? detectedLanguage : (resolvedLanguage ?? null);
+  if (target === AUDIO_TRANSCRIBE_TARGETS.byKey.Transcript) {
+    return {
+      text: transcript,
+      language: resolvedDetectedLanguage,
+      durationSec: typeof duration === "number" ? duration : null,
+      attachmentId: uploadRes.attachment.id,
+      assetId: asset.id,
+      mode: effectiveMode,
+      formattedMarkdown: formattedBody,
+      downloadUrl: uploadRes.downloadUrl,
+      ...(suggestedActionItems.length > 0 ? { suggestedActionItems } : {}),
+      document: null,
+      node: null,
+    };
+  }
   const today = todayLocalDateString();
   const nodeMarkdown = `${mergedNotesMarkdown || transcript} (${audioLinkMd})`;
   const documentTitle = resolveVoiceNoteDocumentTitle(input.title, transcript, today);

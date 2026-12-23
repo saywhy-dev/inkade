@@ -11,9 +11,15 @@ import { isEditableKeyboardTarget, WIDTH_ORDER } from "./ReaderOverlayUtils.ts";
 const FOCUSABLE_SELECTOR =
   "a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex='-1'])";
 
-function getDeepActiveElement(container: HTMLElement): Element | null {
-  const root = container.getRootNode();
-  return (root && "activeElement" in root ? (root as Document | ShadowRoot).activeElement : null) ?? document.activeElement;
+function deepActive(root: Document | ShadowRoot): Element | null {
+  let el: Element | null = root.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+}
+
+function getDeepActiveElement(c?: HTMLElement | null): Element | null {
+  const r = c?.getRootNode();
+  return (r && r !== document && "activeElement" in r ? deepActive(r as ShadowRoot) : null) ?? deepActive(document);
 }
 
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
@@ -120,19 +126,18 @@ export function useReaderOverlayHotkeys({
   // Capture/restore host scroll position, overflow lock, and focus strictly on Reader open/close.
   useEffect(() => {
     if (!open || typeof document === "undefined" || typeof window === "undefined") return;
+    const dialogEl = dialogRef?.current;
+    const before = getDeepActiveElement(dialogEl);
+    const inDialog = Boolean(dialogEl && before && dialogEl.contains(before));
     savedPageStateRef.current = {
       prevOverflow: document.documentElement.style.overflow,
       scrollX: window.scrollX,
       scrollY: window.scrollY,
-      activeElement: document.activeElement,
+      activeElement: inDialog ? deepActive(document) : before,
     };
     document.documentElement.style.overflow = "hidden";
-    const dialogEl = dialogRef?.current;
-    if (dialogEl) {
-      const active = getDeepActiveElement(dialogEl);
-      if ((!active || !dialogEl.contains(active)) && typeof dialogEl.focus === "function") {
-        dialogEl.focus({ preventScroll: true });
-      }
+    if (dialogEl && !inDialog && typeof dialogEl.focus === "function") {
+      dialogEl.focus({ preventScroll: true });
     }
 
     return () => {

@@ -373,4 +373,81 @@ describe("Clipper Reader W0-02/W0-03/W0-04 remediations", () => {
     expect(markup).toContain('tabindex="-1"');
     expect(markup).toContain('aria-label="Accessible Article"');
   });
+
+  test("W0-04: Reader restores focus to the exact trigger element inside a ShadowRoot (not the shadow host)", () => {
+    const env = createDomEnv();
+    restoreDom = env.restore;
+
+    const host = env.doc.createElement("div");
+    host.id = "inkade-clipper-root";
+    env.doc.body.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowTrigger = env.doc.createElement("button");
+    shadowTrigger.id = "shadow-trigger-btn";
+    shadowTrigger.type = "button";
+    shadowTrigger.textContent = "Open Reader";
+    const mountEl = env.doc.createElement("div");
+    shadow.appendChild(shadowTrigger);
+    shadow.appendChild(mountEl);
+
+    let shadowActive: Element | null = shadowTrigger;
+    Object.defineProperty(shadow, "activeElement", {
+      configurable: true,
+      get: () => shadowActive,
+    });
+    let restoredShadowFocus = false;
+    shadowTrigger.focus = () => {
+      restoredShadowFocus = true;
+      shadowActive = shadowTrigger;
+    };
+
+    let setOpenExternal!: (next: boolean) => void;
+    function ShadowReaderHarness() {
+      const [open, setOpen] = useState(true);
+      const dialogRef = useRef<HTMLDivElement | null>(null);
+      const backdropRef = useRef<HTMLDivElement | null>(null);
+      setOpenExternal = setOpen;
+
+      useReaderOverlayHotkeys({
+        open,
+        dialogRef,
+        backdropRef,
+        onClose: () => setOpen(false),
+        handleSave: () => undefined,
+        emitPrefs: () => undefined,
+        isDesktopWide: true,
+        lightbox: null,
+        setLightbox: () => undefined,
+        prefsOpen: false,
+        setPrefsOpen: () => undefined,
+        railOpen: false,
+        setRailOpen: () => undefined,
+        railTab: "toc",
+        setRailTab: () => undefined,
+        zenMode: false,
+        setZenMode: () => undefined,
+        safeFontSize: 17,
+        width: "default",
+      });
+
+      if (!open) return null;
+      return (
+        <div aria-modal="true" id="shadow-dlg" ref={dialogRef} role="dialog" tabIndex={-1}>
+          <button id="shadow-close-btn" type="button">Close</button>
+        </div>
+      );
+    }
+
+    root = createRoot(mountEl);
+    act(() => {
+      root?.render(<ShadowReaderHarness />);
+    });
+    shadowActive = shadow.getElementById("shadow-dlg");
+
+    act(() => {
+      setOpenExternal(false);
+    });
+    expect(restoredShadowFocus).toBe(true);
+    expect(shadow.activeElement).toBe(shadowTrigger);
+  });
 });
