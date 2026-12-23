@@ -290,7 +290,11 @@ export function isLocalOpenAiCompatibleEndpoint(
   const trimmed = baseUrl.trim();
   if (!trimmed) return false;
   const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
-  if (typeof URL.canParse === "function" && !URL.canParse(candidate)) return false;
+  if (typeof URL.canParse === "function") {
+    if (!URL.canParse(candidate)) return false;
+  } else if (!/^https?:\/\/[^\s/$.?#][^\s]*$/i.test(candidate)) {
+    return false;
+  }
   const parsed = new URL(candidate);
   const host = parsed.hostname.toLowerCase();
   return (

@@ -364,4 +364,111 @@ describe("PdfPageCanvas viewport bitmap & TextLayer recycling", () => {
       observer.restore();
     }
   });
+
+  it("serializes rapid zoom renders so cancelled tasks never overlap page.render or blank the canvas", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const observer = installMockIntersectionObserver(harness.window);
+    let activeRenderCount = 0;
+    let maxConcurrentRenders = 0;
+    const resolvers = new Map<number, () => void>();
+    const cancelledScales: number[] = [];
+
+    const pdfDoc: PDFDocumentProxy = {
+      getPage: () =>
+        Promise.resolve({
+          getViewport: ({ scale }: { scale: number }) => ({
+            width: 600 * scale,
+            height: 800 * scale,
+            transform: [scale, 0, 0, scale, 0, 0],
+            clone: () => ({ width: 600 * scale, height: 800 * scale }),
+          }),
+          render: ({ canvas, viewport }: { canvas: HTMLCanvasElement; viewport: { width: number } }) => {
+            const scaleVal = Math.round((viewport.width / 600) * 10) / 10;
+            activeRenderCount += 1;
+            maxConcurrentRenders = Math.max(maxConcurrentRenders, activeRenderCount);
+            let finish!: () => void;
+            const promise = new Promise<void>((resolve) => {
+              finish = () => {
+                activeRenderCount -= 1;
+                canvas.dataset.renderedScale = String(scaleVal);
+                resolve();
+              };
+            });
+            resolvers.set(scaleVal, finish);
+            return {
+              promise,
+              cancel: () => {
+                cancelledScales.push(scaleVal);
+                finish();
+              },
+            };
+          },
+          getTextContent: () => Promise.resolve({ items: [], styles: {} }),
+        }),
+    } as never;
+
+    const handle = await renderWithApp(
+      <PdfPageCanvas
+        activeFlashAnnotationId={null}
+        annotations={[]}
+        pageNumber={1}
+        pdfDoc={pdfDoc}
+        readOnly
+        scale={1}
+      />,
+      { container: harness.container },
+    );
+
+    try {
+      const canvasEl = harness.container.querySelector<HTMLCanvasElement>("canvas")!;
+      await waitForCondition(() => resolvers.has(1), { label: "scale 1 render started" });
+      await act(async () => {
+        resolvers.get(1)?.();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => canvasEl.dataset.renderedScale === "1", {
+        label: "scale 1 completed",
+      });
+
+      // Rapidly zoom 1.5 -> 2.0 while 1.5 is in-flight.
+      await handle.rerender(
+        <PdfPageCanvas
+          activeFlashAnnotationId={null}
+          annotations={[]}
+          pageNumber={1}
+          pdfDoc={pdfDoc}
+          readOnly
+          scale={1.5}
+        />,
+      );
+      await waitForCondition(() => resolvers.has(1.5), { label: "scale 1.5 render started" });
+
+      await handle.rerender(
+        <PdfPageCanvas
+          activeFlashAnnotationId={null}
+          annotations={[]}
+          pageNumber={1}
+          pdfDoc={pdfDoc}
+          readOnly
+          scale={2}
+        />,
+      );
+      await waitForCondition(() => resolvers.has(2), { label: "scale 2 render started after 1.5 settled" });
+      await act(async () => {
+        resolvers.get(2)?.();
+        await Promise.resolve();
+      });
+      await waitForCondition(() => canvasEl.dataset.renderedScale === "2", {
+        label: "scale 2 rendered without blanking",
+      });
+
+      expect(maxConcurrentRenders).toBe(1);
+      expect(cancelledScales).toContain(1.5);
+      expect(canvasEl.width).toBe(1200);
+      expect(canvasEl.height).toBe(1600);
+    } finally {
+      await handle.unmount();
+      observer.restore();
+    }
+  });
 });

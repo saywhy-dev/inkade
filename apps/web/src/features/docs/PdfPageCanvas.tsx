@@ -63,8 +63,8 @@ async function renderPdfPageToCanvasAndText(args: {
   readonly textHost: HTMLDivElement;
   readonly isCancelled: () => boolean;
   readonly onDimensions: (dims: { width: number; height: number }) => void;
-  readonly onRenderTask: (task: RenderTask) => void;
-  readonly onTextLayer: (layer: TextLayer) => void;
+  readonly onRenderTask: (task: RenderTask | null) => void;
+  readonly onTextLayer: (layer: TextLayer | null) => void;
 }): Promise<void> {
   const { pdfDoc, pageNumber, scale, canvas, textHost, isCancelled, onDimensions, onRenderTask, onTextLayer } = args;
   const page = await pdfDoc.getPage(pageNumber);
@@ -83,27 +83,26 @@ async function renderPdfPageToCanvasAndText(args: {
   const transform = outputScale.scaled ? [outputScale.sx, 0, 0, outputScale.sy, 0, 0] : undefined;
   const renderTask = page.render({ canvas, viewport, ...(transform ? { transform } : {}) });
   onRenderTask(renderTask);
-  await renderTask.promise;
-  if (isCancelled()) {
-    releasePdfPageSurface(canvas, textHost);
-    return;
+  try {
+    await renderTask.promise;
+  } finally {
+    onRenderTask(null);
   }
+  if (isCancelled()) return;
 
   clearPdfTextLayerHost(textHost);
   textHost.style.width = `${viewport.width}px`;
   textHost.style.height = `${viewport.height}px`;
 
   const textContent = await page.getTextContent();
-  if (isCancelled()) {
-    releasePdfPageSurface(canvas, textHost);
-    return;
-  }
+  if (isCancelled()) return;
 
   const textLayerInstance = new TextLayer({ textContentSource: textContent, container: textHost, viewport });
   onTextLayer(textLayerInstance);
-  await textLayerInstance.render();
-  if (isCancelled()) {
-    releasePdfPageSurface(canvas, textHost);
+  try {
+    await textLayerInstance.render();
+  } finally {
+    onTextLayer(null);
   }
 }
 
@@ -183,6 +182,8 @@ export function PdfPageCanvas({
   const pageContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textLayerRef = useRef<HTMLDivElement | null>(null);
+  const renderQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const surfaceEpochRef = useRef(0);
   const [baseDimensions, setBaseDimensions] = useState<{ width: number; height: number }>({
     width: 612,
     height: 792,
@@ -212,29 +213,46 @@ export function PdfPageCanvas({
   useEffect(() => {
     const canvas = canvasRef.current;
     const textHost = textLayerRef.current;
+    const epoch = surfaceEpochRef.current + 1;
+    surfaceEpochRef.current = epoch;
+
     if (!isNearViewport) {
       releasePdfPageSurface(canvas, textHost);
+      // Also release once any in-flight cancelled render settles, if still offscreen.
+      renderQueueRef.current = renderQueueRef.current.then(() => {
+        if (surfaceEpochRef.current === epoch) {
+          releasePdfPageSurface(canvas, textHost);
+        }
+      });
       return;
     }
+
     let cancelled = false;
     let renderTask: RenderTask | null = null;
     let textLayerInstance: TextLayer | null = null;
     if (canvas && textHost) {
-      void renderPdfPageToCanvasAndText({
-        pdfDoc,
-        pageNumber,
-        scale,
-        canvas,
-        textHost,
-        isCancelled: () => cancelled,
-        onDimensions: setBaseDimensions,
-        onRenderTask: (task) => {
-          renderTask = task;
-        },
-        onTextLayer: (layer) => {
-          textLayerInstance = layer;
-        },
-      }).catch(() => undefined);
+      const previous = renderQueueRef.current;
+      const next = previous
+        .then(async () => {
+          if (cancelled) return;
+          await renderPdfPageToCanvasAndText({
+            pdfDoc,
+            pageNumber,
+            scale,
+            canvas,
+            textHost,
+            isCancelled: () => cancelled,
+            onDimensions: setBaseDimensions,
+            onRenderTask: (task) => {
+              renderTask = task;
+            },
+            onTextLayer: (layer) => {
+              textLayerInstance = layer;
+            },
+          });
+        })
+        .catch(() => undefined);
+      renderQueueRef.current = next;
     }
     return () => {
       cancelled = true;
@@ -248,7 +266,15 @@ export function PdfPageCanvas({
     const canvas = canvasRef.current;
     const textHost = textLayerRef.current;
     return () => {
+      const unmountEpoch = surfaceEpochRef.current + 1;
+      surfaceEpochRef.current = unmountEpoch;
       releasePdfPageSurface(canvas, textHost);
+      const releaseIfStillUnmounted = (): void => {
+        if (surfaceEpochRef.current === unmountEpoch) {
+          releasePdfPageSurface(canvas, textHost);
+        }
+      };
+      void renderQueueRef.current.then(releaseIfStillUnmounted, releaseIfStillUnmounted);
     };
   }, []);
 

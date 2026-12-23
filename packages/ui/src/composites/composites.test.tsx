@@ -301,6 +301,11 @@ describe("KbdChordGroup", () => {
     const chordHtml = renderToStaticMarkup(<KbdChordGroup chord="⌘+⇧+K" />);
     expect(chordHtml.match(/data-control-ui="kbd"/g)?.length).toBe(3);
 
+    const literalPlusHtml = renderToStaticMarkup(<KbdChordGroup chord="⌘++" platform="windows" />);
+    expect(literalPlusHtml.match(/data-control-ui="kbd"/g)?.length).toBe(2);
+    expect(literalPlusHtml).toContain(">Ctrl<");
+    expect(literalPlusHtml).toContain(">+<");
+
     const compactMacHtml = renderToStaticMarkup(<KbdChordGroup chord="⇧⌘K" platform="mac" size="sm" />);
     expect(compactMacHtml.match(/data-control-ui="kbd"/g)?.length).toBe(3);
     expect(compactMacHtml).toContain("⌘");

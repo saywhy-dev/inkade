@@ -407,7 +407,7 @@ export function ProjectOverviewTab({
                     <MobileTaskCheckbox
                       testID={`project-milestone-toggle-${m.id}`}
                       checked={m.completedAt !== null}
-                      disabled={isLocalOnly}
+                      disabled={isLocalOnly || !writeAccess.canWrite}
                       accessibilityLabel={m.name}
                       onPress={() => void handleToggleMilestone(m)}
                     />

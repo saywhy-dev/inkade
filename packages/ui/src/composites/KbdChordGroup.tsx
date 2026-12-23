@@ -66,11 +66,15 @@ export interface KbdChordGroupProps {
 function parseChord(chord: string): { readonly parts: string[]; readonly isCompactMacSymbols: boolean } {
   const trimmed = chord.trim();
   if (!trimmed) return { parts: [], isCompactMacSymbols: false };
+  if (trimmed === "+") return { parts: ["+"], isCompactMacSymbols: false };
 
   const hasExplicitJoiner = /[\s+]/.test(trimmed);
-  const rawTokens = trimmed
+  // Protect a literal trailing '+' key (e.g. "⌘++" or "Ctrl + +") before splitting on '+' joiners.
+  const LITERAL_PLUS_SENTINEL = "\uE000PLUS\uE000";
+  const normalized = trimmed.replace(/(^|\s|\+)\s*\+$/u, `$1${LITERAL_PLUS_SENTINEL}`);
+  const rawTokens = normalized
     .split(/\s*\+\s*|\s+/)
-    .map((part) => part.trim())
+    .map((part) => (part === LITERAL_PLUS_SENTINEL ? "+" : part.trim()))
     .filter(Boolean);
 
   const parts: string[] = [];

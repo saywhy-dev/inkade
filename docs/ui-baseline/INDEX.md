@@ -70,8 +70,8 @@
   - [文档 404](./captures/error-states/doc-404-1440.png) · [不存在空间 404](./captures/error-states/space-404-1440.png) · [待办页 500 错报文档](./captures/error-states/tasks-500-1440.png)
 - **缺失待补状态**：`⬜ 401 会话过期单横幅态` · `⬜ 离线只读降级态` · `⬜ 同步冲突解决弹窗修复态`
 
-## 11. 10 套皮肤对照抽样 + 竞品标杆参考
-- **皮肤抽样**：[Sketch 令牌页](./captures/skins/sketch-tokens-1440.png) · [XP 待办页](./captures/skins/xp-tasks-1440.png) · [Windows 98 令牌页](./captures/skins/windows98-tokens-1440.png)（`⬜ 待补：cuicui / mastra / rig / modern-apple 抽样图`）
+## 11. 3 套精简皮肤对照抽样 + 竞品标杆参考
+- **现行 3 套皮肤（D1 基线）**：`inkade`（默认暖纸） · `minimal`（极简） · `linear`（冷灰 + 暖纸适配，参考 [令牌与作用域 Linear 皮肤](./captures/settings/tokens-1440-linear-light.png) 与 [文档 Linear 暗色](./captures/document/article-1440-linear-dark.png)）；历史 7 套实验性皮肤与 `pixel` 图标包已按 D1 决策退役，旧档 `captures/skins/` 仅作历史归档留存。
 - **Linear 2026 实机参考（`ego-browser` 直连采集）**：
   - [工作区 6 项菜单](./captures/references/linear-2026/workspace-menu.png) · [Create Modal 默认态](./captures/references/linear-2026/create-modal-default.png) · [Create Modal 原地 Expand 态](./captures/references/linear-2026/create-modal-expanded.png) · [文档页与单边框批注卡](./captures/references/linear-2026/document-and-comment.png)
 
