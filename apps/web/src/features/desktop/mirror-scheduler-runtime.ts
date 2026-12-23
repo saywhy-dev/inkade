@@ -4,8 +4,10 @@ import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
 import type { LocalReplicaStore } from "@inkade/sync-engine";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useWebSyncActions } from "../sync/index.ts";
+import { getUnsavedNavigationBlocker } from "../shell/workspace-shell-store.ts";
 import { shouldDeferTauriSyncStart } from "../../lib/desktop-runtime.ts";
 import { registerScopedClientState } from "../../lib/user-scoped-storage.ts";
+import { useDesktopQuitFlushHandler } from "./desktop-quit-flush.ts";
 import {
   DEFAULT_MIRROR_STATE,
   MIRROR_CONFIG_STORAGE_KEY,
@@ -355,7 +357,14 @@ export function useAppMirrorSchedulerRuntime(): MirrorSchedulerRuntime {
   const webSync = useWebSyncActions();
   const spaces = useMemo(() => toMirrorSpaces(spacesQuery.data ?? []), [spacesQuery.data]);
   const replicaStore: LocalReplicaStore | null = webSync?.runtime.replicaStore ?? null;
-  const support: MirrorSchedulerSupport = detectTauriRuntime() !== null ? "desktop" : "web";
+  const tauriRuntime = useMemo(() => detectTauriRuntime(), []);
+  const support: MirrorSchedulerSupport = tauriRuntime !== null ? "desktop" : "web";
+
+  useDesktopQuitFlushHandler({
+    runtime: tauriRuntime,
+    syncEngine: webSync?.runtime.engine ?? null,
+    hasUnsavedChanges: () => getUnsavedNavigationBlocker().shouldBlock,
+  });
 
   const options = useMemo<MirrorSchedulerRuntimeOptions>(
     () => ({

@@ -146,8 +146,8 @@ export function PublicShareHeader({
     <header className="sticky top-0 z-30 border-b bg-background/85 backdrop-blur-md">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 lg:px-8">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-bold tracking-tight">{t("common.appName")}</span>
-          <Badge size="sm" variant="info">{t("document.shareSharedBadge")}</Badge>
+          <span className="text-sm font-semibold tracking-tight">{t("common.appName")}</span>
+          <Badge size="sm" variant="secondary">{t("document.shareSharedBadge")}</Badge>
           <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
             {expiresAt
               ? t("document.shareExpiresAt", { time: formatTimestamp(expiresAt, { variant: "local-full" }) })
@@ -212,7 +212,12 @@ export function PublicShareHeader({
           <Button aria-label={t("publicShare.typesetLabel")} onClick={onCycleTypeset} size="xs" variant="ghost">
             <span>{typesetLabel}</span>
           </Button>
-          <Button onClick={onTogglePaperMode} size="xs" variant={paperMode === "sepia" ? "secondary" : "ghost"}>
+          <Button
+            aria-pressed={paperMode === "sepia"}
+            onClick={onTogglePaperMode}
+            size="xs"
+            variant={paperMode === "sepia" ? "secondary" : "ghost"}
+          >
             <DocumentTextIcon />
             <span>{t("common.paperSepia")}</span>
           </Button>

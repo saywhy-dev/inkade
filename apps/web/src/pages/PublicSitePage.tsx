@@ -134,7 +134,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
 
   if (isTransient) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-6">
+      <div className="flex min-h-svh items-center justify-center bg-background p-6">
         <Empty
           className="max-w-md border border-destructive-border"
           data-testid="public-site-transient-error"
@@ -159,7 +159,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
 
   if (!site) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-6">
+      <div className="flex min-h-svh items-center justify-center bg-background p-6">
         <Empty className="max-w-md border" data-testid="public-site-not-found">
           <EmptyHeader>
             <EmptyMedia variant="icon"><GlobeIcon /></EmptyMedia>
@@ -175,7 +175,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
 
   return (
     <div
-      className={cn("flex min-h-screen flex-col bg-background text-foreground", paperMode === READER_PAPER_MODES.byKey.Sepia && "inkade-paper-sepia")}
+      className={cn("flex min-h-svh flex-col bg-background text-foreground", paperMode === READER_PAPER_MODES.byKey.Sepia && "inkade-paper-sepia")}
       data-paper={paperMode === READER_PAPER_MODES.byKey.Sepia ? "sepia" : undefined}
     >
       <PublicSiteHeader

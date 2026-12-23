@@ -4,9 +4,11 @@ mod mirror_fs;
 mod sidecar;
 
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Mutex,
 };
+use std::time::Duration;
+use serde::Serialize;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -23,6 +25,116 @@ const TRAY_MENU_SHOW: &str = "tray_show_main";
 const TRAY_MENU_CAPTURE: &str = "tray_quick_capture";
 const TRAY_MENU_WAITING: &str = "tray_waiting_status";
 const TRAY_MENU_QUIT: &str = "tray_quit";
+const TRAY_WAITING_DEEP_LINK: &str = "/inbox?tab=exceptions";
+const PREPARE_QUIT_EVENT: &str = "inkade://prepare-quit";
+const QUIT_FLUSH_TIMEOUT: Duration = Duration::from_millis(2500);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DesktopLocale {
+    ZhCn,
+    EnUs,
+}
+
+fn detect_desktop_locale_from_env(vars: &[(&str, Option<String>)]) -> DesktopLocale {
+    for (_, value) in vars {
+        if let Some(raw) = value.as_deref() {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                if trimmed.to_ascii_lowercase().starts_with("zh") {
+                    return DesktopLocale::ZhCn;
+                }
+                return DesktopLocale::EnUs;
+            }
+        }
+    }
+    DesktopLocale::EnUs
+}
+
+pub(crate) fn desktop_locale() -> DesktopLocale {
+    detect_desktop_locale_from_env(&[
+        ("LC_ALL", std::env::var("LC_ALL").ok()),
+        ("LC_MESSAGES", std::env::var("LC_MESSAGES").ok()),
+        ("LANG", std::env::var("LANG").ok()),
+    ])
+}
+
+pub(crate) fn is_zh_locale() -> bool {
+    desktop_locale() == DesktopLocale::ZhCn
+}
+
+fn tray_show_label(zh: bool) -> &'static str {
+    if zh { "显示 Inkade" } else { "Show Inkade" }
+}
+
+fn tray_capture_label(zh: bool) -> &'static str {
+    if zh { "快速捕获" } else { "Quick Capture" }
+}
+
+fn tray_waiting_label(count: u32, zh: bool) -> String {
+    if zh {
+        format!("待处理项：{count}")
+    } else {
+        format!("Waiting Input: {count}")
+    }
+}
+
+fn tray_tooltip_label(count: u32, zh: bool) -> String {
+    if count == 0 {
+        return "Inkade".to_string();
+    }
+    if zh {
+        format!("Inkade · {count} 项待处理")
+    } else {
+        format!("Inkade · {count} waiting input")
+    }
+}
+
+fn tray_quit_label(zh: bool) -> &'static str {
+    if zh { "退出 Inkade" } else { "Quit Inkade" }
+}
+
+fn is_deprecated_threads_path(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    for prefix in ["/threads", "inkade://threads"] {
+        if let Some(rest) = trimmed.strip_prefix(prefix) {
+            if rest.is_empty()
+                || rest.starts_with('/')
+                || rest.starts_with('?')
+                || rest.starts_with('#')
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Normalizes deprecated `/threads` / `inkade://threads` notification links to `/inbox?tab=exceptions`.
+fn resolve_notification_deep_link(deep_link: Option<&str>) -> Result<Option<String>, String> {
+    let Some(raw) = deep_link else {
+        return Ok(None);
+    };
+    ipc_allowlist::validate_deep_link(raw)?;
+    if is_deprecated_threads_path(raw) {
+        return Ok(Some(TRAY_WAITING_DEEP_LINK.to_string()));
+    }
+    Ok(Some(raw.to_string()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuitHandshakeAction {
+    ExitImmediately,
+    AlreadyExiting,
+    WaitForPendingFlush,
+    AwaitWebViewFlush { generation: u64 },
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct QuitFlushRequestPayload {
+    generation: u64,
+    timeout_ms: u64,
+}
 
 pub struct DesktopShellState {
     /// Accelerator string of the hotkey that is actually registered with the OS.
@@ -37,6 +149,10 @@ pub struct DesktopShellState {
     pub pending_deep_links: Mutex<Option<Vec<String>>>,
     /// Set to `true` only during an explicit quit flow so closing `main` hides to tray otherwise.
     pub is_quitting: AtomicBool,
+    /// Ensures repeated tray Quit clicks reuse a single in-flight WebView flush handshake.
+    pub quit_in_progress: AtomicBool,
+    /// Monotonic token distinguishing active quit-flush requests from stale IPC confirmations.
+    pub quit_generation: AtomicU64,
 }
 
 impl Default for DesktopShellState {
@@ -47,8 +163,44 @@ impl Default for DesktopShellState {
             waiting_item: Mutex::new(None),
             pending_deep_links: Mutex::new(Some(Vec::new())),
             is_quitting: AtomicBool::new(false),
+            quit_in_progress: AtomicBool::new(false),
+            quit_generation: AtomicU64::new(0),
         }
     }
+}
+
+fn begin_quit_handshake(state: &DesktopShellState, has_main_window: bool) -> QuitHandshakeAction {
+    if state.is_quitting.load(Ordering::Acquire) {
+        return QuitHandshakeAction::AlreadyExiting;
+    }
+    if !has_main_window {
+        state.quit_in_progress.store(true, Ordering::Release);
+        return QuitHandshakeAction::ExitImmediately;
+    }
+    if state
+        .quit_in_progress
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return QuitHandshakeAction::WaitForPendingFlush;
+    }
+    let generation = state.quit_generation.fetch_add(1, Ordering::AcqRel) + 1;
+    QuitHandshakeAction::AwaitWebViewFlush { generation }
+}
+
+/// Marks the process as quitting exactly once so `shutdown_on_exit` + `app.exit(0)` run at most once.
+fn complete_quit_handshake(state: &DesktopShellState, generation: Option<u64>) -> bool {
+    if let Some(expected_generation) = generation {
+        let current = state.quit_generation.load(Ordering::Acquire);
+        if current != 0 && expected_generation != current {
+            return false;
+        }
+    }
+    if state.is_quitting.swap(true, Ordering::AcqRel) {
+        return false;
+    }
+    state.quit_in_progress.store(false, Ordering::Release);
+    true
 }
 
 fn should_hide_main_on_close(window_label: &str, is_quitting: bool) -> bool {
@@ -119,6 +271,74 @@ fn dispatch_deep_link<R: Runtime>(app: &AppHandle<R>, raw_url: &str) {
     let _ = app.emit("inkade://deep-link", raw_url.to_string());
 }
 
+fn dispatch_internal_route<R: Runtime>(app: &AppHandle<R>, path: &str) {
+    let Ok(validated) = ipc_allowlist::validate_internal_route_path(path) else {
+        return;
+    };
+    focus_main_window(app);
+    queue_pending_deep_link(app, validated);
+    let _ = app.emit("inkade://navigate", validated.to_string());
+}
+
+fn finalize_desktop_quit<R: Runtime>(app: &AppHandle<R>, generation: Option<u64>) {
+    let should_exit = match app.try_state::<DesktopShellState>() {
+        Some(state) => complete_quit_handshake(state.inner(), generation),
+        None => true,
+    };
+    if !should_exit {
+        return;
+    }
+    sidecar::shutdown_on_exit(app);
+    app.exit(0);
+}
+
+fn request_graceful_quit<R: Runtime>(app: &AppHandle<R>) {
+    let has_main_window = app.get_webview_window(MAIN_WINDOW_LABEL).is_some();
+    let action = match app.try_state::<DesktopShellState>() {
+        Some(state) => begin_quit_handshake(state.inner(), has_main_window),
+        None => QuitHandshakeAction::ExitImmediately,
+    };
+    match action {
+        QuitHandshakeAction::AlreadyExiting | QuitHandshakeAction::WaitForPendingFlush => {}
+        QuitHandshakeAction::ExitImmediately => finalize_desktop_quit(app, None),
+        QuitHandshakeAction::AwaitWebViewFlush { generation } => {
+            let payload = QuitFlushRequestPayload {
+                generation,
+                timeout_ms: QUIT_FLUSH_TIMEOUT.as_millis() as u64,
+            };
+            if app
+                .emit_to(MAIN_WINDOW_LABEL, PREPARE_QUIT_EVENT, payload)
+                .is_err()
+            {
+                finalize_desktop_quit(app, Some(generation));
+                return;
+            }
+            let app_for_timeout = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(QUIT_FLUSH_TIMEOUT);
+                finalize_desktop_quit(&app_for_timeout, Some(generation));
+            });
+        }
+    }
+}
+
+#[tauri::command]
+fn confirm_quit(
+    app: AppHandle,
+    state: State<'_, DesktopShellState>,
+    generation: Option<u64>,
+) -> Result<(), String> {
+    if !complete_quit_handshake(state.inner(), generation) {
+        return Ok(());
+    }
+    let app_for_exit = app.clone();
+    std::thread::spawn(move || {
+        sidecar::shutdown_on_exit(&app_for_exit);
+        app_for_exit.exit(0);
+    });
+    Ok(())
+}
+
 /// Returns the deep links received before the WebView subscribed, and stops queueing new ones.
 #[tauri::command]
 fn take_pending_deep_links(state: State<'_, DesktopShellState>) -> Vec<String> {
@@ -151,19 +371,16 @@ fn update_tray_attention(
         *guard = waiting_count;
     }
 
+    let zh = is_zh_locale();
     if let Ok(guard) = state.waiting_item.lock() {
         if let Some(item) = guard.as_ref() {
-            item.set_text(format!("Waiting Input: {waiting_count}"))
+            item.set_text(tray_waiting_label(waiting_count, zh))
                 .map_err(|err| err.to_string())?;
         }
     }
 
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let tooltip = if waiting_count > 0 {
-            format!("Inkade · {waiting_count} waiting input")
-        } else {
-            "Inkade".to_string()
-        };
+        let tooltip = tray_tooltip_label(waiting_count, zh);
         let _ = tray.set_tooltip(Some(tooltip));
         #[cfg(target_os = "macos")]
         {
@@ -188,9 +405,7 @@ fn send_desktop_notification(
     body: String,
     deep_link: Option<String>,
 ) -> Result<(), String> {
-    if let Some(link) = deep_link.as_deref() {
-        ipc_allowlist::validate_deep_link(link)?;
-    }
+    let resolved_deep_link = resolve_notification_deep_link(deep_link.as_deref())?;
 
     app.notification()
         .builder()
@@ -199,7 +414,7 @@ fn send_desktop_notification(
         .show()
         .map_err(|err| err.to_string())?;
 
-    if let Some(link) = deep_link {
+    if let Some(link) = resolved_deep_link {
         let _ = app.emit("inkade://notification-dispatched", link);
     }
     Ok(())
@@ -214,14 +429,27 @@ fn apply_quick_capture_shortcut<R: Runtime>(
     state: &DesktopShellState,
     accelerator: &str,
 ) -> Result<(), String> {
+    let zh = is_zh_locale();
     let next_shortcut: Shortcut = accelerator
         .parse()
-        .map_err(|err| format!("Invalid shortcut '{accelerator}': {err}"))?;
+        .map_err(|err| {
+            if zh {
+                format!("快捷键“{accelerator}”无效：{err}")
+            } else {
+                format!("Invalid shortcut '{accelerator}': {err}")
+            }
+        })?;
 
     let mut guard = state
         .active_shortcut
         .lock()
-        .map_err(|_| "Shortcut state is unavailable".to_string())?;
+        .map_err(|_| {
+            if zh {
+                "快捷键状态暂不可用".to_string()
+            } else {
+                "Shortcut state is unavailable".to_string()
+            }
+        })?;
 
     let previous_shortcut = guard.parse::<Shortcut>().ok();
     if previous_shortcut == Some(next_shortcut) {
@@ -232,16 +460,26 @@ fn apply_quick_capture_shortcut<R: Runtime>(
 
     app.global_shortcut()
         .register(next_shortcut)
-        .map_err(|err| format!("Failed to register shortcut '{accelerator}': {err}"))?;
+        .map_err(|err| {
+            if zh {
+                format!("注册快捷键“{accelerator}”失败：{err}")
+            } else {
+                format!("Failed to register shortcut '{accelerator}': {err}")
+            }
+        })?;
 
     if let Some(previous_shortcut) = previous_shortcut {
         let previous_accelerator = guard.clone();
         if let Err(err) = app.global_shortcut().unregister(previous_shortcut) {
             // Roll back the new hotkey so OS registration and state stay in sync.
             let _ = app.global_shortcut().unregister(next_shortcut);
-            return Err(format!(
-                "Failed to release previous shortcut '{previous_accelerator}': {err}"
-            ));
+            return Err(if zh {
+                format!("释放旧快捷键“{previous_accelerator}”失败：{err}")
+            } else {
+                format!(
+                    "Failed to release previous shortcut '{previous_accelerator}': {err}"
+                )
+            });
         }
     }
 
@@ -259,23 +497,24 @@ fn register_quick_capture_shortcut(
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
-    let show_item = MenuItem::with_id(app, TRAY_MENU_SHOW, "Show Inkade", true, None::<&str>)?;
+    let zh = is_zh_locale();
+    let show_item = MenuItem::with_id(app, TRAY_MENU_SHOW, tray_show_label(zh), true, None::<&str>)?;
     let capture_item = MenuItem::with_id(
         app,
         TRAY_MENU_CAPTURE,
-        "Quick Capture",
+        tray_capture_label(zh),
         true,
         Some(DEFAULT_SHORTCUT),
     )?;
     let waiting_item = MenuItem::with_id(
         app,
         TRAY_MENU_WAITING,
-        "Waiting Input: 0",
-        false,
+        tray_waiting_label(0, zh),
+        true,
         None::<&str>,
     )?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let quit_item = MenuItem::with_id(app, TRAY_MENU_QUIT, "Quit Inkade", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, TRAY_MENU_QUIT, tray_quit_label(zh), true, None::<&str>)?;
 
     if let Some(state) = app.try_state::<DesktopShellState>() {
         if let Ok(mut guard) = state.waiting_item.lock() {
@@ -297,12 +536,11 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             TRAY_MENU_CAPTURE => {
                 toggle_quick_capture_inner(app, Some(true));
             }
+            TRAY_MENU_WAITING => {
+                dispatch_internal_route(app, TRAY_WAITING_DEEP_LINK);
+            }
             TRAY_MENU_QUIT => {
-                if let Some(state) = app.try_state::<DesktopShellState>() {
-                    state.is_quitting.store(true, Ordering::Release);
-                }
-                sidecar::shutdown_on_exit(app);
-                app.exit(0);
+                request_graceful_quit(app);
             }
             _ => {}
         })
@@ -402,6 +640,7 @@ pub fn run() {
             update_tray_attention,
             send_desktop_notification,
             register_quick_capture_shortcut,
+            confirm_quit,
             mirror_fs::mirror_authorize_root,
             mirror_fs::mirror_clear_authorized_state,
             mirror_fs::mirror_mkdir,
@@ -512,5 +751,90 @@ mod window_close_tests {
         assert!(!should_hide_main_on_close("quick-capture", false));
         assert!(!should_hide_main_on_close("quick-capture", true));
         assert!(!should_hide_main_on_close("settings", false));
+    }
+}
+
+#[cfg(test)]
+mod quit_and_tray_tests {
+    use super::{
+        begin_quit_handshake, complete_quit_handshake, detect_desktop_locale_from_env,
+        resolve_notification_deep_link, tray_capture_label, tray_quit_label, tray_show_label,
+        tray_tooltip_label, tray_waiting_label, DesktopLocale, DesktopShellState,
+        QuitHandshakeAction, TRAY_WAITING_DEEP_LINK,
+    };
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn quit_handshake_exits_once_with_generation_guard_and_handles_missing_main_window() {
+        let state = DesktopShellState::default();
+        assert_eq!(
+            begin_quit_handshake(&state, true),
+            QuitHandshakeAction::AwaitWebViewFlush { generation: 1 }
+        );
+        // Repeated Quit clicks during an active flush must not spawn competing handshakes.
+        assert_eq!(
+            begin_quit_handshake(&state, true),
+            QuitHandshakeAction::WaitForPendingFlush
+        );
+        // Closing `main` while waiting for flush still hides to tray until confirmation.
+        assert!(!state.is_quitting.load(Ordering::Acquire));
+        // Stale generation cannot trigger exit.
+        assert!(!complete_quit_handshake(&state, Some(99)));
+        assert!(!state.is_quitting.load(Ordering::Acquire));
+        // Matching generation wins exactly once.
+        assert!(complete_quit_handshake(&state, Some(1)));
+        assert!(state.is_quitting.load(Ordering::Acquire));
+        assert!(!complete_quit_handshake(&state, Some(1)));
+        assert!(!complete_quit_handshake(&state, None));
+        assert_eq!(
+            begin_quit_handshake(&state, true),
+            QuitHandshakeAction::AlreadyExiting
+        );
+
+        let headless_state = DesktopShellState::default();
+        assert_eq!(
+            begin_quit_handshake(&headless_state, false),
+            QuitHandshakeAction::ExitImmediately
+        );
+        assert!(complete_quit_handshake(&headless_state, None));
+    }
+
+    #[test]
+    fn tray_labels_localize_and_notification_deep_links_avoid_deprecated_threads_route() {
+        assert_eq!(
+            detect_desktop_locale_from_env(&[("LANG", Some("zh_CN.UTF-8".to_string()))]),
+            DesktopLocale::ZhCn
+        );
+        assert_eq!(
+            detect_desktop_locale_from_env(&[("LANG", Some("en_US.UTF-8".to_string()))]),
+            DesktopLocale::EnUs
+        );
+        assert_eq!(tray_show_label(true), "显示 Inkade");
+        assert_eq!(tray_capture_label(true), "快速捕获");
+        assert_eq!(tray_waiting_label(3, true), "待处理项：3");
+        assert_eq!(tray_tooltip_label(3, true), "Inkade · 3 项待处理");
+        assert_eq!(tray_quit_label(true), "退出 Inkade");
+        assert_eq!(tray_waiting_label(2, false), "Waiting Input: 2");
+        assert_eq!(tray_tooltip_label(2, false), "Inkade · 2 waiting input");
+        assert_eq!(TRAY_WAITING_DEEP_LINK, "/inbox?tab=exceptions");
+
+        for legacy in [
+            "/threads",
+            "/threads/thr_123",
+            "/threads?tab=active",
+            "inkade://threads",
+            "inkade://threads/codex/abc",
+        ] {
+            assert_eq!(
+                resolve_notification_deep_link(Some(legacy)).expect("valid legacy deep link"),
+                Some("/inbox?tab=exceptions".to_string())
+            );
+        }
+        assert_eq!(
+            resolve_notification_deep_link(Some("/docs/doc_1")).expect("valid doc link"),
+            Some("/docs/doc_1".to_string())
+        );
+        assert_eq!(resolve_notification_deep_link(None).unwrap(), None);
+        assert!(resolve_notification_deep_link(Some("https://evil.example")).is_err());
     }
 }

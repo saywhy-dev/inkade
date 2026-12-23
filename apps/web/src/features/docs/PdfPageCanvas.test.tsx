@@ -285,4 +285,83 @@ describe("PdfPageCanvas viewport bitmap & TextLayer recycling", () => {
       await handle.unmount();
     }
   });
+
+  it("scales placeholder dimensions and retains canvas pixels during zoom re-render", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const observer = installMockIntersectionObserver(harness.window);
+    let resolveScale2Render: (() => void) | null = null;
+    const pdfDoc: PDFDocumentProxy = {
+      getPage: () =>
+        Promise.resolve({
+          getViewport: ({ scale }: { scale: number }) => ({
+            width: 600 * scale,
+            height: 800 * scale,
+            transform: [scale, 0, 0, scale, 0, 0],
+            clone: () => ({ width: 600 * scale, height: 800 * scale }),
+          }),
+          render: ({ canvas, viewport }: { canvas: HTMLCanvasElement; viewport: { width: number } }) => {
+            if (viewport.width > 600) {
+              return {
+                promise: new Promise<void>((resolve) => {
+                  resolveScale2Render = resolve;
+                }),
+                cancel: () => undefined,
+              };
+            }
+            return {
+              promise: Promise.resolve().then(() => {
+                canvas.dataset.renderedWidth = String(viewport.width);
+              }),
+              cancel: () => undefined,
+            };
+          },
+          getTextContent: () => Promise.resolve({ items: [], styles: {} }),
+        }),
+    } as never;
+
+    const handle = await renderWithApp(
+      <PdfPageCanvas
+        activeFlashAnnotationId={null}
+        annotations={[]}
+        pageNumber={1}
+        pdfDoc={pdfDoc}
+        readOnly
+        scale={1}
+      />,
+      { container: harness.container },
+    );
+
+    try {
+      const pageEl = harness.container.querySelector<HTMLDivElement>('[data-pdf-page="1"]');
+      const canvasEl = pageEl?.querySelector<HTMLCanvasElement>("canvas");
+      expect(pageEl).not.toBeNull();
+      expect(canvasEl).not.toBeNull();
+      await waitForCondition(() => (canvasEl?.width ?? 0) > 0, { label: "initial PDF render" });
+      const prevCanvasWidth = canvasEl?.width ?? 0;
+
+      await handle.rerender(
+        <PdfPageCanvas
+          activeFlashAnnotationId={null}
+          annotations={[]}
+          pageNumber={1}
+          pdfDoc={pdfDoc}
+          readOnly
+          scale={1.5}
+        />,
+      );
+
+      // Placeholder updates immediately without zeroing the previous frame mid-zoom.
+      expect(pageEl?.style.width).toBe("900px");
+      expect(pageEl?.style.height).toBe("1200px");
+      expect(canvasEl?.width).toBeGreaterThanOrEqual(prevCanvasWidth);
+
+      await act(async () => {
+        resolveScale2Render?.();
+        await Promise.resolve();
+      });
+    } finally {
+      await handle.unmount();
+      observer.restore();
+    }
+  });
 });

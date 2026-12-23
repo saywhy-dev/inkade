@@ -174,6 +174,44 @@ describe("mermaid SVG LRU cache", () => {
       expect(hostVars.nodeBkg).toBe("#e5dbc7");
       expect(hostVars.textColor).toBe("#2c241b");
       expect(resolveMermaidExportBackground("light", probe)).toBe("#f2ece1");
+
+      // Subtree [data-skin] and [data-accent] override root tokens and produce distinct cache keys.
+      const skinHost = env.document.createElement("div");
+      skinHost.setAttribute("data-inkade-skin-boundary", "true");
+      skinHost.setAttribute("data-skin", "linear");
+      skinHost.setAttribute("data-accent", "indigo");
+      skinHost.style.setProperty("--card", "#eceef2");
+      skinHost.style.setProperty("--primary", "#4f46e5");
+      const childProbe = env.document.createElement("div");
+      skinHost.appendChild(childProbe);
+      env.document.body.appendChild(skinHost);
+
+      const linearKey = buildMermaidCacheKey("graph TD\nSKIN_CACHE-->B", "light", {
+        probe: childProbe,
+        surface: "light",
+        paper: "default",
+      });
+      expect(linearKey).toContain(":linear@indigo");
+      expect(linearKey).toContain("##4f46e5");
+
+      skinHost.setAttribute("data-skin", "minimal");
+      skinHost.setAttribute("data-accent", "amber");
+      skinHost.style.setProperty("--primary", "#d97706");
+      const minimalKey = buildMermaidCacheKey("graph TD\nSKIN_CACHE-->B", "light", {
+        probe: childProbe,
+        surface: "light",
+        paper: "default",
+      });
+      expect(minimalKey).toContain(":minimal@amber");
+      expect(minimalKey).not.toBe(linearKey);
+
+      // Even without explicit probe, skin boundary subtree is discovered automatically.
+      const autoBoundaryCfg = getMermaidThemeConfig("light", {
+        surface: "light",
+        paper: "default",
+      });
+      const autoVars = autoBoundaryCfg.themeVariables as Record<string, unknown>;
+      expect(autoVars.clusterBkg).toBe("#eceef2");
     } finally {
       env.cleanup();
     }

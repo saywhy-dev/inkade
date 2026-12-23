@@ -71,7 +71,8 @@ async function renderPdfPageToCanvasAndText(args: {
   if (isCancelled()) return;
 
   const viewport = page.getViewport({ scale });
-  onDimensions({ width: viewport.width, height: viewport.height });
+  const baseViewport = scale === 1 ? viewport : page.getViewport({ scale: 1 });
+  onDimensions({ width: baseViewport.width, height: baseViewport.height });
 
   const outputScale = new OutputScale();
   canvas.width = Math.floor(viewport.width * outputScale.sx);
@@ -182,9 +183,9 @@ export function PdfPageCanvas({
   const pageContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textLayerRef = useRef<HTMLDivElement | null>(null);
-  const [dimensions, setDimensions] = useState<{ width: number; height: number }>({
-    width: Math.round(612 * scale),
-    height: Math.round(792 * scale),
+  const [baseDimensions, setBaseDimensions] = useState<{ width: number; height: number }>({
+    width: 612,
+    height: 792,
   });
   const [isNearViewport, setIsNearViewport] = useState(pageNumber <= 3);
   const deleteConfirm = usePendingConfirm<string>((annotationId) => onDeleteAnnotation?.(annotationId));
@@ -226,7 +227,7 @@ export function PdfPageCanvas({
         canvas,
         textHost,
         isCancelled: () => cancelled,
-        onDimensions: setDimensions,
+        onDimensions: setBaseDimensions,
         onRenderTask: (task) => {
           renderTask = task;
         },
@@ -239,9 +240,20 @@ export function PdfPageCanvas({
       cancelled = true;
       renderTask?.cancel();
       textLayerInstance?.cancel();
-      releasePdfPageSurface(canvas, textHost);
     };
   }, [isNearViewport, pageNumber, pdfDoc, scale]);
+
+  // Release GPU backing store and text layer DOM only on unmount (not between zoom scale updates).
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const textHost = textLayerRef.current;
+    return () => {
+      releasePdfPageSurface(canvas, textHost);
+    };
+  }, []);
+
+  const renderedWidth = Math.round(baseDimensions.width * scale);
+  const renderedHeight = Math.round(baseDimensions.height * scale);
 
   return (
     <div
@@ -250,8 +262,8 @@ export function PdfPageCanvas({
       ref={pageContainerRef}
       style={
         {
-          width: `${dimensions.width}px`,
-          height: `${dimensions.height}px`,
+          width: `${renderedWidth}px`,
+          height: `${renderedHeight}px`,
           "--scale-factor": String(scale),
           "--total-scale-factor": String(scale),
         } as React.CSSProperties

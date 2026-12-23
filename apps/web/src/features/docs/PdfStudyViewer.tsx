@@ -247,7 +247,7 @@ function PdfStudyScrollBody({
             <PdfPageCanvas
               activeFlashAnnotationId={activeFlashAnnotationId}
               annotations={annotationsByPage.get(pageNum) ?? []}
-              key={`${assetId}-${pageNum}-${scale}`}
+              key={`${assetId}-${pageNum}`}
               onDeleteAnnotation={onDeleteAnnotation}
               onVisiblePage={onVisiblePage}
               pageNumber={pageNum}

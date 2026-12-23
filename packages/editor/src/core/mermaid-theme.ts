@@ -17,6 +17,8 @@ export interface MermaidSurfaceContext {
   readonly surface: string;
   readonly paper: string;
   readonly skin?: string | undefined;
+  readonly accent?: string | undefined;
+  readonly primaryToken?: string | undefined;
 }
 
 export interface MermaidThemeOptions {
@@ -24,6 +26,20 @@ export interface MermaidThemeOptions {
   readonly surface?: string | undefined;
   readonly paper?: string | undefined;
   readonly skin?: string | undefined;
+  readonly accent?: string | undefined;
+  readonly primaryToken?: string | undefined;
+}
+
+/**
+ * Resolves the active DOM element for Mermaid token probing: prefers an explicit host `probe`,
+ * then the app's `[data-inkade-skin-boundary="true"]` subtree (where `data-skin` lives), and
+ * finally `document.documentElement`.
+ */
+export function resolveMermaidHostProbe(probe?: HTMLElement | null): HTMLElement | null {
+  if (probe) return probe;
+  if (typeof document === "undefined") return null;
+  const skinBoundary = document.querySelector<HTMLElement>('[data-inkade-skin-boundary="true"]');
+  return skinBoundary ?? document.documentElement;
 }
 
 interface RgbColor {
@@ -217,32 +233,49 @@ function resolveFallbackPalette(theme: EffectiveTheme, ctx: MermaidSurfaceContex
 }
 
 /**
- * Reads the active host `surface`, `paper`, and `skin` identifiers from explicit options,
- * the closest DOM ancestor, or `document.documentElement`.
+ * Reads the active host `surface`, `paper`, `skin`, `accent`, and computed `--primary` token
+ * from explicit options, the closest DOM ancestor of `probe` (or the skin boundary), or `<html>`.
  */
 export function resolveMermaidSurfaceContext(
   probe: HTMLElement | null | undefined,
   theme: EffectiveTheme,
-  options?: Pick<MermaidThemeOptions, "surface" | "paper" | "skin">,
+  options?: Pick<MermaidThemeOptions, "surface" | "paper" | "skin" | "accent" | "primaryToken">,
 ): MermaidSurfaceContext {
   const root = typeof document !== "undefined" ? document.documentElement : null;
+  const host = resolveMermaidHostProbe(probe);
   const surface =
     options?.surface?.trim() ||
-    probe?.closest?.("[data-surface]")?.getAttribute("data-surface")?.trim() ||
+    host?.closest?.("[data-surface]")?.getAttribute("data-surface")?.trim() ||
     root?.dataset?.surface?.trim() ||
     theme;
   const paper =
     options?.paper?.trim() ||
-    probe?.closest?.("[data-paper]")?.getAttribute("data-paper")?.trim() ||
-    (probe?.closest?.(".inkade-paper-sepia") ? "sepia" : "") ||
+    host?.closest?.("[data-paper]")?.getAttribute("data-paper")?.trim() ||
+    (host?.closest?.(".inkade-paper-sepia") ? "sepia" : "") ||
     root?.dataset?.paper?.trim() ||
     "default";
   const skin =
     options?.skin?.trim() ||
-    probe?.closest?.("[data-skin]")?.getAttribute("data-skin")?.trim() ||
+    host?.closest?.("[data-skin]")?.getAttribute("data-skin")?.trim() ||
     root?.dataset?.skin?.trim() ||
     "";
-  return skin ? { surface, paper, skin } : { surface, paper };
+  const accent =
+    options?.accent?.trim() ||
+    host?.closest?.("[data-accent]")?.getAttribute("data-accent")?.trim() ||
+    root?.dataset?.accent?.trim() ||
+    "";
+  const primaryToken =
+    options?.primaryToken?.trim() ||
+    (host && typeof getComputedStyle === "function"
+      ? getComputedStyle(host).getPropertyValue("--primary").trim()
+      : "");
+  return {
+    surface,
+    paper,
+    ...(skin ? { skin } : {}),
+    ...(accent ? { accent } : {}),
+    ...(primaryToken ? { primaryToken } : {}),
+  };
 }
 
 function resolveCssVarRgb(style: CSSStyleDeclaration | null, token: string, fallbackHex: string): RgbColor {
@@ -266,8 +299,7 @@ function resolveHostMermaidPalette(
 } {
   const ctx = resolveMermaidSurfaceContext(options?.probe, theme, options);
   const fallback = resolveFallbackPalette(theme, ctx);
-  const target =
-    options?.probe ?? (typeof document !== "undefined" ? document.documentElement : null);
+  const target = resolveMermaidHostProbe(options?.probe);
   const style =
     target && typeof getComputedStyle === "function" ? getComputedStyle(target) : null;
 
@@ -304,9 +336,10 @@ export function resolveMermaidExportBackground(
   theme: EffectiveTheme,
   probe?: HTMLElement | null,
 ): string {
+  const resolvedProbe = resolveMermaidHostProbe(probe);
   if (typeof getComputedStyle === "function") {
     const candidates: Array<Element | null> = [
-      probe ?? null,
+      resolvedProbe,
       typeof document !== "undefined" ? document.body : null,
       typeof document !== "undefined" ? document.documentElement : null,
     ];
@@ -319,18 +352,20 @@ export function resolveMermaidExportBackground(
       if (elBg) return formatRgbHex(elBg);
     }
   }
-  const ctx = resolveMermaidSurfaceContext(probe, theme);
+  const ctx = resolveMermaidSurfaceContext(resolvedProbe, theme);
   return resolveFallbackPalette(theme, ctx).bg;
 }
 
 export function buildMermaidCacheKey(
   chart: string,
   theme: EffectiveTheme,
-  options?: Pick<MermaidThemeOptions, "surface" | "paper" | "skin">,
+  options?: Pick<MermaidThemeOptions, "probe" | "surface" | "paper" | "skin" | "accent" | "primaryToken">,
 ): string {
-  const ctx = resolveMermaidSurfaceContext(undefined, theme, options);
+  const ctx = resolveMermaidSurfaceContext(options?.probe, theme, options);
   const skinSegment = ctx.skin ? `:${ctx.skin}` : "";
-  return `v5:${theme}:${ctx.surface}:${ctx.paper}${skinSegment}\0${chart.trim()}`;
+  const accentSegment = ctx.accent ? `@${ctx.accent}` : "";
+  const primarySegment = ctx.primaryToken ? `#${ctx.primaryToken}` : "";
+  return `v5:${theme}:${ctx.surface}:${ctx.paper}${skinSegment}${accentSegment}${primarySegment}\0${chart.trim()}`;
 }
 
 export function getCachedMermaidSvg(key: string): string | undefined {

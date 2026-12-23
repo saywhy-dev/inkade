@@ -134,6 +134,19 @@ describe("PublicSitePage (W13-W15)", () => {
         { label: "public site search empty state" },
       );
       expect(harness.container.textContent).toContain("No matching public notes found.");
+
+      // Public garden uses svh units, removes desktop dead-focus toggle, and aligns header affordances.
+      const pageHtml = harness.container.innerHTML;
+      expect(pageHtml).toContain("min-h-svh");
+      expect(pageHtml).not.toContain("min-h-screen");
+      expect(pageHtml).toContain("100svh");
+      expect(pageHtml).not.toContain("100vh");
+      expect(pageHtml).not.toContain("md:pointer-events-none");
+      expect(pageHtml).not.toContain("text-amber-600");
+      const paperBtn = harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Reading Surface (Warm Paper / Sepia)"]',
+      );
+      expect(paperBtn?.getAttribute("aria-pressed")).toBe("false");
     } finally {
       await handle.unmount();
     }

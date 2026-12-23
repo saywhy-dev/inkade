@@ -36,6 +36,7 @@ export const MermaidBlock = React.memo(function MermaidBlock({
   const { safeSvg, error } = useMermaidDiagramSvg({
     chart,
     theme,
+    probeRef: hostRef,
     enabled: nearViewport,
     errorFallback: t("reader.mermaidRenderFailed"),
   });
@@ -45,9 +46,9 @@ export const MermaidBlock = React.memo(function MermaidBlock({
     return (
       <div className="relative" data-mermaid-deferred={nearViewport ? undefined : "true"} ref={hostRef}>
       <div className={cn("overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-code text-code-foreground", MERMAID_BLOCK_OUTER_MARGIN_CLASS)}>
-        <div className="flex items-center justify-between border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-foreground/80">
-          <span className="font-mono font-medium text-foreground/80">{t("reader.mermaidLabel")}</span>
-          {error && <span className="text-destructive-text">{error}</span>}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-foreground/80">
+          <span className="shrink-0 font-mono font-medium text-foreground/80">{t("reader.mermaidLabel")}</span>
+          {error && <span className="min-w-0 break-words text-destructive-text">{error}</span>}
         </div>
         <pre className={cn("m-0 border-0 bg-transparent p-3.5 text-xs", !error && MERMAID_BLOCK_MIN_HEIGHT_CLASS)}>{chart}</pre>
       </div>
@@ -101,6 +102,7 @@ export const MermaidBlock = React.memo(function MermaidBlock({
         allowPngExport
         onOpenChange={setZoomOpen}
         open={zoomOpen}
+        probeRef={hostRef}
         safeSvg={safeSvg}
         theme={theme}
       />

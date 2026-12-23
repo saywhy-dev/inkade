@@ -21,6 +21,7 @@ import {
   getCachedMermaidSvg,
   renderMermaidDiagram,
   resolveMermaidExportBackground,
+  resolveMermaidHostProbe,
   resolveMermaidSurfaceContext,
   setCachedMermaidSvg,
   type MermaidSurfaceContext,
@@ -34,8 +35,11 @@ const scheduleMermaidRender = createFrameSlicedQueue(1);
 export interface UseMermaidDiagramSvgOptions {
   readonly chart: string;
   readonly theme: EffectiveTheme;
+  readonly probeRef?: React.RefObject<HTMLElement | null> | undefined;
   readonly surface?: string | undefined;
   readonly paper?: string | undefined;
+  readonly skin?: string | undefined;
+  readonly accent?: string | undefined;
   readonly enabled?: boolean | undefined;
   readonly debounceMs?: number | undefined;
   readonly idPrefix?: string | undefined;
@@ -47,38 +51,85 @@ export interface UseMermaidDiagramSvgResult {
   readonly error: string | null;
 }
 
+const MERMAID_HOST_ATTR_FILTER = [
+  "data-surface",
+  "data-paper",
+  "data-skin",
+  "data-accent",
+  "data-theme",
+  "class",
+  "style",
+];
+
+function collectObservedMermaidHosts(probe: HTMLElement | null): Element[] {
+  if (typeof document === "undefined") return [];
+  const targets = new Set<Element>([document.documentElement]);
+  if (!probe) return [...targets];
+  targets.add(probe);
+  for (const selector of ["[data-skin]", "[data-accent]", "[data-surface]", "[data-paper]", ".inkade-paper-sepia"]) {
+    const ancestor = probe.closest?.(selector);
+    if (ancestor) targets.add(ancestor);
+  }
+  return [...targets];
+}
+
+function isSameSurfaceContext(a: MermaidSurfaceContext, b: MermaidSurfaceContext): boolean {
+  return (
+    a.surface === b.surface &&
+    a.paper === b.paper &&
+    a.skin === b.skin &&
+    a.accent === b.accent &&
+    a.primaryToken === b.primaryToken
+  );
+}
+
 function useObservedMermaidSurface(
   theme: EffectiveTheme,
-  surfaceOverride?: string,
-  paperOverride?: string,
+  probeRef?: React.RefObject<HTMLElement | null>,
+  overrides?: {
+    readonly surface?: string | undefined;
+    readonly paper?: string | undefined;
+    readonly skin?: string | undefined;
+    readonly accent?: string | undefined;
+  },
 ): MermaidSurfaceContext {
+  const surfaceOverride = overrides?.surface;
+  const paperOverride = overrides?.paper;
+  const skinOverride = overrides?.skin;
+  const accentOverride = overrides?.accent;
+
   const [surfaceCtx, setSurfaceCtx] = useState<MermaidSurfaceContext>(() =>
-    resolveMermaidSurfaceContext(null, theme, { surface: surfaceOverride, paper: paperOverride }),
+    resolveMermaidSurfaceContext(probeRef?.current ?? null, theme, {
+      surface: surfaceOverride,
+      paper: paperOverride,
+      skin: skinOverride,
+      accent: accentOverride,
+    }),
   );
 
   useEffect(() => {
-    const sync = (): void => {
-      const next = resolveMermaidSurfaceContext(null, theme, {
+    const resolveNow = (): MermaidSurfaceContext =>
+      resolveMermaidSurfaceContext(probeRef?.current ?? null, theme, {
         surface: surfaceOverride,
         paper: paperOverride,
+        skin: skinOverride,
+        accent: accentOverride,
       });
-      setSurfaceCtx((prev) =>
-        prev.surface === next.surface && prev.paper === next.paper && prev.skin === next.skin
-          ? prev
-          : next,
-      );
+    const sync = (): void => {
+      const next = resolveNow();
+      setSurfaceCtx((prev) => (isSameSurfaceContext(prev, next) ? prev : next));
     };
     sync();
     if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
     const observer = new MutationObserver(sync);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-surface", "data-paper", "data-skin", "class"],
-    });
+    const activeProbe = resolveMermaidHostProbe(probeRef?.current ?? null);
+    for (const target of collectObservedMermaidHosts(activeProbe)) {
+      observer.observe(target, { attributes: true, attributeFilter: MERMAID_HOST_ATTR_FILTER });
+    }
     return () => {
       observer.disconnect();
     };
-  }, [paperOverride, surfaceOverride, theme]);
+  }, [accentOverride, paperOverride, probeRef, skinOverride, surfaceOverride, theme]);
 
   return surfaceCtx;
 }
@@ -89,16 +140,26 @@ function useObservedMermaidSurface(
 export function useMermaidDiagramSvg({
   chart,
   theme,
+  probeRef,
   surface,
   paper,
+  skin,
+  accent,
   enabled = true,
   debounceMs = 0,
   idPrefix = "inkade-mermaid",
   errorFallback,
 }: UseMermaidDiagramSvgOptions): UseMermaidDiagramSvgResult {
-  const surfaceCtx = useObservedMermaidSurface(theme, surface, paper);
+  const surfaceCtx = useObservedMermaidSurface(theme, probeRef, {
+    surface,
+    paper,
+    skin,
+    accent,
+  });
   const trimmed = chart.trim();
-  const cacheKey = trimmed ? buildMermaidCacheKey(trimmed, theme, surfaceCtx) : null;
+  const cacheKey = trimmed
+    ? buildMermaidCacheKey(trimmed, theme, { ...surfaceCtx, probe: probeRef?.current ?? null })
+    : null;
   const [svg, setSvg] = useState<string | null>(() => {
     if (!enabled || !cacheKey) return null;
     return getCachedMermaidSvg(cacheKey) ?? null;
@@ -130,7 +191,11 @@ export function useMermaidDiagramSvg({
     const runRender = () => {
       const renderId = `${idPrefix}-${++mermaidRenderSeq}`;
       void scheduleMermaidRender(async () => {
-        const rendered = await renderMermaidDiagram(renderId, trimmed, theme, surfaceCtx);
+        const activeProbe = resolveMermaidHostProbe(probeRef?.current ?? null);
+        const rendered = await renderMermaidDiagram(renderId, trimmed, theme, {
+          ...surfaceCtx,
+          probe: activeProbe,
+        });
         const safeRendered = setCachedMermaidSvg(cacheKey, rendered);
         if (!safeRendered) {
           throw new Error(errorFallbackRef.current);
@@ -164,7 +229,7 @@ export function useMermaidDiagramSvg({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [cacheKey, debounceMs, enabled, idPrefix, surfaceCtx, theme, trimmed]);
+  }, [cacheKey, debounceMs, enabled, idPrefix, probeRef, surfaceCtx, theme, trimmed]);
 
   return { safeSvg: svg, error };
 }
@@ -241,6 +306,7 @@ export interface MermaidZoomDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly safeSvg: string;
   readonly theme: EffectiveTheme;
+  readonly probeRef?: React.RefObject<HTMLElement | null> | undefined;
   readonly allowPngExport?: boolean | undefined;
 }
 
@@ -253,6 +319,7 @@ export function MermaidZoomDialog({
   onOpenChange,
   safeSvg,
   theme,
+  probeRef,
   allowPngExport = true,
 }: MermaidZoomDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -335,7 +402,7 @@ export function MermaidZoomDialog({
                     exportMermaidPng(
                       safeSvg,
                       theme,
-                      resolveMermaidExportBackground(theme, viewportRef.current),
+                      resolveMermaidExportBackground(theme, probeRef?.current ?? viewportRef.current),
                     )
                   }
                   size="xs"

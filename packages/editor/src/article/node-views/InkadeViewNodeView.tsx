@@ -32,6 +32,11 @@ export function InkadeViewNodeView({
   const snapshot =
     embeddedViewSnapshots?.[rawYaml] ?? embeddedViewSnapshots?.[rawYaml.trim()] ?? undefined;
 
+  const cancelYamlEdit = (): void => {
+    setDraftYaml(rawYaml);
+    setEditingYaml(false);
+  };
+
   return (
     <NodeViewWrapper
       className={selected ? "rounded-xl ring-2 ring-primary/35 ring-offset-1" : undefined}
@@ -46,11 +51,12 @@ export function InkadeViewNodeView({
               <Button
                 aria-label={t("editor.inkadeViewEditYaml")}
                 onClick={() => {
-                  setEditingYaml((prev) => {
-                    const next = !prev;
-                    if (next) setDraftYaml(rawYaml);
-                    return next;
-                  });
+                  if (editingYaml) {
+                    cancelYamlEdit();
+                  } else {
+                    setDraftYaml(rawYaml);
+                    setEditingYaml(true);
+                  }
                 }}
                 size="icon-xs"
                 title={t("editor.inkadeViewEditYaml")}
@@ -85,9 +91,20 @@ export function InkadeViewNodeView({
       {!readOnly && editingYaml && (
         <div
           className="mb-3 flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-2.5"
-          onKeyDown={(e) => e.stopPropagation()}
+          data-testid="inkade-view-yaml-editor"
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.stopPropagation();
+              cancelYamlEdit();
+              return;
+            }
+            e.stopPropagation();
+          }}
         >
           <Textarea
+            aria-label={t("editor.inkadeViewEditYaml")}
+            autoFocus
             className="min-h-24 font-mono text-xs"
             onChange={(e) => setDraftYaml(e.target.value)}
             placeholder={t("editor.inkadeViewYamlPlaceholder")}
@@ -95,6 +112,16 @@ export function InkadeViewNodeView({
           />
           <div className="flex justify-end gap-1.5">
             <Button
+              data-testid="inkade-view-yaml-cancel"
+              onClick={cancelYamlEdit}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              <span>{t("common.cancel")}</span>
+            </Button>
+            <Button
+              data-testid="inkade-view-yaml-apply"
               onClick={() => {
                 updateAttributes({ rawYaml: draftYaml.trimEnd() });
                 setEditingYaml(false);

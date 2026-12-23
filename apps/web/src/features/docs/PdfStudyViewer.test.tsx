@@ -1,5 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it, mock } from "bun:test";
+import { act } from "react";
 import { asDocumentAssetId } from "@inkade/core";
 import {
   installWebDomHarness,
@@ -125,6 +126,22 @@ describe("PdfStudyViewer background extraction state", () => {
       const enabledDistill = findDistillButton(harness.container);
       expect(enabledDistill.disabled).toBe(false);
       expect(enabledDistill.getAttribute("title")).toBeNull();
+
+      // Zooming must preserve the same PdfPageCanvas DOM node instead of remounting via scale key.
+      const pageBeforeZoom = await waitForCondition(
+        () => harness!.container.querySelector<HTMLElement>('[data-pdf-page="1"]'),
+        { label: "page 1 before zoom" },
+      );
+      const zoomInBtn = harness.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Zoom in"]',
+      );
+      expect(zoomInBtn).not.toBeNull();
+      await act(async () => {
+        zoomInBtn?.click();
+        await Promise.resolve();
+      });
+      const pageAfterZoom = harness.container.querySelector<HTMLElement>('[data-pdf-page="1"]');
+      expect(pageAfterZoom).toBe(pageBeforeZoom);
     } finally {
       await handle.unmount();
     }

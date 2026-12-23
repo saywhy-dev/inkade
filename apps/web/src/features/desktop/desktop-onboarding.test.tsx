@@ -27,6 +27,7 @@ import {
 import { clearDesktopRuntimePreferences } from "../../lib/desktop-runtime.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import { formatTimestamp } from "../shell/dates.ts";
 import {
   DesktopModeOnboarding,
   LocalToRemoteMigrationWizard,
@@ -792,9 +793,11 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
     await flushUi();
 
     expect(mirrorRuns).toEqual(["/Users/alice/Documents/inkade-mirror"]);
-    expect(container.querySelector('[data-testid="mirror-last-run"]')?.textContent).toContain(
-      "2026-12-07T02:15:00.000Z",
+    const lastRunText = container.querySelector('[data-testid="mirror-last-run"]')?.textContent ?? "";
+    expect(lastRunText).toContain(
+      formatTimestamp("2026-12-07T02:15:00.000Z", { variant: "local-full" }),
     );
+    expect(lastRunText).not.toContain("2026-12-07T02:15:00.000Z");
     expect(container.querySelector('[data-testid="mirror-stats-summary"]')?.textContent).toContain(
       "7 documents",
     );

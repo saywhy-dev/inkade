@@ -22,6 +22,8 @@ import { ArticleEditor } from "../ArticleEditor.tsx";
 import { AdeThreadChipExtension } from "../extensions/ade-thread-chip-extension.tsx";
 import { AgentMentionExtension } from "../extensions/agent-mention.tsx";
 import { InkadeCalloutExtension } from "../extensions/callout.ts";
+import { InkadeCodeBlockExtension } from "../extensions/code-block.ts";
+import { InkadeViewExtension } from "../extensions/inkade-view.ts";
 import { InkadeSpeakerNoteExtension } from "../extensions/speaker-note.ts";
 
 let domEnv: EditorDomEnv | null = null;
@@ -269,5 +271,88 @@ describe("W2-11 ArticleEditor direct-child selector, SpeakerNote not-typeset, an
     expect(callout).not.toBeNull();
     expect(callout!.innerHTML).not.toContain("violet-");
     expect(callout!.innerHTML).toContain("text-brand-subtle-foreground");
+  });
+
+  it("supports Escape and Cancel to revert embedded YAML drafts and aligns CodeBlock font size to text-sm", async () => {
+    const originalYaml = "mode: table\nlimit: 5";
+    const editor = new Editor({
+      extensions: [
+        StarterKit.configure({ codeBlock: false }),
+        InkadeViewExtension,
+        InkadeCodeBlockExtension,
+      ],
+      content: {
+        type: "doc",
+        content: [
+          { type: "inkadeView", attrs: { rawYaml: originalYaml } },
+          {
+            type: "codeBlock",
+            attrs: { language: "ts" },
+            content: [{ type: "text", text: "const x = 1;" }],
+          },
+        ],
+      },
+    });
+    activeEditor = editor;
+
+    activeRoot = createRoot(domEnv!.container);
+    await act(async () => {
+      activeRoot!.render(
+        <InkadeI18nProvider locale="en-US">
+          <EditorSurfaceContext.Provider
+            value={{ theme: "light", readOnly: false, workspaceDocs: [], spaces: [] }}
+          >
+            <EditorContent editor={editor} />
+          </EditorSurfaceContext.Provider>
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    // Code block editor matches reader text-sm (14px) instead of text-[13px]
+    const codePre = domEnv!.container.querySelector<HTMLPreElement>('[data-slot="code-block-card"] pre');
+    expect(codePre).not.toBeNull();
+    expect(codePre!.className).toContain("text-sm");
+    expect(codePre!.className).not.toContain("text-[13px]");
+
+    // Open embedded YAML editor, mutate draft, press Escape -> reverts and closes
+    const editBtn = domEnv!.container.querySelector<HTMLButtonElement>('button[aria-label="Edit YAML"]');
+    expect(editBtn).not.toBeNull();
+    await act(async () => {
+      editBtn!.click();
+      await Promise.resolve();
+    });
+    const textarea = domEnv!.container.querySelector<HTMLTextAreaElement>(
+      '[data-testid="inkade-view-yaml-editor"] textarea',
+    );
+    expect(textarea).not.toBeNull();
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const nativeSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    await act(async () => {
+      nativeSetter?.call(textarea, "mode: cards");
+      textarea!.dispatchEvent(new Event("input", { bubbles: true }));
+      textarea!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(domEnv!.container.querySelector('[data-testid="inkade-view-yaml-editor"]')).toBeNull();
+    expect(editor.getJSON().content?.[0]?.attrs?.["rawYaml"]).toBe(originalYaml);
+
+    // Reopen -> draft must be reverted to originalYaml; mutate and click Cancel -> reverts and closes
+    await act(async () => {
+      editBtn!.click();
+      await Promise.resolve();
+    });
+    const reopenedTextarea = domEnv!.container.querySelector<HTMLTextAreaElement>(
+      '[data-testid="inkade-view-yaml-editor"] textarea',
+    );
+    expect(reopenedTextarea?.value).toBe(originalYaml);
+    await act(async () => {
+      nativeSetter?.call(reopenedTextarea, "mode: board");
+      reopenedTextarea!.dispatchEvent(new Event("input", { bubbles: true }));
+      domEnv!.container.querySelector<HTMLButtonElement>('[data-testid="inkade-view-yaml-cancel"]')?.click();
+      await Promise.resolve();
+    });
+    expect(domEnv!.container.querySelector('[data-testid="inkade-view-yaml-editor"]')).toBeNull();
+    expect(editor.getJSON().content?.[0]?.attrs?.["rawYaml"]).toBe(originalYaml);
   });
 });

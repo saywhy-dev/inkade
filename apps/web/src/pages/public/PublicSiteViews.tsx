@@ -56,19 +56,25 @@ export function PublicSiteHeader({
         <div className="flex min-w-0 items-center gap-3">
           <Link className="flex min-w-0 items-center gap-2 text-foreground hover:opacity-80" params={{ slug: site.slug }} to="/site/$slug">
             <GlobeIcon className="size-4 shrink-0 text-primary" />
-            <span className="truncate text-base font-semibold">{site.title}</span>
+            <span className="truncate text-sm font-semibold tracking-tight">{site.title}</span>
           </Link>
           <Badge className="hidden sm:inline-flex" size="sm" variant="secondary">{t("garden.publicReadOnlyBadge")}</Badge>
           {site.subtitle ? <span className="hidden truncate text-xs text-muted-foreground md:inline">{site.subtitle}</span> : null}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {site.enableRss ? (
-            <a className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted" href={rssHref} rel="noopener noreferrer" target="_blank">
-              <RssIcon className="size-3.5 text-amber-600 dark:text-warning" />
+            <a className="inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted" href={rssHref} rel="noopener noreferrer" target="_blank">
+              <RssIcon className="size-3.5 text-warning-text" />
               <span>{t("garden.publicRssSubscribe")}</span>
             </a>
           ) : null}
-          <Button aria-label={t("settings.appearancePaperTitle")} onClick={onTogglePaper} size="icon-xs" variant={paper === READER_PAPER_MODES.byKey.Sepia ? "secondary" : "ghost"}>
+          <Button
+            aria-label={t("settings.appearancePaperTitle")}
+            aria-pressed={paper === READER_PAPER_MODES.byKey.Sepia}
+            onClick={onTogglePaper}
+            size="icon-xs"
+            variant={paper === READER_PAPER_MODES.byKey.Sepia ? "secondary" : "ghost"}
+          >
             <BookMarkedIcon />
           </Button>
           <Button
@@ -113,14 +119,17 @@ export function PublicSiteNavSidebar({
   const { t } = useInkadeTranslation();
 
   return (
-    <aside className="w-full shrink-0 border-b border-[var(--inkade-divider)] bg-muted/15 md:sticky md:top-[var(--inkade-header-h)] md:h-[calc(100vh-var(--inkade-header-h))] md:w-64 md:overflow-y-auto md:border-r md:border-b-0">
+    <aside className="w-full shrink-0 border-b border-[var(--inkade-divider)] bg-muted/15 md:sticky md:top-[var(--inkade-header-h)] md:h-[calc(100svh-var(--inkade-header-h))] md:w-64 md:overflow-y-auto md:border-r md:border-b-0">
       <div className="flex flex-col gap-3 p-3.5 sm:p-4">
-        <button aria-expanded={mobileNavOpen} className="flex w-full items-center justify-between text-left md:pointer-events-none" onClick={onToggleMobileNav} type="button">
+        <button aria-expanded={mobileNavOpen} className="flex w-full items-center justify-between text-left md:hidden" onClick={onToggleMobileNav} type="button">
           <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
             {t("garden.publicNotesNav", { count: documents.length })}
           </span>
-          <ChevronDownIcon className={cn("size-3.5 text-muted-foreground transition-transform duration-[var(--duration-quick)] md:hidden", mobileNavOpen && "rotate-180")} />
+          <ChevronDownIcon className={cn("size-3.5 text-muted-foreground transition-transform duration-[var(--duration-quick)]", mobileNavOpen && "rotate-180")} />
         </button>
+        <h2 className="hidden text-[11px] font-medium uppercase tracking-wider text-muted-foreground md:block">
+          {t("garden.publicNotesNav", { count: documents.length })}
+        </h2>
         <div className={cn("flex-col gap-3", mobileNavOpen ? "flex" : "hidden md:flex")}>
           <Input
             aria-label={t("garden.publicSearchPlaceholder")}
@@ -131,7 +140,7 @@ export function PublicSiteNavSidebar({
             startAddon={<SearchIcon />}
             value={navSearch}
           />
-          <ScrollArea className="max-h-60 md:max-h-[calc(100vh-12rem)]" lockAxis="x" overscrollContain scrollbarGutter="auto">
+          <ScrollArea className="max-h-60 md:max-h-[calc(100svh-12rem)]" lockAxis="x" overscrollContain scrollbarGutter="auto">
             <nav className="flex flex-col gap-1 pr-1">
               {filteredDocuments.length === 0 && navSearch.trim().length > 0 ? (
                 <p className="px-2.5 py-2 text-xs text-muted-foreground" data-testid="public-site-search-empty">

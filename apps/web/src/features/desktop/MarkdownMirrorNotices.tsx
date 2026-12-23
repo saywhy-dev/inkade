@@ -8,6 +8,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, InlineCallout } from "@inkade/ui";
 import { AlertCircleIcon, ClockIcon, FileTextIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { formatTimestamp } from "../shell/dates.ts";
 
 export interface MarkdownMirrorExportStatus {
   readonly mode: WebMirrorExportMode;
@@ -32,11 +33,13 @@ export function MirrorStatusLine(props: MirrorStatusLineProps): React.ReactEleme
   const lastExport = props.lastExport;
   const lastRunLabel = isDesktop
     ? props.lastMirroredAt
-      ? t("desktop.mirrorLastRunLabel", { timestamp: props.lastMirroredAt })
+      ? t("desktop.mirrorLastRunLabel", {
+          timestamp: formatTimestamp(props.lastMirroredAt, { variant: "local-full" }),
+        })
       : t("desktop.mirrorNeverRun")
     : lastExport
       ? t("desktop.mirrorWebExportLastRun", {
-          timestamp: lastExport.exportedAt,
+          timestamp: formatTimestamp(lastExport.exportedAt, { variant: "local-full" }),
           seq: lastExport.seq,
         })
       : t("desktop.mirrorWebExportNever");

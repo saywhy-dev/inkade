@@ -15,6 +15,7 @@ import {
 } from "./mirror-desktop-runner.ts";
 import { createTestInkadeClient } from "../../test-utils/factories.ts";
 import { MarkdownMirrorPanel } from "./MarkdownMirrorPanel.tsx";
+import { formatTimestamp } from "../shell/dates.ts";
 
 interface FakeTauriInvocation {
   readonly command: string;
@@ -160,5 +161,45 @@ describe("MarkdownMirrorPanel desktop escape hatch", () => {
     expect(
       host.invocations.some((entry) => entry.command === "mirror_clear_authorized_state"),
     ).toBe(true);
+  });
+
+  it("formats lastMirroredAt and exportedAt with local-full instead of raw ISO strings", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const rawIso = "2026-12-07T02:03:04.000Z";
+    const expectedFormatted = formatTimestamp(rawIso, { variant: "local-full" });
+
+    mounted = await renderWithApp(
+      <MarkdownMirrorPanel
+        bare
+        config={BASE_CONFIG}
+        lastMirroredAt={rawIso}
+        support="desktop"
+      />,
+      { container: harness.container },
+    );
+    const desktopLastRun = harness.container.querySelector('[data-testid="mirror-last-run"]')?.textContent ?? "";
+    expect(desktopLastRun).toContain(expectedFormatted);
+    expect(desktopLastRun).not.toContain(rawIso);
+    await mounted.unmount();
+
+    mounted = await renderWithApp(
+      <MarkdownMirrorPanel
+        bare
+        config={BASE_CONFIG}
+        lastExport={{
+          mode: "full",
+          seq: 4,
+          documentCount: 3,
+          fileCount: 5,
+          exportedAt: rawIso,
+          changed: true,
+        }}
+        support="web"
+      />,
+      { container: harness.container },
+    );
+    const webLastRun = harness.container.querySelector('[data-testid="mirror-last-run"]')?.textContent ?? "";
+    expect(webLastRun).toContain(expectedFormatted);
+    expect(webLastRun).not.toContain(rawIso);
   });
 });

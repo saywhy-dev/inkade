@@ -205,36 +205,83 @@ impl SharedStderrLog {
     }
 }
 
+fn validate_running_sidecar_request_localized(
+    current_data_dir: Option<&str>,
+    current_allow_cloud_sync: Option<bool>,
+    requested_data_dir: &Path,
+    requested_allow_cloud_sync: bool,
+    zh: bool,
+) -> Result<(), String> {
+    let Some(running_dir) = current_data_dir else {
+        return Err(if zh {
+            "本地服务已在运行，但数据目录未知；请先停止后再重启。".to_string()
+        } else {
+            "Sidecar is already running with an unknown data directory; stop it before restarting."
+                .to_string()
+        });
+    };
+    if Path::new(running_dir) != requested_data_dir {
+        return Err(if zh {
+            format!(
+                "本地服务已在运行，当前目录“{running_dir}”与请求目录“{}”不一致；请先停止后再切换 (data_dir)。",
+                requested_data_dir.display()
+            )
+        } else {
+            format!(
+                "Sidecar is already running with data_dir \"{running_dir}\", which differs from requested \"{}\"; stop it before changing data_dir.",
+                requested_data_dir.display()
+            )
+        });
+    }
+    let Some(running_allow_cloud_sync) = current_allow_cloud_sync else {
+        return Err(if zh {
+            "本地服务已在运行，但云盘同步策略未知；请先停止后再重启 (allow_cloud_sync)。"
+                .to_string()
+        } else {
+            "Sidecar is already running with an unknown allow_cloud_sync configuration; stop it before restarting."
+                .to_string()
+        });
+    };
+    if running_allow_cloud_sync != requested_allow_cloud_sync {
+        return Err(if zh {
+            format!(
+                "本地服务已在运行，当前云盘策略为 {running_allow_cloud_sync}，与请求的 {requested_allow_cloud_sync} 不一致；请先停止后再修改 (allow_cloud_sync)。"
+            )
+        } else {
+            format!(
+                "Sidecar is already running with allow_cloud_sync={running_allow_cloud_sync}, which differs from requested allow_cloud_sync={requested_allow_cloud_sync}; stop it before changing cloud-sync policy."
+            )
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 fn validate_running_sidecar_request(
     current_data_dir: Option<&str>,
     current_allow_cloud_sync: Option<bool>,
     requested_data_dir: &Path,
     requested_allow_cloud_sync: bool,
 ) -> Result<(), String> {
-    let Some(running_dir) = current_data_dir else {
-        return Err(
-            "Sidecar is already running with an unknown data directory; stop it before restarting."
-                .to_string(),
-        );
-    };
-    if Path::new(running_dir) != requested_data_dir {
-        return Err(format!(
-            "Sidecar is already running with data_dir \"{running_dir}\", which differs from requested \"{}\"; stop it before changing data_dir.",
-            requested_data_dir.display()
-        ));
+    validate_running_sidecar_request_localized(
+        current_data_dir,
+        current_allow_cloud_sync,
+        requested_data_dir,
+        requested_allow_cloud_sync,
+        false,
+    )
+}
+
+fn format_cloud_sync_warning(resolved_path: &str, provider: &str, zh: bool) -> String {
+    if zh {
+        format!(
+            "数据目录“{resolved_path}”位于云盘同步文件夹（{provider}）内；SQLite WAL 文件可能损坏。"
+        )
+    } else {
+        format!(
+            "Data directory \"{resolved_path}\" is inside cloud-synced storage ({provider}); SQLite WAL files risk corruption."
+        )
     }
-    let Some(running_allow_cloud_sync) = current_allow_cloud_sync else {
-        return Err(
-            "Sidecar is already running with an unknown allow_cloud_sync configuration; stop it before restarting."
-                .to_string(),
-        );
-    };
-    if running_allow_cloud_sync != requested_allow_cloud_sync {
-        return Err(format!(
-            "Sidecar is already running with allow_cloud_sync={running_allow_cloud_sync}, which differs from requested allow_cloud_sync={requested_allow_cloud_sync}; stop it before changing cloud-sync policy."
-        ));
-    }
-    Ok(())
 }
 
 #[cfg(windows)]
@@ -443,6 +490,7 @@ pub(super) fn start_sidecar_inner(
     data_dir: Option<String>,
     allow_cloud_sync: Option<bool>,
 ) -> Result<SidecarStatus, String> {
+    let zh = crate::is_zh_locale();
     let resolved_dir = match data_dir {
         Some(raw) if !raw.trim().is_empty() => validate_data_dir_input(&app, &raw)?,
         _ => resolve_default_data_dir(&app)?,
@@ -453,16 +501,23 @@ pub(super) fn start_sidecar_inner(
         let mut guard = state
             .0
             .lock()
-            .map_err(|_| "Sidecar state mutex poisoned".to_string())?;
+            .map_err(|_| {
+                if zh {
+                    "本地服务状态锁异常".to_string()
+                } else {
+                    "Sidecar state mutex poisoned".to_string()
+                }
+            })?;
         guard.refresh_liveness();
         if guard.running {
             let active_allow =
                 read_active_sidecar_allow_cloud_sync(guard.server_instance_id.as_deref());
-            validate_running_sidecar_request(
+            validate_running_sidecar_request_localized(
                 guard.data_dir.as_deref(),
                 active_allow,
                 &resolved_dir,
                 requested_allow_cloud_sync,
+                zh,
             )?;
             return Ok(guard.snapshot());
         }
@@ -471,11 +526,11 @@ pub(super) fn start_sidecar_inner(
 
     let cloud_verdict = check_data_dir_cloud_sync_path(&resolved_dir);
     let cloud_warning = if cloud_verdict.is_cloud_synced {
-        let provider = cloud_verdict.provider.as_deref().unwrap_or("cloud storage");
-        let warning = format!(
-            "Data directory \"{}\" is inside cloud-synced storage ({provider}); SQLite WAL files risk corruption.",
-            cloud_verdict.resolved_path
-        );
+        let provider = cloud_verdict
+            .provider
+            .as_deref()
+            .unwrap_or(if zh { "云盘存储" } else { "cloud storage" });
+        let warning = format_cloud_sync_warning(&cloud_verdict.resolved_path, provider, zh);
         if !requested_allow_cloud_sync {
             if let Ok(mut guard) = state.0.lock() {
                 guard.cloud_sync_warning = Some(warning.clone());
@@ -487,8 +542,13 @@ pub(super) fn start_sidecar_inner(
         None
     };
 
-    std::fs::create_dir_all(&resolved_dir)
-        .map_err(|err| format!("Failed to create sidecar data directory: {err}"))?;
+    std::fs::create_dir_all(&resolved_dir).map_err(|err| {
+        if zh {
+            format!("创建本地服务数据目录失败：{err}")
+        } else {
+            format!("Failed to create sidecar data directory: {err}")
+        }
+    })?;
 
     let bin_path = resolve_sidecar_binary_path()?;
     let env_web_dist = std::env::var("INKADE_WEB_DIST_DIR").ok();
@@ -605,9 +665,11 @@ pub(super) fn start_sidecar_inner(
                 &exit_reason,
             );
         } else {
-            let _ = tx.send(Err(
-                "Inkade sidecar closed stdout before emitting sidecar_ready".to_string(),
-            ));
+            let _ = tx.send(Err(if zh {
+                "本地服务在发出就绪信号前关闭了输出流".to_string()
+            } else {
+                "Inkade sidecar closed stdout before emitting sidecar_ready".to_string()
+            }));
         }
     });
 
@@ -625,11 +687,19 @@ pub(super) fn start_sidecar_inner(
             drop(stdin);
             let _ = child.kill();
             let _ = child.wait();
-            return Err(format!(
-                "Timed out after {}s waiting for Inkade sidecar readiness{}",
-                SIDECAR_READY_TIMEOUT.as_secs(),
-                stderr_log.format_tail_suffix(STARTUP_ERROR_TAIL_LINES)
-            ));
+            return Err(if zh {
+                format!(
+                    "等待本地服务启动就绪超时（{} 秒）{}",
+                    SIDECAR_READY_TIMEOUT.as_secs(),
+                    stderr_log.format_tail_suffix(STARTUP_ERROR_TAIL_LINES)
+                )
+            } else {
+                format!(
+                    "Timed out after {}s waiting for Inkade sidecar readiness{}",
+                    SIDECAR_READY_TIMEOUT.as_secs(),
+                    stderr_log.format_tail_suffix(STARTUP_ERROR_TAIL_LINES)
+                )
+            });
         }
     };
 
@@ -757,5 +827,23 @@ mod tests {
         assert_eq!(json["exitCode"], 137);
         assert_eq!(json["reason"], "stdout_eof");
         assert_eq!(json["stderrTail"], serde_json::json!(["boom"]));
+    }
+
+    #[test]
+    fn sidecar_lifecycle_errors_localize_for_zh_locale() {
+        let err_dir = validate_running_sidecar_request_localized(
+            Some("/tmp/inkade-a"),
+            Some(false),
+            Path::new("/tmp/inkade-b"),
+            false,
+            true,
+        )
+        .expect_err("different data_dir must be rejected");
+        assert!(err_dir.contains("本地服务已在运行"));
+        assert!(err_dir.contains("data_dir"));
+
+        let warning = format_cloud_sync_warning("/tmp/iCloud/inkade", "iCloud", true);
+        assert!(warning.contains("云盘同步文件夹"));
+        assert!(warning.contains("iCloud"));
     }
 }

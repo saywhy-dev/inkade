@@ -283,4 +283,89 @@ describe("MermaidZoomView and helpers", () => {
       if (revokeObjDesc) Object.defineProperty(URL, "revokeObjectURL", revokeObjDesc);
     }
   });
+
+  it("observes subtree [data-skin] and [data-accent] mutations via probeRef and passes probe to render", async () => {
+    const renderCalls: Array<{
+      readonly skin?: string | undefined;
+      readonly accent?: string | undefined;
+      readonly probe?: HTMLElement | null | undefined;
+    }> = [];
+    const renderSpy = spyOn(mermaidTheme, "renderMermaidDiagram").mockImplementation(
+      (_id, _chart, _theme, options) => {
+        renderCalls.push({
+          skin: options?.skin,
+          accent: options?.accent,
+          probe: options?.probe ?? null,
+        });
+        return Promise.resolve(SAMPLE_SVG);
+      },
+    );
+    let capturedProbe: HTMLDivElement | null = null;
+
+    function SkinHarness(): React.ReactElement {
+      const hostRef = React.useRef<HTMLDivElement>(null);
+      React.useEffect(() => {
+        capturedProbe = hostRef.current;
+      }, []);
+      const state = useMermaidDiagramSvg({
+        chart: "graph TD\nMUTATION_SKIN_TEST-->B",
+        theme: "light",
+        probeRef: hostRef,
+        enabled: true,
+        errorFallback: "Mermaid failed",
+      });
+      return <div data-has-svg={String(Boolean(state.safeSvg))} ref={hostRef} />;
+    }
+
+    try {
+      const boundary = domEnv!.document.createElement("div");
+      boundary.setAttribute("data-inkade-skin-boundary", "true");
+      boundary.setAttribute("data-skin", "inkade");
+      boundary.setAttribute("data-accent", "blue");
+      const inner = domEnv!.document.createElement("div");
+      boundary.appendChild(inner);
+      domEnv!.container.appendChild(boundary);
+
+      const innerRoot = createRoot(inner);
+      root = innerRoot;
+      await act(async () => {
+        innerRoot.render(<SkinHarness />);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const deadline1 = Date.now() + 500;
+      while (renderCalls.length < 1 && Date.now() < deadline1) {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 10));
+        });
+      }
+      expect(renderCalls.length).toBeGreaterThanOrEqual(1);
+      expect(renderCalls[0]?.skin).toBe("inkade");
+      expect(renderCalls[0]?.accent).toBe("blue");
+      expect(renderCalls[0]?.probe).toBe(capturedProbe);
+
+      const countBeforeSwitch = renderCalls.length;
+      await act(async () => {
+        boundary.setAttribute("data-skin", "linear");
+        boundary.setAttribute("data-accent", "rose");
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const deadline2 = Date.now() + 500;
+      while (renderCalls.length <= countBeforeSwitch && Date.now() < deadline2) {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 10));
+        });
+      }
+      expect(renderCalls.length).toBeGreaterThan(countBeforeSwitch);
+      const latest = renderCalls.at(-1);
+      expect(latest?.skin).toBe("linear");
+      expect(latest?.accent).toBe("rose");
+      expect(latest?.probe).toBe(capturedProbe);
+    } finally {
+      renderSpy.mockRestore();
+    }
+  });
 });

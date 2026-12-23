@@ -130,6 +130,7 @@ export function CodeBlockNodeView({
   const { safeSvg: safeMermaidSvg, error: mermaidError } = useMermaidDiagramSvg({
     chart: codeText,
     theme,
+    probeRef: cardRef,
     enabled: isMermaid && nearViewport,
     debounceMs: 180,
     idPrefix: "inkade-ed-mermaid",
@@ -165,7 +166,7 @@ export function CodeBlockNodeView({
             {displayLangLabel}
           </span>
         </div>
-        <pre className="!m-0 !rounded-none !border-0 !bg-transparent overflow-x-auto whitespace-pre p-3.5 font-mono text-[13px] leading-relaxed">
+        <pre className="!m-0 !rounded-none !border-0 !bg-transparent overflow-x-auto whitespace-pre p-3.5 font-mono text-sm leading-relaxed">
           <DeferredCodeBlockContent active={false} className={`language-${rawLang}`} />
         </pre>
       </NodeViewWrapper>
@@ -319,8 +320,8 @@ export function CodeBlockNodeView({
                   ref={mermaidPreviewRef}
                 />
               ) : mermaidError ? (
-                <div className="flex flex-col items-center gap-1.5 text-center text-xs text-destructive-text">
-                  <span>{mermaidError}</span>
+                <div className="flex max-w-full flex-col items-center gap-1.5 text-center text-xs text-destructive-text">
+                  <span className="max-w-full break-words">{mermaidError}</span>
                   {!readOnly && mermaidMode === "preview" && (
                     <Button
                       onClick={() => setMermaidMode("source")}
@@ -342,7 +343,7 @@ export function CodeBlockNodeView({
 
           <pre
             className={cn(
-              "!m-0 !rounded-none !border-0 !bg-transparent overflow-x-auto whitespace-pre p-3.5 font-mono text-[13px] leading-relaxed",
+              "!m-0 !rounded-none !border-0 !bg-transparent overflow-x-auto whitespace-pre p-3.5 font-mono text-sm leading-relaxed",
               !showSourceEditor && "hidden",
             )}
           >
@@ -353,9 +354,10 @@ export function CodeBlockNodeView({
 
       {isMermaid && safeMermaidSvg && (
         <MermaidZoomDialog
-          allowPngExport={false}
+          allowPngExport
           onOpenChange={setZoomOpen}
           open={zoomOpen}
+          probeRef={cardRef}
           safeSvg={safeMermaidSvg}
           theme={theme}
         />
