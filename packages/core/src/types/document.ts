@@ -37,9 +37,9 @@ import {
 import type { EntityLinkRelationKind } from "./entity-link.ts";
 import type { ContentTrustTier } from "./trust.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
+import { DOCUMENT_STATUSES, type DocumentStatus } from "../domain-constants-pure.ts";
 
-export const DOCUMENT_STATUSES = /*#__PURE__*/ defineLiteralSet(["draft", "active", "evergreen", "archived"]);
-export type DocumentStatus = (typeof DOCUMENT_STATUSES.values)[number];
+export { DOCUMENT_STATUSES, type DocumentStatus };
 export const documentStatusSchema = z.enum(DOCUMENT_STATUSES.values);
 
 export const documentIconSchema = z.string().trim().min(1).max(32);

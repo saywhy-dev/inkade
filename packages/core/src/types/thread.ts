@@ -23,8 +23,22 @@ import {
 } from "./common.ts";
 import { diffPreviewSchema } from "./document.ts";
 import { contentTrustTierSchema } from "./trust.ts";
-import { AGENT_STEP_STATUSES, type AgentStepStatus } from "../domain-constants-pure.ts";
-import { defineLiteralSet } from "../domain-literals.ts";
+import {
+  AGENT_ACTIVITY_KINDS,
+  AGENT_APPROVAL_DECISIONS,
+  AGENT_APPROVAL_RISKS,
+  AGENT_PENDING_REQUEST_KINDS,
+  AGENT_STEERING_MODES,
+  AGENT_STEP_STATUSES,
+  HUMAN_DECISION_URGENCIES,
+  type AgentActivityKind,
+  type AgentApprovalDecision,
+  type AgentApprovalRisk,
+  type AgentPendingRequestKind,
+  type AgentSteeringMode,
+  type AgentStepStatus,
+  type HumanDecisionUrgency,
+} from "../domain-constants-pure.ts";
 
 export { AGENT_STEP_STATUSES, type AgentStepStatus };
 
@@ -53,15 +67,7 @@ export const agentStepItemSchema = z.object({
 });
 export type AgentStepItem = z.infer<typeof agentStepItemSchema>;
 
-export const AGENT_ACTIVITY_KINDS = /*#__PURE__*/ defineLiteralSet([
-  "thought",
-  "action",
-  "plan",
-  "elicitation",
-  "response",
-  "error",
-]);
-export type AgentActivityKind = (typeof AGENT_ACTIVITY_KINDS.values)[number];
+export { AGENT_ACTIVITY_KINDS, type AgentActivityKind };
 export const agentActivityKindSchema = z.enum(AGENT_ACTIVITY_KINDS.values);
 
 export const agentActivityItemSchema = z.object({
@@ -74,20 +80,16 @@ export const agentActivityItemSchema = z.object({
 });
 export type AgentActivityItem = z.infer<typeof agentActivityItemSchema>;
 
-export const AGENT_APPROVAL_RISKS = /*#__PURE__*/ defineLiteralSet(["low", "medium", "high"]);
-export type AgentApprovalRisk = (typeof AGENT_APPROVAL_RISKS.values)[number];
+export { AGENT_APPROVAL_RISKS, type AgentApprovalRisk };
 export const agentApprovalRiskSchema = z.enum(AGENT_APPROVAL_RISKS.values);
 
-export const AGENT_APPROVAL_DECISIONS = /*#__PURE__*/ defineLiteralSet(["approved", "denied", "adjusted"]);
-export type AgentApprovalDecision = (typeof AGENT_APPROVAL_DECISIONS.values)[number];
+export { AGENT_APPROVAL_DECISIONS, type AgentApprovalDecision };
 export const agentApprovalDecisionSchema = z.enum(AGENT_APPROVAL_DECISIONS.values);
 
-export const HUMAN_DECISION_URGENCIES = /*#__PURE__*/ defineLiteralSet(["normal", "high"]);
-export type HumanDecisionUrgency = (typeof HUMAN_DECISION_URGENCIES.values)[number];
+export { HUMAN_DECISION_URGENCIES, type HumanDecisionUrgency };
 export const humanDecisionUrgencySchema = z.enum(HUMAN_DECISION_URGENCIES.values);
 
-export const AGENT_PENDING_REQUEST_KINDS = /*#__PURE__*/ defineLiteralSet(["approval", "blocking_question"]);
-export type AgentPendingRequestKind = (typeof AGENT_PENDING_REQUEST_KINDS.values)[number];
+export { AGENT_PENDING_REQUEST_KINDS, type AgentPendingRequestKind };
 export const agentPendingRequestKindSchema = z.enum(AGENT_PENDING_REQUEST_KINDS.values);
 
 export const agentPendingApprovalSchema = z.object({
@@ -107,8 +109,7 @@ export const agentPendingApprovalSchema = z.object({
 });
 export type AgentPendingApproval = z.infer<typeof agentPendingApprovalSchema>;
 
-export const AGENT_STEERING_MODES = /*#__PURE__*/ defineLiteralSet(["queued", "interrupt"]);
-export type AgentSteeringMode = (typeof AGENT_STEERING_MODES.values)[number];
+export { AGENT_STEERING_MODES, type AgentSteeringMode };
 export const agentSteeringModeSchema = z.enum(AGENT_STEERING_MODES.values);
 
 export const agentSteeringNoteSchema = z.object({

@@ -115,6 +115,35 @@ describe("protocol-mismatch-guard unit coverage", () => {
         payload: {},
       }),
     ).toBe(false);
+    expect(
+      isCompatibleSyncOp({
+        op: "outline.batch",
+        entityId: DOC_ID,
+        operations: [
+          { op: "create", tempId: "tmp_p", contentMarkdown: "parent" },
+          { op: "create", parentNodeId: "tmp_p", contentMarkdown: "child" },
+        ],
+      }),
+    ).toBe(true);
+    expect(
+      isCompatibleSyncOp({
+        op: "object.upsert",
+        entityType: "custom:note",
+        entityId: "obj_1",
+        payload: { summary: "missing title" },
+      }),
+    ).toBe(false);
+    expect(
+      isCompatibleSyncOp({
+        op: "relation.mutate",
+        relation: "object_blob",
+        action: "bind",
+        entityId: "eat_1",
+        blobId: "att_1",
+        targetType: "document",
+        targetId: DOC_ID,
+      }),
+    ).toBe(false);
   });
 
   test("scans drafts, pending blobs, replica vs source versions, dedupes inactive namespaces, and closes inactive handles", async () => {

@@ -3,23 +3,14 @@ import { outlineNodeIdSchema, type LinkId, type SpaceId, type WorkspaceId } from
 import { openEntityTypeSchema, type OpenEntityType } from "../open-objects/types.ts";
 import {
   ENTITY_LINK_REANCHOR_STATUSES,
+  ENTITY_LINK_RELATION_KINDS,
   type EntityLinkReanchorStatus,
+  type EntityLinkRelationKind,
 } from "../domain-constants-pure.ts";
-import { defineLiteralSet } from "../domain-literals.ts";
 
 export { ENTITY_LINK_REANCHOR_STATUSES, type EntityLinkReanchorStatus };
 
-export const ENTITY_LINK_RELATION_KINDS = /*#__PURE__*/ defineLiteralSet([
-  "wikilink",
-  "embeds",
-  "derived_from",
-  "blocks",
-  "duplicate",
-  "relates_to",
-  "mirrors_block",
-  "governs",
-]);
-export type EntityLinkRelationKind = (typeof ENTITY_LINK_RELATION_KINDS.values)[number];
+export { ENTITY_LINK_RELATION_KINDS, type EntityLinkRelationKind };
 export const entityLinkRelationKindSchema = z.enum(ENTITY_LINK_RELATION_KINDS.values);
 
 export const entityLinkReanchorStatusSchema = z.enum(ENTITY_LINK_REANCHOR_STATUSES.values);

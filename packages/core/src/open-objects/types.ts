@@ -29,10 +29,16 @@ import {
   type CustomEntityType,
 } from "./custom-entity-type-pure.ts";
 import {
+  OBJECT_BLOB_ROLES,
   OBJECT_BLOB_SOURCES,
+  OBJECT_CAPABILITIES,
   OBJECT_DEFAULT_LAYOUTS,
+  OBJECT_ENGINE_TRAITS,
+  type ObjectBlobRole,
   type ObjectBlobSource,
+  type ObjectCapability,
   type ObjectDefaultLayout,
+  type ObjectEngineTrait,
 } from "../domain-constants-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
 
@@ -77,28 +83,11 @@ export function isOpenEntityType(value: string): value is OpenEntityType {
  * Engine traits reuse capability names already present in `ENTITY_REGISTRY`; this is a value
  * vocabulary, NOT a second registry with duplicated metadata.
  */
-export const OBJECT_ENGINE_TRAITS = /*#__PURE__*/ defineLiteralSet(["ProseBody", "TreeBody", "WorkItem"]);
-export type ObjectEngineTrait = (typeof OBJECT_ENGINE_TRAITS.values)[number];
+export { OBJECT_ENGINE_TRAITS, type ObjectEngineTrait };
 
 export const objectDefaultLayoutSchema = z.enum(OBJECT_DEFAULT_LAYOUTS.values);
 
-export const OBJECT_CAPABILITIES = /*#__PURE__*/ defineLiteralSet([
-  "cvrRoot",
-  "spaceScoped",
-  "scope",
-  "tags",
-  "tagScope",
-  "links",
-  "attachments",
-  "comments",
-  "customProperties",
-  "threads",
-  "search",
-  "trustTier",
-  "reversibleUndo",
-  ...OBJECT_ENGINE_TRAITS.values,
-]);
-export type ObjectCapability = (typeof OBJECT_CAPABILITIES.values)[number];
+export { OBJECT_CAPABILITIES, type ObjectCapability };
 export const objectCapabilitySchema = z.enum(OBJECT_CAPABILITIES.values);
 
 /**
@@ -459,16 +448,7 @@ export const upsertBlobDerivativeInputSchema = z
 export type UpsertBlobDerivativeInput = z.input<typeof upsertBlobDerivativeInputSchema>;
 export type ParsedUpsertBlobDerivativeInput = z.infer<typeof upsertBlobDerivativeInputSchema>;
 
-export const OBJECT_BLOB_ROLES = /*#__PURE__*/ defineLiteralSet([
-  "primary",
-  "inline",
-  "cover",
-  "source",
-  "attachment",
-  "source_pdf",
-  "companion",
-]);
-export type ObjectBlobRole = (typeof OBJECT_BLOB_ROLES.values)[number];
+export { OBJECT_BLOB_ROLES, type ObjectBlobRole };
 export const objectBlobRoleSchema = z.enum(OBJECT_BLOB_ROLES.values);
 
 export const objectBlobSourceSchema = z.enum(OBJECT_BLOB_SOURCES.values);

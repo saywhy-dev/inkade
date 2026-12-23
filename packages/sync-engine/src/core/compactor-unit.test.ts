@@ -824,6 +824,62 @@ describe("compactor validation, folding, coalescing, chaining, and groups", () =
     });
     expect(h2.mutationId).not.toBe(h1.mutationId);
 
+    // Review #4 P1-1 & P2-4 regressions: tempId refs allowed, malformed payloads rejected, PAYLOAD_TOO_LARGE ignores earlier issues.
+    expect(() =>
+      assertValidSyncMutationOp({
+        op: "outline.batch",
+        entityId: asDocumentId("doc_temp_refs"),
+        operations: [
+          { op: "create", tempId: "tmp_p", contentMarkdown: "parent" },
+          { op: "create", parentNodeId: "tmp_p", contentMarkdown: "child" },
+          { op: "move", nodeId: asOutlineNodeId("nod_1"), parentNodeId: "tmp_p" },
+        ],
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      assertValidSyncMutationOp({
+        op: "object.upsert",
+        entityType: "custom:note",
+        entityId: asObjectId("obj_missing_title"),
+        payload: { summary: "missing title" },
+      } as never),
+    ).toThrow(/Invalid Sync/i);
+
+    expect(() =>
+      assertValidSyncMutationOp({
+        op: "relation.mutate",
+        relation: "thread_binding",
+        action: "upsert",
+        entityId: "bnd_missing_target",
+        input: { title: "Missing target" },
+      } as never),
+    ).toThrow(/Invalid Sync/i);
+
+    expect(() =>
+      assertValidSyncMutationOp({
+        op: "relation.mutate",
+        relation: "object_blob",
+        action: "bind",
+        entityId: "eat_missing_role",
+        blobId: asAttachmentId("att_1"),
+        targetType: "document",
+        targetId: "doc_1",
+      } as never),
+    ).toThrow(/Invalid Sync/i);
+
+    let badNodeTooBigErr: unknown = null;
+    try {
+      assertValidSyncMutationOp({
+        op: "outline.batch",
+        entityId: asDocumentId("doc_bad_node_big"),
+        operations: [{ op: "update", nodeId: "bad" as never, contentMarkdown: "x".repeat(300_000) }],
+      });
+    } catch (err) {
+      badNodeTooBigErr = err;
+    }
+    expect(badNodeTooBigErr).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
+
     // Unrelated pending document patch ahead of prose.patch does not interfere with same-doc metadata coalesce
     const docMetaA = await enqueueWithCompaction(outbox, {
       clientId: "c1",

@@ -19,8 +19,12 @@ import {
   sortDirectionSchema,
 } from "./common.ts";
 import { taskPrioritySchema } from "./task.ts";
-import { SAVED_VIEW_TARGETS, type SavedViewTarget } from "../domain-constants-pure.ts";
-import { defineLiteralSet } from "../domain-literals.ts";
+import {
+  SAVED_VIEW_DISPLAY_MODES,
+  SAVED_VIEW_TARGETS,
+  type SavedViewDisplayMode,
+  type SavedViewTarget,
+} from "../domain-constants-pure.ts";
 import {
   SAVED_VIEW_BOARD_GROUPS,
   SAVED_VIEW_TASK_STATUS_FILTERS,
@@ -60,8 +64,7 @@ export const savedViewTaskFilterSchema = z.object({
 });
 export type SavedViewTaskFilter = z.infer<typeof savedViewTaskFilterSchema>;
 
-export const SAVED_VIEW_DISPLAY_MODES = /*#__PURE__*/ defineLiteralSet(["grid", "table", "board"]);
-export type SavedViewDisplayMode = (typeof SAVED_VIEW_DISPLAY_MODES.values)[number];
+export { SAVED_VIEW_DISPLAY_MODES, type SavedViewDisplayMode };
 export const savedViewDisplayModeSchema = z.enum(SAVED_VIEW_DISPLAY_MODES.values);
 
 export const savedViewSortRuleSchema = z.object({

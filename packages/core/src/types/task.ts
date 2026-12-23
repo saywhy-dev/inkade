@@ -26,10 +26,18 @@ import { workflowStateCategorySchema } from "./workflow.ts";
 import {
   TASK_FILTER_DATE_BUCKETS,
   TASK_PRIORITIES,
+  TASK_RECURRENCE_MODES,
+  TASK_RECURRENCE_RULES,
   TASK_SCHEDULED_STATES,
+  TASK_SCHEDULE_SLOTS,
+  TASK_SOURCE_KINDS,
   type TaskFilterDateBucket,
   type TaskPriority,
+  type TaskRecurrenceMode,
+  type TaskRecurrencePreset,
+  type TaskScheduleSlot,
   type TaskScheduledState,
+  type TaskSourceKind,
 } from "../domain-constants-pure.ts";
 import { defineLiteralSet } from "../domain-literals.ts";
 
@@ -48,25 +56,16 @@ export const taskFilterDateBucketSchema = z.enum(TASK_FILTER_DATE_BUCKETS.values
 
 export const taskScheduledStateSchema = z.enum(TASK_SCHEDULED_STATES.values);
 
-export const TASK_SCHEDULE_SLOTS = /*#__PURE__*/ defineLiteralSet(["morning", "afternoon", "evening"]);
-export type TaskScheduleSlot = (typeof TASK_SCHEDULE_SLOTS.values)[number];
+export { TASK_SCHEDULE_SLOTS, type TaskScheduleSlot };
 export const taskScheduleSlotSchema = z.enum(TASK_SCHEDULE_SLOTS.values);
 
-export const TASK_RECURRENCE_MODES = /*#__PURE__*/ defineLiteralSet(["schedule", "completion"]);
-export type TaskRecurrenceMode = (typeof TASK_RECURRENCE_MODES.values)[number];
+export { TASK_RECURRENCE_MODES, type TaskRecurrenceMode };
 export const taskRecurrenceModeSchema = z.enum(TASK_RECURRENCE_MODES.values);
 
-export const TASK_SOURCE_KINDS = /*#__PURE__*/ defineLiteralSet(["native", "markdown_mirror"]);
-export type TaskSourceKind = (typeof TASK_SOURCE_KINDS.values)[number];
+export { TASK_SOURCE_KINDS, type TaskSourceKind };
 export const taskSourceKindSchema = z.enum(TASK_SOURCE_KINDS.values);
 
-export const TASK_RECURRENCE_RULES = /*#__PURE__*/ defineLiteralSet([
-  "daily",
-  "weekdays",
-  "weekly",
-  "monthly",
-]);
-export type TaskRecurrencePreset = (typeof TASK_RECURRENCE_RULES.values)[number];
+export { TASK_RECURRENCE_RULES, type TaskRecurrencePreset };
 export type TaskRecurrenceRule = TaskRecurrencePreset | (string & {});
 
 export const TASK_RRULE_STRING_REGEX =
