@@ -164,7 +164,10 @@ function isJsonParseCallExpr(node: ts.CallExpression): boolean {
   return false;
 }
 
+const TEST_FIXTURE_PATH_RE = /(?:^|\/)(?:test-utils|__tests__|src\/test)\/|test-helpers/;
+
 function isProductionWorkspaceFile(relPath: string): boolean {
+  if (TEST_FIXTURE_PATH_RE.test(relPath)) return false;
   return WORKSPACE_ROOTS.some((root) => relPath.startsWith(`${root}/`));
 }
 

@@ -67,7 +67,7 @@ describe("editor-lite and zero-zod mobile bridge parity", () => {
   test("editor-lite.ts has zero transitive static value imports of zod or non-editor heavy deps", async () => {
     const script = `
 import ts from "typescript";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 
 const CORE_SRC_DIR = ${JSON.stringify(CORE_SRC_DIR)};
@@ -104,7 +104,7 @@ function walk(filePath, visited = new Set()) {
   return null;
 }
 
-process.stdout.write(JSON.stringify(walk(resolve(CORE_SRC_DIR, "editor-lite.ts"))));
+writeSync(1, JSON.stringify(walk(resolve(CORE_SRC_DIR, "editor-lite.ts"))));
 `;
     const proc = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr, exitCode] = await Promise.all([

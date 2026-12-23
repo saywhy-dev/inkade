@@ -29,7 +29,7 @@ import {
   SIZE_EXEMPT_FILES,
   type HealthRatchetCeilings,
 } from "./check-code-health.ts";
-import { auditMobileNativeSecurity } from "./lib/code-hygiene-guards.ts";
+import { auditMobileNativeSecurity, auditNativeFileText } from "./lib/code-hygiene-guards.ts";
 import { measureCodeSmellFile, scanCodeSmellRepo } from "./lib/code-smell-metrics.ts";
 import {
   buildReferenceIndex,
@@ -4753,5 +4753,106 @@ export function Screen({ s }: { s: unknown }) {
       "native-userdefaults-standard",
     ]);
     expect(scanCodeSmellRepo(repo).scannedFiles).toBe(8);
+  });
+
+  test("string-aware native scanner and NATIVE_TRY_OPTIONAL_ALLOWLIST monotonic ratchet lock", () => {
+    const findings = auditNativeFileText(
+      "Sample.swift",
+      [
+        'let url = "https://inkade.app/x"; let _ = UserDefaults.standard',
+        'let s = "a /* b";',
+        "let bad = try? data.write(to: url)",
+        "let sql = SQLITE_STATIC",
+        'let multi = """',
+        "/* not comment",
+        '"""',
+        'let esc = "x \\" /* still string \\\\"; let _ = UserDefaults.standard',
+      ].join("\n"),
+    );
+    expect(findings.map((f) => `${f.name}:${f.lines}`)).toEqual([
+      "native-userdefaults-standard:1",
+      "native-swift-try-optional-write:3",
+      "native-sqlite-static:4",
+      "native-userdefaults-standard:8",
+    ]);
+
+    const baseVerifier = [
+      'import { IOS_SHARE_EXTENSION_NAME, IOS_WIDGET_EXTENSION_NAME } from "../plugins/with-ios-share-and-widgets.js";',
+      "const SHARE_SWIFT_PATH = `${IOS_SHARE_EXTENSION_NAME}/ShareViewController.swift`;",
+      "const WIDGET_SWIFT_PATH = `${IOS_WIDGET_EXTENSION_NAME}/InkadeTodayWidget.swift`;",
+      "export const NATIVE_TRY_OPTIONAL_ALLOWLIST = {",
+      "  [SHARE_SWIFT_PATH]: {",
+      '    "try? fm.removeItem(at: file)": 2,',
+      "  },",
+      "  [WIDGET_SWIFT_PATH]: {",
+      '    "return try? decode()": 1,',
+      "  },",
+      "};",
+      "",
+    ].join("\n");
+
+    expect(
+      auditRatchetLockSnapshots(
+        { verifyNativePlugins: baseVerifier },
+        { verifyNativePlugins: baseVerifier },
+      ).passed,
+    ).toBe(true);
+    expect(
+      auditRatchetLockSnapshots(
+        { verifyNativePlugins: baseVerifier },
+        { verifyNativePlugins: baseVerifier.replace('file)": 2', 'file)": 1') },
+      ).passed,
+    ).toBe(true);
+    expect(
+      auditRatchetLockSnapshots(
+        { verifyNativePlugins: baseVerifier },
+        {
+          verifyNativePlugins: baseVerifier.replace(
+            '  [SHARE_SWIFT_PATH]: {\n    "try? fm.removeItem(at: file)": 2,',
+            '  [SHARE_SWIFT_PATH]: {\n    "try? fm.removeItem(at: file)": 2,\n    "let x = try? extra()": 1,',
+          ),
+        },
+      ).passed,
+    ).toBe(false);
+    expect(
+      auditRatchetLockSnapshots(
+        { verifyNativePlugins: baseVerifier },
+        { verifyNativePlugins: baseVerifier.replace('file)": 2', 'file)": 3') },
+      ).passed,
+    ).toBe(false);
+    expect(
+      auditRatchetLockSnapshots(
+        { verifyNativePlugins: baseVerifier },
+        {
+          verifyNativePlugins: baseVerifier.replace(
+            "};",
+            '  "Other.swift": { "try? other()": 1 },\n};',
+          ),
+        },
+      ).passed,
+    ).toBe(false);
+    expect(
+      auditRatchetLockSnapshots(
+        { verifyNativePlugins: baseVerifier },
+        {
+          verifyNativePlugins: baseVerifier.replace(
+            "../plugins/with-ios-share-and-widgets.js",
+            "../plugins/spoofed.js",
+          ),
+        },
+      ).passed,
+    ).toBe(false);
+    expect(
+      auditRatchetLockSnapshots(
+        { verifyNativePlugins: baseVerifier },
+        { verifyNativePlugins: "export const NATIVE_TRY_OPTIONAL_ALLOWLIST = getDynamic();\n" },
+      ).passed,
+    ).toBe(false);
+    expect(
+      auditRatchetLockSnapshots(
+        { verifyNativePlugins: baseVerifier },
+        { verifyNativePlugins: undefined },
+      ).passed,
+    ).toBe(false);
   });
 });

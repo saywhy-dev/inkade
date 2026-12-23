@@ -7,6 +7,7 @@
 export const TIER_G1_EXACT_FILES = [
   ".dependency-cruiser.cjs",
   ".github/CODEOWNERS",
+  "apps/mobile/scripts/verify-native-plugins.ts",
   "eslint.config.mjs",
   "knip.json",
   "tsconfig.base.json",

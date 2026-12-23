@@ -126,9 +126,9 @@ function collectNestedAgentsFiles(absDir: string): string[] {
 }
 
 /**
- * Scans the configured roots (plus recursively discovered `**\/AGENTS.md` when using default
- * roots, skipping `node_modules`/`.git`/build output dirs) for private paths, internal thread
- * IDs, and private hosts.
+ * Scans the configured roots (plus recursively discovered `**\/AGENTS.md` when `roots` includes
+ * `AGENTS.md`, skipping `node_modules`/`.git`/build output dirs) for private paths, internal
+ * thread IDs, and private hosts.
  */
 export function auditPrivacyHygiene(
   repoRoot: string = REPO_ROOT,
@@ -141,7 +141,7 @@ export function auditPrivacyHygiene(
       files.add(file);
     }
   }
-  if (roots === DEFAULT_PRIVACY_SCAN_ROOTS) {
+  if (roots.includes(AGENTS_FILENAME)) {
     for (const agentsFile of collectNestedAgentsFiles(resolvedRoot)) {
       files.add(agentsFile);
     }

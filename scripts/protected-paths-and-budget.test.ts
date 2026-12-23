@@ -808,4 +808,30 @@ describe("protected paths and diff budget", () => {
       ),
     ).toBe(true);
   });
+
+  test("verify-native-plugins.ts is Tier G1 protected and blocked outside governance mode", () => {
+    const pluginVerifierPath = "apps/mobile/scripts/verify-native-plugins.ts";
+    expect(classifyProtectedPath(pluginVerifierPath)).toBe("tier-g1");
+    expect(TIER_G1_EXACT_FILES).toContain(pluginVerifierPath);
+
+    const temp = createRepo({ [pluginVerifierPath]: "export const NATIVE_TRY_OPTIONAL_ALLOWLIST = {};\n" });
+    writeRepoFile(temp.repo, pluginVerifierPath, "export const NATIVE_TRY_OPTIONAL_ALLOWLIST = { x: {} };\n");
+    commitAll(temp, "edit native plugin verifier");
+
+    const featureResult = auditProtectedPaths(temp.repo, {
+      baseRef: temp.baseSha,
+      env: {},
+    });
+    expect(featureResult.passed).toBe(false);
+    expect(featureResult.tierG1Files).toContain(pluginVerifierPath);
+    expect(
+      featureResult.violations.some((v) => v.includes(`[Tier G1] ${pluginVerifierPath}`)),
+    ).toBe(true);
+
+    const governanceResult = auditProtectedPaths(temp.repo, {
+      baseRef: temp.baseSha,
+      env: { INKADE_TASK_KIND: "governance" },
+    });
+    expect(governanceResult.passed).toBe(true);
+  });
 });

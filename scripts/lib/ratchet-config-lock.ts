@@ -3,6 +3,7 @@
  * self-exclusion allowlist, path classification tables, allowlists, and per-reason
  * expected-error budgets) so weakening a detector fails `check:ratchet-lock`.
  */
+import * as ts from "typescript";
 import {
   isFiniteNum,
   isRecord,
@@ -27,6 +28,7 @@ export interface GateConfigSnapshot {
   readonly domainLiterals?: string | undefined;
   readonly domainLiteralExtended?: string | undefined;
   readonly mutationRunner?: string | undefined;
+  readonly verifyNativePlugins?: string | undefined;
 }
 
 export const GATE_CONFIG_FILES = {
@@ -43,6 +45,7 @@ export const GATE_CONFIG_FILES = {
   domainLiterals: "scripts/check-domain-literals.ts",
   domainLiteralExtended: "scripts/lib/domain-literal-extended.ts",
   mutationRunner: "scripts/lib/mutation-runner.ts",
+  verifyNativePlugins: "apps/mobile/scripts/verify-native-plugins.ts",
 } as const;
 
 function readStringArray(source: string, name: string): readonly string[] | undefined {
@@ -509,6 +512,194 @@ function lockMutationRunnerProtectedPrefixes(
   lockStringListSuperset(file, "PROTECTED_MUTATION_PREFIXES", baseSrc, curSrc, label, violations);
 }
 
+function unwrapTsExpr(node: ts.Expression): ts.Expression {
+  let curr = node;
+  while (
+    ts.isAsExpression(curr) ||
+    ts.isSatisfiesExpression(curr) ||
+    ts.isParenthesizedExpression(curr)
+  ) {
+    curr = curr.expression;
+  }
+  return curr;
+}
+
+function collectTopLevelBindings(sf: ts.SourceFile): {
+  readonly consts: Map<string, ts.Expression>;
+  readonly imports: Map<string, string>;
+} {
+  const consts = new Map<string, ts.Expression>();
+  const imports = new Map<string, string>();
+  for (const stmt of sf.statements) {
+    if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
+      const mod = stmt.moduleSpecifier.text;
+      const bindings = stmt.importClause?.namedBindings;
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const el of bindings.elements) {
+          if (el.isTypeOnly) continue;
+          const exported = el.propertyName ? el.propertyName.text : el.name.text;
+          imports.set(el.name.text, `${mod}#${exported}`);
+        }
+      }
+      continue;
+    }
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const decl of stmt.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name) && decl.initializer) {
+        consts.set(decl.name.text, decl.initializer);
+      }
+    }
+  }
+  return { consts, imports };
+}
+
+function evalAllowlistKeyExpr(
+  expr: ts.Expression,
+  consts: ReadonlyMap<string, ts.Expression>,
+  imports: ReadonlyMap<string, string>,
+  seen: ReadonlySet<string>,
+): string | undefined {
+  const node = unwrapTsExpr(expr);
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    return node.text;
+  }
+  if (ts.isIdentifier(node)) {
+    const local = consts.get(node.text);
+    if (local && !seen.has(node.text)) {
+      return evalAllowlistKeyExpr(local, consts, imports, new Set([...seen, node.text]));
+    }
+    const imported = imports.get(node.text);
+    if (imported !== undefined) return `\${import:${imported}}`;
+    return undefined;
+  }
+  if (ts.isTemplateExpression(node)) {
+    let out = node.head.text;
+    for (const span of node.templateSpans) {
+      const part = evalAllowlistKeyExpr(span.expression, consts, imports, seen);
+      if (part === undefined) return undefined;
+      out += part + span.literal.text;
+    }
+    return out;
+  }
+  return undefined;
+}
+
+function readAllowlistObjectKey(
+  name: ts.PropertyName,
+  consts: ReadonlyMap<string, ts.Expression>,
+  imports: ReadonlyMap<string, string>,
+): string | undefined {
+  if (
+    ts.isIdentifier(name) ||
+    ts.isStringLiteral(name) ||
+    ts.isNoSubstitutionTemplateLiteral(name)
+  ) {
+    return name.text;
+  }
+  if (ts.isComputedPropertyName(name)) {
+    return evalAllowlistKeyExpr(name.expression, consts, imports, new Set());
+  }
+  return undefined;
+}
+
+function readAllowlistCountMap(obj: ts.ObjectLiteralExpression): Record<string, number> | undefined {
+  const snippets: Record<string, number> = {};
+  for (const prop of obj.properties) {
+    if (!ts.isPropertyAssignment(prop)) return undefined;
+    if (
+      !ts.isStringLiteral(prop.name) &&
+      !ts.isNoSubstitutionTemplateLiteral(prop.name) &&
+      !ts.isIdentifier(prop.name)
+    ) {
+      return undefined;
+    }
+    const snippet = prop.name.text;
+    if (snippet === "__proto__" || Object.hasOwn(snippets, snippet)) return undefined;
+    const val = unwrapTsExpr(prop.initializer);
+    if (!ts.isNumericLiteral(val)) return undefined;
+    const count = Number(val.text);
+    if (!Number.isFinite(count) || !Number.isInteger(count) || count < 0) return undefined;
+    snippets[snippet] = count;
+  }
+  return snippets;
+}
+
+function readNativeTryOptionalAllowlist(
+  source: string,
+): Record<string, Record<string, number>> | undefined {
+  const sf = ts.createSourceFile("verify-native-plugins.ts", source, ts.ScriptTarget.Latest, true);
+  const { consts, imports } = collectTopLevelBindings(sf);
+  const rootExpr = consts.get("NATIVE_TRY_OPTIONAL_ALLOWLIST");
+  if (!rootExpr) return undefined;
+  const rootObj = unwrapTsExpr(rootExpr);
+  if (!ts.isObjectLiteralExpression(rootObj)) return undefined;
+  const result: Record<string, Record<string, number>> = {};
+  for (const prop of rootObj.properties) {
+    if (!ts.isPropertyAssignment(prop)) return undefined;
+    const artifact = readAllowlistObjectKey(prop.name, consts, imports);
+    if (artifact === undefined || artifact === "__proto__" || Object.hasOwn(result, artifact)) {
+      return undefined;
+    }
+    const tableExpr = unwrapTsExpr(prop.initializer);
+    if (!ts.isObjectLiteralExpression(tableExpr)) return undefined;
+    const snippets = readAllowlistCountMap(tableExpr);
+    if (snippets === undefined) return undefined;
+    result[artifact] = snippets;
+  }
+  return result;
+}
+
+function lockNativeTryOptionalAllowlist(
+  baseSrc: string | undefined,
+  curSrc: string | undefined,
+  label: string,
+  violations: string[],
+): void {
+  const file = GATE_CONFIG_FILES.verifyNativePlugins;
+  if (baseSrc !== undefined && curSrc === undefined) {
+    violations.push(`[${label}] ${file} was deleted.`);
+    return;
+  }
+  if (curSrc === undefined) return;
+  const curMap = readNativeTryOptionalAllowlist(curSrc);
+  const baseMap = baseSrc === undefined ? undefined : readNativeTryOptionalAllowlist(baseSrc);
+  if (baseMap === undefined) {
+    if (curSrc.includes("NATIVE_TRY_OPTIONAL_ALLOWLIST") && curMap === undefined) {
+      violations.push(
+        `[${label}] ${file}: NATIVE_TRY_OPTIONAL_ALLOWLIST could not be statically parsed.`,
+      );
+    }
+    return;
+  }
+  if (curMap === undefined) {
+    violations.push(
+      `[${label}] ${file}: NATIVE_TRY_OPTIONAL_ALLOWLIST was removed or made unparseable.`,
+    );
+    return;
+  }
+  for (const [artifact, curSnippets] of Object.entries(curMap)) {
+    const baseSnippets = Object.hasOwn(baseMap, artifact) ? baseMap[artifact] : undefined;
+    if (baseSnippets === undefined) {
+      violations.push(
+        `[${label}] ${file}: NATIVE_TRY_OPTIONAL_ALLOWLIST added new artifact "${artifact}".`,
+      );
+      continue;
+    }
+    for (const [snippet, count] of Object.entries(curSnippets)) {
+      const baseCount = Object.hasOwn(baseSnippets, snippet) ? baseSnippets[snippet] : undefined;
+      if (baseCount === undefined) {
+        violations.push(
+          `[${label}] ${file}: NATIVE_TRY_OPTIONAL_ALLOWLIST["${artifact}"] added new snippet "${snippet}".`,
+        );
+      } else if (count > baseCount) {
+        violations.push(
+          `[${label}] ${file}: NATIVE_TRY_OPTIONAL_ALLOWLIST["${artifact}"] count increased (${baseCount} -> ${count}) for "${snippet}".`,
+        );
+      }
+    }
+  }
+}
+
 export function auditGateConfigFileRegistry(
   baseSrc: string | undefined,
   curSrc: string | undefined,
@@ -629,4 +820,10 @@ export function lockGateConfigConstants(
     violations,
   );
   lockMutationRunnerProtectedPrefixes(base.mutationRunner, current.mutationRunner, label, violations);
+  lockNativeTryOptionalAllowlist(
+    base.verifyNativePlugins,
+    current.verifyNativePlugins,
+    label,
+    violations,
+  );
 }

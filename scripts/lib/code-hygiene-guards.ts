@@ -51,39 +51,128 @@ function isLineGuardedByRunCatching(lines: readonly string[], lineIdx: number): 
   return false;
 }
 
-function stripLineComment(line: string): string {
-  const idx = line.indexOf("//");
-  return idx >= 0 ? line.slice(0, idx) : line;
+function appendPreservingNewline(ch: string, out: string[]): void {
+  out.push(ch === "\n" || ch === "\r" ? ch : " ");
+}
+
+function skipLineComment(source: string, start: number, out: string[]): number {
+  let i = start;
+  while (i < source.length && source.charAt(i) !== "\n") {
+    appendPreservingNewline(source.charAt(i), out);
+    i += 1;
+  }
+  return i;
+}
+
+function skipBlockComment(source: string, start: number, out: string[]): number {
+  out.push(" ", " ");
+  let i = start + 2;
+  let depth = 1;
+  while (i < source.length && depth > 0) {
+    const ch = source.charAt(i);
+    const next = source.charAt(i + 1);
+    if (ch === "/" && next === "*") {
+      out.push(" ", " ");
+      depth += 1;
+      i += 2;
+      continue;
+    }
+    if (ch === "*" && next === "/") {
+      out.push(" ", " ");
+      depth -= 1;
+      i += 2;
+      continue;
+    }
+    appendPreservingNewline(ch, out);
+    i += 1;
+  }
+  return i;
+}
+
+function scanTripleQuotedString(source: string, start: number, out: string[]): number {
+  out.push(" ", " ", " ");
+  let i = start + 3;
+  while (i < source.length) {
+    if (source.startsWith('"""', i)) {
+      out.push(" ", " ", " ");
+      return i + 3;
+    }
+    const ch = source.charAt(i);
+    if (ch === "\\" && i + 1 < source.length) {
+      appendPreservingNewline(ch, out);
+      appendPreservingNewline(source.charAt(i + 1), out);
+      i += 2;
+      continue;
+    }
+    appendPreservingNewline(ch, out);
+    i += 1;
+  }
+  return i;
+}
+
+function scanDoubleQuotedString(source: string, start: number, out: string[]): number {
+  out.push(" ");
+  let i = start + 1;
+  while (i < source.length) {
+    const ch = source.charAt(i);
+    if (ch === "\n") {
+      // Single-line string literals cannot span raw newlines; stop so malformed quotes fail safe.
+      return i;
+    }
+    if (ch === "\\" && i + 1 < source.length) {
+      appendPreservingNewline(ch, out);
+      appendPreservingNewline(source.charAt(i + 1), out);
+      i += 2;
+      continue;
+    }
+    out.push(ch === "\r" ? "\r" : " ");
+    i += 1;
+    if (ch === '"') return i;
+  }
+  return i;
+}
+
+/**
+ * Single-pass, string-aware comment stripper and double/triple-quoted string masker for
+ * Swift/Kotlin (and embedded native code inside JS config plugins).
+ * Handles `"""..."""`, `"..."` with `\"`/`\\` escapes, `//` line comments, and nested
+ * multi-line block comments while preserving exact line numbers.
+ */
+export function stripNativeCommentsAndStrings(source: string): string {
+  const out: string[] = [];
+  let i = 0;
+  while (i < source.length) {
+    const ch = source.charAt(i);
+    const next = source.charAt(i + 1);
+    if (ch === "/" && next === "/") {
+      i = skipLineComment(source, i, out);
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i = skipBlockComment(source, i, out);
+      continue;
+    }
+    if (ch === '"') {
+      i = source.startsWith('"""', i)
+        ? scanTripleQuotedString(source, i, out)
+        : scanDoubleQuotedString(source, i, out);
+      continue;
+    }
+    out.push(ch);
+    i += 1;
+  }
+  return out.join("");
 }
 
 export function auditNativeFileText(relPath: string, text: string): HygieneFinding[] {
   const findings: HygieneFinding[] = [];
   const isSwiftOrPlugin = relPath.endsWith(".swift") || relPath.endsWith(".js");
   const isKotlinOrPlugin = relPath.endsWith(".kt") || relPath.endsWith(".js");
-  const lines = text.split("\n");
-  let inBlockComment = false;
+  const maskedLines = stripNativeCommentsAndStrings(text).split("\n");
 
-  for (let idx = 0; idx < lines.length; idx += 1) {
-    const rawLine = lines[idx];
-    if (rawLine === undefined) continue;
-    let code = rawLine;
-    if (inBlockComment) {
-      const endIdx = code.indexOf("*/");
-      if (endIdx < 0) continue;
-      code = code.slice(endIdx + 2);
-      inBlockComment = false;
-    }
-    const blockStart = code.indexOf("/*");
-    if (blockStart >= 0) {
-      const blockEnd = code.indexOf("*/", blockStart + 2);
-      if (blockEnd < 0) {
-        code = code.slice(0, blockStart);
-        inBlockComment = true;
-      } else {
-        code = `${code.slice(0, blockStart)} ${code.slice(blockEnd + 2)}`;
-      }
-    }
-    code = stripLineComment(code);
+  for (let idx = 0; idx < maskedLines.length; idx += 1) {
+    const code = maskedLines[idx];
+    if (code === undefined) continue;
 
     if (SQLITE_STATIC_RE.test(code)) {
       findings.push({ file: relPath, name: "native-sqlite-static", lines: idx + 1 });
@@ -97,7 +186,7 @@ export function auditNativeFileText(relPath: string, text: string): HygieneFindi
     if (
       isKotlinOrPlugin &&
       CONTENT_RESOLVER_GET_TYPE_RE.test(code) &&
-      !isLineGuardedByRunCatching(lines, idx)
+      !isLineGuardedByRunCatching(maskedLines, idx)
     ) {
       findings.push({
         file: relPath,

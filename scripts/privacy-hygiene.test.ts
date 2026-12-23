@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { auditPrivacyHygiene } from "./check-privacy-hygiene.ts";
+import {
+  auditPrivacyHygiene,
+  DEFAULT_PRIVACY_SCAN_ROOTS,
+} from "./check-privacy-hygiene.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
@@ -116,6 +119,15 @@ describe("privacy hygiene guard (P0-07)", () => {
           match: "@thread:thr_nested99",
         },
       ]);
+
+      const clonedRootsResult = auditPrivacyHygiene(root, [...DEFAULT_PRIVACY_SCAN_ROOTS]);
+      expect(clonedRootsResult.passed).toBe(false);
+      expect(clonedRootsResult.agentsFiles).toEqual(result.agentsFiles);
+      expect(clonedRootsResult.violations).toEqual(result.violations);
+
+      const docsOnlyResult = auditPrivacyHygiene(root, ["docs"]);
+      expect(docsOnlyResult.passed).toBe(true);
+      expect(docsOnlyResult.agentsFiles).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -638,4 +638,51 @@ describe("mobile share & widget config plugins (S6.1)", () => {
       true,
     );
   });
+
+  test("verify-native-plugins string-aware parser catches try? and SQLITE_STATIC after URL and /* inside strings", () => {
+    const baseline = renderNativePluginArtifacts();
+
+    const urlBeforeTryOptional = auditNativePluginArtifacts({
+      ...baseline,
+      iosWidgetSwift: `${baseline.iosWidgetSwift}\nlet u = "https://inkade.app/x"; let d = try? Data(contentsOf: u)`,
+    });
+    expect(urlBeforeTryOptional.passed).toBe(false);
+    expect(urlBeforeTryOptional.errors.some((e) => e.includes("unregistered bare try?"))).toBe(
+      true,
+    );
+
+    const blockStartInString = auditNativePluginArtifacts({
+      ...baseline,
+      iosShareSwift: `${baseline.iosShareSwift}\nlet s = "a /* b";\nlet bad = try? foo()\nlet sql = SQLITE_STATIC`,
+    });
+    expect(blockStartInString.passed).toBe(false);
+    expect(blockStartInString.errors.some((e) => e.includes("unregistered bare try?"))).toBe(true);
+    expect(blockStartInString.errors.some((e) => e.includes("native-sqlite-static"))).toBe(true);
+
+    const tripleQuoteAndEscapes = auditNativePluginArtifacts({
+      ...baseline,
+      iosShareSwift: [
+        baseline.iosShareSwift,
+        'let banner = """',
+        "/* not a block comment",
+        'https://inkade.app/docs "try? ignored()"',
+        '"""; let esc = "a \\" /* still string \\\\"; let leak = try? Data(contentsOf: u)',
+      ].join("\n"),
+    });
+    expect(tripleQuoteAndEscapes.passed).toBe(false);
+    expect(tripleQuoteAndEscapes.errors.some((e) => e.includes("unregistered bare try?"))).toBe(
+      true,
+    );
+
+    const benignCommentsAndStrings = auditNativePluginArtifacts({
+      ...baseline,
+      iosWidgetSwift: [
+        baseline.iosWidgetSwift,
+        '// let commented = try? Data(contentsOf: u)',
+        '/* multi-line\nlet commented2 = try? Data(contentsOf: u)\n*/',
+        'let doc = "try? Data(contentsOf: u)"',
+      ].join("\n"),
+    });
+    expect(benignCommentsAndStrings.passed).toBe(true);
+  });
 });

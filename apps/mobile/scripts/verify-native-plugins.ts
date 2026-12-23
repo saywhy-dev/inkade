@@ -32,7 +32,10 @@ import {
   type IosEntitlementsMap,
   type IosInfoPlistMap,
 } from "../plugins/with-ios-share-and-widgets.js";
-import { auditNativeFileText } from "../../../scripts/lib/code-hygiene-guards.ts";
+import {
+  auditNativeFileText,
+  stripNativeCommentsAndStrings,
+} from "../../../scripts/lib/code-hygiene-guards.ts";
 
 const SAMPLE_MAIN_ACTIVITY_KT = `package app.inkade.mobile
 
@@ -160,50 +163,6 @@ function checkPlaceholders(label: string, text: string, errors: string[]): void 
   }
 }
 
-function stripSwiftStrings(code: string): string {
-  let out = "";
-  let inString = false;
-  for (let i = 0; i < code.length; i += 1) {
-    const ch = code[i];
-    if (ch === "\\" && inString) {
-      i += 1;
-      continue;
-    }
-    if (ch === '"') {
-      inString = !inString;
-      out += " ";
-      continue;
-    }
-    out += inString ? " " : ch;
-  }
-  return out;
-}
-
-function stripLineAndBlockComments(
-  rawLine: string,
-  state: { inBlockComment: boolean },
-): string {
-  let code = rawLine;
-  if (state.inBlockComment) {
-    const endIdx = code.indexOf("*/");
-    if (endIdx < 0) return "";
-    code = code.slice(endIdx + 2);
-    state.inBlockComment = false;
-  }
-  const blockStart = code.indexOf("/*");
-  if (blockStart >= 0) {
-    const blockEnd = code.indexOf("*/", blockStart + 2);
-    if (blockEnd < 0) {
-      code = code.slice(0, blockStart);
-      state.inBlockComment = true;
-    } else {
-      code = `${code.slice(0, blockStart)} ${code.slice(blockEnd + 2)}`;
-    }
-  }
-  const lineCommentIdx = code.indexOf("//");
-  return lineCommentIdx >= 0 ? code.slice(0, lineCommentIdx) : code;
-}
-
 function auditSwiftTryOptionalAllowlist(
   relPath: string,
   swiftSource: string,
@@ -211,20 +170,20 @@ function auditSwiftTryOptionalAllowlist(
 ): number {
   const allowed = NATIVE_TRY_OPTIONAL_ALLOWLIST[relPath];
   const counts = new Map<string, number>();
-  const state = { inBlockComment: false };
-  const lines = swiftSource.split("\n");
+  const rawLines = swiftSource.split("\n");
+  const maskedLines = stripNativeCommentsAndStrings(swiftSource).split("\n");
   let total = 0;
 
-  for (let idx = 0; idx < lines.length; idx += 1) {
-    const rawLine = lines[idx];
-    if (rawLine === undefined) continue;
-    const stripped = stripSwiftStrings(stripLineAndBlockComments(rawLine, state));
-    if (!SWIFT_TRY_OPTIONAL_RE.test(stripped)) continue;
+  for (let idx = 0; idx < rawLines.length; idx += 1) {
+    const rawLine = rawLines[idx];
+    const maskedLine = maskedLines[idx];
+    if (rawLine === undefined || maskedLine === undefined) continue;
+    if (!SWIFT_TRY_OPTIONAL_RE.test(maskedLine)) continue;
     const key = rawLine.trim();
     total += 1;
     const nextCount = (counts.get(key) ?? 0) + 1;
     counts.set(key, nextCount);
-    const maxAllowed = allowed ? allowed[key] : undefined;
+    const maxAllowed = allowed && Object.hasOwn(allowed, key) ? allowed[key] : undefined;
     if (maxAllowed === undefined) {
       errors.push(`[swift-try-optional] ${relPath}:${idx + 1} has unregistered bare try?: ${key}`);
     } else if (nextCount > maxAllowed) {
