@@ -389,11 +389,6 @@
       "count": 1
     }
   },
-  "packages/ui/src/lib/overlay-scope.tsx": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "packages/ui/src/lib/shortcuts.ts": {
     "no-nested-ternary": {
       "count": 1
