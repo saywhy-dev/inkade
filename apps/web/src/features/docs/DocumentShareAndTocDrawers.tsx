@@ -24,6 +24,7 @@ import {
 } from "@inkade/ui";
 import { DownloadIcon, GlobeIcon, LockIcon, PresentationIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useState } from "react";
 import { SHARE_EXPIRY_LABEL_KEYS, type ShareExpiryPreset } from "./inspector/helpers.ts";
 import { isShareLinkExpired, ShareLinkRow } from "./share/ShareLinkRow.tsx";
 
@@ -74,6 +75,73 @@ export function MobileTocDrawer({
   );
 }
 
+function ShareLinksListContent({
+  isPendingLinks,
+  visibleLinks,
+  showAllLinks,
+  onToggleShowAll,
+  buildPublicShareUrl,
+  onRevokeShareLink,
+  revokingShareLinkId,
+}: {
+  readonly isPendingLinks: boolean;
+  readonly visibleLinks: readonly ShareLink[];
+  readonly showAllLinks: boolean;
+  readonly onToggleShowAll: () => void;
+  readonly buildPublicShareUrl: (token: string) => string;
+  readonly onRevokeShareLink?: ((shareLinkId: ShareLinkId) => Promise<unknown> | void) | undefined;
+  readonly revokingShareLinkId?: ShareLinkId | null | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  if (isPendingLinks) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between rounded-lg border bg-muted/35 px-2.5 py-2">
+          <Skeleton className="h-4 w-24 rounded-full" />
+          <Skeleton className="size-4 rounded-sm" />
+        </div>
+        <div className="flex items-center justify-between rounded-lg border bg-muted/35 px-2.5 py-2">
+          <Skeleton className="h-4 w-20 rounded-full" />
+          <Skeleton className="size-4 rounded-sm" />
+        </div>
+      </div>
+    );
+  }
+  if (visibleLinks.length === 0) {
+    return <p className="text-xs text-muted-foreground">{t("inspector.noShareLinksDoc")}</p>;
+  }
+  const displayedLinks = showAllLinks ? visibleLinks : visibleLinks.slice(0, 5);
+  return (
+    <div className="flex flex-col gap-1.5">
+      {displayedLinks.map((link) => (
+        <ShareLinkRow
+          key={link.id}
+          link={link}
+          onRevoke={onRevokeShareLink}
+          revokeIconClassName="text-destructive-text"
+          revoking={revokingShareLinkId === link.id}
+          showUrlCode
+          url={buildPublicShareUrl(link.token)}
+        />
+      ))}
+      {visibleLinks.length > 5 ? (
+        <Button
+          className="self-start text-[11px] text-muted-foreground"
+          data-testid="share-links-overflow-toggle"
+          onClick={onToggleShowAll}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          {showAllLinks
+            ? t("document.shareLinksCollapse")
+            : t("document.shareLinksMoreCount", { count: visibleLinks.length - 5 })}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function DocumentShareDialog({
   open,
   docTitle,
@@ -120,6 +188,7 @@ export function DocumentShareDialog({
   readonly onPrintPdf?: (() => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const [showAllLinks, setShowAllLinks] = useState(false);
   const visibleLinks = [...(shareLinks ? shareLinks : activeShareLinks)].sort((a, b) => {
     const rank = (link: ShareLink): number => {
       if (link.revokedAt !== null) return 2;
@@ -206,36 +275,15 @@ export function DocumentShareDialog({
                 {t("document.shareCreateQuick")}
               </Button>
             </div>
-            {isPendingLinks ? (
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between rounded-lg border bg-muted/35 px-2.5 py-2">
-                  <Skeleton className="h-4 w-24 rounded-full" />
-                  <Skeleton className="size-4 rounded-sm" />
-                </div>
-                <div className="flex items-center justify-between rounded-lg border bg-muted/35 px-2.5 py-2">
-                  <Skeleton className="h-4 w-20 rounded-full" />
-                  <Skeleton className="size-4 rounded-sm" />
-                </div>
-              </div>
-            ) : visibleLinks.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                {t("inspector.noShareLinksDoc")}
-              </p>
-            ) : (
-              <div className="flex flex-col gap-1.5">
-                {visibleLinks.slice(0, 5).map((link) => (
-                  <ShareLinkRow
-                    key={link.id}
-                    link={link}
-                    onRevoke={onRevokeShareLink}
-                    revokeIconClassName="text-destructive-text"
-                    revoking={revokingShareLinkId === link.id}
-                    showUrlCode
-                    url={buildPublicShareUrl(link.token)}
-                  />
-                ))}
-              </div>
-            )}
+            <ShareLinksListContent
+              buildPublicShareUrl={buildPublicShareUrl}
+              isPendingLinks={isPendingLinks}
+              onRevokeShareLink={onRevokeShareLink}
+              onToggleShowAll={() => setShowAllLinks((prev) => !prev)}
+              revokingShareLinkId={revokingShareLinkId}
+              showAllLinks={showAllLinks}
+              visibleLinks={visibleLinks}
+            />
           </section>
 
           {/* 3. Dynamic public site publishing */}
@@ -303,7 +351,7 @@ export function DocumentShareDialog({
         </DialogPanel>
         <DialogFooter variant="bare">
           <Button onClick={() => onOpenChange(false)} size="sm" variant="outline">
-            {t("common.cancel")}
+            {t("common.close")}
           </Button>
         </DialogFooter>
       </DialogPopup>

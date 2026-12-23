@@ -66,10 +66,11 @@ function isOptionSelected<T extends string>(
 
 function findNextEnabledOptionIndex<T extends string>(
   options: readonly SelectPopoverOption<T>[],
+  hasCreateOption: boolean,
   currentIndex: number,
   delta: 1 | -1,
 ): number {
-  const len = options.length;
+  const len = options.length + (hasCreateOption ? 1 : 0);
   if (len === 0) return -1;
   const start =
     currentIndex < 0 || currentIndex >= len
@@ -79,7 +80,7 @@ function findNextEnabledOptionIndex<T extends string>(
       : (currentIndex + delta + len) % len;
   for (let step = 0; step < len; step += 1) {
     const idx = (((start + delta * step) % len) + len) % len;
-    if (!options[idx]?.disabled) return idx;
+    if (idx === options.length || !options[idx]?.disabled) return idx;
   }
   return -1;
 }
@@ -209,11 +210,26 @@ export function SelectPopoverList<T extends string = string>({
   const handleListKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     onKeyDown?.(event);
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+    const hasCreateOption = Boolean(createOption);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       const nextIdx = findNextEnabledOptionIndex(
         options,
+        hasCreateOption,
         effectiveActiveIndex,
         event.key === "ArrowDown" ? 1 : -1,
+      );
+      if (nextIdx >= 0) {
+        event.preventDefault();
+        setActive(nextIdx);
+      }
+      return;
+    }
+    if (event.key === "Home" || event.key === "End") {
+      const nextIdx = findNextEnabledOptionIndex(
+        options,
+        hasCreateOption,
+        -1,
+        event.key === "Home" ? 1 : -1,
       );
       if (nextIdx >= 0) {
         event.preventDefault();
@@ -231,9 +247,14 @@ export function SelectPopoverList<T extends string = string>({
               focusedOption,
             )
           : -1;
-      // Let non-option buttons (e.g. createOption) handle their own native Enter activation.
+      // Let non-option buttons handle their own native Enter activation.
       if (target && target !== event.currentTarget && !focusedOption && target.closest("button")) return;
       const selectionIndex = focusedIndex >= 0 ? focusedIndex : effectiveActiveIndex;
+      if (createOption && selectionIndex === options.length) {
+        event.preventDefault();
+        createOption.onSelect();
+        return;
+      }
       const selectionOption = options[selectionIndex];
       if (selectionOption && !selectionOption.disabled) {
         event.preventDefault();
@@ -281,11 +302,17 @@ export function SelectPopoverList<T extends string = string>({
       )}
       {createOption ? (
         <button
-          aria-selected={false}
-          className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item,0.375rem)] px-2 py-1.5 text-left text-xs font-medium text-primary transition-colors duration-[var(--duration-micro)] hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--border-focus)]"
+          aria-selected={effectiveActiveIndex === options.length}
+          className={cn(
+            "flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item,0.375rem)] px-2 py-1.5 text-left text-xs font-medium text-primary transition-colors duration-[var(--duration-micro)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--border-focus)]",
+            effectiveActiveIndex === options.length ? "bg-accent" : "hover:bg-accent",
+          )}
+          data-active={effectiveActiveIndex === options.length ? "true" : undefined}
+          data-slot="select-popover-option"
           data-testid={createOption.testId}
           onClick={createOption.onSelect}
           onMouseDown={onOptionMouseDown}
+          onMouseEnter={() => setActive(options.length)}
           role="option"
           type="button"
         >

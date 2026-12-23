@@ -230,6 +230,7 @@ export function RagDiagnosticsRows({
   providerName,
   modelName,
   indexedDocs,
+  bucketTotalDocs,
   indexedChunks,
   indexedDimensions,
   lastIndexedAt,
@@ -243,6 +244,7 @@ export function RagDiagnosticsRows({
   | "providerName"
   | "modelName"
   | "indexedDocs"
+  | "bucketTotalDocs"
   | "indexedChunks"
   | "indexedDimensions"
   | "lastIndexedAt"
@@ -250,14 +252,24 @@ export function RagDiagnosticsRows({
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
+  const needsRebuild = bucketTotalDocs > 0 && indexedDocs < bucketTotalDocs;
+  let ragStatusVariant: "secondary" | "warning" | "outline" = "secondary";
+  let ragStatusLabel = t("settings.ragStatusReady");
+  if (bucketTotalDocs === 0) {
+    ragStatusVariant = "outline";
+    ragStatusLabel = t("document.ragStatusEmpty");
+  } else if (needsRebuild) {
+    ragStatusVariant = "warning";
+    ragStatusLabel = t("document.ragStatusNeedsRebuild");
+  }
 
   return (
     <>
       <SettingRow
         badge={
-          <Badge size="sm" variant="secondary">
+          <Badge size="sm" variant={ragStatusVariant}>
             <SparklesIcon className="size-3 text-primary" />
-            {t("settings.ragStatusReady")}
+            {ragStatusLabel}
           </Badge>
         }
         description={t("settings.ragEngineDesc")}

@@ -399,6 +399,41 @@ describe("Workspace Tabs & Split View store", () => {
     }
   });
 
+  test("closeTab fails closed without invoking window.confirm when no confirmDiscard callback is supplied", () => {
+    const store = useWorkspaceTabsStore.getState();
+    store.syncRouteToActiveTab({ path: "/daily", title: "Daily", routeKind: "daily" });
+    const tabAlpha = store.openTab(
+      {
+        path: "/docs/doc_no_confirm",
+        title: "NoConfirm",
+        routeKind: "doc",
+        docId: asDocumentId("doc_no_confirm"),
+        kind: "article",
+      },
+      { inNewTab: true },
+    );
+    let confirmCalled = false;
+    Object.defineProperty(globalThis.window, "confirm", {
+      configurable: true,
+      value: () => {
+        confirmCalled = true;
+        return true;
+      },
+    });
+    const unregisterDirty = registerTabCloseDirtyResolver(() => ({
+      shouldBlock: true,
+      confirmMessage: "Unsaved draft",
+    }));
+    try {
+      const blocked = store.closeTab(tabAlpha.id);
+      expect(blocked).toBeNull();
+      expect(confirmCalled).toBe(false);
+      expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(2);
+    } finally {
+      unregisterDirty();
+    }
+  });
+
   test("manages multi-tab navigation, Cmd+W close, Cmd+Shift+T reopen, and keeps splitDocId intact across tab close", () => {
     const store = useWorkspaceTabsStore.getState();
 

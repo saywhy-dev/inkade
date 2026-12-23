@@ -349,7 +349,7 @@ function BackupImportWorkflow({
               patchFields({ selectedImportFile: null, textPayload: "" });
             }}
             onRollback={() =>
-              rollbackMutation.mutate({ batchId: workflow.commit.batchId, force: false })
+              rollbackMutation.mutateAsync({ batchId: workflow.commit.batchId, force: false })
             }
             rollbackLoading={rollbackMutation.isPending}
             rolledBack={workflow.rolledBack}

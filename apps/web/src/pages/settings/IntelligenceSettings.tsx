@@ -174,6 +174,7 @@ export function IntelligenceSettings(): React.ReactElement {
         title={t("settings.techDiagnosticsTitle")}
       >
         <RagDiagnosticsRows
+          bucketTotalDocs={s.bucketTotalDocs}
           indexedChunks={s.indexedChunks}
           indexedDimensions={s.indexedDimensions}
           indexedDocs={s.indexedDocs}

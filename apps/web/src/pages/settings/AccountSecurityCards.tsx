@@ -200,6 +200,7 @@ export function AccountSessionsCard({
   const isSessionsUnauthorized =
     sessionsQuery.error instanceof InkadeApiError && sessionsQuery.error.status === 401;
   const requireRelogin = isAuthUnavailable || isSessionsUnauthorized;
+  const isSessionsError = sessionsQuery.isError && !requireRelogin;
 
   if (sessionsQuery.isPending && !requireRelogin) {
     return <SettingsGroupSkeleton rows={2} showGroupHeader variant="account" />;
@@ -218,67 +219,87 @@ export function AccountSessionsCard({
     });
   }
 
+  let sessionsContent: React.ReactNode;
+  if (requireRelogin) {
+    sessionsContent = (
+      <div
+        className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5"
+        data-testid="account-sessions-relogin-hint"
+      >
+        <MonitorIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
+        <span>{t("settings.sessionsRequireRelogin")}</span>
+      </div>
+    );
+  } else if (isSessionsError) {
+    sessionsContent = (
+      <div
+        className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 text-xs text-destructive-text sm:px-5"
+        data-testid="account-sessions-error"
+        role="alert"
+      >
+        <span>{t("common.errorTitle")}</span>
+        <Button onClick={() => void sessionsQuery.refetch()} size="xs" type="button" variant="outline">
+          {t("common.retry")}
+        </Button>
+      </div>
+    );
+  } else if (sessions.length === 0) {
+    sessionsContent = (
+      <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
+        <MonitorIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
+        <span>{t("settings.accountSessionsEmpty")}</span>
+      </div>
+    );
+  } else {
+    sessionsContent = sessions.map((session, index) => (
+      <SettingRow
+        badge={
+          session.isCurrent ? (
+            <Badge size="sm" variant="success">
+              {t("settings.accountSessionCurrentBadge")}
+            </Badge>
+          ) : undefined
+        }
+        description={t("settings.accountSessionMeta", {
+          ip: session.ipAddress ?? "—",
+          created: formatTimestamp(session.createdAt, { variant: "short" }),
+          expires: formatTimestamp(session.expiresAt, { variant: "short" }),
+        })}
+        highlighted={highlighted && index === 0}
+        key={session.id}
+        settingId={index === 0 ? "account-sessions" : undefined}
+        title={
+          <span className="inline-flex items-center gap-2">
+            <MonitorIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">
+              {session.userAgent?.trim() || t("settings.accountSessionUnknownDevice")}
+            </span>
+          </span>
+        }
+      >
+        {!session.isCurrent ? (
+          <Button
+            disabled={revokeMutation.isPending}
+            onClick={() => setPendingRevokeSessionId(session.id)}
+            size="xs"
+            type="button"
+            variant="destructive-outline"
+          >
+            <LogoutIcon className="size-3.5" />
+            <span>{t("settings.accountSessionRevokeAction")}</span>
+          </Button>
+        ) : null}
+      </SettingRow>
+    ));
+  }
+
   return (
     <>
     <SettingsGroup
       description={t("settings.accountSessionsDesc")}
       title={t("settings.accountSessionsTitle")}
     >
-      {requireRelogin ? (
-        <div
-          className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5"
-          data-testid="account-sessions-relogin-hint"
-        >
-          <MonitorIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
-          <span>{t("settings.sessionsRequireRelogin")}</span>
-        </div>
-      ) : sessions.length === 0 ? (
-        <div className="flex items-center gap-2.5 px-4 py-3 text-xs text-muted-foreground sm:px-5">
-          <MonitorIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
-          <span>{t("settings.accountSessionsEmpty")}</span>
-        </div>
-      ) : (
-        sessions.map((session, index) => (
-          <SettingRow
-            badge={
-              session.isCurrent ? (
-                <Badge size="sm" variant="success">
-                  {t("settings.accountSessionCurrentBadge")}
-                </Badge>
-              ) : undefined
-            }
-            description={t("settings.accountSessionMeta", {
-              ip: session.ipAddress ?? "—",
-              created: formatTimestamp(session.createdAt, { variant: "short" }),
-              expires: formatTimestamp(session.expiresAt, { variant: "short" }),
-            })}
-            highlighted={highlighted && index === 0}
-            key={session.id}
-            settingId={index === 0 ? "account-sessions" : undefined}
-            title={
-              <span className="inline-flex items-center gap-2">
-                <MonitorIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">
-                  {session.userAgent?.trim() || t("settings.accountSessionUnknownDevice")}
-                </span>
-              </span>
-            }
-          >
-            {!session.isCurrent ? (
-              <Button
-                disabled={revokeMutation.isPending}
-                onClick={() => setPendingRevokeSessionId(session.id)}
-                size="xs"
-                type="button"
-                variant="destructive-outline"
-              >
-                <LogoutIcon className="size-3.5" />
-                <span>{t("settings.accountSessionRevokeAction")}</span>
-              </Button>
-            ) : null}
-          </SettingRow>
-        ))
-      )}
+      {sessionsContent}
     </SettingsGroup>
     <ConfirmActionDialog
       confirmLabel={t("settings.accountSessionRevokeAction")}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { cn, EditorPopoverSurface, Separator } from "@inkade/ui";
+import { cn, EditorPopoverSurface, inkadeNotifier, Separator } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
 import {
   AlignCenterIcon,
@@ -166,7 +166,15 @@ function EditorTableCopySubItems({
     const matrix = extractActiveTableMatrix(editor);
     if (matrix.length === 0) return;
     const text = format === "markdown" ? formatMatrixAsGfmMarkdown(matrix) : formatMatrixAsCsv(matrix);
-    void navigator.clipboard?.writeText(text);
+    const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
+    if (!clipboard?.writeText) {
+      inkadeNotifier.error(t("controlUi.copyFailed"));
+      return;
+    }
+    void clipboard
+      .writeText(text)
+      .then(() => inkadeNotifier.success(t("common.copied")))
+      .catch((err: unknown) => inkadeNotifier.error(t("controlUi.copyFailed"), err));
   };
   return (
     <>
@@ -193,6 +201,7 @@ interface TableSubmenuRowProps {
   readonly onScheduleClose: () => void;
   readonly onCancelClose: () => void;
   readonly onToggleSubmenu: (id: Exclude<TableSubmenuId, null>) => void;
+  readonly onCloseSubmenu: () => void;
   readonly children: React.ReactNode;
 }
 
@@ -207,9 +216,12 @@ function TableSubmenuRow({
   onScheduleClose,
   onCancelClose,
   onToggleSubmenu,
+  onCloseSubmenu,
   children,
 }: TableSubmenuRowProps): React.ReactElement {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const submenuRef = useRef<HTMLDivElement | null>(null);
+  const pendingFocusRef = useRef(false);
   const [placement, setPlacement] = useState<SubmenuPlacement>({ left: 0, top: 0 });
   const isOpen = openSubmenu === id;
 
@@ -225,9 +237,47 @@ function TableSubmenuRow({
   }, [isMobile, itemCount]);
 
   useEffect(() => {
-    if (!isOpen || isMobile) return;
-    updatePlacement();
+    if (!isOpen) return;
+    if (!isMobile) updatePlacement();
+    if (pendingFocusRef.current) {
+      pendingFocusRef.current = false;
+      const firstItem = submenuRef.current?.querySelector<HTMLElement>(
+        '[role="menuitem"]:not([disabled])',
+      );
+      firstItem?.focus();
+    }
   }, [isMobile, isOpen, updatePlacement]);
+
+  const handleSubmenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === "ArrowLeft" || event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      onCloseSubmenu();
+      triggerRef.current?.focus();
+      return;
+    }
+    if (
+      event.key !== "ArrowDown" &&
+      event.key !== "ArrowUp" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+    const items = submenuRef.current
+      ? Array.from(submenuRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])'))
+      : [];
+    if (items.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const currentIdx =
+      event.target instanceof HTMLElement ? items.indexOf(event.target) : -1;
+    let nextIdx = 0;
+    if (event.key === "ArrowDown") nextIdx = (currentIdx + 1) % items.length;
+    else if (event.key === "ArrowUp") nextIdx = (currentIdx - 1 + items.length) % items.length;
+    else if (event.key === "End") nextIdx = items.length - 1;
+    items[nextIdx]?.focus();
+  };
 
   return (
     <div>
@@ -239,6 +289,23 @@ function TableSubmenuRow({
         onClick={() => {
           updatePlacement();
           onToggleSubmenu(id);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowRight") {
+            event.preventDefault();
+            event.stopPropagation();
+            onCancelClose();
+            updatePlacement();
+            if (isOpen) {
+              const firstItem = submenuRef.current?.querySelector<HTMLElement>(
+                '[role="menuitem"]:not([disabled])',
+              );
+              firstItem?.focus();
+            } else {
+              pendingFocusRef.current = true;
+              onHoverOpen(id);
+            }
+          }
         }}
         onMouseEnter={() => {
           if (isMobile) return;
@@ -267,6 +334,8 @@ function TableSubmenuRow({
         <div
           className="my-0.5 ml-3 flex flex-col gap-0.5 border-l border-border/60 pl-2"
           data-slot="editor-context-menu-submenu"
+          onKeyDown={handleSubmenuKeyDown}
+          ref={submenuRef}
           role="menu"
         >
           {children}
@@ -276,13 +345,15 @@ function TableSubmenuRow({
       {isOpen && !isMobile ? (
         <EditorPortal anchor={triggerRef}>
           <EditorPopoverSurface
-            className="fixed z-[calc(var(--z-popup)+1)] w-44"
+            className="fixed z-[calc(var(--z-popup)+1)] max-h-[calc(100dvh-2rem)] w-44 overflow-y-auto"
             data-slot="editor-context-menu-submenu"
             density="menu"
+            onKeyDown={handleSubmenuKeyDown}
             onMouseEnter={onCancelClose}
             onMouseLeave={onScheduleClose}
             role="menu"
             style={{ left: `${placement.left}px`, top: `${placement.top}px` }}
+            surfaceRef={submenuRef}
           >
             {children}
           </EditorPopoverSurface>
@@ -377,6 +448,7 @@ export function EditorTableContextItems({
         itemCount={4}
         label={t("editor.tableGroupMove")}
         onCancelClose={cancelClose}
+        onCloseSubmenu={closeImmediately}
         onHoverOpen={setOpenSubmenu}
         onScheduleClose={scheduleClose}
         onToggleSubmenu={toggleSubmenu}
@@ -392,6 +464,7 @@ export function EditorTableContextItems({
         itemCount={6}
         label={t("editor.tableGroupFormat")}
         onCancelClose={cancelClose}
+        onCloseSubmenu={closeImmediately}
         onHoverOpen={setOpenSubmenu}
         onScheduleClose={scheduleClose}
         onToggleSubmenu={toggleSubmenu}
@@ -407,6 +480,7 @@ export function EditorTableContextItems({
         itemCount={2}
         label={t("editor.tableGroupCopy")}
         onCancelClose={cancelClose}
+        onCloseSubmenu={closeImmediately}
         onHoverOpen={setOpenSubmenu}
         onScheduleClose={scheduleClose}
         onToggleSubmenu={toggleSubmenu}

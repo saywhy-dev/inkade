@@ -143,7 +143,11 @@ function AudioTranscribeDialog({
           <input
             accept="audio/*,.mp3,.wav,.m4a,.webm,.ogg"
             className="hidden"
-            onChange={(e) => onSelectFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => {
+              const file = e.target.files?.[0] ?? null;
+              e.target.value = "";
+              onSelectFile(file);
+            }}
             ref={audioFileRef}
             type="file"
           />

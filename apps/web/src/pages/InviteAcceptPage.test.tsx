@@ -228,4 +228,82 @@ describe("InviteAcceptPage public invitation flow", () => {
       await handle.unmount();
     }
   });
+
+  it("hides raw userId UUID when tokenName is empty and offers Retry on transient 5xx preview errors", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let failCount = 0;
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/api/v1/invitations/tok_invite_uuid")) {
+        failCount += 1;
+        if (failCount === 1) {
+          return Promise.resolve(
+            jsonRes({ error: { code: "INTERNAL_ERROR", message: "Temporary outage" } }, 500),
+          );
+        }
+        return Promise.resolve(
+          jsonRes({
+            invitation: {
+              workspaceId: asWorkspaceId("ws_invited_uuid"),
+              workspaceName: "Safe Lab",
+              workspaceSlug: "safe-lab",
+              role: "viewer",
+              email: "",
+              expiresAt: "2026-12-30T00:00:00.000Z",
+              status: "pending",
+            },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/bootstrap")) {
+        return Promise.resolve(
+          jsonRes({ initialized: true, hasUsers: true, allowSignup: true, authMode: "better-auth", workspace: null }),
+        );
+      }
+      if (url.endsWith("/api/v1/whoami")) {
+        return Promise.resolve(
+          jsonRes({
+            workspaceId: asWorkspaceId("ws_default"),
+            principalKind: "user",
+            tokenId: null,
+            tokenName: "",
+            userId: asUserId("usr_secret_uuid_12345"),
+            scope: { permission: "admin", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+            visibleSpaces: [],
+            effectiveSummary: {
+              permission: "admin",
+              allowedSpaceIds: "*",
+              includeDescendants: true,
+              tagAllowlist: null,
+              allowedEntityTypes: null,
+              denyHardDelete: false,
+            },
+          }),
+        );
+      }
+      return Promise.resolve(jsonRes({}, 404));
+    });
+    const router = makeInviteRouter("tok_invite_uuid");
+    const handle = await renderWithApp(<RouterProvider router={router} />, {
+      container: harness.container,
+      client,
+    });
+    try {
+      const retryBtn = await waitForCondition(
+        () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="invite-retry-btn"]'),
+        { label: "retry button rendered for transient 500" },
+      );
+      act(() => {
+        retryBtn.click();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="invite-accept-submit"]'),
+        { label: "invite recovered after retry" },
+      );
+      expect(harness.container.querySelector('[data-testid="invite-current-account"]')).toBeNull();
+      expect(harness.container.textContent).not.toContain("usr_secret_uuid_12345");
+    } finally {
+      await handle.unmount();
+    }
+  });
 });

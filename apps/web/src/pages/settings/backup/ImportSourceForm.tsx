@@ -9,6 +9,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
+  cn,
   Select,
   SelectItem,
   SelectPopup,
@@ -19,7 +20,7 @@ import {
 } from "@inkade/ui";
 import { CloseIcon, CloudUploadIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { SpacePicker } from "../../../features/shell/pickers/SpacePicker.tsx";
 
 export interface ImportSourceFormProps {
@@ -59,6 +60,14 @@ function ImportFileAndPayloadFields({
 }: ImportFileAndPayloadFieldsProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const importFileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const applyPickedFile = (file: File | null): void => {
+    onFileChange(file);
+    if (file && file.name.toLowerCase().endsWith(".docx")) {
+      onFormatChange("docx");
+    }
+  };
 
   return (
     <>
@@ -69,17 +78,33 @@ function ImportFileAndPayloadFields({
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0] ?? null;
-            onFileChange(file);
-            if (file && file.name.toLowerCase().endsWith(".docx")) {
-              onFormatChange("docx");
-            }
+            e.target.value = "";
+            applyPickedFile(file);
           }}
           ref={importFileRef}
           type="file"
         />
         <div
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border bg-muted/30 p-3"
+          className={cn(
+            "flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-3 transition-colors",
+            dragging ? "border-primary bg-primary/8" : "border-border bg-muted/30",
+          )}
+          data-dragging={dragging ? "true" : undefined}
           data-dropzone="true"
+          onDragLeave={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+            setDragging(false);
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!dragging) setDragging(true);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            const file = e.dataTransfer.files?.[0] ?? null;
+            if (file) applyPickedFile(file);
+          }}
         >
           <Button onClick={() => importFileRef.current?.click()} size="xs" type="button" variant="outline">
             <CloudUploadIcon />

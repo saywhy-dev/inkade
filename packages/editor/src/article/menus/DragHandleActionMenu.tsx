@@ -120,6 +120,7 @@ export function DragHandleActionMenu({
     <MenuPopup align="start">
       <div className="p-1.5 pb-1">
         <Input
+          autoFocus
           className="h-7 text-xs"
           onChange={(e) => onChangeFilter(e.target.value)}
           onKeyDown={(e) => {
@@ -127,7 +128,33 @@ export function DragHandleActionMenu({
               e.stopPropagation();
               return;
             }
-            if (e.key !== "Escape") e.stopPropagation();
+            if (e.key === "Escape") return;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
+              const menuRoot = e.currentTarget.closest<HTMLElement>('[role="menu"]');
+              const items = menuRoot
+                ? Array.from(menuRoot.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled]):not([disabled])'))
+                : [];
+              if (items.length > 0) {
+                e.preventDefault();
+                e.stopPropagation();
+                const target = e.key === "ArrowUp" || e.key === "End" ? items.at(-1) : items[0];
+                target?.focus();
+              }
+              return;
+            }
+            if (e.key === "Enter") {
+              const menuRoot = e.currentTarget.closest<HTMLElement>('[role="menu"]');
+              const firstItem = menuRoot?.querySelector<HTMLElement>(
+                '[role="menuitem"]:not([data-disabled]):not([disabled])',
+              );
+              if (firstItem) {
+                e.preventDefault();
+                e.stopPropagation();
+                firstItem.click();
+              }
+              return;
+            }
+            e.stopPropagation();
           }}
           placeholder={t("editor.filterActionsPlaceholder")}
           size="sm"

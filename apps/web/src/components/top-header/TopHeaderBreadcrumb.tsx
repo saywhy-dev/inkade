@@ -21,6 +21,7 @@ interface BreadcrumbContext {
   readonly spaces: readonly Space[];
   readonly docs: readonly DocumentSummary[];
   readonly inspectorDoc: DocumentRecord | null;
+  readonly docMissing?: boolean | undefined;
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
 }
 
@@ -41,6 +42,7 @@ export function resolveMobileRouteMeta({
   spaces,
   docs,
   inspectorDoc,
+  docMissing = false,
   t,
 }: BreadcrumbContext): MobileRouteMeta {
   const { rule, entities } = matchRouteMeta({ pathname, searchStr, isSettingsRoute });
@@ -75,7 +77,7 @@ export function resolveMobileRouteMeta({
     const doc = resolveDocumentFromRoute(entities.docId, docs, inspectorDoc);
     return {
       icon: doc ? <DocumentKindIcon kind={doc.kind} size="xs" /> : null,
-      label: doc?.title ?? t("common.loading"),
+      label: doc?.title ?? (docMissing ? t("document.notFoundTitle") : t("common.loading")),
       meta: null,
     };
   }
@@ -93,6 +95,7 @@ export function TopHeaderBreadcrumb({
   spaces,
   docs,
   inspectorDoc,
+  docMissing = false,
 }: Omit<BreadcrumbContext, "t">): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { rule, entities, isSettings } = matchRouteMeta({ pathname, searchStr, isSettingsRoute });
@@ -204,7 +207,7 @@ export function TopHeaderBreadcrumb({
         ))}
         {doc ? <DocumentKindIcon kind={doc.kind} size="xs" /> : null}
         <span className="truncate font-medium text-foreground">
-          {doc?.title ?? t("common.loading")}
+          {doc?.title ?? (docMissing ? t("document.notFoundTitle") : t("common.loading"))}
         </span>
       </div>
     );

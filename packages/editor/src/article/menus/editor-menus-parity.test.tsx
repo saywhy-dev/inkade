@@ -437,4 +437,40 @@ describe("Article editor Linear-parity menus & table edge geometry", () => {
     const menuTrigger = domEnv!.container.querySelector('[data-testid="table-edge-menu-trigger"]')!;
     expect(menuTrigger.textContent?.trim()).toBe("");
   });
+
+  it("supports keyboard navigation and ArrowRight/ArrowLeft table submenu control on desktop EditorContextMenu", async () => {
+    const ed = createTableEditor();
+    root = createRoot(domEnv!.container);
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
+    await act(async () => {
+      root!.render(
+        <EditorContextMenu
+          editor={ed}
+          menuState={{ x: 200, y: 200, href: null, wikilinkTarget: null, inTable: true }}
+          onClose={() => undefined}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    const menu = document.querySelector<HTMLElement>('[data-slot="editor-context-menu"]')!;
+    expect(menu.getAttribute("aria-label")).toBeTruthy();
+    const moveTrigger = menu.querySelector<HTMLButtonElement>('[data-testid="table-submenu-move"]')!;
+    await act(async () => {
+      moveTrigger.focus();
+      moveTrigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    const submenu = document.querySelector<HTMLElement>('[data-slot="editor-context-menu-submenu"]');
+    expect(submenu).not.toBeNull();
+    const firstSubItem = submenu?.querySelector<HTMLButtonElement>('[role="menuitem"]');
+    expect(firstSubItem).toBeTruthy();
+    expect(document.activeElement).toBe(firstSubItem ?? null);
+    await act(async () => {
+      firstSubItem!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(document.querySelector('[data-slot="editor-context-menu-submenu"]')).toBeNull();
+    expect(document.activeElement).toBe(moveTrigger);
+  });
 });

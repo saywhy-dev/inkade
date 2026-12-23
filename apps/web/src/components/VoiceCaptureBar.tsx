@@ -128,10 +128,11 @@ function VoiceRecorderStatusControl({
 }
 
 function VoiceSuggestedActionsList({
-  suggestedItems, addedItems, onAddTodo,
+  suggestedItems, addedItems, addingItems, onAddTodo,
 }: {
   readonly suggestedItems: readonly string[];
   readonly addedItems: ReadonlySet<string>;
+  readonly addingItems: ReadonlySet<string>;
   readonly onAddTodo: (text: string) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -141,13 +142,20 @@ function VoiceSuggestedActionsList({
       <div className="flex flex-wrap gap-1.5">
         {suggestedItems.map((item) => {
           const added = addedItems.has(item);
+          const adding = addingItems.has(item);
           return (
             <Button
               className={cn(
                 "h-[var(--inkade-pill-h-chip)] max-w-full rounded-full px-2 text-[length:var(--inkade-pill-text)]",
                 added && "border-success-border bg-success-subtle text-success-text",
               )}
-              disabled={added} key={item} onClick={() => onAddTodo(item)} size="xs" type="button" variant="outline"
+              disabled={added || adding}
+              key={item}
+              loading={adding}
+              onClick={() => onAddTodo(item)}
+              size="xs"
+              type="button"
+              variant="outline"
             >
               <CheckCircleIcon className="size-3 shrink-0" />
               <span className="truncate">{item}</span>
@@ -171,12 +179,16 @@ export function StandaloneVoiceCaptureBar({
   const { t } = useInkadeTranslation();
   const recorder = useVoiceRecorder("auto");
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const submittingRef = useRef(false);
+  const addingTodoRef = useRef(new Set<string>());
   const [submitting, setSubmitting] = useState(false);
   const [mergeWithNotes, setMergeWithNotes] = useState(Boolean(userNotesMarkdown?.trim()));
   const [suggestedItems, setSuggestedItems] = useState<readonly string[]>([]);
   const [addedItems, setAddedItems] = useState<ReadonlySet<string>>(() => new Set());
+  const [addingItems, setAddingItems] = useState<ReadonlySet<string>>(() => new Set());
 
   const submitBlob = useCallback(async (blob: Blob, filename = `voice-${Date.now()}.webm`) => {
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const mode: AudioTranscribeMode = mergeWithNotes ? "merge_notes" : "raw_only";
@@ -206,16 +218,28 @@ export function StandaloneVoiceCaptureBar({
     } catch (err) {
       inkadeNotifier.error(t("voice.transcribeFailedToast"), err);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }, [client.ingestAudio, dailyDate, mergeWithNotes, onInvalidateDaily, onInvalidateDocuments, onTranscribed, recorder.languageHint, spaceId, t, target, targetDocumentId, title, userNotesMarkdown]);
 
   const handleStopAndSave = async () => {
-    try { const blob = await recorder.stopRecording(); if (blob) await submitBlob(blob); }
-    catch (err) { inkadeNotifier.error(t("voice.transcribeFailedToast"), err); }
+    if (submitting || submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      const blob = await recorder.stopRecording();
+      if (blob) await submitBlob(blob);
+    } catch (err) {
+      inkadeNotifier.error(t("voice.transcribeFailedToast"), err);
+    } finally {
+      submittingRef.current = false;
+    }
   };
 
   const handleAddSuggestedTodo = async (text: string) => {
+    if (addedItems.has(text) || addingTodoRef.current.has(text)) return;
+    addingTodoRef.current.add(text);
+    setAddingItems((prev) => new Set([...prev, text]));
     try {
       const targetDate = dailyDate ?? todayLocalDateString();
       const daily = await client.documents.getDaily(targetDate);
@@ -223,7 +247,16 @@ export function StandaloneVoiceCaptureBar({
       onInvalidateDaily?.(targetDate);
       setAddedItems((prev) => new Set([...prev, text]));
       inkadeNotifier.success(t("voice.addedActionItemToast"));
-    } catch (err) { inkadeNotifier.error(t("voice.transcribeFailedToast"), err); }
+    } catch (err) {
+      inkadeNotifier.error(t("document.voiceAddTodoFailedToast"), err);
+    } finally {
+      addingTodoRef.current.delete(text);
+      setAddingItems((prev) => {
+        const next = new Set(prev);
+        next.delete(text);
+        return next;
+      });
+    }
   };
 
   const cycleLanguage = () => {
@@ -282,7 +315,7 @@ export function StandaloneVoiceCaptureBar({
           <VoiceRecordingTrailingActions isActive={recorder.status === "recording" || recorder.status === "paused"} onCancel={recorder.cancelRecording} onClose={onClose} onStopAndSave={() => void handleStopAndSave()} submitting={submitting} />
         </div>
       </div>
-      {suggestedItems.length > 0 && <VoiceSuggestedActionsList addedItems={addedItems} onAddTodo={(item) => void handleAddSuggestedTodo(item)} suggestedItems={suggestedItems} />}
+      {suggestedItems.length > 0 && <VoiceSuggestedActionsList addedItems={addedItems} addingItems={addingItems} onAddTodo={(item) => void handleAddSuggestedTodo(item)} suggestedItems={suggestedItems} />}
     </div>
   );
 }

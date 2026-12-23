@@ -47,7 +47,11 @@ function defaultCreateNote(): void {
 }
 
 function defaultCaptureLink(): void {
-  useWorkspaceShellStore.getState().openQuickCapture({ intent: QUICK_CAPTURE_INTENTS.byKey.Note, destination: QUICK_CAPTURE_DESTINATIONS.byKey.Inbox });
+  useWorkspaceShellStore.getState().openQuickCapture({
+    intent: QUICK_CAPTURE_INTENTS.byKey.Note,
+    destination: QUICK_CAPTURE_DESTINATIONS.byKey.Inbox,
+    showUrlField: true,
+  });
 }
 
 function defaultCreateSpace(): void {

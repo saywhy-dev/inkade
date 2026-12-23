@@ -80,7 +80,6 @@ export function FilterChip({
       <span className="inline-flex min-w-0 items-center gap-1 truncate">{children}</span>
       {count !== undefined ? (
         <span
-          aria-hidden="true"
           className={cn(
             "shrink-0 text-[11px] leading-none tabular-nums",
             active ? "opacity-90" : "opacity-75",

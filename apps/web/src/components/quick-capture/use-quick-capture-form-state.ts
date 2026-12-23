@@ -44,6 +44,7 @@ function hasPrefillContent(prefill: QuickCapturePrefill | null): boolean {
     prefill?.title?.trim() ||
       prefill?.text?.trim() ||
       prefill?.sourceUrl?.trim() ||
+      prefill?.showUrlField ||
       prefill?.intent ||
       prefill?.destination ||
       prefill?.projectId ||
@@ -70,6 +71,7 @@ function getPrefillSignature(prefill: QuickCapturePrefill | null): string {
     prefill.title ?? "",
     prefill.text ?? "",
     prefill.sourceUrl ?? "",
+    prefill.showUrlField ? "1" : "0",
     prefill.scheduledDate ?? "",
     prefill.scheduledSlot ?? "",
     prefill.priority ?? "",
@@ -216,7 +218,7 @@ export function useQuickCaptureFormState({
       reset(init.formValues);
       setUi({
         ...INITIAL_CAPTURE_UI,
-        showUrlField: Boolean(init.nextUrl),
+        showUrlField: Boolean(init.nextUrl || prefill?.showUrlField),
         showTagsField: init.hasTags,
         ingestSpaceId: defaultInboxSpaceId,
       });

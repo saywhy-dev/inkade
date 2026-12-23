@@ -13,7 +13,7 @@ import {
 } from "@inkade/ui";
 import { AlertTriangleIcon, CheckCircleIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { getDocumentKindLabel } from "../../features/shell/document-kind-ui-registry.ts";
 
 const PREVIEW_VISIBLE_LIMIT = 80;
@@ -150,6 +150,7 @@ export function BackupImportPreviewPanel({
 }: BackupImportPreviewPanelProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [expanded, setExpanded] = useState(false);
+  const commitGuardRef = useRef(false);
   const visibleItems = expanded
     ? previewResult.items
     : previewResult.items.slice(0, PREVIEW_VISIBLE_LIMIT);
@@ -174,11 +175,19 @@ export function BackupImportPreviewPanel({
         />
       </div>
       <div className="flex items-center justify-between gap-2">
-        <Button onClick={onBack} size="sm" type="button" variant="outline">{t("importHub.backBtn")}</Button>
+        <Button disabled={commitLoading} onClick={onBack} size="sm" type="button" variant="outline">{t("importHub.backBtn")}</Button>
         <Button
           disabled={commitLoading}
           loading={commitLoading}
-          onClick={onCommit}
+          onClick={() => {
+            if (commitLoading || commitGuardRef.current) return;
+            commitGuardRef.current = true;
+            try {
+              onCommit();
+            } finally {
+              commitGuardRef.current = false;
+            }
+          }}
           size="sm"
           type="button"
         >
@@ -193,7 +202,7 @@ export interface BackupImportResultPanelProps {
   readonly commitResult: ImportCommitResult;
   readonly rollbackLoading: boolean;
   readonly rolledBack: boolean;
-  readonly onRollback: () => void;
+  readonly onRollback: () => Promise<unknown> | void;
   readonly onReset: () => void;
 }
 
@@ -206,6 +215,9 @@ export function BackupImportResultPanel({
 }: BackupImportResultPanelProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [rollbackPendingLocal, setRollbackPendingLocal] = useState(false);
+  const rollbackGuardRef = useRef(false);
+  const effectiveRollbackPending = rollbackLoading || rollbackPendingLocal;
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-success-border bg-success-subtle p-4">
@@ -251,12 +263,34 @@ export function BackupImportResultPanel({
         })}
         destructive
         onConfirm={() => {
+          if (effectiveRollbackPending || rollbackGuardRef.current) return;
+          const result = onRollback();
+          if (result && typeof result.then === "function") {
+            rollbackGuardRef.current = true;
+            setRollbackPendingLocal(true);
+            void result
+              .then(
+                () => {
+                  setConfirmOpen(false);
+                },
+                () => {
+                  // Error toast is handled by the caller mutation.
+                },
+              )
+              .finally(() => {
+                rollbackGuardRef.current = false;
+                setRollbackPendingLocal(false);
+              });
+            return;
+          }
           setConfirmOpen(false);
-          onRollback();
         }}
-        onOpenChange={setConfirmOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && effectiveRollbackPending) return;
+          setConfirmOpen(nextOpen);
+        }}
         open={confirmOpen}
-        pending={rollbackLoading}
+        pending={effectiveRollbackPending}
         testId="import-rollback-confirm-dialog"
         title={t("wave1Ui.importRollbackConfirmTitle")}
       />

@@ -1,5 +1,6 @@
 import { clamp, type DocumentId, type DocumentKind } from "@inkade/core";
 import { t } from "@inkade/i18n";
+import { inkadeNotifier } from "@inkade/ui";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { flushActiveSaveHandlers } from "../../lib/shortcuts.ts";
@@ -112,12 +113,11 @@ function confirmOrBlockDirtyTabClose(
     return { allowed: true, dirtyState: null };
   }
   const message = dirtyState.confirmMessage || t("document.unsavedConfirmMessage");
-  const confirmed = options?.confirmDiscard
-    ? options.confirmDiscard(message)
-    : typeof window !== "undefined" && typeof window.confirm === "function"
-      ? window.confirm(message)
-      : false;
+  const confirmed = options?.confirmDiscard ? options.confirmDiscard(message) : false;
   if (!confirmed) {
+    if (!options?.confirmDiscard) {
+      inkadeNotifier.warning(message);
+    }
     return { allowed: false, dirtyState };
   }
   dirtyState.onDiscardAndClose?.();

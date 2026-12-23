@@ -18,7 +18,7 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { Fragment, useState } from "react";
-import { cn, EditorPopoverSurface, Input, Kbd } from "@inkade/ui";
+import { cn, EditorPopoverSurface, Input, isImeReactKeyEvent, Kbd } from "@inkade/ui";
 import type { NodeActionMenuState, OutlineDeferTarget } from "./types.ts";
 
 export interface OutlineNodeActionMenuProps {
@@ -277,6 +277,7 @@ export function OutlineNodeActionMenu({
 }: OutlineNodeActionMenuProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [filterQuery, setFilterQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
   const normalizedFilter = filterQuery.trim().toLowerCase();
 
   const descriptors = buildNodeActionDescriptors({
@@ -311,11 +312,57 @@ export function OutlineNodeActionMenu({
         action.keywords.toLowerCase().includes(normalizedFilter)),
   );
 
+  const clampedActiveIndex =
+    visibleActions.length > 0
+      ? Math.max(0, Math.min(activeIndex, visibleActions.length - 1))
+      : -1;
+
+  const runAction = (action: NodeActionDescriptor): void => {
+    const target = nodeMenu;
+    onClose();
+    action.execute(target);
+  };
+
+  const handleMenuNavigationKey = (e: React.KeyboardEvent<HTMLElement>): void => {
+    if (isImeReactKeyEvent(e)) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+    if (visibleActions.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      e.stopPropagation();
+      setActiveIndex((prev) => (prev + 1) % visibleActions.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      e.stopPropagation();
+      setActiveIndex((prev) => (prev - 1 + visibleActions.length) % visibleActions.length);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      e.stopPropagation();
+      setActiveIndex(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      e.stopPropagation();
+      setActiveIndex(visibleActions.length - 1);
+    } else if (e.key === "Enter" && clampedActiveIndex >= 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      const targetAction = visibleActions[clampedActiveIndex];
+      if (targetAction) runAction(targetAction);
+    }
+  };
+
   return (
     <EditorPopoverSurface
+      aria-label={t("outline.nodeActionsTitle")}
       className="fixed w-60"
       data-inkade-node-menu="true"
       density="menu"
+      onKeyDown={handleMenuNavigationKey}
       role="menu"
       style={
         coords
@@ -330,10 +377,29 @@ export function OutlineNodeActionMenu({
 
       <div className="px-1.5 pb-1.5">
         <Input
+          autoFocus
           className="h-7 text-xs"
-          onChange={(e) => setFilterQuery(e.target.value)}
+          onChange={(e) => {
+            setFilterQuery(e.target.value);
+            setActiveIndex(0);
+          }}
           onKeyDown={(e) => {
-            if (e.key !== "Escape") e.stopPropagation();
+            if (isImeReactKeyEvent(e)) {
+              e.stopPropagation();
+              return;
+            }
+            if (
+              e.key === "ArrowDown" ||
+              e.key === "ArrowUp" ||
+              e.key === "Home" ||
+              e.key === "End" ||
+              e.key === "Enter" ||
+              e.key === "Escape"
+            ) {
+              handleMenuNavigationKey(e);
+              return;
+            }
+            e.stopPropagation();
           }}
           placeholder={t("editor.filterActionsPlaceholder")}
           size="sm"
@@ -349,11 +415,20 @@ export function OutlineNodeActionMenu({
         visibleActions.map((action, idx) => {
           const prevGroup = idx > 0 ? visibleActions[idx - 1]?.group : undefined;
           const showGroupDivider = prevGroup !== undefined && prevGroup !== action.group;
+          const isActive = idx === clampedActiveIndex;
+          let rowToneClass = isActive
+            ? "bg-accent text-accent-foreground"
+            : "text-foreground hover:bg-accent";
+          if (action.tone === "destructive") {
+            rowToneClass = isActive
+              ? "bg-destructive/12 text-destructive-text"
+              : "text-destructive-text hover:bg-destructive/12";
+          }
           return (
             <Fragment key={action.id}>
               {showGroupDivider && (
                 <>
-                  <div aria-hidden="true" className="my-1 h-px bg-border/70" />
+                  <div className="my-1 h-px bg-border/70" role="separator" />
                   {action.group === "defer" && (
                     <div className="px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
                       {t("outline.deferMenuTitle")}
@@ -364,15 +439,11 @@ export function OutlineNodeActionMenu({
               <button
                 className={cn(
                   "flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs transition-colors",
-                  action.tone === "destructive"
-                    ? "text-destructive-text hover:bg-destructive/12"
-                    : "text-foreground hover:bg-accent",
+                  rowToneClass,
                 )}
-                onClick={() => {
-                  const target = nodeMenu;
-                  onClose();
-                  action.execute(target);
-                }}
+                data-active={isActive ? "true" : undefined}
+                onClick={() => runAction(action)}
+                onMouseEnter={() => setActiveIndex(idx)}
                 role="menuitem"
                 type="button"
               >

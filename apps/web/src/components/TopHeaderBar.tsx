@@ -1,10 +1,12 @@
-import { type DocumentRecord } from "@inkade/core";
+import { asDocumentId, type DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   type ActiveAgentToolCall,
   type RecentAgentToolFailure,
   useInkadeSpaces,
 } from "@inkade/sdk/react";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import {
   Button,
   cn,
@@ -36,6 +38,7 @@ import {
 import type { WorkspaceRightRailKind } from "../features/shell/route-meta.ts";
 import { ConnectedSyncStatusPill } from "../features/sync/index.ts";
 import { resolveRealtimeIndicator } from "./shell/realtime-indicator.ts";
+import { matchRouteMeta } from "./shell/route-meta-resolver.ts";
 import { useActiveWorkspaceDocuments } from "./shell/workspace-documents.ts";
 import { ActiveAgentActivityBadge } from "./top-header/ActiveAgentActivityBadge.tsx";
 import { MobileNavChrome, type MobileNavChromeProps } from "./top-header/MobileNavChrome.tsx";
@@ -313,9 +316,28 @@ export function TopHeaderBar({
   const badges = useUnifiedWorkspaceBadges();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const docs = docsQuery.allDocs;
+  const routeDocId = useMemo(
+    () => matchRouteMeta({ pathname, searchStr, isSettingsRoute }).entities.docId,
+    [isSettingsRoute, pathname, searchStr],
+  );
+  const routeDocQuery = useQuery({
+    queryKey: routeDocId ? inkadeQueryKeys.document(asDocumentId(routeDocId)) : ["__route_doc_none__"],
+    queryFn: skipToken,
+  });
+  const activeDocMissing = Boolean(routeDocId) && routeDocQuery.isError;
   const mobileCurrentRoute = useMemo(
-    () => resolveMobileRouteMeta({ pathname, searchStr, isSettingsRoute, spaces, docs, inspectorDoc, t }),
-    [docs, inspectorDoc, isSettingsRoute, pathname, searchStr, spaces, t],
+    () =>
+      resolveMobileRouteMeta({
+        pathname,
+        searchStr,
+        isSettingsRoute,
+        spaces,
+        docs,
+        inspectorDoc,
+        docMissing: activeDocMissing,
+        t,
+      }),
+    [activeDocMissing, docs, inspectorDoc, isSettingsRoute, pathname, searchStr, spaces, t],
   );
 
   useEffect(() => {
@@ -370,7 +392,7 @@ export function TopHeaderBar({
           >
             {!hasViewHeader ? (
               <div className="hidden min-w-0 items-center md:flex">
-                <TopHeaderBreadcrumb docs={docs} inspectorDoc={inspectorDoc} isSettingsRoute={isSettingsRoute} pathname={pathname} searchStr={searchStr} spaces={spaces} />
+                <TopHeaderBreadcrumb docMissing={activeDocMissing} docs={docs} inspectorDoc={inspectorDoc} isSettingsRoute={isSettingsRoute} pathname={pathname} searchStr={searchStr} spaces={spaces} />
               </div>
             ) : null}
             {!(hasViewHeader && isDailyRoute) ? (

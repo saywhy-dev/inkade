@@ -1,5 +1,6 @@
 import type { WorkspaceInvitationPreview, WorkspaceInvitationStatus } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { InkadeApiError } from "@inkade/sdk";
 import {
   useAcceptWorkspaceInvitationMutation,
   useInkadeBootstrap,
@@ -81,7 +82,15 @@ function InviteLoadingCard(): React.ReactElement {
   );
 }
 
-function InviteInvalidCard({ onGoWorkspace }: { readonly onGoWorkspace: () => void }): React.ReactElement {
+function InviteInvalidCard({
+  isTransient = false,
+  onRetry,
+  onGoWorkspace,
+}: {
+  readonly isTransient?: boolean | undefined;
+  readonly onRetry?: (() => void) | undefined;
+  readonly onGoWorkspace: () => void;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
     <div
@@ -92,11 +101,18 @@ function InviteInvalidCard({ onGoWorkspace }: { readonly onGoWorkspace: () => vo
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <AlertTriangleIcon className="size-4 text-destructive" />
-            <span>{t("invite.invalidTitle")}</span>
+            <span>{isTransient ? t("common.errorTitle") : t("invite.invalidTitle")}</span>
           </CardTitle>
-          <CardDescription>{t("invite.invalidDesc")}</CardDescription>
+          <CardDescription>
+            {isTransient ? t("common.pleaseRetry") : t("invite.invalidDesc")}
+          </CardDescription>
         </CardHeader>
-        <CardPanel>
+        <CardPanel className="flex flex-wrap gap-2">
+          {isTransient && onRetry ? (
+            <Button data-testid="invite-retry-btn" onClick={onRetry} size="sm">
+              {t("common.retry")}
+            </Button>
+          ) : null}
           <Button onClick={onGoWorkspace} size="sm" variant="outline">
             {t("invite.goToWorkspace")}
           </Button>
@@ -268,12 +284,23 @@ export function InviteAcceptPage({ token }: InviteAcceptPageProps): React.ReactE
 
   if (previewQuery.isPending) return <InviteLoadingCard />;
   const preview = previewQuery.data?.invitation;
-  if (previewQuery.isError || !preview) return <InviteInvalidCard onGoWorkspace={goWorkspace} />;
+  if (previewQuery.isError || !preview) {
+    const isPermanentInvalid =
+      previewQuery.error instanceof InkadeApiError &&
+      (previewQuery.error.status === 404 || previewQuery.error.status === 410);
+    return (
+      <InviteInvalidCard
+        isTransient={previewQuery.isError && !isPermanentInvalid}
+        onGoWorkspace={goWorkspace}
+        onRetry={() => void previewQuery.refetch()}
+      />
+    );
+  }
 
   const isPending = preview.status === WORKSPACE_INVITATION_STATUSES.byKey.Pending;
   const isSignedIn = Boolean(whoamiQuery.data);
   const checkingAuth = whoamiQuery.isPending;
-  const signedInLabel = whoamiQuery.data?.tokenName || whoamiQuery.data?.userId || undefined;
+  const signedInLabel = whoamiQuery.data?.tokenName?.trim() || undefined;
 
   return (
     <div

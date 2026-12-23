@@ -79,6 +79,7 @@ export interface ShellQuickCapturePrefill {
   readonly title?: string | undefined;
   readonly text?: string | undefined;
   readonly sourceUrl?: string | undefined;
+  readonly showUrlField?: boolean | undefined;
 }
 
 export type ContextPackExportSource =

@@ -4,6 +4,7 @@ import {
   BoardTrack,
   Button,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -28,7 +29,13 @@ import {
 } from "./library-board-columns.ts";
 import type { LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
 
-function LibraryBoardEmptyState(): React.ReactElement {
+function LibraryBoardEmptyState({
+  hasExtraFilters,
+  onResetFilters,
+}: {
+  readonly hasExtraFilters: boolean;
+  readonly onResetFilters: () => void;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
     <Empty className="border-border/70">
@@ -36,9 +43,24 @@ function LibraryBoardEmptyState(): React.ReactElement {
         <EmptyMedia variant="icon">
           <KanbanIcon />
         </EmptyMedia>
-        <EmptyTitle>{t("library.emptyTitle")}</EmptyTitle>
+        <EmptyTitle>
+          {hasExtraFilters ? t("command.noResultsTitle") : t("library.emptyTitle")}
+        </EmptyTitle>
         <EmptyDescription>{t("library.emptyDesc")}</EmptyDescription>
       </EmptyHeader>
+      {hasExtraFilters ? (
+        <EmptyContent>
+          <Button
+            data-testid="library-board-empty-clear-filters"
+            onClick={onResetFilters}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t("library.clearFilters")}
+          </Button>
+        </EmptyContent>
+      ) : null}
     </Empty>
   );
 }
@@ -160,7 +182,14 @@ export function LibraryBoardMode({
   } = grouping;
   const handleMoveDoc = useLibraryBoardMoveHandler(state, effectiveGroupField);
 
-  if (filteredDocs.length === 0) return <LibraryBoardEmptyState />;
+  if (filteredDocs.length === 0) {
+    return (
+      <LibraryBoardEmptyState
+        hasExtraFilters={state.hasExtraFilters}
+        onResetFilters={state.handleResetFilters}
+      />
+    );
+  }
 
   return (
     <div

@@ -132,9 +132,18 @@ export function BriefingsPanel({ className, embedded = false }: BriefingsPanelPr
             title={t("briefings.emptyTitle")}
           />
         ) : (
-          <p className="text-xs text-muted-foreground" title={t("briefings.emptyDesc")}>
-            {t("briefings.emptyTitle")}
-          </p>
+          <EmptyState
+            actions={
+              <Button onClick={() => state.openCreateDialog()} size="xs" type="button" variant="outline">
+                <PlusIcon />
+                <span>{t("briefings.newJobBtn")}</span>
+              </Button>
+            }
+            className="items-start rounded-lg px-4 py-4 text-left [&_[data-slot=empty-header]]:items-start [&_[data-slot=empty-header]]:text-left"
+            density="compact"
+            surface="dashed"
+            title={t("briefings.emptyTitle")}
+          />
         )
       ) : (
         <div className="flex flex-col gap-3">

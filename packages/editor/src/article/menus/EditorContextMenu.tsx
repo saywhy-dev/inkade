@@ -259,6 +259,7 @@ export function EditorContextMenu({
   onPromoteChecklistToTask,
   onExtractBlockToDocument,
 }: EditorContextMenuProps): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
   const menuRef = useRef<HTMLDivElement | null>(null);
   const isMobile = useIsMobileContextMenu();
   const [measured, setMeasured] = useState<{
@@ -268,6 +269,38 @@ export function EditorContextMenu({
   } | null>(null);
 
   const menuKey = menuState ? `${menuState.x}:${menuState.y}:${menuState.inTable ? 1 : 0}` : "";
+
+  useEffect(() => {
+    if (!menuState || !menuRef.current) return;
+    const items = menuRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])');
+    items[0]?.focus();
+  }, [menuKey, menuState]);
+
+  const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (target?.closest('[data-slot="editor-context-menu-submenu"]')) return;
+    if (
+      event.key !== "ArrowDown" &&
+      event.key !== "ArrowUp" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+    const container = menuRef.current;
+    if (!container) return;
+    const items = Array.from(
+      container.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])'),
+    ).filter((el) => !el.closest('[data-slot="editor-context-menu-submenu"]'));
+    if (items.length === 0) return;
+    event.preventDefault();
+    const currentIdx = target ? items.indexOf(target) : -1;
+    let nextIdx = 0;
+    if (event.key === "ArrowDown") nextIdx = (currentIdx + 1) % items.length;
+    else if (event.key === "ArrowUp") nextIdx = (currentIdx - 1 + items.length) % items.length;
+    else if (event.key === "End") nextIdx = items.length - 1;
+    items[nextIdx]?.focus();
+  };
 
   useLayoutEffect(() => {
     if (!menuState || isMobile || !menuRef.current) return;
@@ -327,10 +360,12 @@ export function EditorContextMenu({
           onMouseDown={(event) => event.preventDefault()}
         />
         <EditorPopoverSurface
+          aria-label={t("document.editorContextMenuAria")}
           className="fixed inset-x-0 bottom-0 z-[calc(var(--z-popup)+1)] max-h-[68dvh] w-full max-w-none overflow-y-auto rounded-t-2xl rounded-b-none border-x-0 border-b-0 bg-popover/98 px-2 pt-2 pb-[calc(env(safe-area-inset-bottom)+4.5rem)] shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md"
           data-layout="bottom-sheet"
           data-slot="editor-context-menu"
           density="menu"
+          onKeyDown={handleMenuKeyDown}
           role="menu"
           surfaceRef={menuRef}
         >
@@ -346,10 +381,12 @@ export function EditorContextMenu({
 
   return (
     <EditorPopoverSurface
+      aria-label={t("document.editorContextMenuAria")}
       className="fixed z-[var(--z-popup)] w-56 overflow-y-auto"
       data-layout="desktop-popover"
       data-slot="editor-context-menu"
       density="menu"
+      onKeyDown={handleMenuKeyDown}
       role="menu"
       style={{
         left: `${placement.left}px`,

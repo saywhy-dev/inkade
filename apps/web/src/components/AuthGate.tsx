@@ -71,8 +71,8 @@ function WhoamiErrorCard({
           <Button onClick={onRetry} size="sm" variant={isForbidden ? "outline" : "default"}>
             {t("common.retry")}
           </Button>
-          {isForbidden && onSwitchAccount ? (
-            <Button onClick={onSwitchAccount} size="sm">
+          {onSwitchAccount ? (
+            <Button onClick={onSwitchAccount} size="sm" variant={isForbidden ? "default" : "outline"}>
               {t("invite.switchAccountAction")}
             </Button>
           ) : null}
@@ -124,7 +124,13 @@ function AuthWhoamiFailureView({
       </Suspense>
     );
   }
-  return <WhoamiErrorCard error={error} onRetry={onRetry} />;
+  return (
+    <WhoamiErrorCard
+      error={error}
+      onRetry={onRetry}
+      onSwitchAccount={() => setForceSignIn(true)}
+    />
+  );
 }
 
 function isSameQueryKey(a: QueryKey, b: QueryKey): boolean {

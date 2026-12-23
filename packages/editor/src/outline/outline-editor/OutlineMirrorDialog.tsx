@@ -16,6 +16,7 @@ import {
   DialogTitle,
   Input,
   isImeReactKeyEvent,
+  resolveUserFacingError,
   ScrollArea,
 } from "@inkade/ui";
 import type { ProseMirrorWorkspaceDocSummary, WorkspaceOutlineSearchMatch } from "./types.ts";
@@ -47,6 +48,104 @@ type PullSearchState =
   | { readonly kind: "success"; readonly matches: readonly WorkspaceOutlineSearchMatch[] }
   | { readonly kind: "error" };
 
+function OutlineMirrorPickerList({
+  state,
+  outlineDocs,
+  matches,
+  searching,
+  searchError,
+  submitting,
+  clampedSelectedIdx,
+  onSelectIndex,
+  onHoverIndex,
+}: {
+  readonly state: OutlineMirrorDialogState;
+  readonly outlineDocs: readonly ProseMirrorWorkspaceDocSummary[];
+  readonly matches: readonly WorkspaceOutlineSearchMatch[];
+  readonly searching: boolean;
+  readonly searchError: boolean;
+  readonly submitting: boolean;
+  readonly clampedSelectedIdx: number;
+  readonly onSelectIndex: (idx: number) => void;
+  readonly onHoverIndex: (idx: number) => void;
+}): React.ReactNode {
+  const { t } = useInkadeTranslation();
+  if (state.mode === "push") {
+    if (outlineDocs.length === 0) {
+      return (
+        <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+          {t("mirrorNode.mirrorPickerEmpty")}
+        </p>
+      );
+    }
+    return outlineDocs.map((doc, idx) => (
+      <button
+        aria-selected={idx === clampedSelectedIdx}
+        className={cn(
+          "flex cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs transition-colors",
+          idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
+        )}
+        data-active={idx === clampedSelectedIdx ? "true" : undefined}
+        disabled={submitting}
+        key={doc.id}
+        onClick={() => onSelectIndex(idx)}
+        onMouseEnter={() => onHoverIndex(idx)}
+        role="option"
+        type="button"
+      >
+        <span className="truncate font-medium text-foreground">{doc.title}</span>
+        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+          {doc.slug}
+        </span>
+      </button>
+    ));
+  }
+  if (searching) {
+    return (
+      <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+        {t("common.loading")}
+      </p>
+    );
+  }
+  if (searchError) {
+    return (
+      <p className="px-3 py-4 text-center text-xs text-destructive-text">
+        {t("common.errorTitle")} · {t("common.pleaseRetry")}
+      </p>
+    );
+  }
+  if (matches.length === 0) {
+    return (
+      <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+        {t("mirrorNode.mirrorPickerEmpty")}
+      </p>
+    );
+  }
+  return matches.map((m, idx) => (
+    <button
+      aria-selected={idx === clampedSelectedIdx}
+      className={cn(
+        "flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-left text-xs transition-colors",
+        idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
+      )}
+      data-active={idx === clampedSelectedIdx ? "true" : undefined}
+      disabled={submitting}
+      key={m.node.id}
+      onClick={() => onSelectIndex(idx)}
+      onMouseEnter={() => onHoverIndex(idx)}
+      role="option"
+      type="button"
+    >
+      <span className="truncate font-medium text-foreground">
+        {m.node.contentText || m.node.contentMarkdown}
+      </span>
+      <span className="truncate text-[11px] text-muted-foreground">
+        {m.documentTitle}
+      </span>
+    </button>
+  ));
+}
+
 function OutlineMirrorDialogBody({
   state,
   currentDocumentId,
@@ -62,6 +161,7 @@ function OutlineMirrorDialogBody({
   const { t } = useInkadeTranslation();
   const [query, setQuery] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [searchState, setSearchState] = useState<PullSearchState>({ kind: "idle" });
   const [selectedIndex, setSelectedIndex] = useState(0);
 
@@ -127,98 +227,30 @@ function OutlineMirrorDialogBody({
   const clampedSelectedIdx =
     activeListCount > 0 ? Math.max(0, Math.min(selectedIndex, activeListCount - 1)) : -1;
 
-  const confirmSelectedIndex = (idx: number): void => {
-    if (submitting || idx < 0) return;
-    if (state.mode === "push") {
-      const targetDoc = outlineDocs[idx];
-      if (!targetDoc) return;
-      setSubmitting(true);
-      void onConfirmPushMirror(state.sourceNode, targetDoc.id).finally(() => {
-        setSubmitting(false);
-        onClose();
-      });
-      return;
-    }
-    const targetMatch = matches[idx];
-    if (!targetMatch) return;
-    setSubmitting(true);
-    void onConfirmPullMirror(targetMatch).finally(() => {
-      setSubmitting(false);
-      onClose();
-    });
+  const handleMirrorSubmitError = (err: unknown): void => {
+    setSubmitting(false);
+    setSubmitError(resolveUserFacingError(err, { isWriteOperation: true }).description);
   };
 
-  const renderPickerList = (): React.ReactNode => {
+  const confirmSelectedIndex = (idx: number): void => {
+    if (submitting || idx < 0) return;
+    let actionPromise: Promise<void> | null = null;
     if (state.mode === "push") {
-      if (outlineDocs.length === 0) {
-        return (
-          <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-            {t("mirrorNode.mirrorPickerEmpty")}
-          </p>
-        );
-      }
-      return outlineDocs.map((doc, idx) => (
-        <button
-          className={cn(
-            "flex cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs transition-colors",
-            idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
-          )}
-          data-active={idx === clampedSelectedIdx ? "true" : undefined}
-          disabled={submitting}
-          key={doc.id}
-          onClick={() => confirmSelectedIndex(idx)}
-          onMouseEnter={() => setSelectedIndex(idx)}
-          type="button"
-        >
-          <span className="truncate font-medium text-foreground">{doc.title}</span>
-          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-            {doc.slug}
-          </span>
-        </button>
-      ));
+      const targetDoc = outlineDocs[idx];
+      if (targetDoc) actionPromise = onConfirmPushMirror(state.sourceNode, targetDoc.id);
+    } else {
+      const targetMatch = matches[idx];
+      if (targetMatch) actionPromise = onConfirmPullMirror(targetMatch);
     }
-    if (searching) {
-      return (
-        <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-          {t("mirrorNode.mirrorPickerCreating")}
-        </p>
-      );
-    }
-    if (searchError) {
-      return (
-        <p className="px-3 py-4 text-center text-xs text-destructive-text">
-          {t("common.errorTitle")} · {t("common.pleaseRetry")}
-        </p>
-      );
-    }
-    if (matches.length === 0) {
-      return (
-        <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-          {t("mirrorNode.mirrorPickerEmpty")}
-        </p>
-      );
-    }
-    return matches.map((m, idx) => (
-      <button
-        className={cn(
-          "flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-left text-xs transition-colors",
-          idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
-        )}
-        data-active={idx === clampedSelectedIdx ? "true" : undefined}
-        disabled={submitting}
-        key={m.node.id}
-        onClick={() => confirmSelectedIndex(idx)}
-        onMouseEnter={() => setSelectedIndex(idx)}
-        type="button"
-      >
-        <span className="truncate font-medium text-foreground">
-          {m.node.contentText || m.node.contentMarkdown}
-        </span>
-        <span className="truncate text-[11px] text-muted-foreground">
-          {m.documentTitle}
-        </span>
-      </button>
-    ));
+    if (!actionPromise) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    void actionPromise
+      .then(() => {
+        setSubmitting(false);
+        onClose();
+      })
+      .catch((err: unknown) => handleMirrorSubmitError(err));
   };
 
   return (
@@ -248,6 +280,7 @@ function OutlineMirrorDialogBody({
             onChange={(e) => {
               setQuery(e.target.value);
               setSelectedIndex(0);
+              setSubmitError(null);
             }}
             onKeyDown={(e) => {
               if (isImeReactKeyEvent(e)) return;
@@ -263,6 +296,12 @@ function OutlineMirrorDialogBody({
               } else if (e.key === "ArrowUp") {
                 e.preventDefault();
                 setSelectedIndex((prev) => (prev - 1 + activeListCount) % activeListCount);
+              } else if (e.key === "Home") {
+                e.preventDefault();
+                setSelectedIndex(0);
+              } else if (e.key === "End") {
+                e.preventDefault();
+                setSelectedIndex(activeListCount - 1);
               } else if (e.key === "Enter" && clampedSelectedIdx >= 0) {
                 e.preventDefault();
                 confirmSelectedIndex(clampedSelectedIdx);
@@ -274,15 +313,33 @@ function OutlineMirrorDialogBody({
             value={query}
           />
 
+          {submitError ? (
+            <p className="rounded-md border border-destructive-border bg-destructive-subtle px-3 py-2 text-xs text-destructive-text" data-testid="mirror-dialog-error" role="alert">
+              {submitError}
+            </p>
+          ) : null}
+
           <ScrollArea className="max-h-64 rounded-lg border border-border/70" lockAxis="x">
-            <div className="flex flex-col divide-y divide-border/50 p-1">
-              {renderPickerList()}
+            <div className="flex flex-col divide-y divide-border/50 p-1" role="listbox">
+              <OutlineMirrorPickerList
+                clampedSelectedIdx={clampedSelectedIdx}
+                matches={matches}
+                onHoverIndex={setSelectedIndex}
+                onSelectIndex={confirmSelectedIndex}
+                outlineDocs={outlineDocs}
+                searchError={searchError}
+                searching={searching}
+                state={state}
+                submitting={submitting}
+              />
             </div>
           </ScrollArea>
         </DialogPanel>
 
         <DialogFooter className="items-center justify-between gap-2">
-          <span className="text-[11px] text-muted-foreground">{t("outline.mirrorDialogHint")}</span>
+          <span className="text-[11px] text-muted-foreground">
+            {submitting ? t("mirrorNode.mirrorPickerCreating") : t("outline.mirrorDialogHint")}
+          </span>
           <Button onClick={onClose} size="sm" type="button" variant="outline">
             {t("common.cancel")}
           </Button>

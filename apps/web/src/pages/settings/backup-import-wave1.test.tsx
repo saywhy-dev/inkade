@@ -8,7 +8,7 @@ import {
   type ImportPreviewResult,
 } from "@inkade/core";
 import { act } from "react";
-import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
 import {
   BackupImportPreviewPanel,
@@ -158,5 +158,38 @@ describe("Backup import Wave 1A fixes", () => {
     } finally {
       console.error = origError;
     }
+  });
+
+  test("async rollback keeps confirm dialog open until promise settles", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let resolveRollback!: () => void;
+    let calls = 0;
+    rendered = await renderWithApp(
+      <BackupImportResultPanel
+        commitResult={makeCommit(2)}
+        onReset={() => undefined}
+        onRollback={() => {
+          calls += 1;
+          return new Promise<void>((resolve) => {
+            resolveRollback = resolve;
+          });
+        }}
+        rollbackLoading={false}
+        rolledBack={false}
+      />,
+    );
+    await clickButtonWithText(document.body, "Rollback Entire Batch");
+    await clickButtonWithText(document.body, "Roll back batch");
+    expect(calls).toBe(1);
+    expect(document.body.querySelector('[data-testid="import-rollback-confirm-dialog"]')).not.toBeNull();
+    await act(async () => {
+      resolveRollback();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitForCondition(
+      () => document.body.querySelector('[data-testid="import-rollback-confirm-dialog"]') === null,
+      { label: "rollback confirm dialog closed after promise settled" },
+    );
   });
 });

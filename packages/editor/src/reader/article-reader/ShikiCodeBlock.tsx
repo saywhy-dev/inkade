@@ -4,7 +4,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckIcon, CopyIcon } from "@inkade/ui/icons";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
-import { Button } from "@inkade/ui";
+import { Button, inkadeNotifier } from "@inkade/ui";
 import {
   getCachedShikiHtml,
   highlightCodeToHtml,
@@ -69,9 +69,11 @@ export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
       if (ok) {
         setCopied(true);
         scheduleResetCopied();
+        return;
       }
-    } catch {
-      // Ignore clipboard failures.
+      inkadeNotifier.error(t("controlUi.copyFailed"));
+    } catch (err) {
+      inkadeNotifier.error(t("controlUi.copyFailed"), err);
     }
   };
 

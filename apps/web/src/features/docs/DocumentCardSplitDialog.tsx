@@ -7,6 +7,7 @@ import {
   type SpaceId,
   type TokenScope,
 } from "@inkade/core";
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeWhoami, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import {
@@ -68,13 +69,14 @@ const CARD_SPLIT_OUTCOME_LABEL_KEYS: Readonly<
     CardSplitOutcomeStatus,
     | "editor.cardSplitMergeConflict"
     | "editor.cardSplitAlreadyMerged"
-    | "editor.cardSplitBacklinkBadge"
+    | "document.cardSplitOutcomeCreated"
+    | "document.cardSplitOutcomeMerged"
     | "common.cardSplitOutcomeSkipped"
     | "common.cardSplitOutcomeFailed"
   >
 > = {
-  created: "editor.cardSplitBacklinkBadge",
-  merged: "editor.cardSplitBacklinkBadge",
+  created: "document.cardSplitOutcomeCreated",
+  merged: "document.cardSplitOutcomeMerged",
   already_merged: "editor.cardSplitAlreadyMerged",
   conflict: "editor.cardSplitMergeConflict",
   skipped: "common.cardSplitOutcomeSkipped",
@@ -132,6 +134,9 @@ function CardSplitResultBanner({
               <span className="truncate">{outcome.title}</span>
               <span className="shrink-0 font-mono">
                 {resolveOutcomeLabel(outcome.status, t)}
+                {outcome.status === "created" || outcome.status === "merged"
+                  ? ` · ${t("editor.cardSplitBacklinkBadge")}`
+                  : null}
               </span>
             </div>
             {outcome.error ? (
@@ -392,6 +397,12 @@ export function DocumentCardSplitDialog({
             <span className="text-xs">{t("editor.cardSplitSourceNotice")}</span>
           </InlineCallout>
 
+          {scopeReady && writableSpaces.length === 0 ? (
+            <InlineCallout testId="card-split-readonly-notice" tone="warning">
+              <span className="text-xs">{t("document.cardSplitNoWritableSpace")}</span>
+            </InlineCallout>
+          ) : null}
+
           {writableSpaces.length > 0 && (
             <div className="flex items-center gap-2">
               <span className="shrink-0 text-xs font-medium text-foreground">
@@ -489,9 +500,9 @@ export function DocumentCardSplitDialog({
                               </Badge>
                             )}
                           </div>
-                          <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
-                            {candidate.bodyMarkdown}
-                          </p>
+                          <div className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                            <InkadeInlineMarkdown compact interactive={false} text={candidate.bodyMarkdown} />
+                          </div>
                         </div>
                       </div>
 
@@ -501,7 +512,10 @@ export function DocumentCardSplitDialog({
                           return (
                             <Button
                               data-testid={`card-split-action-${candidate.id}-${mode}`}
-                              disabled={mode === "merge" && hints.length === 0}
+                              disabled={
+                                (mode === "merge" && hints.length === 0) ||
+                                (mode === "create" && scopeReady && !canCreateInTarget)
+                              }
                               key={mode}
                               onClick={() => setCardAction(candidate.id, mode)}
                               size="xs"

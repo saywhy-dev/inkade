@@ -261,4 +261,41 @@ describe("OutlineMirrorDialog", () => {
     );
     expect(domEnv!.document.body.textContent).not.toContain("Remote architecture node");
   });
+
+  it("keeps the dialog open and shows an alert when mirror creation rejects", async () => {
+    const mountRoot = createRoot(domEnv!.container);
+    root = mountRoot;
+    let closed = 0;
+    const sourceNode = makeOutlineNode("nd_src_err", "Failing mirror node");
+    await act(async () => {
+      mountRoot.render(
+        <InkadeI18nProvider locale="en-US">
+          <OutlineMirrorDialog
+            currentDocumentId={asDocumentId("doc_src")}
+            localNodes={[sourceNode]}
+            onClose={() => {
+              closed += 1;
+            }}
+            onConfirmPullMirror={() => Promise.resolve()}
+            onConfirmPushMirror={() => Promise.reject(new Error("Mirror write failed"))}
+            state={{ mode: "push", sourceNode }}
+            workspaceDocs={WORKSPACE_DOCS}
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+    const targetBtn = [...domEnv!.document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')][0];
+    expect(targetBtn).toBeDefined();
+    await act(async () => {
+      targetBtn!.click();
+      await Promise.resolve();
+    });
+    const errAlert = await waitForCondition(
+      () => domEnv!.document.body.querySelector('[data-testid="mirror-dialog-error"]'),
+      { timeoutMs: 2000 },
+    );
+    expect(errAlert.getAttribute("role")).toBe("alert");
+    expect(closed).toBe(0);
+  });
 });

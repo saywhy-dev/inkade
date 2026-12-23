@@ -154,6 +154,8 @@ describe("FloatingBulkActionBar", () => {
       </FloatingBulkActionBar>,
     );
     expect(html).toContain('data-testid="bulk-bar"');
+    expect(html).toContain('role="toolbar"');
+    expect(html).toContain("z-[var(--z-float-bar)]");
     expect(html).toContain("已选 3 项");
     expect(html).toContain("清除");
     expect(html).toContain("Action");
@@ -476,6 +478,7 @@ describe("EmptyState dashed surface & SelectPopoverList", () => {
     expect(listHtml).toContain("Alpha");
     expect(listHtml).toContain("Secondary");
     expect(listHtml).toContain("Create gamma");
+    expect(listHtml).toContain('data-slot="select-popover-option"');
   });
 });
 

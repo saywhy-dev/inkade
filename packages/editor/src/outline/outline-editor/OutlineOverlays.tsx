@@ -1,6 +1,8 @@
 "use client";
 
 import { asOutlineNodeId, buildOutlineBlockDeepLink, collectSubtreeIds } from "@inkade/core/pure";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeNotifier } from "@inkade/ui";
 import type {
   AdeThreadBinding,
   DocumentId,
@@ -106,6 +108,7 @@ export interface OutlineOverlaysProps {
 }
 
 export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const {
     documentId,
     focusRootId,
@@ -231,14 +234,14 @@ export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement
                 const deepLink = buildOutlineBlockDeepLink(documentId, nodeObj.id);
                 onCopyBlockLink?.(nodeObj.id, deepLink);
               })
-              .catch((err) => console.error("[OutlineOverlays] copyBlockLink failed:", err));
+              .catch((err) => inkadeNotifier.error(t("controlUi.copyFailed"), err));
           }}
           onCreateMirror={(itemPos, nodeId) => {
             void ensurePersistedNode(itemPos, nodeId)
               .then((nodeObj) => {
                 if (nodeObj) setMirrorDialogState({ mode: "push", sourceNode: nodeObj });
               })
-              .catch((err) => console.error("[OutlineOverlays] createMirror failed:", err));
+              .catch((err) => inkadeNotifier.error(t("document.actionFailed"), err));
           }}
           onDefer={(itemPos, target, nodeId) => void executeDeferNode(itemPos, target, nodeId)}
           onDeleteNode={(itemPos, nodeId, sourceBindingId) =>
@@ -249,7 +252,7 @@ export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement
               .then((nodeObj) => {
                 if (nodeObj) latestRef.current.onDispatchToAde?.(nodeObj);
               })
-              .catch((err) => console.error("[OutlineOverlays] dispatchToAde failed:", err));
+              .catch((err) => inkadeNotifier.error(t("document.actionFailed"), err));
           }}
           onPromoteToArticle={(itemPos, nodeId) => {
             void ensurePersistedNode(itemPos, nodeId)
@@ -263,7 +266,7 @@ export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement
                   latestRef.current.activeNodes.filter((n) => subtreeIds.has(n.id)),
                 );
               })
-              .catch((err) => console.error("[OutlineOverlays] promoteToArticle failed:", err));
+              .catch((err) => inkadeNotifier.error(t("document.actionFailed"), err));
           }}
           onToggleTodo={executeToggleTodo}
           onZoomIntoNode={(itemPos, nodeId) => {
@@ -279,7 +282,7 @@ export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement
               .then((nodeObj) => {
                 if (nodeObj) setFocusRootId(nodeObj.id);
               })
-              .catch((err) => console.error("[OutlineOverlays] zoomIntoNode failed:", err));
+              .catch((err) => inkadeNotifier.error(t("document.actionFailed"), err));
           }}
           tomorrowPreviewDate={tomorrowPreviewDate}
         />

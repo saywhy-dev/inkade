@@ -105,6 +105,7 @@ export interface QuickCapturePrefill {
   readonly title?: string | undefined;
   readonly text?: string | undefined;
   readonly sourceUrl?: string | undefined;
+  readonly showUrlField?: boolean | undefined;
 }
 
 export interface QuickCaptureFormValues {
